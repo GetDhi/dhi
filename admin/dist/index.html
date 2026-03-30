@@ -224,6 +224,21 @@
         display: grid;
         gap: 0.9rem;
       }
+      .asset-card {
+        display: grid;
+        gap: 0.4rem;
+        padding: 0.9rem;
+        border-radius: 1rem;
+        border: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.75);
+      }
+      .asset-card a {
+        color: var(--accent);
+        text-decoration: none;
+      }
+      .asset-card a:hover {
+        text-decoration: underline;
+      }
       .message-error {
         color: #b42318;
       }
@@ -340,6 +355,19 @@
           </article>
 
           <article class="panel stack wide">
+            <span class="eyebrow">Phase 4</span>
+            <h2>Assets</h2>
+            <p class="muted">Upload files into the selected space, store metadata, and reuse them from entry fields.</p>
+            <input id="asset-file" type="file">
+            <div class="inline">
+              <button id="upload-asset-button" class="secondary" type="button">Upload asset</button>
+              <button id="refresh-assets-button" class="ghost" type="button">Refresh assets</button>
+            </div>
+            <p id="asset-message" class="muted"></p>
+            <div id="assets-list" class="grid"></div>
+          </article>
+
+          <article class="panel stack wide">
             <span class="eyebrow">Phase 3</span>
             <h2>Entries and relations</h2>
             <p id="selected-collection-message" class="muted">Select a collection to start creating entries.</p>
@@ -362,6 +390,7 @@
       let collections = [];
       let selectedCollectionName = "";
       let editingEntryId = "";
+      let assets = [];
 
       async function loadCurrentUser() {
         const response = await fetch("/api/v1/auth/me", { credentials: "same-origin" });
@@ -416,6 +445,7 @@
               <option value="boolean">boolean</option>
               <option value="json">json</option>
               <option value="relation">relation</option>
+              <option value="asset">asset</option>
             </select>
             <input data-role="field-target" type="text" placeholder="Relation target collection" value="${escapeHTML(initial.target || "")}">
           </div>
@@ -453,6 +483,7 @@
           selectedSpaceSlug = "";
           messageNode.textContent = "Select a space to start building collections.";
           renderCollections([]);
+          renderAssets([]);
           resetEntryWorkspace();
           return;
         }
@@ -475,6 +506,7 @@
             selectedSpaceSlug = button.dataset.spaceSlug;
             renderSpaces();
             await loadCollections();
+            await loadAssets();
           });
         });
 
@@ -526,6 +558,7 @@
         selectedSpaceSlug = payload.space.slug;
         renderSpaces();
         await loadCollections();
+        await loadAssets();
       }
 
       function renderCollections(collections) {
@@ -592,6 +625,85 @@
         collections = payload.collections || [];
         renderCollections(collections);
         await loadEntries();
+      }
+
+      function renderAssets(items) {
+        const list = document.getElementById("assets-list");
+        if (!selectedSpaceSlug) {
+          list.innerHTML = '<p class="muted">Select a space to manage assets.</p>';
+          return;
+        }
+        if (items.length === 0) {
+          list.innerHTML = '<p class="muted">No assets uploaded yet for this space.</p>';
+          return;
+        }
+
+        list.innerHTML = items.map((asset) => `
+          <article class="asset-card">
+            <strong>${escapeHTML(asset.original_name)}</strong>
+            <span class="muted">${escapeHTML(asset.content_type)} · ${asset.size_bytes} bytes</span>
+            <span class="muted">${asset.width && asset.height ? `${asset.width}x${asset.height}` : "No image dimensions"}</span>
+            <code>${escapeHTML(asset.id)}</code>
+            <a href="${escapeHTML(asset.url)}" target="_blank" rel="noreferrer">Open asset</a>
+          </article>
+        `).join("");
+      }
+
+      async function loadAssets() {
+        if (!selectedSpaceSlug) {
+          renderAssets([]);
+          return;
+        }
+
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/assets`, {
+          credentials: "same-origin"
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Failed to load assets");
+        }
+
+        assets = payload.assets || [];
+        renderAssets(assets);
+      }
+
+      async function uploadAsset() {
+        const messageNode = document.getElementById("asset-message");
+        messageNode.textContent = "";
+
+        if (!selectedSpaceSlug) {
+          messageNode.textContent = "Create or select a space first.";
+          messageNode.className = "message-error";
+          return;
+        }
+
+        const fileInput = document.getElementById("asset-file");
+        if (!fileInput.files || fileInput.files.length === 0) {
+          messageNode.textContent = "Choose a file first.";
+          messageNode.className = "message-error";
+          return;
+        }
+
+        const formData = new FormData();
+        formData.append("file", fileInput.files[0]);
+
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/assets`, {
+          method: "POST",
+          credentials: "same-origin",
+          body: formData
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          messageNode.textContent = payload.error || "Could not upload asset";
+          messageNode.className = "message-error";
+          return;
+        }
+
+        messageNode.textContent = `Uploaded "${payload.asset.original_name}".`;
+        messageNode.className = "message-success";
+        fileInput.value = "";
+        await loadAssets();
+        await renderEntryForm(selectedCollection());
       }
 
       async function createCollection() {
@@ -704,6 +816,13 @@
               const options = await relationOptions(field.target);
               input.innerHTML = `<option value="">Select ${escapeHTML(field.target)}</option>` + options.map((option) => `
                 <option value="${escapeHTML(option.id)}">${escapeHTML(option.label)}</option>
+              `).join("");
+              input.value = currentValue || "";
+              break;
+            case "asset":
+              input = document.createElement("select");
+              input.innerHTML = `<option value="">Select asset</option>` + assets.map((asset) => `
+                <option value="${escapeHTML(asset.id)}">${escapeHTML(asset.original_name)}</option>
               `).join("");
               input.value = currentValue || "";
               break;
@@ -1026,6 +1145,26 @@
         }
       });
 
+      document.getElementById("upload-asset-button").addEventListener("click", async () => {
+        try {
+          await uploadAsset();
+        } catch (error) {
+          const messageNode = document.getElementById("asset-message");
+          messageNode.textContent = error.message;
+          messageNode.className = "message-error";
+        }
+      });
+
+      document.getElementById("refresh-assets-button").addEventListener("click", async () => {
+        try {
+          await loadAssets();
+        } catch (error) {
+          const messageNode = document.getElementById("asset-message");
+          messageNode.textContent = error.message;
+          messageNode.className = "message-error";
+        }
+      });
+
       document.getElementById("save-entry-button").addEventListener("click", async () => {
         try {
           await saveEntry();
@@ -1044,7 +1183,10 @@
 
       addFieldRow();
 
-      loadCurrentUser().then(loadSpaces).catch((error) => {
+      loadCurrentUser().then(async () => {
+        await loadSpaces();
+        await loadAssets();
+      }).catch((error) => {
         alert(error.message);
       });
     </script>

@@ -10,7 +10,7 @@ import (
 var (
 	spaceSlugPattern      = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 	identifierPattern     = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
-	supportedFieldTypes   = map[string]struct{}{"text": {}, "number": {}, "date": {}, "boolean": {}, "json": {}, "relation": {}}
+	supportedFieldTypes   = map[string]struct{}{"text": {}, "number": {}, "date": {}, "boolean": {}, "json": {}, "relation": {}, "asset": {}}
 	errUnsupportedField   = errors.New("unsupported field type")
 	errInvalidIdentifier  = errors.New("invalid identifier")
 	errDuplicateFieldName = errors.New("duplicate field name")

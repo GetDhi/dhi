@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode"
 
+	"dhi/internal/assets"
 	"dhi/internal/schema"
 )
 
@@ -23,7 +24,8 @@ var ErrNotFound = errors.New("not found")
 var ErrInvalid = errors.New("invalid entry")
 
 type Service struct {
-	db *sql.DB
+	db     *sql.DB
+	assets *assets.Service
 }
 
 type Entry struct {
@@ -66,8 +68,8 @@ type PatchEntryInput struct {
 	Locale *string        `json:"locale"`
 }
 
-func NewService(db *sql.DB) *Service {
-	return &Service{db: db}
+func NewService(db *sql.DB, assetService *assets.Service) *Service {
+	return &Service{db: db, assets: assetService}
 }
 
 func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collectionName string, input PutEntryInput) (Entry, error) {
@@ -357,6 +359,19 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 			validated[field.Name] = boolean
 		case "json":
 			validated[field.Name] = value
+		case "asset":
+			assetID, ok := value.(string)
+			if !ok || strings.TrimSpace(assetID) == "" {
+				return nil, nil, "", "", "", fmt.Errorf("%w: field %s must be an asset id", ErrInvalid, field.Name)
+			}
+			assetID = strings.TrimSpace(assetID)
+			if s.assets == nil {
+				return nil, nil, "", "", "", fmt.Errorf("%w: asset validation is not configured", ErrInvalid)
+			}
+			if err := s.assets.ValidateAssetReference(ctx, cc.Space.ID, assetID); err != nil {
+				return nil, nil, "", "", "", fmt.Errorf("%w: %v", ErrInvalid, err)
+			}
+			validated[field.Name] = assetID
 		case "relation":
 			targetID, ok := value.(string)
 			if !ok || strings.TrimSpace(targetID) == "" {

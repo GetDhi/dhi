@@ -16,6 +16,7 @@ import (
 type Config struct {
 	App      AppConfig      `yaml:"app"`
 	Auth     AuthConfig     `yaml:"auth"`
+	Assets   AssetsConfig   `yaml:"assets"`
 	HTTP     HTTPConfig     `yaml:"http"`
 	Database DatabaseConfig `yaml:"database"`
 	Log      LogConfig      `yaml:"log"`
@@ -35,6 +36,11 @@ type AuthConfig struct {
 	SecureCookies     bool          `yaml:"secure_cookies"`
 	RateLimitRequests int           `yaml:"rate_limit_requests"`
 	RateLimitWindow   time.Duration `yaml:"rate_limit_window"`
+}
+
+type AssetsConfig struct {
+	LocalDir      string `yaml:"local_dir"`
+	MaxUploadSize int64  `yaml:"max_upload_size"`
 }
 
 type HTTPConfig struct {
@@ -72,6 +78,10 @@ func Default() Config {
 			SecureCookies:     false,
 			RateLimitRequests: 10,
 			RateLimitWindow:   time.Minute,
+		},
+		Assets: AssetsConfig{
+			LocalDir:      "data/uploads",
+			MaxUploadSize: 10 << 20,
 		},
 		HTTP: HTTPConfig{
 			Host:            "0.0.0.0",
@@ -180,6 +190,9 @@ func applyEnv(cfg *Config, environ []string) {
 	setInt(&cfg.Auth.RateLimitRequests, env["DHI_AUTH_RATE_LIMIT_REQUESTS"])
 	setDuration(&cfg.Auth.RateLimitWindow, env["DHI_AUTH_RATE_LIMIT_WINDOW"])
 
+	setString(&cfg.Assets.LocalDir, env["DHI_ASSETS_LOCAL_DIR"])
+	setInt64(&cfg.Assets.MaxUploadSize, env["DHI_ASSETS_MAX_UPLOAD_SIZE"])
+
 	setString(&cfg.HTTP.Host, env["DHI_HTTP_HOST"])
 	setInt(&cfg.HTTP.Port, env["DHI_HTTP_PORT"])
 	setDuration(&cfg.HTTP.ReadTimeout, env["DHI_HTTP_READ_TIMEOUT"])
@@ -218,6 +231,19 @@ func setInt(target *int, value string) {
 	}
 
 	parsed, err := strconv.Atoi(value)
+	if err != nil {
+		return
+	}
+
+	*target = parsed
+}
+
+func setInt64(target *int64, value string) {
+	if strings.TrimSpace(value) == "" {
+		return
+	}
+
+	parsed, err := strconv.ParseInt(value, 10, 64)
 	if err != nil {
 		return
 	}

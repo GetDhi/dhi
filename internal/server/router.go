@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"dhi/internal/assets"
 	"dhi/internal/auth"
 	"dhi/internal/config"
 	"dhi/internal/content"
@@ -19,9 +20,11 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux := http.NewServeMux()
 	authService := auth.NewService(db, cfg.Auth, cfg.App.Environment)
 	authHandler := api.NewAuthHandler(authService)
+	assetService := assets.NewService(db, cfg.Assets)
+	assetsHandler := api.NewAssetsHandler(authService, assetService, cfg.Assets)
 	schemaService := schema.NewService(db)
 	schemaHandler := api.NewSchemaHandler(authService, schemaService)
-	contentService := content.NewService(db)
+	contentService := content.NewService(db, assetService)
 	contentHandler := api.NewContentHandler(authService, contentService)
 	authRateLimited := func(handler http.HandlerFunc) http.Handler {
 		return middleware.RateLimit(cfg.Auth.RateLimitRequests, cfg.Auth.RateLimitWindow)(handler)
@@ -29,6 +32,7 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 
 	mux.HandleFunc("GET /", site.Home(cfg))
 	mux.HandleFunc("GET /health", api.Health)
+	mux.HandleFunc("GET /uploads/{space}/{asset}/{filename}", site.AssetFile(assetService))
 	mux.HandleFunc("GET /api/v1/auth/setup-status", authHandler.SetupStatus)
 	mux.Handle("POST /api/v1/auth/setup", authRateLimited(authHandler.Setup))
 	mux.Handle("POST /api/v1/auth/login", authRateLimited(authHandler.Login))
@@ -45,6 +49,9 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.HandleFunc("GET /api/v1/spaces/{space}/collections", schemaHandler.ListCollections)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/collections", schemaHandler.CreateCollection)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/collections/{collection}", schemaHandler.GetCollection)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/assets", assetsHandler.List)
+	mux.HandleFunc("POST /api/v1/spaces/{space}/assets", assetsHandler.Create)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/assets/{asset}", assetsHandler.Get)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/content/{collection}", contentHandler.ListEntries)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/content/{collection}", contentHandler.CreateEntry)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/content/{collection}/{entry}", contentHandler.GetEntry)
