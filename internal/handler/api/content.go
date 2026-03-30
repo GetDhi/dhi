@@ -33,6 +33,15 @@ func (h *ContentHandler) ListEntries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.URL.Query().Get("format") == "html" {
+		entries, err := h.content.RenderEntries(r.Context(), user.ID, r.PathValue("space"), r.PathValue("collection"), result.Entries)
+		if err != nil {
+			respond.Error(w, statusForContentError(err), "failed to render entries")
+			return
+		}
+		result.Entries = entries
+	}
+
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"entries": result.Entries,
 		"total":   result.Total,
@@ -74,6 +83,14 @@ func (h *ContentHandler) GetEntry(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		respond.Error(w, statusForContentError(err), "failed to load entry")
 		return
+	}
+
+	if r.URL.Query().Get("format") == "html" {
+		entry, err = h.content.RenderEntry(r.Context(), user.ID, r.PathValue("space"), r.PathValue("collection"), entry)
+		if err != nil {
+			respond.Error(w, statusForContentError(err), "failed to render entry")
+			return
+		}
 	}
 
 	respond.JSON(w, http.StatusOK, map[string]any{

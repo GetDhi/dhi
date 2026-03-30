@@ -10,7 +10,8 @@ import (
 var (
 	spaceSlugPattern      = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 	identifierPattern     = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
-	supportedFieldTypes   = map[string]struct{}{"text": {}, "number": {}, "date": {}, "boolean": {}, "json": {}, "relation": {}, "asset": {}}
+	supportedFieldTypes   = map[string]struct{}{"text": {}, "number": {}, "date": {}, "boolean": {}, "json": {}, "relation": {}, "asset": {}, "blocks": {}}
+	supportedBlockTypes   = map[string]struct{}{"paragraph": {}, "heading": {}, "image": {}, "quote": {}, "code": {}}
 	errUnsupportedField   = errors.New("unsupported field type")
 	errInvalidIdentifier  = errors.New("invalid identifier")
 	errDuplicateFieldName = errors.New("duplicate field name")
@@ -111,12 +112,32 @@ func ValidateFieldDefinition(input FieldDefinition) (FieldDefinition, error) {
 		}
 	}
 
+	allowedBlocks := make([]string, 0, len(input.AllowedBlocks))
+	if fieldType == "blocks" {
+		seen := map[string]struct{}{}
+		for _, raw := range input.AllowedBlocks {
+			blockType := strings.TrimSpace(strings.ToLower(raw))
+			if blockType == "" {
+				continue
+			}
+			if _, ok := supportedBlockTypes[blockType]; !ok {
+				return FieldDefinition{}, fmt.Errorf("%w: unsupported block type %s", errUnsupportedField, blockType)
+			}
+			if _, exists := seen[blockType]; exists {
+				continue
+			}
+			seen[blockType] = struct{}{}
+			allowedBlocks = append(allowedBlocks, blockType)
+		}
+	}
+
 	return FieldDefinition{
-		Name:     name,
-		Label:    label,
-		Type:     fieldType,
-		Required: input.Required,
-		Target:   target,
+		Name:          name,
+		Label:         label,
+		Type:          fieldType,
+		Required:      input.Required,
+		Target:        target,
+		AllowedBlocks: allowedBlocks,
 	}, nil
 }
 

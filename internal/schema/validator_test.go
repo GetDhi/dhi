@@ -50,3 +50,29 @@ func TestValidateSpaceInputGeneratesSlugFromName(t *testing.T) {
 		t.Fatalf("got %q want %q", space.Slug, "my-blog-space")
 	}
 }
+
+func TestValidateBlocksFieldAllowedBlocks(t *testing.T) {
+	field, err := ValidateFieldDefinition(FieldDefinition{
+		Name:          "body",
+		Type:          "blocks",
+		AllowedBlocks: []string{"paragraph", "heading", "paragraph"},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(field.AllowedBlocks) != 2 {
+		t.Fatalf("unexpected allowed blocks: %#v", field.AllowedBlocks)
+	}
+}
+
+func TestValidateBlocksFieldRejectsUnsupportedBlockType(t *testing.T) {
+	_, err := ValidateFieldDefinition(FieldDefinition{
+		Name:          "body",
+		Type:          "blocks",
+		AllowedBlocks: []string{"video"},
+	})
+	if err == nil {
+		t.Fatal("expected block type validation error")
+	}
+}

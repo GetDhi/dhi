@@ -239,6 +239,49 @@
       .asset-card a:hover {
         text-decoration: underline;
       }
+      .blocks-editor {
+        display: grid;
+        gap: 0.85rem;
+        padding: 1rem;
+        border-radius: 1rem;
+        border: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.72);
+      }
+      .block-card {
+        display: grid;
+        gap: 0.75rem;
+        padding: 1rem;
+        border-radius: 1rem;
+        border: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.88);
+      }
+      .block-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 0.75rem;
+      }
+      .block-preview {
+        padding: 0.9rem;
+        border-radius: 0.9rem;
+        border: 1px dashed var(--border);
+        background: rgba(255, 255, 255, 0.6);
+      }
+      .block-preview p,
+      .block-preview blockquote,
+      .block-preview pre,
+      .block-preview figure,
+      .block-preview h1,
+      .block-preview h2,
+      .block-preview h3,
+      .block-preview h4,
+      .block-preview h5,
+      .block-preview h6 {
+        margin: 0 0 0.85rem;
+      }
+      .block-preview :last-child {
+        margin-bottom: 0;
+      }
       .message-error {
         color: #b42318;
       }
@@ -261,7 +304,7 @@
       <div class="shell">
         <div class="topbar">
           <div>
-            <span class="eyebrow">Phase 1</span>
+            <span class="eyebrow">Phase 5</span>
             <h2 style="margin: 0;">Dhi Admin</h2>
           </div>
           <button id="logout-button" class="ghost" type="button">Log out</button>
@@ -270,9 +313,9 @@
         <section class="hero">
           <article class="panel">
             <span class="eyebrow">Authenticated</span>
-            <h1>Admin access is now session-backed.</h1>
-            <p>The first Phase 1 browser auth slice is active. This screen is protected by a server-managed session cookie backed by a database session record.</p>
-            <p>The next layers will turn this shell into the real control plane: onboarding, collections, entries, permissions, and richer admin navigation.</p>
+            <h1>Structured content is becoming real.</h1>
+            <p>The admin now spans the foundation from authentication through spaces, schema design, entries, assets, and the first structured block editing experience.</p>
+            <p>The next layers can build on these same primitives instead of replacing them later.</p>
           </article>
 
           <aside class="panel meta">
@@ -446,8 +489,10 @@
               <option value="json">json</option>
               <option value="relation">relation</option>
               <option value="asset">asset</option>
+              <option value="blocks">blocks</option>
             </select>
             <input data-role="field-target" type="text" placeholder="Relation target collection" value="${escapeHTML(initial.target || "")}">
+            <input data-role="field-allowed-blocks" type="text" placeholder="Allowed blocks, e.g. paragraph,heading,image" value="${escapeHTML((initial.allowed_blocks || []).join(", "))}">
           </div>
           <div class="inline">
             <label><input data-role="field-required" type="checkbox"> Required</label>
@@ -470,7 +515,11 @@
           label: row.querySelector('[data-role="field-label"]').value,
           type: row.querySelector('[data-role="field-type"]').value,
           required: row.querySelector('[data-role="field-required"]').checked,
-          target: row.querySelector('[data-role="field-target"]').value
+          target: row.querySelector('[data-role="field-target"]').value,
+          allowed_blocks: row.querySelector('[data-role="field-allowed-blocks"]').value
+            .split(",")
+            .map((value) => value.trim())
+            .filter(Boolean)
         }));
       }
 
@@ -755,6 +804,234 @@
         return collections.find((collection) => collection.name === selectedCollectionName) || null;
       }
 
+      function allowedBlockTypes(field) {
+        return Array.isArray(field.allowed_blocks) && field.allowed_blocks.length > 0
+          ? field.allowed_blocks
+          : ["paragraph", "heading", "image", "quote", "code"];
+      }
+
+      function defaultBlock(type) {
+        switch (type) {
+          case "heading":
+            return { id: crypto.randomUUID(), type, data: { text: "", level: 2 } };
+          case "image":
+            return { id: crypto.randomUUID(), type, data: { asset_id: "", alt: "", caption: "" } };
+          case "quote":
+            return { id: crypto.randomUUID(), type, data: { text: "", citation: "" } };
+          case "code":
+            return { id: crypto.randomUUID(), type, data: { code: "", language: "" } };
+          default:
+            return { id: crypto.randomUUID(), type: "paragraph", data: { text: "" } };
+        }
+      }
+
+      function normalizeBlocksValue(value) {
+        if (!Array.isArray(value)) {
+          return [];
+        }
+        return value.map((block) => ({
+          id: block.id || crypto.randomUUID(),
+          type: block.type || "paragraph",
+          data: { ...(block.data || {}) }
+        }));
+      }
+
+      function createBlocksField(field, currentValue) {
+        const container = document.createElement("div");
+        container.className = "blocks-editor";
+        container.dataset.fieldName = field.name;
+        container.dataset.fieldType = "blocks";
+
+        const state = {
+          blocks: normalizeBlocksValue(currentValue),
+          allowed: allowedBlockTypes(field)
+        };
+
+        const render = () => {
+          container.innerHTML = "";
+
+          const intro = document.createElement("p");
+          intro.className = "muted";
+          intro.textContent = "Compose rich content as structured blocks. The server validates and renders these blocks safely.";
+          container.appendChild(intro);
+
+          state.blocks.forEach((block, index) => {
+            const card = document.createElement("div");
+            card.className = "block-card";
+
+            const head = document.createElement("div");
+            head.className = "block-head";
+            head.innerHTML = `<strong>${escapeHTML(block.type)}</strong>`;
+
+            const controls = document.createElement("div");
+            controls.className = "inline";
+
+            const up = document.createElement("button");
+            up.type = "button";
+            up.className = "ghost";
+            up.textContent = "Up";
+            up.disabled = index === 0;
+            up.addEventListener("click", () => {
+              const previous = state.blocks[index - 1];
+              state.blocks[index - 1] = state.blocks[index];
+              state.blocks[index] = previous;
+              render();
+            });
+
+            const down = document.createElement("button");
+            down.type = "button";
+            down.className = "ghost";
+            down.textContent = "Down";
+            down.disabled = index === state.blocks.length - 1;
+            down.addEventListener("click", () => {
+              const next = state.blocks[index + 1];
+              state.blocks[index + 1] = state.blocks[index];
+              state.blocks[index] = next;
+              render();
+            });
+
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.className = "ghost";
+            remove.textContent = "Remove";
+            remove.addEventListener("click", () => {
+              state.blocks.splice(index, 1);
+              render();
+            });
+
+            controls.append(up, down, remove);
+            head.appendChild(controls);
+            card.appendChild(head);
+
+            if (block.type === "paragraph") {
+              const input = document.createElement("textarea");
+              input.rows = 4;
+              input.placeholder = "Paragraph text";
+              input.value = block.data.text || "";
+              input.addEventListener("input", () => {
+                block.data.text = input.value;
+              });
+              card.appendChild(input);
+            } else if (block.type === "heading") {
+              const level = document.createElement("select");
+              level.innerHTML = `
+                <option value="1">Heading 1</option>
+                <option value="2">Heading 2</option>
+                <option value="3">Heading 3</option>
+                <option value="4">Heading 4</option>
+                <option value="5">Heading 5</option>
+                <option value="6">Heading 6</option>
+              `;
+              level.value = String(block.data.level || 2);
+              level.addEventListener("change", () => {
+                block.data.level = Number(level.value);
+              });
+
+              const text = document.createElement("input");
+              text.type = "text";
+              text.placeholder = "Heading text";
+              text.value = block.data.text || "";
+              text.addEventListener("input", () => {
+                block.data.text = text.value;
+              });
+
+              card.append(level, text);
+            } else if (block.type === "image") {
+              const asset = document.createElement("select");
+              asset.innerHTML = `<option value="">Select asset</option>` + assets.map((item) => `
+                <option value="${escapeHTML(item.id)}">${escapeHTML(item.original_name)}</option>
+              `).join("");
+              asset.value = block.data.asset_id || "";
+              asset.addEventListener("change", () => {
+                block.data.asset_id = asset.value;
+              });
+
+              const alt = document.createElement("input");
+              alt.type = "text";
+              alt.placeholder = "Alt text";
+              alt.value = block.data.alt || "";
+              alt.addEventListener("input", () => {
+                block.data.alt = alt.value;
+              });
+
+              const caption = document.createElement("input");
+              caption.type = "text";
+              caption.placeholder = "Caption";
+              caption.value = block.data.caption || "";
+              caption.addEventListener("input", () => {
+                block.data.caption = caption.value;
+              });
+
+              card.append(asset, alt, caption);
+            } else if (block.type === "quote") {
+              const text = document.createElement("textarea");
+              text.rows = 4;
+              text.placeholder = "Quoted text";
+              text.value = block.data.text || "";
+              text.addEventListener("input", () => {
+                block.data.text = text.value;
+              });
+
+              const citation = document.createElement("input");
+              citation.type = "text";
+              citation.placeholder = "Citation";
+              citation.value = block.data.citation || "";
+              citation.addEventListener("input", () => {
+                block.data.citation = citation.value;
+              });
+
+              card.append(text, citation);
+            } else if (block.type === "code") {
+              const language = document.createElement("input");
+              language.type = "text";
+              language.placeholder = "Language, e.g. go";
+              language.value = block.data.language || "";
+              language.addEventListener("input", () => {
+                block.data.language = language.value;
+              });
+
+              const code = document.createElement("textarea");
+              code.rows = 6;
+              code.placeholder = "Code";
+              code.value = block.data.code || "";
+              code.addEventListener("input", () => {
+                block.data.code = code.value;
+              });
+
+              card.append(language, code);
+            }
+
+            container.appendChild(card);
+          });
+
+          const toolbar = document.createElement("div");
+          toolbar.className = "inline";
+          const select = document.createElement("select");
+          select.innerHTML = state.allowed.map((type) => `<option value="${escapeHTML(type)}">${escapeHTML(type)}</option>`).join("");
+
+          const add = document.createElement("button");
+          add.type = "button";
+          add.className = "secondary";
+          add.textContent = "Add block";
+          add.addEventListener("click", () => {
+            state.blocks.push(defaultBlock(select.value));
+            render();
+          });
+
+          toolbar.append(select, add);
+          container.appendChild(toolbar);
+        };
+
+        container.getValue = () => state.blocks.map((block) => ({
+          id: block.id,
+          type: block.type,
+          data: { ...block.data }
+        }));
+
+        render();
+        return container;
+      }
+
       async function relationOptions(targetCollection) {
         const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/content/${targetCollection}?limit=100`, {
           credentials: "same-origin"
@@ -826,6 +1103,9 @@
               `).join("");
               input.value = currentValue || "";
               break;
+            case "blocks":
+              input = createBlocksField(field, currentValue);
+              break;
           }
           input.dataset.fieldName = field.name;
           input.dataset.fieldType = field.type;
@@ -860,6 +1140,9 @@
             case "json":
               value = input.value.trim() === "" ? {} : JSON.parse(input.value);
               break;
+            case "blocks":
+              value = typeof input.getValue === "function" ? input.getValue() : [];
+              break;
             default:
               value = input.value;
           }
@@ -892,6 +1175,16 @@
             <div class="pill-list">
               ${Object.entries(entry.data).map(([key, value]) => `<span class="pill">${escapeHTML(key)} · ${escapeHTML(typeof value === "object" ? JSON.stringify(value) : String(value))}</span>`).join("")}
             </div>
+            ${(entry.rendered && Object.keys(entry.rendered).length > 0) ? `
+              <div class="block-preview">
+                ${Object.entries(entry.rendered).map(([fieldName, html]) => `
+                  <section>
+                    <strong>${escapeHTML(fieldName)}</strong>
+                    <div>${html}</div>
+                  </section>
+                `).join("")}
+              </div>
+            ` : ""}
             <div class="entry-actions">
               <button type="button" data-entry-edit="${escapeHTML(entry.id)}">Edit</button>
               <button type="button" class="ghost" data-entry-delete="${escapeHTML(entry.id)}">Delete</button>
@@ -917,7 +1210,7 @@
           return;
         }
 
-        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/content/${selectedCollectionName}?limit=50`, {
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/content/${selectedCollectionName}?limit=50&format=html`, {
           credentials: "same-origin"
         });
         const payload = await response.json().catch(() => ({}));

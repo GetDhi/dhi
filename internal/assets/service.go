@@ -188,6 +188,27 @@ func (s *Service) ValidateAssetReference(ctx context.Context, spaceID, assetID s
 	return nil
 }
 
+func (s *Service) ResolveAssetReference(ctx context.Context, spaceID, assetID string) (Asset, error) {
+	var (
+		asset     Asset
+		spaceSlug string
+	)
+	err := s.db.QueryRowContext(ctx, `
+SELECT a.id, a.space_id, a.filename, a.original_name, a.content_type, a.size_bytes, a.width, a.height, a.created_by, a.created_at, sp.slug
+FROM assets a
+JOIN spaces sp ON sp.id = a.space_id
+WHERE a.id = $1 AND a.space_id = $2;
+`, assetID, spaceID).Scan(&asset.ID, &asset.SpaceID, &asset.Filename, &asset.OriginalName, &asset.ContentType, &asset.SizeBytes, &asset.Width, &asset.Height, &asset.CreatedBy, &asset.CreatedAt, &spaceSlug)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Asset{}, ErrNotFound
+		}
+		return Asset{}, fmt.Errorf("resolve asset reference: %w", err)
+	}
+	asset.URL = s.publicURL(spaceSlug, asset.ID, asset.Filename)
+	return asset, nil
+}
+
 func (s *Service) StoragePath(ctx context.Context, spaceSlug, assetID string) (string, string, error) {
 	var filename string
 	var storagePath string

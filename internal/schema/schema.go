@@ -27,11 +27,12 @@ type CollectionSchema struct {
 }
 
 type FieldDefinition struct {
-	Name     string `json:"name"`
-	Label    string `json:"label"`
-	Type     string `json:"type"`
-	Required bool   `json:"required"`
-	Target   string `json:"target,omitempty"`
+	Name          string   `json:"name"`
+	Label         string   `json:"label"`
+	Type          string   `json:"type"`
+	Required      bool     `json:"required"`
+	Target        string   `json:"target,omitempty"`
+	AllowedBlocks []string `json:"allowed_blocks,omitempty"`
 }
 
 type CreateSpaceInput struct {

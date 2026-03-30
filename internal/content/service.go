@@ -17,6 +17,7 @@ import (
 	"unicode"
 
 	"dhi/internal/assets"
+	"dhi/internal/blocks"
 	"dhi/internal/schema"
 )
 
@@ -29,19 +30,21 @@ type Service struct {
 }
 
 type Entry struct {
-	ID           string         `json:"id"`
-	SpaceID      string         `json:"space_id"`
-	CollectionID string         `json:"collection_id"`
-	Collection   string         `json:"collection"`
-	Data         map[string]any `json:"data"`
-	Status       string         `json:"status"`
-	Locale       string         `json:"locale"`
-	Slug         string         `json:"slug,omitempty"`
-	CreatedBy    string         `json:"created_by"`
-	UpdatedBy    string         `json:"updated_by"`
-	PublishedAt  *time.Time     `json:"published_at,omitempty"`
-	CreatedAt    time.Time      `json:"created_at"`
-	UpdatedAt    time.Time      `json:"updated_at"`
+	ID           string            `json:"id"`
+	SpaceID      string            `json:"space_id"`
+	CollectionID string            `json:"collection_id"`
+	Collection   string            `json:"collection"`
+	Data         map[string]any    `json:"data"`
+	Status       string            `json:"status"`
+	Locale       string            `json:"locale"`
+	Slug         string            `json:"slug,omitempty"`
+	CreatedBy    string            `json:"created_by"`
+	UpdatedBy    string            `json:"updated_by"`
+	PublishedAt  *time.Time        `json:"published_at,omitempty"`
+	CreatedAt    time.Time         `json:"created_at"`
+	UpdatedAt    time.Time         `json:"updated_at"`
+	Rendered     map[string]string `json:"rendered,omitempty"`
+	PlainText    map[string]string `json:"plain_text,omitempty"`
 }
 
 type ListResult struct {
@@ -372,6 +375,27 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 				return nil, nil, "", "", "", fmt.Errorf("%w: %v", ErrInvalid, err)
 			}
 			validated[field.Name] = assetID
+		case "blocks":
+			rawBlocks, err := blocks.ValidateValue(value, field.AllowedBlocks)
+			if err != nil {
+				return nil, nil, "", "", "", fmt.Errorf("%w: field %s %v", ErrInvalid, field.Name, err)
+			}
+			for _, block := range rawBlocks {
+				if block.Type != "image" {
+					continue
+				}
+				assetID := strings.TrimSpace(fmt.Sprint(block.Data["asset_id"]))
+				if assetID == "" {
+					return nil, nil, "", "", "", fmt.Errorf("%w: field %s image block requires an asset id", ErrInvalid, field.Name)
+				}
+				if s.assets == nil {
+					return nil, nil, "", "", "", fmt.Errorf("%w: asset validation is not configured", ErrInvalid)
+				}
+				if err := s.assets.ValidateAssetReference(ctx, cc.Space.ID, assetID); err != nil {
+					return nil, nil, "", "", "", fmt.Errorf("%w: %v", ErrInvalid, err)
+				}
+			}
+			validated[field.Name] = rawBlocks
 		case "relation":
 			targetID, ok := value.(string)
 			if !ok || strings.TrimSpace(targetID) == "" {
@@ -416,6 +440,78 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 	}
 
 	return validated, relations, slug, nextLocale, nextStatus, nil
+}
+
+func (s *Service) RenderEntry(ctx context.Context, userID, spaceSlug, collectionName string, entry Entry) (Entry, error) {
+	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return Entry{}, err
+	}
+	return s.decorateRenderedFields(ctx, cc, entry)
+}
+
+func (s *Service) RenderEntries(ctx context.Context, userID, spaceSlug, collectionName string, entries []Entry) ([]Entry, error) {
+	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return nil, err
+	}
+
+	rendered := make([]Entry, 0, len(entries))
+	for _, entry := range entries {
+		next, err := s.decorateRenderedFields(ctx, cc, entry)
+		if err != nil {
+			return nil, err
+		}
+		rendered = append(rendered, next)
+	}
+	return rendered, nil
+}
+
+func (s *Service) decorateRenderedFields(ctx context.Context, cc CollectionContext, entry Entry) (Entry, error) {
+	rendered := map[string]string{}
+	plainText := map[string]string{}
+
+	for _, field := range cc.Collection.Schema.Fields {
+		if field.Type != "blocks" {
+			continue
+		}
+
+		value, exists := entry.Data[field.Name]
+		if !exists {
+			continue
+		}
+
+		blockList, err := blocks.ValidateValue(value, field.AllowedBlocks)
+		if err != nil {
+			return Entry{}, fmt.Errorf("render blocks field %s: %w", field.Name, err)
+		}
+
+		html, err := blocks.RenderHTML(ctx, blockList, func(ctx context.Context, assetID string) (blocks.AssetRef, error) {
+			if s.assets == nil {
+				return blocks.AssetRef{}, errors.New("asset service is not configured")
+			}
+			asset, err := s.assets.ResolveAssetReference(ctx, cc.Space.ID, assetID)
+			if err != nil {
+				return blocks.AssetRef{}, err
+			}
+			return blocks.AssetRef{
+				URL:          asset.URL,
+				OriginalName: asset.OriginalName,
+			}, nil
+		})
+		if err != nil {
+			return Entry{}, fmt.Errorf("render blocks field %s: %w", field.Name, err)
+		}
+
+		rendered[field.Name] = html
+		plainText[field.Name] = blocks.PlainText(blockList)
+	}
+
+	if len(rendered) > 0 {
+		entry.Rendered = rendered
+		entry.PlainText = plainText
+	}
+	return entry, nil
 }
 
 func (s *Service) validateRelationTarget(ctx context.Context, spaceID string, field schema.FieldDefinition, targetID string) error {
