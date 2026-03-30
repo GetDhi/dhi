@@ -8,11 +8,13 @@ import (
 
 	"dhi/internal/assets"
 	"dhi/internal/auth"
+	"dhi/internal/communications"
 	"dhi/internal/config"
 	"dhi/internal/content"
 	adminhandler "dhi/internal/handler/admin"
 	"dhi/internal/handler/api"
 	"dhi/internal/handler/site"
+	"dhi/internal/mail"
 	"dhi/internal/permissions"
 	"dhi/internal/schema"
 	"dhi/internal/server/middleware"
@@ -22,7 +24,8 @@ import (
 func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler, error) {
 	mux := http.NewServeMux()
 	authService := auth.NewService(db, cfg.Auth, cfg.App.Environment)
-	authHandler := api.NewAuthHandler(authService)
+	mailService := mail.NewService(cfg.Email, logger)
+	authHandler := api.NewAuthHandler(authService, mailService)
 	assetService := assets.NewService(db, cfg.Assets)
 	permissionsService := permissions.NewService(db)
 	assetsHandler := api.NewAssetsHandler(authService, assetService, permissionsService, cfg.Assets)
@@ -30,6 +33,8 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	schemaHandler := api.NewSchemaHandler(authService, schemaService, permissionsService)
 	contentService := content.NewService(db, assetService)
 	contentHandler := api.NewContentHandler(authService, contentService, permissionsService)
+	communicationsService := communications.NewService(db, contentService, mailService)
+	communicationsHandler := api.NewCommunicationsHandler(authService, communicationsService, permissionsService)
 	permissionsHandler := api.NewPermissionsHandler(authService, permissionsService)
 	themeService, err := theme.NewService()
 	if err != nil {
@@ -53,6 +58,8 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.Handle("POST /api/v1/auth/reset-password", authRateLimited(authHandler.ResetPassword))
 	mux.Handle("POST /api/v1/auth/request-email-verification", authRateLimited(authHandler.RequestEmailVerification))
 	mux.Handle("POST /api/v1/auth/verify-email", authRateLimited(authHandler.VerifyEmail))
+	mux.Handle("POST /api/v1/auth/magic-link", authRateLimited(authHandler.RequestMagicLink))
+	mux.Handle("GET /api/v1/auth/magic-link/verify", authRateLimited(authHandler.VerifyMagicLink))
 	mux.HandleFunc("GET /api/v1/spaces", schemaHandler.ListSpaces)
 	mux.HandleFunc("POST /api/v1/spaces", schemaHandler.CreateSpace)
 	mux.HandleFunc("GET /api/v1/spaces/{space}", schemaHandler.GetSpace)
@@ -85,6 +92,15 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.HandleFunc("GET /api/v1/spaces/{space}/content/{collection}/{entry}/versions/{left}/diff/{right}", contentHandler.DiffEntryVersions)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/content/{collection}/{entry}/versions/{version}/restore", contentHandler.RestoreEntryVersion)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/content/{collection}/{entry}/schedule", contentHandler.ScheduleEntry)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/comments/{collection}/{entry}", communicationsHandler.ListComments)
+	mux.HandleFunc("PATCH /api/v1/spaces/{space}/comments/{comment}", communicationsHandler.ModerateComment)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/subscribers", communicationsHandler.ListSubscribers)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/newsletter/issues", communicationsHandler.ListIssues)
+	mux.HandleFunc("POST /api/v1/spaces/{space}/newsletter/issues", communicationsHandler.SendNewsletter)
+	mux.HandleFunc("GET /api/v1/public/spaces/{space}/comments/{collection}/{entry}", communicationsHandler.PublicListComments)
+	mux.HandleFunc("POST /api/v1/public/spaces/{space}/comments/{collection}/{entry}", communicationsHandler.PublicCreateComment)
+	mux.HandleFunc("POST /api/v1/public/spaces/{space}/newsletter/subscribe", communicationsHandler.PublicSubscribe)
+	mux.HandleFunc("GET /api/v1/public/spaces/{space}/newsletter/unsubscribe", communicationsHandler.PublicUnsubscribe)
 
 	admin, err := adminhandler.New(authService)
 	if err != nil {

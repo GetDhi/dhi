@@ -17,6 +17,7 @@ type Config struct {
 	App      AppConfig      `yaml:"app"`
 	Auth     AuthConfig     `yaml:"auth"`
 	Assets   AssetsConfig   `yaml:"assets"`
+	Email    EmailConfig    `yaml:"email"`
 	HTTP     HTTPConfig     `yaml:"http"`
 	Database DatabaseConfig `yaml:"database"`
 	Log      LogConfig      `yaml:"log"`
@@ -42,6 +43,16 @@ type AuthConfig struct {
 type AssetsConfig struct {
 	LocalDir      string `yaml:"local_dir"`
 	MaxUploadSize int64  `yaml:"max_upload_size"`
+}
+
+type EmailConfig struct {
+	Enabled   bool   `yaml:"enabled"`
+	FromName  string `yaml:"from_name"`
+	FromEmail string `yaml:"from_email"`
+	SMTPHost  string `yaml:"smtp_host"`
+	SMTPPort  int    `yaml:"smtp_port"`
+	SMTPUser  string `yaml:"smtp_user"`
+	SMTPPass  string `yaml:"smtp_pass"`
 }
 
 type HTTPConfig struct {
@@ -83,6 +94,13 @@ func Default() Config {
 		Assets: AssetsConfig{
 			LocalDir:      "data/uploads",
 			MaxUploadSize: 10 << 20,
+		},
+		Email: EmailConfig{
+			Enabled:   false,
+			FromName:  "Dhi",
+			FromEmail: "noreply@example.com",
+			SMTPHost:  "localhost",
+			SMTPPort:  1025,
 		},
 		HTTP: HTTPConfig{
 			Host:            "0.0.0.0",
@@ -195,6 +213,14 @@ func applyEnv(cfg *Config, environ []string) {
 
 	setString(&cfg.Assets.LocalDir, env["DHI_ASSETS_LOCAL_DIR"])
 	setInt64(&cfg.Assets.MaxUploadSize, env["DHI_ASSETS_MAX_UPLOAD_SIZE"])
+
+	setBool(&cfg.Email.Enabled, env["DHI_EMAIL_ENABLED"])
+	setString(&cfg.Email.FromName, env["DHI_EMAIL_FROM_NAME"])
+	setString(&cfg.Email.FromEmail, env["DHI_EMAIL_FROM_EMAIL"])
+	setString(&cfg.Email.SMTPHost, env["DHI_EMAIL_SMTP_HOST"])
+	setInt(&cfg.Email.SMTPPort, env["DHI_EMAIL_SMTP_PORT"])
+	setString(&cfg.Email.SMTPUser, env["DHI_EMAIL_SMTP_USER"])
+	setString(&cfg.Email.SMTPPass, env["DHI_EMAIL_SMTP_PASS"])
 
 	setString(&cfg.HTTP.Host, env["DHI_HTTP_HOST"])
 	setInt(&cfg.HTTP.Port, env["DHI_HTTP_PORT"])

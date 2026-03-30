@@ -143,6 +143,10 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		}
 	}
 
+	if err := s.seedCommunications(ctx, spaceID, postCollectionID, now); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -356,18 +360,97 @@ func (s *Service) upsertEntry(ctx context.Context, userID, spaceID, collectionID
 	}
 
 	publishedAt := now
+	entryID := seedID("ent", fmt.Sprintf("%s:%s", collectionID, slug))
 	_, err = s.db.ExecContext(ctx, `
-INSERT INTO entries (id, space_id, collection_id, data, status, locale, slug, created_by, updated_by, published_at, created_at, updated_at)
-VALUES ($1, $2, $3, $4, 'published', 'en', $5, $6, $6, $7, $8, $8)
+INSERT INTO entries (id, space_id, collection_id, data, status, locale, slug, created_by, updated_by, scheduled_at, published_at, current_version, created_at, updated_at)
+VALUES ($1, $2, $3, $4, 'published', 'en', $5, $6, $6, NULL, $7, 1, $8, $8)
 ON CONFLICT (space_id, collection_id, slug, locale) DO UPDATE
 SET data = EXCLUDED.data,
     status = EXCLUDED.status,
     updated_by = EXCLUDED.updated_by,
     published_at = EXCLUDED.published_at,
+    current_version = EXCLUDED.current_version,
+    scheduled_at = NULL,
     updated_at = EXCLUDED.updated_at;
-`, seedID("ent", fmt.Sprintf("%s:%s", collectionID, slug)), spaceID, collectionID, dataJSON, slug, userID, publishedAt, now)
+`, entryID, spaceID, collectionID, dataJSON, slug, userID, publishedAt, now)
 	if err != nil {
 		return fmt.Errorf("upsert seed entry %s: %w", slug, err)
+	}
+
+	versionDataJSON, err := json.Marshal(data)
+	if err != nil {
+		return fmt.Errorf("marshal seed entry version %s: %w", slug, err)
+	}
+	_, err = s.db.ExecContext(ctx, `
+INSERT INTO entry_versions (id, entry_id, space_id, collection_id, version, data, status, locale, slug, scheduled_at, published_at, created_by, created_at)
+VALUES ($1, $2, $3, $4, 1, $5, 'published', 'en', $6, NULL, $7, $8, $9)
+ON CONFLICT (entry_id, version) DO UPDATE
+SET data = EXCLUDED.data,
+    status = EXCLUDED.status,
+    slug = EXCLUDED.slug,
+    published_at = EXCLUDED.published_at,
+    created_by = EXCLUDED.created_by,
+    created_at = EXCLUDED.created_at;
+`, seedID("ver", entryID+":1"), entryID, spaceID, collectionID, versionDataJSON, slug, publishedAt, userID, now)
+	if err != nil {
+		return fmt.Errorf("upsert seed entry version %s: %w", slug, err)
+	}
+	return nil
+}
+
+func (s *Service) seedCommunications(ctx context.Context, spaceID, postCollectionID string, now time.Time) error {
+	postEntryID := seedID("ent", fmt.Sprintf("%s:%s", postCollectionID, "weeknight-pasta"))
+
+	subscribers := []struct {
+		email string
+		name  string
+	}{
+		{email: "mina.reader@example.com", name: "Mina Reader"},
+		{email: "sam.weeknight@example.com", name: "Sam Weeknight"},
+	}
+	for _, subscriber := range subscribers {
+		_, err := s.db.ExecContext(ctx, `
+INSERT INTO subscribers (id, space_id, email, name, status, unsubscribe_token, metadata, subscribed_at, unsubscribed_at, created_at, updated_at)
+VALUES ($1, $2, $3, $4, 'active', $5, '{}'::jsonb, $6, NULL, $6, $6)
+ON CONFLICT (space_id, email) DO UPDATE
+SET name = EXCLUDED.name,
+    status = 'active',
+    unsubscribe_token = EXCLUDED.unsubscribe_token,
+    unsubscribed_at = NULL,
+    updated_at = EXCLUDED.updated_at;
+`, seedID("sub", "johns-kitchen:"+subscriber.email), spaceID, subscriber.email, subscriber.name, seedID("unt", subscriber.email), now)
+		if err != nil {
+			return fmt.Errorf("upsert seed subscriber %s: %w", subscriber.email, err)
+		}
+	}
+
+	comments := []struct {
+		key    string
+		name   string
+		email  string
+		body   string
+		status string
+	}{
+		{key: "comment-1", name: "Rhea", email: "rhea@example.com", body: "Made this tonight and the lemon really carried it.", status: "approved"},
+		{key: "comment-2", name: "Omar", email: "omar@example.com", body: "Could you share a gluten-free version later?", status: "pending"},
+	}
+	for _, comment := range comments {
+		approvedAt := any(nil)
+		if comment.status == "approved" {
+			approvedAt = now
+		}
+		_, err := s.db.ExecContext(ctx, `
+INSERT INTO comments (id, space_id, entry_id, parent_id, author_name, author_email, body, status, approved_at, created_at, updated_at)
+VALUES ($1, $2, $3, NULL, $4, $5, $6, $7, $8, $9, $9)
+ON CONFLICT (id) DO UPDATE
+SET body = EXCLUDED.body,
+    status = EXCLUDED.status,
+    approved_at = EXCLUDED.approved_at,
+    updated_at = EXCLUDED.updated_at;
+`, seedID("cmt", "johns-kitchen:"+comment.key), spaceID, postEntryID, comment.name, comment.email, comment.body, comment.status, approvedAt, now)
+		if err != nil {
+			return fmt.Errorf("upsert seed comment %s: %w", comment.key, err)
+		}
 	}
 	return nil
 }

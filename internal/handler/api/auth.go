@@ -6,15 +6,17 @@ import (
 	"net/http"
 
 	"dhi/internal/auth"
+	"dhi/internal/mail"
 	"dhi/internal/respond"
 )
 
 type AuthHandler struct {
 	service *auth.Service
+	mail    *mail.Service
 }
 
-func NewAuthHandler(service *auth.Service) *AuthHandler {
-	return &AuthHandler{service: service}
+func NewAuthHandler(service *auth.Service, mailService *mail.Service) *AuthHandler {
+	return &AuthHandler{service: service, mail: mailService}
 }
 
 func (h *AuthHandler) SetupStatus(w http.ResponseWriter, r *http.Request) {
@@ -147,6 +149,13 @@ func (h *AuthHandler) ForgotPassword(w http.ResponseWriter, r *http.Request) {
 	payload := map[string]any{
 		"status": "ok",
 	}
+	if token != "" && h.mail != nil {
+		_ = h.mail.Send(r.Context(), mail.Message{
+			ToEmail:  input.Email,
+			Subject:  "Reset your password",
+			TextBody: "Use this password reset token: " + token,
+		})
+	}
 	if h.service.IsDevelopment() && token != "" {
 		payload["debug_token"] = token
 	}
@@ -212,6 +221,14 @@ func (h *AuthHandler) RequestEmailVerification(w http.ResponseWriter, r *http.Re
 	if h.service.IsDevelopment() && token != "" {
 		payload["debug_token"] = token
 	}
+	if token != "" && h.mail != nil {
+		_ = h.mail.Send(r.Context(), mail.Message{
+			ToEmail:  user.Email,
+			ToName:   user.Name,
+			Subject:  "Verify your email",
+			TextBody: "Use this verification token: " + token,
+		})
+	}
 	respond.JSON(w, http.StatusOK, payload)
 }
 
@@ -234,6 +251,56 @@ func (h *AuthHandler) VerifyEmail(w http.ResponseWriter, r *http.Request) {
 
 	respond.JSON(w, http.StatusOK, map[string]string{
 		"status": "ok",
+	})
+}
+
+func (h *AuthHandler) RequestMagicLink(w http.ResponseWriter, r *http.Request) {
+	var input auth.MagicLinkInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	token, err := h.service.CreateMagicLinkToken(r.Context(), input)
+	if err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	payload := map[string]any{"status": "ok"}
+	if token != "" && h.mail != nil {
+		_ = h.mail.Send(r.Context(), mail.Message{
+			ToEmail:  input.Email,
+			Subject:  "Your sign-in link",
+			TextBody: "Use this magic-link token: " + token,
+		})
+	}
+	if h.service.IsDevelopment() && token != "" {
+		payload["debug_token"] = token
+	}
+	respond.JSON(w, http.StatusOK, payload)
+}
+
+func (h *AuthHandler) VerifyMagicLink(w http.ResponseWriter, r *http.Request) {
+	token := r.URL.Query().Get("token")
+	if token == "" {
+		token = r.FormValue("token")
+	}
+
+	user, sessionToken, err := h.service.VerifyMagicLink(r.Context(), token, r)
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "invalid or expired magic link")
+		default:
+			respond.Error(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+
+	http.SetCookie(w, h.service.SessionCookie(sessionToken))
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"user": user,
 	})
 }
 
