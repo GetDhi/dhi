@@ -1,6 +1,6 @@
 APP := dhi
 
-.PHONY: dev build test fmt tidy migrate-up
+.PHONY: dev build test fmt tidy migrate-up seed
 
 dev:
 	go run ./cmd/cms
@@ -19,3 +19,6 @@ tidy:
 
 migrate-up:
 	go run ./cmd/cms -migrate-only
+
+seed:
+	go run ./cmd/cms -seed-demo

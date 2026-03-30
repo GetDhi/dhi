@@ -1,0 +1,287 @@
+package seed
+
+import (
+	"context"
+	"crypto/sha1"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"dhi/internal/auth"
+	"dhi/internal/schema"
+)
+
+type Service struct {
+	db *sql.DB
+}
+
+func NewService(db *sql.DB) *Service {
+	return &Service{db: db}
+}
+
+func (s *Service) SeedDemo(ctx context.Context) error {
+	now := time.Now().UTC()
+	userID, err := s.upsertOwnerUser(ctx, now)
+	if err != nil {
+		return err
+	}
+
+	spaceID, err := s.upsertJohnsKitchenSpace(ctx, userID, now)
+	if err != nil {
+		return err
+	}
+
+	postCollectionID, err := s.upsertCollection(ctx, userID, spaceID, now, "posts", "Posts", schema.CollectionSchema{
+		Fields: []schema.FieldDefinition{
+			{Name: "title", Label: "Title", Type: "text", Required: true},
+			{Name: "slug", Label: "Slug", Type: "text"},
+			{Name: "excerpt", Label: "Excerpt", Type: "text"},
+			{Name: "body", Label: "Body", Type: "blocks", Required: true, AllowedBlocks: []string{"heading", "paragraph", "quote", "code"}},
+		},
+	})
+	if err != nil {
+		return err
+	}
+
+	pageCollectionID, err := s.upsertCollection(ctx, userID, spaceID, now, "pages", "Pages", schema.CollectionSchema{
+		Fields: []schema.FieldDefinition{
+			{Name: "title", Label: "Title", Type: "text", Required: true},
+			{Name: "slug", Label: "Slug", Type: "text"},
+			{Name: "body", Label: "Body", Type: "blocks", Required: true, AllowedBlocks: []string{"heading", "paragraph", "quote", "code"}},
+		},
+	})
+	if err != nil {
+		return err
+	}
+
+	linkCollectionID, err := s.upsertCollection(ctx, userID, spaceID, now, "links", "Links", schema.CollectionSchema{
+		Fields: []schema.FieldDefinition{
+			{Name: "title", Label: "Title", Type: "text", Required: true},
+			{Name: "url", Label: "URL", Type: "text", Required: true},
+			{Name: "excerpt", Label: "Excerpt", Type: "text"},
+		},
+	})
+	if err != nil {
+		return err
+	}
+
+	if err := s.upsertSiteSettings(ctx, spaceID, now); err != nil {
+		return err
+	}
+
+	if err := s.upsertEntry(ctx, userID, spaceID, postCollectionID, now, "weeknight-pasta", map[string]any{
+		"title":   "Weeknight lemon pasta",
+		"slug":    "weeknight-pasta",
+		"excerpt": "A bright, quick pasta dinner for nights when the kitchen needs to feel easy again.",
+		"body": []any{
+			map[string]any{"type": "heading", "data": map[string]any{"text": "A pantry-first dinner", "level": 2}},
+			map[string]any{"type": "paragraph", "data": map[string]any{"text": "This pasta comes together with olive oil, garlic, lemon zest, and a little parmesan. It is the kind of dinner you can make half distracted and still feel proud of."}},
+			map[string]any{"type": "quote", "data": map[string]any{"text": "If the sauce feels too tight, add one more splash of pasta water.", "citation": "John's kitchen notebook"}},
+		},
+	}); err != nil {
+		return err
+	}
+
+	if err := s.upsertEntry(ctx, userID, spaceID, postCollectionID, now, "cast-iron-flatbread", map[string]any{
+		"title":   "Cast-iron flatbread on a rainy day",
+		"slug":    "cast-iron-flatbread",
+		"excerpt": "Soft flatbread, a hot pan, and a good excuse to stay in.",
+		"body": []any{
+			map[string]any{"type": "paragraph", "data": map[string]any{"text": "A bowl, flour, yogurt, and a little baking powder are enough to get dough on the table quickly."}},
+			map[string]any{"type": "code", "data": map[string]any{"language": "text", "code": "2 cups flour\n1 cup yogurt\n1 tsp baking powder\n1 tsp salt"}},
+			map[string]any{"type": "paragraph", "data": map[string]any{"text": "Roll each piece thin, cook it in a dry cast-iron skillet, and brush with melted butter while still warm."}},
+		},
+	}); err != nil {
+		return err
+	}
+
+	if err := s.upsertEntry(ctx, userID, spaceID, pageCollectionID, now, "about", map[string]any{
+		"title": "About John's Kitchen",
+		"slug":  "about",
+		"body": []any{
+			map[string]any{"type": "paragraph", "data": map[string]any{"text": "John's Kitchen is a small cooking journal for practical home meals, pantry experiments, and recipes worth repeating."}},
+			map[string]any{"type": "paragraph", "data": map[string]any{"text": "This seed space exists so Dhi always has something public to render after a fresh database reset."}},
+		},
+	}); err != nil {
+		return err
+	}
+
+	if err := s.upsertEntry(ctx, userID, spaceID, pageCollectionID, now, "contact", map[string]any{
+		"title": "Contact",
+		"slug":  "contact",
+		"body": []any{
+			map[string]any{"type": "paragraph", "data": map[string]any{"text": "For now this is placeholder contact copy. Later phases can turn this into a real form-backed page."}},
+		},
+	}); err != nil {
+		return err
+	}
+
+	links := []map[string]any{
+		{"title": "Seasonal pantry list", "slug": "seasonal-pantry-list", "url": "https://example.com/pantry", "excerpt": "Staples John keeps around for quick dinners."},
+		{"title": "Knife skills playlist", "slug": "knife-skills-playlist", "url": "https://example.com/knife-skills", "excerpt": "Short videos worth watching before a weekend prep session."},
+		{"title": "Favorite olive oil shop", "slug": "favorite-olive-oil-shop", "url": "https://example.com/olive-oil", "excerpt": "A pretend link for seed-data testing."},
+	}
+	for _, link := range links {
+		if err := s.upsertEntry(ctx, userID, spaceID, linkCollectionID, now, fmt.Sprint(link["slug"]), link); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (s *Service) upsertOwnerUser(ctx context.Context, now time.Time) (string, error) {
+	passwordHash, passwordAlgo, err := auth.NewPasswordHasher().Hash("devpassword123")
+	if err != nil {
+		return "", fmt.Errorf("hash seed password: %w", err)
+	}
+
+	var userID string
+	err = s.db.QueryRowContext(ctx, `
+INSERT INTO users (id, email, password_hash, password_algo, name, is_owner, email_verified, created_at, updated_at, last_login_at)
+VALUES ($1, $2, $3, $4, $5, TRUE, TRUE, $6, $6, $6)
+ON CONFLICT (email) DO UPDATE
+SET password_hash = EXCLUDED.password_hash,
+    password_algo = EXCLUDED.password_algo,
+    name = EXCLUDED.name,
+    is_owner = TRUE,
+    email_verified = TRUE,
+    updated_at = EXCLUDED.updated_at
+RETURNING id;
+`, seedID("usr", "demo-owner"), "john@example.com", passwordHash, passwordAlgo, "John Cook", now).Scan(&userID)
+	if err != nil {
+		return "", fmt.Errorf("upsert seed owner: %w", err)
+	}
+	return userID, nil
+}
+
+func (s *Service) upsertJohnsKitchenSpace(ctx context.Context, userID string, now time.Time) (string, error) {
+	siteJSON, err := json.Marshal(schema.DefaultSiteSettings("John's Kitchen"))
+	if err != nil {
+		return "", fmt.Errorf("marshal default site settings: %w", err)
+	}
+
+	var spaceID string
+	err = s.db.QueryRowContext(ctx, `
+INSERT INTO spaces (id, name, slug, description, created_by, created_at, updated_at, site_settings)
+VALUES ($1, $2, $3, $4, $5, $6, $6, $7)
+ON CONFLICT (slug) DO UPDATE
+SET name = EXCLUDED.name,
+    description = EXCLUDED.description,
+    updated_at = EXCLUDED.updated_at
+RETURNING id;
+`, seedID("spc", "johns-kitchen"), "John's Kitchen", "johns-kitchen", "A seeded demo space for Phase 6 public-site testing.", userID, now, siteJSON).Scan(&spaceID)
+	if err != nil {
+		return "", fmt.Errorf("upsert seed space: %w", err)
+	}
+
+	if _, err := s.db.ExecContext(ctx, `
+INSERT INTO space_members (user_id, space_id, role, joined_at)
+VALUES ($1, $2, 'owner', $3)
+ON CONFLICT (user_id, space_id) DO UPDATE SET role = EXCLUDED.role;
+`, userID, spaceID, now); err != nil {
+		return "", fmt.Errorf("upsert seed space membership: %w", err)
+	}
+
+	return spaceID, nil
+}
+
+func (s *Service) upsertCollection(ctx context.Context, userID, spaceID string, now time.Time, name, label string, schemaDef schema.CollectionSchema) (string, error) {
+	schemaJSON, err := json.Marshal(schemaDef)
+	if err != nil {
+		return "", fmt.Errorf("marshal seed collection schema %s: %w", name, err)
+	}
+
+	var collectionID string
+	err = s.db.QueryRowContext(ctx, `
+INSERT INTO collections (id, space_id, name, label, schema, created_by, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+ON CONFLICT (space_id, name) DO UPDATE
+SET label = EXCLUDED.label,
+    schema = EXCLUDED.schema,
+    updated_at = EXCLUDED.updated_at
+RETURNING id;
+`, seedID("col", "johns-kitchen:"+name), spaceID, name, label, schemaJSON, userID, now).Scan(&collectionID)
+	if err != nil {
+		return "", fmt.Errorf("upsert seed collection %s: %w", name, err)
+	}
+	return collectionID, nil
+}
+
+func (s *Service) upsertSiteSettings(ctx context.Context, spaceID string, now time.Time) error {
+	settings, err := schema.ValidateSiteSettings(schema.SiteSettings{
+		SiteName:     "John's Kitchen",
+		Tagline:      "Small recipes, warm pans, and weeknight cooking notes.",
+		PostsPerPage: 6,
+		Collections: schema.SiteCollections{
+			Posts: "posts",
+			Pages: "pages",
+			Links: "links",
+		},
+		Navigation: []schema.NavigationItem{
+			{Label: "Home", URL: "/"},
+			{Label: "Blog", URL: "/blog"},
+			{Label: "About", URL: "/about"},
+			{Label: "Links", URL: "/links"},
+		},
+		SEO: schema.SiteSEO{
+			TitleSuffix: "John's Kitchen",
+			Description: "A seeded Dhi demo site for recipes, notes, and useful links.",
+		},
+		Theme: schema.SiteTheme{
+			Key: "default",
+			Settings: map[string]any{
+				"accent_color": "#8c4b2f",
+				"show_sidebar": true,
+				"footer_text":  "Seeded by Dhi for local development.",
+			},
+		},
+	}, schema.DefaultSiteSettings("John's Kitchen"))
+	if err != nil {
+		return fmt.Errorf("validate seed site settings: %w", err)
+	}
+
+	siteJSON, err := json.Marshal(settings)
+	if err != nil {
+		return fmt.Errorf("marshal seed site settings: %w", err)
+	}
+
+	if _, err := s.db.ExecContext(ctx, `
+UPDATE spaces
+SET site_settings = $2, updated_at = $3
+WHERE id = $1;
+`, spaceID, siteJSON, now); err != nil {
+		return fmt.Errorf("update seed site settings: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) upsertEntry(ctx context.Context, userID, spaceID, collectionID string, now time.Time, slug string, data map[string]any) error {
+	dataJSON, err := json.Marshal(data)
+	if err != nil {
+		return fmt.Errorf("marshal seed entry %s: %w", slug, err)
+	}
+
+	publishedAt := now
+	_, err = s.db.ExecContext(ctx, `
+INSERT INTO entries (id, space_id, collection_id, data, status, locale, slug, created_by, updated_by, published_at, created_at, updated_at)
+VALUES ($1, $2, $3, $4, 'published', 'en', $5, $6, $6, $7, $8, $8)
+ON CONFLICT (space_id, collection_id, slug, locale) DO UPDATE
+SET data = EXCLUDED.data,
+    status = EXCLUDED.status,
+    updated_by = EXCLUDED.updated_by,
+    published_at = EXCLUDED.published_at,
+    updated_at = EXCLUDED.updated_at;
+`, seedID("ent", fmt.Sprintf("%s:%s", collectionID, slug)), spaceID, collectionID, dataJSON, slug, userID, publishedAt, now)
+	if err != nil {
+		return fmt.Errorf("upsert seed entry %s: %w", slug, err)
+	}
+	return nil
+}
+
+func seedID(prefix, key string) string {
+	sum := sha1.Sum([]byte(key))
+	return prefix + "_" + hex.EncodeToString(sum[:12])
+}

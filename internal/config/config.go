@@ -27,6 +27,7 @@ type AppConfig struct {
 	Environment string `yaml:"environment"`
 	SecretKey   string `yaml:"secret_key"`
 	MigrateOnly bool   `yaml:"-"`
+	SeedDemo    bool   `yaml:"-"`
 }
 
 type AuthConfig struct {
@@ -135,6 +136,7 @@ type parsedFlags struct {
 	databaseURL string
 	logLevel    string
 	migrateOnly bool
+	seedDemo    bool
 }
 
 func parseFlags(args []string) (parsedFlags, error) {
@@ -147,6 +149,7 @@ func parseFlags(args []string) (parsedFlags, error) {
 	fs.StringVar(&flags.databaseURL, "database-url", "", "PostgreSQL connection string")
 	fs.StringVar(&flags.logLevel, "log-level", "", "log level")
 	fs.BoolVar(&flags.migrateOnly, "migrate-only", false, "run migrations and exit")
+	fs.BoolVar(&flags.seedDemo, "seed-demo", false, "seed demo content and exit")
 	fs.SetOutput(os.Stderr)
 
 	if err := fs.Parse(args); err != nil {
@@ -217,6 +220,7 @@ func applyFlags(cfg *Config, flags parsedFlags) {
 	setString(&cfg.Database.URL, flags.databaseURL)
 	setString(&cfg.Log.Level, flags.logLevel)
 	cfg.App.MigrateOnly = flags.migrateOnly
+	cfg.App.SeedDemo = flags.seedDemo
 }
 
 func setString(target *string, value string) {
