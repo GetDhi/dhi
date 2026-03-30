@@ -3,6 +3,14 @@ app:
   environment: development
   secret_key: change-me-in-production
 
+auth:
+  session_cookie_name: dhi_session
+  session_ttl: 720h
+  password_min_length: 10
+  secure_cookies: false
+  rate_limit_requests: 10
+  rate_limit_window: 1m
+
 http:
   host: 0.0.0.0
   port: 8080

@@ -7,11 +7,12 @@
     <style>
       :root {
         color-scheme: light;
-        --bg: #f5efe6;
-        --panel: rgba(255, 255, 255, 0.88);
+        --bg: #f4eee3;
+        --panel: rgba(255, 255, 255, 0.9);
         --ink: #1e2a2f;
-        --muted: #53616a;
+        --muted: #52616a;
         --accent: #0f766e;
+        --accent-soft: rgba(15, 118, 110, 0.12);
         --border: rgba(30, 42, 47, 0.12);
       }
       * { box-sizing: border-box; }
@@ -21,20 +22,24 @@
         font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif;
         color: var(--ink);
         background:
-          radial-gradient(circle at top left, rgba(15, 118, 110, 0.22), transparent 28%),
-          radial-gradient(circle at bottom right, rgba(193, 122, 65, 0.16), transparent 26%),
+          radial-gradient(circle at top left, rgba(15, 118, 110, 0.18), transparent 26%),
+          radial-gradient(circle at bottom right, rgba(193, 122, 65, 0.14), transparent 24%),
           linear-gradient(135deg, #f7f0e7 0%, #e9f1ed 100%);
       }
       main {
-        max-width: 74rem;
+        max-width: 76rem;
         margin: 0 auto;
-        padding: 3rem 1.25rem 4rem;
+        padding: 2rem 1.25rem 4rem;
       }
-      .hero {
+      .shell {
         display: grid;
         gap: 1.5rem;
-        grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
-        align-items: start;
+      }
+      .topbar {
+        display: flex;
+        justify-content: space-between;
+        gap: 1rem;
+        align-items: center;
       }
       .panel {
         background: var(--panel);
@@ -42,61 +47,338 @@
         border-radius: 1.25rem;
         padding: 1.5rem;
         box-shadow: 0 18px 40px rgba(30, 42, 47, 0.08);
-        backdrop-filter: blur(8px);
+        backdrop-filter: blur(10px);
+      }
+      .hero {
+        display: grid;
+        gap: 1.5rem;
+        grid-template-columns: minmax(0, 1.6fr) minmax(18rem, 1fr);
       }
       .eyebrow {
         display: inline-block;
         margin-bottom: 0.75rem;
         padding: 0.3rem 0.65rem;
         border-radius: 999px;
-        background: rgba(15, 118, 110, 0.12);
+        background: var(--accent-soft);
         color: var(--accent);
-        font-size: 0.85rem;
-        letter-spacing: 0.04em;
+        font-size: 0.82rem;
+        letter-spacing: 0.05em;
         text-transform: uppercase;
       }
       h1 {
-        margin: 0 0 1rem;
-        font-size: clamp(2.3rem, 6vw, 4.8rem);
+        margin: 0 0 0.75rem;
+        font-size: clamp(2.1rem, 6vw, 4rem);
         line-height: 0.95;
       }
-      p {
-        margin: 0 0 1rem;
+      h2 {
+        margin: 0 0 0.75rem;
+        font-size: 1.3rem;
+      }
+      p, li {
         color: var(--muted);
         line-height: 1.7;
       }
       ul {
         margin: 0;
-        padding-left: 1.1rem;
-        color: var(--muted);
-        line-height: 1.8;
+        padding-left: 1.15rem;
       }
       code {
         padding: 0.12rem 0.35rem;
         border-radius: 0.35rem;
         background: rgba(30, 42, 47, 0.07);
       }
+      button {
+        border: 0;
+        border-radius: 999px;
+        padding: 0.75rem 1rem;
+        font: inherit;
+        cursor: pointer;
+        background: #1e2a2f;
+        color: #fff;
+      }
+      .ghost {
+        background: transparent;
+        color: var(--ink);
+        border: 1px solid var(--border);
+      }
+      .secondary {
+        background: var(--accent);
+      }
+      .meta {
+        display: grid;
+        gap: 0.5rem;
+      }
+      .grid {
+        display: grid;
+        gap: 1.5rem;
+        grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+      }
+      .muted {
+        color: var(--muted);
+      }
+      .status {
+        margin-top: 0.25rem;
+        font-size: 0.95rem;
+      }
+      .token-panel {
+        margin-top: 1rem;
+        padding: 0.85rem 1rem;
+        border-radius: 0.85rem;
+        background: rgba(15, 118, 110, 0.08);
+        color: var(--ink);
+        word-break: break-all;
+      }
+      .stack {
+        display: grid;
+        gap: 0.75rem;
+      }
+      .stack input {
+        width: 100%;
+        border: 1px solid var(--border);
+        border-radius: 0.85rem;
+        padding: 0.8rem 0.9rem;
+        font: inherit;
+        background: #fff;
+      }
+      .message-error {
+        color: #b42318;
+      }
+      .message-success {
+        color: var(--accent);
+      }
+      @media (max-width: 800px) {
+        .hero {
+          grid-template-columns: 1fr;
+        }
+        .topbar {
+          flex-direction: column;
+          align-items: flex-start;
+        }
+      }
     </style>
   </head>
   <body>
     <main>
-      <section class="hero">
-        <article class="panel">
-          <span class="eyebrow">Phase 0</span>
-          <h1>Dhi Admin Shell</h1>
-          <p>The embedded admin placeholder is live so the Go application can serve a real admin surface while we wire in the full Svelte build pipeline.</p>
-          <p>Next up: authentication, admin routing, and schema-aware interfaces.</p>
-        </article>
-        <aside class="panel">
-          <p><strong>Foundation checks</strong></p>
-          <ul>
-            <li><code>/</code> returns the Phase 0 welcome page</li>
-            <li><code>/health</code> returns JSON health status</li>
-            <li><code>/admin/</code> serves embedded static assets</li>
-            <li>Config and migrations run before the server starts</li>
-          </ul>
-        </aside>
-      </section>
+      <div class="shell">
+        <div class="topbar">
+          <div>
+            <span class="eyebrow">Phase 1</span>
+            <h2 style="margin: 0;">Dhi Admin</h2>
+          </div>
+          <button id="logout-button" class="ghost" type="button">Log out</button>
+        </div>
+
+        <section class="hero">
+          <article class="panel">
+            <span class="eyebrow">Authenticated</span>
+            <h1>Admin access is now session-backed.</h1>
+            <p>The first Phase 1 browser auth slice is active. This screen is protected by a server-managed session cookie backed by a database session record.</p>
+            <p>The next layers will turn this shell into the real control plane: onboarding, collections, entries, permissions, and richer admin navigation.</p>
+          </article>
+
+          <aside class="panel meta">
+            <h2>Current user</h2>
+            <p><strong id="user-name">Loading...</strong></p>
+            <p id="user-email" class="muted"></p>
+            <p id="user-role" class="muted"></p>
+            <p id="email-status" class="status muted"></p>
+          </aside>
+        </section>
+
+        <section class="grid">
+          <article class="panel">
+            <h2>Auth checks</h2>
+            <ul>
+              <li><code>argon2id</code> password hashing is active</li>
+              <li>Browser login uses a secure server-side session model</li>
+              <li><code>/api/v1/auth/me</code> drives the current session lookup</li>
+            </ul>
+          </article>
+
+          <article class="panel">
+            <h2>What is ready</h2>
+            <ul>
+              <li>Initial owner setup</li>
+              <li>Email and password login</li>
+              <li>Session-backed admin route protection</li>
+              <li>Logout and session revocation</li>
+            </ul>
+          </article>
+
+          <article class="panel stack">
+            <h2>Profile basics</h2>
+            <p class="muted">Phase 1 includes a minimal authenticated profile update flow. You can update your display name here and rotate the password when needed.</p>
+            <input id="profile-name" type="text" placeholder="Display name">
+            <input id="current-password" type="password" placeholder="Current password">
+            <input id="new-password" type="password" placeholder="New password">
+            <button id="save-profile-button" type="button">Save profile</button>
+            <p id="profile-message" class="muted"></p>
+          </article>
+
+          <article class="panel stack">
+            <h2>Email verification</h2>
+            <p class="muted">This scaffold gives us the token lifecycle now. In development, the generated token is shown here until outbound email is added.</p>
+            <button id="request-verification-button" class="secondary" type="button">Request verification token</button>
+            <input id="verification-token" type="text" placeholder="Paste verification token">
+            <button id="verify-email-button" type="button">Verify email</button>
+            <p id="verification-message" class="muted"></p>
+            <div id="verification-debug-token" class="token-panel" hidden></div>
+          </article>
+        </section>
+      </div>
     </main>
+
+    <script>
+      let currentUser = null;
+
+      async function loadCurrentUser() {
+        const response = await fetch("/api/v1/auth/me", { credentials: "same-origin" });
+        if (response.status === 401) {
+          window.location.href = "/admin/login";
+          return;
+        }
+        if (!response.ok) {
+          throw new Error("Failed to load current user");
+        }
+
+        const payload = await response.json();
+        currentUser = payload.user;
+        renderUser(currentUser);
+      }
+
+      function renderUser(user) {
+        document.getElementById("user-name").textContent = user.name;
+        document.getElementById("user-email").textContent = user.email;
+        document.getElementById("user-role").textContent = user.is_owner ? "Owner account" : "Authenticated user";
+        document.getElementById("email-status").textContent = user.email_verified ? "Email verified" : "Email verification pending";
+        document.getElementById("profile-name").value = user.name;
+      }
+
+      async function logout() {
+        const response = await fetch("/api/v1/auth/logout", {
+          method: "POST",
+          credentials: "same-origin"
+        });
+        if (!response.ok) {
+          throw new Error("Failed to log out");
+        }
+        window.location.href = "/admin/login";
+      }
+
+      async function requestVerification() {
+        const messageNode = document.getElementById("verification-message");
+        const tokenNode = document.getElementById("verification-debug-token");
+        const response = await fetch("/api/v1/auth/request-email-verification", {
+          method: "POST",
+          credentials: "same-origin"
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Could not request verification token");
+        }
+
+        if (payload.already_verified) {
+          messageNode.textContent = "This email is already verified.";
+          tokenNode.hidden = true;
+          return;
+        }
+
+        messageNode.textContent = "Verification token ready.";
+        if (payload.debug_token) {
+          tokenNode.hidden = false;
+          tokenNode.textContent = "Development token: " + payload.debug_token;
+          document.getElementById("verification-token").value = payload.debug_token;
+        } else {
+          tokenNode.hidden = true;
+        }
+      }
+
+      async function verifyEmail() {
+        const messageNode = document.getElementById("verification-message");
+        const token = document.getElementById("verification-token").value;
+        const response = await fetch("/api/v1/auth/verify-email", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ token })
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Could not verify email");
+        }
+
+        messageNode.textContent = "Email verified.";
+        await loadCurrentUser();
+      }
+
+      async function saveProfile() {
+        const messageNode = document.getElementById("profile-message");
+        messageNode.textContent = "";
+        messageNode.className = "muted";
+
+        const payload = {
+          name: document.getElementById("profile-name").value,
+          current_password: document.getElementById("current-password").value,
+          new_password: document.getElementById("new-password").value
+        };
+
+        const response = await fetch("/api/v1/auth/profile", {
+          method: "PATCH",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          messageNode.textContent = body.error || "Could not update profile";
+          messageNode.className = "message-error";
+          return;
+        }
+
+        messageNode.textContent = payload.new_password ? "Profile and password updated." : "Profile updated.";
+        messageNode.className = "message-success";
+        document.getElementById("current-password").value = "";
+        document.getElementById("new-password").value = "";
+        renderUser(body.user);
+      }
+
+      document.getElementById("logout-button").addEventListener("click", async () => {
+        try {
+          await logout();
+        } catch (error) {
+          alert(error.message);
+        }
+      });
+
+      document.getElementById("request-verification-button").addEventListener("click", async () => {
+        try {
+          await requestVerification();
+        } catch (error) {
+          document.getElementById("verification-message").textContent = error.message;
+        }
+      });
+
+      document.getElementById("verify-email-button").addEventListener("click", async () => {
+        try {
+          await verifyEmail();
+        } catch (error) {
+          document.getElementById("verification-message").textContent = error.message;
+        }
+      });
+
+      document.getElementById("save-profile-button").addEventListener("click", async () => {
+        try {
+          await saveProfile();
+        } catch (error) {
+          const messageNode = document.getElementById("profile-message");
+          messageNode.textContent = error.message;
+          messageNode.className = "message-error";
+        }
+      });
+
+      loadCurrentUser().catch((error) => {
+        alert(error.message);
+      });
+    </script>
   </body>
 </html>

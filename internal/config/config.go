@@ -15,6 +15,7 @@ import (
 
 type Config struct {
 	App      AppConfig      `yaml:"app"`
+	Auth     AuthConfig     `yaml:"auth"`
 	HTTP     HTTPConfig     `yaml:"http"`
 	Database DatabaseConfig `yaml:"database"`
 	Log      LogConfig      `yaml:"log"`
@@ -25,6 +26,15 @@ type AppConfig struct {
 	Environment string `yaml:"environment"`
 	SecretKey   string `yaml:"secret_key"`
 	MigrateOnly bool   `yaml:"-"`
+}
+
+type AuthConfig struct {
+	SessionCookieName string        `yaml:"session_cookie_name"`
+	SessionTTL        time.Duration `yaml:"session_ttl"`
+	PasswordMinLength int           `yaml:"password_min_length"`
+	SecureCookies     bool          `yaml:"secure_cookies"`
+	RateLimitRequests int           `yaml:"rate_limit_requests"`
+	RateLimitWindow   time.Duration `yaml:"rate_limit_window"`
 }
 
 type HTTPConfig struct {
@@ -54,6 +64,14 @@ func Default() Config {
 			Name:        "dhi",
 			Environment: "development",
 			SecretKey:   "change-me-in-production",
+		},
+		Auth: AuthConfig{
+			SessionCookieName: "dhi_session",
+			SessionTTL:        30 * 24 * time.Hour,
+			PasswordMinLength: 10,
+			SecureCookies:     false,
+			RateLimitRequests: 10,
+			RateLimitWindow:   time.Minute,
 		},
 		HTTP: HTTPConfig{
 			Host:            "0.0.0.0",
@@ -155,6 +173,13 @@ func applyEnv(cfg *Config, environ []string) {
 	setString(&cfg.App.Environment, env["DHI_APP_ENV"])
 	setString(&cfg.App.SecretKey, env["DHI_APP_SECRET_KEY"])
 
+	setString(&cfg.Auth.SessionCookieName, env["DHI_AUTH_SESSION_COOKIE_NAME"])
+	setDuration(&cfg.Auth.SessionTTL, env["DHI_AUTH_SESSION_TTL"])
+	setInt(&cfg.Auth.PasswordMinLength, env["DHI_AUTH_PASSWORD_MIN_LENGTH"])
+	setBool(&cfg.Auth.SecureCookies, env["DHI_AUTH_SECURE_COOKIES"])
+	setInt(&cfg.Auth.RateLimitRequests, env["DHI_AUTH_RATE_LIMIT_REQUESTS"])
+	setDuration(&cfg.Auth.RateLimitWindow, env["DHI_AUTH_RATE_LIMIT_WINDOW"])
+
 	setString(&cfg.HTTP.Host, env["DHI_HTTP_HOST"])
 	setInt(&cfg.HTTP.Port, env["DHI_HTTP_PORT"])
 	setDuration(&cfg.HTTP.ReadTimeout, env["DHI_HTTP_READ_TIMEOUT"])
@@ -206,6 +231,19 @@ func setDuration(target *time.Duration, value string) {
 	}
 
 	parsed, err := time.ParseDuration(value)
+	if err != nil {
+		return
+	}
+
+	*target = parsed
+}
+
+func setBool(target *bool, value string) {
+	if strings.TrimSpace(value) == "" {
+		return
+	}
+
+	parsed, err := strconv.ParseBool(value)
 	if err != nil {
 		return
 	}
