@@ -1,0 +1,22 @@
+app:
+  name: dhi
+  environment: development
+  secret_key: change-me-in-production
+
+http:
+  host: 0.0.0.0
+  port: 8080
+  read_timeout: 10s
+  write_timeout: 15s
+  idle_timeout: 60s
+  shutdown_timeout: 10s
+
+database:
+  url: postgres://postgres:postgres@localhost:5432/dhi?sslmode=disable
+  max_open_conns: 20
+  max_idle_conns: 10
+  conn_max_lifetime: 30m
+
+log:
+  level: info
+  format: text

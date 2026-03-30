@@ -1,0 +1,25 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: dhi
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  app:
+    build:
+      context: .
+    depends_on:
+      - postgres
+    environment:
+      DHI_APP_SECRET_KEY: development-secret-key
+      DHI_DATABASE_URL: postgres://postgres:postgres@postgres:5432/dhi?sslmode=disable
+    ports:
+      - "8080:8080"
+
+volumes:
+  postgres-data:
