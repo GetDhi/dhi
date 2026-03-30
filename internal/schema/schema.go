@@ -31,6 +31,7 @@ type FieldDefinition struct {
 	Label    string `json:"label"`
 	Type     string `json:"type"`
 	Required bool   `json:"required"`
+	Target   string `json:"target,omitempty"`
 }
 
 type CreateSpaceInput struct {

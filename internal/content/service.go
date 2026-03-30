@@ -1,0 +1,734 @@
+package content
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"dhi/internal/schema"
+)
+
+var ErrNotFound = errors.New("not found")
+var ErrInvalid = errors.New("invalid entry")
+
+type Service struct {
+	db *sql.DB
+}
+
+type Entry struct {
+	ID           string         `json:"id"`
+	SpaceID      string         `json:"space_id"`
+	CollectionID string         `json:"collection_id"`
+	Collection   string         `json:"collection"`
+	Data         map[string]any `json:"data"`
+	Status       string         `json:"status"`
+	Locale       string         `json:"locale"`
+	Slug         string         `json:"slug,omitempty"`
+	CreatedBy    string         `json:"created_by"`
+	UpdatedBy    string         `json:"updated_by"`
+	PublishedAt  *time.Time     `json:"published_at,omitempty"`
+	CreatedAt    time.Time      `json:"created_at"`
+	UpdatedAt    time.Time      `json:"updated_at"`
+}
+
+type ListResult struct {
+	Entries []Entry `json:"entries"`
+	Total   int     `json:"total"`
+	Page    int     `json:"page"`
+	Limit   int     `json:"limit"`
+}
+
+type CollectionContext struct {
+	Space      schema.Space
+	Collection schema.Collection
+}
+
+type PutEntryInput struct {
+	Data   map[string]any `json:"data"`
+	Status string         `json:"status"`
+	Locale string         `json:"locale"`
+}
+
+type PatchEntryInput struct {
+	Data   map[string]any `json:"data"`
+	Status *string        `json:"status"`
+	Locale *string        `json:"locale"`
+}
+
+func NewService(db *sql.DB) *Service {
+	return &Service{db: db}
+}
+
+func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collectionName string, input PutEntryInput) (Entry, error) {
+	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return Entry{}, err
+	}
+
+	validatedData, relations, slug, locale, status, err := s.validateEntryData(ctx, cc, input.Data, input.Locale, input.Status)
+	if err != nil {
+		return Entry{}, err
+	}
+
+	entryID, err := randomID("ent")
+	if err != nil {
+		return Entry{}, err
+	}
+	now := time.Now().UTC()
+	entry := Entry{
+		ID:           entryID,
+		SpaceID:      cc.Space.ID,
+		CollectionID: cc.Collection.ID,
+		Collection:   cc.Collection.Name,
+		Data:         validatedData,
+		Status:       status,
+		Locale:       locale,
+		Slug:         slug,
+		CreatedBy:    userID,
+		UpdatedBy:    userID,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+
+	if status == "published" {
+		entry.PublishedAt = &now
+	}
+
+	if err := s.persistEntry(ctx, entry, relations); err != nil {
+		return Entry{}, err
+	}
+
+	return entry, nil
+}
+
+func (s *Service) GetEntry(ctx context.Context, userID, spaceSlug, collectionName, entryID string) (Entry, error) {
+	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return Entry{}, err
+	}
+
+	row := s.db.QueryRowContext(ctx, `
+SELECT e.id, e.space_id, e.collection_id, e.data, e.status, e.locale, COALESCE(e.slug, ''), e.created_by, e.updated_by, e.published_at, e.created_at, e.updated_at
+FROM entries e
+WHERE e.id = $1 AND e.space_id = $2 AND e.collection_id = $3;
+`, entryID, cc.Space.ID, cc.Collection.ID)
+
+	entry, err := scanEntry(row, cc.Collection.Name)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Entry{}, ErrNotFound
+		}
+		return Entry{}, err
+	}
+	return entry, nil
+}
+
+func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collectionName, entryID string, input PutEntryInput) (Entry, error) {
+	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return Entry{}, err
+	}
+
+	existing, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID)
+	if err != nil {
+		return Entry{}, err
+	}
+
+	validatedData, relations, slug, locale, status, err := s.validateEntryData(ctx, cc, input.Data, input.Locale, input.Status)
+	if err != nil {
+		return Entry{}, err
+	}
+
+	existing.Data = validatedData
+	existing.Status = status
+	existing.Locale = locale
+	existing.Slug = slug
+	existing.UpdatedBy = userID
+	existing.UpdatedAt = time.Now().UTC()
+	if status == "published" && existing.PublishedAt == nil {
+		existing.PublishedAt = &existing.UpdatedAt
+	}
+	if status != "published" {
+		existing.PublishedAt = nil
+	}
+
+	if err := s.updateEntry(ctx, existing, relations); err != nil {
+		return Entry{}, err
+	}
+
+	return existing, nil
+}
+
+func (s *Service) PatchEntry(ctx context.Context, userID, spaceSlug, collectionName, entryID string, input PatchEntryInput) (Entry, error) {
+	existing, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID)
+	if err != nil {
+		return Entry{}, err
+	}
+
+	nextData := copyMap(existing.Data)
+	for key, value := range input.Data {
+		nextData[key] = value
+	}
+
+	nextStatus := existing.Status
+	if input.Status != nil {
+		nextStatus = strings.TrimSpace(*input.Status)
+	}
+	nextLocale := existing.Locale
+	if input.Locale != nil {
+		nextLocale = strings.TrimSpace(*input.Locale)
+	}
+
+	return s.UpdateEntry(ctx, userID, spaceSlug, collectionName, entryID, PutEntryInput{
+		Data:   nextData,
+		Status: nextStatus,
+		Locale: nextLocale,
+	})
+}
+
+func (s *Service) DeleteEntry(ctx context.Context, userID, spaceSlug, collectionName, entryID string) error {
+	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return err
+	}
+
+	result, err := s.db.ExecContext(ctx, `
+DELETE FROM entries
+WHERE id = $1 AND space_id = $2 AND collection_id = $3;
+`, entryID, cc.Space.ID, cc.Collection.ID)
+	if err != nil {
+		return fmt.Errorf("delete entry: %w", err)
+	}
+
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Service) ListEntries(ctx context.Context, userID, spaceSlug, collectionName string, query url.Values) (ListResult, error) {
+	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return ListResult{}, err
+	}
+
+	page := max(1, parseInt(query.Get("page"), 1))
+	limit := min(100, max(1, parseInt(query.Get("limit"), 20)))
+	offset := (page - 1) * limit
+
+	conditions := []string{"space_id = $1", "collection_id = $2"}
+	args := []any{cc.Space.ID, cc.Collection.ID}
+
+	if status := strings.TrimSpace(query.Get("status")); status != "" {
+		args = append(args, status)
+		conditions = append(conditions, fmt.Sprintf("status = $%d", len(args)))
+	}
+
+	fieldDefs := collectionFieldMap(cc.Collection.Schema)
+	filterFields := parseFilters(query)
+	for fieldName, fieldValue := range filterFields {
+		field, ok := fieldDefs[fieldName]
+		if !ok {
+			continue
+		}
+		switch field.Type {
+		case "text", "date", "relation":
+			args = append(args, fieldValue)
+			conditions = append(conditions, fmt.Sprintf("data->>'%s' = $%d", fieldName, len(args)))
+		case "number":
+			if _, err := strconv.ParseFloat(fieldValue, 64); err != nil {
+				continue
+			}
+			args = append(args, fieldValue)
+			conditions = append(conditions, fmt.Sprintf("(data->>'%s')::numeric = $%d::numeric", fieldName, len(args)))
+		case "boolean":
+			if _, err := strconv.ParseBool(fieldValue); err != nil {
+				continue
+			}
+			args = append(args, fieldValue)
+			conditions = append(conditions, fmt.Sprintf("(data->>'%s')::boolean = $%d::boolean", fieldName, len(args)))
+		}
+	}
+
+	whereClause := strings.Join(conditions, " AND ")
+	sortClause := buildSortClause(query.Get("sort"), fieldDefs)
+
+	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM entries WHERE %s;", whereClause)
+	var total int
+	if err := s.db.QueryRowContext(ctx, countQuery, args...).Scan(&total); err != nil {
+		return ListResult{}, fmt.Errorf("count entries: %w", err)
+	}
+
+	args = append(args, limit, offset)
+	listQuery := fmt.Sprintf(`
+SELECT id, space_id, collection_id, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at
+FROM entries
+WHERE %s
+ORDER BY %s
+LIMIT $%d OFFSET $%d;
+`, whereClause, sortClause, len(args)-1, len(args))
+
+	rows, err := s.db.QueryContext(ctx, listQuery, args...)
+	if err != nil {
+		return ListResult{}, fmt.Errorf("list entries: %w", err)
+	}
+	defer rows.Close()
+
+	entries := make([]Entry, 0, limit)
+	for rows.Next() {
+		entry, err := scanEntry(rows, cc.Collection.Name)
+		if err != nil {
+			return ListResult{}, err
+		}
+		entries = append(entries, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return ListResult{}, fmt.Errorf("iterate entries: %w", err)
+	}
+
+	return ListResult{
+		Entries: entries,
+		Total:   total,
+		Page:    page,
+		Limit:   limit,
+	}, nil
+}
+
+type relationWrite struct {
+	FieldName     string
+	TargetEntryID string
+}
+
+func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, input map[string]any, locale, status string) (map[string]any, []relationWrite, string, string, string, error) {
+	if input == nil {
+		input = map[string]any{}
+	}
+	validated := make(map[string]any, len(cc.Collection.Schema.Fields))
+	relations := make([]relationWrite, 0)
+	fieldsByName := collectionFieldMap(cc.Collection.Schema)
+
+	for _, field := range cc.Collection.Schema.Fields {
+		value, exists := input[field.Name]
+		if !exists {
+			if field.Required {
+				return nil, nil, "", "", "", fmt.Errorf("%w: missing required field %s", ErrInvalid, field.Name)
+			}
+			continue
+		}
+
+		switch field.Type {
+		case "text":
+			text, ok := value.(string)
+			if !ok {
+				return nil, nil, "", "", "", fmt.Errorf("%w: field %s must be text", ErrInvalid, field.Name)
+			}
+			validated[field.Name] = strings.TrimSpace(text)
+		case "number":
+			number, ok := normalizeNumber(value)
+			if !ok {
+				return nil, nil, "", "", "", fmt.Errorf("%w: field %s must be a number", ErrInvalid, field.Name)
+			}
+			validated[field.Name] = number
+		case "date":
+			text, ok := value.(string)
+			if !ok || strings.TrimSpace(text) == "" {
+				return nil, nil, "", "", "", fmt.Errorf("%w: field %s must be an ISO date string", ErrInvalid, field.Name)
+			}
+			if _, err := time.Parse("2006-01-02", strings.TrimSpace(text)); err != nil {
+				return nil, nil, "", "", "", fmt.Errorf("%w: field %s must be in YYYY-MM-DD format", ErrInvalid, field.Name)
+			}
+			validated[field.Name] = strings.TrimSpace(text)
+		case "boolean":
+			boolean, ok := value.(bool)
+			if !ok {
+				return nil, nil, "", "", "", fmt.Errorf("%w: field %s must be true or false", ErrInvalid, field.Name)
+			}
+			validated[field.Name] = boolean
+		case "json":
+			validated[field.Name] = value
+		case "relation":
+			targetID, ok := value.(string)
+			if !ok || strings.TrimSpace(targetID) == "" {
+				return nil, nil, "", "", "", fmt.Errorf("%w: field %s must be an entry id", ErrInvalid, field.Name)
+			}
+			targetID = strings.TrimSpace(targetID)
+			if err := s.validateRelationTarget(ctx, cc.Space.ID, fieldsByName[field.Name], targetID); err != nil {
+				return nil, nil, "", "", "", err
+			}
+			validated[field.Name] = targetID
+			relations = append(relations, relationWrite{
+				FieldName:     field.Name,
+				TargetEntryID: targetID,
+			})
+		}
+	}
+
+	for key := range input {
+		if _, ok := fieldsByName[key]; !ok {
+			return nil, nil, "", "", "", fmt.Errorf("%w: unknown field %s", ErrInvalid, key)
+		}
+	}
+
+	nextLocale := strings.TrimSpace(locale)
+	if nextLocale == "" {
+		nextLocale = "en"
+	}
+
+	nextStatus := strings.TrimSpace(strings.ToLower(status))
+	if nextStatus == "" {
+		nextStatus = "draft"
+	}
+	if nextStatus != "draft" && nextStatus != "published" {
+		return nil, nil, "", "", "", fmt.Errorf("%w: status must be draft or published", ErrInvalid)
+	}
+
+	slug := ""
+	if rawSlug, ok := validated["slug"].(string); ok {
+		slug = slugify(rawSlug)
+	} else if rawTitle, ok := validated["title"].(string); ok {
+		slug = slugify(rawTitle)
+	}
+
+	return validated, relations, slug, nextLocale, nextStatus, nil
+}
+
+func (s *Service) validateRelationTarget(ctx context.Context, spaceID string, field schema.FieldDefinition, targetID string) error {
+	var count int
+	err := s.db.QueryRowContext(ctx, `
+SELECT COUNT(*)
+FROM entries e
+JOIN collections c ON c.id = e.collection_id
+WHERE e.id = $1 AND e.space_id = $2 AND c.name = $3;
+`, targetID, spaceID, field.Target).Scan(&count)
+	if err != nil {
+		return fmt.Errorf("validate relation target: %w", err)
+	}
+	if count == 0 {
+		return fmt.Errorf("%w: related entry %s was not found in %s", ErrInvalid, targetID, field.Target)
+	}
+	return nil
+}
+
+func (s *Service) persistEntry(ctx context.Context, entry Entry, relations []relationWrite) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin entry transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	dataJSON, err := json.Marshal(entry.Data)
+	if err != nil {
+		return fmt.Errorf("marshal entry data: %w", err)
+	}
+
+	_, err = tx.ExecContext(ctx, `
+INSERT INTO entries (id, space_id, collection_id, data, status, locale, slug, created_by, updated_by, published_at, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, $9, $10, $11, $12);
+`, entry.ID, entry.SpaceID, entry.CollectionID, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.CreatedBy, entry.UpdatedBy, entry.PublishedAt, entry.CreatedAt, entry.UpdatedAt)
+	if err != nil {
+		return fmt.Errorf("insert entry: %w", err)
+	}
+
+	if err := insertRelations(ctx, tx, entry.ID, entry.SpaceID, relations); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit entry transaction: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) updateEntry(ctx context.Context, entry Entry, relations []relationWrite) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin update entry transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	dataJSON, err := json.Marshal(entry.Data)
+	if err != nil {
+		return fmt.Errorf("marshal entry data: %w", err)
+	}
+
+	_, err = tx.ExecContext(ctx, `
+UPDATE entries
+SET data = $2, status = $3, locale = $4, slug = NULLIF($5, ''), updated_by = $6, published_at = $7, updated_at = $8
+WHERE id = $1;
+`, entry.ID, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.UpdatedBy, entry.PublishedAt, entry.UpdatedAt)
+	if err != nil {
+		return fmt.Errorf("update entry: %w", err)
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM relations WHERE source_entry_id = $1;`, entry.ID); err != nil {
+		return fmt.Errorf("clear entry relations: %w", err)
+	}
+	if err := insertRelations(ctx, tx, entry.ID, entry.SpaceID, relations); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit update entry transaction: %w", err)
+	}
+	return nil
+}
+
+func insertRelations(ctx context.Context, tx *sql.Tx, entryID, spaceID string, relations []relationWrite) error {
+	sort.SliceStable(relations, func(i, j int) bool {
+		if relations[i].FieldName == relations[j].FieldName {
+			return relations[i].TargetEntryID < relations[j].TargetEntryID
+		}
+		return relations[i].FieldName < relations[j].FieldName
+	})
+
+	for i, relation := range relations {
+		relationID, err := randomID("rel")
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `
+INSERT INTO relations (id, space_id, source_entry_id, target_entry_id, field_name, sort_order)
+VALUES ($1, $2, $3, $4, $5, $6);
+`, relationID, spaceID, entryID, relation.TargetEntryID, relation.FieldName, i)
+		if err != nil {
+			return fmt.Errorf("insert relation: %w", err)
+		}
+	}
+	return nil
+}
+
+func (s *Service) loadCollectionContext(ctx context.Context, userID, spaceSlug, collectionName string) (CollectionContext, error) {
+	var cc CollectionContext
+	err := s.db.QueryRowContext(ctx, `
+SELECT sp.id, sp.name, sp.slug, sp.description, sm.role, sp.created_at, sp.updated_at,
+       c.id, c.space_id, c.name, c.label, c.schema, c.created_at, c.updated_at
+FROM spaces sp
+JOIN space_members sm ON sm.space_id = sp.id
+JOIN collections c ON c.space_id = sp.id
+WHERE sp.slug = $1 AND c.name = $2 AND sm.user_id = $3;
+`, spaceSlug, collectionName, userID).Scan(
+		&cc.Space.ID,
+		&cc.Space.Name,
+		&cc.Space.Slug,
+		&cc.Space.Description,
+		&cc.Space.Role,
+		&cc.Space.CreatedAt,
+		&cc.Space.UpdatedAt,
+		&cc.Collection.ID,
+		&cc.Collection.SpaceID,
+		&cc.Collection.Name,
+		&cc.Collection.Label,
+		&sqlJSON{dest: &cc.Collection.Schema},
+		&cc.Collection.CreatedAt,
+		&cc.Collection.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return CollectionContext{}, ErrNotFound
+		}
+		return CollectionContext{}, fmt.Errorf("load collection context: %w", err)
+	}
+	return cc, nil
+}
+
+type sqlJSON struct {
+	dest any
+}
+
+func (s *sqlJSON) Scan(src any) error {
+	var bytes []byte
+	switch value := src.(type) {
+	case []byte:
+		bytes = value
+	case string:
+		bytes = []byte(value)
+	default:
+		return fmt.Errorf("unsupported json source type %T", src)
+	}
+	return json.Unmarshal(bytes, s.dest)
+}
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanEntry(row rowScanner, collectionName string) (Entry, error) {
+	var entry Entry
+	var dataJSON []byte
+	var slug string
+	err := row.Scan(
+		&entry.ID,
+		&entry.SpaceID,
+		&entry.CollectionID,
+		&dataJSON,
+		&entry.Status,
+		&entry.Locale,
+		&slug,
+		&entry.CreatedBy,
+		&entry.UpdatedBy,
+		&entry.PublishedAt,
+		&entry.CreatedAt,
+		&entry.UpdatedAt,
+	)
+	if err != nil {
+		return Entry{}, err
+	}
+
+	entry.Collection = collectionName
+	entry.Slug = slug
+	if err := json.Unmarshal(dataJSON, &entry.Data); err != nil {
+		return Entry{}, fmt.Errorf("decode entry data: %w", err)
+	}
+	if entry.Data == nil {
+		entry.Data = map[string]any{}
+	}
+	return entry, nil
+}
+
+func buildSortClause(raw string, fields map[string]schema.FieldDefinition) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "created_at DESC"
+	}
+
+	direction := "ASC"
+	if strings.HasPrefix(raw, "-") {
+		direction = "DESC"
+		raw = strings.TrimPrefix(raw, "-")
+	}
+
+	switch raw {
+	case "created_at", "updated_at", "published_at", "status", "slug":
+		return fmt.Sprintf("%s %s", raw, direction)
+	}
+
+	if field, ok := fields[raw]; ok {
+		switch field.Type {
+		case "number":
+			return fmt.Sprintf("(data->>'%s')::numeric %s NULLS LAST", raw, direction)
+		default:
+			return fmt.Sprintf("data->>'%s' %s NULLS LAST", raw, direction)
+		}
+	}
+
+	return "created_at DESC"
+}
+
+func parseFilters(query url.Values) map[string]string {
+	filters := map[string]string{}
+	for key, values := range query {
+		if len(values) == 0 {
+			continue
+		}
+		if strings.HasPrefix(key, "filter[") && strings.HasSuffix(key, "]") {
+			field := strings.TrimSuffix(strings.TrimPrefix(key, "filter["), "]")
+			filters[field] = values[0]
+		}
+	}
+	return filters
+}
+
+func collectionFieldMap(schemaDef schema.CollectionSchema) map[string]schema.FieldDefinition {
+	fields := make(map[string]schema.FieldDefinition, len(schemaDef.Fields))
+	for _, field := range schemaDef.Fields {
+		fields[field.Name] = field
+	}
+	return fields
+}
+
+func normalizeNumber(value any) (float64, bool) {
+	switch typed := value.(type) {
+	case float64:
+		if math.IsNaN(typed) || math.IsInf(typed, 0) {
+			return 0, false
+		}
+		return typed, true
+	case float32:
+		return float64(typed), true
+	case int:
+		return float64(typed), true
+	case int64:
+		return float64(typed), true
+	case int32:
+		return float64(typed), true
+	case json.Number:
+		next, err := typed.Float64()
+		return next, err == nil
+	case string:
+		next, err := strconv.ParseFloat(strings.TrimSpace(typed), 64)
+		return next, err == nil
+	default:
+		return 0, false
+	}
+}
+
+func slugify(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	var b strings.Builder
+	lastDash := false
+	for _, r := range value {
+		switch {
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			b.WriteRune(r)
+			lastDash = false
+		case unicode.IsSpace(r) || r == '-' || r == '_':
+			if !lastDash && b.Len() > 0 {
+				b.WriteRune('-')
+				lastDash = true
+			}
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
+func parseInt(raw string, fallback int) int {
+	value, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil {
+		return fallback
+	}
+	return value
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func max(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func copyMap(input map[string]any) map[string]any {
+	if input == nil {
+		return map[string]any{}
+	}
+	next := make(map[string]any, len(input))
+	for key, value := range input {
+		next[key] = value
+	}
+	return next
+}
+
+func randomID(prefix string) (string, error) {
+	buf := make([]byte, 12)
+	if _, err := rand.Read(buf); err != nil {
+		return "", fmt.Errorf("generate %s id: %w", prefix, err)
+	}
+	return fmt.Sprintf("%s_%s", prefix, hex.EncodeToString(buf)), nil
+}

@@ -7,6 +7,7 @@ import (
 
 	"dhi/internal/auth"
 	"dhi/internal/config"
+	"dhi/internal/content"
 	adminhandler "dhi/internal/handler/admin"
 	"dhi/internal/handler/api"
 	"dhi/internal/handler/site"
@@ -20,6 +21,8 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	authHandler := api.NewAuthHandler(authService)
 	schemaService := schema.NewService(db)
 	schemaHandler := api.NewSchemaHandler(authService, schemaService)
+	contentService := content.NewService(db)
+	contentHandler := api.NewContentHandler(authService, contentService)
 	authRateLimited := func(handler http.HandlerFunc) http.Handler {
 		return middleware.RateLimit(cfg.Auth.RateLimitRequests, cfg.Auth.RateLimitWindow)(handler)
 	}
@@ -42,6 +45,12 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.HandleFunc("GET /api/v1/spaces/{space}/collections", schemaHandler.ListCollections)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/collections", schemaHandler.CreateCollection)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/collections/{collection}", schemaHandler.GetCollection)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/content/{collection}", contentHandler.ListEntries)
+	mux.HandleFunc("POST /api/v1/spaces/{space}/content/{collection}", contentHandler.CreateEntry)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/content/{collection}/{entry}", contentHandler.GetEntry)
+	mux.HandleFunc("PUT /api/v1/spaces/{space}/content/{collection}/{entry}", contentHandler.PutEntry)
+	mux.HandleFunc("PATCH /api/v1/spaces/{space}/content/{collection}/{entry}", contentHandler.PatchEntry)
+	mux.HandleFunc("DELETE /api/v1/spaces/{space}/content/{collection}/{entry}", contentHandler.DeleteEntry)
 
 	admin, err := adminhandler.New(authService)
 	if err != nil {

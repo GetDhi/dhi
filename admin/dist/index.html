@@ -195,6 +195,35 @@
         border-color: rgba(15, 118, 110, 0.45);
         box-shadow: inset 0 0 0 1px rgba(15, 118, 110, 0.18);
       }
+      .collection-card {
+        display: grid;
+        gap: 0.5rem;
+        padding: 1rem;
+        border-radius: 1rem;
+        border: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.75);
+      }
+      .collection-card.active {
+        border-color: rgba(193, 122, 65, 0.45);
+        box-shadow: inset 0 0 0 1px rgba(193, 122, 65, 0.16);
+      }
+      .entry-row {
+        display: grid;
+        gap: 0.75rem;
+        padding: 1rem;
+        border-radius: 1rem;
+        border: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.75);
+      }
+      .entry-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+      }
+      .entry-form-grid {
+        display: grid;
+        gap: 0.9rem;
+      }
       .message-error {
         color: #b42318;
       }
@@ -309,6 +338,19 @@
             <p id="collection-message" class="muted"></p>
             <div id="collections-list" class="grid"></div>
           </article>
+
+          <article class="panel stack wide">
+            <span class="eyebrow">Phase 3</span>
+            <h2>Entries and relations</h2>
+            <p id="selected-collection-message" class="muted">Select a collection to start creating entries.</p>
+            <div id="entry-form" class="entry-form-grid"></div>
+            <div class="entry-actions">
+              <button id="save-entry-button" type="button">Save entry</button>
+              <button id="reset-entry-button" class="ghost" type="button">Reset editor</button>
+            </div>
+            <p id="entry-message" class="muted"></p>
+            <div id="entries-list" class="stack"></div>
+          </article>
         </section>
       </div>
     </main>
@@ -317,6 +359,9 @@
       let currentUser = null;
       let spaces = [];
       let selectedSpaceSlug = "";
+      let collections = [];
+      let selectedCollectionName = "";
+      let editingEntryId = "";
 
       async function loadCurrentUser() {
         const response = await fetch("/api/v1/auth/me", { credentials: "same-origin" });
@@ -370,7 +415,9 @@
               <option value="date">date</option>
               <option value="boolean">boolean</option>
               <option value="json">json</option>
+              <option value="relation">relation</option>
             </select>
+            <input data-role="field-target" type="text" placeholder="Relation target collection" value="${escapeHTML(initial.target || "")}">
           </div>
           <div class="inline">
             <label><input data-role="field-required" type="checkbox"> Required</label>
@@ -392,7 +439,8 @@
           name: row.querySelector('[data-role="field-name"]').value,
           label: row.querySelector('[data-role="field-label"]').value,
           type: row.querySelector('[data-role="field-type"]').value,
-          required: row.querySelector('[data-role="field-required"]').checked
+          required: row.querySelector('[data-role="field-required"]').checked,
+          target: row.querySelector('[data-role="field-target"]').value
         }));
       }
 
@@ -405,6 +453,7 @@
           selectedSpaceSlug = "";
           messageNode.textContent = "Select a space to start building collections.";
           renderCollections([]);
+          resetEntryWorkspace();
           return;
         }
 
@@ -481,24 +530,49 @@
 
       function renderCollections(collections) {
         const list = document.getElementById("collections-list");
+        const entryMessage = document.getElementById("selected-collection-message");
         if (!selectedSpaceSlug) {
           list.innerHTML = '<p class="muted">Collections will appear here after you select a space.</p>';
+          entryMessage.textContent = "Select a collection to start creating entries.";
           return;
         }
         if (collections.length === 0) {
           list.innerHTML = '<p class="muted">No collections yet for this space.</p>';
+          selectedCollectionName = "";
+          renderEntryForm(null);
+          renderEntries([]);
+          entryMessage.textContent = "Create a collection first, then entries will become available here.";
           return;
         }
 
+        if (!selectedCollectionName || !collections.some((collection) => collection.name === selectedCollectionName)) {
+          selectedCollectionName = collections[0].name;
+        }
+
         list.innerHTML = collections.map((collection) => `
-          <article class="panel">
+          <button type="button" class="collection-card ${collection.name === selectedCollectionName ? "active" : ""}" data-collection-name="${escapeHTML(collection.name)}">
             <h2>${escapeHTML(collection.label)}</h2>
             <p class="muted"><code>${escapeHTML(collection.name)}</code></p>
             <div class="pill-list">
-              ${collection.schema.fields.map((field) => `<span class="pill">${escapeHTML(field.name)} · ${escapeHTML(field.type)}${field.required ? " · required" : ""}</span>`).join("")}
+              ${collection.schema.fields.map((field) => `<span class="pill">${escapeHTML(field.name)} · ${escapeHTML(field.type)}${field.required ? " · required" : ""}${field.target ? " · " + escapeHTML(field.target) : ""}</span>`).join("")}
             </div>
-          </article>
+          </button>
         `).join("");
+
+        Array.from(list.querySelectorAll("[data-collection-name]")).forEach((button) => {
+          button.addEventListener("click", async () => {
+            selectedCollectionName = button.dataset.collectionName;
+            editingEntryId = "";
+            renderCollections(collections);
+            await loadEntries();
+          });
+        });
+
+        const selected = collections.find((collection) => collection.name === selectedCollectionName);
+        entryMessage.textContent = selected
+          ? `Editing entries in "${selected.label}" (${selected.name}).`
+          : "Select a collection to start creating entries.";
+        renderEntryForm(selected || null);
       }
 
       async function loadCollections() {
@@ -515,7 +589,9 @@
           throw new Error(payload.error || "Failed to load collections");
         }
 
-        renderCollections(payload.collections || []);
+        collections = payload.collections || [];
+        renderCollections(collections);
+        await loadEntries();
       }
 
       async function createCollection() {
@@ -554,6 +630,254 @@
         document.getElementById("field-list").innerHTML = "";
         addFieldRow();
         await loadCollections();
+      }
+
+      function resetEntryWorkspace() {
+        selectedCollectionName = "";
+        editingEntryId = "";
+        renderEntryForm(null);
+        renderEntries([]);
+      }
+
+      function selectedCollection() {
+        return collections.find((collection) => collection.name === selectedCollectionName) || null;
+      }
+
+      async function relationOptions(targetCollection) {
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/content/${targetCollection}?limit=100`, {
+          credentials: "same-origin"
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          return [];
+        }
+        return (payload.entries || []).map((entry) => ({
+          id: entry.id,
+          label: entry.data.title || entry.slug || entry.id
+        }));
+      }
+
+      async function renderEntryForm(collection, entry = null) {
+        const form = document.getElementById("entry-form");
+        form.innerHTML = "";
+        if (!collection) {
+          form.innerHTML = '<p class="muted">Select a collection to generate the entry editor.</p>';
+          return;
+        }
+
+        for (const field of collection.schema.fields) {
+          const wrapper = document.createElement("label");
+          wrapper.className = "stack";
+          wrapper.innerHTML = `<span>${escapeHTML(field.label || field.name)}${field.required ? " *" : ""}</span>`;
+
+          let input;
+          const entryData = entry?.data || {};
+          const currentValue = entryData[field.name];
+          switch (field.type) {
+            case "text":
+              input = document.createElement("input");
+              input.type = "text";
+              input.value = currentValue || "";
+              break;
+            case "number":
+              input = document.createElement("input");
+              input.type = "number";
+              input.value = currentValue ?? "";
+              break;
+            case "date":
+              input = document.createElement("input");
+              input.type = "date";
+              input.value = currentValue || "";
+              break;
+            case "boolean":
+              input = document.createElement("input");
+              input.type = "checkbox";
+              input.checked = Boolean(currentValue);
+              break;
+            case "json":
+              input = document.createElement("textarea");
+              input.rows = 5;
+              input.value = currentValue ? JSON.stringify(currentValue, null, 2) : "";
+              break;
+            case "relation":
+              input = document.createElement("select");
+              const options = await relationOptions(field.target);
+              input.innerHTML = `<option value="">Select ${escapeHTML(field.target)}</option>` + options.map((option) => `
+                <option value="${escapeHTML(option.id)}">${escapeHTML(option.label)}</option>
+              `).join("");
+              input.value = currentValue || "";
+              break;
+          }
+          input.dataset.fieldName = field.name;
+          input.dataset.fieldType = field.type;
+          wrapper.appendChild(input);
+          form.appendChild(wrapper);
+        }
+
+        const statusLabel = document.createElement("label");
+        statusLabel.className = "stack";
+        statusLabel.innerHTML = `<span>Status</span>
+          <select id="entry-status">
+            <option value="draft">draft</option>
+            <option value="published">published</option>
+          </select>`;
+        form.appendChild(statusLabel);
+        document.getElementById("entry-status").value = entry?.status || "draft";
+      }
+
+      function formPayload() {
+        const data = {};
+        Array.from(document.querySelectorAll("#entry-form [data-field-name]")).forEach((input) => {
+          const fieldName = input.dataset.fieldName;
+          const fieldType = input.dataset.fieldType;
+          let value;
+          switch (fieldType) {
+            case "boolean":
+              value = input.checked;
+              break;
+            case "number":
+              value = input.value === "" ? null : Number(input.value);
+              break;
+            case "json":
+              value = input.value.trim() === "" ? {} : JSON.parse(input.value);
+              break;
+            default:
+              value = input.value;
+          }
+          if (value !== null && value !== "") {
+            data[fieldName] = value;
+          }
+        });
+        return {
+          data,
+          status: document.getElementById("entry-status")?.value || "draft",
+          locale: "en"
+        };
+      }
+
+      function renderEntries(entries) {
+        const list = document.getElementById("entries-list");
+        if (!selectedCollectionName) {
+          list.innerHTML = '<p class="muted">Entries will appear here after you select a collection.</p>';
+          return;
+        }
+        if (entries.length === 0) {
+          list.innerHTML = '<p class="muted">No entries yet for this collection.</p>';
+          return;
+        }
+
+        list.innerHTML = entries.map((entry) => `
+          <article class="entry-row">
+            <strong>${escapeHTML(entry.data.title || entry.slug || entry.id)}</strong>
+            <span class="muted">Status: ${escapeHTML(entry.status)}${entry.slug ? " · slug: " + escapeHTML(entry.slug) : ""}</span>
+            <div class="pill-list">
+              ${Object.entries(entry.data).map(([key, value]) => `<span class="pill">${escapeHTML(key)} · ${escapeHTML(typeof value === "object" ? JSON.stringify(value) : String(value))}</span>`).join("")}
+            </div>
+            <div class="entry-actions">
+              <button type="button" data-entry-edit="${escapeHTML(entry.id)}">Edit</button>
+              <button type="button" class="ghost" data-entry-delete="${escapeHTML(entry.id)}">Delete</button>
+            </div>
+          </article>
+        `).join("");
+
+        Array.from(list.querySelectorAll("[data-entry-edit]")).forEach((button) => {
+          button.addEventListener("click", async () => {
+            await editEntry(button.dataset.entryEdit);
+          });
+        });
+        Array.from(list.querySelectorAll("[data-entry-delete]")).forEach((button) => {
+          button.addEventListener("click", async () => {
+            await deleteEntry(button.dataset.entryDelete);
+          });
+        });
+      }
+
+      async function loadEntries() {
+        if (!selectedSpaceSlug || !selectedCollectionName) {
+          renderEntries([]);
+          return;
+        }
+
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/content/${selectedCollectionName}?limit=50`, {
+          credentials: "same-origin"
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Failed to load entries");
+        }
+        renderEntries(payload.entries || []);
+      }
+
+      async function editEntry(entryID) {
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/content/${selectedCollectionName}/${entryID}`, {
+          credentials: "same-origin"
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Could not load entry");
+        }
+        editingEntryId = entryID;
+        await renderEntryForm(selectedCollection(), payload.entry);
+        document.getElementById("entry-message").textContent = `Editing ${payload.entry.id}`;
+      }
+
+      async function saveEntry() {
+        const messageNode = document.getElementById("entry-message");
+        messageNode.textContent = "";
+
+        if (!selectedSpaceSlug || !selectedCollectionName) {
+          messageNode.textContent = "Select a space and collection first.";
+          messageNode.className = "message-error";
+          return;
+        }
+
+        let payload;
+        try {
+          payload = formPayload();
+        } catch (error) {
+          messageNode.textContent = error.message;
+          messageNode.className = "message-error";
+          return;
+        }
+
+        const url = editingEntryId
+          ? `/api/v1/spaces/${selectedSpaceSlug}/content/${selectedCollectionName}/${editingEntryId}`
+          : `/api/v1/spaces/${selectedSpaceSlug}/content/${selectedCollectionName}`;
+        const method = editingEntryId ? "PUT" : "POST";
+        const response = await fetch(url, {
+          method,
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          messageNode.textContent = body.error || "Could not save entry";
+          messageNode.className = "message-error";
+          return;
+        }
+
+        messageNode.textContent = editingEntryId ? "Entry updated." : "Entry created.";
+        messageNode.className = "message-success";
+        editingEntryId = "";
+        await renderEntryForm(selectedCollection());
+        await loadEntries();
+      }
+
+      async function deleteEntry(entryID) {
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/content/${selectedCollectionName}/${entryID}`, {
+          method: "DELETE",
+          credentials: "same-origin"
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Could not delete entry");
+        }
+        if (editingEntryId === entryID) {
+          editingEntryId = "";
+          await renderEntryForm(selectedCollection());
+        }
+        await loadEntries();
       }
 
       async function logout() {
@@ -700,6 +1024,22 @@
           messageNode.textContent = error.message;
           messageNode.className = "message-error";
         }
+      });
+
+      document.getElementById("save-entry-button").addEventListener("click", async () => {
+        try {
+          await saveEntry();
+        } catch (error) {
+          const messageNode = document.getElementById("entry-message");
+          messageNode.textContent = error.message;
+          messageNode.className = "message-error";
+        }
+      });
+
+      document.getElementById("reset-entry-button").addEventListener("click", async () => {
+        editingEntryId = "";
+        await renderEntryForm(selectedCollection());
+        document.getElementById("entry-message").textContent = "Editor reset.";
       });
 
       addFieldRow();

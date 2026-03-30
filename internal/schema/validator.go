@@ -10,7 +10,7 @@ import (
 var (
 	spaceSlugPattern      = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 	identifierPattern     = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
-	supportedFieldTypes   = map[string]struct{}{"text": {}, "number": {}, "date": {}, "boolean": {}, "json": {}}
+	supportedFieldTypes   = map[string]struct{}{"text": {}, "number": {}, "date": {}, "boolean": {}, "json": {}, "relation": {}}
 	errUnsupportedField   = errors.New("unsupported field type")
 	errInvalidIdentifier  = errors.New("invalid identifier")
 	errDuplicateFieldName = errors.New("duplicate field name")
@@ -101,12 +101,22 @@ func ValidateFieldDefinition(input FieldDefinition) (FieldDefinition, error) {
 	if _, ok := supportedFieldTypes[fieldType]; !ok {
 		return FieldDefinition{}, fmt.Errorf("%w: %s", errUnsupportedField, fieldType)
 	}
+	target := normalizeIdentifier(input.Target)
+	if fieldType == "relation" {
+		if target == "" {
+			return FieldDefinition{}, errors.New("relation fields require a target collection")
+		}
+		if !identifierPattern.MatchString(target) {
+			return FieldDefinition{}, fmt.Errorf("%w: relation targets must contain only lowercase letters, numbers, and underscores", errInvalidIdentifier)
+		}
+	}
 
 	return FieldDefinition{
 		Name:     name,
 		Label:    label,
 		Type:     fieldType,
 		Required: input.Required,
+		Target:   target,
 	}, nil
 }
 

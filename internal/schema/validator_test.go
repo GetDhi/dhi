@@ -33,6 +33,13 @@ func TestValidateCollectionSchemaNormalizesFieldLabels(t *testing.T) {
 	}
 }
 
+func TestValidateRelationFieldRequiresTarget(t *testing.T) {
+	_, err := ValidateFieldDefinition(FieldDefinition{Name: "author", Type: "relation"})
+	if err == nil {
+		t.Fatal("expected relation validation error")
+	}
+}
+
 func TestValidateSpaceInputGeneratesSlugFromName(t *testing.T) {
 	space, err := ValidateSpaceInput(CreateSpaceInput{Name: "My Blog Space"})
 	if err != nil {
