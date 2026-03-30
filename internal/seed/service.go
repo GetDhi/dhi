@@ -146,6 +146,9 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	if err := s.seedCommunications(ctx, spaceID, postCollectionID, now); err != nil {
 		return err
 	}
+	if err := s.seedAutomation(ctx, spaceID, now); err != nil {
+		return err
+	}
 
 	return nil
 }
@@ -451,6 +454,66 @@ SET body = EXCLUDED.body,
 		if err != nil {
 			return fmt.Errorf("upsert seed comment %s: %w", comment.key, err)
 		}
+	}
+	return nil
+}
+
+func (s *Service) seedAutomation(ctx context.Context, spaceID string, now time.Time) error {
+	webhookEventsJSON, _ := json.Marshal([]string{"entry.published", "comment.approved"})
+	webhookHeadersJSON, _ := json.Marshal(map[string]any{"X-Dhi-Demo": "true"})
+	_, err := s.db.ExecContext(ctx, `
+INSERT INTO webhooks (id, space_id, name, url, events, secret, headers, enabled, retry_count, last_triggered, last_status, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, 3, NULL, '', $8, $8)
+ON CONFLICT (id) DO UPDATE
+SET name = EXCLUDED.name,
+    url = EXCLUDED.url,
+    events = EXCLUDED.events,
+    secret = EXCLUDED.secret,
+    headers = EXCLUDED.headers,
+    enabled = EXCLUDED.enabled,
+    retry_count = EXCLUDED.retry_count,
+    updated_at = EXCLUDED.updated_at;
+`, seedID("whk", "johns-kitchen:demo-webhook"), spaceID, "Demo webhook", "https://example.com/dhi-webhook", webhookEventsJSON, "demo-secret", webhookHeadersJSON, now)
+	if err != nil {
+		return fmt.Errorf("upsert seed webhook: %w", err)
+	}
+
+	eventTriggerJSON, _ := json.Marshal(map[string]any{"event": "entry.published"})
+	eventStepsJSON, _ := json.Marshal([]map[string]any{
+		{"type": "log", "label": "Log publish event", "config": map[string]any{"message": "Published {{entry.slug}}"}},
+	})
+	_, err = s.db.ExecContext(ctx, `
+INSERT INTO flows (id, space_id, name, trigger_type, trigger_config, steps, enabled, last_run, run_count, next_run_at, created_at, updated_at)
+VALUES ($1, $2, $3, 'event', $4, $5, TRUE, NULL, 0, NULL, $6, $6)
+ON CONFLICT (id) DO UPDATE
+SET name = EXCLUDED.name,
+    trigger_config = EXCLUDED.trigger_config,
+    steps = EXCLUDED.steps,
+    enabled = EXCLUDED.enabled,
+    updated_at = EXCLUDED.updated_at;
+`, seedID("flw", "johns-kitchen:publish-flow"), spaceID, "On publish log", eventTriggerJSON, eventStepsJSON, now)
+	if err != nil {
+		return fmt.Errorf("upsert seed event flow: %w", err)
+	}
+
+	scheduleTriggerJSON, _ := json.Marshal(map[string]any{"cron": "*/30 * * * *"})
+	scheduleStepsJSON, _ := json.Marshal([]map[string]any{
+		{"type": "log", "label": "Scheduled heartbeat", "config": map[string]any{"message": "Heartbeat"}},
+	})
+	nextRun := now.Add(30 * time.Minute).Truncate(time.Minute)
+	_, err = s.db.ExecContext(ctx, `
+INSERT INTO flows (id, space_id, name, trigger_type, trigger_config, steps, enabled, last_run, run_count, next_run_at, created_at, updated_at)
+VALUES ($1, $2, $3, 'schedule', $4, $5, TRUE, NULL, 0, $6, $7, $7)
+ON CONFLICT (id) DO UPDATE
+SET name = EXCLUDED.name,
+    trigger_config = EXCLUDED.trigger_config,
+    steps = EXCLUDED.steps,
+    enabled = EXCLUDED.enabled,
+    next_run_at = EXCLUDED.next_run_at,
+    updated_at = EXCLUDED.updated_at;
+`, seedID("flw", "johns-kitchen:schedule-flow"), spaceID, "Half-hour heartbeat", scheduleTriggerJSON, scheduleStepsJSON, nextRun, now)
+	if err != nil {
+		return fmt.Errorf("upsert seed schedule flow: %w", err)
 	}
 	return nil
 }

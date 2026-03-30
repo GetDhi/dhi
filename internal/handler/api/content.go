@@ -1,11 +1,14 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	"dhi/internal/auth"
+	"dhi/internal/automation"
 	"dhi/internal/content"
 	"dhi/internal/permissions"
 	"dhi/internal/respond"
@@ -14,13 +17,15 @@ import (
 type ContentHandler struct {
 	auth        *auth.Service
 	content     *content.Service
+	automation  *automation.Service
 	permissions *permissions.Service
 }
 
-func NewContentHandler(authService *auth.Service, contentService *content.Service, permissionsService *permissions.Service) *ContentHandler {
+func NewContentHandler(authService *auth.Service, contentService *content.Service, automationService *automation.Service, permissionsService *permissions.Service) *ContentHandler {
 	return &ContentHandler{
 		auth:        authService,
 		content:     contentService,
+		automation:  automationService,
 		permissions: permissionsService,
 	}
 }
@@ -95,6 +100,10 @@ func (h *ContentHandler) CreateEntry(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusCreated, map[string]any{
 		"entry": entry,
 	})
+	h.emitEntryEvent(access.SpaceID, "entry.created", entry)
+	if entry.Status == "published" {
+		h.emitEntryEvent(access.SpaceID, "entry.published", entry)
+	}
 }
 
 func (h *ContentHandler) GetEntry(w http.ResponseWriter, r *http.Request) {
@@ -168,6 +177,7 @@ func (h *ContentHandler) PutEntry(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"entry": entry,
 	})
+	h.emitEntryMutation(access.SpaceID, existing, entry)
 }
 
 func (h *ContentHandler) PatchEntry(w http.ResponseWriter, r *http.Request) {
@@ -245,6 +255,7 @@ func (h *ContentHandler) DeleteEntry(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusOK, map[string]string{
 		"status": "ok",
 	})
+	h.emitEntryEvent(access.SpaceID, "entry.deleted", existing)
 }
 
 func (h *ContentHandler) ListEntryVersions(w http.ResponseWriter, r *http.Request) {
@@ -366,6 +377,7 @@ func (h *ContentHandler) RestoreEntryVersion(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	respond.JSON(w, http.StatusOK, map[string]any{"entry": entry})
+	h.emitEntryMutation(access.SpaceID, existing, entry)
 }
 
 func (h *ContentHandler) ScheduleEntry(w http.ResponseWriter, r *http.Request) {
@@ -381,6 +393,11 @@ func (h *ContentHandler) ScheduleEntry(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
+	existing, err := h.content.GetEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), "")
+	if err != nil {
+		respond.Error(w, statusForContentError(err), "failed to load entry")
+		return
+	}
 
 	var input content.ScheduleEntryInput
 	if err := decodeJSON(r, &input); err != nil {
@@ -394,6 +411,7 @@ func (h *ContentHandler) ScheduleEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond.JSON(w, http.StatusOK, map[string]any{"entry": entry})
+	h.emitEntryMutation(access.SpaceID, existing, entry)
 }
 
 func canMutateEntry(access permissions.SpaceAccess, entry content.Entry, nextStatus string) bool {
@@ -416,6 +434,37 @@ func canDeleteEntry(access permissions.SpaceAccess, entry content.Entry) bool {
 		return true
 	}
 	return permissions.CanDeleteOwnEntries(access.Role) && entry.CreatedBy == access.UserID
+}
+
+func (h *ContentHandler) emitEntryMutation(spaceID string, previous, current content.Entry) {
+	h.emitEntryEvent(spaceID, "entry.updated", current)
+	if previous.Status != "published" && current.Status == "published" {
+		h.emitEntryEvent(spaceID, "entry.published", current)
+	}
+	if previous.Status == "published" && current.Status != "published" {
+		h.emitEntryEvent(spaceID, "entry.unpublished", current)
+	}
+}
+
+func (h *ContentHandler) emitEntryEvent(spaceID, name string, entry content.Entry) {
+	if h.automation == nil {
+		return
+	}
+	h.automation.EmitEvent(context.Background(), automation.Event{
+		Name:      name,
+		Timestamp: time.Now().UTC(),
+		SpaceID:   spaceID,
+		Data: map[string]any{
+			"entry": map[string]any{
+				"id":      entry.ID,
+				"slug":    entry.Slug,
+				"status":  entry.Status,
+				"locale":  entry.Locale,
+				"data":    entry.Data,
+				"version": entry.CurrentVersion,
+			},
+		},
+	})
 }
 
 func statusForContentError(err error) int {

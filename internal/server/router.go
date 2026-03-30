@@ -8,6 +8,7 @@ import (
 
 	"dhi/internal/assets"
 	"dhi/internal/auth"
+	"dhi/internal/automation"
 	"dhi/internal/communications"
 	"dhi/internal/config"
 	"dhi/internal/content"
@@ -32,9 +33,11 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	schemaService := schema.NewService(db)
 	schemaHandler := api.NewSchemaHandler(authService, schemaService, permissionsService)
 	contentService := content.NewService(db, assetService)
-	contentHandler := api.NewContentHandler(authService, contentService, permissionsService)
+	automationService := automation.NewService(db, mailService)
+	contentHandler := api.NewContentHandler(authService, contentService, automationService, permissionsService)
 	communicationsService := communications.NewService(db, contentService, mailService)
-	communicationsHandler := api.NewCommunicationsHandler(authService, communicationsService, permissionsService)
+	communicationsHandler := api.NewCommunicationsHandler(authService, automationService, communicationsService, permissionsService)
+	automationHandler := api.NewAutomationHandler(authService, automationService, permissionsService)
 	permissionsHandler := api.NewPermissionsHandler(authService, permissionsService)
 	themeService, err := theme.NewService()
 	if err != nil {
@@ -101,6 +104,14 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.HandleFunc("POST /api/v1/public/spaces/{space}/comments/{collection}/{entry}", communicationsHandler.PublicCreateComment)
 	mux.HandleFunc("POST /api/v1/public/spaces/{space}/newsletter/subscribe", communicationsHandler.PublicSubscribe)
 	mux.HandleFunc("GET /api/v1/public/spaces/{space}/newsletter/unsubscribe", communicationsHandler.PublicUnsubscribe)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/webhooks", automationHandler.ListWebhooks)
+	mux.HandleFunc("POST /api/v1/spaces/{space}/webhooks", automationHandler.CreateWebhook)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/webhooks/{webhook}/logs", automationHandler.ListWebhookLogs)
+	mux.HandleFunc("POST /api/v1/spaces/{space}/webhooks/{webhook}/test", automationHandler.TestWebhook)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/flows", automationHandler.ListFlows)
+	mux.HandleFunc("POST /api/v1/spaces/{space}/flows", automationHandler.CreateFlow)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/flows/{flow}/runs", automationHandler.ListFlowRuns)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/audit-logs", automationHandler.ListAuditLogs)
 
 	admin, err := adminhandler.New(authService)
 	if err != nil {

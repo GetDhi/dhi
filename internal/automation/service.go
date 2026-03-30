@@ -1,0 +1,850 @@
+package automation
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"dhi/internal/mail"
+)
+
+var ErrNotFound = errors.New("not found")
+var ErrInvalid = errors.New("invalid automation input")
+
+type Service struct {
+	db     *sql.DB
+	mail   *mail.Service
+	client *http.Client
+}
+
+type Event struct {
+	Name      string         `json:"event"`
+	Timestamp time.Time      `json:"timestamp"`
+	SpaceID   string         `json:"space_id"`
+	Data      map[string]any `json:"data"`
+}
+
+type Webhook struct {
+	ID            string         `json:"id"`
+	SpaceID       string         `json:"space_id"`
+	Name          string         `json:"name"`
+	URL           string         `json:"url"`
+	Events        []string       `json:"events"`
+	Secret        string         `json:"secret,omitempty"`
+	Headers       map[string]any `json:"headers"`
+	Enabled       bool           `json:"enabled"`
+	RetryCount    int            `json:"retry_count"`
+	LastTriggered *time.Time     `json:"last_triggered,omitempty"`
+	LastStatus    string         `json:"last_status"`
+	CreatedAt     time.Time      `json:"created_at"`
+	UpdatedAt     time.Time      `json:"updated_at"`
+}
+
+type WebhookLog struct {
+	ID           string    `json:"id"`
+	WebhookID    string    `json:"webhook_id"`
+	Event        string    `json:"event"`
+	Status       string    `json:"status"`
+	ResponseCode int       `json:"response_code"`
+	ResponseBody string    `json:"response_body"`
+	DurationMS   int       `json:"duration_ms"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+type Flow struct {
+	ID            string         `json:"id"`
+	SpaceID       string         `json:"space_id"`
+	Name          string         `json:"name"`
+	TriggerType   string         `json:"trigger_type"`
+	TriggerConfig map[string]any `json:"trigger_config"`
+	Steps         []FlowStep     `json:"steps"`
+	Enabled       bool           `json:"enabled"`
+	LastRun       *time.Time     `json:"last_run,omitempty"`
+	RunCount      int            `json:"run_count"`
+	NextRunAt     *time.Time     `json:"next_run_at,omitempty"`
+	CreatedAt     time.Time      `json:"created_at"`
+	UpdatedAt     time.Time      `json:"updated_at"`
+}
+
+type FlowStep struct {
+	Type       string         `json:"type"`
+	Label      string         `json:"label"`
+	Config     map[string]any `json:"config"`
+	Conditions []Condition    `json:"conditions,omitempty"`
+}
+
+type Condition struct {
+	Field string `json:"field"`
+	Op    string `json:"op"`
+	Value string `json:"value"`
+}
+
+type FlowRun struct {
+	ID          string           `json:"id"`
+	FlowID      string           `json:"flow_id"`
+	SpaceID     string           `json:"space_id"`
+	Status      string           `json:"status"`
+	TriggerData map[string]any   `json:"trigger_data"`
+	StepsLog    []map[string]any `json:"steps_log"`
+	Error       string           `json:"error"`
+	StartedAt   time.Time        `json:"started_at"`
+	CompletedAt *time.Time       `json:"completed_at,omitempty"`
+}
+
+type AuditLog struct {
+	ID           string         `json:"id"`
+	SpaceID      string         `json:"space_id"`
+	ActorID      string         `json:"actor_id"`
+	Action       string         `json:"action"`
+	ResourceType string         `json:"resource_type"`
+	ResourceID   string         `json:"resource_id"`
+	Details      map[string]any `json:"details"`
+	CreatedAt    time.Time      `json:"created_at"`
+}
+
+type CreateWebhookInput struct {
+	Name       string         `json:"name"`
+	URL        string         `json:"url"`
+	Events     []string       `json:"events"`
+	Secret     string         `json:"secret"`
+	Headers    map[string]any `json:"headers"`
+	Enabled    bool           `json:"enabled"`
+	RetryCount int            `json:"retry_count"`
+}
+
+type CreateFlowInput struct {
+	Name          string         `json:"name"`
+	TriggerType   string         `json:"trigger_type"`
+	TriggerConfig map[string]any `json:"trigger_config"`
+	Steps         []FlowStep     `json:"steps"`
+	Enabled       bool           `json:"enabled"`
+}
+
+func NewService(db *sql.DB, mailService *mail.Service) *Service {
+	return &Service{
+		db:     db,
+		mail:   mailService,
+		client: &http.Client{Timeout: 10 * time.Second},
+	}
+}
+
+func (s *Service) ListWebhooks(ctx context.Context, spaceSlug string) ([]Webhook, error) {
+	spaceID, err := s.lookupSpaceID(ctx, spaceSlug)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, space_id, name, url, events, secret, headers, enabled, retry_count, last_triggered, last_status, created_at, updated_at
+FROM webhooks
+WHERE space_id = $1
+ORDER BY created_at DESC;
+`, spaceID)
+	if err != nil {
+		return nil, fmt.Errorf("list webhooks: %w", err)
+	}
+	defer rows.Close()
+
+	webhooks := []Webhook{}
+	for rows.Next() {
+		webhook, err := scanWebhook(rows)
+		if err != nil {
+			return nil, err
+		}
+		webhooks = append(webhooks, webhook)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate webhooks: %w", err)
+	}
+	return webhooks, nil
+}
+
+func (s *Service) CreateWebhook(ctx context.Context, spaceSlug string, input CreateWebhookInput) (Webhook, error) {
+	spaceID, err := s.lookupSpaceID(ctx, spaceSlug)
+	if err != nil {
+		return Webhook{}, err
+	}
+	if err := validateWebhookInput(input); err != nil {
+		return Webhook{}, err
+	}
+	eventsJSON, _ := json.Marshal(input.Events)
+	headersJSON, _ := json.Marshal(input.Headers)
+	now := time.Now().UTC()
+	id, _ := randomID("whk")
+	webhook := Webhook{
+		ID:         id,
+		SpaceID:    spaceID,
+		Name:       strings.TrimSpace(input.Name),
+		URL:        strings.TrimSpace(input.URL),
+		Events:     input.Events,
+		Secret:     strings.TrimSpace(input.Secret),
+		Headers:    input.Headers,
+		Enabled:    input.Enabled,
+		RetryCount: max(1, input.RetryCount),
+		LastStatus: "",
+		CreatedAt:  now,
+		UpdatedAt:  now,
+	}
+	_, err = s.db.ExecContext(ctx, `
+INSERT INTO webhooks (id, space_id, name, url, events, secret, headers, enabled, retry_count, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10);
+`, webhook.ID, webhook.SpaceID, webhook.Name, webhook.URL, eventsJSON, webhook.Secret, headersJSON, webhook.Enabled, webhook.RetryCount, now)
+	if err != nil {
+		return Webhook{}, fmt.Errorf("insert webhook: %w", err)
+	}
+	return webhook, nil
+}
+
+func (s *Service) ListWebhookLogs(ctx context.Context, spaceSlug, webhookID string) ([]WebhookLog, error) {
+	spaceID, err := s.lookupSpaceID(ctx, spaceSlug)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, webhook_id, event, status, response_code, response_body, duration_ms, created_at
+FROM webhook_logs
+WHERE space_id = $1 AND webhook_id = $2
+ORDER BY created_at DESC
+LIMIT 50;
+`, spaceID, webhookID)
+	if err != nil {
+		return nil, fmt.Errorf("list webhook logs: %w", err)
+	}
+	defer rows.Close()
+	logs := []WebhookLog{}
+	for rows.Next() {
+		var log WebhookLog
+		if err := rows.Scan(&log.ID, &log.WebhookID, &log.Event, &log.Status, &log.ResponseCode, &log.ResponseBody, &log.DurationMS, &log.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan webhook log: %w", err)
+		}
+		logs = append(logs, log)
+	}
+	return logs, rows.Err()
+}
+
+func (s *Service) TestWebhook(ctx context.Context, spaceSlug, webhookID string) error {
+	spaceID, err := s.lookupSpaceID(ctx, spaceSlug)
+	if err != nil {
+		return err
+	}
+	webhook, err := s.getWebhook(ctx, spaceID, webhookID)
+	if err != nil {
+		return err
+	}
+	event := Event{
+		Name:      "webhook.test",
+		Timestamp: time.Now().UTC(),
+		SpaceID:   spaceID,
+		Data:      map[string]any{"message": "test delivery"},
+	}
+	go s.deliverWebhook(context.Background(), webhook, event)
+	return nil
+}
+
+func (s *Service) ListFlows(ctx context.Context, spaceSlug string) ([]Flow, error) {
+	spaceID, err := s.lookupSpaceID(ctx, spaceSlug)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, space_id, name, trigger_type, trigger_config, steps, enabled, last_run, run_count, next_run_at, created_at, updated_at
+FROM flows
+WHERE space_id = $1
+ORDER BY created_at DESC;
+`, spaceID)
+	if err != nil {
+		return nil, fmt.Errorf("list flows: %w", err)
+	}
+	defer rows.Close()
+	flows := []Flow{}
+	for rows.Next() {
+		flow, err := scanFlow(rows)
+		if err != nil {
+			return nil, err
+		}
+		flows = append(flows, flow)
+	}
+	return flows, rows.Err()
+}
+
+func (s *Service) CreateFlow(ctx context.Context, spaceSlug string, input CreateFlowInput) (Flow, error) {
+	spaceID, err := s.lookupSpaceID(ctx, spaceSlug)
+	if err != nil {
+		return Flow{}, err
+	}
+	if err := validateFlowInput(input); err != nil {
+		return Flow{}, err
+	}
+	triggerJSON, _ := json.Marshal(input.TriggerConfig)
+	stepsJSON, _ := json.Marshal(input.Steps)
+	now := time.Now().UTC()
+	id, _ := randomID("flw")
+	flow := Flow{
+		ID:            id,
+		SpaceID:       spaceID,
+		Name:          strings.TrimSpace(input.Name),
+		TriggerType:   input.TriggerType,
+		TriggerConfig: input.TriggerConfig,
+		Steps:         input.Steps,
+		Enabled:       input.Enabled,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
+	if flow.TriggerType == "schedule" {
+		next, err := nextScheduledTime(now, flow.TriggerConfig)
+		if err != nil {
+			return Flow{}, err
+		}
+		flow.NextRunAt = &next
+	}
+	_, err = s.db.ExecContext(ctx, `
+INSERT INTO flows (id, space_id, name, trigger_type, trigger_config, steps, enabled, last_run, run_count, next_run_at, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, 0, $8, $9, $9);
+`, flow.ID, flow.SpaceID, flow.Name, flow.TriggerType, triggerJSON, stepsJSON, flow.Enabled, flow.NextRunAt, now)
+	if err != nil {
+		return Flow{}, fmt.Errorf("insert flow: %w", err)
+	}
+	return flow, nil
+}
+
+func (s *Service) ListFlowRuns(ctx context.Context, spaceSlug, flowID string) ([]FlowRun, error) {
+	spaceID, err := s.lookupSpaceID(ctx, spaceSlug)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, flow_id, space_id, status, trigger_data, steps_log, error, started_at, completed_at
+FROM flow_runs
+WHERE space_id = $1 AND flow_id = $2
+ORDER BY started_at DESC
+LIMIT 50;
+`, spaceID, flowID)
+	if err != nil {
+		return nil, fmt.Errorf("list flow runs: %w", err)
+	}
+	defer rows.Close()
+	runs := []FlowRun{}
+	for rows.Next() {
+		run, err := scanFlowRun(rows)
+		if err != nil {
+			return nil, err
+		}
+		runs = append(runs, run)
+	}
+	return runs, rows.Err()
+}
+
+func (s *Service) ListAuditLogs(ctx context.Context, spaceSlug string) ([]AuditLog, error) {
+	spaceID, err := s.lookupSpaceID(ctx, spaceSlug)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, space_id, actor_id, action, resource_type, resource_id, details, created_at
+FROM audit_logs
+WHERE space_id = $1
+ORDER BY created_at DESC
+LIMIT 100;
+`, spaceID)
+	if err != nil {
+		return nil, fmt.Errorf("list audit logs: %w", err)
+	}
+	defer rows.Close()
+	logs := []AuditLog{}
+	for rows.Next() {
+		log, err := scanAuditLog(rows)
+		if err != nil {
+			return nil, err
+		}
+		logs = append(logs, log)
+	}
+	return logs, rows.Err()
+}
+
+func (s *Service) LogAudit(ctx context.Context, spaceID, actorID, action, resourceType, resourceID string, details map[string]any) error {
+	detailsJSON, _ := json.Marshal(details)
+	id, _ := randomID("aud")
+	_, err := s.db.ExecContext(ctx, `
+INSERT INTO audit_logs (id, space_id, actor_id, action, resource_type, resource_id, details, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, NOW());
+`, id, spaceID, actorID, action, resourceType, resourceID, detailsJSON)
+	if err != nil {
+		return fmt.Errorf("insert audit log: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) EmitEvent(ctx context.Context, event Event) {
+	if event.Timestamp.IsZero() {
+		event.Timestamp = time.Now().UTC()
+	}
+	go s.dispatchEvent(context.Background(), event)
+}
+
+func (s *Service) RunDueScheduledFlows(ctx context.Context) (int, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, space_id, name, trigger_type, trigger_config, steps, enabled, last_run, run_count, next_run_at, created_at, updated_at
+FROM flows
+WHERE enabled = TRUE AND trigger_type = 'schedule' AND next_run_at IS NOT NULL AND next_run_at <= NOW()
+ORDER BY next_run_at ASC;
+`)
+	if err != nil {
+		return 0, fmt.Errorf("list due scheduled flows: %w", err)
+	}
+	defer rows.Close()
+	count := 0
+	for rows.Next() {
+		flow, err := scanFlow(rows)
+		if err != nil {
+			return count, err
+		}
+		s.runFlow(context.Background(), flow, map[string]any{"trigger": "schedule"})
+		next, err := nextScheduledTime(time.Now().UTC(), flow.TriggerConfig)
+		if err != nil {
+			return count, err
+		}
+		_, err = s.db.ExecContext(ctx, `
+UPDATE flows
+SET next_run_at = $2, updated_at = NOW()
+WHERE id = $1;
+`, flow.ID, next)
+		if err != nil {
+			return count, fmt.Errorf("update next scheduled flow run: %w", err)
+		}
+		count++
+	}
+	return count, rows.Err()
+}
+
+func (s *Service) dispatchEvent(ctx context.Context, event Event) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, space_id, name, url, events, secret, headers, enabled, retry_count, last_triggered, last_status, created_at, updated_at
+FROM webhooks
+WHERE space_id = $1 AND enabled = TRUE;
+`, event.SpaceID)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			webhook, err := scanWebhook(rows)
+			if err != nil {
+				continue
+			}
+			if contains(webhook.Events, event.Name) {
+				go s.deliverWebhook(context.Background(), webhook, event)
+			}
+		}
+	}
+
+	flowRows, err := s.db.QueryContext(ctx, `
+SELECT id, space_id, name, trigger_type, trigger_config, steps, enabled, last_run, run_count, next_run_at, created_at, updated_at
+FROM flows
+WHERE space_id = $1 AND enabled = TRUE AND trigger_type = 'event';
+`, event.SpaceID)
+	if err == nil {
+		defer flowRows.Close()
+		for flowRows.Next() {
+			flow, err := scanFlow(flowRows)
+			if err != nil {
+				continue
+			}
+			if strings.TrimSpace(fmt.Sprint(flow.TriggerConfig["event"])) == event.Name {
+				go s.runFlow(context.Background(), flow, event.Data)
+			}
+		}
+	}
+}
+
+func (s *Service) deliverWebhook(ctx context.Context, webhook Webhook, event Event) {
+	payload, _ := json.Marshal(event)
+	status := "failed"
+	responseCode := 0
+	responseBody := ""
+	start := time.Now()
+	for attempt := 0; attempt < max(1, webhook.RetryCount); attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, webhook.URL, bytes.NewReader(payload))
+		if err != nil {
+			responseBody = err.Error()
+			break
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Dhi-Event", event.Name)
+		if webhook.Secret != "" {
+			mac := hmac.New(sha256.New, []byte(webhook.Secret))
+			mac.Write(payload)
+			req.Header.Set("X-Signature", hex.EncodeToString(mac.Sum(nil)))
+		}
+		for key, value := range webhook.Headers {
+			req.Header.Set(key, fmt.Sprint(value))
+		}
+		resp, err := s.client.Do(req)
+		if err != nil {
+			responseBody = err.Error()
+			time.Sleep(time.Duration(attempt+1) * 200 * time.Millisecond)
+			continue
+		}
+		responseCode = resp.StatusCode
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		resp.Body.Close()
+		responseBody = string(body)
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			status = "success"
+			break
+		}
+		time.Sleep(time.Duration(attempt+1) * 200 * time.Millisecond)
+	}
+	now := time.Now().UTC()
+	logID, _ := randomID("whl")
+	_, _ = s.db.ExecContext(ctx, `
+INSERT INTO webhook_logs (id, space_id, webhook_id, event, status, response_code, response_body, duration_ms, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
+`, logID, webhook.SpaceID, webhook.ID, event.Name, status, responseCode, truncate(responseBody, 2000), int(time.Since(start).Milliseconds()), now)
+	_, _ = s.db.ExecContext(ctx, `
+UPDATE webhooks
+SET last_triggered = $2, last_status = $3, updated_at = $2
+WHERE id = $1;
+`, webhook.ID, now, status)
+}
+
+func (s *Service) runFlow(ctx context.Context, flow Flow, triggerData map[string]any) {
+	runID, _ := randomID("frn")
+	stepsLog := []map[string]any{}
+	startedAt := time.Now().UTC()
+	status := "success"
+	errorText := ""
+
+	for _, step := range flow.Steps {
+		if !matchesConditions(triggerData, step.Conditions) {
+			stepsLog = append(stepsLog, map[string]any{"type": step.Type, "status": "skipped"})
+			continue
+		}
+
+		stepStatus := "success"
+		stepError := ""
+		switch step.Type {
+		case "log":
+			stepStatus = "success"
+		case "send_email":
+			if s.mail == nil {
+				stepStatus = "failed"
+				stepError = "mail service is not configured"
+			} else {
+				err := s.mail.Send(ctx, mail.Message{
+					ToEmail:  strings.TrimSpace(fmt.Sprint(step.Config["to"])),
+					Subject:  strings.TrimSpace(fmt.Sprint(step.Config["subject"])),
+					TextBody: interpolate(fmt.Sprint(step.Config["text"]), triggerData),
+					HTMLBody: interpolate(fmt.Sprint(step.Config["html"]), triggerData),
+				})
+				if err != nil {
+					stepStatus = "failed"
+					stepError = err.Error()
+				}
+			}
+		case "http_request":
+			err := s.runFlowHTTPRequest(ctx, step, triggerData)
+			if err != nil {
+				stepStatus = "failed"
+				stepError = err.Error()
+			}
+		default:
+			stepStatus = "failed"
+			stepError = "unsupported flow step"
+		}
+
+		stepsLog = append(stepsLog, map[string]any{
+			"type":   step.Type,
+			"label":  step.Label,
+			"status": stepStatus,
+			"error":  stepError,
+		})
+		if stepStatus == "failed" {
+			status = "failed"
+			errorText = stepError
+			break
+		}
+	}
+
+	completedAt := time.Now().UTC()
+	triggerJSON, _ := json.Marshal(triggerData)
+	stepsJSON, _ := json.Marshal(stepsLog)
+	_, _ = s.db.ExecContext(ctx, `
+INSERT INTO flow_runs (id, flow_id, space_id, status, trigger_data, steps_log, error, started_at, completed_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
+`, runID, flow.ID, flow.SpaceID, status, triggerJSON, stepsJSON, errorText, startedAt, completedAt)
+	_, _ = s.db.ExecContext(ctx, `
+UPDATE flows
+SET last_run = $2, run_count = run_count + 1, updated_at = $2
+WHERE id = $1;
+`, flow.ID, completedAt)
+}
+
+func (s *Service) runFlowHTTPRequest(ctx context.Context, step FlowStep, data map[string]any) error {
+	method := strings.TrimSpace(strings.ToUpper(fmt.Sprint(step.Config["method"])))
+	if method == "" {
+		method = http.MethodPost
+	}
+	target := interpolate(fmt.Sprint(step.Config["url"]), data)
+	if target == "" {
+		return fmt.Errorf("url is required")
+	}
+	body := interpolate(fmt.Sprint(step.Config["body"]), data)
+	req, err := http.NewRequestWithContext(ctx, method, target, strings.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("received %d from target", resp.StatusCode)
+	}
+	return nil
+}
+
+func validateWebhookInput(input CreateWebhookInput) error {
+	if strings.TrimSpace(input.Name) == "" {
+		return fmt.Errorf("%w: webhook name is required", ErrInvalid)
+	}
+	if _, err := url.ParseRequestURI(strings.TrimSpace(input.URL)); err != nil {
+		return fmt.Errorf("%w: valid webhook url is required", ErrInvalid)
+	}
+	if len(input.Events) == 0 {
+		return fmt.Errorf("%w: at least one event is required", ErrInvalid)
+	}
+	return nil
+}
+
+func validateFlowInput(input CreateFlowInput) error {
+	if strings.TrimSpace(input.Name) == "" {
+		return fmt.Errorf("%w: flow name is required", ErrInvalid)
+	}
+	if input.TriggerType != "event" && input.TriggerType != "schedule" {
+		return fmt.Errorf("%w: unsupported trigger type", ErrInvalid)
+	}
+	if len(input.Steps) == 0 {
+		return fmt.Errorf("%w: at least one flow step is required", ErrInvalid)
+	}
+	if input.TriggerType == "event" && strings.TrimSpace(fmt.Sprint(input.TriggerConfig["event"])) == "" {
+		return fmt.Errorf("%w: event trigger requires an event name", ErrInvalid)
+	}
+	if input.TriggerType == "schedule" {
+		if _, err := nextScheduledTime(time.Now().UTC(), input.TriggerConfig); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func nextScheduledTime(now time.Time, trigger map[string]any) (time.Time, error) {
+	expr := strings.TrimSpace(fmt.Sprint(trigger["cron"]))
+	if expr == "" {
+		return time.Time{}, fmt.Errorf("%w: schedule trigger requires cron", ErrInvalid)
+	}
+	parts := strings.Fields(expr)
+	if len(parts) != 5 {
+		return time.Time{}, fmt.Errorf("%w: cron must have 5 fields", ErrInvalid)
+	}
+	for i := 1; i <= 1440; i++ {
+		candidate := now.Add(time.Duration(i) * time.Minute).UTC().Truncate(time.Minute)
+		if cronMatches(parts[0], candidate.Minute()) && cronMatches(parts[1], candidate.Hour()) && cronMatches(parts[2], candidate.Day()) && cronMatches(parts[3], int(candidate.Month())) && cronMatches(parts[4], int(candidate.Weekday())) {
+			return candidate, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("%w: could not resolve next run time", ErrInvalid)
+}
+
+func cronMatches(field string, value int) bool {
+	field = strings.TrimSpace(field)
+	switch {
+	case field == "*":
+		return true
+	case strings.HasPrefix(field, "*/"):
+		step, err := strconv.Atoi(strings.TrimPrefix(field, "*/"))
+		return err == nil && step > 0 && value%step == 0
+	default:
+		expected, err := strconv.Atoi(field)
+		return err == nil && expected == value
+	}
+}
+
+func matchesConditions(data map[string]any, conditions []Condition) bool {
+	for _, condition := range conditions {
+		actual := fmt.Sprint(resolveField(data, condition.Field))
+		switch condition.Op {
+		case "!=", "ne":
+			if actual == condition.Value {
+				return false
+			}
+		default:
+			if actual != condition.Value {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func resolveField(data map[string]any, path string) any {
+	current := any(data)
+	for _, segment := range strings.Split(strings.TrimSpace(path), ".") {
+		obj, ok := current.(map[string]any)
+		if !ok {
+			return nil
+		}
+		current = obj[segment]
+	}
+	return current
+}
+
+func interpolate(template string, data map[string]any) string {
+	result := template
+	for key, value := range flattenMap("", data) {
+		result = strings.ReplaceAll(result, "{{"+key+"}}", fmt.Sprint(value))
+	}
+	return result
+}
+
+func flattenMap(prefix string, data map[string]any) map[string]any {
+	out := map[string]any{}
+	for key, value := range data {
+		name := key
+		if prefix != "" {
+			name = prefix + "." + key
+		}
+		if nested, ok := value.(map[string]any); ok {
+			for nestedKey, nestedValue := range flattenMap(name, nested) {
+				out[nestedKey] = nestedValue
+			}
+			continue
+		}
+		out[name] = value
+	}
+	return out
+}
+
+func scanWebhook(row interface{ Scan(dest ...any) error }) (Webhook, error) {
+	var webhook Webhook
+	var eventsJSON []byte
+	var headersJSON []byte
+	if err := row.Scan(&webhook.ID, &webhook.SpaceID, &webhook.Name, &webhook.URL, &eventsJSON, &webhook.Secret, &headersJSON, &webhook.Enabled, &webhook.RetryCount, &webhook.LastTriggered, &webhook.LastStatus, &webhook.CreatedAt, &webhook.UpdatedAt); err != nil {
+		return Webhook{}, err
+	}
+	json.Unmarshal(eventsJSON, &webhook.Events)
+	json.Unmarshal(headersJSON, &webhook.Headers)
+	if webhook.Headers == nil {
+		webhook.Headers = map[string]any{}
+	}
+	return webhook, nil
+}
+
+func scanFlow(row interface{ Scan(dest ...any) error }) (Flow, error) {
+	var flow Flow
+	var triggerJSON []byte
+	var stepsJSON []byte
+	if err := row.Scan(&flow.ID, &flow.SpaceID, &flow.Name, &flow.TriggerType, &triggerJSON, &stepsJSON, &flow.Enabled, &flow.LastRun, &flow.RunCount, &flow.NextRunAt, &flow.CreatedAt, &flow.UpdatedAt); err != nil {
+		return Flow{}, err
+	}
+	json.Unmarshal(triggerJSON, &flow.TriggerConfig)
+	json.Unmarshal(stepsJSON, &flow.Steps)
+	if flow.TriggerConfig == nil {
+		flow.TriggerConfig = map[string]any{}
+	}
+	return flow, nil
+}
+
+func scanFlowRun(row interface{ Scan(dest ...any) error }) (FlowRun, error) {
+	var run FlowRun
+	var triggerJSON []byte
+	var stepsJSON []byte
+	if err := row.Scan(&run.ID, &run.FlowID, &run.SpaceID, &run.Status, &triggerJSON, &stepsJSON, &run.Error, &run.StartedAt, &run.CompletedAt); err != nil {
+		return FlowRun{}, err
+	}
+	json.Unmarshal(triggerJSON, &run.TriggerData)
+	json.Unmarshal(stepsJSON, &run.StepsLog)
+	return run, nil
+}
+
+func scanAuditLog(row interface{ Scan(dest ...any) error }) (AuditLog, error) {
+	var log AuditLog
+	var detailsJSON []byte
+	if err := row.Scan(&log.ID, &log.SpaceID, &log.ActorID, &log.Action, &log.ResourceType, &log.ResourceID, &detailsJSON, &log.CreatedAt); err != nil {
+		return AuditLog{}, err
+	}
+	json.Unmarshal(detailsJSON, &log.Details)
+	if log.Details == nil {
+		log.Details = map[string]any{}
+	}
+	return log, nil
+}
+
+func (s *Service) lookupSpaceID(ctx context.Context, slug string) (string, error) {
+	var spaceID string
+	if err := s.db.QueryRowContext(ctx, `SELECT id FROM spaces WHERE slug = $1;`, slug).Scan(&spaceID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", ErrNotFound
+		}
+		return "", fmt.Errorf("lookup automation space: %w", err)
+	}
+	return spaceID, nil
+}
+
+func (s *Service) getWebhook(ctx context.Context, spaceID, webhookID string) (Webhook, error) {
+	row := s.db.QueryRowContext(ctx, `
+SELECT id, space_id, name, url, events, secret, headers, enabled, retry_count, last_triggered, last_status, created_at, updated_at
+FROM webhooks
+WHERE id = $1 AND space_id = $2;
+`, webhookID, spaceID)
+	webhook, err := scanWebhook(row)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Webhook{}, ErrNotFound
+		}
+		return Webhook{}, err
+	}
+	return webhook, nil
+}
+
+func contains(values []string, needle string) bool {
+	for _, value := range values {
+		if strings.TrimSpace(value) == needle {
+			return true
+		}
+	}
+	return false
+}
+
+func randomID(prefix string) (string, error) {
+	buf := make([]byte, 12)
+	if _, err := rand.Read(buf); err != nil {
+		return "", fmt.Errorf("generate %s id: %w", prefix, err)
+	}
+	return fmt.Sprintf("%s_%s", prefix, hex.EncodeToString(buf)), nil
+}
+
+func truncate(value string, max int) string {
+	if len(value) <= max {
+		return value
+	}
+	return value[:max]
+}
+
+func max(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}

@@ -1,10 +1,13 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"dhi/internal/auth"
+	"dhi/internal/automation"
 	"dhi/internal/communications"
 	"dhi/internal/permissions"
 	"dhi/internal/respond"
@@ -12,13 +15,15 @@ import (
 
 type CommunicationsHandler struct {
 	auth           *auth.Service
+	automation     *automation.Service
 	communications *communications.Service
 	permissions    *permissions.Service
 }
 
-func NewCommunicationsHandler(authService *auth.Service, communicationsService *communications.Service, permissionsService *permissions.Service) *CommunicationsHandler {
+func NewCommunicationsHandler(authService *auth.Service, automationService *automation.Service, communicationsService *communications.Service, permissionsService *permissions.Service) *CommunicationsHandler {
 	return &CommunicationsHandler{
 		auth:           authService,
+		automation:     automationService,
 		communications: communicationsService,
 		permissions:    permissionsService,
 	}
@@ -45,6 +50,7 @@ func (h *CommunicationsHandler) PublicCreateComment(w http.ResponseWriter, r *ht
 		return
 	}
 	respond.JSON(w, http.StatusCreated, map[string]any{"comment": comment})
+	h.emitEvent(comment.SpaceID, "comment.created", map[string]any{"comment": comment})
 }
 
 func (h *CommunicationsHandler) PublicSubscribe(w http.ResponseWriter, r *http.Request) {
@@ -59,6 +65,7 @@ func (h *CommunicationsHandler) PublicSubscribe(w http.ResponseWriter, r *http.R
 		return
 	}
 	respond.JSON(w, http.StatusCreated, map[string]any{"subscriber": subscriber})
+	h.emitEvent(subscriber.SpaceID, "subscriber.added", map[string]any{"subscriber": subscriber})
 }
 
 func (h *CommunicationsHandler) PublicUnsubscribe(w http.ResponseWriter, r *http.Request) {
@@ -116,6 +123,9 @@ func (h *CommunicationsHandler) ModerateComment(w http.ResponseWriter, r *http.R
 		return
 	}
 	respond.JSON(w, http.StatusOK, map[string]any{"comment": comment})
+	if comment.Status == "approved" {
+		h.emitEvent(comment.SpaceID, "comment.approved", map[string]any{"comment": comment})
+	}
 }
 
 func (h *CommunicationsHandler) ListSubscribers(w http.ResponseWriter, r *http.Request) {
@@ -195,4 +205,16 @@ func statusForCommunicationsError(err error) int {
 	default:
 		return http.StatusBadRequest
 	}
+}
+
+func (h *CommunicationsHandler) emitEvent(spaceID, name string, data map[string]any) {
+	if h.automation == nil || spaceID == "" {
+		return
+	}
+	h.automation.EmitEvent(context.Background(), automation.Event{
+		Name:      name,
+		Timestamp: time.Now().UTC(),
+		SpaceID:   spaceID,
+		Data:      data,
+	})
 }

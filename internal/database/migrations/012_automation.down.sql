@@ -1,0 +1,5 @@
+DROP TABLE IF EXISTS audit_logs;
+DROP TABLE IF EXISTS flow_runs;
+DROP TABLE IF EXISTS flows;
+DROP TABLE IF EXISTS webhook_logs;
+DROP TABLE IF EXISTS webhooks;
