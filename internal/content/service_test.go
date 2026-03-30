@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"testing"
+	"time"
 
 	"dhi/internal/assets"
 	"dhi/internal/blocks"
@@ -105,5 +106,53 @@ func TestFilterEntryForRoleRemovesRestrictedFields(t *testing.T) {
 	}
 	if _, ok := filtered.Data["internal_notes"]; ok {
 		t.Fatal("expected restricted field to be removed")
+	}
+}
+
+func TestBuildEntryDiff(t *testing.T) {
+	leftScheduled := time.Date(2026, 3, 30, 10, 0, 0, 0, time.UTC)
+	rightScheduled := leftScheduled.Add(2 * time.Hour)
+	diff := buildEntryDiff(
+		EntryVersion{
+			Version:     1,
+			Data:        map[string]any{"title": "Before", "summary": "Old"},
+			Status:      "draft",
+			Locale:      "en",
+			ScheduledAt: &leftScheduled,
+		},
+		EntryVersion{
+			Version:     2,
+			Data:        map[string]any{"title": "After", "body": "New"},
+			Status:      "scheduled",
+			Locale:      "en",
+			ScheduledAt: &rightScheduled,
+		},
+	)
+
+	if diff.Modified["title"][0] != "Before" || diff.Modified["title"][1] != "After" {
+		t.Fatalf("unexpected title diff: %#v", diff.Modified["title"])
+	}
+	if diff.Removed["summary"] != "Old" {
+		t.Fatalf("unexpected removed diff: %#v", diff.Removed)
+	}
+	if diff.Added["body"] != "New" {
+		t.Fatalf("unexpected added diff: %#v", diff.Added)
+	}
+	if diff.Status != [2]string{"draft", "scheduled"} {
+		t.Fatalf("unexpected status diff: %#v", diff.Status)
+	}
+	if diff.ScheduledAt[0] == nil || diff.ScheduledAt[1] == nil || !diff.ScheduledAt[1].Equal(rightScheduled) {
+		t.Fatalf("unexpected scheduled diff: %#v", diff.ScheduledAt)
+	}
+}
+
+func TestIsAllowedStatus(t *testing.T) {
+	for _, status := range []string{"draft", "in_review", "scheduled", "published", "archived"} {
+		if !isAllowedStatus(status) {
+			t.Fatalf("expected %q to be allowed", status)
+		}
+	}
+	if isAllowedStatus("unknown") {
+		t.Fatal("expected unknown status to be rejected")
 	}
 }

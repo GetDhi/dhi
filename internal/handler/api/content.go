@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strconv"
 
 	"dhi/internal/auth"
 	"dhi/internal/content"
@@ -80,7 +81,7 @@ func (h *ContentHandler) CreateEntry(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if input.Status == "published" && !permissions.CanPublishEntries(access.Role) {
+	if (input.Status == "published" || input.Status == "scheduled") && !permissions.CanPublishEntries(access.Role) {
 		respond.Error(w, http.StatusForbidden, "publish access denied")
 		return
 	}
@@ -246,12 +247,166 @@ func (h *ContentHandler) DeleteEntry(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (h *ContentHandler) ListEntryVersions(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if !permissions.CanReadEntries(access.Role) || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	versions, err := h.content.ListEntryVersions(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), "failed to list entry versions")
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"versions": versions})
+}
+
+func (h *ContentHandler) GetEntryVersion(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if !permissions.CanReadEntries(access.Role) || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	versionNumber, err := strconv.Atoi(r.PathValue("version"))
+	if err != nil || versionNumber < 1 {
+		respond.Error(w, http.StatusBadRequest, "invalid version")
+		return
+	}
+
+	version, err := h.content.GetEntryVersion(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), versionNumber, access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), "failed to load entry version")
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"version": version})
+}
+
+func (h *ContentHandler) DiffEntryVersions(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if !permissions.CanReadEntries(access.Role) || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	leftVersion, err := strconv.Atoi(r.PathValue("left"))
+	if err != nil || leftVersion < 1 {
+		respond.Error(w, http.StatusBadRequest, "invalid left version")
+		return
+	}
+	rightVersion, err := strconv.Atoi(r.PathValue("right"))
+	if err != nil || rightVersion < 1 {
+		respond.Error(w, http.StatusBadRequest, "invalid right version")
+		return
+	}
+
+	diff, err := h.content.DiffEntryVersions(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), leftVersion, rightVersion, access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), "failed to diff entry versions")
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"diff": diff})
+}
+
+func (h *ContentHandler) RestoreEntryVersion(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	existing, err := h.content.GetEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), "")
+	if err != nil {
+		respond.Error(w, statusForContentError(err), "failed to load entry")
+		return
+	}
+	if !canMutateEntry(access, existing, existing.Status) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	versionNumber, err := strconv.Atoi(r.PathValue("version"))
+	if err != nil || versionNumber < 1 {
+		respond.Error(w, http.StatusBadRequest, "invalid version")
+		return
+	}
+
+	entry, err := h.content.RestoreEntryVersion(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), versionNumber, access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), err.Error())
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"entry": entry})
+}
+
+func (h *ContentHandler) ScheduleEntry(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !permissions.CanPublishEntries(access.Role) || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	var input content.ScheduleEntryInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	entry, err := h.content.ScheduleEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), input, access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), err.Error())
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"entry": entry})
+}
+
 func canMutateEntry(access permissions.SpaceAccess, entry content.Entry, nextStatus string) bool {
+	if nextStatus == "published" || nextStatus == "scheduled" {
+		if !permissions.CanPublishEntries(access.Role) {
+			return false
+		}
+	}
 	if permissions.CanUpdateAnyEntries(access.Role) {
-		return nextStatus != "published" || permissions.CanPublishEntries(access.Role)
+		return true
 	}
 	if permissions.CanUpdateOwnEntries(access.Role) && entry.CreatedBy == access.UserID {
-		return nextStatus != "published" || permissions.CanPublishEntries(access.Role)
+		return true
 	}
 	return false
 }

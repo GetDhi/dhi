@@ -80,6 +80,11 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.HandleFunc("PUT /api/v1/spaces/{space}/content/{collection}/{entry}", contentHandler.PutEntry)
 	mux.HandleFunc("PATCH /api/v1/spaces/{space}/content/{collection}/{entry}", contentHandler.PatchEntry)
 	mux.HandleFunc("DELETE /api/v1/spaces/{space}/content/{collection}/{entry}", contentHandler.DeleteEntry)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/content/{collection}/{entry}/versions", contentHandler.ListEntryVersions)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/content/{collection}/{entry}/versions/{version}", contentHandler.GetEntryVersion)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/content/{collection}/{entry}/versions/{left}/diff/{right}", contentHandler.DiffEntryVersions)
+	mux.HandleFunc("POST /api/v1/spaces/{space}/content/{collection}/{entry}/versions/{version}/restore", contentHandler.RestoreEntryVersion)
+	mux.HandleFunc("POST /api/v1/spaces/{space}/content/{collection}/{entry}/schedule", contentHandler.ScheduleEntry)
 
 	admin, err := adminhandler.New(authService)
 	if err != nil {

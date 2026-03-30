@@ -30,21 +30,50 @@ type Service struct {
 }
 
 type Entry struct {
-	ID           string            `json:"id"`
-	SpaceID      string            `json:"space_id"`
-	CollectionID string            `json:"collection_id"`
-	Collection   string            `json:"collection"`
-	Data         map[string]any    `json:"data"`
-	Status       string            `json:"status"`
-	Locale       string            `json:"locale"`
-	Slug         string            `json:"slug,omitempty"`
-	CreatedBy    string            `json:"created_by"`
-	UpdatedBy    string            `json:"updated_by"`
-	PublishedAt  *time.Time        `json:"published_at,omitempty"`
-	CreatedAt    time.Time         `json:"created_at"`
-	UpdatedAt    time.Time         `json:"updated_at"`
-	Rendered     map[string]string `json:"rendered,omitempty"`
-	PlainText    map[string]string `json:"plain_text,omitempty"`
+	ID             string            `json:"id"`
+	SpaceID        string            `json:"space_id"`
+	CollectionID   string            `json:"collection_id"`
+	Collection     string            `json:"collection"`
+	Data           map[string]any    `json:"data"`
+	Status         string            `json:"status"`
+	Locale         string            `json:"locale"`
+	Slug           string            `json:"slug,omitempty"`
+	CreatedBy      string            `json:"created_by"`
+	UpdatedBy      string            `json:"updated_by"`
+	CurrentVersion int               `json:"current_version"`
+	ScheduledAt    *time.Time        `json:"scheduled_at,omitempty"`
+	PublishedAt    *time.Time        `json:"published_at,omitempty"`
+	CreatedAt      time.Time         `json:"created_at"`
+	UpdatedAt      time.Time         `json:"updated_at"`
+	Rendered       map[string]string `json:"rendered,omitempty"`
+	PlainText      map[string]string `json:"plain_text,omitempty"`
+}
+
+type EntryVersion struct {
+	ID          string         `json:"id"`
+	EntryID     string         `json:"entry_id"`
+	Version     int            `json:"version"`
+	Data        map[string]any `json:"data"`
+	Status      string         `json:"status"`
+	Locale      string         `json:"locale"`
+	Slug        string         `json:"slug,omitempty"`
+	ScheduledAt *time.Time     `json:"scheduled_at,omitempty"`
+	PublishedAt *time.Time     `json:"published_at,omitempty"`
+	CreatedBy   string         `json:"created_by"`
+	CreatedAt   time.Time      `json:"created_at"`
+}
+
+type EntryDiff struct {
+	LeftVersion  int               `json:"left_version"`
+	RightVersion int               `json:"right_version"`
+	Added        map[string]any    `json:"added"`
+	Removed      map[string]any    `json:"removed"`
+	Modified     map[string][2]any `json:"modified"`
+	Status       [2]string         `json:"status,omitempty"`
+	Locale       [2]string         `json:"locale,omitempty"`
+	Slug         [2]string         `json:"slug,omitempty"`
+	ScheduledAt  [2]*time.Time     `json:"scheduled_at,omitempty"`
+	PublishedAt  [2]*time.Time     `json:"published_at,omitempty"`
 }
 
 type ListResult struct {
@@ -60,15 +89,21 @@ type CollectionContext struct {
 }
 
 type PutEntryInput struct {
-	Data   map[string]any `json:"data"`
-	Status string         `json:"status"`
-	Locale string         `json:"locale"`
+	Data        map[string]any `json:"data"`
+	Status      string         `json:"status"`
+	Locale      string         `json:"locale"`
+	ScheduledAt *time.Time     `json:"scheduled_at"`
 }
 
 type PatchEntryInput struct {
-	Data   map[string]any `json:"data"`
-	Status *string        `json:"status"`
-	Locale *string        `json:"locale"`
+	Data        map[string]any `json:"data"`
+	Status      *string        `json:"status"`
+	Locale      *string        `json:"locale"`
+	ScheduledAt *time.Time     `json:"scheduled_at"`
+}
+
+type ScheduleEntryInput struct {
+	ScheduledAt time.Time `json:"scheduled_at"`
 }
 
 func NewService(db *sql.DB, assetService *assets.Service) *Service {
@@ -81,7 +116,7 @@ func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collection
 		return Entry{}, err
 	}
 
-	validatedData, relations, slug, locale, status, err := s.validateEntryData(ctx, cc, input.Data, input.Locale, input.Status, role)
+	validatedData, relations, slug, locale, status, scheduledAt, err := s.validateEntryData(ctx, cc, input.Data, input.Locale, input.Status, input.ScheduledAt, role)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -92,18 +127,20 @@ func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collection
 	}
 	now := time.Now().UTC()
 	entry := Entry{
-		ID:           entryID,
-		SpaceID:      cc.Space.ID,
-		CollectionID: cc.Collection.ID,
-		Collection:   cc.Collection.Name,
-		Data:         validatedData,
-		Status:       status,
-		Locale:       locale,
-		Slug:         slug,
-		CreatedBy:    userID,
-		UpdatedBy:    userID,
-		CreatedAt:    now,
-		UpdatedAt:    now,
+		ID:             entryID,
+		SpaceID:        cc.Space.ID,
+		CollectionID:   cc.Collection.ID,
+		Collection:     cc.Collection.Name,
+		Data:           validatedData,
+		Status:         status,
+		Locale:         locale,
+		Slug:           slug,
+		CreatedBy:      userID,
+		UpdatedBy:      userID,
+		CurrentVersion: 1,
+		ScheduledAt:    scheduledAt,
+		CreatedAt:      now,
+		UpdatedAt:      now,
 	}
 
 	if status == "published" {
@@ -124,7 +161,7 @@ func (s *Service) GetEntry(ctx context.Context, userID, spaceSlug, collectionNam
 	}
 
 	row := s.db.QueryRowContext(ctx, `
-SELECT e.id, e.space_id, e.collection_id, e.data, e.status, e.locale, COALESCE(e.slug, ''), e.created_by, e.updated_by, e.published_at, e.created_at, e.updated_at
+SELECT e.id, e.space_id, e.collection_id, e.data, e.status, e.locale, COALESCE(e.slug, ''), e.created_by, e.updated_by, e.published_at, e.created_at, e.updated_at, e.current_version, e.scheduled_at
 FROM entries e
 WHERE e.id = $1 AND e.space_id = $2 AND e.collection_id = $3;
 `, entryID, cc.Space.ID, cc.Collection.ID)
@@ -150,7 +187,7 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 		return Entry{}, err
 	}
 
-	validatedData, relations, slug, locale, status, err := s.validateEntryData(ctx, cc, input.Data, input.Locale, input.Status, role)
+	validatedData, relations, slug, locale, status, scheduledAt, err := s.validateEntryData(ctx, cc, input.Data, input.Locale, input.Status, input.ScheduledAt, role)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -161,12 +198,14 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 	existing.Slug = slug
 	existing.UpdatedBy = userID
 	existing.UpdatedAt = time.Now().UTC()
+	existing.ScheduledAt = scheduledAt
 	if status == "published" && existing.PublishedAt == nil {
 		existing.PublishedAt = &existing.UpdatedAt
 	}
 	if status != "published" {
 		existing.PublishedAt = nil
 	}
+	existing.CurrentVersion++
 
 	if err := s.updateEntry(ctx, existing, relations); err != nil {
 		return Entry{}, err
@@ -196,9 +235,10 @@ func (s *Service) PatchEntry(ctx context.Context, userID, spaceSlug, collectionN
 	}
 
 	return s.UpdateEntry(ctx, userID, spaceSlug, collectionName, entryID, PutEntryInput{
-		Data:   nextData,
-		Status: nextStatus,
-		Locale: nextLocale,
+		Data:        nextData,
+		Status:      nextStatus,
+		Locale:      nextLocale,
+		ScheduledAt: input.ScheduledAt,
 	}, role)
 }
 
@@ -277,7 +317,7 @@ func (s *Service) ListEntries(ctx context.Context, userID, spaceSlug, collection
 
 	args = append(args, limit, offset)
 	listQuery := fmt.Sprintf(`
-SELECT id, space_id, collection_id, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at
+SELECT id, space_id, collection_id, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at
 FROM entries
 WHERE %s
 ORDER BY %s
@@ -319,7 +359,7 @@ type relationWrite struct {
 	TargetEntryID string
 }
 
-func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, input map[string]any, locale, status, role string) (map[string]any, []relationWrite, string, string, string, error) {
+func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, input map[string]any, locale, status string, scheduledAt *time.Time, role string) (map[string]any, []relationWrite, string, string, string, *time.Time, error) {
 	if input == nil {
 		input = map[string]any{}
 	}
@@ -330,11 +370,11 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 	for _, field := range cc.Collection.Schema.Fields {
 		value, exists := input[field.Name]
 		if exists && !fieldAllowsWrite(field, role) {
-			return nil, nil, "", "", "", fmt.Errorf("%w: field %s is not writable for role %s", ErrInvalid, field.Name, role)
+			return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s is not writable for role %s", ErrInvalid, field.Name, role)
 		}
 		if !exists {
 			if field.Required {
-				return nil, nil, "", "", "", fmt.Errorf("%w: missing required field %s", ErrInvalid, field.Name)
+				return nil, nil, "", "", "", nil, fmt.Errorf("%w: missing required field %s", ErrInvalid, field.Name)
 			}
 			continue
 		}
@@ -343,28 +383,28 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 		case "text":
 			text, ok := value.(string)
 			if !ok {
-				return nil, nil, "", "", "", fmt.Errorf("%w: field %s must be text", ErrInvalid, field.Name)
+				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s must be text", ErrInvalid, field.Name)
 			}
 			validated[field.Name] = strings.TrimSpace(text)
 		case "number":
 			number, ok := normalizeNumber(value)
 			if !ok {
-				return nil, nil, "", "", "", fmt.Errorf("%w: field %s must be a number", ErrInvalid, field.Name)
+				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s must be a number", ErrInvalid, field.Name)
 			}
 			validated[field.Name] = number
 		case "date":
 			text, ok := value.(string)
 			if !ok || strings.TrimSpace(text) == "" {
-				return nil, nil, "", "", "", fmt.Errorf("%w: field %s must be an ISO date string", ErrInvalid, field.Name)
+				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s must be an ISO date string", ErrInvalid, field.Name)
 			}
 			if _, err := time.Parse("2006-01-02", strings.TrimSpace(text)); err != nil {
-				return nil, nil, "", "", "", fmt.Errorf("%w: field %s must be in YYYY-MM-DD format", ErrInvalid, field.Name)
+				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s must be in YYYY-MM-DD format", ErrInvalid, field.Name)
 			}
 			validated[field.Name] = strings.TrimSpace(text)
 		case "boolean":
 			boolean, ok := value.(bool)
 			if !ok {
-				return nil, nil, "", "", "", fmt.Errorf("%w: field %s must be true or false", ErrInvalid, field.Name)
+				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s must be true or false", ErrInvalid, field.Name)
 			}
 			validated[field.Name] = boolean
 		case "json":
@@ -372,20 +412,20 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 		case "asset":
 			assetID, ok := value.(string)
 			if !ok || strings.TrimSpace(assetID) == "" {
-				return nil, nil, "", "", "", fmt.Errorf("%w: field %s must be an asset id", ErrInvalid, field.Name)
+				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s must be an asset id", ErrInvalid, field.Name)
 			}
 			assetID = strings.TrimSpace(assetID)
 			if s.assets == nil {
-				return nil, nil, "", "", "", fmt.Errorf("%w: asset validation is not configured", ErrInvalid)
+				return nil, nil, "", "", "", nil, fmt.Errorf("%w: asset validation is not configured", ErrInvalid)
 			}
 			if err := s.assets.ValidateAssetReference(ctx, cc.Space.ID, assetID); err != nil {
-				return nil, nil, "", "", "", fmt.Errorf("%w: %v", ErrInvalid, err)
+				return nil, nil, "", "", "", nil, fmt.Errorf("%w: %v", ErrInvalid, err)
 			}
 			validated[field.Name] = assetID
 		case "blocks":
 			rawBlocks, err := blocks.ValidateValue(value, field.AllowedBlocks)
 			if err != nil {
-				return nil, nil, "", "", "", fmt.Errorf("%w: field %s %v", ErrInvalid, field.Name, err)
+				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s %v", ErrInvalid, field.Name, err)
 			}
 			for _, block := range rawBlocks {
 				if block.Type != "image" {
@@ -393,24 +433,24 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 				}
 				assetID := strings.TrimSpace(fmt.Sprint(block.Data["asset_id"]))
 				if assetID == "" {
-					return nil, nil, "", "", "", fmt.Errorf("%w: field %s image block requires an asset id", ErrInvalid, field.Name)
+					return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s image block requires an asset id", ErrInvalid, field.Name)
 				}
 				if s.assets == nil {
-					return nil, nil, "", "", "", fmt.Errorf("%w: asset validation is not configured", ErrInvalid)
+					return nil, nil, "", "", "", nil, fmt.Errorf("%w: asset validation is not configured", ErrInvalid)
 				}
 				if err := s.assets.ValidateAssetReference(ctx, cc.Space.ID, assetID); err != nil {
-					return nil, nil, "", "", "", fmt.Errorf("%w: %v", ErrInvalid, err)
+					return nil, nil, "", "", "", nil, fmt.Errorf("%w: %v", ErrInvalid, err)
 				}
 			}
 			validated[field.Name] = rawBlocks
 		case "relation":
 			targetID, ok := value.(string)
 			if !ok || strings.TrimSpace(targetID) == "" {
-				return nil, nil, "", "", "", fmt.Errorf("%w: field %s must be an entry id", ErrInvalid, field.Name)
+				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s must be an entry id", ErrInvalid, field.Name)
 			}
 			targetID = strings.TrimSpace(targetID)
 			if err := s.validateRelationTarget(ctx, cc.Space.ID, fieldsByName[field.Name], targetID); err != nil {
-				return nil, nil, "", "", "", err
+				return nil, nil, "", "", "", nil, err
 			}
 			validated[field.Name] = targetID
 			relations = append(relations, relationWrite{
@@ -422,7 +462,7 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 
 	for key := range input {
 		if _, ok := fieldsByName[key]; !ok {
-			return nil, nil, "", "", "", fmt.Errorf("%w: unknown field %s", ErrInvalid, key)
+			return nil, nil, "", "", "", nil, fmt.Errorf("%w: unknown field %s", ErrInvalid, key)
 		}
 	}
 
@@ -435,8 +475,20 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 	if nextStatus == "" {
 		nextStatus = "draft"
 	}
-	if nextStatus != "draft" && nextStatus != "published" {
-		return nil, nil, "", "", "", fmt.Errorf("%w: status must be draft or published", ErrInvalid)
+	if !isAllowedStatus(nextStatus) {
+		return nil, nil, "", "", "", nil, fmt.Errorf("%w: unsupported status %s", ErrInvalid, nextStatus)
+	}
+
+	nextScheduledAt := normalizeScheduledAt(scheduledAt)
+	if nextStatus == "scheduled" {
+		if nextScheduledAt == nil {
+			return nil, nil, "", "", "", nil, fmt.Errorf("%w: scheduled entries require scheduled_at", ErrInvalid)
+		}
+		if !nextScheduledAt.After(time.Now().UTC()) {
+			return nil, nil, "", "", "", nil, fmt.Errorf("%w: scheduled_at must be in the future", ErrInvalid)
+		}
+	} else {
+		nextScheduledAt = nil
 	}
 
 	slug := ""
@@ -446,7 +498,7 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 		slug = slugify(rawTitle)
 	}
 
-	return validated, relations, slug, nextLocale, nextStatus, nil
+	return validated, relations, slug, nextLocale, nextStatus, nextScheduledAt, nil
 }
 
 func (s *Service) RenderEntry(ctx context.Context, userID, spaceSlug, collectionName string, entry Entry, role string) (Entry, error) {
@@ -485,7 +537,7 @@ func (s *Service) GetPublishedEntryBySlug(ctx context.Context, spaceSlug, collec
 	}
 
 	row := s.db.QueryRowContext(ctx, `
-SELECT id, space_id, collection_id, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at
+SELECT id, space_id, collection_id, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at
 FROM entries
 WHERE space_id = $1 AND collection_id = $2 AND slug = $3 AND status = 'published';
 `, cc.Space.ID, cc.Collection.ID, slug)
@@ -527,7 +579,7 @@ WHERE space_id = $1 AND collection_id = $2 AND status = 'published';
 	}
 
 	rows, err := s.db.QueryContext(ctx, `
-SELECT id, space_id, collection_id, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at
+SELECT id, space_id, collection_id, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at
 FROM entries
 WHERE space_id = $1 AND collection_id = $2 AND status = 'published'
 ORDER BY published_at DESC NULLS LAST, created_at DESC
@@ -560,6 +612,144 @@ LIMIT $3 OFFSET $4;
 		Page:    page,
 		Limit:   limit,
 	}, nil
+}
+
+func (s *Service) ListEntryVersions(ctx context.Context, userID, spaceSlug, collectionName, entryID string, role string) ([]EntryVersion, error) {
+	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID, ""); err != nil {
+		return nil, err
+	}
+
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, entry_id, version, data, status, locale, COALESCE(slug, ''), scheduled_at, published_at, created_by, created_at
+FROM entry_versions
+WHERE entry_id = $1 AND space_id = $2 AND collection_id = $3
+ORDER BY version DESC;
+`, entryID, cc.Space.ID, cc.Collection.ID)
+	if err != nil {
+		return nil, fmt.Errorf("list entry versions: %w", err)
+	}
+	defer rows.Close()
+
+	versions := []EntryVersion{}
+	for rows.Next() {
+		version, err := scanEntryVersion(rows)
+		if err != nil {
+			return nil, err
+		}
+		version.Data = filterVersionDataForRole(cc, version.Data, role)
+		versions = append(versions, version)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate entry versions: %w", err)
+	}
+	return versions, nil
+}
+
+func (s *Service) GetEntryVersion(ctx context.Context, userID, spaceSlug, collectionName, entryID string, version int, role string) (EntryVersion, error) {
+	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return EntryVersion{}, err
+	}
+	row := s.db.QueryRowContext(ctx, `
+SELECT id, entry_id, version, data, status, locale, COALESCE(slug, ''), scheduled_at, published_at, created_by, created_at
+FROM entry_versions
+WHERE entry_id = $1 AND space_id = $2 AND collection_id = $3 AND version = $4;
+`, entryID, cc.Space.ID, cc.Collection.ID, version)
+
+	entryVersion, err := scanEntryVersion(row)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return EntryVersion{}, ErrNotFound
+		}
+		return EntryVersion{}, err
+	}
+	entryVersion.Data = filterVersionDataForRole(cc, entryVersion.Data, role)
+	return entryVersion, nil
+}
+
+func (s *Service) DiffEntryVersions(ctx context.Context, userID, spaceSlug, collectionName, entryID string, leftVersion, rightVersion int, role string) (EntryDiff, error) {
+	left, err := s.GetEntryVersion(ctx, userID, spaceSlug, collectionName, entryID, leftVersion, role)
+	if err != nil {
+		return EntryDiff{}, err
+	}
+	right, err := s.GetEntryVersion(ctx, userID, spaceSlug, collectionName, entryID, rightVersion, role)
+	if err != nil {
+		return EntryDiff{}, err
+	}
+	return buildEntryDiff(left, right), nil
+}
+
+func (s *Service) RestoreEntryVersion(ctx context.Context, userID, spaceSlug, collectionName, entryID string, version int, role string) (Entry, error) {
+	target, err := s.GetEntryVersion(ctx, userID, spaceSlug, collectionName, entryID, version, "")
+	if err != nil {
+		return Entry{}, err
+	}
+	return s.UpdateEntry(ctx, userID, spaceSlug, collectionName, entryID, PutEntryInput{
+		Data:        target.Data,
+		Status:      target.Status,
+		Locale:      target.Locale,
+		ScheduledAt: target.ScheduledAt,
+	}, role)
+}
+
+func (s *Service) ScheduleEntry(ctx context.Context, userID, spaceSlug, collectionName, entryID string, input ScheduleEntryInput, role string) (Entry, error) {
+	if !input.ScheduledAt.After(time.Now().UTC()) {
+		return Entry{}, fmt.Errorf("%w: scheduled_at must be in the future", ErrInvalid)
+	}
+	existing, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID, "")
+	if err != nil {
+		return Entry{}, err
+	}
+	return s.UpdateEntry(ctx, userID, spaceSlug, collectionName, entryID, PutEntryInput{
+		Data:        existing.Data,
+		Status:      "scheduled",
+		Locale:      existing.Locale,
+		ScheduledAt: &input.ScheduledAt,
+	}, role)
+}
+
+func (s *Service) PublishDueScheduledEntries(ctx context.Context) (int, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, space_id, collection_id, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at
+FROM entries
+WHERE status = 'scheduled' AND scheduled_at IS NOT NULL AND scheduled_at <= NOW()
+ORDER BY scheduled_at ASC;
+`)
+	if err != nil {
+		return 0, fmt.Errorf("list scheduled entries: %w", err)
+	}
+	defer rows.Close()
+
+	count := 0
+	for rows.Next() {
+		entry, err := scanEntry(rows, "")
+		if err != nil {
+			return count, err
+		}
+		entry.Status = "published"
+		entry.PublishedAt = normalizeScheduledAt(entry.ScheduledAt)
+		entry.ScheduledAt = nil
+		entry.UpdatedAt = time.Now().UTC()
+		entry.UpdatedBy = entry.UpdatedBy
+		entry.CurrentVersion++
+
+		relations, err := s.relationsForEntry(ctx, entry.ID)
+		if err != nil {
+			return count, err
+		}
+		if err := s.updateEntry(ctx, entry, relations); err != nil {
+			return count, err
+		}
+		count++
+	}
+	if err := rows.Err(); err != nil {
+		return count, fmt.Errorf("iterate scheduled entries: %w", err)
+	}
+	return count, nil
 }
 
 func (s *Service) decorateRenderedFields(ctx context.Context, cc CollectionContext, entry Entry) (Entry, error) {
@@ -653,6 +843,23 @@ func (s *Service) filterEntryForRole(cc CollectionContext, entry Entry, role str
 	return entry
 }
 
+func filterVersionDataForRole(cc CollectionContext, data map[string]any, role string) map[string]any {
+	if strings.TrimSpace(role) == "" {
+		return data
+	}
+
+	filtered := map[string]any{}
+	for _, field := range cc.Collection.Schema.Fields {
+		if !fieldAllowsRead(field, role) {
+			continue
+		}
+		if value, ok := data[field.Name]; ok {
+			filtered[field.Name] = value
+		}
+	}
+	return filtered
+}
+
 func fieldAllowsRead(field schema.FieldDefinition, role string) bool {
 	if len(field.ReadRoles) == 0 {
 		return true
@@ -677,6 +884,23 @@ func fieldAllowsWrite(field schema.FieldDefinition, role string) bool {
 		}
 	}
 	return false
+}
+
+func isAllowedStatus(status string) bool {
+	switch strings.TrimSpace(strings.ToLower(status)) {
+	case "draft", "in_review", "scheduled", "published", "archived":
+		return true
+	default:
+		return false
+	}
+}
+
+func normalizeScheduledAt(value *time.Time) *time.Time {
+	if value == nil {
+		return nil
+	}
+	next := value.UTC()
+	return &next
 }
 
 func (s *Service) validateRelationTarget(ctx context.Context, spaceID string, field schema.FieldDefinition, targetID string) error {
@@ -709,14 +933,18 @@ func (s *Service) persistEntry(ctx context.Context, entry Entry, relations []rel
 	}
 
 	_, err = tx.ExecContext(ctx, `
-INSERT INTO entries (id, space_id, collection_id, data, status, locale, slug, created_by, updated_by, published_at, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, $9, $10, $11, $12);
-`, entry.ID, entry.SpaceID, entry.CollectionID, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.CreatedBy, entry.UpdatedBy, entry.PublishedAt, entry.CreatedAt, entry.UpdatedAt)
+INSERT INTO entries (id, space_id, collection_id, data, status, locale, slug, created_by, updated_by, scheduled_at, published_at, current_version, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, $9, $10, $11, $12, $13, $14);
+`, entry.ID, entry.SpaceID, entry.CollectionID, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.CreatedBy, entry.UpdatedBy, entry.ScheduledAt, entry.PublishedAt, entry.CurrentVersion, entry.CreatedAt, entry.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("insert entry: %w", err)
 	}
 
 	if err := insertRelations(ctx, tx, entry.ID, entry.SpaceID, relations); err != nil {
+		return err
+	}
+
+	if err := s.insertEntryVersionTx(ctx, tx, entry); err != nil {
 		return err
 	}
 
@@ -740,9 +968,9 @@ func (s *Service) updateEntry(ctx context.Context, entry Entry, relations []rela
 
 	_, err = tx.ExecContext(ctx, `
 UPDATE entries
-SET data = $2, status = $3, locale = $4, slug = NULLIF($5, ''), updated_by = $6, published_at = $7, updated_at = $8
+SET data = $2, status = $3, locale = $4, slug = NULLIF($5, ''), updated_by = $6, published_at = $7, updated_at = $8, current_version = $9, scheduled_at = $10
 WHERE id = $1;
-`, entry.ID, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.UpdatedBy, entry.PublishedAt, entry.UpdatedAt)
+`, entry.ID, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.UpdatedBy, entry.PublishedAt, entry.UpdatedAt, entry.CurrentVersion, entry.ScheduledAt)
 	if err != nil {
 		return fmt.Errorf("update entry: %w", err)
 	}
@@ -754,8 +982,33 @@ WHERE id = $1;
 		return err
 	}
 
+	if err := s.insertEntryVersionTx(ctx, tx, entry); err != nil {
+		return err
+	}
+
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit update entry transaction: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) insertEntryVersionTx(ctx context.Context, tx *sql.Tx, entry Entry) error {
+	versionID, err := randomID("ver")
+	if err != nil {
+		return err
+	}
+
+	dataJSON, err := json.Marshal(entry.Data)
+	if err != nil {
+		return fmt.Errorf("marshal entry version data: %w", err)
+	}
+
+	_, err = tx.ExecContext(ctx, `
+INSERT INTO entry_versions (id, entry_id, space_id, collection_id, version, data, status, locale, slug, scheduled_at, published_at, created_by, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, ''), $10, $11, $12, $13);
+`, versionID, entry.ID, entry.SpaceID, entry.CollectionID, entry.CurrentVersion, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.ScheduledAt, entry.PublishedAt, entry.UpdatedBy, entry.UpdatedAt)
+	if err != nil {
+		return fmt.Errorf("insert entry version: %w", err)
 	}
 	return nil
 }
@@ -782,6 +1035,32 @@ VALUES ($1, $2, $3, $4, $5, $6);
 		}
 	}
 	return nil
+}
+
+func (s *Service) relationsForEntry(ctx context.Context, entryID string) ([]relationWrite, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT field_name, target_entry_id
+FROM relations
+WHERE source_entry_id = $1
+ORDER BY sort_order ASC, field_name ASC;
+`, entryID)
+	if err != nil {
+		return nil, fmt.Errorf("list entry relations: %w", err)
+	}
+	defer rows.Close()
+
+	relations := []relationWrite{}
+	for rows.Next() {
+		var relation relationWrite
+		if err := rows.Scan(&relation.FieldName, &relation.TargetEntryID); err != nil {
+			return nil, fmt.Errorf("scan entry relation: %w", err)
+		}
+		relations = append(relations, relation)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate entry relations: %w", err)
+	}
+	return relations, nil
 }
 
 func (s *Service) loadCollectionContext(ctx context.Context, userID, spaceSlug, collectionName string) (CollectionContext, error) {
@@ -872,6 +1151,36 @@ type rowScanner interface {
 	Scan(dest ...any) error
 }
 
+func scanEntryVersion(row rowScanner) (EntryVersion, error) {
+	var version EntryVersion
+	var dataJSON []byte
+	var slug string
+	err := row.Scan(
+		&version.ID,
+		&version.EntryID,
+		&version.Version,
+		&dataJSON,
+		&version.Status,
+		&version.Locale,
+		&slug,
+		&version.ScheduledAt,
+		&version.PublishedAt,
+		&version.CreatedBy,
+		&version.CreatedAt,
+	)
+	if err != nil {
+		return EntryVersion{}, err
+	}
+	version.Slug = slug
+	if err := json.Unmarshal(dataJSON, &version.Data); err != nil {
+		return EntryVersion{}, fmt.Errorf("decode entry version data: %w", err)
+	}
+	if version.Data == nil {
+		version.Data = map[string]any{}
+	}
+	return version, nil
+}
+
 func scanEntry(row rowScanner, collectionName string) (Entry, error) {
 	var entry Entry
 	var dataJSON []byte
@@ -889,6 +1198,8 @@ func scanEntry(row rowScanner, collectionName string) (Entry, error) {
 		&entry.PublishedAt,
 		&entry.CreatedAt,
 		&entry.UpdatedAt,
+		&entry.CurrentVersion,
+		&entry.ScheduledAt,
 	)
 	if err != nil {
 		return Entry{}, err
@@ -905,6 +1216,72 @@ func scanEntry(row rowScanner, collectionName string) (Entry, error) {
 	return entry, nil
 }
 
+func buildEntryDiff(left, right EntryVersion) EntryDiff {
+	diff := EntryDiff{
+		LeftVersion:  left.Version,
+		RightVersion: right.Version,
+		Added:        map[string]any{},
+		Removed:      map[string]any{},
+		Modified:     map[string][2]any{},
+	}
+
+	for key, value := range right.Data {
+		if before, ok := left.Data[key]; ok {
+			if !valuesEqual(before, value) {
+				diff.Modified[key] = [2]any{before, value}
+			}
+			continue
+		}
+		diff.Added[key] = value
+	}
+	for key, value := range left.Data {
+		if _, ok := right.Data[key]; !ok {
+			diff.Removed[key] = value
+		}
+	}
+
+	if left.Status != right.Status {
+		diff.Status = [2]string{left.Status, right.Status}
+	}
+	if left.Locale != right.Locale {
+		diff.Locale = [2]string{left.Locale, right.Locale}
+	}
+	if left.Slug != right.Slug {
+		diff.Slug = [2]string{left.Slug, right.Slug}
+	}
+	if !timesEqual(left.ScheduledAt, right.ScheduledAt) {
+		diff.ScheduledAt = [2]*time.Time{left.ScheduledAt, right.ScheduledAt}
+	}
+	if !timesEqual(left.PublishedAt, right.PublishedAt) {
+		diff.PublishedAt = [2]*time.Time{left.PublishedAt, right.PublishedAt}
+	}
+
+	return diff
+}
+
+func valuesEqual(left, right any) bool {
+	leftJSON, err := json.Marshal(left)
+	if err != nil {
+		return false
+	}
+	rightJSON, err := json.Marshal(right)
+	if err != nil {
+		return false
+	}
+	return string(leftJSON) == string(rightJSON)
+}
+
+func timesEqual(left, right *time.Time) bool {
+	switch {
+	case left == nil && right == nil:
+		return true
+	case left == nil || right == nil:
+		return false
+	default:
+		return left.Equal(*right)
+	}
+}
+
 func buildSortClause(raw string, fields map[string]schema.FieldDefinition) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -918,7 +1295,7 @@ func buildSortClause(raw string, fields map[string]schema.FieldDefinition) strin
 	}
 
 	switch raw {
-	case "created_at", "updated_at", "published_at", "status", "slug":
+	case "created_at", "updated_at", "published_at", "scheduled_at", "current_version", "status", "slug":
 		return fmt.Sprintf("%s %s", raw, direction)
 	}
 

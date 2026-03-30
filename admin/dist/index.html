@@ -571,6 +571,46 @@
           .replaceAll("'", "&#39;");
       }
 
+      function formatDateTimeLocal(value) {
+        if (!value) {
+          return "";
+        }
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) {
+          return "";
+        }
+        const year = date.getFullYear();
+        const month = String(date.getMonth() + 1).padStart(2, "0");
+        const day = String(date.getDate()).padStart(2, "0");
+        const hours = String(date.getHours()).padStart(2, "0");
+        const minutes = String(date.getMinutes()).padStart(2, "0");
+        return `${year}-${month}-${day}T${hours}:${minutes}`;
+      }
+
+      function parseDateTimeLocal(value) {
+        if (!value) {
+          return null;
+        }
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) {
+          return null;
+        }
+        return date.toISOString();
+      }
+
+      function ensureEntryVersionPanel() {
+        let panel = document.getElementById("entry-version-panel");
+        if (panel) {
+          return panel;
+        }
+        panel = document.createElement("section");
+        panel.id = "entry-version-panel";
+        panel.className = "stack";
+        const form = document.getElementById("entry-form");
+        form.parentNode.appendChild(panel);
+        return panel;
+      }
+
       function ensureFieldRow() {
         if (document.querySelectorAll(".field-row").length === 0) {
           addFieldRow();
@@ -1657,9 +1697,12 @@
 
       async function renderEntryForm(collection, entry = null) {
         const form = document.getElementById("entry-form");
+        const versionPanel = ensureEntryVersionPanel();
         form.innerHTML = "";
+        versionPanel.innerHTML = "";
         if (!collection) {
           form.innerHTML = '<p class="muted">Select a collection to generate the entry editor.</p>';
+          versionPanel.innerHTML = '<p class="muted">Version history appears when you edit an existing entry.</p>';
           return;
         }
 
@@ -1727,10 +1770,33 @@
         statusLabel.innerHTML = `<span>Status</span>
           <select id="entry-status">
             <option value="draft">draft</option>
+            <option value="in_review">in_review</option>
+            <option value="scheduled">scheduled</option>
             <option value="published">published</option>
+            <option value="archived">archived</option>
           </select>`;
         form.appendChild(statusLabel);
         document.getElementById("entry-status").value = entry?.status || "draft";
+
+        const scheduleLabel = document.createElement("label");
+        scheduleLabel.className = "stack";
+        scheduleLabel.innerHTML = `<span>Schedule publish at</span>
+          <input id="entry-scheduled-at" type="datetime-local">`;
+        form.appendChild(scheduleLabel);
+        document.getElementById("entry-scheduled-at").value = formatDateTimeLocal(entry?.scheduled_at);
+
+        const versionSummary = document.createElement("p");
+        versionSummary.className = "muted";
+        versionSummary.textContent = entry
+          ? `Current version: ${entry.current_version || 0}`
+          : "A version snapshot will be created when you save this entry.";
+        form.appendChild(versionSummary);
+
+        if (entry?.id) {
+          await loadEntryVersions(entry.id);
+        } else {
+          versionPanel.innerHTML = '<p class="muted">Version history appears after the first save.</p>';
+        }
       }
 
       function formPayload() {
@@ -1762,8 +1828,74 @@
         return {
           data,
           status: document.getElementById("entry-status")?.value || "draft",
-          locale: "en"
+          locale: "en",
+          scheduled_at: parseDateTimeLocal(document.getElementById("entry-scheduled-at")?.value || "")
         };
+      }
+
+      async function restoreEntryVersion(version) {
+        if (!editingEntryId) {
+          return;
+        }
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/content/${selectedCollectionName}/${editingEntryId}/versions/${version}/restore`, {
+          method: "POST",
+          credentials: "same-origin"
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Could not restore version");
+        }
+        await editEntry(editingEntryId);
+        await loadEntries();
+      }
+
+      async function loadEntryVersions(entryID) {
+        const panel = ensureEntryVersionPanel();
+        panel.innerHTML = '<p class="muted">Loading version history…</p>';
+
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/content/${selectedCollectionName}/${entryID}/versions`, {
+          credentials: "same-origin"
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          panel.innerHTML = `<p class="message-error">${escapeHTML(payload.error || "Could not load version history")}</p>`;
+          return;
+        }
+
+        const versions = payload.versions || [];
+        if (versions.length === 0) {
+          panel.innerHTML = '<p class="muted">No versions recorded yet.</p>';
+          return;
+        }
+
+        panel.innerHTML = `
+          <h3>Version history</h3>
+          <div class="stack">
+            ${versions.map((version) => `
+              <article class="entry-row">
+                <strong>v${version.version}</strong>
+                <span class="muted">${escapeHTML(version.status)} · ${escapeHTML(new Date(version.created_at).toLocaleString())}</span>
+                <span class="muted">${escapeHTML(version.slug || "no slug")}</span>
+                <div class="entry-actions">
+                  <button type="button" class="ghost" data-entry-version-restore="${version.version}">Restore</button>
+                </div>
+              </article>
+            `).join("")}
+          </div>
+        `;
+
+        Array.from(panel.querySelectorAll("[data-entry-version-restore]")).forEach((button) => {
+          button.addEventListener("click", async () => {
+            try {
+              await restoreEntryVersion(button.dataset.entryVersionRestore);
+              document.getElementById("entry-message").textContent = `Restored version ${button.dataset.entryVersionRestore}.`;
+              document.getElementById("entry-message").className = "message-success";
+            } catch (error) {
+              document.getElementById("entry-message").textContent = error.message;
+              document.getElementById("entry-message").className = "message-error";
+            }
+          });
+        });
       }
 
       function renderEntries(entries) {
@@ -1780,7 +1912,7 @@
         list.innerHTML = entries.map((entry) => `
           <article class="entry-row">
             <strong>${escapeHTML(entry.data.title || entry.slug || entry.id)}</strong>
-            <span class="muted">Status: ${escapeHTML(entry.status)}${entry.slug ? " · slug: " + escapeHTML(entry.slug) : ""}</span>
+            <span class="muted">Status: ${escapeHTML(entry.status)}${entry.slug ? " · slug: " + escapeHTML(entry.slug) : ""}${entry.current_version ? " · v" + escapeHTML(entry.current_version) : ""}${entry.scheduled_at ? " · scheduled " + escapeHTML(new Date(entry.scheduled_at).toLocaleString()) : ""}</span>
             <div class="pill-list">
               ${Object.entries(entry.data).map(([key, value]) => `<span class="pill">${escapeHTML(key)} · ${escapeHTML(typeof value === "object" ? JSON.stringify(value) : String(value))}</span>`).join("")}
             </div>
