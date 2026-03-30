@@ -1,16 +1,21 @@
 package schema
 
-import "time"
+import (
+	"time"
+
+	"dhi/internal/permissions"
+)
 
 type Space struct {
-	ID          string       `json:"id"`
-	Name        string       `json:"name"`
-	Slug        string       `json:"slug"`
-	Description string       `json:"description"`
-	Role        string       `json:"role"`
-	Site        SiteSettings `json:"site"`
-	CreatedAt   time.Time    `json:"created_at"`
-	UpdatedAt   time.Time    `json:"updated_at"`
+	ID           string                   `json:"id"`
+	Name         string                   `json:"name"`
+	Slug         string                   `json:"slug"`
+	Description  string                   `json:"description"`
+	Role         string                   `json:"role"`
+	Site         SiteSettings             `json:"site"`
+	Capabilities permissions.Capabilities `json:"capabilities"`
+	CreatedAt    time.Time                `json:"created_at"`
+	UpdatedAt    time.Time                `json:"updated_at"`
 }
 
 type SiteSettings struct {

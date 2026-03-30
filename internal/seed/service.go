@@ -3,6 +3,7 @@ package seed
 import (
 	"context"
 	"crypto/sha1"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"dhi/internal/auth"
+	"dhi/internal/permissions"
 	"dhi/internal/schema"
 )
 
@@ -30,6 +32,9 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 
 	spaceID, err := s.upsertJohnsKitchenSpace(ctx, userID, now)
 	if err != nil {
+		return err
+	}
+	if err := s.seedCollaborators(ctx, spaceID, now); err != nil {
 		return err
 	}
 
@@ -68,6 +73,9 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	}
 
 	if err := s.upsertSiteSettings(ctx, spaceID, now); err != nil {
+		return err
+	}
+	if err := s.upsertDemoAPIKey(ctx, userID, spaceID, now); err != nil {
 		return err
 	}
 
@@ -132,7 +140,38 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	return nil
 }
 
+func (s *Service) seedCollaborators(ctx context.Context, spaceID string, now time.Time) error {
+	type collaborator struct {
+		email string
+		name  string
+		role  string
+	}
+	collaborators := []collaborator{
+		{email: "alice.editor@example.com", name: "Alice Editor", role: permissions.RoleEditor},
+		{email: "marco.author@example.com", name: "Marco Author", role: permissions.RoleAuthor},
+		{email: "violet.viewer@example.com", name: "Violet Viewer", role: permissions.RoleViewer},
+	}
+	for _, collaborator := range collaborators {
+		userID, err := s.upsertUser(ctx, collaborator.email, collaborator.name, false, now)
+		if err != nil {
+			return err
+		}
+		if _, err := s.db.ExecContext(ctx, `
+INSERT INTO space_members (user_id, space_id, role, joined_at)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (user_id, space_id) DO UPDATE SET role = EXCLUDED.role;
+`, userID, spaceID, collaborator.role, now); err != nil {
+			return fmt.Errorf("upsert collaborator membership %s: %w", collaborator.email, err)
+		}
+	}
+	return nil
+}
+
 func (s *Service) upsertOwnerUser(ctx context.Context, now time.Time) (string, error) {
+	return s.upsertUser(ctx, "john@example.com", "John Cook", true, now)
+}
+
+func (s *Service) upsertUser(ctx context.Context, email, name string, isOwner bool, now time.Time) (string, error) {
 	passwordHash, passwordAlgo, err := auth.NewPasswordHasher().Hash("devpassword123")
 	if err != nil {
 		return "", fmt.Errorf("hash seed password: %w", err)
@@ -141,18 +180,18 @@ func (s *Service) upsertOwnerUser(ctx context.Context, now time.Time) (string, e
 	var userID string
 	err = s.db.QueryRowContext(ctx, `
 INSERT INTO users (id, email, password_hash, password_algo, name, is_owner, email_verified, created_at, updated_at, last_login_at)
-VALUES ($1, $2, $3, $4, $5, TRUE, TRUE, $6, $6, $6)
+VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7, $7, $7)
 ON CONFLICT (email) DO UPDATE
 SET password_hash = EXCLUDED.password_hash,
     password_algo = EXCLUDED.password_algo,
     name = EXCLUDED.name,
-    is_owner = TRUE,
+    is_owner = EXCLUDED.is_owner,
     email_verified = TRUE,
     updated_at = EXCLUDED.updated_at
 RETURNING id;
-`, seedID("usr", "demo-owner"), "john@example.com", passwordHash, passwordAlgo, "John Cook", now).Scan(&userID)
+`, seedID("usr", email), email, passwordHash, passwordAlgo, name, isOwner, now).Scan(&userID)
 	if err != nil {
-		return "", fmt.Errorf("upsert seed owner: %w", err)
+		return "", fmt.Errorf("upsert seed user %s: %w", email, err)
 	}
 	return userID, nil
 }
@@ -258,6 +297,28 @@ WHERE id = $1;
 	return nil
 }
 
+func (s *Service) upsertDemoAPIKey(ctx context.Context, userID, spaceID string, now time.Time) error {
+	collectionsJSON, err := json.Marshal([]string{"posts", "pages", "links"})
+	if err != nil {
+		return fmt.Errorf("marshal seed api key collections: %w", err)
+	}
+	_, err = s.db.ExecContext(ctx, `
+INSERT INTO api_keys (id, space_id, name, token_hash, role, read_only, allowed_collections, created_by, last_used_at, expires_at, revoked_at, created_at)
+VALUES ($1, $2, $3, $4, $5, TRUE, $6, $7, NULL, NULL, NULL, $8)
+ON CONFLICT (token_hash) DO UPDATE
+SET name = EXCLUDED.name,
+    role = EXCLUDED.role,
+    read_only = EXCLUDED.read_only,
+    allowed_collections = EXCLUDED.allowed_collections,
+    created_by = EXCLUDED.created_by,
+    revoked_at = NULL;
+`, seedID("key", "johns-kitchen:demo-api-key"), spaceID, "Seed read-only key", hashSeedToken("sk_dhi_johns_kitchen_demo_readonly"), permissions.RoleViewer, collectionsJSON, userID, now)
+	if err != nil {
+		return fmt.Errorf("upsert seed api key: %w", err)
+	}
+	return nil
+}
+
 func (s *Service) upsertEntry(ctx context.Context, userID, spaceID, collectionID string, now time.Time, slug string, data map[string]any) error {
 	dataJSON, err := json.Marshal(data)
 	if err != nil {
@@ -284,4 +345,9 @@ SET data = EXCLUDED.data,
 func seedID(prefix, key string) string {
 	sum := sha1.Sum([]byte(key))
 	return prefix + "_" + hex.EncodeToString(sum[:12])
+}
+
+func hashSeedToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }

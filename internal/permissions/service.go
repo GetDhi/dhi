@@ -1,0 +1,408 @@
+package permissions
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+var ErrNotFound = errors.New("not found")
+var ErrForbidden = errors.New("forbidden")
+var ErrUnauthorized = errors.New("unauthorized")
+
+type Service struct {
+	db *sql.DB
+}
+
+type SpaceAccess struct {
+	SpaceID            string
+	SpaceSlug          string
+	Role               string
+	UserID             string
+	APIKeyID           string
+	APIKeyName         string
+	ReadOnly           bool
+	AllowedCollections []string
+	Capabilities       Capabilities
+}
+
+type Member struct {
+	UserID    string    `json:"user_id"`
+	Email     string    `json:"email"`
+	Name      string    `json:"name"`
+	Role      string    `json:"role"`
+	JoinedAt  time.Time `json:"joined_at"`
+	IsCurrent bool      `json:"is_current"`
+}
+
+type AddMemberInput struct {
+	Email string `json:"email"`
+	Role  string `json:"role"`
+}
+
+type UpdateMemberRoleInput struct {
+	Role string `json:"role"`
+}
+
+type APIKey struct {
+	ID                 string     `json:"id"`
+	SpaceID            string     `json:"space_id"`
+	Name               string     `json:"name"`
+	Role               string     `json:"role"`
+	ReadOnly           bool       `json:"read_only"`
+	AllowedCollections []string   `json:"allowed_collections"`
+	CreatedBy          string     `json:"created_by"`
+	LastUsedAt         *time.Time `json:"last_used_at,omitempty"`
+	ExpiresAt          *time.Time `json:"expires_at,omitempty"`
+	CreatedAt          time.Time  `json:"created_at"`
+	Token              string     `json:"token,omitempty"`
+}
+
+type CreateAPIKeyInput struct {
+	Name               string     `json:"name"`
+	Role               string     `json:"role"`
+	ReadOnly           bool       `json:"read_only"`
+	AllowedCollections []string   `json:"allowed_collections"`
+	ExpiresAt          *time.Time `json:"expires_at"`
+}
+
+func NewService(db *sql.DB) *Service {
+	return &Service{db: db}
+}
+
+func (s *Service) ResolveUserAccess(ctx context.Context, userID, spaceSlug string) (SpaceAccess, error) {
+	var access SpaceAccess
+	err := s.db.QueryRowContext(ctx, `
+SELECT sp.id, sp.slug, sm.role
+FROM spaces sp
+JOIN space_members sm ON sm.space_id = sp.id
+WHERE sp.slug = $1 AND sm.user_id = $2;
+`, spaceSlug, userID).Scan(&access.SpaceID, &access.SpaceSlug, &access.Role)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return SpaceAccess{}, ErrForbidden
+		}
+		return SpaceAccess{}, fmt.Errorf("resolve user access: %w", err)
+	}
+	access.UserID = userID
+	access.Capabilities = CapabilitiesFor(access.Role)
+	return access, nil
+}
+
+func (s *Service) AuthenticateAPIKey(ctx context.Context, token string) (APIKey, error) {
+	if strings.TrimSpace(token) == "" {
+		return APIKey{}, ErrUnauthorized
+	}
+	row := s.db.QueryRowContext(ctx, `
+SELECT id, space_id, name, role, read_only, allowed_collections, created_by, last_used_at, expires_at, created_at
+FROM api_keys
+WHERE token_hash = $1
+  AND revoked_at IS NULL
+  AND (expires_at IS NULL OR expires_at > NOW());
+`, hashToken(token))
+
+	var key APIKey
+	var collectionsJSON []byte
+	if err := row.Scan(
+		&key.ID,
+		&key.SpaceID,
+		&key.Name,
+		&key.Role,
+		&key.ReadOnly,
+		&collectionsJSON,
+		&key.CreatedBy,
+		&key.LastUsedAt,
+		&key.ExpiresAt,
+		&key.CreatedAt,
+	); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return APIKey{}, ErrUnauthorized
+		}
+		return APIKey{}, fmt.Errorf("authenticate api key: %w", err)
+	}
+	if err := json.Unmarshal(collectionsJSON, &key.AllowedCollections); err != nil {
+		return APIKey{}, fmt.Errorf("decode api key collections: %w", err)
+	}
+	_, _ = s.db.ExecContext(ctx, `UPDATE api_keys SET last_used_at = NOW() WHERE id = $1;`, key.ID)
+	return key, nil
+}
+
+func (s *Service) ResolveAPIKeyAccess(ctx context.Context, key APIKey, spaceSlug string) (SpaceAccess, error) {
+	var actualSpaceID string
+	err := s.db.QueryRowContext(ctx, `SELECT id FROM spaces WHERE slug = $1;`, spaceSlug).Scan(&actualSpaceID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return SpaceAccess{}, ErrForbidden
+		}
+		return SpaceAccess{}, fmt.Errorf("resolve api key space: %w", err)
+	}
+	if actualSpaceID != key.SpaceID {
+		return SpaceAccess{}, ErrForbidden
+	}
+	return SpaceAccess{
+		SpaceID:            key.SpaceID,
+		SpaceSlug:          spaceSlug,
+		Role:               key.Role,
+		UserID:             key.CreatedBy,
+		APIKeyID:           key.ID,
+		APIKeyName:         key.Name,
+		ReadOnly:           key.ReadOnly,
+		AllowedCollections: key.AllowedCollections,
+		Capabilities:       CapabilitiesFor(key.Role),
+	}, nil
+}
+
+func (a SpaceAccess) AllowsCollection(name string) bool {
+	if len(a.AllowedCollections) == 0 {
+		return true
+	}
+	for _, item := range a.AllowedCollections {
+		if item == name {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) ListMembers(ctx context.Context, spaceID, currentUserID string) ([]Member, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT u.id, u.email, u.name, sm.role, sm.joined_at
+FROM space_members sm
+JOIN users u ON u.id = sm.user_id
+WHERE sm.space_id = $1
+ORDER BY sm.joined_at ASC;
+`, spaceID)
+	if err != nil {
+		return nil, fmt.Errorf("list members: %w", err)
+	}
+	defer rows.Close()
+
+	var members []Member
+	for rows.Next() {
+		var member Member
+		if err := rows.Scan(&member.UserID, &member.Email, &member.Name, &member.Role, &member.JoinedAt); err != nil {
+			return nil, fmt.Errorf("scan member: %w", err)
+		}
+		member.IsCurrent = member.UserID == currentUserID
+		members = append(members, member)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate members: %w", err)
+	}
+	return members, nil
+}
+
+func (s *Service) AddMember(ctx context.Context, spaceID string, input AddMemberInput) (Member, error) {
+	role, err := ValidateRole(input.Role)
+	if err != nil {
+		return Member{}, err
+	}
+	email := strings.ToLower(strings.TrimSpace(input.Email))
+	if email == "" {
+		return Member{}, errors.New("email is required")
+	}
+
+	var member Member
+	err = s.db.QueryRowContext(ctx, `
+WITH target_user AS (
+  SELECT id, email, name FROM users WHERE email = $1
+), upserted AS (
+  INSERT INTO space_members (user_id, space_id, role, joined_at)
+  SELECT id, $2, $3, NOW() FROM target_user
+  ON CONFLICT (user_id, space_id) DO UPDATE SET role = EXCLUDED.role
+  RETURNING user_id, role, joined_at
+)
+SELECT tu.id, tu.email, tu.name, up.role, up.joined_at
+FROM upserted up
+JOIN target_user tu ON tu.id = up.user_id;
+`, email, spaceID, role).Scan(&member.UserID, &member.Email, &member.Name, &member.Role, &member.JoinedAt)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Member{}, ErrNotFound
+		}
+		return Member{}, fmt.Errorf("add member: %w", err)
+	}
+	return member, nil
+}
+
+func (s *Service) UpdateMemberRole(ctx context.Context, spaceID, memberUserID string, input UpdateMemberRoleInput) error {
+	role, err := ValidateRole(input.Role)
+	if err != nil {
+		return err
+	}
+	result, err := s.db.ExecContext(ctx, `
+UPDATE space_members
+SET role = $3
+WHERE space_id = $1 AND user_id = $2;
+`, spaceID, memberUserID, role)
+	if err != nil {
+		return fmt.Errorf("update member role: %w", err)
+	}
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Service) RemoveMember(ctx context.Context, spaceID, memberUserID string) error {
+	var role string
+	err := s.db.QueryRowContext(ctx, `
+SELECT role FROM space_members WHERE space_id = $1 AND user_id = $2;
+`, spaceID, memberUserID).Scan(&role)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return fmt.Errorf("load member before remove: %w", err)
+	}
+	if NormalizeRole(role) == RoleOwner {
+		return ErrForbidden
+	}
+
+	result, err := s.db.ExecContext(ctx, `
+DELETE FROM space_members
+WHERE space_id = $1 AND user_id = $2;
+`, spaceID, memberUserID)
+	if err != nil {
+		return fmt.Errorf("remove member: %w", err)
+	}
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Service) ListAPIKeys(ctx context.Context, spaceID string) ([]APIKey, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, space_id, name, role, read_only, allowed_collections, created_by, last_used_at, expires_at, created_at
+FROM api_keys
+WHERE space_id = $1 AND revoked_at IS NULL
+ORDER BY created_at DESC;
+`, spaceID)
+	if err != nil {
+		return nil, fmt.Errorf("list api keys: %w", err)
+	}
+	defer rows.Close()
+
+	var keys []APIKey
+	for rows.Next() {
+		var key APIKey
+		var collectionsJSON []byte
+		if err := rows.Scan(&key.ID, &key.SpaceID, &key.Name, &key.Role, &key.ReadOnly, &collectionsJSON, &key.CreatedBy, &key.LastUsedAt, &key.ExpiresAt, &key.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan api key: %w", err)
+		}
+		if err := json.Unmarshal(collectionsJSON, &key.AllowedCollections); err != nil {
+			return nil, fmt.Errorf("decode api key collections: %w", err)
+		}
+		keys = append(keys, key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate api keys: %w", err)
+	}
+	return keys, nil
+}
+
+func (s *Service) CreateAPIKey(ctx context.Context, spaceID, createdBy string, input CreateAPIKeyInput) (APIKey, error) {
+	role, err := ValidateRole(input.Role)
+	if err != nil {
+		return APIKey{}, err
+	}
+	name := strings.TrimSpace(input.Name)
+	if name == "" {
+		return APIKey{}, errors.New("name is required")
+	}
+	allowedCollections := normalizeCollections(input.AllowedCollections)
+	collectionsJSON, err := json.Marshal(allowedCollections)
+	if err != nil {
+		return APIKey{}, fmt.Errorf("marshal api key collections: %w", err)
+	}
+	now := time.Now().UTC()
+	keyID, err := randomID("key")
+	if err != nil {
+		return APIKey{}, err
+	}
+	token, err := randomToken()
+	if err != nil {
+		return APIKey{}, err
+	}
+	token = "sk_" + token
+	if _, err := s.db.ExecContext(ctx, `
+INSERT INTO api_keys (id, space_id, name, token_hash, role, read_only, allowed_collections, created_by, last_used_at, expires_at, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, $9, $10);
+`, keyID, spaceID, name, hashToken(token), role, input.ReadOnly, collectionsJSON, createdBy, input.ExpiresAt, now); err != nil {
+		return APIKey{}, fmt.Errorf("create api key: %w", err)
+	}
+	return APIKey{
+		ID:                 keyID,
+		SpaceID:            spaceID,
+		Name:               name,
+		Role:               role,
+		ReadOnly:           input.ReadOnly,
+		AllowedCollections: allowedCollections,
+		CreatedBy:          createdBy,
+		ExpiresAt:          input.ExpiresAt,
+		CreatedAt:          now,
+		Token:              token,
+	}, nil
+}
+
+func (s *Service) RevokeAPIKey(ctx context.Context, spaceID, apiKeyID string) error {
+	result, err := s.db.ExecContext(ctx, `
+UPDATE api_keys
+SET revoked_at = NOW()
+WHERE id = $1 AND space_id = $2 AND revoked_at IS NULL;
+`, apiKeyID, spaceID)
+	if err != nil {
+		return fmt.Errorf("revoke api key: %w", err)
+	}
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func normalizeCollections(input []string) []string {
+	seen := map[string]struct{}{}
+	items := make([]string, 0, len(input))
+	for _, item := range input {
+		item = strings.TrimSpace(strings.ToLower(item))
+		if item == "" {
+			continue
+		}
+		if _, ok := seen[item]; ok {
+			continue
+		}
+		seen[item] = struct{}{}
+		items = append(items, item)
+	}
+	return items
+}
+
+func randomID(prefix string) (string, error) {
+	buf := make([]byte, 12)
+	if _, err := rand.Read(buf); err != nil {
+		return "", fmt.Errorf("generate %s id: %w", prefix, err)
+	}
+	return fmt.Sprintf("%s_%s", prefix, hex.EncodeToString(buf)), nil
+}
+
+func randomToken() (string, error) {
+	buf := make([]byte, 24)
+	if _, err := rand.Read(buf); err != nil {
+		return "", fmt.Errorf("generate api key token: %w", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(buf), nil
+}
+
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}

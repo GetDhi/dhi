@@ -5,24 +5,27 @@ import (
 	"net/http"
 
 	"dhi/internal/auth"
+	"dhi/internal/permissions"
 	"dhi/internal/respond"
 	"dhi/internal/schema"
 )
 
 type SchemaHandler struct {
-	auth   *auth.Service
-	schema *schema.Service
+	auth        *auth.Service
+	schema      *schema.Service
+	permissions *permissions.Service
 }
 
-func NewSchemaHandler(authService *auth.Service, schemaService *schema.Service) *SchemaHandler {
+func NewSchemaHandler(authService *auth.Service, schemaService *schema.Service, permissionsService *permissions.Service) *SchemaHandler {
 	return &SchemaHandler{
-		auth:   authService,
-		schema: schemaService,
+		auth:        authService,
+		schema:      schemaService,
+		permissions: permissionsService,
 	}
 }
 
 func (h *SchemaHandler) ListSpaces(w http.ResponseWriter, r *http.Request) {
-	user, ok := h.requireUser(w, r)
+	user, ok := requireUserActor(w, r, h.auth)
 	if !ok {
 		return
 	}
@@ -39,7 +42,7 @@ func (h *SchemaHandler) ListSpaces(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *SchemaHandler) CreateSpace(w http.ResponseWriter, r *http.Request) {
-	user, ok := h.requireUser(w, r)
+	user, ok := requireUserActor(w, r, h.auth)
 	if !ok {
 		return
 	}
@@ -62,16 +65,22 @@ func (h *SchemaHandler) CreateSpace(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *SchemaHandler) GetSpace(w http.ResponseWriter, r *http.Request) {
-	user, ok := h.requireUser(w, r)
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
 	if !ok {
 		return
 	}
 
-	space, err := h.schema.GetSpace(r.Context(), user.ID, r.PathValue("space"))
+	space, err := h.schema.GetSpace(r.Context(), access.UserID, r.PathValue("space"))
 	if err != nil {
 		respond.Error(w, statusForSchemaError(err), "failed to load space")
 		return
 	}
+	space.Role = access.Role
+	space.Capabilities = permissions.CapabilitiesFor(access.Role)
 
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"space": space,
@@ -79,8 +88,16 @@ func (h *SchemaHandler) GetSpace(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *SchemaHandler) UpdateSite(w http.ResponseWriter, r *http.Request) {
-	user, ok := h.requireUser(w, r)
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
 	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !permissions.CanManageSite(access.Role) {
+		respond.Error(w, http.StatusForbidden, "site settings access denied")
 		return
 	}
 
@@ -90,7 +107,7 @@ func (h *SchemaHandler) UpdateSite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	space, err := h.schema.UpdateSite(r.Context(), user.ID, r.PathValue("space"), input)
+	space, err := h.schema.UpdateSite(r.Context(), access.UserID, r.PathValue("space"), input)
 	if err != nil {
 		respond.Error(w, statusForSchemaError(err), err.Error())
 		return
@@ -102,15 +119,29 @@ func (h *SchemaHandler) UpdateSite(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *SchemaHandler) ListCollections(w http.ResponseWriter, r *http.Request) {
-	user, ok := h.requireUser(w, r)
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
 	if !ok {
 		return
 	}
 
-	collections, err := h.schema.ListCollections(r.Context(), user.ID, r.PathValue("space"))
+	collections, err := h.schema.ListCollections(r.Context(), access.UserID, r.PathValue("space"))
 	if err != nil {
 		respond.Error(w, statusForSchemaError(err), "failed to list collections")
 		return
+	}
+
+	if actor.APIKey != nil && len(access.AllowedCollections) > 0 {
+		filtered := collections[:0]
+		for _, collection := range collections {
+			if access.AllowsCollection(collection.Name) {
+				filtered = append(filtered, collection)
+			}
+		}
+		collections = filtered
 	}
 
 	respond.JSON(w, http.StatusOK, map[string]any{
@@ -119,8 +150,16 @@ func (h *SchemaHandler) ListCollections(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *SchemaHandler) CreateCollection(w http.ResponseWriter, r *http.Request) {
-	user, ok := h.requireUser(w, r)
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
 	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !permissions.CanManageCollections(access.Role) {
+		respond.Error(w, http.StatusForbidden, "collection access denied")
 		return
 	}
 
@@ -130,7 +169,7 @@ func (h *SchemaHandler) CreateCollection(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	collection, err := h.schema.CreateCollection(r.Context(), user.ID, r.PathValue("space"), input)
+	collection, err := h.schema.CreateCollection(r.Context(), access.UserID, r.PathValue("space"), input)
 	if err != nil {
 		respond.Error(w, statusForSchemaError(err), err.Error())
 		return
@@ -142,12 +181,20 @@ func (h *SchemaHandler) CreateCollection(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *SchemaHandler) GetCollection(w http.ResponseWriter, r *http.Request) {
-	user, ok := h.requireUser(w, r)
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
 	if !ok {
 		return
 	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "collection access denied")
+		return
+	}
 
-	collection, err := h.schema.GetCollection(r.Context(), user.ID, r.PathValue("space"), r.PathValue("collection"))
+	collection, err := h.schema.GetCollection(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"))
 	if err != nil {
 		respond.Error(w, statusForSchemaError(err), "failed to load collection")
 		return
@@ -156,21 +203,6 @@ func (h *SchemaHandler) GetCollection(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"collection": collection,
 	})
-}
-
-func (h *SchemaHandler) requireUser(w http.ResponseWriter, r *http.Request) (auth.User, bool) {
-	user, err := h.auth.CurrentUser(r.Context(), h.auth.TokenFromRequest(r))
-	if err != nil {
-		switch {
-		case errors.Is(err, auth.ErrUnauthorized):
-			respond.Error(w, http.StatusUnauthorized, "authentication required")
-		default:
-			respond.Error(w, http.StatusInternalServerError, "failed to load current user")
-		}
-		return auth.User{}, false
-	}
-
-	return user, true
 }
 
 func statusForSchemaError(err error) int {

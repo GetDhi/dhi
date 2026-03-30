@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"dhi/internal/permissions"
 )
 
 var ErrNotFound = errors.New("not found")
@@ -69,14 +71,15 @@ VALUES ($1, $2, 'owner', $3);
 	}
 
 	return Space{
-		ID:          spaceID,
-		Name:        validated.Name,
-		Slug:        validated.Slug,
-		Description: validated.Description,
-		Role:        "owner",
-		Site:        DefaultSiteSettings(validated.Name),
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		ID:           spaceID,
+		Name:         validated.Name,
+		Slug:         validated.Slug,
+		Description:  validated.Description,
+		Role:         "owner",
+		Site:         DefaultSiteSettings(validated.Name),
+		Capabilities: permissions.CapabilitiesFor("owner"),
+		CreatedAt:    now,
+		UpdatedAt:    now,
 	}, nil
 }
 
@@ -294,6 +297,7 @@ func scanSpace(row scanner) (Space, error) {
 		return Space{}, fmt.Errorf("normalize site settings: %w", err)
 	}
 	space.Site = validated
+	space.Capabilities = permissions.CapabilitiesFor(space.Role)
 	return space, nil
 }
 

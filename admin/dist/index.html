@@ -413,6 +413,49 @@
           </article>
 
           <article class="panel stack wide">
+            <span class="eyebrow">Phase 7</span>
+            <h2>Members</h2>
+            <p id="members-message" class="muted">Select a space to manage members.</p>
+            <div class="field-grid">
+              <input id="member-email" type="email" placeholder="Existing user email">
+              <select id="member-role">
+                <option value="viewer">viewer</option>
+                <option value="author">author</option>
+                <option value="editor">editor</option>
+                <option value="admin">admin</option>
+              </select>
+            </div>
+            <div class="inline">
+              <button id="add-member-button" class="secondary" type="button">Add member</button>
+            </div>
+            <p id="members-feedback" class="muted"></p>
+            <div id="members-list" class="stack"></div>
+          </article>
+
+          <article class="panel stack wide">
+            <span class="eyebrow">Phase 7</span>
+            <h2>API keys</h2>
+            <p id="api-keys-message" class="muted">Select a space to manage API keys.</p>
+            <div class="field-grid">
+              <input id="api-key-name" type="text" placeholder="Key name">
+              <select id="api-key-role">
+                <option value="viewer">viewer</option>
+                <option value="author">author</option>
+                <option value="editor">editor</option>
+                <option value="admin">admin</option>
+              </select>
+              <label class="inline"><input id="api-key-read-only" type="checkbox" checked> Read only</label>
+            </div>
+            <input id="api-key-collections" type="text" placeholder="Allowed collections, comma separated (optional)">
+            <div class="inline">
+              <button id="create-api-key-button" class="secondary" type="button">Create API key</button>
+            </div>
+            <p id="api-keys-feedback" class="muted"></p>
+            <div id="api-key-secret" class="token-panel" hidden></div>
+            <div id="api-keys-list" class="stack"></div>
+          </article>
+
+          <article class="panel stack wide">
             <span class="eyebrow">Phase 2</span>
             <h2>Collection builder</h2>
             <p class="muted">Schemas stay canonical as one JSON document in PostgreSQL, but the admin builder edits that schema through a small structured form.</p>
@@ -465,6 +508,8 @@
       let selectedCollectionName = "";
       let editingEntryId = "";
       let assets = [];
+      let members = [];
+      let apiKeys = [];
 
       async function loadCurrentUser() {
         const response = await fetch("/api/v1/auth/me", { credentials: "same-origin" });
@@ -558,13 +603,19 @@
         const list = document.getElementById("spaces-list");
         const messageNode = document.getElementById("selected-space-message");
         const siteEditorMessage = document.getElementById("site-editor-message");
+        const membersMessage = document.getElementById("members-message");
+        const apiKeysMessage = document.getElementById("api-keys-message");
 
         if (spaces.length === 0) {
           list.innerHTML = '<p class="muted">No spaces yet. Create the first one above.</p>';
           selectedSpaceSlug = "";
           messageNode.textContent = "Select a space to start building collections.";
           siteEditorMessage.textContent = "Select a space to edit public-site settings.";
+          membersMessage.textContent = "Select a space to manage members.";
+          apiKeysMessage.textContent = "Select a space to manage API keys.";
           renderSiteEditor(null);
+          renderMembers([]);
+          renderAPIKeys([]);
           renderCollections([]);
           renderAssets([]);
           resetEntryWorkspace();
@@ -590,6 +641,8 @@
             renderSpaces();
             await loadCollections();
             await loadAssets();
+            await loadMembers();
+            await loadAPIKeys();
           });
         });
 
@@ -600,7 +653,14 @@
         siteEditorMessage.textContent = active
           ? `Publishing "${active.site.site_name || active.name}" at /${active.slug}/`
           : "Select a space to edit public-site settings.";
+        membersMessage.textContent = active
+          ? `Managing members for "${active.name}" as ${active.role}.`
+          : "Select a space to manage members.";
+        apiKeysMessage.textContent = active
+          ? `Managing API keys for "${active.name}" as ${active.role}.`
+          : "Select a space to manage API keys.";
         renderSiteEditor(active || null);
+        applySelectedSpaceCapabilities(active || null);
       }
 
       function selectedSpace() {
@@ -669,6 +729,231 @@
               url: (parts.slice(1).join("|") || "").trim()
             };
           });
+      }
+
+      function selectedSpaceCapabilities() {
+        const space = selectedSpace();
+        return space ? (space.capabilities || {}) : {};
+      }
+
+      function applySelectedSpaceCapabilities(space) {
+        const capabilities = space ? (space.capabilities || {}) : {};
+        [
+          ["save-site-button", Boolean(capabilities.manage_site)],
+          ["create-collection-button", Boolean(capabilities.manage_collections)],
+          ["upload-asset-button", Boolean(capabilities.manage_assets)],
+          ["save-entry-button", Boolean(capabilities.manage_entries)],
+          ["add-member-button", Boolean(capabilities.manage_members)],
+          ["create-api-key-button", Boolean(capabilities.manage_api_keys)]
+        ].forEach(([id, enabled]) => {
+          document.getElementById(id).disabled = !enabled;
+        });
+      }
+
+      function renderMembers(items) {
+        const list = document.getElementById("members-list");
+        const capabilities = selectedSpaceCapabilities();
+        if (!selectedSpaceSlug) {
+          list.innerHTML = '<p class="muted">Select a space to manage members.</p>';
+          return;
+        }
+        if (!capabilities.manage_members) {
+          list.innerHTML = '<p class="muted">Your current role cannot manage members in this space.</p>';
+          return;
+        }
+        if (items.length === 0) {
+          list.innerHTML = '<p class="muted">No members found.</p>';
+          return;
+        }
+
+        list.innerHTML = items.map((member) => `
+          <article class="entry-row">
+            <div class="inline">
+              <strong>${escapeHTML(member.name)}</strong>
+              <span class="muted">${escapeHTML(member.email)}</span>
+              <span class="pill">${escapeHTML(member.role)}</span>
+              ${member.is_current ? '<span class="pill">You</span>' : ""}
+            </div>
+            <div class="inline">
+              <select data-member-role="${escapeHTML(member.user_id)}">
+                ${["viewer", "author", "editor", "admin", "owner"].map((role) => `<option value="${role}" ${member.role === role ? "selected" : ""}>${role}</option>`).join("")}
+              </select>
+              <button data-save-member="${escapeHTML(member.user_id)}" type="button">Save role</button>
+              ${member.role === "owner" ? "" : `<button data-remove-member="${escapeHTML(member.user_id)}" class="ghost" type="button">Remove</button>`}
+            </div>
+          </article>
+        `).join("");
+
+        Array.from(list.querySelectorAll("[data-save-member]")).forEach((button) => {
+          button.addEventListener("click", async () => {
+            const userID = button.dataset.saveMember;
+            const role = list.querySelector(`[data-member-role="${userID}"]`).value;
+            await updateMemberRole(userID, role);
+          });
+        });
+        Array.from(list.querySelectorAll("[data-remove-member]")).forEach((button) => {
+          button.addEventListener("click", async () => {
+            await removeMember(button.dataset.removeMember);
+          });
+        });
+      }
+
+      async function loadMembers() {
+        if (!selectedSpaceSlug) {
+          renderMembers([]);
+          return;
+        }
+        if (!selectedSpaceCapabilities().manage_members) {
+          members = [];
+          renderMembers([]);
+          return;
+        }
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/members`, { credentials: "same-origin" });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Failed to load members");
+        }
+        members = payload.members || [];
+        renderMembers(members);
+      }
+
+      async function addMember() {
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/members`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: document.getElementById("member-email").value,
+            role: document.getElementById("member-role").value
+          })
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Could not add member");
+        }
+        document.getElementById("member-email").value = "";
+        document.getElementById("members-feedback").textContent = `Added ${payload.member.email}.`;
+        await loadMembers();
+      }
+
+      async function updateMemberRole(userID, role) {
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/members/${userID}`, {
+          method: "PATCH",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role })
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Could not update member role");
+        }
+        document.getElementById("members-feedback").textContent = "Member role updated.";
+        await loadMembers();
+      }
+
+      async function removeMember(userID) {
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/members/${userID}`, {
+          method: "DELETE",
+          credentials: "same-origin"
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Could not remove member");
+        }
+        document.getElementById("members-feedback").textContent = "Member removed.";
+        await loadMembers();
+      }
+
+      function renderAPIKeys(items) {
+        const list = document.getElementById("api-keys-list");
+        const capabilities = selectedSpaceCapabilities();
+        if (!selectedSpaceSlug) {
+          list.innerHTML = '<p class="muted">Select a space to manage API keys.</p>';
+          return;
+        }
+        if (!capabilities.manage_api_keys) {
+          list.innerHTML = '<p class="muted">Your current role cannot manage API keys in this space.</p>';
+          return;
+        }
+        if (items.length === 0) {
+          list.innerHTML = '<p class="muted">No API keys yet.</p>';
+          return;
+        }
+        list.innerHTML = items.map((key) => `
+          <article class="entry-row">
+            <div class="inline">
+              <strong>${escapeHTML(key.name)}</strong>
+              <span class="pill">${escapeHTML(key.role)}</span>
+              ${key.read_only ? '<span class="pill">read-only</span>' : ""}
+            </div>
+            <div class="inline">
+              <span class="muted">${escapeHTML((key.allowed_collections || []).join(", ") || "all collections")}</span>
+              <button data-revoke-key="${escapeHTML(key.id)}" class="ghost" type="button">Revoke</button>
+            </div>
+          </article>
+        `).join("");
+        Array.from(list.querySelectorAll("[data-revoke-key]")).forEach((button) => {
+          button.addEventListener("click", async () => {
+            await revokeAPIKey(button.dataset.revokeKey);
+          });
+        });
+      }
+
+      async function loadAPIKeys() {
+        if (!selectedSpaceSlug) {
+          renderAPIKeys([]);
+          return;
+        }
+        if (!selectedSpaceCapabilities().manage_api_keys) {
+          apiKeys = [];
+          renderAPIKeys([]);
+          return;
+        }
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/api-keys`, { credentials: "same-origin" });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Failed to load API keys");
+        }
+        apiKeys = payload.api_keys || [];
+        renderAPIKeys(apiKeys);
+      }
+
+      async function createAPIKey() {
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/api-keys`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: document.getElementById("api-key-name").value,
+            role: document.getElementById("api-key-role").value,
+            read_only: document.getElementById("api-key-read-only").checked,
+            allowed_collections: document.getElementById("api-key-collections").value.split(",").map((item) => item.trim()).filter(Boolean)
+          })
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Could not create API key");
+        }
+        document.getElementById("api-key-name").value = "";
+        document.getElementById("api-key-collections").value = "";
+        document.getElementById("api-keys-feedback").textContent = "API key created.";
+        const tokenNode = document.getElementById("api-key-secret");
+        tokenNode.hidden = false;
+        tokenNode.textContent = "Copy now, it is only shown once: " + payload.api_key.token;
+        await loadAPIKeys();
+      }
+
+      async function revokeAPIKey(keyID) {
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/api-keys/${keyID}`, {
+          method: "DELETE",
+          credentials: "same-origin"
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Could not revoke API key");
+        }
+        document.getElementById("api-keys-feedback").textContent = "API key revoked.";
+        await loadAPIKeys();
       }
 
       async function saveSiteSettings() {
@@ -768,6 +1053,8 @@
         renderSpaces();
         await loadCollections();
         await loadAssets();
+        await loadMembers();
+        await loadAPIKeys();
       }
 
       function renderCollections(collections) {
@@ -1594,6 +1881,22 @@
         }
       });
 
+      document.getElementById("add-member-button").addEventListener("click", async () => {
+        try {
+          await addMember();
+        } catch (error) {
+          document.getElementById("members-feedback").textContent = error.message;
+        }
+      });
+
+      document.getElementById("create-api-key-button").addEventListener("click", async () => {
+        try {
+          await createAPIKey();
+        } catch (error) {
+          document.getElementById("api-keys-feedback").textContent = error.message;
+        }
+      });
+
       document.getElementById("add-field-button").addEventListener("click", () => {
         addFieldRow();
       });
@@ -1649,6 +1952,8 @@
       loadCurrentUser().then(async () => {
         await loadSpaces();
         await loadAssets();
+        await loadMembers();
+        await loadAPIKeys();
       }).catch((error) => {
         alert(error.message);
       });

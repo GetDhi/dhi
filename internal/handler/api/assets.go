@@ -7,30 +7,41 @@ import (
 	"dhi/internal/assets"
 	"dhi/internal/auth"
 	"dhi/internal/config"
+	"dhi/internal/permissions"
 	"dhi/internal/respond"
 )
 
 type AssetsHandler struct {
 	auth          *auth.Service
 	assets        *assets.Service
+	permissions   *permissions.Service
 	maxUploadSize int64
 }
 
-func NewAssetsHandler(authService *auth.Service, assetService *assets.Service, cfg config.AssetsConfig) *AssetsHandler {
+func NewAssetsHandler(authService *auth.Service, assetService *assets.Service, permissionsService *permissions.Service, cfg config.AssetsConfig) *AssetsHandler {
 	return &AssetsHandler{
 		auth:          authService,
 		assets:        assetService,
+		permissions:   permissionsService,
 		maxUploadSize: cfg.MaxUploadSize,
 	}
 }
 
 func (h *AssetsHandler) List(w http.ResponseWriter, r *http.Request) {
-	user, ok := h.requireUser(w, r)
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
 	if !ok {
 		return
 	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if !permissions.CanReadAssets(access.Role) {
+		respond.Error(w, http.StatusForbidden, "asset access denied")
+		return
+	}
 
-	items, err := h.assets.List(r.Context(), user.ID, r.PathValue("space"))
+	items, err := h.assets.List(r.Context(), access.UserID, r.PathValue("space"))
 	if err != nil {
 		respond.Error(w, statusForAssetError(err), "failed to list assets")
 		return
@@ -42,8 +53,16 @@ func (h *AssetsHandler) List(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AssetsHandler) Create(w http.ResponseWriter, r *http.Request) {
-	user, ok := h.requireUser(w, r)
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
 	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !permissions.CanCreateAssets(access.Role) {
+		respond.Error(w, http.StatusForbidden, "asset access denied")
 		return
 	}
 
@@ -59,7 +78,7 @@ func (h *AssetsHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
-	asset, err := h.assets.Upload(r.Context(), user.ID, r.PathValue("space"), file, header.Filename)
+	asset, err := h.assets.Upload(r.Context(), access.UserID, r.PathValue("space"), file, header.Filename)
 	if err != nil {
 		respond.Error(w, statusForAssetError(err), err.Error())
 		return
@@ -71,12 +90,20 @@ func (h *AssetsHandler) Create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AssetsHandler) Get(w http.ResponseWriter, r *http.Request) {
-	user, ok := h.requireUser(w, r)
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
 	if !ok {
 		return
 	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if !permissions.CanReadAssets(access.Role) {
+		respond.Error(w, http.StatusForbidden, "asset access denied")
+		return
+	}
 
-	asset, err := h.assets.Get(r.Context(), user.ID, r.PathValue("space"), r.PathValue("asset"))
+	asset, err := h.assets.Get(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("asset"))
 	if err != nil {
 		respond.Error(w, statusForAssetError(err), "failed to load asset")
 		return
@@ -85,20 +112,6 @@ func (h *AssetsHandler) Get(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"asset": asset,
 	})
-}
-
-func (h *AssetsHandler) requireUser(w http.ResponseWriter, r *http.Request) (auth.User, bool) {
-	user, err := h.auth.CurrentUser(r.Context(), h.auth.TokenFromRequest(r))
-	if err != nil {
-		switch {
-		case errors.Is(err, auth.ErrUnauthorized):
-			respond.Error(w, http.StatusUnauthorized, "authentication required")
-		default:
-			respond.Error(w, http.StatusInternalServerError, "failed to load current user")
-		}
-		return auth.User{}, false
-	}
-	return user, true
 }
 
 func statusForAssetError(err error) int {

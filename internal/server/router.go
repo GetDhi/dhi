@@ -13,6 +13,7 @@ import (
 	adminhandler "dhi/internal/handler/admin"
 	"dhi/internal/handler/api"
 	"dhi/internal/handler/site"
+	"dhi/internal/permissions"
 	"dhi/internal/schema"
 	"dhi/internal/server/middleware"
 	"dhi/internal/theme"
@@ -23,11 +24,13 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	authService := auth.NewService(db, cfg.Auth, cfg.App.Environment)
 	authHandler := api.NewAuthHandler(authService)
 	assetService := assets.NewService(db, cfg.Assets)
-	assetsHandler := api.NewAssetsHandler(authService, assetService, cfg.Assets)
+	permissionsService := permissions.NewService(db)
+	assetsHandler := api.NewAssetsHandler(authService, assetService, permissionsService, cfg.Assets)
 	schemaService := schema.NewService(db)
-	schemaHandler := api.NewSchemaHandler(authService, schemaService)
+	schemaHandler := api.NewSchemaHandler(authService, schemaService, permissionsService)
 	contentService := content.NewService(db, assetService)
-	contentHandler := api.NewContentHandler(authService, contentService)
+	contentHandler := api.NewContentHandler(authService, contentService, permissionsService)
+	permissionsHandler := api.NewPermissionsHandler(authService, permissionsService)
 	themeService, err := theme.NewService()
 	if err != nil {
 		return nil, err
@@ -57,6 +60,14 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.HandleFunc("GET /api/v1/spaces/{space}/collections", schemaHandler.ListCollections)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/collections", schemaHandler.CreateCollection)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/collections/{collection}", schemaHandler.GetCollection)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/roles", permissionsHandler.ListRoles)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/members", permissionsHandler.ListMembers)
+	mux.HandleFunc("POST /api/v1/spaces/{space}/members", permissionsHandler.AddMember)
+	mux.HandleFunc("PATCH /api/v1/spaces/{space}/members/{member}", permissionsHandler.UpdateMemberRole)
+	mux.HandleFunc("DELETE /api/v1/spaces/{space}/members/{member}", permissionsHandler.RemoveMember)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/api-keys", permissionsHandler.ListAPIKeys)
+	mux.HandleFunc("POST /api/v1/spaces/{space}/api-keys", permissionsHandler.CreateAPIKey)
+	mux.HandleFunc("DELETE /api/v1/spaces/{space}/api-keys/{key}", permissionsHandler.RevokeAPIKey)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/assets", assetsHandler.List)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/assets", assetsHandler.Create)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/assets/{asset}", assetsHandler.Get)
