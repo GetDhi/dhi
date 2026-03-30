@@ -140,6 +140,61 @@
         font: inherit;
         background: #fff;
       }
+      .stack textarea,
+      .stack select {
+        width: 100%;
+        border: 1px solid var(--border);
+        border-radius: 0.85rem;
+        padding: 0.8rem 0.9rem;
+        font: inherit;
+        background: #fff;
+      }
+      .wide {
+        grid-column: 1 / -1;
+      }
+      .field-row {
+        display: grid;
+        gap: 0.75rem;
+        padding: 0.9rem;
+        border-radius: 1rem;
+        border: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.7);
+      }
+      .field-grid {
+        display: grid;
+        gap: 0.75rem;
+        grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+      }
+      .inline {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        align-items: center;
+      }
+      .pill-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+      .pill {
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 0.45rem 0.8rem;
+        background: rgba(255, 255, 255, 0.85);
+        color: var(--ink);
+      }
+      .space-card {
+        display: grid;
+        gap: 0.5rem;
+        padding: 1rem;
+        border-radius: 1rem;
+        border: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.75);
+      }
+      .space-card.active {
+        border-color: rgba(15, 118, 110, 0.45);
+        box-shadow: inset 0 0 0 1px rgba(15, 118, 110, 0.18);
+      }
       .message-error {
         color: #b42318;
       }
@@ -224,12 +279,44 @@
             <p id="verification-message" class="muted"></p>
             <div id="verification-debug-token" class="token-panel" hidden></div>
           </article>
+
+          <article class="panel stack wide">
+            <span class="eyebrow">Phase 2</span>
+            <h2>Spaces</h2>
+            <p class="muted">A space is the top-level container for collections, settings, and later permissions. This first slice creates spaces and attaches the current user as an owner member.</p>
+            <div class="stack">
+              <input id="space-name" type="text" placeholder="Space name">
+              <input id="space-slug" type="text" placeholder="Space slug (optional)">
+              <textarea id="space-description" rows="3" placeholder="Short description"></textarea>
+              <button id="create-space-button" class="secondary" type="button">Create space</button>
+              <p id="space-message" class="muted"></p>
+            </div>
+            <div id="spaces-list" class="grid"></div>
+          </article>
+
+          <article class="panel stack wide">
+            <span class="eyebrow">Phase 2</span>
+            <h2>Collection builder</h2>
+            <p class="muted">Schemas stay canonical as one JSON document in PostgreSQL, but the admin builder edits that schema through a small structured form.</p>
+            <p id="selected-space-message" class="muted">Select a space to start building collections.</p>
+            <input id="collection-name" type="text" placeholder="Collection name, e.g. blog_posts">
+            <input id="collection-label" type="text" placeholder="Collection label, e.g. Blog Posts">
+            <div id="field-list" class="stack"></div>
+            <div class="inline">
+              <button id="add-field-button" class="ghost" type="button">Add field</button>
+              <button id="create-collection-button" type="button">Save collection</button>
+            </div>
+            <p id="collection-message" class="muted"></p>
+            <div id="collections-list" class="grid"></div>
+          </article>
         </section>
       </div>
     </main>
 
     <script>
       let currentUser = null;
+      let spaces = [];
+      let selectedSpaceSlug = "";
 
       async function loadCurrentUser() {
         const response = await fetch("/api/v1/auth/me", { credentials: "same-origin" });
@@ -252,6 +339,221 @@
         document.getElementById("user-role").textContent = user.is_owner ? "Owner account" : "Authenticated user";
         document.getElementById("email-status").textContent = user.email_verified ? "Email verified" : "Email verification pending";
         document.getElementById("profile-name").value = user.name;
+      }
+
+      function escapeHTML(value) {
+        return String(value)
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll('"', "&quot;")
+          .replaceAll("'", "&#39;");
+      }
+
+      function ensureFieldRow() {
+        if (document.querySelectorAll(".field-row").length === 0) {
+          addFieldRow();
+        }
+      }
+
+      function addFieldRow(initial = {}) {
+        const container = document.getElementById("field-list");
+        const row = document.createElement("div");
+        row.className = "field-row";
+        row.innerHTML = `
+          <div class="field-grid">
+            <input data-role="field-name" type="text" placeholder="Field name" value="${escapeHTML(initial.name || "")}">
+            <input data-role="field-label" type="text" placeholder="Field label" value="${escapeHTML(initial.label || "")}">
+            <select data-role="field-type">
+              <option value="text">text</option>
+              <option value="number">number</option>
+              <option value="date">date</option>
+              <option value="boolean">boolean</option>
+              <option value="json">json</option>
+            </select>
+          </div>
+          <div class="inline">
+            <label><input data-role="field-required" type="checkbox"> Required</label>
+            <button data-role="remove-field" class="ghost" type="button">Remove field</button>
+          </div>
+        `;
+
+        row.querySelector('[data-role="field-type"]').value = initial.type || "text";
+        row.querySelector('[data-role="field-required"]').checked = Boolean(initial.required);
+        row.querySelector('[data-role="remove-field"]').addEventListener("click", () => {
+          row.remove();
+          ensureFieldRow();
+        });
+        container.appendChild(row);
+      }
+
+      function getFieldDefinitions() {
+        return Array.from(document.querySelectorAll(".field-row")).map((row) => ({
+          name: row.querySelector('[data-role="field-name"]').value,
+          label: row.querySelector('[data-role="field-label"]').value,
+          type: row.querySelector('[data-role="field-type"]').value,
+          required: row.querySelector('[data-role="field-required"]').checked
+        }));
+      }
+
+      function renderSpaces() {
+        const list = document.getElementById("spaces-list");
+        const messageNode = document.getElementById("selected-space-message");
+
+        if (spaces.length === 0) {
+          list.innerHTML = '<p class="muted">No spaces yet. Create the first one above.</p>';
+          selectedSpaceSlug = "";
+          messageNode.textContent = "Select a space to start building collections.";
+          renderCollections([]);
+          return;
+        }
+
+        if (!selectedSpaceSlug || !spaces.some((space) => space.slug === selectedSpaceSlug)) {
+          selectedSpaceSlug = spaces[0].slug;
+        }
+
+        list.innerHTML = spaces.map((space) => `
+          <button type="button" class="space-card ${space.slug === selectedSpaceSlug ? "active" : ""}" data-space-slug="${escapeHTML(space.slug)}">
+            <strong>${escapeHTML(space.name)}</strong>
+            <span class="muted">${escapeHTML(space.slug)}</span>
+            <span class="muted">${escapeHTML(space.role)}</span>
+            <span class="muted">${escapeHTML(space.description || "No description yet.")}</span>
+          </button>
+        `).join("");
+
+        Array.from(list.querySelectorAll("[data-space-slug]")).forEach((button) => {
+          button.addEventListener("click", async () => {
+            selectedSpaceSlug = button.dataset.spaceSlug;
+            renderSpaces();
+            await loadCollections();
+          });
+        });
+
+        const active = spaces.find((space) => space.slug === selectedSpaceSlug);
+        messageNode.textContent = active
+          ? `Building collections in "${active.name}" (${active.slug}).`
+          : "Select a space to start building collections.";
+      }
+
+      async function loadSpaces() {
+        const response = await fetch("/api/v1/spaces", { credentials: "same-origin" });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Failed to load spaces");
+        }
+
+        spaces = payload.spaces || [];
+        renderSpaces();
+        await loadCollections();
+      }
+
+      async function createSpace() {
+        const messageNode = document.getElementById("space-message");
+        messageNode.textContent = "";
+
+        const response = await fetch("/api/v1/spaces", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: document.getElementById("space-name").value,
+            slug: document.getElementById("space-slug").value,
+            description: document.getElementById("space-description").value
+          })
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          messageNode.textContent = payload.error || "Could not create space";
+          messageNode.className = "message-error";
+          return;
+        }
+
+        messageNode.textContent = `Space "${payload.space.name}" created.`;
+        messageNode.className = "message-success";
+        document.getElementById("space-name").value = "";
+        document.getElementById("space-slug").value = "";
+        document.getElementById("space-description").value = "";
+        await loadSpaces();
+        selectedSpaceSlug = payload.space.slug;
+        renderSpaces();
+        await loadCollections();
+      }
+
+      function renderCollections(collections) {
+        const list = document.getElementById("collections-list");
+        if (!selectedSpaceSlug) {
+          list.innerHTML = '<p class="muted">Collections will appear here after you select a space.</p>';
+          return;
+        }
+        if (collections.length === 0) {
+          list.innerHTML = '<p class="muted">No collections yet for this space.</p>';
+          return;
+        }
+
+        list.innerHTML = collections.map((collection) => `
+          <article class="panel">
+            <h2>${escapeHTML(collection.label)}</h2>
+            <p class="muted"><code>${escapeHTML(collection.name)}</code></p>
+            <div class="pill-list">
+              ${collection.schema.fields.map((field) => `<span class="pill">${escapeHTML(field.name)} · ${escapeHTML(field.type)}${field.required ? " · required" : ""}</span>`).join("")}
+            </div>
+          </article>
+        `).join("");
+      }
+
+      async function loadCollections() {
+        if (!selectedSpaceSlug) {
+          renderCollections([]);
+          return;
+        }
+
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/collections`, {
+          credentials: "same-origin"
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Failed to load collections");
+        }
+
+        renderCollections(payload.collections || []);
+      }
+
+      async function createCollection() {
+        const messageNode = document.getElementById("collection-message");
+        messageNode.textContent = "";
+
+        if (!selectedSpaceSlug) {
+          messageNode.textContent = "Create or select a space first.";
+          messageNode.className = "message-error";
+          return;
+        }
+
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/collections`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: document.getElementById("collection-name").value,
+            label: document.getElementById("collection-label").value,
+            schema: {
+              fields: getFieldDefinitions()
+            }
+          })
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          messageNode.textContent = payload.error || "Could not create collection";
+          messageNode.className = "message-error";
+          return;
+        }
+
+        messageNode.textContent = `Collection "${payload.collection.label}" saved.`;
+        messageNode.className = "message-success";
+        document.getElementById("collection-name").value = "";
+        document.getElementById("collection-label").value = "";
+        document.getElementById("field-list").innerHTML = "";
+        addFieldRow();
+        await loadCollections();
       }
 
       async function logout() {
@@ -376,7 +678,33 @@
         }
       });
 
-      loadCurrentUser().catch((error) => {
+      document.getElementById("create-space-button").addEventListener("click", async () => {
+        try {
+          await createSpace();
+        } catch (error) {
+          const messageNode = document.getElementById("space-message");
+          messageNode.textContent = error.message;
+          messageNode.className = "message-error";
+        }
+      });
+
+      document.getElementById("add-field-button").addEventListener("click", () => {
+        addFieldRow();
+      });
+
+      document.getElementById("create-collection-button").addEventListener("click", async () => {
+        try {
+          await createCollection();
+        } catch (error) {
+          const messageNode = document.getElementById("collection-message");
+          messageNode.textContent = error.message;
+          messageNode.className = "message-error";
+        }
+      });
+
+      addFieldRow();
+
+      loadCurrentUser().then(loadSpaces).catch((error) => {
         alert(error.message);
       });
     </script>
