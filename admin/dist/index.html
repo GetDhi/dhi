@@ -381,6 +381,9 @@
             <h2>Spaces</h2>
             <p class="muted">A space is the top-level container for collections, settings, and later permissions. This first slice creates spaces and attaches the current user as an owner member.</p>
             <div class="stack">
+              <select id="space-template">
+                <option value="">Start from scratch</option>
+              </select>
               <input id="space-name" type="text" placeholder="Space name">
               <input id="space-slug" type="text" placeholder="Space slug (optional)">
               <textarea id="space-description" rows="3" placeholder="Short description"></textarea>
@@ -419,6 +422,26 @@
               <a id="site-preview-link" class="ghost" href="#" target="_blank" rel="noreferrer">Open public site</a>
             </div>
             <p id="site-message" class="muted"></p>
+          </article>
+
+          <article class="panel stack wide">
+            <span class="eyebrow">Phase 11</span>
+            <h2>Domains and backups</h2>
+            <p id="domains-message" class="muted">Select a space to manage custom domains and backups.</p>
+            <div class="field-grid">
+              <input id="domain-name" type="text" placeholder="Domain, e.g. blog.example.com">
+              <label class="inline"><input id="domain-primary" type="checkbox"> Set as primary</label>
+            </div>
+            <div class="inline">
+              <button id="add-domain-button" class="secondary" type="button">Add domain</button>
+              <button id="export-space-button" class="ghost" type="button">Export space JSON</button>
+            </div>
+            <textarea id="import-space-json" rows="6" placeholder="Paste exported space JSON to import as a new space"></textarea>
+            <div class="inline">
+              <button id="import-space-button" type="button">Import space</button>
+            </div>
+            <p id="domains-feedback" class="muted"></p>
+            <div id="domains-list" class="stack"></div>
           </article>
 
           <article class="panel stack wide">
@@ -648,6 +671,8 @@
       let webhooks = [];
       let flows = [];
       let auditLogs = [];
+      let templates = [];
+      let domains = [];
 
       async function loadCurrentUser() {
         const response = await fetch("/api/v1/auth/me", { credentials: "same-origin" });
@@ -727,6 +752,13 @@
         }
       }
 
+      function renderTemplates(items) {
+        const select = document.getElementById("space-template");
+        select.innerHTML = '<option value="">Start from scratch</option>' + items.map((template) => `
+          <option value="${escapeHTML(template.key)}">${escapeHTML(template.label)} — ${escapeHTML(template.description)}</option>
+        `).join("");
+      }
+
       function addFieldRow(initial = {}) {
         const container = document.getElementById("field-list");
         const row = document.createElement("div");
@@ -800,6 +832,7 @@
         const webhooksMessage = document.getElementById("webhooks-message");
         const flowsMessage = document.getElementById("flows-message");
         const auditMessage = document.getElementById("audit-message");
+        const domainsMessage = document.getElementById("domains-message");
 
         if (spaces.length === 0) {
           list.innerHTML = '<p class="muted">No spaces yet. Create the first one above.</p>';
@@ -815,6 +848,7 @@
           webhooksMessage.textContent = "Select a space to manage webhooks.";
           flowsMessage.textContent = "Select a space to manage flows.";
           auditMessage.textContent = "Select a space to inspect audit activity.";
+          domainsMessage.textContent = "Select a space to manage custom domains and backups.";
           renderSiteEditor(null);
           renderRoles([]);
           renderMembers([]);
@@ -825,6 +859,7 @@
           renderWebhooks([]);
           renderFlows([]);
           renderAuditLogs([]);
+          renderDomains([]);
           renderCollections([]);
           renderAssets([]);
           resetEntryWorkspace();
@@ -858,6 +893,7 @@
             await loadWebhooks();
             await loadFlows();
             await loadAuditLogs();
+            await loadDomains();
           });
         });
 
@@ -895,6 +931,9 @@
         auditMessage.textContent = active
           ? `Inspecting audit activity for "${active.name}".`
           : "Select a space to inspect audit activity.";
+        domainsMessage.textContent = active
+          ? `Managing custom domains and backups for "${active.name}".`
+          : "Select a space to manage custom domains and backups.";
         renderSiteEditor(active || null);
         applySelectedSpaceCapabilities(active || null);
       }
@@ -1593,6 +1632,89 @@
         renderAuditLogs(auditLogs);
       }
 
+      function renderDomains(items) {
+        const list = document.getElementById("domains-list");
+        if (!selectedSpaceSlug) {
+          list.innerHTML = '<p class="muted">Select a space to manage custom domains and backups.</p>';
+          return;
+        }
+        if (items.length === 0) {
+          list.innerHTML = '<p class="muted">No custom domains added yet.</p>';
+          return;
+        }
+        list.innerHTML = items.map((domain) => `
+          <article class="entry-row">
+            <strong>${escapeHTML(domain.domain)}</strong>
+            <span class="muted">${domain.is_primary ? "primary" : "secondary"}${domain.verified_at ? " · verified" : " · pending verification"}</span>
+          </article>
+        `).join("");
+      }
+
+      async function loadDomains() {
+        if (!selectedSpaceSlug) {
+          renderDomains([]);
+          return;
+        }
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/domains`, { credentials: "same-origin" });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Failed to load domains");
+        }
+        domains = payload.domains || [];
+        renderDomains(domains);
+      }
+
+      async function addDomain() {
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/domains`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            domain: document.getElementById("domain-name").value,
+            is_primary: document.getElementById("domain-primary").checked
+          })
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Could not add domain");
+        }
+        document.getElementById("domains-feedback").textContent = `Added domain ${payload.domain.domain}.`;
+        document.getElementById("domain-name").value = "";
+        document.getElementById("domain-primary").checked = false;
+        await loadDomains();
+      }
+
+      async function exportSpace() {
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/export`, { credentials: "same-origin" });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Could not export space");
+        }
+        document.getElementById("import-space-json").value = JSON.stringify(payload.export, null, 2);
+        document.getElementById("domains-feedback").textContent = "Space export loaded into the import/export box.";
+      }
+
+      async function importSpace() {
+        let body;
+        try {
+          body = JSON.parse(document.getElementById("import-space-json").value);
+        } catch (error) {
+          throw new Error("Import JSON must be valid");
+        }
+        const response = await fetch("/api/v1/import/space", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Could not import space");
+        }
+        document.getElementById("domains-feedback").textContent = `Imported space ${payload.space.name}.`;
+        await loadSpaces();
+      }
+
       function renderComments(items) {
         const list = document.getElementById("comments-list");
         if (!selectedSpaceSlug) {
@@ -1726,6 +1848,16 @@
         await loadCollections();
       }
 
+      async function loadTemplates() {
+        const response = await fetch("/api/v1/templates", { credentials: "same-origin" });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Failed to load templates");
+        }
+        templates = payload.templates || [];
+        renderTemplates(templates);
+      }
+
       async function createSpace() {
         const messageNode = document.getElementById("space-message");
         messageNode.textContent = "";
@@ -1735,6 +1867,7 @@
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            template: document.getElementById("space-template").value,
             name: document.getElementById("space-name").value,
             slug: document.getElementById("space-slug").value,
             description: document.getElementById("space-description").value
@@ -1752,6 +1885,7 @@
         document.getElementById("space-name").value = "";
         document.getElementById("space-slug").value = "";
         document.getElementById("space-description").value = "";
+        document.getElementById("space-template").value = "";
         await loadSpaces();
         selectedSpaceSlug = payload.space.slug;
         renderSpaces();
@@ -1765,6 +1899,7 @@
         await loadWebhooks();
         await loadFlows();
         await loadAuditLogs();
+        await loadDomains();
       }
 
       function renderCollections(collections) {
@@ -2793,6 +2928,30 @@
         }
       });
 
+      document.getElementById("add-domain-button").addEventListener("click", async () => {
+        try {
+          await addDomain();
+        } catch (error) {
+          document.getElementById("domains-feedback").textContent = error.message;
+        }
+      });
+
+      document.getElementById("export-space-button").addEventListener("click", async () => {
+        try {
+          await exportSpace();
+        } catch (error) {
+          document.getElementById("domains-feedback").textContent = error.message;
+        }
+      });
+
+      document.getElementById("import-space-button").addEventListener("click", async () => {
+        try {
+          await importSpace();
+        } catch (error) {
+          document.getElementById("domains-feedback").textContent = error.message;
+        }
+      });
+
       document.getElementById("create-role-button").addEventListener("click", async () => {
         try {
           await createRole();
@@ -2870,11 +3029,13 @@
       addFieldRow();
 
       loadCurrentUser().then(async () => {
+        await loadTemplates();
         await loadSpaces();
         await loadRoles();
         await loadAssets();
         await loadMembers();
         await loadAPIKeys();
+        await loadDomains();
       }).catch((error) => {
         alert(error.message);
       });

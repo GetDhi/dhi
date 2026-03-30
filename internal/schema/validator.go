@@ -37,6 +37,7 @@ func ValidateSpaceInput(input CreateSpaceInput) (CreateSpaceInput, error) {
 		Name:        name,
 		Slug:        slug,
 		Description: strings.TrimSpace(input.Description),
+		Template:    strings.TrimSpace(input.Template),
 	}, nil
 }
 

@@ -1,10 +1,12 @@
 package site
 
 import (
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -22,6 +24,10 @@ type PublicHandler struct {
 	theme   *theme.Service
 }
 
+type contextKey string
+
+const domainModeKey contextKey = "domain_mode"
+
 func NewPublicHandler(schemaService *schema.Service, contentService *content.Service, themeService *theme.Service) *PublicHandler {
 	return &PublicHandler{
 		schema:  schemaService,
@@ -36,42 +42,51 @@ func (h *PublicHandler) TryServe(w http.ResponseWriter, r *http.Request) bool {
 	}
 
 	segments := pathSegments(r.URL.Path)
+
+	if space, err := h.schema.GetPublicSpaceByDomain(r.Context(), requestHost(r)); err == nil {
+		r.SetPathValue("space", space.Slug)
+		r = r.WithContext(context.WithValue(r.Context(), domainModeKey, true))
+		return h.routeSegments(w, r, segments)
+	}
 	if len(segments) == 0 {
 		return false
 	}
 
 	r.SetPathValue("space", segments[0])
+	return h.routeSegments(w, r, segments[1:])
+}
 
+func (h *PublicHandler) routeSegments(w http.ResponseWriter, r *http.Request, segments []string) bool {
 	switch {
-	case len(segments) == 1:
+	case len(segments) == 0:
 		h.SpaceHome(w, r)
 		return true
-	case len(segments) == 2 && segments[1] == "blog":
+	case len(segments) == 1 && segments[0] == "blog":
 		h.BlogList(w, r)
 		return true
-	case len(segments) == 3 && segments[1] == "blog":
-		r.SetPathValue("entry", segments[2])
+	case len(segments) == 2 && segments[0] == "blog":
+		r.SetPathValue("entry", segments[1])
 		h.BlogPost(w, r)
 		return true
-	case len(segments) == 2 && segments[1] == "links":
+	case len(segments) == 1 && segments[0] == "links":
 		h.Links(w, r)
 		return true
-	case len(segments) == 2 && segments[1] == "rss.xml":
+	case len(segments) == 1 && segments[0] == "rss.xml":
 		h.RSS(w, r)
 		return true
-	case len(segments) == 2 && segments[1] == "sitemap.xml":
+	case len(segments) == 1 && segments[0] == "sitemap.xml":
 		h.Sitemap(w, r)
 		return true
-	case len(segments) == 2 && segments[1] == "robots.txt":
+	case len(segments) == 1 && segments[0] == "robots.txt":
 		h.Robots(w, r)
 		return true
-	case len(segments) >= 4 && segments[1] == "_themes":
-		r.SetPathValue("theme", segments[2])
-		r.SetPathValue("path", strings.Join(segments[3:], "/"))
+	case len(segments) >= 3 && segments[0] == "_themes":
+		r.SetPathValue("theme", segments[1])
+		r.SetPathValue("path", strings.Join(segments[2:], "/"))
 		h.ThemeAsset(w, r)
 		return true
-	case len(segments) == 2:
-		r.SetPathValue("page", segments[1])
+	case len(segments) == 1:
+		r.SetPathValue("page", segments[0])
 		h.Page(w, r)
 		return true
 	default:
@@ -382,6 +397,9 @@ func (h *PublicHandler) notFound(w http.ResponseWriter, r *http.Request, space s
 
 func (h *PublicHandler) baseView(r *http.Request, space schema.Space) theme.ViewData {
 	basePath := "/" + space.Slug
+	if domainMode, _ := r.Context().Value(domainModeKey).(bool); domainMode {
+		basePath = ""
+	}
 	currentPath := r.URL.Path
 	return theme.ViewData{
 		Space:       space,
@@ -395,6 +413,14 @@ func (h *PublicHandler) baseView(r *http.Request, space schema.Space) theme.View
 		LinksURL:    basePath + "/links",
 		Navigation:  navigationForSpace(space, basePath),
 	}
+}
+
+func requestHost(r *http.Request) string {
+	host := r.Host
+	if parsed, _, err := net.SplitHostPort(host); err == nil {
+		host = parsed
+	}
+	return strings.ToLower(strings.TrimSpace(host))
 }
 
 func navigationForSpace(space schema.Space, basePath string) []schema.NavigationItem {

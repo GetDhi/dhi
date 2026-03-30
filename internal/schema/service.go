@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"dhi/internal/permissions"
@@ -39,7 +40,23 @@ func (s *Service) CreateSpace(ctx context.Context, userID string, input CreateSp
 		return Space{}, err
 	}
 	now := time.Now().UTC()
-	siteSettings, err := json.Marshal(DefaultSiteSettings(validated.Name))
+	site := DefaultSiteSettings(validated.Name)
+	if def, ok := FindBuiltinTemplate(strings.TrimSpace(input.Template)); ok {
+		site.SiteName = firstNonEmpty(def.SiteName, validated.Name)
+		site.Navigation = def.Navigation
+		site.Theme.Settings = def.ThemeSettings
+		switch def.Key {
+		case "blog":
+			site.Collections.Posts = "posts"
+			site.Collections.Pages = "pages"
+		case "links":
+			site.Collections.Links = "links"
+			site.Collections.Pages = "pages"
+		case "docs":
+			site.Collections.Pages = "pages"
+		}
+	}
+	siteSettings, err := json.Marshal(site)
 	if err != nil {
 		return Space{}, fmt.Errorf("marshal default site settings: %w", err)
 	}
@@ -66,6 +83,12 @@ VALUES ($1, $2, 'owner', $3);
 		return Space{}, fmt.Errorf("insert space membership: %w", err)
 	}
 
+	if templateKey := strings.TrimSpace(input.Template); templateKey != "" {
+		if err := s.applyTemplateTx(ctx, tx, userID, spaceID, templateKey, now); err != nil {
+			return Space{}, err
+		}
+	}
+
 	if err := tx.Commit(); err != nil {
 		return Space{}, fmt.Errorf("commit create space transaction: %w", err)
 	}
@@ -76,11 +99,69 @@ VALUES ($1, $2, 'owner', $3);
 		Slug:         validated.Slug,
 		Description:  validated.Description,
 		Role:         "owner",
-		Site:         DefaultSiteSettings(validated.Name),
+		Site:         site,
 		Capabilities: permissions.CapabilitiesFor("owner"),
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}, nil
+}
+
+func (s *Service) applyTemplateTx(ctx context.Context, tx *sql.Tx, userID, spaceID, templateKey string, now time.Time) error {
+	def, ok := FindBuiltinTemplate(templateKey)
+	if !ok {
+		return fmt.Errorf("unknown template %s", templateKey)
+	}
+
+	collectionIDs := map[string]string{}
+	for _, collection := range def.Collections {
+		collectionID, err := randomID("col")
+		if err != nil {
+			return err
+		}
+		collectionIDs[collection.Name] = collectionID
+		schemaJSON, err := json.Marshal(collection.Schema)
+		if err != nil {
+			return fmt.Errorf("marshal template collection schema: %w", err)
+		}
+		_, err = tx.ExecContext(ctx, `
+INSERT INTO collections (id, space_id, name, label, schema, created_by, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
+`, collectionID, spaceID, collection.Name, collection.Label, schemaJSON, userID, now)
+		if err != nil {
+			return fmt.Errorf("insert template collection %s: %w", collection.Name, err)
+		}
+	}
+
+	for _, entry := range def.Entries {
+		collectionID, ok := collectionIDs[entry.Collection]
+		if !ok {
+			continue
+		}
+		entryID, err := randomID("ent")
+		if err != nil {
+			return err
+		}
+		dataJSON, err := json.Marshal(entry.Data)
+		if err != nil {
+			return fmt.Errorf("marshal template entry %s: %w", entry.Slug, err)
+		}
+		_, err = tx.ExecContext(ctx, `
+INSERT INTO entries (id, space_id, collection_id, data, status, locale, slug, created_by, updated_by, scheduled_at, published_at, current_version, created_at, updated_at)
+VALUES ($1, $2, $3, $4, 'published', 'en', $5, $6, $6, NULL, $7, 1, $8, $8);
+`, entryID, spaceID, collectionID, dataJSON, entry.Slug, userID, now, now)
+		if err != nil {
+			return fmt.Errorf("insert template entry %s: %w", entry.Slug, err)
+		}
+		_, err = tx.ExecContext(ctx, `
+INSERT INTO entry_versions (id, entry_id, space_id, collection_id, version, data, status, locale, slug, scheduled_at, published_at, created_by, created_at)
+VALUES ($1, $2, $3, $4, 1, $5, 'published', 'en', $6, NULL, $7, $8, $9);
+`, mustTemplateID("ver"), entryID, spaceID, collectionID, dataJSON, entry.Slug, now, userID, now)
+		if err != nil {
+			return fmt.Errorf("insert template entry version %s: %w", entry.Slug, err)
+		}
+	}
+
+	return nil
 }
 
 func (s *Service) ListSpaces(ctx context.Context, userID string) ([]Space, error) {
@@ -337,4 +418,21 @@ func randomID(prefix string) (string, error) {
 		return "", fmt.Errorf("generate %s id: %w", prefix, err)
 	}
 	return fmt.Sprintf("%s_%s", prefix, hex.EncodeToString(buf)), nil
+}
+
+func mustTemplateID(prefix string) string {
+	id, err := randomID(prefix)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
 }

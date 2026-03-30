@@ -64,6 +64,12 @@ func (h *SchemaHandler) CreateSpace(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (h *SchemaHandler) ListTemplates(w http.ResponseWriter, r *http.Request) {
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"templates": h.schema.ListTemplates(),
+	})
+}
+
 func (h *SchemaHandler) GetSpace(w http.ResponseWriter, r *http.Request) {
 	actor, ok := requireActor(w, r, h.auth, h.permissions)
 	if !ok {
@@ -203,6 +209,80 @@ func (h *SchemaHandler) GetCollection(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"collection": collection,
 	})
+}
+
+func (h *SchemaHandler) ListDomains(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	domains, err := h.schema.ListDomains(r.Context(), access.UserID, r.PathValue("space"))
+	if err != nil {
+		respond.Error(w, statusForSchemaError(err), "failed to list domains")
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"domains": domains})
+}
+
+func (h *SchemaHandler) CreateDomain(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !permissions.CanManageSite(access.Role) {
+		respond.Error(w, http.StatusForbidden, "domain access denied")
+		return
+	}
+	var input schema.CreateDomainInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	domain, err := h.schema.CreateDomain(r.Context(), access.UserID, r.PathValue("space"), input)
+	if err != nil {
+		respond.Error(w, statusForSchemaError(err), err.Error())
+		return
+	}
+	respond.JSON(w, http.StatusCreated, map[string]any{"domain": domain})
+}
+
+func (h *SchemaHandler) ExportSpace(w http.ResponseWriter, r *http.Request) {
+	user, ok := requireUserActor(w, r, h.auth)
+	if !ok {
+		return
+	}
+	exported, err := h.schema.ExportSpace(r.Context(), user.ID, r.PathValue("space"))
+	if err != nil {
+		respond.Error(w, statusForSchemaError(err), "failed to export space")
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"export": exported})
+}
+
+func (h *SchemaHandler) ImportSpace(w http.ResponseWriter, r *http.Request) {
+	user, ok := requireUserActor(w, r, h.auth)
+	if !ok {
+		return
+	}
+	var input schema.ImportSpaceInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	space, err := h.schema.ImportSpace(r.Context(), user.ID, input)
+	if err != nil {
+		respond.Error(w, statusForSchemaError(err), err.Error())
+		return
+	}
+	respond.JSON(w, http.StatusCreated, map[string]any{"space": space})
 }
 
 func statusForSchemaError(err error) int {

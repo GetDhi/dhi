@@ -13,9 +13,20 @@ type Space struct {
 	Description  string                   `json:"description"`
 	Role         string                   `json:"role"`
 	Site         SiteSettings             `json:"site"`
+	Domains      []Domain                 `json:"domains,omitempty"`
 	Capabilities permissions.Capabilities `json:"capabilities"`
 	CreatedAt    time.Time                `json:"created_at"`
 	UpdatedAt    time.Time                `json:"updated_at"`
+}
+
+type Domain struct {
+	ID         string     `json:"id"`
+	SpaceID    string     `json:"space_id"`
+	Domain     string     `json:"domain"`
+	IsPrimary  bool       `json:"is_primary"`
+	VerifiedAt *time.Time `json:"verified_at,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
 type SiteSettings struct {
@@ -78,6 +89,12 @@ type CreateSpaceInput struct {
 	Name        string `json:"name"`
 	Slug        string `json:"slug"`
 	Description string `json:"description"`
+	Template    string `json:"template"`
+}
+
+type CreateDomainInput struct {
+	Domain    string `json:"domain"`
+	IsPrimary bool   `json:"is_primary"`
 }
 
 type UpdateSiteInput struct {
