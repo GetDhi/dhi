@@ -26,12 +26,100 @@ func (h *PermissionsHandler) ListRoles(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, ok := resolveSpaceAccess(w, r, h.permissions, actor); !ok {
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	roles, err := h.permissions.ListRoles(r.Context(), access.SpaceID)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to list roles")
 		return
 	}
 	respond.JSON(w, http.StatusOK, map[string]any{
-		"roles": permissions.Definitions(),
+		"roles": roles,
 	})
+}
+
+func (h *PermissionsHandler) CreateRole(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !permissions.CanManageRoles(access.Role) {
+		respond.Error(w, http.StatusForbidden, "role access denied")
+		return
+	}
+	var input permissions.CreateRoleInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	role, err := h.permissions.CreateRole(r.Context(), access.SpaceID, input)
+	if err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	respond.JSON(w, http.StatusCreated, map[string]any{"role": role})
+}
+
+func (h *PermissionsHandler) UpdateRole(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !permissions.CanManageRoles(access.Role) {
+		respond.Error(w, http.StatusForbidden, "role access denied")
+		return
+	}
+	var input permissions.UpdateRoleInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	role, err := h.permissions.UpdateRole(r.Context(), access.SpaceID, r.PathValue("role"), input)
+	if err != nil {
+		switch {
+		case errors.Is(err, permissions.ErrNotFound):
+			respond.Error(w, http.StatusNotFound, "role not found")
+		default:
+			respond.Error(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"role": role})
+}
+
+func (h *PermissionsHandler) DeleteRole(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !permissions.CanManageRoles(access.Role) {
+		respond.Error(w, http.StatusForbidden, "role access denied")
+		return
+	}
+	if err := h.permissions.DeleteRole(r.Context(), access.SpaceID, r.PathValue("role")); err != nil {
+		switch {
+		case errors.Is(err, permissions.ErrNotFound):
+			respond.Error(w, http.StatusNotFound, "role not found")
+		default:
+			respond.Error(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func (h *PermissionsHandler) ListMembers(w http.ResponseWriter, r *http.Request) {

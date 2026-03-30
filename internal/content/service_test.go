@@ -79,3 +79,31 @@ func TestDecorateRenderedFields(t *testing.T) {
 		t.Fatalf("unexpected plain text: %q", rendered.PlainText["body"])
 	}
 }
+
+func TestFilterEntryForRoleRemovesRestrictedFields(t *testing.T) {
+	service := &Service{}
+	cc := CollectionContext{
+		Collection: schema.Collection{
+			Schema: schema.CollectionSchema{
+				Fields: []schema.FieldDefinition{
+					{Name: "title", Type: "text"},
+					{Name: "internal_notes", Type: "text", ReadRoles: []string{"owner", "editor"}},
+				},
+			},
+		},
+	}
+	entry := Entry{
+		Data: map[string]any{
+			"title":          "Hello",
+			"internal_notes": "Hidden",
+		},
+	}
+
+	filtered := service.filterEntryForRole(cc, entry, "viewer")
+	if _, ok := filtered.Data["title"]; !ok {
+		t.Fatal("expected title to remain visible")
+	}
+	if _, ok := filtered.Data["internal_notes"]; ok {
+		t.Fatal("expected restricted field to be removed")
+	}
+}

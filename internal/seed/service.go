@@ -37,6 +37,9 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	if err := s.seedCollaborators(ctx, spaceID, now); err != nil {
 		return err
 	}
+	if err := s.upsertCustomRoles(ctx, spaceID, now); err != nil {
+		return err
+	}
 
 	postCollectionID, err := s.upsertCollection(ctx, userID, spaceID, now, "posts", "Posts", schema.CollectionSchema{
 		Fields: []schema.FieldDefinition{
@@ -44,6 +47,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 			{Name: "slug", Label: "Slug", Type: "text"},
 			{Name: "excerpt", Label: "Excerpt", Type: "text"},
 			{Name: "body", Label: "Body", Type: "blocks", Required: true, AllowedBlocks: []string{"heading", "paragraph", "quote", "code"}},
+			{Name: "internal_notes", Label: "Internal Notes", Type: "text", ReadRoles: []string{"owner", "admin", "editor"}, WriteRoles: []string{"owner", "admin", "editor"}},
 		},
 	})
 	if err != nil {
@@ -80,9 +84,10 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	}
 
 	if err := s.upsertEntry(ctx, userID, spaceID, postCollectionID, now, "weeknight-pasta", map[string]any{
-		"title":   "Weeknight lemon pasta",
-		"slug":    "weeknight-pasta",
-		"excerpt": "A bright, quick pasta dinner for nights when the kitchen needs to feel easy again.",
+		"title":          "Weeknight lemon pasta",
+		"slug":           "weeknight-pasta",
+		"excerpt":        "A bright, quick pasta dinner for nights when the kitchen needs to feel easy again.",
+		"internal_notes": "Feature this in the homepage hero when we eventually add one.",
 		"body": []any{
 			map[string]any{"type": "heading", "data": map[string]any{"text": "A pantry-first dinner", "level": 2}},
 			map[string]any{"type": "paragraph", "data": map[string]any{"text": "This pasta comes together with olive oil, garlic, lemon zest, and a little parmesan. It is the kind of dinner you can make half distracted and still feel proud of."}},
@@ -93,9 +98,10 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	}
 
 	if err := s.upsertEntry(ctx, userID, spaceID, postCollectionID, now, "cast-iron-flatbread", map[string]any{
-		"title":   "Cast-iron flatbread on a rainy day",
-		"slug":    "cast-iron-flatbread",
-		"excerpt": "Soft flatbread, a hot pan, and a good excuse to stay in.",
+		"title":          "Cast-iron flatbread on a rainy day",
+		"slug":           "cast-iron-flatbread",
+		"excerpt":        "Soft flatbread, a hot pan, and a good excuse to stay in.",
+		"internal_notes": "Editor note: pair this post with a butter photography asset later.",
 		"body": []any{
 			map[string]any{"type": "paragraph", "data": map[string]any{"text": "A bowl, flour, yogurt, and a little baking powder are enough to get dough on the table quickly."}},
 			map[string]any{"type": "code", "data": map[string]any{"language": "text", "code": "2 cups flour\n1 cup yogurt\n1 tsp baking powder\n1 tsp salt"}},
@@ -150,6 +156,7 @@ func (s *Service) seedCollaborators(ctx context.Context, spaceID string, now tim
 		{email: "alice.editor@example.com", name: "Alice Editor", role: permissions.RoleEditor},
 		{email: "marco.author@example.com", name: "Marco Author", role: permissions.RoleAuthor},
 		{email: "violet.viewer@example.com", name: "Violet Viewer", role: permissions.RoleViewer},
+		{email: "piper.photo@example.com", name: "Piper Photo", role: "photographer"},
 	}
 	for _, collaborator := range collaborators {
 		userID, err := s.upsertUser(ctx, collaborator.email, collaborator.name, false, now)
@@ -163,6 +170,29 @@ ON CONFLICT (user_id, space_id) DO UPDATE SET role = EXCLUDED.role;
 `, userID, spaceID, collaborator.role, now); err != nil {
 			return fmt.Errorf("upsert collaborator membership %s: %w", collaborator.email, err)
 		}
+	}
+	return nil
+}
+
+func (s *Service) upsertCustomRoles(ctx context.Context, spaceID string, now time.Time) error {
+	capabilitiesJSON, err := json.Marshal(permissions.Capabilities{
+		ManageAssets: true,
+		ReadAdmin:    true,
+	})
+	if err != nil {
+		return fmt.Errorf("marshal custom role capabilities: %w", err)
+	}
+	_, err = s.db.ExecContext(ctx, `
+INSERT INTO roles (id, space_id, name, label, description, capabilities, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+ON CONFLICT (space_id, name) DO UPDATE
+SET label = EXCLUDED.label,
+    description = EXCLUDED.description,
+    capabilities = EXCLUDED.capabilities,
+    updated_at = EXCLUDED.updated_at;
+`, seedID("rol", "johns-kitchen:photographer"), spaceID, "photographer", "Photographer", "Can access the admin and manage assets without broader content permissions.", capabilitiesJSON, now)
+	if err != nil {
+		return fmt.Errorf("upsert custom photographer role: %w", err)
 	}
 	return nil
 }

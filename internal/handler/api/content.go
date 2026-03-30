@@ -38,14 +38,14 @@ func (h *ContentHandler) ListEntries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := h.content.ListEntries(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.URL.Query())
+	result, err := h.content.ListEntries(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.URL.Query(), access.Role)
 	if err != nil {
 		respond.Error(w, statusForContentError(err), "failed to list entries")
 		return
 	}
 
 	if r.URL.Query().Get("format") == "html" {
-		entries, err := h.content.RenderEntries(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), result.Entries)
+		entries, err := h.content.RenderEntries(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), result.Entries, access.Role)
 		if err != nil {
 			respond.Error(w, statusForContentError(err), "failed to render entries")
 			return
@@ -85,7 +85,7 @@ func (h *ContentHandler) CreateEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entry, err := h.content.CreateEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), input)
+	entry, err := h.content.CreateEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), input, access.Role)
 	if err != nil {
 		respond.Error(w, statusForContentError(err), err.Error())
 		return
@@ -110,14 +110,14 @@ func (h *ContentHandler) GetEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entry, err := h.content.GetEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"))
+	entry, err := h.content.GetEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), access.Role)
 	if err != nil {
 		respond.Error(w, statusForContentError(err), "failed to load entry")
 		return
 	}
 
 	if r.URL.Query().Get("format") == "html" {
-		entry, err = h.content.RenderEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), entry)
+		entry, err = h.content.RenderEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), entry, access.Role)
 		if err != nil {
 			respond.Error(w, statusForContentError(err), "failed to render entry")
 			return
@@ -148,7 +148,7 @@ func (h *ContentHandler) PutEntry(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	existing, err := h.content.GetEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"))
+	existing, err := h.content.GetEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), "")
 	if err != nil {
 		respond.Error(w, statusForContentError(err), "failed to load entry")
 		return
@@ -158,7 +158,7 @@ func (h *ContentHandler) PutEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entry, err := h.content.UpdateEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), input)
+	entry, err := h.content.UpdateEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), input, access.Role)
 	if err != nil {
 		respond.Error(w, statusForContentError(err), err.Error())
 		return
@@ -188,7 +188,7 @@ func (h *ContentHandler) PatchEntry(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	existing, err := h.content.GetEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"))
+	existing, err := h.content.GetEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), "")
 	if err != nil {
 		respond.Error(w, statusForContentError(err), "failed to load entry")
 		return
@@ -202,7 +202,7 @@ func (h *ContentHandler) PatchEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entry, err := h.content.PatchEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), input)
+	entry, err := h.content.PatchEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), input, access.Role)
 	if err != nil {
 		respond.Error(w, statusForContentError(err), err.Error())
 		return
@@ -226,7 +226,7 @@ func (h *ContentHandler) DeleteEntry(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
-	existing, err := h.content.GetEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"))
+	existing, err := h.content.GetEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), "")
 	if err != nil {
 		respond.Error(w, statusForContentError(err), "failed to load entry")
 		return

@@ -2,6 +2,7 @@ package permissions
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 )
 
@@ -14,6 +15,7 @@ const (
 )
 
 var ErrInvalidRole = errors.New("invalid role")
+var roleNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 type Capabilities struct {
 	ManageSite        bool `json:"manage_site"`
@@ -32,15 +34,29 @@ type RoleDefinition struct {
 	Label        string       `json:"label"`
 	Description  string       `json:"description"`
 	Capabilities Capabilities `json:"capabilities"`
+	IsSystem     bool         `json:"is_system"`
+}
+
+type CreateRoleInput struct {
+	Name         string       `json:"name"`
+	Label        string       `json:"label"`
+	Description  string       `json:"description"`
+	Capabilities Capabilities `json:"capabilities"`
+}
+
+type UpdateRoleInput struct {
+	Label        string       `json:"label"`
+	Description  string       `json:"description"`
+	Capabilities Capabilities `json:"capabilities"`
 }
 
 func Definitions() []RoleDefinition {
 	return []RoleDefinition{
-		{Name: RoleOwner, Label: "Owner", Description: "Full access to the space, members, settings, and API keys.", Capabilities: capabilitiesFor(RoleOwner)},
-		{Name: RoleAdmin, Label: "Admin", Description: "Manage content, settings, members, and integrations for the space.", Capabilities: capabilitiesFor(RoleAdmin)},
-		{Name: RoleEditor, Label: "Editor", Description: "Manage and publish content, but not space settings or members.", Capabilities: capabilitiesFor(RoleEditor)},
-		{Name: RoleAuthor, Label: "Author", Description: "Create and edit only their own content and uploads.", Capabilities: capabilitiesFor(RoleAuthor)},
-		{Name: RoleViewer, Label: "Viewer", Description: "Read-only access to the admin surface.", Capabilities: capabilitiesFor(RoleViewer)},
+		{Name: RoleOwner, Label: "Owner", Description: "Full access to the space, members, settings, and API keys.", Capabilities: capabilitiesFor(RoleOwner), IsSystem: true},
+		{Name: RoleAdmin, Label: "Admin", Description: "Manage content, settings, members, and integrations for the space.", Capabilities: capabilitiesFor(RoleAdmin), IsSystem: true},
+		{Name: RoleEditor, Label: "Editor", Description: "Manage and publish content, but not space settings or members.", Capabilities: capabilitiesFor(RoleEditor), IsSystem: true},
+		{Name: RoleAuthor, Label: "Author", Description: "Create and edit only their own content and uploads.", Capabilities: capabilitiesFor(RoleAuthor), IsSystem: true},
+		{Name: RoleViewer, Label: "Viewer", Description: "Read-only access to the admin surface.", Capabilities: capabilitiesFor(RoleViewer), IsSystem: true},
 	}
 }
 
@@ -55,6 +71,19 @@ func ValidateRole(role string) (string, error) {
 		return role, nil
 	default:
 		return "", ErrInvalidRole
+	}
+}
+
+func ValidateCustomRoleName(role string) (string, error) {
+	role = NormalizeRole(role)
+	if role == "" || !roleNamePattern.MatchString(role) {
+		return "", ErrInvalidRole
+	}
+	switch role {
+	case RoleOwner, RoleAdmin, RoleEditor, RoleAuthor, RoleViewer:
+		return "", ErrInvalidRole
+	default:
+		return role, nil
 	}
 }
 
@@ -125,6 +154,10 @@ func CanManageCollections(role string) bool {
 
 func CanManageAPIKeys(role string) bool {
 	return CapabilitiesFor(role).ManageAPIKeys
+}
+
+func CanManageRoles(role string) bool {
+	return CapabilitiesFor(role).ManageRoles
 }
 
 func CanReadEntries(role string) bool {

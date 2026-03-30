@@ -414,6 +414,33 @@
 
           <article class="panel stack wide">
             <span class="eyebrow">Phase 7</span>
+            <h2>Roles</h2>
+            <p id="roles-message" class="muted">Select a space to manage roles.</p>
+            <div class="field-grid">
+              <input id="role-name" type="text" placeholder="Role name, e.g. contributor">
+              <input id="role-label" type="text" placeholder="Role label">
+            </div>
+            <textarea id="role-description" rows="2" placeholder="Role description"></textarea>
+            <div class="field-grid">
+              <label><input id="role-manage-site" type="checkbox"> Manage site</label>
+              <label><input id="role-manage-members" type="checkbox"> Manage members</label>
+              <label><input id="role-manage-collections" type="checkbox"> Manage collections</label>
+              <label><input id="role-manage-api-keys" type="checkbox"> Manage API keys</label>
+              <label><input id="role-manage-roles" type="checkbox"> Manage roles</label>
+              <label><input id="role-manage-assets" type="checkbox"> Manage assets</label>
+              <label><input id="role-manage-entries" type="checkbox"> Manage entries</label>
+              <label><input id="role-publish-entries" type="checkbox"> Publish entries</label>
+              <label><input id="role-read-admin" type="checkbox" checked> Read admin</label>
+            </div>
+            <div class="inline">
+              <button id="create-role-button" class="secondary" type="button">Create role</button>
+            </div>
+            <p id="roles-feedback" class="muted"></p>
+            <div id="roles-list" class="stack"></div>
+          </article>
+
+          <article class="panel stack wide">
+            <span class="eyebrow">Phase 7</span>
             <h2>Members</h2>
             <p id="members-message" class="muted">Select a space to manage members.</p>
             <div class="field-grid">
@@ -508,6 +535,7 @@
       let selectedCollectionName = "";
       let editingEntryId = "";
       let assets = [];
+      let roles = [];
       let members = [];
       let apiKeys = [];
 
@@ -569,6 +597,8 @@
             </select>
             <input data-role="field-target" type="text" placeholder="Relation target collection" value="${escapeHTML(initial.target || "")}">
             <input data-role="field-allowed-blocks" type="text" placeholder="Allowed blocks, e.g. paragraph,heading,image" value="${escapeHTML((initial.allowed_blocks || []).join(", "))}">
+            <input data-role="field-read-roles" type="text" placeholder="Readable by roles, comma separated" value="${escapeHTML((initial.read_roles || []).join(", "))}">
+            <input data-role="field-write-roles" type="text" placeholder="Writable by roles, comma separated" value="${escapeHTML((initial.write_roles || []).join(", "))}">
           </div>
           <div class="inline">
             <label><input data-role="field-required" type="checkbox"> Required</label>
@@ -595,6 +625,14 @@
           allowed_blocks: row.querySelector('[data-role="field-allowed-blocks"]').value
             .split(",")
             .map((value) => value.trim())
+            .filter(Boolean),
+          read_roles: row.querySelector('[data-role="field-read-roles"]').value
+            .split(",")
+            .map((value) => value.trim())
+            .filter(Boolean),
+          write_roles: row.querySelector('[data-role="field-write-roles"]').value
+            .split(",")
+            .map((value) => value.trim())
             .filter(Boolean)
         }));
       }
@@ -603,6 +641,7 @@
         const list = document.getElementById("spaces-list");
         const messageNode = document.getElementById("selected-space-message");
         const siteEditorMessage = document.getElementById("site-editor-message");
+        const rolesMessage = document.getElementById("roles-message");
         const membersMessage = document.getElementById("members-message");
         const apiKeysMessage = document.getElementById("api-keys-message");
 
@@ -611,9 +650,11 @@
           selectedSpaceSlug = "";
           messageNode.textContent = "Select a space to start building collections.";
           siteEditorMessage.textContent = "Select a space to edit public-site settings.";
+          rolesMessage.textContent = "Select a space to manage roles.";
           membersMessage.textContent = "Select a space to manage members.";
           apiKeysMessage.textContent = "Select a space to manage API keys.";
           renderSiteEditor(null);
+          renderRoles([]);
           renderMembers([]);
           renderAPIKeys([]);
           renderCollections([]);
@@ -639,6 +680,7 @@
           button.addEventListener("click", async () => {
             selectedSpaceSlug = button.dataset.spaceSlug;
             renderSpaces();
+            await loadRoles();
             await loadCollections();
             await loadAssets();
             await loadMembers();
@@ -653,6 +695,9 @@
         siteEditorMessage.textContent = active
           ? `Publishing "${active.site.site_name || active.name}" at /${active.slug}/`
           : "Select a space to edit public-site settings.";
+        rolesMessage.textContent = active
+          ? `Managing roles for "${active.name}" as ${active.role}.`
+          : "Select a space to manage roles.";
         membersMessage.textContent = active
           ? `Managing members for "${active.name}" as ${active.role}.`
           : "Select a space to manage members.";
@@ -729,6 +774,121 @@
               url: (parts.slice(1).join("|") || "").trim()
             };
           });
+      }
+
+      function roleOptionsHTML(selectedRole) {
+        return roles.map((role) => `<option value="${escapeHTML(role.name)}" ${role.name === selectedRole ? "selected" : ""}>${escapeHTML(role.name)}</option>`).join("");
+      }
+
+      function populateRoleSelects() {
+        [
+          ["member-role", document.getElementById("member-role").value || "viewer"],
+          ["api-key-role", document.getElementById("api-key-role").value || "viewer"]
+        ].forEach(([id, selected]) => {
+          const node = document.getElementById(id);
+          if (!node) {
+            return;
+          }
+          node.innerHTML = roleOptionsHTML(selected);
+          if (!node.value && roles.length > 0) {
+            node.value = selected;
+          }
+        });
+      }
+
+      function roleCapabilitiesPayload() {
+        return {
+          manage_site: document.getElementById("role-manage-site").checked,
+          manage_members: document.getElementById("role-manage-members").checked,
+          manage_collections: document.getElementById("role-manage-collections").checked,
+          manage_api_keys: document.getElementById("role-manage-api-keys").checked,
+          manage_roles: document.getElementById("role-manage-roles").checked,
+          manage_assets: document.getElementById("role-manage-assets").checked,
+          manage_entries: document.getElementById("role-manage-entries").checked,
+          publish_entries: document.getElementById("role-publish-entries").checked,
+          read_admin: document.getElementById("role-read-admin").checked
+        };
+      }
+
+      function renderRoles(items) {
+        const list = document.getElementById("roles-list");
+        if (!selectedSpaceSlug) {
+          list.innerHTML = '<p class="muted">Select a space to manage roles.</p>';
+          populateRoleSelects();
+          return;
+        }
+        roles = items;
+        populateRoleSelects();
+        const capabilities = selectedSpaceCapabilities();
+        if (!capabilities.manage_roles) {
+          list.innerHTML = '<p class="muted">Your current role cannot manage roles in this space.</p>';
+          return;
+        }
+        list.innerHTML = items.map((role) => `
+          <article class="entry-row">
+            <div class="inline">
+              <strong>${escapeHTML(role.label)}</strong>
+              <span class="pill">${escapeHTML(role.name)}</span>
+              ${role.is_system ? '<span class="pill">system</span>' : ""}
+            </div>
+            <p class="muted">${escapeHTML(role.description || "No description yet.")}</p>
+            ${role.is_system ? "" : `<div class="inline"><button data-delete-role="${escapeHTML(role.name)}" class="ghost" type="button">Delete role</button></div>`}
+          </article>
+        `).join("");
+        Array.from(list.querySelectorAll("[data-delete-role]")).forEach((button) => {
+          button.addEventListener("click", async () => {
+            await deleteRole(button.dataset.deleteRole);
+          });
+        });
+      }
+
+      async function loadRoles() {
+        if (!selectedSpaceSlug) {
+          renderRoles([]);
+          return;
+        }
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/roles`, { credentials: "same-origin" });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Failed to load roles");
+        }
+        renderRoles(payload.roles || []);
+      }
+
+      async function createRole() {
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/roles`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: document.getElementById("role-name").value,
+            label: document.getElementById("role-label").value,
+            description: document.getElementById("role-description").value,
+            capabilities: roleCapabilitiesPayload()
+          })
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Could not create role");
+        }
+        document.getElementById("role-name").value = "";
+        document.getElementById("role-label").value = "";
+        document.getElementById("role-description").value = "";
+        document.getElementById("roles-feedback").textContent = `Created role "${payload.role.name}".`;
+        await loadRoles();
+      }
+
+      async function deleteRole(roleName) {
+        const response = await fetch(`/api/v1/spaces/${selectedSpaceSlug}/roles/${roleName}`, {
+          method: "DELETE",
+          credentials: "same-origin"
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.error || "Could not delete role");
+        }
+        document.getElementById("roles-feedback").textContent = `Deleted role "${roleName}".`;
+        await loadRoles();
       }
 
       function selectedSpaceCapabilities() {
@@ -1019,6 +1179,7 @@
 
         spaces = payload.spaces || [];
         renderSpaces();
+        await loadRoles();
         await loadCollections();
       }
 
@@ -1053,6 +1214,7 @@
         renderSpaces();
         await loadCollections();
         await loadAssets();
+        await loadRoles();
         await loadMembers();
         await loadAPIKeys();
       }
@@ -1881,6 +2043,14 @@
         }
       });
 
+      document.getElementById("create-role-button").addEventListener("click", async () => {
+        try {
+          await createRole();
+        } catch (error) {
+          document.getElementById("roles-feedback").textContent = error.message;
+        }
+      });
+
       document.getElementById("add-member-button").addEventListener("click", async () => {
         try {
           await addMember();
@@ -1951,6 +2121,7 @@
 
       loadCurrentUser().then(async () => {
         await loadSpaces();
+        await loadRoles();
         await loadAssets();
         await loadMembers();
         await loadAPIKeys();

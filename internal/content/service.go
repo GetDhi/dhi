@@ -75,13 +75,13 @@ func NewService(db *sql.DB, assetService *assets.Service) *Service {
 	return &Service{db: db, assets: assetService}
 }
 
-func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collectionName string, input PutEntryInput) (Entry, error) {
+func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collectionName string, input PutEntryInput, role string) (Entry, error) {
 	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
 	if err != nil {
 		return Entry{}, err
 	}
 
-	validatedData, relations, slug, locale, status, err := s.validateEntryData(ctx, cc, input.Data, input.Locale, input.Status)
+	validatedData, relations, slug, locale, status, err := s.validateEntryData(ctx, cc, input.Data, input.Locale, input.Status, role)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -117,7 +117,7 @@ func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collection
 	return entry, nil
 }
 
-func (s *Service) GetEntry(ctx context.Context, userID, spaceSlug, collectionName, entryID string) (Entry, error) {
+func (s *Service) GetEntry(ctx context.Context, userID, spaceSlug, collectionName, entryID, role string) (Entry, error) {
 	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
 	if err != nil {
 		return Entry{}, err
@@ -136,21 +136,21 @@ WHERE e.id = $1 AND e.space_id = $2 AND e.collection_id = $3;
 		}
 		return Entry{}, err
 	}
-	return entry, nil
+	return s.filterEntryForRole(cc, entry, role), nil
 }
 
-func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collectionName, entryID string, input PutEntryInput) (Entry, error) {
+func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collectionName, entryID string, input PutEntryInput, role string) (Entry, error) {
 	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
 	if err != nil {
 		return Entry{}, err
 	}
 
-	existing, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID)
+	existing, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID, "")
 	if err != nil {
 		return Entry{}, err
 	}
 
-	validatedData, relations, slug, locale, status, err := s.validateEntryData(ctx, cc, input.Data, input.Locale, input.Status)
+	validatedData, relations, slug, locale, status, err := s.validateEntryData(ctx, cc, input.Data, input.Locale, input.Status, role)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -172,11 +172,11 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 		return Entry{}, err
 	}
 
-	return existing, nil
+	return s.filterEntryForRole(cc, existing, role), nil
 }
 
-func (s *Service) PatchEntry(ctx context.Context, userID, spaceSlug, collectionName, entryID string, input PatchEntryInput) (Entry, error) {
-	existing, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID)
+func (s *Service) PatchEntry(ctx context.Context, userID, spaceSlug, collectionName, entryID string, input PatchEntryInput, role string) (Entry, error) {
+	existing, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID, "")
 	if err != nil {
 		return Entry{}, err
 	}
@@ -199,7 +199,7 @@ func (s *Service) PatchEntry(ctx context.Context, userID, spaceSlug, collectionN
 		Data:   nextData,
 		Status: nextStatus,
 		Locale: nextLocale,
-	})
+	}, role)
 }
 
 func (s *Service) DeleteEntry(ctx context.Context, userID, spaceSlug, collectionName, entryID string) error {
@@ -222,7 +222,7 @@ WHERE id = $1 AND space_id = $2 AND collection_id = $3;
 	return nil
 }
 
-func (s *Service) ListEntries(ctx context.Context, userID, spaceSlug, collectionName string, query url.Values) (ListResult, error) {
+func (s *Service) ListEntries(ctx context.Context, userID, spaceSlug, collectionName string, query url.Values, role string) (ListResult, error) {
 	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
 	if err != nil {
 		return ListResult{}, err
@@ -302,12 +302,16 @@ LIMIT $%d OFFSET $%d;
 		return ListResult{}, fmt.Errorf("iterate entries: %w", err)
 	}
 
-	return ListResult{
+	result := ListResult{
 		Entries: entries,
 		Total:   total,
 		Page:    page,
 		Limit:   limit,
-	}, nil
+	}
+	for i := range result.Entries {
+		result.Entries[i] = s.filterEntryForRole(cc, result.Entries[i], role)
+	}
+	return result, nil
 }
 
 type relationWrite struct {
@@ -315,7 +319,7 @@ type relationWrite struct {
 	TargetEntryID string
 }
 
-func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, input map[string]any, locale, status string) (map[string]any, []relationWrite, string, string, string, error) {
+func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, input map[string]any, locale, status, role string) (map[string]any, []relationWrite, string, string, string, error) {
 	if input == nil {
 		input = map[string]any{}
 	}
@@ -325,6 +329,9 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 
 	for _, field := range cc.Collection.Schema.Fields {
 		value, exists := input[field.Name]
+		if exists && !fieldAllowsWrite(field, role) {
+			return nil, nil, "", "", "", fmt.Errorf("%w: field %s is not writable for role %s", ErrInvalid, field.Name, role)
+		}
 		if !exists {
 			if field.Required {
 				return nil, nil, "", "", "", fmt.Errorf("%w: missing required field %s", ErrInvalid, field.Name)
@@ -442,15 +449,19 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 	return validated, relations, slug, nextLocale, nextStatus, nil
 }
 
-func (s *Service) RenderEntry(ctx context.Context, userID, spaceSlug, collectionName string, entry Entry) (Entry, error) {
+func (s *Service) RenderEntry(ctx context.Context, userID, spaceSlug, collectionName string, entry Entry, role string) (Entry, error) {
 	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
 	if err != nil {
 		return Entry{}, err
 	}
-	return s.decorateRenderedFields(ctx, cc, entry)
+	next, err := s.decorateRenderedFields(ctx, cc, entry)
+	if err != nil {
+		return Entry{}, err
+	}
+	return s.filterEntryForRole(cc, next, role), nil
 }
 
-func (s *Service) RenderEntries(ctx context.Context, userID, spaceSlug, collectionName string, entries []Entry) ([]Entry, error) {
+func (s *Service) RenderEntries(ctx context.Context, userID, spaceSlug, collectionName string, entries []Entry, role string) ([]Entry, error) {
 	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
 	if err != nil {
 		return nil, err
@@ -462,7 +473,7 @@ func (s *Service) RenderEntries(ctx context.Context, userID, spaceSlug, collecti
 		if err != nil {
 			return nil, err
 		}
-		rendered = append(rendered, next)
+		rendered = append(rendered, s.filterEntryForRole(cc, next, role))
 	}
 	return rendered, nil
 }
@@ -596,6 +607,76 @@ func (s *Service) decorateRenderedFields(ctx context.Context, cc CollectionConte
 		entry.PlainText = plainText
 	}
 	return entry, nil
+}
+
+func (s *Service) filterEntryForRole(cc CollectionContext, entry Entry, role string) Entry {
+	if strings.TrimSpace(role) == "" {
+		return entry
+	}
+
+	filteredData := map[string]any{}
+	filteredRendered := map[string]string{}
+	filteredPlainText := map[string]string{}
+
+	for _, field := range cc.Collection.Schema.Fields {
+		if !fieldAllowsRead(field, role) {
+			continue
+		}
+		if entry.Data != nil {
+			if value, ok := entry.Data[field.Name]; ok {
+				filteredData[field.Name] = value
+			}
+		}
+		if entry.Rendered != nil {
+			if value, ok := entry.Rendered[field.Name]; ok {
+				filteredRendered[field.Name] = value
+			}
+		}
+		if entry.PlainText != nil {
+			if value, ok := entry.PlainText[field.Name]; ok {
+				filteredPlainText[field.Name] = value
+			}
+		}
+	}
+
+	entry.Data = filteredData
+	if len(filteredRendered) > 0 {
+		entry.Rendered = filteredRendered
+	} else {
+		entry.Rendered = nil
+	}
+	if len(filteredPlainText) > 0 {
+		entry.PlainText = filteredPlainText
+	} else {
+		entry.PlainText = nil
+	}
+	return entry
+}
+
+func fieldAllowsRead(field schema.FieldDefinition, role string) bool {
+	if len(field.ReadRoles) == 0 {
+		return true
+	}
+	role = strings.TrimSpace(strings.ToLower(role))
+	for _, allowed := range field.ReadRoles {
+		if allowed == role {
+			return true
+		}
+	}
+	return false
+}
+
+func fieldAllowsWrite(field schema.FieldDefinition, role string) bool {
+	if len(field.WriteRoles) == 0 {
+		return true
+	}
+	role = strings.TrimSpace(strings.ToLower(role))
+	for _, allowed := range field.WriteRoles {
+		if allowed == role {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) validateRelationTarget(ctx context.Context, spaceID string, field schema.FieldDefinition, targetID string) error {

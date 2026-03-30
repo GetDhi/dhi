@@ -93,7 +93,12 @@ WHERE sp.slug = $1 AND sm.user_id = $2;
 		return SpaceAccess{}, fmt.Errorf("resolve user access: %w", err)
 	}
 	access.UserID = userID
-	access.Capabilities = CapabilitiesFor(access.Role)
+	roleDef, err := s.ResolveRoleDefinition(ctx, access.SpaceID, access.Role)
+	if err != nil {
+		return SpaceAccess{}, err
+	}
+	access.Role = roleDef.Name
+	access.Capabilities = roleDef.Capabilities
 	return access, nil
 }
 
@@ -156,7 +161,7 @@ func (s *Service) ResolveAPIKeyAccess(ctx context.Context, key APIKey, spaceSlug
 		APIKeyName:         key.Name,
 		ReadOnly:           key.ReadOnly,
 		AllowedCollections: key.AllowedCollections,
-		Capabilities:       CapabilitiesFor(key.Role),
+		Capabilities:       roleCapabilitiesOrZero(s, ctx, key.SpaceID, key.Role),
 	}, nil
 }
 
@@ -201,7 +206,7 @@ ORDER BY sm.joined_at ASC;
 }
 
 func (s *Service) AddMember(ctx context.Context, spaceID string, input AddMemberInput) (Member, error) {
-	role, err := ValidateRole(input.Role)
+	roleDef, err := s.ResolveRoleDefinition(ctx, spaceID, input.Role)
 	if err != nil {
 		return Member{}, err
 	}
@@ -223,7 +228,7 @@ WITH target_user AS (
 SELECT tu.id, tu.email, tu.name, up.role, up.joined_at
 FROM upserted up
 JOIN target_user tu ON tu.id = up.user_id;
-`, email, spaceID, role).Scan(&member.UserID, &member.Email, &member.Name, &member.Role, &member.JoinedAt)
+`, email, spaceID, roleDef.Name).Scan(&member.UserID, &member.Email, &member.Name, &member.Role, &member.JoinedAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Member{}, ErrNotFound
@@ -234,7 +239,7 @@ JOIN target_user tu ON tu.id = up.user_id;
 }
 
 func (s *Service) UpdateMemberRole(ctx context.Context, spaceID, memberUserID string, input UpdateMemberRoleInput) error {
-	role, err := ValidateRole(input.Role)
+	roleDef, err := s.ResolveRoleDefinition(ctx, spaceID, input.Role)
 	if err != nil {
 		return err
 	}
@@ -242,7 +247,7 @@ func (s *Service) UpdateMemberRole(ctx context.Context, spaceID, memberUserID st
 UPDATE space_members
 SET role = $3
 WHERE space_id = $1 AND user_id = $2;
-`, spaceID, memberUserID, role)
+`, spaceID, memberUserID, roleDef.Name)
 	if err != nil {
 		return fmt.Errorf("update member role: %w", err)
 	}
@@ -311,7 +316,7 @@ ORDER BY created_at DESC;
 }
 
 func (s *Service) CreateAPIKey(ctx context.Context, spaceID, createdBy string, input CreateAPIKeyInput) (APIKey, error) {
-	role, err := ValidateRole(input.Role)
+	roleDef, err := s.ResolveRoleDefinition(ctx, spaceID, input.Role)
 	if err != nil {
 		return APIKey{}, err
 	}
@@ -337,14 +342,14 @@ func (s *Service) CreateAPIKey(ctx context.Context, spaceID, createdBy string, i
 	if _, err := s.db.ExecContext(ctx, `
 INSERT INTO api_keys (id, space_id, name, token_hash, role, read_only, allowed_collections, created_by, last_used_at, expires_at, created_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, $9, $10);
-`, keyID, spaceID, name, hashToken(token), role, input.ReadOnly, collectionsJSON, createdBy, input.ExpiresAt, now); err != nil {
+`, keyID, spaceID, name, hashToken(token), roleDef.Name, input.ReadOnly, collectionsJSON, createdBy, input.ExpiresAt, now); err != nil {
 		return APIKey{}, fmt.Errorf("create api key: %w", err)
 	}
 	return APIKey{
 		ID:                 keyID,
 		SpaceID:            spaceID,
 		Name:               name,
-		Role:               role,
+		Role:               roleDef.Name,
 		ReadOnly:           input.ReadOnly,
 		AllowedCollections: allowedCollections,
 		CreatedBy:          createdBy,
@@ -352,6 +357,152 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, $9, $10);
 		CreatedAt:          now,
 		Token:              token,
 	}, nil
+}
+
+func (s *Service) ListRoles(ctx context.Context, spaceID string) ([]RoleDefinition, error) {
+	roles := Definitions()
+	rows, err := s.db.QueryContext(ctx, `
+SELECT name, label, description, capabilities
+FROM roles
+WHERE space_id = $1
+ORDER BY created_at ASC;
+`, spaceID)
+	if err != nil {
+		return nil, fmt.Errorf("list roles: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var role RoleDefinition
+		var capabilitiesJSON []byte
+		if err := rows.Scan(&role.Name, &role.Label, &role.Description, &capabilitiesJSON); err != nil {
+			return nil, fmt.Errorf("scan role: %w", err)
+		}
+		if err := json.Unmarshal(capabilitiesJSON, &role.Capabilities); err != nil {
+			return nil, fmt.Errorf("decode role capabilities: %w", err)
+		}
+		role.IsSystem = false
+		roles = append(roles, role)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate roles: %w", err)
+	}
+	return roles, nil
+}
+
+func (s *Service) ResolveRoleDefinition(ctx context.Context, spaceID, role string) (RoleDefinition, error) {
+	role = NormalizeRole(role)
+	for _, definition := range Definitions() {
+		if definition.Name == role {
+			return definition, nil
+		}
+	}
+
+	var custom RoleDefinition
+	var capabilitiesJSON []byte
+	err := s.db.QueryRowContext(ctx, `
+SELECT name, label, description, capabilities
+FROM roles
+WHERE space_id = $1 AND name = $2;
+`, spaceID, role).Scan(&custom.Name, &custom.Label, &custom.Description, &capabilitiesJSON)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return RoleDefinition{}, ErrNotFound
+		}
+		return RoleDefinition{}, fmt.Errorf("resolve role definition: %w", err)
+	}
+	if err := json.Unmarshal(capabilitiesJSON, &custom.Capabilities); err != nil {
+		return RoleDefinition{}, fmt.Errorf("decode custom role capabilities: %w", err)
+	}
+	return custom, nil
+}
+
+func (s *Service) CreateRole(ctx context.Context, spaceID string, input CreateRoleInput) (RoleDefinition, error) {
+	name, err := ValidateCustomRoleName(input.Name)
+	if err != nil {
+		return RoleDefinition{}, err
+	}
+	label := strings.TrimSpace(input.Label)
+	if label == "" {
+		return RoleDefinition{}, errors.New("role label is required")
+	}
+	capabilitiesJSON, err := json.Marshal(input.Capabilities)
+	if err != nil {
+		return RoleDefinition{}, fmt.Errorf("marshal role capabilities: %w", err)
+	}
+	roleID, err := randomID("rol")
+	if err != nil {
+		return RoleDefinition{}, err
+	}
+	now := time.Now().UTC()
+	if _, err := s.db.ExecContext(ctx, `
+INSERT INTO roles (id, space_id, name, label, description, capabilities, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
+`, roleID, spaceID, name, label, strings.TrimSpace(input.Description), capabilitiesJSON, now); err != nil {
+		return RoleDefinition{}, fmt.Errorf("create role: %w", err)
+	}
+	return RoleDefinition{Name: name, Label: label, Description: strings.TrimSpace(input.Description), Capabilities: input.Capabilities}, nil
+}
+
+func (s *Service) UpdateRole(ctx context.Context, spaceID, roleName string, input UpdateRoleInput) (RoleDefinition, error) {
+	roleName, err := ValidateCustomRoleName(roleName)
+	if err != nil {
+		return RoleDefinition{}, err
+	}
+	label := strings.TrimSpace(input.Label)
+	if label == "" {
+		return RoleDefinition{}, errors.New("role label is required")
+	}
+	capabilitiesJSON, err := json.Marshal(input.Capabilities)
+	if err != nil {
+		return RoleDefinition{}, fmt.Errorf("marshal role capabilities: %w", err)
+	}
+	result, err := s.db.ExecContext(ctx, `
+UPDATE roles
+SET label = $3, description = $4, capabilities = $5, updated_at = $6
+WHERE space_id = $1 AND name = $2;
+`, spaceID, roleName, label, strings.TrimSpace(input.Description), capabilitiesJSON, time.Now().UTC())
+	if err != nil {
+		return RoleDefinition{}, fmt.Errorf("update role: %w", err)
+	}
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		return RoleDefinition{}, ErrNotFound
+	}
+	return RoleDefinition{Name: roleName, Label: label, Description: strings.TrimSpace(input.Description), Capabilities: input.Capabilities}, nil
+}
+
+func (s *Service) DeleteRole(ctx context.Context, spaceID, roleName string) error {
+	roleName, err := ValidateCustomRoleName(roleName)
+	if err != nil {
+		return err
+	}
+	var count int
+	if err := s.db.QueryRowContext(ctx, `
+SELECT COUNT(*) FROM space_members WHERE space_id = $1 AND role = $2;
+`, spaceID, roleName).Scan(&count); err != nil {
+		return fmt.Errorf("count role memberships: %w", err)
+	}
+	if count > 0 {
+		return errors.New("role is still assigned to members")
+	}
+	if err := s.db.QueryRowContext(ctx, `
+SELECT COUNT(*) FROM api_keys WHERE space_id = $1 AND role = $2 AND revoked_at IS NULL;
+`, spaceID, roleName).Scan(&count); err != nil {
+		return fmt.Errorf("count role api keys: %w", err)
+	}
+	if count > 0 {
+		return errors.New("role is still assigned to api keys")
+	}
+	result, err := s.db.ExecContext(ctx, `
+DELETE FROM roles WHERE space_id = $1 AND name = $2;
+`, spaceID, roleName)
+	if err != nil {
+		return fmt.Errorf("delete role: %w", err)
+	}
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *Service) RevokeAPIKey(ctx context.Context, spaceID, apiKeyID string) error {
@@ -384,6 +535,14 @@ func normalizeCollections(input []string) []string {
 		items = append(items, item)
 	}
 	return items
+}
+
+func roleCapabilitiesOrZero(s *Service, ctx context.Context, spaceID, role string) Capabilities {
+	def, err := s.ResolveRoleDefinition(ctx, spaceID, role)
+	if err != nil {
+		return Capabilities{}
+	}
+	return def.Capabilities
 }
 
 func randomID(prefix string) (string, error) {

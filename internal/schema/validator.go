@@ -204,6 +204,9 @@ func ValidateFieldDefinition(input FieldDefinition) (FieldDefinition, error) {
 		}
 	}
 
+	readRoles := normalizeRoleRefs(input.ReadRoles)
+	writeRoles := normalizeRoleRefs(input.WriteRoles)
+
 	return FieldDefinition{
 		Name:          name,
 		Label:         label,
@@ -211,6 +214,8 @@ func ValidateFieldDefinition(input FieldDefinition) (FieldDefinition, error) {
 		Required:      input.Required,
 		Target:        target,
 		AllowedBlocks: allowedBlocks,
+		ReadRoles:     readRoles,
+		WriteRoles:    writeRoles,
 	}, nil
 }
 
@@ -243,6 +248,23 @@ func humanizeIdentifier(value string) string {
 		parts[i] = strings.ToUpper(part[:1]) + part[1:]
 	}
 	return strings.Join(parts, " ")
+}
+
+func normalizeRoleRefs(input []string) []string {
+	seen := map[string]struct{}{}
+	roles := make([]string, 0, len(input))
+	for _, raw := range input {
+		role := normalizeIdentifier(raw)
+		if role == "" {
+			continue
+		}
+		if _, ok := seen[role]; ok {
+			continue
+		}
+		seen[role] = struct{}{}
+		roles = append(roles, role)
+	}
+	return roles
 }
 
 func validateSiteCollections(input SiteCollections, fallback SiteCollections) (SiteCollections, error) {

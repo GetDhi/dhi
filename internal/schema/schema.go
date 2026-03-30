@@ -70,6 +70,8 @@ type FieldDefinition struct {
 	Required      bool     `json:"required"`
 	Target        string   `json:"target,omitempty"`
 	AllowedBlocks []string `json:"allowed_blocks,omitempty"`
+	ReadRoles     []string `json:"read_roles,omitempty"`
+	WriteRoles    []string `json:"write_roles,omitempty"`
 }
 
 type CreateSpaceInput struct {

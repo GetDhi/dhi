@@ -16,6 +16,22 @@ func TestValidateRoleRejectsUnknownRole(t *testing.T) {
 	}
 }
 
+func TestValidateCustomRoleNameAcceptsIdentifier(t *testing.T) {
+	role, err := ValidateCustomRoleName("photo_editor")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if role != "photo_editor" {
+		t.Fatalf("got %q", role)
+	}
+}
+
+func TestValidateCustomRoleNameRejectsSystemRole(t *testing.T) {
+	if _, err := ValidateCustomRoleName(RoleEditor); err == nil {
+		t.Fatal("expected system role rejection")
+	}
+}
+
 func TestAuthorCapabilitiesStayScoped(t *testing.T) {
 	if CanPublishEntries(RoleAuthor) {
 		t.Fatal("author should not publish entries")
