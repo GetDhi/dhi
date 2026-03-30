@@ -382,6 +382,37 @@
           </article>
 
           <article class="panel stack wide">
+            <span class="eyebrow">Phase 6</span>
+            <h2>Public site</h2>
+            <p class="muted">Each selected space now has a built-in public site mounted at <code>/{space}/...</code>. Configure the theme defaults, collection wiring, SEO, and navigation here.</p>
+            <p id="site-editor-message" class="muted">Select a space to edit public-site settings.</p>
+            <input id="site-name" type="text" placeholder="Public site name">
+            <input id="site-tagline" type="text" placeholder="Tagline">
+            <textarea id="site-description" rows="3" placeholder="SEO description"></textarea>
+            <div class="field-grid">
+              <input id="site-posts-per-page" type="number" min="1" max="100" placeholder="Posts per page">
+              <input id="site-title-suffix" type="text" placeholder="SEO title suffix">
+              <input id="site-theme-key" type="text" value="default" disabled>
+            </div>
+            <div class="field-grid">
+              <input id="site-posts-collection" type="text" placeholder="Posts collection">
+              <input id="site-pages-collection" type="text" placeholder="Pages collection">
+              <input id="site-links-collection" type="text" placeholder="Links collection">
+            </div>
+            <div class="field-grid">
+              <input id="theme-accent-color" type="color" value="#0f766e">
+              <input id="theme-footer-text" type="text" placeholder="Footer text">
+              <label class="inline"><input id="theme-show-sidebar" type="checkbox"> Show sidebar on home</label>
+            </div>
+            <textarea id="site-navigation" rows="4" placeholder="Navigation items, one per line: Label | /path"></textarea>
+            <div class="inline">
+              <button id="save-site-button" class="secondary" type="button">Save public site</button>
+              <a id="site-preview-link" class="ghost" href="#" target="_blank" rel="noreferrer">Open public site</a>
+            </div>
+            <p id="site-message" class="muted"></p>
+          </article>
+
+          <article class="panel stack wide">
             <span class="eyebrow">Phase 2</span>
             <h2>Collection builder</h2>
             <p class="muted">Schemas stay canonical as one JSON document in PostgreSQL, but the admin builder edits that schema through a small structured form.</p>
@@ -526,11 +557,14 @@
       function renderSpaces() {
         const list = document.getElementById("spaces-list");
         const messageNode = document.getElementById("selected-space-message");
+        const siteEditorMessage = document.getElementById("site-editor-message");
 
         if (spaces.length === 0) {
           list.innerHTML = '<p class="muted">No spaces yet. Create the first one above.</p>';
           selectedSpaceSlug = "";
           messageNode.textContent = "Select a space to start building collections.";
+          siteEditorMessage.textContent = "Select a space to edit public-site settings.";
+          renderSiteEditor(null);
           renderCollections([]);
           renderAssets([]);
           resetEntryWorkspace();
@@ -563,6 +597,132 @@
         messageNode.textContent = active
           ? `Building collections in "${active.name}" (${active.slug}).`
           : "Select a space to start building collections.";
+        siteEditorMessage.textContent = active
+          ? `Publishing "${active.site.site_name || active.name}" at /${active.slug}/`
+          : "Select a space to edit public-site settings.";
+        renderSiteEditor(active || null);
+      }
+
+      function selectedSpace() {
+        return spaces.find((space) => space.slug === selectedSpaceSlug) || null;
+      }
+
+      function renderSiteEditor(space) {
+        const previewLink = document.getElementById("site-preview-link");
+        const messageNode = document.getElementById("site-message");
+
+        if (!space) {
+          document.getElementById("site-name").value = "";
+          document.getElementById("site-tagline").value = "";
+          document.getElementById("site-description").value = "";
+          document.getElementById("site-posts-per-page").value = 10;
+          document.getElementById("site-title-suffix").value = "";
+          document.getElementById("site-theme-key").value = "default";
+          document.getElementById("site-posts-collection").value = "posts";
+          document.getElementById("site-pages-collection").value = "pages";
+          document.getElementById("site-links-collection").value = "links";
+          document.getElementById("theme-accent-color").value = "#0f766e";
+          document.getElementById("theme-footer-text").value = "";
+          document.getElementById("theme-show-sidebar").checked = false;
+          document.getElementById("site-navigation").value = "";
+          previewLink.href = "#";
+          previewLink.setAttribute("aria-disabled", "true");
+          messageNode.textContent = "";
+          return;
+        }
+
+        const site = space.site || {};
+        const collections = site.collections || {};
+        const seo = site.seo || {};
+        const theme = site.theme || {};
+        const settings = theme.settings || {};
+
+        document.getElementById("site-name").value = site.site_name || space.name;
+        document.getElementById("site-tagline").value = site.tagline || "";
+        document.getElementById("site-description").value = seo.description || "";
+        document.getElementById("site-posts-per-page").value = site.posts_per_page || 10;
+        document.getElementById("site-title-suffix").value = seo.title_suffix || site.site_name || space.name;
+        document.getElementById("site-theme-key").value = theme.key || "default";
+        document.getElementById("site-posts-collection").value = collections.posts || "posts";
+        document.getElementById("site-pages-collection").value = collections.pages || "pages";
+        document.getElementById("site-links-collection").value = collections.links || "links";
+        document.getElementById("theme-accent-color").value = settings.accent_color || "#0f766e";
+        document.getElementById("theme-footer-text").value = settings.footer_text || "";
+        document.getElementById("theme-show-sidebar").checked = Boolean(settings.show_sidebar);
+        document.getElementById("site-navigation").value = (site.navigation || [])
+          .map((item) => `${item.label} | ${item.url}`)
+          .join("\n");
+        previewLink.href = `/${space.slug}/`;
+        previewLink.removeAttribute("aria-disabled");
+        messageNode.textContent = "";
+      }
+
+      function parseNavigationItems() {
+        return document.getElementById("site-navigation").value
+          .split("\n")
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .map((line) => {
+            const parts = line.split("|");
+            return {
+              label: (parts[0] || "").trim(),
+              url: (parts.slice(1).join("|") || "").trim()
+            };
+          });
+      }
+
+      async function saveSiteSettings() {
+        const messageNode = document.getElementById("site-message");
+        messageNode.textContent = "";
+
+        const space = selectedSpace();
+        if (!space) {
+          messageNode.textContent = "Create or select a space first.";
+          messageNode.className = "message-error";
+          return;
+        }
+
+        const response = await fetch(`/api/v1/spaces/${space.slug}/site`, {
+          method: "PATCH",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            site: {
+              site_name: document.getElementById("site-name").value,
+              tagline: document.getElementById("site-tagline").value,
+              posts_per_page: Number(document.getElementById("site-posts-per-page").value) || 10,
+              collections: {
+                posts: document.getElementById("site-posts-collection").value,
+                pages: document.getElementById("site-pages-collection").value,
+                links: document.getElementById("site-links-collection").value
+              },
+              navigation: parseNavigationItems(),
+              seo: {
+                title_suffix: document.getElementById("site-title-suffix").value,
+                description: document.getElementById("site-description").value
+              },
+              theme: {
+                key: "default",
+                settings: {
+                  accent_color: document.getElementById("theme-accent-color").value,
+                  footer_text: document.getElementById("theme-footer-text").value,
+                  show_sidebar: document.getElementById("theme-show-sidebar").checked
+                }
+              }
+            }
+          })
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          messageNode.textContent = payload.error || "Could not save public-site settings";
+          messageNode.className = "message-error";
+          return;
+        }
+
+        spaces = spaces.map((item) => item.slug === payload.space.slug ? payload.space : item);
+        renderSpaces();
+        messageNode.textContent = `Updated public site for "${payload.space.name}".`;
+        messageNode.className = "message-success";
       }
 
       async function loadSpaces() {
@@ -1419,6 +1579,16 @@
           await createSpace();
         } catch (error) {
           const messageNode = document.getElementById("space-message");
+          messageNode.textContent = error.message;
+          messageNode.className = "message-error";
+        }
+      });
+
+      document.getElementById("save-site-button").addEventListener("click", async () => {
+        try {
+          await saveSiteSettings();
+        } catch (error) {
+          const messageNode = document.getElementById("site-message");
           messageNode.textContent = error.message;
           messageNode.className = "message-error";
         }

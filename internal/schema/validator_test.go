@@ -76,3 +76,59 @@ func TestValidateBlocksFieldRejectsUnsupportedBlockType(t *testing.T) {
 		t.Fatal("expected block type validation error")
 	}
 }
+
+func TestValidateSiteSettingsNormalizesCollectionsAndTheme(t *testing.T) {
+	defaults := DefaultSiteSettings("Kitchen Journal")
+
+	settings, err := ValidateSiteSettings(SiteSettings{
+		SiteName:     "Kitchen Journal",
+		Tagline:      "Notes from the stove",
+		PostsPerPage: 12,
+		Collections: SiteCollections{
+			Posts: "Blog Posts",
+			Pages: "site-pages",
+			Links: "favorite links",
+		},
+		Navigation: []NavigationItem{
+			{Label: "About", URL: "/about"},
+			{Label: "Blog", URL: "/blog"},
+		},
+		SEO: SiteSEO{
+			TitleSuffix: "Kitchen Journal",
+			Description: "Recipes and field notes.",
+		},
+		Theme: SiteTheme{
+			Key: "default",
+			Settings: map[string]any{
+				"accent_color": "#124734",
+				"show_sidebar": "true",
+				"footer_text":  "Thanks for reading",
+			},
+		},
+	}, defaults)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if settings.Collections.Posts != "blog_posts" {
+		t.Fatalf("got %q want %q", settings.Collections.Posts, "blog_posts")
+	}
+	if settings.Collections.Pages != "site_pages" {
+		t.Fatalf("got %q want %q", settings.Collections.Pages, "site_pages")
+	}
+	if settings.Collections.Links != "favorite_links" {
+		t.Fatalf("got %q want %q", settings.Collections.Links, "favorite_links")
+	}
+	if !settings.Theme.Settings["show_sidebar"].(bool) {
+		t.Fatal("expected show_sidebar to normalize to true")
+	}
+}
+
+func TestValidateSiteSettingsRejectsIncompleteNavigation(t *testing.T) {
+	_, err := ValidateSiteSettings(SiteSettings{
+		Navigation: []NavigationItem{{Label: "Broken"}},
+	}, DefaultSiteSettings("Docs"))
+	if err == nil {
+		t.Fatal("expected navigation validation error")
+	}
+}

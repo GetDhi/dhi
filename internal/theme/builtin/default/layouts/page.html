@@ -1,0 +1,16 @@
+{{ define "page.html" }}
+<!doctype html>
+<html lang="en">
+<head>{{ template "partials/seo-head.html" . }}</head>
+<body>
+{{ template "partials/header.html" . }}
+<main class="wrap article-shell">
+  <article class="article panel">
+    <h1>{{ string_field .Entry.Data "title" }}</h1>
+    <div class="rich-content">{{ rendered_field .Entry.Rendered "body" }}</div>
+  </article>
+</main>
+{{ template "partials/footer.html" . }}
+</body>
+</html>
+{{ end }}

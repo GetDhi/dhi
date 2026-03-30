@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"dhi/internal/assets"
 	"dhi/internal/auth"
@@ -14,6 +15,7 @@ import (
 	"dhi/internal/handler/site"
 	"dhi/internal/schema"
 	"dhi/internal/server/middleware"
+	"dhi/internal/theme"
 )
 
 func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler, error) {
@@ -26,11 +28,16 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	schemaHandler := api.NewSchemaHandler(authService, schemaService)
 	contentService := content.NewService(db, assetService)
 	contentHandler := api.NewContentHandler(authService, contentService)
+	themeService, err := theme.NewService()
+	if err != nil {
+		return nil, err
+	}
+	publicHandler := site.NewPublicHandler(schemaService, contentService, themeService)
+	homeHandler := site.Home(cfg)
 	authRateLimited := func(handler http.HandlerFunc) http.Handler {
 		return middleware.RateLimit(cfg.Auth.RateLimitRequests, cfg.Auth.RateLimitWindow)(handler)
 	}
 
-	mux.HandleFunc("GET /", site.Home(cfg))
 	mux.HandleFunc("GET /health", api.Health)
 	mux.HandleFunc("GET /uploads/{space}/{asset}/{filename}", site.AssetFile(assetService))
 	mux.HandleFunc("GET /api/v1/auth/setup-status", authHandler.SetupStatus)
@@ -46,6 +53,7 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.HandleFunc("GET /api/v1/spaces", schemaHandler.ListSpaces)
 	mux.HandleFunc("POST /api/v1/spaces", schemaHandler.CreateSpace)
 	mux.HandleFunc("GET /api/v1/spaces/{space}", schemaHandler.GetSpace)
+	mux.HandleFunc("PATCH /api/v1/spaces/{space}/site", schemaHandler.UpdateSite)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/collections", schemaHandler.ListCollections)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/collections", schemaHandler.CreateCollection)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/collections/{collection}", schemaHandler.GetCollection)
@@ -66,12 +74,44 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.Handle("GET /admin/", http.StripPrefix("/admin", admin))
 	mux.Handle("GET /admin", http.RedirectHandler("/admin/", http.StatusPermanentRedirect))
 
+	root := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			homeHandler(w, r)
+			return
+		}
+		if isReservedPath(r.URL.Path) {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		if publicHandler.TryServe(w, r) {
+			return
+		}
+		http.NotFound(w, r)
+	})
+
 	return middleware.Chain(
-		mux,
+		root,
 		middleware.RequestID,
 		middleware.Recover(logger),
 		middleware.Logger(logger),
 		middleware.CORS,
 		middleware.Negotiate,
 	), nil
+}
+
+func isReservedPath(path string) bool {
+	switch {
+	case path == "/":
+		return true
+	case path == "/health":
+		return true
+	case strings.HasPrefix(path, "/admin"):
+		return true
+	case strings.HasPrefix(path, "/api/"):
+		return true
+	case strings.HasPrefix(path, "/uploads/"):
+		return true
+	default:
+		return false
+	}
 }

@@ -1,0 +1,2 @@
+ALTER TABLE spaces
+ADD COLUMN IF NOT EXISTS site_settings JSONB NOT NULL DEFAULT '{}'::jsonb;

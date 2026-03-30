@@ -1,0 +1,573 @@
+package site
+
+import (
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"dhi/internal/content"
+	"dhi/internal/schema"
+	"dhi/internal/theme"
+)
+
+type PublicHandler struct {
+	schema  *schema.Service
+	content *content.Service
+	theme   *theme.Service
+}
+
+func NewPublicHandler(schemaService *schema.Service, contentService *content.Service, themeService *theme.Service) *PublicHandler {
+	return &PublicHandler{
+		schema:  schemaService,
+		content: contentService,
+		theme:   themeService,
+	}
+}
+
+func (h *PublicHandler) TryServe(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+
+	segments := pathSegments(r.URL.Path)
+	if len(segments) == 0 {
+		return false
+	}
+
+	r.SetPathValue("space", segments[0])
+
+	switch {
+	case len(segments) == 1:
+		h.SpaceHome(w, r)
+		return true
+	case len(segments) == 2 && segments[1] == "blog":
+		h.BlogList(w, r)
+		return true
+	case len(segments) == 3 && segments[1] == "blog":
+		r.SetPathValue("entry", segments[2])
+		h.BlogPost(w, r)
+		return true
+	case len(segments) == 2 && segments[1] == "links":
+		h.Links(w, r)
+		return true
+	case len(segments) == 2 && segments[1] == "rss.xml":
+		h.RSS(w, r)
+		return true
+	case len(segments) == 2 && segments[1] == "sitemap.xml":
+		h.Sitemap(w, r)
+		return true
+	case len(segments) == 2 && segments[1] == "robots.txt":
+		h.Robots(w, r)
+		return true
+	case len(segments) >= 4 && segments[1] == "_themes":
+		r.SetPathValue("theme", segments[2])
+		r.SetPathValue("path", strings.Join(segments[3:], "/"))
+		h.ThemeAsset(w, r)
+		return true
+	case len(segments) == 2:
+		r.SetPathValue("page", segments[1])
+		h.Page(w, r)
+		return true
+	default:
+		return false
+	}
+}
+
+func (h *PublicHandler) ThemeAsset(w http.ResponseWriter, r *http.Request) {
+	space, err := h.schema.GetPublicSpace(r.Context(), r.PathValue("space"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if strings.TrimSpace(strings.ToLower(r.PathValue("theme"))) != strings.TrimSpace(strings.ToLower(space.Site.Theme.Key)) {
+		http.NotFound(w, r)
+		return
+	}
+
+	root, err := h.theme.StaticFS(space.Site.Theme.Key)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	file := strings.TrimPrefix(r.PathValue("path"), "/")
+	if file == "" {
+		http.NotFound(w, r)
+		return
+	}
+	http.ServeFileFS(w, r, root, file)
+}
+
+func (h *PublicHandler) SpaceHome(w http.ResponseWriter, r *http.Request) {
+	space, posts, _, ok := h.loadPosts(w, r, 1)
+	if !ok {
+		return
+	}
+
+	view := h.baseView(r, space)
+	view.PageTitle = space.Site.SiteName
+	view.MetaDescription = firstNonEmpty(space.Site.SEO.Description, space.Site.Tagline, space.Description)
+	view.CanonicalURL = absoluteURL(r, view.HomeURL)
+	view.Posts = posts
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := h.theme.Render(w, "home.html", view); err != nil {
+		http.Error(w, "failed to render site", http.StatusInternalServerError)
+	}
+}
+
+func (h *PublicHandler) BlogList(w http.ResponseWriter, r *http.Request) {
+	space, posts, pagination, ok := h.loadPosts(w, r, parsePage(r.URL.Query().Get("page")))
+	if !ok {
+		return
+	}
+
+	view := h.baseView(r, space)
+	view.PageTitle = siteTitle("Blog", space.Site.SEO.TitleSuffix)
+	view.MetaDescription = firstNonEmpty(space.Site.SEO.Description, space.Site.Tagline, space.Description)
+	view.CanonicalURL = absoluteURL(r, view.BlogURL)
+	view.Posts = posts
+	view.Pagination = pagination
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := h.theme.Render(w, "blog.html", view); err != nil {
+		http.Error(w, "failed to render blog", http.StatusInternalServerError)
+	}
+}
+
+func (h *PublicHandler) BlogPost(w http.ResponseWriter, r *http.Request) {
+	space, entry, ok := h.loadEntry(w, r, collectionPosts)
+	if !ok {
+		return
+	}
+
+	view := h.baseView(r, space)
+	view.Entry = entry
+	view.EntryURL = view.BasePath + "/blog/" + entry.Slug
+	view.PageTitle = siteTitle(entryTitle(entry), space.Site.SEO.TitleSuffix)
+	view.MetaDescription = entryExcerpt(entry)
+	if view.MetaDescription == "" {
+		view.MetaDescription = firstNonEmpty(space.Site.SEO.Description, space.Site.Tagline, space.Description)
+	}
+	view.CanonicalURL = absoluteURL(r, view.EntryURL)
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := h.theme.Render(w, "post.html", view); err != nil {
+		http.Error(w, "failed to render post", http.StatusInternalServerError)
+	}
+}
+
+func (h *PublicHandler) Links(w http.ResponseWriter, r *http.Request) {
+	space, err := h.schema.GetPublicSpace(r.Context(), r.PathValue("space"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	links, listErr := h.content.ListPublishedEntries(r.Context(), space.Slug, space.Site.Collections.Links, 1, 100)
+	if listErr != nil && !errors.Is(listErr, content.ErrNotFound) {
+		http.Error(w, "failed to load links", http.StatusInternalServerError)
+		return
+	}
+
+	view := h.baseView(r, space)
+	view.PageTitle = siteTitle("Links", space.Site.SEO.TitleSuffix)
+	view.MetaDescription = firstNonEmpty(space.Site.SEO.Description, space.Site.Tagline, space.Description)
+	view.CanonicalURL = absoluteURL(r, view.LinksURL)
+	view.Links = buildCards(view.BasePath, "links", links.Entries)
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := h.theme.Render(w, "links.html", view); err != nil {
+		http.Error(w, "failed to render links", http.StatusInternalServerError)
+	}
+}
+
+func (h *PublicHandler) Page(w http.ResponseWriter, r *http.Request) {
+	space, entry, ok := h.loadEntry(w, r, collectionPages)
+	if !ok {
+		return
+	}
+
+	view := h.baseView(r, space)
+	view.Entry = entry
+	view.EntryURL = view.BasePath + "/" + entry.Slug
+	view.PageTitle = siteTitle(entryTitle(entry), space.Site.SEO.TitleSuffix)
+	view.MetaDescription = entryExcerpt(entry)
+	if view.MetaDescription == "" {
+		view.MetaDescription = firstNonEmpty(space.Site.SEO.Description, space.Site.Tagline, space.Description)
+	}
+	view.CanonicalURL = absoluteURL(r, view.EntryURL)
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := h.theme.Render(w, "page.html", view); err != nil {
+		http.Error(w, "failed to render page", http.StatusInternalServerError)
+	}
+}
+
+func (h *PublicHandler) RSS(w http.ResponseWriter, r *http.Request) {
+	space, posts, _, ok := h.loadPosts(w, r, 1)
+	if !ok {
+		return
+	}
+
+	type item struct {
+		Title       string `xml:"title"`
+		Link        string `xml:"link"`
+		Description string `xml:"description,omitempty"`
+		GUID        string `xml:"guid"`
+		PubDate     string `xml:"pubDate,omitempty"`
+	}
+	type channel struct {
+		Title       string `xml:"title"`
+		Link        string `xml:"link"`
+		Description string `xml:"description,omitempty"`
+		Items       []item `xml:"item"`
+	}
+	type rss struct {
+		XMLName xml.Name `xml:"rss"`
+		Version string   `xml:"version,attr"`
+		Channel channel  `xml:"channel"`
+	}
+
+	items := make([]item, 0, len(posts))
+	for _, post := range posts {
+		pubDate := ""
+		if post.PublishedAt != nil {
+			pubDate = post.PublishedAt.Format(time.RFC1123Z)
+		}
+		items = append(items, item{
+			Title:       post.Title,
+			Link:        absoluteURL(r, post.URL),
+			Description: post.Excerpt,
+			GUID:        absoluteURL(r, post.URL),
+			PubDate:     pubDate,
+		})
+	}
+
+	feed := rss{
+		Version: "2.0",
+		Channel: channel{
+			Title:       space.Site.SiteName,
+			Link:        absoluteURL(r, "/"+space.Slug+"/"),
+			Description: firstNonEmpty(space.Site.SEO.Description, space.Site.Tagline, space.Description),
+			Items:       items,
+		},
+	}
+
+	w.Header().Set("Content-Type", "application/rss+xml; charset=utf-8")
+	_, _ = w.Write([]byte(xml.Header))
+	encoder := xml.NewEncoder(w)
+	encoder.Indent("", "  ")
+	if err := encoder.Encode(feed); err != nil {
+		http.Error(w, "failed to render rss", http.StatusInternalServerError)
+	}
+}
+
+func (h *PublicHandler) Sitemap(w http.ResponseWriter, r *http.Request) {
+	space, err := h.schema.GetPublicSpace(r.Context(), r.PathValue("space"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	posts, _ := h.content.ListPublishedEntries(r.Context(), space.Slug, space.Site.Collections.Posts, 1, 100)
+	pages, _ := h.content.ListPublishedEntries(r.Context(), space.Slug, space.Site.Collections.Pages, 1, 100)
+
+	type urlEntry struct {
+		Loc     string `xml:"loc"`
+		LastMod string `xml:"lastmod,omitempty"`
+	}
+	type urlSet struct {
+		XMLName xml.Name   `xml:"urlset"`
+		Xmlns   string     `xml:"xmlns,attr"`
+		URLs    []urlEntry `xml:"url"`
+	}
+
+	urls := []urlEntry{
+		{Loc: absoluteURL(r, "/"+space.Slug+"/")},
+		{Loc: absoluteURL(r, "/"+space.Slug+"/blog")},
+		{Loc: absoluteURL(r, "/"+space.Slug+"/links")},
+	}
+	for _, entry := range posts.Entries {
+		urls = append(urls, urlEntry{
+			Loc:     absoluteURL(r, "/"+space.Slug+"/blog/"+entry.Slug),
+			LastMod: entryUpdated(entry).Format(time.RFC3339),
+		})
+	}
+	for _, entry := range pages.Entries {
+		urls = append(urls, urlEntry{
+			Loc:     absoluteURL(r, "/"+space.Slug+"/"+entry.Slug),
+			LastMod: entryUpdated(entry).Format(time.RFC3339),
+		})
+	}
+
+	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
+	_, _ = w.Write([]byte(xml.Header))
+	encoder := xml.NewEncoder(w)
+	encoder.Indent("", "  ")
+	if err := encoder.Encode(urlSet{Xmlns: "http://www.sitemaps.org/schemas/sitemap/0.9", URLs: urls}); err != nil {
+		http.Error(w, "failed to render sitemap", http.StatusInternalServerError)
+	}
+}
+
+func (h *PublicHandler) Robots(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, _ = fmt.Fprintf(w, "User-agent: *\nAllow: /\nSitemap: %s\n", absoluteURL(r, "/"+r.PathValue("space")+"/sitemap.xml"))
+}
+
+func (h *PublicHandler) loadPosts(w http.ResponseWriter, r *http.Request, page int) (schema.Space, []theme.EntryCard, theme.Pagination, bool) {
+	space, err := h.schema.GetPublicSpace(r.Context(), r.PathValue("space"))
+	if err != nil {
+		http.NotFound(w, r)
+		return schema.Space{}, nil, theme.Pagination{}, false
+	}
+
+	result, err := h.content.ListPublishedEntries(r.Context(), space.Slug, space.Site.Collections.Posts, page, space.Site.PostsPerPage)
+	if err != nil && !errors.Is(err, content.ErrNotFound) {
+		http.Error(w, "failed to load posts", http.StatusInternalServerError)
+		return schema.Space{}, nil, theme.Pagination{}, false
+	}
+	if errors.Is(err, content.ErrNotFound) {
+		result = content.ListResult{
+			Page:  page,
+			Limit: space.Site.PostsPerPage,
+		}
+	}
+
+	return space, buildCards("/"+space.Slug, "posts", result.Entries), buildPagination("/"+space.Slug+"/blog", result.Page, result.Limit, result.Total), true
+}
+
+func (h *PublicHandler) loadEntry(w http.ResponseWriter, r *http.Request, kind entryCollectionKind) (schema.Space, content.Entry, bool) {
+	space, err := h.schema.GetPublicSpace(r.Context(), r.PathValue("space"))
+	if err != nil {
+		http.NotFound(w, r)
+		return schema.Space{}, content.Entry{}, false
+	}
+
+	collection := space.Site.Collections.Pages
+	slug := r.PathValue("page")
+	if kind == collectionPosts {
+		collection = space.Site.Collections.Posts
+		slug = r.PathValue("entry")
+	}
+
+	entry, err := h.content.GetPublishedEntryBySlug(r.Context(), space.Slug, collection, slug)
+	if err != nil {
+		if errors.Is(err, content.ErrNotFound) {
+			h.notFound(w, r, space)
+			return schema.Space{}, content.Entry{}, false
+		}
+		http.Error(w, "failed to load entry", http.StatusInternalServerError)
+		return schema.Space{}, content.Entry{}, false
+	}
+
+	return space, entry, true
+}
+
+func (h *PublicHandler) notFound(w http.ResponseWriter, r *http.Request, space schema.Space) {
+	w.WriteHeader(http.StatusNotFound)
+	view := h.baseView(r, space)
+	view.PageTitle = siteTitle("Not Found", space.Site.SEO.TitleSuffix)
+	view.MetaDescription = "Requested page not found."
+	view.CanonicalURL = absoluteURL(r, view.CurrentPath)
+	if err := h.theme.Render(w, "404.html", view); err != nil {
+		http.Error(w, "page not found", http.StatusNotFound)
+	}
+}
+
+func (h *PublicHandler) baseView(r *http.Request, space schema.Space) theme.ViewData {
+	basePath := "/" + space.Slug
+	currentPath := r.URL.Path
+	return theme.ViewData{
+		Space:       space,
+		Site:        space.Site,
+		BasePath:    basePath,
+		SiteURL:     absoluteURL(r, basePath+"/"),
+		CurrentPath: currentPath,
+		FeedURL:     absoluteURL(r, basePath+"/rss.xml"),
+		HomeURL:     basePath + "/",
+		BlogURL:     basePath + "/blog",
+		LinksURL:    basePath + "/links",
+		Navigation:  navigationForSpace(space, basePath),
+	}
+}
+
+func navigationForSpace(space schema.Space, basePath string) []schema.NavigationItem {
+	if len(space.Site.Navigation) == 0 {
+		return []schema.NavigationItem{
+			{Label: "Home", URL: basePath + "/"},
+			{Label: "Blog", URL: basePath + "/blog"},
+			{Label: "Links", URL: basePath + "/links"},
+		}
+	}
+
+	items := make([]schema.NavigationItem, 0, len(space.Site.Navigation))
+	for _, item := range space.Site.Navigation {
+		next := item
+		if strings.HasPrefix(next.URL, "/") && !strings.HasPrefix(next.URL, basePath+"/") && next.URL != basePath {
+			next.URL = basePath + next.URL
+		}
+		items = append(items, next)
+	}
+	return items
+}
+
+func buildCards(basePath, collection string, entries []content.Entry) []theme.EntryCard {
+	cards := make([]theme.EntryCard, 0, len(entries))
+	for _, entry := range entries {
+		url := basePath + "/" + entry.Slug
+		if collection == "posts" {
+			url = basePath + "/blog/" + entry.Slug
+		}
+		if collection == "links" {
+			url = stringValue(entry.Data["url"])
+		}
+		cards = append(cards, theme.EntryCard{
+			Entry:       entry,
+			URL:         url,
+			Title:       entryTitle(entry),
+			Excerpt:     entryExcerpt(entry),
+			PublishedAt: entry.PublishedAt,
+		})
+	}
+	return cards
+}
+
+func buildPagination(baseURL string, page, limit, total int) theme.Pagination {
+	if limit <= 0 {
+		limit = 10
+	}
+	totalPages := int(math.Ceil(float64(total) / float64(limit)))
+	if totalPages < 1 {
+		totalPages = 1
+	}
+	pagination := theme.Pagination{
+		Page:       page,
+		TotalPages: totalPages,
+	}
+	if page > 1 {
+		pagination.HasPrev = true
+		pagination.PrevURL = pageURL(baseURL, page-1)
+	}
+	if page < totalPages {
+		pagination.HasNext = true
+		pagination.NextURL = pageURL(baseURL, page+1)
+	}
+	return pagination
+}
+
+func pageURL(baseURL string, page int) string {
+	if page <= 1 {
+		return baseURL
+	}
+	return baseURL + "?page=" + strconv.Itoa(page)
+}
+
+func parsePage(raw string) int {
+	value, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || value < 1 {
+		return 1
+	}
+	return value
+}
+
+func absoluteURL(r *http.Request, relativePath string) string {
+	scheme := r.Header.Get("X-Forwarded-Proto")
+	if scheme == "" {
+		scheme = "http"
+		if r.TLS != nil {
+			scheme = "https"
+		}
+	}
+	host := r.Host
+	if host == "" {
+		host = "localhost"
+	}
+	base := url.URL{
+		Scheme: scheme,
+		Host:   host,
+		Path:   relativePath,
+	}
+	return base.String()
+}
+
+func siteTitle(title, suffix string) string {
+	title = strings.TrimSpace(title)
+	suffix = strings.TrimSpace(suffix)
+	switch {
+	case title == "":
+		return suffix
+	case suffix == "":
+		return title
+	case title == suffix:
+		return title
+	default:
+		return title + " | " + suffix
+	}
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+func entryTitle(entry content.Entry) string {
+	return firstNonEmpty(stringValue(entry.Data["title"]), entry.Slug, entry.ID)
+}
+
+func entryExcerpt(entry content.Entry) string {
+	if value := strings.TrimSpace(stringValue(entry.Data["excerpt"])); value != "" {
+		return value
+	}
+	for _, text := range entry.PlainText {
+		if value := strings.TrimSpace(text); value != "" {
+			return truncate(value, 180)
+		}
+	}
+	return ""
+}
+
+func truncate(value string, limit int) string {
+	if len(value) <= limit {
+		return value
+	}
+	return strings.TrimSpace(value[:limit]) + "..."
+}
+
+func stringValue(value any) string {
+	if text, ok := value.(string); ok {
+		return text
+	}
+	return ""
+}
+
+func entryUpdated(entry content.Entry) time.Time {
+	if entry.PublishedAt != nil {
+		return *entry.PublishedAt
+	}
+	return entry.UpdatedAt
+}
+
+type entryCollectionKind string
+
+const (
+	collectionPosts entryCollectionKind = "posts"
+	collectionPages entryCollectionKind = "pages"
+)
+
+func pathSegments(path string) []string {
+	path = strings.TrimSpace(path)
+	if path == "" || path == "/" {
+		return nil
+	}
+	return strings.Split(strings.Trim(path, "/"), "/")
+}

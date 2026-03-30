@@ -467,6 +467,90 @@ func (s *Service) RenderEntries(ctx context.Context, userID, spaceSlug, collecti
 	return rendered, nil
 }
 
+func (s *Service) GetPublishedEntryBySlug(ctx context.Context, spaceSlug, collectionName, slug string) (Entry, error) {
+	cc, err := s.loadPublicCollectionContext(ctx, spaceSlug, collectionName)
+	if err != nil {
+		return Entry{}, err
+	}
+
+	row := s.db.QueryRowContext(ctx, `
+SELECT id, space_id, collection_id, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at
+FROM entries
+WHERE space_id = $1 AND collection_id = $2 AND slug = $3 AND status = 'published';
+`, cc.Space.ID, cc.Collection.ID, slug)
+
+	entry, err := scanEntry(row, cc.Collection.Name)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Entry{}, ErrNotFound
+		}
+		return Entry{}, fmt.Errorf("get published entry by slug: %w", err)
+	}
+	return s.decorateRenderedFields(ctx, cc, entry)
+}
+
+func (s *Service) ListPublishedEntries(ctx context.Context, spaceSlug, collectionName string, page, limit int) (ListResult, error) {
+	cc, err := s.loadPublicCollectionContext(ctx, spaceSlug, collectionName)
+	if err != nil {
+		return ListResult{}, err
+	}
+
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 {
+		limit = 20
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	offset := (page - 1) * limit
+
+	var total int
+	if err := s.db.QueryRowContext(ctx, `
+SELECT COUNT(*)
+FROM entries
+WHERE space_id = $1 AND collection_id = $2 AND status = 'published';
+`, cc.Space.ID, cc.Collection.ID).Scan(&total); err != nil {
+		return ListResult{}, fmt.Errorf("count published entries: %w", err)
+	}
+
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, space_id, collection_id, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at
+FROM entries
+WHERE space_id = $1 AND collection_id = $2 AND status = 'published'
+ORDER BY published_at DESC NULLS LAST, created_at DESC
+LIMIT $3 OFFSET $4;
+`, cc.Space.ID, cc.Collection.ID, limit, offset)
+	if err != nil {
+		return ListResult{}, fmt.Errorf("list published entries: %w", err)
+	}
+	defer rows.Close()
+
+	entries := make([]Entry, 0, limit)
+	for rows.Next() {
+		entry, err := scanEntry(rows, cc.Collection.Name)
+		if err != nil {
+			return ListResult{}, err
+		}
+		entry, err = s.decorateRenderedFields(ctx, cc, entry)
+		if err != nil {
+			return ListResult{}, err
+		}
+		entries = append(entries, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return ListResult{}, fmt.Errorf("iterate published entries: %w", err)
+	}
+
+	return ListResult{
+		Entries: entries,
+		Total:   total,
+		Page:    page,
+		Limit:   limit,
+	}, nil
+}
+
 func (s *Service) decorateRenderedFields(ctx context.Context, cc CollectionContext, entry Entry) (Entry, error) {
 	rendered := map[string]string{}
 	plainText := map[string]string{}
@@ -649,6 +733,39 @@ WHERE sp.slug = $1 AND c.name = $2 AND sm.user_id = $3;
 			return CollectionContext{}, ErrNotFound
 		}
 		return CollectionContext{}, fmt.Errorf("load collection context: %w", err)
+	}
+	return cc, nil
+}
+
+func (s *Service) loadPublicCollectionContext(ctx context.Context, spaceSlug, collectionName string) (CollectionContext, error) {
+	var cc CollectionContext
+	err := s.db.QueryRowContext(ctx, `
+SELECT sp.id, sp.name, sp.slug, sp.description, '' AS role, sp.created_at, sp.updated_at,
+       c.id, c.space_id, c.name, c.label, c.schema, c.created_at, c.updated_at
+FROM spaces sp
+JOIN collections c ON c.space_id = sp.id
+WHERE sp.slug = $1 AND c.name = $2;
+`, spaceSlug, collectionName).Scan(
+		&cc.Space.ID,
+		&cc.Space.Name,
+		&cc.Space.Slug,
+		&cc.Space.Description,
+		&cc.Space.Role,
+		&cc.Space.CreatedAt,
+		&cc.Space.UpdatedAt,
+		&cc.Collection.ID,
+		&cc.Collection.SpaceID,
+		&cc.Collection.Name,
+		&cc.Collection.Label,
+		&sqlJSON{dest: &cc.Collection.Schema},
+		&cc.Collection.CreatedAt,
+		&cc.Collection.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return CollectionContext{}, ErrNotFound
+		}
+		return CollectionContext{}, fmt.Errorf("load public collection context: %w", err)
 	}
 	return cc, nil
 }

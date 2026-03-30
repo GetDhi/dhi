@@ -1,9 +1,11 @@
 package schema
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -38,6 +40,33 @@ func ValidateSpaceInput(input CreateSpaceInput) (CreateSpaceInput, error) {
 	}, nil
 }
 
+func DefaultSiteSettings(spaceName string) SiteSettings {
+	siteName := strings.TrimSpace(spaceName)
+	if siteName == "" {
+		siteName = "Untitled Space"
+	}
+
+	return SiteSettings{
+		SiteName:     siteName,
+		Tagline:      "",
+		PostsPerPage: 10,
+		Collections: SiteCollections{
+			Posts: "posts",
+			Pages: "pages",
+			Links: "links",
+		},
+		Navigation: []NavigationItem{},
+		SEO: SiteSEO{
+			Description: "",
+			TitleSuffix: siteName,
+		},
+		Theme: SiteTheme{
+			Key:      "default",
+			Settings: map[string]any{},
+		},
+	}
+}
+
 func ValidateCollectionInput(input CreateCollectionInput) (CreateCollectionInput, error) {
 	name := normalizeIdentifier(input.Name)
 	label := strings.TrimSpace(input.Label)
@@ -61,6 +90,50 @@ func ValidateCollectionInput(input CreateCollectionInput) (CreateCollectionInput
 		Label:  label,
 		Schema: schema,
 	}, nil
+}
+
+func ValidateSiteSettings(input SiteSettings, fallback SiteSettings) (SiteSettings, error) {
+	next := fallback
+
+	if siteName := strings.TrimSpace(input.SiteName); siteName != "" {
+		next.SiteName = siteName
+	}
+	next.Tagline = strings.TrimSpace(input.Tagline)
+
+	if input.PostsPerPage > 0 {
+		next.PostsPerPage = input.PostsPerPage
+	}
+	if next.PostsPerPage <= 0 {
+		next.PostsPerPage = 10
+	}
+
+	collections, err := validateSiteCollections(input.Collections, fallback.Collections)
+	if err != nil {
+		return SiteSettings{}, err
+	}
+	next.Collections = collections
+
+	navigation, err := validateNavigation(input.Navigation)
+	if err != nil {
+		return SiteSettings{}, err
+	}
+	next.Navigation = navigation
+
+	next.SEO = SiteSEO{
+		TitleSuffix: strings.TrimSpace(input.SEO.TitleSuffix),
+		Description: strings.TrimSpace(input.SEO.Description),
+	}
+	if next.SEO.TitleSuffix == "" {
+		next.SEO.TitleSuffix = next.SiteName
+	}
+
+	theme, err := validateTheme(input.Theme, fallback.Theme)
+	if err != nil {
+		return SiteSettings{}, err
+	}
+	next.Theme = theme
+
+	return next, nil
 }
 
 func ValidateCollectionSchema(input CollectionSchema) (CollectionSchema, error) {
@@ -170,4 +243,123 @@ func humanizeIdentifier(value string) string {
 		parts[i] = strings.ToUpper(part[:1]) + part[1:]
 	}
 	return strings.Join(parts, " ")
+}
+
+func validateSiteCollections(input SiteCollections, fallback SiteCollections) (SiteCollections, error) {
+	next := fallback
+
+	if value := normalizeIdentifier(input.Posts); value != "" {
+		next.Posts = value
+	}
+	if value := normalizeIdentifier(input.Pages); value != "" {
+		next.Pages = value
+	}
+	if value := normalizeIdentifier(input.Links); value != "" {
+		next.Links = value
+	}
+
+	for _, pair := range []struct {
+		label string
+		value string
+	}{
+		{label: "posts collection", value: next.Posts},
+		{label: "pages collection", value: next.Pages},
+		{label: "links collection", value: next.Links},
+	} {
+		if pair.value == "" {
+			continue
+		}
+		if !identifierPattern.MatchString(pair.value) {
+			return SiteCollections{}, fmt.Errorf("%w: %s must start with a letter and contain only lowercase letters, numbers, and underscores", errInvalidIdentifier, pair.label)
+		}
+	}
+
+	return next, nil
+}
+
+func validateNavigation(input []NavigationItem) ([]NavigationItem, error) {
+	items := make([]NavigationItem, 0, len(input))
+	for _, raw := range input {
+		label := strings.TrimSpace(raw.Label)
+		url := strings.TrimSpace(raw.URL)
+		if label == "" && url == "" {
+			continue
+		}
+		if label == "" {
+			return nil, errors.New("navigation labels are required when a URL is provided")
+		}
+		if url == "" {
+			return nil, errors.New("navigation URLs are required when a label is provided")
+		}
+		items = append(items, NavigationItem{
+			Label: label,
+			URL:   url,
+		})
+	}
+	return items, nil
+}
+
+func validateTheme(input SiteTheme, fallback SiteTheme) (SiteTheme, error) {
+	key := strings.TrimSpace(strings.ToLower(input.Key))
+	if key == "" {
+		key = fallback.Key
+	}
+	if key == "" {
+		key = "default"
+	}
+
+	settings := map[string]any{}
+	for name, value := range fallback.Settings {
+		settings[name] = value
+	}
+	for name, value := range input.Settings {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		settings[name] = value
+	}
+
+	return SiteTheme{
+		Key:      key,
+		Settings: normalizeThemeSettings(settings),
+	}, nil
+}
+
+func normalizeThemeSettings(input map[string]any) map[string]any {
+	settings := map[string]any{
+		"accent_color": defaultStringSetting(input["accent_color"], "#0f766e"),
+		"show_sidebar": defaultBoolSetting(input["show_sidebar"], false),
+		"footer_text":  defaultStringSetting(input["footer_text"], ""),
+	}
+	return settings
+}
+
+func defaultStringSetting(value any, fallback string) string {
+	if text := strings.TrimSpace(fmt.Sprint(value)); text != "" && text != "<nil>" {
+		return text
+	}
+	return fallback
+}
+
+func defaultBoolSetting(value any, fallback bool) bool {
+	switch typed := value.(type) {
+	case bool:
+		return typed
+	case string:
+		parsed, err := strconv.ParseBool(strings.TrimSpace(typed))
+		if err == nil {
+			return parsed
+		}
+	case json.Number:
+		parsed, err := typed.Int64()
+		if err == nil {
+			return parsed != 0
+		}
+	case float64:
+		return typed != 0
+	case int:
+		return typed != 0
+	}
+	return fallback
 }

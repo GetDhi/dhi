@@ -1,0 +1,47 @@
+{{ define "home.html" }}
+<!doctype html>
+<html lang="en">
+<head>{{ template "partials/seo-head.html" . }}</head>
+<body>
+{{ template "partials/header.html" . }}
+<main class="wrap page-shell">
+  <section class="hero">
+    <p class="eyebrow">Public Site</p>
+    <h1>{{ .Site.SiteName }}</h1>
+    {{ if has_value .MetaDescription }}<p class="lede">{{ .MetaDescription }}</p>{{ end }}
+  </section>
+  <section class="content-grid {{ if theme_bool .Site.Theme.Settings "show_sidebar" }}with-sidebar{{ end }}">
+    <div class="content-main">
+      <div class="section-head">
+        <h2>Latest posts</h2>
+        <a href="{{ .BlogURL }}">View archive</a>
+      </div>
+      {{ if .Posts }}
+      <div class="card-list">
+        {{ range .Posts }}
+        <article class="post-card">
+          <p class="post-meta">{{ date .PublishedAt "January 2, 2006" }}</p>
+          <h3><a href="{{ .URL }}">{{ .Title }}</a></h3>
+          {{ if has_value .Excerpt }}<p>{{ .Excerpt }}</p>{{ end }}
+        </article>
+        {{ end }}
+      </div>
+      {{ else }}
+      <div class="empty-state">
+        <h3>No published posts yet</h3>
+        <p>Create a <code>{{ .Site.Collections.Posts }}</code> collection entry and publish it to see it here.</p>
+      </div>
+      {{ end }}
+    </div>
+    {{ if theme_bool .Site.Theme.Settings "show_sidebar" }}
+    <aside class="content-side panel">
+      <h3>About this site</h3>
+      <p>{{ if has_value .Site.Tagline }}{{ .Site.Tagline }}{{ else }}A public site powered by Dhi’s Phase 6 theme engine.{{ end }}</p>
+    </aside>
+    {{ end }}
+  </section>
+</main>
+{{ template "partials/footer.html" . }}
+</body>
+</html>
+{{ end }}

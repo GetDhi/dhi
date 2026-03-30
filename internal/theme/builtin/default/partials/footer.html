@@ -1,0 +1,8 @@
+{{ define "partials/footer.html" }}
+<footer class="site-footer">
+  <div class="wrap footer-shell">
+    <p>{{ if has_value (theme_string .Site.Theme.Settings "footer_text" "") }}{{ theme_string .Site.Theme.Settings "footer_text" "" }}{{ else }}Published with Dhi.{{ end }}</p>
+    <p><a href="{{ .FeedURL }}">RSS</a></p>
+  </div>
+</footer>
+{{ end }}

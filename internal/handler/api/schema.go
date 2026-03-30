@@ -78,6 +78,29 @@ func (h *SchemaHandler) GetSpace(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (h *SchemaHandler) UpdateSite(w http.ResponseWriter, r *http.Request) {
+	user, ok := h.requireUser(w, r)
+	if !ok {
+		return
+	}
+
+	var input schema.UpdateSiteInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	space, err := h.schema.UpdateSite(r.Context(), user.ID, r.PathValue("space"), input)
+	if err != nil {
+		respond.Error(w, statusForSchemaError(err), err.Error())
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"space": space,
+	})
+}
+
 func (h *SchemaHandler) ListCollections(w http.ResponseWriter, r *http.Request) {
 	user, ok := h.requireUser(w, r)
 	if !ok {

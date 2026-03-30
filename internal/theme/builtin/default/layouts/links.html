@@ -1,0 +1,35 @@
+{{ define "links.html" }}
+<!doctype html>
+<html lang="en">
+<head>{{ template "partials/seo-head.html" . }}</head>
+<body>
+{{ template "partials/header.html" . }}
+<main class="wrap page-shell">
+  <section class="section-head">
+    <div>
+      <p class="eyebrow">Links</p>
+      <h1>{{ .Site.SiteName }}</h1>
+      {{ if has_value .Site.Tagline }}<p class="lede">{{ .Site.Tagline }}</p>{{ end }}
+    </div>
+  </section>
+  {{ if .Links }}
+  <div class="link-list">
+    {{ range .Links }}
+    <article class="link-card">
+      <h2><a href="{{ string_field .Entry.Data "url" }}">{{ .Title }}</a></h2>
+      {{ if has_value .Excerpt }}<p>{{ .Excerpt }}</p>{{ end }}
+      <p><a class="external-link" href="{{ string_field .Entry.Data "url" }}">{{ string_field .Entry.Data "url" }}</a></p>
+    </article>
+    {{ end }}
+  </div>
+  {{ else }}
+  <div class="empty-state">
+    <h3>No public links yet</h3>
+    <p>Publish entries in <code>{{ .Site.Collections.Links }}</code> with <code>title</code> and <code>url</code> fields to populate this page.</p>
+  </div>
+  {{ end }}
+</main>
+{{ template "partials/footer.html" . }}
+</body>
+</html>
+{{ end }}

@@ -1,0 +1,18 @@
+{{ define "404.html" }}
+<!doctype html>
+<html lang="en">
+<head>{{ template "partials/seo-head.html" . }}</head>
+<body>
+{{ template "partials/header.html" . }}
+<main class="wrap article-shell">
+  <section class="article panel">
+    <p class="eyebrow">Not Found</p>
+    <h1>This page does not exist.</h1>
+    <p>The public route you requested did not match a published page or post for this space.</p>
+    <p><a href="{{ .HomeURL }}">Return home</a></p>
+  </section>
+</main>
+{{ template "partials/footer.html" . }}
+</body>
+</html>
+{{ end }}

@@ -3,13 +3,45 @@ package schema
 import "time"
 
 type Space struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Slug        string    `json:"slug"`
-	Description string    `json:"description"`
-	Role        string    `json:"role"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          string       `json:"id"`
+	Name        string       `json:"name"`
+	Slug        string       `json:"slug"`
+	Description string       `json:"description"`
+	Role        string       `json:"role"`
+	Site        SiteSettings `json:"site"`
+	CreatedAt   time.Time    `json:"created_at"`
+	UpdatedAt   time.Time    `json:"updated_at"`
+}
+
+type SiteSettings struct {
+	SiteName     string           `json:"site_name"`
+	Tagline      string           `json:"tagline"`
+	PostsPerPage int              `json:"posts_per_page"`
+	Collections  SiteCollections  `json:"collections"`
+	Navigation   []NavigationItem `json:"navigation"`
+	SEO          SiteSEO          `json:"seo"`
+	Theme        SiteTheme        `json:"theme"`
+}
+
+type SiteCollections struct {
+	Posts string `json:"posts"`
+	Pages string `json:"pages"`
+	Links string `json:"links"`
+}
+
+type NavigationItem struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
+
+type SiteSEO struct {
+	TitleSuffix string `json:"title_suffix"`
+	Description string `json:"description"`
+}
+
+type SiteTheme struct {
+	Key      string         `json:"key"`
+	Settings map[string]any `json:"settings"`
 }
 
 type Collection struct {
@@ -39,6 +71,10 @@ type CreateSpaceInput struct {
 	Name        string `json:"name"`
 	Slug        string `json:"slug"`
 	Description string `json:"description"`
+}
+
+type UpdateSiteInput struct {
+	Site SiteSettings `json:"site"`
 }
 
 type CreateCollectionInput struct {

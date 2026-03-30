@@ -1,0 +1,15 @@
+{{ define "partials/seo-head.html" }}
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ .PageTitle }}</title>
+{{ if has_value .MetaDescription }}<meta name="description" content="{{ .MetaDescription }}">{{ end }}
+<link rel="canonical" href="{{ .CanonicalURL }}">
+<meta property="og:title" content="{{ .PageTitle }}">
+{{ if has_value .MetaDescription }}<meta property="og:description" content="{{ .MetaDescription }}">{{ end }}
+<meta property="og:type" content="website">
+<meta property="og:url" content="{{ .CanonicalURL }}">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="{{ .Site.SiteName }} RSS" href="{{ .FeedURL }}">
+<link rel="stylesheet" href="{{ .BasePath }}/_themes/{{ .Site.Theme.Key }}/style.css">
+<style>:root { --accent: {{ theme_string .Site.Theme.Settings "accent_color" "#0f766e" }}; }</style>
+{{ end }}
