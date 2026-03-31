@@ -132,3 +132,70 @@ func TestValidateSiteSettingsRejectsIncompleteNavigation(t *testing.T) {
 		t.Fatal("expected navigation validation error")
 	}
 }
+
+func TestValidateSiteSettingsNormalizesLocalization(t *testing.T) {
+	settings, err := ValidateSiteSettings(SiteSettings{
+		Localization: LocalizationConfig{
+			Enabled:       true,
+			DefaultLocale: "FR",
+			Locales: []LocaleInfo{
+				{Code: "EN", Label: "English", Direction: "ltr"},
+				{Code: "fr", Label: "Francais", Direction: "rtl"},
+			},
+		},
+	}, DefaultSiteSettings("Docs"))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if settings.Localization.DefaultLocale != "fr" {
+		t.Fatalf("got %q want %q", settings.Localization.DefaultLocale, "fr")
+	}
+	if len(settings.Localization.Locales) != 2 {
+		t.Fatalf("unexpected locales: %#v", settings.Localization.Locales)
+	}
+	if settings.Localization.Locales[0].Code != "en" || settings.Localization.Locales[1].Direction != "rtl" {
+		t.Fatalf("unexpected localization normalization: %#v", settings.Localization.Locales)
+	}
+}
+
+func TestValidateSiteSettingsRejectsMissingDefaultLocale(t *testing.T) {
+	_, err := ValidateSiteSettings(SiteSettings{
+		Localization: LocalizationConfig{
+			Enabled:       true,
+			DefaultLocale: "de",
+			Locales: []LocaleInfo{
+				{Code: "en", Label: "English", Direction: "ltr"},
+			},
+		},
+	}, DefaultSiteSettings("Docs"))
+	if err == nil {
+		t.Fatal("expected localization validation error")
+	}
+}
+
+func TestValidateCollectionSchemaRejectsLocalizedFieldWithoutCollectionLocalization(t *testing.T) {
+	_, err := ValidateCollectionSchema(CollectionSchema{
+		Fields: []FieldDefinition{
+			{Name: "title", Type: "text", Localized: true},
+		},
+	})
+	if err == nil {
+		t.Fatal("expected localized field validation error")
+	}
+}
+
+func TestValidateCollectionSchemaAllowsLocalizedFieldsWhenEnabled(t *testing.T) {
+	schema, err := ValidateCollectionSchema(CollectionSchema{
+		Localized: true,
+		Fields: []FieldDefinition{
+			{Name: "title", Type: "text", Localized: true},
+			{Name: "slug", Type: "text"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !schema.Localized || !schema.Fields[0].Localized {
+		t.Fatalf("unexpected schema: %#v", schema)
+	}
+}

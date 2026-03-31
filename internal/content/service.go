@@ -34,9 +34,13 @@ type Entry struct {
 	SpaceID        string            `json:"space_id"`
 	CollectionID   string            `json:"collection_id"`
 	Collection     string            `json:"collection"`
+	TranslationKey string            `json:"translation_key"`
 	Data           map[string]any    `json:"data"`
 	Status         string            `json:"status"`
 	Locale         string            `json:"locale"`
+	DefaultLocale  string            `json:"default_locale,omitempty"`
+	Translations   []TranslationInfo `json:"translations,omitempty"`
+	MissingLocales []string          `json:"missing_locales,omitempty"`
 	Slug           string            `json:"slug,omitempty"`
 	CreatedBy      string            `json:"created_by"`
 	UpdatedBy      string            `json:"updated_by"`
@@ -50,17 +54,18 @@ type Entry struct {
 }
 
 type EntryVersion struct {
-	ID          string         `json:"id"`
-	EntryID     string         `json:"entry_id"`
-	Version     int            `json:"version"`
-	Data        map[string]any `json:"data"`
-	Status      string         `json:"status"`
-	Locale      string         `json:"locale"`
-	Slug        string         `json:"slug,omitempty"`
-	ScheduledAt *time.Time     `json:"scheduled_at,omitempty"`
-	PublishedAt *time.Time     `json:"published_at,omitempty"`
-	CreatedBy   string         `json:"created_by"`
-	CreatedAt   time.Time      `json:"created_at"`
+	ID             string         `json:"id"`
+	EntryID        string         `json:"entry_id"`
+	Version        int            `json:"version"`
+	TranslationKey string         `json:"translation_key"`
+	Data           map[string]any `json:"data"`
+	Status         string         `json:"status"`
+	Locale         string         `json:"locale"`
+	Slug           string         `json:"slug,omitempty"`
+	ScheduledAt    *time.Time     `json:"scheduled_at,omitempty"`
+	PublishedAt    *time.Time     `json:"published_at,omitempty"`
+	CreatedBy      string         `json:"created_by"`
+	CreatedAt      time.Time      `json:"created_at"`
 }
 
 type EntryDiff struct {
@@ -77,10 +82,13 @@ type EntryDiff struct {
 }
 
 type ListResult struct {
-	Entries []Entry `json:"entries"`
-	Total   int     `json:"total"`
-	Page    int     `json:"page"`
-	Limit   int     `json:"limit"`
+	Entries          []Entry             `json:"entries"`
+	Total            int                 `json:"total"`
+	Page             int                 `json:"page"`
+	Limit            int                 `json:"limit"`
+	ActiveLocale     string              `json:"active_locale,omitempty"`
+	DefaultLocale    string              `json:"default_locale,omitempty"`
+	AvailableLocales []schema.LocaleInfo `json:"available_locales,omitempty"`
 }
 
 type CollectionContext struct {
@@ -89,10 +97,11 @@ type CollectionContext struct {
 }
 
 type PutEntryInput struct {
-	Data        map[string]any `json:"data"`
-	Status      string         `json:"status"`
-	Locale      string         `json:"locale"`
-	ScheduledAt *time.Time     `json:"scheduled_at"`
+	Data           map[string]any `json:"data"`
+	Status         string         `json:"status"`
+	Locale         string         `json:"locale"`
+	TranslationKey string         `json:"translation_key"`
+	ScheduledAt    *time.Time     `json:"scheduled_at"`
 }
 
 type PatchEntryInput struct {
@@ -100,6 +109,19 @@ type PatchEntryInput struct {
 	Status      *string        `json:"status"`
 	Locale      *string        `json:"locale"`
 	ScheduledAt *time.Time     `json:"scheduled_at"`
+}
+
+type TranslationInfo struct {
+	EntryID string `json:"entry_id"`
+	Locale  string `json:"locale"`
+	Status  string `json:"status"`
+	Slug    string `json:"slug,omitempty"`
+}
+
+type CreateTranslationInput struct {
+	SourceEntryID string `json:"source_entry_id"`
+	Locale        string `json:"locale"`
+	Status        string `json:"status"`
 }
 
 type ScheduleEntryInput struct {
@@ -120,6 +142,24 @@ func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collection
 	if err != nil {
 		return Entry{}, err
 	}
+	translationKey := strings.TrimSpace(input.TranslationKey)
+	if translationKey == "" {
+		translationKey, err = randomID("trk")
+		if err != nil {
+			return Entry{}, err
+		}
+	}
+	baseEntry, err := s.resolveBaseEntry(ctx, cc, Entry{TranslationKey: translationKey, Locale: locale})
+	if err != nil {
+		return Entry{}, err
+	}
+	validatedData, err = s.applyLocalizationRules(ctx, cc, Entry{
+		TranslationKey: translationKey,
+		Locale:         locale,
+	}, baseEntry, validatedData)
+	if err != nil {
+		return Entry{}, err
+	}
 
 	entryID, err := randomID("ent")
 	if err != nil {
@@ -131,6 +171,7 @@ func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collection
 		SpaceID:        cc.Space.ID,
 		CollectionID:   cc.Collection.ID,
 		Collection:     cc.Collection.Name,
+		TranslationKey: translationKey,
 		Data:           validatedData,
 		Status:         status,
 		Locale:         locale,
@@ -151,6 +192,10 @@ func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collection
 		return Entry{}, err
 	}
 
+	entry, err = s.decorateEntryLocalization(ctx, cc, entry)
+	if err != nil {
+		return Entry{}, err
+	}
 	return entry, nil
 }
 
@@ -161,7 +206,7 @@ func (s *Service) GetEntry(ctx context.Context, userID, spaceSlug, collectionNam
 	}
 
 	row := s.db.QueryRowContext(ctx, `
-SELECT e.id, e.space_id, e.collection_id, e.data, e.status, e.locale, COALESCE(e.slug, ''), e.created_by, e.updated_by, e.published_at, e.created_at, e.updated_at, e.current_version, e.scheduled_at
+SELECT e.id, e.space_id, e.collection_id, e.translation_key, e.data, e.status, e.locale, COALESCE(e.slug, ''), e.created_by, e.updated_by, e.published_at, e.created_at, e.updated_at, e.current_version, e.scheduled_at
 FROM entries e
 WHERE e.id = $1 AND e.space_id = $2 AND e.collection_id = $3;
 `, entryID, cc.Space.ID, cc.Collection.ID)
@@ -171,6 +216,10 @@ WHERE e.id = $1 AND e.space_id = $2 AND e.collection_id = $3;
 		if errors.Is(err, sql.ErrNoRows) {
 			return Entry{}, ErrNotFound
 		}
+		return Entry{}, err
+	}
+	entry, err = s.decorateEntryLocalization(ctx, cc, entry)
+	if err != nil {
 		return Entry{}, err
 	}
 	return s.filterEntryForRole(cc, entry, role), nil
@@ -188,6 +237,15 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 	}
 
 	validatedData, relations, slug, locale, status, scheduledAt, err := s.validateEntryData(ctx, cc, input.Data, input.Locale, input.Status, input.ScheduledAt, role)
+	if err != nil {
+		return Entry{}, err
+	}
+
+	baseEntry, err := s.resolveBaseEntry(ctx, cc, existing)
+	if err != nil {
+		return Entry{}, err
+	}
+	validatedData, err = s.applyLocalizationRules(ctx, cc, existing, baseEntry, validatedData)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -211,6 +269,14 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 		return Entry{}, err
 	}
 
+	if err := s.syncSharedFieldsAcrossTranslations(ctx, cc, existing); err != nil {
+		return Entry{}, err
+	}
+
+	existing, err = s.decorateEntryLocalization(ctx, cc, existing)
+	if err != nil {
+		return Entry{}, err
+	}
 	return s.filterEntryForRole(cc, existing, role), nil
 }
 
@@ -279,6 +345,12 @@ func (s *Service) ListEntries(ctx context.Context, userID, spaceSlug, collection
 		args = append(args, status)
 		conditions = append(conditions, fmt.Sprintf("status = $%d", len(args)))
 	}
+	activeLocale := ""
+	if locale := normalizeLocale(query.Get("locale")); locale != "" {
+		args = append(args, locale)
+		conditions = append(conditions, fmt.Sprintf("locale = $%d", len(args)))
+		activeLocale = locale
+	}
 
 	fieldDefs := collectionFieldMap(cc.Collection.Schema)
 	filterFields := parseFilters(query)
@@ -317,7 +389,7 @@ func (s *Service) ListEntries(ctx context.Context, userID, spaceSlug, collection
 
 	args = append(args, limit, offset)
 	listQuery := fmt.Sprintf(`
-SELECT id, space_id, collection_id, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at
+SELECT id, space_id, collection_id, translation_key, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at
 FROM entries
 WHERE %s
 ORDER BY %s
@@ -336,6 +408,10 @@ LIMIT $%d OFFSET $%d;
 		if err != nil {
 			return ListResult{}, err
 		}
+		entry, err = s.decorateEntryLocalization(ctx, cc, entry)
+		if err != nil {
+			return ListResult{}, err
+		}
 		entries = append(entries, entry)
 	}
 	if err := rows.Err(); err != nil {
@@ -343,10 +419,13 @@ LIMIT $%d OFFSET $%d;
 	}
 
 	result := ListResult{
-		Entries: entries,
-		Total:   total,
-		Page:    page,
-		Limit:   limit,
+		Entries:          entries,
+		Total:            total,
+		Page:             page,
+		Limit:            limit,
+		ActiveLocale:     activeLocale,
+		DefaultLocale:    localizationConfig(cc.Space).DefaultLocale,
+		AvailableLocales: localizationConfig(cc.Space).Locales,
 	}
 	for i := range result.Entries {
 		result.Entries[i] = s.filterEntryForRole(cc, result.Entries[i], role)
@@ -466,9 +545,9 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 		}
 	}
 
-	nextLocale := strings.TrimSpace(locale)
-	if nextLocale == "" {
-		nextLocale = "en"
+	nextLocale, err := resolveLocale(cc, locale)
+	if err != nil {
+		return nil, nil, "", "", "", nil, err
 	}
 
 	nextStatus := strings.TrimSpace(strings.ToLower(status))
@@ -501,6 +580,224 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 	return validated, relations, slug, nextLocale, nextStatus, nextScheduledAt, nil
 }
 
+func resolveLocale(cc CollectionContext, locale string) (string, error) {
+	config := localizationConfig(cc.Space)
+	requested := normalizeLocale(locale)
+	if requested == "" {
+		requested = config.DefaultLocale
+	}
+	if !cc.Collection.Schema.Localized {
+		if requested != config.DefaultLocale {
+			return "", fmt.Errorf("%w: collection %s does not allow locale %s", ErrInvalid, cc.Collection.Name, requested)
+		}
+		return config.DefaultLocale, nil
+	}
+	if !localeExists(config, requested) {
+		return "", fmt.Errorf("%w: unsupported locale %s", ErrInvalid, requested)
+	}
+	return requested, nil
+}
+
+func localizationConfig(space schema.Space) schema.LocalizationConfig {
+	config := space.Site.Localization
+	if len(config.Locales) == 0 {
+		config = schema.LocalizationConfig{
+			Enabled:       false,
+			DefaultLocale: "en",
+			Locales: []schema.LocaleInfo{
+				{Code: "en", Label: "English", Direction: "ltr"},
+			},
+		}
+	}
+	if config.DefaultLocale == "" {
+		config.DefaultLocale = config.Locales[0].Code
+	}
+	return config
+}
+
+func localeExists(config schema.LocalizationConfig, locale string) bool {
+	for _, item := range config.Locales {
+		if item.Code == locale {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeLocale(value string) string {
+	value = strings.TrimSpace(strings.ToLower(value))
+	value = strings.ReplaceAll(value, "_", "-")
+	return value
+}
+
+func (s *Service) resolveBaseEntry(ctx context.Context, cc CollectionContext, entry Entry) (Entry, error) {
+	if entry.TranslationKey == "" {
+		return Entry{}, nil
+	}
+	config := localizationConfig(cc.Space)
+	row := s.db.QueryRowContext(ctx, `
+SELECT id, space_id, collection_id, translation_key, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at
+FROM entries
+WHERE space_id = $1 AND collection_id = $2 AND translation_key = $3
+ORDER BY CASE WHEN locale = $4 THEN 0 ELSE 1 END, created_at ASC
+LIMIT 1;
+`, cc.Space.ID, cc.Collection.ID, entry.TranslationKey, config.DefaultLocale)
+	base, err := scanEntry(row, cc.Collection.Name)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Entry{}, nil
+		}
+		return Entry{}, fmt.Errorf("load base entry: %w", err)
+	}
+	return base, nil
+}
+
+func (s *Service) applyLocalizationRules(ctx context.Context, cc CollectionContext, existing, base Entry, validated map[string]any) (map[string]any, error) {
+	if !cc.Collection.Schema.Localized || existing.TranslationKey == "" {
+		return validated, nil
+	}
+	config := localizationConfig(cc.Space)
+	if base.ID == "" {
+		return validated, nil
+	}
+	if existing.Locale == config.DefaultLocale || existing.ID == base.ID {
+		return validated, nil
+	}
+
+	fields := collectionFieldMap(cc.Collection.Schema)
+	for name, field := range fields {
+		if field.Localized {
+			continue
+		}
+		currentValue, currentExists := validated[name]
+		baseValue, baseExists := base.Data[name]
+		if currentExists != baseExists || (currentExists && !valuesEqual(currentValue, baseValue)) {
+			return nil, fmt.Errorf("%w: field %s is shared across locales and must match the base locale", ErrInvalid, name)
+		}
+	}
+	return validated, nil
+}
+
+func (s *Service) syncSharedFieldsAcrossTranslations(ctx context.Context, cc CollectionContext, entry Entry) error {
+	if !cc.Collection.Schema.Localized || entry.TranslationKey == "" {
+		return nil
+	}
+	config := localizationConfig(cc.Space)
+	if entry.Locale != config.DefaultLocale {
+		return nil
+	}
+
+	shared := map[string]any{}
+	for _, field := range cc.Collection.Schema.Fields {
+		if field.Localized {
+			continue
+		}
+		if value, ok := entry.Data[field.Name]; ok {
+			shared[field.Name] = value
+		} else {
+			shared[field.Name] = nil
+		}
+	}
+	if len(shared) == 0 {
+		return nil
+	}
+
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, translation_key, data
+FROM entries
+WHERE space_id = $1 AND collection_id = $2 AND translation_key = $3 AND id <> $4;
+`, cc.Space.ID, cc.Collection.ID, entry.TranslationKey, entry.ID)
+	if err != nil {
+		return fmt.Errorf("list sibling translations: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var siblingID string
+		var translationKey string
+		var dataJSON []byte
+		if err := rows.Scan(&siblingID, &translationKey, &dataJSON); err != nil {
+			return fmt.Errorf("scan sibling translation: %w", err)
+		}
+		var siblingData map[string]any
+		if err := json.Unmarshal(dataJSON, &siblingData); err != nil {
+			return fmt.Errorf("decode sibling translation: %w", err)
+		}
+		if siblingData == nil {
+			siblingData = map[string]any{}
+		}
+		changed := false
+		for name, value := range shared {
+			if value == nil {
+				if _, ok := siblingData[name]; ok {
+					delete(siblingData, name)
+					changed = true
+				}
+				continue
+			}
+			if !valuesEqual(siblingData[name], value) {
+				siblingData[name] = value
+				changed = true
+			}
+		}
+		if !changed {
+			continue
+		}
+		payload, err := json.Marshal(siblingData)
+		if err != nil {
+			return fmt.Errorf("marshal sibling translation: %w", err)
+		}
+		if _, err := s.db.ExecContext(ctx, `
+UPDATE entries
+SET data = $2, updated_at = $3
+WHERE id = $1;
+`, siblingID, payload, time.Now().UTC()); err != nil {
+			return fmt.Errorf("sync sibling translation: %w", err)
+		}
+	}
+	return rows.Err()
+}
+
+func (s *Service) decorateEntryLocalization(ctx context.Context, cc CollectionContext, entry Entry) (Entry, error) {
+	config := localizationConfig(cc.Space)
+	entry.DefaultLocale = config.DefaultLocale
+	entry.Translations = []TranslationInfo{}
+	entry.MissingLocales = []string{}
+	if entry.TranslationKey == "" {
+		return entry, nil
+	}
+
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, locale, status, COALESCE(slug, '')
+FROM entries
+WHERE space_id = $1 AND collection_id = $2 AND translation_key = $3
+ORDER BY locale ASC;
+`, cc.Space.ID, cc.Collection.ID, entry.TranslationKey)
+	if err != nil {
+		return Entry{}, fmt.Errorf("list translations: %w", err)
+	}
+	defer rows.Close()
+
+	seen := map[string]struct{}{}
+	for rows.Next() {
+		var info TranslationInfo
+		if err := rows.Scan(&info.EntryID, &info.Locale, &info.Status, &info.Slug); err != nil {
+			return Entry{}, fmt.Errorf("scan translation: %w", err)
+		}
+		seen[info.Locale] = struct{}{}
+		entry.Translations = append(entry.Translations, info)
+	}
+	if err := rows.Err(); err != nil {
+		return Entry{}, fmt.Errorf("iterate translations: %w", err)
+	}
+	for _, locale := range config.Locales {
+		if _, ok := seen[locale.Code]; !ok {
+			entry.MissingLocales = append(entry.MissingLocales, locale.Code)
+		}
+	}
+	return entry, nil
+}
+
 func (s *Service) RenderEntry(ctx context.Context, userID, spaceSlug, collectionName string, entry Entry, role string) (Entry, error) {
 	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
 	if err != nil {
@@ -530,17 +827,21 @@ func (s *Service) RenderEntries(ctx context.Context, userID, spaceSlug, collecti
 	return rendered, nil
 }
 
-func (s *Service) GetPublishedEntryBySlug(ctx context.Context, spaceSlug, collectionName, slug string) (Entry, error) {
+func (s *Service) GetPublishedEntryBySlug(ctx context.Context, spaceSlug, collectionName, slug, locale string) (Entry, error) {
 	cc, err := s.loadPublicCollectionContext(ctx, spaceSlug, collectionName)
+	if err != nil {
+		return Entry{}, err
+	}
+	resolvedLocale, err := resolveLocale(cc, locale)
 	if err != nil {
 		return Entry{}, err
 	}
 
 	row := s.db.QueryRowContext(ctx, `
-SELECT id, space_id, collection_id, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at
+SELECT id, space_id, collection_id, translation_key, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at
 FROM entries
-WHERE space_id = $1 AND collection_id = $2 AND slug = $3 AND status = 'published';
-`, cc.Space.ID, cc.Collection.ID, slug)
+WHERE space_id = $1 AND collection_id = $2 AND slug = $3 AND status = 'published' AND locale = $4;
+`, cc.Space.ID, cc.Collection.ID, slug, resolvedLocale)
 
 	entry, err := scanEntry(row, cc.Collection.Name)
 	if err != nil {
@@ -549,11 +850,19 @@ WHERE space_id = $1 AND collection_id = $2 AND slug = $3 AND status = 'published
 		}
 		return Entry{}, fmt.Errorf("get published entry by slug: %w", err)
 	}
-	return s.decorateRenderedFields(ctx, cc, entry)
+	entry, err = s.decorateRenderedFields(ctx, cc, entry)
+	if err != nil {
+		return Entry{}, err
+	}
+	return s.decorateEntryLocalization(ctx, cc, entry)
 }
 
-func (s *Service) ListPublishedEntries(ctx context.Context, spaceSlug, collectionName string, page, limit int) (ListResult, error) {
+func (s *Service) ListPublishedEntries(ctx context.Context, spaceSlug, collectionName, locale string, page, limit int) (ListResult, error) {
 	cc, err := s.loadPublicCollectionContext(ctx, spaceSlug, collectionName)
+	if err != nil {
+		return ListResult{}, err
+	}
+	resolvedLocale, err := resolveLocale(cc, locale)
 	if err != nil {
 		return ListResult{}, err
 	}
@@ -573,18 +882,18 @@ func (s *Service) ListPublishedEntries(ctx context.Context, spaceSlug, collectio
 	if err := s.db.QueryRowContext(ctx, `
 SELECT COUNT(*)
 FROM entries
-WHERE space_id = $1 AND collection_id = $2 AND status = 'published';
-`, cc.Space.ID, cc.Collection.ID).Scan(&total); err != nil {
+WHERE space_id = $1 AND collection_id = $2 AND status = 'published' AND locale = $3;
+`, cc.Space.ID, cc.Collection.ID, resolvedLocale).Scan(&total); err != nil {
 		return ListResult{}, fmt.Errorf("count published entries: %w", err)
 	}
 
 	rows, err := s.db.QueryContext(ctx, `
-SELECT id, space_id, collection_id, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at
+SELECT id, space_id, collection_id, translation_key, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at
 FROM entries
-WHERE space_id = $1 AND collection_id = $2 AND status = 'published'
+WHERE space_id = $1 AND collection_id = $2 AND status = 'published' AND locale = $3
 ORDER BY published_at DESC NULLS LAST, created_at DESC
-LIMIT $3 OFFSET $4;
-`, cc.Space.ID, cc.Collection.ID, limit, offset)
+LIMIT $4 OFFSET $5;
+`, cc.Space.ID, cc.Collection.ID, resolvedLocale, limit, offset)
 	if err != nil {
 		return ListResult{}, fmt.Errorf("list published entries: %w", err)
 	}
@@ -600,6 +909,10 @@ LIMIT $3 OFFSET $4;
 		if err != nil {
 			return ListResult{}, err
 		}
+		entry, err = s.decorateEntryLocalization(ctx, cc, entry)
+		if err != nil {
+			return ListResult{}, err
+		}
 		entries = append(entries, entry)
 	}
 	if err := rows.Err(); err != nil {
@@ -607,11 +920,39 @@ LIMIT $3 OFFSET $4;
 	}
 
 	return ListResult{
-		Entries: entries,
-		Total:   total,
-		Page:    page,
-		Limit:   limit,
+		Entries:          entries,
+		Total:            total,
+		Page:             page,
+		Limit:            limit,
+		ActiveLocale:     resolvedLocale,
+		DefaultLocale:    localizationConfig(cc.Space).DefaultLocale,
+		AvailableLocales: localizationConfig(cc.Space).Locales,
 	}, nil
+}
+
+func (s *Service) ListTranslations(ctx context.Context, userID, spaceSlug, collectionName, entryID, role string) ([]TranslationInfo, error) {
+	entry, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID, role)
+	if err != nil {
+		return nil, err
+	}
+	return entry.Translations, nil
+}
+
+func (s *Service) CreateTranslation(ctx context.Context, userID, spaceSlug, collectionName string, input CreateTranslationInput, role string) (Entry, error) {
+	source, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, input.SourceEntryID, "")
+	if err != nil {
+		return Entry{}, err
+	}
+	status := strings.TrimSpace(input.Status)
+	if status == "" {
+		status = "draft"
+	}
+	return s.CreateEntry(ctx, userID, spaceSlug, collectionName, PutEntryInput{
+		Data:           copyMap(source.Data),
+		Status:         status,
+		Locale:         input.Locale,
+		TranslationKey: source.TranslationKey,
+	}, role)
 }
 
 func (s *Service) ListEntryVersions(ctx context.Context, userID, spaceSlug, collectionName, entryID string, role string) ([]EntryVersion, error) {
@@ -624,7 +965,7 @@ func (s *Service) ListEntryVersions(ctx context.Context, userID, spaceSlug, coll
 	}
 
 	rows, err := s.db.QueryContext(ctx, `
-SELECT id, entry_id, version, data, status, locale, COALESCE(slug, ''), scheduled_at, published_at, created_by, created_at
+SELECT id, entry_id, version, translation_key, data, status, locale, COALESCE(slug, ''), scheduled_at, published_at, created_by, created_at
 FROM entry_versions
 WHERE entry_id = $1 AND space_id = $2 AND collection_id = $3
 ORDER BY version DESC;
@@ -655,7 +996,7 @@ func (s *Service) GetEntryVersion(ctx context.Context, userID, spaceSlug, collec
 		return EntryVersion{}, err
 	}
 	row := s.db.QueryRowContext(ctx, `
-SELECT id, entry_id, version, data, status, locale, COALESCE(slug, ''), scheduled_at, published_at, created_by, created_at
+SELECT id, entry_id, version, translation_key, data, status, locale, COALESCE(slug, ''), scheduled_at, published_at, created_by, created_at
 FROM entry_versions
 WHERE entry_id = $1 AND space_id = $2 AND collection_id = $3 AND version = $4;
 `, entryID, cc.Space.ID, cc.Collection.ID, version)
@@ -714,7 +1055,7 @@ func (s *Service) ScheduleEntry(ctx context.Context, userID, spaceSlug, collecti
 
 func (s *Service) PublishDueScheduledEntries(ctx context.Context) (int, error) {
 	rows, err := s.db.QueryContext(ctx, `
-SELECT id, space_id, collection_id, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at
+SELECT id, space_id, collection_id, translation_key, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at
 FROM entries
 WHERE status = 'scheduled' AND scheduled_at IS NOT NULL AND scheduled_at <= NOW()
 ORDER BY scheduled_at ASC;
@@ -933,9 +1274,9 @@ func (s *Service) persistEntry(ctx context.Context, entry Entry, relations []rel
 	}
 
 	_, err = tx.ExecContext(ctx, `
-INSERT INTO entries (id, space_id, collection_id, data, status, locale, slug, created_by, updated_by, scheduled_at, published_at, current_version, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, $9, $10, $11, $12, $13, $14);
-`, entry.ID, entry.SpaceID, entry.CollectionID, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.CreatedBy, entry.UpdatedBy, entry.ScheduledAt, entry.PublishedAt, entry.CurrentVersion, entry.CreatedAt, entry.UpdatedAt)
+INSERT INTO entries (id, space_id, collection_id, translation_key, data, status, locale, slug, created_by, updated_by, scheduled_at, published_at, current_version, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), $9, $10, $11, $12, $13, $14, $15);
+`, entry.ID, entry.SpaceID, entry.CollectionID, entry.TranslationKey, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.CreatedBy, entry.UpdatedBy, entry.ScheduledAt, entry.PublishedAt, entry.CurrentVersion, entry.CreatedAt, entry.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("insert entry: %w", err)
 	}
@@ -1004,9 +1345,9 @@ func (s *Service) insertEntryVersionTx(ctx context.Context, tx *sql.Tx, entry En
 	}
 
 	_, err = tx.ExecContext(ctx, `
-INSERT INTO entry_versions (id, entry_id, space_id, collection_id, version, data, status, locale, slug, scheduled_at, published_at, created_by, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, ''), $10, $11, $12, $13);
-`, versionID, entry.ID, entry.SpaceID, entry.CollectionID, entry.CurrentVersion, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.ScheduledAt, entry.PublishedAt, entry.UpdatedBy, entry.UpdatedAt)
+INSERT INTO entry_versions (id, entry_id, space_id, collection_id, version, translation_key, data, status, locale, slug, scheduled_at, published_at, created_by, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''), $11, $12, $13, $14);
+`, versionID, entry.ID, entry.SpaceID, entry.CollectionID, entry.CurrentVersion, entry.TranslationKey, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.ScheduledAt, entry.PublishedAt, entry.UpdatedBy, entry.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("insert entry version: %w", err)
 	}
@@ -1066,7 +1407,7 @@ ORDER BY sort_order ASC, field_name ASC;
 func (s *Service) loadCollectionContext(ctx context.Context, userID, spaceSlug, collectionName string) (CollectionContext, error) {
 	var cc CollectionContext
 	err := s.db.QueryRowContext(ctx, `
-SELECT sp.id, sp.name, sp.slug, sp.description, sm.role, sp.created_at, sp.updated_at,
+SELECT sp.id, sp.name, sp.slug, sp.description, sm.role, sp.site_settings, sp.created_at, sp.updated_at,
        c.id, c.space_id, c.name, c.label, c.schema, c.created_at, c.updated_at
 FROM spaces sp
 JOIN space_members sm ON sm.space_id = sp.id
@@ -1078,6 +1419,7 @@ WHERE sp.slug = $1 AND c.name = $2 AND sm.user_id = $3;
 		&cc.Space.Slug,
 		&cc.Space.Description,
 		&cc.Space.Role,
+		&sqlJSON{dest: &cc.Space.Site},
 		&cc.Space.CreatedAt,
 		&cc.Space.UpdatedAt,
 		&cc.Collection.ID,
@@ -1100,7 +1442,7 @@ WHERE sp.slug = $1 AND c.name = $2 AND sm.user_id = $3;
 func (s *Service) loadPublicCollectionContext(ctx context.Context, spaceSlug, collectionName string) (CollectionContext, error) {
 	var cc CollectionContext
 	err := s.db.QueryRowContext(ctx, `
-SELECT sp.id, sp.name, sp.slug, sp.description, '' AS role, sp.created_at, sp.updated_at,
+SELECT sp.id, sp.name, sp.slug, sp.description, '' AS role, sp.site_settings, sp.created_at, sp.updated_at,
        c.id, c.space_id, c.name, c.label, c.schema, c.created_at, c.updated_at
 FROM spaces sp
 JOIN collections c ON c.space_id = sp.id
@@ -1111,6 +1453,7 @@ WHERE sp.slug = $1 AND c.name = $2;
 		&cc.Space.Slug,
 		&cc.Space.Description,
 		&cc.Space.Role,
+		&sqlJSON{dest: &cc.Space.Site},
 		&cc.Space.CreatedAt,
 		&cc.Space.UpdatedAt,
 		&cc.Collection.ID,
@@ -1159,6 +1502,7 @@ func scanEntryVersion(row rowScanner) (EntryVersion, error) {
 		&version.ID,
 		&version.EntryID,
 		&version.Version,
+		&version.TranslationKey,
 		&dataJSON,
 		&version.Status,
 		&version.Locale,
@@ -1189,6 +1533,7 @@ func scanEntry(row rowScanner, collectionName string) (Entry, error) {
 		&entry.ID,
 		&entry.SpaceID,
 		&entry.CollectionID,
+		&entry.TranslationKey,
 		&dataJSON,
 		&entry.Status,
 		&entry.Locale,

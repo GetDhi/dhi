@@ -146,16 +146,16 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
 			return fmt.Errorf("marshal template entry %s: %w", entry.Slug, err)
 		}
 		_, err = tx.ExecContext(ctx, `
-INSERT INTO entries (id, space_id, collection_id, data, status, locale, slug, created_by, updated_by, scheduled_at, published_at, current_version, created_at, updated_at)
-VALUES ($1, $2, $3, $4, 'published', 'en', $5, $6, $6, NULL, $7, 1, $8, $8);
-`, entryID, spaceID, collectionID, dataJSON, entry.Slug, userID, now, now)
+INSERT INTO entries (id, space_id, collection_id, translation_key, data, status, locale, slug, created_by, updated_by, scheduled_at, published_at, current_version, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, 'published', 'en', $6, $7, $7, NULL, $8, 1, $9, $9);
+`, entryID, spaceID, collectionID, entryID, dataJSON, entry.Slug, userID, now, now)
 		if err != nil {
 			return fmt.Errorf("insert template entry %s: %w", entry.Slug, err)
 		}
 		_, err = tx.ExecContext(ctx, `
-INSERT INTO entry_versions (id, entry_id, space_id, collection_id, version, data, status, locale, slug, scheduled_at, published_at, created_by, created_at)
-VALUES ($1, $2, $3, $4, 1, $5, 'published', 'en', $6, NULL, $7, $8, $9);
-`, mustTemplateID("ver"), entryID, spaceID, collectionID, dataJSON, entry.Slug, now, userID, now)
+INSERT INTO entry_versions (id, entry_id, space_id, collection_id, version, translation_key, data, status, locale, slug, scheduled_at, published_at, created_by, created_at)
+VALUES ($1, $2, $3, $4, 1, $5, $6, 'published', 'en', $7, NULL, $8, $9, $10);
+`, mustTemplateID("ver"), entryID, spaceID, collectionID, entryID, dataJSON, entry.Slug, now, userID, now)
 		if err != nil {
 			return fmt.Errorf("insert template entry version %s: %w", entry.Slug, err)
 		}

@@ -65,6 +65,13 @@ func DefaultSiteSettings(spaceName string) SiteSettings {
 			Key:      "default",
 			Settings: map[string]any{},
 		},
+		Localization: LocalizationConfig{
+			Enabled:       false,
+			DefaultLocale: "en",
+			Locales: []LocaleInfo{
+				{Code: "en", Label: "English", Direction: "ltr"},
+			},
+		},
 	}
 }
 
@@ -134,6 +141,12 @@ func ValidateSiteSettings(input SiteSettings, fallback SiteSettings) (SiteSettin
 	}
 	next.Theme = theme
 
+	localization, err := validateLocalization(input.Localization, fallback.Localization)
+	if err != nil {
+		return SiteSettings{}, err
+	}
+	next.Localization = localization
+
 	return next, nil
 }
 
@@ -156,7 +169,16 @@ func ValidateCollectionSchema(input CollectionSchema) (CollectionSchema, error) 
 		fields = append(fields, next)
 	}
 
-	return CollectionSchema{Fields: fields}, nil
+	localized := input.Localized
+	if !localized {
+		for _, field := range fields {
+			if field.Localized {
+				return CollectionSchema{}, errors.New("localized fields require collection localization to be enabled")
+			}
+		}
+	}
+
+	return CollectionSchema{Localized: localized, Fields: fields}, nil
 }
 
 func ValidateFieldDefinition(input FieldDefinition) (FieldDefinition, error) {
@@ -213,6 +235,7 @@ func ValidateFieldDefinition(input FieldDefinition) (FieldDefinition, error) {
 		Label:         label,
 		Type:          fieldType,
 		Required:      input.Required,
+		Localized:     input.Localized,
 		Target:        target,
 		AllowedBlocks: allowedBlocks,
 		ReadRoles:     readRoles,
@@ -347,6 +370,95 @@ func validateTheme(input SiteTheme, fallback SiteTheme) (SiteTheme, error) {
 		Key:      key,
 		Settings: normalizeThemeSettings(settings),
 	}, nil
+}
+
+func validateLocalization(input LocalizationConfig, fallback LocalizationConfig) (LocalizationConfig, error) {
+	next := fallback
+	if len(next.Locales) == 0 {
+		next = LocalizationConfig{
+			Enabled:       false,
+			DefaultLocale: "en",
+			Locales: []LocaleInfo{
+				{Code: "en", Label: "English", Direction: "ltr"},
+			},
+		}
+	}
+
+	next.Enabled = input.Enabled
+	if len(input.Locales) > 0 {
+		locales, err := normalizeLocales(input.Locales)
+		if err != nil {
+			return LocalizationConfig{}, err
+		}
+		next.Locales = locales
+	}
+	if next.Enabled && len(next.Locales) == 0 {
+		return LocalizationConfig{}, errors.New("at least one locale is required when localization is enabled")
+	}
+
+	defaultLocale := normalizeLocaleCode(input.DefaultLocale)
+	if defaultLocale == "" {
+		defaultLocale = normalizeLocaleCode(next.DefaultLocale)
+	}
+	if defaultLocale == "" && len(next.Locales) > 0 {
+		defaultLocale = next.Locales[0].Code
+	}
+	if next.Enabled && defaultLocale == "" {
+		return LocalizationConfig{}, errors.New("default locale is required when localization is enabled")
+	}
+	if defaultLocale != "" {
+		found := false
+		for _, locale := range next.Locales {
+			if locale.Code == defaultLocale {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return LocalizationConfig{}, errors.New("default locale must be present in locales")
+		}
+	}
+	next.DefaultLocale = defaultLocale
+
+	return next, nil
+}
+
+func normalizeLocales(input []LocaleInfo) ([]LocaleInfo, error) {
+	seen := map[string]struct{}{}
+	locales := make([]LocaleInfo, 0, len(input))
+	for _, raw := range input {
+		code := normalizeLocaleCode(raw.Code)
+		if code == "" {
+			continue
+		}
+		if _, ok := seen[code]; ok {
+			return nil, fmt.Errorf("duplicate locale code %s", code)
+		}
+		seen[code] = struct{}{}
+		direction := strings.TrimSpace(strings.ToLower(raw.Direction))
+		if direction == "" {
+			direction = "ltr"
+		}
+		if direction != "ltr" && direction != "rtl" {
+			return nil, fmt.Errorf("invalid locale direction %s", direction)
+		}
+		label := strings.TrimSpace(raw.Label)
+		if label == "" {
+			label = strings.ToUpper(code)
+		}
+		locales = append(locales, LocaleInfo{
+			Code:      code,
+			Label:     label,
+			Direction: direction,
+		})
+	}
+	return locales, nil
+}
+
+func normalizeLocaleCode(value string) string {
+	value = strings.TrimSpace(strings.ToLower(value))
+	value = strings.ReplaceAll(value, "_", "-")
+	return value
 }
 
 func normalizeThemeSettings(input map[string]any) map[string]any {

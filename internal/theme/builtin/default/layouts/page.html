@@ -1,6 +1,6 @@
 {{ define "page.html" }}
 <!doctype html>
-<html lang="en">
+<html lang="{{ .CurrentLocale.Code }}" dir="{{ .Direction }}">
 <head>{{ template "partials/seo-head.html" . }}</head>
 <body>
 {{ template "partials/header.html" . }}

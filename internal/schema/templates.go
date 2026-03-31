@@ -14,23 +14,26 @@ type SpaceTemplate struct {
 }
 
 type SpaceExport struct {
-	Space       CreateSpaceInput `json:"space"`
-	Collections []Collection     `json:"collections"`
-	Entries     []ExportEntry    `json:"entries"`
+	Space        CreateSpaceInput `json:"space"`
+	SiteSettings SiteSettings     `json:"site_settings"`
+	Collections  []Collection     `json:"collections"`
+	Entries      []ExportEntry    `json:"entries"`
 }
 
 type ExportEntry struct {
-	Collection string         `json:"collection"`
-	Data       map[string]any `json:"data"`
-	Status     string         `json:"status"`
-	Locale     string         `json:"locale"`
-	Slug       string         `json:"slug"`
+	Collection     string         `json:"collection"`
+	Data           map[string]any `json:"data"`
+	Status         string         `json:"status"`
+	Locale         string         `json:"locale"`
+	TranslationKey string         `json:"translation_key"`
+	Slug           string         `json:"slug"`
 }
 
 type ImportSpaceInput struct {
-	Space       CreateSpaceInput `json:"space"`
-	Collections []Collection     `json:"collections"`
-	Entries     []ExportEntry    `json:"entries"`
+	Space        CreateSpaceInput `json:"space"`
+	SiteSettings SiteSettings     `json:"site_settings"`
+	Collections  []Collection     `json:"collections"`
+	Entries      []ExportEntry    `json:"entries"`
 }
 
 func (s *Service) ListTemplates() []SpaceTemplate {
@@ -119,7 +122,7 @@ func (s *Service) ExportSpace(ctx context.Context, userID, spaceSlug string) (Sp
 		return SpaceExport{}, err
 	}
 	rows, err := s.db.QueryContext(ctx, `
-SELECT c.name, e.data, e.status, e.locale, COALESCE(e.slug, '')
+SELECT c.name, e.data, e.status, e.locale, e.translation_key, COALESCE(e.slug, '')
 FROM entries e
 JOIN collections c ON c.id = e.collection_id
 WHERE e.space_id = $1
@@ -133,7 +136,7 @@ ORDER BY c.name ASC, e.created_at ASC;
 	for rows.Next() {
 		var entry ExportEntry
 		var dataJSON []byte
-		if err := rows.Scan(&entry.Collection, &dataJSON, &entry.Status, &entry.Locale, &entry.Slug); err != nil {
+		if err := rows.Scan(&entry.Collection, &dataJSON, &entry.Status, &entry.Locale, &entry.TranslationKey, &entry.Slug); err != nil {
 			return SpaceExport{}, fmt.Errorf("scan export entry: %w", err)
 		}
 		if err := json.Unmarshal(dataJSON, &entry.Data); err != nil {
@@ -147,8 +150,9 @@ ORDER BY c.name ASC, e.created_at ASC;
 			Slug:        space.Slug + "-imported",
 			Description: space.Description,
 		},
-		Collections: collections,
-		Entries:     entries,
+		SiteSettings: space.Site,
+		Collections:  collections,
+		Entries:      entries,
 	}, rows.Err()
 }
 
@@ -157,8 +161,11 @@ func (s *Service) ImportSpace(ctx context.Context, userID string, input ImportSp
 	if err != nil {
 		return Space{}, err
 	}
+	if _, err := s.UpdateSite(ctx, userID, space.Slug, UpdateSiteInput{Site: input.SiteSettings}); err != nil {
+		return Space{}, err
+	}
 	if len(input.Collections) == 0 {
-		return space, nil
+		return s.GetSpace(ctx, userID, space.Slug)
 	}
 	for _, collection := range input.Collections {
 		_, err := s.CreateCollection(ctx, userID, space.Slug, CreateCollectionInput{Name: collection.Name, Label: collection.Label, Schema: collection.Schema})
@@ -196,16 +203,16 @@ func (s *Service) ImportSpace(ctx context.Context, userID string, input ImportSp
 			return Space{}, fmt.Errorf("marshal import entry: %w", err)
 		}
 		_, err = tx.ExecContext(ctx, `
-INSERT INTO entries (id, space_id, collection_id, data, status, locale, slug, created_by, updated_by, scheduled_at, published_at, current_version, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, $8, NULL, CASE WHEN $5 = 'published' THEN $9 ELSE NULL END, 1, $9, $9);
-`, entryID, space.ID, collection.ID, dataJSON, entry.Status, firstNonEmpty(entry.Locale, "en"), entry.Slug, userID, now)
+INSERT INTO entries (id, space_id, collection_id, translation_key, data, status, locale, slug, created_by, updated_by, scheduled_at, published_at, current_version, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), $9, $9, NULL, CASE WHEN $6 = 'published' THEN $10 ELSE NULL END, 1, $10, $10);
+`, entryID, space.ID, collection.ID, firstNonEmpty(entry.TranslationKey, entryID), dataJSON, entry.Status, firstNonEmpty(entry.Locale, space.Site.Localization.DefaultLocale), entry.Slug, userID, now)
 		if err != nil {
 			return Space{}, fmt.Errorf("insert import entry: %w", err)
 		}
 		_, err = tx.ExecContext(ctx, `
-INSERT INTO entry_versions (id, entry_id, space_id, collection_id, version, data, status, locale, slug, scheduled_at, published_at, created_by, created_at)
-VALUES ($1, $2, $3, $4, 1, $5, $6, $7, NULLIF($8, ''), NULL, CASE WHEN $6 = 'published' THEN $9 ELSE NULL END, $10, $9);
-`, mustTemplateID("ver"), entryID, space.ID, collection.ID, dataJSON, entry.Status, firstNonEmpty(entry.Locale, "en"), entry.Slug, now, userID)
+INSERT INTO entry_versions (id, entry_id, space_id, collection_id, version, translation_key, data, status, locale, slug, scheduled_at, published_at, created_by, created_at)
+VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8, NULLIF($9, ''), NULL, CASE WHEN $7 = 'published' THEN $10 ELSE NULL END, $11, $10);
+`, mustTemplateID("ver"), entryID, space.ID, collection.ID, firstNonEmpty(entry.TranslationKey, entryID), dataJSON, entry.Status, firstNonEmpty(entry.Locale, space.Site.Localization.DefaultLocale), entry.Slug, now, userID)
 		if err != nil {
 			return Space{}, fmt.Errorf("insert import entry version: %w", err)
 		}

@@ -365,17 +365,18 @@ func (s *Service) upsertEntry(ctx context.Context, userID, spaceID, collectionID
 	publishedAt := now
 	entryID := seedID("ent", fmt.Sprintf("%s:%s", collectionID, slug))
 	_, err = s.db.ExecContext(ctx, `
-INSERT INTO entries (id, space_id, collection_id, data, status, locale, slug, created_by, updated_by, scheduled_at, published_at, current_version, created_at, updated_at)
-VALUES ($1, $2, $3, $4, 'published', 'en', $5, $6, $6, NULL, $7, 1, $8, $8)
+INSERT INTO entries (id, space_id, collection_id, translation_key, data, status, locale, slug, created_by, updated_by, scheduled_at, published_at, current_version, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, 'published', 'en', $6, $7, $7, NULL, $8, 1, $9, $9)
 ON CONFLICT (space_id, collection_id, slug, locale) DO UPDATE
 SET data = EXCLUDED.data,
+    translation_key = EXCLUDED.translation_key,
     status = EXCLUDED.status,
     updated_by = EXCLUDED.updated_by,
     published_at = EXCLUDED.published_at,
     current_version = EXCLUDED.current_version,
     scheduled_at = NULL,
     updated_at = EXCLUDED.updated_at;
-`, entryID, spaceID, collectionID, dataJSON, slug, userID, publishedAt, now)
+`, entryID, spaceID, collectionID, entryID, dataJSON, slug, userID, publishedAt, now)
 	if err != nil {
 		return fmt.Errorf("upsert seed entry %s: %w", slug, err)
 	}
@@ -385,16 +386,17 @@ SET data = EXCLUDED.data,
 		return fmt.Errorf("marshal seed entry version %s: %w", slug, err)
 	}
 	_, err = s.db.ExecContext(ctx, `
-INSERT INTO entry_versions (id, entry_id, space_id, collection_id, version, data, status, locale, slug, scheduled_at, published_at, created_by, created_at)
-VALUES ($1, $2, $3, $4, 1, $5, 'published', 'en', $6, NULL, $7, $8, $9)
+INSERT INTO entry_versions (id, entry_id, space_id, collection_id, version, translation_key, data, status, locale, slug, scheduled_at, published_at, created_by, created_at)
+VALUES ($1, $2, $3, $4, 1, $5, $6, 'published', 'en', $7, NULL, $8, $9, $10)
 ON CONFLICT (entry_id, version) DO UPDATE
 SET data = EXCLUDED.data,
+    translation_key = EXCLUDED.translation_key,
     status = EXCLUDED.status,
     slug = EXCLUDED.slug,
     published_at = EXCLUDED.published_at,
     created_by = EXCLUDED.created_by,
     created_at = EXCLUDED.created_at;
-`, seedID("ver", entryID+":1"), entryID, spaceID, collectionID, versionDataJSON, slug, publishedAt, userID, now)
+`, seedID("ver", entryID+":1"), entryID, spaceID, collectionID, entryID, versionDataJSON, slug, publishedAt, userID, now)
 	if err != nil {
 		return fmt.Errorf("upsert seed entry version %s: %w", slug, err)
 	}

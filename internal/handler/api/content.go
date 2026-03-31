@@ -60,10 +60,13 @@ func (h *ContentHandler) ListEntries(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respond.JSON(w, http.StatusOK, map[string]any{
-		"entries": result.Entries,
-		"total":   result.Total,
-		"page":    result.Page,
-		"limit":   result.Limit,
+		"entries":           result.Entries,
+		"total":             result.Total,
+		"page":              result.Page,
+		"limit":             result.Limit,
+		"active_locale":     result.ActiveLocale,
+		"default_locale":    result.DefaultLocale,
+		"available_locales": result.AvailableLocales,
 	})
 }
 
@@ -412,6 +415,61 @@ func (h *ContentHandler) ScheduleEntry(w http.ResponseWriter, r *http.Request) {
 	}
 	respond.JSON(w, http.StatusOK, map[string]any{"entry": entry})
 	h.emitEntryMutation(access.SpaceID, existing, entry)
+}
+
+func (h *ContentHandler) ListTranslations(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if !permissions.CanReadEntries(access.Role) || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	translations, err := h.content.ListTranslations(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), "failed to list translations")
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"translations": translations})
+}
+
+func (h *ContentHandler) CreateTranslation(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !permissions.CanCreateEntries(access.Role) || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	var input content.CreateTranslationInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if (input.Status == "published" || input.Status == "scheduled") && !permissions.CanPublishEntries(access.Role) {
+		respond.Error(w, http.StatusForbidden, "publish access denied")
+		return
+	}
+
+	entry, err := h.content.CreateTranslation(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), input, access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), err.Error())
+		return
+	}
+	respond.JSON(w, http.StatusCreated, map[string]any{"entry": entry})
+	h.emitEntryEvent(access.SpaceID, "entry.created", entry)
 }
 
 func canMutateEntry(access permissions.SpaceAccess, entry content.Entry, nextStatus string) bool {

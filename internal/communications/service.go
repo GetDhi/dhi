@@ -92,7 +92,7 @@ func NewService(db *sql.DB, contentService *content.Service, mailService *mail.S
 }
 
 func (s *Service) ListComments(ctx context.Context, spaceSlug, collectionName, entrySlug string, includePending bool) ([]Comment, error) {
-	entry, err := s.content.GetPublishedEntryBySlug(ctx, spaceSlug, collectionName, entrySlug)
+	entry, err := s.content.GetPublishedEntryBySlug(ctx, spaceSlug, collectionName, entrySlug, "")
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +129,7 @@ WHERE entry_id = $1
 }
 
 func (s *Service) CreateComment(ctx context.Context, spaceSlug, collectionName, entrySlug string, input CreateCommentInput) (Comment, error) {
-	entry, err := s.content.GetPublishedEntryBySlug(ctx, spaceSlug, collectionName, entrySlug)
+	entry, err := s.content.GetPublishedEntryBySlug(ctx, spaceSlug, collectionName, entrySlug, "")
 	if err != nil {
 		return Comment{}, err
 	}

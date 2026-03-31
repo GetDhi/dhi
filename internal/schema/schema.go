@@ -30,13 +30,14 @@ type Domain struct {
 }
 
 type SiteSettings struct {
-	SiteName     string           `json:"site_name"`
-	Tagline      string           `json:"tagline"`
-	PostsPerPage int              `json:"posts_per_page"`
-	Collections  SiteCollections  `json:"collections"`
-	Navigation   []NavigationItem `json:"navigation"`
-	SEO          SiteSEO          `json:"seo"`
-	Theme        SiteTheme        `json:"theme"`
+	SiteName     string             `json:"site_name"`
+	Tagline      string             `json:"tagline"`
+	PostsPerPage int                `json:"posts_per_page"`
+	Collections  SiteCollections    `json:"collections"`
+	Navigation   []NavigationItem   `json:"navigation"`
+	SEO          SiteSEO            `json:"seo"`
+	Theme        SiteTheme          `json:"theme"`
+	Localization LocalizationConfig `json:"localization"`
 }
 
 type SiteCollections struct {
@@ -60,6 +61,18 @@ type SiteTheme struct {
 	Settings map[string]any `json:"settings"`
 }
 
+type LocalizationConfig struct {
+	Enabled       bool         `json:"enabled"`
+	DefaultLocale string       `json:"default_locale"`
+	Locales       []LocaleInfo `json:"locales"`
+}
+
+type LocaleInfo struct {
+	Code      string `json:"code"`
+	Label     string `json:"label"`
+	Direction string `json:"direction"`
+}
+
 type Collection struct {
 	ID        string           `json:"id"`
 	SpaceID   string           `json:"space_id"`
@@ -71,7 +84,8 @@ type Collection struct {
 }
 
 type CollectionSchema struct {
-	Fields []FieldDefinition `json:"fields"`
+	Localized bool              `json:"localized"`
+	Fields    []FieldDefinition `json:"fields"`
 }
 
 type FieldDefinition struct {
@@ -79,6 +93,7 @@ type FieldDefinition struct {
 	Label         string   `json:"label"`
 	Type          string   `json:"type"`
 	Required      bool     `json:"required"`
+	Localized     bool     `json:"localized,omitempty"`
 	Target        string   `json:"target,omitempty"`
 	AllowedBlocks []string `json:"allowed_blocks,omitempty"`
 	ReadRoles     []string `json:"read_roles,omitempty"`

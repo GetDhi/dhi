@@ -54,26 +54,35 @@ type EntryCard struct {
 }
 
 type ViewData struct {
-	Theme           Definition
-	Space           schema.Space
-	Site            schema.SiteSettings
-	BasePath        string
-	SiteURL         string
-	CurrentPath     string
-	PageTitle       string
-	MetaDescription string
-	CanonicalURL    string
-	FeedURL         string
-	HomeURL         string
-	BlogURL         string
-	LinksURL        string
-	Navigation      []schema.NavigationItem
-	Posts           []EntryCard
-	Links           []EntryCard
-	Entry           content.Entry
-	EntryURL        string
-	Pagination      Pagination
-	Year            int
+	Theme            Definition
+	Space            schema.Space
+	Site             schema.SiteSettings
+	BasePath         string
+	LocaleBasePath   string
+	SiteURL          string
+	CurrentPath      string
+	CurrentLocale    schema.LocaleInfo
+	AlternateLocales []AlternateLocale
+	Direction        string
+	PageTitle        string
+	MetaDescription  string
+	CanonicalURL     string
+	FeedURL          string
+	HomeURL          string
+	BlogURL          string
+	LinksURL         string
+	Navigation       []schema.NavigationItem
+	Posts            []EntryCard
+	Links            []EntryCard
+	Entry            content.Entry
+	EntryURL         string
+	Pagination       Pagination
+	Year             int
+}
+
+type AlternateLocale struct {
+	Code string
+	URL  string
 }
 
 func NewService() (*Service, error) {
