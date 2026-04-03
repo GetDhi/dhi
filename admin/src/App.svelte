@@ -17,6 +17,9 @@
   import EntryList from "./routes/EntryList.svelte";
   import EntryEditor from "./routes/EntryEditor.svelte";
   import Media from "./routes/Media.svelte";
+  import Members from "./routes/Members.svelte";
+  import Roles from "./routes/Roles.svelte";
+  import ApiKeys from "./routes/ApiKeys.svelte";
 
   let currentPath = $state(getPath());
 
@@ -130,13 +133,12 @@
           <EntryList {collectionName} />
         {:else if currentPath === "/media"}
           <Media />
+        {:else if currentPath === "/members/roles"}
+          <Roles />
+        {:else if currentPath === "/members/api-keys"}
+          <ApiKeys />
         {:else if currentPath === "/members"}
-          <div class="space-y-4">
-            <h1 class="text-2xl font-semibold">Members</h1>
-            <p class="text-muted-foreground">
-              Member management coming in Slice 7.
-            </p>
-          </div>
+          <Members />
         {:else if currentPath === "/automation"}
           <div class="space-y-4">
             <h1 class="text-2xl font-semibold">Automation</h1>

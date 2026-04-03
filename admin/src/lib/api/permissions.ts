@@ -1,0 +1,110 @@
+import { api } from "./client";
+
+// Members
+export interface Member {
+  user_id: string;
+  email: string;
+  name: string;
+  role: string;
+  joined_at: string;
+  is_current: boolean;
+}
+
+// Roles
+export interface Capabilities {
+  manage_site: boolean;
+  manage_members: boolean;
+  manage_collections: boolean;
+  manage_api_keys: boolean;
+  manage_roles: boolean;
+  manage_assets: boolean;
+  manage_entries: boolean;
+  publish_entries: boolean;
+  read_admin: boolean;
+}
+
+export interface Role {
+  name: string;
+  label: string;
+  description: string;
+  capabilities: Capabilities;
+  is_system: boolean;
+}
+
+// API Keys
+export interface ApiKey {
+  id: string;
+  space_id: string;
+  name: string;
+  role: string;
+  read_only: boolean;
+  allowed_collections: string[];
+  created_by: string;
+  last_used_at?: string;
+  expires_at?: string;
+  created_at: string;
+  token?: string; // only returned on creation
+}
+
+export const permissionsApi = {
+  // Members
+  listMembers: (space: string) =>
+    api.get<{ members: Member[] }>(`/spaces/${space}/members`),
+
+  addMember: (space: string, data: { email: string; role: string }) =>
+    api.post<{ member: Member }>(`/spaces/${space}/members`, data),
+
+  updateMemberRole: (
+    space: string,
+    userId: string,
+    data: { role: string },
+  ) => api.patch<void>(`/spaces/${space}/members/${userId}`, data),
+
+  removeMember: (space: string, userId: string) =>
+    api.delete<void>(`/spaces/${space}/members/${userId}`),
+
+  // Roles
+  listRoles: (space: string) =>
+    api.get<{ roles: Role[] }>(`/spaces/${space}/roles`),
+
+  createRole: (
+    space: string,
+    data: {
+      name: string;
+      label: string;
+      description: string;
+      capabilities: Capabilities;
+    },
+  ) => api.post<{ role: Role }>(`/spaces/${space}/roles`, data),
+
+  updateRole: (
+    space: string,
+    roleName: string,
+    data: {
+      label: string;
+      description: string;
+      capabilities: Capabilities;
+    },
+  ) => api.put<{ role: Role }>(`/spaces/${space}/roles/${roleName}`, data),
+
+  deleteRole: (space: string, roleName: string) =>
+    api.delete<void>(`/spaces/${space}/roles/${roleName}`),
+
+  // API Keys
+  listApiKeys: (space: string) =>
+    api.get<{ api_keys: ApiKey[] }>(`/spaces/${space}/api-keys`),
+
+  createApiKey: (
+    space: string,
+    data: {
+      name: string;
+      role: string;
+      read_only: boolean;
+      allowed_collections?: string[];
+      expires_at?: string;
+    },
+  ) => api.post<{ api_key: ApiKey }>(`/spaces/${space}/api-keys`, data),
+
+  revokeApiKey: (space: string, keyId: string) =>
+    api.delete<void>(`/spaces/${space}/api-keys/${keyId}`),
+};
