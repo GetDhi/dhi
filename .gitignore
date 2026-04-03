@@ -2,3 +2,4 @@ bin/
 cms
 admin/node_modules/
 data/uploads/
+dist/

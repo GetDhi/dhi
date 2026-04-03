@@ -1,0 +1,232 @@
+<script lang="ts">
+  import { app } from "$lib/stores/app.svelte";
+  import { auth } from "$lib/stores/auth.svelte";
+  import { theme } from "$lib/stores/theme.svelte";
+  import { navigate, getPath } from "$lib/router";
+  import * as Sidebar from "$lib/components/ui/sidebar";
+  import { Button } from "$lib/components/ui/button";
+  import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
+  import * as Avatar from "$lib/components/ui/avatar";
+  import { Separator } from "$lib/components/ui/separator";
+  import {
+    LayoutDashboard,
+    FileText,
+    Image,
+    Settings,
+    Users,
+    Zap,
+    ChevronsUpDown,
+    LogOut,
+    Moon,
+    Sun,
+    Plus,
+    ChevronRight,
+  } from "@lucide/svelte";
+
+  let currentPath = $state(getPath());
+
+  $effect(() => {
+    function onNav() {
+      currentPath = getPath();
+    }
+    window.addEventListener("popstate", onNav);
+    return () => window.removeEventListener("popstate", onNav);
+  });
+
+  function isActive(path: string) {
+    if (path === "/") return currentPath === "/";
+    return currentPath.startsWith(path);
+  }
+
+  function go(path: string) {
+    navigate(path);
+  }
+
+  async function handleLogout() {
+    await auth.logout();
+    app.reset();
+    navigate("/login");
+  }
+
+  const fixedNavItems = [
+    { path: "/", label: "Dashboard", icon: LayoutDashboard },
+    { path: "/media", label: "Media", icon: Image },
+  ];
+
+  const systemNavItems = [
+    { path: "/members", label: "Members", icon: Users },
+    { path: "/automation", label: "Automation", icon: Zap },
+    { path: "/settings", label: "Settings", icon: Settings },
+  ];
+</script>
+
+<Sidebar.Sidebar>
+  <Sidebar.SidebarHeader>
+    <Sidebar.SidebarMenu>
+      <Sidebar.SidebarMenuItem>
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger>
+            {#snippet child({ props })}
+              <Sidebar.SidebarMenuButton
+                {...props}
+                class="h-10"
+              >
+                <div
+                  class="flex size-6 items-center justify-center rounded-md bg-primary text-primary-foreground text-xs font-bold"
+                >
+                  {(app.currentSpace?.name ?? "D").charAt(0).toUpperCase()}
+                </div>
+                <span class="font-semibold truncate">
+                  {app.currentSpace?.name ?? "Dhi"}
+                </span>
+                <ChevronsUpDown class="ml-auto size-4 opacity-50" />
+              </Sidebar.SidebarMenuButton>
+            {/snippet}
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content class="w-56" align="start">
+            <DropdownMenu.Label>Spaces</DropdownMenu.Label>
+            <DropdownMenu.Separator />
+            {#each app.spaces as space}
+              <DropdownMenu.Item
+                onclick={() => app.switchSpace(space)}
+              >
+                <div
+                  class="flex size-5 items-center justify-center rounded bg-muted text-xs font-bold"
+                >
+                  {space.name.charAt(0).toUpperCase()}
+                </div>
+                <span class="truncate">{space.name}</span>
+                {#if space.slug === app.currentSpace?.slug}
+                  <span class="ml-auto text-xs text-muted-foreground">current</span>
+                {/if}
+              </DropdownMenu.Item>
+            {/each}
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item onclick={() => go("/spaces/new")}>
+              <Plus class="size-4" />
+              <span>Create space</span>
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
+      </Sidebar.SidebarMenuItem>
+    </Sidebar.SidebarMenu>
+  </Sidebar.SidebarHeader>
+
+  <Sidebar.SidebarContent>
+    <!-- Main navigation -->
+    <Sidebar.SidebarGroup>
+      <Sidebar.SidebarMenu>
+        {#each fixedNavItems as item}
+          <Sidebar.SidebarMenuItem>
+            <Sidebar.SidebarMenuButton
+              onclick={() => go(item.path)}
+              isActive={isActive(item.path)}
+            >
+              <item.icon class="size-4" />
+              <span>{item.label}</span>
+            </Sidebar.SidebarMenuButton>
+          </Sidebar.SidebarMenuItem>
+        {/each}
+      </Sidebar.SidebarMenu>
+    </Sidebar.SidebarGroup>
+
+    <Separator />
+
+    <!-- Dynamic collections from current space -->
+    <Sidebar.SidebarGroup>
+      <Sidebar.SidebarGroupLabel>Collections</Sidebar.SidebarGroupLabel>
+      <Sidebar.SidebarMenu>
+        {#if app.collectionsLoading}
+          {#each [1, 2, 3] as _}
+            <Sidebar.SidebarMenuItem>
+              <Sidebar.SidebarMenuSkeleton />
+            </Sidebar.SidebarMenuItem>
+          {/each}
+        {:else if app.collections.length === 0}
+          <div class="px-3 py-2 text-xs text-muted-foreground">
+            No collections yet
+          </div>
+        {:else}
+          {#each app.collections as collection}
+            <Sidebar.SidebarMenuItem>
+              <Sidebar.SidebarMenuButton
+                onclick={() => go(`/content/${collection.name}`)}
+                isActive={isActive(`/content/${collection.name}`)}
+              >
+                <FileText class="size-4" />
+                <span>{collection.label || collection.name}</span>
+              </Sidebar.SidebarMenuButton>
+            </Sidebar.SidebarMenuItem>
+          {/each}
+        {/if}
+      </Sidebar.SidebarMenu>
+    </Sidebar.SidebarGroup>
+
+    <Separator />
+
+    <!-- System navigation -->
+    <Sidebar.SidebarGroup>
+      <Sidebar.SidebarMenu>
+        {#each systemNavItems as item}
+          <Sidebar.SidebarMenuItem>
+            <Sidebar.SidebarMenuButton
+              onclick={() => go(item.path)}
+              isActive={isActive(item.path)}
+            >
+              <item.icon class="size-4" />
+              <span>{item.label}</span>
+            </Sidebar.SidebarMenuButton>
+          </Sidebar.SidebarMenuItem>
+        {/each}
+      </Sidebar.SidebarMenu>
+    </Sidebar.SidebarGroup>
+  </Sidebar.SidebarContent>
+
+  <Sidebar.SidebarFooter>
+    <Sidebar.SidebarMenu>
+      <Sidebar.SidebarMenuItem>
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger>
+            {#snippet child({ props })}
+              <Sidebar.SidebarMenuButton {...props} class="h-10">
+                <Avatar.Root class="size-6">
+                  <Avatar.Fallback class="text-xs">
+                    {(auth.user?.name ?? "U").charAt(0).toUpperCase()}
+                  </Avatar.Fallback>
+                </Avatar.Root>
+                <span class="truncate">{auth.user?.name ?? "User"}</span>
+                <ChevronsUpDown class="ml-auto size-4 opacity-50" />
+              </Sidebar.SidebarMenuButton>
+            {/snippet}
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content class="w-56" align="start" side="top">
+            <DropdownMenu.Label>
+              <div class="flex flex-col">
+                <span>{auth.user?.name}</span>
+                <span class="text-xs font-normal text-muted-foreground">
+                  {auth.user?.email}
+                </span>
+              </div>
+            </DropdownMenu.Label>
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item onclick={() => theme.toggle()}>
+              {#if theme.isDark}
+                <Sun class="size-4" />
+                <span>Light mode</span>
+              {:else}
+                <Moon class="size-4" />
+                <span>Dark mode</span>
+              {/if}
+            </DropdownMenu.Item>
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item onclick={handleLogout}>
+              <LogOut class="size-4" />
+              <span>Sign out</span>
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
+      </Sidebar.SidebarMenuItem>
+    </Sidebar.SidebarMenu>
+  </Sidebar.SidebarFooter>
+  <Sidebar.SidebarRail />
+</Sidebar.Sidebar>

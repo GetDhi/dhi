@@ -120,7 +120,7 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.HandleFunc("GET /api/v1/spaces/{space}/flows/{flow}/runs", automationHandler.ListFlowRuns)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/audit-logs", automationHandler.ListAuditLogs)
 
-	admin, err := adminhandler.New(authService)
+	admin, err := adminhandler.New()
 	if err != nil {
 		return nil, err
 	}
