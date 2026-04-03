@@ -12,6 +12,8 @@
   import ForgotPassword from "./routes/ForgotPassword.svelte";
   import ResetPassword from "./routes/ResetPassword.svelte";
   import Dashboard from "./routes/Dashboard.svelte";
+  import Collections from "./routes/Collections.svelte";
+  import CollectionSchema from "./routes/CollectionSchema.svelte";
 
   let currentPath = $state(getPath());
 
@@ -80,6 +82,12 @@
       ? currentPath.split("/")[2] ?? ""
       : "",
   );
+
+  let schemaCollectionName = $derived(
+    currentPath.startsWith("/settings/collections/")
+      ? currentPath.split("/")[3] ?? ""
+      : "",
+  );
 </script>
 
 <svelte:head>
@@ -138,6 +146,10 @@
               Automation & webhooks coming in Slice 12.
             </p>
           </div>
+        {:else if currentPath === "/settings/collections"}
+          <Collections />
+        {:else if schemaCollectionName}
+          <CollectionSchema collectionName={schemaCollectionName} />
         {:else if currentPath.startsWith("/settings")}
           <div class="space-y-4">
             <h1 class="text-2xl font-semibold">Settings</h1>

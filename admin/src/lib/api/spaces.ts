@@ -17,7 +17,7 @@ export interface Collection {
   name: string;
   label: string;
   icon?: string;
-  schema: CollectionField[];
+  schema: CollectionSchema;
   settings?: Record<string, unknown>;
   sort_order: number;
   created_at: string;
@@ -33,6 +33,21 @@ export interface CollectionField {
   default?: unknown;
   options?: unknown;
   localized?: boolean;
+  target?: string;
+  allowed_blocks?: string[];
+  read_roles?: string[];
+  write_roles?: string[];
+}
+
+export interface CollectionSchema {
+  localized: boolean;
+  fields: CollectionField[];
+}
+
+export interface CreateCollectionInput {
+  name: string;
+  label: string;
+  schema: CollectionSchema;
 }
 
 export interface Template {
@@ -50,6 +65,12 @@ export const spacesApi = {
 
   create: (data: { name: string; slug: string; template?: string }) =>
     api.post<{ space: Space }>("/spaces", data),
+
+  createCollection: (spaceSlug: string, data: CreateCollectionInput) =>
+    api.post<{ collection: Collection }>(
+      `/spaces/${spaceSlug}/collections`,
+      data,
+    ),
 
   getCollections: (spaceSlug: string) =>
     api.get<{ collections: Collection[] }>(
