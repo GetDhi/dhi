@@ -8,6 +8,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"dhi/internal/auth"
@@ -16,11 +19,15 @@ import (
 )
 
 type Service struct {
-	db *sql.DB
+	db             *sql.DB
+	assetsLocalDir string
 }
 
-func NewService(db *sql.DB) *Service {
-	return &Service{db: db}
+func NewService(db *sql.DB, assetsLocalDir string) *Service {
+	if strings.TrimSpace(assetsLocalDir) == "" {
+		assetsLocalDir = "data/uploads"
+	}
+	return &Service{db: db, assetsLocalDir: assetsLocalDir}
 }
 
 func (s *Service) SeedDemo(ctx context.Context) error {
@@ -41,12 +48,41 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		return err
 	}
 
+	authorCollectionID, err := s.upsertCollection(ctx, userID, spaceID, now, "authors", "Authors", schema.CollectionSchema{
+		Fields: []schema.FieldDefinition{
+			{Name: "name", Label: "Name", Type: "text", Required: true},
+			{Name: "slug", Label: "Slug", Type: "text"},
+			{Name: "role", Label: "Role", Type: "text"},
+			{Name: "bio", Label: "Bio", Type: "text"},
+			{Name: "avatar", Label: "Avatar", Type: "asset"},
+		},
+	})
+	if err != nil {
+		return err
+	}
+
+	linkCollectionID, err := s.upsertCollection(ctx, userID, spaceID, now, "links", "Links", schema.CollectionSchema{
+		Fields: []schema.FieldDefinition{
+			{Name: "title", Label: "Title", Type: "text", Required: true},
+			{Name: "slug", Label: "Slug", Type: "text"},
+			{Name: "url", Label: "URL", Type: "text", Required: true},
+			{Name: "excerpt", Label: "Excerpt", Type: "text"},
+			{Name: "curator", Label: "Curator", Type: "relation", Target: "authors"},
+		},
+	})
+	if err != nil {
+		return err
+	}
+
 	postCollectionID, err := s.upsertCollection(ctx, userID, spaceID, now, "posts", "Posts", schema.CollectionSchema{
 		Fields: []schema.FieldDefinition{
 			{Name: "title", Label: "Title", Type: "text", Required: true},
 			{Name: "slug", Label: "Slug", Type: "text"},
 			{Name: "excerpt", Label: "Excerpt", Type: "text"},
-			{Name: "body", Label: "Body", Type: "blocks", Required: true, AllowedBlocks: []string{"heading", "paragraph", "quote", "code"}},
+			{Name: "hero_image", Label: "Hero Image", Type: "asset"},
+			{Name: "author", Label: "Author", Type: "relation", Target: "authors"},
+			{Name: "reference_link", Label: "Reference Link", Type: "relation", Target: "links"},
+			{Name: "body", Label: "Body", Type: "blocks", Required: true, AllowedBlocks: []string{"heading", "paragraph", "quote", "code", "image"}},
 			{Name: "internal_notes", Label: "Internal Notes", Type: "text", ReadRoles: []string{"owner", "admin", "editor"}, WriteRoles: []string{"owner", "admin", "editor"}},
 		},
 	})
@@ -58,18 +94,9 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		Fields: []schema.FieldDefinition{
 			{Name: "title", Label: "Title", Type: "text", Required: true},
 			{Name: "slug", Label: "Slug", Type: "text"},
+			{Name: "cover_image", Label: "Cover Image", Type: "asset"},
+			{Name: "featured_author", Label: "Featured Author", Type: "relation", Target: "authors"},
 			{Name: "body", Label: "Body", Type: "blocks", Required: true, AllowedBlocks: []string{"heading", "paragraph", "quote", "code"}},
-		},
-	})
-	if err != nil {
-		return err
-	}
-
-	linkCollectionID, err := s.upsertCollection(ctx, userID, spaceID, now, "links", "Links", schema.CollectionSchema{
-		Fields: []schema.FieldDefinition{
-			{Name: "title", Label: "Title", Type: "text", Required: true},
-			{Name: "url", Label: "URL", Type: "text", Required: true},
-			{Name: "excerpt", Label: "Excerpt", Type: "text"},
 		},
 	})
 	if err != nil {
@@ -83,17 +110,118 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		return err
 	}
 
-	if err := s.upsertEntry(ctx, userID, spaceID, postCollectionID, now, "weeknight-pasta", map[string]any{
-		"title":          "Weeknight lemon pasta",
-		"slug":           "weeknight-pasta",
-		"excerpt":        "A bright, quick pasta dinner for nights when the kitchen needs to feel easy again.",
-		"internal_notes": "Feature this in the homepage hero when we eventually add one.",
-		"body": []any{
-			map[string]any{"type": "heading", "data": map[string]any{"text": "A pantry-first dinner", "level": 2}},
-			map[string]any{"type": "paragraph", "data": map[string]any{"text": "This pasta comes together with olive oil, garlic, lemon zest, and a little parmesan. It is the kind of dinner you can make half distracted and still feel proud of."}},
-			map[string]any{"type": "quote", "data": map[string]any{"text": "If the sauce feels too tight, add one more splash of pasta water.", "citation": "John's kitchen notebook"}},
+	heroPastaAssetID, err := s.upsertDemoAsset(ctx, userID, spaceID, now, "johns-kitchen", "weeknight-pasta.svg", "image/svg+xml", demoSVG("Weeknight Pasta", "#f59e0b", "#fff7ed"))
+	if err != nil {
+		return err
+	}
+	flatbreadAssetID, err := s.upsertDemoAsset(ctx, userID, spaceID, now, "johns-kitchen", "cast-iron-flatbread.svg", "image/svg+xml", demoSVG("Cast-Iron Flatbread", "#a16207", "#fef3c7"))
+	if err != nil {
+		return err
+	}
+	johnAvatarAssetID, err := s.upsertDemoAsset(ctx, userID, spaceID, now, "johns-kitchen", "john-cook-avatar.svg", "image/svg+xml", demoAvatarSVG("JC", "#171717", "#fafafa"))
+	if err != nil {
+		return err
+	}
+	noraAvatarAssetID, err := s.upsertDemoAsset(ctx, userID, spaceID, now, "johns-kitchen", "nora-chen-avatar.svg", "image/svg+xml", demoAvatarSVG("NC", "#4f46e5", "#eef2ff"))
+	if err != nil {
+		return err
+	}
+
+	if err := s.upsertEntry(ctx, userID, spaceID, authorCollectionID, now, "john-cook", map[string]any{
+		"name":   "John Cook",
+		"slug":   "john-cook",
+		"role":   "Recipe writer",
+		"bio":    "Testing notes, practical dinners, and pantry cooking ideas.",
+		"avatar": johnAvatarAssetID,
+	}); err != nil {
+		return err
+	}
+
+	if err := s.upsertVersionedEntry(ctx, userID, spaceID, authorCollectionID, now, "nora-chen", []seedEntryVersion{
+		{
+			Data: map[string]any{
+				"name":   "Nora Chen",
+				"slug":   "nora-chen",
+				"role":   "Photography collaborator",
+				"bio":    "Shoots prep scenes, ingredient closeups, and soft natural-light food stories.",
+				"avatar": noraAvatarAssetID,
+			},
+			CreatedAt: now.Add(-2 * time.Hour),
+		},
+		{
+			Data: map[string]any{
+				"name":   "Nora Chen",
+				"slug":   "nora-chen",
+				"role":   "Food photographer",
+				"bio":    "Shoots prep scenes, ingredient closeups, and soft natural-light food stories for John's Kitchen.",
+				"avatar": noraAvatarAssetID,
+			},
+			CreatedAt: now.Add(-20 * time.Minute),
 		},
 	}); err != nil {
+		return err
+	}
+
+	johnAuthorEntryID := seedEntryID(authorCollectionID, "john-cook")
+	noraAuthorEntryID := seedEntryID(authorCollectionID, "nora-chen")
+
+	links := []map[string]any{
+		{"title": "Seasonal pantry list", "slug": "seasonal-pantry-list", "url": "https://example.com/pantry", "excerpt": "Staples John keeps around for quick dinners.", "curator": johnAuthorEntryID},
+		{"title": "Knife skills playlist", "slug": "knife-skills-playlist", "url": "https://example.com/knife-skills", "excerpt": "Short videos worth watching before a weekend prep session.", "curator": johnAuthorEntryID},
+		{"title": "Favorite olive oil shop", "slug": "favorite-olive-oil-shop", "url": "https://example.com/olive-oil", "excerpt": "A pretend link for seed-data testing.", "curator": noraAuthorEntryID},
+	}
+	for _, link := range links {
+		slug := fmt.Sprint(link["slug"])
+		if err := s.upsertEntry(ctx, userID, spaceID, linkCollectionID, now, slug, link); err != nil {
+			return err
+		}
+		if err := s.replaceEntryRelations(ctx, spaceID, linkCollectionID, slug, map[string]string{"curator": fmt.Sprint(link["curator"])}); err != nil {
+			return err
+		}
+	}
+
+	pantryLinkEntryID := seedEntryID(linkCollectionID, "seasonal-pantry-list")
+	knifeSkillsLinkEntryID := seedEntryID(linkCollectionID, "knife-skills-playlist")
+
+	if err := s.upsertVersionedEntry(ctx, userID, spaceID, postCollectionID, now, "weeknight-pasta", []seedEntryVersion{
+		{
+			Data: map[string]any{
+				"title":          "Weeknight lemon pasta",
+				"slug":           "weeknight-pasta",
+				"excerpt":        "A quick lemon pasta dinner.",
+				"hero_image":     heroPastaAssetID,
+				"author":         johnAuthorEntryID,
+				"reference_link": pantryLinkEntryID,
+				"internal_notes": "Early draft kept intentionally short so version history has a visible diff.",
+				"body": []any{
+					map[string]any{"type": "heading", "data": map[string]any{"text": "A pantry-first dinner", "level": 2}},
+					map[string]any{"type": "paragraph", "data": map[string]any{"text": "This started as a quick lemon pasta note for weeknights."}},
+				},
+			},
+			CreatedAt: now.Add(-4 * time.Hour),
+		},
+		{
+			Data: map[string]any{
+				"title":          "Weeknight lemon pasta",
+				"slug":           "weeknight-pasta",
+				"excerpt":        "A bright, quick pasta dinner for nights when the kitchen needs to feel easy again.",
+				"hero_image":     heroPastaAssetID,
+				"author":         johnAuthorEntryID,
+				"reference_link": pantryLinkEntryID,
+				"internal_notes": "Feature this in the homepage hero when we eventually add one.",
+				"body": []any{
+					map[string]any{"type": "heading", "data": map[string]any{"text": "A pantry-first dinner", "level": 2}},
+					map[string]any{"type": "image", "data": map[string]any{"asset_id": heroPastaAssetID, "alt": "Illustrated bowl of lemon pasta", "caption": "Seeded SVG asset linked from a blocks image node."}},
+					map[string]any{"type": "paragraph", "data": map[string]any{"text": "This pasta comes together with olive oil, garlic, lemon zest, and a little parmesan. It is the kind of dinner you can make half distracted and still feel proud of."}},
+					map[string]any{"type": "quote", "data": map[string]any{"text": "If the sauce feels too tight, add one more splash of pasta water.", "citation": "John's kitchen notebook"}},
+				},
+			},
+			CreatedAt: now.Add(-30 * time.Minute),
+		},
+	}); err != nil {
+		return err
+	}
+	if err := s.replaceEntryRelations(ctx, spaceID, postCollectionID, "weeknight-pasta", map[string]string{"author": johnAuthorEntryID, "reference_link": pantryLinkEntryID}); err != nil {
 		return err
 	}
 
@@ -101,19 +229,28 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		"title":          "Cast-iron flatbread on a rainy day",
 		"slug":           "cast-iron-flatbread",
 		"excerpt":        "Soft flatbread, a hot pan, and a good excuse to stay in.",
+		"hero_image":     flatbreadAssetID,
+		"author":         noraAuthorEntryID,
+		"reference_link": knifeSkillsLinkEntryID,
 		"internal_notes": "Editor note: pair this post with a butter photography asset later.",
 		"body": []any{
 			map[string]any{"type": "paragraph", "data": map[string]any{"text": "A bowl, flour, yogurt, and a little baking powder are enough to get dough on the table quickly."}},
 			map[string]any{"type": "code", "data": map[string]any{"language": "text", "code": "2 cups flour\n1 cup yogurt\n1 tsp baking powder\n1 tsp salt"}},
+			map[string]any{"type": "image", "data": map[string]any{"asset_id": flatbreadAssetID, "alt": "Illustrated stack of flatbread", "caption": "Seeded flatbread artwork asset."}},
 			map[string]any{"type": "paragraph", "data": map[string]any{"text": "Roll each piece thin, cook it in a dry cast-iron skillet, and brush with melted butter while still warm."}},
 		},
 	}); err != nil {
 		return err
 	}
+	if err := s.replaceEntryRelations(ctx, spaceID, postCollectionID, "cast-iron-flatbread", map[string]string{"author": noraAuthorEntryID, "reference_link": knifeSkillsLinkEntryID}); err != nil {
+		return err
+	}
 
 	if err := s.upsertEntry(ctx, userID, spaceID, pageCollectionID, now, "about", map[string]any{
-		"title": "About John's Kitchen",
-		"slug":  "about",
+		"title":           "About John's Kitchen",
+		"slug":            "about",
+		"cover_image":     heroPastaAssetID,
+		"featured_author": johnAuthorEntryID,
 		"body": []any{
 			map[string]any{"type": "paragraph", "data": map[string]any{"text": "John's Kitchen is a small cooking journal for practical home meals, pantry experiments, and recipes worth repeating."}},
 			map[string]any{"type": "paragraph", "data": map[string]any{"text": "This seed space exists so Dhi always has something public to render after a fresh database reset."}},
@@ -121,26 +258,23 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
+	if err := s.replaceEntryRelations(ctx, spaceID, pageCollectionID, "about", map[string]string{"featured_author": johnAuthorEntryID}); err != nil {
+		return err
+	}
 
 	if err := s.upsertEntry(ctx, userID, spaceID, pageCollectionID, now, "contact", map[string]any{
-		"title": "Contact",
-		"slug":  "contact",
+		"title":           "Contact",
+		"slug":            "contact",
+		"cover_image":     flatbreadAssetID,
+		"featured_author": noraAuthorEntryID,
 		"body": []any{
 			map[string]any{"type": "paragraph", "data": map[string]any{"text": "For now this is placeholder contact copy. Later phases can turn this into a real form-backed page."}},
 		},
 	}); err != nil {
 		return err
 	}
-
-	links := []map[string]any{
-		{"title": "Seasonal pantry list", "slug": "seasonal-pantry-list", "url": "https://example.com/pantry", "excerpt": "Staples John keeps around for quick dinners."},
-		{"title": "Knife skills playlist", "slug": "knife-skills-playlist", "url": "https://example.com/knife-skills", "excerpt": "Short videos worth watching before a weekend prep session."},
-		{"title": "Favorite olive oil shop", "slug": "favorite-olive-oil-shop", "url": "https://example.com/olive-oil", "excerpt": "A pretend link for seed-data testing."},
-	}
-	for _, link := range links {
-		if err := s.upsertEntry(ctx, userID, spaceID, linkCollectionID, now, fmt.Sprint(link["slug"]), link); err != nil {
-			return err
-		}
+	if err := s.replaceEntryRelations(ctx, spaceID, pageCollectionID, "contact", map[string]string{"featured_author": noraAuthorEntryID}); err != nil {
+		return err
 	}
 
 	if err := s.seedCommunications(ctx, spaceID, postCollectionID, now); err != nil {
@@ -335,7 +469,7 @@ WHERE id = $1;
 }
 
 func (s *Service) upsertDemoAPIKey(ctx context.Context, userID, spaceID string, now time.Time) error {
-	collectionsJSON, err := json.Marshal([]string{"posts", "pages", "links"})
+	collectionsJSON, err := json.Marshal([]string{"authors", "posts", "pages", "links"})
 	if err != nil {
 		return fmt.Errorf("marshal seed api key collections: %w", err)
 	}
@@ -357,16 +491,39 @@ SET name = EXCLUDED.name,
 }
 
 func (s *Service) upsertEntry(ctx context.Context, userID, spaceID, collectionID string, now time.Time, slug string, data map[string]any) error {
-	dataJSON, err := json.Marshal(data)
+	return s.upsertVersionedEntry(ctx, userID, spaceID, collectionID, now, slug, []seedEntryVersion{{Data: data, CreatedAt: now}})
+}
+
+type seedEntryVersion struct {
+	Data      map[string]any
+	Status    string
+	CreatedAt time.Time
+}
+
+func (s *Service) upsertVersionedEntry(ctx context.Context, userID, spaceID, collectionID string, now time.Time, slug string, versions []seedEntryVersion) error {
+	if len(versions) == 0 {
+		return fmt.Errorf("seed entry %s requires at least one version", slug)
+	}
+
+	latest := versions[len(versions)-1]
+	if latest.CreatedAt.IsZero() {
+		latest.CreatedAt = now
+	}
+	status := strings.TrimSpace(latest.Status)
+	if status == "" {
+		status = "published"
+	}
+
+	dataJSON, err := json.Marshal(latest.Data)
 	if err != nil {
 		return fmt.Errorf("marshal seed entry %s: %w", slug, err)
 	}
 
 	publishedAt := now
-	entryID := seedID("ent", fmt.Sprintf("%s:%s", collectionID, slug))
+	entryID := seedEntryID(collectionID, slug)
 	_, err = s.db.ExecContext(ctx, `
 INSERT INTO entries (id, space_id, collection_id, translation_key, data, status, locale, slug, created_by, updated_by, scheduled_at, published_at, current_version, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, 'published', 'en', $6, $7, $7, NULL, $8, 1, $9, $9)
+VALUES ($1, $2, $3, $4, $5, $6, 'en', $7, $8, $8, NULL, $9, $10, $11, $12)
 ON CONFLICT (space_id, collection_id, slug, locale) DO UPDATE
 SET data = EXCLUDED.data,
     translation_key = EXCLUDED.translation_key,
@@ -376,18 +533,34 @@ SET data = EXCLUDED.data,
     current_version = EXCLUDED.current_version,
     scheduled_at = NULL,
     updated_at = EXCLUDED.updated_at;
-`, entryID, spaceID, collectionID, entryID, dataJSON, slug, userID, publishedAt, now)
+`, entryID, spaceID, collectionID, entryID, dataJSON, status, slug, userID, publishedAt, len(versions), versions[0].CreatedAt, latest.CreatedAt)
 	if err != nil {
 		return fmt.Errorf("upsert seed entry %s: %w", slug, err)
 	}
 
-	versionDataJSON, err := json.Marshal(data)
-	if err != nil {
-		return fmt.Errorf("marshal seed entry version %s: %w", slug, err)
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM entry_versions WHERE entry_id = $1 AND version > $2;`, entryID, len(versions)); err != nil {
+		return fmt.Errorf("prune seed entry versions %s: %w", slug, err)
 	}
-	_, err = s.db.ExecContext(ctx, `
+
+	for i, version := range versions {
+		versionNumber := i + 1
+		createdAt := version.CreatedAt
+		if createdAt.IsZero() {
+			createdAt = now.Add(-time.Duration(len(versions)-versionNumber) * time.Hour)
+		}
+		versionStatus := strings.TrimSpace(version.Status)
+		if versionStatus == "" {
+			versionStatus = "published"
+		}
+
+		versionDataJSON, err := json.Marshal(version.Data)
+		if err != nil {
+			return fmt.Errorf("marshal seed entry version %s v%d: %w", slug, versionNumber, err)
+		}
+
+		_, err = s.db.ExecContext(ctx, `
 INSERT INTO entry_versions (id, entry_id, space_id, collection_id, version, translation_key, data, status, locale, slug, scheduled_at, published_at, created_by, created_at)
-VALUES ($1, $2, $3, $4, 1, $5, $6, 'published', 'en', $7, NULL, $8, $9, $10)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'en', $9, NULL, $10, $11, $12)
 ON CONFLICT (entry_id, version) DO UPDATE
 SET data = EXCLUDED.data,
     translation_key = EXCLUDED.translation_key,
@@ -396,15 +569,16 @@ SET data = EXCLUDED.data,
     published_at = EXCLUDED.published_at,
     created_by = EXCLUDED.created_by,
     created_at = EXCLUDED.created_at;
-`, seedID("ver", entryID+":1"), entryID, spaceID, collectionID, entryID, versionDataJSON, slug, publishedAt, userID, now)
-	if err != nil {
-		return fmt.Errorf("upsert seed entry version %s: %w", slug, err)
+`, seedID("ver", fmt.Sprintf("%s:%d", entryID, versionNumber)), entryID, spaceID, collectionID, versionNumber, entryID, versionDataJSON, versionStatus, slug, publishedAt, userID, createdAt)
+		if err != nil {
+			return fmt.Errorf("upsert seed entry version %s v%d: %w", slug, versionNumber, err)
+		}
 	}
 	return nil
 }
 
 func (s *Service) seedCommunications(ctx context.Context, spaceID, postCollectionID string, now time.Time) error {
-	postEntryID := seedID("ent", fmt.Sprintf("%s:%s", postCollectionID, "weeknight-pasta"))
+	postEntryID := seedEntryID(postCollectionID, "weeknight-pasta")
 
 	subscribers := []struct {
 		email string
@@ -528,4 +702,84 @@ func seedID(prefix, key string) string {
 func hashSeedToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
+}
+
+func (s *Service) replaceEntryRelations(ctx context.Context, spaceID, collectionID, slug string, relations map[string]string) error {
+	entryID := seedEntryID(collectionID, slug)
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM relations WHERE source_entry_id = $1;`, entryID); err != nil {
+		return fmt.Errorf("clear seed relations for %s: %w", slug, err)
+	}
+
+	order := 0
+	for fieldName, targetEntryID := range relations {
+		if strings.TrimSpace(targetEntryID) == "" {
+			continue
+		}
+		_, err := s.db.ExecContext(ctx, `
+INSERT INTO relations (id, space_id, source_entry_id, target_entry_id, field_name, sort_order)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (id) DO UPDATE
+SET target_entry_id = EXCLUDED.target_entry_id,
+    field_name = EXCLUDED.field_name,
+    sort_order = EXCLUDED.sort_order;
+`, seedID("rel", fmt.Sprintf("%s:%s:%s", entryID, fieldName, targetEntryID)), spaceID, entryID, targetEntryID, fieldName, order)
+		if err != nil {
+			return fmt.Errorf("upsert seed relation %s.%s: %w", slug, fieldName, err)
+		}
+		order++
+	}
+	return nil
+}
+
+func (s *Service) upsertDemoAsset(ctx context.Context, userID, spaceID string, now time.Time, spaceSlug, originalName, contentType, content string) (string, error) {
+	assetID := seedID("ast", "johns-kitchen:"+originalName)
+	filename := fmt.Sprintf("%s-%s", assetID, originalName)
+	storagePath := filepath.Join(spaceSlug, assetID, filename)
+	absolutePath := filepath.Join(s.assetsLocalDir, storagePath)
+
+	if err := os.MkdirAll(filepath.Dir(absolutePath), 0o755); err != nil {
+		return "", fmt.Errorf("create seed asset dir %s: %w", originalName, err)
+	}
+	if err := os.WriteFile(absolutePath, []byte(content), 0o644); err != nil {
+		return "", fmt.Errorf("write seed asset %s: %w", originalName, err)
+	}
+
+	_, err := s.db.ExecContext(ctx, `
+INSERT INTO assets (id, space_id, filename, original_name, storage_path, content_type, size_bytes, width, height, created_by, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, NULL, $8, $9)
+ON CONFLICT (id) DO UPDATE
+SET filename = EXCLUDED.filename,
+    original_name = EXCLUDED.original_name,
+    storage_path = EXCLUDED.storage_path,
+    content_type = EXCLUDED.content_type,
+    size_bytes = EXCLUDED.size_bytes,
+    created_by = EXCLUDED.created_by,
+    created_at = EXCLUDED.created_at;
+`, assetID, spaceID, filename, originalName, storagePath, contentType, len(content), userID, now)
+	if err != nil {
+		return "", fmt.Errorf("upsert seed asset %s: %w", originalName, err)
+	}
+	return assetID, nil
+}
+
+func seedEntryID(collectionID, slug string) string {
+	return seedID("ent", fmt.Sprintf("%s:%s", collectionID, slug))
+}
+
+func demoSVG(title, accent, background string) string {
+	return fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800" role="img" aria-label="%s">
+  <rect width="1200" height="800" rx="48" fill="%s"/>
+  <circle cx="910" cy="180" r="120" fill="%s" opacity="0.18"/>
+  <circle cx="260" cy="620" r="180" fill="%s" opacity="0.14"/>
+  <rect x="120" y="160" width="960" height="480" rx="40" fill="#ffffff" opacity="0.82"/>
+  <text x="180" y="390" fill="#171717" font-family="Inter, Arial, sans-serif" font-size="64" font-weight="700">%s</text>
+  <text x="180" y="470" fill="#525252" font-family="Inter, Arial, sans-serif" font-size="28">Seeded demo media asset</text>
+</svg>`, title, background, accent, accent, title)
+}
+
+func demoAvatarSVG(initials, background, foreground string) string {
+	return fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="%s avatar">
+  <rect width="512" height="512" rx="160" fill="%s"/>
+  <text x="50%%" y="54%%" text-anchor="middle" dominant-baseline="middle" fill="%s" font-family="Inter, Arial, sans-serif" font-size="180" font-weight="700">%s</text>
+</svg>`, initials, background, foreground, initials)
 }

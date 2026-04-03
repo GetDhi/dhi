@@ -1,0 +1,178 @@
+import { api } from "./client";
+
+export interface Entry {
+  id: string;
+  space_id: string;
+  collection_id: string;
+  collection: string;
+  translation_key: string;
+  data: Record<string, unknown>;
+  status: "draft" | "published" | "scheduled" | "archived";
+  locale: string;
+  default_locale: string;
+  slug: string;
+  created_by: string;
+  updated_by: string;
+  current_version: number;
+  scheduled_at: string | null;
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EntryListResponse {
+  entries: Entry[];
+  total: number;
+  page: number;
+  limit: number;
+  active_locale: string;
+  default_locale: string;
+}
+
+export interface ListEntriesParams {
+  page?: number;
+  limit?: number;
+  status?: string;
+  sort?: string;
+  order?: "asc" | "desc";
+  search?: string;
+  locale?: string;
+}
+
+function buildQuery(params: ListEntriesParams): string {
+  const qs = new URLSearchParams();
+  if (params.page) qs.set("page", String(params.page));
+  if (params.limit) qs.set("limit", String(params.limit));
+  if (params.status) qs.set("status", params.status);
+  if (params.sort) qs.set("sort", params.sort);
+  if (params.order) qs.set("order", params.order);
+  if (params.search) qs.set("search", params.search);
+  if (params.locale) qs.set("locale", params.locale);
+  const str = qs.toString();
+  return str ? `?${str}` : "";
+}
+
+export interface EntryVersion {
+  id: string;
+  entry_id: string;
+  version: number;
+  translation_key: string;
+  data: Record<string, unknown>;
+  status: string;
+  locale: string;
+  slug: string;
+  scheduled_at: string | null;
+  published_at: string | null;
+  created_by: string;
+  created_at: string;
+}
+
+export interface EntryDiff {
+  left_version: number;
+  right_version: number;
+  added: Record<string, unknown>;
+  removed: Record<string, unknown>;
+  modified: Record<string, [unknown, unknown]>;
+  status?: [string, string];
+  slug?: [string, string];
+}
+
+export const contentApi = {
+  list: (space: string, collection: string, params: ListEntriesParams = {}) =>
+    api.get<EntryListResponse>(
+      `/spaces/${space}/content/${collection}${buildQuery(params)}`,
+    ),
+
+  get: (space: string, collection: string, entryId: string) =>
+    api.get<{ entry: Entry }>(
+      `/spaces/${space}/content/${collection}/${entryId}`,
+    ),
+
+  create: (
+    space: string,
+    collection: string,
+    data: { data: Record<string, unknown>; status?: string },
+  ) =>
+    api.post<{ entry: Entry }>(
+      `/spaces/${space}/content/${collection}`,
+      data,
+    ),
+
+  update: (
+    space: string,
+    collection: string,
+    entryId: string,
+    data: { data: Record<string, unknown>; status?: string },
+  ) =>
+    api.put<{ entry: Entry }>(
+      `/spaces/${space}/content/${collection}/${entryId}`,
+      data,
+    ),
+
+  patch: (
+    space: string,
+    collection: string,
+    entryId: string,
+    data: Partial<{ data: Record<string, unknown>; status: string }>,
+  ) =>
+    api.patch<{ entry: Entry }>(
+      `/spaces/${space}/content/${collection}/${entryId}`,
+      data,
+    ),
+
+  delete: (space: string, collection: string, entryId: string) =>
+    api.delete<void>(
+      `/spaces/${space}/content/${collection}/${entryId}`,
+    ),
+
+  // Versioning
+  listVersions: (space: string, collection: string, entryId: string) =>
+    api.get<{ versions: EntryVersion[] }>(
+      `/spaces/${space}/content/${collection}/${entryId}/versions`,
+    ),
+
+  getVersion: (
+    space: string,
+    collection: string,
+    entryId: string,
+    version: number,
+  ) =>
+    api.get<{ version: EntryVersion }>(
+      `/spaces/${space}/content/${collection}/${entryId}/versions/${version}`,
+    ),
+
+  diffVersions: (
+    space: string,
+    collection: string,
+    entryId: string,
+    left: number,
+    right: number,
+  ) =>
+    api
+      .get<{ diff: EntryDiff }>(
+        `/spaces/${space}/content/${collection}/${entryId}/versions/${left}/diff/${right}`,
+      )
+      .then((res) => res.diff),
+
+  restoreVersion: (
+    space: string,
+    collection: string,
+    entryId: string,
+    version: number,
+  ) =>
+    api.post<{ entry: Entry }>(
+      `/spaces/${space}/content/${collection}/${entryId}/versions/${version}/restore`,
+    ),
+
+  // Scheduling
+  schedule: (
+    space: string,
+    collection: string,
+    entryId: string,
+    scheduledAt: string,
+  ) =>
+    api.post<{ entry: Entry }>(
+      `/spaces/${space}/content/${collection}/${entryId}/schedule`,
+      { scheduled_at: scheduledAt },
+    ),
+};

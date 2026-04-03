@@ -14,6 +14,9 @@
   import Dashboard from "./routes/Dashboard.svelte";
   import Collections from "./routes/Collections.svelte";
   import CollectionSchema from "./routes/CollectionSchema.svelte";
+  import EntryList from "./routes/EntryList.svelte";
+  import EntryEditor from "./routes/EntryEditor.svelte";
+  import Media from "./routes/Media.svelte";
 
   let currentPath = $state(getPath());
 
@@ -77,11 +80,14 @@
       : "",
   );
 
-  let collectionName = $derived(
+  // Parse /content/:collection and /content/:collection/:entryId
+  let contentSegments = $derived(
     currentPath.startsWith("/content/")
-      ? currentPath.split("/")[2] ?? ""
-      : "",
+      ? currentPath.split("/").slice(2)
+      : [],
   );
+  let collectionName = $derived(contentSegments[0] ?? "");
+  let entryId = $derived(contentSegments[1] ?? "");
 
   let schemaCollectionName = $derived(
     currentPath.startsWith("/settings/collections/")
@@ -118,20 +124,12 @@
       <main class="flex-1 p-6">
         {#if currentPath === "/"}
           <Dashboard />
+        {:else if collectionName && entryId}
+          <EntryEditor {collectionName} {entryId} />
         {:else if collectionName}
-          <div class="space-y-4">
-            <h1 class="text-2xl font-semibold capitalize">{collectionName}</h1>
-            <p class="text-muted-foreground">
-              Entry listing coming in Slice 2.
-            </p>
-          </div>
+          <EntryList {collectionName} />
         {:else if currentPath === "/media"}
-          <div class="space-y-4">
-            <h1 class="text-2xl font-semibold">Media</h1>
-            <p class="text-muted-foreground">
-              Media library coming in Slice 4.
-            </p>
-          </div>
+          <Media />
         {:else if currentPath === "/members"}
           <div class="space-y-4">
             <h1 class="text-2xl font-semibold">Members</h1>
