@@ -21,6 +21,9 @@
     Sun,
     Plus,
     ChevronRight,
+    MessageSquare,
+    Mail,
+    Newspaper,
   } from "@lucide/svelte";
 
   let currentPath = $state(getPath());
@@ -51,6 +54,12 @@
   const fixedNavItems = [
     { path: "/", label: "Dashboard", icon: LayoutDashboard },
     { path: "/media", label: "Media", icon: Image },
+  ];
+
+  const communicationsNavItems = [
+    { path: "/comments", label: "Comments", icon: MessageSquare },
+    { path: "/subscribers", label: "Subscribers", icon: Mail },
+    { path: "/newsletter", label: "Newsletter", icon: Newspaper },
   ];
 
   const systemNavItems = [
@@ -159,6 +168,26 @@
             </Sidebar.SidebarMenuItem>
           {/each}
         {/if}
+      </Sidebar.SidebarMenu>
+    </Sidebar.SidebarGroup>
+
+    <Separator />
+
+    <!-- Communications -->
+    <Sidebar.SidebarGroup>
+      <Sidebar.SidebarGroupLabel>Communications</Sidebar.SidebarGroupLabel>
+      <Sidebar.SidebarMenu>
+        {#each communicationsNavItems as item}
+          <Sidebar.SidebarMenuItem>
+            <Sidebar.SidebarMenuButton
+              onclick={() => go(item.path)}
+              isActive={isActive(item.path)}
+            >
+              <item.icon class="size-4" />
+              <span>{item.label}</span>
+            </Sidebar.SidebarMenuButton>
+          </Sidebar.SidebarMenuItem>
+        {/each}
       </Sidebar.SidebarMenu>
     </Sidebar.SidebarGroup>
 

@@ -21,6 +21,9 @@
   import Roles from "./routes/Roles.svelte";
   import ApiKeys from "./routes/ApiKeys.svelte";
   import Settings from "./routes/Settings.svelte";
+  import Comments from "./routes/Comments.svelte";
+  import Subscribers from "./routes/Subscribers.svelte";
+  import Newsletter from "./routes/Newsletter.svelte";
 
   let currentPath = $state(getPath());
 
@@ -140,6 +143,12 @@
           <ApiKeys />
         {:else if currentPath === "/members"}
           <Members />
+        {:else if currentPath === "/comments"}
+          <Comments />
+        {:else if currentPath === "/subscribers"}
+          <Subscribers />
+        {:else if currentPath === "/newsletter"}
+          <Newsletter />
         {:else if currentPath === "/automation"}
           <div class="space-y-4">
             <h1 class="text-2xl font-semibold">Automation</h1>
