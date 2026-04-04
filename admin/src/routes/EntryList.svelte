@@ -7,11 +7,12 @@
     type Entry,
     type ListEntriesParams,
   } from "$lib/api/content";
-  import { spacesApi, type Collection, type CollectionField } from "$lib/api/spaces";
+  import { spacesApi, type Collection, type CollectionField, type SiteSettings } from "$lib/api/spaces";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
   import * as Table from "$lib/components/ui/table";
+  import * as Select from "$lib/components/ui/select";
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import * as AlertDialog from "$lib/components/ui/alert-dialog";
   import {
@@ -28,6 +29,9 @@
     ChevronRight,
     FileText,
     Loader2,
+    Globe,
+    Check,
+    AlertCircle,
   } from "@lucide/svelte";
 
   let { collectionName = "" }: { collectionName: string } = $props();
@@ -55,6 +59,13 @@
   // Bulk selection
   let selectedIds: Set<string> = $state(new Set());
   let bulkDeleting = $state(false);
+
+  // Localization
+  let localizationEnabled = $state(false);
+  let availableLocales = $state<{ code: string; label: string }[]>([]);
+  let defaultLocale = $state("en");
+  let activeLocale = $state("");
+  let collectionLocalized = $derived(collection?.schema?.localized ?? false);
 
   let totalPages = $derived(Math.ceil(total / limit));
 
@@ -97,11 +108,17 @@
 
   async function loadCollection() {
     try {
-      const res = await spacesApi.getCollection(
-        app.currentSpace!.slug,
-        collectionName,
-      );
-      collection = res.collection;
+      const [colRes, spaceRes] = await Promise.all([
+        spacesApi.getCollection(app.currentSpace!.slug, collectionName),
+        spacesApi.get(app.currentSpace!.slug),
+      ]);
+      collection = colRes.collection;
+
+      const settings = (spaceRes.space.site ?? {}) as Partial<SiteSettings>;
+      localizationEnabled = settings.localization?.enabled ?? false;
+      availableLocales = settings.localization?.locales ?? [];
+      defaultLocale = settings.localization?.default_locale ?? "en";
+      activeLocale = defaultLocale;
     } catch {
       toast.error("Failed to load collection");
     }
@@ -118,6 +135,9 @@
         params.order = sortOrder;
       }
       if (searchQuery) params.search = searchQuery;
+      if (localizationEnabled && collectionLocalized && activeLocale) {
+        params.locale = activeLocale;
+      }
 
       const res = await contentApi.list(
         app.currentSpace.slug,
@@ -291,6 +311,34 @@
       {/each}
     </div>
 
+    <!-- Locale filter -->
+    {#if localizationEnabled && collectionLocalized && availableLocales.length > 1}
+      <Select.Root
+        type="single"
+        value={activeLocale}
+        onValueChange={(v) => {
+          if (v) {
+            activeLocale = v;
+            page = 1;
+            loadEntries();
+          }
+        }}
+      >
+        <Select.Trigger class="w-[140px]">
+          <Globe class="mr-1.5 size-3.5" />
+          {availableLocales.find((l) => l.code === activeLocale)?.label ?? activeLocale}
+        </Select.Trigger>
+        <Select.Content>
+          {#each availableLocales as locale}
+            <Select.Item value={locale.code}>
+              {locale.label}
+              <span class="ml-1 text-muted-foreground">({locale.code})</span>
+            </Select.Item>
+          {/each}
+        </Select.Content>
+      </Select.Root>
+    {/if}
+
     <!-- View switcher -->
     <div class="flex rounded-lg border p-1">
       <button
@@ -401,6 +449,9 @@
               </Table.Head>
             {/each}
             <Table.Head>Status</Table.Head>
+            {#if localizationEnabled && collectionLocalized}
+              <Table.Head>Translations</Table.Head>
+            {/if}
             <Table.Head>Updated</Table.Head>
             <Table.Head class="w-10"></Table.Head>
           </Table.Row>
@@ -430,6 +481,34 @@
                   {entry.status}
                 </Badge>
               </Table.Cell>
+              {#if localizationEnabled && collectionLocalized}
+                <Table.Cell>
+                  {#if entry.translations && entry.translations.length > 0}
+                    <div class="flex items-center gap-1">
+                      {#each entry.translations.slice(0, 3) as t}
+                        <Badge
+                          variant={t.status === "published" ? "default" : "secondary"}
+                          class="text-[9px]"
+                        >
+                          {t.locale}
+                        </Badge>
+                      {/each}
+                      {#if entry.translations.length > 3}
+                        <span class="text-[10px] text-muted-foreground">
+                          +{entry.translations.length - 3}
+                        </span>
+                      {/if}
+                    </div>
+                  {:else if entry.missing_locales && entry.missing_locales.length > 0}
+                    <span class="flex items-center gap-1 text-[10px] text-orange-500">
+                      <AlertCircle class="size-3" />
+                      {entry.missing_locales.length} missing
+                    </span>
+                  {:else}
+                    <span class="text-[10px] text-muted-foreground">—</span>
+                  {/if}
+                </Table.Cell>
+              {/if}
               <Table.Cell class="text-muted-foreground">
                 {formatDate(entry.updated_at)}
               </Table.Cell>
@@ -484,6 +563,18 @@
               {entry.slug} · {formatDate(entry.updated_at)}
             </p>
           </div>
+          {#if localizationEnabled && collectionLocalized && entry.translations && entry.translations.length > 0}
+            <div class="flex items-center gap-1">
+              {#each entry.translations.slice(0, 3) as t}
+                <Badge
+                  variant={t.status === "published" ? "default" : "secondary"}
+                  class="text-[9px]"
+                >
+                  {t.locale}
+                </Badge>
+              {/each}
+            </div>
+          {/if}
           <Badge variant={statusVariant(entry.status)}>
             {entry.status}
           </Badge>

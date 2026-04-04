@@ -29,6 +29,7 @@
   import Flows from "./routes/Flows.svelte";
   import AuditLog from "./routes/AuditLog.svelte";
   import CreateSpace from "./routes/CreateSpace.svelte";
+  import Localization from "./routes/Localization.svelte";
 
   let currentPath = $state(getPath());
 
@@ -164,6 +165,8 @@
           <AuditLog />
         {:else if currentPath === "/automation"}
           <Automation />
+        {:else if currentPath === "/settings/localization"}
+          <Localization />
         {:else if currentPath === "/settings/collections"}
           <Collections />
         {:else if schemaCollectionName}

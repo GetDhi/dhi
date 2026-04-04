@@ -6,7 +6,7 @@ export interface Space {
   slug: string;
   description?: string;
   logo_url?: string;
-  settings?: Record<string, unknown>;
+  site?: SiteSettings;
   created_at: string;
   updated_at: string;
 }

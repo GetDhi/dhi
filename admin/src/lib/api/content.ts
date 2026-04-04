@@ -1,5 +1,12 @@
 import { api } from "./client";
 
+export interface TranslationInfo {
+  entry_id: string;
+  locale: string;
+  status: string;
+  slug?: string;
+}
+
 export interface Entry {
   id: string;
   space_id: string;
@@ -18,6 +25,8 @@ export interface Entry {
   published_at: string | null;
   created_at: string;
   updated_at: string;
+  translations?: TranslationInfo[];
+  missing_locales?: string[];
 }
 
 export interface EntryListResponse {
@@ -174,5 +183,29 @@ export const contentApi = {
     api.post<{ entry: Entry }>(
       `/spaces/${space}/content/${collection}/${entryId}/schedule`,
       { scheduled_at: scheduledAt },
+    ),
+
+  // Translations
+  listTranslations: (
+    space: string,
+    collection: string,
+    entryId: string,
+  ) =>
+    api.get<{ translations: TranslationInfo[] }>(
+      `/spaces/${space}/content/${collection}/${entryId}/translations`,
+    ),
+
+  createTranslation: (
+    space: string,
+    collection: string,
+    data: {
+      source_entry_id: string;
+      locale: string;
+      status?: string;
+    },
+  ) =>
+    api.post<{ entry: Entry }>(
+      `/spaces/${space}/content/${collection}/translations`,
+      data,
     ),
 };

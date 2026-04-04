@@ -49,11 +49,12 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	}
 
 	authorCollectionID, err := s.upsertCollection(ctx, userID, spaceID, now, "authors", "Authors", schema.CollectionSchema{
+		Localized: true,
 		Fields: []schema.FieldDefinition{
-			{Name: "name", Label: "Name", Type: "text", Required: true},
+			{Name: "name", Label: "Name", Type: "text", Required: true, Localized: true},
 			{Name: "slug", Label: "Slug", Type: "text"},
-			{Name: "role", Label: "Role", Type: "text"},
-			{Name: "bio", Label: "Bio", Type: "text"},
+			{Name: "role", Label: "Role", Type: "text", Localized: true},
+			{Name: "bio", Label: "Bio", Type: "text", Localized: true},
 			{Name: "avatar", Label: "Avatar", Type: "asset"},
 		},
 	})
@@ -75,14 +76,15 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	}
 
 	postCollectionID, err := s.upsertCollection(ctx, userID, spaceID, now, "posts", "Posts", schema.CollectionSchema{
+		Localized: true,
 		Fields: []schema.FieldDefinition{
-			{Name: "title", Label: "Title", Type: "text", Required: true},
+			{Name: "title", Label: "Title", Type: "text", Required: true, Localized: true},
 			{Name: "slug", Label: "Slug", Type: "text"},
-			{Name: "excerpt", Label: "Excerpt", Type: "text"},
+			{Name: "excerpt", Label: "Excerpt", Type: "text", Localized: true},
 			{Name: "hero_image", Label: "Hero Image", Type: "asset"},
 			{Name: "author", Label: "Author", Type: "relation", Target: "authors"},
 			{Name: "reference_link", Label: "Reference Link", Type: "relation", Target: "links"},
-			{Name: "body", Label: "Body", Type: "blocks", Required: true, AllowedBlocks: []string{"heading", "paragraph", "quote", "code", "image"}},
+			{Name: "body", Label: "Body", Type: "blocks", Required: true, Localized: true, AllowedBlocks: []string{"heading", "paragraph", "quote", "code", "image"}},
 			{Name: "internal_notes", Label: "Internal Notes", Type: "text", ReadRoles: []string{"owner", "admin", "editor"}, WriteRoles: []string{"owner", "admin", "editor"}},
 		},
 	})
@@ -91,12 +93,13 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	}
 
 	pageCollectionID, err := s.upsertCollection(ctx, userID, spaceID, now, "pages", "Pages", schema.CollectionSchema{
+		Localized: true,
 		Fields: []schema.FieldDefinition{
-			{Name: "title", Label: "Title", Type: "text", Required: true},
+			{Name: "title", Label: "Title", Type: "text", Required: true, Localized: true},
 			{Name: "slug", Label: "Slug", Type: "text"},
 			{Name: "cover_image", Label: "Cover Image", Type: "asset"},
 			{Name: "featured_author", Label: "Featured Author", Type: "relation", Target: "authors"},
-			{Name: "body", Label: "Body", Type: "blocks", Required: true, AllowedBlocks: []string{"heading", "paragraph", "quote", "code"}},
+			{Name: "body", Label: "Body", Type: "blocks", Required: true, Localized: true, AllowedBlocks: []string{"heading", "paragraph", "quote", "code"}},
 		},
 	})
 	if err != nil {
@@ -136,6 +139,24 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
+	if err := s.upsertLocalizedEntry(ctx, userID, spaceID, authorCollectionID, now, "john-cook", "es", seedEntryID(authorCollectionID, "john-cook"), map[string]any{
+		"name":   "John Cook",
+		"slug":   "john-cook",
+		"role":   "Escritor de recetas",
+		"bio":    "Notas de prueba, cenas prácticas e ideas de cocina de despensa.",
+		"avatar": johnAvatarAssetID,
+	}); err != nil {
+		return err
+	}
+	if err := s.upsertLocalizedEntry(ctx, userID, spaceID, authorCollectionID, now, "john-cook", "ar", seedEntryID(authorCollectionID, "john-cook"), map[string]any{
+		"name":   "جون كوك",
+		"slug":   "john-cook",
+		"role":   "كاتب وصفات",
+		"bio":    "ملاحظات تجريبية، عشاءات عملية، وأفكار طبخ من مكونات المخزن.",
+		"avatar": johnAvatarAssetID,
+	}); err != nil {
+		return err
+	}
 
 	if err := s.upsertVersionedEntry(ctx, userID, spaceID, authorCollectionID, now, "nora-chen", []seedEntryVersion{
 		{
@@ -158,6 +179,24 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 			},
 			CreatedAt: now.Add(-20 * time.Minute),
 		},
+	}); err != nil {
+		return err
+	}
+	if err := s.upsertLocalizedEntry(ctx, userID, spaceID, authorCollectionID, now, "nora-chen", "es", seedEntryID(authorCollectionID, "nora-chen"), map[string]any{
+		"name":   "Nora Chen",
+		"slug":   "nora-chen",
+		"role":   "Fotógrafa gastronómica",
+		"bio":    "Fotografía escenas de preparación, detalles de ingredientes y relatos visuales con luz natural suave.",
+		"avatar": noraAvatarAssetID,
+	}); err != nil {
+		return err
+	}
+	if err := s.upsertLocalizedEntry(ctx, userID, spaceID, authorCollectionID, now, "nora-chen", "ar", seedEntryID(authorCollectionID, "nora-chen"), map[string]any{
+		"name":   "نورا تشين",
+		"slug":   "nora-chen",
+		"role":   "مصورة طعام",
+		"bio":    "تلتقط مشاهد التحضير وتفاصيل المكونات وحكايات الطعام بضوء طبيعي ناعم.",
+		"avatar": noraAvatarAssetID,
 	}); err != nil {
 		return err
 	}
@@ -224,6 +263,46 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	if err := s.replaceEntryRelations(ctx, spaceID, postCollectionID, "weeknight-pasta", map[string]string{"author": johnAuthorEntryID, "reference_link": pantryLinkEntryID}); err != nil {
 		return err
 	}
+	if err := s.upsertLocalizedEntry(ctx, userID, spaceID, postCollectionID, now, "weeknight-pasta", "es", seedEntryID(postCollectionID, "weeknight-pasta"), map[string]any{
+		"title":          "Pasta de limón entre semana",
+		"slug":           "weeknight-pasta",
+		"excerpt":        "Una pasta rápida, luminosa y perfecta para noches en las que cocinar debe sentirse fácil.",
+		"hero_image":     heroPastaAssetID,
+		"author":         johnAuthorEntryID,
+		"reference_link": pantryLinkEntryID,
+		"internal_notes": "Feature this in the homepage hero when we eventually add one.",
+		"body": []any{
+			map[string]any{"type": "heading", "data": map[string]any{"text": "Una cena con ingredientes de despensa", "level": 2}},
+			map[string]any{"type": "image", "data": map[string]any{"asset_id": heroPastaAssetID, "alt": "Ilustración de un bol de pasta al limón", "caption": "Asset SVG de prueba enlazado desde un bloque de imagen."}},
+			map[string]any{"type": "paragraph", "data": map[string]any{"text": "Esta pasta se arma con aceite de oliva, ajo, ralladura de limón y un poco de parmesano. Es una cena sencilla que aun así se siente especial."}},
+			map[string]any{"type": "quote", "data": map[string]any{"text": "Si la salsa queda muy espesa, agrega un poco más de agua de cocción.", "citation": "Cuaderno de cocina de John"}},
+		},
+	}); err != nil {
+		return err
+	}
+	if err := s.replaceEntryRelationsForLocale(ctx, spaceID, postCollectionID, "weeknight-pasta", "es", map[string]string{"author": johnAuthorEntryID, "reference_link": pantryLinkEntryID}); err != nil {
+		return err
+	}
+	if err := s.upsertLocalizedEntry(ctx, userID, spaceID, postCollectionID, now, "weeknight-pasta", "ar", seedEntryID(postCollectionID, "weeknight-pasta"), map[string]any{
+		"title":          "باستا الليمون لأيام الأسبوع",
+		"slug":           "weeknight-pasta",
+		"excerpt":        "عشاء باستا سريع ومنعش للأيام التي نريد فيها أن يكون الطبخ سهلاً ومريحاً.",
+		"hero_image":     heroPastaAssetID,
+		"author":         johnAuthorEntryID,
+		"reference_link": pantryLinkEntryID,
+		"internal_notes": "Feature this in the homepage hero when we eventually add one.",
+		"body": []any{
+			map[string]any{"type": "heading", "data": map[string]any{"text": "عشاء من أساسيات المخزن", "level": 2}},
+			map[string]any{"type": "image", "data": map[string]any{"asset_id": heroPastaAssetID, "alt": "رسم توضيحي لوعاء باستا بالليمون", "caption": "ملف SVG تجريبي مرتبط من كتلة صورة."}},
+			map[string]any{"type": "paragraph", "data": map[string]any{"text": "تجتمع هذه الباستا بزيت الزيتون والثوم وبرش الليمون وقليل من البارميزان، وتبقى وصفة سهلة ومطمئنة."}},
+			map[string]any{"type": "quote", "data": map[string]any{"text": "إذا أصبحت الصلصة كثيفة، أضف القليل من ماء سلق الباستا.", "citation": "دفتر مطبخ جون"}},
+		},
+	}); err != nil {
+		return err
+	}
+	if err := s.replaceEntryRelationsForLocale(ctx, spaceID, postCollectionID, "weeknight-pasta", "ar", map[string]string{"author": johnAuthorEntryID, "reference_link": pantryLinkEntryID}); err != nil {
+		return err
+	}
 
 	if err := s.upsertEntry(ctx, userID, spaceID, postCollectionID, now, "cast-iron-flatbread", map[string]any{
 		"title":          "Cast-iron flatbread on a rainy day",
@@ -259,6 +338,36 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		return err
 	}
 	if err := s.replaceEntryRelations(ctx, spaceID, pageCollectionID, "about", map[string]string{"featured_author": johnAuthorEntryID}); err != nil {
+		return err
+	}
+	if err := s.upsertLocalizedEntry(ctx, userID, spaceID, pageCollectionID, now, "about", "es", seedEntryID(pageCollectionID, "about"), map[string]any{
+		"title":           "Sobre John's Kitchen",
+		"slug":            "about",
+		"cover_image":     heroPastaAssetID,
+		"featured_author": johnAuthorEntryID,
+		"body": []any{
+			map[string]any{"type": "paragraph", "data": map[string]any{"text": "John's Kitchen es un pequeño diario de cocina para comidas caseras prácticas, experimentos de despensa y recetas que vale la pena repetir."}},
+			map[string]any{"type": "paragraph", "data": map[string]any{"text": "Este espacio de seed existe para que Dhi siempre tenga contenido traducido listo tras reiniciar la base de datos."}},
+		},
+	}); err != nil {
+		return err
+	}
+	if err := s.replaceEntryRelationsForLocale(ctx, spaceID, pageCollectionID, "about", "es", map[string]string{"featured_author": johnAuthorEntryID}); err != nil {
+		return err
+	}
+	if err := s.upsertLocalizedEntry(ctx, userID, spaceID, pageCollectionID, now, "about", "ar", seedEntryID(pageCollectionID, "about"), map[string]any{
+		"title":           "عن John's Kitchen",
+		"slug":            "about",
+		"cover_image":     heroPastaAssetID,
+		"featured_author": johnAuthorEntryID,
+		"body": []any{
+			map[string]any{"type": "paragraph", "data": map[string]any{"text": "John's Kitchen هو دفتر طبخ صغير لوجبات منزلية عملية وتجارب من مكونات المخزن ووصفات تستحق التكرار."}},
+			map[string]any{"type": "paragraph", "data": map[string]any{"text": "توجد بيانات seed هذه كي يملك Dhi دائماً محتوى مترجماً جاهزاً بعد إعادة ضبط قاعدة البيانات."}},
+		},
+	}); err != nil {
+		return err
+	}
+	if err := s.replaceEntryRelationsForLocale(ctx, spaceID, pageCollectionID, "about", "ar", map[string]string{"featured_author": johnAuthorEntryID}); err != nil {
 		return err
 	}
 
@@ -448,6 +557,15 @@ func (s *Service) upsertSiteSettings(ctx context.Context, spaceID string, now ti
 				"footer_text":  "Seeded by Dhi for local development.",
 			},
 		},
+		Localization: schema.LocalizationConfig{
+			Enabled:       true,
+			DefaultLocale: "en",
+			Locales: []schema.LocaleInfo{
+				{Code: "en", Label: "English", Direction: "ltr"},
+				{Code: "es", Label: "Español", Direction: "ltr"},
+				{Code: "ar", Label: "العربية", Direction: "rtl"},
+			},
+		},
 	}, schema.DefaultSiteSettings("John's Kitchen"))
 	if err != nil {
 		return fmt.Errorf("validate seed site settings: %w", err)
@@ -491,7 +609,11 @@ SET name = EXCLUDED.name,
 }
 
 func (s *Service) upsertEntry(ctx context.Context, userID, spaceID, collectionID string, now time.Time, slug string, data map[string]any) error {
-	return s.upsertVersionedEntry(ctx, userID, spaceID, collectionID, now, slug, []seedEntryVersion{{Data: data, CreatedAt: now}})
+	return s.upsertLocalizedEntry(ctx, userID, spaceID, collectionID, now, slug, "en", seedEntryID(collectionID, slug), data)
+}
+
+func (s *Service) upsertLocalizedEntry(ctx context.Context, userID, spaceID, collectionID string, now time.Time, slug, locale, translationKey string, data map[string]any) error {
+	return s.upsertLocalizedVersionedEntry(ctx, userID, spaceID, collectionID, now, slug, locale, translationKey, []seedEntryVersion{{Data: data, CreatedAt: now}})
 }
 
 type seedEntryVersion struct {
@@ -501,8 +623,19 @@ type seedEntryVersion struct {
 }
 
 func (s *Service) upsertVersionedEntry(ctx context.Context, userID, spaceID, collectionID string, now time.Time, slug string, versions []seedEntryVersion) error {
+	return s.upsertLocalizedVersionedEntry(ctx, userID, spaceID, collectionID, now, slug, "en", seedEntryID(collectionID, slug), versions)
+}
+
+func (s *Service) upsertLocalizedVersionedEntry(ctx context.Context, userID, spaceID, collectionID string, now time.Time, slug, locale, translationKey string, versions []seedEntryVersion) error {
 	if len(versions) == 0 {
 		return fmt.Errorf("seed entry %s requires at least one version", slug)
+	}
+	locale = strings.TrimSpace(strings.ToLower(locale))
+	if locale == "" {
+		locale = "en"
+	}
+	if strings.TrimSpace(translationKey) == "" {
+		translationKey = seedEntryID(collectionID, slug)
 	}
 
 	latest := versions[len(versions)-1]
@@ -520,10 +653,10 @@ func (s *Service) upsertVersionedEntry(ctx context.Context, userID, spaceID, col
 	}
 
 	publishedAt := now
-	entryID := seedEntryID(collectionID, slug)
+	entryID := seedEntryIDForLocale(collectionID, slug, locale)
 	_, err = s.db.ExecContext(ctx, `
 INSERT INTO entries (id, space_id, collection_id, translation_key, data, status, locale, slug, created_by, updated_by, scheduled_at, published_at, current_version, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, 'en', $7, $8, $8, NULL, $9, $10, $11, $12)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, NULL, $10, $11, $12, $13)
 ON CONFLICT (space_id, collection_id, slug, locale) DO UPDATE
 SET data = EXCLUDED.data,
     translation_key = EXCLUDED.translation_key,
@@ -533,7 +666,7 @@ SET data = EXCLUDED.data,
     current_version = EXCLUDED.current_version,
     scheduled_at = NULL,
     updated_at = EXCLUDED.updated_at;
-`, entryID, spaceID, collectionID, entryID, dataJSON, status, slug, userID, publishedAt, len(versions), versions[0].CreatedAt, latest.CreatedAt)
+`, entryID, spaceID, collectionID, translationKey, dataJSON, status, locale, slug, userID, publishedAt, len(versions), versions[0].CreatedAt, latest.CreatedAt)
 	if err != nil {
 		return fmt.Errorf("upsert seed entry %s: %w", slug, err)
 	}
@@ -560,7 +693,7 @@ SET data = EXCLUDED.data,
 
 		_, err = s.db.ExecContext(ctx, `
 INSERT INTO entry_versions (id, entry_id, space_id, collection_id, version, translation_key, data, status, locale, slug, scheduled_at, published_at, created_by, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'en', $9, NULL, $10, $11, $12)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULL, $11, $12, $13)
 ON CONFLICT (entry_id, version) DO UPDATE
 SET data = EXCLUDED.data,
     translation_key = EXCLUDED.translation_key,
@@ -569,7 +702,7 @@ SET data = EXCLUDED.data,
     published_at = EXCLUDED.published_at,
     created_by = EXCLUDED.created_by,
     created_at = EXCLUDED.created_at;
-`, seedID("ver", fmt.Sprintf("%s:%d", entryID, versionNumber)), entryID, spaceID, collectionID, versionNumber, entryID, versionDataJSON, versionStatus, slug, publishedAt, userID, createdAt)
+`, seedID("ver", fmt.Sprintf("%s:%d", entryID, versionNumber)), entryID, spaceID, collectionID, versionNumber, translationKey, versionDataJSON, versionStatus, locale, slug, publishedAt, userID, createdAt)
 		if err != nil {
 			return fmt.Errorf("upsert seed entry version %s v%d: %w", slug, versionNumber, err)
 		}
@@ -705,7 +838,11 @@ func hashSeedToken(token string) string {
 }
 
 func (s *Service) replaceEntryRelations(ctx context.Context, spaceID, collectionID, slug string, relations map[string]string) error {
-	entryID := seedEntryID(collectionID, slug)
+	return s.replaceEntryRelationsForLocale(ctx, spaceID, collectionID, slug, "en", relations)
+}
+
+func (s *Service) replaceEntryRelationsForLocale(ctx context.Context, spaceID, collectionID, slug, locale string, relations map[string]string) error {
+	entryID := seedEntryIDForLocale(collectionID, slug, locale)
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM relations WHERE source_entry_id = $1;`, entryID); err != nil {
 		return fmt.Errorf("clear seed relations for %s: %w", slug, err)
 	}
@@ -763,7 +900,15 @@ SET filename = EXCLUDED.filename,
 }
 
 func seedEntryID(collectionID, slug string) string {
-	return seedID("ent", fmt.Sprintf("%s:%s", collectionID, slug))
+	return seedEntryIDForLocale(collectionID, slug, "en")
+}
+
+func seedEntryIDForLocale(collectionID, slug, locale string) string {
+	locale = strings.TrimSpace(strings.ToLower(locale))
+	if locale == "" || locale == "en" {
+		return seedID("ent", fmt.Sprintf("%s:%s", collectionID, slug))
+	}
+	return seedID("ent", fmt.Sprintf("%s:%s:%s", collectionID, slug, locale))
 }
 
 func demoSVG(title, accent, background string) string {

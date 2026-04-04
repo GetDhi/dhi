@@ -2,12 +2,13 @@
   import { app } from "$lib/stores/app.svelte";
   import { navigate } from "$lib/router";
   import { toast } from "$lib/stores/toast.svelte";
-  import { contentApi, type Entry } from "$lib/api/content";
+  import { contentApi, type Entry, type TranslationInfo } from "$lib/api/content";
   import {
     spacesApi,
     type Collection,
     type CollectionField,
     type CollectionSchema,
+    type SiteSettings,
   } from "$lib/api/spaces";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -15,6 +16,7 @@
   import { Switch } from "$lib/components/ui/switch";
   import * as Select from "$lib/components/ui/select";
   import * as Card from "$lib/components/ui/card";
+  import * as Dialog from "$lib/components/ui/dialog";
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import * as AlertDialog from "$lib/components/ui/alert-dialog";
   import { Separator } from "$lib/components/ui/separator";
@@ -25,6 +27,12 @@
     Trash2,
     MoreHorizontal,
     Loader2,
+    Globe,
+    Languages,
+    Plus,
+    Check,
+    AlertCircle,
+    Columns2,
   } from "@lucide/svelte";
   import AssetPicker from "$lib/components/media/AssetPicker.svelte";
   import RelationPicker from "$lib/components/entries/RelationPicker.svelte";
@@ -54,7 +62,33 @@
   let scheduledAt = $state("");
   let duplicating = $state(false);
 
+  // Localization state
+  let localizationEnabled = $state(false);
+  let availableLocales = $state<{ code: string; label: string }[]>([]);
+  let defaultLocale = $state("en");
+  let translations = $state<TranslationInfo[]>([]);
+  let currentLocale = $state("");
+  let showTranslateDialog = $state(false);
+  let translateTargetLocale = $state("");
+  let translateCopySource = $state(true);
+  let creatingTranslation = $state(false);
+  let showSideBySide = $state(false);
+  let sideBySideLocale = $state("");
+  let sideBySideData = $state<Record<string, unknown>>({});
+  let loadingSideBySide = $state(false);
+
+  // RTL locales
+  const RTL_LOCALES = new Set(["ar", "he", "fa", "ur"]);
+
   let fields = $derived<CollectionField[]>(collection?.schema?.fields ?? []);
+  let collectionLocalized = $derived(collection?.schema?.localized ?? false);
+  let localizedFields = $derived(fields.filter((f) => f.localized));
+  let sharedFields = $derived(fields.filter((f) => !f.localized));
+  let missingLocales = $derived(
+    availableLocales
+      .filter((l) => l.code !== defaultLocale)
+      .filter((l) => !translations.some((t) => t.locale === l.code)),
+  );
 
   $effect(() => {
     if (app.currentSpace && collectionName) {
@@ -65,11 +99,17 @@
   async function load() {
     loading = true;
     try {
-      const colRes = await spacesApi.getCollection(
-        app.currentSpace!.slug,
-        collectionName,
-      );
+      const [colRes, spaceRes] = await Promise.all([
+        spacesApi.getCollection(app.currentSpace!.slug, collectionName),
+        spacesApi.get(app.currentSpace!.slug),
+      ]);
       collection = colRes.collection;
+
+      // Load localization settings
+      const settings = (spaceRes.space.site ?? {}) as Partial<SiteSettings>;
+      localizationEnabled = settings.localization?.enabled ?? false;
+      availableLocales = settings.localization?.locales ?? [];
+      defaultLocale = settings.localization?.default_locale ?? "en";
 
       if (!isNew) {
         const entryRes = await contentApi.get(
@@ -80,6 +120,21 @@
         entry = entryRes.entry;
         formData = { ...entryRes.entry.data };
         status = entryRes.entry.status;
+        currentLocale = entryRes.entry.locale || defaultLocale;
+
+        // Load translations for this entry
+        if (localizationEnabled && collectionLocalized) {
+          try {
+            const transRes = await contentApi.listTranslations(
+              app.currentSpace!.slug,
+              collectionName,
+              entryId,
+            );
+            translations = transRes.translations ?? [];
+          } catch {
+            translations = entry.translations ?? [];
+          }
+        }
       } else {
         // Initialize defaults from schema
         formData = {};
@@ -95,6 +150,7 @@
           }
         }
         status = "draft";
+        currentLocale = defaultLocale;
       }
     } catch {
       toast.error("Failed to load");
@@ -338,6 +394,63 @@
     }
   }
 
+  async function createTranslation() {
+    if (!app.currentSpace || !entry || !translateTargetLocale) return;
+    creatingTranslation = true;
+    try {
+      const res = await contentApi.createTranslation(
+        app.currentSpace.slug,
+        collectionName,
+        {
+          source_entry_id: entry.id,
+          locale: translateTargetLocale,
+          status: "draft",
+        },
+      );
+      toast.success(`Translation created for ${translateTargetLocale}`);
+      showTranslateDialog = false;
+      translateTargetLocale = "";
+      // Navigate to the new translation entry
+      navigate(`/content/${collectionName}/${res.entry.id}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to create translation");
+    } finally {
+      creatingTranslation = false;
+    }
+  }
+
+  function getLocaleLabel(code: string): string {
+    return availableLocales.find((l) => l.code === code)?.label ?? code;
+  }
+
+  function getTranslationStatus(locale: string): "translated" | "draft" | "missing" {
+    const t = translations.find((t) => t.locale === locale);
+    if (!t) return "missing";
+    return t.status === "published" ? "translated" : "draft";
+  }
+
+  async function loadSideBySideEntry(locale: string) {
+    if (!app.currentSpace || !entry) return;
+    loadingSideBySide = true;
+    sideBySideLocale = locale;
+    try {
+      const t = translations.find((t) => t.locale === locale);
+      if (t) {
+        const res = await contentApi.get(
+          app.currentSpace.slug,
+          collectionName,
+          t.entry_id,
+        );
+        sideBySideData = { ...res.entry.data };
+      }
+    } catch {
+      toast.error("Failed to load translation for comparison");
+      sideBySideData = {};
+    } finally {
+      loadingSideBySide = false;
+    }
+  }
+
   async function handleSchedule() {
     if (!app.currentSpace || isNew || !scheduledAt) return;
     try {
@@ -414,6 +527,81 @@
       </Button>
     </div>
   </div>
+
+  <!-- Locale switcher tab bar -->
+  {#if !loading && !isNew && localizationEnabled && collectionLocalized}
+    <div class="flex items-center gap-2 overflow-x-auto rounded-lg border bg-muted/30 p-1">
+      <Globe class="ml-2 size-4 shrink-0 text-muted-foreground" />
+      {#each availableLocales as locale}
+        {#if locale.code === currentLocale}
+          <div class="flex items-center gap-1.5 rounded-md bg-background px-3 py-1.5 text-sm font-medium shadow-sm">
+            <span>{locale.label}</span>
+            <code class="text-[10px] text-muted-foreground">{locale.code}</code>
+            {#if locale.code === defaultLocale}
+              <Badge variant="default" class="ml-1 text-[9px]">Default</Badge>
+            {/if}
+            {#if RTL_LOCALES.has(locale.code)}
+              <Badge variant="outline" class="text-[9px]">RTL</Badge>
+            {/if}
+          </div>
+        {:else}
+          {@const tStatus = getTranslationStatus(locale.code)}
+          {@const translation = translations.find((t) => t.locale === locale.code)}
+          <button
+            class="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+            onclick={() => {
+              if (translation) {
+                navigate(`/content/${collectionName}/${translation.entry_id}`);
+              } else {
+                translateTargetLocale = locale.code;
+                showTranslateDialog = true;
+              }
+            }}
+          >
+            <span>{locale.label}</span>
+            <code class="text-[10px]">{locale.code}</code>
+            {#if tStatus === "translated"}
+              <Check class="size-3 text-green-500" />
+            {:else if tStatus === "draft"}
+              <Badge variant="secondary" class="text-[9px]">draft</Badge>
+            {:else}
+              <AlertCircle class="size-3 text-orange-400" />
+            {/if}
+          </button>
+        {/if}
+      {/each}
+      <div class="ml-auto flex shrink-0 items-center gap-1">
+        {#if translations.length > 0}
+          <Button
+            variant="ghost"
+            size="sm"
+            class="h-7 text-xs"
+            onclick={() => {
+              const translated = translations.filter((t) => t.locale !== currentLocale);
+              if (translated.length > 0) {
+                showSideBySide = true;
+                loadSideBySideEntry(translated[0].locale);
+              }
+            }}
+          >
+            <Columns2 class="mr-1 size-3" />
+            Compare
+          </Button>
+        {/if}
+        {#if missingLocales.length > 0}
+          <Button
+            variant="ghost"
+            size="sm"
+            class="h-7 text-xs"
+            onclick={() => (showTranslateDialog = true)}
+          >
+            <Plus class="mr-1 size-3" />
+            Translate
+          </Button>
+        {/if}
+      </div>
+    </div>
+  {/if}
 
   {#if loading}
     <div class="flex items-center justify-center py-16">
@@ -745,6 +933,77 @@
             </Card.Content>
           </Card.Root>
 
+          <!-- Translation status -->
+          {#if localizationEnabled && collectionLocalized}
+            <Card.Root>
+              <Card.Header>
+                <Card.Title class="flex items-center gap-2 text-sm">
+                  <Languages class="size-4" />
+                  Translations
+                </Card.Title>
+              </Card.Header>
+              <Card.Content class="space-y-2">
+                <div class="flex items-center gap-2 text-xs text-muted-foreground">
+                  <span>Current:</span>
+                  <Badge variant="outline">{getLocaleLabel(currentLocale)}</Badge>
+                </div>
+                <Separator />
+                <div class="space-y-1.5">
+                  {#each availableLocales.filter((l) => l.code !== currentLocale) as locale}
+                    {@const tStatus = getTranslationStatus(locale.code)}
+                    {@const translation = translations.find((t) => t.locale === locale.code)}
+                    <div class="flex items-center justify-between text-xs">
+                      <span class="flex items-center gap-1.5">
+                        {locale.label}
+                        <code class="text-[10px] text-muted-foreground">{locale.code}</code>
+                      </span>
+                      {#if tStatus === "translated"}
+                        <Badge variant="default" class="text-[9px]">
+                          <Check class="mr-0.5 size-2.5" />
+                          Published
+                        </Badge>
+                      {:else if tStatus === "draft"}
+                        <button
+                          class="cursor-pointer"
+                          onclick={() => {
+                            if (translation) navigate(`/content/${collectionName}/${translation.entry_id}`);
+                          }}
+                        >
+                          <Badge variant="secondary" class="text-[9px]">Draft</Badge>
+                        </button>
+                      {:else}
+                        <button
+                          class="cursor-pointer"
+                          onclick={() => {
+                            translateTargetLocale = locale.code;
+                            showTranslateDialog = true;
+                          }}
+                        >
+                          <Badge variant="outline" class="text-[9px] text-orange-500">
+                            <AlertCircle class="mr-0.5 size-2.5" />
+                            Missing
+                          </Badge>
+                        </button>
+                      {/if}
+                    </div>
+                  {/each}
+                </div>
+                {#if missingLocales.length > 0}
+                  <Separator />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    class="w-full text-xs"
+                    onclick={() => (showTranslateDialog = true)}
+                  >
+                    <Plus class="mr-1 size-3" />
+                    Create translation
+                  </Button>
+                {/if}
+              </Card.Content>
+            </Card.Root>
+          {/if}
+
           <!-- Version history -->
           <VersionHistory
             {collectionName}
@@ -802,3 +1061,190 @@
     }}
   />
 {/if}
+
+<!-- Create Translation dialog -->
+<Dialog.Root bind:open={showTranslateDialog}>
+  <Dialog.Content class="sm:max-w-md">
+    <Dialog.Header>
+      <Dialog.Title>Create translation</Dialog.Title>
+      <Dialog.Description>
+        Create a new translation for this entry
+      </Dialog.Description>
+    </Dialog.Header>
+    <div class="space-y-4">
+      <div class="space-y-2">
+        <label for="translate-locale" class="text-sm font-medium">
+          Target language
+        </label>
+        <Select.Root
+          type="single"
+          value={translateTargetLocale}
+          onValueChange={(v) => {
+            if (v) translateTargetLocale = v;
+          }}
+        >
+          <Select.Trigger class="w-full">
+            {translateTargetLocale
+              ? getLocaleLabel(translateTargetLocale)
+              : "Select language"}
+          </Select.Trigger>
+          <Select.Content>
+            {#each missingLocales as locale}
+              <Select.Item value={locale.code}>
+                {locale.label}
+                <span class="ml-1 text-muted-foreground">({locale.code})</span>
+              </Select.Item>
+            {/each}
+          </Select.Content>
+        </Select.Root>
+      </div>
+
+      <label class="flex items-center justify-between">
+        <div>
+          <p class="text-sm font-medium">Copy source content</p>
+          <p class="text-xs text-muted-foreground">
+            Pre-fill the translation with the current entry's content
+          </p>
+        </div>
+        <Switch
+          checked={translateCopySource}
+          onCheckedChange={(v) => (translateCopySource = v)}
+        />
+      </label>
+
+      {#if translateTargetLocale && RTL_LOCALES.has(translateTargetLocale)}
+        <div class="rounded-lg border border-orange-200 bg-orange-50 p-3 dark:border-orange-900 dark:bg-orange-950/30">
+          <p class="text-xs text-orange-700 dark:text-orange-300">
+            <Languages class="mb-0.5 mr-1 inline size-3" />
+            {getLocaleLabel(translateTargetLocale)} uses right-to-left (RTL) text direction.
+            The editor will adapt accordingly.
+          </p>
+        </div>
+      {/if}
+    </div>
+    <Dialog.Footer>
+      <Button
+        variant="outline"
+        onclick={() => (showTranslateDialog = false)}
+      >
+        Cancel
+      </Button>
+      <Button
+        onclick={createTranslation}
+        disabled={!translateTargetLocale || creatingTranslation}
+      >
+        {#if creatingTranslation}
+          <Loader2 class="mr-2 size-4 animate-spin" />
+          Creating...
+        {:else}
+          <Globe class="mr-2 size-4" />
+          Create translation
+        {/if}
+      </Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
+
+<!-- Side-by-side translation comparison (prototype) -->
+<Dialog.Root bind:open={showSideBySide}>
+  <Dialog.Content class="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-4xl">
+    <Dialog.Header>
+      <Dialog.Title>Compare translations</Dialog.Title>
+      <Dialog.Description>
+        Side-by-side view of localizable fields
+      </Dialog.Description>
+    </Dialog.Header>
+    <div class="space-y-4">
+      <!-- Locale selector for right side -->
+      <div class="flex items-center gap-3">
+        <div class="flex-1 rounded-lg bg-muted/50 px-3 py-2 text-center text-sm font-medium">
+          {getLocaleLabel(currentLocale)}
+          <Badge variant="default" class="ml-2 text-[9px]">Current</Badge>
+        </div>
+        <span class="text-muted-foreground">vs</span>
+        <div class="flex-1">
+          <Select.Root
+            type="single"
+            value={sideBySideLocale}
+            onValueChange={(v) => {
+              if (v) loadSideBySideEntry(v);
+            }}
+          >
+            <Select.Trigger class="w-full">
+              {sideBySideLocale ? getLocaleLabel(sideBySideLocale) : "Select locale"}
+            </Select.Trigger>
+            <Select.Content>
+              {#each translations.filter((t) => t.locale !== currentLocale) as t}
+                <Select.Item value={t.locale}>
+                  {getLocaleLabel(t.locale)}
+                  <span class="ml-1 text-muted-foreground">({t.locale})</span>
+                </Select.Item>
+              {/each}
+            </Select.Content>
+          </Select.Root>
+        </div>
+      </div>
+
+      {#if loadingSideBySide}
+        <div class="flex items-center justify-center py-8">
+          <Loader2 class="size-5 animate-spin text-muted-foreground" />
+        </div>
+      {:else if localizedFields.length === 0}
+        <p class="py-8 text-center text-sm text-muted-foreground">
+          No localizable fields defined. Mark fields as "Localizable" in the schema builder.
+        </p>
+      {:else}
+        <div class="space-y-3">
+          {#each localizedFields as field}
+            <div class="rounded-lg border">
+              <div class="border-b bg-muted/30 px-3 py-1.5">
+                <span class="text-xs font-medium">{field.label || field.name}</span>
+                <span class="ml-1 text-[10px] text-muted-foreground">({field.type})</span>
+              </div>
+              <div class="grid grid-cols-2 divide-x">
+                <div class="p-3">
+                  <p class="mb-1 text-[10px] font-medium text-muted-foreground">
+                    {getLocaleLabel(currentLocale)}
+                  </p>
+                  <p class="text-sm {RTL_LOCALES.has(currentLocale) ? 'text-right' : ''}">
+                    {String(formData[field.name] ?? "—").slice(0, 200)}
+                  </p>
+                </div>
+                <div class="p-3">
+                  <p class="mb-1 text-[10px] font-medium text-muted-foreground">
+                    {getLocaleLabel(sideBySideLocale)}
+                  </p>
+                  <p class="text-sm {RTL_LOCALES.has(sideBySideLocale) ? 'text-right' : ''}">
+                    {String(sideBySideData[field.name] ?? "—").slice(0, 200)}
+                  </p>
+                </div>
+              </div>
+            </div>
+          {/each}
+        </div>
+      {/if}
+
+      <p class="text-center text-xs text-muted-foreground">
+        Side-by-side editing will be available in a future update.
+      </p>
+    </div>
+    <Dialog.Footer>
+      <Button variant="outline" onclick={() => (showSideBySide = false)}>
+        Close
+      </Button>
+      {#if sideBySideLocale}
+        {@const translation = translations.find((t) => t.locale === sideBySideLocale)}
+        {#if translation}
+          <Button
+            onclick={() => {
+              showSideBySide = false;
+              navigate(`/content/${collectionName}/${translation.entry_id}`);
+            }}
+          >
+            Edit {getLocaleLabel(sideBySideLocale)} version
+          </Button>
+        {/if}
+      {/if}
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>

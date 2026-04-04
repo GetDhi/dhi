@@ -22,12 +22,15 @@
     Trash2,
     ChevronDown,
     ChevronUp,
+    Languages,
+    Globe,
   } from "@lucide/svelte";
 
   let { collectionName = "" }: { collectionName: string } = $props();
 
   let collection: Collection | null = $state(null);
   let fields: CollectionField[] = $state([]);
+  let localizationEnabled = $state(false);
   let loading = $state(true);
   let saving = $state(false);
   let hasChanges = $state(false);
@@ -122,6 +125,7 @@
       );
       collection = res.collection;
       fields = [...(res.collection.schema?.fields ?? [])];
+      localizationEnabled = res.collection.schema?.localized ?? false;
     } catch (err) {
       toast.error("Failed to load collection");
     } finally {
@@ -351,6 +355,12 @@
                         >unique</span
                       >
                     {/if}
+                    {#if field.localized}
+                      <span
+                        class="rounded bg-green-500/10 px-1.5 py-0.5 text-[10px] font-medium text-green-600 dark:text-green-400"
+                        >localized</span
+                      >
+                    {/if}
                   </div>
                   <p class="text-xs text-muted-foreground">
                     {field.name}
@@ -397,6 +407,51 @@
                 </div>
               </div>
             {/each}
+          </div>
+        {/if}
+      </Card.Content>
+    </Card.Root>
+
+    <!-- Localization -->
+    <Card.Root>
+      <Card.Header>
+        <div class="flex items-center gap-3">
+          <div class="flex size-9 items-center justify-center rounded-lg bg-primary/10">
+            <Languages class="size-4 text-primary" />
+          </div>
+          <div>
+            <Card.Title>Localization</Card.Title>
+            <Card.Description>Enable multi-language content for this collection</Card.Description>
+          </div>
+        </div>
+      </Card.Header>
+      <Card.Content class="space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <p class="text-sm font-medium">Enable localization</p>
+            <p class="text-xs text-muted-foreground">
+              Allow entries to have translations in multiple languages
+            </p>
+          </div>
+          <Switch
+            checked={localizationEnabled}
+            onCheckedChange={(v) => {
+              localizationEnabled = v;
+              hasChanges = true;
+            }}
+          />
+        </div>
+        {#if localizationEnabled}
+          <div class="rounded-lg border border-dashed p-3">
+            <p class="text-xs text-muted-foreground">
+              <Globe class="mb-0.5 mr-1 inline size-3" />
+              Mark individual fields as "Localizable" to allow per-language values.
+              Non-localized fields are shared across all translations.
+              Configure available languages in
+              <button class="text-primary underline" onclick={() => navigate("/settings/localization")}>
+                Localization settings
+              </button>.
+            </p>
           </div>
         {/if}
       </Card.Content>

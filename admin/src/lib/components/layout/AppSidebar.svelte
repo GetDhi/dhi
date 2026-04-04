@@ -24,6 +24,7 @@
     MessageSquare,
     Mail,
     Newspaper,
+    Languages,
   } from "@lucide/svelte";
 
   let currentPath = $state(getPath());
@@ -65,6 +66,7 @@
   const systemNavItems = [
     { path: "/members", label: "Members", icon: Users },
     { path: "/automation", label: "Automation", icon: Zap },
+    { path: "/settings/localization", label: "Languages", icon: Languages },
     { path: "/settings", label: "Settings", icon: Settings },
   ];
 </script>
