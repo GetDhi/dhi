@@ -10,11 +10,13 @@
     Plus,
     ArrowRight,
   } from "@lucide/svelte";
+  import OnboardingTour from "$lib/components/layout/OnboardingTour.svelte";
 
   let collectionCount = $derived(app.collections.length);
 </script>
 
 <div class="space-y-8">
+  <OnboardingTour />
   <!-- Page header -->
   <div class="flex items-center justify-between">
     <div>

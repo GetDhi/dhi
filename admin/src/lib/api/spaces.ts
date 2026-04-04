@@ -91,11 +91,9 @@ export interface Domain {
 }
 
 export interface Template {
-  name: string;
+  key: string;
   label: string;
   description: string;
-  icon?: string;
-  category?: string;
 }
 
 export const spacesApi = {

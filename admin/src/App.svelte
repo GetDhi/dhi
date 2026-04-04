@@ -28,6 +28,7 @@
   import Webhooks from "./routes/Webhooks.svelte";
   import Flows from "./routes/Flows.svelte";
   import AuditLog from "./routes/AuditLog.svelte";
+  import CreateSpace from "./routes/CreateSpace.svelte";
 
   let currentPath = $state(getPath());
 
@@ -141,6 +142,8 @@
           <EntryList {collectionName} />
         {:else if currentPath === "/media"}
           <Media />
+        {:else if currentPath === "/spaces/new"}
+          <CreateSpace />
         {:else if currentPath === "/members/roles"}
           <Roles />
         {:else if currentPath === "/members/api-keys"}
