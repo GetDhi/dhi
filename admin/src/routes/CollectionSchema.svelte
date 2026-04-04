@@ -14,6 +14,7 @@
   import * as Dialog from "$lib/components/ui/dialog";
   import * as Select from "$lib/components/ui/select";
   import { Separator } from "$lib/components/ui/separator";
+  import * as AlertDialog from "$lib/components/ui/alert-dialog";
   import {
     ArrowLeft,
     Plus,
@@ -24,6 +25,8 @@
     ChevronUp,
     Languages,
     Globe,
+    History,
+    ListChecks,
   } from "@lucide/svelte";
 
   let { collectionName = "" }: { collectionName: string } = $props();
@@ -31,9 +34,13 @@
   let collection: Collection | null = $state(null);
   let fields: CollectionField[] = $state([]);
   let localizationEnabled = $state(false);
+  let versioningEnabled = $state(true);
+  let customStatuses = $state("draft, published, archived");
   let loading = $state(true);
   let saving = $state(false);
   let hasChanges = $state(false);
+  let showDeleteDialog = $state(false);
+  let deleting = $state(false);
 
   // Field editor state
   let showFieldEditor = $state(false);
@@ -457,6 +464,56 @@
       </Card.Content>
     </Card.Root>
 
+    <!-- Collection settings -->
+    <Card.Root>
+      <Card.Header>
+        <div class="flex items-center gap-3">
+          <div class="flex size-9 items-center justify-center rounded-lg bg-muted">
+            <ListChecks class="size-4 text-muted-foreground" />
+          </div>
+          <div>
+            <Card.Title>Collection Settings</Card.Title>
+            <Card.Description>Entry statuses and versioning</Card.Description>
+          </div>
+        </div>
+      </Card.Header>
+      <Card.Content class="space-y-4">
+        <div class="space-y-2">
+          <label for="col-statuses" class="text-sm font-medium">
+            Entry Statuses
+          </label>
+          <Input
+            id="col-statuses"
+            placeholder="draft, published, archived"
+            bind:value={customStatuses}
+            oninput={() => (hasChanges = true)}
+          />
+          <p class="text-xs text-muted-foreground">
+            Comma-separated list of statuses available for entries in this collection.
+          </p>
+        </div>
+        <Separator />
+        <div class="flex items-center justify-between">
+          <div>
+            <div class="flex items-center gap-2">
+              <History class="size-4 text-muted-foreground" />
+              <p class="text-sm font-medium">Versioning</p>
+            </div>
+            <p class="text-xs text-muted-foreground">
+              Keep a history of changes for each entry
+            </p>
+          </div>
+          <Switch
+            checked={versioningEnabled}
+            onCheckedChange={(v) => {
+              versioningEnabled = v;
+              hasChanges = true;
+            }}
+          />
+        </div>
+      </Card.Content>
+    </Card.Root>
+
     <!-- Collection info card -->
     <Card.Root>
       <Card.Header>
@@ -476,6 +533,29 @@
         <p class="text-xs text-muted-foreground">
           Collection update is not yet supported by the backend API.
         </p>
+      </Card.Content>
+    </Card.Root>
+
+    <!-- Danger zone -->
+    <Card.Root class="border-destructive/30">
+      <Card.Header>
+        <Card.Title class="text-destructive">Danger Zone</Card.Title>
+      </Card.Header>
+      <Card.Content class="flex items-center justify-between">
+        <div>
+          <p class="text-sm font-medium">Delete this collection</p>
+          <p class="text-xs text-muted-foreground">
+            Permanently remove the collection and all its entries.
+          </p>
+        </div>
+        <Button
+          variant="destructive"
+          size="sm"
+          onclick={() => (showDeleteDialog = true)}
+        >
+          <Trash2 class="mr-2 size-4" />
+          Delete collection
+        </Button>
       </Card.Content>
     </Card.Root>
   {/if}
@@ -634,3 +714,29 @@
     </form>
   </Dialog.Content>
 </Dialog.Root>
+
+<!-- Delete collection dialog -->
+<AlertDialog.Root bind:open={showDeleteDialog}>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Delete collection</AlertDialog.Title>
+      <AlertDialog.Description>
+        Are you sure you want to delete "{collection?.label ?? collectionName}"?
+        This will permanently remove all entries. This action cannot be undone.
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+      <AlertDialog.Action
+        class="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+        onclick={() => {
+          toast.info("Collection delete API not yet available.");
+          showDeleteDialog = false;
+        }}
+        disabled={deleting}
+      >
+        {deleting ? "Deleting..." : "Delete collection"}
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>

@@ -81,6 +81,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 			{Name: "title", Label: "Title", Type: "text", Required: true, Localized: true},
 			{Name: "slug", Label: "Slug", Type: "text"},
 			{Name: "excerpt", Label: "Excerpt", Type: "text", Localized: true},
+			{Name: "featured", Label: "Featured", Type: "boolean"},
 			{Name: "hero_image", Label: "Hero Image", Type: "asset"},
 			{Name: "author", Label: "Author", Type: "relation", Target: "authors"},
 			{Name: "reference_link", Label: "Reference Link", Type: "relation", Target: "links"},
@@ -97,6 +98,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		Fields: []schema.FieldDefinition{
 			{Name: "title", Label: "Title", Type: "text", Required: true, Localized: true},
 			{Name: "slug", Label: "Slug", Type: "text"},
+			{Name: "visible_in_nav", Label: "Visible in Nav", Type: "boolean"},
 			{Name: "cover_image", Label: "Cover Image", Type: "asset"},
 			{Name: "featured_author", Label: "Featured Author", Type: "relation", Target: "authors"},
 			{Name: "body", Label: "Body", Type: "blocks", Required: true, Localized: true, AllowedBlocks: []string{"heading", "paragraph", "quote", "code"}},
@@ -228,6 +230,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 				"title":          "Weeknight lemon pasta",
 				"slug":           "weeknight-pasta",
 				"excerpt":        "A quick lemon pasta dinner.",
+				"featured":       true,
 				"hero_image":     heroPastaAssetID,
 				"author":         johnAuthorEntryID,
 				"reference_link": pantryLinkEntryID,
@@ -244,6 +247,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 				"title":          "Weeknight lemon pasta",
 				"slug":           "weeknight-pasta",
 				"excerpt":        "A bright, quick pasta dinner for nights when the kitchen needs to feel easy again.",
+				"featured":       true,
 				"hero_image":     heroPastaAssetID,
 				"author":         johnAuthorEntryID,
 				"reference_link": pantryLinkEntryID,
@@ -267,6 +271,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		"title":          "Pasta de limón entre semana",
 		"slug":           "weeknight-pasta",
 		"excerpt":        "Una pasta rápida, luminosa y perfecta para noches en las que cocinar debe sentirse fácil.",
+		"featured":       true,
 		"hero_image":     heroPastaAssetID,
 		"author":         johnAuthorEntryID,
 		"reference_link": pantryLinkEntryID,
@@ -287,6 +292,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		"title":          "باستا الليمون لأيام الأسبوع",
 		"slug":           "weeknight-pasta",
 		"excerpt":        "عشاء باستا سريع ومنعش للأيام التي نريد فيها أن يكون الطبخ سهلاً ومريحاً.",
+		"featured":       true,
 		"hero_image":     heroPastaAssetID,
 		"author":         johnAuthorEntryID,
 		"reference_link": pantryLinkEntryID,
@@ -308,6 +314,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		"title":          "Cast-iron flatbread on a rainy day",
 		"slug":           "cast-iron-flatbread",
 		"excerpt":        "Soft flatbread, a hot pan, and a good excuse to stay in.",
+		"featured":       false,
 		"hero_image":     flatbreadAssetID,
 		"author":         noraAuthorEntryID,
 		"reference_link": knifeSkillsLinkEntryID,
@@ -328,6 +335,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	if err := s.upsertEntry(ctx, userID, spaceID, pageCollectionID, now, "about", map[string]any{
 		"title":           "About John's Kitchen",
 		"slug":            "about",
+		"visible_in_nav":  true,
 		"cover_image":     heroPastaAssetID,
 		"featured_author": johnAuthorEntryID,
 		"body": []any{
@@ -343,6 +351,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	if err := s.upsertLocalizedEntry(ctx, userID, spaceID, pageCollectionID, now, "about", "es", seedEntryID(pageCollectionID, "about"), map[string]any{
 		"title":           "Sobre John's Kitchen",
 		"slug":            "about",
+		"visible_in_nav":  true,
 		"cover_image":     heroPastaAssetID,
 		"featured_author": johnAuthorEntryID,
 		"body": []any{
@@ -358,6 +367,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	if err := s.upsertLocalizedEntry(ctx, userID, spaceID, pageCollectionID, now, "about", "ar", seedEntryID(pageCollectionID, "about"), map[string]any{
 		"title":           "عن John's Kitchen",
 		"slug":            "about",
+		"visible_in_nav":  true,
 		"cover_image":     heroPastaAssetID,
 		"featured_author": johnAuthorEntryID,
 		"body": []any{
@@ -374,6 +384,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	if err := s.upsertEntry(ctx, userID, spaceID, pageCollectionID, now, "contact", map[string]any{
 		"title":           "Contact",
 		"slug":            "contact",
+		"visible_in_nav":  false,
 		"cover_image":     flatbreadAssetID,
 		"featured_author": noraAuthorEntryID,
 		"body": []any{

@@ -7,6 +7,7 @@
   import * as Dialog from "$lib/components/ui/dialog";
   import * as AlertDialog from "$lib/components/ui/alert-dialog";
   import { Badge } from "$lib/components/ui/badge";
+  import { Switch } from "$lib/components/ui/switch";
   import {
     Upload,
     Search,
@@ -20,6 +21,10 @@
     Trash2,
     Copy,
     ExternalLink,
+    FolderOpen,
+    CheckSquare,
+    Save,
+    Info,
   } from "@lucide/svelte";
 
   let assets: Asset[] = $state([]);
@@ -37,6 +42,24 @@
   // Delete
   let showDeleteDialog = $state(false);
   let deleting = $state(false);
+
+  // Alt text editing
+  let editAltText = $state("");
+  let savingAlt = $state(false);
+
+  // Bulk selection
+  let bulkMode = $state(false);
+  let selectedIds = $state<Set<string>>(new Set());
+  let bulkDeleting = $state(false);
+
+  // Folders (prototype)
+  let currentFolder = $state("all");
+  const FOLDERS = [
+    { key: "all", label: "All Files" },
+    { key: "images", label: "Images" },
+    { key: "documents", label: "Documents" },
+    { key: "uploads", label: "Uploads" },
+  ];
 
   const FILE_FILTERS = [
     { value: "all", label: "All" },
@@ -154,11 +177,6 @@
     }
   }
 
-  function openDetail(asset: Asset) {
-    selectedAsset = asset;
-    showDetail = true;
-  }
-
   function copyUrl(asset: Asset) {
     const url = `${window.location.origin}${getAssetUrl(asset)}`;
     navigator.clipboard.writeText(url);
@@ -171,6 +189,34 @@
     toast.info("Asset delete API not yet available on the backend.");
     deleting = false;
     showDeleteDialog = false;
+  }
+
+  function toggleBulkSelect(id: string) {
+    const next = new Set(selectedIds);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    selectedIds = next;
+  }
+
+  async function handleBulkDelete() {
+    if (selectedIds.size === 0) return;
+    bulkDeleting = true;
+    toast.info(`Bulk delete (${selectedIds.size} assets) — API not yet available.`);
+    bulkDeleting = false;
+    selectedIds = new Set();
+    bulkMode = false;
+  }
+
+  function saveAltText() {
+    savingAlt = true;
+    toast.info("Alt text update will be saved once the backend supports asset updates.");
+    savingAlt = false;
+  }
+
+  function openDetail(asset: Asset) {
+    selectedAsset = asset;
+    editAltText = (asset as Record<string, unknown>).alt_text as string ?? "";
+    showDetail = true;
   }
 </script>
 
@@ -193,15 +239,28 @@
         {assets.length} file{assets.length !== 1 ? "s" : ""}
       </p>
     </div>
-    <Button onclick={handleUploadClick} disabled={uploading}>
-      {#if uploading}
-        <Loader2 class="mr-2 size-4 animate-spin" />
-        Uploading {uploadProgress}%
-      {:else}
-        <Upload class="mr-2 size-4" />
-        Upload
-      {/if}
-    </Button>
+    <div class="flex items-center gap-2">
+      <Button
+        variant={bulkMode ? "default" : "outline"}
+        size="sm"
+        onclick={() => {
+          bulkMode = !bulkMode;
+          if (!bulkMode) selectedIds = new Set();
+        }}
+      >
+        <CheckSquare class="mr-1.5 size-4" />
+        Select
+      </Button>
+      <Button onclick={handleUploadClick} disabled={uploading}>
+        {#if uploading}
+          <Loader2 class="mr-2 size-4 animate-spin" />
+          Uploading {uploadProgress}%
+        {:else}
+          <Upload class="mr-2 size-4" />
+          Upload
+        {/if}
+      </Button>
+    </div>
   </div>
 
   <!-- Toolbar -->
@@ -231,6 +290,47 @@
       {/each}
     </div>
   </div>
+
+  <!-- Folder browser (prototype) -->
+  <div class="flex items-center gap-2 overflow-x-auto rounded-lg border bg-muted/30 p-1">
+    <FolderOpen class="ml-2 size-4 shrink-0 text-muted-foreground" />
+    {#each FOLDERS as folder}
+      <button
+        class="rounded-md px-3 py-1 text-sm whitespace-nowrap transition-colors {currentFolder === folder.key
+          ? 'bg-background font-medium shadow-sm'
+          : 'text-muted-foreground hover:text-foreground'}"
+        onclick={() => (currentFolder = folder.key)}
+      >
+        {folder.label}
+      </button>
+    {/each}
+    <p class="ml-auto pr-2 text-[10px] text-muted-foreground">
+      Folder organization is a prototype — all files shown from root.
+    </p>
+  </div>
+
+  <!-- Bulk actions bar -->
+  {#if bulkMode && selectedIds.size > 0}
+    <div class="flex items-center gap-3 rounded-lg border bg-muted/50 px-4 py-2">
+      <span class="text-sm font-medium">{selectedIds.size} selected</span>
+      <Button
+        variant="destructive"
+        size="sm"
+        onclick={handleBulkDelete}
+        disabled={bulkDeleting}
+      >
+        <Trash2 class="mr-1.5 size-3.5" />
+        {bulkDeleting ? "Deleting..." : "Delete selected"}
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        onclick={() => (selectedIds = new Set())}
+      >
+        Clear
+      </Button>
+    </div>
+  {/if}
 
   <!-- Upload progress -->
   {#if uploading}
@@ -299,9 +399,24 @@
     <div class="grid gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
       {#each filteredAssets as asset (asset.id)}
         <button
-          class="group relative overflow-hidden rounded-lg border text-left transition-all hover:ring-2 hover:ring-primary"
-          onclick={() => openDetail(asset)}
+          class="group relative overflow-hidden rounded-lg border text-left transition-all hover:ring-2 hover:ring-primary {bulkMode && selectedIds.has(asset.id) ? 'ring-2 ring-primary' : ''}"
+          onclick={() => {
+            if (bulkMode) {
+              toggleBulkSelect(asset.id);
+            } else {
+              openDetail(asset);
+            }
+          }}
         >
+          {#if bulkMode}
+            <div class="absolute left-2 top-2 z-10">
+              <div class="flex size-5 items-center justify-center rounded border bg-background {selectedIds.has(asset.id) ? 'border-primary bg-primary' : 'border-input'}">
+                {#if selectedIds.has(asset.id)}
+                  <CheckSquare class="size-3 text-primary-foreground" />
+                {/if}
+              </div>
+            </div>
+          {/if}
           {#if isImage(asset)}
             <div class="aspect-square bg-muted">
               <img
@@ -362,6 +477,33 @@
           </div>
         {/if}
 
+        <!-- Alt text -->
+        {#if isImage(selectedAsset)}
+          <div class="space-y-2">
+            <label for="alt-text" class="text-sm font-medium">Alt text</label>
+            <div class="flex gap-2">
+              <Input
+                id="alt-text"
+                placeholder="Describe this image for accessibility"
+                bind:value={editAltText}
+                class="flex-1"
+              />
+              <Button
+                variant="outline"
+                size="sm"
+                onclick={saveAltText}
+                disabled={savingAlt}
+              >
+                {#if savingAlt}
+                  <Loader2 class="size-4 animate-spin" />
+                {:else}
+                  <Save class="size-4" />
+                {/if}
+              </Button>
+            </div>
+          </div>
+        {/if}
+
         <!-- Metadata -->
         <div class="space-y-2 text-sm">
           <div class="flex justify-between">
@@ -396,6 +538,18 @@
               {selectedAsset.id}
             </span>
           </div>
+        </div>
+
+        <!-- Usage info -->
+        <div class="rounded-lg border bg-muted/30 p-3">
+          <div class="flex items-center gap-2 text-sm font-medium">
+            <Info class="size-4 text-muted-foreground" />
+            Usage
+          </div>
+          <p class="mt-1 text-xs text-muted-foreground">
+            Asset usage tracking will be available once the backend supports querying entries
+            that reference this asset. Currently, search for the asset ID in entry fields manually.
+          </p>
         </div>
 
         <!-- Actions -->

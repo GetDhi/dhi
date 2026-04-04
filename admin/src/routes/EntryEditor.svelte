@@ -33,6 +33,8 @@
     Check,
     AlertCircle,
     Columns2,
+    GripVertical,
+    X,
   } from "@lucide/svelte";
   import AssetPicker from "$lib/components/media/AssetPicker.svelte";
   import RelationPicker from "$lib/components/entries/RelationPicker.svelte";
@@ -61,6 +63,9 @@
   let relationPickerTarget = $state("");
   let scheduledAt = $state("");
   let duplicating = $state(false);
+  let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastSavedData = $state("");
+  let autosaving = $state(false);
 
   // Localization state
   let localizationEnabled = $state(false);
@@ -121,6 +126,7 @@
         formData = { ...entryRes.entry.data };
         status = entryRes.entry.status;
         currentLocale = entryRes.entry.locale || defaultLocale;
+        lastSavedData = JSON.stringify(formData);
 
         // Load translations for this entry
         if (localizationEnabled && collectionLocalized) {
@@ -313,6 +319,38 @@
     }
   });
 
+  // Autosave: debounced draft save after 3 seconds of inactivity
+  $effect(() => {
+    if (isNew || !entry || saving || loading) return;
+    const currentData = JSON.stringify(formData);
+    if (currentData === lastSavedData) return;
+
+    clearTimeout(autosaveTimer);
+    autosaveTimer = setTimeout(() => {
+      autoSave(currentData);
+    }, 3000);
+
+    return () => clearTimeout(autosaveTimer);
+  });
+
+  async function autoSave(dataSnapshot: string) {
+    if (!app.currentSpace || isNew || saving || autosaving) return;
+    autosaving = true;
+    try {
+      await contentApi.patch(
+        app.currentSpace.slug,
+        collectionName,
+        entryId,
+        { data: JSON.parse(dataSnapshot) },
+      );
+      lastSavedData = dataSnapshot;
+    } catch {
+      // Silently fail autosave — user can still manual save
+    } finally {
+      autosaving = false;
+    }
+  }
+
   async function handleSave() {
     if (!app.currentSpace) return;
     saving = true;
@@ -335,6 +373,7 @@
         );
         toast.success("Entry saved");
       }
+      lastSavedData = JSON.stringify(formData);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Save failed");
     } finally {
@@ -490,6 +529,14 @@
       </h1>
     </div>
     <div class="flex items-center gap-2">
+      {#if autosaving}
+        <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Loader2 class="size-3 animate-spin" />
+          Saving...
+        </span>
+      {:else if !isNew && lastSavedData && lastSavedData !== JSON.stringify(formData)}
+        <span class="text-xs text-muted-foreground">Unsaved changes</span>
+      {/if}
       {#if !isNew}
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
@@ -727,28 +774,49 @@
                     placeholder={'{"key": "value"}'}
                   ></textarea>
                 {:else if field.type === "relation"}
-                  <div class="flex items-center gap-2">
-                    <Input
-                      id="field-{field.name}"
-                      value={String(formData[field.name] ?? "")}
-                      oninput={(e) =>
-                        setField(field.name, e.currentTarget.value)}
-                      placeholder="Entry ID"
-                      class="flex-1"
-                    />
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      type="button"
-                      onclick={() => {
-                        relationPickerField = field.name;
-                        relationPickerTarget = field.target ?? "";
-                        relationPickerOpen = true;
-                      }}
-                    >
-                      Browse
-                    </Button>
-                  </div>
+                  <!-- Linked entry cards -->
+                  {#if formData[field.name]}
+                    {@const ids = Array.isArray(formData[field.name]) ? formData[field.name] as string[] : [String(formData[field.name])]}
+                    {#if ids.length > 0 && ids[0]}
+                      <div class="space-y-1.5">
+                        {#each ids as relId, ri}
+                          <div class="flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-1.5">
+                            <GripVertical class="size-3.5 shrink-0 cursor-grab text-muted-foreground" />
+                            <span class="flex-1 truncate font-mono text-xs">{relId}</span>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              class="size-6 p-0 text-muted-foreground hover:text-destructive"
+                              onclick={() => {
+                                if (Array.isArray(formData[field.name])) {
+                                  const next = (formData[field.name] as string[]).filter((_, i) => i !== ri);
+                                  setField(field.name, next.length > 0 ? next : "");
+                                } else {
+                                  setField(field.name, "");
+                                }
+                              }}
+                            >
+                              <X class="size-3" />
+                            </Button>
+                          </div>
+                        {/each}
+                      </div>
+                    {/if}
+                  {/if}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    type="button"
+                    class="w-full"
+                    onclick={() => {
+                      relationPickerField = field.name;
+                      relationPickerTarget = field.target ?? "";
+                      relationPickerOpen = true;
+                    }}
+                  >
+                    <Plus class="mr-1.5 size-3.5" />
+                    {formData[field.name] ? "Change selection" : "Select entry"}
+                  </Button>
                   {#if !field.target}
                     <p class="text-xs text-muted-foreground">
                       No target collection configured for this relation field.

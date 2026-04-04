@@ -4,6 +4,9 @@
   import { navigate, getPath } from "$lib/router";
   import * as Sidebar from "$lib/components/ui/sidebar";
   import AppSidebar from "$lib/components/layout/AppSidebar.svelte";
+  import OnboardingTour from "$lib/components/layout/OnboardingTour.svelte";
+  import Topbar from "$lib/components/layout/Topbar.svelte";
+  import CommandPalette from "$lib/components/layout/CommandPalette.svelte";
   import ToastContainer from "$lib/components/layout/ToastContainer.svelte";
 
   // Route components
@@ -30,6 +33,9 @@
   import AuditLog from "./routes/AuditLog.svelte";
   import CreateSpace from "./routes/CreateSpace.svelte";
   import Localization from "./routes/Localization.svelte";
+  import Profile from "./routes/Profile.svelte";
+
+  let commandPaletteOpen = $state(false);
 
   let currentPath = $state(getPath());
 
@@ -134,8 +140,11 @@
   <Sidebar.SidebarProvider>
     <AppSidebar />
     <Sidebar.SidebarInset>
+      <Topbar onOpenSearch={() => (commandPaletteOpen = true)} />
       <main class="flex-1 p-6">
-        {#if currentPath === "/"}
+        {#if currentPath === "/profile"}
+          <Profile />
+        {:else if currentPath === "/"}
           <Dashboard />
         {:else if collectionName && entryId}
           <EntryEditor {collectionName} {entryId} />
@@ -183,7 +192,9 @@
         {/if}
       </main>
     </Sidebar.SidebarInset>
+    <OnboardingTour />
   </Sidebar.SidebarProvider>
 {/if}
 
+<CommandPalette bind:open={commandPaletteOpen} />
 <ToastContainer />

@@ -32,6 +32,8 @@
     Globe,
     Check,
     AlertCircle,
+    Filter,
+    X,
   } from "@lucide/svelte";
 
   let { collectionName = "" }: { collectionName: string } = $props();
@@ -55,6 +57,20 @@
   let deleteTarget: Entry | null = $state(null);
   let showDeleteDialog = $state(false);
   let deleting = $state(false);
+
+  // Field filters
+  let fieldFilters = $state<Record<string, string>>({});
+  let showFieldFilters = $state(false);
+
+  let filterableFields = $derived(
+    schemaFields.filter(
+      (f) =>
+        f.type === "select" ||
+        f.type === "boolean" ||
+        f.type === "number" ||
+        f.type === "datetime",
+    ),
+  );
 
   // Bulk selection
   let selectedIds: Set<string> = $state(new Set());
@@ -311,6 +327,23 @@
       {/each}
     </div>
 
+    <!-- Field filters toggle -->
+    {#if filterableFields.length > 0}
+      <Button
+        variant={showFieldFilters ? "default" : "outline"}
+        size="sm"
+        onclick={() => (showFieldFilters = !showFieldFilters)}
+      >
+        <Filter class="mr-1.5 size-3.5" />
+        Filters
+        {#if Object.keys(fieldFilters).length > 0}
+          <Badge variant="secondary" class="ml-1.5 text-[10px]">
+            {Object.keys(fieldFilters).length}
+          </Badge>
+        {/if}
+      </Button>
+    {/if}
+
     <!-- Locale filter -->
     {#if localizationEnabled && collectionLocalized && availableLocales.length > 1}
       <Select.Root
@@ -370,6 +403,87 @@
       </button>
     </div>
   </div>
+
+  <!-- Field filter bar -->
+  {#if showFieldFilters && filterableFields.length > 0}
+    <div class="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/30 px-4 py-3">
+      {#each filterableFields as field}
+        {#if field.type === "select" && Array.isArray(field.options)}
+          <div class="flex items-center gap-1.5">
+            <span class="text-xs font-medium text-muted-foreground">{field.label || field.name}:</span>
+            <Select.Root
+              type="single"
+              value={fieldFilters[field.name] ?? ""}
+              onValueChange={(v) => {
+                if (v === "__all__") {
+                  const next = { ...fieldFilters };
+                  delete next[field.name];
+                  fieldFilters = next;
+                } else if (v) {
+                  fieldFilters = { ...fieldFilters, [field.name]: v };
+                }
+                page = 1;
+                loadEntries();
+              }}
+            >
+              <Select.Trigger class="h-7 w-28 text-xs">
+                {fieldFilters[field.name] ?? "All"}
+              </Select.Trigger>
+              <Select.Content>
+                <Select.Item value="__all__">All</Select.Item>
+                {#each field.options as opt}
+                  <Select.Item value={String(opt)}>{String(opt)}</Select.Item>
+                {/each}
+              </Select.Content>
+            </Select.Root>
+          </div>
+        {:else if field.type === "boolean"}
+          <div class="flex items-center gap-1.5">
+            <span class="text-xs font-medium text-muted-foreground">{field.label || field.name}:</span>
+            <Select.Root
+              type="single"
+              value={fieldFilters[field.name] ?? ""}
+              onValueChange={(v) => {
+                if (v === "__all__") {
+                  const next = { ...fieldFilters };
+                  delete next[field.name];
+                  fieldFilters = next;
+                } else if (v) {
+                  fieldFilters = { ...fieldFilters, [field.name]: v };
+                }
+                page = 1;
+                loadEntries();
+              }}
+            >
+              <Select.Trigger class="h-7 w-20 text-xs">
+                {fieldFilters[field.name] === "true" ? "Yes" : fieldFilters[field.name] === "false" ? "No" : "All"}
+              </Select.Trigger>
+              <Select.Content>
+                <Select.Item value="__all__">All</Select.Item>
+                <Select.Item value="true">Yes</Select.Item>
+                <Select.Item value="false">No</Select.Item>
+              </Select.Content>
+            </Select.Root>
+          </div>
+        {/if}
+      {/each}
+      {#if Object.keys(fieldFilters).length > 0}
+        <Button
+          variant="ghost"
+          size="sm"
+          class="h-7 text-xs"
+          onclick={() => {
+            fieldFilters = {};
+            page = 1;
+            loadEntries();
+          }}
+        >
+          <X class="mr-1 size-3" />
+          Clear filters
+        </Button>
+      {/if}
+    </div>
+  {/if}
 
   <!-- Bulk actions bar -->
   {#if selectedIds.size > 0}

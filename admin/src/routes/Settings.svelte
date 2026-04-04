@@ -34,16 +34,38 @@
     Check,
   } from "@lucide/svelte";
 
+  import { assetsApi } from "$lib/api/assets";
+  import * as Select from "$lib/components/ui/select";
+
   let activeTab = $state("general");
   let loading = $state(true);
 
   // General settings
   let siteName = $state("");
   let tagline = $state("");
+  let logoUrl = $state("");
+  let timezone = $state("UTC");
+  let dateFormat = $state("MMM D, YYYY");
   let seoTitleSuffix = $state("");
   let seoDescription = $state("");
   let postsPerPage = $state(10);
   let savingGeneral = $state(false);
+  let uploadingLogo = $state(false);
+
+  const TIMEZONES = [
+    "UTC", "America/New_York", "America/Chicago", "America/Denver",
+    "America/Los_Angeles", "Europe/London", "Europe/Paris", "Europe/Berlin",
+    "Asia/Tokyo", "Asia/Shanghai", "Asia/Kolkata", "Asia/Dubai",
+    "Australia/Sydney", "Pacific/Auckland",
+  ];
+
+  const DATE_FORMATS = [
+    { value: "MMM D, YYYY", label: "Jan 1, 2025" },
+    { value: "DD/MM/YYYY", label: "01/01/2025" },
+    { value: "MM/DD/YYYY", label: "01/01/2025 (US)" },
+    { value: "YYYY-MM-DD", label: "2025-01-01 (ISO)" },
+    { value: "D MMMM YYYY", label: "1 January 2025" },
+  ];
 
   // Appearance
   let themeKey = $state("default");
@@ -79,6 +101,9 @@
   let newDomain = $state("");
   let newDomainPrimary = $state(false);
   let addingDomain = $state(false);
+
+  // Domain verification
+  let verifyingDomain = $state<string | null>(null);
 
   // Import/Export
   let exporting = $state(false);
@@ -119,6 +144,30 @@
     } finally {
       loading = false;
     }
+  }
+
+  async function handleLogoUpload(e: Event) {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file || !app.currentSpace) return;
+    uploadingLogo = true;
+    try {
+      const res = await assetsApi.upload(app.currentSpace.slug, file);
+      logoUrl = res.asset?.url ?? "";
+      toast.success("Logo uploaded");
+    } catch {
+      toast.error("Failed to upload logo");
+    } finally {
+      uploadingLogo = false;
+    }
+  }
+
+  function verifyDomain(domain: string) {
+    verifyingDomain = domain;
+    setTimeout(() => {
+      toast.info("DNS verification check — will be functional once backend supports it.");
+      verifyingDomain = null;
+    }, 1500);
   }
 
   async function saveGeneral() {
@@ -359,6 +408,97 @@
                   bind:value={postsPerPage}
                   class="w-24"
                 />
+              </div>
+            </Card.Content>
+          </Card.Root>
+
+          <!-- Logo -->
+          <Card.Root>
+            <Card.Header>
+              <Card.Title>Logo</Card.Title>
+              <Card.Description>
+                Upload your site logo
+              </Card.Description>
+            </Card.Header>
+            <Card.Content class="space-y-3">
+              {#if logoUrl}
+                <div class="flex items-center gap-4">
+                  <img
+                    src={logoUrl.startsWith("/") ? logoUrl : `/${logoUrl}`}
+                    alt="Site logo"
+                    class="h-12 rounded border object-contain"
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onclick={() => (logoUrl = "")}
+                  >
+                    Remove
+                  </Button>
+                </div>
+              {/if}
+              <div>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onchange={handleLogoUpload}
+                  class="block w-full text-sm text-muted-foreground file:mr-4 file:rounded-md file:border-0 file:bg-primary file:px-4 file:py-2 file:text-sm file:font-medium file:text-primary-foreground hover:file:bg-primary/90"
+                  disabled={uploadingLogo}
+                />
+                {#if uploadingLogo}
+                  <p class="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+                    <Loader2 class="size-3 animate-spin" />
+                    Uploading...
+                  </p>
+                {/if}
+              </div>
+            </Card.Content>
+          </Card.Root>
+
+          <!-- Regional -->
+          <Card.Root>
+            <Card.Header>
+              <Card.Title>Regional Settings</Card.Title>
+              <Card.Description>
+                Timezone and date formatting preferences
+              </Card.Description>
+            </Card.Header>
+            <Card.Content class="space-y-4">
+              <div class="grid gap-4 sm:grid-cols-2">
+                <div class="space-y-2">
+                  <label for="timezone" class="text-sm font-medium">Timezone</label>
+                  <Select.Root
+                    type="single"
+                    value={timezone}
+                    onValueChange={(v) => { if (v) timezone = v; }}
+                  >
+                    <Select.Trigger class="w-full">
+                      {timezone}
+                    </Select.Trigger>
+                    <Select.Content>
+                      {#each TIMEZONES as tz}
+                        <Select.Item value={tz}>{tz}</Select.Item>
+                      {/each}
+                    </Select.Content>
+                  </Select.Root>
+                </div>
+                <div class="space-y-2">
+                  <label for="date-format" class="text-sm font-medium">Date format</label>
+                  <Select.Root
+                    type="single"
+                    value={dateFormat}
+                    onValueChange={(v) => { if (v) dateFormat = v; }}
+                  >
+                    <Select.Trigger class="w-full">
+                      {DATE_FORMATS.find((f) => f.value === dateFormat)?.label ?? dateFormat}
+                    </Select.Trigger>
+                    <Select.Content>
+                      {#each DATE_FORMATS as fmt}
+                        <Select.Item value={fmt.value}>{fmt.label}</Select.Item>
+                      {/each}
+                    </Select.Content>
+                  </Select.Root>
+                </div>
               </div>
             </Card.Content>
           </Card.Root>
@@ -642,9 +782,28 @@
                           </div>
                         </div>
                       </div>
-                      <Button variant="ghost" size="sm" class="size-8 p-0">
-                        <ExternalLink class="size-4" />
-                      </Button>
+                      <div class="flex items-center gap-1">
+                        {#if !domain.verified_at}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            class="h-7 text-xs"
+                            onclick={() => verifyDomain(domain.domain)}
+                            disabled={verifyingDomain === domain.domain}
+                          >
+                            {#if verifyingDomain === domain.domain}
+                              <Loader2 class="mr-1 size-3 animate-spin" />
+                              Checking...
+                            {:else}
+                              <CheckCircle class="mr-1 size-3" />
+                              Verify DNS
+                            {/if}
+                          </Button>
+                        {/if}
+                        <Button variant="ghost" size="sm" class="size-8 p-0">
+                          <ExternalLink class="size-4" />
+                        </Button>
+                      </div>
                     </div>
                   {/each}
                 </div>

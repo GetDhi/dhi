@@ -39,6 +39,8 @@
   let sourceEntryId = $state("");
   let sending = $state(false);
   let showSendConfirm = $state(false);
+  let scheduledDate = $state("");
+  let sendMode = $state<"now" | "scheduled">("now");
 
   // Preview
   let showPreview = $state(false);
@@ -220,7 +222,7 @@
                 ></textarea>
               </div>
 
-              <div class="flex gap-2">
+              <div class="flex flex-wrap items-center gap-3">
                 <Button
                   variant="outline"
                   onclick={() => (showPreview = true)}
@@ -229,12 +231,43 @@
                   <Eye class="mr-2 size-4" />
                   Preview
                 </Button>
+
+                <!-- Send mode toggle -->
+                <div class="flex rounded-lg border p-1">
+                  <button
+                    class="rounded-md px-3 py-1 text-sm transition-colors {sendMode === 'now' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}"
+                    onclick={() => (sendMode = "now")}
+                  >
+                    Send now
+                  </button>
+                  <button
+                    class="rounded-md px-3 py-1 text-sm transition-colors {sendMode === 'scheduled' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}"
+                    onclick={() => (sendMode = "scheduled")}
+                  >
+                    <Clock class="mr-1 inline size-3" />
+                    Schedule
+                  </button>
+                </div>
+
+                {#if sendMode === "scheduled"}
+                  <Input
+                    type="datetime-local"
+                    bind:value={scheduledDate}
+                    class="w-56"
+                  />
+                {/if}
+
                 <Button
                   onclick={() => (showSendConfirm = true)}
-                  disabled={!subject || !bodyHtml}
+                  disabled={!subject || !bodyHtml || (sendMode === "scheduled" && !scheduledDate)}
                 >
-                  <Send class="mr-2 size-4" />
-                  Send newsletter
+                  {#if sendMode === "scheduled"}
+                    <Clock class="mr-2 size-4" />
+                    Schedule send
+                  {:else}
+                    <Send class="mr-2 size-4" />
+                    Send newsletter
+                  {/if}
                 </Button>
               </div>
             </Card.Content>
@@ -427,9 +460,13 @@
 <AlertDialog.Root bind:open={showSendConfirm}>
   <AlertDialog.Content>
     <AlertDialog.Header>
-      <AlertDialog.Title>Send newsletter</AlertDialog.Title>
+      <AlertDialog.Title>{sendMode === "scheduled" ? "Schedule newsletter" : "Send newsletter"}</AlertDialog.Title>
       <AlertDialog.Description>
-        Send "{subject}" to all active subscribers? This action cannot be undone.
+        {#if sendMode === "scheduled" && scheduledDate}
+          Schedule "{subject}" for {new Date(scheduledDate).toLocaleString()}? It will be sent to all active subscribers at that time.
+        {:else}
+          Send "{subject}" to all active subscribers now? This action cannot be undone.
+        {/if}
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>
@@ -437,7 +474,10 @@
       <AlertDialog.Action onclick={handleSend} disabled={sending}>
         {#if sending}
           <Loader2 class="mr-2 size-4 animate-spin" />
-          Sending...
+          {sendMode === "scheduled" ? "Scheduling..." : "Sending..."}
+        {:else if sendMode === "scheduled"}
+          <Clock class="mr-2 size-4" />
+          Schedule
         {:else}
           <Send class="mr-2 size-4" />
           Send now

@@ -132,6 +132,7 @@
             <Sidebar.SidebarMenuButton
               onclick={() => go(item.path)}
               isActive={isActive(item.path)}
+              data-tour={item.path === "/media" ? "media" : undefined}
             >
               <item.icon class="size-4" />
               <span>{item.label}</span>
@@ -144,7 +145,7 @@
     <Separator />
 
     <!-- Dynamic collections from current space -->
-    <Sidebar.SidebarGroup>
+    <Sidebar.SidebarGroup data-tour="sidebar-collections">
       <Sidebar.SidebarGroupLabel>Collections</Sidebar.SidebarGroupLabel>
       <Sidebar.SidebarMenu>
         {#if app.collectionsLoading}
@@ -184,6 +185,7 @@
             <Sidebar.SidebarMenuButton
               onclick={() => go(item.path)}
               isActive={isActive(item.path)}
+              data-tour={item.path === "/settings" ? "settings" : undefined}
             >
               <item.icon class="size-4" />
               <span>{item.label}</span>

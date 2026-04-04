@@ -2,6 +2,7 @@
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
   import { contentApi, type Entry } from "$lib/api/content";
+  import { spacesApi } from "$lib/api/spaces";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import * as Dialog from "$lib/components/ui/dialog";
@@ -26,6 +27,15 @@
   let searchQuery = $state("");
   let searchTimeout: ReturnType<typeof setTimeout> | undefined;
   let pickedIds = $state<Set<string>>(new Set());
+
+  // Inline creation
+  let showInlineCreate = $state(false);
+  let inlineTitle = $state("");
+  let creatingInline = $state(false);
+
+  // Drag reorder
+  let draggedIndex = $state<number | null>(null);
+  let dragOverIndex = $state<number | null>(null);
 
   $effect(() => {
     if (open && app.currentSpace && targetCollection) {
@@ -77,6 +87,35 @@
   function confirm() {
     onchange([...pickedIds]);
     open = false;
+  }
+
+  async function createInlineEntry() {
+    if (!app.currentSpace || !inlineTitle.trim()) return;
+    creatingInline = true;
+    try {
+      // Determine the title field name
+      const colRes = await spacesApi.getCollection(app.currentSpace.slug, targetCollection);
+      const fields = colRes.collection.schema?.fields ?? [];
+      const titleFieldName = fields.find((f) => f.name === "title" || f.name === "name")?.name ?? "title";
+
+      const res = await contentApi.create(app.currentSpace.slug, targetCollection, {
+        data: { [titleFieldName]: inlineTitle },
+        status: "draft",
+      });
+      toast.success(`Created "${inlineTitle}" in ${targetCollection}`);
+      inlineTitle = "";
+      showInlineCreate = false;
+
+      // Add to picked and reload
+      const next = new Set(pickedIds);
+      next.add(res.entry.id);
+      pickedIds = next;
+      await loadEntries();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to create entry");
+    } finally {
+      creatingInline = false;
+    }
   }
 </script>
 
@@ -136,7 +175,44 @@
       {/if}
     </div>
 
+    <!-- Inline create -->
+    {#if showInlineCreate}
+      <form
+        class="flex items-center gap-2 rounded-lg border bg-muted/30 p-2"
+        onsubmit={(e) => {
+          e.preventDefault();
+          createInlineEntry();
+        }}
+      >
+        <Input
+          placeholder="Enter title for new entry..."
+          bind:value={inlineTitle}
+          class="h-8 flex-1 text-sm"
+          autofocus
+        />
+        <Button size="sm" type="submit" disabled={creatingInline || !inlineTitle.trim()}>
+          {#if creatingInline}
+            <Loader2 class="size-3.5 animate-spin" />
+          {:else}
+            Create
+          {/if}
+        </Button>
+        <Button size="sm" variant="ghost" type="button" onclick={() => (showInlineCreate = false)}>
+          <X class="size-3.5" />
+        </Button>
+      </form>
+    {/if}
+
     <Dialog.Footer>
+      <Button
+        variant="outline"
+        size="sm"
+        onclick={() => (showInlineCreate = !showInlineCreate)}
+      >
+        <Plus class="mr-1.5 size-3.5" />
+        Create new
+      </Button>
+      <div class="flex-1"></div>
       <Button variant="outline" onclick={() => (open = false)}>
         Cancel
       </Button>

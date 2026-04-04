@@ -7,7 +7,53 @@
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import * as Dialog from "$lib/components/ui/dialog";
-  import { FileText, Plus, Settings, ArrowRight } from "@lucide/svelte";
+  import * as AlertDialog from "$lib/components/ui/alert-dialog";
+  import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
+  import { Badge } from "$lib/components/ui/badge";
+  import {
+    FileText,
+    Plus,
+    Settings,
+    ArrowRight,
+    MoreHorizontal,
+    Trash2,
+    Copy,
+  } from "@lucide/svelte";
+
+  let deleteTarget = $state<string | null>(null);
+  let showDeleteDialog = $state(false);
+  let deleting = $state(false);
+  let duplicating = $state<string | null>(null);
+
+  async function handleDeleteCollection() {
+    if (!app.currentSpace || !deleteTarget) return;
+    deleting = true;
+    // Collection delete API not yet available
+    toast.info("Collection delete API not yet available — will be enforced once backend supports it.");
+    deleting = false;
+    showDeleteDialog = false;
+    deleteTarget = null;
+  }
+
+  async function handleDuplicateCollection(name: string, label: string) {
+    if (!app.currentSpace) return;
+    duplicating = name;
+    try {
+      const col = app.collections.find((c) => c.name === name);
+      const input: CreateCollectionInput = {
+        name: `${name}_copy`,
+        label: `${label} (Copy)`,
+        schema: col?.schema ?? { localized: false, fields: [] },
+      };
+      await spacesApi.createCollection(app.currentSpace.slug, input);
+      toast.success(`Collection "${label}" duplicated`);
+      await app.loadCollections();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to duplicate");
+    } finally {
+      duplicating = null;
+    }
+  }
 
   let showCreate = $state(false);
   let newName = $state("");
@@ -55,7 +101,7 @@
   }
 </script>
 
-<div class="space-y-6">
+<div class="space-y-6" data-tour="collections">
   <div class="flex items-center justify-between">
     <div>
       <h1 class="text-2xl font-semibold tracking-tight">Collections</h1>
@@ -123,6 +169,33 @@
                 >
                   <Settings class="size-4" />
                 </Button>
+                <DropdownMenu.Root>
+                  <DropdownMenu.Trigger>
+                    <Button variant="ghost" size="sm" class="size-8 p-0">
+                      <MoreHorizontal class="size-4" />
+                    </Button>
+                  </DropdownMenu.Trigger>
+                  <DropdownMenu.Content align="end">
+                    <DropdownMenu.Item
+                      onclick={() => handleDuplicateCollection(collection.name, collection.label || collection.name)}
+                      disabled={duplicating === collection.name}
+                    >
+                      <Copy class="size-4" />
+                      <span>{duplicating === collection.name ? "Duplicating..." : "Duplicate"}</span>
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Separator />
+                    <DropdownMenu.Item
+                      class="text-destructive"
+                      onclick={() => {
+                        deleteTarget = collection.name;
+                        showDeleteDialog = true;
+                      }}
+                    >
+                      <Trash2 class="size-4" />
+                      <span>Delete</span>
+                    </DropdownMenu.Item>
+                  </DropdownMenu.Content>
+                </DropdownMenu.Root>
               </div>
             </div>
             <div class="mt-4 flex items-center justify-between text-sm text-muted-foreground">
@@ -189,3 +262,26 @@
     </form>
   </Dialog.Content>
 </Dialog.Root>
+
+<!-- Delete collection dialog -->
+<AlertDialog.Root bind:open={showDeleteDialog}>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Delete collection</AlertDialog.Title>
+      <AlertDialog.Description>
+        Are you sure you want to delete the "{deleteTarget}" collection? This will permanently remove
+        all entries within it. This action cannot be undone.
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+      <AlertDialog.Action
+        class="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+        onclick={handleDeleteCollection}
+        disabled={deleting}
+      >
+        {deleting ? "Deleting..." : "Delete collection"}
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>

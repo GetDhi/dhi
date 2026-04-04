@@ -286,13 +286,21 @@
           </div>
           <div>
             <p class="text-xs font-medium text-muted-foreground">
+              IP Address
+            </p>
+            <p class="mt-1 font-mono text-xs">
+              {(detailTarget.details as Record<string, unknown>)?.ip_address ?? (detailTarget as Record<string, unknown>).ip_address ?? "—"}
+            </p>
+          </div>
+          <div>
+            <p class="text-xs font-medium text-muted-foreground">
               Resource
             </p>
             <p class="mt-1 text-sm">
               {detailTarget.resource_type}
             </p>
           </div>
-          <div class="sm:col-span-2">
+          <div>
             <p class="text-xs font-medium text-muted-foreground">
               Resource ID
             </p>
@@ -300,11 +308,59 @@
           </div>
         </div>
 
-        {#if detailTarget.details && Object.keys(detailTarget.details).length > 0}
-          <div>
-            <p class="text-xs font-medium text-muted-foreground">Details</p>
-            <pre class="mt-1 max-h-48 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">{JSON.stringify(detailTarget.details, null, 2)}</pre>
-          </div>
+        <!-- Diff visualization -->
+        {#if detailTarget.details}
+          {@const details = detailTarget.details as Record<string, unknown>}
+          {#if details.before || details.after || details.changes}
+            <div>
+              <p class="mb-2 text-xs font-medium text-muted-foreground">Changes</p>
+              {#if details.changes && typeof details.changes === "object"}
+                <div class="space-y-1.5">
+                  {#each Object.entries(details.changes as Record<string, unknown>) as [field, change]}
+                    <div class="rounded-md border text-xs">
+                      <div class="border-b bg-muted/50 px-3 py-1 font-medium">{field}</div>
+                      <div class="grid grid-cols-2 divide-x">
+                        <div class="px-3 py-1.5">
+                          <span class="text-[10px] text-muted-foreground">Before</span>
+                          <p class="mt-0.5 text-destructive line-through">
+                            {typeof change === "object" && change !== null && "before" in (change as Record<string, unknown>)
+                              ? String((change as Record<string, unknown>).before ?? "—")
+                              : "—"}
+                          </p>
+                        </div>
+                        <div class="px-3 py-1.5">
+                          <span class="text-[10px] text-muted-foreground">After</span>
+                          <p class="mt-0.5 text-green-600">
+                            {typeof change === "object" && change !== null && "after" in (change as Record<string, unknown>)
+                              ? String((change as Record<string, unknown>).after ?? "—")
+                              : String(change ?? "—")}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+              {:else if details.before && details.after}
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <p class="mb-1 text-[10px] font-medium text-destructive">Before</p>
+                    <pre class="max-h-32 overflow-auto rounded-md bg-red-50 p-2 font-mono text-[11px] dark:bg-red-950/20">{JSON.stringify(details.before, null, 2)}</pre>
+                  </div>
+                  <div>
+                    <p class="mb-1 text-[10px] font-medium text-green-600">After</p>
+                    <pre class="max-h-32 overflow-auto rounded-md bg-green-50 p-2 font-mono text-[11px] dark:bg-green-950/20">{JSON.stringify(details.after, null, 2)}</pre>
+                  </div>
+                </div>
+              {:else}
+                <pre class="max-h-48 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">{JSON.stringify(detailTarget.details, null, 2)}</pre>
+              {/if}
+            </div>
+          {:else if Object.keys(details).length > 0}
+            <div>
+              <p class="text-xs font-medium text-muted-foreground">Details</p>
+              <pre class="mt-1 max-h-48 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">{JSON.stringify(detailTarget.details, null, 2)}</pre>
+            </div>
+          {/if}
         {/if}
       </div>
     {/if}

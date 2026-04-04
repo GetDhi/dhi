@@ -8,6 +8,7 @@
   import * as Card from "$lib/components/ui/card";
   import { Badge } from "$lib/components/ui/badge";
   import { Separator } from "$lib/components/ui/separator";
+  import * as Dialog from "$lib/components/ui/dialog";
   import {
     Loader2,
     ArrowLeft,
@@ -21,11 +22,50 @@
     Globe,
     Sparkles,
     Rocket,
+    Eye,
   } from "@lucide/svelte";
 
   // Wizard steps
   let step = $state(1);
   const TOTAL_STEPS = 3;
+
+  // Template preview
+  let showPreview = $state(false);
+  let previewTemplate = $state<Template | null>(null);
+
+  // Prototype template details — what each template creates
+  const TEMPLATE_DETAILS: Record<string, { collections: { name: string; fields: string[] }[]; description: string }> = {
+    blog: {
+      description: "A complete blogging setup with posts, pages, and navigation links.",
+      collections: [
+        { name: "Posts", fields: ["Title", "Slug", "Content (blocks)", "Excerpt", "Cover Image", "Published Date", "Author"] },
+        { name: "Pages", fields: ["Title", "Slug", "Content (blocks)", "SEO Description"] },
+        { name: "Tags", fields: ["Name", "Slug", "Description"] },
+      ],
+    },
+    links: {
+      description: "A link portfolio for sharing curated links and bookmarks.",
+      collections: [
+        { name: "Links", fields: ["Title", "URL", "Description", "Category", "Thumbnail"] },
+        { name: "Categories", fields: ["Name", "Slug", "Icon", "Sort Order"] },
+      ],
+    },
+    docs: {
+      description: "Technical documentation with hierarchical pages and versioning.",
+      collections: [
+        { name: "Pages", fields: ["Title", "Slug", "Content (blocks)", "Parent Page", "Sort Order", "Version"] },
+        { name: "Categories", fields: ["Name", "Slug", "Description", "Sort Order"] },
+      ],
+    },
+    store: {
+      description: "An e-commerce storefront with products, categories, and reviews.",
+      collections: [
+        { name: "Products", fields: ["Name", "Slug", "Description", "Price", "SKU", "Images", "Category", "In Stock"] },
+        { name: "Categories", fields: ["Name", "Slug", "Description", "Image"] },
+        { name: "Reviews", fields: ["Product", "Rating", "Comment", "Author Name", "Verified"] },
+      ],
+    },
+  };
 
   // Step 1: Template selection
   let templates = $state<Template[]>([]);
@@ -229,9 +269,33 @@
             <p class="mt-1 text-sm text-muted-foreground">
               {template.description}
             </p>
-            <Badge variant="outline" class="mt-2 text-[10px]">
-              {TEMPLATE_CATEGORIES[template.key] ?? "Template"}
-            </Badge>
+            <div class="mt-2 flex items-center gap-2">
+              <Badge variant="outline" class="text-[10px]">
+                {TEMPLATE_CATEGORIES[template.key] ?? "Template"}
+              </Badge>
+              {#if TEMPLATE_DETAILS[template.key]}
+                <span
+                  role="link"
+                  tabindex="0"
+                  class="flex cursor-pointer items-center gap-1 text-[10px] text-primary hover:underline"
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    previewTemplate = template;
+                    showPreview = true;
+                  }}
+                  onkeydown={(e) => {
+                    if (e.key === "Enter") {
+                      e.stopPropagation();
+                      previewTemplate = template;
+                      showPreview = true;
+                    }
+                  }}
+                >
+                  <Eye class="size-3" />
+                  Preview
+                </span>
+              {/if}
+            </div>
           </button>
         {/each}
       </div>
@@ -340,3 +404,66 @@
     </Card.Root>
   {/if}
 </div>
+
+<!-- Template preview dialog -->
+<Dialog.Root bind:open={showPreview}>
+  <Dialog.Content class="sm:max-w-lg">
+    {#if previewTemplate}
+      {@const details = TEMPLATE_DETAILS[previewTemplate.key]}
+      {@const Icon = getTemplateIcon(previewTemplate.key)}
+      <Dialog.Header>
+        <Dialog.Title>
+          <div class="flex items-center gap-2">
+            <div class="flex size-8 items-center justify-center rounded-lg bg-primary/10">
+              <Icon class="size-4 text-primary" />
+            </div>
+            {previewTemplate.label} Template
+          </div>
+        </Dialog.Title>
+        <Dialog.Description>
+          {details?.description ?? previewTemplate.description}
+        </Dialog.Description>
+      </Dialog.Header>
+      {#if details}
+        <div class="space-y-4">
+          <p class="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+            Collections included
+          </p>
+          {#each details.collections as col}
+            <div class="rounded-lg border">
+              <div class="flex items-center gap-2 border-b bg-muted/30 px-3 py-2">
+                <FileText class="size-3.5 text-muted-foreground" />
+                <span class="text-sm font-medium">{col.name}</span>
+                <Badge variant="secondary" class="ml-auto text-[10px]">
+                  {col.fields.length} fields
+                </Badge>
+              </div>
+              <div class="flex flex-wrap gap-1.5 p-3">
+                {#each col.fields as field}
+                  <span class="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                    {field}
+                  </span>
+                {/each}
+              </div>
+            </div>
+          {/each}
+          <p class="text-center text-[10px] text-muted-foreground">
+            Template preview is a prototype — actual collections may vary based on backend template definitions.
+          </p>
+        </div>
+      {/if}
+      <Dialog.Footer>
+        <Button variant="outline" onclick={() => (showPreview = false)}>
+          Close
+        </Button>
+        <Button onclick={() => {
+          selectedTemplate = previewTemplate!.key;
+          showPreview = false;
+        }}>
+          <Check class="mr-2 size-4" />
+          Use this template
+        </Button>
+      </Dialog.Footer>
+    {/if}
+  </Dialog.Content>
+</Dialog.Root>
