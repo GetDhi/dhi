@@ -24,6 +24,10 @@
   import Comments from "./routes/Comments.svelte";
   import Subscribers from "./routes/Subscribers.svelte";
   import Newsletter from "./routes/Newsletter.svelte";
+  import Automation from "./routes/Automation.svelte";
+  import Webhooks from "./routes/Webhooks.svelte";
+  import Flows from "./routes/Flows.svelte";
+  import AuditLog from "./routes/AuditLog.svelte";
 
   let currentPath = $state(getPath());
 
@@ -149,13 +153,14 @@
           <Subscribers />
         {:else if currentPath === "/newsletter"}
           <Newsletter />
+        {:else if currentPath === "/automation/webhooks"}
+          <Webhooks />
+        {:else if currentPath === "/automation/flows"}
+          <Flows />
+        {:else if currentPath === "/automation/audit-log"}
+          <AuditLog />
         {:else if currentPath === "/automation"}
-          <div class="space-y-4">
-            <h1 class="text-2xl font-semibold">Automation</h1>
-            <p class="text-muted-foreground">
-              Automation & webhooks coming in Slice 12.
-            </p>
-          </div>
+          <Automation />
         {:else if currentPath === "/settings/collections"}
           <Collections />
         {:else if schemaCollectionName}
