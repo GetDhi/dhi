@@ -50,6 +50,46 @@ export interface CreateCollectionInput {
   schema: CollectionSchema;
 }
 
+export interface SiteSettings {
+  site_name: string;
+  tagline: string;
+  posts_per_page: number;
+  collections: {
+    posts: string;
+    pages: string;
+    links: string;
+  };
+  navigation: NavigationItem[];
+  seo: {
+    title_suffix: string;
+    description: string;
+  };
+  theme: {
+    key: string;
+    settings: Record<string, unknown>;
+  };
+  localization: {
+    enabled: boolean;
+    default_locale: string;
+    locales: { code: string; label: string }[];
+  };
+}
+
+export interface NavigationItem {
+  label: string;
+  url: string;
+}
+
+export interface Domain {
+  id: string;
+  space_id: string;
+  domain: string;
+  is_primary: boolean;
+  verified_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Template {
   name: string;
   label: string;
@@ -84,6 +124,23 @@ export const spacesApi = {
 
   getTemplates: () => api.get<{ templates: Template[] }>("/templates"),
 
+  // Site settings
+  updateSite: (spaceSlug: string, site: Partial<SiteSettings>) =>
+    api.patch<{ space: Space }>(`/spaces/${spaceSlug}/site`, { site }),
+
+  // Domains
+  listDomains: (spaceSlug: string) =>
+    api.get<{ domains: Domain[] }>(`/spaces/${spaceSlug}/domains`),
+
+  createDomain: (
+    spaceSlug: string,
+    data: { domain: string; is_primary: boolean },
+  ) => api.post<{ domain: Domain }>(`/spaces/${spaceSlug}/domains`, data),
+
+  // Export / Import
   exportSpace: (spaceSlug: string) =>
     api.get<unknown>(`/spaces/${spaceSlug}/export`),
+
+  importSpace: (data: unknown) =>
+    api.post<{ space: Space }>("/import/space", data),
 };

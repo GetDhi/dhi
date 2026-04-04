@@ -20,6 +20,7 @@
   import Members from "./routes/Members.svelte";
   import Roles from "./routes/Roles.svelte";
   import ApiKeys from "./routes/ApiKeys.svelte";
+  import Settings from "./routes/Settings.svelte";
 
   let currentPath = $state(getPath());
 
@@ -150,13 +151,8 @@
           <Collections />
         {:else if schemaCollectionName}
           <CollectionSchema collectionName={schemaCollectionName} />
-        {:else if currentPath.startsWith("/settings")}
-          <div class="space-y-4">
-            <h1 class="text-2xl font-semibold">Settings</h1>
-            <p class="text-muted-foreground">
-              Settings coming in Slice 6.
-            </p>
-          </div>
+        {:else if currentPath === "/settings"}
+          <Settings />
         {:else}
           <div class="space-y-4">
             <h1 class="text-2xl font-semibold">Not found</h1>
