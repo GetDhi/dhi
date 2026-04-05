@@ -75,8 +75,8 @@ func (s *Service) ResetPassword(ctx context.Context, input ResetPasswordInput) e
 	if strings.TrimSpace(input.Token) == "" {
 		return errors.New("token is required")
 	}
-	if len(strings.TrimSpace(input.NewPassword)) < s.config.PasswordMinLength {
-		return fmt.Errorf("password must be at least %d characters", s.config.PasswordMinLength)
+	if err := s.validatePasswordWithPolicy(ctx, input.NewPassword); err != nil {
+		return err
 	}
 
 	var resetID string
@@ -293,13 +293,13 @@ WHERE token_hash = $1
 	}
 
 	userRow := s.db.QueryRowContext(ctx, `
-SELECT id, email, name, is_owner, email_verified, created_at, last_login_at
+SELECT id, email, name, is_owner, email_verified, mfa_enabled, created_at, last_login_at
 FROM users
 WHERE id = $1;
 `, userID)
 
 	var user User
-	if err := userRow.Scan(&user.ID, &user.Email, &user.Name, &user.IsOwner, &user.EmailVerified, &user.CreatedAt, &user.LastLoginAt); err != nil {
+	if err := userRow.Scan(&user.ID, &user.Email, &user.Name, &user.IsOwner, &user.EmailVerified, &user.MFAEnabled, &user.CreatedAt, &user.LastLoginAt); err != nil {
 		return User{}, "", fmt.Errorf("load user for magic link: %w", err)
 	}
 
@@ -312,7 +312,11 @@ WHERE id = $1;
 		return User{}, "", err
 	}
 	now := time.Now().UTC()
-	expiresAt := now.Add(s.config.SessionTTL)
+	sessionTTL, err := s.sessionTTL(ctx)
+	if err != nil {
+		return User{}, "", err
+	}
+	expiresAt := now.Add(sessionTTL)
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

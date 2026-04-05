@@ -1,4 +1,4 @@
-import { authApi, type User } from "$lib/api/auth";
+import { authApi, type LoginResponse, type User } from "$lib/api/auth";
 
 interface AuthState {
   user: User | null;
@@ -31,6 +31,10 @@ export const auth = {
     return state.user !== null;
   },
 
+  setUser(user: User | null) {
+    state.user = user;
+  },
+
   async initialize() {
     state.loading = true;
     try {
@@ -53,10 +57,23 @@ export const auth = {
     }
   },
 
-  async login(email: string, password: string) {
-    const { user } = await authApi.login({ email, password });
+  async login(email: string, password: string): Promise<LoginResponse> {
+    const response = await authApi.login({ email, password });
+    if (response.user) {
+      state.user = response.user;
+      state.setupRequired = false;
+    }
+    return response;
+  },
+
+  async completeMFALogin(challengeToken: string, code: string) {
+    const { user } = await authApi.verifyMFA({
+      challenge_token: challengeToken,
+      code,
+    });
     state.user = user;
     state.setupRequired = false;
+    return user;
   },
 
   async setup(name: string, email: string, password: string) {

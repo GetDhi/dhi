@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"dhi/internal/auth"
 	"dhi/internal/mail"
@@ -49,7 +51,12 @@ func (h *AuthHandler) Setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.SetCookie(w, h.service.SessionCookie(token))
+	cookie, err := h.service.SessionCookieForContext(r.Context(), token)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to create session cookie")
+		return
+	}
+	http.SetCookie(w, cookie)
 	respond.JSON(w, http.StatusCreated, map[string]any{
 		"user": user,
 	})
@@ -64,7 +71,13 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 
 	user, token, err := h.service.Login(r.Context(), input, r)
 	if err != nil {
+		var mfaErr *auth.MFAChallengeRequiredError
 		switch {
+		case errors.As(err, &mfaErr):
+			respond.JSON(w, http.StatusAccepted, map[string]any{
+				"mfa_required":    true,
+				"challenge_token": mfaErr.ChallengeToken,
+			})
 		case errors.Is(err, auth.ErrInvalidCredentials):
 			respond.Error(w, http.StatusUnauthorized, "invalid credentials")
 		default:
@@ -73,7 +86,12 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.SetCookie(w, h.service.SessionCookie(token))
+	cookie, err := h.service.SessionCookieForContext(r.Context(), token)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to create session cookie")
+		return
+	}
+	http.SetCookie(w, cookie)
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"user": user,
 	})
@@ -105,6 +123,378 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"user": user,
+	})
+}
+
+func (h *AuthHandler) MFAStatus(w http.ResponseWriter, r *http.Request) {
+	status, err := h.service.GetMFAStatus(r.Context(), h.service.TokenFromRequest(r))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "authentication required")
+		default:
+			respond.Error(w, http.StatusInternalServerError, "failed to load mfa status")
+		}
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"mfa": status,
+	})
+}
+
+func (h *AuthHandler) BeginMFASetup(w http.ResponseWriter, r *http.Request) {
+	setup, err := h.service.BeginMFASetup(r.Context(), h.service.TokenFromRequest(r))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "authentication required")
+		default:
+			respond.Error(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+
+	respond.JSON(w, http.StatusCreated, map[string]any{
+		"setup": setup,
+	})
+}
+
+func (h *AuthHandler) EnableMFA(w http.ResponseWriter, r *http.Request) {
+	var input auth.MFAEnableInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	user, err := h.service.EnableMFA(r.Context(), h.service.TokenFromRequest(r), input)
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "invalid or expired mfa setup token")
+		default:
+			respond.Error(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"user": user,
+	})
+}
+
+func (h *AuthHandler) DisableMFA(w http.ResponseWriter, r *http.Request) {
+	var input auth.MFADisableInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	user, err := h.service.DisableMFA(r.Context(), h.service.TokenFromRequest(r), input)
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "authentication required")
+		case errors.Is(err, auth.ErrInvalidCredentials):
+			respond.Error(w, http.StatusUnauthorized, "current password is incorrect")
+		default:
+			respond.Error(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"user": user,
+	})
+}
+
+func (h *AuthHandler) VerifyMFA(w http.ResponseWriter, r *http.Request) {
+	var input auth.MFALoginVerifyInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	user, sessionToken, err := h.service.VerifyMFALogin(r.Context(), input, r)
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "invalid or expired mfa challenge")
+		default:
+			respond.Error(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+
+	cookie, err := h.service.SessionCookieForContext(r.Context(), sessionToken)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to create session cookie")
+		return
+	}
+	http.SetCookie(w, cookie)
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"user": user,
+	})
+}
+
+func (h *AuthHandler) ListOAuthProviders(w http.ResponseWriter, r *http.Request) {
+	user, err := h.service.CurrentUser(r.Context(), h.service.TokenFromRequest(r))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "authentication required")
+		default:
+			respond.Error(w, http.StatusInternalServerError, "failed to load current user")
+		}
+		return
+	}
+	if !user.IsOwner {
+		respond.Error(w, http.StatusForbidden, "oauth provider access denied")
+		return
+	}
+
+	providers, err := h.service.ListOAuthProviders(r.Context(), requestBaseURL(r))
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to load oauth providers")
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"providers": providers,
+	})
+}
+
+func (h *AuthHandler) ListEnabledOAuthProviders(w http.ResponseWriter, r *http.Request) {
+	providers, err := h.service.ListEnabledOAuthProviders(r.Context(), requestBaseURL(r))
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to load login providers")
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"providers": providers,
+	})
+}
+
+func (h *AuthHandler) UpdateOAuthProvider(w http.ResponseWriter, r *http.Request) {
+	user, err := h.service.CurrentUser(r.Context(), h.service.TokenFromRequest(r))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "authentication required")
+		default:
+			respond.Error(w, http.StatusInternalServerError, "failed to load current user")
+		}
+		return
+	}
+	if !user.IsOwner {
+		respond.Error(w, http.StatusForbidden, "oauth provider access denied")
+		return
+	}
+
+	var input auth.UpdateOAuthProviderInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	provider, err := h.service.UpdateOAuthProvider(r.Context(), r.PathValue("provider"), input, requestBaseURL(r))
+	if err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"provider": provider,
+	})
+}
+
+func (h *AuthHandler) StartOAuth(w http.ResponseWriter, r *http.Request) {
+	provider := r.PathValue("provider")
+	flow := strings.TrimSpace(r.URL.Query().Get("flow"))
+	authorizeURL, err := h.service.StartOAuthFlow(r.Context(), provider, flow, h.service.TokenFromRequest(r), requestBaseURL(r))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "authentication required")
+		default:
+			respond.Error(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+	http.Redirect(w, r, authorizeURL, http.StatusFound)
+}
+
+func (h *AuthHandler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
+	provider := r.PathValue("provider")
+	if errValue := strings.TrimSpace(r.URL.Query().Get("error")); errValue != "" {
+		http.Redirect(w, r, oauthAdminRedirect("/admin/login?error="+url.QueryEscape(errValue)), http.StatusFound)
+		return
+	}
+
+	result, err := h.service.CompleteOAuthFlow(
+		r.Context(),
+		provider,
+		r.URL.Query().Get("state"),
+		r.URL.Query().Get("code"),
+		requestBaseURL(r),
+		r,
+	)
+	if err != nil {
+		http.Redirect(w, r, oauthAdminRedirect("/admin/login?error="+url.QueryEscape(err.Error())), http.StatusFound)
+		return
+	}
+	if result.SessionToken != "" {
+		cookie, err := h.service.SessionCookieForContext(r.Context(), result.SessionToken)
+		if err != nil {
+			respond.Error(w, http.StatusInternalServerError, "failed to create session cookie")
+			return
+		}
+		http.SetCookie(w, cookie)
+	}
+	redirectPath := result.RedirectPath
+	if strings.TrimSpace(redirectPath) == "" {
+		redirectPath = "/admin/"
+	}
+	http.Redirect(w, r, oauthAdminRedirect(redirectPath), http.StatusFound)
+}
+
+func (h *AuthHandler) ListLinkedOAuthAccounts(w http.ResponseWriter, r *http.Request) {
+	accounts, err := h.service.ListLinkedOAuthAccounts(r.Context(), h.service.TokenFromRequest(r))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "authentication required")
+		default:
+			respond.Error(w, http.StatusInternalServerError, "failed to load linked oauth accounts")
+		}
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"accounts": accounts,
+	})
+}
+
+func (h *AuthHandler) UnlinkOAuthAccount(w http.ResponseWriter, r *http.Request) {
+	if err := h.service.UnlinkOAuthAccount(r.Context(), h.service.TokenFromRequest(r), r.PathValue("provider")); err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "authentication required")
+		default:
+			respond.Error(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]string{
+		"status": "ok",
+	})
+}
+
+func (h *AuthHandler) GetSecurityPolicy(w http.ResponseWriter, r *http.Request) {
+	user, err := h.service.CurrentUser(r.Context(), h.service.TokenFromRequest(r))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "authentication required")
+		default:
+			respond.Error(w, http.StatusInternalServerError, "failed to load current user")
+		}
+		return
+	}
+	if !user.IsOwner {
+		respond.Error(w, http.StatusForbidden, "security policy access denied")
+		return
+	}
+
+	policy, err := h.service.GetSecurityPolicy(r.Context())
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to load security policy")
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"policy": policy,
+	})
+}
+
+func (h *AuthHandler) UpdateSecurityPolicy(w http.ResponseWriter, r *http.Request) {
+	user, err := h.service.CurrentUser(r.Context(), h.service.TokenFromRequest(r))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "authentication required")
+		default:
+			respond.Error(w, http.StatusInternalServerError, "failed to load current user")
+		}
+		return
+	}
+	if !user.IsOwner {
+		respond.Error(w, http.StatusForbidden, "security policy access denied")
+		return
+	}
+
+	var input auth.UpdateSecurityPolicyInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	policy, err := h.service.UpdateSecurityPolicy(r.Context(), input)
+	if err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"policy": policy,
+	})
+}
+
+func (h *AuthHandler) ListSessions(w http.ResponseWriter, r *http.Request) {
+	sessions, err := h.service.ListSessions(r.Context(), h.service.TokenFromRequest(r))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "authentication required")
+		default:
+			respond.Error(w, http.StatusInternalServerError, "failed to load sessions")
+		}
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"sessions": sessions,
+	})
+}
+
+func (h *AuthHandler) RevokeSession(w http.ResponseWriter, r *http.Request) {
+	sessionID := r.PathValue("session")
+	if err := h.service.RevokeSession(r.Context(), h.service.TokenFromRequest(r), sessionID); err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "authentication required")
+		default:
+			respond.Error(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]string{
+		"status": "ok",
+	})
+}
+
+func (h *AuthHandler) RevokeOtherSessions(w http.ResponseWriter, r *http.Request) {
+	revoked, err := h.service.RevokeOtherSessions(r.Context(), h.service.TokenFromRequest(r))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "authentication required")
+		default:
+			respond.Error(w, http.StatusInternalServerError, "failed to revoke other sessions")
+		}
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"status":  "ok",
+		"revoked": revoked,
 	})
 }
 
@@ -318,4 +708,29 @@ func decodeJSON(r *http.Request, target any) error {
 	}
 
 	return nil
+}
+
+func requestBaseURL(r *http.Request) string {
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	if forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); forwarded != "" {
+		scheme = forwarded
+	}
+	host := strings.TrimSpace(r.Host)
+	if host == "" {
+		return ""
+	}
+	return scheme + "://" + host
+}
+
+func oauthAdminRedirect(path string) string {
+	if strings.HasPrefix(path, "/admin") {
+		return path
+	}
+	if strings.HasPrefix(path, "/") {
+		return path
+	}
+	return "/admin/"
 }

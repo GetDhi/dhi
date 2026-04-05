@@ -1,7 +1,15 @@
 <script lang="ts">
+  import {
+    authApi,
+    type AuthSession,
+    type MFASetup,
+    type MFAStatus,
+    type LinkedOAuthAccount,
+    type OAuthProviderConfig,
+    type SecurityPolicy,
+  } from "$lib/api/auth";
   import { auth } from "$lib/stores/auth.svelte";
   import { toast } from "$lib/stores/toast.svelte";
-  import { navigate } from "$lib/router";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
@@ -9,262 +17,386 @@
   import * as Card from "$lib/components/ui/card";
   import * as Tabs from "$lib/components/ui/tabs";
   import * as Dialog from "$lib/components/ui/dialog";
-  import * as AlertDialog from "$lib/components/ui/alert-dialog";
-  import * as Switch from "$lib/components/ui/switch";
-  import * as Select from "$lib/components/ui/select";
   import {
-    Shield,
-    Key,
-    Smartphone,
-    Monitor,
-    Globe,
-    Copy,
-    Trash2,
-    Plus,
-    Loader2,
-    CheckCircle,
-    XCircle,
-    AlertTriangle,
-    RefreshCw,
-    QrCode,
-    Link2,
-    Unlink,
     Clock,
-    MapPin,
+    Copy,
+    Globe,
+    KeyRound,
+    Link2,
+    Loader2,
     LogOut,
-    Lock,
-    Eye,
-    EyeOff,
+    Monitor,
+    RefreshCw,
+    Shield,
+    Smartphone,
   } from "@lucide/svelte";
 
-  let activeTab = $state("oauth");
+  let activeTab = $state("sessions");
+  let sessions = $state<AuthSession[]>([]);
+  let sessionsLoaded = $state(false);
+  let loadingSessions = $state(false);
+  let revokingSessionId = $state<string | null>(null);
+  let revokingOthers = $state(false);
+  let mfaStatus = $state<MFAStatus>({ enabled: false, backup_codes_remaining: 0 });
+  let mfaStatusLoaded = $state(false);
+  let loadingMFAStatus = $state(false);
+  let setupDialogOpen = $state(false);
+  let disableDialogOpen = $state(false);
+  let setup = $state<MFASetup | null>(null);
+  let loadingSetup = $state(false);
+  let enablingMFA = $state(false);
+  let disablingMFA = $state(false);
+  let setupVerificationCode = $state("");
+  let disablePassword = $state("");
+  let disableCode = $state("");
+  let providers = $state<OAuthProviderConfig[]>([]);
+  let providersLoaded = $state(false);
+  let loadingProviders = $state(false);
+  let editingProvider = $state<OAuthProviderConfig | null>(null);
+  let providerDialogOpen = $state(false);
+  let savingProvider = $state(false);
+  let providerClientID = $state("");
+  let providerClientSecret = $state("");
+  let providerIssuerURL = $state("");
+  let providerDiscoveryURL = $state("");
+  let providerEnabled = $state(false);
+  let linkedAccounts = $state<LinkedOAuthAccount[]>([]);
+  let loadingLinkedAccounts = $state(false);
+  let unlinkingProvider = $state<string | null>(null);
+  let policy = $state<SecurityPolicy | null>(null);
+  let loadingPolicy = $state(false);
+  let savingPolicy = $state(false);
+  let policySessionTTLHours = $state(720);
+  let policyPasswordMinLength = $state(10);
+  let policyRequireUppercase = $state(false);
+  let policyRequireNumbers = $state(false);
+  let policyRequireSpecial = $state(false);
 
-  // --- OAuth Providers ---
-  interface OAuthProvider {
-    id: string;
-    name: string;
-    icon: string;
-    enabled: boolean;
-    clientId: string;
-    clientSecret: string;
-    callbackUrl: string;
+  let otherSessionCount = $derived(
+    sessions.filter((session) => !session.current).length,
+  );
+
+  $effect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const tab = params.get("tab");
+    if (tab && ["sessions", "oauth", "2fa", "policies"].includes(tab)) {
+      activeTab = tab;
+    }
+    const linked = params.get("linked");
+    if (linked) {
+      toast.success(`${linked} account linked`);
+      params.delete("linked");
+      const next = params.toString();
+      const url = `${window.location.pathname}${next ? `?${next}` : ""}`;
+      window.history.replaceState({}, "", url);
+    }
+  });
+
+  $effect(() => {
+    if (activeTab !== "sessions" || sessionsLoaded || loadingSessions) {
+      return;
+    }
+    void loadSessions();
+  });
+
+  $effect(() => {
+    if (activeTab !== "2fa" || mfaStatusLoaded || loadingMFAStatus) {
+      return;
+    }
+    void loadMFAStatus();
+  });
+
+  $effect(() => {
+    if (activeTab !== "oauth" || providersLoaded || loadingProviders) {
+      return;
+    }
+    void loadProviders();
+  });
+
+  $effect(() => {
+    if (activeTab !== "policies" || policy || loadingPolicy) {
+      return;
+    }
+    void loadPolicy();
+  });
+
+  async function loadSessions(force = false) {
+    if (loadingSessions) return;
+    if (sessionsLoaded && !force) return;
+
+    loadingSessions = true;
+    try {
+      const response = await authApi.sessions();
+      sessions = response.sessions;
+      sessionsLoaded = true;
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to load active sessions",
+      );
+    } finally {
+      loadingSessions = false;
+    }
   }
 
-  let providers = $state<OAuthProvider[]>([
-    {
-      id: "google",
-      name: "Google",
-      icon: "G",
-      enabled: false,
-      clientId: "",
-      clientSecret: "",
-      callbackUrl: `${window.location.origin}/api/auth/callback/google`,
-    },
-    {
-      id: "github",
-      name: "GitHub",
-      icon: "GH",
-      enabled: false,
-      clientId: "",
-      clientSecret: "",
-      callbackUrl: `${window.location.origin}/api/auth/callback/github`,
-    },
-    {
-      id: "oidc",
-      name: "Custom OIDC",
-      icon: "ID",
-      enabled: false,
-      clientId: "",
-      clientSecret: "",
-      callbackUrl: `${window.location.origin}/api/auth/callback/oidc`,
-    },
-  ]);
+  async function revokeSession(sessionId: string) {
+    revokingSessionId = sessionId;
+    try {
+      await authApi.revokeSession(sessionId);
+      sessions = sessions.filter((session) => session.id !== sessionId);
+      toast.success("Session revoked");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to revoke session",
+      );
+    } finally {
+      revokingSessionId = null;
+    }
+  }
 
-  let editingProvider = $state<OAuthProvider | null>(null);
-  let showProviderDialog = $state(false);
-  let savingProvider = $state(false);
-  let showSecret = $state<Record<string, boolean>>({});
+  async function revokeOtherSessions() {
+    revokingOthers = true;
+    try {
+      const response = await authApi.revokeOtherSessions();
+      sessions = sessions.filter((session) => session.current);
+      toast.success(
+        response.revoked > 0
+          ? `${response.revoked} session${response.revoked === 1 ? "" : "s"} revoked`
+          : "No other active sessions found",
+      );
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to revoke other sessions",
+      );
+    } finally {
+      revokingOthers = false;
+    }
+  }
 
-  // Additional OIDC fields
-  let oidcIssuerUrl = $state("");
-  let oidcDiscoveryUrl = $state("");
+  async function loadMFAStatus(force = false) {
+    if (loadingMFAStatus) return;
+    if (mfaStatusLoaded && !force) return;
 
-  function openProviderEditor(provider: OAuthProvider) {
-    editingProvider = { ...provider };
-    showProviderDialog = true;
+    loadingMFAStatus = true;
+    try {
+      const response = await authApi.mfaStatus();
+      mfaStatus = response.mfa;
+      mfaStatusLoaded = true;
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to load MFA status",
+      );
+    } finally {
+      loadingMFAStatus = false;
+    }
+  }
+
+  async function loadProviders(force = false) {
+    if (loadingProviders) return;
+    if (providersLoaded && !force) return;
+
+    loadingProviders = true;
+    try {
+      const response = await authApi.providers();
+      providers = response.providers;
+      providersLoaded = true;
+      await loadLinkedAccounts();
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to load OAuth providers",
+      );
+    } finally {
+      loadingProviders = false;
+    }
+  }
+
+  async function loadLinkedAccounts() {
+    loadingLinkedAccounts = true;
+    try {
+      const response = await authApi.linkedAccounts();
+      linkedAccounts = response.accounts;
+    } catch {
+      linkedAccounts = [];
+    } finally {
+      loadingLinkedAccounts = false;
+    }
+  }
+
+  async function openSetupDialog() {
+    loadingSetup = true;
+    setupVerificationCode = "";
+    try {
+      const response = await authApi.beginMFASetup();
+      setup = response.setup;
+      setupDialogOpen = true;
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to start MFA setup",
+      );
+    } finally {
+      loadingSetup = false;
+    }
+  }
+
+  async function enableMFA() {
+    if (!setup) return;
+    enablingMFA = true;
+    try {
+      const response = await authApi.enableMFA({
+        setup_token: setup.setup_token,
+        code: setupVerificationCode,
+      });
+      if (auth.user) {
+        auth.user.mfa_enabled = true;
+      }
+      mfaStatus = {
+        enabled: true,
+        backup_codes_remaining: setup.backup_codes.length,
+      };
+      mfaStatusLoaded = true;
+      toast.success("Two-factor authentication enabled");
+      setupDialogOpen = false;
+      setupVerificationCode = "";
+      auth.setUser(response.user);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to enable MFA",
+      );
+    } finally {
+      enablingMFA = false;
+    }
+  }
+
+  async function disableMFA() {
+    disablingMFA = true;
+    try {
+      const response = await authApi.disableMFA({
+        password: disablePassword,
+        code: disableCode,
+      });
+      if (auth.user) {
+        auth.user.mfa_enabled = false;
+      }
+      mfaStatus = { enabled: false, backup_codes_remaining: 0 };
+      mfaStatusLoaded = true;
+      disableDialogOpen = false;
+      disablePassword = "";
+      disableCode = "";
+      auth.setUser(response.user);
+      toast.success("Two-factor authentication disabled");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to disable MFA",
+      );
+    } finally {
+      disablingMFA = false;
+    }
+  }
+
+  function copyText(value: string, message: string) {
+    navigator.clipboard.writeText(value);
+    toast.success(message);
+  }
+
+  function openProviderDialog(provider: OAuthProviderConfig) {
+    editingProvider = provider;
+    providerEnabled = provider.enabled;
+    providerClientID = provider.client_id;
+    providerClientSecret = "";
+    providerIssuerURL = provider.issuer_url ?? "";
+    providerDiscoveryURL = provider.discovery_url ?? "";
+    providerDialogOpen = true;
   }
 
   async function saveProvider() {
     if (!editingProvider) return;
     savingProvider = true;
-    // Prototype: simulate save
-    await new Promise((r) => setTimeout(r, 600));
-    const idx = providers.findIndex((p) => p.id === editingProvider!.id);
-    if (idx >= 0) {
-      providers[idx] = { ...editingProvider };
+    try {
+      const response = await authApi.updateProvider(editingProvider.provider, {
+        enabled: providerEnabled,
+        client_id: providerClientID,
+        client_secret: providerClientSecret,
+        issuer_url: providerIssuerURL,
+        discovery_url: providerDiscoveryURL,
+      });
+      providers = providers.map((provider) =>
+        provider.provider === response.provider.provider ? response.provider : provider,
+      );
+      providerDialogOpen = false;
+      editingProvider = null;
+      providerClientSecret = "";
+      toast.success("OAuth provider saved");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to save OAuth provider",
+      );
+    } finally {
+      savingProvider = false;
     }
-    savingProvider = false;
-    showProviderDialog = false;
-    editingProvider = null;
-    toast.success("OAuth provider settings saved");
   }
 
-  // --- 2FA Setup ---
-  let twoFactorEnabled = $state(false);
-  let showSetup2FA = $state(false);
-  let setup2FAStep = $state<"qr" | "verify" | "backup">("qr");
-  let totpCode = $state("");
-  let verifying2FA = $state(false);
-  // Prototype QR code (base64 placeholder)
-  let qrDataUrl = $state("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMDAiIGhlaWdodD0iMjAwIj48cmVjdCB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgZmlsbD0iI2YzZjRmNiIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBkb21pbmFudC1iYXNlbGluZT0ibWlkZGxlIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0ibW9ub3NwYWNlIiBmb250LXNpemU9IjE0IiBmaWxsPSIjNjY2Ij5RUiBDb2RlPC90ZXh0Pjwvc3ZnPg==");
-  let totpSecret = $state("JBSW Y3DP EHPK 3PXP");
-  let backupCodes = $state([
-    "a1b2-c3d4-e5f6",
-    "g7h8-i9j0-k1l2",
-    "m3n4-o5p6-q7r8",
-    "s9t0-u1v2-w3x4",
-    "y5z6-a7b8-c9d0",
-    "e1f2-g3h4-i5j6",
-    "k7l8-m9n0-o1p2",
-    "q3r4-s5t6-u7v8",
-  ]);
-
-  function start2FASetup() {
-    setup2FAStep = "qr";
-    totpCode = "";
-    showSetup2FA = true;
+  async function unlinkAccount(provider: string) {
+    unlinkingProvider = provider;
+    try {
+      await authApi.unlinkAccount(provider);
+      linkedAccounts = linkedAccounts.filter((account) => account.provider !== provider);
+      toast.success("OAuth account unlinked");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to unlink OAuth account",
+      );
+    } finally {
+      unlinkingProvider = null;
+    }
   }
 
-  async function verify2FA() {
-    if (totpCode.length !== 6) return;
-    verifying2FA = true;
-    await new Promise((r) => setTimeout(r, 800));
-    verifying2FA = false;
-    setup2FAStep = "backup";
+  function startLinkFlow(provider: string) {
+    window.location.href = `/api/v1/auth/oauth/${provider}/start?flow=link`;
   }
 
-  function complete2FASetup() {
-    twoFactorEnabled = true;
-    showSetup2FA = false;
-    toast.success("Two-factor authentication enabled");
+  async function loadPolicy() {
+    loadingPolicy = true;
+    try {
+      const response = await authApi.policy();
+      policy = response.policy;
+      policySessionTTLHours = response.policy.session_ttl_hours;
+      policyPasswordMinLength = response.policy.password_min_length;
+      policyRequireUppercase = response.policy.require_uppercase;
+      policyRequireNumbers = response.policy.require_numbers;
+      policyRequireSpecial = response.policy.require_special;
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to load security policy",
+      );
+    } finally {
+      loadingPolicy = false;
+    }
   }
 
-  async function disable2FA() {
-    twoFactorEnabled = false;
-    toast.info("Two-factor authentication disabled");
+  async function savePolicy() {
+    savingPolicy = true;
+    try {
+      const response = await authApi.updatePolicy({
+        session_ttl_hours: policySessionTTLHours,
+        password_min_length: policyPasswordMinLength,
+        require_uppercase: policyRequireUppercase,
+        require_numbers: policyRequireNumbers,
+        require_special: policyRequireSpecial,
+      });
+      policy = response.policy;
+      toast.success("Security policy saved");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to save security policy",
+      );
+    } finally {
+      savingPolicy = false;
+    }
   }
 
-  // --- Linked Accounts ---
-  interface LinkedAccount {
-    provider: string;
-    providerLabel: string;
-    email: string;
-    linkedAt: string;
-  }
-
-  let linkedAccounts = $state<LinkedAccount[]>([
-    {
-      provider: "google",
-      providerLabel: "Google",
-      email: "john@gmail.com",
-      linkedAt: "2025-11-15T10:00:00Z",
-    },
-  ]);
-
-  let unlinkTarget = $state<LinkedAccount | null>(null);
-  let showUnlinkDialog = $state(false);
-
-  function confirmUnlink(account: LinkedAccount) {
-    unlinkTarget = account;
-    showUnlinkDialog = true;
-  }
-
-  async function unlinkAccount() {
-    if (!unlinkTarget) return;
-    linkedAccounts = linkedAccounts.filter(
-      (a) => a.provider !== unlinkTarget!.provider,
-    );
-    showUnlinkDialog = false;
-    unlinkTarget = null;
-    toast.success("Account unlinked");
-  }
-
-  // --- Active Sessions ---
-  interface Session {
-    id: string;
-    device: string;
-    browser: string;
-    ip: string;
-    location: string;
-    lastUsed: string;
-    current: boolean;
-  }
-
-  let sessions = $state<Session[]>([
-    {
-      id: "s1",
-      device: "macOS",
-      browser: "Chrome 120",
-      ip: "192.168.1.42",
-      location: "San Francisco, US",
-      lastUsed: new Date().toISOString(),
-      current: true,
-    },
-    {
-      id: "s2",
-      device: "Windows 11",
-      browser: "Firefox 121",
-      ip: "10.0.0.15",
-      location: "New York, US",
-      lastUsed: new Date(Date.now() - 3600000 * 24).toISOString(),
-      current: false,
-    },
-    {
-      id: "s3",
-      device: "iPhone 15",
-      browser: "Safari",
-      ip: "172.16.0.88",
-      location: "London, UK",
-      lastUsed: new Date(Date.now() - 3600000 * 72).toISOString(),
-      current: false,
-    },
-  ]);
-
-  let revokingSession = $state<string | null>(null);
-
-  async function revokeSession(sessionId: string) {
-    revokingSession = sessionId;
-    await new Promise((r) => setTimeout(r, 500));
-    sessions = sessions.filter((s) => s.id !== sessionId);
-    revokingSession = null;
-    toast.success("Session revoked");
-  }
-
-  async function revokeAllOtherSessions() {
-    sessions = sessions.filter((s) => s.current);
-    toast.success("All other sessions revoked");
-  }
-
-  // --- Security Policies ---
-  let enforce2FA = $state(false);
-  let enforce2FARoles = $state<string[]>(["owner", "admin"]);
-  let minPasswordLength = $state("8");
-  let requireUppercase = $state(true);
-  let requireNumbers = $state(true);
-  let requireSpecialChars = $state(false);
-  let sessionTimeout = $state("30");
-  let maxLoginAttempts = $state("5");
-  let savingPolicies = $state(false);
-
-  async function savePolicies() {
-    savingPolicies = true;
-    await new Promise((r) => setTimeout(r, 600));
-    savingPolicies = false;
-    toast.success("Security policies saved");
-  }
-
-  function formatDate(iso: string) {
-    return new Date(iso).toLocaleDateString("en-US", {
+  function formatTimestamp(iso: string) {
+    const value = new Date(iso);
+    if (Number.isNaN(value.getTime())) return "Unknown";
+    return value.toLocaleString(undefined, {
       month: "short",
       day: "numeric",
       year: "numeric",
@@ -273,667 +405,756 @@
     });
   }
 
+  function describeLastUsed(session: AuthSession) {
+    if (session.current) return "Now";
+    return formatTimestamp(session.last_used_at);
+  }
+
   function deviceIcon(device: string) {
-    if (device.toLowerCase().includes("iphone") || device.toLowerCase().includes("android")) return Smartphone;
+    const normalized = device.toLowerCase();
+    if (
+      normalized.includes("iphone") ||
+      normalized.includes("ipad") ||
+      normalized.includes("android")
+    ) {
+      return Smartphone;
+    }
+    if (normalized.includes("unknown")) {
+      return Globe;
+    }
     return Monitor;
   }
 </script>
 
-<div class="space-y-6">
-  <div>
+<div class="flex flex-col gap-6">
+  <div class="flex flex-col gap-2">
     <h1 class="text-2xl font-semibold tracking-tight">Security</h1>
     <p class="text-sm text-muted-foreground">
-      Authentication providers, two-factor auth, sessions, and security policies
+      Phase 12 is now focused on real production auth surfaces. Session and device
+      management is live here; OAuth, MFA, and stronger org-level policy controls
+      are being wired next.
     </p>
   </div>
 
   <Tabs.Root bind:value={activeTab}>
     <Tabs.List>
+      <Tabs.Trigger value="sessions">Active Sessions</Tabs.Trigger>
       <Tabs.Trigger value="oauth">OAuth Providers</Tabs.Trigger>
       <Tabs.Trigger value="2fa">Two-Factor Auth</Tabs.Trigger>
-      <Tabs.Trigger value="sessions">Active Sessions</Tabs.Trigger>
       <Tabs.Trigger value="policies">Security Policies</Tabs.Trigger>
     </Tabs.List>
 
-    <!-- OAuth Providers -->
-    <Tabs.Content value="oauth" class="space-y-4 pt-4">
-      <p class="text-sm text-muted-foreground">
-        Configure OAuth providers to enable social login for your users.
-      </p>
-
-      <div class="space-y-3">
-        {#each providers as provider}
+    <Tabs.Content value="sessions" class="pt-4">
+      <div class="flex flex-col gap-4">
+        <div class="grid gap-4 md:grid-cols-3">
           <Card.Root>
-            <Card.Content class="flex items-center justify-between py-4">
-              <div class="flex items-center gap-3">
-                <div class="flex size-10 items-center justify-center rounded-lg bg-muted font-bold text-sm">
-                  {provider.icon}
-                </div>
-                <div>
-                  <p class="font-medium">{provider.name}</p>
-                  <p class="text-xs text-muted-foreground">
-                    {#if provider.enabled && provider.clientId}
-                      Client ID: {provider.clientId.slice(0, 16)}...
-                    {:else}
-                      Not configured
-                    {/if}
-                  </p>
-                </div>
+            <Card.Header>
+              <Card.Description>Current posture</Card.Description>
+              <Card.Title class="text-base">Live session inventory</Card.Title>
+            </Card.Header>
+            <Card.Content>
+              <p class="text-sm text-muted-foreground">
+                Every active browser or device session is backed by persisted
+                session data from the auth service.
+              </p>
+            </Card.Content>
+          </Card.Root>
+
+          <Card.Root>
+            <Card.Header>
+              <Card.Description>Current session count</Card.Description>
+              <Card.Title class="text-3xl">{sessions.length}</Card.Title>
+            </Card.Header>
+            <Card.Content>
+              <p class="text-sm text-muted-foreground">
+                Includes the current device plus any other unrevoked sessions that
+                have not expired yet.
+              </p>
+            </Card.Content>
+          </Card.Root>
+
+          <Card.Root>
+            <Card.Header>
+              <Card.Description>Remote sessions</Card.Description>
+              <Card.Title class="text-3xl">{otherSessionCount}</Card.Title>
+            </Card.Header>
+            <Card.Content>
+              <p class="text-sm text-muted-foreground">
+                Revoke every other session at once if you suspect credential reuse
+                or an unattended device.
+              </p>
+            </Card.Content>
+          </Card.Root>
+        </div>
+
+        <Card.Root>
+          <Card.Header>
+            <div class="flex items-start justify-between gap-4">
+              <div class="flex flex-col gap-1">
+                <Card.Title>Session Inventory</Card.Title>
+                <Card.Description>
+                  Device, browser, IP, and recent activity for every active
+                  session tied to your account.
+                </Card.Description>
               </div>
-              <div class="flex items-center gap-3">
-                <Badge variant={provider.enabled ? "default" : "secondary"}>
-                  {provider.enabled ? "Enabled" : "Disabled"}
-                </Badge>
+              <div class="flex items-center gap-2">
                 <Button
                   variant="outline"
                   size="sm"
-                  onclick={() => openProviderEditor(provider)}
+                  disabled={loadingSessions}
+                  onclick={() => loadSessions(true)}
                 >
-                  Configure
+                  {#if loadingSessions}
+                    <Loader2 class="mr-2 size-4 animate-spin" />
+                  {:else}
+                    <RefreshCw class="mr-2 size-4" />
+                  {/if}
+                  Refresh
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={revokingOthers || otherSessionCount === 0}
+                  onclick={revokeOtherSessions}
+                >
+                  {#if revokingOthers}
+                    <Loader2 class="mr-2 size-4 animate-spin" />
+                  {:else}
+                    <LogOut class="mr-2 size-4" />
+                  {/if}
+                  Sign out all others
                 </Button>
               </div>
-            </Card.Content>
-          </Card.Root>
-        {/each}
-      </div>
+            </div>
+          </Card.Header>
+          <Card.Content>
+            {#if loadingSessions && sessions.length === 0}
+              <div class="flex min-h-48 items-center justify-center text-sm text-muted-foreground">
+                Loading active sessions...
+              </div>
+            {:else if sessions.length === 0}
+              <div class="flex min-h-48 flex-col items-center justify-center gap-2 text-center">
+                <Shield class="size-8 text-muted-foreground" />
+                <p class="font-medium">No active sessions found</p>
+                <p class="max-w-md text-sm text-muted-foreground">
+                  If this account is signed in again, the session inventory will
+                  reappear here automatically.
+                </p>
+              </div>
+            {:else}
+              <div class="flex flex-col gap-4">
+                {#each sessions as session, index}
+                  {@const DeviceIcon = deviceIcon(session.device)}
+                  {#if index > 0}
+                    <Separator />
+                  {/if}
+                  <div class="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+                    <div class="flex items-start gap-4">
+                      <div class="flex size-10 items-center justify-center rounded-lg bg-muted">
+                        <DeviceIcon class="size-5 text-muted-foreground" />
+                      </div>
+                      <div class="flex flex-col gap-3">
+                        <div class="flex flex-wrap items-center gap-2">
+                          <p class="font-medium">{session.device}</p>
+                          <span class="text-sm text-muted-foreground">•</span>
+                          <p class="text-sm text-muted-foreground">{session.browser}</p>
+                          {#if session.current}
+                            <Badge>Current</Badge>
+                          {/if}
+                        </div>
 
-      <Card.Root class="border-dashed">
-        <Card.Content class="flex items-center gap-3 py-4">
-          <div class="flex size-10 items-center justify-center rounded-lg border-2 border-dashed">
-            <Plus class="size-4 text-muted-foreground" />
-          </div>
-          <div>
-            <p class="text-sm font-medium text-muted-foreground">
-              Need another provider?
-            </p>
-            <p class="text-xs text-muted-foreground">
-              Use "Custom OIDC" above, or request a new provider integration.
-            </p>
-          </div>
-        </Card.Content>
-      </Card.Root>
+                        <div class="grid gap-3 text-sm text-muted-foreground md:grid-cols-2">
+                          <div class="flex items-center gap-2">
+                            <Globe class="size-4" />
+                            <span>{session.ip_address || "IP unavailable"}</span>
+                          </div>
+                          <div class="flex items-center gap-2">
+                            <Clock class="size-4" />
+                            <span>Last used {describeLastUsed(session)}</span>
+                          </div>
+                          <div class="flex items-center gap-2">
+                            <Clock class="size-4" />
+                            <span>Started {formatTimestamp(session.created_at)}</span>
+                          </div>
+                          <div class="flex items-center gap-2">
+                            <Clock class="size-4" />
+                            <span>Expires {formatTimestamp(session.expires_at)}</span>
+                          </div>
+                        </div>
 
-      <!-- Linked Accounts section -->
-      <Separator />
-      <div>
-        <h3 class="text-base font-semibold">Linked Accounts</h3>
-        <p class="text-sm text-muted-foreground">
-          OAuth accounts linked to your profile
-        </p>
-      </div>
+                        {#if session.user_agent}
+                          <p class="max-w-3xl text-xs text-muted-foreground">
+                            {session.user_agent}
+                          </p>
+                        {/if}
+                      </div>
+                    </div>
 
-      {#if linkedAccounts.length === 0}
-        <Card.Root>
-          <Card.Content class="flex flex-col items-center py-8">
-            <Link2 class="mb-2 size-8 text-muted-foreground/50" />
-            <p class="text-sm text-muted-foreground">No linked accounts</p>
+                    <div class="flex items-center gap-2">
+                      {#if session.current}
+                        <Badge variant="secondary">Protected by current cookie</Badge>
+                      {:else}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={revokingSessionId === session.id}
+                          onclick={() => revokeSession(session.id)}
+                        >
+                          {#if revokingSessionId === session.id}
+                            <Loader2 class="mr-2 size-4 animate-spin" />
+                          {:else}
+                            <LogOut class="mr-2 size-4" />
+                          {/if}
+                          Revoke
+                        </Button>
+                      {/if}
+                    </div>
+                  </div>
+                {/each}
+              </div>
+            {/if}
           </Card.Content>
         </Card.Root>
-      {:else}
-        <div class="space-y-2">
-          {#each linkedAccounts as account}
-            <Card.Root>
-              <Card.Content class="flex items-center justify-between py-3">
-                <div class="flex items-center gap-3">
-                  <div class="flex size-8 items-center justify-center rounded bg-muted text-xs font-bold">
-                    {account.providerLabel.charAt(0)}
-                  </div>
-                  <div>
-                    <p class="text-sm font-medium">{account.providerLabel}</p>
-                    <p class="text-xs text-muted-foreground">{account.email}</p>
-                  </div>
-                </div>
-                <div class="flex items-center gap-2">
-                  <span class="text-xs text-muted-foreground">
-                    Linked {formatDate(account.linkedAt)}
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onclick={() => confirmUnlink(account)}
-                  >
-                    <Unlink class="size-4" />
-                  </Button>
-                </div>
-              </Card.Content>
-            </Card.Root>
-          {/each}
-        </div>
-      {/if}
+      </div>
     </Tabs.Content>
 
-    <!-- Two-Factor Auth -->
-    <Tabs.Content value="2fa" class="space-y-4 pt-4">
-      <Card.Root>
-        <Card.Header>
-          <Card.Title class="flex items-center gap-2">
-            <Shield class="size-5" />
-            Two-Factor Authentication
-          </Card.Title>
-          <Card.Description>
-            Add an extra layer of security to your account using a time-based one-time password (TOTP).
-          </Card.Description>
-        </Card.Header>
-        <Card.Content>
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-3">
-              {#if twoFactorEnabled}
-                <div class="flex size-10 items-center justify-center rounded-full bg-green-500/10">
-                  <CheckCircle class="size-5 text-green-600" />
-                </div>
-                <div>
-                  <p class="font-medium text-green-700 dark:text-green-400">2FA is enabled</p>
-                  <p class="text-xs text-muted-foreground">Your account is protected with TOTP</p>
-                </div>
-              {:else}
-                <div class="flex size-10 items-center justify-center rounded-full bg-amber-500/10">
-                  <AlertTriangle class="size-5 text-amber-600" />
-                </div>
-                <div>
-                  <p class="font-medium">2FA is not enabled</p>
-                  <p class="text-xs text-muted-foreground">
-                    We strongly recommend enabling two-factor authentication
-                  </p>
-                </div>
-              {/if}
-            </div>
-            {#if twoFactorEnabled}
-              <Button variant="destructive" size="sm" onclick={disable2FA}>
-                Disable 2FA
-              </Button>
-            {:else}
-              <Button onclick={start2FASetup}>
-                <Key class="mr-2 size-4" />
-                Enable 2FA
-              </Button>
-            {/if}
-          </div>
-        </Card.Content>
-      </Card.Root>
-
-      {#if twoFactorEnabled}
+    <Tabs.Content value="oauth" class="pt-4">
+      <div class="flex flex-col gap-4">
         <Card.Root>
           <Card.Header>
-            <Card.Title class="text-sm">Backup Codes</Card.Title>
+            <div class="flex items-start justify-between gap-4">
+              <div class="flex flex-col gap-2">
+                <Card.Title>OAuth Providers</Card.Title>
+                <Card.Description>
+                  Provider credentials are now persisted server-side with encrypted
+                  client secrets. Callback and login exchange handling is the next
+                  tranche after configuration.
+                </Card.Description>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={loadingProviders}
+                onclick={() => loadProviders(true)}
+              >
+                {#if loadingProviders}
+                  <Loader2 class="mr-2 size-4 animate-spin" />
+                {:else}
+                  <RefreshCw class="mr-2 size-4" />
+                {/if}
+                Refresh
+              </Button>
+            </div>
+          </Card.Header>
+          <Card.Content>
+            {#if loadingProviders && providers.length === 0}
+              <div class="flex min-h-40 items-center justify-center text-sm text-muted-foreground">
+                Loading provider configuration...
+              </div>
+            {:else}
+              <div class="flex flex-col gap-4">
+                {#each providers as provider, index}
+                  {#if index > 0}
+                    <Separator />
+                  {/if}
+                  <div class="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+                    <div class="flex flex-col gap-2">
+                      <div class="flex items-center gap-2">
+                        <p class="font-medium">{provider.label}</p>
+                        <Badge variant={provider.enabled ? "default" : "secondary"}>
+                          {provider.enabled ? "Enabled" : "Disabled"}
+                        </Badge>
+                        {#if provider.supports_oidc}
+                          <Badge variant="outline">OIDC</Badge>
+                        {/if}
+                      </div>
+                      <p class="text-sm text-muted-foreground">
+                        Callback URL: <code>{provider.callback_url}</code>
+                      </p>
+                      <div class="flex flex-wrap gap-4 text-sm text-muted-foreground">
+                        <span>Client ID: {provider.client_id || "Not set"}</span>
+                        <span>
+                          Client secret: {provider.client_secret_set ? "Stored" : "Not set"}
+                        </span>
+                      </div>
+                      {#if provider.supports_oidc}
+                        <div class="flex flex-col gap-1 text-sm text-muted-foreground">
+                          <span>Issuer: {provider.issuer_url || "Not set"}</span>
+                          <span>Discovery: {provider.discovery_url || "Not set"}</span>
+                        </div>
+                      {/if}
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <Button variant="outline" size="sm" onclick={() => openProviderDialog(provider)}>
+                        <Link2 class="mr-2 size-4" />
+                        Configure
+                      </Button>
+                      <Button variant="outline" size="sm" onclick={() => startLinkFlow(provider.provider)}>
+                        Link account
+                      </Button>
+                    </div>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+          </Card.Content>
+        </Card.Root>
+
+        <Card.Root>
+          <Card.Header>
+            <Card.Title>Linked Accounts</Card.Title>
             <Card.Description>
-              Use these codes if you lose access to your authenticator app. Each code can only be used once.
+              External identities currently linked to your user account.
             </Card.Description>
           </Card.Header>
           <Card.Content>
-            <div class="grid grid-cols-2 gap-2 rounded-lg bg-muted p-4 font-mono text-sm">
-              {#each backupCodes as code}
-                <span>{code}</span>
-              {/each}
+            {#if loadingLinkedAccounts}
+              <div class="text-sm text-muted-foreground">Loading linked accounts...</div>
+            {:else if linkedAccounts.length === 0}
+              <div class="rounded-lg border bg-muted/20 p-4 text-sm text-muted-foreground">
+                No linked OAuth accounts yet.
+              </div>
+            {:else}
+              <div class="flex flex-col gap-4">
+                {#each linkedAccounts as account, index}
+                  {#if index > 0}
+                    <Separator />
+                  {/if}
+                  <div class="flex items-center justify-between gap-4">
+                    <div class="flex flex-col gap-1">
+                      <div class="flex items-center gap-2">
+                        <p class="font-medium">{account.label}</p>
+                        <Badge variant="secondary">{account.provider}</Badge>
+                      </div>
+                      <p class="text-sm text-muted-foreground">{account.email || "No email returned"}</p>
+                      <p class="text-xs text-muted-foreground">
+                        Linked {formatTimestamp(account.created_at)}
+                      </p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={unlinkingProvider === account.provider}
+                      onclick={() => unlinkAccount(account.provider)}
+                    >
+                      {#if unlinkingProvider === account.provider}
+                        <Loader2 class="mr-2 size-4 animate-spin" />
+                      {/if}
+                      Unlink
+                    </Button>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+          </Card.Content>
+        </Card.Root>
+      </div>
+    </Tabs.Content>
+
+    <Tabs.Content value="2fa" class="pt-4">
+      <div class="flex flex-col gap-4">
+        <Card.Root>
+          <Card.Header>
+            <div class="flex items-start justify-between gap-4">
+              <div class="flex flex-col gap-2">
+                <div class="flex items-center gap-2">
+                  <Card.Title>Two-Factor Authentication</Card.Title>
+                  <Badge variant={mfaStatus.enabled ? "default" : "secondary"}>
+                    {mfaStatus.enabled ? "Enabled" : "Disabled"}
+                  </Badge>
+                </div>
+                <Card.Description>
+                  TOTP-based MFA is now backed by encrypted secrets, hashed backup
+                  codes, and a real login challenge flow.
+                </Card.Description>
+              </div>
+              <div class="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={loadingMFAStatus}
+                  onclick={() => loadMFAStatus(true)}
+                >
+                  {#if loadingMFAStatus}
+                    <Loader2 class="mr-2 size-4 animate-spin" />
+                  {:else}
+                    <RefreshCw class="mr-2 size-4" />
+                  {/if}
+                  Refresh
+                </Button>
+                {#if mfaStatus.enabled}
+                  <Button variant="outline" size="sm" onclick={() => (disableDialogOpen = true)}>
+                    Disable MFA
+                  </Button>
+                {:else}
+                  <Button size="sm" disabled={loadingSetup} onclick={openSetupDialog}>
+                    {#if loadingSetup}
+                      <Loader2 class="mr-2 size-4 animate-spin" />
+                    {:else}
+                      <KeyRound class="mr-2 size-4" />
+                    {/if}
+                    Set up MFA
+                  </Button>
+                {/if}
+              </div>
             </div>
-            <div class="mt-3 flex gap-2">
-              <Button variant="outline" size="sm" onclick={() => {
-                navigator.clipboard.writeText(backupCodes.join("\n"));
-                toast.success("Backup codes copied");
-              }}>
-                <Copy class="mr-2 size-3" />
-                Copy codes
-              </Button>
-              <Button variant="outline" size="sm" onclick={() => toast.info("Regenerate not yet available")}>
-                <RefreshCw class="mr-2 size-3" />
-                Regenerate codes
-              </Button>
+          </Card.Header>
+          <Card.Content>
+            <div class="grid gap-4 md:grid-cols-3">
+              <Card.Root>
+                <Card.Header>
+                  <Card.Description>Status</Card.Description>
+                  <Card.Title class="text-3xl">
+                    {mfaStatus.enabled ? "On" : "Off"}
+                  </Card.Title>
+                </Card.Header>
+                <Card.Content>
+                  <p class="text-sm text-muted-foreground">
+                    Password login will require an authenticator code or backup code when MFA is enabled.
+                  </p>
+                </Card.Content>
+              </Card.Root>
+
+              <Card.Root>
+                <Card.Header>
+                  <Card.Description>Backup codes remaining</Card.Description>
+                  <Card.Title class="text-3xl">{mfaStatus.backup_codes_remaining}</Card.Title>
+                </Card.Header>
+                <Card.Content>
+                  <p class="text-sm text-muted-foreground">
+                    Backup codes are single-use recovery credentials stored only as hashes.
+                  </p>
+                </Card.Content>
+              </Card.Root>
+
+              <Card.Root>
+                <Card.Header>
+                  <Card.Description>Login challenge</Card.Description>
+                  <Card.Title class="text-base">Live</Card.Title>
+                </Card.Header>
+                <Card.Content>
+                  <p class="text-sm text-muted-foreground">
+                    MFA-enabled accounts now receive a real second-step verification challenge after password login.
+                  </p>
+                </Card.Content>
+              </Card.Root>
             </div>
           </Card.Content>
         </Card.Root>
-      {/if}
+      </div>
     </Tabs.Content>
 
-    <!-- Active Sessions -->
-    <Tabs.Content value="sessions" class="space-y-4 pt-4">
-      <div class="flex items-center justify-between">
-        <div>
-          <h3 class="text-base font-semibold">Active Sessions</h3>
-          <p class="text-sm text-muted-foreground">
-            Devices where you're currently logged in
-          </p>
-        </div>
-        {#if sessions.length > 1}
-          <Button variant="outline" size="sm" onclick={revokeAllOtherSessions}>
-            <LogOut class="mr-2 size-4" />
-            Sign out all others
-          </Button>
-        {/if}
-      </div>
-
-      <div class="space-y-3">
-        {#each sessions as session}
-          {@const DeviceIcon = deviceIcon(session.device)}
-          <Card.Root class={session.current ? "border-primary/30" : ""}>
-            <Card.Content class="flex items-center justify-between py-4">
-              <div class="flex items-center gap-4">
-                <div class="flex size-10 items-center justify-center rounded-lg bg-muted">
-                  <DeviceIcon class="size-5 text-muted-foreground" />
-                </div>
-                <div>
-                  <div class="flex items-center gap-2">
-                    <p class="font-medium">{session.device}</p>
-                    <span class="text-sm text-muted-foreground">&middot;</span>
-                    <p class="text-sm text-muted-foreground">{session.browser}</p>
-                    {#if session.current}
-                      <Badge variant="default" class="text-[10px]">Current</Badge>
-                    {/if}
-                  </div>
-                  <div class="mt-0.5 flex items-center gap-3 text-xs text-muted-foreground">
-                    <span class="flex items-center gap-1">
-                      <MapPin class="size-3" />
-                      {session.location}
-                    </span>
-                    <span class="flex items-center gap-1">
-                      <Globe class="size-3" />
-                      {session.ip}
-                    </span>
-                    <span class="flex items-center gap-1">
-                      <Clock class="size-3" />
-                      {session.current ? "Now" : formatDate(session.lastUsed)}
-                    </span>
-                  </div>
-                </div>
+    <Tabs.Content value="policies" class="pt-4">
+      <div class="flex flex-col gap-4">
+        <Card.Root>
+          <Card.Header>
+            <div class="flex items-start justify-between gap-4">
+              <div class="flex flex-col gap-2">
+                <Card.Title>Security Policies</Card.Title>
+                <Card.Description>
+                  Password requirements and session lifetime are now persisted and enforced by the backend.
+                </Card.Description>
               </div>
-              {#if !session.current}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={revokingSession === session.id}
-                  onclick={() => revokeSession(session.id)}
-                >
-                  {#if revokingSession === session.id}
-                    <Loader2 class="size-4 animate-spin" />
-                  {:else}
-                    <XCircle class="size-4 text-destructive" />
-                  {/if}
-                </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={loadingPolicy}
+                onclick={loadPolicy}
+              >
+                {#if loadingPolicy}
+                  <Loader2 class="mr-2 size-4 animate-spin" />
+                {:else}
+                  <RefreshCw class="mr-2 size-4" />
+                {/if}
+                Refresh
+              </Button>
+            </div>
+          </Card.Header>
+          <Card.Content>
+            <div class="grid gap-4 md:grid-cols-2">
+              <div class="flex flex-col gap-2">
+                <label for="policy-session-ttl" class="text-sm font-medium">
+                  Session TTL in hours
+                </label>
+                <Input
+                  id="policy-session-ttl"
+                  type="number"
+                  min="1"
+                  bind:value={policySessionTTLHours}
+                />
+              </div>
+              <div class="flex flex-col gap-2">
+                <label for="policy-password-length" class="text-sm font-medium">
+                  Minimum password length
+                </label>
+                <Input
+                  id="policy-password-length"
+                  type="number"
+                  min="8"
+                  bind:value={policyPasswordMinLength}
+                />
+              </div>
+            </div>
+
+            <div class="mt-4 grid gap-4 md:grid-cols-3">
+              <Button
+                variant={policyRequireUppercase ? "default" : "outline"}
+                onclick={() => (policyRequireUppercase = !policyRequireUppercase)}
+              >
+                Uppercase
+              </Button>
+              <Button
+                variant={policyRequireNumbers ? "default" : "outline"}
+                onclick={() => (policyRequireNumbers = !policyRequireNumbers)}
+              >
+                Numbers
+              </Button>
+              <Button
+                variant={policyRequireSpecial ? "default" : "outline"}
+                onclick={() => (policyRequireSpecial = !policyRequireSpecial)}
+              >
+                Special chars
+              </Button>
+            </div>
+
+            {#if policy}
+              <p class="mt-4 text-xs text-muted-foreground">
+                Last updated {formatTimestamp(policy.updated_at)}
+              </p>
+            {/if}
+          </Card.Content>
+          <Card.Footer class="justify-end">
+            <Button disabled={savingPolicy} onclick={savePolicy}>
+              {#if savingPolicy}
+                <Loader2 class="mr-2 size-4 animate-spin" />
               {/if}
-            </Card.Content>
-          </Card.Root>
-        {/each}
-      </div>
-    </Tabs.Content>
-
-    <!-- Security Policies -->
-    <Tabs.Content value="policies" class="space-y-4 pt-4">
-      <p class="text-sm text-muted-foreground">
-        Set security requirements for all users in this space.
-      </p>
-
-      <Card.Root>
-        <Card.Header>
-          <Card.Title class="text-sm">Enforce Two-Factor Authentication</Card.Title>
-          <Card.Description>
-            Require 2FA for specific roles. Users without 2FA will be prompted to set it up on next login.
-          </Card.Description>
-        </Card.Header>
-        <Card.Content class="space-y-4">
-          <div class="flex items-center justify-between">
-            <label for="enforce-2fa" class="text-sm font-medium">
-              Enforce 2FA
-            </label>
-            <Switch.Root id="enforce-2fa" bind:checked={enforce2FA} />
-          </div>
-          {#if enforce2FA}
-            <div class="space-y-2">
-              <span class="text-sm font-medium">Enforce for roles</span>
-              <div class="flex flex-wrap gap-2">
-                {#each ["owner", "admin", "editor", "author", "viewer"] as role}
-                  <button
-                    type="button"
-                    class="rounded-full border px-3 py-1 text-xs transition-colors {enforce2FARoles.includes(role) ? 'border-primary bg-primary/10 text-primary' : 'border-muted text-muted-foreground hover:bg-muted'}"
-                    onclick={() => {
-                      if (enforce2FARoles.includes(role)) {
-                        enforce2FARoles = enforce2FARoles.filter(r => r !== role);
-                      } else {
-                        enforce2FARoles = [...enforce2FARoles, role];
-                      }
-                    }}
-                  >
-                    {role}
-                  </button>
-                {/each}
-              </div>
-            </div>
-          {/if}
-        </Card.Content>
-      </Card.Root>
-
-      <Card.Root>
-        <Card.Header>
-          <Card.Title class="text-sm">Password Policy</Card.Title>
-          <Card.Description>
-            Set minimum requirements for user passwords.
-          </Card.Description>
-        </Card.Header>
-        <Card.Content class="space-y-4">
-          <div class="grid gap-4 sm:grid-cols-2">
-            <div class="space-y-2">
-              <label for="min-pw-length" class="text-sm font-medium">Minimum length</label>
-              <Input
-                id="min-pw-length"
-                type="number"
-                min="6"
-                max="128"
-                bind:value={minPasswordLength}
-              />
-            </div>
-            <div class="space-y-2">
-              <label for="max-attempts" class="text-sm font-medium">Max login attempts</label>
-              <Input
-                id="max-attempts"
-                type="number"
-                min="3"
-                max="20"
-                bind:value={maxLoginAttempts}
-              />
-              <p class="text-xs text-muted-foreground">Before temporary lockout</p>
-            </div>
-          </div>
-
-          <Separator />
-
-          <div class="space-y-3">
-            <div class="flex items-center justify-between">
-              <label for="req-upper" class="text-sm">Require uppercase letters</label>
-              <Switch.Root id="req-upper" bind:checked={requireUppercase} />
-            </div>
-            <div class="flex items-center justify-between">
-              <label for="req-numbers" class="text-sm">Require numbers</label>
-              <Switch.Root id="req-numbers" bind:checked={requireNumbers} />
-            </div>
-            <div class="flex items-center justify-between">
-              <label for="req-special" class="text-sm">Require special characters</label>
-              <Switch.Root id="req-special" bind:checked={requireSpecialChars} />
-            </div>
-          </div>
-        </Card.Content>
-      </Card.Root>
-
-      <Card.Root>
-        <Card.Header>
-          <Card.Title class="text-sm">Session Settings</Card.Title>
-          <Card.Description>
-            Configure session timeout and expiration.
-          </Card.Description>
-        </Card.Header>
-        <Card.Content>
-          <div class="space-y-2">
-            <label for="session-timeout" class="text-sm font-medium">
-              Session timeout (days)
-            </label>
-            <Input
-              id="session-timeout"
-              type="number"
-              min="1"
-              max="365"
-              bind:value={sessionTimeout}
-            />
-            <p class="text-xs text-muted-foreground">
-              Users will be required to sign in again after this period of inactivity.
-            </p>
-          </div>
-        </Card.Content>
-      </Card.Root>
-
-      <div class="flex justify-end">
-        <Button onclick={savePolicies} disabled={savingPolicies}>
-          {#if savingPolicies}
-            <Loader2 class="mr-2 size-4 animate-spin" />
-          {/if}
-          Save policies
-        </Button>
+              Save policy
+            </Button>
+          </Card.Footer>
+        </Card.Root>
       </div>
     </Tabs.Content>
   </Tabs.Root>
 </div>
 
-<!-- OAuth Provider Config Dialog -->
-<Dialog.Root bind:open={showProviderDialog} onOpenChange={(open) => { if (!open) editingProvider = null; }}>
-  <Dialog.Content class="sm:max-w-lg">
-    {#if editingProvider}
-      <Dialog.Header>
-        <Dialog.Title>Configure {editingProvider.name}</Dialog.Title>
-        <Dialog.Description>
-          Enter your OAuth application credentials. You'll need to create an app in the {editingProvider.name} developer console.
-        </Dialog.Description>
-      </Dialog.Header>
-      <form
-        onsubmit={(e) => {
-          e.preventDefault();
-          saveProvider();
-        }}
-        class="space-y-4"
-      >
-        <div class="flex items-center justify-between">
-          <label for="provider-enabled" class="text-sm font-medium">Enable provider</label>
-          <Switch.Root id="provider-enabled" bind:checked={editingProvider.enabled} />
-        </div>
-
-        <div class="space-y-2">
-          <label for="client-id" class="text-sm font-medium">Client ID</label>
-          <Input
-            id="client-id"
-            placeholder="Enter client ID"
-            bind:value={editingProvider.clientId}
-          />
-        </div>
-
-        <div class="space-y-2">
-          <label for="client-secret" class="text-sm font-medium">Client Secret</label>
-          <div class="relative">
-            <Input
-              id="client-secret"
-              type={showSecret[editingProvider.id] ? "text" : "password"}
-              placeholder="Enter client secret"
-              bind:value={editingProvider.clientSecret}
-            />
-            <button
-              type="button"
-              class="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-              onclick={() => showSecret[editingProvider!.id] = !showSecret[editingProvider!.id]}
-            >
-              {#if showSecret[editingProvider.id]}
-                <EyeOff class="size-4" />
-              {:else}
-                <Eye class="size-4" />
-              {/if}
-            </button>
-          </div>
-        </div>
-
-        {#if editingProvider.id === "oidc"}
-          <div class="space-y-2">
-            <label for="oidc-issuer" class="text-sm font-medium">Issuer URL</label>
-            <Input
-              id="oidc-issuer"
-              placeholder="https://accounts.example.com"
-              bind:value={oidcIssuerUrl}
-            />
-          </div>
-          <div class="space-y-2">
-            <label for="oidc-discovery" class="text-sm font-medium">Discovery URL (optional)</label>
-            <Input
-              id="oidc-discovery"
-              placeholder="https://accounts.example.com/.well-known/openid-configuration"
-              bind:value={oidcDiscoveryUrl}
-            />
-          </div>
-        {/if}
-
-        <div class="space-y-2">
-          <span class="text-sm font-medium">Callback URL</span>
-          <div class="flex items-center gap-2">
-            <Input
-              value={editingProvider.callbackUrl}
-              disabled
-              class="font-mono text-xs"
-            />
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onclick={() => {
-                navigator.clipboard.writeText(editingProvider!.callbackUrl);
-                toast.success("Copied");
-              }}
-            >
-              <Copy class="size-4" />
-            </Button>
-          </div>
-          <p class="text-xs text-muted-foreground">
-            Add this URL to your {editingProvider.name} OAuth app settings.
-          </p>
-        </div>
-
-        <Dialog.Footer>
-          <Button variant="outline" type="button" onclick={() => (showProviderDialog = false)}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={savingProvider}>
-            {#if savingProvider}
-              <Loader2 class="mr-2 size-4 animate-spin" />
-            {/if}
-            Save
-          </Button>
-        </Dialog.Footer>
-      </form>
-    {/if}
-  </Dialog.Content>
-</Dialog.Root>
-
-<!-- 2FA Setup Dialog -->
-<Dialog.Root bind:open={showSetup2FA}>
-  <Dialog.Content class="sm:max-w-md">
+<Dialog.Root bind:open={setupDialogOpen}>
+  <Dialog.Content class="sm:max-w-2xl">
     <Dialog.Header>
-      <Dialog.Title>Set Up Two-Factor Authentication</Dialog.Title>
+      <Dialog.Title>Set up two-factor authentication</Dialog.Title>
       <Dialog.Description>
-        {#if setup2FAStep === "qr"}
-          Scan this QR code with your authenticator app (Google Authenticator, Authy, etc.)
-        {:else if setup2FAStep === "verify"}
-          Enter the 6-digit code from your authenticator app
-        {:else}
-          Save these backup codes in a secure location
-        {/if}
+        Scan the secret in your authenticator app, then verify with a current code
+        to enable MFA on this account.
       </Dialog.Description>
     </Dialog.Header>
 
-    {#if setup2FAStep === "qr"}
-      <div class="flex flex-col items-center gap-4 py-4">
-        <div class="rounded-lg border bg-white p-4">
-          <img src={qrDataUrl} alt="2FA QR Code" class="size-48" />
-        </div>
-        <div class="text-center">
-          <p class="text-xs text-muted-foreground">Can't scan? Enter this key manually:</p>
-          <div class="mt-1 flex items-center justify-center gap-2">
-            <code class="rounded bg-muted px-2 py-1 font-mono text-sm tracking-wider">
-              {totpSecret}
+    {#if setup}
+      <div class="flex flex-col gap-4 py-2">
+        <div class="rounded-lg border bg-muted/20 p-4">
+          <p class="text-sm font-medium">Manual entry key</p>
+          <div class="mt-2 flex items-center gap-2">
+            <code class="flex-1 rounded bg-background px-3 py-2 font-mono text-sm">
+              {setup.secret_display}
             </code>
             <Button
-              variant="ghost"
+              variant="outline"
               size="sm"
-              onclick={() => {
-                navigator.clipboard.writeText(totpSecret.replace(/\s/g, ""));
-                toast.success("Secret copied");
-              }}
+              onclick={() => copyText(setup!.secret, "Authenticator secret copied")}
             >
-              <Copy class="size-3" />
+              <Copy class="mr-2 size-4" />
+              Copy
             </Button>
           </div>
         </div>
-      </div>
-      <Dialog.Footer>
-        <Button variant="outline" onclick={() => (showSetup2FA = false)}>Cancel</Button>
-        <Button onclick={() => (setup2FAStep = "verify")}>
-          Next
-        </Button>
-      </Dialog.Footer>
 
-    {:else if setup2FAStep === "verify"}
-      <form
-        onsubmit={(e) => {
-          e.preventDefault();
-          verify2FA();
-        }}
-        class="space-y-4 py-4"
-      >
-        <div class="flex justify-center">
+        <div class="rounded-lg border bg-muted/20 p-4">
+          <p class="text-sm font-medium">OTPAuth URI</p>
+          <div class="mt-2 flex items-center gap-2">
+            <code class="flex-1 truncate rounded bg-background px-3 py-2 font-mono text-xs">
+              {setup.otpauth_url}
+            </code>
+            <Button
+              variant="outline"
+              size="sm"
+              onclick={() => copyText(setup!.otpauth_url, "OTPAuth URI copied")}
+            >
+              <Copy class="mr-2 size-4" />
+              Copy
+            </Button>
+          </div>
+        </div>
+
+        <div class="rounded-lg border bg-muted/20 p-4">
+          <p class="text-sm font-medium">Backup codes</p>
+          <p class="mt-1 text-sm text-muted-foreground">
+            Save these now. They will not be shown again after setup finishes.
+          </p>
+          <div class="mt-3 grid gap-2 font-mono text-sm sm:grid-cols-2">
+            {#each setup.backup_codes as code}
+              <div class="rounded bg-background px-3 py-2">{code}</div>
+            {/each}
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-2">
+          <label for="setup-verification-code" class="text-sm font-medium">
+            Verification code
+          </label>
           <Input
-            type="text"
-            placeholder="000000"
-            maxlength={6}
-            bind:value={totpCode}
-            class="max-w-[160px] text-center font-mono text-2xl tracking-[0.5em]"
-            autofocus
+            id="setup-verification-code"
+            placeholder="123456"
+            bind:value={setupVerificationCode}
           />
         </div>
-        <p class="text-center text-xs text-muted-foreground">
-          Enter the 6-digit code displayed in your authenticator app
-        </p>
-        <Dialog.Footer>
-          <Button variant="outline" type="button" onclick={() => (setup2FAStep = "qr")}>Back</Button>
-          <Button type="submit" disabled={totpCode.length !== 6 || verifying2FA}>
-            {#if verifying2FA}
-              <Loader2 class="mr-2 size-4 animate-spin" />
-            {/if}
-            Verify
-          </Button>
-        </Dialog.Footer>
-      </form>
-
-    {:else}
-      <div class="space-y-4 py-4">
-        <div class="rounded-lg border bg-amber-50 p-3 dark:bg-amber-950/20">
-          <p class="flex items-center gap-2 text-sm font-medium text-amber-700 dark:text-amber-400">
-            <AlertTriangle class="size-4" />
-            Save these codes now
-          </p>
-          <p class="mt-1 text-xs text-amber-600 dark:text-amber-500">
-            You won't be able to see them again. If you lose your authenticator, use a backup code to sign in.
-          </p>
-        </div>
-        <div class="grid grid-cols-2 gap-2 rounded-lg bg-muted p-4 font-mono text-sm">
-          {#each backupCodes as code}
-            <span>{code}</span>
-          {/each}
-        </div>
-        <div class="flex justify-center">
-          <Button
-            variant="outline"
-            size="sm"
-            onclick={() => {
-              navigator.clipboard.writeText(backupCodes.join("\n"));
-              toast.success("Backup codes copied");
-            }}
-          >
-            <Copy class="mr-2 size-3" />
-            Copy all codes
-          </Button>
-        </div>
       </div>
-      <Dialog.Footer>
-        <Button onclick={complete2FASetup}>
-          <CheckCircle class="mr-2 size-4" />
-          I've saved my codes
-        </Button>
-      </Dialog.Footer>
     {/if}
+
+    <Dialog.Footer>
+      <Button variant="outline" onclick={() => (setupDialogOpen = false)}>
+        Cancel
+      </Button>
+      <Button
+        disabled={!setup || enablingMFA || setupVerificationCode.trim().length === 0}
+        onclick={enableMFA}
+      >
+        {#if enablingMFA}
+          <Loader2 class="mr-2 size-4 animate-spin" />
+        {:else}
+          <KeyRound class="mr-2 size-4" />
+        {/if}
+        Enable MFA
+      </Button>
+    </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
 
-<!-- Unlink account confirmation -->
-<AlertDialog.Root bind:open={showUnlinkDialog}>
-  <AlertDialog.Content>
-    <AlertDialog.Header>
-      <AlertDialog.Title>Unlink {unlinkTarget?.providerLabel} account</AlertDialog.Title>
-      <AlertDialog.Description>
-        This will disconnect your {unlinkTarget?.providerLabel} account ({unlinkTarget?.email}).
-        You won't be able to sign in using this provider until you link it again.
-      </AlertDialog.Description>
-    </AlertDialog.Header>
-    <AlertDialog.Footer>
-      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action onclick={unlinkAccount}>Unlink</AlertDialog.Action>
-    </AlertDialog.Footer>
-  </AlertDialog.Content>
-</AlertDialog.Root>
+<Dialog.Root bind:open={disableDialogOpen}>
+  <Dialog.Content class="sm:max-w-lg">
+    <Dialog.Header>
+      <Dialog.Title>Disable two-factor authentication</Dialog.Title>
+      <Dialog.Description>
+        Confirm with your password and a current authenticator or backup code to
+        remove MFA from this account.
+      </Dialog.Description>
+    </Dialog.Header>
+
+    <div class="flex flex-col gap-4 py-2">
+      <div class="flex flex-col gap-2">
+        <label for="disable-password" class="text-sm font-medium">Current password</label>
+        <Input
+          id="disable-password"
+          type="password"
+          bind:value={disablePassword}
+        />
+      </div>
+      <div class="flex flex-col gap-2">
+        <label for="disable-code" class="text-sm font-medium">
+          Authenticator or backup code
+        </label>
+        <Input
+          id="disable-code"
+          bind:value={disableCode}
+          placeholder="123456 or AAAA-BBBB-CCCC"
+        />
+      </div>
+    </div>
+
+    <Dialog.Footer>
+      <Button variant="outline" onclick={() => (disableDialogOpen = false)}>
+        Cancel
+      </Button>
+      <Button
+        variant="outline"
+        disabled={disablingMFA || disablePassword.trim().length === 0 || disableCode.trim().length === 0}
+        onclick={disableMFA}
+      >
+        {#if disablingMFA}
+          <Loader2 class="mr-2 size-4 animate-spin" />
+        {/if}
+        Disable MFA
+      </Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root bind:open={providerDialogOpen}>
+  <Dialog.Content class="sm:max-w-2xl">
+    <Dialog.Header>
+      <Dialog.Title>
+        Configure {editingProvider?.label ?? "provider"}
+      </Dialog.Title>
+      <Dialog.Description>
+        Persist provider credentials now, then wire the external callback and sign-in
+        exchange next. Secrets are encrypted before storage.
+      </Dialog.Description>
+    </Dialog.Header>
+
+    {#if editingProvider}
+      <div class="flex flex-col gap-4 py-2">
+        <div class="flex items-center justify-between rounded-lg border bg-muted/20 p-4">
+          <div class="flex flex-col gap-1">
+            <p class="font-medium">Enable provider</p>
+            <p class="text-sm text-muted-foreground">
+              Only enable this after the provider credentials are complete.
+            </p>
+          </div>
+          <Button
+            variant={providerEnabled ? "default" : "outline"}
+            size="sm"
+            onclick={() => (providerEnabled = !providerEnabled)}
+          >
+            {providerEnabled ? "Enabled" : "Disabled"}
+          </Button>
+        </div>
+
+        <div class="flex flex-col gap-2">
+          <label for="provider-client-id" class="text-sm font-medium">Client ID</label>
+          <Input id="provider-client-id" bind:value={providerClientID} />
+        </div>
+
+        <div class="flex flex-col gap-2">
+          <label for="provider-client-secret" class="text-sm font-medium">
+            Client secret
+          </label>
+          <Input
+            id="provider-client-secret"
+            type="password"
+            bind:value={providerClientSecret}
+            placeholder={editingProvider.client_secret_set ? "Leave blank to keep existing secret" : ""}
+          />
+        </div>
+
+        {#if editingProvider.supports_oidc}
+          <div class="flex flex-col gap-2">
+            <label for="provider-issuer-url" class="text-sm font-medium">Issuer URL</label>
+            <Input id="provider-issuer-url" bind:value={providerIssuerURL} />
+          </div>
+
+          <div class="flex flex-col gap-2">
+            <label for="provider-discovery-url" class="text-sm font-medium">
+              Discovery URL
+            </label>
+            <Input id="provider-discovery-url" bind:value={providerDiscoveryURL} />
+          </div>
+        {/if}
+
+        <div class="rounded-lg border bg-muted/20 p-4 text-sm text-muted-foreground">
+          Callback URL: <code>{editingProvider.callback_url}</code>
+        </div>
+      </div>
+    {/if}
+
+    <Dialog.Footer>
+      <Button variant="outline" onclick={() => (providerDialogOpen = false)}>
+        Cancel
+      </Button>
+      <Button disabled={savingProvider} onclick={saveProvider}>
+        {#if savingProvider}
+          <Loader2 class="mr-2 size-4 animate-spin" />
+        {:else}
+          <Link2 class="mr-2 size-4" />
+        {/if}
+        Save provider
+      </Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
