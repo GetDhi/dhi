@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { canAccessPath, canAccessCollectionPath } from "$lib/access";
   import { app } from "$lib/stores/app.svelte";
   import { navigate } from "$lib/router";
   import { Input } from "$lib/components/ui/input";
@@ -35,12 +36,14 @@
 
   let query = $state("");
   let selectedIndex = $state(0);
+  let capabilities = $derived(app.currentSpace?.capabilities);
 
   interface CommandItem {
     id: string;
     label: string;
     description?: string;
     icon: typeof LayoutDashboard;
+    path: string;
     action: () => void;
     category: string;
   }
@@ -51,6 +54,7 @@
       label: "Dashboard",
       description: "Space overview",
       icon: LayoutDashboard,
+      path: "/",
       action: () => go("/"),
       category: "Navigation",
     },
@@ -59,6 +63,7 @@
       label: "Media Library",
       description: "Manage files and images",
       icon: Image,
+      path: "/media",
       action: () => go("/media"),
       category: "Navigation",
     },
@@ -67,6 +72,7 @@
       label: "Members",
       description: "Manage team members",
       icon: Users,
+      path: "/members",
       action: () => go("/members"),
       category: "Navigation",
     },
@@ -75,6 +81,7 @@
       label: "Roles",
       description: "Manage roles and permissions",
       icon: Shield,
+      path: "/members/roles",
       action: () => go("/members/roles"),
       category: "Navigation",
     },
@@ -83,6 +90,7 @@
       label: "API Keys",
       description: "Manage API access tokens",
       icon: Key,
+      path: "/members/api-keys",
       action: () => go("/members/api-keys"),
       category: "Navigation",
     },
@@ -91,6 +99,7 @@
       label: "Comments",
       description: "Moderate comments",
       icon: MessageSquare,
+      path: "/comments",
       action: () => go("/comments"),
       category: "Navigation",
     },
@@ -99,6 +108,7 @@
       label: "Subscribers",
       description: "Manage subscribers",
       icon: Mail,
+      path: "/subscribers",
       action: () => go("/subscribers"),
       category: "Navigation",
     },
@@ -107,6 +117,7 @@
       label: "Newsletter",
       description: "Compose and send newsletters",
       icon: Newspaper,
+      path: "/newsletter",
       action: () => go("/newsletter"),
       category: "Navigation",
     },
@@ -115,6 +126,7 @@
       label: "Automation",
       description: "Webhooks, flows, and audit logs",
       icon: Zap,
+      path: "/automation",
       action: () => go("/automation"),
       category: "Navigation",
     },
@@ -123,6 +135,7 @@
       label: "Settings",
       description: "Space configuration",
       icon: Settings,
+      path: "/settings",
       action: () => go("/settings"),
       category: "Navigation",
     },
@@ -131,6 +144,7 @@
       label: "Languages",
       description: "Localization settings",
       icon: Globe,
+      path: "/settings/localization",
       action: () => go("/settings/localization"),
       category: "Navigation",
     },
@@ -139,6 +153,7 @@
       label: "Security",
       description: "OAuth, 2FA, sessions, policies",
       icon: Shield,
+      path: "/settings/security",
       action: () => go("/settings/security"),
       category: "Navigation",
     },
@@ -147,6 +162,7 @@
       label: "Analytics",
       description: "Content performance metrics",
       icon: BarChart3,
+      path: "/analytics",
       action: () => go("/analytics"),
       category: "Navigation",
     },
@@ -155,6 +171,7 @@
       label: "Forms",
       description: "Public submissions and form endpoints",
       icon: Inbox,
+      path: "/forms",
       action: () => go("/forms"),
       category: "Navigation",
     },
@@ -163,6 +180,7 @@
       label: "Collaboration",
       description: "Real-time presence and activity",
       icon: UsersRound,
+      path: "/collaboration",
       action: () => go("/collaboration"),
       category: "Navigation",
     },
@@ -171,6 +189,7 @@
       label: "Extensions",
       description: "Browse and manage extensions",
       icon: Puzzle,
+      path: "/extensions",
       action: () => go("/extensions"),
       category: "Navigation",
     },
@@ -179,6 +198,7 @@
       label: "Developer Tools",
       description: "API explorer, GraphQL, debug",
       icon: Code,
+      path: "/dev-tools",
       action: () => go("/dev-tools"),
       category: "Navigation",
     },
@@ -187,6 +207,7 @@
       label: "Static Export",
       description: "Generate and deploy static sites",
       icon: Download,
+      path: "/export",
       action: () => go("/export"),
       category: "Navigation",
     },
@@ -195,6 +216,7 @@
       label: "Search Content",
       description: "Search across all collections",
       icon: Search,
+      path: "/search",
       action: () => go("/search"),
       category: "Navigation",
     },
@@ -203,6 +225,7 @@
       label: "Create New Space",
       description: "Start a new project",
       icon: Plus,
+      path: "/spaces/new",
       action: () => go("/spaces/new"),
       category: "Actions",
     },
@@ -211,31 +234,42 @@
       label: "Create New Collection",
       description: "Define a new content type",
       icon: Plus,
+      path: "/settings/collections",
       action: () => go("/settings/collections"),
       category: "Actions",
     },
-  ]);
+  ].filter((command) => canAccessPath(capabilities, command.path)));
 
   let collectionCommands = $derived<CommandItem[]>(
-    app.collections.map((col) => ({
+    app.collections
+      .filter((col) =>
+        canAccessCollectionPath(capabilities, app.collections, col.name, false),
+      )
+      .map((col) => ({
       id: `col-${col.name}`,
       label: col.label || col.name,
       description: `View ${col.label || col.name} entries`,
       icon: FileText,
+      path: `/content/${col.name}`,
       action: () => go(`/content/${col.name}`),
       category: "Collections",
-    })),
+      })),
   );
 
   let newEntryCommands = $derived<CommandItem[]>(
-    app.collections.map((col) => ({
+    app.collections
+      .filter((col) =>
+        canAccessCollectionPath(capabilities, app.collections, col.name, true),
+      )
+      .map((col) => ({
       id: `new-${col.name}`,
       label: `New ${col.label || col.name} entry`,
       description: `Create entry in ${col.label || col.name}`,
       icon: Plus,
+      path: `/content/${col.name}/new`,
       action: () => go(`/content/${col.name}/new`),
       category: "Create Entry",
-    })),
+      })),
   );
 
   let allCommands = $derived([

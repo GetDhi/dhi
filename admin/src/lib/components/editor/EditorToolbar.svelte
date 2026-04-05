@@ -20,12 +20,21 @@
     Minus,
     ImagePlus,
     Table,
+    Columns2,
     Undo2,
     Redo2,
     Unlink,
   } from "@lucide/svelte";
 
-  let { editor }: { editor: Editor } = $props();
+  let {
+    editor,
+    oninsertimage,
+    oninsertgrid,
+  }: {
+    editor: Editor;
+    oninsertimage?: () => void;
+    oninsertgrid?: () => void;
+  } = $props();
 
   // Force re-render on editor state changes
   let version = $state(0);
@@ -51,6 +60,10 @@
   }
 
   function insertImage() {
+    if (oninsertimage) {
+      oninsertimage();
+      return;
+    }
     const url = prompt("Image URL:");
     if (url) {
       editor.chain().focus().setImage({ src: url }).run();
@@ -63,6 +76,10 @@
       .focus()
       .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
       .run();
+  }
+
+  function insertGrid() {
+    oninsertgrid?.();
   }
 
   // Ensure version is accessed so toolbar reactively updates
@@ -288,5 +305,14 @@
     aria-label="Insert table"
   >
     <Table class="size-4" />
+  </Button>
+  <Button
+    variant="ghost"
+    size="sm"
+    class="size-8 p-0"
+    onclick={insertGrid}
+    aria-label="Insert grid"
+  >
+    <Columns2 class="size-4" />
   </Button>
 </div>

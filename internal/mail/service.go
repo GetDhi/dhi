@@ -14,11 +14,14 @@ import (
 )
 
 type Message struct {
-	ToEmail  string
-	ToName   string
-	Subject  string
-	HTMLBody string
-	TextBody string
+	ToEmail   string
+	ToName    string
+	Subject   string
+	HTMLBody  string
+	TextBody  string
+	FromName  string
+	FromEmail string
+	ReplyTo   string
 }
 
 type Service struct {
@@ -47,9 +50,17 @@ func (s *Service) Send(ctx context.Context, message Message) error {
 		return nil
 	}
 
-	fromHeader := s.cfg.FromEmail
-	if strings.TrimSpace(s.cfg.FromName) != "" {
-		fromHeader = fmt.Sprintf("%s <%s>", s.cfg.FromName, s.cfg.FromEmail)
+	fromEmail := strings.TrimSpace(s.cfg.FromEmail)
+	if strings.TrimSpace(message.FromEmail) != "" {
+		fromEmail = strings.TrimSpace(message.FromEmail)
+	}
+	fromName := strings.TrimSpace(s.cfg.FromName)
+	if strings.TrimSpace(message.FromName) != "" {
+		fromName = strings.TrimSpace(message.FromName)
+	}
+	fromHeader := fromEmail
+	if fromName != "" {
+		fromHeader = fmt.Sprintf("%s <%s>", fromName, fromEmail)
 	}
 
 	body := message.TextBody
@@ -59,22 +70,24 @@ func (s *Service) Send(ctx context.Context, message Message) error {
 		contentType = "text/html; charset=UTF-8"
 	}
 
-	payload := strings.Join([]string{
+	headers := []string{
 		"From: " + fromHeader,
 		"To: " + message.ToEmail,
 		"Subject: " + message.Subject,
 		"MIME-Version: 1.0",
 		"Content-Type: " + contentType,
-		"",
-		body,
-	}, "\r\n")
+	}
+	if strings.TrimSpace(message.ReplyTo) != "" {
+		headers = append(headers, "Reply-To: "+strings.TrimSpace(message.ReplyTo))
+	}
+	payload := strings.Join(append(headers, "", body), "\r\n")
 
 	addr := fmt.Sprintf("%s:%d", s.cfg.SMTPHost, s.cfg.SMTPPort)
 	var auth smtp.Auth
 	if strings.TrimSpace(s.cfg.SMTPUser) != "" {
 		auth = smtp.PlainAuth("", s.cfg.SMTPUser, s.cfg.SMTPPass, s.cfg.SMTPHost)
 	}
-	if err := smtp.SendMail(addr, auth, s.cfg.FromEmail, []string{message.ToEmail}, []byte(payload)); err != nil {
+	if err := smtp.SendMail(addr, auth, fromEmail, []string{message.ToEmail}, []byte(payload)); err != nil {
 		return fmt.Errorf("send mail: %w", err)
 	}
 	return nil

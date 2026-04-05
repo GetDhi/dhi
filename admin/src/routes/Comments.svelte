@@ -3,9 +3,8 @@
   import { toast } from "$lib/stores/toast.svelte";
   import {
     communicationsApi,
-    type Comment,
+    type ModerationComment,
   } from "$lib/api/communications";
-  import { contentApi, type Entry } from "$lib/api/content";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
@@ -28,17 +27,15 @@
 
   let activeTab = $state("pending");
   let loading = $state(true);
-  let allComments = $state<Comment[]>([]);
+  let allComments = $state<ModerationComment[]>([]);
   let search = $state("");
 
   // Delete / moderate
-  let moderateTarget = $state<Comment | null>(null);
+  let moderateTarget = $state<ModerationComment | null>(null);
   let moderateAction = $state<"approved" | "rejected">("approved");
   let showModerateDialog = $state(false);
   let moderating = $state(false);
 
-  // We need to load comments across all collections and entries
-  // The API is scoped per collection/entry, so we gather from all collections
   let loadError = $state(false);
 
   $effect(() => {
@@ -49,42 +46,13 @@
     loading = true;
     loadError = false;
     try {
-      const comments: Comment[] = [];
-      // Load comments from all collections — fetch entries per collection then comments per entry
-      for (const col of app.collections) {
-        try {
-          const entriesRes = await contentApi.list(
-            app.currentSpace!.slug,
-            col.name,
-            { limit: 100 },
-          );
-          for (const entry of entriesRes.entries ?? []) {
-            try {
-              const res = await communicationsApi.listComments(
-                app.currentSpace!.slug,
-                col.name,
-                entry.slug || entry.id,
-              );
-              const entryComments = (res.comments ?? []).map((c) => ({
-                ...c,
-                _collection: col.name,
-                _collectionLabel: col.label,
-                _entrySlug: entry.slug || entry.id,
-                _entryTitle:
-                  (entry.data?.title as string) ||
-                  (entry.data?.name as string) ||
-                  entry.slug,
-              }));
-              comments.push(...(entryComments as Comment[]));
-            } catch {
-              // Some entries might not have comments enabled
-            }
-          }
-        } catch {
-          // Collection might not have entries
-        }
-      }
-      allComments = comments;
+      const res = await communicationsApi.listModerationComments(
+        app.currentSpace!.slug,
+        {
+          search,
+        },
+      );
+      allComments = res.comments ?? [];
     } catch {
       loadError = true;
       toast.error("Failed to load comments");
@@ -93,43 +61,26 @@
     }
   }
 
-  let pendingComments = $derived(
-    allComments.filter((c) => c.status === "pending"),
-  );
-
-  let approvedComments = $derived(
-    allComments.filter((c) => c.status === "approved"),
-  );
-
-  let rejectedComments = $derived(
-    allComments.filter((c) => c.status === "rejected"),
-  );
-
+  let pendingComments = $derived(countCommentsByStatus(allComments, "pending"));
+  let approvedComments = $derived(countCommentsByStatus(allComments, "approved"));
+  let rejectedComments = $derived(countCommentsByStatus(allComments, "rejected"));
   let displayedComments = $derived.by(() => {
-    let list: Comment[];
-    switch (activeTab) {
-      case "pending":
-        list = pendingComments;
-        break;
-      case "approved":
-        list = approvedComments;
-        break;
-      case "rejected":
-        list = rejectedComments;
-        break;
-      default:
-        list = allComments;
-    }
-    if (search) {
-      const q = search.toLowerCase();
-      list = list.filter(
-        (c) =>
-          c.author_name.toLowerCase().includes(q) ||
-          c.author_email.toLowerCase().includes(q) ||
-          c.body.toLowerCase().includes(q),
-      );
-    }
-    return list;
+    if (activeTab === "all") return allComments;
+    return filterCommentsByStatus(
+      allComments,
+      activeTab as "pending" | "approved" | "rejected",
+    );
+  });
+
+  let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+
+  $effect(() => {
+    if (!app.currentSpace) return;
+    clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(() => {
+      loadAllComments();
+    }, 200);
+    return () => clearTimeout(reloadTimer);
   });
 
   async function handleModerate() {
@@ -156,13 +107,13 @@
     }
   }
 
-  function approveComment(comment: Comment) {
+  function approveComment(comment: ModerationComment) {
     moderateTarget = comment;
     moderateAction = "approved";
     showModerateDialog = true;
   }
 
-  function rejectComment(comment: Comment) {
+  function rejectComment(comment: ModerationComment) {
     moderateTarget = comment;
     moderateAction = "rejected";
     showModerateDialog = true;
@@ -178,23 +129,17 @@
     });
   }
 
-  function getEntryMeta(comment: Comment): {
+  function getEntryMeta(comment: ModerationComment): {
     collection: string;
     collectionLabel: string;
     entrySlug: string;
     entryTitle: string;
   } {
-    const c = comment as Comment & {
-      _collection?: string;
-      _collectionLabel?: string;
-      _entrySlug?: string;
-      _entryTitle?: string;
-    };
     return {
-      collection: c._collection ?? "",
-      collectionLabel: c._collectionLabel ?? "",
-      entrySlug: c._entrySlug ?? "",
-      entryTitle: c._entryTitle ?? "Unknown entry",
+      collection: comment.collection ?? "",
+      collectionLabel: comment.collection_label ?? "",
+      entrySlug: comment.entry_slug ?? "",
+      entryTitle: comment.entry_title ?? "Unknown entry",
     };
   }
 
@@ -210,6 +155,33 @@
         return "secondary";
     }
   }
+
+  function countCommentsByStatus(
+    comments: ModerationComment[],
+    status: "pending" | "approved" | "rejected",
+  ): number {
+    let count = 0;
+    const walk = (items: ModerationComment[]) => {
+      for (const item of items) {
+        if (item.status === status) count += 1;
+        if (item.replies?.length) walk(item.replies);
+      }
+    };
+    walk(comments);
+    return count;
+  }
+
+  function filterCommentsByStatus(
+    comments: ModerationComment[],
+    status: "pending" | "approved" | "rejected",
+  ): ModerationComment[] {
+    return comments
+      .filter((comment) => comment.status === status)
+      .map((comment) => ({
+        ...comment,
+        replies: filterCommentsByStatus(comment.replies ?? [], status),
+      }));
+  }
 </script>
 
 <div class="space-y-6">
@@ -220,9 +192,9 @@
         Review and moderate comments across all content
       </p>
     </div>
-    {#if pendingComments.length > 0}
+    {#if pendingComments > 0}
       <Badge variant="secondary" class="text-sm">
-        {pendingComments.length} pending
+        {pendingComments} pending
       </Badge>
     {/if}
   </div>
@@ -242,9 +214,9 @@
           <Tabs.List>
             <Tabs.Trigger value="pending">
               Pending
-              {#if pendingComments.length > 0}
+              {#if pendingComments > 0}
                 <Badge variant="secondary" class="ml-1.5 text-[10px]">
-                  {pendingComments.length}
+                  {pendingComments}
                 </Badge>
               {/if}
             </Tabs.Trigger>

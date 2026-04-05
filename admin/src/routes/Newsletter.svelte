@@ -3,9 +3,11 @@
   import { toast } from "$lib/stores/toast.svelte";
   import {
     communicationsApi,
+    type NewsletterDelivery,
     type NewsletterIssue,
   } from "$lib/api/communications";
   import { contentApi, type Entry } from "$lib/api/content";
+  import { systemApi, type RuntimeStatus } from "$lib/api/system";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
@@ -25,14 +27,16 @@
     FileText,
     Eye,
     BarChart3,
+    AlertTriangle,
+    CheckCircle2,
   } from "@lucide/svelte";
-  import { navigate } from "$lib/router";
 
   let activeView = $state("compose");
   let loading = $state(true);
   let issues = $state<NewsletterIssue[]>([]);
+  let runtimeStatus = $state<RuntimeStatus | null>(null);
+  let runtimeLoading = $state(false);
 
-  // Compose
   let subject = $state("");
   let bodyHtml = $state("");
   let bodyText = $state("");
@@ -42,16 +46,22 @@
   let scheduledDate = $state("");
   let sendMode = $state<"now" | "scheduled">("now");
 
-  // Preview
   let showPreview = $state(false);
 
-  // Entry selection for "send post as newsletter"
   let entries = $state<Entry[]>([]);
   let entriesLoading = $state(false);
   let selectedCollection = $state("");
 
+  let showIssueDetail = $state(false);
+  let selectedIssue = $state<NewsletterIssue | null>(null);
+  let issueDeliveries = $state<NewsletterDelivery[]>([]);
+  let deliveriesLoading = $state(false);
+
   $effect(() => {
-    if (app.currentSpace) loadIssues();
+    if (app.currentSpace) {
+      loadIssues();
+      loadRuntimeStatus();
+    }
   });
 
   async function loadIssues() {
@@ -63,6 +73,18 @@
       toast.error("Failed to load newsletter issues");
     } finally {
       loading = false;
+    }
+  }
+
+  async function loadRuntimeStatus() {
+    runtimeLoading = true;
+    try {
+      const res = await systemApi.runtime();
+      runtimeStatus = res.runtime ?? null;
+    } catch {
+      runtimeStatus = null;
+    } finally {
+      runtimeLoading = false;
     }
   }
 
@@ -95,7 +117,6 @@
     sourceEntryId = entry.id;
     subject =
       (entry.data?.title as string) || (entry.data?.name as string) || "";
-    // Generate basic HTML from entry data
     const title = (entry.data?.title as string) || "";
     const content =
       (entry.data?.body as string) ||
@@ -103,33 +124,76 @@
       (entry.data?.excerpt as string) ||
       "";
     bodyHtml = `<h1>${title}</h1>\n${content}`;
-    bodyText = `${title}\n\n${content.replace(/<[^>]*>/g, "")}`;
+    bodyText = `${title}\n\n${stripHtml(content)}`.trim();
+  }
+
+  function stripHtml(value: string): string {
+    return value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  }
+
+  function toIsoFromLocalDateTime(value: string): string | undefined {
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    const parsed = new Date(trimmed);
+    if (Number.isNaN(parsed.getTime())) return undefined;
+    return parsed.toISOString();
+  }
+
+  function resetComposeState() {
+    subject = "";
+    bodyHtml = "";
+    bodyText = "";
+    sourceEntryId = "";
+    selectedCollection = "";
+    entries = [];
+    scheduledDate = "";
+    sendMode = "now";
   }
 
   async function handleSend() {
-    if (!app.currentSpace || !subject) return;
+    if (!app.currentSpace || !subject || !bodyHtml) return;
     sending = true;
     try {
       await communicationsApi.sendNewsletter(app.currentSpace.slug, {
         subject,
         body_html: bodyHtml,
-        body_text: bodyText || bodyHtml.replace(/<[^>]*>/g, ""),
+        body_text: bodyText || stripHtml(bodyHtml),
         source_entry_id: sourceEntryId || undefined,
+        scheduled_at:
+          sendMode === "scheduled" ? toIsoFromLocalDateTime(scheduledDate) : undefined,
       });
-      toast.success("Newsletter sent");
+      toast.success(
+        sendMode === "scheduled" ? "Newsletter scheduled" : "Newsletter sent",
+      );
       showSendConfirm = false;
-      subject = "";
-      bodyHtml = "";
-      bodyText = "";
-      sourceEntryId = "";
+      resetComposeState();
       activeView = "history";
       await loadIssues();
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to send newsletter",
+        err instanceof Error ? err.message : "Failed to deliver newsletter",
       );
     } finally {
       sending = false;
+    }
+  }
+
+  async function openIssueDetail(issue: NewsletterIssue) {
+    if (!app.currentSpace) return;
+    selectedIssue = issue;
+    issueDeliveries = [];
+    deliveriesLoading = true;
+    showIssueDetail = true;
+    try {
+      const res = await communicationsApi.listIssueDeliveries(
+        app.currentSpace.slug,
+        issue.id,
+      );
+      issueDeliveries = res.deliveries ?? [];
+    } catch {
+      toast.error("Failed to load delivery details");
+    } finally {
+      deliveriesLoading = false;
     }
   }
 
@@ -142,6 +206,45 @@
       minute: "2-digit",
     });
   }
+
+  function issueState(issue: NewsletterIssue): "scheduled" | "sent" | "draft" {
+    if (issue.sent_at) return "sent";
+    if (issue.scheduled_at) return "scheduled";
+    return "draft";
+  }
+
+  let canSendNewsletters = $derived(
+    app.currentSpace?.capabilities
+      ? app.currentSpace.capabilities.send_newsletters
+      : true,
+  );
+  let schedulerActive = $derived(
+    runtimeStatus?.scheduled_newsletters?.enabled &&
+      runtimeStatus.scheduled_newsletters.status === "active",
+  );
+  let sendBlockedReason = $derived.by(() => {
+    if (!canSendNewsletters) return "Your role can review newsletters here, but cannot send them.";
+    if (!subject.trim()) return "Add a subject line.";
+    if (!bodyHtml.trim()) return "Add newsletter content.";
+    if (sendMode === "scheduled" && !scheduledDate.trim()) return "Pick a delivery time.";
+    if (sendMode === "scheduled" && !schedulerActive) return "Newsletter scheduling is not active in runtime.";
+    return "";
+  });
+  let selectedEntry = $derived(
+    entries.find((entry) => entry.id === sourceEntryId) ?? null,
+  );
+  let sentIssuesCount = $derived(
+    issues.filter((issue) => issueState(issue) === "sent").length,
+  );
+  let scheduledIssuesCount = $derived(
+    issues.filter((issue) => issueState(issue) === "scheduled").length,
+  );
+  let deliveryFailures = $derived(
+    issues.reduce((sum, issue) => sum + (issue.delivery?.failed ?? 0), 0),
+  );
+  let totalDelivered = $derived(
+    issues.reduce((sum, issue) => sum + (issue.delivery?.sent ?? 0), 0),
+  );
 </script>
 
 <div class="space-y-6">
@@ -149,7 +252,7 @@
     <div>
       <h1 class="text-2xl font-semibold tracking-tight">Newsletter</h1>
       <p class="text-sm text-muted-foreground">
-        Compose and send newsletters to your subscribers
+        Compose, schedule, and monitor newsletter delivery for {app.currentSpace?.name ?? "your space"}
       </p>
     </div>
   </div>
@@ -171,33 +274,67 @@
       </Tabs.Trigger>
     </Tabs.List>
 
-    <!-- Compose -->
     <Tabs.Content value="compose">
       <div class="mt-6 grid gap-6 lg:grid-cols-3">
-        <!-- Main compose area -->
         <div class="space-y-4 lg:col-span-2">
           <Card.Root>
             <Card.Header>
               <Card.Title>Compose Newsletter</Card.Title>
               <Card.Description>
-                Write a custom newsletter or select a published post
+                Write a custom message or start from a published entry. What you schedule here will now run through the real newsletter worker.
               </Card.Description>
             </Card.Header>
             <Card.Content class="space-y-4">
-              <div class="space-y-2">
-                <label for="nl-subject" class="text-sm font-medium"
-                  >Subject</label
-                >
-                <Input
-                  id="nl-subject"
-                  placeholder="Your newsletter subject line"
-                  bind:value={subject}
-                />
+              <div class="grid gap-4 md:grid-cols-[1fr_auto]">
+                <div class="space-y-2">
+                  <label for="nl-subject" class="text-sm font-medium">Subject</label>
+                  <Input
+                    id="nl-subject"
+                    placeholder="Your newsletter subject line"
+                    bind:value={subject}
+                  />
+                </div>
+                <div class="space-y-2 md:w-64">
+                  <p id="newsletter-delivery-mode" class="text-sm font-medium">Delivery mode</p>
+                  <div class="flex rounded-lg border p-1" role="group" aria-labelledby="newsletter-delivery-mode">
+                    <button
+                      type="button"
+                      class="flex-1 rounded-md px-3 py-1 text-sm transition-colors {sendMode === 'now' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}"
+                      onclick={() => (sendMode = "now")}
+                    >
+                      Send now
+                    </button>
+                    <button
+                      type="button"
+                      class="flex-1 rounded-md px-3 py-1 text-sm transition-colors {sendMode === 'scheduled' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}"
+                      onclick={() => {
+                        if (schedulerActive) sendMode = "scheduled";
+                      }}
+                      disabled={!schedulerActive}
+                    >
+                      Schedule
+                    </button>
+                  </div>
+                </div>
               </div>
+
+              {#if sendMode === "scheduled"}
+                <div class="space-y-2">
+                  <label for="nl-scheduled-date" class="text-sm font-medium">Scheduled send time</label>
+                  <Input
+                    id="nl-scheduled-date"
+                    type="datetime-local"
+                    bind:value={scheduledDate}
+                    class="w-full md:max-w-xs"
+                  />
+                  <p class="text-xs text-muted-foreground">
+                    Use your local time. The backend stores and runs the schedule in UTC.
+                  </p>
+                </div>
+              {/if}
+
               <div class="space-y-2">
-                <label for="nl-body" class="text-sm font-medium"
-                  >Content (HTML)</label
-                >
+                <label for="nl-body" class="text-sm font-medium">Content (HTML)</label>
                 <textarea
                   id="nl-body"
                   bind:value={bodyHtml}
@@ -206,17 +343,15 @@
                   class="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 ></textarea>
               </div>
+
               <div class="space-y-2">
                 <label for="nl-text" class="text-sm font-medium">
-                  Plain text
-                  <span class="font-normal text-muted-foreground"
-                    >(fallback)</span
-                  >
+                  Plain text <span class="font-normal text-muted-foreground">(fallback)</span>
                 </label>
                 <textarea
                   id="nl-text"
                   bind:value={bodyText}
-                  placeholder="Plain text version for email clients that don't support HTML"
+                  placeholder="Optional plain text version for email clients that do not support HTML"
                   rows={4}
                   class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 ></textarea>
@@ -226,56 +361,86 @@
                 <Button
                   variant="outline"
                   onclick={() => (showPreview = true)}
-                  disabled={!bodyHtml}
+                  disabled={!bodyHtml.trim()}
                 >
                   <Eye class="mr-2 size-4" />
                   Preview
                 </Button>
-
-                <!-- Send mode toggle -->
-                <div class="flex rounded-lg border p-1">
-                  <button
-                    class="rounded-md px-3 py-1 text-sm transition-colors {sendMode === 'now' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}"
-                    onclick={() => (sendMode = "now")}
-                  >
-                    Send now
-                  </button>
-                  <button
-                    class="rounded-md px-3 py-1 text-sm transition-colors {sendMode === 'scheduled' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}"
-                    onclick={() => (sendMode = "scheduled")}
-                  >
-                    <Clock class="mr-1 inline size-3" />
-                    Schedule
-                  </button>
-                </div>
-
-                {#if sendMode === "scheduled"}
-                  <Input
-                    type="datetime-local"
-                    bind:value={scheduledDate}
-                    class="w-56"
-                  />
-                {/if}
-
                 <Button
                   onclick={() => (showSendConfirm = true)}
-                  disabled={!subject || !bodyHtml || (sendMode === "scheduled" && !scheduledDate)}
+                  disabled={Boolean(sendBlockedReason)}
                 >
                   {#if sendMode === "scheduled"}
                     <Clock class="mr-2 size-4" />
-                    Schedule send
+                    Schedule newsletter
                   {:else}
                     <Send class="mr-2 size-4" />
                     Send newsletter
                   {/if}
                 </Button>
+                {#if sendBlockedReason}
+                  <p class="text-sm text-muted-foreground">{sendBlockedReason}</p>
+                {/if}
               </div>
             </Card.Content>
           </Card.Root>
         </div>
 
-        <!-- Sidebar: select from post -->
         <div class="space-y-4">
+          <Card.Root>
+            <Card.Header>
+              <Card.Title class="text-base">
+                <div class="flex items-center gap-2">
+                  <Clock class="size-4" />
+                  Delivery runtime
+                </div>
+              </Card.Title>
+            </Card.Header>
+            <Card.Content class="space-y-3">
+              {#if runtimeLoading}
+                <div class="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Loader2 class="size-4 animate-spin" />
+                  Checking runtime status
+                </div>
+              {:else if schedulerActive}
+                <div class="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3">
+                  <p class="text-sm font-medium text-emerald-700">Scheduled newsletters are active</p>
+                  <p class="mt-1 text-xs text-muted-foreground">
+                    The runtime checks for due newsletters every {runtimeStatus?.scheduled_newsletters.poll_interval ?? "1m"}.
+                  </p>
+                </div>
+              {:else}
+                <div class="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3">
+                  <p class="text-sm font-medium text-amber-700">Scheduling is not confirmed</p>
+                  <p class="mt-1 text-xs text-muted-foreground">
+                    You can still send newsletters immediately, but scheduled delivery should not be trusted until runtime is active.
+                  </p>
+                </div>
+              {/if}
+
+              <Separator />
+
+              <div class="grid gap-3 sm:grid-cols-2">
+                <div class="rounded-lg border bg-muted/20 p-3">
+                  <p class="text-xs text-muted-foreground">Sent issues</p>
+                  <p class="text-lg font-semibold">{sentIssuesCount}</p>
+                </div>
+                <div class="rounded-lg border bg-muted/20 p-3">
+                  <p class="text-xs text-muted-foreground">Scheduled</p>
+                  <p class="text-lg font-semibold">{scheduledIssuesCount}</p>
+                </div>
+                <div class="rounded-lg border bg-muted/20 p-3">
+                  <p class="text-xs text-muted-foreground">Delivered</p>
+                  <p class="text-lg font-semibold">{totalDelivered}</p>
+                </div>
+                <div class="rounded-lg border bg-muted/20 p-3">
+                  <p class="text-xs text-muted-foreground">Failures</p>
+                  <p class="text-lg font-semibold">{deliveryFailures}</p>
+                </div>
+              </div>
+            </Card.Content>
+          </Card.Root>
+
           <Card.Root>
             <Card.Header>
               <Card.Title class="text-base">
@@ -285,7 +450,7 @@
                 </div>
               </Card.Title>
               <Card.Description>
-                Select a published entry to use as newsletter content
+                Use a published entry as the starting point for this newsletter.
               </Card.Description>
             </Card.Header>
             <Card.Content class="space-y-3">
@@ -297,8 +462,7 @@
                 }}
               >
                 <Select.Trigger class="w-full">
-                  {app.collections.find((c) => c.name === selectedCollection)
-                    ?.label ?? "Select collection"}
+                  {app.collections.find((c) => c.name === selectedCollection)?.label ?? "Select collection"}
                 </Select.Trigger>
                 <Select.Content>
                   {#each app.collections as col}
@@ -309,9 +473,7 @@
 
               {#if entriesLoading}
                 <div class="flex items-center justify-center py-4">
-                  <Loader2
-                    class="size-4 animate-spin text-muted-foreground"
-                  />
+                  <Loader2 class="size-4 animate-spin text-muted-foreground" />
                 </div>
               {:else if selectedCollection && entries.length === 0}
                 <p class="py-2 text-center text-xs text-muted-foreground">
@@ -320,10 +482,7 @@
               {:else if entries.length > 0}
                 <div class="max-h-64 space-y-1 overflow-y-auto">
                   {#each entries as entry}
-                    {@const title =
-                      (entry.data?.title as string) ||
-                      (entry.data?.name as string) ||
-                      entry.slug}
+                    {@const title = (entry.data?.title as string) || (entry.data?.name as string) || entry.slug}
                     <button
                       type="button"
                       class="w-full rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-muted {sourceEntryId === entry.id ? 'bg-primary/10 font-medium' : ''}"
@@ -334,31 +493,59 @@
                   {/each}
                 </div>
               {/if}
+
+              {#if selectedEntry}
+                <div class="rounded-lg border p-3">
+                  <p class="text-sm font-medium">Using content from {selectedEntry.slug}</p>
+                  <p class="mt-1 text-xs text-muted-foreground">
+                    Subject and content were copied into the compose form. You can keep editing before sending.
+                  </p>
+                </div>
+              {/if}
             </Card.Content>
           </Card.Root>
 
-          <!-- Prototype: delivery analytics -->
           <Card.Root>
             <Card.Header>
               <Card.Title class="text-base">
                 <div class="flex items-center gap-2">
                   <BarChart3 class="size-4" />
-                  Delivery Analytics
+                  Delivery overview
                 </div>
               </Card.Title>
             </Card.Header>
-            <Card.Content>
-              <p class="text-xs text-muted-foreground">
-                Delivery tracking and analytics will be available once the
-                backend supports email delivery status reporting.
+            <Card.Content class="space-y-3">
+              <p class="text-sm text-muted-foreground">
+                Delivery status is now based on real issue and delivery records, not placeholder analytics.
               </p>
+              <div class="space-y-2">
+                {#each issues.slice(0, 3) as issue}
+                  <div class="rounded-lg border p-3">
+                    <div class="flex items-center justify-between gap-3">
+                      <p class="truncate text-sm font-medium">{issue.subject}</p>
+                      <Badge variant={issue.delivery.failed > 0 ? "secondary" : "outline"}>
+                        {issue.delivery.sent} sent
+                      </Badge>
+                    </div>
+                    {#if issue.delivery.failed > 0}
+                      <p class="mt-1 text-xs text-muted-foreground">
+                        {issue.delivery.failed} delivery failure{issue.delivery.failed === 1 ? "" : "s"} need review.
+                      </p>
+                    {/if}
+                  </div>
+                {/each}
+                {#if issues.length === 0}
+                  <p class="text-xs text-muted-foreground">
+                    Sent and scheduled issues will appear here once you start using the newsletter workflow.
+                  </p>
+                {/if}
+              </div>
             </Card.Content>
           </Card.Root>
         </div>
       </div>
     </Tabs.Content>
 
-    <!-- History -->
     <Tabs.Content value="history">
       <div class="mt-6">
         {#if loading}
@@ -367,13 +554,11 @@
           </div>
         {:else if issues.length === 0}
           <Card.Root>
-            <Card.Content
-              class="flex flex-col items-center justify-center py-16"
-            >
+            <Card.Content class="flex flex-col items-center justify-center py-16">
               <Mail class="mb-4 size-12 text-muted-foreground/50" />
-              <h2 class="mb-1 text-lg font-semibold">No newsletters sent</h2>
+              <h2 class="mb-1 text-lg font-semibold">No newsletter issues yet</h2>
               <p class="mb-6 text-sm text-muted-foreground">
-                Compose and send your first newsletter.
+                Create your first newsletter and this screen will track delivery history and failures.
               </p>
               <Button onclick={() => (activeView = "compose")}>
                 <Plus class="mr-2 size-4" />
@@ -386,35 +571,63 @@
             {#each issues as issue (issue.id)}
               <Card.Root>
                 <Card.Content class="pt-6">
-                  <div class="flex items-start justify-between">
+                  <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                     <div class="min-w-0 flex-1">
                       <div class="flex items-center gap-2">
                         <Mail class="size-4 shrink-0 text-muted-foreground" />
                         <h3 class="truncate font-semibold">{issue.subject}</h3>
                       </div>
-                      <div
-                        class="mt-1 flex items-center gap-3 text-xs text-muted-foreground"
-                      >
+                      <div class="mt-2 flex flex-wrap items-center gap-2">
+                        {#if issueState(issue) === "sent"}
+                          <Badge>Sent</Badge>
+                        {:else if issueState(issue) === "scheduled"}
+                          <Badge variant="secondary">Scheduled</Badge>
+                        {:else}
+                          <Badge variant="outline">Draft</Badge>
+                        {/if}
+                        {#if issue.delivery.failed > 0}
+                          <Badge variant="secondary">{issue.delivery.failed} failed</Badge>
+                        {/if}
+                      </div>
+                      <div class="mt-3 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
                         {#if issue.sent_at}
                           <span class="flex items-center gap-1">
-                            <Send class="size-3" />
+                            <CheckCircle2 class="size-3" />
                             Sent {formatDate(issue.sent_at)}
+                          </span>
+                        {:else if issue.scheduled_at}
+                          <span class="flex items-center gap-1">
+                            <Clock class="size-3" />
+                            Scheduled for {formatDate(issue.scheduled_at)}
                           </span>
                         {:else}
                           <span class="flex items-center gap-1">
                             <Clock class="size-3" />
-                            Draft — {formatDate(issue.created_at)}
+                            Created {formatDate(issue.created_at)}
                           </span>
                         {/if}
                         <span class="flex items-center gap-1">
                           <Users class="size-3" />
-                          {issue.recipient_count} recipient{issue.recipient_count !== 1 ? "s" : ""}
+                          {issue.recipient_count} recipient{issue.recipient_count === 1 ? "" : "s"}
                         </span>
+                        <span class="flex items-center gap-1">
+                          <Send class="size-3" />
+                          {issue.delivery.sent} delivered
+                        </span>
+                        {#if issue.delivery.failed > 0}
+                          <span class="flex items-center gap-1 text-amber-700">
+                            <AlertTriangle class="size-3" />
+                            {issue.delivery.failed} failed
+                          </span>
+                        {/if}
                       </div>
                     </div>
-                    <Badge variant={issue.sent_at ? "default" : "secondary"}>
-                      {issue.sent_at ? "Sent" : "Draft"}
-                    </Badge>
+                    <div class="flex items-center gap-2">
+                      <Button variant="outline" size="sm" onclick={() => openIssueDetail(issue)}>
+                        <Eye class="mr-2 size-4" />
+                        Details
+                      </Button>
+                    </div>
                   </div>
                 </Card.Content>
               </Card.Root>
@@ -426,17 +639,25 @@
   </Tabs.Root>
 </div>
 
-<!-- Preview dialog -->
 <Dialog.Root bind:open={showPreview}>
-  <Dialog.Content class="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+  <Dialog.Content class="max-h-[85vh] overflow-y-auto sm:max-w-3xl">
     <Dialog.Header>
       <Dialog.Title>Newsletter Preview</Dialog.Title>
-      <Dialog.Description>
-        {subject || "Untitled"}
-      </Dialog.Description>
+      <Dialog.Description>{subject || "Untitled newsletter"}</Dialog.Description>
     </Dialog.Header>
-    <div class="rounded-lg border bg-white p-6 text-black">
-      {@html bodyHtml}
+    <div class="grid gap-4 lg:grid-cols-2">
+      <div class="space-y-2">
+        <p class="text-sm font-medium">HTML preview</p>
+        <div class="rounded-lg border bg-white p-6 text-black">
+          {@html bodyHtml}
+        </div>
+      </div>
+      <div class="space-y-2">
+        <p class="text-sm font-medium">Plain text fallback</p>
+        <div class="rounded-lg border bg-muted/20 p-4 text-sm whitespace-pre-wrap">
+          {bodyText || stripHtml(bodyHtml) || "No plain text fallback will be stored."}
+        </div>
+      </div>
     </div>
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (showPreview = false)}>
@@ -447,31 +668,107 @@
           showPreview = false;
           showSendConfirm = true;
         }}
-        disabled={!subject}
+        disabled={Boolean(sendBlockedReason)}
       >
         <Send class="mr-2 size-4" />
-        Send
+        Continue to delivery
       </Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
 
-<!-- Send confirmation -->
+<Dialog.Root bind:open={showIssueDetail}>
+  <Dialog.Content class="max-h-[85vh] overflow-y-auto sm:max-w-3xl">
+    <Dialog.Header>
+      <Dialog.Title>{selectedIssue?.subject ?? "Newsletter issue"}</Dialog.Title>
+      <Dialog.Description>
+        Delivery details for this newsletter issue.
+      </Dialog.Description>
+    </Dialog.Header>
+    {#if selectedIssue}
+      <div class="space-y-4">
+        <div class="grid gap-3 sm:grid-cols-4">
+          <div class="rounded-lg border bg-muted/20 p-3">
+            <p class="text-xs text-muted-foreground">Recipients</p>
+            <p class="text-lg font-semibold">{selectedIssue.recipient_count}</p>
+          </div>
+          <div class="rounded-lg border bg-muted/20 p-3">
+            <p class="text-xs text-muted-foreground">Delivered</p>
+            <p class="text-lg font-semibold">{selectedIssue.delivery.sent}</p>
+          </div>
+          <div class="rounded-lg border bg-muted/20 p-3">
+            <p class="text-xs text-muted-foreground">Failed</p>
+            <p class="text-lg font-semibold">{selectedIssue.delivery.failed}</p>
+          </div>
+          <div class="rounded-lg border bg-muted/20 p-3">
+            <p class="text-xs text-muted-foreground">State</p>
+            <p class="text-lg font-semibold capitalize">{issueState(selectedIssue)}</p>
+          </div>
+        </div>
+
+        {#if deliveriesLoading}
+          <div class="flex items-center justify-center py-10">
+            <Loader2 class="size-5 animate-spin text-muted-foreground" />
+          </div>
+        {:else if issueDeliveries.length === 0}
+          <div class="rounded-lg border p-6 text-sm text-muted-foreground">
+            {#if issueState(selectedIssue) === "scheduled"}
+              Delivery records will appear here after the scheduled send runs.
+            {:else}
+              No delivery rows were recorded for this issue.
+            {/if}
+          </div>
+        {:else}
+          <div class="space-y-2">
+            {#each issueDeliveries as delivery (delivery.id)}
+              <div class="rounded-lg border p-3">
+                <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p class="text-sm font-medium">{delivery.email}</p>
+                    {#if delivery.sent_at}
+                      <p class="text-xs text-muted-foreground">
+                        {formatDate(delivery.sent_at)}
+                      </p>
+                    {/if}
+                  </div>
+                  <Badge variant={delivery.status === "failed" ? "secondary" : "outline"}>
+                    {delivery.status}
+                  </Badge>
+                </div>
+                {#if delivery.error}
+                  <p class="mt-2 text-xs text-amber-700">{delivery.error}</p>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {/if}
+    <Dialog.Footer>
+      <Button variant="outline" onclick={() => (showIssueDetail = false)}>
+        Close
+      </Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
+
 <AlertDialog.Root bind:open={showSendConfirm}>
   <AlertDialog.Content>
     <AlertDialog.Header>
-      <AlertDialog.Title>{sendMode === "scheduled" ? "Schedule newsletter" : "Send newsletter"}</AlertDialog.Title>
+      <AlertDialog.Title>
+        {sendMode === "scheduled" ? "Schedule newsletter" : "Send newsletter"}
+      </AlertDialog.Title>
       <AlertDialog.Description>
         {#if sendMode === "scheduled" && scheduledDate}
-          Schedule "{subject}" for {new Date(scheduledDate).toLocaleString()}? It will be sent to all active subscribers at that time.
+          Schedule "{subject}" for {new Date(scheduledDate).toLocaleString()}? The runtime will deliver it to the active subscriber list when that time arrives.
         {:else}
-          Send "{subject}" to all active subscribers now? This action cannot be undone.
+          Send "{subject}" to the active subscriber list now? Delivery records will be stored for operator review.
         {/if}
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action onclick={handleSend} disabled={sending}>
+      <AlertDialog.Action onclick={handleSend} disabled={sending || Boolean(sendBlockedReason)}>
         {#if sending}
           <Loader2 class="mr-2 size-4 animate-spin" />
           {sendMode === "scheduled" ? "Scheduling..." : "Sending..."}

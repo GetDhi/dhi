@@ -6,20 +6,21 @@
     automationApi,
     FLOW_TRIGGER_TYPES,
     FLOW_ACTION_TYPES,
-    WEBHOOK_EVENTS,
+    AUTOMATION_EVENT_OPTIONS,
+    type AutomationEventDefinition,
     type Flow,
     type FlowStep,
     type FlowRun,
   } from "$lib/api/automation";
+  import { systemApi, type RuntimeStatus } from "$lib/api/system";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
-  import { Switch } from "$lib/components/ui/switch";
-  import { Separator } from "$lib/components/ui/separator";
   import * as Card from "$lib/components/ui/card";
   import * as Dialog from "$lib/components/ui/dialog";
   import * as Select from "$lib/components/ui/select";
-  import * as Table from "$lib/components/ui/table";
+  import * as Switch from "$lib/components/ui/switch";
+  import { Separator } from "$lib/components/ui/separator";
   import {
     Loader2,
     Plus,
@@ -30,30 +31,37 @@
     CheckCircle,
     XCircle,
     Trash2,
-    GripVertical,
+    Activity,
   } from "@lucide/svelte";
 
   let flows = $state<Flow[]>([]);
   let loading = $state(true);
+  let runtimeStatus = $state<RuntimeStatus | null>(null);
+  let runtimeLoading = $state(false);
+  let automationEvents = $state<AutomationEventDefinition[]>([...AUTOMATION_EVENT_OPTIONS]);
 
-  // Create dialog
   let showCreate = $state(false);
   let flowName = $state("");
-  let triggerType = $state("event");
+  let triggerType = $state<"event" | "schedule">("event");
   let triggerEvent = $state("");
   let triggerCron = $state("");
   let flowEnabled = $state(true);
   let steps = $state<FlowStep[]>([]);
   let creating = $state(false);
 
-  // Runs
   let runsTarget = $state<Flow | null>(null);
   let showRuns = $state(false);
   let runs = $state<FlowRun[]>([]);
   let runsLoading = $state(false);
+  let runDetail = $state<FlowRun | null>(null);
+  let showRunDetail = $state(false);
 
   $effect(() => {
-    if (app.currentSpace) loadFlows();
+    if (app.currentSpace) {
+      loadFlows();
+      loadRuntimeStatus();
+      loadAutomationCatalog();
+    }
   });
 
   async function loadFlows() {
@@ -65,6 +73,27 @@
       toast.error("Failed to load flows");
     } finally {
       loading = false;
+    }
+  }
+
+  async function loadRuntimeStatus() {
+    runtimeLoading = true;
+    try {
+      const res = await systemApi.runtime();
+      runtimeStatus = res.runtime ?? null;
+    } catch {
+      runtimeStatus = null;
+    } finally {
+      runtimeLoading = false;
+    }
+  }
+
+  async function loadAutomationCatalog() {
+    try {
+      const res = await automationApi.getCatalog(app.currentSpace!.slug);
+      automationEvents = res.events?.length ? res.events : [...AUTOMATION_EVENT_OPTIONS];
+    } catch {
+      automationEvents = [...AUTOMATION_EVENT_OPTIONS];
     }
   }
 
@@ -81,7 +110,11 @@
   function addStep() {
     steps = [
       ...steps,
-      { type: "webhook", label: "", config: {} },
+      {
+        type: "http_request",
+        label: "HTTP Request",
+        config: { method: "POST", url: "", body: "" },
+      },
     ];
   }
 
@@ -89,40 +122,51 @@
     steps = steps.filter((_, i) => i !== index);
   }
 
-  function updateStepType(index: number, type: string) {
-    const action = FLOW_ACTION_TYPES.find((a) => a.value === type);
-    steps = steps.map((s, i) =>
+  function updateStepType(index: number, type: FlowStep["type"]) {
+    const action = FLOW_ACTION_TYPES.find((item) => item.value === type);
+    let config: Record<string, unknown> = {};
+    if (type === "http_request") {
+      config = { method: "POST", url: "", body: "" };
+    } else if (type === "send_email") {
+      config = { to: "", subject: "", text: "", html: "" };
+    } else if (type === "log") {
+      config = { message: "" };
+    }
+    steps = steps.map((step, i) =>
       i === index
-        ? { ...s, type, label: action?.label ?? type }
-        : s,
+        ? { ...step, type, label: action?.label ?? type, config }
+        : step,
     );
   }
 
   function updateStepConfig(index: number, key: string, value: string) {
-    steps = steps.map((s, i) =>
+    steps = steps.map((step, i) =>
       i === index
-        ? { ...s, config: { ...s.config, [key]: value } }
-        : s,
+        ? { ...step, config: { ...step.config, [key]: value } }
+        : step,
     );
   }
 
   async function handleCreate() {
-    if (!app.currentSpace || !flowName) return;
+    if (!app.currentSpace || !flowName.trim()) return;
     creating = true;
     try {
       const triggerConfig: Record<string, unknown> = {};
-      if (triggerType === "event" && triggerEvent) {
+      if (triggerType === "event") {
         triggerConfig.event = triggerEvent;
-      } else if (triggerType === "schedule" && triggerCron) {
+      } else {
         triggerConfig.cron = triggerCron;
       }
       await automationApi.createFlow(app.currentSpace.slug, {
         name: flowName,
         trigger_type: triggerType,
         trigger_config: triggerConfig,
-        steps: steps.map((s) => ({
-          ...s,
-          label: s.label || FLOW_ACTION_TYPES.find((a) => a.value === s.type)?.label || s.type,
+        steps: steps.map((step) => ({
+          ...step,
+          label:
+            step.label ||
+            FLOW_ACTION_TYPES.find((action) => action.value === step.type)?.label ||
+            step.type,
         })),
         enabled: flowEnabled,
       });
@@ -130,9 +174,7 @@
       showCreate = false;
       await loadFlows();
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to create flow",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to create flow");
     } finally {
       creating = false;
     }
@@ -140,19 +182,22 @@
 
   async function openRuns(flow: Flow) {
     runsTarget = flow;
+    runDetail = null;
     showRuns = true;
     runsLoading = true;
     try {
-      const res = await automationApi.listFlowRuns(
-        app.currentSpace!.slug,
-        flow.id,
-      );
+      const res = await automationApi.listFlowRuns(app.currentSpace!.slug, flow.id);
       runs = res.runs ?? [];
     } catch {
       toast.error("Failed to load runs");
     } finally {
       runsLoading = false;
     }
+  }
+
+  function openRunDetail(run: FlowRun) {
+    runDetail = run;
+    showRunDetail = true;
   }
 
   function formatDate(dateStr: string): string {
@@ -166,17 +211,42 @@
 
   function runDuration(run: FlowRun): string {
     if (!run.completed_at) return "running";
-    const ms =
-      new Date(run.completed_at).getTime() -
-      new Date(run.started_at).getTime();
+    const ms = new Date(run.completed_at).getTime() - new Date(run.started_at).getTime();
     return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
   }
 
   function triggerLabel(type: string): string {
+    return FLOW_TRIGGER_TYPES.find((trigger) => trigger.value === type)?.label ?? type;
+  }
+
+  function triggerSummary(flow: Flow): string {
+    if (flow.trigger_type === "event") {
+      return String(flow.trigger_config.event ?? "Event trigger");
+    }
+    return String(flow.trigger_config.cron ?? "Schedule trigger");
+  }
+
+  function stepLabel(step: FlowStep): string {
     return (
-      FLOW_TRIGGER_TYPES.find((t) => t.value === type)?.label ?? type
+      FLOW_ACTION_TYPES.find((action) => action.value === step.type)?.label ??
+      step.label ??
+      step.type
     );
   }
+
+  let scheduleRuntimeActive = $derived(
+    runtimeStatus?.scheduled_flows?.enabled &&
+      runtimeStatus.scheduled_flows.status === "active",
+  );
+
+  let createDisabledReason = $derived.by(() => {
+    if (!flowName.trim()) return "Add a flow name.";
+    if (triggerType === "event" && !triggerEvent) return "Select an event trigger.";
+    if (triggerType === "schedule" && !triggerCron.trim()) return "Add a cron expression.";
+    if (triggerType === "schedule" && !scheduleRuntimeActive) return "Scheduled flow runtime is not active.";
+    if (steps.length === 0) return "Add at least one step.";
+    return "";
+  });
 </script>
 
 <div class="space-y-6">
@@ -187,13 +257,54 @@
     <div class="flex-1">
       <h1 class="text-2xl font-semibold tracking-tight">Flows</h1>
       <p class="text-sm text-muted-foreground">
-        Automate actions with trigger-based workflows
+        Production automation with event and schedule triggers
       </p>
     </div>
     <Button onclick={openCreate}>
       <Plus class="mr-2 size-4" />
       New flow
     </Button>
+  </div>
+
+  <div class="grid gap-4 lg:grid-cols-3">
+    <Card.Root class="lg:col-span-2">
+      <Card.Content class="pt-6">
+        <div class="flex items-center justify-between gap-4">
+          <div>
+            <p class="text-sm font-medium">Scheduled flows runtime</p>
+            <p class="text-xs text-muted-foreground">
+              {#if runtimeLoading}
+                Checking runtime status
+              {:else if scheduleRuntimeActive}
+                Active and polling every {runtimeStatus?.scheduled_flows.poll_interval ?? "1m"}
+              {:else}
+                Not confirmed active
+              {/if}
+            </p>
+          </div>
+          <Badge variant={scheduleRuntimeActive ? "default" : "secondary"}>
+            {scheduleRuntimeActive ? "Active" : "Unavailable"}
+          </Badge>
+        </div>
+      </Card.Content>
+    </Card.Root>
+    <Card.Root>
+      <Card.Content class="pt-6">
+        <p class="text-sm font-medium">Automation footprint</p>
+        <div class="mt-2 flex items-end gap-4">
+          <div>
+            <p class="text-2xl font-semibold">{flows.length}</p>
+            <p class="text-xs text-muted-foreground">Flows</p>
+          </div>
+          <div>
+            <p class="text-2xl font-semibold">
+              {flows.reduce((sum, flow) => sum + flow.run_count, 0)}
+            </p>
+            <p class="text-xs text-muted-foreground">Runs</p>
+          </div>
+        </div>
+      </Card.Content>
+    </Card.Root>
   </div>
 
   {#if loading}
@@ -206,7 +317,7 @@
         <Zap class="mb-4 size-12 text-muted-foreground/50" />
         <h2 class="mb-1 text-lg font-semibold">No flows</h2>
         <p class="mb-6 text-sm text-muted-foreground">
-          Create automated workflows triggered by events or schedules.
+          Create workflows triggered by real events or schedules the runtime can execute today.
         </p>
         <Button onclick={openCreate}>
           <Plus class="mr-2 size-4" />
@@ -219,65 +330,48 @@
       {#each flows as flow (flow.id)}
         <Card.Root>
           <Card.Content class="pt-6">
-            <div class="flex items-start justify-between">
+            <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
               <div class="flex items-start gap-3">
-                <div
-                  class="flex size-10 items-center justify-center rounded-lg {flow.enabled ? 'bg-primary/10' : 'bg-muted'}"
-                >
-                  <Zap
-                    class="size-5 {flow.enabled ? 'text-primary' : 'text-muted-foreground'}"
-                  />
+                <div class="flex size-10 items-center justify-center rounded-lg {flow.enabled ? 'bg-primary/10' : 'bg-muted'}">
+                  <Zap class="size-5 {flow.enabled ? 'text-primary' : 'text-muted-foreground'}" />
                 </div>
                 <div>
                   <div class="flex items-center gap-2">
                     <p class="font-semibold">{flow.name}</p>
-                    {#if flow.enabled}
-                      <Badge variant="default" class="text-[10px]">
-                        Active
-                      </Badge>
-                    {:else}
-                      <Badge variant="secondary" class="text-[10px]">
-                        Disabled
-                      </Badge>
-                    {/if}
-                  </div>
-                  <div class="mt-1 flex items-center gap-3 text-xs text-muted-foreground">
-                    <Badge variant="outline" class="text-[10px]">
-                      {triggerLabel(flow.trigger_type)}
+                    <Badge variant={flow.enabled ? "default" : "secondary"} class="text-[10px]">
+                      {flow.enabled ? "Active" : "Disabled"}
                     </Badge>
-                    <span>{flow.steps.length} step{flow.steps.length !== 1 ? "s" : ""}</span>
-                    <span>·</span>
-                    <span>{flow.run_count} run{flow.run_count !== 1 ? "s" : ""}</span>
+                  </div>
+                  <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <Badge variant="outline" class="text-[10px]">{triggerLabel(flow.trigger_type)}</Badge>
+                    <span class="font-mono">{triggerSummary(flow)}</span>
+                    <span>{flow.steps.length} step{flow.steps.length === 1 ? "" : "s"}</span>
+                    <span>{flow.run_count} run{flow.run_count === 1 ? "" : "s"}</span>
+                    {#if flow.next_run_at}
+                      <span>Next: {formatDate(flow.next_run_at)}</span>
+                    {/if}
                     {#if flow.last_run}
-                      <span>·</span>
-                      <span class="flex items-center gap-1">
-                        <Clock class="size-3" />
-                        Last: {formatDate(flow.last_run)}
-                      </span>
+                      <span>Last: {formatDate(flow.last_run)}</span>
                     {/if}
                   </div>
                   {#if flow.steps.length > 0}
-                    <div class="mt-2 flex items-center gap-1">
-                      {#each flow.steps as step, i}
-                        {#if i > 0}
+                    <div class="mt-2 flex flex-wrap items-center gap-1">
+                      {#each flow.steps as step, index}
+                        {#if index > 0}
                           <span class="text-xs text-muted-foreground">→</span>
                         {/if}
-                        <Badge variant="outline" class="text-[10px]">
-                          {step.label || step.type}
-                        </Badge>
+                        <Badge variant="outline" class="text-[10px]">{stepLabel(step)}</Badge>
                       {/each}
                     </div>
                   {/if}
                 </div>
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onclick={() => openRuns(flow)}
-              >
-                <Play class="mr-1.5 size-3" />
-                Runs
-              </Button>
+              <div class="flex items-center gap-2">
+                <Button variant="outline" size="sm" onclick={() => openRuns(flow)}>
+                  <Activity class="mr-1.5 size-3" />
+                  Runs
+                </Button>
+              </div>
             </div>
           </Card.Content>
         </Card.Root>
@@ -286,56 +380,48 @@
   {/if}
 </div>
 
-<!-- Create flow dialog -->
 <Dialog.Root bind:open={showCreate}>
-  <Dialog.Content class="max-h-[85vh] overflow-y-auto sm:max-w-xl">
+  <Dialog.Content class="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
     <Dialog.Header>
       <Dialog.Title>Create flow</Dialog.Title>
       <Dialog.Description>
-        Define a trigger and action steps for this workflow
+        Build a flow using the trigger and step types the backend executes today.
       </Dialog.Description>
     </Dialog.Header>
     <form
+      class="space-y-4"
       onsubmit={(e) => {
         e.preventDefault();
         handleCreate();
       }}
-      class="space-y-4"
     >
       <div class="space-y-2">
         <label for="flow-name" class="text-sm font-medium">Name</label>
-        <Input
-          id="flow-name"
-          placeholder="e.g. Notify on publish"
-          bind:value={flowName}
-          required
-        />
+        <Input id="flow-name" bind:value={flowName} placeholder="Notify editorial webhook on publish" required />
       </div>
 
       <Separator />
 
-      <!-- Trigger -->
       <div class="space-y-3">
         <p class="text-sm font-medium">Trigger</p>
         <Select.Root
           type="single"
           value={triggerType}
-          onValueChange={(v) => {
-            if (v) triggerType = v;
+          onValueChange={(value) => {
+            if (value === "event" || value === "schedule") {
+              triggerType = value;
+            }
           }}
         >
           <Select.Trigger class="w-full">
-            {FLOW_TRIGGER_TYPES.find((t) => t.value === triggerType)?.label ??
-              "Select trigger"}
+            {FLOW_TRIGGER_TYPES.find((item) => item.value === triggerType)?.label ?? "Select trigger"}
           </Select.Trigger>
           <Select.Content>
             {#each FLOW_TRIGGER_TYPES as trigger}
               <Select.Item value={trigger.value}>
                 <div>
                   <p>{trigger.label}</p>
-                  <p class="text-xs text-muted-foreground">
-                    {trigger.description}
-                  </p>
+                  <p class="text-xs text-muted-foreground">{trigger.description}</p>
                 </div>
               </Select.Item>
             {/each}
@@ -346,34 +432,28 @@
           <Select.Root
             type="single"
             value={triggerEvent}
-            onValueChange={(v) => {
-              if (v) triggerEvent = v;
+            onValueChange={(value) => {
+              if (value) triggerEvent = value;
             }}
           >
-            <Select.Trigger class="w-full">
-              {triggerEvent || "Select event"}
-            </Select.Trigger>
+            <Select.Trigger class="w-full">{triggerEvent || "Select event"}</Select.Trigger>
             <Select.Content>
-              {#each WEBHOOK_EVENTS as event}
-                <Select.Item value={event}>
-                  <span class="font-mono text-xs">{event}</span>
+              {#each automationEvents as event}
+                <Select.Item value={event.name}>
+                  <div class="space-y-1">
+                    <span class="font-mono text-xs">{event.name}</span>
+                    <p class="text-[11px] text-muted-foreground">{event.description}</p>
+                  </div>
                 </Select.Item>
               {/each}
             </Select.Content>
           </Select.Root>
-        {:else if triggerType === "schedule"}
+        {:else}
           <div class="space-y-2">
-            <label for="flow-cron" class="text-sm font-medium"
-              >Cron expression</label
-            >
-            <Input
-              id="flow-cron"
-              placeholder="0 9 * * *"
-              bind:value={triggerCron}
-              class="font-mono"
-            />
+            <label for="flow-cron" class="text-sm font-medium">Cron expression</label>
+            <Input id="flow-cron" bind:value={triggerCron} placeholder="0 9 * * *" class="font-mono" />
             <p class="text-xs text-muted-foreground">
-              Standard 5-field cron (minute hour day month weekday)
+              Five-field cron only. Scheduled flows depend on the active runtime worker.
             </p>
           </div>
         {/if}
@@ -381,10 +461,9 @@
 
       <Separator />
 
-      <!-- Steps -->
       <div class="space-y-3">
         <div class="flex items-center justify-between">
-          <p class="text-sm font-medium">Action Steps</p>
+          <p class="text-sm font-medium">Steps</p>
           <Button variant="outline" size="sm" type="button" onclick={addStep}>
             <Plus class="mr-1.5 size-3" />
             Add step
@@ -393,111 +472,103 @@
 
         {#if steps.length === 0}
           <p class="py-4 text-center text-xs text-muted-foreground">
-            No steps yet. Add at least one action step.
+            No steps yet. Add at least one action the runtime can execute.
           </p>
         {:else}
           <div class="space-y-3">
-            {#each steps as step, i}
+            {#each steps as step, index}
               <div class="rounded-lg border p-3">
                 <div class="flex items-center justify-between">
-                  <div class="flex items-center gap-2">
-                    <GripVertical
-                      class="size-4 cursor-grab text-muted-foreground"
-                    />
-                    <span class="text-xs font-medium text-muted-foreground">
-                      Step {i + 1}
-                    </span>
+                  <div>
+                    <p class="text-xs font-medium text-muted-foreground">Step {index + 1}</p>
+                    <p class="text-sm font-medium">{stepLabel(step)}</p>
                   </div>
                   <Button
                     variant="ghost"
                     size="sm"
                     class="size-7 p-0 text-destructive hover:text-destructive"
                     type="button"
-                    onclick={() => removeStep(i)}
+                    onclick={() => removeStep(index)}
                   >
                     <Trash2 class="size-3" />
                   </Button>
                 </div>
-                <div class="mt-2 space-y-2">
+
+                <div class="mt-3 space-y-2">
                   <Select.Root
                     type="single"
                     value={step.type}
-                    onValueChange={(v) => {
-                      if (v) updateStepType(i, v);
+                    onValueChange={(value) => {
+                      if (value === "http_request" || value === "send_email" || value === "log") {
+                        updateStepType(index, value);
+                      }
                     }}
                   >
                     <Select.Trigger class="w-full">
-                      {FLOW_ACTION_TYPES.find((a) => a.value === step.type)
-                        ?.label ?? "Select action"}
+                      {FLOW_ACTION_TYPES.find((item) => item.value === step.type)?.label ?? "Select action"}
                     </Select.Trigger>
                     <Select.Content>
                       {#each FLOW_ACTION_TYPES as action}
                         <Select.Item value={action.value}>
                           <div>
                             <p>{action.label}</p>
-                            <p class="text-xs text-muted-foreground">
-                              {action.description}
-                            </p>
+                            <p class="text-xs text-muted-foreground">{action.description}</p>
                           </div>
                         </Select.Item>
                       {/each}
                     </Select.Content>
                   </Select.Root>
 
-                  <!-- Step config fields based on type -->
-                  {#if step.type === "webhook"}
-                    <Input
-                      placeholder="URL to POST to"
-                      value={(step.config.url as string) ?? ""}
-                      oninput={(e) =>
-                        updateStepConfig(
-                          i,
-                          "url",
-                          (e.target as HTMLInputElement).value,
-                        )}
-                    />
-                  {:else if step.type === "email"}
+                  {#if step.type === "http_request"}
+                    <div class="grid gap-2 sm:grid-cols-[9rem_1fr]">
+                      <Input
+                        placeholder="POST"
+                        value={(step.config.method as string) ?? "POST"}
+                        oninput={(e) => updateStepConfig(index, "method", (e.target as HTMLInputElement).value)}
+                      />
+                      <Input
+                        placeholder="https://example.com/hooks/publish"
+                        value={(step.config.url as string) ?? ""}
+                        oninput={(e) => updateStepConfig(index, "url", (e.target as HTMLInputElement).value)}
+                      />
+                    </div>
+                    <textarea
+                      rows="4"
+                      class="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      placeholder={'{"entry":"{{entry.slug}}"}'}
+                      value={(step.config.body as string) ?? ""}
+                      oninput={(e) => updateStepConfig(index, "body", (e.target as HTMLTextAreaElement).value)}
+                    ></textarea>
+                  {:else if step.type === "send_email"}
                     <Input
                       placeholder="Recipient email"
                       value={(step.config.to as string) ?? ""}
-                      oninput={(e) =>
-                        updateStepConfig(
-                          i,
-                          "to",
-                          (e.target as HTMLInputElement).value,
-                        )}
+                      oninput={(e) => updateStepConfig(index, "to", (e.target as HTMLInputElement).value)}
                     />
                     <Input
                       placeholder="Subject"
                       value={(step.config.subject as string) ?? ""}
-                      oninput={(e) =>
-                        updateStepConfig(
-                          i,
-                          "subject",
-                          (e.target as HTMLInputElement).value,
-                        )}
+                      oninput={(e) => updateStepConfig(index, "subject", (e.target as HTMLInputElement).value)}
                     />
-                  {:else if step.type === "log"}
+                    <textarea
+                      rows="3"
+                      class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      placeholder="Plain text body"
+                      value={(step.config.text as string) ?? ""}
+                      oninput={(e) => updateStepConfig(index, "text", (e.target as HTMLTextAreaElement).value)}
+                    ></textarea>
+                    <textarea
+                      rows="4"
+                      class="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      placeholder="<p>Optional HTML body</p>"
+                      value={(step.config.html as string) ?? ""}
+                      oninput={(e) => updateStepConfig(index, "html", (e.target as HTMLTextAreaElement).value)}
+                    ></textarea>
+                  {:else}
                     <Input
                       placeholder="Log message"
                       value={(step.config.message as string) ?? ""}
-                      oninput={(e) =>
-                        updateStepConfig(
-                          i,
-                          "message",
-                          (e.target as HTMLInputElement).value,
-                        )}
-                    />
-                  {:else if step.type === "update_entry" || step.type === "create_entry"}
-                    <Input
-                      placeholder="Collection name"
-                      value={(step.config.collection as string) ?? ""}
-                      oninput={(e) =>
-                        updateStepConfig(
-                          i,
-                          "collection",
-                          (e.target as HTMLInputElement).value,
-                        )}
+                      oninput={(e) => updateStepConfig(index, "message", (e.target as HTMLInputElement).value)}
                     />
                   {/if}
                 </div>
@@ -513,51 +584,52 @@
         <div>
           <p class="text-sm font-medium">Enabled</p>
           <p class="text-xs text-muted-foreground">
-            Start running this flow immediately
+            Active flows respond to matching events or schedules immediately.
           </p>
         </div>
-        <Switch
-          checked={flowEnabled}
-          onCheckedChange={(v) => (flowEnabled = v)}
-        />
+        <Switch.Root bind:checked={flowEnabled} />
       </div>
 
+      {#if createDisabledReason}
+        <p class="text-xs text-muted-foreground">{createDisabledReason}</p>
+      {/if}
+
       <Dialog.Footer>
-        <Button
-          variant="outline"
-          type="button"
-          onclick={() => (showCreate = false)}>Cancel</Button
-        >
-        <Button type="submit" disabled={creating || !flowName}>
-          {creating ? "Creating..." : "Create flow"}
+        <Button variant="outline" type="button" onclick={() => (showCreate = false)}>Cancel</Button>
+        <Button type="submit" disabled={creating || Boolean(createDisabledReason)}>
+          {#if creating}
+            <Loader2 class="mr-2 size-4 animate-spin" />
+            Creating
+          {:else}
+            Create flow
+          {/if}
         </Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>
 </Dialog.Root>
 
-<!-- Flow runs dialog -->
 <Dialog.Root bind:open={showRuns}>
-  <Dialog.Content class="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+  <Dialog.Content class="max-h-[85vh] overflow-y-auto sm:max-w-3xl">
     <Dialog.Header>
       <Dialog.Title>Execution history</Dialog.Title>
-      <Dialog.Description>
-        {runsTarget?.name ?? "Flow"} — recent runs
-      </Dialog.Description>
+      <Dialog.Description>{runsTarget?.name ?? "Flow"} — recent runs</Dialog.Description>
     </Dialog.Header>
     {#if runsLoading}
       <div class="flex items-center justify-center py-8">
         <Loader2 class="size-5 animate-spin text-muted-foreground" />
       </div>
     {:else if runs.length === 0}
-      <p class="py-8 text-center text-sm text-muted-foreground">
-        No runs yet.
-      </p>
+      <p class="py-8 text-center text-sm text-muted-foreground">No runs yet.</p>
     {:else}
       <div class="space-y-2">
         {#each runs as run (run.id)}
-          <div class="rounded-lg border p-3">
-            <div class="flex items-center justify-between">
+          <button
+            type="button"
+            class="w-full rounded-lg border p-3 text-left transition-colors hover:bg-muted/40"
+            onclick={() => openRunDetail(run)}
+          >
+            <div class="flex items-center justify-between gap-3">
               <div class="flex items-center gap-2">
                 {#if run.status === "completed"}
                   <CheckCircle class="size-4 text-green-600" />
@@ -567,53 +639,71 @@
                   <Loader2 class="size-4 animate-spin text-primary" />
                 {/if}
                 <Badge
-                  variant={run.status === "completed"
-                    ? "default"
-                    : run.status === "failed"
-                      ? "destructive"
-                      : "secondary"}
+                  variant={run.status === "completed" ? "default" : run.status === "failed" ? "secondary" : "outline"}
                 >
                   {run.status}
                 </Badge>
-                <span class="text-xs text-muted-foreground">
-                  {runDuration(run)}
-                </span>
+                <span class="text-xs text-muted-foreground">{runDuration(run)}</span>
               </div>
-              <span class="text-xs text-muted-foreground">
-                {formatDate(run.started_at)}
-              </span>
+              <span class="text-xs text-muted-foreground">{formatDate(run.started_at)}</span>
             </div>
             {#if run.error}
-              <p class="mt-2 rounded bg-destructive/10 px-2 py-1 font-mono text-xs text-destructive">
-                {run.error}
-              </p>
+              <p class="mt-2 text-xs text-destructive">{run.error}</p>
             {/if}
-            {#if run.steps_log && run.steps_log.length > 0}
-              <div class="mt-2 space-y-1">
-                {#each run.steps_log as stepLog, i}
-                  <div class="flex items-center gap-2 text-xs text-muted-foreground">
-                    <span class="font-medium">Step {i + 1}:</span>
-                    <Badge
-                      variant="outline"
-                      class="text-[10px]"
-                    >
-                      {(stepLog.status as string) ?? "unknown"}
-                    </Badge>
-                    {#if stepLog.duration_ms}
-                      <span>{stepLog.duration_ms}ms</span>
-                    {/if}
-                  </div>
-                {/each}
-              </div>
-            {/if}
-          </div>
+          </button>
         {/each}
       </div>
     {/if}
     <Dialog.Footer>
-      <Button variant="outline" onclick={() => (showRuns = false)}>
-        Close
-      </Button>
+      <Button variant="outline" onclick={() => (showRuns = false)}>Close</Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root bind:open={showRunDetail}>
+  <Dialog.Content class="max-h-[85vh] overflow-y-auto sm:max-w-3xl">
+    <Dialog.Header>
+      <Dialog.Title>Run details</Dialog.Title>
+      <Dialog.Description>
+        {runDetail ? `${runDetail.status} · ${formatDate(runDetail.started_at)}` : "Flow run"}
+      </Dialog.Description>
+    </Dialog.Header>
+    {#if runDetail}
+      <div class="space-y-4">
+        <div class="grid gap-3 sm:grid-cols-3">
+          <div class="rounded-lg border p-3">
+            <p class="text-xs text-muted-foreground">Status</p>
+            <p class="text-sm font-medium">{runDetail.status}</p>
+          </div>
+          <div class="rounded-lg border p-3">
+            <p class="text-xs text-muted-foreground">Started</p>
+            <p class="text-sm font-medium">{formatDate(runDetail.started_at)}</p>
+          </div>
+          <div class="rounded-lg border p-3">
+            <p class="text-xs text-muted-foreground">Duration</p>
+            <p class="text-sm font-medium">{runDuration(runDetail)}</p>
+          </div>
+        </div>
+
+        {#if runDetail.error}
+          <div class="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+            {runDetail.error}
+          </div>
+        {/if}
+
+        <div class="space-y-2">
+          <p class="text-sm font-medium">Trigger data</p>
+          <pre class="max-h-48 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">{JSON.stringify(runDetail.trigger_data, null, 2)}</pre>
+        </div>
+
+        <div class="space-y-2">
+          <p class="text-sm font-medium">Step log</p>
+          <pre class="max-h-64 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">{JSON.stringify(runDetail.steps_log, null, 2)}</pre>
+        </div>
+      </div>
+    {/if}
+    <Dialog.Footer>
+      <Button variant="outline" onclick={() => (showRunDetail = false)}>Close</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

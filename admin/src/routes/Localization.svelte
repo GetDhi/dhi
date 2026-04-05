@@ -25,11 +25,12 @@
 
   let loading = $state(true);
   let saving = $state(false);
+  let spaceSlug = $derived(app.currentSpace?.slug ?? "");
 
   // Locale settings
   let enabled = $state(false);
   let defaultLocale = $state("en");
-  let locales = $state<{ code: string; label: string }[]>([]);
+  let locales = $state<{ code: string; label: string; direction?: "ltr" | "rtl" }[]>([]);
 
   // Add locale dialog
   let showAddLocale = $state(false);
@@ -70,6 +71,8 @@
   let availableToAdd = $derived(
     COMMON_LOCALES.filter((l) => !locales.some((e) => e.code === l.code)),
   );
+  let localizationActive = $derived(enabled && locales.length > 1);
+  let publicBasePath = $derived(spaceSlug ? `/${spaceSlug}` : "");
 
   $effect(() => {
     if (app.currentSpace) loadSettings();
@@ -83,7 +86,7 @@
       enabled = settings.localization?.enabled ?? false;
       defaultLocale = settings.localization?.default_locale ?? "en";
       locales = settings.localization?.locales ?? [
-        { code: "en", label: "English" },
+        { code: "en", label: "English", direction: "ltr" },
       ];
     } catch {
       toast.error("Failed to load localization settings");
@@ -96,13 +99,21 @@
     if (!app.currentSpace) return;
     saving = true;
     try {
-      await spacesApi.updateSite(app.currentSpace.slug, {
+      const res = await spacesApi.updateSite(app.currentSpace.slug, {
         localization: {
           enabled,
           default_locale: defaultLocale,
-          locales,
+          locales: locales.map((locale) => ({
+            code: locale.code,
+            label: locale.label,
+            direction: locale.direction ?? (isRtl(locale.code) ? "rtl" : "ltr"),
+          })),
         },
       });
+      const saved = (res.space.site ?? {}) as Partial<SiteSettings>;
+      enabled = saved.localization?.enabled ?? enabled;
+      defaultLocale = saved.localization?.default_locale ?? defaultLocale;
+      locales = saved.localization?.locales ?? locales;
       toast.success("Localization settings saved");
     } catch (err) {
       toast.error(
@@ -123,7 +134,7 @@
       toast.error("Locale already exists");
       return;
     }
-    locales = [...locales, { code: newLocaleCode, label }];
+    locales = [...locales, { code: newLocaleCode, label, direction: isRtl(newLocaleCode) ? "rtl" : "ltr" }];
     showAddLocale = false;
     newLocaleCode = "";
     newLocaleLabel = "";
@@ -131,7 +142,7 @@
 
   function quickAddLocale(locale: { code: string; label: string }) {
     if (locales.some((l) => l.code === locale.code)) return;
-    locales = [...locales, { ...locale }];
+    locales = [...locales, { ...locale, direction: isRtl(locale.code) ? "rtl" : "ltr" }];
   }
 
   function removeLocale(code: string) {
@@ -187,7 +198,7 @@
             <div>
               <p class="font-semibold">Multi-language content</p>
               <p class="text-sm text-muted-foreground">
-                Enable translations for collections that support it
+                Turn on multi-language publishing for this space
               </p>
             </div>
           </div>
@@ -200,6 +211,26 @@
     </Card.Root>
 
     {#if enabled}
+      <Card.Root class={!localizationActive ? "border-amber-500/30" : ""}>
+        <Card.Header>
+          <Card.Title class="text-base">Operational mode</Card.Title>
+          <Card.Description>
+            Decide whether localization is actively exposed across the admin and public site.
+          </Card.Description>
+        </Card.Header>
+        <Card.Content>
+          {#if localizationActive}
+            <div class="rounded-lg border border-green-500/20 bg-green-500/5 p-3 text-sm text-muted-foreground">
+              Localization is active. Collection-level localization settings, entry translations, locale-aware URLs, and alternate-language metadata are available across the product.
+            </div>
+          {:else}
+            <div class="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-sm text-muted-foreground">
+              Localization is stored but inactive. Existing translations remain in the database, but the admin and public site operate as single-language until you re-enable localization.
+            </div>
+          {/if}
+        </Card.Content>
+      </Card.Root>
+
       <!-- Locales list -->
       <Card.Root>
         <Card.Header>
@@ -207,7 +238,7 @@
             <div>
               <Card.Title>Languages</Card.Title>
               <Card.Description>
-                The first locale is the fallback. Drag to reorder priority.
+                Configure the locales available when localization is active. The default locale remains the canonical content source.
               </Card.Description>
             </div>
             <Button
@@ -335,8 +366,7 @@
               <div>
                 <p class="text-sm font-medium">Fallback chain</p>
                 <p class="mt-1 text-xs text-muted-foreground">
-                  When a translation is missing, the system falls back to the
-                  default locale. Drag locales to set fallback priority.
+                  When localization is disabled, the platform behaves as single-language and serves the default locale without locale-prefixed routes. Re-enable localization to surface translated entries again.
                 </p>
               </div>
             </div>
@@ -344,12 +374,12 @@
         </Card.Root>
       </div>
 
-      <!-- Prototype: locale URL preview -->
+      <!-- Locale URL behavior -->
       <Card.Root>
         <Card.Header>
           <Card.Title class="text-base">URL Preview</Card.Title>
           <Card.Description>
-            How locale-specific URLs will appear (prototype)
+            How public URLs behave with the current space setting
           </Card.Description>
         </Card.Header>
         <Card.Content>
@@ -358,14 +388,20 @@
               <div class="flex items-center gap-2 rounded px-2 py-1.5 {locale.code === defaultLocale ? 'bg-primary/5' : 'bg-muted/50'}">
                 <code class="w-8 text-muted-foreground">{locale.code}</code>
                 <span class="text-muted-foreground">→</span>
-                {#if locale.code === defaultLocale}
-                  <span>/blog/my-post</span>
+                {#if !localizationActive}
+                  <span>{publicBasePath}/blog/my-post</span>
+                {:else if locale.code === defaultLocale}
+                  <span>{publicBasePath}/{locale.code}/blog/my-post</span>
                 {:else}
-                  <span>/{locale.code}/blog/my-post</span>
+                  <span>{publicBasePath}/{locale.code}/blog/my-post</span>
                 {/if}
-                {#if locale.code === defaultLocale}
+                {#if !localizationActive}
                   <Badge variant="secondary" class="ml-auto text-[9px]">
-                    no prefix
+                    hidden until enabled
+                  </Badge>
+                {:else if locale.code === defaultLocale}
+                  <Badge variant="secondary" class="ml-auto text-[9px]">
+                    canonical
                   </Badge>
                 {/if}
               </div>

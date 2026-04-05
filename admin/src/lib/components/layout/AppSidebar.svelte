@@ -2,6 +2,7 @@
   import { app } from "$lib/stores/app.svelte";
   import { auth } from "$lib/stores/auth.svelte";
   import { theme } from "$lib/stores/theme.svelte";
+  import { canAccessPath } from "$lib/access";
   import { navigate, getPath } from "$lib/router";
   import * as Sidebar from "$lib/components/ui/sidebar";
   import { Button } from "$lib/components/ui/button";
@@ -51,6 +52,12 @@
 
   function go(path: string) {
     navigate(path);
+  }
+
+  const caps = $derived(app.currentSpace?.capabilities);
+
+  function can(path: string) {
+    return canAccessPath(caps, path);
   }
 
   async function handleLogout() {
@@ -144,7 +151,7 @@
     <!-- Main navigation -->
     <Sidebar.SidebarGroup>
       <Sidebar.SidebarMenu>
-        {#each fixedNavItems as item}
+        {#each fixedNavItems.filter((item) => can(item.path)) as item}
           <Sidebar.SidebarMenuItem>
             <Sidebar.SidebarMenuButton
               onclick={() => go(item.path)}
@@ -197,7 +204,7 @@
     <Sidebar.SidebarGroup>
       <Sidebar.SidebarGroupLabel>Communications</Sidebar.SidebarGroupLabel>
       <Sidebar.SidebarMenu>
-        {#each communicationsNavItems as item}
+        {#each communicationsNavItems.filter((item) => can(item.path)) as item}
           <Sidebar.SidebarMenuItem>
             <Sidebar.SidebarMenuButton
               onclick={() => go(item.path)}
@@ -218,7 +225,7 @@
     <Sidebar.SidebarGroup>
       <Sidebar.SidebarGroupLabel>System</Sidebar.SidebarGroupLabel>
       <Sidebar.SidebarMenu>
-        {#each systemNavItems as item}
+        {#each systemNavItems.filter((item) => can(item.path)) as item}
           <Sidebar.SidebarMenuItem>
             <Sidebar.SidebarMenuButton
               onclick={() => go(item.path)}
@@ -238,7 +245,7 @@
     <Sidebar.SidebarGroup>
       <Sidebar.SidebarGroupLabel>Developer</Sidebar.SidebarGroupLabel>
       <Sidebar.SidebarMenu>
-        {#each developerNavItems as item}
+        {#each developerNavItems.filter((item) => can(item.path)) as item}
           <Sidebar.SidebarMenuItem>
             <Sidebar.SidebarMenuButton
               onclick={() => go(item.path)}

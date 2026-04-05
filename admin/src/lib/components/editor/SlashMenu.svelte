@@ -13,6 +13,7 @@
     Minus,
     ImagePlus,
     Table,
+    Columns2,
   } from "@lucide/svelte";
 
   let {
@@ -103,6 +104,12 @@
       label: "Table",
       description: "Insert a table",
       icon: Table,
+    },
+    {
+      id: "grid",
+      label: "Grid",
+      description: "Responsive multi-column layout",
+      icon: Columns2,
     },
   ];
 

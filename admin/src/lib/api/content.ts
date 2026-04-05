@@ -14,7 +14,7 @@ export interface Entry {
   collection: string;
   translation_key: string;
   data: Record<string, unknown>;
-  status: "draft" | "published" | "scheduled" | "archived";
+  status: string;
   locale: string;
   default_locale: string;
   slug: string;
@@ -46,6 +46,7 @@ export interface ListEntriesParams {
   order?: "asc" | "desc";
   search?: string;
   locale?: string;
+  fieldFilters?: Record<string, string>;
 }
 
 function buildQuery(params: ListEntriesParams): string {
@@ -57,6 +58,11 @@ function buildQuery(params: ListEntriesParams): string {
   if (params.order) qs.set("order", params.order);
   if (params.search) qs.set("search", params.search);
   if (params.locale) qs.set("locale", params.locale);
+  for (const [field, value] of Object.entries(params.fieldFilters ?? {})) {
+    if (value.trim() !== "") {
+      qs.set(`filter[${field}]`, value);
+    }
+  }
   const str = qs.toString();
   return str ? `?${str}` : "";
 }
@@ -83,7 +89,10 @@ export interface EntryDiff {
   removed: Record<string, unknown>;
   modified: Record<string, [unknown, unknown]>;
   status?: [string, string];
+  locale?: [string, string];
   slug?: [string, string];
+  scheduled_at?: [string | null, string | null];
+  published_at?: [string | null, string | null];
 }
 
 export const contentApi = {

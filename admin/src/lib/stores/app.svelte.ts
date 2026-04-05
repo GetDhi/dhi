@@ -54,7 +54,11 @@ export const app = {
   },
 
   async switchSpace(space: Space) {
-    state.currentSpace = space;
+    const target =
+      state.currentSpace?.slug === space.slug && state.currentSpace.capabilities
+        ? state.currentSpace
+        : (await spacesApi.get(space.slug)).space;
+    state.currentSpace = target;
     localStorage.setItem(SPACE_KEY, space.slug);
     await this.loadCollections();
   },

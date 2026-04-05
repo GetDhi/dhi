@@ -2,7 +2,12 @@
 <header class="site-header">
   <div class="wrap nav-shell">
     <div>
-      <a class="brand" href="{{ .HomeURL }}">{{ .Site.SiteName }}</a>
+      <a class="brand" href="{{ .HomeURL }}">
+        {{ if has_value .Site.LogoURL }}
+        <img class="brand-mark" src="{{ .Site.LogoURL }}" alt="{{ .Site.SiteName }}">
+        {{ end }}
+        <span>{{ .Site.SiteName }}</span>
+      </a>
       {{ if has_value .Site.Tagline }}<p class="tagline">{{ .Site.Tagline }}</p>{{ end }}
     </div>
     <nav class="site-nav" aria-label="Primary">

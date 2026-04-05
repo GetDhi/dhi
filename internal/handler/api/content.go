@@ -39,7 +39,7 @@ func (h *ContentHandler) ListEntries(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !permissions.CanReadEntries(access.Role) || !access.AllowsCollection(r.PathValue("collection")) {
+	if !access.Capabilities.ReadAdmin || !access.AllowsCollection(r.PathValue("collection")) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
@@ -79,7 +79,7 @@ func (h *ContentHandler) CreateEntry(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !permissions.CanCreateEntries(access.Role) || !access.AllowsCollection(r.PathValue("collection")) {
+	if access.ReadOnly || !access.Capabilities.ManageEntries || !access.AllowsCollection(r.PathValue("collection")) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
@@ -89,7 +89,7 @@ func (h *ContentHandler) CreateEntry(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if (input.Status == "published" || input.Status == "scheduled") && !permissions.CanPublishEntries(access.Role) {
+	if (input.Status == "published" || input.Status == "scheduled") && !access.Capabilities.PublishEntries {
 		respond.Error(w, http.StatusForbidden, "publish access denied")
 		return
 	}
@@ -102,6 +102,12 @@ func (h *ContentHandler) CreateEntry(w http.ResponseWriter, r *http.Request) {
 
 	respond.JSON(w, http.StatusCreated, map[string]any{
 		"entry": entry,
+	})
+	h.logAudit(access.SpaceID, access.UserID, "entry.created", "entry", entry.ID, map[string]any{
+		"collection": entry.CollectionID,
+		"slug":       entry.Slug,
+		"status":     entry.Status,
+		"locale":     entry.Locale,
 	})
 	h.emitEntryEvent(access.SpaceID, "entry.created", entry)
 	if entry.Status == "published" {
@@ -118,7 +124,7 @@ func (h *ContentHandler) GetEntry(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !permissions.CanReadEntries(access.Role) || !access.AllowsCollection(r.PathValue("collection")) {
+	if !access.Capabilities.ReadAdmin || !access.AllowsCollection(r.PathValue("collection")) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
@@ -151,7 +157,7 @@ func (h *ContentHandler) PutEntry(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !access.AllowsCollection(r.PathValue("collection")) {
+	if access.ReadOnly || !access.Capabilities.RestoreVersions || !access.AllowsCollection(r.PathValue("collection")) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
@@ -179,6 +185,12 @@ func (h *ContentHandler) PutEntry(w http.ResponseWriter, r *http.Request) {
 
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"entry": entry,
+	})
+	h.logAudit(access.SpaceID, access.UserID, "entry.updated", "entry", entry.ID, map[string]any{
+		"previous_status": existing.Status,
+		"status":          entry.Status,
+		"slug":            entry.Slug,
+		"locale":          entry.Locale,
 	})
 	h.emitEntryMutation(access.SpaceID, existing, entry)
 }
@@ -225,6 +237,13 @@ func (h *ContentHandler) PatchEntry(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"entry": entry,
 	})
+	h.logAudit(access.SpaceID, access.UserID, "entry.updated", "entry", entry.ID, map[string]any{
+		"previous_status": existing.Status,
+		"status":          entry.Status,
+		"slug":            entry.Slug,
+		"locale":          entry.Locale,
+	})
+	h.emitEntryMutation(access.SpaceID, existing, entry)
 }
 
 func (h *ContentHandler) DeleteEntry(w http.ResponseWriter, r *http.Request) {
@@ -258,6 +277,11 @@ func (h *ContentHandler) DeleteEntry(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusOK, map[string]string{
 		"status": "ok",
 	})
+	h.logAudit(access.SpaceID, access.UserID, "entry.deleted", "entry", existing.ID, map[string]any{
+		"slug":   existing.Slug,
+		"status": existing.Status,
+		"locale": existing.Locale,
+	})
 	h.emitEntryEvent(access.SpaceID, "entry.deleted", existing)
 }
 
@@ -270,7 +294,7 @@ func (h *ContentHandler) ListEntryVersions(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	if !permissions.CanReadEntries(access.Role) || !access.AllowsCollection(r.PathValue("collection")) {
+	if !access.Capabilities.ReadAdmin || !access.AllowsCollection(r.PathValue("collection")) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
@@ -292,7 +316,7 @@ func (h *ContentHandler) GetEntryVersion(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	if !permissions.CanReadEntries(access.Role) || !access.AllowsCollection(r.PathValue("collection")) {
+	if !access.Capabilities.ReadAdmin || !access.AllowsCollection(r.PathValue("collection")) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
@@ -320,7 +344,7 @@ func (h *ContentHandler) DiffEntryVersions(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	if !permissions.CanReadEntries(access.Role) || !access.AllowsCollection(r.PathValue("collection")) {
+	if !access.Capabilities.ReadAdmin || !access.AllowsCollection(r.PathValue("collection")) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
@@ -380,6 +404,12 @@ func (h *ContentHandler) RestoreEntryVersion(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	respond.JSON(w, http.StatusOK, map[string]any{"entry": entry})
+	h.logAudit(access.SpaceID, access.UserID, "entry.version_restored", "entry", entry.ID, map[string]any{
+		"version": versionNumber,
+		"slug":    entry.Slug,
+		"status":  entry.Status,
+	})
+	h.emitEntryEvent(access.SpaceID, "entry.version_restored", entry)
 	h.emitEntryMutation(access.SpaceID, existing, entry)
 }
 
@@ -392,7 +422,7 @@ func (h *ContentHandler) ScheduleEntry(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !permissions.CanPublishEntries(access.Role) || !access.AllowsCollection(r.PathValue("collection")) {
+	if access.ReadOnly || !access.Capabilities.ScheduleEntries || !access.AllowsCollection(r.PathValue("collection")) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
@@ -414,6 +444,12 @@ func (h *ContentHandler) ScheduleEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond.JSON(w, http.StatusOK, map[string]any{"entry": entry})
+	h.logAudit(access.SpaceID, access.UserID, "entry.scheduled", "entry", entry.ID, map[string]any{
+		"slug":         entry.Slug,
+		"status":       entry.Status,
+		"scheduled_at": entry.ScheduledAt,
+	})
+	h.emitEntryEvent(access.SpaceID, "entry.scheduled", entry)
 	h.emitEntryMutation(access.SpaceID, existing, entry)
 }
 
@@ -426,7 +462,7 @@ func (h *ContentHandler) ListTranslations(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	if !permissions.CanReadEntries(access.Role) || !access.AllowsCollection(r.PathValue("collection")) {
+	if !access.Capabilities.ReadAdmin || !access.AllowsCollection(r.PathValue("collection")) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
@@ -448,7 +484,7 @@ func (h *ContentHandler) CreateTranslation(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !permissions.CanCreateEntries(access.Role) || !access.AllowsCollection(r.PathValue("collection")) {
+	if access.ReadOnly || !access.Capabilities.ManageEntries || !access.AllowsCollection(r.PathValue("collection")) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
@@ -458,7 +494,7 @@ func (h *ContentHandler) CreateTranslation(w http.ResponseWriter, r *http.Reques
 		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if (input.Status == "published" || input.Status == "scheduled") && !permissions.CanPublishEntries(access.Role) {
+	if (input.Status == "published" || input.Status == "scheduled") && !access.Capabilities.PublishEntries {
 		respond.Error(w, http.StatusForbidden, "publish access denied")
 		return
 	}
@@ -469,14 +505,23 @@ func (h *ContentHandler) CreateTranslation(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	respond.JSON(w, http.StatusCreated, map[string]any{"entry": entry})
+	h.logAudit(access.SpaceID, access.UserID, "entry.translation_created", "entry", entry.ID, map[string]any{
+		"slug":   entry.Slug,
+		"status": entry.Status,
+		"locale": entry.Locale,
+	})
+	h.emitEntryEvent(access.SpaceID, "entry.translation_created", entry)
 	h.emitEntryEvent(access.SpaceID, "entry.created", entry)
 }
 
 func canMutateEntry(access permissions.SpaceAccess, entry content.Entry, nextStatus string) bool {
 	if nextStatus == "published" || nextStatus == "scheduled" {
-		if !permissions.CanPublishEntries(access.Role) {
+		if !access.Capabilities.PublishEntries {
 			return false
 		}
+	}
+	if access.Capabilities.ManageEntries && !permissions.IsSystemRole(access.Role) {
+		return true
 	}
 	if permissions.CanUpdateAnyEntries(access.Role) {
 		return true
@@ -488,6 +533,9 @@ func canMutateEntry(access permissions.SpaceAccess, entry content.Entry, nextSta
 }
 
 func canDeleteEntry(access permissions.SpaceAccess, entry content.Entry) bool {
+	if access.Capabilities.ManageEntries && !permissions.IsSystemRole(access.Role) {
+		return true
+	}
 	if permissions.CanDeleteAnyEntries(access.Role) {
 		return true
 	}
@@ -512,23 +560,37 @@ func (h *ContentHandler) emitEntryEvent(spaceID, name string, entry content.Entr
 		Name:      name,
 		Timestamp: time.Now().UTC(),
 		SpaceID:   spaceID,
-		Data: map[string]any{
+		Data: automation.EventPayload("entry", entry.ID, map[string]any{
 			"entry": map[string]any{
-				"id":      entry.ID,
-				"slug":    entry.Slug,
-				"status":  entry.Status,
-				"locale":  entry.Locale,
-				"data":    entry.Data,
-				"version": entry.CurrentVersion,
+				"id":              entry.ID,
+				"collection_id":   entry.CollectionID,
+				"translation_key": entry.TranslationKey,
+				"slug":            entry.Slug,
+				"status":          entry.Status,
+				"locale":          entry.Locale,
+				"data":            entry.Data,
+				"version":         entry.CurrentVersion,
+				"created_by":      entry.CreatedBy,
+				"published_at":    entry.PublishedAt,
+				"scheduled_at":    entry.ScheduledAt,
 			},
-		},
+		}),
 	})
+}
+
+func (h *ContentHandler) logAudit(spaceID, actorID, action, resourceType, resourceID string, details map[string]any) {
+	if h.automation == nil {
+		return
+	}
+	_ = h.automation.LogAudit(context.Background(), spaceID, actorID, action, resourceType, resourceID, details)
 }
 
 func statusForContentError(err error) int {
 	switch {
 	case errors.Is(err, content.ErrNotFound):
 		return http.StatusNotFound
+	case errors.Is(err, content.ErrForbidden):
+		return http.StatusForbidden
 	case errors.Is(err, content.ErrInvalid):
 		return http.StatusBadRequest
 	default:

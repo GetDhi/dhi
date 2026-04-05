@@ -3,6 +3,7 @@
   import { navigate } from "$lib/router";
   import { toast } from "$lib/stores/toast.svelte";
   import { contentApi, type Entry, type TranslationInfo } from "$lib/api/content";
+  import { systemApi, type RuntimeStatus } from "$lib/api/system";
   import {
     spacesApi,
     type Collection,
@@ -67,10 +68,12 @@
   let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
   let lastSavedData = $state("");
   let autosaving = $state(false);
+  let runtimeStatus = $state<RuntimeStatus | null>(null);
+  let schedulerStatusLoading = $state(false);
 
   // Localization state
   let localizationEnabled = $state(false);
-  let availableLocales = $state<{ code: string; label: string }[]>([]);
+  let availableLocales = $state<{ code: string; label: string; direction?: "ltr" | "rtl" }[]>([]);
   let defaultLocale = $state("en");
   let translations = $state<TranslationInfo[]>([]);
   let currentLocale = $state("");
@@ -122,8 +125,21 @@
 
   let fields = $derived<CollectionField[]>(collection?.schema?.fields ?? []);
   let collectionLocalized = $derived(collection?.schema?.localized ?? false);
+  let localizationActive = $derived(
+    localizationEnabled && collectionLocalized && availableLocales.length > 1,
+  );
   let localizedFields = $derived(fields.filter((f) => f.localized));
   let sharedFields = $derived(fields.filter((f) => !f.localized));
+  let availableStatuses = $derived([
+    { value: "draft", label: "Draft" },
+    { value: "scheduled", label: "Scheduled" },
+    { value: "published", label: "Published" },
+    { value: "archived", label: "Archived" },
+    ...((collection?.settings?.additional_statuses ?? []).map((item) => ({
+      value: item.value,
+      label: item.label,
+    }))),
+  ]);
   let missingLocales = $derived(
     availableLocales
       .filter((l) => l.code !== defaultLocale)
@@ -135,6 +151,24 @@
       load();
     }
   });
+
+  $effect(() => {
+    if (app.currentSpace && !runtimeStatus && !schedulerStatusLoading) {
+      loadRuntimeStatus();
+    }
+  });
+
+  async function loadRuntimeStatus() {
+    schedulerStatusLoading = true;
+    try {
+      const res = await systemApi.runtime();
+      runtimeStatus = res.runtime;
+    } catch {
+      runtimeStatus = null;
+    } finally {
+      schedulerStatusLoading = false;
+    }
+  }
 
   async function load() {
     loading = true;
@@ -160,11 +194,14 @@
         entry = entryRes.entry;
         formData = { ...entryRes.entry.data };
         status = entryRes.entry.status;
+        scheduledAt = entryRes.entry.scheduled_at
+          ? new Date(entryRes.entry.scheduled_at).toISOString().slice(0, 16)
+          : "";
         currentLocale = entryRes.entry.locale || defaultLocale;
         lastSavedData = JSON.stringify(formData);
 
         // Load translations for this entry
-        if (localizationEnabled && collectionLocalized) {
+        if (localizationActive) {
           try {
             const transRes = await contentApi.listTranslations(
               app.currentSpace!.slug,
@@ -191,6 +228,7 @@
           }
         }
         status = "draft";
+        scheduledAt = "";
         currentLocale = defaultLocale;
       }
     } catch {
@@ -204,52 +242,127 @@
     formData = { ...formData, [name]: value };
   }
 
+  function relationAllowsMultiple(field: CollectionField): boolean {
+    return field.cardinality === "one_to_many" || field.cardinality === "many_to_many";
+  }
+
+  function relationValues(field: CollectionField): string[] {
+    const value = formData[field.name];
+    if (Array.isArray(value)) {
+      return value.map(String).filter(Boolean);
+    }
+    if (typeof value === "string" && value.trim() !== "") {
+      return [value];
+    }
+    return [];
+  }
+
   function blockFieldToHtml(value: unknown): string {
     if (typeof value === "string") return value;
     if (!Array.isArray(value)) return "";
-
-    return value
-      .map((rawBlock) => {
-        if (!rawBlock || typeof rawBlock !== "object") return "";
-        const block = rawBlock as {
-          type?: string;
-          data?: Record<string, unknown>;
-        };
-        const data = block.data ?? {};
-
-        switch (block.type) {
-          case "heading": {
-            const level = Math.min(
-              6,
-              Math.max(1, Number(data.level) || 2),
-            );
-            return `<h${level}>${escapeHtml(String(data.text ?? ""))}</h${level}>`;
-          }
-          case "quote": {
-            const text = `<p>${escapeHtml(String(data.text ?? ""))}</p>`;
-            const citation = String(data.citation ?? "").trim();
-            return `<blockquote>${text}${citation ? `<footer>${escapeHtml(citation)}</footer>` : ""}</blockquote>`;
-          }
-          case "code":
-            return `<pre><code>${escapeHtml(String(data.code ?? ""))}</code></pre>`;
-          case "image": {
-            const assetId = String(data.asset_id ?? "").trim();
-            const caption = String(data.caption ?? "").trim();
-            const image = `<img src="/uploads/${escapeHtml(assetId)}" data-asset-id="${escapeHtml(assetId)}" alt="${escapeHtml(String(data.alt ?? ""))}">`;
-            return `<figure>${image}${caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ""}</figure>`;
-          }
-          default:
-            return `<p>${escapeHtml(String(data.text ?? ""))}</p>`;
-        }
-      })
-      .join("");
+    return serializeBlocksToHtml(value);
   }
 
   function htmlToBlockField(html: string): Array<Record<string, unknown>> {
     const doc = new DOMParser().parseFromString(html || "", "text/html");
+    return parseBlocksFromRoot(doc.body);
+  }
+
+  function serializeBlocksToHtml(value: unknown): string {
+    if (!Array.isArray(value)) return "";
+
+    return value
+      .map((rawBlock) => serializeSingleBlock(rawBlock))
+      .join("");
+  }
+
+  function serializeSingleBlock(rawBlock: unknown): string {
+    if (!rawBlock || typeof rawBlock !== "object") return "";
+    const block = rawBlock as {
+      type?: string;
+      data?: Record<string, unknown>;
+    };
+    const data = block.data ?? {};
+
+    switch (block.type) {
+      case "heading": {
+        const level = Math.min(
+          6,
+          Math.max(1, Number(data.level) || 2),
+        );
+        return `<h${level}>${escapeHtml(String(data.text ?? ""))}</h${level}>`;
+      }
+      case "quote": {
+        const text = `<p>${escapeHtml(String(data.text ?? ""))}</p>`;
+        const citation = String(data.citation ?? "").trim();
+        return `<blockquote>${text}${citation ? `<footer>${escapeHtml(citation)}</footer>` : ""}</blockquote>`;
+      }
+      case "code":
+        return `<pre><code>${escapeHtml(String(data.code ?? ""))}</code></pre>`;
+      case "list": {
+        const style = String(data.style ?? "unordered");
+        const items = Array.isArray(data.items) ? data.items : [];
+        const checked = Array.isArray(data.checked) ? data.checked : [];
+        if (style === "checklist") {
+          const listItems = items
+            .map((item, index) => {
+              const isChecked = checked[index] ? "true" : "false";
+              const checkedAttr = checked[index] ? " checked" : "";
+              return `<li data-type="taskItem" data-checked="${isChecked}"><label contenteditable="false"><input type="checkbox"${checkedAttr}><span></span></label><div><p>${escapeHtml(String(item ?? ""))}</p></div></li>`;
+            })
+            .join("");
+          return `<ul data-type="taskList">${listItems}</ul>`;
+        }
+        const tag = style === "ordered" ? "ol" : "ul";
+        const listItems = items
+          .map((item) => `<li>${escapeHtml(String(item ?? ""))}</li>`)
+          .join("");
+        return `<${tag}>${listItems}</${tag}>`;
+      }
+      case "divider":
+        return "<hr>";
+      case "table": {
+        const rows = Array.isArray(data.rows) ? data.rows : [];
+        const hasHeader = Boolean(data.has_header);
+        const headerRow = hasHeader && Array.isArray(rows[0]) ? rows[0] : [];
+        const bodyRows = hasHeader ? rows.slice(1) : rows;
+        const thead = headerRow.length > 0
+          ? `<thead><tr>${headerRow.map((cell) => `<th>${escapeHtml(String(cell ?? ""))}</th>`).join("")}</tr></thead>`
+          : "";
+        const tbody = `<tbody>${bodyRows
+          .map((row) =>
+            Array.isArray(row)
+              ? `<tr>${row.map((cell) => `<td>${escapeHtml(String(cell ?? ""))}</td>`).join("")}</tr>`
+              : "",
+          )
+          .join("")}</tbody>`;
+        return `<table>${thead}${tbody}</table>`;
+      }
+      case "grid": {
+        const rawColumns = Array.isArray(data.columns) ? data.columns : [];
+        const columns = rawColumns.length >= 2 ? rawColumns : [[], []];
+        const cells = columns.map((column, index) => {
+          const content = serializeBlocksToHtml(column);
+          const fallback = content.trim() ? content : "<p></p>";
+          return `<td data-grid-column="${index}">${fallback}</td>`;
+        }).join("");
+        return `<table data-block-type="grid" data-grid-columns="${columns.length}"><tbody><tr>${cells}</tr></tbody></table>`;
+      }
+      case "image": {
+        const assetId = String(data.asset_id ?? "").trim();
+        const caption = String(data.caption ?? "").trim();
+        const image = `<img src="/uploads/${escapeHtml(assetId)}" data-asset-id="${escapeHtml(assetId)}" alt="${escapeHtml(String(data.alt ?? ""))}">`;
+        return `<figure>${image}${caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ""}</figure>`;
+      }
+      default:
+        return `<p>${escapeHtml(String(data.text ?? ""))}</p>`;
+    }
+  }
+
+  function parseBlocksFromRoot(root: ParentNode): Array<Record<string, unknown>> {
     const blocks: Array<Record<string, unknown>> = [];
 
-    for (const child of doc.body.children) {
+    for (const child of Array.from(root.children)) {
       const tag = child.tagName.toLowerCase();
 
       if (/^h[1-6]$/.test(tag)) {
@@ -287,6 +400,72 @@
             language: "",
           },
         });
+        continue;
+      }
+
+      if (tag === "ul" || tag === "ol") {
+        const listItems = [...child.querySelectorAll(":scope > li")];
+        const checklist = child.getAttribute("data-type") === "taskList" ||
+          listItems.some((item) => item.getAttribute("data-checked") !== null);
+        const items = listItems.map((item) =>
+          checklist
+            ? item.querySelector("div")?.textContent?.trim() ??
+              item.textContent?.trim() ??
+              ""
+            : item.textContent?.trim() ?? "",
+        ).filter(Boolean);
+        if (items.length > 0) {
+          blocks.push({
+            type: "list",
+            data: {
+              style: checklist ? "checklist" : tag === "ol" ? "ordered" : "unordered",
+              items,
+              checked: checklist
+                ? listItems.map((item) =>
+                    item.getAttribute("data-checked") === "true"
+                  )
+                : undefined,
+            },
+          });
+        }
+        continue;
+      }
+
+      if (tag === "hr") {
+        blocks.push({
+          type: "divider",
+          data: {},
+        });
+        continue;
+      }
+
+      if (tag === "table" && child.getAttribute("data-block-type") === "grid") {
+        const cells = [...child.querySelectorAll(":scope > tbody > tr > td, :scope > tr > td")];
+        blocks.push({
+          type: "grid",
+          data: {
+            columns: cells.map((cell) => parseBlocksFromRoot(cell)),
+          },
+        });
+        continue;
+      }
+
+      if (tag === "table") {
+        const rows = [...child.querySelectorAll("tr")]
+          .map((row) =>
+            [...row.querySelectorAll("th, td")]
+              .map((cell) => cell.textContent?.trim() ?? ""),
+          )
+          .filter((row) => row.length > 0);
+        if (rows.length > 0) {
+          blocks.push({
+            type: "table",
+            data: {
+              rows,
+              has_header: child.querySelector("thead") !== null,
+            },
+          });
+        }
         continue;
       }
 
@@ -400,12 +579,17 @@
         toast.success("Entry created");
         navigate(`/content/${collectionName}/${res.entry.id}`);
       } else {
-        await contentApi.update(
+        const res = await contentApi.update(
           app.currentSpace.slug,
           collectionName,
           entryId,
           payload,
         );
+        entry = res.entry;
+        status = res.entry.status;
+        scheduledAt = res.entry.scheduled_at
+          ? new Date(res.entry.scheduled_at).toISOString().slice(0, 16)
+          : "";
         toast.success("Entry saved");
       }
       lastSavedData = JSON.stringify(formData);
@@ -444,6 +628,9 @@
         { status: newStatus },
       );
       status = newStatus;
+      if (entry) {
+        entry = { ...entry, status: newStatus };
+      }
       toast.success(`Status changed to ${newStatus}`);
     } catch {
       toast.error("Failed to change status");
@@ -497,6 +684,27 @@
     return availableLocales.find((l) => l.code === code)?.label ?? code;
   }
 
+  function localeDirection(code: string): "ltr" | "rtl" {
+    return availableLocales.find((l) => l.code === code)?.direction ?? (RTL_LOCALES.has(code) ? "rtl" : "ltr");
+  }
+
+  function fieldInputDirection(field: CollectionField): "ltr" | "rtl" {
+    if (field.localized && localizationActive) {
+      return localeDirection(currentLocale || defaultLocale);
+    }
+    return "ltr";
+  }
+
+  function fieldScopeLabel(field: CollectionField): string {
+    if (!collectionLocalized) return "Shared";
+    return field.localized ? "Localized" : "Shared";
+  }
+
+  function fieldScopeVariant(field: CollectionField): "default" | "secondary" | "outline" {
+    if (!collectionLocalized) return "outline";
+    return field.localized ? "default" : "secondary";
+  }
+
   function getTranslationStatus(locale: string): "translated" | "draft" | "missing" {
     const t = translations.find((t) => t.locale === locale);
     if (!t) return "missing";
@@ -528,18 +736,30 @@
   async function handleSchedule() {
     if (!app.currentSpace || isNew || !scheduledAt) return;
     try {
-      await contentApi.schedule(
+      const res = await contentApi.schedule(
         app.currentSpace.slug,
         collectionName,
         entryId,
         new Date(scheduledAt).toISOString(),
       );
-      status = "scheduled";
+      entry = res.entry;
+      status = res.entry.status;
+      scheduledAt = res.entry.scheduled_at
+        ? new Date(res.entry.scheduled_at).toISOString().slice(0, 16)
+        : scheduledAt;
       toast.success("Entry scheduled for publishing");
     } catch {
       toast.error("Failed to schedule entry");
     }
   }
+
+  let liveState = $derived.by(() => {
+    if (!entry) return status === "published" ? "Live" : "Draft only";
+    if (entry.status === "published") return "Live";
+    if (entry.status === "scheduled") return "Scheduled";
+    if (entry.published_at) return "Changes not live";
+    return "Draft only";
+  });
 </script>
 
 <div class="mx-auto max-w-3xl space-y-6">
@@ -643,7 +863,7 @@
   </div>
 
   <!-- Locale switcher tab bar -->
-  {#if !loading && !isNew && localizationEnabled && collectionLocalized}
+  {#if !loading && !isNew && localizationActive}
     <div class="flex items-center gap-2 overflow-x-auto rounded-lg border bg-muted/30 p-1">
       <Globe class="ml-2 size-4 shrink-0 text-muted-foreground" />
       {#each availableLocales as locale}
@@ -727,14 +947,36 @@
       <div class="space-y-6">
         <Card.Root>
           <Card.Content class="space-y-5 pt-6">
+            {#if localizationActive}
+              <div class="rounded-lg border bg-muted/20 p-3 text-xs text-muted-foreground">
+                You are editing the <span class="font-medium text-foreground">{getLocaleLabel(currentLocale)}</span> translation.
+                Localized fields can vary by language. Shared fields stay synchronized from the default locale.
+              </div>
+            {:else if collectionLocalized}
+              <div class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+                This collection preserves localization settings, but space-level localization is currently inactive. Entries are operating in single-language mode until localization is re-enabled.
+              </div>
+            {/if}
             {#each fields as field}
               <div class="space-y-2">
                 <label for="field-{field.name}" class="text-sm font-medium">
-                  {field.label || field.name}
+                  <span class="mr-2">{field.label || field.name}</span>
                   {#if field.required}
                     <span class="text-destructive">*</span>
                   {/if}
+                  <Badge variant={fieldScopeVariant(field)} class="ml-2 text-[10px]">
+                    {fieldScopeLabel(field)}
+                  </Badge>
                 </label>
+                {#if localizationActive && field.localized}
+                  <p class="text-xs text-muted-foreground">
+                    Changes to this field apply only to the {getLocaleLabel(currentLocale)} translation.
+                  </p>
+                {:else if localizationActive}
+                  <p class="text-xs text-muted-foreground">
+                    This field is shared across translations and follows the default locale.
+                  </p>
+                {/if}
 
                 {#if field.type === "text" || field.type === "email" || field.type === "url" || field.type === "slug"}
                   <Input
@@ -749,6 +991,8 @@
                       setField(field.name, e.currentTarget.value)}
                     placeholder={field.label}
                     required={field.required}
+                    dir={fieldInputDirection(field)}
+                    class={fieldInputDirection(field) === "rtl" ? "text-right" : ""}
                   />
                   {#if field.type === "slug"}
                     <p class="text-xs text-muted-foreground">
@@ -756,18 +1000,22 @@
                     </p>
                   {/if}
                 {:else if field.type === "rich_text"}
-                  <BlockEditor
-                    content={String(formData[field.name] ?? "")}
-                    onchange={(html) => setField(field.name, html)}
-                    placeholder="Start writing, or type / for commands..."
-                  />
+                  <div dir={fieldInputDirection(field)}>
+                    <BlockEditor
+                      content={String(formData[field.name] ?? "")}
+                      onchange={(html) => setField(field.name, html)}
+                      placeholder="Start writing, or type / for commands..."
+                    />
+                  </div>
                 {:else if field.type === "blocks"}
-                  <BlockEditor
-                    content={blockFieldToHtml(formData[field.name])}
-                    onchange={(html) =>
-                      setField(field.name, htmlToBlockField(html))}
-                    placeholder="Start writing, or type / for commands..."
-                  />
+                  <div dir={fieldInputDirection(field)}>
+                    <BlockEditor
+                      content={blockFieldToHtml(formData[field.name])}
+                      onchange={(html) =>
+                        setField(field.name, htmlToBlockField(html))}
+                      placeholder="Start writing, or type / for commands..."
+                    />
+                  </div>
                 {:else if field.type === "number"}
                   <Input
                     id="field-{field.name}"
@@ -782,6 +1030,8 @@
                       )}
                     placeholder={field.label}
                     required={field.required}
+                    dir={fieldInputDirection(field)}
+                    class={fieldInputDirection(field) === "rtl" ? "text-right" : ""}
                   />
                 {:else if field.type === "boolean"}
                   <div class="flex items-center gap-3">
@@ -801,6 +1051,8 @@
                     oninput={(e) =>
                       setField(field.name, e.currentTarget.value)}
                     required={field.required}
+                    dir={fieldInputDirection(field)}
+                    class={fieldInputDirection(field) === "rtl" ? "text-right" : ""}
                   />
                 {:else if field.type === "select"}
                   <Select.Root
@@ -825,6 +1077,7 @@
                   <textarea
                     id="field-{field.name}"
                     class="flex min-h-[120px] w-full rounded-md border border-input bg-transparent px-3 py-2 font-mono text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    dir={fieldInputDirection(field)}
                     value={typeof formData[field.name] === "string"
                       ? (formData[field.name] as string)
                       : JSON.stringify(formData[field.name], null, 2)}
@@ -842,8 +1095,8 @@
                   ></textarea>
                 {:else if field.type === "relation"}
                   <!-- Linked entry cards -->
-                  {#if formData[field.name]}
-                    {@const ids = Array.isArray(formData[field.name]) ? formData[field.name] as string[] : [String(formData[field.name])]}
+                  {@const ids = relationValues(field)}
+                  {#if ids.length > 0}
                     {#if ids.length > 0 && ids[0]}
                       <div class="space-y-1.5">
                         {#each ids as relId, ri}
@@ -855,9 +1108,9 @@
                               size="sm"
                               class="size-6 p-0 text-muted-foreground hover:text-destructive"
                               onclick={() => {
-                                if (Array.isArray(formData[field.name])) {
-                                  const next = (formData[field.name] as string[]).filter((_, i) => i !== ri);
-                                  setField(field.name, next.length > 0 ? next : "");
+                                if (relationAllowsMultiple(field)) {
+                                  const next = ids.filter((_, i) => i !== ri);
+                                  setField(field.name, next);
                                 } else {
                                   setField(field.name, "");
                                 }
@@ -882,11 +1135,23 @@
                     }}
                   >
                     <Plus class="mr-1.5 size-3.5" />
-                    {formData[field.name] ? "Change selection" : "Select entry"}
+                    {ids.length > 0
+                      ? relationAllowsMultiple(field)
+                        ? "Manage selection"
+                        : "Change selection"
+                      : relationAllowsMultiple(field)
+                        ? "Select entries"
+                        : "Select entry"}
                   </Button>
                   {#if !field.target}
                     <p class="text-xs text-muted-foreground">
                       No target collection configured for this relation field.
+                    </p>
+                  {:else}
+                    <p class="text-xs text-muted-foreground">
+                      {field.cardinality
+                        ? field.cardinality.replace(/_/g, " ")
+                        : "many to one"} relation
                     </p>
                   {/if}
                 {:else if field.type === "asset"}
@@ -894,11 +1159,12 @@
                     <Input
                       id="field-{field.name}"
                       value={String(formData[field.name] ?? "")}
-                      oninput={(e) =>
-                        setField(field.name, e.currentTarget.value)}
-                      placeholder="Select or enter asset ID"
-                      class="flex-1"
-                    />
+                    oninput={(e) =>
+                      setField(field.name, e.currentTarget.value)}
+                    placeholder="Select or enter asset ID"
+                    class={`flex-1 ${fieldInputDirection(field) === "rtl" ? "text-right" : ""}`}
+                    dir={fieldInputDirection(field)}
+                  />
                     <Button
                       variant="outline"
                       size="sm"
@@ -926,6 +1192,8 @@
                           .filter(Boolean),
                       )}
                     placeholder="Comma-separated values"
+                    dir={fieldInputDirection(field)}
+                    class={fieldInputDirection(field) === "rtl" ? "text-right" : ""}
                   />
                 {:else}
                   <Input
@@ -934,6 +1202,8 @@
                     oninput={(e) =>
                       setField(field.name, e.currentTarget.value)}
                     placeholder={field.label}
+                    dir={fieldInputDirection(field)}
+                    class={fieldInputDirection(field) === "rtl" ? "text-right" : ""}
                   />
                 {/if}
               </div>
@@ -966,40 +1236,32 @@
               <Badge variant={status === "published" ? "default" : "secondary"}>
                 {status}
               </Badge>
+              <Badge variant="outline">
+                {liveState}
+              </Badge>
             </div>
+            {#if entry?.published_at}
+              <p class="text-xs text-muted-foreground">
+                Live since {new Date(entry.published_at).toLocaleString()}
+              </p>
+            {:else if status !== "published"}
+              <p class="text-xs text-muted-foreground">
+                This entry is not currently live on the site.
+              </p>
+            {/if}
             {#if !isNew}
               <Separator />
               <div class="flex flex-col gap-2">
-                {#if status !== "published"}
+                {#each availableStatuses.filter((item) => item.value !== status && item.value !== "scheduled") as statusOption}
                   <Button
                     size="sm"
                     variant="outline"
                     class="w-full"
-                    onclick={() => changeStatus("published")}
+                    onclick={() => changeStatus(statusOption.value)}
                   >
-                    Publish
+                    {statusOption.label}
                   </Button>
-                {/if}
-                {#if status !== "draft"}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    class="w-full"
-                    onclick={() => changeStatus("draft")}
-                  >
-                    Revert to draft
-                  </Button>
-                {/if}
-                {#if status !== "archived"}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    class="w-full"
-                    onclick={() => changeStatus("archived")}
-                  >
-                    Archive
-                  </Button>
-                {/if}
+                {/each}
               </div>
             {/if}
           </Card.Content>
@@ -1012,6 +1274,19 @@
               <Card.Title class="text-sm">Schedule</Card.Title>
             </Card.Header>
             <Card.Content class="space-y-3">
+              {#if schedulerStatusLoading}
+                <p class="text-xs text-muted-foreground">
+                  Checking automatic publishing status...
+                </p>
+              {:else if runtimeStatus?.scheduled_publishing.enabled}
+                <div class="rounded-md border border-green-500/20 bg-green-500/5 p-2 text-xs text-muted-foreground">
+                  Automatic publishing is active. Due entries are checked every {runtimeStatus.scheduled_publishing.poll_interval}.
+                </div>
+              {:else}
+                <div class="rounded-md border border-amber-500/20 bg-amber-500/5 p-2 text-xs text-muted-foreground">
+                  Automatic publishing status could not be confirmed. Scheduled entries may need operator attention.
+                </div>
+              {/if}
               {#if entry.scheduled_at}
                 <p class="text-xs text-muted-foreground">
                   Scheduled for {new Date(entry.scheduled_at).toLocaleString()}
@@ -1035,12 +1310,29 @@
             </Card.Content>
           </Card.Root>
 
-          <!-- Info -->
+          <!-- Workflow -->
           <Card.Root>
             <Card.Header>
-              <Card.Title class="text-sm">Info</Card.Title>
+              <Card.Title class="text-sm">Workflow</Card.Title>
             </Card.Header>
             <Card.Content class="space-y-2 text-xs text-muted-foreground">
+              <div class="flex justify-between">
+                <span>Live state</span>
+                <span>{liveState}</span>
+              </div>
+              <div class="flex justify-between">
+                <span>Current status</span>
+                <span>{status}</span>
+              </div>
+              <div class="flex justify-between">
+                <span>Published at</span>
+                <span>{entry.published_at ? new Date(entry.published_at).toLocaleDateString() : "—"}</span>
+              </div>
+              <div class="flex justify-between">
+                <span>Scheduled at</span>
+                <span>{entry.scheduled_at ? new Date(entry.scheduled_at).toLocaleDateString() : "—"}</span>
+              </div>
+              <Separator />
               <div class="flex justify-between">
                 <span>ID</span>
                 <span class="font-mono">{entry.id.slice(0, 12)}</span>
@@ -1069,7 +1361,7 @@
           </Card.Root>
 
           <!-- Translation status -->
-          {#if localizationEnabled && collectionLocalized}
+          {#if localizationActive}
             <Card.Root>
               <Card.Header>
                 <Card.Title class="flex items-center gap-2 text-sm">
@@ -1188,11 +1480,19 @@
   <RelationPicker
     bind:open={relationPickerOpen}
     targetCollection={relationPickerTarget}
-    selected={formData[relationPickerField]
-      ? [String(formData[relationPickerField])]
-      : []}
+    selected={(() => {
+      const field = fields.find((item) => item.name === relationPickerField);
+      if (!field) return [];
+      return relationValues(field);
+    })()}
+    multiple={(() => {
+      const field = fields.find((item) => item.name === relationPickerField);
+      return field ? relationAllowsMultiple(field) : false;
+    })()}
     onchange={(ids) => {
-      setField(relationPickerField, ids[0] ?? "");
+      const field = fields.find((item) => item.name === relationPickerField);
+      if (!field) return;
+      setField(relationPickerField, relationAllowsMultiple(field) ? ids : (ids[0] ?? ""));
     }}
   />
 {/if}
@@ -1324,6 +1624,10 @@
         <div class="flex items-center justify-center py-8">
           <Loader2 class="size-5 animate-spin text-muted-foreground" />
         </div>
+      {:else if !localizationActive}
+        <p class="py-8 text-center text-sm text-muted-foreground">
+          Localization is not active for this collection right now. Re-enable it at the space and collection levels to compare translations here.
+        </p>
       {:else if localizedFields.length === 0}
         <p class="py-8 text-center text-sm text-muted-foreground">
           No localizable fields defined. Mark fields as "Localizable" in the schema builder.
@@ -1341,7 +1645,7 @@
                   <p class="mb-1 text-[10px] font-medium text-muted-foreground">
                     {getLocaleLabel(currentLocale)}
                   </p>
-                  <p class="text-sm {RTL_LOCALES.has(currentLocale) ? 'text-right' : ''}">
+                  <p class="text-sm {localeDirection(currentLocale) === 'rtl' ? 'text-right' : ''}">
                     {String(formData[field.name] ?? "—").slice(0, 200)}
                   </p>
                 </div>
@@ -1349,7 +1653,7 @@
                   <p class="mb-1 text-[10px] font-medium text-muted-foreground">
                     {getLocaleLabel(sideBySideLocale)}
                   </p>
-                  <p class="text-sm {RTL_LOCALES.has(sideBySideLocale) ? 'text-right' : ''}">
+                  <p class="text-sm {localeDirection(sideBySideLocale) === 'rtl' ? 'text-right' : ''}">
                     {String(sideBySideData[field.name] ?? "—").slice(0, 200)}
                   </p>
                 </div>

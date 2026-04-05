@@ -1,0 +1,18 @@
+{{ define "comment-node" }}
+<li class="comment-item">
+  <article class="comment-card">
+    <div class="comment-meta">
+      <strong>{{ .AuthorName }}</strong>
+      <span>{{ date .CreatedAt "January 2, 2006" }}</span>
+    </div>
+    <p class="comment-body">{{ .Body }}</p>
+  </article>
+  {{ if .Replies }}
+  <ul class="comment-list nested">
+    {{ range .Replies }}
+      {{ template "comment-node" . }}
+    {{ end }}
+  </ul>
+  {{ end }}
+</li>
+{{ end }}

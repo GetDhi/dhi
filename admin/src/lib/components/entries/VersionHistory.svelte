@@ -34,6 +34,7 @@
   let versions: EntryVersion[] = $state([]);
   let loading = $state(false);
   let showPanel = $state(false);
+  let selectedVersion = $state<EntryVersion | null>(null);
 
   // Diff state
   let showDiff = $state(false);
@@ -46,6 +47,7 @@
   let showRestoreDialog = $state(false);
   let restoreVersion = $state(0);
   let restoring = $state(false);
+  let restorePreview = $state<EntryVersion | null>(null);
 
   async function loadVersions() {
     if (!app.currentSpace) return;
@@ -57,6 +59,9 @@
         entryId,
       );
       versions = res.versions ?? [];
+      if (!selectedVersion && versions.length > 0) {
+        selectedVersion = versions[0];
+      }
     } catch {
       toast.error("Failed to load version history");
     } finally {
@@ -113,6 +118,12 @@
     }
   }
 
+  function openRestore(version: EntryVersion) {
+    restoreVersion = version.version;
+    restorePreview = version;
+    showRestoreDialog = true;
+  }
+
   function formatDate(dateStr: string): string {
     return new Date(dateStr).toLocaleString(undefined, {
       month: "short",
@@ -126,6 +137,11 @@
     if (val === null || val === undefined) return "(empty)";
     if (typeof val === "object") return JSON.stringify(val, null, 2);
     return String(val);
+  }
+
+  function formatMaybeDate(value: string | null | undefined): string {
+    if (!value) return "—";
+    return formatDate(value);
   }
 </script>
 
@@ -153,61 +169,121 @@
           No version history
         </p>
       {:else}
-        <div class="space-y-1">
-          {#each versions as ver}
-            <div
-              class="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs {ver.version ===
-              currentVersion
-                ? 'bg-primary/10'
-                : 'hover:bg-muted'}"
-            >
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-1.5">
-                  <span class="font-medium">v{ver.version}</span>
-                  <Badge
-                    variant={ver.status === "published"
-                      ? "default"
-                      : "secondary"}
-                    class="h-4 px-1 text-[10px]"
-                  >
-                    {ver.status}
-                  </Badge>
-                  {#if ver.version === currentVersion}
-                    <span class="text-[10px] text-primary">current</span>
+        <div class="grid gap-3 lg:grid-cols-[minmax(0,1fr)_16rem]">
+          <div class="space-y-1">
+            {#each versions as ver}
+              <button
+                type="button"
+                class="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs transition-colors {selectedVersion?.version === ver.version ? 'bg-primary/10 ring-1 ring-primary/20' : 'hover:bg-muted'}"
+                onclick={() => (selectedVersion = ver)}
+              >
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-1.5">
+                    <span class="font-medium">v{ver.version}</span>
+                    <Badge
+                      variant={ver.status === "published"
+                        ? "default"
+                        : ver.status === "scheduled"
+                          ? "outline"
+                          : "secondary"}
+                      class="h-4 px-1 text-[10px]"
+                    >
+                      {ver.status}
+                    </Badge>
+                    {#if ver.version === currentVersion}
+                      <span class="text-[10px] text-primary">current</span>
+                    {/if}
+                  </div>
+                  <p class="text-muted-foreground">
+                    {formatDate(ver.created_at)}
+                  </p>
+                </div>
+                <div class="flex gap-0.5">
+                  {#if ver.version < currentVersion}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      class="size-6 p-0"
+                      onclick={(event) => {
+                        event.stopPropagation();
+                        viewDiff(ver.version, currentVersion);
+                      }}
+                      title="Compare with current"
+                    >
+                      <GitCompare class="size-3" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      class="size-6 p-0"
+                      onclick={(event) => {
+                        event.stopPropagation();
+                        openRestore(ver);
+                      }}
+                      title="Restore this version"
+                    >
+                      <RotateCcw class="size-3" />
+                    </Button>
                   {/if}
                 </div>
-                <p class="text-muted-foreground">
-                  {formatDate(ver.created_at)}
-                </p>
+              </button>
+            {/each}
+          </div>
+          {#if selectedVersion}
+            <div class="rounded-lg border bg-muted/20 p-3 text-xs">
+              <p class="font-medium">Selected version</p>
+              <div class="mt-3 space-y-2 text-muted-foreground">
+                <div class="flex justify-between gap-3">
+                  <span>Version</span>
+                  <span class="font-medium text-foreground">v{selectedVersion.version}</span>
+                </div>
+                <div class="flex justify-between gap-3">
+                  <span>Status</span>
+                  <span>{selectedVersion.status}</span>
+                </div>
+                <div class="flex justify-between gap-3">
+                  <span>Locale</span>
+                  <span>{selectedVersion.locale}</span>
+                </div>
+                <div class="flex justify-between gap-3">
+                  <span>Created</span>
+                  <span>{formatDate(selectedVersion.created_at)}</span>
+                </div>
+                <div class="flex justify-between gap-3">
+                  <span>Scheduled</span>
+                  <span>{selectedVersion.scheduled_at ? formatDate(selectedVersion.scheduled_at) : "—"}</span>
+                </div>
+                <div class="flex justify-between gap-3">
+                  <span>Published</span>
+                  <span>{selectedVersion.published_at ? formatDate(selectedVersion.published_at) : "—"}</span>
+                </div>
+                <div class="flex justify-between gap-3">
+                  <span>Changed fields</span>
+                  <span>{Object.keys(selectedVersion.data ?? {}).length}</span>
+                </div>
               </div>
-              <div class="flex gap-0.5">
-                {#if ver.version < currentVersion}
+              {#if selectedVersion.version < currentVersion}
+                <div class="mt-4 flex flex-col gap-2">
                   <Button
-                    variant="ghost"
+                    variant="outline"
                     size="sm"
-                    class="size-6 p-0"
-                    onclick={() =>
-                      viewDiff(ver.version, currentVersion)}
-                    title="Compare with current"
+                    onclick={() => selectedVersion && viewDiff(selectedVersion.version, currentVersion)}
                   >
-                    <GitCompare class="size-3" />
+                    <GitCompare class="mr-2 size-3" />
+                    Compare to current
                   </Button>
                   <Button
-                    variant="ghost"
+                    variant="outline"
                     size="sm"
-                    class="size-6 p-0"
-                    onclick={() => {
-                      restoreVersion = ver.version;
-                      showRestoreDialog = true;
-                    }}
-                    title="Restore this version"
+                    onclick={() => selectedVersion && openRestore(selectedVersion)}
                   >
-                    <RotateCcw class="size-3" />
+                    <RotateCcw class="mr-2 size-3" />
+                    Restore this version
                   </Button>
-                {/if}
-              </div>
+                </div>
+              {/if}
             </div>
-          {/each}
+          {/if}
         </div>
       {/if}
     </Card.Content>
@@ -261,6 +337,54 @@
             </div>
           </div>
         {/if}
+        {#if diff.locale}
+          <div class="rounded-md border p-3">
+            <p class="mb-1 text-xs font-medium text-muted-foreground">
+              Locale
+            </p>
+            <div class="flex items-center gap-2 text-sm">
+              <span class="rounded bg-red-500/10 px-1.5 py-0.5 text-red-600 line-through dark:text-red-400">
+                {diff.locale[0]}
+              </span>
+              <span class="text-muted-foreground">&rarr;</span>
+              <span class="rounded bg-green-500/10 px-1.5 py-0.5 text-green-600 dark:text-green-400">
+                {diff.locale[1]}
+              </span>
+            </div>
+          </div>
+        {/if}
+        {#if diff.scheduled_at}
+          <div class="rounded-md border p-3">
+            <p class="mb-1 text-xs font-medium text-muted-foreground">
+              Scheduled time
+            </p>
+            <div class="flex items-center gap-2 text-sm">
+              <span class="rounded bg-red-500/10 px-1.5 py-0.5 text-red-600 line-through dark:text-red-400">
+                {formatMaybeDate(diff.scheduled_at[0])}
+              </span>
+              <span class="text-muted-foreground">&rarr;</span>
+              <span class="rounded bg-green-500/10 px-1.5 py-0.5 text-green-600 dark:text-green-400">
+                {formatMaybeDate(diff.scheduled_at[1])}
+              </span>
+            </div>
+          </div>
+        {/if}
+        {#if diff.published_at}
+          <div class="rounded-md border p-3">
+            <p class="mb-1 text-xs font-medium text-muted-foreground">
+              Published time
+            </p>
+            <div class="flex items-center gap-2 text-sm">
+              <span class="rounded bg-red-500/10 px-1.5 py-0.5 text-red-600 line-through dark:text-red-400">
+                {formatMaybeDate(diff.published_at[0])}
+              </span>
+              <span class="text-muted-foreground">&rarr;</span>
+              <span class="rounded bg-green-500/10 px-1.5 py-0.5 text-green-600 dark:text-green-400">
+                {formatMaybeDate(diff.published_at[1])}
+              </span>
+            </div>
+          </div>
+        {/if}
         {#each Object.entries(diff.modified ?? {}) as [key, [before, after]]}
           <div class="rounded-md border p-3">
             <p class="mb-1 text-xs font-medium text-muted-foreground">
@@ -292,7 +416,7 @@
             <pre class="whitespace-pre-wrap font-mono text-xs line-through">{formatDiffValue(value)}</pre>
           </div>
         {/each}
-        {#if !diff.status && !diff.slug && Object.keys(diff.modified ?? {}).length === 0 && Object.keys(diff.added ?? {}).length === 0 && Object.keys(diff.removed ?? {}).length === 0}
+        {#if !diff.status && !diff.slug && !diff.locale && !diff.scheduled_at && !diff.published_at && Object.keys(diff.modified ?? {}).length === 0 && Object.keys(diff.added ?? {}).length === 0 && Object.keys(diff.removed ?? {}).length === 0}
           <p class="py-4 text-center text-sm text-muted-foreground">
             No differences found
           </p>
@@ -312,6 +436,28 @@
         No data will be lost.
       </AlertDialog.Description>
     </AlertDialog.Header>
+    {#if restorePreview}
+      <div class="rounded-lg border bg-muted/20 p-3 text-xs">
+        <div class="grid gap-2 sm:grid-cols-2">
+          <div class="flex justify-between gap-3">
+            <span class="text-muted-foreground">Status</span>
+            <span>{restorePreview.status}</span>
+          </div>
+          <div class="flex justify-between gap-3">
+            <span class="text-muted-foreground">Locale</span>
+            <span>{restorePreview.locale}</span>
+          </div>
+          <div class="flex justify-between gap-3">
+            <span class="text-muted-foreground">Scheduled</span>
+            <span>{restorePreview.scheduled_at ? formatDate(restorePreview.scheduled_at) : "—"}</span>
+          </div>
+          <div class="flex justify-between gap-3">
+            <span class="text-muted-foreground">Published</span>
+            <span>{restorePreview.published_at ? formatDate(restorePreview.published_at) : "—"}</span>
+          </div>
+        </div>
+      </div>
+    {/if}
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
       <AlertDialog.Action onclick={handleRestore} disabled={restoring}>

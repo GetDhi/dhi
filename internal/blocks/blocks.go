@@ -13,20 +13,45 @@ import (
 )
 
 var (
-	ErrInvalid          = errors.New("invalid blocks value")
-	supportedBlockTypes = map[string]struct{}{
-		"paragraph": {},
-		"heading":   {},
-		"image":     {},
-		"quote":     {},
-		"code":      {},
-	}
+	ErrInvalid = errors.New("invalid blocks value")
 )
 
 type Block struct {
 	ID   string         `json:"id"`
 	Type string         `json:"type"`
 	Data map[string]any `json:"data"`
+}
+
+type FieldKind string
+
+const (
+	FieldKindText    FieldKind = "text"
+	FieldKindNumber  FieldKind = "number"
+	FieldKindBoolean FieldKind = "boolean"
+	FieldKindList    FieldKind = "list"
+	FieldKindMatrix  FieldKind = "matrix"
+	FieldKindAsset   FieldKind = "asset"
+	FieldKindBlocks  FieldKind = "blocks"
+	FieldKindColumns FieldKind = "columns"
+)
+
+const (
+	maxNestedBlockDepth = 4
+	minGridColumns      = 2
+	maxGridColumns      = 4
+)
+
+type BlockFieldDefinition struct {
+	Name     string    `json:"name"`
+	Kind     FieldKind `json:"kind"`
+	Required bool      `json:"required"`
+}
+
+type BlockDefinition struct {
+	Type        string                 `json:"type"`
+	Label       string                 `json:"label"`
+	Description string                 `json:"description"`
+	Fields      []BlockFieldDefinition `json:"fields"`
 }
 
 type AssetRef struct {
@@ -36,8 +61,112 @@ type AssetRef struct {
 
 type AssetResolver func(ctx context.Context, assetID string) (AssetRef, error)
 
+var blockDefinitions = []BlockDefinition{
+	{
+		Type:        "paragraph",
+		Label:       "Paragraph",
+		Description: "Body copy block for standard text content.",
+		Fields: []BlockFieldDefinition{
+			{Name: "text", Kind: FieldKindText, Required: true},
+		},
+	},
+	{
+		Type:        "heading",
+		Label:       "Heading",
+		Description: "Section heading with an explicit level from 1 to 6.",
+		Fields: []BlockFieldDefinition{
+			{Name: "text", Kind: FieldKindText, Required: true},
+			{Name: "level", Kind: FieldKindNumber, Required: true},
+		},
+	},
+	{
+		Type:        "image",
+		Label:       "Image",
+		Description: "Media block referencing an uploaded asset with optional alt text and caption.",
+		Fields: []BlockFieldDefinition{
+			{Name: "asset_id", Kind: FieldKindAsset, Required: true},
+			{Name: "alt", Kind: FieldKindText, Required: false},
+			{Name: "caption", Kind: FieldKindText, Required: false},
+		},
+	},
+	{
+		Type:        "quote",
+		Label:       "Quote",
+		Description: "Quoted text with an optional citation.",
+		Fields: []BlockFieldDefinition{
+			{Name: "text", Kind: FieldKindText, Required: true},
+			{Name: "citation", Kind: FieldKindText, Required: false},
+		},
+	},
+	{
+		Type:        "code",
+		Label:       "Code",
+		Description: "Preformatted code sample with an optional language hint.",
+		Fields: []BlockFieldDefinition{
+			{Name: "code", Kind: FieldKindText, Required: true},
+			{Name: "language", Kind: FieldKindText, Required: false},
+		},
+	},
+	{
+		Type:        "list",
+		Label:       "List",
+		Description: "Ordered, unordered, or checklist block with normalized items.",
+		Fields: []BlockFieldDefinition{
+			{Name: "style", Kind: FieldKindText, Required: true},
+			{Name: "items", Kind: FieldKindList, Required: true},
+			{Name: "checked", Kind: FieldKindList, Required: false},
+		},
+	},
+	{
+		Type:        "divider",
+		Label:       "Divider",
+		Description: "Visual section break.",
+		Fields:      []BlockFieldDefinition{},
+	},
+	{
+		Type:        "table",
+		Label:       "Table",
+		Description: "Structured rows and columns with an optional header row.",
+		Fields: []BlockFieldDefinition{
+			{Name: "rows", Kind: FieldKindMatrix, Required: true},
+			{Name: "has_header", Kind: FieldKindBoolean, Required: false},
+		},
+	},
+	{
+		Type:        "grid",
+		Label:       "Grid",
+		Description: "Responsive layout container with two to four columns of nested blocks.",
+		Fields: []BlockFieldDefinition{
+			{Name: "columns", Kind: FieldKindColumns, Required: true},
+		},
+	},
+}
+
+var blockDefinitionByType = func() map[string]BlockDefinition {
+	index := make(map[string]BlockDefinition, len(blockDefinitions))
+	for _, definition := range blockDefinitions {
+		index[definition.Type] = definition
+	}
+	return index
+}()
+
 func SupportedTypes() []string {
-	return []string{"paragraph", "heading", "image", "quote", "code"}
+	out := make([]string, 0, len(blockDefinitions))
+	for _, definition := range blockDefinitions {
+		out = append(out, definition.Type)
+	}
+	return out
+}
+
+func Definitions() []BlockDefinition {
+	out := make([]BlockDefinition, len(blockDefinitions))
+	copy(out, blockDefinitions)
+	return out
+}
+
+func DefinitionFor(blockType string) (BlockDefinition, bool) {
+	definition, ok := blockDefinitionByType[strings.TrimSpace(strings.ToLower(blockType))]
+	return definition, ok
 }
 
 func ValidateValue(value any, allowed []string) ([]Block, error) {
@@ -49,7 +178,7 @@ func ValidateValue(value any, allowed []string) ([]Block, error) {
 	allowedSet := allowedSet(allowed)
 	blocks := make([]Block, 0, len(list))
 	for i, raw := range list {
-		block, err := validateBlock(raw, allowedSet)
+		block, err := validateBlock(raw, allowedSet, 0)
 		if err != nil {
 			return nil, fmt.Errorf("%w: block %d: %v", ErrInvalid, i, err)
 		}
@@ -61,7 +190,7 @@ func ValidateValue(value any, allowed []string) ([]Block, error) {
 func RenderHTML(ctx context.Context, blocks []Block, resolveAsset AssetResolver) (string, error) {
 	var out strings.Builder
 	for _, block := range blocks {
-		rendered, err := renderBlock(ctx, block, resolveAsset)
+		rendered, err := renderBlock(ctx, block, resolveAsset, 0)
 		if err != nil {
 			return "", err
 		}
@@ -92,12 +221,43 @@ func PlainText(blocks []Block) string {
 			} else if alt := stringValue(block.Data["alt"]); alt != "" {
 				parts = append(parts, alt)
 			}
+		case "list":
+			for _, item := range stringSlice(block.Data["items"]) {
+				if item != "" {
+					parts = append(parts, item)
+				}
+			}
+		case "table":
+			rows := tableRows(block.Data["rows"])
+			for _, row := range rows {
+				cells := make([]string, 0, len(row))
+				for _, cell := range row {
+					cell = strings.TrimSpace(cell)
+					if cell != "" {
+						cells = append(cells, cell)
+					}
+				}
+				if len(cells) > 0 {
+					parts = append(parts, strings.Join(cells, " | "))
+				}
+			}
+		case "grid":
+			for _, column := range blockColumns(block.Data["columns"]) {
+				columnText := PlainText(column)
+				if strings.TrimSpace(columnText) != "" {
+					parts = append(parts, columnText)
+				}
+			}
 		}
 	}
 	return strings.TrimSpace(strings.Join(parts, "\n\n"))
 }
 
-func validateBlock(value any, allowed map[string]struct{}) (Block, error) {
+func validateBlock(value any, allowed map[string]struct{}, depth int) (Block, error) {
+	if depth > maxNestedBlockDepth {
+		return Block{}, fmt.Errorf("nested block depth exceeds maximum of %d", maxNestedBlockDepth)
+	}
+
 	raw, ok := value.(map[string]any)
 	if !ok {
 		return Block{}, errors.New("each block must be an object")
@@ -107,7 +267,7 @@ func validateBlock(value any, allowed map[string]struct{}) (Block, error) {
 	if blockType == "" {
 		return Block{}, errors.New("block type is required")
 	}
-	if _, ok := supportedBlockTypes[blockType]; !ok {
+	if _, ok := DefinitionFor(blockType); !ok {
 		return Block{}, fmt.Errorf("unsupported block type %s", blockType)
 	}
 	if _, ok := allowed[blockType]; !ok {
@@ -128,7 +288,7 @@ func validateBlock(value any, allowed map[string]struct{}) (Block, error) {
 		}
 	}
 
-	normalized, err := validateBlockData(blockType, data)
+	normalized, err := validateBlockData(blockType, data, allowed, depth)
 	if err != nil {
 		return Block{}, err
 	}
@@ -140,7 +300,7 @@ func validateBlock(value any, allowed map[string]struct{}) (Block, error) {
 	}, nil
 }
 
-func validateBlockData(blockType string, data map[string]any) (map[string]any, error) {
+func validateBlockData(blockType string, data map[string]any, allowed map[string]struct{}, depth int) (map[string]any, error) {
 	switch blockType {
 	case "paragraph":
 		text := strings.TrimSpace(stringValue(data["text"]))
@@ -186,36 +346,96 @@ func validateBlockData(blockType string, data map[string]any) (map[string]any, e
 			"code":     code,
 			"language": normalizeLanguage(stringValue(data["language"])),
 		}, nil
+	case "list":
+		items := stringSlice(data["items"])
+		if len(items) == 0 {
+			return nil, errors.New("list blocks require at least one item")
+		}
+		style := strings.TrimSpace(strings.ToLower(stringValue(data["style"])))
+		if style == "" {
+			style = "unordered"
+		}
+		switch style {
+		case "unordered", "ordered", "checklist":
+		default:
+			return nil, errors.New("list style must be unordered, ordered, or checklist")
+		}
+		normalized := map[string]any{
+			"style": style,
+			"items": items,
+		}
+		if style == "checklist" {
+			checked := boolSlice(data["checked"], len(items))
+			normalized["checked"] = checked
+		}
+		return normalized, nil
+	case "divider":
+		return map[string]any{}, nil
+	case "table":
+		rows := tableRows(data["rows"])
+		if len(rows) == 0 {
+			return nil, errors.New("table blocks require at least one row")
+		}
+		columnCount := 0
+		normalizedRows := make([][]string, 0, len(rows))
+		for _, row := range rows {
+			if len(row) == 0 {
+				return nil, errors.New("table rows cannot be empty")
+			}
+			if columnCount == 0 {
+				columnCount = len(row)
+			} else if len(row) != columnCount {
+				return nil, errors.New("table rows must all have the same number of columns")
+			}
+			normalizedRows = append(normalizedRows, row)
+		}
+		return map[string]any{
+			"rows":       normalizedRows,
+			"has_header": boolValue(data["has_header"]),
+		}, nil
+	case "grid":
+		columns, err := validateBlockColumns(data["columns"], allowed, depth+1)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"columns": columns,
+		}, nil
 	default:
 		return nil, fmt.Errorf("unsupported block type %s", blockType)
 	}
 }
 
-func renderBlock(ctx context.Context, block Block, resolveAsset AssetResolver) (string, error) {
+func renderBlock(ctx context.Context, block Block, resolveAsset AssetResolver, depth int) (string, error) {
+	if depth > maxNestedBlockDepth {
+		return "", fmt.Errorf("nested block depth exceeds maximum of %d", maxNestedBlockDepth)
+	}
+
+	attrs := renderBlockAttributes(block)
 	switch block.Type {
 	case "paragraph":
-		return "<p>" + html.EscapeString(stringValue(block.Data["text"])) + "</p>", nil
+		return "<p" + attrs + ">" + html.EscapeString(stringValue(block.Data["text"])) + "</p>", nil
 	case "heading":
 		level := intValue(block.Data["level"], 2)
 		if level < 1 || level > 6 {
 			level = 2
 		}
 		text := html.EscapeString(stringValue(block.Data["text"]))
-		return fmt.Sprintf("<h%d>%s</h%d>", level, text, level), nil
+		return fmt.Sprintf("<h%d%s>%s</h%d>", level, attrs, text, level), nil
 	case "quote":
 		text := html.EscapeString(stringValue(block.Data["text"]))
 		citation := strings.TrimSpace(stringValue(block.Data["citation"]))
 		if citation == "" {
-			return "<blockquote><p>" + text + "</p></blockquote>", nil
+			return "<blockquote" + attrs + `><p class="dhi-block__quote-text">` + text + "</p></blockquote>", nil
 		}
-		return "<blockquote><p>" + text + "</p><footer>" + html.EscapeString(citation) + "</footer></blockquote>", nil
+		return "<blockquote" + attrs + `><p class="dhi-block__quote-text">` + text + `</p><footer class="dhi-block__quote-citation">` + html.EscapeString(citation) + "</footer></blockquote>", nil
 	case "code":
 		language := normalizeLanguage(stringValue(block.Data["language"]))
 		code := html.EscapeString(stringValue(block.Data["code"]))
 		if language == "" {
-			return "<pre><code>" + code + "</code></pre>", nil
+			return `<pre` + attrs + `><code class="dhi-block__code-body">` + code + "</code></pre>", nil
 		}
-		return `<pre><code class="language-` + html.EscapeString(language) + `">` + code + "</code></pre>", nil
+		return `<pre` + attrs + `><code class="dhi-block__code-body language-` + html.EscapeString(language) + `" data-language="` + html.EscapeString(language) + `">` + code + "</code></pre>", nil
 	case "image":
 		if resolveAsset == nil {
 			return "", errors.New("image block rendering requires asset resolution")
@@ -230,12 +450,29 @@ func renderBlock(ctx context.Context, block Block, resolveAsset AssetResolver) (
 			alt = asset.OriginalName
 		}
 		caption := strings.TrimSpace(stringValue(block.Data["caption"]))
-		figure := `<figure><img src="` + html.EscapeString(asset.URL) + `" alt="` + html.EscapeString(alt) + `">`
+		figure := `<figure` + attrs + `><img class="dhi-block__image" src="` + html.EscapeString(asset.URL) + `" alt="` + html.EscapeString(alt) + `" loading="lazy" decoding="async">`
 		if caption != "" {
-			figure += `<figcaption>` + html.EscapeString(caption) + `</figcaption>`
+			figure += `<figcaption class="dhi-block__caption">` + html.EscapeString(caption) + `</figcaption>`
 		}
 		figure += `</figure>`
 		return figure, nil
+	case "list":
+		items := stringSlice(block.Data["items"])
+		style := strings.TrimSpace(strings.ToLower(stringValue(block.Data["style"])))
+		switch style {
+		case "ordered":
+			return renderList(block, "ol", items), nil
+		case "checklist":
+			return renderChecklist(block, items, boolSlice(block.Data["checked"], len(items))), nil
+		default:
+			return renderList(block, "ul", items), nil
+		}
+	case "divider":
+		return "<hr" + attrs + ">", nil
+	case "table":
+		return renderTable(block, tableRows(block.Data["rows"]), boolValue(block.Data["has_header"])), nil
+	case "grid":
+		return renderGrid(ctx, block, resolveAsset, depth+1)
 	default:
 		return "", fmt.Errorf("unsupported block type %s", block.Type)
 	}
@@ -282,6 +519,265 @@ func intValue(value any, fallback int) int {
 		}
 	}
 	return fallback
+}
+
+func boolValue(value any) bool {
+	switch typed := value.(type) {
+	case bool:
+		return typed
+	case string:
+		return strings.EqualFold(strings.TrimSpace(typed), "true")
+	default:
+		return false
+	}
+}
+
+func stringSlice(value any) []string {
+	list, ok := value.([]any)
+	if !ok {
+		if typed, ok := value.([]string); ok {
+			out := make([]string, 0, len(typed))
+			for _, item := range typed {
+				item = strings.TrimSpace(item)
+				if item != "" {
+					out = append(out, item)
+				}
+			}
+			return out
+		}
+		return nil
+	}
+	out := make([]string, 0, len(list))
+	for _, raw := range list {
+		text := strings.TrimSpace(stringValue(raw))
+		if text != "" {
+			out = append(out, text)
+		}
+	}
+	return out
+}
+
+func boolSlice(value any, expected int) []bool {
+	list, ok := value.([]any)
+	if !ok {
+		if typed, ok := value.([]bool); ok {
+			if len(typed) >= expected {
+				return typed[:expected]
+			}
+			out := append([]bool{}, typed...)
+			for len(out) < expected {
+				out = append(out, false)
+			}
+			return out
+		}
+		out := make([]bool, expected)
+		return out
+	}
+	out := make([]bool, 0, expected)
+	for _, raw := range list {
+		out = append(out, boolValue(raw))
+	}
+	for len(out) < expected {
+		out = append(out, false)
+	}
+	if len(out) > expected {
+		out = out[:expected]
+	}
+	return out
+}
+
+func tableRows(value any) [][]string {
+	rawRows, ok := value.([]any)
+	if !ok {
+		if typed, ok := value.([][]string); ok {
+			out := make([][]string, 0, len(typed))
+			for _, row := range typed {
+				copyRow := make([]string, 0, len(row))
+				for _, cell := range row {
+					copyRow = append(copyRow, strings.TrimSpace(cell))
+				}
+				out = append(out, copyRow)
+			}
+			return out
+		}
+		return nil
+	}
+	out := make([][]string, 0, len(rawRows))
+	for _, rawRow := range rawRows {
+		rowList, ok := rawRow.([]any)
+		if !ok {
+			continue
+		}
+		row := make([]string, 0, len(rowList))
+		for _, cell := range rowList {
+			row = append(row, strings.TrimSpace(stringValue(cell)))
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
+func blockColumns(value any) [][]Block {
+	rawColumns, ok := value.([]any)
+	if !ok {
+		if typed, ok := value.([][]Block); ok {
+			out := make([][]Block, len(typed))
+			for i, column := range typed {
+				copyColumn := make([]Block, len(column))
+				copy(copyColumn, column)
+				out[i] = copyColumn
+			}
+			return out
+		}
+		return nil
+	}
+
+	out := make([][]Block, 0, len(rawColumns))
+	for _, rawColumn := range rawColumns {
+		switch typed := rawColumn.(type) {
+		case []Block:
+			copyColumn := make([]Block, len(typed))
+			copy(copyColumn, typed)
+			out = append(out, copyColumn)
+		case []any:
+			column := make([]Block, 0, len(typed))
+			for _, rawBlock := range typed {
+				blockMap, ok := rawBlock.(map[string]any)
+				if !ok {
+					continue
+				}
+				block := Block{
+					ID:   stringValue(blockMap["id"]),
+					Type: stringValue(blockMap["type"]),
+					Data: mapValue(blockMap["data"]),
+				}
+				column = append(column, block)
+			}
+			out = append(out, column)
+		}
+	}
+	return out
+}
+
+func validateBlockColumns(value any, allowed map[string]struct{}, depth int) ([][]Block, error) {
+	rawColumns, ok := value.([]any)
+	if !ok {
+		return nil, errors.New("grid blocks require a columns array")
+	}
+	if len(rawColumns) < minGridColumns || len(rawColumns) > maxGridColumns {
+		return nil, fmt.Errorf("grid blocks must have between %d and %d columns", minGridColumns, maxGridColumns)
+	}
+
+	columns := make([][]Block, 0, len(rawColumns))
+	for columnIndex, rawColumn := range rawColumns {
+		items, ok := rawColumn.([]any)
+		if !ok {
+			return nil, fmt.Errorf("grid column %d must be an array of blocks", columnIndex+1)
+		}
+		column := make([]Block, 0, len(items))
+		for blockIndex, rawBlock := range items {
+			block, err := validateBlock(rawBlock, allowed, depth)
+			if err != nil {
+				return nil, fmt.Errorf("grid column %d block %d: %w", columnIndex+1, blockIndex+1, err)
+			}
+			column = append(column, block)
+		}
+		columns = append(columns, column)
+	}
+
+	return columns, nil
+}
+
+func renderGrid(ctx context.Context, block Block, resolveAsset AssetResolver, depth int) (string, error) {
+	columns := blockColumns(block.Data["columns"])
+	if len(columns) == 0 {
+		return "", errors.New("grid blocks require columns")
+	}
+
+	var out strings.Builder
+	out.WriteString(`<section` + renderBlockAttributes(block) + ` data-grid-columns="` + strconv.Itoa(len(columns)) + `">`)
+	for index, column := range columns {
+		out.WriteString(`<div class="dhi-block__grid-column" data-grid-column="` + strconv.Itoa(index) + `">`)
+		for _, child := range column {
+			rendered, err := renderBlock(ctx, child, resolveAsset, depth)
+			if err != nil {
+				return "", err
+			}
+			out.WriteString(rendered)
+		}
+		out.WriteString(`</div>`)
+	}
+	out.WriteString(`</section>`)
+	return out.String(), nil
+}
+
+func renderList(block Block, tag string, items []string) string {
+	var out strings.Builder
+	out.WriteString("<" + tag + renderBlockAttributes(block) + ` data-list-style="` + html.EscapeString(tag) + `">`)
+	for _, item := range items {
+		out.WriteString(`<li class="dhi-block__list-item">` + html.EscapeString(item) + "</li>")
+	}
+	out.WriteString("</" + tag + ">")
+	return out.String()
+}
+
+func renderChecklist(block Block, items []string, checked []bool) string {
+	var out strings.Builder
+	out.WriteString(`<ul` + renderBlockAttributes(block) + ` data-list-style="checklist">`)
+	for index, item := range items {
+		out.WriteString(`<li class="dhi-block__list-item" data-checked="`)
+		if index < len(checked) && checked[index] {
+			out.WriteString("true")
+		} else {
+			out.WriteString("false")
+		}
+		out.WriteString(`"><label class="dhi-block__checklist-label"><input type="checkbox" disabled`)
+		if index < len(checked) && checked[index] {
+			out.WriteString(` checked`)
+		}
+		out.WriteString(`><span></span></label><span class="dhi-block__checklist-text">`)
+		out.WriteString(html.EscapeString(item))
+		out.WriteString(`</span>`)
+		out.WriteString("</li>")
+	}
+	out.WriteString("</ul>")
+	return out.String()
+}
+
+func renderTable(block Block, rows [][]string, hasHeader bool) string {
+	var out strings.Builder
+	out.WriteString(`<figure` + renderBlockAttributes(block) + `><table class="dhi-block__table">`)
+	startRow := 0
+	if hasHeader && len(rows) > 0 {
+		out.WriteString("<thead><tr>")
+		for _, cell := range rows[0] {
+			out.WriteString(`<th scope="col">` + html.EscapeString(cell) + "</th>")
+		}
+		out.WriteString("</tr></thead>")
+		startRow = 1
+	}
+	out.WriteString("<tbody>")
+	for _, row := range rows[startRow:] {
+		out.WriteString("<tr>")
+		for _, cell := range row {
+			out.WriteString("<td>" + html.EscapeString(cell) + "</td>")
+		}
+		out.WriteString("</tr>")
+	}
+	out.WriteString("</tbody></table></figure>")
+	return out.String()
+}
+
+func renderBlockAttributes(block Block) string {
+	classes := []string{"dhi-block", "dhi-block-" + block.Type}
+	return ` class="` + strings.Join(classes, " ") + `" data-block-id="` + html.EscapeString(block.ID) + `" data-block-type="` + html.EscapeString(block.Type) + `"`
+}
+
+func mapValue(value any) map[string]any {
+	if typed, ok := value.(map[string]any); ok {
+		return typed
+	}
+	return map[string]any{}
 }
 
 func normalizeLanguage(value string) string {

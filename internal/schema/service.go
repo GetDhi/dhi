@@ -16,6 +16,7 @@ import (
 
 var ErrNotFound = errors.New("not found")
 var ErrForbidden = errors.New("forbidden")
+var ErrConflict = errors.New("conflict")
 
 type Service struct {
 	db *sql.DB
@@ -123,10 +124,14 @@ func (s *Service) applyTemplateTx(ctx context.Context, tx *sql.Tx, userID, space
 		if err != nil {
 			return fmt.Errorf("marshal template collection schema: %w", err)
 		}
+		settingsJSON, err := json.Marshal(DefaultCollectionSettings())
+		if err != nil {
+			return fmt.Errorf("marshal template collection settings: %w", err)
+		}
 		_, err = tx.ExecContext(ctx, `
-INSERT INTO collections (id, space_id, name, label, schema, created_by, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
-`, collectionID, spaceID, collection.Name, collection.Label, schemaJSON, userID, now)
+INSERT INTO collections (id, space_id, name, label, schema, settings, created_by, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8);
+`, collectionID, spaceID, collection.Name, collection.Label, schemaJSON, settingsJSON, userID, now)
 		if err != nil {
 			return fmt.Errorf("insert template collection %s: %w", collection.Name, err)
 		}
@@ -270,11 +275,15 @@ func (s *Service) CreateCollection(ctx context.Context, userID, spaceSlug string
 	if err != nil {
 		return Collection{}, fmt.Errorf("marshal collection schema: %w", err)
 	}
+	settingsJSON, err := json.Marshal(validated.Settings)
+	if err != nil {
+		return Collection{}, fmt.Errorf("marshal collection settings: %w", err)
+	}
 
 	_, err = s.db.ExecContext(ctx, `
-INSERT INTO collections (id, space_id, name, label, schema, created_by, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
-`, collectionID, space.ID, validated.Name, validated.Label, schemaJSON, userID, now)
+INSERT INTO collections (id, space_id, name, label, schema, settings, created_by, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8);
+`, collectionID, space.ID, validated.Name, validated.Label, schemaJSON, settingsJSON, userID, now)
 	if err != nil {
 		return Collection{}, fmt.Errorf("insert collection: %w", err)
 	}
@@ -285,6 +294,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
 		Name:      validated.Name,
 		Label:     validated.Label,
 		Schema:    validated.Schema,
+		Settings:  validated.Settings,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}, nil
@@ -297,7 +307,7 @@ func (s *Service) ListCollections(ctx context.Context, userID, spaceSlug string)
 	}
 
 	rows, err := s.db.QueryContext(ctx, `
-SELECT id, space_id, name, label, schema, created_at, updated_at
+SELECT id, space_id, name, label, schema, settings, created_at, updated_at
 FROM collections
 WHERE space_id = $1
 ORDER BY created_at ASC;
@@ -330,7 +340,7 @@ func (s *Service) GetCollection(ctx context.Context, userID, spaceSlug, collecti
 	}
 
 	row := s.db.QueryRowContext(ctx, `
-SELECT id, space_id, name, label, schema, created_at, updated_at
+SELECT id, space_id, name, label, schema, settings, created_at, updated_at
 FROM collections
 WHERE space_id = $1 AND name = $2;
 `, space.ID, collectionName)
@@ -343,6 +353,148 @@ WHERE space_id = $1 AND name = $2;
 		return Collection{}, err
 	}
 	return collection, nil
+}
+
+func (s *Service) UpdateCollection(ctx context.Context, userID, spaceSlug, collectionName string, input UpdateCollectionInput) (Collection, error) {
+	existing, err := s.GetCollection(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return Collection{}, err
+	}
+
+	label := strings.TrimSpace(input.Label)
+	if label == "" {
+		label = existing.Label
+	}
+	validated, err := ValidateCollectionInput(CreateCollectionInput{
+		Name:     existing.Name,
+		Label:    label,
+		Schema:   input.Schema,
+		Settings: input.Settings,
+	})
+	if err != nil {
+		return Collection{}, err
+	}
+
+	schemaJSON, err := json.Marshal(validated.Schema)
+	if err != nil {
+		return Collection{}, fmt.Errorf("marshal collection schema: %w", err)
+	}
+	settingsJSON, err := json.Marshal(validated.Settings)
+	if err != nil {
+		return Collection{}, fmt.Errorf("marshal collection settings: %w", err)
+	}
+
+	now := time.Now().UTC()
+	if _, err := s.db.ExecContext(ctx, `
+UPDATE collections
+SET label = $2, schema = $3, settings = $4, updated_at = $5
+WHERE id = $1;
+`, existing.ID, validated.Label, schemaJSON, settingsJSON, now); err != nil {
+		return Collection{}, fmt.Errorf("update collection: %w", err)
+	}
+
+	existing.Label = validated.Label
+	existing.Schema = validated.Schema
+	existing.Settings = validated.Settings
+	existing.UpdatedAt = now
+	return existing, nil
+}
+
+func (s *Service) DeleteCollection(ctx context.Context, userID, spaceSlug, collectionName string) error {
+	space, err := s.GetSpace(ctx, userID, spaceSlug)
+	if err != nil {
+		return err
+	}
+
+	existing, err := s.GetCollection(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return err
+	}
+
+	if referencesSiteCollection(space.Site.Collections, existing.Name) {
+		return fmt.Errorf("%w: collection %q is referenced by site settings", ErrConflict, existing.Name)
+	}
+
+	usedBy, err := s.referencingCollections(ctx, space.ID, existing.Name)
+	if err != nil {
+		return err
+	}
+	if len(usedBy) > 0 {
+		return fmt.Errorf("%w: collection %q is referenced by relation fields in %s", ErrConflict, existing.Name, strings.Join(usedBy, ", "))
+	}
+
+	var entryCount int
+	if err := s.db.QueryRowContext(ctx, `
+SELECT COUNT(*)
+FROM entries
+WHERE space_id = $1 AND collection_id = $2;
+`, space.ID, existing.ID).Scan(&entryCount); err != nil {
+		return fmt.Errorf("count collection entries: %w", err)
+	}
+	if entryCount > 0 {
+		return fmt.Errorf("%w: collection %q still has %d entries", ErrConflict, existing.Name, entryCount)
+	}
+
+	result, err := s.db.ExecContext(ctx, `
+DELETE FROM collections
+WHERE id = $1;
+`, existing.ID)
+	if err != nil {
+		return fmt.Errorf("delete collection: %w", err)
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delete collection rows affected: %w", err)
+	}
+	if rowsAffected == 0 {
+		return ErrNotFound
+	}
+
+	return nil
+}
+
+func (s *Service) referencingCollections(ctx context.Context, spaceID, targetName string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT name, schema
+FROM collections
+WHERE space_id = $1 AND name <> $2;
+`, spaceID, targetName)
+	if err != nil {
+		return nil, fmt.Errorf("list collection references: %w", err)
+	}
+	defer rows.Close()
+
+	var names []string
+	for rows.Next() {
+		var name string
+		var schemaJSON []byte
+		if err := rows.Scan(&name, &schemaJSON); err != nil {
+			return nil, fmt.Errorf("scan collection reference: %w", err)
+		}
+
+		var def CollectionSchema
+		if err := json.Unmarshal(schemaJSON, &def); err != nil {
+			return nil, fmt.Errorf("decode referencing collection schema: %w", err)
+		}
+
+		for _, field := range def.Fields {
+			if field.Type == "relation" && field.Target == targetName {
+				names = append(names, name)
+				break
+			}
+		}
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate collection references: %w", err)
+	}
+
+	return names, nil
+}
+
+func referencesSiteCollection(collections SiteCollections, target string) bool {
+	return collections.Posts == target || collections.Pages == target || collections.Links == target
 }
 
 type scanner interface {
@@ -385,12 +537,14 @@ func scanSpace(row scanner) (Space, error) {
 func scanCollection(row scanner) (Collection, error) {
 	var collection Collection
 	var schemaJSON []byte
+	var settingsJSON []byte
 	err := row.Scan(
 		&collection.ID,
 		&collection.SpaceID,
 		&collection.Name,
 		&collection.Label,
 		&schemaJSON,
+		&settingsJSON,
 		&collection.CreatedAt,
 		&collection.UpdatedAt,
 	)
@@ -401,6 +555,18 @@ func scanCollection(row scanner) (Collection, error) {
 	if err := json.Unmarshal(schemaJSON, &collection.Schema); err != nil {
 		return Collection{}, fmt.Errorf("decode collection schema: %w", err)
 	}
+	if len(settingsJSON) == 0 {
+		collection.Settings = DefaultCollectionSettings()
+		return collection, nil
+	}
+	if err := json.Unmarshal(settingsJSON, &collection.Settings); err != nil {
+		return Collection{}, fmt.Errorf("decode collection settings: %w", err)
+	}
+	validatedSettings, err := ValidateCollectionSettings(collection.Settings)
+	if err != nil {
+		return Collection{}, fmt.Errorf("normalize collection settings: %w", err)
+	}
+	collection.Settings = validatedSettings
 
 	return collection, nil
 }

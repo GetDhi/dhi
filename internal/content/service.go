@@ -18,15 +18,18 @@ import (
 
 	"dhi/internal/assets"
 	"dhi/internal/blocks"
+	"dhi/internal/permissions"
 	"dhi/internal/schema"
 )
 
 var ErrNotFound = errors.New("not found")
 var ErrInvalid = errors.New("invalid entry")
+var ErrForbidden = errors.New("forbidden")
 
 type Service struct {
-	db     *sql.DB
-	assets *assets.Service
+	db          *sql.DB
+	assets      *assets.Service
+	permissions *permissions.Service
 }
 
 type Entry struct {
@@ -128,8 +131,8 @@ type ScheduleEntryInput struct {
 	ScheduledAt time.Time `json:"scheduled_at"`
 }
 
-func NewService(db *sql.DB, assetService *assets.Service) *Service {
-	return &Service{db: db, assets: assetService}
+func NewService(db *sql.DB, assetService *assets.Service, permissionsService *permissions.Service) *Service {
+	return &Service{db: db, assets: assetService, permissions: permissionsService}
 }
 
 func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collectionName string, input PutEntryInput, role string) (Entry, error) {
@@ -137,8 +140,12 @@ func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collection
 	if err != nil {
 		return Entry{}, err
 	}
+	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
+	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "create") {
+		return Entry{}, ErrForbidden
+	}
 
-	validatedData, relations, slug, locale, status, scheduledAt, err := s.validateEntryData(ctx, cc, input.Data, input.Locale, input.Status, input.ScheduledAt, role)
+	validatedData, relations, slug, locale, status, scheduledAt, err := s.validateEntryData(ctx, cc, input.Data, input.Locale, input.Status, input.ScheduledAt, roleDef, "")
 	if err != nil {
 		return Entry{}, err
 	}
@@ -188,7 +195,7 @@ func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collection
 		entry.PublishedAt = &now
 	}
 
-	if err := s.persistEntry(ctx, entry, relations); err != nil {
+	if err := s.persistEntry(ctx, entry, relations, versioningMode(cc.Collection)); err != nil {
 		return Entry{}, err
 	}
 
@@ -222,7 +229,11 @@ WHERE e.id = $1 AND e.space_id = $2 AND e.collection_id = $3;
 	if err != nil {
 		return Entry{}, err
 	}
-	return s.filterEntryForRole(cc, entry, role), nil
+	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
+	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "read") {
+		return Entry{}, ErrForbidden
+	}
+	return s.filterEntryForRole(cc, entry, roleDef), nil
 }
 
 func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collectionName, entryID string, input PutEntryInput, role string) (Entry, error) {
@@ -235,8 +246,12 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 	if err != nil {
 		return Entry{}, err
 	}
+	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
+	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "update") {
+		return Entry{}, ErrForbidden
+	}
 
-	validatedData, relations, slug, locale, status, scheduledAt, err := s.validateEntryData(ctx, cc, input.Data, input.Locale, input.Status, input.ScheduledAt, role)
+	validatedData, relations, slug, locale, status, scheduledAt, err := s.validateEntryData(ctx, cc, input.Data, input.Locale, input.Status, input.ScheduledAt, roleDef, existing.ID)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -263,9 +278,13 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 	if status != "published" {
 		existing.PublishedAt = nil
 	}
-	existing.CurrentVersion++
+	if versioningMode(cc.Collection) == "full" {
+		existing.CurrentVersion++
+	} else {
+		existing.CurrentVersion = 1
+	}
 
-	if err := s.updateEntry(ctx, existing, relations); err != nil {
+	if err := s.updateEntry(ctx, existing, relations, versioningMode(cc.Collection)); err != nil {
 		return Entry{}, err
 	}
 
@@ -277,7 +296,7 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 	if err != nil {
 		return Entry{}, err
 	}
-	return s.filterEntryForRole(cc, existing, role), nil
+	return s.filterEntryForRole(cc, existing, roleDef), nil
 }
 
 func (s *Service) PatchEntry(ctx context.Context, userID, spaceSlug, collectionName, entryID string, input PatchEntryInput, role string) (Entry, error) {
@@ -332,6 +351,10 @@ func (s *Service) ListEntries(ctx context.Context, userID, spaceSlug, collection
 	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
 	if err != nil {
 		return ListResult{}, err
+	}
+	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
+	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "read") {
+		return ListResult{}, ErrForbidden
 	}
 
 	page := max(1, parseInt(query.Get("page"), 1))
@@ -428,7 +451,7 @@ LIMIT $%d OFFSET $%d;
 		AvailableLocales: localizationConfig(cc.Space).Locales,
 	}
 	for i := range result.Entries {
-		result.Entries[i] = s.filterEntryForRole(cc, result.Entries[i], role)
+		result.Entries[i] = s.filterEntryForRole(cc, result.Entries[i], roleDef)
 	}
 	return result, nil
 }
@@ -438,7 +461,7 @@ type relationWrite struct {
 	TargetEntryID string
 }
 
-func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, input map[string]any, locale, status string, scheduledAt *time.Time, role string) (map[string]any, []relationWrite, string, string, string, *time.Time, error) {
+func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, input map[string]any, locale, status string, scheduledAt *time.Time, role permissions.RoleDefinition, currentEntryID string) (map[string]any, []relationWrite, string, string, string, *time.Time, error) {
 	if input == nil {
 		input = map[string]any{}
 	}
@@ -448,8 +471,8 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 
 	for _, field := range cc.Collection.Schema.Fields {
 		value, exists := input[field.Name]
-		if exists && !fieldAllowsWrite(field, role) {
-			return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s is not writable for role %s", ErrInvalid, field.Name, role)
+		if exists && !fieldAllowsWrite(field, cc.Collection.Name, role) {
+			return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s is not writable for role %s", ErrInvalid, field.Name, role.Name)
 		}
 		if !exists {
 			if field.Required {
@@ -523,19 +546,30 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 			}
 			validated[field.Name] = rawBlocks
 		case "relation":
-			targetID, ok := value.(string)
-			if !ok || strings.TrimSpace(targetID) == "" {
-				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s must be an entry id", ErrInvalid, field.Name)
+			targetIDs, err := normalizeRelationIDs(value, field)
+			if err != nil {
+				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s %v", ErrInvalid, field.Name, err)
 			}
-			targetID = strings.TrimSpace(targetID)
-			if err := s.validateRelationTarget(ctx, cc.Space.ID, fieldsByName[field.Name], targetID); err != nil {
-				return nil, nil, "", "", "", nil, err
+			if len(targetIDs) == 0 {
+				if field.Required {
+					return nil, nil, "", "", "", nil, fmt.Errorf("%w: missing required field %s", ErrInvalid, field.Name)
+				}
+				continue
 			}
-			validated[field.Name] = targetID
-			relations = append(relations, relationWrite{
-				FieldName:     field.Name,
-				TargetEntryID: targetID,
-			})
+			for _, targetID := range targetIDs {
+				if err := s.validateRelationTarget(ctx, cc, field, targetID, currentEntryID); err != nil {
+					return nil, nil, "", "", "", nil, err
+				}
+				relations = append(relations, relationWrite{
+					FieldName:     field.Name,
+					TargetEntryID: targetID,
+				})
+			}
+			if relationAllowsMultiple(field) {
+				validated[field.Name] = targetIDs
+			} else if len(targetIDs) > 0 {
+				validated[field.Name] = targetIDs[0]
+			}
 		}
 	}
 
@@ -554,7 +588,7 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 	if nextStatus == "" {
 		nextStatus = "draft"
 	}
-	if !isAllowedStatus(nextStatus) {
+	if !isAllowedStatus(cc.Collection, nextStatus) {
 		return nil, nil, "", "", "", nil, fmt.Errorf("%w: unsupported status %s", ErrInvalid, nextStatus)
 	}
 
@@ -586,6 +620,9 @@ func resolveLocale(cc CollectionContext, locale string) (string, error) {
 	if requested == "" {
 		requested = config.DefaultLocale
 	}
+	if !config.Enabled {
+		return config.DefaultLocale, nil
+	}
 	if !cc.Collection.Schema.Localized {
 		if requested != config.DefaultLocale {
 			return "", fmt.Errorf("%w: collection %s does not allow locale %s", ErrInvalid, cc.Collection.Name, requested)
@@ -611,6 +648,20 @@ func localizationConfig(space schema.Space) schema.LocalizationConfig {
 	}
 	if config.DefaultLocale == "" {
 		config.DefaultLocale = config.Locales[0].Code
+	}
+	if !config.Enabled {
+		defaultLocale := config.DefaultLocale
+		var current schema.LocaleInfo
+		for _, locale := range config.Locales {
+			if locale.Code == defaultLocale {
+				current = locale
+				break
+			}
+		}
+		if current.Code == "" {
+			current = schema.LocaleInfo{Code: defaultLocale, Label: strings.ToUpper(defaultLocale), Direction: "ltr"}
+		}
+		config.Locales = []schema.LocaleInfo{current}
 	}
 	return config
 }
@@ -803,17 +854,25 @@ func (s *Service) RenderEntry(ctx context.Context, userID, spaceSlug, collection
 	if err != nil {
 		return Entry{}, err
 	}
+	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
+	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "read") {
+		return Entry{}, ErrForbidden
+	}
 	next, err := s.decorateRenderedFields(ctx, cc, entry)
 	if err != nil {
 		return Entry{}, err
 	}
-	return s.filterEntryForRole(cc, next, role), nil
+	return s.filterEntryForRole(cc, next, roleDef), nil
 }
 
 func (s *Service) RenderEntries(ctx context.Context, userID, spaceSlug, collectionName string, entries []Entry, role string) ([]Entry, error) {
 	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
 	if err != nil {
 		return nil, err
+	}
+	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
+	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "read") {
+		return nil, ErrForbidden
 	}
 
 	rendered := make([]Entry, 0, len(entries))
@@ -822,7 +881,7 @@ func (s *Service) RenderEntries(ctx context.Context, userID, spaceSlug, collecti
 		if err != nil {
 			return nil, err
 		}
-		rendered = append(rendered, s.filterEntryForRole(cc, next, role))
+		rendered = append(rendered, s.filterEntryForRole(cc, next, roleDef))
 	}
 	return rendered, nil
 }
@@ -943,6 +1002,17 @@ func (s *Service) CreateTranslation(ctx context.Context, userID, spaceSlug, coll
 	if err != nil {
 		return Entry{}, err
 	}
+	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return Entry{}, err
+	}
+	config := localizationConfig(cc.Space)
+	if !config.Enabled {
+		return Entry{}, fmt.Errorf("%w: localization is disabled for this space", ErrInvalid)
+	}
+	if !cc.Collection.Schema.Localized {
+		return Entry{}, fmt.Errorf("%w: collection %s does not support translations", ErrInvalid, cc.Collection.Name)
+	}
 	status := strings.TrimSpace(input.Status)
 	if status == "" {
 		status = "draft"
@@ -959,6 +1029,10 @@ func (s *Service) ListEntryVersions(ctx context.Context, userID, spaceSlug, coll
 	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
 	if err != nil {
 		return nil, err
+	}
+	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
+	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "read") {
+		return nil, ErrForbidden
 	}
 	if _, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID, ""); err != nil {
 		return nil, err
@@ -981,7 +1055,7 @@ ORDER BY version DESC;
 		if err != nil {
 			return nil, err
 		}
-		version.Data = filterVersionDataForRole(cc, version.Data, role)
+		version.Data = filterVersionDataForRole(cc, version.Data, roleDef)
 		versions = append(versions, version)
 	}
 	if err := rows.Err(); err != nil {
@@ -994,6 +1068,10 @@ func (s *Service) GetEntryVersion(ctx context.Context, userID, spaceSlug, collec
 	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
 	if err != nil {
 		return EntryVersion{}, err
+	}
+	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
+	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "read") {
+		return EntryVersion{}, ErrForbidden
 	}
 	row := s.db.QueryRowContext(ctx, `
 SELECT id, entry_id, version, translation_key, data, status, locale, COALESCE(slug, ''), scheduled_at, published_at, created_by, created_at
@@ -1008,7 +1086,7 @@ WHERE entry_id = $1 AND space_id = $2 AND collection_id = $3 AND version = $4;
 		}
 		return EntryVersion{}, err
 	}
-	entryVersion.Data = filterVersionDataForRole(cc, entryVersion.Data, role)
+	entryVersion.Data = filterVersionDataForRole(cc, entryVersion.Data, roleDef)
 	return entryVersion, nil
 }
 
@@ -1071,18 +1149,26 @@ ORDER BY scheduled_at ASC;
 		if err != nil {
 			return count, err
 		}
+		mode, err := s.collectionVersioningMode(ctx, entry.CollectionID)
+		if err != nil {
+			return count, err
+		}
 		entry.Status = "published"
 		entry.PublishedAt = normalizeScheduledAt(entry.ScheduledAt)
 		entry.ScheduledAt = nil
 		entry.UpdatedAt = time.Now().UTC()
 		entry.UpdatedBy = entry.UpdatedBy
-		entry.CurrentVersion++
+		if mode == "full" {
+			entry.CurrentVersion++
+		} else {
+			entry.CurrentVersion = 1
+		}
 
 		relations, err := s.relationsForEntry(ctx, entry.ID)
 		if err != nil {
 			return count, err
 		}
-		if err := s.updateEntry(ctx, entry, relations); err != nil {
+		if err := s.updateEntry(ctx, entry, relations, mode); err != nil {
 			return count, err
 		}
 		count++
@@ -1140,8 +1226,8 @@ func (s *Service) decorateRenderedFields(ctx context.Context, cc CollectionConte
 	return entry, nil
 }
 
-func (s *Service) filterEntryForRole(cc CollectionContext, entry Entry, role string) Entry {
-	if strings.TrimSpace(role) == "" {
+func (s *Service) filterEntryForRole(cc CollectionContext, entry Entry, role permissions.RoleDefinition) Entry {
+	if strings.TrimSpace(role.Name) == "" {
 		return entry
 	}
 
@@ -1150,7 +1236,7 @@ func (s *Service) filterEntryForRole(cc CollectionContext, entry Entry, role str
 	filteredPlainText := map[string]string{}
 
 	for _, field := range cc.Collection.Schema.Fields {
-		if !fieldAllowsRead(field, role) {
+		if !fieldAllowsRead(field, cc.Collection.Name, role) {
 			continue
 		}
 		if entry.Data != nil {
@@ -1184,14 +1270,13 @@ func (s *Service) filterEntryForRole(cc CollectionContext, entry Entry, role str
 	return entry
 }
 
-func filterVersionDataForRole(cc CollectionContext, data map[string]any, role string) map[string]any {
-	if strings.TrimSpace(role) == "" {
+func filterVersionDataForRole(cc CollectionContext, data map[string]any, role permissions.RoleDefinition) map[string]any {
+	if strings.TrimSpace(role.Name) == "" {
 		return data
 	}
-
 	filtered := map[string]any{}
 	for _, field := range cc.Collection.Schema.Fields {
-		if !fieldAllowsRead(field, role) {
+		if !fieldAllowsRead(field, cc.Collection.Name, role) {
 			continue
 		}
 		if value, ok := data[field.Name]; ok {
@@ -1201,39 +1286,138 @@ func filterVersionDataForRole(cc CollectionContext, data map[string]any, role st
 	return filtered
 }
 
-func fieldAllowsRead(field schema.FieldDefinition, role string) bool {
+func fieldAllowsRead(field schema.FieldDefinition, collectionName string, role permissions.RoleDefinition) bool {
+	if strings.TrimSpace(role.Name) != "" {
+		switch permissions.FieldAccessFor(role, collectionName, field.Name) {
+		case permissions.FieldAccessHidden:
+			return false
+		case permissions.FieldAccessRead, permissions.FieldAccessWrite:
+			// continue to schema-level guard
+		}
+	}
 	if len(field.ReadRoles) == 0 {
 		return true
 	}
-	role = strings.TrimSpace(strings.ToLower(role))
+	roleName := strings.TrimSpace(strings.ToLower(role.Name))
 	for _, allowed := range field.ReadRoles {
-		if allowed == role {
+		if allowed == roleName {
 			return true
 		}
 	}
 	return false
 }
 
-func fieldAllowsWrite(field schema.FieldDefinition, role string) bool {
+func fieldAllowsWrite(field schema.FieldDefinition, collectionName string, role permissions.RoleDefinition) bool {
+	if strings.TrimSpace(role.Name) != "" && permissions.FieldAccessFor(role, collectionName, field.Name) != permissions.FieldAccessWrite {
+		return false
+	}
 	if len(field.WriteRoles) == 0 {
 		return true
 	}
-	role = strings.TrimSpace(strings.ToLower(role))
+	roleName := strings.TrimSpace(strings.ToLower(role.Name))
 	for _, allowed := range field.WriteRoles {
-		if allowed == role {
+		if allowed == roleName {
 			return true
 		}
 	}
 	return false
 }
 
-func isAllowedStatus(status string) bool {
-	switch strings.TrimSpace(strings.ToLower(status)) {
-	case "draft", "in_review", "scheduled", "published", "archived":
-		return true
-	default:
-		return false
+func (s *Service) resolveRoleDefinition(ctx context.Context, spaceID, role string) permissions.RoleDefinition {
+	role = strings.TrimSpace(strings.ToLower(role))
+	if role == "" {
+		return permissions.RoleDefinition{}
 	}
+	if s.permissions == nil {
+		return permissions.RoleDefinition{
+			Name:         role,
+			Capabilities: permissions.CapabilitiesFor(role),
+		}
+	}
+	def, err := s.permissions.ResolveRoleDefinition(ctx, spaceID, role)
+	if err != nil {
+		return permissions.RoleDefinition{
+			Name:         role,
+			Capabilities: permissions.CapabilitiesFor(role),
+		}
+	}
+	return def
+}
+
+func (s *Service) collectionActionAllowed(role permissions.RoleDefinition, collectionName, action string) bool {
+	if strings.TrimSpace(role.Name) == "" {
+		return true
+	}
+	return permissions.CollectionActionAllowed(role, collectionName, action)
+}
+
+func isAllowedStatus(collection schema.Collection, status string) bool {
+	status = strings.TrimSpace(strings.ToLower(status))
+	for _, allowed := range allowedStatusesForCollection(collection) {
+		if allowed == status {
+			return true
+		}
+	}
+	return false
+}
+
+func allowedStatusesForCollection(collection schema.Collection) []string {
+	statuses := []string{"draft", "scheduled", "published", "archived"}
+	seen := map[string]struct{}{
+		"draft":     {},
+		"scheduled": {},
+		"published": {},
+		"archived":  {},
+	}
+	for _, item := range collection.Settings.AdditionalStatuses {
+		value := strings.TrimSpace(strings.ToLower(item.Value))
+		if value == "" {
+			continue
+		}
+		if _, exists := seen[value]; exists {
+			continue
+		}
+		seen[value] = struct{}{}
+		statuses = append(statuses, value)
+	}
+	return statuses
+}
+
+func versioningMode(collection schema.Collection) string {
+	mode := strings.TrimSpace(strings.ToLower(collection.Settings.Versioning.Mode))
+	if mode == "latest" {
+		return "latest"
+	}
+	return "full"
+}
+
+func (s *Service) collectionVersioningMode(ctx context.Context, collectionID string) (string, error) {
+	var settingsJSON []byte
+	if err := s.db.QueryRowContext(ctx, `
+SELECT settings
+FROM collections
+WHERE id = $1;
+`, collectionID).Scan(&settingsJSON); err != nil {
+		return "", fmt.Errorf("load collection settings: %w", err)
+	}
+
+	settings := schema.DefaultCollectionSettings()
+	if len(settingsJSON) > 0 {
+		if err := json.Unmarshal(settingsJSON, &settings); err != nil {
+			return "", fmt.Errorf("decode collection settings: %w", err)
+		}
+		validated, err := schema.ValidateCollectionSettings(settings)
+		if err != nil {
+			return "", fmt.Errorf("normalize collection settings: %w", err)
+		}
+		settings = validated
+	}
+
+	mode := strings.TrimSpace(strings.ToLower(settings.Versioning.Mode))
+	if mode == "latest" {
+		return "latest", nil
+	}
+	return "full", nil
 }
 
 func normalizeScheduledAt(value *time.Time) *time.Time {
@@ -1244,24 +1428,117 @@ func normalizeScheduledAt(value *time.Time) *time.Time {
 	return &next
 }
 
-func (s *Service) validateRelationTarget(ctx context.Context, spaceID string, field schema.FieldDefinition, targetID string) error {
+func normalizeRelationIDs(value any, field schema.FieldDefinition) ([]string, error) {
+	if relationAllowsMultiple(field) {
+		switch raw := value.(type) {
+		case []string:
+			return dedupeRelationIDs(raw)
+		case []any:
+			values := make([]string, 0, len(raw))
+			for _, item := range raw {
+				text := strings.TrimSpace(fmt.Sprint(item))
+				if text == "" {
+					continue
+				}
+				values = append(values, text)
+			}
+			return dedupeRelationIDs(values)
+		case string:
+			if strings.TrimSpace(raw) == "" {
+				return nil, nil
+			}
+			return dedupeRelationIDs([]string{raw})
+		default:
+			return nil, errors.New("must be a list of entry ids")
+		}
+	}
+
+	text, ok := value.(string)
+	if !ok {
+		return nil, errors.New("must be an entry id")
+	}
+	if strings.TrimSpace(text) == "" {
+		return nil, nil
+	}
+	return []string{strings.TrimSpace(text)}, nil
+}
+
+func dedupeRelationIDs(values []string) ([]string, error) {
+	seen := map[string]struct{}{}
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		if _, exists := seen[value]; exists {
+			return nil, fmt.Errorf("contains duplicate target %s", value)
+		}
+		seen[value] = struct{}{}
+		out = append(out, value)
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+
+func relationAllowsMultiple(field schema.FieldDefinition) bool {
+	switch strings.TrimSpace(strings.ToLower(field.Cardinality)) {
+	case "one_to_many", "many_to_many":
+		return true
+	default:
+		return false
+	}
+}
+
+func relationRequiresUniqueTarget(field schema.FieldDefinition) bool {
+	switch strings.TrimSpace(strings.ToLower(field.Cardinality)) {
+	case "one_to_one", "one_to_many":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Service) validateRelationTarget(ctx context.Context, cc CollectionContext, field schema.FieldDefinition, targetID, currentEntryID string) error {
 	var count int
 	err := s.db.QueryRowContext(ctx, `
 SELECT COUNT(*)
 FROM entries e
 JOIN collections c ON c.id = e.collection_id
 WHERE e.id = $1 AND e.space_id = $2 AND c.name = $3;
-`, targetID, spaceID, field.Target).Scan(&count)
+`, targetID, cc.Space.ID, field.Target).Scan(&count)
 	if err != nil {
 		return fmt.Errorf("validate relation target: %w", err)
 	}
 	if count == 0 {
 		return fmt.Errorf("%w: related entry %s was not found in %s", ErrInvalid, targetID, field.Target)
 	}
+
+	if relationRequiresUniqueTarget(field) {
+		var existing int
+		err := s.db.QueryRowContext(ctx, `
+SELECT COUNT(*)
+FROM relations r
+JOIN entries source ON source.id = r.source_entry_id
+WHERE r.target_entry_id = $1
+  AND source.collection_id = $2
+  AND r.field_name = $3
+  AND ($4 = '' OR r.source_entry_id <> $4);
+`, targetID, cc.Collection.ID, field.Name, currentEntryID).Scan(&existing)
+		if err != nil {
+			return fmt.Errorf("validate relation uniqueness: %w", err)
+		}
+		if existing > 0 {
+			return fmt.Errorf("%w: related entry %s is already linked by %s", ErrInvalid, targetID, field.Name)
+		}
+	}
+
 	return nil
 }
 
-func (s *Service) persistEntry(ctx context.Context, entry Entry, relations []relationWrite) error {
+func (s *Service) persistEntry(ctx context.Context, entry Entry, relations []relationWrite, mode string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin entry transaction: %w", err)
@@ -1285,7 +1562,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), $9, $10, $11, $12, $13, $14,
 		return err
 	}
 
-	if err := s.insertEntryVersionTx(ctx, tx, entry); err != nil {
+	if err := s.insertEntryVersionTx(ctx, tx, entry, mode); err != nil {
 		return err
 	}
 
@@ -1295,7 +1572,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), $9, $10, $11, $12, $13, $14,
 	return nil
 }
 
-func (s *Service) updateEntry(ctx context.Context, entry Entry, relations []relationWrite) error {
+func (s *Service) updateEntry(ctx context.Context, entry Entry, relations []relationWrite, mode string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin update entry transaction: %w", err)
@@ -1323,7 +1600,7 @@ WHERE id = $1;
 		return err
 	}
 
-	if err := s.insertEntryVersionTx(ctx, tx, entry); err != nil {
+	if err := s.insertEntryVersionTx(ctx, tx, entry, mode); err != nil {
 		return err
 	}
 
@@ -1333,7 +1610,7 @@ WHERE id = $1;
 	return nil
 }
 
-func (s *Service) insertEntryVersionTx(ctx context.Context, tx *sql.Tx, entry Entry) error {
+func (s *Service) insertEntryVersionTx(ctx context.Context, tx *sql.Tx, entry Entry, mode string) error {
 	versionID, err := randomID("ver")
 	if err != nil {
 		return err
@@ -1342,6 +1619,28 @@ func (s *Service) insertEntryVersionTx(ctx context.Context, tx *sql.Tx, entry En
 	dataJSON, err := json.Marshal(entry.Data)
 	if err != nil {
 		return fmt.Errorf("marshal entry version data: %w", err)
+	}
+
+	if mode == "latest" {
+		_, err = tx.ExecContext(ctx, `
+INSERT INTO entry_versions (id, entry_id, space_id, collection_id, version, translation_key, data, status, locale, slug, scheduled_at, published_at, created_by, created_at)
+VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8, NULLIF($9, ''), $10, $11, $12, $13)
+ON CONFLICT (entry_id, version)
+DO UPDATE SET
+  translation_key = EXCLUDED.translation_key,
+  data = EXCLUDED.data,
+  status = EXCLUDED.status,
+  locale = EXCLUDED.locale,
+  slug = EXCLUDED.slug,
+  scheduled_at = EXCLUDED.scheduled_at,
+  published_at = EXCLUDED.published_at,
+  created_by = EXCLUDED.created_by,
+  created_at = EXCLUDED.created_at;
+`, versionID, entry.ID, entry.SpaceID, entry.CollectionID, entry.TranslationKey, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.ScheduledAt, entry.PublishedAt, entry.UpdatedBy, entry.UpdatedAt)
+		if err != nil {
+			return fmt.Errorf("upsert latest entry version: %w", err)
+		}
+		return nil
 	}
 
 	_, err = tx.ExecContext(ctx, `
@@ -1408,7 +1707,7 @@ func (s *Service) loadCollectionContext(ctx context.Context, userID, spaceSlug, 
 	var cc CollectionContext
 	err := s.db.QueryRowContext(ctx, `
 SELECT sp.id, sp.name, sp.slug, sp.description, sm.role, sp.site_settings, sp.created_at, sp.updated_at,
-       c.id, c.space_id, c.name, c.label, c.schema, c.created_at, c.updated_at
+       c.id, c.space_id, c.name, c.label, c.schema, c.settings, c.created_at, c.updated_at
 FROM spaces sp
 JOIN space_members sm ON sm.space_id = sp.id
 JOIN collections c ON c.space_id = sp.id
@@ -1427,6 +1726,7 @@ WHERE sp.slug = $1 AND c.name = $2 AND sm.user_id = $3;
 		&cc.Collection.Name,
 		&cc.Collection.Label,
 		&sqlJSON{dest: &cc.Collection.Schema},
+		&sqlJSON{dest: &cc.Collection.Settings},
 		&cc.Collection.CreatedAt,
 		&cc.Collection.UpdatedAt,
 	)
@@ -1443,7 +1743,7 @@ func (s *Service) loadPublicCollectionContext(ctx context.Context, spaceSlug, co
 	var cc CollectionContext
 	err := s.db.QueryRowContext(ctx, `
 SELECT sp.id, sp.name, sp.slug, sp.description, '' AS role, sp.site_settings, sp.created_at, sp.updated_at,
-       c.id, c.space_id, c.name, c.label, c.schema, c.created_at, c.updated_at
+       c.id, c.space_id, c.name, c.label, c.schema, c.settings, c.created_at, c.updated_at
 FROM spaces sp
 JOIN collections c ON c.space_id = sp.id
 WHERE sp.slug = $1 AND c.name = $2;
@@ -1461,6 +1761,7 @@ WHERE sp.slug = $1 AND c.name = $2;
 		&cc.Collection.Name,
 		&cc.Collection.Label,
 		&sqlJSON{dest: &cc.Collection.Schema},
+		&sqlJSON{dest: &cc.Collection.Settings},
 		&cc.Collection.CreatedAt,
 		&cc.Collection.UpdatedAt,
 	)

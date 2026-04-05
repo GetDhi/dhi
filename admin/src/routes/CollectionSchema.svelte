@@ -6,6 +6,9 @@
     spacesApi,
     type Collection,
     type CollectionField,
+    type CollectionStatus,
+    type SiteSettings,
+    type UpdateCollectionInput,
   } from "$lib/api/spaces";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -25,7 +28,6 @@
     ChevronUp,
     Languages,
     Globe,
-    History,
     ListChecks,
   } from "@lucide/svelte";
 
@@ -33,14 +35,18 @@
 
   let collection: Collection | null = $state(null);
   let fields: CollectionField[] = $state([]);
+  let spaceLocalizationEnabled = $state(false);
+  let spaceLocaleCount = $state(1);
   let localizationEnabled = $state(false);
-  let versioningEnabled = $state(true);
-  let customStatuses = $state("draft, published, archived");
   let loading = $state(true);
   let saving = $state(false);
   let hasChanges = $state(false);
   let showDeleteDialog = $state(false);
   let deleting = $state(false);
+  let additionalStatuses = $state<CollectionStatus[]>([]);
+  let versioningMode = $state<"full" | "latest">("full");
+  let newStatusValue = $state("");
+  let newStatusLabel = $state("");
 
   // Field editor state
   let showFieldEditor = $state(false);
@@ -51,11 +57,6 @@
 
   const FIELD_TYPES = [
     { value: "text", label: "Text", description: "Short text, titles, names" },
-    {
-      value: "rich_text",
-      label: "Rich Text",
-      description: "Long-form content with formatting",
-    },
     { value: "number", label: "Number", description: "Integer or decimal" },
     {
       value: "boolean",
@@ -63,26 +64,9 @@
       description: "True/false toggle",
     },
     {
-      value: "datetime",
-      label: "Date & Time",
-      description: "Date, time, or both",
-    },
-    {
-      value: "select",
-      label: "Select",
-      description: "Single choice from options",
-    },
-    {
-      value: "multiselect",
-      label: "Multi Select",
-      description: "Multiple choices from options",
-    },
-    { value: "email", label: "Email", description: "Email address" },
-    { value: "url", label: "URL", description: "Web address" },
-    {
-      value: "slug",
-      label: "Slug",
-      description: "URL-safe identifier (auto from title)",
+      value: "date",
+      label: "Date",
+      description: "Calendar date value",
     },
     {
       value: "json",
@@ -106,6 +90,29 @@
     },
   ];
 
+  const RELATION_CARDINALITIES = [
+    {
+      value: "one_to_one",
+      label: "One to one",
+      description: "Each entry links to a single target, and each target can be used once.",
+    },
+    {
+      value: "one_to_many",
+      label: "One to many",
+      description: "Each entry links to multiple targets, and each target can be used once.",
+    },
+    {
+      value: "many_to_one",
+      label: "Many to one",
+      description: "Each entry links to a single target, and many entries can share it.",
+    },
+    {
+      value: "many_to_many",
+      label: "Many to many",
+      description: "Each entry links to multiple targets, and targets can be shared.",
+    },
+  ] as const;
+
   function emptyField(): CollectionField {
     return {
       name: "",
@@ -113,6 +120,7 @@
       label: "",
       required: false,
       unique: false,
+      cardinality: "many_to_one",
     };
   }
 
@@ -126,13 +134,24 @@
   async function loadCollection() {
     loading = true;
     try {
-      const res = await spacesApi.getCollection(
-        app.currentSpace!.slug,
-        collectionName,
-      );
+      const [res, spaceRes] = await Promise.all([
+        spacesApi.getCollection(
+          app.currentSpace!.slug,
+          collectionName,
+        ),
+        spacesApi.get(app.currentSpace!.slug),
+      ]);
       collection = res.collection;
       fields = [...(res.collection.schema?.fields ?? [])];
       localizationEnabled = res.collection.schema?.localized ?? false;
+      additionalStatuses = [
+        ...(res.collection.settings?.additional_statuses ?? []),
+      ];
+      versioningMode = res.collection.settings?.versioning?.mode ?? "full";
+      const site = (spaceRes.space.site ?? {}) as Partial<SiteSettings>;
+      spaceLocalizationEnabled = site.localization?.enabled ?? false;
+      spaceLocaleCount = site.localization?.locales?.length ?? 1;
+      hasChanges = false;
     } catch (err) {
       toast.error("Failed to load collection");
     } finally {
@@ -154,6 +173,13 @@
 
   function autoFieldName(label: string): string {
     return label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_|_$/g, "");
+  }
+
+  function normalizeStatusValue(value: string): string {
+    return value
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "_")
       .replace(/^_|_$/g, "");
@@ -248,11 +274,90 @@
     if (!app.currentSpace || !collection) return;
 
     saving = true;
-    toast.info(
-      "Collection update API not yet available — schema saved locally only.",
-    );
-    saving = false;
-    hasChanges = false;
+    try {
+      const input: UpdateCollectionInput = {
+        label: collection.label,
+        schema: {
+          localized: localizationEnabled,
+          fields,
+        },
+        settings: {
+          additional_statuses: additionalStatuses,
+          versioning: {
+            mode: versioningMode,
+          },
+        },
+      };
+      const res = await spacesApi.updateCollection(
+        app.currentSpace.slug,
+        collection.name,
+        input,
+      );
+      collection = res.collection;
+      fields = [...(res.collection.schema?.fields ?? [])];
+      localizationEnabled = res.collection.schema?.localized ?? false;
+      additionalStatuses = [
+        ...(res.collection.settings?.additional_statuses ?? []),
+      ];
+      versioningMode = res.collection.settings?.versioning?.mode ?? "full";
+      await app.loadCollections();
+      hasChanges = false;
+      toast.success("Collection schema saved");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to save collection schema",
+      );
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function handleDeleteCollection() {
+    if (!app.currentSpace || !collection) return;
+
+    deleting = true;
+    try {
+      await spacesApi.deleteCollection(app.currentSpace.slug, collection.name);
+      toast.success(`Collection "${collection.label}" deleted`);
+      await app.loadCollections();
+      showDeleteDialog = false;
+      navigate("/settings/collections");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to delete collection");
+    } finally {
+      deleting = false;
+    }
+  }
+
+  function addStatus() {
+    const value = normalizeStatusValue(newStatusValue || newStatusLabel);
+    const label = newStatusLabel.trim() || value.replace(/_/g, " ");
+    if (!value) return;
+    if (["draft", "scheduled", "published", "archived"].includes(value)) {
+      toast.error(`"${value}" is reserved by the system`);
+      return;
+    }
+    if (additionalStatuses.some((status) => status.value === value)) {
+      toast.error(`Status "${value}" already exists`);
+      return;
+    }
+
+    additionalStatuses = [
+      ...additionalStatuses,
+      { value, label },
+    ];
+    newStatusValue = "";
+    newStatusLabel = "";
+    hasChanges = true;
+  }
+
+  function removeStatus(value: string) {
+    additionalStatuses = additionalStatuses.filter((status) => status.value !== value);
+    hasChanges = true;
+  }
+
+  function canMarkFieldLocalized(): boolean {
+    return localizationEnabled;
   }
 </script>
 
@@ -307,6 +412,11 @@
         </Button>
       </Card.Header>
       <Card.Content>
+        <div class="mb-4 rounded-lg border border-dashed p-3">
+          <p class="text-xs text-muted-foreground">
+            This builder currently shows only field types that are supported by the live backend API.
+          </p>
+        </div>
         {#if fields.length === 0}
           <div
             class="flex flex-col items-center justify-center rounded-lg border border-dashed py-12"
@@ -374,6 +484,10 @@
                     <span class="text-muted-foreground/60">·</span>
                     {FIELD_TYPES.find((t) => t.value === field.type)?.label ??
                       field.type}
+                    {#if field.type === "relation" && field.cardinality}
+                      <span class="text-muted-foreground/60">·</span>
+                      {field.cardinality.replace(/_/g, " ")}
+                    {/if}
                   </p>
                 </div>
                 <div class="flex items-center gap-1">
@@ -433,11 +547,20 @@
         </div>
       </Card.Header>
       <Card.Content class="space-y-4">
+        {#if !spaceLocalizationEnabled}
+          <div class="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-muted-foreground">
+            Space-level localization is currently disabled. This collection setting is preserved, but translation workflows stay hidden until localization is re-enabled in the space settings.
+          </div>
+        {:else if spaceLocaleCount < 2}
+          <div class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+            Add at least one more locale in space settings before this collection can have visible translation workflows.
+          </div>
+        {/if}
         <div class="flex items-center justify-between">
           <div>
             <p class="text-sm font-medium">Enable localization</p>
             <p class="text-xs text-muted-foreground">
-              Allow entries to have translations in multiple languages
+              Preserve translation support for this collection when space-level localization is active
             </p>
           </div>
           <Switch
@@ -478,38 +601,85 @@
         </div>
       </Card.Header>
       <Card.Content class="space-y-4">
-        <div class="space-y-2">
-          <label for="col-statuses" class="text-sm font-medium">
-            Entry Statuses
-          </label>
-          <Input
-            id="col-statuses"
-            placeholder="draft, published, archived"
-            bind:value={customStatuses}
-            oninput={() => (hasChanges = true)}
-          />
+        <div class="space-y-3 rounded-lg border p-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <p class="text-sm font-medium">Version history</p>
+              <p class="text-xs text-muted-foreground">
+                Choose whether this collection keeps a full timeline or only the latest snapshot.
+              </p>
+            </div>
+            <Switch
+              checked={versioningMode === "full"}
+              onCheckedChange={(checked) => {
+                versioningMode = checked ? "full" : "latest";
+                hasChanges = true;
+              }}
+            />
+          </div>
           <p class="text-xs text-muted-foreground">
-            Comma-separated list of statuses available for entries in this collection.
+            {#if versioningMode === "full"}
+              Full history is enabled. Every save creates a new version snapshot.
+            {:else}
+              Latest-only mode is enabled. The collection keeps one up-to-date snapshot instead of a growing history.
+            {/if}
           </p>
         </div>
-        <Separator />
-        <div class="flex items-center justify-between">
+
+        <div class="space-y-3 rounded-lg border p-4">
           <div>
-            <div class="flex items-center gap-2">
-              <History class="size-4 text-muted-foreground" />
-              <p class="text-sm font-medium">Versioning</p>
-            </div>
-            <p class="text-xs text-muted-foreground">
-              Keep a history of changes for each entry
+            <p class="text-sm font-medium">Additional statuses</p>
+            <p class="mt-1 text-xs text-muted-foreground">
+              Add collection-specific workflow statuses alongside the system defaults: draft, scheduled, published, and archived.
             </p>
           </div>
-          <Switch
-            checked={versioningEnabled}
-            onCheckedChange={(v) => {
-              versioningEnabled = v;
-              hasChanges = true;
-            }}
-          />
+
+          <div class="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+            <Input
+              placeholder="Status label"
+              bind:value={newStatusLabel}
+            />
+            <Input
+              placeholder={normalizeStatusValue(newStatusLabel) || "status_value"}
+              bind:value={newStatusValue}
+            />
+            <Button type="button" variant="outline" onclick={addStatus}>
+              Add status
+            </Button>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            {#each [
+              { value: "draft", label: "Draft" },
+              { value: "scheduled", label: "Scheduled" },
+              { value: "published", label: "Published" },
+              { value: "archived", label: "Archived" },
+            ] as status}
+              <span class="rounded-full border bg-muted px-3 py-1 text-xs text-muted-foreground">
+                {status.label}
+              </span>
+            {/each}
+            {#each additionalStatuses as status}
+              <span class="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/5 px-3 py-1 text-xs">
+                <span>{status.label}</span>
+                <span class="text-muted-foreground">({status.value})</span>
+                <button
+                  type="button"
+                  class="text-muted-foreground hover:text-foreground"
+                  onclick={() => removeStatus(status.value)}
+                  aria-label={`Remove ${status.label}`}
+                >
+                  <Trash2 class="size-3" />
+                </button>
+              </span>
+            {/each}
+          </div>
+
+          {#if additionalStatuses.length === 0}
+            <p class="text-xs text-muted-foreground">
+              No extra statuses yet. Add custom workflow steps like <code>in_review</code> or <code>approved</code>.
+            </p>
+          {/if}
         </div>
       </Card.Content>
     </Card.Root>
@@ -531,7 +701,7 @@
           </div>
         </div>
         <p class="text-xs text-muted-foreground">
-          Collection update is not yet supported by the backend API.
+          Label and API name are fixed here for now. Schema, localization, statuses, and versioning changes can be saved.
         </p>
       </Card.Content>
     </Card.Root>
@@ -545,7 +715,7 @@
         <div>
           <p class="text-sm font-medium">Delete this collection</p>
           <p class="text-xs text-muted-foreground">
-            Permanently remove the collection and all its entries.
+            Delete the collection once it is no longer referenced or in use.
           </p>
         </div>
         <Button
@@ -656,6 +826,35 @@
             </Select.Content>
           </Select.Root>
         </div>
+
+        <div class="space-y-2">
+          <label for="field-cardinality" class="text-sm font-medium">
+            Relation cardinality
+          </label>
+          <Select.Root
+            type="single"
+            value={fieldDraft.cardinality ?? "many_to_one"}
+            onValueChange={(v) => {
+              if (v) fieldDraft.cardinality = v as CollectionField["cardinality"];
+            }}
+          >
+            <Select.Trigger class="w-full">
+              {RELATION_CARDINALITIES.find((option) => option.value === (fieldDraft.cardinality ?? "many_to_one"))?.label ?? "Select cardinality"}
+            </Select.Trigger>
+            <Select.Content>
+              {#each RELATION_CARDINALITIES as option}
+                <Select.Item value={option.value}>
+                  <div>
+                    <div>{option.label}</div>
+                    <div class="text-xs text-muted-foreground">
+                      {option.description}
+                    </div>
+                  </div>
+                </Select.Item>
+              {/each}
+            </Select.Content>
+          </Select.Root>
+        </div>
       {/if}
 
       <Separator />
@@ -689,14 +888,19 @@
           <div>
             <p class="text-sm font-medium">Localizable</p>
             <p class="text-xs text-muted-foreground">
-              Can have different values per language
+              Can have different values per language when collection localization is enabled
             </p>
           </div>
           <Switch bind:checked={
             () => fieldDraft.localized ?? false,
             (v) => (fieldDraft.localized = v)
-          } />
+          } disabled={!canMarkFieldLocalized()} />
         </label>
+        {#if !canMarkFieldLocalized()}
+          <p class="text-xs text-muted-foreground">
+            Enable localization for the collection before marking individual fields as localizable.
+          </p>
+        {/if}
       </div>
 
       <Dialog.Footer>
@@ -721,18 +925,15 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Delete collection</AlertDialog.Title>
       <AlertDialog.Description>
-        Are you sure you want to delete "{collection?.label ?? collectionName}"?
-        This will permanently remove all entries. This action cannot be undone.
+        Delete "{collection?.label ?? collectionName}"? Deletion is blocked while the collection still has entries,
+        is referenced by relation fields, or is used by site settings.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
       <AlertDialog.Action
         class="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-        onclick={() => {
-          toast.info("Collection delete API not yet available.");
-          showDeleteDialog = false;
-        }}
+        onclick={handleDeleteCollection}
         disabled={deleting}
       >
         {deleting ? "Deleting..." : "Delete collection"}

@@ -12,8 +12,11 @@ import (
 var (
 	spaceSlugPattern      = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 	identifierPattern     = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	domainPattern         = regexp.MustCompile(`^(?i:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+)$`)
 	supportedFieldTypes   = map[string]struct{}{"text": {}, "number": {}, "date": {}, "boolean": {}, "json": {}, "relation": {}, "asset": {}, "blocks": {}}
-	supportedBlockTypes   = map[string]struct{}{"paragraph": {}, "heading": {}, "image": {}, "quote": {}, "code": {}}
+	supportedBlockTypes   = map[string]struct{}{"paragraph": {}, "heading": {}, "image": {}, "quote": {}, "code": {}, "list": {}, "divider": {}, "table": {}, "grid": {}}
+	supportedCardinality  = map[string]struct{}{"one_to_one": {}, "one_to_many": {}, "many_to_one": {}, "many_to_many": {}}
+	reservedStatuses      = map[string]struct{}{"draft": {}, "scheduled": {}, "published": {}, "archived": {}}
 	errUnsupportedField   = errors.New("unsupported field type")
 	errInvalidIdentifier  = errors.New("invalid identifier")
 	errDuplicateFieldName = errors.New("duplicate field name")
@@ -41,6 +44,23 @@ func ValidateSpaceInput(input CreateSpaceInput) (CreateSpaceInput, error) {
 	}, nil
 }
 
+func ValidateDomainName(value string) (string, error) {
+	domain := strings.ToLower(strings.TrimSpace(value))
+	domain = strings.TrimPrefix(domain, "https://")
+	domain = strings.TrimPrefix(domain, "http://")
+	domain = strings.TrimSuffix(domain, "/")
+	if slash := strings.Index(domain, "/"); slash >= 0 {
+		domain = domain[:slash]
+	}
+	if domain == "" {
+		return "", errors.New("domain is required")
+	}
+	if !domainPattern.MatchString(domain) {
+		return "", errors.New("domain must be a valid hostname")
+	}
+	return domain, nil
+}
+
 func DefaultSiteSettings(spaceName string) SiteSettings {
 	siteName := strings.TrimSpace(spaceName)
 	if siteName == "" {
@@ -50,6 +70,7 @@ func DefaultSiteSettings(spaceName string) SiteSettings {
 	return SiteSettings{
 		SiteName:     siteName,
 		Tagline:      "",
+		LogoURL:      "",
 		PostsPerPage: 10,
 		Collections: SiteCollections{
 			Posts: "posts",
@@ -65,12 +86,28 @@ func DefaultSiteSettings(spaceName string) SiteSettings {
 			Key:      "default",
 			Settings: map[string]any{},
 		},
+		Email: SiteEmail{
+			FromName:     siteName,
+			FromEmail:    "",
+			ReplyToEmail: "",
+			FooterText:   "",
+			FooterHTML:   "",
+		},
 		Localization: LocalizationConfig{
 			Enabled:       false,
 			DefaultLocale: "en",
 			Locales: []LocaleInfo{
 				{Code: "en", Label: "English", Direction: "ltr"},
 			},
+		},
+	}
+}
+
+func DefaultCollectionSettings() CollectionSettings {
+	return CollectionSettings{
+		AdditionalStatuses: []CollectionStatus{},
+		Versioning: CollectionVersioningRules{
+			Mode: "full",
 		},
 	}
 }
@@ -93,10 +130,16 @@ func ValidateCollectionInput(input CreateCollectionInput) (CreateCollectionInput
 		return CreateCollectionInput{}, err
 	}
 
+	settings, err := ValidateCollectionSettings(input.Settings)
+	if err != nil {
+		return CreateCollectionInput{}, err
+	}
+
 	return CreateCollectionInput{
-		Name:   name,
-		Label:  label,
-		Schema: schema,
+		Name:     name,
+		Label:    label,
+		Schema:   schema,
+		Settings: settings,
 	}, nil
 }
 
@@ -107,6 +150,7 @@ func ValidateSiteSettings(input SiteSettings, fallback SiteSettings) (SiteSettin
 		next.SiteName = siteName
 	}
 	next.Tagline = strings.TrimSpace(input.Tagline)
+	next.LogoURL = strings.TrimSpace(input.LogoURL)
 
 	if input.PostsPerPage > 0 {
 		next.PostsPerPage = input.PostsPerPage
@@ -140,6 +184,17 @@ func ValidateSiteSettings(input SiteSettings, fallback SiteSettings) (SiteSettin
 		return SiteSettings{}, err
 	}
 	next.Theme = theme
+
+	next.Email = SiteEmail{
+		FromName:     strings.TrimSpace(firstNonEmpty(input.Email.FromName, fallback.Email.FromName)),
+		FromEmail:    strings.TrimSpace(firstNonEmpty(input.Email.FromEmail, fallback.Email.FromEmail)),
+		ReplyToEmail: strings.TrimSpace(firstNonEmpty(input.Email.ReplyToEmail, fallback.Email.ReplyToEmail)),
+		FooterText:   strings.TrimSpace(firstNonEmpty(input.Email.FooterText, fallback.Email.FooterText)),
+		FooterHTML:   strings.TrimSpace(firstNonEmpty(input.Email.FooterHTML, fallback.Email.FooterHTML)),
+	}
+	if next.Email.FromName == "" {
+		next.Email.FromName = next.SiteName
+	}
 
 	localization, err := validateLocalization(input.Localization, fallback.Localization)
 	if err != nil {
@@ -181,6 +236,49 @@ func ValidateCollectionSchema(input CollectionSchema) (CollectionSchema, error) 
 	return CollectionSchema{Localized: localized, Fields: fields}, nil
 }
 
+func ValidateCollectionSettings(input CollectionSettings) (CollectionSettings, error) {
+	settings := DefaultCollectionSettings()
+
+	statuses := make([]CollectionStatus, 0, len(input.AdditionalStatuses))
+	seen := map[string]struct{}{}
+	for _, raw := range input.AdditionalStatuses {
+		value := normalizeIdentifier(raw.Value)
+		if value == "" {
+			continue
+		}
+		if !identifierPattern.MatchString(value) {
+			return CollectionSettings{}, fmt.Errorf("%w: status values must start with a letter and contain only lowercase letters, numbers, and underscores", errInvalidIdentifier)
+		}
+		if _, reserved := reservedStatuses[value]; reserved {
+			return CollectionSettings{}, fmt.Errorf("status %q is reserved and managed by the system", value)
+		}
+		if _, exists := seen[value]; exists {
+			return CollectionSettings{}, fmt.Errorf("duplicate status %q", value)
+		}
+		seen[value] = struct{}{}
+		label := strings.TrimSpace(raw.Label)
+		if label == "" {
+			label = humanizeIdentifier(value)
+		}
+		statuses = append(statuses, CollectionStatus{
+			Value: value,
+			Label: label,
+		})
+	}
+	settings.AdditionalStatuses = statuses
+
+	switch strings.TrimSpace(strings.ToLower(input.Versioning.Mode)) {
+	case "", "full":
+		settings.Versioning.Mode = "full"
+	case "latest":
+		settings.Versioning.Mode = "latest"
+	default:
+		return CollectionSettings{}, fmt.Errorf("unsupported versioning mode %q", input.Versioning.Mode)
+	}
+
+	return settings, nil
+}
+
 func ValidateFieldDefinition(input FieldDefinition) (FieldDefinition, error) {
 	name := normalizeIdentifier(input.Name)
 	label := strings.TrimSpace(input.Label)
@@ -199,12 +297,20 @@ func ValidateFieldDefinition(input FieldDefinition) (FieldDefinition, error) {
 		return FieldDefinition{}, fmt.Errorf("%w: %s", errUnsupportedField, fieldType)
 	}
 	target := normalizeIdentifier(input.Target)
+	cardinality := ""
 	if fieldType == "relation" {
 		if target == "" {
 			return FieldDefinition{}, errors.New("relation fields require a target collection")
 		}
 		if !identifierPattern.MatchString(target) {
 			return FieldDefinition{}, fmt.Errorf("%w: relation targets must contain only lowercase letters, numbers, and underscores", errInvalidIdentifier)
+		}
+		cardinality = strings.TrimSpace(strings.ToLower(input.Cardinality))
+		if cardinality == "" {
+			cardinality = "many_to_one"
+		}
+		if _, ok := supportedCardinality[cardinality]; !ok {
+			return FieldDefinition{}, fmt.Errorf("unsupported relation cardinality %q", input.Cardinality)
 		}
 	}
 
@@ -237,6 +343,7 @@ func ValidateFieldDefinition(input FieldDefinition) (FieldDefinition, error) {
 		Required:      input.Required,
 		Localized:     input.Localized,
 		Target:        target,
+		Cardinality:   cardinality,
 		AllowedBlocks: allowedBlocks,
 		ReadRoles:     readRoles,
 		WriteRoles:    writeRoles,

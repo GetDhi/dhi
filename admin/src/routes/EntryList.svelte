@@ -42,6 +42,7 @@
     Eye,
     Settings,
     RefreshCw,
+    Sparkles,
   } from "@lucide/svelte";
   import * as Dialog from "$lib/components/ui/dialog";
   import * as Switch from "$lib/components/ui/switch";
@@ -72,31 +73,41 @@
   let fieldFilters = $state<Record<string, string>>({});
   let showFieldFilters = $state(false);
 
-  let filterableFields = $derived(
-    schemaFields.filter(
-      (f) =>
-        f.type === "select" ||
-        f.type === "boolean" ||
-        f.type === "number" ||
-        f.type === "datetime",
-    ),
-  );
-
   // Bulk selection
   let selectedIds: Set<string> = $state(new Set());
   let bulkDeleting = $state(false);
 
   // Localization
   let localizationEnabled = $state(false);
-  let availableLocales = $state<{ code: string; label: string }[]>([]);
+  let availableLocales = $state<{ code: string; label: string; direction?: "ltr" | "rtl" }[]>([]);
   let defaultLocale = $state("en");
   let activeLocale = $state("");
   let collectionLocalized = $derived(collection?.schema?.localized ?? false);
+  let localizationActive = $derived(
+    localizationEnabled && collectionLocalized && availableLocales.length > 1,
+  );
+  let selectedCount = $derived(selectedIds.size);
+  let hasActiveFilters = $derived(
+    currentStatus !== "all" ||
+    searchQuery.trim() !== "" ||
+    Object.keys(fieldFilters).length > 0 ||
+    (localizationActive && activeLocale !== defaultLocale),
+  );
 
   let totalPages = $derived(Math.ceil(total / limit));
 
   let schemaFields = $derived<CollectionField[]>(
     collection?.schema?.fields ?? [],
+  );
+
+  let filterableFields = $derived(
+    schemaFields.filter(
+      (f) =>
+        f.type === "text" ||
+        f.type === "boolean" ||
+        f.type === "number" ||
+        f.type === "date",
+    ),
   );
 
   let titleField = $derived(
@@ -107,12 +118,24 @@
 
   let visibleFields = $derived(schemaFields.slice(0, 4));
 
-  const STATUS_OPTIONS = [
+  let collectionStatuses = $derived([
     { value: "all", label: "All" },
     { value: "draft", label: "Draft" },
+    { value: "scheduled", label: "Scheduled" },
     { value: "published", label: "Published" },
     { value: "archived", label: "Archived" },
-  ];
+    ...((collection?.settings?.additional_statuses ?? []).map((status) => ({
+      value: status.value,
+      label: status.label,
+    }))),
+  ]);
+
+  const STATUS_OPTIONS = $derived(collectionStatuses);
+  let statusLabel = $derived(
+    collectionStatuses.find((status) => status.value === currentStatus)?.label ?? currentStatus,
+  );
+  let rangeStart = $derived(total === 0 ? 0 : (page - 1) * limit + 1);
+  let rangeEnd = $derived(Math.min(total, page * limit));
 
   $effect(() => {
     if (app.currentSpace && collectionName) {
@@ -161,8 +184,11 @@
         params.order = sortOrder;
       }
       if (searchQuery) params.search = searchQuery;
-      if (localizationEnabled && collectionLocalized && activeLocale) {
+      if (localizationActive && activeLocale) {
         params.locale = activeLocale;
+      }
+      if (Object.keys(fieldFilters).length > 0) {
+        params.fieldFilters = fieldFilters;
       }
 
       const res = await contentApi.list(
@@ -242,6 +268,13 @@
     }
   }
 
+  function liveStateLabel(entry: Entry): string {
+    if (entry.status === "published") return "Live";
+    if (entry.status === "scheduled") return "Scheduled";
+    if (entry.published_at) return "Changes not live";
+    return "Draft only";
+  }
+
   function formatDate(dateStr: string): string {
     return new Date(dateStr).toLocaleDateString(undefined, {
       month: "short",
@@ -263,6 +296,18 @@
   function formatViewCount(n: number): string {
     if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, "") + "k";
     return String(n);
+  }
+
+  function updateFieldFilter(fieldName: string, value: string) {
+    if (value.trim() === "") {
+      const next = { ...fieldFilters };
+      delete next[fieldName];
+      fieldFilters = next;
+    } else {
+      fieldFilters = { ...fieldFilters, [fieldName]: value };
+    }
+    page = 1;
+    loadEntries();
   }
 
   async function deleteEntry(entry: Entry) {
@@ -304,7 +349,9 @@
 
   let kanbanGroupOptions = $derived.by(() => {
     if (kanbanGroupField === "status") {
-      return ["draft", "published", "archived"];
+      return collectionStatuses
+        .filter((status) => status.value !== "all")
+        .map((status) => status.value);
     }
     const field = schemaFields.find((f) => f.name === kanbanGroupField);
     if (field?.type === "select" && Array.isArray(field.options)) {
@@ -357,11 +404,12 @@
 
     // Update entry status/field
     if (kanbanGroupField === "status") {
-      if (entry.status === column) return;
+      const nextStatus = column as Entry["status"];
+      if (entry.status === nextStatus) return;
       try {
-        await contentApi.patch(app.currentSpace.slug, collectionName, entry.id, { status: column });
-        entry.status = column;
-        toast.success(`Moved to ${column}`);
+        await contentApi.patch(app.currentSpace.slug, collectionName, entry.id, { status: nextStatus });
+        entry.status = nextStatus;
+        toast.success(`Moved to ${nextStatus}`);
         await loadEntries();
       } catch {
         toast.error("Failed to update entry");
@@ -391,7 +439,7 @@
   // Auto-select a date field
   $effect(() => {
     if (!calendarDateField && schemaFields.length > 0) {
-      const dateField = schemaFields.find((f) => f.type === "datetime");
+      const dateField = schemaFields.find((f) => f.type === "date");
       calendarDateField = dateField?.name ?? "created_at";
     }
   });
@@ -399,7 +447,9 @@
   let dateFields = $derived([
     { name: "created_at", label: "Created" },
     { name: "updated_at", label: "Updated" },
-    ...schemaFields.filter((f) => f.type === "datetime").map((f) => ({ name: f.name, label: f.label || f.name })),
+    ...schemaFields
+      .filter((f) => f.type === "date")
+      .map((f) => ({ name: f.name, label: f.label || f.name })),
   ]);
 
   let calendarDays = $derived.by(() => {
@@ -481,9 +531,12 @@
   interface FilterPreset {
     name: string;
     status: string;
+    searchQuery: string;
+    activeLocale: string;
     fieldFilters: Record<string, string>;
     sortField: string;
     sortOrder: "asc" | "desc";
+    viewMode: ViewMode;
   }
 
   let savedPresets = $state<FilterPreset[]>([]);
@@ -503,12 +556,19 @@
     const preset: FilterPreset = {
       name: presetName.trim(),
       status: currentStatus,
+      searchQuery,
+      activeLocale,
       fieldFilters: { ...fieldFilters },
       sortField,
       sortOrder,
+      viewMode,
     };
-    savedPresets = [...savedPresets, preset];
-    localStorage.setItem(`dhi-presets-${collectionName}`, JSON.stringify(savedPresets));
+    const nextPresets = [
+      ...savedPresets.filter((item) => item.name !== preset.name),
+      preset,
+    ];
+    savedPresets = nextPresets;
+    localStorage.setItem(`dhi-presets-${collectionName}`, JSON.stringify(nextPresets));
     showSavePreset = false;
     presetName = "";
     toast.success("Filter preset saved");
@@ -516,17 +576,21 @@
 
   function applyPreset(preset: FilterPreset) {
     currentStatus = preset.status;
+    searchQuery = preset.searchQuery;
+    activeLocale = preset.activeLocale || defaultLocale;
     fieldFilters = { ...preset.fieldFilters };
     sortField = preset.sortField;
     sortOrder = preset.sortOrder;
+    viewMode = preset.viewMode ?? "table";
     page = 1;
     loadEntries();
     toast.info(`Applied preset: ${preset.name}`);
   }
 
   function deletePreset(name: string) {
-    savedPresets = savedPresets.filter((p) => p.name !== name);
-    localStorage.setItem(`dhi-presets-${collectionName}`, JSON.stringify(savedPresets));
+    const nextPresets = savedPresets.filter((p) => p.name !== name);
+    savedPresets = nextPresets;
+    localStorage.setItem(`dhi-presets-${collectionName}`, JSON.stringify(nextPresets));
   }
 
   // --- View configuration per collection ---
@@ -575,22 +639,14 @@
     calendar: "Calendar",
   };
 
-  // --- Live update indicator (prototype) ---
-  let newEntriesAvailable = $state(0);
-  let liveUpdateTimer: ReturnType<typeof setTimeout> | undefined;
-
-  // Simulate periodic new entries notification
-  $effect(() => {
-    if (collection && entries.length > 0) {
-      liveUpdateTimer = setTimeout(() => {
-        newEntriesAvailable = Math.floor(Math.random() * 3) + 1;
-      }, 15000 + Math.random() * 10000);
+  function resetAllFilters() {
+    searchQuery = "";
+    currentStatus = "all";
+    fieldFilters = {};
+    if (localizationActive) {
+      activeLocale = defaultLocale;
     }
-    return () => clearTimeout(liveUpdateTimer);
-  });
-
-  function dismissLiveUpdate() {
-    newEntriesAvailable = 0;
+    page = 1;
     loadEntries();
   }
 </script>
@@ -612,6 +668,67 @@
       <Plus class="mr-2 size-4" />
       New entry
     </Button>
+  </div>
+
+  <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/20 px-4 py-3">
+    <div class="flex flex-wrap items-center gap-2 text-sm">
+      <span class="font-medium">
+        Showing {rangeStart}-{rangeEnd} of {total}
+      </span>
+      <span class="text-muted-foreground">
+        in {statusLabel}
+      </span>
+      {#if searchQuery.trim()}
+        <Badge variant="secondary" class="gap-1">
+          <Search class="size-3" />
+          {searchQuery}
+        </Badge>
+      {/if}
+      {#if Object.keys(fieldFilters).length > 0}
+        <Badge variant="secondary" class="gap-1">
+          <Filter class="size-3" />
+          {Object.keys(fieldFilters).length} field {Object.keys(fieldFilters).length === 1 ? "filter" : "filters"}
+        </Badge>
+      {/if}
+      {#if localizationActive && activeLocale !== defaultLocale}
+        <Badge variant="secondary" class="gap-1">
+          <Globe class="size-3" />
+          {availableLocales.find((locale) => locale.code === activeLocale)?.label ?? activeLocale}
+        </Badge>
+      {/if}
+    </div>
+    <div class="flex items-center gap-2">
+      <span class="text-xs text-muted-foreground">Per page</span>
+      <Select.Root
+        type="single"
+        value={String(limit)}
+        onValueChange={(value) => {
+          if (value) {
+            limit = Number(value);
+            page = 1;
+          }
+        }}
+      >
+        <Select.Trigger class="h-8 w-20 text-xs">
+          {limit}
+        </Select.Trigger>
+        <Select.Content>
+          {#each [20, 40, 80] as size}
+            <Select.Item value={String(size)}>{size}</Select.Item>
+          {/each}
+        </Select.Content>
+      </Select.Root>
+      <Button variant="outline" size="sm" onclick={loadEntries} disabled={loading}>
+        <RefreshCw class="mr-1.5 size-3.5" />
+        Refresh
+      </Button>
+      {#if hasActiveFilters}
+        <Button variant="ghost" size="sm" onclick={resetAllFilters}>
+          <X class="mr-1.5 size-3.5" />
+          Reset all
+        </Button>
+      {/if}
+    </div>
   </div>
 
   <!-- Toolbar -->
@@ -665,7 +782,7 @@
     {/if}
 
     <!-- Locale filter -->
-    {#if localizationEnabled && collectionLocalized && availableLocales.length > 1}
+    {#if localizationActive}
       <Select.Root
         type="single"
         value={activeLocale}
@@ -761,7 +878,7 @@
     </div>
 
     <!-- Saved filter presets -->
-    {#if savedPresets.length > 0 || Object.keys(fieldFilters).length > 0 || currentStatus !== "all"}
+    {#if savedPresets.length > 0 || hasActiveFilters}
       <DropdownMenu.Root>
         <DropdownMenu.Trigger>
           <Button variant="outline" size="sm">
@@ -800,7 +917,7 @@
           {:else}
             <DropdownMenu.Item onclick={() => (showSavePreset = true)}>
               <Plus class="size-4" />
-              <span>Save current filters</span>
+              <span>Save current view</span>
             </DropdownMenu.Item>
           {/if}
         </DropdownMenu.Content>
@@ -812,34 +929,48 @@
   {#if showFieldFilters && filterableFields.length > 0}
     <div class="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/30 px-4 py-3">
       {#each filterableFields as field}
-        {#if field.type === "select" && Array.isArray(field.options)}
+        {#if field.type === "text"}
           <div class="flex items-center gap-1.5">
             <span class="text-xs font-medium text-muted-foreground">{field.label || field.name}:</span>
-            <Select.Root
-              type="single"
+            <Input
+              class="h-7 w-36 text-xs"
+              placeholder="Exact match"
               value={fieldFilters[field.name] ?? ""}
-              onValueChange={(v) => {
-                if (v === "__all__") {
-                  const next = { ...fieldFilters };
-                  delete next[field.name];
-                  fieldFilters = next;
-                } else if (v) {
-                  fieldFilters = { ...fieldFilters, [field.name]: v };
-                }
-                page = 1;
-                loadEntries();
-              }}
-            >
-              <Select.Trigger class="h-7 w-28 text-xs">
-                {fieldFilters[field.name] ?? "All"}
-              </Select.Trigger>
-              <Select.Content>
-                <Select.Item value="__all__">All</Select.Item>
-                {#each field.options as opt}
-                  <Select.Item value={String(opt)}>{String(opt)}</Select.Item>
-                {/each}
-              </Select.Content>
-            </Select.Root>
+              oninput={(event) =>
+                updateFieldFilter(
+                  field.name,
+                  (event.currentTarget as HTMLInputElement).value,
+                )}
+            />
+          </div>
+        {:else if field.type === "number"}
+          <div class="flex items-center gap-1.5">
+            <span class="text-xs font-medium text-muted-foreground">{field.label || field.name}:</span>
+            <Input
+              class="h-7 w-28 text-xs"
+              type="number"
+              placeholder="Exact value"
+              value={fieldFilters[field.name] ?? ""}
+              oninput={(event) =>
+                updateFieldFilter(
+                  field.name,
+                  (event.currentTarget as HTMLInputElement).value,
+                )}
+            />
+          </div>
+        {:else if field.type === "date"}
+          <div class="flex items-center gap-1.5">
+            <span class="text-xs font-medium text-muted-foreground">{field.label || field.name}:</span>
+            <Input
+              class="h-7 w-36 text-xs"
+              type="date"
+              value={fieldFilters[field.name] ?? ""}
+              oninput={(event) =>
+                updateFieldFilter(
+                  field.name,
+                  (event.currentTarget as HTMLInputElement).value,
+                )}
+            />
           </div>
         {:else if field.type === "boolean"}
           <div class="flex items-center gap-1.5">
@@ -849,14 +980,10 @@
               value={fieldFilters[field.name] ?? ""}
               onValueChange={(v) => {
                 if (v === "__all__") {
-                  const next = { ...fieldFilters };
-                  delete next[field.name];
-                  fieldFilters = next;
+                  updateFieldFilter(field.name, "");
                 } else if (v) {
-                  fieldFilters = { ...fieldFilters, [field.name]: v };
+                  updateFieldFilter(field.name, v);
                 }
-                page = 1;
-                loadEntries();
               }}
             >
               <Select.Trigger class="h-7 w-20 text-xs">
@@ -890,12 +1017,12 @@
   {/if}
 
   <!-- Bulk actions bar -->
-  {#if selectedIds.size > 0}
+  {#if selectedCount > 0}
     <div
       class="flex items-center gap-3 rounded-lg border bg-muted/50 px-4 py-2"
     >
       <span class="text-sm font-medium">
-        {selectedIds.size} selected
+        {selectedCount} selected
       </span>
       <Button
         variant="destructive"
@@ -915,17 +1042,6 @@
     </div>
   {/if}
 
-  <!-- Live update banner -->
-  {#if newEntriesAvailable > 0}
-    <button
-      class="flex w-full items-center justify-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-4 py-2 text-sm text-primary transition-colors hover:bg-primary/10"
-      onclick={dismissLiveUpdate}
-    >
-      <RefreshCw class="size-3.5" />
-      {newEntriesAvailable} new {newEntriesAvailable === 1 ? "entry" : "entries"} available — click to refresh
-    </button>
-  {/if}
-
   <!-- Content -->
   {#if loading && entries.length === 0}
     <div class="flex items-center justify-center py-16">
@@ -938,16 +1054,21 @@
       <FileText class="mb-4 size-12 text-muted-foreground/50" />
       <h2 class="mb-1 text-lg font-semibold">No entries yet</h2>
       <p class="mb-6 max-w-sm text-center text-sm text-muted-foreground">
-        {#if searchQuery || currentStatus !== "all"}
+        {#if hasActiveFilters}
           No entries match your current filters.
         {:else}
           Create your first entry in this collection.
         {/if}
       </p>
-      {#if !searchQuery && currentStatus === "all"}
+      {#if !hasActiveFilters}
         <Button onclick={() => navigate(`/content/${collectionName}/new`)}>
           <Plus class="mr-2 size-4" />
           Create entry
+        </Button>
+      {:else}
+        <Button variant="outline" onclick={resetAllFilters}>
+          <Sparkles class="mr-2 size-4" />
+          Clear filters
         </Button>
       {/if}
     </div>
@@ -979,7 +1100,7 @@
             {/each}
             <Table.Head>Status</Table.Head>
             <Table.Head class="w-16 text-right">Views</Table.Head>
-            {#if localizationEnabled && collectionLocalized}
+            {#if localizationActive}
               <Table.Head>Translations</Table.Head>
             {/if}
             <Table.Head>Updated</Table.Head>
@@ -1007,9 +1128,14 @@
                 </Table.Cell>
               {/each}
               <Table.Cell>
-                <Badge variant={statusVariant(entry.status)}>
-                  {entry.status}
-                </Badge>
+                <div class="flex flex-wrap items-center gap-1">
+                  <Badge variant={statusVariant(entry.status)}>
+                    {entry.status}
+                  </Badge>
+                  <Badge variant="outline" class="text-[10px]">
+                    {liveStateLabel(entry)}
+                  </Badge>
+                </div>
               </Table.Cell>
               <Table.Cell class="text-right">
                 <span class="flex items-center justify-end gap-1 text-xs text-muted-foreground">
@@ -1017,7 +1143,7 @@
                   {formatViewCount(getViewCount(entry))}
                 </span>
               </Table.Cell>
-              {#if localizationEnabled && collectionLocalized}
+              {#if localizationActive}
                 <Table.Cell>
                   {#if entry.translations && entry.translations.length > 0}
                     <div class="flex items-center gap-1">
@@ -1083,6 +1209,12 @@
           {/each}
         </Table.Body>
       </Table.Root>
+      {#if loading}
+        <div class="flex items-center justify-center border-t bg-background/80 px-4 py-3 text-sm text-muted-foreground">
+          <Loader2 class="mr-2 size-4 animate-spin" />
+          Refreshing entries...
+        </div>
+      {/if}
     </div>
   {:else if viewMode === "list"}
     <!-- List view -->
@@ -1096,14 +1228,14 @@
           <div class="min-w-0 flex-1">
             <p class="font-medium">{getEntryTitle(entry)}</p>
             <p class="truncate text-sm text-muted-foreground">
-              {entry.slug} · {formatDate(entry.updated_at)}
+              {entry.slug || "No slug"} · Updated {formatDate(entry.updated_at)}
             </p>
           </div>
           <span class="flex items-center gap-1 text-xs text-muted-foreground">
             <Eye class="size-3" />
             {formatViewCount(getViewCount(entry))}
           </span>
-          {#if localizationEnabled && collectionLocalized && entry.translations && entry.translations.length > 0}
+          {#if localizationActive && entry.translations && entry.translations.length > 0}
             <div class="flex items-center gap-1">
               {#each entry.translations.slice(0, 3) as t}
                 <Badge
@@ -1115,11 +1247,22 @@
               {/each}
             </div>
           {/if}
-          <Badge variant={statusVariant(entry.status)}>
-            {entry.status}
-          </Badge>
+          <div class="flex items-center gap-1">
+            <Badge variant={statusVariant(entry.status)}>
+              {entry.status}
+            </Badge>
+            <Badge variant="outline" class="text-[10px]">
+              {liveStateLabel(entry)}
+            </Badge>
+          </div>
         </button>
       {/each}
+      {#if loading}
+        <div class="flex items-center justify-center py-3 text-sm text-muted-foreground">
+          <Loader2 class="mr-2 size-4 animate-spin" />
+          Refreshing entries...
+        </div>
+      {/if}
     </div>
   {:else if viewMode === "grid"}
     <!-- Grid view -->
@@ -1140,9 +1283,14 @@
             {/each}
           </div>
           <div class="mt-3 flex items-center justify-between">
-            <Badge variant={statusVariant(entry.status)}>
-              {entry.status}
-            </Badge>
+            <div class="flex items-center gap-1">
+              <Badge variant={statusVariant(entry.status)}>
+                {entry.status}
+              </Badge>
+              <Badge variant="outline" class="text-[10px]">
+                {liveStateLabel(entry)}
+              </Badge>
+            </div>
             <div class="flex items-center gap-3">
               <span class="flex items-center gap-1 text-xs text-muted-foreground">
                 <Eye class="size-3" />
@@ -1159,7 +1307,8 @@
   {:else if viewMode === "kanban"}
     <!-- Kanban view -->
     <div class="space-y-3">
-      {#if kanbanGroupableFields.length > 1}
+      <div class="flex flex-wrap items-center gap-2">
+        {#if kanbanGroupableFields.length > 1}
         <div class="flex items-center gap-2">
           <span class="text-xs text-muted-foreground">Group by:</span>
           <Select.Root type="single" value={kanbanGroupField} onValueChange={(v) => { if (v) kanbanGroupField = v; }}>
@@ -1173,7 +1322,14 @@
             </Select.Content>
           </Select.Root>
         </div>
-      {/if}
+        {/if}
+        {#if loading}
+          <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Loader2 class="size-3.5 animate-spin" />
+            Refreshing board
+          </span>
+        {/if}
+      </div>
 
       <div class="flex gap-4 overflow-x-auto pb-4">
         {#each Object.entries(kanbanColumns) as [column, columnEntries]}
@@ -1244,7 +1400,7 @@
   {:else if viewMode === "calendar"}
     <!-- Calendar view -->
     <div class="space-y-3">
-      <div class="flex items-center justify-between">
+      <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2">
           <Button variant="outline" size="sm" onclick={prevMonth}>
             <ChevronLeft class="size-4" />
@@ -1319,6 +1475,12 @@
           {/each}
         </div>
       </div>
+      {#if loading}
+        <div class="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Loader2 class="size-3.5 animate-spin" />
+          Refreshing calendar
+        </div>
+      {/if}
     </div>
   {/if}
 

@@ -13,7 +13,6 @@
   import * as Dialog from "$lib/components/ui/dialog";
   import * as Select from "$lib/components/ui/select";
   import * as AlertDialog from "$lib/components/ui/alert-dialog";
-  import * as Tabs from "$lib/components/ui/tabs";
   import { navigate } from "$lib/router";
   import {
     UserPlus,
@@ -23,7 +22,6 @@
     Key,
     Users,
     Loader2,
-    Copy,
   } from "@lucide/svelte";
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import * as Card from "$lib/components/ui/card";
@@ -57,14 +55,29 @@
   });
 
   async function loadData() {
+    if (!app.currentSpace) return;
     loading = true;
     try {
-      const [membersRes, rolesRes] = await Promise.all([
-        permissionsApi.listMembers(app.currentSpace!.slug),
-        permissionsApi.listRoles(app.currentSpace!.slug),
-      ]);
-      members = membersRes.members ?? [];
-      roles = rolesRes.roles ?? [];
+      const tasks: Promise<void>[] = [];
+      if (app.currentSpace.capabilities?.manage_members) {
+        tasks.push(
+          permissionsApi.listMembers(app.currentSpace.slug).then((membersRes) => {
+            members = membersRes.members ?? [];
+          }),
+        );
+      } else {
+        members = [];
+      }
+      if (app.currentSpace.capabilities?.manage_roles || app.currentSpace.capabilities?.manage_members || app.currentSpace.capabilities?.manage_api_keys) {
+        tasks.push(
+          permissionsApi.listRoles(app.currentSpace.slug).then((rolesRes) => {
+            roles = rolesRes.roles ?? [];
+          }),
+        );
+      } else {
+        roles = [];
+      }
+      await Promise.all(tasks);
     } catch {
       toast.error("Failed to load team data");
     } finally {
@@ -138,6 +151,15 @@
       year: "numeric",
     });
   }
+
+  function roleByName(name: string): Role | undefined {
+    return roles.find((role) => role.name === name);
+  }
+
+  const capabilities = $derived(app.currentSpace?.capabilities);
+  const canManageMembers = $derived(!!capabilities?.manage_members);
+  const canManageRoles = $derived(!!capabilities?.manage_roles);
+  const canManageApiKeys = $derived(!!capabilities?.manage_api_keys);
 </script>
 
 <div class="space-y-6">
@@ -149,18 +171,24 @@
       </p>
     </div>
     <div class="flex gap-2">
-      <Button variant="outline" onclick={() => navigate("/members/roles")}>
-        <Shield class="mr-2 size-4" />
-        Roles
-      </Button>
-      <Button variant="outline" onclick={() => navigate("/members/api-keys")}>
-        <Key class="mr-2 size-4" />
-        API Keys
-      </Button>
-      <Button onclick={() => (showInvite = true)}>
-        <UserPlus class="mr-2 size-4" />
-        Add member
-      </Button>
+      {#if canManageRoles}
+        <Button variant="outline" onclick={() => navigate("/members/roles")}>
+          <Shield class="mr-2 size-4" />
+          Roles
+        </Button>
+      {/if}
+      {#if canManageApiKeys}
+        <Button variant="outline" onclick={() => navigate("/members/api-keys")}>
+          <Key class="mr-2 size-4" />
+          API Keys
+        </Button>
+      {/if}
+      {#if canManageMembers}
+        <Button onclick={() => (showInvite = true)}>
+          <UserPlus class="mr-2 size-4" />
+          Add member
+        </Button>
+      {/if}
     </div>
   </div>
 
@@ -168,6 +196,16 @@
     <div class="flex items-center justify-center py-16">
       <Loader2 class="size-6 animate-spin text-muted-foreground" />
     </div>
+  {:else if !canManageMembers}
+    <Card.Root>
+      <Card.Content class="flex flex-col items-center justify-center py-16 text-center">
+        <Shield class="mb-4 size-12 text-muted-foreground/50" />
+        <h2 class="mb-1 text-lg font-semibold">Member access required</h2>
+        <p class="mb-4 text-sm text-muted-foreground">
+          You can open roles and API keys from here if you have those capabilities, but viewing and managing members requires member administration access.
+        </p>
+      </Card.Content>
+    </Card.Root>
   {:else if members.length === 0}
     <Card.Root>
       <Card.Content class="flex flex-col items-center justify-center py-16">
@@ -207,13 +245,22 @@
                 {member.email}
               </Table.Cell>
               <Table.Cell>
-                <Badge variant="outline">{member.role}</Badge>
+                <div class="space-y-1">
+                  <Badge variant="outline">
+                    {roleByName(member.role)?.label ?? member.role}
+                  </Badge>
+                  {#if roleByName(member.role)?.description}
+                    <p class="text-xs text-muted-foreground">
+                      {roleByName(member.role)?.description}
+                    </p>
+                  {/if}
+                </div>
               </Table.Cell>
               <Table.Cell class="text-muted-foreground">
                 {formatDate(member.joined_at)}
               </Table.Cell>
               <Table.Cell>
-                {#if !member.is_current}
+                {#if !member.is_current && canManageMembers}
                   <DropdownMenu.Root>
                     <DropdownMenu.Trigger>
                       <Button variant="ghost" size="sm" class="size-8 p-0">
@@ -282,14 +329,21 @@
           </Select.Trigger>
           <Select.Content>
             {#each roles as role}
-              <Select.Item value={role.name}>{role.label}</Select.Item>
+              <Select.Item value={role.name}>
+                {role.label}
+              </Select.Item>
             {/each}
           </Select.Content>
         </Select.Root>
+        {#if roleByName(inviteRole)?.description}
+          <p class="text-xs text-muted-foreground">
+            {roleByName(inviteRole)?.description}
+          </p>
+        {/if}
       </div>
       <Dialog.Footer>
         <Button variant="outline" type="button" onclick={() => (showInvite = false)}>Cancel</Button>
-        <Button type="submit" disabled={inviting || !inviteEmail || !inviteRole}>
+        <Button type="submit" disabled={!canManageMembers || inviting || !inviteEmail || !inviteRole}>
           {inviting ? "Adding..." : "Add member"}
         </Button>
       </Dialog.Footer>
@@ -316,9 +370,14 @@
         {/each}
       </Select.Content>
     </Select.Root>
+    {#if roleByName(newRole)?.description}
+      <p class="text-xs text-muted-foreground">
+        {roleByName(newRole)?.description}
+      </p>
+    {/if}
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (showRoleChange = false)}>Cancel</Button>
-      <Button onclick={handleRoleChange} disabled={changingRole}>
+      <Button onclick={handleRoleChange} disabled={!canManageMembers || changingRole}>
         {changingRole ? "Saving..." : "Save"}
       </Button>
     </Dialog.Footer>
@@ -339,7 +398,7 @@
       <AlertDialog.Action
         class="bg-destructive text-destructive-foreground hover:bg-destructive/90"
         onclick={handleRemove}
-        disabled={removing}
+        disabled={!canManageMembers || removing}
       >
         {removing ? "Removing..." : "Remove"}
       </AlertDialog.Action>

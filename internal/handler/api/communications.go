@@ -50,7 +50,12 @@ func (h *CommunicationsHandler) PublicCreateComment(w http.ResponseWriter, r *ht
 		return
 	}
 	respond.JSON(w, http.StatusCreated, map[string]any{"comment": comment})
-	h.emitEvent(comment.SpaceID, "comment.created", map[string]any{"comment": comment})
+	h.emitEvent(comment.SpaceID, "comment.created", automation.EventPayload("comment", comment.ID, map[string]any{
+		"comment":    comment,
+		"collection": r.PathValue("collection"),
+		"entry":      r.PathValue("entry"),
+		"source":     "public",
+	}))
 }
 
 func (h *CommunicationsHandler) PublicSubscribe(w http.ResponseWriter, r *http.Request) {
@@ -65,15 +70,23 @@ func (h *CommunicationsHandler) PublicSubscribe(w http.ResponseWriter, r *http.R
 		return
 	}
 	respond.JSON(w, http.StatusCreated, map[string]any{"subscriber": subscriber})
-	h.emitEvent(subscriber.SpaceID, "subscriber.added", map[string]any{"subscriber": subscriber})
+	h.emitEvent(subscriber.SpaceID, "subscriber.added", automation.EventPayload("subscriber", subscriber.ID, map[string]any{
+		"subscriber": subscriber,
+		"source":     "public",
+	}))
 }
 
 func (h *CommunicationsHandler) PublicUnsubscribe(w http.ResponseWriter, r *http.Request) {
-	if err := h.communications.Unsubscribe(r.Context(), r.URL.Query().Get("token")); err != nil {
+	subscriber, err := h.communications.Unsubscribe(r.Context(), r.URL.Query().Get("token"))
+	if err != nil {
 		respond.Error(w, statusForCommunicationsError(err), err.Error())
 		return
 	}
 	respond.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	h.emitEvent(subscriber.SpaceID, "subscriber.unsubscribed", automation.EventPayload("subscriber", subscriber.ID, map[string]any{
+		"subscriber": subscriber,
+		"source":     "public",
+	}))
 }
 
 func (h *CommunicationsHandler) ListComments(w http.ResponseWriter, r *http.Request) {
@@ -85,11 +98,37 @@ func (h *CommunicationsHandler) ListComments(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	if !permissions.CanReadEntries(access.Role) {
+	if !access.Capabilities.ModerateComments && !access.Capabilities.ReadAdmin {
 		respond.Error(w, http.StatusForbidden, "communications access denied")
 		return
 	}
 	comments, err := h.communications.ListComments(r.Context(), r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), true)
+	if err != nil {
+		respond.Error(w, statusForCommunicationsError(err), "failed to list comments")
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"comments": comments})
+}
+
+func (h *CommunicationsHandler) ListModerationComments(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if !access.Capabilities.ModerateComments && !access.Capabilities.ReadAdmin {
+		respond.Error(w, http.StatusForbidden, "communications access denied")
+		return
+	}
+	comments, err := h.communications.ListCommentsForModeration(
+		r.Context(),
+		r.PathValue("space"),
+		r.URL.Query().Get("status"),
+		r.URL.Query().Get("search"),
+	)
 	if err != nil {
 		respond.Error(w, statusForCommunicationsError(err), "failed to list comments")
 		return
@@ -106,7 +145,7 @@ func (h *CommunicationsHandler) ModerateComment(w http.ResponseWriter, r *http.R
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !permissions.CanPublishEntries(access.Role) {
+	if access.ReadOnly || !access.Capabilities.ModerateComments {
 		respond.Error(w, http.StatusForbidden, "communications access denied")
 		return
 	}
@@ -124,7 +163,9 @@ func (h *CommunicationsHandler) ModerateComment(w http.ResponseWriter, r *http.R
 	}
 	respond.JSON(w, http.StatusOK, map[string]any{"comment": comment})
 	if comment.Status == "approved" {
-		h.emitEvent(comment.SpaceID, "comment.approved", map[string]any{"comment": comment})
+		h.emitEvent(comment.SpaceID, "comment.approved", automation.EventPayload("comment", comment.ID, map[string]any{"comment": comment}))
+	} else if comment.Status == "rejected" {
+		h.emitEvent(comment.SpaceID, "comment.rejected", automation.EventPayload("comment", comment.ID, map[string]any{"comment": comment}))
 	}
 }
 
@@ -137,7 +178,7 @@ func (h *CommunicationsHandler) ListSubscribers(w http.ResponseWriter, r *http.R
 	if !ok {
 		return
 	}
-	if !permissions.CanReadEntries(access.Role) {
+	if !access.Capabilities.ManageSubscribers {
 		respond.Error(w, http.StatusForbidden, "communications access denied")
 		return
 	}
@@ -149,6 +190,32 @@ func (h *CommunicationsHandler) ListSubscribers(w http.ResponseWriter, r *http.R
 	respond.JSON(w, http.StatusOK, map[string]any{"subscribers": subscribers})
 }
 
+func (h *CommunicationsHandler) ImportSubscribers(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !access.Capabilities.ManageSubscribers {
+		respond.Error(w, http.StatusForbidden, "communications access denied")
+		return
+	}
+	var input communications.ImportSubscribersInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	result, err := h.communications.ImportSubscribers(r.Context(), r.PathValue("space"), input)
+	if err != nil {
+		respond.Error(w, statusForCommunicationsError(err), err.Error())
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"result": result})
+}
+
 func (h *CommunicationsHandler) SendNewsletter(w http.ResponseWriter, r *http.Request) {
 	actor, ok := requireActor(w, r, h.auth, h.permissions)
 	if !ok {
@@ -158,7 +225,7 @@ func (h *CommunicationsHandler) SendNewsletter(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !permissions.CanPublishEntries(access.Role) {
+	if access.ReadOnly || !access.Capabilities.SendNewsletters {
 		respond.Error(w, http.StatusForbidden, "communications access denied")
 		return
 	}
@@ -173,6 +240,11 @@ func (h *CommunicationsHandler) SendNewsletter(w http.ResponseWriter, r *http.Re
 		return
 	}
 	respond.JSON(w, http.StatusCreated, map[string]any{"issue": issue})
+	if issue.ScheduledAt != nil && issue.SentAt == nil {
+		h.emitEvent(issue.SpaceID, "newsletter.scheduled", automation.EventPayload("newsletter_issue", issue.ID, map[string]any{
+			"issue": issue,
+		}))
+	}
 }
 
 func (h *CommunicationsHandler) ListIssues(w http.ResponseWriter, r *http.Request) {
@@ -184,7 +256,7 @@ func (h *CommunicationsHandler) ListIssues(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	if !permissions.CanReadEntries(access.Role) {
+	if !access.Capabilities.ManageSubscribers && !access.Capabilities.SendNewsletters {
 		respond.Error(w, http.StatusForbidden, "communications access denied")
 		return
 	}
@@ -194,6 +266,27 @@ func (h *CommunicationsHandler) ListIssues(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	respond.JSON(w, http.StatusOK, map[string]any{"issues": issues})
+}
+
+func (h *CommunicationsHandler) ListIssueDeliveries(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if !access.Capabilities.ManageSubscribers && !access.Capabilities.SendNewsletters {
+		respond.Error(w, http.StatusForbidden, "communications access denied")
+		return
+	}
+	deliveries, err := h.communications.ListIssueDeliveries(r.Context(), r.PathValue("space"), r.PathValue("issue"))
+	if err != nil {
+		respond.Error(w, statusForCommunicationsError(err), "failed to list newsletter deliveries")
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"deliveries": deliveries})
 }
 
 func statusForCommunicationsError(err error) int {

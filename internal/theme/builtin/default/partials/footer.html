@@ -1,8 +1,81 @@
 {{ define "partials/footer.html" }}
 <footer class="site-footer">
-  <div class="wrap footer-shell">
-    <p>{{ if has_value (theme_string .Site.Theme.Settings "footer_text" "") }}{{ theme_string .Site.Theme.Settings "footer_text" "" }}{{ else }}Published with Dhi.{{ end }}</p>
-    <p><a href="{{ .FeedURL }}">RSS</a></p>
+  <div class="wrap footer-stack">
+    <section class="newsletter-strip panel">
+      <div>
+        <p class="eyebrow">Newsletter</p>
+        <h2>{{ .Newsletter.Headline }}</h2>
+        <p>{{ .Newsletter.Description }}</p>
+      </div>
+      <form class="newsletter-form" data-newsletter-form data-action="{{ .Newsletter.ActionURL }}">
+        <label>
+          <span class="sr-only">Your name</span>
+          <input type="text" name="name" placeholder="Your name" />
+        </label>
+        <label>
+          <span class="sr-only">Email address</span>
+          <input type="email" name="email" placeholder="you@example.com" required />
+        </label>
+        <button type="submit">Subscribe</button>
+        <p class="form-status" aria-live="polite"></p>
+      </form>
+    </section>
+    <div class="footer-shell">
+      <p>{{ if has_value (theme_string .Site.Theme.Settings "footer_text" "") }}{{ theme_string .Site.Theme.Settings "footer_text" "" }}{{ else }}Published with Dhi.{{ end }}</p>
+      <p><a href="{{ .FeedURL }}">RSS</a></p>
+    </div>
   </div>
 </footer>
+<script>
+(() => {
+  async function submitJSON(form, payload, successMessage) {
+    const status = form.querySelector(".form-status");
+    const button = form.querySelector('button[type="submit"]');
+    if (status) status.textContent = "";
+    if (button) button.disabled = true;
+    try {
+      const res = await fetch(form.dataset.action, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Request failed");
+      }
+      form.reset();
+      if (status) status.textContent = successMessage;
+    } catch (err) {
+      if (status) status.textContent = err instanceof Error ? err.message : "Request failed";
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  document.querySelectorAll("[data-newsletter-form]").forEach((form) => {
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const payload = {
+        name: form.elements.name?.value || "",
+        email: form.elements.email?.value || "",
+      };
+      submitJSON(form, payload, "You’re subscribed. Future issues will arrive in your inbox.");
+    });
+  });
+
+  document.querySelectorAll("[data-comment-form]").forEach((form) => {
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const payload = {
+        author_name: form.elements.author_name?.value || "",
+        author_email: form.elements.author_email?.value || "",
+        body: form.elements.body?.value || "",
+        parent_id: form.elements.parent_id?.value || "",
+      };
+      submitJSON(form, payload, "Comment submitted. It will appear once approved.");
+    });
+  });
+})();
+</script>
 {{ end }}

@@ -1,24 +1,33 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"dhi/internal/auth"
+	"dhi/internal/automation"
 	"dhi/internal/permissions"
 	"dhi/internal/respond"
 )
 
 type PermissionsHandler struct {
 	auth        *auth.Service
+	automation  *automation.Service
 	permissions *permissions.Service
 }
 
-func NewPermissionsHandler(authService *auth.Service, permissionsService *permissions.Service) *PermissionsHandler {
+func NewPermissionsHandler(authService *auth.Service, automationService *automation.Service, permissionsService *permissions.Service) *PermissionsHandler {
 	return &PermissionsHandler{
 		auth:        authService,
+		automation:  automationService,
 		permissions: permissionsService,
 	}
+}
+
+func (h *PermissionsHandler) actorRoleDefinition(r *http.Request, access permissions.SpaceAccess) (permissions.RoleDefinition, error) {
+	return h.permissions.ResolveRoleDefinition(r.Context(), access.SpaceID, access.Role)
 }
 
 func (h *PermissionsHandler) ListRoles(w http.ResponseWriter, r *http.Request) {
@@ -49,7 +58,7 @@ func (h *PermissionsHandler) CreateRole(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !permissions.CanManageRoles(access.Role) {
+	if access.ReadOnly || !access.Capabilities.ManageRoles {
 		respond.Error(w, http.StatusForbidden, "role access denied")
 		return
 	}
@@ -58,12 +67,31 @@ func (h *PermissionsHandler) CreateRole(w http.ResponseWriter, r *http.Request) 
 		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	role, err := h.permissions.CreateRole(r.Context(), access.SpaceID, input)
+	actorRole, err := h.actorRoleDefinition(r, access)
 	if err != nil {
-		respond.Error(w, http.StatusBadRequest, err.Error())
+		respond.Error(w, http.StatusInternalServerError, "failed to resolve role access")
+		return
+	}
+	role, err := h.permissions.CreateRole(r.Context(), access.SpaceID, actorRole, input)
+	if err != nil {
+		switch {
+		case errors.Is(err, permissions.ErrForbidden):
+			respond.Error(w, http.StatusForbidden, "role access denied")
+		default:
+			respond.Error(w, http.StatusBadRequest, err.Error())
+		}
 		return
 	}
 	respond.JSON(w, http.StatusCreated, map[string]any{"role": role})
+	h.emitEvent(access.SpaceID, "role.created", automation.EventPayload("role", role.Name, map[string]any{
+		"role": map[string]any{
+			"name":         role.Name,
+			"label":        role.Label,
+			"description":  role.Description,
+			"is_system":    role.IsSystem,
+			"capabilities": role.Capabilities,
+		},
+	}))
 }
 
 func (h *PermissionsHandler) UpdateRole(w http.ResponseWriter, r *http.Request) {
@@ -75,7 +103,7 @@ func (h *PermissionsHandler) UpdateRole(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !permissions.CanManageRoles(access.Role) {
+	if access.ReadOnly || !access.Capabilities.ManageRoles {
 		respond.Error(w, http.StatusForbidden, "role access denied")
 		return
 	}
@@ -84,17 +112,33 @@ func (h *PermissionsHandler) UpdateRole(w http.ResponseWriter, r *http.Request) 
 		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	role, err := h.permissions.UpdateRole(r.Context(), access.SpaceID, r.PathValue("role"), input)
+	actorRole, err := h.actorRoleDefinition(r, access)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to resolve role access")
+		return
+	}
+	role, err := h.permissions.UpdateRole(r.Context(), access.SpaceID, r.PathValue("role"), actorRole, input)
 	if err != nil {
 		switch {
 		case errors.Is(err, permissions.ErrNotFound):
 			respond.Error(w, http.StatusNotFound, "role not found")
+		case errors.Is(err, permissions.ErrForbidden):
+			respond.Error(w, http.StatusForbidden, "role access denied")
 		default:
 			respond.Error(w, http.StatusBadRequest, err.Error())
 		}
 		return
 	}
 	respond.JSON(w, http.StatusOK, map[string]any{"role": role})
+	h.emitEvent(access.SpaceID, "role.updated", automation.EventPayload("role", role.Name, map[string]any{
+		"role": map[string]any{
+			"name":         role.Name,
+			"label":        role.Label,
+			"description":  role.Description,
+			"is_system":    role.IsSystem,
+			"capabilities": role.Capabilities,
+		},
+	}))
 }
 
 func (h *PermissionsHandler) DeleteRole(w http.ResponseWriter, r *http.Request) {
@@ -106,7 +150,7 @@ func (h *PermissionsHandler) DeleteRole(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !permissions.CanManageRoles(access.Role) {
+	if access.ReadOnly || !access.Capabilities.ManageRoles {
 		respond.Error(w, http.StatusForbidden, "role access denied")
 		return
 	}
@@ -120,6 +164,53 @@ func (h *PermissionsHandler) DeleteRole(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	respond.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	h.emitEvent(access.SpaceID, "role.deleted", automation.EventPayload("role", r.PathValue("role"), map[string]any{
+		"role": map[string]any{"name": r.PathValue("role")},
+	}))
+}
+
+func (h *PermissionsHandler) UpdateRoleScopes(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !access.Capabilities.ManageRoles {
+		respond.Error(w, http.StatusForbidden, "role access denied")
+		return
+	}
+	var input permissions.UpdateRoleScopesInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	actorRole, err := h.actorRoleDefinition(r, access)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to resolve role access")
+		return
+	}
+	role, err := h.permissions.UpdateRoleScopes(r.Context(), access.SpaceID, r.PathValue("role"), actorRole, input)
+	if err != nil {
+		switch {
+		case errors.Is(err, permissions.ErrNotFound):
+			respond.Error(w, http.StatusNotFound, "role not found")
+		case errors.Is(err, permissions.ErrForbidden):
+			respond.Error(w, http.StatusForbidden, "role access denied")
+		default:
+			respond.Error(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"role": role})
+	h.emitEvent(access.SpaceID, "role.scopes_updated", automation.EventPayload("role", role.Name, map[string]any{
+		"role": map[string]any{
+			"name":              role.Name,
+			"collection_scopes": role.CollectionScopes,
+		},
+	}))
 }
 
 func (h *PermissionsHandler) ListMembers(w http.ResponseWriter, r *http.Request) {
@@ -131,7 +222,7 @@ func (h *PermissionsHandler) ListMembers(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	if !permissions.CanManageMembers(access.Role) {
+	if !access.Capabilities.ManageMembers {
 		respond.Error(w, http.StatusForbidden, "member access denied")
 		return
 	}
@@ -155,7 +246,7 @@ func (h *PermissionsHandler) AddMember(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !permissions.CanManageMembers(access.Role) {
+	if access.ReadOnly || !access.Capabilities.ManageMembers {
 		respond.Error(w, http.StatusForbidden, "member access denied")
 		return
 	}
@@ -165,9 +256,16 @@ func (h *PermissionsHandler) AddMember(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	member, err := h.permissions.AddMember(r.Context(), access.SpaceID, input)
+	actorRole, err := h.actorRoleDefinition(r, access)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to resolve member access")
+		return
+	}
+	member, err := h.permissions.AddMember(r.Context(), access.SpaceID, actorRole, input)
 	if err != nil {
 		switch {
+		case errors.Is(err, permissions.ErrForbidden):
+			respond.Error(w, http.StatusForbidden, "member access denied")
 		case errors.Is(err, permissions.ErrNotFound):
 			respond.Error(w, http.StatusNotFound, "user not found")
 		default:
@@ -178,6 +276,14 @@ func (h *PermissionsHandler) AddMember(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusCreated, map[string]any{
 		"member": member,
 	})
+	h.emitEvent(access.SpaceID, "member.added", automation.EventPayload("member", member.UserID, map[string]any{
+		"member": map[string]any{
+			"user_id": member.UserID,
+			"email":   member.Email,
+			"name":    member.Name,
+			"role":    member.Role,
+		},
+	}))
 }
 
 func (h *PermissionsHandler) UpdateMemberRole(w http.ResponseWriter, r *http.Request) {
@@ -189,7 +295,7 @@ func (h *PermissionsHandler) UpdateMemberRole(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !permissions.CanManageMembers(access.Role) {
+	if access.ReadOnly || !access.Capabilities.ManageMembers {
 		respond.Error(w, http.StatusForbidden, "member access denied")
 		return
 	}
@@ -199,8 +305,15 @@ func (h *PermissionsHandler) UpdateMemberRole(w http.ResponseWriter, r *http.Req
 		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := h.permissions.UpdateMemberRole(r.Context(), access.SpaceID, r.PathValue("member"), input); err != nil {
+	actorRole, err := h.actorRoleDefinition(r, access)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to resolve member access")
+		return
+	}
+	if err := h.permissions.UpdateMemberRole(r.Context(), access.SpaceID, r.PathValue("member"), actorRole, input); err != nil {
 		switch {
+		case errors.Is(err, permissions.ErrForbidden):
+			respond.Error(w, http.StatusForbidden, "member access denied")
 		case errors.Is(err, permissions.ErrNotFound):
 			respond.Error(w, http.StatusNotFound, "member not found")
 		default:
@@ -209,6 +322,12 @@ func (h *PermissionsHandler) UpdateMemberRole(w http.ResponseWriter, r *http.Req
 		return
 	}
 	respond.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	h.emitEvent(access.SpaceID, "member.role_updated", automation.EventPayload("member", r.PathValue("member"), map[string]any{
+		"member": map[string]any{
+			"user_id": r.PathValue("member"),
+			"role":    input.Role,
+		},
+	}))
 }
 
 func (h *PermissionsHandler) RemoveMember(w http.ResponseWriter, r *http.Request) {
@@ -220,7 +339,7 @@ func (h *PermissionsHandler) RemoveMember(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !permissions.CanManageMembers(access.Role) {
+	if access.ReadOnly || !access.Capabilities.ManageMembers {
 		respond.Error(w, http.StatusForbidden, "member access denied")
 		return
 	}
@@ -236,6 +355,9 @@ func (h *PermissionsHandler) RemoveMember(w http.ResponseWriter, r *http.Request
 		return
 	}
 	respond.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	h.emitEvent(access.SpaceID, "member.removed", automation.EventPayload("member", r.PathValue("member"), map[string]any{
+		"member": map[string]any{"user_id": r.PathValue("member")},
+	}))
 }
 
 func (h *PermissionsHandler) ListAPIKeys(w http.ResponseWriter, r *http.Request) {
@@ -247,7 +369,7 @@ func (h *PermissionsHandler) ListAPIKeys(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	if !permissions.CanManageAPIKeys(access.Role) {
+	if !access.Capabilities.ManageAPIKeys {
 		respond.Error(w, http.StatusForbidden, "api key access denied")
 		return
 	}
@@ -271,7 +393,7 @@ func (h *PermissionsHandler) CreateAPIKey(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !permissions.CanManageAPIKeys(access.Role) {
+	if access.ReadOnly || !access.Capabilities.ManageAPIKeys {
 		respond.Error(w, http.StatusForbidden, "api key access denied")
 		return
 	}
@@ -281,14 +403,34 @@ func (h *PermissionsHandler) CreateAPIKey(w http.ResponseWriter, r *http.Request
 		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	key, err := h.permissions.CreateAPIKey(r.Context(), access.SpaceID, access.UserID, input)
+	actorRole, err := h.actorRoleDefinition(r, access)
 	if err != nil {
-		respond.Error(w, http.StatusBadRequest, err.Error())
+		respond.Error(w, http.StatusInternalServerError, "failed to resolve api key access")
+		return
+	}
+	key, err := h.permissions.CreateAPIKey(r.Context(), access.SpaceID, access.UserID, actorRole, input)
+	if err != nil {
+		switch {
+		case errors.Is(err, permissions.ErrForbidden):
+			respond.Error(w, http.StatusForbidden, "api key access denied")
+		default:
+			respond.Error(w, http.StatusBadRequest, err.Error())
+		}
 		return
 	}
 	respond.JSON(w, http.StatusCreated, map[string]any{
 		"api_key": key,
 	})
+	h.emitEvent(access.SpaceID, "api_key.created", automation.EventPayload("api_key", key.ID, map[string]any{
+		"api_key": map[string]any{
+			"id":                  key.ID,
+			"name":                key.Name,
+			"role":                key.Role,
+			"read_only":           key.ReadOnly,
+			"allowed_collections": key.AllowedCollections,
+			"expires_at":          key.ExpiresAt,
+		},
+	}))
 }
 
 func (h *PermissionsHandler) RevokeAPIKey(w http.ResponseWriter, r *http.Request) {
@@ -300,7 +442,7 @@ func (h *PermissionsHandler) RevokeAPIKey(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !permissions.CanManageAPIKeys(access.Role) {
+	if access.ReadOnly || !access.Capabilities.ManageAPIKeys {
 		respond.Error(w, http.StatusForbidden, "api key access denied")
 		return
 	}
@@ -314,4 +456,19 @@ func (h *PermissionsHandler) RevokeAPIKey(w http.ResponseWriter, r *http.Request
 		return
 	}
 	respond.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	h.emitEvent(access.SpaceID, "api_key.revoked", automation.EventPayload("api_key", r.PathValue("key"), map[string]any{
+		"api_key": map[string]any{"id": r.PathValue("key")},
+	}))
+}
+
+func (h *PermissionsHandler) emitEvent(spaceID, name string, data map[string]any) {
+	if h.automation == nil || spaceID == "" {
+		return
+	}
+	h.automation.EmitEvent(context.Background(), automation.Event{
+		Name:      name,
+		Timestamp: time.Now().UTC(),
+		SpaceID:   spaceID,
+		Data:      data,
+	})
 }

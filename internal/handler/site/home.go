@@ -60,8 +60,8 @@ func Home(cfg config.Config) http.HandlerFunc {
   <main>
     <section class="card">
       <h1>Dhi is running.</h1>
-      <p>The Phase 0 foundation is live. The Go server, configuration loader, migration runner, and embedded admin shell are wired together and ready for feature work.</p>
-      <p>Try <code>/health</code> for a JSON health check and <code>/admin/</code> for the embedded admin placeholder.</p>
+      <p>Dhi is live with the core foundation in place. The Go server, configuration loader, migration runner, public site, and admin workspace are wired together and ready for real content operations.</p>
+      <p>Try <code>/health</code> for a JSON health check and <code>/admin/</code> to open the admin workspace.</p>
       <p>Environment: <strong>%s</strong></p>
     </section>
   </main>

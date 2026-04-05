@@ -83,6 +83,7 @@ func TestValidateSiteSettingsNormalizesCollectionsAndTheme(t *testing.T) {
 	settings, err := ValidateSiteSettings(SiteSettings{
 		SiteName:     "Kitchen Journal",
 		Tagline:      "Notes from the stove",
+		LogoURL:      "/uploads/demo/logo/logo.png",
 		PostsPerPage: 12,
 		Collections: SiteCollections{
 			Posts: "Blog Posts",
@@ -121,6 +122,9 @@ func TestValidateSiteSettingsNormalizesCollectionsAndTheme(t *testing.T) {
 	}
 	if !settings.Theme.Settings["show_sidebar"].(bool) {
 		t.Fatal("expected show_sidebar to normalize to true")
+	}
+	if settings.LogoURL != "/uploads/demo/logo/logo.png" {
+		t.Fatalf("got %q want %q", settings.LogoURL, "/uploads/demo/logo/logo.png")
 	}
 }
 

@@ -2,10 +2,11 @@
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
   import { contentApi, type Entry } from "$lib/api/content";
-  import { spacesApi } from "$lib/api/spaces";
+  import { spacesApi, type CollectionStatus } from "$lib/api/spaces";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import * as Dialog from "$lib/components/ui/dialog";
+  import * as Select from "$lib/components/ui/select";
   import { Search, Plus, X, Loader2, Check, GripVertical } from "@lucide/svelte";
 
   let {
@@ -27,6 +28,9 @@
   let searchQuery = $state("");
   let searchTimeout: ReturnType<typeof setTimeout> | undefined;
   let pickedIds = $state<Set<string>>(new Set());
+  let statusFilter = $state("active");
+  let targetStatuses = $state<CollectionStatus[]>([]);
+  let titleFieldName = $state("title");
 
   // Inline creation
   let showInlineCreate = $state(false);
@@ -48,12 +52,28 @@
     if (!app.currentSpace) return;
     loading = true;
     try {
+      const collectionRes = await spacesApi.getCollection(
+        app.currentSpace.slug,
+        targetCollection,
+      );
+      targetStatuses = collectionRes.collection.settings?.additional_statuses ?? [];
+      titleFieldName =
+        collectionRes.collection.schema?.fields?.find(
+          (field) => field.name === "title" || field.name === "name",
+        )?.name ?? "title";
+
       const res = await contentApi.list(
         app.currentSpace.slug,
         targetCollection,
-        { limit: 50, search: searchQuery || undefined },
+        {
+          limit: 50,
+          search: searchQuery || undefined,
+          status: statusFilter !== "active" ? statusFilter : undefined,
+        },
       );
-      entries = res.entries ?? [];
+      entries = (res.entries ?? []).filter(
+        (entry) => statusFilter !== "active" || entry.status !== "archived",
+      );
     } catch {
       toast.error("Failed to load entries");
     } finally {
@@ -80,7 +100,7 @@
 
   function getEntryTitle(entry: Entry): string {
     const title =
-      entry.data.title ?? entry.data.name ?? entry.data.label;
+      entry.data[titleFieldName] ?? entry.data.title ?? entry.data.name ?? entry.data.label;
     return title ? String(title) : entry.slug || entry.id.slice(0, 12);
   }
 
@@ -94,10 +114,6 @@
     creatingInline = true;
     try {
       // Determine the title field name
-      const colRes = await spacesApi.getCollection(app.currentSpace.slug, targetCollection);
-      const fields = colRes.collection.schema?.fields ?? [];
-      const titleFieldName = fields.find((f) => f.name === "title" || f.name === "name")?.name ?? "title";
-
       const res = await contentApi.create(app.currentSpace.slug, targetCollection, {
         data: { [titleFieldName]: inlineTitle },
         status: "draft",
@@ -140,6 +156,36 @@
         value={searchQuery}
         oninput={(e) => handleSearch(e.currentTarget.value)}
       />
+    </div>
+
+    <div class="flex items-center gap-2">
+      <span class="text-xs font-medium text-muted-foreground">Status</span>
+      <Select.Root
+        type="single"
+        value={statusFilter}
+        onValueChange={(value) => {
+          if (value) {
+            statusFilter = value;
+            loadEntries();
+          }
+        }}
+      >
+        <Select.Trigger class="h-8 w-40 text-xs">
+          {statusFilter === "active"
+            ? "Active only"
+            : statusFilter.replace(/_/g, " ")}
+        </Select.Trigger>
+        <Select.Content>
+          <Select.Item value="active">Active only</Select.Item>
+          <Select.Item value="draft">Draft</Select.Item>
+          <Select.Item value="scheduled">Scheduled</Select.Item>
+          <Select.Item value="published">Published</Select.Item>
+          <Select.Item value="archived">Archived</Select.Item>
+          {#each targetStatuses as status}
+            <Select.Item value={status.value}>{status.label}</Select.Item>
+          {/each}
+        </Select.Content>
+      </Select.Root>
     </div>
 
     <div class="max-h-72 overflow-y-auto">

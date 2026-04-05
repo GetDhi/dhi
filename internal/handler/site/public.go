@@ -13,26 +13,29 @@ import (
 	"strings"
 	"time"
 
+	"dhi/internal/communications"
 	"dhi/internal/content"
 	"dhi/internal/schema"
 	"dhi/internal/theme"
 )
 
 type PublicHandler struct {
-	schema  *schema.Service
-	content *content.Service
-	theme   *theme.Service
+	schema         *schema.Service
+	content        *content.Service
+	communications *communications.Service
+	theme          *theme.Service
 }
 
 type contextKey string
 
 const domainModeKey contextKey = "domain_mode"
 
-func NewPublicHandler(schemaService *schema.Service, contentService *content.Service, themeService *theme.Service) *PublicHandler {
+func NewPublicHandler(schemaService *schema.Service, contentService *content.Service, communicationsService *communications.Service, themeService *theme.Service) *PublicHandler {
 	return &PublicHandler{
-		schema:  schemaService,
-		content: contentService,
-		theme:   themeService,
+		schema:         schemaService,
+		content:        contentService,
+		communications: communicationsService,
+		theme:          themeService,
 	}
 }
 
@@ -62,6 +65,59 @@ func (h *PublicHandler) routeSegments(w http.ResponseWriter, r *http.Request, se
 		return false
 	}
 	config := localizationConfig(space)
+	localizationActive := config.Enabled && len(config.Locales) > 1
+
+	if !localizationActive {
+		if len(segments) > 0 && localeExists(config, normalizeLocale(segments[0])) {
+			target := "/" + strings.TrimSpace(r.PathValue("space"))
+			if domainMode, _ := r.Context().Value(domainModeKey).(bool); domainMode {
+				target = ""
+			}
+			if rest := strings.Join(segments[1:], "/"); rest != "" {
+				target = strings.TrimRight(target, "/") + "/" + rest
+			} else {
+				target = strings.TrimRight(target, "/") + "/"
+			}
+			http.Redirect(w, r, target, http.StatusTemporaryRedirect)
+			return true
+		}
+		r.SetPathValue("locale", config.DefaultLocale)
+		switch {
+		case len(segments) >= 2 && segments[0] == "_themes":
+			r.SetPathValue("theme", segments[1])
+			r.SetPathValue("path", strings.Join(segments[2:], "/"))
+			h.ThemeAsset(w, r)
+			return true
+		case len(segments) == 1 && segments[0] == "robots.txt":
+			h.Robots(w, r)
+			return true
+		case len(segments) == 0:
+			h.SpaceHome(w, r)
+			return true
+		case len(segments) == 1 && segments[0] == "blog":
+			h.BlogList(w, r)
+			return true
+		case len(segments) == 2 && segments[0] == "blog":
+			r.SetPathValue("entry", segments[1])
+			h.BlogPost(w, r)
+			return true
+		case len(segments) == 1 && segments[0] == "links":
+			h.Links(w, r)
+			return true
+		case len(segments) == 1 && segments[0] == "rss.xml":
+			h.RSS(w, r)
+			return true
+		case len(segments) == 1 && segments[0] == "sitemap.xml":
+			h.Sitemap(w, r)
+			return true
+		case len(segments) == 1:
+			r.SetPathValue("page", segments[0])
+			h.Page(w, r)
+			return true
+		default:
+			return false
+		}
+	}
 
 	switch {
 	case len(segments) >= 2 && segments[0] == "_themes":
@@ -196,6 +252,13 @@ func (h *PublicHandler) BlogPost(w http.ResponseWriter, r *http.Request) {
 	}
 	view.CanonicalURL = absoluteURL(r, view.EntryURL)
 	view.AlternateLocales = alternateLocaleLinks(view, entry, "blog")
+	if h.communications != nil {
+		comments, err := h.communications.ListComments(r.Context(), space.Slug, space.Site.Collections.Posts, entry.Slug, false)
+		if err == nil {
+			view.Comments = mapCommentViews(comments)
+		}
+		view.CommentsActionURL = fmt.Sprintf("/api/v1/public/spaces/%s/comments/%s/%s", space.Slug, space.Site.Collections.Posts, entry.Slug)
+	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := h.theme.Render(w, "post.html", view); err != nil {
@@ -296,7 +359,7 @@ func (h *PublicHandler) RSS(w http.ResponseWriter, r *http.Request) {
 		Version: "2.0",
 		Channel: channel{
 			Title:       space.Site.SiteName,
-			Link:        absoluteURL(r, h.localizedPath(r, r.PathValue("locale"), "")),
+			Link:        absoluteURL(r, h.localizedPathForSpace(r, space, r.PathValue("locale"), "")),
 			Description: firstNonEmpty(space.Site.SEO.Description, space.Site.Tagline, space.Description),
 			Items:       items,
 		},
@@ -332,19 +395,19 @@ func (h *PublicHandler) Sitemap(w http.ResponseWriter, r *http.Request) {
 	}
 
 	urls := []urlEntry{
-		{Loc: absoluteURL(r, h.localizedPath(r, r.PathValue("locale"), ""))},
-		{Loc: absoluteURL(r, h.localizedPath(r, r.PathValue("locale"), "blog"))},
-		{Loc: absoluteURL(r, h.localizedPath(r, r.PathValue("locale"), "links"))},
+		{Loc: absoluteURL(r, h.localizedPathForSpace(r, space, r.PathValue("locale"), ""))},
+		{Loc: absoluteURL(r, h.localizedPathForSpace(r, space, r.PathValue("locale"), "blog"))},
+		{Loc: absoluteURL(r, h.localizedPathForSpace(r, space, r.PathValue("locale"), "links"))},
 	}
 	for _, entry := range posts.Entries {
 		urls = append(urls, urlEntry{
-			Loc:     absoluteURL(r, h.localizedPath(r, r.PathValue("locale"), "blog/"+entry.Slug)),
+			Loc:     absoluteURL(r, h.localizedPathForSpace(r, space, r.PathValue("locale"), "blog/"+entry.Slug)),
 			LastMod: entryUpdated(entry).Format(time.RFC3339),
 		})
 	}
 	for _, entry := range pages.Entries {
 		urls = append(urls, urlEntry{
-			Loc:     absoluteURL(r, h.localizedPath(r, r.PathValue("locale"), entry.Slug)),
+			Loc:     absoluteURL(r, h.localizedPathForSpace(r, space, r.PathValue("locale"), entry.Slug)),
 			LastMod: entryUpdated(entry).Format(time.RFC3339),
 		})
 	}
@@ -359,8 +422,13 @@ func (h *PublicHandler) Sitemap(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *PublicHandler) Robots(w http.ResponseWriter, r *http.Request) {
+	space, err := h.schema.GetPublicSpace(r.Context(), r.PathValue("space"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	_, _ = fmt.Fprintf(w, "User-agent: *\nAllow: /\nSitemap: %s\n", absoluteURL(r, h.localizedPath(r, r.PathValue("locale"), "sitemap.xml")))
+	_, _ = fmt.Fprintf(w, "User-agent: *\nAllow: /\nSitemap: %s\n", absoluteURL(r, h.localizedPathForSpace(r, space, r.PathValue("locale"), "sitemap.xml")))
 }
 
 func (h *PublicHandler) loadPosts(w http.ResponseWriter, r *http.Request, page int) (schema.Space, []theme.EntryCard, theme.Pagination, bool) {
@@ -382,7 +450,8 @@ func (h *PublicHandler) loadPosts(w http.ResponseWriter, r *http.Request, page i
 		}
 	}
 
-	return space, buildCards(localizedBasePath(r, space.Slug, r.PathValue("locale")), "posts", result.Entries), buildPagination(localizedBasePath(r, space.Slug, r.PathValue("locale"))+"/blog", result.Page, result.Limit, result.Total), true
+	basePath := localizedBasePathForSpace(r, space, r.PathValue("locale"))
+	return space, buildCards(basePath, "posts", result.Entries), buildPagination(strings.TrimRight(basePath, "/")+"/blog", result.Page, result.Limit, result.Total), true
 }
 
 func (h *PublicHandler) loadEntry(w http.ResponseWriter, r *http.Request, kind entryCollectionKind) (schema.Space, content.Entry, bool) {
@@ -438,7 +507,7 @@ func (h *PublicHandler) baseView(r *http.Request, space schema.Space) theme.View
 			break
 		}
 	}
-	localeBasePath := localizedBasePath(r, space.Slug, locale)
+	localeBasePath := localizedBasePathForSpace(r, space, locale)
 	currentPath := r.URL.Path
 	return theme.ViewData{
 		Space:          space,
@@ -454,7 +523,28 @@ func (h *PublicHandler) baseView(r *http.Request, space schema.Space) theme.View
 		BlogURL:        localeBasePath + "/blog",
 		LinksURL:       localeBasePath + "/links",
 		Navigation:     navigationForSpace(space, localeBasePath),
+		Newsletter: theme.NewsletterSignup{
+			ActionURL:   fmt.Sprintf("/api/v1/public/spaces/%s/newsletter/subscribe", space.Slug),
+			Enabled:     true,
+			Headline:    "Subscribe to updates",
+			Description: "Get new posts and newsletters in your inbox.",
+			SuccessHint: "Check your inbox for future issues. You can unsubscribe from any email.",
+		},
 	}
+}
+
+func mapCommentViews(comments []communications.Comment) []theme.CommentView {
+	views := make([]theme.CommentView, 0, len(comments))
+	for _, comment := range comments {
+		views = append(views, theme.CommentView{
+			ID:         comment.ID,
+			AuthorName: comment.AuthorName,
+			Body:       comment.Body,
+			CreatedAt:  comment.CreatedAt,
+			Replies:    mapCommentViews(comment.Replies),
+		})
+	}
+	return views
 }
 
 func requestHost(r *http.Request) string {
@@ -470,6 +560,9 @@ func localizedBasePath(r *http.Request, spaceSlug, locale string) string {
 	if domainMode, _ := r.Context().Value(domainModeKey).(bool); domainMode {
 		basePath = ""
 	}
+	if locale == "" {
+		return strings.TrimRight(basePath, "/")
+	}
 	return strings.TrimRight(basePath, "/") + "/" + normalizeLocale(locale)
 }
 
@@ -480,6 +573,29 @@ func (h *PublicHandler) localizedPath(r *http.Request, locale, suffix string) st
 		return base + "/"
 	}
 	return base + "/" + suffix
+}
+
+func localizedBasePathForSpace(r *http.Request, space schema.Space, locale string) string {
+	config := localizationConfig(space)
+	if !config.Enabled || len(config.Locales) <= 1 {
+		return localizedBasePath(r, space.Slug, "")
+	}
+	return localizedBasePath(r, space.Slug, locale)
+}
+
+func (h *PublicHandler) localizedPathForSpace(r *http.Request, space schema.Space, locale, suffix string) string {
+	base := localizedBasePathForSpace(r, space, locale)
+	suffix = strings.TrimPrefix(strings.TrimSpace(suffix), "/")
+	if suffix == "" {
+		if base == "" {
+			return "/"
+		}
+		return strings.TrimRight(base, "/") + "/"
+	}
+	if base == "" {
+		return "/" + suffix
+	}
+	return strings.TrimRight(base, "/") + "/" + suffix
 }
 
 func navigationForSpace(space schema.Space, basePath string) []schema.NavigationItem {
@@ -503,6 +619,9 @@ func navigationForSpace(space schema.Space, basePath string) []schema.Navigation
 }
 
 func alternateLocaleLinks(view theme.ViewData, entry content.Entry, kind string) []theme.AlternateLocale {
+	if !view.Site.Localization.Enabled || len(view.Site.Localization.Locales) <= 1 {
+		return nil
+	}
 	links := make([]theme.AlternateLocale, 0, len(view.Site.Localization.Locales))
 	for _, locale := range view.Site.Localization.Locales {
 		url := view.BasePath + "/" + locale.Code + "/"
@@ -540,6 +659,7 @@ func localizationConfig(space schema.Space) schema.LocalizationConfig {
 	config := space.Site.Localization
 	if len(config.Locales) == 0 {
 		config = schema.LocalizationConfig{
+			Enabled:       false,
 			DefaultLocale: "en",
 			Locales: []schema.LocaleInfo{
 				{Code: "en", Label: "English", Direction: "ltr"},
@@ -548,6 +668,17 @@ func localizationConfig(space schema.Space) schema.LocalizationConfig {
 	}
 	if strings.TrimSpace(config.DefaultLocale) == "" {
 		config.DefaultLocale = config.Locales[0].Code
+	}
+	if !config.Enabled {
+		defaultLocale := normalizeLocale(config.DefaultLocale)
+		current := schema.LocaleInfo{Code: defaultLocale, Label: strings.ToUpper(defaultLocale), Direction: "ltr"}
+		for _, locale := range config.Locales {
+			if locale.Code == defaultLocale {
+				current = locale
+				break
+			}
+		}
+		config.Locales = []schema.LocaleInfo{current}
 	}
 	return config
 }

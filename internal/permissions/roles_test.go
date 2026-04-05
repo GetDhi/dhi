@@ -55,3 +55,110 @@ func TestSpaceAccessAllowsCollectionRestrictions(t *testing.T) {
 		t.Fatal("expected links collection to be denied")
 	}
 }
+
+func TestCollectionActionAllowedUsesScopesWhenPresent(t *testing.T) {
+	role := RoleDefinition{
+		Name: RoleEditor,
+		CollectionScopes: []CollectionScope{
+			{
+				Collection: "posts",
+				Permissions: CollectionPermissions{
+					Create: true,
+					Read:   true,
+					Update: false,
+					Delete: false,
+				},
+			},
+		},
+	}
+	if CollectionActionAllowed(role, "posts", "update") {
+		t.Fatal("expected scoped update permission to be denied")
+	}
+	if !CollectionActionAllowed(role, "posts", "read") {
+		t.Fatal("expected scoped read permission to be allowed")
+	}
+	if !CollectionActionAllowed(role, "pages", "update") {
+		t.Fatal("expected fallback update permission for editor on unscoped collection")
+	}
+}
+
+func TestFieldAccessForDefaultsAndOverrides(t *testing.T) {
+	role := RoleDefinition{
+		Name: RoleEditor,
+		CollectionScopes: []CollectionScope{
+			{
+				Collection: "posts",
+				FieldAccess: map[string]FieldAccessLevel{
+					"seo_title": FieldAccessRead,
+				},
+			},
+		},
+	}
+	if got := FieldAccessFor(role, "posts", "seo_title"); got != FieldAccessRead {
+		t.Fatalf("got %q want %q", got, FieldAccessRead)
+	}
+	if got := FieldAccessFor(role, "posts", "body"); got != FieldAccessWrite {
+		t.Fatalf("got %q want %q", got, FieldAccessWrite)
+	}
+}
+
+func TestCanGrantRoleBlocksOwnerEscalation(t *testing.T) {
+	actor := RoleDefinition{Name: RoleAdmin, Capabilities: CapabilitiesFor(RoleAdmin)}
+	target := RoleDefinition{Name: RoleOwner, Capabilities: CapabilitiesFor(RoleOwner)}
+	if CanGrantRole(actor, target) {
+		t.Fatal("admin should not be able to grant owner")
+	}
+}
+
+func TestCanGrantRoleRequiresCapabilitySuperset(t *testing.T) {
+	actor := RoleDefinition{Name: RoleEditor, Capabilities: CapabilitiesFor(RoleEditor)}
+	target := RoleDefinition{
+		Name: "newsletter_manager",
+		Capabilities: Capabilities{
+			ReadAdmin:       true,
+			SendNewsletters: true,
+		},
+	}
+	if CanGrantRole(actor, target) {
+		t.Fatal("editor should not be able to grant newsletter send capability")
+	}
+}
+
+func TestCanGrantRoleRequiresScopeCoverage(t *testing.T) {
+	actor := RoleDefinition{
+		Name:         "limited_manager",
+		Capabilities: Capabilities{ReadAdmin: true, ManageEntries: true},
+		CollectionScopes: []CollectionScope{
+			{
+				Collection: "posts",
+				Permissions: CollectionPermissions{
+					Read:   true,
+					Update: true,
+				},
+				FieldAccess: map[string]FieldAccessLevel{
+					"title": FieldAccessWrite,
+					"body":  FieldAccessRead,
+				},
+			},
+		},
+	}
+	target := RoleDefinition{
+		Name:         "broader_role",
+		Capabilities: Capabilities{ReadAdmin: true, ManageEntries: true},
+		CollectionScopes: []CollectionScope{
+			{
+				Collection: "posts",
+				Permissions: CollectionPermissions{
+					Read:   true,
+					Update: true,
+				},
+				FieldAccess: map[string]FieldAccessLevel{
+					"body": FieldAccessWrite,
+				},
+			},
+		},
+	}
+	if CanGrantRole(actor, target) {
+		t.Fatal("actor should not be able to grant field write access they do not have")
+	}
+}

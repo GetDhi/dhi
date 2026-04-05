@@ -108,6 +108,11 @@
     if (action.includes("update") || action.includes("change")) return "~";
     return "·";
   }
+
+  function detailIPAddress(log: AuditLog): string {
+    const ip = log.details.ip_address;
+    return typeof ip === "string" && ip.trim() ? ip : "—";
+  }
 </script>
 
 <div class="space-y-6">
@@ -289,7 +294,7 @@
               IP Address
             </p>
             <p class="mt-1 font-mono text-xs">
-              {(detailTarget.details as Record<string, unknown>)?.ip_address ?? (detailTarget as Record<string, unknown>).ip_address ?? "—"}
+              {detailIPAddress(detailTarget)}
             </p>
           </div>
           <div>

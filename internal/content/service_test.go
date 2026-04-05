@@ -3,11 +3,13 @@ package content
 import (
 	"context"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
 	"dhi/internal/assets"
 	"dhi/internal/blocks"
+	"dhi/internal/permissions"
 	"dhi/internal/schema"
 )
 
@@ -73,7 +75,7 @@ func TestDecorateRenderedFields(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if rendered.Rendered["body"] != "<p>Hello world</p>" {
+	if !strings.Contains(rendered.Rendered["body"], `data-block-type="paragraph"`) || !strings.Contains(rendered.Rendered["body"], ">Hello world</p>") {
 		t.Fatalf("unexpected rendered html: %q", rendered.Rendered["body"])
 	}
 	if rendered.PlainText["body"] != "Hello world" {
@@ -100,7 +102,7 @@ func TestFilterEntryForRoleRemovesRestrictedFields(t *testing.T) {
 		},
 	}
 
-	filtered := service.filterEntryForRole(cc, entry, "viewer")
+	filtered := service.filterEntryForRole(cc, entry, permissions.RoleDefinition{Name: "viewer"})
 	if _, ok := filtered.Data["title"]; !ok {
 		t.Fatal("expected title to remain visible")
 	}
@@ -147,12 +149,73 @@ func TestBuildEntryDiff(t *testing.T) {
 }
 
 func TestIsAllowedStatus(t *testing.T) {
+	collection := schema.Collection{
+		Settings: schema.CollectionSettings{
+			AdditionalStatuses: []schema.CollectionStatus{
+				{Value: "in_review", Label: "In Review"},
+			},
+			Versioning: schema.CollectionVersioningRules{Mode: "full"},
+		},
+	}
 	for _, status := range []string{"draft", "in_review", "scheduled", "published", "archived"} {
-		if !isAllowedStatus(status) {
+		if !isAllowedStatus(collection, status) {
 			t.Fatalf("expected %q to be allowed", status)
 		}
 	}
-	if isAllowedStatus("unknown") {
+	if isAllowedStatus(collection, "unknown") {
 		t.Fatal("expected unknown status to be rejected")
+	}
+}
+
+func TestResolveLocaleFallsBackToDefaultWhenSpaceLocalizationDisabled(t *testing.T) {
+	cc := CollectionContext{
+		Space: schema.Space{
+			Site: schema.SiteSettings{
+				Localization: schema.LocalizationConfig{
+					Enabled:       false,
+					DefaultLocale: "en",
+					Locales: []schema.LocaleInfo{
+						{Code: "en", Label: "English", Direction: "ltr"},
+						{Code: "fr", Label: "French", Direction: "ltr"},
+					},
+				},
+			},
+		},
+		Collection: schema.Collection{
+			Name: "posts",
+			Schema: schema.CollectionSchema{
+				Localized: true,
+			},
+		},
+	}
+
+	locale, err := resolveLocale(cc, "fr")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if locale != "en" {
+		t.Fatalf("expected default locale, got %q", locale)
+	}
+}
+
+func TestLocalizationConfigCollapsesLocalesWhenDisabled(t *testing.T) {
+	config := localizationConfig(schema.Space{
+		Site: schema.SiteSettings{
+			Localization: schema.LocalizationConfig{
+				Enabled:       false,
+				DefaultLocale: "en",
+				Locales: []schema.LocaleInfo{
+					{Code: "en", Label: "English", Direction: "ltr"},
+					{Code: "ar", Label: "Arabic", Direction: "rtl"},
+				},
+			},
+		},
+	})
+
+	if len(config.Locales) != 1 {
+		t.Fatalf("expected one operational locale, got %#v", config.Locales)
+	}
+	if config.Locales[0].Code != "en" {
+		t.Fatalf("expected default locale to remain, got %#v", config.Locales[0])
 	}
 }

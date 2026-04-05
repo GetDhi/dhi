@@ -6,6 +6,8 @@
     type SiteSettings,
     type NavigationItem,
     type Domain,
+    type SpaceExport,
+    type ImportValidationResult,
   } from "$lib/api/spaces";
   import { navigate } from "$lib/router";
   import { Button } from "$lib/components/ui/button";
@@ -32,6 +34,9 @@
     X,
     Paintbrush,
     Check,
+    Pencil,
+    RefreshCw,
+    ShieldAlert,
   } from "@lucide/svelte";
 
   import { assetsApi } from "$lib/api/assets";
@@ -73,12 +78,35 @@
   let navItems = $state<NavigationItem[]>([]);
   let savingAppearance = $state(false);
 
-  const THEME_OPTIONS = [
-    { key: "default", label: "Default", description: "Clean, minimal design" },
-    { key: "editorial", label: "Editorial", description: "Magazine-style layout" },
-    { key: "docs", label: "Documentation", description: "Technical docs layout" },
-    { key: "portfolio", label: "Portfolio", description: "Visual showcase" },
-    { key: "storefront", label: "Storefront", description: "Product-focused" },
+  const LIVE_THEME_OPTIONS = [
+    {
+      key: "default",
+      label: "Default",
+      description: "Clean, minimal publishing theme for blogs, pages, and links",
+    },
+  ];
+
+  const PLANNED_THEME_OPTIONS = [
+    {
+      key: "editorial",
+      label: "Editorial",
+      description: "Magazine-style layout planned for a later theme pass",
+    },
+    {
+      key: "docs",
+      label: "Documentation",
+      description: "Technical docs theme planned for a later theme pass",
+    },
+    {
+      key: "portfolio",
+      label: "Portfolio",
+      description: "Visual showcase theme planned for a later theme pass",
+    },
+    {
+      key: "storefront",
+      label: "Storefront",
+      description: "Product-focused theme planned for a later theme pass",
+    },
   ];
 
   const ACCENT_PRESETS = [
@@ -98,25 +126,33 @@
   let domains = $state<Domain[]>([]);
   let domainsLoading = $state(false);
   let showAddDomain = $state(false);
+  let editingDomain = $state<Domain | null>(null);
   let newDomain = $state("");
   let newDomainPrimary = $state(false);
   let addingDomain = $state(false);
+  let deletingDomain = $state<Domain | null>(null);
+  let deleteDomainPending = $state(false);
+  let showDeleteDomain = $state(false);
 
   // Domain verification
   let verifyingDomain = $state<string | null>(null);
+  let refreshingDomain = $state<string | null>(null);
 
   // Import/Export
   let exporting = $state(false);
   let importFile = $state<File | null>(null);
   let importing = $state(false);
   let showImportConfirm = $state(false);
+  let importPreview = $state<SpaceExport | null>(null);
+  let importValidation = $state<ImportValidationResult | null>(null);
 
-  // Email (prototype)
+  // Email
   let smtpHost = $state("");
-  let smtpPort = $state("587");
-  let smtpUser = $state("");
-  let smtpPass = $state("");
   let smtpFrom = $state("");
+  let smtpFromName = $state("");
+  let smtpReplyTo = $state("");
+  let smtpFooterText = $state("");
+  let smtpFooterHtml = $state("");
   let savingEmail = $state(false);
 
   $effect(() => {
@@ -129,7 +165,7 @@
     loading = true;
     try {
       const { space } = await spacesApi.get(app.currentSpace!.slug);
-      const settings = (space.settings ?? {}) as Partial<SiteSettings>;
+      const settings = (space.site ?? {}) as Partial<SiteSettings>;
       siteName = settings.site_name ?? space.name;
       tagline = settings.tagline ?? "";
       seoTitleSuffix = settings.seo?.title_suffix ?? "";
@@ -139,6 +175,14 @@
       themeKey = settings.theme?.key ?? "default";
       accentColor =
         (settings.theme?.settings?.accent_color as string) ?? "#6366f1";
+      logoUrl = settings.logo_url ?? "";
+      smtpFromName = settings.email?.from_name ?? settings.site_name ?? space.name;
+      smtpFrom = settings.email?.from_email ?? "";
+      smtpReplyTo = settings.email?.reply_to_email ?? "";
+      smtpFooterText = settings.email?.footer_text ?? "";
+      smtpFooterHtml = settings.email?.footer_html ?? "";
+      timezone = "UTC";
+      dateFormat = "MMM D, YYYY";
     } catch {
       toast.error("Failed to load settings");
     } finally {
@@ -162,14 +206,6 @@
     }
   }
 
-  function verifyDomain(domain: string) {
-    verifyingDomain = domain;
-    setTimeout(() => {
-      toast.info("DNS verification check — will be functional once backend supports it.");
-      verifyingDomain = null;
-    }, 1500);
-  }
-
   async function saveGeneral() {
     if (!app.currentSpace) return;
     savingGeneral = true;
@@ -177,6 +213,7 @@
       await spacesApi.updateSite(app.currentSpace.slug, {
         site_name: siteName,
         tagline,
+        logo_url: logoUrl,
         posts_per_page: postsPerPage,
         seo: {
           title_suffix: seoTitleSuffix,
@@ -251,12 +288,21 @@
     if (!app.currentSpace || !newDomain) return;
     addingDomain = true;
     try {
-      await spacesApi.createDomain(app.currentSpace.slug, {
-        domain: newDomain,
-        is_primary: newDomainPrimary,
-      });
-      toast.success("Domain added");
+      if (editingDomain) {
+        await spacesApi.updateDomain(app.currentSpace.slug, editingDomain.id, {
+          domain: newDomain,
+          is_primary: newDomainPrimary,
+        });
+        toast.success("Domain updated");
+      } else {
+        await spacesApi.createDomain(app.currentSpace.slug, {
+          domain: newDomain,
+          is_primary: newDomainPrimary,
+        });
+        toast.success("Domain added");
+      }
       showAddDomain = false;
+      editingDomain = null;
       newDomain = "";
       newDomainPrimary = false;
       await loadDomains();
@@ -269,13 +315,66 @@
     }
   }
 
+  function openEditDomain(domain: Domain) {
+    editingDomain = domain;
+    newDomain = domain.domain;
+    newDomainPrimary = domain.is_primary;
+    showAddDomain = true;
+  }
+
+  async function verifyDomain(domain: Domain) {
+    if (!app.currentSpace) return;
+    verifyingDomain = domain.id;
+    try {
+      const res = await spacesApi.verifyDomain(app.currentSpace.slug, domain.id);
+      const next = res.domain;
+      domains = domains.map((item) => (item.id === next.id ? next : item));
+      toast.success(next.verified_at ? "Domain verified" : "Verification check completed");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to verify domain");
+    } finally {
+      verifyingDomain = null;
+    }
+  }
+
+  async function refreshDomainHealth(domain: Domain) {
+    if (!app.currentSpace) return;
+    refreshingDomain = domain.id;
+    try {
+      const res = await spacesApi.refreshDomainHealth(app.currentSpace.slug, domain.id);
+      const next = res.domain;
+      domains = domains.map((item) => (item.id === next.id ? next : item));
+      toast.success("Domain health refreshed");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to refresh domain health");
+    } finally {
+      refreshingDomain = null;
+    }
+  }
+
+  async function deleteDomain() {
+    if (!app.currentSpace || !deletingDomain) return;
+    deleteDomainPending = true;
+    try {
+      await spacesApi.deleteDomain(app.currentSpace.slug, deletingDomain.id);
+      toast.success("Domain removed");
+      deletingDomain = null;
+      showDeleteDomain = false;
+      await loadDomains();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to remove domain");
+    } finally {
+      deleteDomainPending = false;
+    }
+  }
+
   // Export
   async function handleExport() {
     if (!app.currentSpace) return;
     exporting = true;
     try {
-      const data = await spacesApi.exportSpace(app.currentSpace.slug);
-      const blob = new Blob([JSON.stringify(data, null, 2)], {
+      const res = await spacesApi.exportSpace(app.currentSpace.slug);
+      const blob = new Blob([JSON.stringify(res.export, null, 2)], {
         type: "application/json",
       });
       const url = URL.createObjectURL(blob);
@@ -296,18 +395,21 @@
   function handleFileSelect(e: Event) {
     const input = e.target as HTMLInputElement;
     importFile = input.files?.[0] ?? null;
+    importPreview = null;
+    importValidation = null;
+    showImportConfirm = false;
   }
 
   async function handleImport() {
-    if (!importFile) return;
+    if (!importPreview || !importValidation?.valid) return;
     importing = true;
     try {
-      const text = await importFile.text();
-      const data = JSON.parse(text);
-      await spacesApi.importSpace(data);
+      await spacesApi.importSpace(importPreview);
       toast.success("Space imported successfully");
       showImportConfirm = false;
       importFile = null;
+      importPreview = null;
+      importValidation = null;
       await app.loadSpaces();
     } catch (err) {
       toast.error(
@@ -318,13 +420,63 @@
     }
   }
 
-  // Email (prototype)
-  function saveEmail() {
+  async function analyzeImport() {
+    if (!importFile) return;
+    importing = true;
+    try {
+      const text = await importFile.text();
+      const data = JSON.parse(text) as SpaceExport;
+      const res = await spacesApi.validateImportSpace(data);
+      importPreview = data;
+      importValidation = res.validation;
+      showImportConfirm = true;
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to analyze import file",
+      );
+    } finally {
+      importing = false;
+    }
+  }
+
+  function domainStatusTone(status: Domain["health_status"]): string {
+    switch (status) {
+      case "healthy":
+        return "text-green-600";
+      case "misconfigured":
+        return "text-red-600";
+      case "degraded":
+        return "text-amber-600";
+      default:
+        return "text-muted-foreground";
+    }
+  }
+
+  function clearLogo() {
+    logoUrl = "";
+  }
+
+  async function saveEmail() {
+    if (!app.currentSpace) return;
     savingEmail = true;
-    setTimeout(() => {
+    try {
+      await spacesApi.updateSite(app.currentSpace.slug, {
+        email: {
+          from_name: smtpFromName,
+          from_email: smtpFrom,
+          reply_to_email: smtpReplyTo,
+          footer_text: smtpFooterText,
+          footer_html: smtpFooterHtml,
+        },
+      });
+      toast.success("Email settings saved");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to save email settings",
+      );
+    } finally {
       savingEmail = false;
-      toast.success("Email settings saved (prototype — not persisted)");
-    }, 500);
+    }
   }
 
   // Load domains when switching to domains tab
@@ -417,7 +569,7 @@
             <Card.Header>
               <Card.Title>Logo</Card.Title>
               <Card.Description>
-                Upload your site logo
+                Upload a logo used in the public site header
               </Card.Description>
             </Card.Header>
             <Card.Content class="space-y-3">
@@ -431,7 +583,7 @@
                   <Button
                     variant="outline"
                     size="sm"
-                    onclick={() => (logoUrl = "")}
+                    onclick={clearLogo}
                   >
                     Remove
                   </Button>
@@ -451,6 +603,9 @@
                     Uploading...
                   </p>
                 {/if}
+                <p class="mt-2 text-xs text-muted-foreground">
+                  Save the general settings after upload to publish this logo to the live site header.
+                </p>
               </div>
             </Card.Content>
           </Card.Root>
@@ -460,7 +615,7 @@
             <Card.Header>
               <Card.Title>Regional Settings</Card.Title>
               <Card.Description>
-                Timezone and date formatting preferences
+                Planned operator preferences for future site and workflow formatting
               </Card.Description>
             </Card.Header>
             <Card.Content class="space-y-4">
@@ -499,6 +654,12 @@
                     </Select.Content>
                   </Select.Root>
                 </div>
+              </div>
+              <div class="rounded-lg border border-dashed p-3">
+                <p class="text-xs text-muted-foreground">
+                  These regional controls stay visible for the future product surface, but they are not persisted yet.
+                  Save on this page currently applies site identity, logo, SEO, navigation, and theme only.
+                </p>
               </div>
             </Card.Content>
           </Card.Root>
@@ -568,7 +729,7 @@
             </Card.Header>
             <Card.Content>
               <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {#each THEME_OPTIONS as theme}
+                {#each LIVE_THEME_OPTIONS as theme}
                   <button
                     type="button"
                     class="relative rounded-lg border-2 p-4 text-left transition-colors hover:bg-muted/50 {themeKey === theme.key ? 'border-primary bg-primary/5' : 'border-transparent bg-muted/30'}"
@@ -585,6 +746,27 @@
                     </p>
                   </button>
                 {/each}
+              </div>
+              <div class="mt-5 space-y-3 rounded-lg border border-dashed p-4">
+                <div>
+                  <p class="text-sm font-medium">Planned theme directions</p>
+                  <p class="text-xs text-muted-foreground">
+                    These designs remain visible in the admin as future-facing roadmap work, but they are not selectable until real theme packages ship.
+                  </p>
+                </div>
+                <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {#each PLANNED_THEME_OPTIONS as theme}
+                    <div class="rounded-lg border bg-muted/20 p-4 opacity-75">
+                      <div class="mb-2 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                        Planned
+                      </div>
+                      <p class="font-medium">{theme.label}</p>
+                      <p class="mt-1 text-xs text-muted-foreground">
+                        {theme.description}
+                      </p>
+                    </div>
+                  {/each}
+                </div>
               </div>
             </Card.Content>
           </Card.Root>
@@ -727,7 +909,12 @@
                 </div>
                 <Button
                   size="sm"
-                  onclick={() => (showAddDomain = true)}
+                  onclick={() => {
+                    editingDomain = null;
+                    newDomain = "";
+                    newDomainPrimary = false;
+                    showAddDomain = true;
+                  }}
                 >
                   <Plus class="mr-2 size-4" />
                   Add domain
@@ -754,7 +941,7 @@
                 <div class="space-y-3">
                   {#each domains as domain}
                     <div
-                      class="flex items-center justify-between rounded-lg border p-4"
+                      class="flex items-start justify-between rounded-lg border p-4"
                     >
                       <div class="flex items-center gap-3">
                         <Globe class="size-5 text-muted-foreground" />
@@ -779,29 +966,62 @@
                                 Pending verification
                               </span>
                             {/if}
+                            <span class={`flex items-center gap-1 ${domainStatusTone(domain.health_status)}`}>
+                              <ShieldAlert class="size-3" />
+                              {domain.health_status}
+                            </span>
+                          </div>
+                          {#if domain.health_message}
+                            <p class="mt-1 text-xs text-muted-foreground">
+                              {domain.health_message}
+                            </p>
+                          {/if}
+                          <div class="mt-3 rounded-lg bg-muted/40 p-3 text-xs">
+                            <p class="font-medium text-foreground">Verification TXT record</p>
+                            <p class="mt-1 font-mono">{domain.verification_host}</p>
+                            <p class="mt-1 break-all font-mono">{domain.verification_value}</p>
                           </div>
                         </div>
                       </div>
                       <div class="flex items-center gap-1">
-                        {#if !domain.verified_at}
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            class="h-7 text-xs"
-                            onclick={() => verifyDomain(domain.domain)}
-                            disabled={verifyingDomain === domain.domain}
-                          >
-                            {#if verifyingDomain === domain.domain}
-                              <Loader2 class="mr-1 size-3 animate-spin" />
-                              Checking...
-                            {:else}
-                              <CheckCircle class="mr-1 size-3" />
-                              Verify DNS
-                            {/if}
-                          </Button>
-                        {/if}
-                        <Button variant="ghost" size="sm" class="size-8 p-0">
-                          <ExternalLink class="size-4" />
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          class="h-7 text-xs"
+                          onclick={() => verifyDomain(domain)}
+                          disabled={verifyingDomain === domain.id}
+                        >
+                          {#if verifyingDomain === domain.id}
+                            <Loader2 class="mr-1 size-3 animate-spin" />
+                            Checking...
+                          {:else}
+                            <CheckCircle class="mr-1 size-3" />
+                            Verify
+                          {/if}
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          class="h-7 text-xs"
+                          onclick={() => refreshDomainHealth(domain)}
+                          disabled={refreshingDomain === domain.id}
+                        >
+                          {#if refreshingDomain === domain.id}
+                            <Loader2 class="mr-1 size-3 animate-spin" />
+                            Checking...
+                          {:else}
+                            <RefreshCw class="mr-1 size-3" />
+                            Health
+                          {/if}
+                        </Button>
+                        <Button variant="ghost" size="sm" class="size-8 p-0" onclick={() => openEditDomain(domain)}>
+                          <Pencil class="size-4" />
+                        </Button>
+                        <Button variant="ghost" size="sm" class="size-8 p-0 text-destructive" onclick={() => {
+                          deletingDomain = domain;
+                          showDeleteDomain = true;
+                        }}>
+                          <Trash2 class="size-4" />
                         </Button>
                       </div>
                     </div>
@@ -881,7 +1101,7 @@
                 </div>
               </Card.Title>
               <Card.Description>
-                Create a new space from a previously exported JSON file.
+                Review the file first, then import it into a new space with clear validation feedback.
               </Card.Description>
             </Card.Header>
             <Card.Content class="space-y-3">
@@ -901,12 +1121,18 @@
                   </span>
                 </div>
                 <Button
-                  onclick={() => (showImportConfirm = true)}
+                  onclick={analyzeImport}
                   variant="outline"
+                  disabled={importing}
                   class="w-full"
                 >
-                  <Upload class="mr-2 size-4" />
-                  Import
+                  {#if importing}
+                    <Loader2 class="mr-2 size-4 animate-spin" />
+                    Analyzing...
+                  {:else}
+                    <Upload class="mr-2 size-4" />
+                    Review import file
+                  {/if}
                 </Button>
               {/if}
             </Card.Content>
@@ -917,102 +1143,111 @@
       <!-- Email tab -->
       <Tabs.Content value="email">
         <form
+          class="mt-6 space-y-6"
           onsubmit={(e) => {
             e.preventDefault();
             saveEmail();
           }}
-          class="mt-6 space-y-6"
         >
           <Card.Root>
             <Card.Header>
               <Card.Title>
                 <div class="flex items-center gap-2">
                   <Mail class="size-5" />
-                  SMTP Configuration
+                  Outgoing Email
                 </div>
               </Card.Title>
               <Card.Description>
-                Configure outgoing email for newsletters, notifications, and
-                magic links
+                Configure the sender identity and footer used for newsletters and other space-level email flows
               </Card.Description>
             </Card.Header>
             <Card.Content class="space-y-4">
+              <div class="rounded-lg border border-dashed p-3">
+                <p class="text-xs text-muted-foreground">
+                  SMTP transport still comes from server configuration. These settings are persisted per space and control how outgoing email identifies itself.
+                </p>
+              </div>
               <div class="grid gap-4 sm:grid-cols-2">
                 <div class="space-y-2">
-                  <label for="smtp-host" class="text-sm font-medium"
-                    >SMTP Host</label
-                  >
+                  <label for="smtp-from-name" class="text-sm font-medium">From name</label>
                   <Input
-                    id="smtp-host"
-                    placeholder="smtp.example.com"
-                    bind:value={smtpHost}
+                    id="smtp-from-name"
+                    placeholder="Lineage Academy"
+                    bind:value={smtpFromName}
                   />
                 </div>
                 <div class="space-y-2">
-                  <label for="smtp-port" class="text-sm font-medium"
-                    >Port</label
-                  >
+                  <label for="smtp-from" class="text-sm font-medium">From address</label>
                   <Input
-                    id="smtp-port"
-                    placeholder="587"
-                    bind:value={smtpPort}
-                    class="w-24"
+                    id="smtp-from"
+                    type="email"
+                    placeholder="newsletter@example.com"
+                    bind:value={smtpFrom}
                   />
                 </div>
               </div>
               <div class="grid gap-4 sm:grid-cols-2">
                 <div class="space-y-2">
-                  <label for="smtp-user" class="text-sm font-medium"
-                    >Username</label
-                  >
+                  <label for="smtp-reply-to" class="text-sm font-medium">Reply-to address</label>
                   <Input
-                    id="smtp-user"
-                    placeholder="user@example.com"
-                    bind:value={smtpUser}
+                    id="smtp-reply-to"
+                    type="email"
+                    placeholder="editor@example.com"
+                    bind:value={smtpReplyTo}
                   />
                 </div>
                 <div class="space-y-2">
-                  <label for="smtp-pass" class="text-sm font-medium"
-                    >Password</label
-                  >
+                  <label for="smtp-host" class="text-sm font-medium">SMTP transport</label>
                   <Input
-                    id="smtp-pass"
-                    type="password"
-                    placeholder="••••••••"
-                    bind:value={smtpPass}
+                    id="smtp-host"
+                    placeholder="Server-managed transport"
+                    bind:value={smtpHost}
+                    disabled
                   />
                 </div>
               </div>
               <div class="space-y-2">
-                <label for="smtp-from" class="text-sm font-medium"
-                  >From address</label
-                >
-                <Input
-                  id="smtp-from"
-                  type="email"
-                  placeholder="noreply@example.com"
-                  bind:value={smtpFrom}
-                />
+                <label for="smtp-footer-text" class="text-sm font-medium">Footer text</label>
+                <textarea
+                  id="smtp-footer-text"
+                  bind:value={smtpFooterText}
+                  rows={4}
+                  class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  placeholder="You are receiving this because you subscribed to updates from this space."
+                ></textarea>
                 <p class="text-xs text-muted-foreground">
-                  The sender address for all outgoing emails
+                  Appended to plain-text email bodies.
+                </p>
+              </div>
+              <div class="space-y-2">
+                <label for="smtp-footer-html" class="text-sm font-medium">Footer HTML</label>
+                <textarea
+                  id="smtp-footer-html"
+                  bind:value={smtpFooterHtml}
+                  rows={5}
+                  class="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  placeholder="<p>You are receiving this because you subscribed to updates from this space.</p>"
+                ></textarea>
+                <p class="text-xs text-muted-foreground">
+                  Appended to HTML email bodies. Keep this short and sender-focused.
                 </p>
               </div>
             </Card.Content>
           </Card.Root>
 
           <p class="text-xs text-muted-foreground">
-            Email settings will be persisted once the backend supports SMTP
-            configuration.
+            SMTP credentials remain server-managed, but sender identity, reply-to, and footer content now persist per space and are used by newsletters and subscription emails.
           </p>
 
           <div class="flex justify-end">
             <Button type="submit" disabled={savingEmail}>
               {#if savingEmail}
                 <Loader2 class="mr-2 size-4 animate-spin" />
+                Saving
               {:else}
                 <Save class="mr-2 size-4" />
+                Save email settings
               {/if}
-              Save email settings
             </Button>
           </div>
         </form>
@@ -1025,9 +1260,9 @@
 <Dialog.Root bind:open={showAddDomain}>
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
-      <Dialog.Title>Add custom domain</Dialog.Title>
+      <Dialog.Title>{editingDomain ? "Edit custom domain" : "Add custom domain"}</Dialog.Title>
       <Dialog.Description>
-        Enter your domain name. You'll need to configure DNS afterwards.
+        Enter your domain name. Verification instructions will be generated automatically.
       </Dialog.Description>
     </Dialog.Header>
     <form
@@ -1058,10 +1293,15 @@
         <Button
           variant="outline"
           type="button"
-          onclick={() => (showAddDomain = false)}>Cancel</Button
+          onclick={() => {
+            showAddDomain = false;
+            editingDomain = null;
+            newDomain = "";
+            newDomainPrimary = false;
+          }}>Cancel</Button
         >
         <Button type="submit" disabled={addingDomain || !newDomain}>
-          {addingDomain ? "Adding..." : "Add domain"}
+          {addingDomain ? (editingDomain ? "Saving..." : "Adding...") : (editingDomain ? "Save domain" : "Add domain")}
         </Button>
       </Dialog.Footer>
     </form>
@@ -1074,14 +1314,73 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Import space</AlertDialog.Title>
       <AlertDialog.Description>
-        This will create a new space from the imported file. Existing spaces are
-        not affected.
+        This will create a new space from the reviewed export file. Existing spaces are not affected.
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    {#if importValidation}
+      <div class="space-y-4 text-sm">
+        <div class="grid gap-3 sm:grid-cols-3">
+          <div class="rounded-lg border p-3">
+            <p class="text-[11px] uppercase tracking-wide text-muted-foreground">Collections</p>
+            <p class="mt-1 text-lg font-semibold">{importValidation.collections}</p>
+          </div>
+          <div class="rounded-lg border p-3">
+            <p class="text-[11px] uppercase tracking-wide text-muted-foreground">Entries</p>
+            <p class="mt-1 text-lg font-semibold">{importValidation.entries}</p>
+          </div>
+          <div class="rounded-lg border p-3">
+            <p class="text-[11px] uppercase tracking-wide text-muted-foreground">Target slug</p>
+            <p class="mt-1 text-sm font-semibold">{importValidation.suggested.slug || "—"}</p>
+          </div>
+        </div>
+        {#if importValidation.warnings?.length}
+          <div class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
+            <p class="font-medium">Warnings</p>
+            <ul class="mt-2 list-disc space-y-1 pl-5 text-xs">
+              {#each importValidation.warnings as warning}
+                <li>{warning}</li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
+        {#if importValidation.errors?.length}
+          <div class="rounded-lg border border-red-200 bg-red-50 p-3 text-red-900">
+            <p class="font-medium">Errors</p>
+            <ul class="mt-2 list-disc space-y-1 pl-5 text-xs">
+              {#each importValidation.errors as error}
+                <li>{error}</li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
+      </div>
+    {/if}
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+      <AlertDialog.Action onclick={handleImport} disabled={importing || !importValidation?.valid}>
+        {importing ? "Importing..." : "Import"}
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>
+
+<AlertDialog.Root bind:open={showDeleteDomain}>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Remove domain</AlertDialog.Title>
+      <AlertDialog.Description>
+        {#if deletingDomain}
+          Remove <span class="font-medium">{deletingDomain.domain}</span> from this space?
+        {/if}
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>
-      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action onclick={handleImport} disabled={importing}>
-        {importing ? "Importing..." : "Import"}
+      <AlertDialog.Cancel onclick={() => {
+        deletingDomain = null;
+        showDeleteDomain = false;
+      }}>Cancel</AlertDialog.Cancel>
+      <AlertDialog.Action onclick={deleteDomain} disabled={deleteDomainPending}>
+        {deleteDomainPending ? "Removing..." : "Remove"}
       </AlertDialog.Action>
     </AlertDialog.Footer>
   </AlertDialog.Content>

@@ -30,3 +30,71 @@ func TestStripHTML(t *testing.T) {
 		t.Fatalf("unexpected text: %q", got)
 	}
 }
+
+func TestNestModerationComments(t *testing.T) {
+	now := time.Now().UTC()
+	comments := []ModerationComment{
+		{Comment: Comment{ID: "c1", Body: "root", CreatedAt: now}},
+		{Comment: Comment{ID: "c2", ParentID: "c1", Body: "reply", CreatedAt: now.Add(time.Second)}},
+	}
+
+	nested := nestModerationComments(comments)
+	if len(nested) != 1 {
+		t.Fatalf("expected 1 root comment, got %d", len(nested))
+	}
+	if len(nested[0].Replies) != 1 {
+		t.Fatalf("expected 1 reply, got %d", len(nested[0].Replies))
+	}
+	if nested[0].Replies[0].Body != "reply" {
+		t.Fatalf("unexpected reply body: %q", nested[0].Replies[0].Body)
+	}
+}
+
+func TestExtractEntryTitle(t *testing.T) {
+	got := extractEntryTitle("entry-slug", []byte(`{"title":"Hello world"}`))
+	if got != "Hello world" {
+		t.Fatalf("unexpected title: %q", got)
+	}
+	if got = extractEntryTitle("entry-slug", []byte(`{}`)); got != "entry-slug" {
+		t.Fatalf("unexpected fallback title: %q", got)
+	}
+}
+
+func TestParseSubscriberImportCSV(t *testing.T) {
+	rows, err := parseSubscriberImportCSV("email,name,status\none@example.com,One,active\ntwo@example.com,Two,unsubscribed\n")
+	if err != nil {
+		t.Fatalf("parse csv: %v", err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("expected 2 rows, got %d", len(rows))
+	}
+	if rows[0].Email != "one@example.com" || rows[0].Status != "active" {
+		t.Fatalf("unexpected first row: %#v", rows[0])
+	}
+	if rows[1].Status != "unsubscribed" {
+		t.Fatalf("unexpected second row status: %#v", rows[1])
+	}
+}
+
+func TestParseSubscriberImportCSVRequiresEmail(t *testing.T) {
+	_, err := parseSubscriberImportCSV("name,status\nOne,active\n")
+	if err == nil {
+		t.Fatal("expected error for missing email column")
+	}
+}
+
+func TestNormalizeImportedSubscriberStatus(t *testing.T) {
+	cases := map[string]string{
+		"":             "active",
+		"subscribed":   "active",
+		"active":       "active",
+		"inactive":     "unsubscribed",
+		"unsubscribed": "unsubscribed",
+		"weird":        "",
+	}
+	for input, want := range cases {
+		if got := normalizeImportedSubscriberStatus(input); got != want {
+			t.Fatalf("status %q => %q, want %q", input, got, want)
+		}
+	}
+}

@@ -53,31 +53,50 @@ type EntryCard struct {
 	PublishedAt *time.Time
 }
 
+type CommentView struct {
+	ID         string
+	AuthorName string
+	Body       string
+	CreatedAt  time.Time
+	Replies    []CommentView
+}
+
+type NewsletterSignup struct {
+	ActionURL   string
+	Enabled     bool
+	Headline    string
+	Description string
+	SuccessHint string
+}
+
 type ViewData struct {
-	Theme            Definition
-	Space            schema.Space
-	Site             schema.SiteSettings
-	BasePath         string
-	LocaleBasePath   string
-	SiteURL          string
-	CurrentPath      string
-	CurrentLocale    schema.LocaleInfo
-	AlternateLocales []AlternateLocale
-	Direction        string
-	PageTitle        string
-	MetaDescription  string
-	CanonicalURL     string
-	FeedURL          string
-	HomeURL          string
-	BlogURL          string
-	LinksURL         string
-	Navigation       []schema.NavigationItem
-	Posts            []EntryCard
-	Links            []EntryCard
-	Entry            content.Entry
-	EntryURL         string
-	Pagination       Pagination
-	Year             int
+	Theme             Definition
+	Space             schema.Space
+	Site              schema.SiteSettings
+	BasePath          string
+	LocaleBasePath    string
+	SiteURL           string
+	CurrentPath       string
+	CurrentLocale     schema.LocaleInfo
+	AlternateLocales  []AlternateLocale
+	Direction         string
+	PageTitle         string
+	MetaDescription   string
+	CanonicalURL      string
+	FeedURL           string
+	HomeURL           string
+	BlogURL           string
+	LinksURL          string
+	Navigation        []schema.NavigationItem
+	Posts             []EntryCard
+	Links             []EntryCard
+	Entry             content.Entry
+	EntryURL          string
+	Comments          []CommentView
+	CommentsActionURL string
+	Newsletter        NewsletterSignup
+	Pagination        Pagination
+	Year              int
 }
 
 type AlternateLocale struct {

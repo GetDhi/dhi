@@ -14,6 +14,9 @@
   import { TableHeader } from "@tiptap/extension-table-header";
   import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
   import { common, createLowlight } from "lowlight";
+  import AssetPicker from "$lib/components/media/AssetPicker.svelte";
+  import type { Asset } from "$lib/api/assets";
+  import { assetUrl } from "$lib/api/assets";
   import EditorToolbar from "./EditorToolbar.svelte";
   import SlashMenu from "./SlashMenu.svelte";
 
@@ -31,12 +34,55 @@
   let editor: Editor | undefined = $state();
   let wordCount = $state(0);
   let readingTime = $state("0 min");
+  let showAssetPicker = $state(false);
+  let selectedImageAttrs = $state<{ src: string; alt?: string; assetId?: string } | null>(null);
+  let tableSelected = $state(false);
+  let gridSelected = $state(false);
+  let selectedGridColumns = $state(0);
 
   // Slash menu state
   let showSlashMenu = $state(false);
   let slashMenuPos = $state({ x: 0, y: 0 });
 
   const lowlight = createLowlight(common);
+  const CMSImage = Image.extend({
+    addAttributes() {
+      return {
+        ...this.parent?.(),
+        assetId: {
+          default: null,
+          parseHTML: (element) => element.getAttribute("data-asset-id"),
+          renderHTML: (attributes) =>
+            attributes.assetId
+              ? { "data-asset-id": attributes.assetId }
+              : {},
+        },
+      };
+    },
+  });
+  const CMSTable = Table.extend({
+    addAttributes() {
+      return {
+        ...this.parent?.(),
+        blockType: {
+          default: null,
+          parseHTML: (element) => element.getAttribute("data-block-type"),
+          renderHTML: (attributes) =>
+            attributes.blockType
+              ? { "data-block-type": attributes.blockType }
+              : {},
+        },
+        gridColumns: {
+          default: null,
+          parseHTML: (element) => element.getAttribute("data-grid-columns"),
+          renderHTML: (attributes) =>
+            attributes.gridColumns
+              ? { "data-grid-columns": attributes.gridColumns }
+              : {},
+        },
+      };
+    },
+  });
 
   onMount(() => {
     if (!editorElement) return;
@@ -53,13 +99,13 @@
           openOnClick: false,
           HTMLAttributes: { class: "text-primary underline" },
         }),
-        Image.configure({
+        CMSImage.configure({
           HTMLAttributes: { class: "rounded-lg max-w-full" },
         }),
         Placeholder.configure({ placeholder }),
         TaskList,
         TaskItem.configure({ nested: true }),
-        Table.configure({ resizable: true }),
+        CMSTable.configure({ resizable: true }),
         TableRow,
         TableCell,
         TableHeader,
@@ -94,10 +140,18 @@
         const html = ed.getHTML();
         onchange?.(html);
         updateWordCount(ed);
+        updateSelectedImage(ed);
+        updateTableSelection(ed);
+      },
+      onSelectionUpdate: ({ editor: ed }) => {
+        updateSelectedImage(ed);
+        updateTableSelection(ed);
       },
     });
 
     updateWordCount(editor);
+    updateSelectedImage(editor);
+    updateTableSelection(editor);
 
     return () => {
       editor?.destroy();
@@ -111,6 +165,161 @@
       .filter((w) => w.length > 0).length;
     wordCount = words;
     readingTime = `${Math.max(1, Math.ceil(words / 200))} min read`;
+  }
+
+  function updateSelectedImage(ed: Editor) {
+    if (!ed.isActive("image")) {
+      selectedImageAttrs = null;
+      return;
+    }
+    const attrs = ed.getAttributes("image");
+    selectedImageAttrs = {
+      src: String(attrs.src ?? ""),
+      alt: typeof attrs.alt === "string" ? attrs.alt : "",
+      assetId: typeof attrs.assetId === "string" ? attrs.assetId : "",
+    };
+  }
+
+  function openImagePicker() {
+    showSlashMenu = false;
+    showAssetPicker = true;
+  }
+
+  function updateTableSelection(ed: Editor) {
+    tableSelected = ed.isActive("table");
+    if (!tableSelected) {
+      gridSelected = false;
+      selectedGridColumns = 0;
+      return;
+    }
+    const attrs = ed.getAttributes("table");
+    gridSelected = attrs.blockType === "grid";
+    selectedGridColumns = Number(attrs.gridColumns) || 0;
+  }
+
+  function insertAssetImage(asset: Asset) {
+    if (!editor) return;
+    const alt = asset.alt_text?.trim() || asset.original_name;
+    editor
+      .chain()
+      .focus()
+      .insertContent({
+        type: "image",
+        attrs: {
+          src: assetUrl(asset),
+          alt,
+          assetId: asset.id,
+        },
+      })
+      .run();
+    showAssetPicker = false;
+  }
+
+  function replaceSelectedImage(asset: Asset) {
+    if (!editor) return;
+    const alt = asset.alt_text?.trim() || asset.original_name;
+    editor.chain().focus().updateAttributes("image", {
+      src: assetUrl(asset),
+      alt,
+      assetId: asset.id,
+    }).run();
+    showAssetPicker = false;
+  }
+
+  function updateSelectedImageAlt(alt: string) {
+    selectedImageAttrs = selectedImageAttrs
+      ? { ...selectedImageAttrs, alt }
+      : selectedImageAttrs;
+    editor?.chain().focus().updateAttributes("image", { alt }).run();
+  }
+
+  function removeSelectedImage() {
+    editor?.chain().focus().deleteSelection().run();
+    selectedImageAttrs = null;
+  }
+
+  function insertTable() {
+    editor
+      ?.chain()
+      .focus()
+      .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+      .run();
+  }
+
+  function insertGrid(columns = 2) {
+    if (!editor) return;
+    const count = Math.min(4, Math.max(2, columns));
+    const cells = Array.from({ length: count }, (_, index) =>
+      `<td data-grid-column="${index}"><p>Column ${index + 1}</p></td>`
+    ).join("");
+    editor
+      .chain()
+      .focus()
+      .insertContent(
+        `<table data-block-type="grid" data-grid-columns="${count}"><tbody><tr>${cells}</tr></tbody></table><p></p>`,
+      )
+      .run();
+  }
+
+  function gridAction(action: "addColumn" | "removeColumn" | "deleteGrid") {
+    if (!editor) return;
+
+    switch (action) {
+      case "addColumn":
+        if (selectedGridColumns >= 4) {
+          return;
+        }
+        editor.chain().focus().addColumnAfter().run();
+        editor.chain().focus().updateAttributes("table", {
+          blockType: "grid",
+          gridColumns: String(selectedGridColumns + 1),
+        }).run();
+        break;
+      case "removeColumn":
+        if (selectedGridColumns <= 2) {
+          return;
+        }
+        editor.chain().focus().deleteColumn().run();
+        editor.chain().focus().updateAttributes("table", {
+          blockType: "grid",
+          gridColumns: String(selectedGridColumns - 1),
+        }).run();
+        break;
+      case "deleteGrid":
+        editor.chain().focus().deleteTable().run();
+        break;
+    }
+  }
+
+  function tableAction(action: string) {
+    if (!editor) return;
+
+    switch (action) {
+      case "addRowBefore":
+        editor.chain().focus().addRowBefore().run();
+        break;
+      case "addRowAfter":
+        editor.chain().focus().addRowAfter().run();
+        break;
+      case "deleteRow":
+        editor.chain().focus().deleteRow().run();
+        break;
+      case "addColumnBefore":
+        editor.chain().focus().addColumnBefore().run();
+        break;
+      case "addColumnAfter":
+        editor.chain().focus().addColumnAfter().run();
+        break;
+      case "deleteColumn":
+        editor.chain().focus().deleteColumn().run();
+        break;
+      case "toggleHeaderRow":
+        editor.chain().focus().toggleHeaderRow().run();
+        break;
+      case "deleteTable":
+        editor.chain().focus().deleteTable().run();
+        break;
+    }
   }
 
   function handleSlashCommand(command: string) {
@@ -152,17 +361,14 @@
       case "horizontalRule":
         editor.chain().focus().setHorizontalRule().run();
         break;
-      case "image": {
-        const url = prompt("Image URL:");
-        if (url) editor.chain().focus().setImage({ src: url }).run();
+      case "image":
+        openImagePicker();
         break;
-      }
       case "table":
-        editor
-          .chain()
-          .focus()
-          .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-          .run();
+        insertTable();
+        break;
+      case "grid":
+        insertGrid();
         break;
     }
   }
@@ -170,7 +376,121 @@
 
 <div class="rounded-lg border bg-background">
   {#if editor}
-    <EditorToolbar {editor} />
+    <EditorToolbar {editor} oninsertimage={openImagePicker} oninsertgrid={insertGrid} />
+  {/if}
+
+  {#if tableSelected}
+    <div class="flex flex-wrap items-center gap-2 border-b bg-muted/20 px-4 py-3">
+      {#if gridSelected}
+        <div class="mr-2">
+          <p class="text-xs font-medium text-muted-foreground">Grid layout</p>
+          <p class="text-xs text-muted-foreground">
+            {selectedGridColumns || 2} columns. Each column stores nested blocks.
+          </p>
+        </div>
+        <button
+          class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+          onclick={() => gridAction("addColumn")}
+          disabled={selectedGridColumns >= 4}
+        >
+          Add column
+        </button>
+        <button
+          class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+          onclick={() => gridAction("removeColumn")}
+          disabled={selectedGridColumns <= 2}
+        >
+          Remove column
+        </button>
+        <button
+          class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium text-destructive hover:bg-destructive/10"
+          onclick={() => gridAction("deleteGrid")}
+        >
+          Remove grid
+        </button>
+      {:else}
+        <p class="mr-2 text-xs font-medium text-muted-foreground">Table controls</p>
+        <button
+          class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+          onclick={() => tableAction("addRowBefore")}
+        >
+          Row above
+        </button>
+        <button
+          class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+          onclick={() => tableAction("addRowAfter")}
+        >
+          Row below
+        </button>
+        <button
+          class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+          onclick={() => tableAction("addColumnBefore")}
+        >
+          Column left
+        </button>
+        <button
+          class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+          onclick={() => tableAction("addColumnAfter")}
+        >
+          Column right
+        </button>
+        <button
+          class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+          onclick={() => tableAction("toggleHeaderRow")}
+        >
+          Toggle header
+        </button>
+        <button
+          class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+          onclick={() => tableAction("deleteRow")}
+        >
+          Delete row
+        </button>
+        <button
+          class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+          onclick={() => tableAction("deleteColumn")}
+        >
+          Delete column
+        </button>
+        <button
+          class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium text-destructive hover:bg-destructive/10"
+          onclick={() => tableAction("deleteTable")}
+        >
+          Remove table
+        </button>
+      {/if}
+    </div>
+  {/if}
+
+  {#if selectedImageAttrs}
+    <div class="flex flex-wrap items-end gap-3 border-b bg-muted/20 px-4 py-3">
+      <div class="min-w-[220px] flex-1 space-y-1">
+        <label for="selected-image-alt" class="text-xs font-medium text-muted-foreground">
+          Image alt text
+        </label>
+        <input
+          id="selected-image-alt"
+          class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+          value={selectedImageAttrs.alt ?? ""}
+          oninput={(event) => updateSelectedImageAlt(event.currentTarget.value)}
+        />
+      </div>
+      <div class="text-xs text-muted-foreground">
+        {selectedImageAttrs.assetId ? `Asset ${selectedImageAttrs.assetId}` : "External image"}
+      </div>
+      <button
+        class="inline-flex h-9 items-center rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-accent hover:text-accent-foreground"
+        onclick={openImagePicker}
+      >
+        Replace image
+      </button>
+      <button
+        class="inline-flex h-9 items-center rounded-md border border-input bg-background px-3 text-sm font-medium text-destructive hover:bg-destructive/10"
+        onclick={removeSelectedImage}
+      >
+        Remove
+      </button>
+    </div>
   {/if}
 
   <div bind:this={editorElement} class="relative"></div>
@@ -192,3 +512,15 @@
     <span>{readingTime}</span>
   </div>
 </div>
+
+<AssetPicker
+  bind:open={showAssetPicker}
+  filter="image"
+  onselect={(asset) => {
+    if (selectedImageAttrs) {
+      replaceSelectedImage(asset);
+      return;
+    }
+    insertAssetImage(asset);
+  }}
+/>

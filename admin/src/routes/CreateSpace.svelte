@@ -23,6 +23,7 @@
     Sparkles,
     Rocket,
     Eye,
+    Layers3,
   } from "@lucide/svelte";
 
   // Wizard steps
@@ -32,40 +33,6 @@
   // Template preview
   let showPreview = $state(false);
   let previewTemplate = $state<Template | null>(null);
-
-  // Prototype template details — what each template creates
-  const TEMPLATE_DETAILS: Record<string, { collections: { name: string; fields: string[] }[]; description: string }> = {
-    blog: {
-      description: "A complete blogging setup with posts, pages, and navigation links.",
-      collections: [
-        { name: "Posts", fields: ["Title", "Slug", "Content (blocks)", "Excerpt", "Cover Image", "Published Date", "Author"] },
-        { name: "Pages", fields: ["Title", "Slug", "Content (blocks)", "SEO Description"] },
-        { name: "Tags", fields: ["Name", "Slug", "Description"] },
-      ],
-    },
-    links: {
-      description: "A link portfolio for sharing curated links and bookmarks.",
-      collections: [
-        { name: "Links", fields: ["Title", "URL", "Description", "Category", "Thumbnail"] },
-        { name: "Categories", fields: ["Name", "Slug", "Icon", "Sort Order"] },
-      ],
-    },
-    docs: {
-      description: "Technical documentation with hierarchical pages and versioning.",
-      collections: [
-        { name: "Pages", fields: ["Title", "Slug", "Content (blocks)", "Parent Page", "Sort Order", "Version"] },
-        { name: "Categories", fields: ["Name", "Slug", "Description", "Sort Order"] },
-      ],
-    },
-    store: {
-      description: "An e-commerce storefront with products, categories, and reviews.",
-      collections: [
-        { name: "Products", fields: ["Name", "Slug", "Description", "Price", "SKU", "Images", "Category", "In Stock"] },
-        { name: "Categories", fields: ["Name", "Slug", "Description", "Image"] },
-        { name: "Reviews", fields: ["Product", "Rating", "Comment", "Author Name", "Verified"] },
-      ],
-    },
-  };
 
   // Step 1: Template selection
   let templates = $state<Template[]>([]);
@@ -187,6 +154,10 @@
   function getTemplateIcon(key: string) {
     return TEMPLATE_ICONS[key] ?? FileText;
   }
+
+  function selectedTemplateDetails() {
+    return templates.find((template) => template.key === selectedTemplate) ?? null;
+  }
 </script>
 
 <div class="mx-auto max-w-2xl space-y-6">
@@ -273,28 +244,26 @@
               <Badge variant="outline" class="text-[10px]">
                 {TEMPLATE_CATEGORIES[template.key] ?? "Template"}
               </Badge>
-              {#if TEMPLATE_DETAILS[template.key]}
-                <span
-                  role="link"
-                  tabindex="0"
-                  class="flex cursor-pointer items-center gap-1 text-[10px] text-primary hover:underline"
-                  onclick={(e) => {
+              <span
+                role="link"
+                tabindex="0"
+                class="flex cursor-pointer items-center gap-1 text-[10px] text-primary hover:underline"
+                onclick={(e) => {
+                  e.stopPropagation();
+                  previewTemplate = template;
+                  showPreview = true;
+                }}
+                onkeydown={(e) => {
+                  if (e.key === "Enter") {
                     e.stopPropagation();
                     previewTemplate = template;
                     showPreview = true;
-                  }}
-                  onkeydown={(e) => {
-                    if (e.key === "Enter") {
-                      e.stopPropagation();
-                      previewTemplate = template;
-                      showPreview = true;
-                    }
-                  }}
-                >
-                  <Eye class="size-3" />
-                  Preview
-                </span>
-              {/if}
+                  }
+                }}
+              >
+                <Eye class="size-3" />
+                Preview
+              </span>
             </div>
           </button>
         {/each}
@@ -342,14 +311,14 @@
         </div>
 
         {#if selectedTemplate !== "blank"}
+          {@const details = selectedTemplateDetails()}
           <div class="rounded-lg bg-muted/50 p-3">
             <p class="text-xs text-muted-foreground">
               Using the
               <span class="font-medium text-foreground">
-                {templates.find((t) => t.key === selectedTemplate)?.label ??
-                  selectedTemplate}
+                {details?.label ?? selectedTemplate}
               </span>
-              template — collections and sample content will be created for you.
+              template — {details?.collections.length ?? 0} collection{(details?.collections.length ?? 0) === 1 ? "" : "s"} and {details?.entry_count ?? 0} sample entr{(details?.entry_count ?? 0) === 1 ? "y" : "ies"} will be created for you.
             </p>
           </div>
         {/if}
@@ -409,7 +378,6 @@
 <Dialog.Root bind:open={showPreview}>
   <Dialog.Content class="sm:max-w-lg">
     {#if previewTemplate}
-      {@const details = TEMPLATE_DETAILS[previewTemplate.key]}
       {@const Icon = getTemplateIcon(previewTemplate.key)}
       <Dialog.Header>
         <Dialog.Title>
@@ -421,19 +389,48 @@
           </div>
         </Dialog.Title>
         <Dialog.Description>
-          {details?.description ?? previewTemplate.description}
+          {previewTemplate.description}
         </Dialog.Description>
       </Dialog.Header>
-      {#if details}
-        <div class="space-y-4">
+      <div class="space-y-4">
+        <div class="grid gap-3 sm:grid-cols-3">
+          <div class="rounded-lg border p-3">
+            <p class="text-[11px] uppercase tracking-wide text-muted-foreground">Collections</p>
+            <p class="mt-1 text-lg font-semibold">{previewTemplate.collections.length}</p>
+          </div>
+          <div class="rounded-lg border p-3">
+            <p class="text-[11px] uppercase tracking-wide text-muted-foreground">Sample entries</p>
+            <p class="mt-1 text-lg font-semibold">{previewTemplate.entry_count}</p>
+          </div>
+          <div class="rounded-lg border p-3">
+            <p class="text-[11px] uppercase tracking-wide text-muted-foreground">Navigation</p>
+            <p class="mt-1 text-lg font-semibold">{previewTemplate.navigation.length}</p>
+          </div>
+        </div>
+
+        {#if previewTemplate.sample_routes.length > 0}
+          <div>
+            <p class="mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              Sample routes
+            </p>
+            <div class="flex flex-wrap gap-1.5">
+              {#each previewTemplate.sample_routes as route}
+                <Badge variant="outline" class="font-mono text-[10px]">{route}</Badge>
+              {/each}
+            </div>
+          </div>
+        {/if}
+
+        <div class="space-y-3">
           <p class="text-xs font-medium text-muted-foreground uppercase tracking-wider">
             Collections included
           </p>
-          {#each details.collections as col}
+          {#each previewTemplate.collections as col}
             <div class="rounded-lg border">
               <div class="flex items-center gap-2 border-b bg-muted/30 px-3 py-2">
-                <FileText class="size-3.5 text-muted-foreground" />
-                <span class="text-sm font-medium">{col.name}</span>
+                <Layers3 class="size-3.5 text-muted-foreground" />
+                <span class="text-sm font-medium">{col.label}</span>
+                <span class="text-xs text-muted-foreground">{col.name}</span>
                 <Badge variant="secondary" class="ml-auto text-[10px]">
                   {col.fields.length} fields
                 </Badge>
@@ -447,11 +444,8 @@
               </div>
             </div>
           {/each}
-          <p class="text-center text-[10px] text-muted-foreground">
-            Template preview is a prototype — actual collections may vary based on backend template definitions.
-          </p>
         </div>
-      {/if}
+      </div>
       <Dialog.Footer>
         <Button variant="outline" onclick={() => (showPreview = false)}>
           Close

@@ -18,6 +18,7 @@
   let flowCount = $state(0);
   let auditCount = $state(0);
   let loading = $state(true);
+  let capabilities = $derived(app.currentSpace?.capabilities);
 
   $effect(() => {
     if (app.currentSpace) loadCounts();
@@ -26,14 +27,30 @@
   async function loadCounts() {
     loading = true;
     try {
-      const [wh, fl, al] = await Promise.all([
-        automationApi.listWebhooks(app.currentSpace!.slug),
-        automationApi.listFlows(app.currentSpace!.slug),
-        automationApi.listAuditLogs(app.currentSpace!.slug),
-      ]);
-      webhookCount = wh.webhooks?.length ?? 0;
-      flowCount = fl.flows?.length ?? 0;
-      auditCount = al.logs?.length ?? 0;
+      const tasks: Promise<void>[] = [];
+      webhookCount = 0;
+      flowCount = 0;
+      auditCount = 0;
+      if (capabilities?.manage_automation) {
+        tasks.push(
+          automationApi.listWebhooks(app.currentSpace!.slug).then((wh) => {
+            webhookCount = wh.webhooks?.length ?? 0;
+          }),
+        );
+        tasks.push(
+          automationApi.listFlows(app.currentSpace!.slug).then((fl) => {
+            flowCount = fl.flows?.length ?? 0;
+          }),
+        );
+      }
+      if (capabilities?.view_audit_logs) {
+        tasks.push(
+          automationApi.listAuditLogs(app.currentSpace!.slug).then((al) => {
+            auditCount = al.logs?.length ?? 0;
+          }),
+        );
+      }
+      await Promise.all(tasks);
     } catch {
       // Individual pages handle their own errors
     } finally {
@@ -68,6 +85,15 @@
     },
   ];
 
+  let visibleSections = $derived(
+    sections.filter((section) => {
+      if (section.path === "/automation/audit-log") {
+        return !!capabilities?.view_audit_logs;
+      }
+      return !!capabilities?.manage_automation;
+    }),
+  );
+
   function getCount(key: string): number {
     switch (key) {
       case "webhooks":
@@ -96,7 +122,7 @@
     </div>
   {:else}
     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {#each sections as section}
+      {#each visibleSections as section}
         <Card.Root
           class="cursor-pointer transition-colors hover:bg-muted/50"
           onclick={() => navigate(section.path)}

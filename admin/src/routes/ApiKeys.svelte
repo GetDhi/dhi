@@ -20,7 +20,6 @@
     Loader2,
     Copy,
     Check,
-    Clock,
   } from "@lucide/svelte";
 
   let apiKeys: ApiKey[] = $state([]);
@@ -52,14 +51,20 @@
   });
 
   async function loadData() {
+    if (!app.currentSpace) return;
     loading = true;
     try {
-      const [keysRes, rolesRes] = await Promise.all([
-        permissionsApi.listApiKeys(app.currentSpace!.slug),
-        permissionsApi.listRoles(app.currentSpace!.slug),
-      ]);
-      apiKeys = keysRes.api_keys ?? [];
-      roles = rolesRes.roles ?? [];
+      if (app.currentSpace.capabilities?.manage_api_keys) {
+        const [keysRes, rolesRes] = await Promise.all([
+          permissionsApi.listApiKeys(app.currentSpace.slug),
+          permissionsApi.listRoles(app.currentSpace.slug),
+        ]);
+        apiKeys = keysRes.api_keys ?? [];
+        roles = rolesRes.roles ?? [];
+      } else {
+        apiKeys = [];
+        roles = [];
+      }
     } catch {
       toast.error("Failed to load API keys");
     } finally {
@@ -131,6 +136,14 @@
     if (!key.expires_at) return false;
     return new Date(key.expires_at) < new Date();
   }
+
+  function roleByName(name: string): Role | undefined {
+    return roles.find((role) => role.name === name);
+  }
+
+  const canManageApiKeys = $derived(
+    !!app.currentSpace?.capabilities?.manage_api_keys,
+  );
 </script>
 
 <div class="space-y-6">
@@ -144,16 +157,28 @@
         Manage programmatic access to this space
       </p>
     </div>
-    <Button onclick={() => (showCreate = true)}>
-      <Plus class="mr-2 size-4" />
-      New key
-    </Button>
+    {#if canManageApiKeys}
+      <Button onclick={() => (showCreate = true)}>
+        <Plus class="mr-2 size-4" />
+        New key
+      </Button>
+    {/if}
   </div>
 
   {#if loading}
     <div class="flex items-center justify-center py-16">
       <Loader2 class="size-6 animate-spin text-muted-foreground" />
     </div>
+  {:else if !canManageApiKeys}
+    <Card.Root>
+      <Card.Content class="flex flex-col items-center justify-center py-16 text-center">
+        <Key class="mb-4 size-12 text-muted-foreground/50" />
+        <h2 class="mb-1 text-lg font-semibold">API key access required</h2>
+        <p class="text-sm text-muted-foreground">
+          Viewing or managing API keys requires the API key management capability for this space.
+        </p>
+      </Card.Content>
+    </Card.Root>
   {:else if apiKeys.length === 0}
     <Card.Root>
       <Card.Content class="flex flex-col items-center justify-center py-16">
@@ -162,7 +187,7 @@
         <p class="mb-6 text-sm text-muted-foreground">
           Create an API key for programmatic access.
         </p>
-        <Button onclick={() => (showCreate = true)}>
+        <Button onclick={() => (showCreate = true)} disabled={!canManageApiKeys}>
           <Plus class="mr-2 size-4" />
           Create first key
         </Button>
@@ -192,7 +217,16 @@
                 </div>
               </Table.Cell>
               <Table.Cell>
-                <Badge variant="outline">{key.role}</Badge>
+                <div class="space-y-1">
+                  <Badge variant="outline">
+                    {roleByName(key.role)?.label ?? key.role}
+                  </Badge>
+                  {#if roleByName(key.role)?.description}
+                    <p class="text-xs text-muted-foreground">
+                      {roleByName(key.role)?.description}
+                    </p>
+                  {/if}
+                </div>
               </Table.Cell>
               <Table.Cell>
                 {#if key.read_only}
@@ -225,6 +259,7 @@
                   variant="ghost"
                   size="sm"
                   class="size-8 p-0 text-destructive hover:text-destructive"
+                  disabled={!canManageApiKeys}
                   onclick={() => {
                     revokeTarget = key;
                     showRevokeDialog = true;
@@ -284,6 +319,11 @@
             {/each}
           </Select.Content>
         </Select.Root>
+        {#if roleByName(keyRole)?.description}
+          <p class="text-xs text-muted-foreground">
+            {roleByName(keyRole)?.description}
+          </p>
+        {/if}
       </div>
       <label class="flex items-center justify-between">
         <div>
@@ -310,7 +350,7 @@
           type="button"
           onclick={() => (showCreate = false)}>Cancel</Button
         >
-        <Button type="submit" disabled={creating || !keyName || !keyRole}>
+        <Button type="submit" disabled={!canManageApiKeys || creating || !keyName || !keyRole}>
           {creating ? "Creating..." : "Create key"}
         </Button>
       </Dialog.Footer>
@@ -366,7 +406,7 @@
       <AlertDialog.Action
         class="bg-destructive text-destructive-foreground hover:bg-destructive/90"
         onclick={handleRevoke}
-        disabled={revoking}
+        disabled={!canManageApiKeys || revoking}
       >
         {revoking ? "Revoking..." : "Revoke"}
       </AlertDialog.Action>

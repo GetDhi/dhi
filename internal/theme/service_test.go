@@ -19,6 +19,7 @@ func TestRenderHomeTemplate(t *testing.T) {
 			Slug: "demo",
 			Site: schema.SiteSettings{
 				SiteName: "Demo Site",
+				LogoURL:  "/uploads/demo/logo/logo.png",
 				SEO: schema.SiteSEO{
 					TitleSuffix: "Demo Site",
 				},
@@ -30,6 +31,7 @@ func TestRenderHomeTemplate(t *testing.T) {
 		},
 		Site: schema.SiteSettings{
 			SiteName: "Demo Site",
+			LogoURL:  "/uploads/demo/logo/logo.png",
 			SEO: schema.SiteSEO{
 				TitleSuffix: "Demo Site",
 			},
@@ -54,5 +56,8 @@ func TestRenderHomeTemplate(t *testing.T) {
 	}
 	if !strings.Contains(rendered, "/demo/_themes/default/style.css") {
 		t.Fatalf("expected theme stylesheet in output: %s", rendered)
+	}
+	if !strings.Contains(rendered, `<img class="brand-mark" src="/uploads/demo/logo/logo.png" alt="Demo Site">`) {
+		t.Fatalf("expected branded header in output: %s", rendered)
 	}
 }

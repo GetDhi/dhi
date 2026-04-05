@@ -28,11 +28,17 @@
   async function handleDeleteCollection() {
     if (!app.currentSpace || !deleteTarget) return;
     deleting = true;
-    // Collection delete API not yet available
-    toast.info("Collection delete API not yet available — will be enforced once backend supports it.");
-    deleting = false;
-    showDeleteDialog = false;
-    deleteTarget = null;
+    try {
+      await spacesApi.deleteCollection(app.currentSpace.slug, deleteTarget);
+      toast.success(`Collection "${deleteTarget}" deleted`);
+      await app.loadCollections();
+      showDeleteDialog = false;
+      deleteTarget = null;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to delete collection");
+    } finally {
+      deleting = false;
+    }
   }
 
   async function handleDuplicateCollection(name: string, label: string) {
@@ -44,6 +50,7 @@
         name: `${name}_copy`,
         label: `${label} (Copy)`,
         schema: col?.schema ?? { localized: false, fields: [] },
+        settings: col?.settings,
       };
       await spacesApi.createCollection(app.currentSpace.slug, input);
       toast.success(`Collection "${label}" duplicated`);
@@ -59,6 +66,18 @@
   let newName = $state("");
   let newLabel = $state("");
   let creating = $state(false);
+
+  const DEFAULT_COLLECTION_SCHEMA = {
+    localized: false,
+    fields: [
+      {
+        name: "title",
+        label: "Title",
+        type: "text",
+        required: true,
+      },
+    ],
+  } as const;
 
   // Auto-generate name from label
   let autoName = $derived(
@@ -85,7 +104,10 @@
       const input: CreateCollectionInput = {
         name,
         label: newLabel,
-        schema: { localized: false, fields: [] },
+        schema: {
+          localized: DEFAULT_COLLECTION_SCHEMA.localized,
+          fields: DEFAULT_COLLECTION_SCHEMA.fields.map((field) => ({ ...field })),
+        },
       };
       await spacesApi.createCollection(app.currentSpace.slug, input);
       toast.success(`Collection "${newLabel}" created`);
@@ -269,8 +291,8 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Delete collection</AlertDialog.Title>
       <AlertDialog.Description>
-        Are you sure you want to delete the "{deleteTarget}" collection? This will permanently remove
-        all entries within it. This action cannot be undone.
+        Delete the "{deleteTarget}" collection? Deletion is blocked while the collection still has entries,
+        is referenced by relation fields, or is used by site settings.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

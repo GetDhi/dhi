@@ -6,8 +6,10 @@
     permissionsApi,
     type Role,
     type Capabilities,
+    type CollectionScope,
+    type FieldAccessLevel,
   } from "$lib/api/permissions";
-  import { type Collection, type CollectionField } from "$lib/api/spaces";
+  import { type Collection } from "$lib/api/spaces";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Switch } from "$lib/components/ui/switch";
@@ -43,15 +45,11 @@
   let capabilities = $state<Capabilities>(emptyCapabilities());
   let saving = $state(false);
 
-  // Collection permissions (prototype — stored locally, not persisted to backend)
-  // Map of collection name → { create, read, update, delete }
   let collectionPerms = $state<
     Record<string, { create: boolean; read: boolean; update: boolean; delete: boolean }>
   >({});
 
-  // Field-level permissions (prototype — stored locally, not persisted to backend)
-  // Map of collection name → field name → "hidden" | "read" | "write"
-  let fieldPerms = $state<Record<string, Record<string, "hidden" | "read" | "write">>>({});
+  let fieldPerms = $state<Record<string, Record<string, FieldAccessLevel>>>({});
 
   // Expanded collection rows in field-level editor
   let expandedCollections = $state<Set<string>>(new Set());
@@ -66,6 +64,7 @@
 
   const CAPABILITY_LABELS: Record<keyof Capabilities, string> = {
     manage_site: "Manage site settings",
+    manage_domains: "Manage domains",
     manage_members: "Manage members",
     manage_collections: "Manage collections",
     manage_api_keys: "Manage API keys",
@@ -73,12 +72,21 @@
     manage_assets: "Manage assets",
     manage_entries: "Manage entries",
     publish_entries: "Publish entries",
+    schedule_entries: "Schedule entries",
+    restore_versions: "Restore versions",
+    moderate_comments: "Moderate comments",
+    manage_subscribers: "Manage subscribers",
+    send_newsletters: "Send newsletters",
+    manage_automation: "Manage automation",
+    view_audit_logs: "View audit logs",
+    export_data: "Export space data",
     read_admin: "Access admin panel",
   };
 
   function emptyCapabilities(): Capabilities {
     return {
       manage_site: false,
+      manage_domains: false,
       manage_members: false,
       manage_collections: false,
       manage_api_keys: false,
@@ -86,6 +94,14 @@
       manage_assets: false,
       manage_entries: false,
       publish_entries: false,
+      schedule_entries: false,
+      restore_versions: false,
+      moderate_comments: false,
+      manage_subscribers: false,
+      send_newsletters: false,
+      manage_automation: false,
+      view_audit_logs: false,
+      export_data: false,
       read_admin: true,
     };
   }
@@ -93,7 +109,12 @@
   function initCollectionPerms() {
     const perms: typeof collectionPerms = {};
     for (const col of collections) {
-      perms[col.name] = { create: true, read: true, update: true, delete: true };
+      perms[col.name] = {
+        create: capabilities.manage_entries,
+        read: capabilities.read_admin,
+        update: capabilities.manage_entries,
+        delete: capabilities.manage_entries,
+      };
     }
     collectionPerms = perms;
   }
@@ -107,6 +128,29 @@
       }
     }
     fieldPerms = perms;
+  }
+
+  function loadScopeState(role: Role | null) {
+    initCollectionPerms();
+    initFieldPerms();
+    for (const scope of role?.collection_scopes ?? []) {
+      collectionPerms = {
+        ...collectionPerms,
+        [scope.collection]: {
+          create: scope.permissions.create,
+          read: scope.permissions.read,
+          update: scope.permissions.update,
+          delete: scope.permissions.delete,
+        },
+      };
+      fieldPerms = {
+        ...fieldPerms,
+        [scope.collection]: {
+          ...fieldPerms[scope.collection],
+          ...(scope.field_access ?? {}),
+        },
+      };
+    }
   }
 
   $effect(() => {
@@ -135,8 +179,7 @@
     roleDescription = "";
     capabilities = emptyCapabilities();
     editorTab = "general";
-    initCollectionPerms();
-    initFieldPerms();
+    loadScopeState(null);
     expandedCollections = new Set();
     showEditor = true;
   }
@@ -148,8 +191,7 @@
     roleDescription = role.description;
     capabilities = { ...role.capabilities };
     editorTab = "general";
-    initCollectionPerms();
-    initFieldPerms();
+    loadScopeState(role);
     expandedCollections = new Set();
     showEditor = true;
   }
@@ -164,7 +206,7 @@
     expandedCollections = next;
   }
 
-  function setFieldPerm(collection: string, field: string, level: "hidden" | "read" | "write") {
+  function setFieldPerm(collection: string, field: string, level: FieldAccessLevel) {
     fieldPerms = {
       ...fieldPerms,
       [collection]: {
@@ -172,6 +214,26 @@
         [field]: level,
       },
     };
+  }
+
+  function buildCollectionScopes(): CollectionScope[] {
+    return collections.map((col) => {
+      const fields = fieldPerms[col.name] ?? {};
+      const fieldAccess = Object.fromEntries(
+        Object.entries(fields).filter(([, level]) => level !== "write"),
+      ) as Record<string, FieldAccessLevel>;
+
+      return {
+        collection: col.name,
+        permissions: collectionPerms[col.name] ?? {
+          create: capabilities.manage_entries,
+          read: capabilities.read_admin,
+          update: capabilities.manage_entries,
+          delete: capabilities.manage_entries,
+        },
+        field_access: fieldAccess,
+      };
+    });
   }
 
   function setCollectionPerm(
@@ -192,13 +254,28 @@
     if (!app.currentSpace) return;
     saving = true;
     try {
+      const collectionScopes = buildCollectionScopes();
       if (editing) {
-        await permissionsApi.updateRole(
-          app.currentSpace.slug,
-          editing.name,
-          { label: roleLabel, description: roleDescription, capabilities },
-        );
-        toast.success("Role updated");
+        if (editing.is_system) {
+          await permissionsApi.updateRoleScopes(
+            app.currentSpace.slug,
+            editing.name,
+            { collection_scopes: collectionScopes },
+          );
+          toast.success("Role access updated");
+        } else {
+          await permissionsApi.updateRole(
+            app.currentSpace.slug,
+            editing.name,
+            {
+              label: roleLabel,
+              description: roleDescription,
+              capabilities,
+              collection_scopes: collectionScopes,
+            },
+          );
+          toast.success("Role updated");
+        }
       } else {
         const name =
           roleName ||
@@ -211,6 +288,7 @@
           label: roleLabel,
           description: roleDescription,
           capabilities,
+          collection_scopes: collectionScopes,
         });
         toast.success("Role created");
       }
@@ -244,6 +322,16 @@
     { value: "read", label: "Read" },
     { value: "write", label: "Write" },
   ] as const;
+
+  let saveLabel = $derived(
+    editing
+      ? editing.is_system
+        ? "Save access rules"
+        : "Update"
+      : "Create",
+  );
+
+  const canManageRoles = $derived(!!app.currentSpace?.capabilities?.manage_roles);
 </script>
 
 <div class="space-y-6">
@@ -257,10 +345,12 @@
         Define access levels and permissions
       </p>
     </div>
-    <Button onclick={openCreate}>
-      <Plus class="mr-2 size-4" />
-      New role
-    </Button>
+    {#if canManageRoles}
+      <Button onclick={openCreate}>
+        <Plus class="mr-2 size-4" />
+        New role
+      </Button>
+    {/if}
   </div>
 
   {#if loading}
@@ -284,18 +374,19 @@
                   <p class="text-xs text-muted-foreground">{role.name}</p>
                 </div>
               </div>
-              {#if role.is_system}
-                <Badge variant="secondary">System</Badge>
-              {:else}
-                <div class="flex gap-1">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    class="size-8 p-0"
-                    onclick={() => openEdit(role)}
-                  >
-                    <Pencil class="size-4" />
-                  </Button>
+              <div class="flex gap-1">
+                {#if role.is_system}
+                  <Badge variant="secondary">System</Badge>
+                {/if}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="size-8 p-0"
+                  onclick={() => openEdit(role)}
+                >
+                  <Pencil class="size-4" />
+                </Button>
+                {#if !role.is_system}
                   <Button
                     variant="ghost"
                     size="sm"
@@ -307,8 +398,8 @@
                   >
                     <Trash2 class="size-4" />
                   </Button>
-                </div>
-              {/if}
+                {/if}
+              </div>
             </div>
             {#if role.description}
               <p class="mt-2 text-sm text-muted-foreground">
@@ -324,6 +415,10 @@
                 {/if}
               {/each}
             </div>
+            <p class="mt-3 text-xs text-muted-foreground">
+              {role.collection_scopes?.length ?? 0} collection scope{(role.collection_scopes?.length ?? 0) !== 1 ? "s" : ""}
+              configured
+            </p>
           </Card.Content>
         </Card.Root>
       {/each}
@@ -337,7 +432,7 @@
     <Dialog.Header>
       <Dialog.Title>{editing ? "Edit role" : "New role"}</Dialog.Title>
       <Dialog.Description>
-        Configure role name, permissions, and field-level access
+        Configure role capabilities, collection rules, and field-level access
       </Dialog.Description>
     </Dialog.Header>
 
@@ -364,6 +459,7 @@
                 id="role-label"
                 placeholder="e.g. Editor"
                 bind:value={roleLabel}
+                disabled={!!editing?.is_system}
                 required
               />
             </div>
@@ -385,10 +481,19 @@
               id="role-desc"
               placeholder="What can this role do?"
               bind:value={roleDescription}
+              disabled={!!editing?.is_system}
             />
           </div>
 
           <Separator />
+
+          {#if editing?.is_system}
+            <div class="rounded-lg border border-dashed p-3">
+              <p class="text-xs text-muted-foreground">
+                System role identity and global capabilities stay managed by the platform. You can still tailor collection and field access in the other tabs.
+              </p>
+            </div>
+          {/if}
 
           <div class="space-y-3">
             <p class="text-sm font-medium">Global Permissions</p>
@@ -397,6 +502,7 @@
                 <span class="text-sm">{label}</span>
                 <Switch
                   checked={capabilities[key as keyof Capabilities]}
+                  disabled={!!editing?.is_system}
                   onCheckedChange={(v) => {
                     capabilities = { ...capabilities, [key]: v };
                   }}
@@ -412,7 +518,7 @@
               onclick={() => (showEditor = false)}>Cancel</Button
             >
             <Button type="submit" disabled={saving || !roleLabel}>
-              {saving ? "Saving..." : editing ? "Update" : "Create"}
+              {saving ? "Saving..." : saveLabel}
             </Button>
           </Dialog.Footer>
         </form>
@@ -501,8 +607,7 @@
             </div>
 
             <p class="text-xs text-muted-foreground">
-              Collection-level permissions will be enforced once the backend
-              supports per-collection access control.
+              These rules are persisted and enforced for entry access in this space.
             </p>
           {/if}
 
@@ -516,7 +621,7 @@
               disabled={saving || !roleLabel}
               onclick={handleSave}
             >
-              {saving ? "Saving..." : editing ? "Update" : "Create"}
+              {saving ? "Saving..." : saveLabel}
             </Button>
           </Dialog.Footer>
         </div>
@@ -637,8 +742,7 @@
             </div>
 
             <p class="text-xs text-muted-foreground">
-              Field-level permissions will be enforced once the backend supports
-              per-field access control.
+              Hidden fields are removed from role-visible entry payloads. Read allows visibility without edits, and write allows full editing.
             </p>
           {/if}
 
@@ -652,7 +756,7 @@
               disabled={saving || !roleLabel}
               onclick={handleSave}
             >
-              {saving ? "Saving..." : editing ? "Update" : "Create"}
+              {saving ? "Saving..." : saveLabel}
             </Button>
           </Dialog.Footer>
         </div>

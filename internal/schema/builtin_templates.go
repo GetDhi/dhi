@@ -9,6 +9,7 @@ type TemplateDefinition struct {
 	Entries       []TemplateEntry
 	Navigation    []NavigationItem
 	ThemeSettings map[string]any
+	SampleRoutes  []string
 }
 
 type TemplateCollection struct {
@@ -56,6 +57,7 @@ func BuiltinTemplates() []TemplateDefinition {
 			},
 			Navigation:    []NavigationItem{{Label: "Blog", URL: "/blog"}, {Label: "About", URL: "/about"}},
 			ThemeSettings: map[string]any{"accent_color": "#0f766e"},
+			SampleRoutes:  []string{"/", "/blog", "/about"},
 		},
 		{
 			Key:         "links",
@@ -84,6 +86,7 @@ func BuiltinTemplates() []TemplateDefinition {
 			},
 			Navigation:    []NavigationItem{{Label: "Links", URL: "/links"}},
 			ThemeSettings: map[string]any{"accent_color": "#b45309"},
+			SampleRoutes:  []string{"/", "/links"},
 		},
 		{
 			Key:         "docs",
@@ -106,6 +109,7 @@ func BuiltinTemplates() []TemplateDefinition {
 			},
 			Navigation:    []NavigationItem{{Label: "Docs", URL: "/getting-started"}},
 			ThemeSettings: map[string]any{"accent_color": "#1d4ed8"},
+			SampleRoutes:  []string{"/", "/getting-started"},
 		},
 	}
 }

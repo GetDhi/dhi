@@ -24,6 +24,7 @@ import (
 )
 
 var ErrNotFound = errors.New("not found")
+var ErrConflict = errors.New("conflict")
 
 type Service struct {
 	db     *sql.DB
@@ -40,15 +41,24 @@ type Asset struct {
 	SizeBytes    int64     `json:"size_bytes"`
 	Width        *int      `json:"width,omitempty"`
 	Height       *int      `json:"height,omitempty"`
+	AltText      string    `json:"alt_text,omitempty"`
+	FolderPath   string    `json:"folder_path,omitempty"`
 	CreatedBy    string    `json:"created_by"`
 	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+type UpdateAssetInput struct {
+	OriginalName string `json:"original_name"`
+	AltText      string `json:"alt_text"`
+	FolderPath   string `json:"folder_path"`
 }
 
 func NewService(db *sql.DB, cfg config.AssetsConfig) *Service {
 	return &Service{db: db, config: cfg}
 }
 
-func (s *Service) Upload(ctx context.Context, userID, spaceSlug string, file io.Reader, originalName string) (Asset, error) {
+func (s *Service) Upload(ctx context.Context, userID, spaceSlug string, file io.Reader, originalName, folderPath, requestedName string) (Asset, error) {
 	spaceID, err := s.lookupSpace(ctx, userID, spaceSlug)
 	if err != nil {
 		return Asset{}, err
@@ -70,7 +80,8 @@ func (s *Service) Upload(ctx context.Context, userID, spaceSlug string, file io.
 		return Asset{}, err
 	}
 
-	safeOriginal := sanitizeFilename(originalName)
+	displayName := firstNonEmpty(strings.TrimSpace(requestedName), strings.TrimSpace(originalName))
+	safeOriginal := sanitizeFilename(displayName)
 	if safeOriginal == "" {
 		safeOriginal = assetID
 	}
@@ -100,10 +111,11 @@ func (s *Service) Upload(ctx context.Context, userID, spaceSlug string, file io.
 	}
 
 	now := time.Now().UTC()
+	folderPath = normalizeFolderPath(folderPath)
 	_, err = s.db.ExecContext(ctx, `
-INSERT INTO assets (id, space_id, filename, original_name, storage_path, content_type, size_bytes, width, height, created_by, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
-`, assetID, spaceID, filename, safeOriginal, storagePath, contentType, len(data), width, height, userID, now)
+INSERT INTO assets (id, space_id, filename, original_name, storage_path, content_type, size_bytes, width, height, alt_text, folder_path, created_by, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, '', $10, $11, $12, $12);
+`, assetID, spaceID, filename, safeOriginal, storagePath, contentType, len(data), width, height, folderPath, userID, now)
 	if err != nil {
 		return Asset{}, fmt.Errorf("insert asset: %w", err)
 	}
@@ -118,8 +130,10 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
 		SizeBytes:    int64(len(data)),
 		Width:        width,
 		Height:       height,
+		FolderPath:   folderPath,
 		CreatedBy:    userID,
 		CreatedAt:    now,
+		UpdatedAt:    now,
 	}, nil
 }
 
@@ -130,7 +144,7 @@ func (s *Service) List(ctx context.Context, userID, spaceSlug string) ([]Asset, 
 	}
 
 	rows, err := s.db.QueryContext(ctx, `
-SELECT id, space_id, filename, original_name, content_type, size_bytes, width, height, created_by, created_at
+SELECT id, space_id, filename, original_name, content_type, size_bytes, width, height, alt_text, folder_path, created_by, created_at, updated_at
 FROM assets
 WHERE space_id = $1
 ORDER BY created_at DESC;
@@ -143,7 +157,7 @@ ORDER BY created_at DESC;
 	var assets []Asset
 	for rows.Next() {
 		var asset Asset
-		if err := rows.Scan(&asset.ID, &asset.SpaceID, &asset.Filename, &asset.OriginalName, &asset.ContentType, &asset.SizeBytes, &asset.Width, &asset.Height, &asset.CreatedBy, &asset.CreatedAt); err != nil {
+		if err := rows.Scan(&asset.ID, &asset.SpaceID, &asset.Filename, &asset.OriginalName, &asset.ContentType, &asset.SizeBytes, &asset.Width, &asset.Height, &asset.AltText, &asset.FolderPath, &asset.CreatedBy, &asset.CreatedAt, &asset.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("scan asset: %w", err)
 		}
 		asset.URL = s.publicURL(spaceSlug, asset.ID, asset.Filename)
@@ -163,10 +177,10 @@ func (s *Service) Get(ctx context.Context, userID, spaceSlug, assetID string) (A
 
 	var asset Asset
 	err = s.db.QueryRowContext(ctx, `
-SELECT id, space_id, filename, original_name, content_type, size_bytes, width, height, created_by, created_at
+SELECT id, space_id, filename, original_name, content_type, size_bytes, width, height, alt_text, folder_path, created_by, created_at, updated_at
 FROM assets
 WHERE id = $1 AND space_id = $2;
-`, assetID, spaceID).Scan(&asset.ID, &asset.SpaceID, &asset.Filename, &asset.OriginalName, &asset.ContentType, &asset.SizeBytes, &asset.Width, &asset.Height, &asset.CreatedBy, &asset.CreatedAt)
+`, assetID, spaceID).Scan(&asset.ID, &asset.SpaceID, &asset.Filename, &asset.OriginalName, &asset.ContentType, &asset.SizeBytes, &asset.Width, &asset.Height, &asset.AltText, &asset.FolderPath, &asset.CreatedBy, &asset.CreatedAt, &asset.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Asset{}, ErrNotFound
@@ -175,6 +189,102 @@ WHERE id = $1 AND space_id = $2;
 	}
 	asset.URL = s.publicURL(spaceSlug, asset.ID, asset.Filename)
 	return asset, nil
+}
+
+func (s *Service) Update(ctx context.Context, userID, spaceSlug, assetID string, input UpdateAssetInput) (Asset, error) {
+	spaceID, err := s.lookupSpace(ctx, userID, spaceSlug)
+	if err != nil {
+		return Asset{}, err
+	}
+
+	originalName := strings.TrimSpace(input.OriginalName)
+	if originalName != "" {
+		originalName = sanitizeFilename(originalName)
+		if originalName == "" {
+			return Asset{}, errors.New("asset name is invalid")
+		}
+	}
+	altText := strings.TrimSpace(input.AltText)
+	folderPath := normalizeFolderPath(input.FolderPath)
+	now := time.Now().UTC()
+
+	result, err := s.db.ExecContext(ctx, `
+UPDATE assets
+SET original_name = COALESCE(NULLIF($3, ''), original_name), alt_text = $4, folder_path = $5, updated_at = $6
+WHERE id = $1 AND space_id = $2;
+`, assetID, spaceID, originalName, altText, folderPath, now)
+	if err != nil {
+		return Asset{}, fmt.Errorf("update asset: %w", err)
+	}
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		return Asset{}, ErrNotFound
+	}
+
+	return s.Get(ctx, userID, spaceSlug, assetID)
+}
+
+func (s *Service) Delete(ctx context.Context, userID, spaceSlug, assetID string) error {
+	spaceID, err := s.lookupSpace(ctx, userID, spaceSlug)
+	if err != nil {
+		return err
+	}
+
+	var (
+		filename    string
+		storagePath string
+	)
+	err = s.db.QueryRowContext(ctx, `
+SELECT filename, storage_path
+FROM assets
+WHERE id = $1 AND space_id = $2;
+`, assetID, spaceID).Scan(&filename, &storagePath)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return fmt.Errorf("lookup asset for delete: %w", err)
+	}
+
+	var referenceCount int
+	if err := s.db.QueryRowContext(ctx, `
+SELECT COUNT(*)
+FROM entries
+WHERE space_id = $1
+  AND POSITION($2 IN data::text) > 0;
+`, spaceID, assetID).Scan(&referenceCount); err != nil {
+		return fmt.Errorf("count asset references: %w", err)
+	}
+	if referenceCount > 0 {
+		noun := "entries"
+		if referenceCount == 1 {
+			noun = "entry"
+		}
+		return fmt.Errorf("%w: asset is still referenced by %d %s", ErrConflict, referenceCount, noun)
+	}
+
+	result, err := s.db.ExecContext(ctx, `
+DELETE FROM assets
+WHERE id = $1 AND space_id = $2;
+`, assetID, spaceID)
+	if err != nil {
+		return fmt.Errorf("delete asset: %w", err)
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delete asset rows affected: %w", err)
+	}
+	if rowsAffected == 0 {
+		return ErrNotFound
+	}
+
+	absolutePath := filepath.Join(s.config.LocalDir, storagePath)
+	if err := os.Remove(absolutePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("delete asset file %s: %w", filename, err)
+	}
+	_ = os.Remove(filepath.Dir(absolutePath))
+
+	return nil
 }
 
 func (s *Service) ValidateAssetReference(ctx context.Context, spaceID, assetID string) error {
@@ -266,6 +376,52 @@ func sanitizeFilename(name string) string {
 		}
 	}, name)
 	return strings.Trim(name, ".-")
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func normalizeFolderPath(value string) string {
+	value = strings.TrimSpace(strings.ReplaceAll(value, "\\", "/"))
+	value = strings.Trim(value, "/")
+	if value == "" {
+		return ""
+	}
+
+	parts := strings.Split(value, "/")
+	clean := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" || part == "." || part == ".." {
+			continue
+		}
+		part = strings.Map(func(r rune) rune {
+			switch {
+			case r >= 'a' && r <= 'z':
+				return r
+			case r >= 'A' && r <= 'Z':
+				return r + ('a' - 'A')
+			case r >= '0' && r <= '9':
+				return r
+			case r == '-' || r == '_' || r == '/':
+				return r
+			default:
+				return '-'
+			}
+		}, part)
+		part = strings.Trim(part, "-_/")
+		part = strings.Join(strings.FieldsFunc(part, func(r rune) bool { return r == '/' }), "")
+		if part != "" {
+			clean = append(clean, part)
+		}
+	}
+	return strings.Join(clean, "/")
 }
 
 func randomID(prefix string) (string, error) {

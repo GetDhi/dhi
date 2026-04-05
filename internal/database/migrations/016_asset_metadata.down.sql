@@ -1,0 +1,4 @@
+ALTER TABLE assets
+DROP COLUMN IF EXISTS updated_at,
+DROP COLUMN IF EXISTS folder_path,
+DROP COLUMN IF EXISTS alt_text;

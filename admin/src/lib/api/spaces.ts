@@ -1,12 +1,16 @@
 import { api } from "./client";
 
+import type { Capabilities } from "./permissions";
+
 export interface Space {
   id: string;
   name: string;
   slug: string;
   description?: string;
+  role?: string;
   logo_url?: string;
   site?: SiteSettings;
+  capabilities?: Capabilities;
   created_at: string;
   updated_at: string;
 }
@@ -16,12 +20,23 @@ export interface Collection {
   space_id: string;
   name: string;
   label: string;
-  icon?: string;
   schema: CollectionSchema;
-  settings?: Record<string, unknown>;
+  settings: CollectionSettings;
   sort_order: number;
   created_at: string;
   updated_at: string;
+}
+
+export interface CollectionSettings {
+  additional_statuses: CollectionStatus[];
+  versioning: {
+    mode: "full" | "latest";
+  };
+}
+
+export interface CollectionStatus {
+  value: string;
+  label: string;
 }
 
 export interface CollectionField {
@@ -34,6 +49,7 @@ export interface CollectionField {
   options?: unknown;
   localized?: boolean;
   target?: string;
+  cardinality?: "one_to_one" | "one_to_many" | "many_to_one" | "many_to_many";
   allowed_blocks?: string[];
   read_roles?: string[];
   write_roles?: string[];
@@ -48,11 +64,19 @@ export interface CreateCollectionInput {
   name: string;
   label: string;
   schema: CollectionSchema;
+  settings?: CollectionSettings;
+}
+
+export interface UpdateCollectionInput {
+  label: string;
+  schema: CollectionSchema;
+  settings: CollectionSettings;
 }
 
 export interface SiteSettings {
   site_name: string;
   tagline: string;
+  logo_url?: string;
   posts_per_page: number;
   collections: {
     posts: string;
@@ -68,10 +92,17 @@ export interface SiteSettings {
     key: string;
     settings: Record<string, unknown>;
   };
+  email: {
+    from_name: string;
+    from_email: string;
+    reply_to_email: string;
+    footer_text: string;
+    footer_html: string;
+  };
   localization: {
     enabled: boolean;
     default_locale: string;
-    locales: { code: string; label: string }[];
+    locales: { code: string; label: string; direction?: "ltr" | "rtl" }[];
   };
 }
 
@@ -86,6 +117,11 @@ export interface Domain {
   domain: string;
   is_primary: boolean;
   verified_at?: string;
+  verification_host?: string;
+  verification_value?: string;
+  health_status: "pending" | "healthy" | "misconfigured" | "degraded";
+  health_message?: string;
+  last_checked_at?: string;
   created_at: string;
   updated_at: string;
 }
@@ -94,6 +130,45 @@ export interface Template {
   key: string;
   label: string;
   description: string;
+  site_name: string;
+  navigation: NavigationItem[];
+  collections: { name: string; label: string; fields: string[] }[];
+  sample_routes: string[];
+  entry_count: number;
+}
+
+export interface SpaceTransferMeta {
+  schema_version: number;
+  exported_at: string;
+  source_space?: string;
+}
+
+export interface SpaceExport {
+  meta: SpaceTransferMeta;
+  space: { name: string; slug: string; description?: string };
+  site_settings: SiteSettings;
+  collections: Collection[];
+  entries: Array<{
+    collection: string;
+    data: Record<string, unknown>;
+    status: string;
+    locale: string;
+    translation_key: string;
+    slug: string;
+  }>;
+}
+
+export interface ImportValidationResult {
+  valid: boolean;
+  errors?: string[];
+  warnings?: string[];
+  collections: number;
+  entries: number;
+  locales?: string[];
+  suggested: {
+    name: string;
+    slug: string;
+  };
 }
 
 export const spacesApi = {
@@ -120,6 +195,19 @@ export const spacesApi = {
       `/spaces/${spaceSlug}/collections/${name}`,
     ),
 
+  updateCollection: (
+    spaceSlug: string,
+    name: string,
+    data: UpdateCollectionInput,
+  ) =>
+    api.put<{ collection: Collection }>(
+      `/spaces/${spaceSlug}/collections/${name}`,
+      data,
+    ),
+
+  deleteCollection: (spaceSlug: string, name: string) =>
+    api.delete<void>(`/spaces/${spaceSlug}/collections/${name}`),
+
   getTemplates: () => api.get<{ templates: Template[] }>("/templates"),
 
   // Site settings
@@ -135,10 +223,28 @@ export const spacesApi = {
     data: { domain: string; is_primary: boolean },
   ) => api.post<{ domain: Domain }>(`/spaces/${spaceSlug}/domains`, data),
 
+  updateDomain: (
+    spaceSlug: string,
+    domainId: string,
+    data: { domain: string; is_primary: boolean },
+  ) => api.put<{ domain: Domain }>(`/spaces/${spaceSlug}/domains/${domainId}`, data),
+
+  deleteDomain: (spaceSlug: string, domainId: string) =>
+    api.delete<void>(`/spaces/${spaceSlug}/domains/${domainId}`),
+
+  verifyDomain: (spaceSlug: string, domainId: string) =>
+    api.post<{ domain: Domain }>(`/spaces/${spaceSlug}/domains/${domainId}/verify`, {}),
+
+  refreshDomainHealth: (spaceSlug: string, domainId: string) =>
+    api.post<{ domain: Domain }>(`/spaces/${spaceSlug}/domains/${domainId}/health`, {}),
+
   // Export / Import
   exportSpace: (spaceSlug: string) =>
-    api.get<unknown>(`/spaces/${spaceSlug}/export`),
+    api.get<{ export: SpaceExport }>(`/spaces/${spaceSlug}/export`),
 
-  importSpace: (data: unknown) =>
+  validateImportSpace: (data: SpaceExport) =>
+    api.post<{ validation: ImportValidationResult }>("/import/space/validate", data),
+
+  importSpace: (data: SpaceExport) =>
     api.post<{ space: Space }>("/import/space", data),
 };

@@ -205,10 +205,13 @@ ORDER BY sm.joined_at ASC;
 	return members, nil
 }
 
-func (s *Service) AddMember(ctx context.Context, spaceID string, input AddMemberInput) (Member, error) {
+func (s *Service) AddMember(ctx context.Context, spaceID string, actor RoleDefinition, input AddMemberInput) (Member, error) {
 	roleDef, err := s.ResolveRoleDefinition(ctx, spaceID, input.Role)
 	if err != nil {
 		return Member{}, err
+	}
+	if !CanGrantRole(actor, roleDef) {
+		return Member{}, ErrForbidden
 	}
 	email := strings.ToLower(strings.TrimSpace(input.Email))
 	if email == "" {
@@ -238,10 +241,13 @@ JOIN target_user tu ON tu.id = up.user_id;
 	return member, nil
 }
 
-func (s *Service) UpdateMemberRole(ctx context.Context, spaceID, memberUserID string, input UpdateMemberRoleInput) error {
+func (s *Service) UpdateMemberRole(ctx context.Context, spaceID, memberUserID string, actor RoleDefinition, input UpdateMemberRoleInput) error {
 	roleDef, err := s.ResolveRoleDefinition(ctx, spaceID, input.Role)
 	if err != nil {
 		return err
+	}
+	if !CanGrantRole(actor, roleDef) {
+		return ErrForbidden
 	}
 	result, err := s.db.ExecContext(ctx, `
 UPDATE space_members
@@ -315,10 +321,13 @@ ORDER BY created_at DESC;
 	return keys, nil
 }
 
-func (s *Service) CreateAPIKey(ctx context.Context, spaceID, createdBy string, input CreateAPIKeyInput) (APIKey, error) {
+func (s *Service) CreateAPIKey(ctx context.Context, spaceID, createdBy string, actor RoleDefinition, input CreateAPIKeyInput) (APIKey, error) {
 	roleDef, err := s.ResolveRoleDefinition(ctx, spaceID, input.Role)
 	if err != nil {
 		return APIKey{}, err
+	}
+	if !CanGrantRole(actor, roleDef) {
+		return APIKey{}, ErrForbidden
 	}
 	name := strings.TrimSpace(input.Name)
 	if name == "" {
@@ -387,20 +396,32 @@ ORDER BY created_at ASC;
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate roles: %w", err)
 	}
+	scopesByRole, err := s.loadRoleScopes(ctx, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range roles {
+		roles[i].CollectionScopes = scopesByRole[roles[i].Name]
+	}
 	return roles, nil
 }
 
 func (s *Service) ResolveRoleDefinition(ctx context.Context, spaceID, role string) (RoleDefinition, error) {
 	role = NormalizeRole(role)
+	scopesByRole, err := s.loadRoleScopes(ctx, spaceID)
+	if err != nil {
+		return RoleDefinition{}, err
+	}
 	for _, definition := range Definitions() {
 		if definition.Name == role {
+			definition.CollectionScopes = scopesByRole[definition.Name]
 			return definition, nil
 		}
 	}
 
 	var custom RoleDefinition
 	var capabilitiesJSON []byte
-	err := s.db.QueryRowContext(ctx, `
+	err = s.db.QueryRowContext(ctx, `
 SELECT name, label, description, capabilities
 FROM roles
 WHERE space_id = $1 AND name = $2;
@@ -414,10 +435,11 @@ WHERE space_id = $1 AND name = $2;
 	if err := json.Unmarshal(capabilitiesJSON, &custom.Capabilities); err != nil {
 		return RoleDefinition{}, fmt.Errorf("decode custom role capabilities: %w", err)
 	}
+	custom.CollectionScopes = scopesByRole[custom.Name]
 	return custom, nil
 }
 
-func (s *Service) CreateRole(ctx context.Context, spaceID string, input CreateRoleInput) (RoleDefinition, error) {
+func (s *Service) CreateRole(ctx context.Context, spaceID string, actor RoleDefinition, input CreateRoleInput) (RoleDefinition, error) {
 	name, err := ValidateCustomRoleName(input.Name)
 	if err != nil {
 		return RoleDefinition{}, err
@@ -425,6 +447,20 @@ func (s *Service) CreateRole(ctx context.Context, spaceID string, input CreateRo
 	label := strings.TrimSpace(input.Label)
 	if label == "" {
 		return RoleDefinition{}, errors.New("role label is required")
+	}
+	scopes, err := NormalizeCollectionScopes(input.CollectionScopes)
+	if err != nil {
+		return RoleDefinition{}, err
+	}
+	target := RoleDefinition{
+		Name:             name,
+		Label:            label,
+		Description:      strings.TrimSpace(input.Description),
+		Capabilities:     input.Capabilities,
+		CollectionScopes: scopes,
+	}
+	if !CanGrantRole(actor, target) {
+		return RoleDefinition{}, ErrForbidden
 	}
 	capabilitiesJSON, err := json.Marshal(input.Capabilities)
 	if err != nil {
@@ -435,16 +471,27 @@ func (s *Service) CreateRole(ctx context.Context, spaceID string, input CreateRo
 		return RoleDefinition{}, err
 	}
 	now := time.Now().UTC()
-	if _, err := s.db.ExecContext(ctx, `
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return RoleDefinition{}, fmt.Errorf("begin role create tx: %w", err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `
 INSERT INTO roles (id, space_id, name, label, description, capabilities, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
 `, roleID, spaceID, name, label, strings.TrimSpace(input.Description), capabilitiesJSON, now); err != nil {
 		return RoleDefinition{}, fmt.Errorf("create role: %w", err)
 	}
-	return RoleDefinition{Name: name, Label: label, Description: strings.TrimSpace(input.Description), Capabilities: input.Capabilities}, nil
+	if err := s.replaceRoleScopes(ctx, tx, spaceID, name, scopes, now); err != nil {
+		return RoleDefinition{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return RoleDefinition{}, fmt.Errorf("commit role create tx: %w", err)
+	}
+	return target, nil
 }
 
-func (s *Service) UpdateRole(ctx context.Context, spaceID, roleName string, input UpdateRoleInput) (RoleDefinition, error) {
+func (s *Service) UpdateRole(ctx context.Context, spaceID, roleName string, actor RoleDefinition, input UpdateRoleInput) (RoleDefinition, error) {
 	roleName, err := ValidateCustomRoleName(roleName)
 	if err != nil {
 		return RoleDefinition{}, err
@@ -453,11 +500,30 @@ func (s *Service) UpdateRole(ctx context.Context, spaceID, roleName string, inpu
 	if label == "" {
 		return RoleDefinition{}, errors.New("role label is required")
 	}
+	scopes, err := NormalizeCollectionScopes(input.CollectionScopes)
+	if err != nil {
+		return RoleDefinition{}, err
+	}
+	target := RoleDefinition{
+		Name:             roleName,
+		Label:            label,
+		Description:      strings.TrimSpace(input.Description),
+		Capabilities:     input.Capabilities,
+		CollectionScopes: scopes,
+	}
+	if !CanGrantRole(actor, target) {
+		return RoleDefinition{}, ErrForbidden
+	}
 	capabilitiesJSON, err := json.Marshal(input.Capabilities)
 	if err != nil {
 		return RoleDefinition{}, fmt.Errorf("marshal role capabilities: %w", err)
 	}
-	result, err := s.db.ExecContext(ctx, `
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return RoleDefinition{}, fmt.Errorf("begin role update tx: %w", err)
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `
 UPDATE roles
 SET label = $3, description = $4, capabilities = $5, updated_at = $6
 WHERE space_id = $1 AND name = $2;
@@ -468,7 +534,46 @@ WHERE space_id = $1 AND name = $2;
 	if affected, _ := result.RowsAffected(); affected == 0 {
 		return RoleDefinition{}, ErrNotFound
 	}
-	return RoleDefinition{Name: roleName, Label: label, Description: strings.TrimSpace(input.Description), Capabilities: input.Capabilities}, nil
+	now := time.Now().UTC()
+	if err := s.replaceRoleScopes(ctx, tx, spaceID, roleName, scopes, now); err != nil {
+		return RoleDefinition{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return RoleDefinition{}, fmt.Errorf("commit role update tx: %w", err)
+	}
+	return target, nil
+}
+
+func (s *Service) UpdateRoleScopes(ctx context.Context, spaceID, roleName string, actor RoleDefinition, input UpdateRoleScopesInput) (RoleDefinition, error) {
+	roleName = NormalizeRole(roleName)
+	if roleName == "" {
+		return RoleDefinition{}, ErrInvalidRole
+	}
+	roleDef, err := s.ResolveRoleDefinition(ctx, spaceID, roleName)
+	if err != nil {
+		return RoleDefinition{}, err
+	}
+	scopes, err := NormalizeCollectionScopes(input.CollectionScopes)
+	if err != nil {
+		return RoleDefinition{}, err
+	}
+	target := roleDef
+	target.CollectionScopes = scopes
+	if !CanGrantRole(actor, target) {
+		return RoleDefinition{}, ErrForbidden
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return RoleDefinition{}, fmt.Errorf("begin role scopes tx: %w", err)
+	}
+	defer tx.Rollback()
+	if err := s.replaceRoleScopes(ctx, tx, spaceID, roleName, scopes, time.Now().UTC()); err != nil {
+		return RoleDefinition{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return RoleDefinition{}, fmt.Errorf("commit role scopes tx: %w", err)
+	}
+	return target, nil
 }
 
 func (s *Service) DeleteRole(ctx context.Context, spaceID, roleName string) error {
@@ -543,6 +648,76 @@ func roleCapabilitiesOrZero(s *Service, ctx context.Context, spaceID, role strin
 		return Capabilities{}
 	}
 	return def.Capabilities
+}
+
+func (s *Service) loadRoleScopes(ctx context.Context, spaceID string) (map[string][]CollectionScope, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT role_name, collection_name, permissions, field_access
+FROM role_scopes
+WHERE space_id = $1
+ORDER BY collection_name ASC;
+`, spaceID)
+	if err != nil {
+		return nil, fmt.Errorf("list role scopes: %w", err)
+	}
+	defer rows.Close()
+
+	scopesByRole := map[string][]CollectionScope{}
+	for rows.Next() {
+		var roleName string
+		var scope CollectionScope
+		var permissionsJSON []byte
+		var fieldAccessJSON []byte
+		if err := rows.Scan(&roleName, &scope.Collection, &permissionsJSON, &fieldAccessJSON); err != nil {
+			return nil, fmt.Errorf("scan role scope: %w", err)
+		}
+		if err := json.Unmarshal(permissionsJSON, &scope.Permissions); err != nil {
+			return nil, fmt.Errorf("decode role scope permissions: %w", err)
+		}
+		if len(fieldAccessJSON) > 0 {
+			if err := json.Unmarshal(fieldAccessJSON, &scope.FieldAccess); err != nil {
+				return nil, fmt.Errorf("decode role scope fields: %w", err)
+			}
+		}
+		if scope.FieldAccess == nil {
+			scope.FieldAccess = map[string]FieldAccessLevel{}
+		}
+		scopesByRole[roleName] = append(scopesByRole[roleName], scope)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate role scopes: %w", err)
+	}
+	return scopesByRole, nil
+}
+
+func (s *Service) replaceRoleScopes(ctx context.Context, tx *sql.Tx, spaceID, roleName string, scopes []CollectionScope, now time.Time) error {
+	if _, err := tx.ExecContext(ctx, `
+DELETE FROM role_scopes
+WHERE space_id = $1 AND role_name = $2;
+`, spaceID, roleName); err != nil {
+		return fmt.Errorf("clear role scopes: %w", err)
+	}
+	for _, scope := range scopes {
+		id, err := randomID("rsc")
+		if err != nil {
+			return err
+		}
+		permissionsJSON, err := json.Marshal(scope.Permissions)
+		if err != nil {
+			return fmt.Errorf("marshal role scope permissions: %w", err)
+		}
+		fieldAccessJSON, err := json.Marshal(scope.FieldAccess)
+		if err != nil {
+			return fmt.Errorf("marshal role scope fields: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO role_scopes (id, space_id, role_name, collection_name, permissions, field_access, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
+`, id, spaceID, roleName, scope.Collection, permissionsJSON, fieldAccessJSON, now); err != nil {
+			return fmt.Errorf("insert role scope: %w", err)
+		}
+	}
+	return nil
 }
 
 func randomID(prefix string) (string, error) {

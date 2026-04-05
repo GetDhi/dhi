@@ -125,6 +125,16 @@ type CreateWebhookInput struct {
 	RetryCount int            `json:"retry_count"`
 }
 
+type UpdateWebhookInput struct {
+	Name       string         `json:"name"`
+	URL        string         `json:"url"`
+	Events     []string       `json:"events"`
+	Secret     string         `json:"secret"`
+	Headers    map[string]any `json:"headers"`
+	Enabled    bool           `json:"enabled"`
+	RetryCount int            `json:"retry_count"`
+}
+
 type CreateFlowInput struct {
 	Name          string         `json:"name"`
 	TriggerType   string         `json:"trigger_type"`
@@ -176,6 +186,7 @@ func (s *Service) CreateWebhook(ctx context.Context, spaceSlug string, input Cre
 	if err != nil {
 		return Webhook{}, err
 	}
+	input.Events = NormalizeEventNames(input.Events)
 	if err := validateWebhookInput(input); err != nil {
 		return Webhook{}, err
 	}
@@ -205,6 +216,68 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10);
 		return Webhook{}, fmt.Errorf("insert webhook: %w", err)
 	}
 	return webhook, nil
+}
+
+func (s *Service) UpdateWebhook(ctx context.Context, spaceSlug, webhookID string, input UpdateWebhookInput) (Webhook, error) {
+	spaceID, err := s.lookupSpaceID(ctx, spaceSlug)
+	if err != nil {
+		return Webhook{}, err
+	}
+	input.Events = NormalizeEventNames(input.Events)
+	if err := validateWebhookFields(input.Name, input.URL, input.Events); err != nil {
+		return Webhook{}, err
+	}
+	existing, err := s.getWebhook(ctx, spaceID, webhookID)
+	if err != nil {
+		return Webhook{}, err
+	}
+	eventsJSON, _ := json.Marshal(input.Events)
+	headersJSON, _ := json.Marshal(input.Headers)
+	now := time.Now().UTC()
+	webhook := existing
+	webhook.Name = strings.TrimSpace(input.Name)
+	webhook.URL = strings.TrimSpace(input.URL)
+	webhook.Events = append([]string(nil), input.Events...)
+	webhook.Secret = strings.TrimSpace(input.Secret)
+	webhook.Headers = cloneMap(input.Headers)
+	webhook.Enabled = input.Enabled
+	webhook.RetryCount = max(1, input.RetryCount)
+	webhook.UpdatedAt = now
+
+	_, err = s.db.ExecContext(ctx, `
+UPDATE webhooks
+SET name = $3,
+    url = $4,
+    events = $5,
+    secret = $6,
+    headers = $7,
+    enabled = $8,
+    retry_count = $9,
+    updated_at = $10
+WHERE id = $1 AND space_id = $2;
+`, webhook.ID, spaceID, webhook.Name, webhook.URL, eventsJSON, webhook.Secret, headersJSON, webhook.Enabled, webhook.RetryCount, now)
+	if err != nil {
+		return Webhook{}, fmt.Errorf("update webhook: %w", err)
+	}
+	return webhook, nil
+}
+
+func (s *Service) DeleteWebhook(ctx context.Context, spaceSlug, webhookID string) error {
+	spaceID, err := s.lookupSpaceID(ctx, spaceSlug)
+	if err != nil {
+		return err
+	}
+	result, err := s.db.ExecContext(ctx, `
+DELETE FROM webhooks
+WHERE id = $1 AND space_id = $2;
+`, webhookID, spaceID)
+	if err != nil {
+		return fmt.Errorf("delete webhook: %w", err)
+	}
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *Service) ListWebhookLogs(ctx context.Context, spaceSlug, webhookID string) ([]WebhookLog, error) {
@@ -247,7 +320,15 @@ func (s *Service) TestWebhook(ctx context.Context, spaceSlug, webhookID string) 
 		Name:      "webhook.test",
 		Timestamp: time.Now().UTC(),
 		SpaceID:   spaceID,
-		Data:      map[string]any{"message": "test delivery"},
+		Data: EventPayload("webhook", webhook.ID, map[string]any{
+			"message": "test delivery",
+			"webhook": map[string]any{
+				"id":      webhook.ID,
+				"name":    webhook.Name,
+				"url":     webhook.URL,
+				"enabled": webhook.Enabled,
+			},
+		}),
 	}
 	go s.deliverWebhook(context.Background(), webhook, event)
 	return nil
@@ -616,16 +697,7 @@ func (s *Service) runFlowHTTPRequest(ctx context.Context, step FlowStep, data ma
 }
 
 func validateWebhookInput(input CreateWebhookInput) error {
-	if strings.TrimSpace(input.Name) == "" {
-		return fmt.Errorf("%w: webhook name is required", ErrInvalid)
-	}
-	if _, err := url.ParseRequestURI(strings.TrimSpace(input.URL)); err != nil {
-		return fmt.Errorf("%w: valid webhook url is required", ErrInvalid)
-	}
-	if len(input.Events) == 0 {
-		return fmt.Errorf("%w: at least one event is required", ErrInvalid)
-	}
-	return nil
+	return validateWebhookFields(input.Name, input.URL, input.Events)
 }
 
 func validateFlowInput(input CreateFlowInput) error {
@@ -641,12 +713,76 @@ func validateFlowInput(input CreateFlowInput) error {
 	if input.TriggerType == "event" && strings.TrimSpace(fmt.Sprint(input.TriggerConfig["event"])) == "" {
 		return fmt.Errorf("%w: event trigger requires an event name", ErrInvalid)
 	}
+	if input.TriggerType == "event" && !IsSupportedEvent(fmt.Sprint(input.TriggerConfig["event"])) {
+		return fmt.Errorf("%w: unsupported event trigger", ErrInvalid)
+	}
 	if input.TriggerType == "schedule" {
 		if _, err := nextScheduledTime(time.Now().UTC(), input.TriggerConfig); err != nil {
 			return err
 		}
 	}
+	for _, step := range input.Steps {
+		if err := validateFlowStep(step); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func validateWebhookFields(name, target string, events []string) error {
+	if strings.TrimSpace(name) == "" {
+		return fmt.Errorf("%w: webhook name is required", ErrInvalid)
+	}
+	if _, err := url.ParseRequestURI(strings.TrimSpace(target)); err != nil {
+		return fmt.Errorf("%w: valid webhook url is required", ErrInvalid)
+	}
+	if len(events) == 0 {
+		return fmt.Errorf("%w: at least one event is required", ErrInvalid)
+	}
+	for _, event := range events {
+		if !IsSupportedEvent(event) {
+			return fmt.Errorf("%w: unsupported event %s", ErrInvalid, event)
+		}
+	}
+	return nil
+}
+
+func validateFlowStep(step FlowStep) error {
+	switch step.Type {
+	case "log":
+		if strings.TrimSpace(fmt.Sprint(step.Config["message"])) == "" {
+			return fmt.Errorf("%w: log step requires message", ErrInvalid)
+		}
+	case "send_email":
+		if strings.TrimSpace(fmt.Sprint(step.Config["to"])) == "" {
+			return fmt.Errorf("%w: send_email step requires recipient", ErrInvalid)
+		}
+		if strings.TrimSpace(fmt.Sprint(step.Config["subject"])) == "" {
+			return fmt.Errorf("%w: send_email step requires subject", ErrInvalid)
+		}
+		if strings.TrimSpace(fmt.Sprint(step.Config["text"])) == "" &&
+			strings.TrimSpace(fmt.Sprint(step.Config["html"])) == "" {
+			return fmt.Errorf("%w: send_email step requires text or html content", ErrInvalid)
+		}
+	case "http_request":
+		if strings.TrimSpace(fmt.Sprint(step.Config["url"])) == "" {
+			return fmt.Errorf("%w: http_request step requires url", ErrInvalid)
+		}
+	default:
+		return fmt.Errorf("%w: unsupported flow step", ErrInvalid)
+	}
+	return nil
+}
+
+func cloneMap(input map[string]any) map[string]any {
+	if len(input) == 0 {
+		return map[string]any{}
+	}
+	out := make(map[string]any, len(input))
+	for key, value := range input {
+		out[key] = value
+	}
+	return out
 }
 
 func nextScheduledTime(now time.Time, trigger map[string]any) (time.Time, error) {

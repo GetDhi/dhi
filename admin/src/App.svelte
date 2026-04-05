@@ -1,5 +1,6 @@
 <script lang="ts">
   import { auth } from "$lib/stores/auth.svelte";
+  import { canAccessCollectionPath, canAccessPath } from "$lib/access";
   import { app } from "$lib/stores/app.svelte";
   import { navigate, getPath } from "$lib/router";
   import * as Sidebar from "$lib/components/ui/sidebar";
@@ -121,6 +122,22 @@
       ? currentPath.split("/")[3] ?? ""
       : "",
   );
+
+  let isContentCreateRoute = $derived(entryId === "new");
+  let routeAllowed = $derived.by(() => {
+    const capabilities = app.currentSpace?.capabilities;
+    if (!auth.isAuthenticated || !capabilities) return true;
+    if (collectionName) {
+      if (app.collectionsLoading) return true;
+      return canAccessCollectionPath(
+        capabilities,
+        app.collections,
+        collectionName,
+        isContentCreateRoute,
+      );
+    }
+    return canAccessPath(capabilities, currentPath);
+  });
 </script>
 
 <svelte:head>
@@ -150,7 +167,15 @@
     <Sidebar.SidebarInset>
       <Topbar onOpenSearch={() => (commandPaletteOpen = true)} />
       <main class="flex-1 p-6">
-        {#if currentPath === "/profile"}
+        {#if !routeAllowed}
+          <div class="mx-auto max-w-xl rounded-xl border bg-card p-8 text-center shadow-sm">
+            <h1 class="text-2xl font-semibold tracking-tight">Access denied</h1>
+            <p class="mt-2 text-sm text-muted-foreground">
+              Your current role does not have permission to open this section.
+              Ask a space owner or admin to adjust your access if you need it.
+            </p>
+          </div>
+        {:else if currentPath === "/profile"}
           <Profile />
         {:else if currentPath === "/"}
           <Dashboard />

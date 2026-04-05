@@ -13,6 +13,7 @@ export interface Member {
 // Roles
 export interface Capabilities {
   manage_site: boolean;
+  manage_domains: boolean;
   manage_members: boolean;
   manage_collections: boolean;
   manage_api_keys: boolean;
@@ -20,6 +21,14 @@ export interface Capabilities {
   manage_assets: boolean;
   manage_entries: boolean;
   publish_entries: boolean;
+  schedule_entries: boolean;
+  restore_versions: boolean;
+  moderate_comments: boolean;
+  manage_subscribers: boolean;
+  send_newsletters: boolean;
+  manage_automation: boolean;
+  view_audit_logs: boolean;
+  export_data: boolean;
   read_admin: boolean;
 }
 
@@ -28,7 +37,23 @@ export interface Role {
   label: string;
   description: string;
   capabilities: Capabilities;
+  collection_scopes?: CollectionScope[];
   is_system: boolean;
+}
+
+export interface CollectionPermissions {
+  create: boolean;
+  read: boolean;
+  update: boolean;
+  delete: boolean;
+}
+
+export type FieldAccessLevel = "hidden" | "read" | "write";
+
+export interface CollectionScope {
+  collection: string;
+  permissions: CollectionPermissions;
+  field_access?: Record<string, FieldAccessLevel>;
 }
 
 // API Keys
@@ -74,6 +99,7 @@ export const permissionsApi = {
       label: string;
       description: string;
       capabilities: Capabilities;
+      collection_scopes?: CollectionScope[];
     },
   ) => api.post<{ role: Role }>(`/spaces/${space}/roles`, data),
 
@@ -84,8 +110,17 @@ export const permissionsApi = {
       label: string;
       description: string;
       capabilities: Capabilities;
+      collection_scopes?: CollectionScope[];
     },
   ) => api.put<{ role: Role }>(`/spaces/${space}/roles/${roleName}`, data),
+
+  updateRoleScopes: (
+    space: string,
+    roleName: string,
+    data: {
+      collection_scopes: CollectionScope[];
+    },
+  ) => api.put<{ role: Role }>(`/spaces/${space}/roles/${roleName}/scopes`, data),
 
   deleteRole: (space: string, roleName: string) =>
     api.delete<void>(`/spaces/${space}/roles/${roleName}`),

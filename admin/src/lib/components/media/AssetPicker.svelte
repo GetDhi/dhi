@@ -1,7 +1,12 @@
 <script lang="ts">
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
-  import { assetsApi, type Asset } from "$lib/api/assets";
+  import {
+    assetsApi,
+    assetSupportsTransforms,
+    assetUrl,
+    type Asset,
+  } from "$lib/api/assets";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import * as Dialog from "$lib/components/ui/dialog";
@@ -71,10 +76,6 @@
     return asset.content_type.startsWith("image/");
   }
 
-  function getAssetUrl(asset: Asset): string {
-    return asset.url.startsWith("/") ? asset.url : `/${asset.url}`;
-  }
-
   function getFileIcon(contentType: string) {
     if (contentType.startsWith("image/")) return Image;
     if (contentType.startsWith("video/")) return Film;
@@ -103,6 +104,7 @@
         const res = await assetsApi.upload(
           app.currentSpace!.slug,
           input.files[0],
+          {},
         );
         toast.success("File uploaded");
         await loadAssets();
@@ -187,7 +189,9 @@
               {#if isImage(asset)}
                 <div class="aspect-square bg-muted">
                   <img
-                    src={getAssetUrl(asset)}
+                    src={assetSupportsTransforms(asset)
+                      ? assetUrl(asset, { preset: "thumb" })
+                      : assetUrl(asset)}
                     alt={asset.original_name}
                     class="size-full object-cover"
                     loading="lazy"

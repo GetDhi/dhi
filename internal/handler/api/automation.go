@@ -29,12 +29,35 @@ func (h *AutomationHandler) ListWebhooks(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
+	if !access.Capabilities.ManageAutomation {
+		respond.Error(w, http.StatusForbidden, "automation access denied")
+		return
+	}
 	webhooks, err := h.automation.ListWebhooks(r.Context(), r.PathValue("space"))
 	if err != nil {
 		respond.Error(w, statusForAutomationError(err), "failed to list webhooks")
 		return
 	}
 	respond.JSON(w, http.StatusOK, map[string]any{"webhooks": webhooks, "role": access.Role})
+}
+
+func (h *AutomationHandler) Catalog(w http.ResponseWriter, r *http.Request) {
+	_, ok := h.requireAccess(w, r)
+	if !ok {
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"events": automation.EventCatalog(),
+		"trigger_types": []map[string]string{
+			{"value": "event", "label": "Event", "description": "Triggered by a system event."},
+			{"value": "schedule", "label": "Schedule", "description": "Runs on a cron schedule."},
+		},
+		"step_types": []map[string]string{
+			{"value": "http_request", "label": "HTTP Request", "description": "Send an HTTP request to an external URL."},
+			{"value": "send_email", "label": "Send Email", "description": "Send an email notification."},
+			{"value": "log", "label": "Log Message", "description": "Write to the audit log."},
+		},
+	})
 }
 
 func (h *AutomationHandler) CreateWebhook(w http.ResponseWriter, r *http.Request) {
@@ -56,8 +79,45 @@ func (h *AutomationHandler) CreateWebhook(w http.ResponseWriter, r *http.Request
 	respond.JSON(w, http.StatusCreated, map[string]any{"webhook": webhook, "role": access.Role})
 }
 
+func (h *AutomationHandler) UpdateWebhook(w http.ResponseWriter, r *http.Request) {
+	access, ok := h.requireWriteAccess(w, r)
+	if !ok {
+		return
+	}
+	var input automation.UpdateWebhookInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	webhook, err := h.automation.UpdateWebhook(r.Context(), r.PathValue("space"), r.PathValue("webhook"), input)
+	if err != nil {
+		respond.Error(w, statusForAutomationError(err), err.Error())
+		return
+	}
+	_ = h.automation.LogAudit(r.Context(), access.SpaceID, access.UserID, "webhook.updated", "webhook", webhook.ID, map[string]any{"name": webhook.Name, "enabled": webhook.Enabled})
+	respond.JSON(w, http.StatusOK, map[string]any{"webhook": webhook, "role": access.Role})
+}
+
+func (h *AutomationHandler) DeleteWebhook(w http.ResponseWriter, r *http.Request) {
+	access, ok := h.requireWriteAccess(w, r)
+	if !ok {
+		return
+	}
+	if err := h.automation.DeleteWebhook(r.Context(), r.PathValue("space"), r.PathValue("webhook")); err != nil {
+		respond.Error(w, statusForAutomationError(err), err.Error())
+		return
+	}
+	_ = h.automation.LogAudit(r.Context(), access.SpaceID, access.UserID, "webhook.deleted", "webhook", r.PathValue("webhook"), map[string]any{})
+	respond.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
 func (h *AutomationHandler) ListWebhookLogs(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.requireAccess(w, r); !ok {
+	access, ok := h.requireAccess(w, r)
+	if !ok {
+		return
+	}
+	if !access.Capabilities.ManageAutomation {
+		respond.Error(w, http.StatusForbidden, "automation access denied")
 		return
 	}
 	logs, err := h.automation.ListWebhookLogs(r.Context(), r.PathValue("space"), r.PathValue("webhook"))
@@ -82,7 +142,12 @@ func (h *AutomationHandler) TestWebhook(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *AutomationHandler) ListFlows(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.requireAccess(w, r); !ok {
+	access, ok := h.requireAccess(w, r)
+	if !ok {
+		return
+	}
+	if !access.Capabilities.ManageAutomation {
+		respond.Error(w, http.StatusForbidden, "automation access denied")
 		return
 	}
 	flows, err := h.automation.ListFlows(r.Context(), r.PathValue("space"))
@@ -109,11 +174,31 @@ func (h *AutomationHandler) CreateFlow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = h.automation.LogAudit(r.Context(), access.SpaceID, access.UserID, "flow.created", "flow", flow.ID, map[string]any{"name": flow.Name})
+	h.automation.EmitEvent(r.Context(), automation.Event{
+		Name:      "flow.created",
+		Timestamp: flow.CreatedAt,
+		SpaceID:   access.SpaceID,
+		Data: automation.EventPayload("flow", flow.ID, map[string]any{
+			"flow": map[string]any{
+				"id":             flow.ID,
+				"name":           flow.Name,
+				"trigger_type":   flow.TriggerType,
+				"trigger_config": flow.TriggerConfig,
+				"enabled":        flow.Enabled,
+				"steps_count":    len(flow.Steps),
+			},
+		}),
+	})
 	respond.JSON(w, http.StatusCreated, map[string]any{"flow": flow})
 }
 
 func (h *AutomationHandler) ListFlowRuns(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.requireAccess(w, r); !ok {
+	access, ok := h.requireAccess(w, r)
+	if !ok {
+		return
+	}
+	if !access.Capabilities.ManageAutomation {
+		respond.Error(w, http.StatusForbidden, "automation access denied")
 		return
 	}
 	runs, err := h.automation.ListFlowRuns(r.Context(), r.PathValue("space"), r.PathValue("flow"))
@@ -125,7 +210,12 @@ func (h *AutomationHandler) ListFlowRuns(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *AutomationHandler) ListAuditLogs(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.requireAccess(w, r); !ok {
+	access, ok := h.requireAccess(w, r)
+	if !ok {
+		return
+	}
+	if !access.Capabilities.ViewAuditLogs {
+		respond.Error(w, http.StatusForbidden, "automation access denied")
 		return
 	}
 	logs, err := h.automation.ListAuditLogs(r.Context(), r.PathValue("space"))
@@ -145,7 +235,7 @@ func (h *AutomationHandler) requireAccess(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return permissions.SpaceAccess{}, false
 	}
-	if !permissions.CanReadSpace(access.Role) {
+	if !access.Capabilities.ManageAutomation && !access.Capabilities.ViewAuditLogs && !access.Capabilities.ReadAdmin {
 		respond.Error(w, http.StatusForbidden, "automation access denied")
 		return permissions.SpaceAccess{}, false
 	}
@@ -157,7 +247,7 @@ func (h *AutomationHandler) requireWriteAccess(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return permissions.SpaceAccess{}, false
 	}
-	if access.ReadOnly || !permissions.CanManageSite(access.Role) {
+	if access.ReadOnly || !access.Capabilities.ManageAutomation {
 		respond.Error(w, http.StatusForbidden, "automation access denied")
 		return permissions.SpaceAccess{}, false
 	}
