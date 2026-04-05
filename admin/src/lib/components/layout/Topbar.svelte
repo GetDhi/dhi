@@ -95,6 +95,8 @@
         }
       } else if (segments[1] === "localization") {
         crumbs.push({ label: "Languages" });
+      } else if (segments[1] === "security") {
+        crumbs.push({ label: "Security" });
       }
       return crumbs;
     }
@@ -114,6 +116,13 @@
       comments: "Comments",
       subscribers: "Subscribers",
       newsletter: "Newsletter",
+      analytics: "Analytics",
+      forms: "Forms",
+      collaboration: "Collaboration",
+      extensions: "Extensions",
+      "dev-tools": "Developer Tools",
+      export: "Static Export",
+      search: "Search",
     };
     crumbs.push({ label: labelMap[segments[0]] ?? segments[0] });
     return crumbs;

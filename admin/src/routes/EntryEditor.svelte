@@ -39,7 +39,8 @@
   import AssetPicker from "$lib/components/media/AssetPicker.svelte";
   import RelationPicker from "$lib/components/entries/RelationPicker.svelte";
   import VersionHistory from "$lib/components/entries/VersionHistory.svelte";
-  import { Copy, Calendar } from "@lucide/svelte";
+  import { Copy, Calendar, Users, Lock } from "@lucide/svelte";
+  import * as Avatar from "$lib/components/ui/avatar";
 
   let {
     collectionName = "",
@@ -77,6 +78,40 @@
   let translateTargetLocale = $state("");
   let translateCopySource = $state(true);
   let creatingTranslation = $state(false);
+  // Editing conflict / lock state (prototype)
+  interface EditingUser {
+    id: string;
+    name: string;
+    avatar?: string;
+    since: string;
+  }
+  let otherEditor = $state<EditingUser | null>(null);
+  let showTakeoverConfirm = $state(false);
+
+  // Prototype: simulate another user editing after a delay
+  $effect(() => {
+    if (!isNew && entryId) {
+      const timer = setTimeout(() => {
+        // Simulate ~30% chance another user is editing
+        if (Math.random() < 0.3) {
+          otherEditor = {
+            id: "u2",
+            name: "Jane Cooper",
+            avatar: undefined,
+            since: new Date(Date.now() - 180000).toISOString(),
+          };
+        }
+      }, 2000);
+      return () => clearTimeout(timer);
+    }
+  });
+
+  function takeoverEditing() {
+    otherEditor = null;
+    showTakeoverConfirm = false;
+    toast.success("You now have the editing lock");
+  }
+
   let showSideBySide = $state(false);
   let sideBySideLocale = $state("");
   let sideBySideData = $state<Record<string, unknown>>({});
@@ -508,6 +543,32 @@
 </script>
 
 <div class="mx-auto max-w-3xl space-y-6">
+  <!-- Editing conflict banner -->
+  {#if otherEditor}
+    <div class="flex items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 dark:border-amber-700 dark:bg-amber-950/30">
+      <Avatar.Root class="size-7">
+        <Avatar.Fallback class="text-xs">{otherEditor.name.split(" ").map((n) => n[0]).join("")}</Avatar.Fallback>
+      </Avatar.Root>
+      <div class="flex-1">
+        <p class="text-sm font-medium text-amber-800 dark:text-amber-300">
+          {otherEditor.name} is currently editing this entry
+        </p>
+        <p class="text-xs text-amber-600 dark:text-amber-400">
+          Started editing {new Date(otherEditor.since).toLocaleTimeString()}. Your changes may conflict.
+        </p>
+      </div>
+      <Button
+        variant="outline"
+        size="sm"
+        class="border-amber-400 text-amber-700 hover:bg-amber-100 dark:text-amber-300"
+        onclick={() => (showTakeoverConfirm = true)}
+      >
+        <Lock class="mr-1.5 size-3" />
+        Take over
+      </Button>
+    </div>
+  {/if}
+
   <!-- Header -->
   <div class="flex items-center gap-4">
     <Button
@@ -529,6 +590,12 @@
       </h1>
     </div>
     <div class="flex items-center gap-2">
+      {#if otherEditor}
+        <Badge variant="outline" class="gap-1.5 border-amber-300 bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400">
+          <Lock class="size-3" />
+          {otherEditor.name} is editing
+        </Badge>
+      {/if}
       {#if autosaving}
         <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Loader2 class="size-3 animate-spin" />
@@ -1316,3 +1383,21 @@
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
+
+<!-- Takeover Confirmation Dialog -->
+<AlertDialog.Root bind:open={showTakeoverConfirm}>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Take over editing?</AlertDialog.Title>
+      <AlertDialog.Description>
+        {otherEditor?.name ?? "Another user"} is currently editing this entry. Taking over will lock them out and they may lose unsaved changes.
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+      <AlertDialog.Action onclick={takeoverEditing}>
+        Take over
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>

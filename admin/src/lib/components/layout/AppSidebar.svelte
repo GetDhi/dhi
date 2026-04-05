@@ -25,6 +25,13 @@
     Mail,
     Newspaper,
     Languages,
+    BarChart3,
+    Shield,
+    Puzzle,
+    Code,
+    Download,
+    Inbox,
+    UsersRound,
   } from "@lucide/svelte";
 
   let currentPath = $state(getPath());
@@ -55,19 +62,29 @@
   const fixedNavItems = [
     { path: "/", label: "Dashboard", icon: LayoutDashboard },
     { path: "/media", label: "Media", icon: Image },
+    { path: "/analytics", label: "Analytics", icon: BarChart3 },
   ];
 
   const communicationsNavItems = [
     { path: "/comments", label: "Comments", icon: MessageSquare },
     { path: "/subscribers", label: "Subscribers", icon: Mail },
     { path: "/newsletter", label: "Newsletter", icon: Newspaper },
+    { path: "/forms", label: "Forms", icon: Inbox },
   ];
 
   const systemNavItems = [
     { path: "/members", label: "Members", icon: Users },
     { path: "/automation", label: "Automation", icon: Zap },
+    { path: "/collaboration", label: "Collaboration", icon: UsersRound },
     { path: "/settings/localization", label: "Languages", icon: Languages },
+    { path: "/settings/security", label: "Security", icon: Shield },
     { path: "/settings", label: "Settings", icon: Settings },
+  ];
+
+  const developerNavItems = [
+    { path: "/extensions", label: "Extensions", icon: Puzzle },
+    { path: "/dev-tools", label: "Dev Tools", icon: Code },
+    { path: "/export", label: "Static Export", icon: Download },
   ];
 </script>
 
@@ -199,8 +216,29 @@
 
     <!-- System navigation -->
     <Sidebar.SidebarGroup>
+      <Sidebar.SidebarGroupLabel>System</Sidebar.SidebarGroupLabel>
       <Sidebar.SidebarMenu>
         {#each systemNavItems as item}
+          <Sidebar.SidebarMenuItem>
+            <Sidebar.SidebarMenuButton
+              onclick={() => go(item.path)}
+              isActive={isActive(item.path)}
+            >
+              <item.icon class="size-4" />
+              <span>{item.label}</span>
+            </Sidebar.SidebarMenuButton>
+          </Sidebar.SidebarMenuItem>
+        {/each}
+      </Sidebar.SidebarMenu>
+    </Sidebar.SidebarGroup>
+
+    <Separator />
+
+    <!-- Developer -->
+    <Sidebar.SidebarGroup>
+      <Sidebar.SidebarGroupLabel>Developer</Sidebar.SidebarGroupLabel>
+      <Sidebar.SidebarMenu>
+        {#each developerNavItems as item}
           <Sidebar.SidebarMenuItem>
             <Sidebar.SidebarMenuButton
               onclick={() => go(item.path)}

@@ -34,6 +34,14 @@
   import CreateSpace from "./routes/CreateSpace.svelte";
   import Localization from "./routes/Localization.svelte";
   import Profile from "./routes/Profile.svelte";
+  import Security from "./routes/Security.svelte";
+  import SearchResults from "./routes/SearchResults.svelte";
+  import Analytics from "./routes/Analytics.svelte";
+  import Forms from "./routes/Forms.svelte";
+  import Collaboration from "./routes/Collaboration.svelte";
+  import Extensions from "./routes/Extensions.svelte";
+  import DevTools from "./routes/DevTools.svelte";
+  import StaticExport from "./routes/StaticExport.svelte";
 
   let commandPaletteOpen = $state(false);
 
@@ -180,8 +188,24 @@
           <Collections />
         {:else if schemaCollectionName}
           <CollectionSchema collectionName={schemaCollectionName} />
+        {:else if currentPath === "/settings/security"}
+          <Security />
         {:else if currentPath === "/settings"}
           <Settings />
+        {:else if currentPath === "/search"}
+          <SearchResults />
+        {:else if currentPath === "/analytics"}
+          <Analytics />
+        {:else if currentPath === "/forms"}
+          <Forms />
+        {:else if currentPath === "/collaboration"}
+          <Collaboration />
+        {:else if currentPath === "/extensions"}
+          <Extensions />
+        {:else if currentPath === "/dev-tools"}
+          <DevTools />
+        {:else if currentPath === "/export"}
+          <StaticExport />
         {:else}
           <div class="space-y-4">
             <h1 class="text-2xl font-semibold">Not found</h1>

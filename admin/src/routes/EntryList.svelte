@@ -34,11 +34,21 @@
     AlertCircle,
     Filter,
     X,
+    Columns3,
+    Calendar,
+    GripVertical,
+    Save,
+    Bookmark,
+    Eye,
+    Settings,
+    RefreshCw,
   } from "@lucide/svelte";
+  import * as Dialog from "$lib/components/ui/dialog";
+  import * as Switch from "$lib/components/ui/switch";
 
   let { collectionName = "" }: { collectionName: string } = $props();
 
-  type ViewMode = "table" | "list" | "grid";
+  type ViewMode = "table" | "list" | "grid" | "kanban" | "calendar";
 
   let collection = $state<Collection | null>(null);
   let entries: Entry[] = $state([]);
@@ -240,6 +250,21 @@
     });
   }
 
+  // Prototype: mock view counts per entry (seeded from entry id hash)
+  function getViewCount(entry: Entry): number {
+    let hash = 0;
+    const id = entry.id;
+    for (let i = 0; i < id.length; i++) {
+      hash = ((hash << 5) - hash + id.charCodeAt(i)) | 0;
+    }
+    return Math.abs(hash) % 5000;
+  }
+
+  function formatViewCount(n: number): string {
+    if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, "") + "k";
+    return String(n);
+  }
+
   async function deleteEntry(entry: Entry) {
     if (!app.currentSpace) return;
     deleting = true;
@@ -272,6 +297,301 @@
     } finally {
       bulkDeleting = false;
     }
+  }
+
+  // --- Kanban View ---
+  let kanbanGroupField = $state("status");
+
+  let kanbanGroupOptions = $derived.by(() => {
+    if (kanbanGroupField === "status") {
+      return ["draft", "published", "archived"];
+    }
+    const field = schemaFields.find((f) => f.name === kanbanGroupField);
+    if (field?.type === "select" && Array.isArray(field.options)) {
+      return field.options.map(String);
+    }
+    return [];
+  });
+
+  let kanbanGroupableFields = $derived(
+    [
+      { name: "status", label: "Status" },
+      ...schemaFields.filter((f) => f.type === "select" && Array.isArray(f.options)).map((f) => ({ name: f.name, label: f.label || f.name })),
+    ],
+  );
+
+  let kanbanColumns = $derived.by(() => {
+    const cols: Record<string, Entry[]> = {};
+    for (const opt of kanbanGroupOptions) {
+      cols[opt] = [];
+    }
+    for (const entry of entries) {
+      const val = kanbanGroupField === "status" ? entry.status : String(entry.data[kanbanGroupField] ?? "");
+      if (cols[val]) {
+        cols[val].push(entry);
+      } else {
+        if (!cols["_other"]) cols["_other"] = [];
+        cols["_other"].push(entry);
+      }
+    }
+    return cols;
+  });
+
+  let draggingEntry = $state<Entry | null>(null);
+  let dragOverColumn = $state<string | null>(null);
+
+  function handleKanbanDragStart(entry: Entry) {
+    draggingEntry = entry;
+  }
+
+  function handleKanbanDragOver(e: DragEvent, column: string) {
+    e.preventDefault();
+    dragOverColumn = column;
+  }
+
+  async function handleKanbanDrop(column: string) {
+    if (!draggingEntry || !app.currentSpace) return;
+    const entry = draggingEntry;
+    draggingEntry = null;
+    dragOverColumn = null;
+
+    // Update entry status/field
+    if (kanbanGroupField === "status") {
+      if (entry.status === column) return;
+      try {
+        await contentApi.patch(app.currentSpace.slug, collectionName, entry.id, { status: column });
+        entry.status = column;
+        toast.success(`Moved to ${column}`);
+        await loadEntries();
+      } catch {
+        toast.error("Failed to update entry");
+      }
+    } else {
+      const currentVal = String(entry.data[kanbanGroupField] ?? "");
+      if (currentVal === column) return;
+      try {
+        await contentApi.patch(app.currentSpace.slug, collectionName, entry.id, {
+          data: { ...entry.data, [kanbanGroupField]: column },
+        });
+        toast.success(`Moved to ${column}`);
+        await loadEntries();
+      } catch {
+        toast.error("Failed to update entry");
+      }
+    }
+  }
+
+  // --- Calendar View ---
+  let calendarDate = $state(new Date());
+  let calendarMonth = $derived(calendarDate.getMonth());
+  let calendarYear = $derived(calendarDate.getFullYear());
+
+  let calendarDateField = $state("");
+
+  // Auto-select a date field
+  $effect(() => {
+    if (!calendarDateField && schemaFields.length > 0) {
+      const dateField = schemaFields.find((f) => f.type === "datetime");
+      calendarDateField = dateField?.name ?? "created_at";
+    }
+  });
+
+  let dateFields = $derived([
+    { name: "created_at", label: "Created" },
+    { name: "updated_at", label: "Updated" },
+    ...schemaFields.filter((f) => f.type === "datetime").map((f) => ({ name: f.name, label: f.label || f.name })),
+  ]);
+
+  let calendarDays = $derived.by(() => {
+    const firstDay = new Date(calendarYear, calendarMonth, 1);
+    const lastDay = new Date(calendarYear, calendarMonth + 1, 0);
+    const startOffset = firstDay.getDay(); // 0=Sun
+    const totalDays = lastDay.getDate();
+
+    const days: { date: number; month: number; year: number; entries: Entry[]; isCurrentMonth: boolean }[] = [];
+
+    // Previous month padding
+    const prevMonth = new Date(calendarYear, calendarMonth, 0);
+    for (let i = startOffset - 1; i >= 0; i--) {
+      days.push({
+        date: prevMonth.getDate() - i,
+        month: calendarMonth - 1,
+        year: calendarYear,
+        entries: [],
+        isCurrentMonth: false,
+      });
+    }
+
+    // Current month
+    for (let d = 1; d <= totalDays; d++) {
+      const dayEntries = entries.filter((e) => {
+        const dateVal = calendarDateField === "created_at" || calendarDateField === "updated_at"
+          ? e[calendarDateField as keyof Entry]
+          : e.data[calendarDateField];
+        if (!dateVal) return false;
+        const entryDate = new Date(String(dateVal));
+        return entryDate.getDate() === d && entryDate.getMonth() === calendarMonth && entryDate.getFullYear() === calendarYear;
+      });
+      days.push({ date: d, month: calendarMonth, year: calendarYear, entries: dayEntries, isCurrentMonth: true });
+    }
+
+    // Next month padding
+    const remaining = 42 - days.length;
+    for (let d = 1; d <= remaining; d++) {
+      days.push({ date: d, month: calendarMonth + 1, year: calendarYear, entries: [], isCurrentMonth: false });
+    }
+
+    return days;
+  });
+
+  function prevMonth() {
+    calendarDate = new Date(calendarYear, calendarMonth - 1, 1);
+  }
+
+  function nextMonth() {
+    calendarDate = new Date(calendarYear, calendarMonth + 1, 1);
+  }
+
+  function goToToday() {
+    calendarDate = new Date();
+  }
+
+  let calendarMonthLabel = $derived(
+    calendarDate.toLocaleDateString("en-US", { month: "long", year: "numeric" }),
+  );
+
+  let today = $derived.by(() => {
+    const now = new Date();
+    return { date: now.getDate(), month: now.getMonth(), year: now.getFullYear() };
+  });
+
+  // --- View persistence ---
+  $effect(() => {
+    const saved = localStorage.getItem(`dhi-view-${collectionName}`);
+    if (saved && ["table", "list", "grid", "kanban", "calendar"].includes(saved)) {
+      viewMode = saved as ViewMode;
+    }
+  });
+
+  $effect(() => {
+    localStorage.setItem(`dhi-view-${collectionName}`, viewMode);
+  });
+
+  // --- Saved filter presets ---
+  interface FilterPreset {
+    name: string;
+    status: string;
+    fieldFilters: Record<string, string>;
+    sortField: string;
+    sortOrder: "asc" | "desc";
+  }
+
+  let savedPresets = $state<FilterPreset[]>([]);
+  let showSavePreset = $state(false);
+  let presetName = $state("");
+
+  // Load presets from localStorage
+  $effect(() => {
+    const stored = localStorage.getItem(`dhi-presets-${collectionName}`);
+    if (stored) {
+      try { savedPresets = JSON.parse(stored); } catch { /* ignore */ }
+    }
+  });
+
+  function savePreset() {
+    if (!presetName.trim()) return;
+    const preset: FilterPreset = {
+      name: presetName.trim(),
+      status: currentStatus,
+      fieldFilters: { ...fieldFilters },
+      sortField,
+      sortOrder,
+    };
+    savedPresets = [...savedPresets, preset];
+    localStorage.setItem(`dhi-presets-${collectionName}`, JSON.stringify(savedPresets));
+    showSavePreset = false;
+    presetName = "";
+    toast.success("Filter preset saved");
+  }
+
+  function applyPreset(preset: FilterPreset) {
+    currentStatus = preset.status;
+    fieldFilters = { ...preset.fieldFilters };
+    sortField = preset.sortField;
+    sortOrder = preset.sortOrder;
+    page = 1;
+    loadEntries();
+    toast.info(`Applied preset: ${preset.name}`);
+  }
+
+  function deletePreset(name: string) {
+    savedPresets = savedPresets.filter((p) => p.name !== name);
+    localStorage.setItem(`dhi-presets-${collectionName}`, JSON.stringify(savedPresets));
+  }
+
+  // --- View configuration per collection ---
+  interface ViewConfig {
+    defaultView: ViewMode;
+    enabledViews: Record<ViewMode, boolean>;
+  }
+
+  let showViewConfig = $state(false);
+  let viewConfig = $state<ViewConfig>({
+    defaultView: "table",
+    enabledViews: { table: true, list: true, grid: true, kanban: true, calendar: true },
+  });
+
+  // Load view config from localStorage
+  $effect(() => {
+    const stored = localStorage.getItem(`dhi-viewconfig-${collectionName}`);
+    if (stored) {
+      try {
+        viewConfig = JSON.parse(stored);
+      } catch { /* ignore */ }
+    }
+  });
+
+  function saveViewConfig() {
+    localStorage.setItem(`dhi-viewconfig-${collectionName}`, JSON.stringify(viewConfig));
+    // If current view is disabled, switch to default
+    if (!viewConfig.enabledViews[viewMode]) {
+      viewMode = viewConfig.defaultView;
+    }
+    showViewConfig = false;
+    toast.success("View settings saved");
+  }
+
+  let enabledViewModes = $derived(
+    (["table", "list", "grid", "kanban", "calendar"] as ViewMode[]).filter(
+      (v) => viewConfig.enabledViews[v],
+    ),
+  );
+
+  const VIEW_MODE_LABELS: Record<ViewMode, string> = {
+    table: "Table",
+    list: "List",
+    grid: "Grid",
+    kanban: "Kanban",
+    calendar: "Calendar",
+  };
+
+  // --- Live update indicator (prototype) ---
+  let newEntriesAvailable = $state(0);
+  let liveUpdateTimer: ReturnType<typeof setTimeout> | undefined;
+
+  // Simulate periodic new entries notification
+  $effect(() => {
+    if (collection && entries.length > 0) {
+      liveUpdateTimer = setTimeout(() => {
+        newEntriesAvailable = Math.floor(Math.random() * 3) + 1;
+      }, 15000 + Math.random() * 10000);
+    }
+    return () => clearTimeout(liveUpdateTimer);
+  });
+
+  function dismissLiveUpdate() {
+    newEntriesAvailable = 0;
+    loadEntries();
   }
 </script>
 
@@ -373,35 +693,119 @@
     {/if}
 
     <!-- View switcher -->
-    <div class="flex rounded-lg border p-1">
+    <div class="flex items-center gap-1">
+      <div class="flex rounded-lg border p-1">
+        {#if viewConfig.enabledViews.table}
+          <button
+            class="rounded-md p-1.5 transition-colors {viewMode === 'table'
+              ? 'bg-muted'
+              : 'text-muted-foreground hover:text-foreground'}"
+            onclick={() => (viewMode = "table")}
+            aria-label="Table view"
+          >
+            <Table2 class="size-4" />
+          </button>
+        {/if}
+        {#if viewConfig.enabledViews.list}
+          <button
+            class="rounded-md p-1.5 transition-colors {viewMode === 'list'
+              ? 'bg-muted'
+              : 'text-muted-foreground hover:text-foreground'}"
+            onclick={() => (viewMode = "list")}
+            aria-label="List view"
+          >
+            <List class="size-4" />
+          </button>
+        {/if}
+        {#if viewConfig.enabledViews.grid}
+          <button
+            class="rounded-md p-1.5 transition-colors {viewMode === 'grid'
+              ? 'bg-muted'
+              : 'text-muted-foreground hover:text-foreground'}"
+            onclick={() => (viewMode = "grid")}
+            aria-label="Grid view"
+          >
+            <LayoutGrid class="size-4" />
+          </button>
+        {/if}
+        {#if viewConfig.enabledViews.kanban}
+          <button
+            class="rounded-md p-1.5 transition-colors {viewMode === 'kanban'
+              ? 'bg-muted'
+              : 'text-muted-foreground hover:text-foreground'}"
+            onclick={() => (viewMode = "kanban")}
+            aria-label="Kanban view"
+          >
+            <Columns3 class="size-4" />
+          </button>
+        {/if}
+        {#if viewConfig.enabledViews.calendar}
+          <button
+            class="rounded-md p-1.5 transition-colors {viewMode === 'calendar'
+              ? 'bg-muted'
+              : 'text-muted-foreground hover:text-foreground'}"
+            onclick={() => (viewMode = "calendar")}
+            aria-label="Calendar view"
+          >
+            <Calendar class="size-4" />
+          </button>
+        {/if}
+      </div>
       <button
-        class="rounded-md p-1.5 transition-colors {viewMode === 'table'
-          ? 'bg-muted'
-          : 'text-muted-foreground hover:text-foreground'}"
-        onclick={() => (viewMode = "table")}
-        aria-label="Table view"
+        class="rounded-md p-1.5 text-muted-foreground hover:text-foreground"
+        onclick={() => (showViewConfig = true)}
+        aria-label="View settings"
       >
-        <Table2 class="size-4" />
-      </button>
-      <button
-        class="rounded-md p-1.5 transition-colors {viewMode === 'list'
-          ? 'bg-muted'
-          : 'text-muted-foreground hover:text-foreground'}"
-        onclick={() => (viewMode = "list")}
-        aria-label="List view"
-      >
-        <List class="size-4" />
-      </button>
-      <button
-        class="rounded-md p-1.5 transition-colors {viewMode === 'grid'
-          ? 'bg-muted'
-          : 'text-muted-foreground hover:text-foreground'}"
-        onclick={() => (viewMode = "grid")}
-        aria-label="Grid view"
-      >
-        <LayoutGrid class="size-4" />
+        <Settings class="size-4" />
       </button>
     </div>
+
+    <!-- Saved filter presets -->
+    {#if savedPresets.length > 0 || Object.keys(fieldFilters).length > 0 || currentStatus !== "all"}
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger>
+          <Button variant="outline" size="sm">
+            <Bookmark class="mr-1.5 size-3.5" />
+            Presets
+          </Button>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content align="end">
+          {#each savedPresets as preset}
+            <DropdownMenu.Item onclick={() => applyPreset(preset)}>
+              <span class="flex-1">{preset.name}</span>
+              <button
+                class="ml-2 text-muted-foreground hover:text-destructive"
+                onclick={(e) => { e.stopPropagation(); deletePreset(preset.name); }}
+              >
+                <X class="size-3" />
+              </button>
+            </DropdownMenu.Item>
+          {/each}
+          {#if savedPresets.length > 0}
+            <DropdownMenu.Separator />
+          {/if}
+          {#if showSavePreset}
+            <div class="flex items-center gap-1 px-2 py-1">
+              <Input
+                placeholder="Preset name"
+                bind:value={presetName}
+                class="h-7 text-xs"
+                autofocus
+                onkeydown={(e) => { if (e.key === "Enter") savePreset(); }}
+              />
+              <Button size="sm" class="h-7 px-2" onclick={savePreset}>
+                <Save class="size-3" />
+              </Button>
+            </div>
+          {:else}
+            <DropdownMenu.Item onclick={() => (showSavePreset = true)}>
+              <Plus class="size-4" />
+              <span>Save current filters</span>
+            </DropdownMenu.Item>
+          {/if}
+        </DropdownMenu.Content>
+      </DropdownMenu.Root>
+    {/if}
   </div>
 
   <!-- Field filter bar -->
@@ -511,6 +915,17 @@
     </div>
   {/if}
 
+  <!-- Live update banner -->
+  {#if newEntriesAvailable > 0}
+    <button
+      class="flex w-full items-center justify-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-4 py-2 text-sm text-primary transition-colors hover:bg-primary/10"
+      onclick={dismissLiveUpdate}
+    >
+      <RefreshCw class="size-3.5" />
+      {newEntriesAvailable} new {newEntriesAvailable === 1 ? "entry" : "entries"} available — click to refresh
+    </button>
+  {/if}
+
   <!-- Content -->
   {#if loading && entries.length === 0}
     <div class="flex items-center justify-center py-16">
@@ -563,6 +978,7 @@
               </Table.Head>
             {/each}
             <Table.Head>Status</Table.Head>
+            <Table.Head class="w-16 text-right">Views</Table.Head>
             {#if localizationEnabled && collectionLocalized}
               <Table.Head>Translations</Table.Head>
             {/if}
@@ -594,6 +1010,12 @@
                 <Badge variant={statusVariant(entry.status)}>
                   {entry.status}
                 </Badge>
+              </Table.Cell>
+              <Table.Cell class="text-right">
+                <span class="flex items-center justify-end gap-1 text-xs text-muted-foreground">
+                  <Eye class="size-3" />
+                  {formatViewCount(getViewCount(entry))}
+                </span>
               </Table.Cell>
               {#if localizationEnabled && collectionLocalized}
                 <Table.Cell>
@@ -677,6 +1099,10 @@
               {entry.slug} · {formatDate(entry.updated_at)}
             </p>
           </div>
+          <span class="flex items-center gap-1 text-xs text-muted-foreground">
+            <Eye class="size-3" />
+            {formatViewCount(getViewCount(entry))}
+          </span>
           {#if localizationEnabled && collectionLocalized && entry.translations && entry.translations.length > 0}
             <div class="flex items-center gap-1">
               {#each entry.translations.slice(0, 3) as t}
@@ -695,7 +1121,7 @@
         </button>
       {/each}
     </div>
-  {:else}
+  {:else if viewMode === "grid"}
     <!-- Grid view -->
     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {#each entries as entry (entry.id)}
@@ -717,12 +1143,182 @@
             <Badge variant={statusVariant(entry.status)}>
               {entry.status}
             </Badge>
-            <span class="text-xs text-muted-foreground">
-              {formatDate(entry.updated_at)}
-            </span>
+            <div class="flex items-center gap-3">
+              <span class="flex items-center gap-1 text-xs text-muted-foreground">
+                <Eye class="size-3" />
+                {formatViewCount(getViewCount(entry))}
+              </span>
+              <span class="text-xs text-muted-foreground">
+                {formatDate(entry.updated_at)}
+              </span>
+            </div>
           </div>
         </button>
       {/each}
+    </div>
+  {:else if viewMode === "kanban"}
+    <!-- Kanban view -->
+    <div class="space-y-3">
+      {#if kanbanGroupableFields.length > 1}
+        <div class="flex items-center gap-2">
+          <span class="text-xs text-muted-foreground">Group by:</span>
+          <Select.Root type="single" value={kanbanGroupField} onValueChange={(v) => { if (v) kanbanGroupField = v; }}>
+            <Select.Trigger class="h-7 w-32 text-xs">
+              {kanbanGroupableFields.find((f) => f.name === kanbanGroupField)?.label ?? kanbanGroupField}
+            </Select.Trigger>
+            <Select.Content>
+              {#each kanbanGroupableFields as field}
+                <Select.Item value={field.name}>{field.label}</Select.Item>
+              {/each}
+            </Select.Content>
+          </Select.Root>
+        </div>
+      {/if}
+
+      <div class="flex gap-4 overflow-x-auto pb-4">
+        {#each Object.entries(kanbanColumns) as [column, columnEntries]}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div
+            class="flex w-72 shrink-0 flex-col rounded-lg border bg-muted/30 {dragOverColumn === column ? 'ring-2 ring-primary' : ''}"
+            ondragover={(e) => handleKanbanDragOver(e, column)}
+            ondragleave={() => (dragOverColumn = null)}
+            ondrop={() => handleKanbanDrop(column)}
+          >
+            <!-- Column header -->
+            <div class="flex items-center justify-between border-b px-3 py-2">
+              <div class="flex items-center gap-2">
+                <Badge variant={column === "published" ? "default" : column === "archived" ? "outline" : "secondary"} class="text-[10px]">
+                  {column === "_other" ? "Other" : column}
+                </Badge>
+                <span class="text-xs text-muted-foreground">{columnEntries.length}</span>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                class="size-6 p-0"
+                onclick={() => navigate(`/content/${collectionName}/new`)}
+              >
+                <Plus class="size-3" />
+              </Button>
+            </div>
+
+            <!-- Cards -->
+            <div class="flex-1 space-y-2 p-2" style="min-height: 100px;">
+              {#each columnEntries as entry (entry.id)}
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <div
+                  class="cursor-grab rounded-md border bg-background p-3 shadow-sm transition-shadow hover:shadow-md active:cursor-grabbing"
+                  draggable="true"
+                  ondragstart={() => handleKanbanDragStart(entry)}
+                  ondragend={() => { draggingEntry = null; dragOverColumn = null; }}
+                >
+                  <button
+                    class="w-full text-left"
+                    onclick={() => navigate(`/content/${collectionName}/${entry.id}`)}
+                  >
+                    <p class="text-sm font-medium">{getEntryTitle(entry)}</p>
+                    {#if visibleFields[1]}
+                      <p class="mt-1 truncate text-xs text-muted-foreground">
+                        {getFieldValue(entry, visibleFields[1].name)}
+                      </p>
+                    {/if}
+                    <div class="mt-2 flex items-center justify-between text-[10px] text-muted-foreground">
+                      <span>{formatDate(entry.updated_at)}</span>
+                      {#if kanbanGroupField !== "status"}
+                        <Badge variant={statusVariant(entry.status)} class="text-[9px]">{entry.status}</Badge>
+                      {/if}
+                    </div>
+                  </button>
+                </div>
+              {/each}
+              {#if columnEntries.length === 0}
+                <div class="flex items-center justify-center py-6 text-xs text-muted-foreground">
+                  Drop entries here
+                </div>
+              {/if}
+            </div>
+          </div>
+        {/each}
+      </div>
+    </div>
+  {:else if viewMode === "calendar"}
+    <!-- Calendar view -->
+    <div class="space-y-3">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <Button variant="outline" size="sm" onclick={prevMonth}>
+            <ChevronLeft class="size-4" />
+          </Button>
+          <h3 class="min-w-[160px] text-center text-sm font-semibold">{calendarMonthLabel}</h3>
+          <Button variant="outline" size="sm" onclick={nextMonth}>
+            <ChevronRight class="size-4" />
+          </Button>
+          <Button variant="ghost" size="sm" onclick={goToToday}>Today</Button>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-xs text-muted-foreground">Date field:</span>
+          <Select.Root type="single" value={calendarDateField} onValueChange={(v) => { if (v) calendarDateField = v; }}>
+            <Select.Trigger class="h-7 w-32 text-xs">
+              {dateFields.find((f) => f.name === calendarDateField)?.label ?? calendarDateField}
+            </Select.Trigger>
+            <Select.Content>
+              {#each dateFields as field}
+                <Select.Item value={field.name}>{field.label}</Select.Item>
+              {/each}
+            </Select.Content>
+          </Select.Root>
+        </div>
+      </div>
+
+      <div class="rounded-lg border">
+        <!-- Day names header -->
+        <div class="grid grid-cols-7 border-b">
+          {#each ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as day}
+            <div class="px-2 py-1.5 text-center text-xs font-medium text-muted-foreground">
+              {day}
+            </div>
+          {/each}
+        </div>
+
+        <!-- Calendar grid -->
+        <div class="grid grid-cols-7">
+          {#each calendarDays as day, i}
+            <div
+              class="min-h-[90px] border-b border-r p-1 {!day.isCurrentMonth ? 'bg-muted/30' : ''} {day.date === today.date && day.month === today.month && day.year === today.year ? 'bg-primary/5' : ''} {i % 7 === 6 ? 'border-r-0' : ''}"
+            >
+              <div class="flex items-center justify-between px-1">
+                <span class="text-xs {!day.isCurrentMonth ? 'text-muted-foreground/50' : day.date === today.date && day.month === today.month ? 'font-bold text-primary' : 'text-muted-foreground'}">
+                  {day.date}
+                </span>
+                {#if day.isCurrentMonth}
+                  <button
+                    class="rounded p-0.5 text-muted-foreground/30 hover:text-primary"
+                    onclick={() => navigate(`/content/${collectionName}/new`)}
+                    title="Create entry on this date"
+                  >
+                    <Plus class="size-3" />
+                  </button>
+                {/if}
+              </div>
+              <div class="mt-0.5 space-y-0.5">
+                {#each day.entries.slice(0, 3) as entry}
+                  <button
+                    class="w-full truncate rounded px-1 py-0.5 text-left text-[10px] transition-colors hover:bg-accent {entry.status === 'published' ? 'bg-primary/10 text-primary' : entry.status === 'draft' ? 'bg-muted text-muted-foreground' : 'bg-muted/50 text-muted-foreground/70'}"
+                    onclick={() => navigate(`/content/${collectionName}/${entry.id}`)}
+                  >
+                    {getEntryTitle(entry)}
+                  </button>
+                {/each}
+                {#if day.entries.length > 3}
+                  <span class="px-1 text-[10px] text-muted-foreground">
+                    +{day.entries.length - 3} more
+                  </span>
+                {/if}
+              </div>
+            </div>
+          {/each}
+        </div>
+      </div>
     </div>
   {/if}
 
@@ -779,3 +1375,68 @@
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>
+
+<!-- View Configuration Dialog -->
+<Dialog.Root bind:open={showViewConfig}>
+  <Dialog.Content class="sm:max-w-md">
+    <Dialog.Header>
+      <Dialog.Title>View Settings</Dialog.Title>
+      <Dialog.Description>
+        Configure available views and the default view for this collection.
+      </Dialog.Description>
+    </Dialog.Header>
+
+    <div class="space-y-4">
+      <!-- Default view -->
+      <div class="space-y-2">
+        <span class="text-sm font-medium">Default view</span>
+        <Select.Root type="single" value={viewConfig.defaultView} onValueChange={(v) => { if (v) viewConfig.defaultView = v as ViewMode; }}>
+          <Select.Trigger>
+            {VIEW_MODE_LABELS[viewConfig.defaultView]}
+          </Select.Trigger>
+          <Select.Content>
+            {#each (["table", "list", "grid", "kanban", "calendar"] as ViewMode[]) as mode}
+              <Select.Item value={mode} disabled={!viewConfig.enabledViews[mode]}>
+                {VIEW_MODE_LABELS[mode]}
+              </Select.Item>
+            {/each}
+          </Select.Content>
+        </Select.Root>
+      </div>
+
+      <!-- Available views -->
+      <div class="space-y-3">
+        <span class="text-sm font-medium">Available views</span>
+        {#each (["table", "list", "grid", "kanban", "calendar"] as ViewMode[]) as mode}
+          <div class="flex items-center justify-between">
+            <label for="vc-{mode}" class="text-sm">{VIEW_MODE_LABELS[mode]}</label>
+            <Switch.Root
+              id="vc-{mode}"
+              checked={viewConfig.enabledViews[mode]}
+              onCheckedChange={(checked) => {
+                viewConfig.enabledViews[mode] = checked;
+                // Ensure at least one view is enabled
+                const anyEnabled = Object.values(viewConfig.enabledViews).some(Boolean);
+                if (!anyEnabled) viewConfig.enabledViews[mode] = true;
+                // If disabling the default view, pick a new default
+                if (!viewConfig.enabledViews[viewConfig.defaultView]) {
+                  const first = (["table", "list", "grid", "kanban", "calendar"] as ViewMode[]).find((v) => viewConfig.enabledViews[v]);
+                  if (first) viewConfig.defaultView = first;
+                }
+              }}
+              disabled={viewConfig.defaultView === mode}
+            />
+          </div>
+        {/each}
+        <p class="text-xs text-muted-foreground">
+          The default view cannot be disabled.
+        </p>
+      </div>
+    </div>
+
+    <Dialog.Footer>
+      <Button variant="outline" onclick={() => (showViewConfig = false)}>Cancel</Button>
+      <Button onclick={saveViewConfig}>Save</Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
