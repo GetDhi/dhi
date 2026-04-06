@@ -69,6 +69,13 @@ type NewsletterSignup struct {
 	SuccessHint string
 }
 
+type SearchResult struct {
+	Kind    string
+	Title   string
+	Excerpt string
+	URL     string
+}
+
 type ViewData struct {
 	Theme             Definition
 	Space             schema.Space
@@ -87,6 +94,7 @@ type ViewData struct {
 	HomeURL           string
 	BlogURL           string
 	LinksURL          string
+	SearchURL         string
 	Navigation        []schema.NavigationItem
 	Posts             []EntryCard
 	Links             []EntryCard
@@ -96,6 +104,8 @@ type ViewData struct {
 	CommentsActionURL string
 	Newsletter        NewsletterSignup
 	Pagination        Pagination
+	SearchQuery       string
+	SearchResults     []SearchResult
 	Year              int
 }
 
@@ -161,6 +171,9 @@ func (s *Service) Render(w io.Writer, name string, data ViewData) error {
 	if data.LinksURL == "" {
 		data.LinksURL = data.BasePath + "/links"
 	}
+	if data.SearchURL == "" {
+		data.SearchURL = data.BasePath + "/search"
+	}
 	if len(data.Navigation) == 0 {
 		data.Navigation = defaultNavigation(data)
 	}
@@ -179,6 +192,7 @@ func defaultNavigation(data ViewData) []schema.NavigationItem {
 		{Label: "Home", URL: data.HomeURL},
 		{Label: "Blog", URL: data.BlogURL},
 		{Label: "Links", URL: data.LinksURL},
+		{Label: "Search", URL: data.SearchURL},
 	}
 }
 

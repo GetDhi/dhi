@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"dhi/internal/analytics"
 	"dhi/internal/communications"
 	"dhi/internal/content"
 	"dhi/internal/schema"
@@ -24,18 +25,45 @@ type PublicHandler struct {
 	content        *content.Service
 	communications *communications.Service
 	theme          *theme.Service
+	analytics      *analytics.Service
 }
 
 type contextKey string
 
 const domainModeKey contextKey = "domain_mode"
+const pageTrackInfoKey contextKey = "page_track_info"
+const visitorIDKey contextKey = "visitor_id"
 
-func NewPublicHandler(schemaService *schema.Service, contentService *content.Service, communicationsService *communications.Service, themeService *theme.Service) *PublicHandler {
+type pageTrackInfo struct {
+	spaceID string
+	entryID string
+	path    string
+}
+
+type trackingResponseWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *trackingResponseWriter) WriteHeader(status int) {
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *trackingResponseWriter) Write(data []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.ResponseWriter.Write(data)
+}
+
+func NewPublicHandler(schemaService *schema.Service, contentService *content.Service, communicationsService *communications.Service, themeService *theme.Service, analyticsService *analytics.Service) *PublicHandler {
 	return &PublicHandler{
 		schema:         schemaService,
 		content:        contentService,
 		communications: communicationsService,
 		theme:          themeService,
+		analytics:      analyticsService,
 	}
 }
 
@@ -64,6 +92,12 @@ func (h *PublicHandler) routeSegments(w http.ResponseWriter, r *http.Request, se
 	if err != nil {
 		return false
 	}
+	tracker := &pageTrackInfo{
+		spaceID: space.ID,
+		path:    r.URL.Path,
+	}
+	r = r.WithContext(context.WithValue(r.Context(), pageTrackInfoKey, tracker))
+	tw := &trackingResponseWriter{ResponseWriter: w, status: http.StatusOK}
 	config := localizationConfig(space)
 	localizationActive := config.Enabled && len(config.Locales) > 1
 
@@ -78,7 +112,7 @@ func (h *PublicHandler) routeSegments(w http.ResponseWriter, r *http.Request, se
 			} else {
 				target = strings.TrimRight(target, "/") + "/"
 			}
-			http.Redirect(w, r, target, http.StatusTemporaryRedirect)
+			http.Redirect(tw, r, target, http.StatusTemporaryRedirect)
 			return true
 		}
 		r.SetPathValue("locale", config.DefaultLocale)
@@ -86,33 +120,48 @@ func (h *PublicHandler) routeSegments(w http.ResponseWriter, r *http.Request, se
 		case len(segments) >= 2 && segments[0] == "_themes":
 			r.SetPathValue("theme", segments[1])
 			r.SetPathValue("path", strings.Join(segments[2:], "/"))
-			h.ThemeAsset(w, r)
+			h.ThemeAsset(tw, r)
 			return true
 		case len(segments) == 1 && segments[0] == "robots.txt":
-			h.Robots(w, r)
+			h.Robots(tw, r)
 			return true
 		case len(segments) == 0:
-			h.SpaceHome(w, r)
+			r = h.prepareTrackedPage(tw, r)
+			h.SpaceHome(tw, r)
+			h.trackServedPage(tw, r)
 			return true
 		case len(segments) == 1 && segments[0] == "blog":
-			h.BlogList(w, r)
+			r = h.prepareTrackedPage(tw, r)
+			h.BlogList(tw, r)
+			h.trackServedPage(tw, r)
 			return true
 		case len(segments) == 2 && segments[0] == "blog":
 			r.SetPathValue("entry", segments[1])
-			h.BlogPost(w, r)
+			r = h.prepareTrackedPage(tw, r)
+			h.BlogPost(tw, r)
+			h.trackServedPage(tw, r)
 			return true
 		case len(segments) == 1 && segments[0] == "links":
-			h.Links(w, r)
+			r = h.prepareTrackedPage(tw, r)
+			h.Links(tw, r)
+			h.trackServedPage(tw, r)
+			return true
+		case len(segments) == 1 && segments[0] == "search":
+			r = h.prepareTrackedPage(tw, r)
+			h.Search(tw, r)
+			h.trackServedPage(tw, r)
 			return true
 		case len(segments) == 1 && segments[0] == "rss.xml":
-			h.RSS(w, r)
+			h.RSS(tw, r)
 			return true
 		case len(segments) == 1 && segments[0] == "sitemap.xml":
-			h.Sitemap(w, r)
+			h.Sitemap(tw, r)
 			return true
 		case len(segments) == 1:
 			r.SetPathValue("page", segments[0])
-			h.Page(w, r)
+			r = h.prepareTrackedPage(tw, r)
+			h.Page(tw, r)
+			h.trackServedPage(tw, r)
 			return true
 		default:
 			return false
@@ -123,17 +172,17 @@ func (h *PublicHandler) routeSegments(w http.ResponseWriter, r *http.Request, se
 	case len(segments) >= 2 && segments[0] == "_themes":
 		r.SetPathValue("theme", segments[1])
 		r.SetPathValue("path", strings.Join(segments[2:], "/"))
-		h.ThemeAsset(w, r)
+		h.ThemeAsset(tw, r)
 		return true
 	case len(segments) == 1 && segments[0] == "robots.txt":
 		r.SetPathValue("locale", config.DefaultLocale)
-		h.Robots(w, r)
+		h.Robots(tw, r)
 		return true
 	case len(segments) == 0:
-		http.Redirect(w, r, h.localizedPath(r, config.DefaultLocale, ""), http.StatusTemporaryRedirect)
+		http.Redirect(tw, r, h.localizedPath(r, config.DefaultLocale, ""), http.StatusTemporaryRedirect)
 		return true
 	case !localeExists(config, normalizeLocale(segments[0])):
-		http.Redirect(w, r, h.localizedPath(r, config.DefaultLocale, strings.Join(segments, "/")), http.StatusTemporaryRedirect)
+		http.Redirect(tw, r, h.localizedPath(r, config.DefaultLocale, strings.Join(segments, "/")), http.StatusTemporaryRedirect)
 		return true
 	}
 
@@ -143,30 +192,45 @@ func (h *PublicHandler) routeSegments(w http.ResponseWriter, r *http.Request, se
 
 	switch {
 	case len(segments) == 0:
-		h.SpaceHome(w, r)
+		r = h.prepareTrackedPage(tw, r)
+		h.SpaceHome(tw, r)
+		h.trackServedPage(tw, r)
 		return true
 	case len(segments) == 1 && segments[0] == "blog":
-		h.BlogList(w, r)
+		r = h.prepareTrackedPage(tw, r)
+		h.BlogList(tw, r)
+		h.trackServedPage(tw, r)
 		return true
 	case len(segments) == 2 && segments[0] == "blog":
 		r.SetPathValue("entry", segments[1])
-		h.BlogPost(w, r)
+		r = h.prepareTrackedPage(tw, r)
+		h.BlogPost(tw, r)
+		h.trackServedPage(tw, r)
 		return true
 	case len(segments) == 1 && segments[0] == "links":
-		h.Links(w, r)
+		r = h.prepareTrackedPage(tw, r)
+		h.Links(tw, r)
+		h.trackServedPage(tw, r)
+		return true
+	case len(segments) == 1 && segments[0] == "search":
+		r = h.prepareTrackedPage(tw, r)
+		h.Search(tw, r)
+		h.trackServedPage(tw, r)
 		return true
 	case len(segments) == 1 && segments[0] == "rss.xml":
-		h.RSS(w, r)
+		h.RSS(tw, r)
 		return true
 	case len(segments) == 1 && segments[0] == "sitemap.xml":
-		h.Sitemap(w, r)
+		h.Sitemap(tw, r)
 		return true
 	case len(segments) == 1 && segments[0] == "robots.txt":
-		h.Robots(w, r)
+		h.Robots(tw, r)
 		return true
 	case len(segments) == 1:
 		r.SetPathValue("page", segments[0])
-		h.Page(w, r)
+		r = h.prepareTrackedPage(tw, r)
+		h.Page(tw, r)
+		h.trackServedPage(tw, r)
 		return true
 	default:
 		return false
@@ -213,6 +277,7 @@ func (h *PublicHandler) SpaceHome(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := h.theme.Render(w, "home.html", view); err != nil {
 		http.Error(w, "failed to render site", http.StatusInternalServerError)
+		return
 	}
 }
 
@@ -233,6 +298,7 @@ func (h *PublicHandler) BlogList(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := h.theme.Render(w, "blog.html", view); err != nil {
 		http.Error(w, "failed to render blog", http.StatusInternalServerError)
+		return
 	}
 }
 
@@ -252,6 +318,7 @@ func (h *PublicHandler) BlogPost(w http.ResponseWriter, r *http.Request) {
 	}
 	view.CanonicalURL = absoluteURL(r, view.EntryURL)
 	view.AlternateLocales = alternateLocaleLinks(view, entry, "blog")
+	h.setTrackedEntry(r, entry.ID, view.EntryURL)
 	if h.communications != nil {
 		comments, err := h.communications.ListComments(r.Context(), space.Slug, space.Site.Collections.Posts, entry.Slug, false)
 		if err == nil {
@@ -263,6 +330,7 @@ func (h *PublicHandler) BlogPost(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := h.theme.Render(w, "post.html", view); err != nil {
 		http.Error(w, "failed to render post", http.StatusInternalServerError)
+		return
 	}
 }
 
@@ -289,6 +357,7 @@ func (h *PublicHandler) Links(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := h.theme.Render(w, "links.html", view); err != nil {
 		http.Error(w, "failed to render links", http.StatusInternalServerError)
+		return
 	}
 }
 
@@ -308,10 +377,49 @@ func (h *PublicHandler) Page(w http.ResponseWriter, r *http.Request) {
 	}
 	view.CanonicalURL = absoluteURL(r, view.EntryURL)
 	view.AlternateLocales = alternateLocaleLinks(view, entry, "page")
+	h.setTrackedEntry(r, entry.ID, view.EntryURL)
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := h.theme.Render(w, "page.html", view); err != nil {
 		http.Error(w, "failed to render page", http.StatusInternalServerError)
+		return
+	}
+}
+
+func (h *PublicHandler) Search(w http.ResponseWriter, r *http.Request) {
+	space, err := h.schema.GetPublicSpace(r.Context(), r.PathValue("space"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	view := h.baseView(r, space)
+	view.SearchQuery = strings.TrimSpace(r.URL.Query().Get("q"))
+	view.PageTitle = siteTitle("Search", space.Site.SEO.TitleSuffix)
+	view.MetaDescription = firstNonEmpty(space.Site.SEO.Description, space.Site.Tagline, space.Description)
+	view.CanonicalURL = absoluteURL(r, view.SearchURL)
+	view.AlternateLocales = alternateLocaleLinks(view, content.Entry{}, "search")
+	if view.SearchQuery != "" {
+		results, err := h.content.SearchPublishedEntries(r.Context(), space.Slug, r.PathValue("locale"), view.SearchQuery, 12)
+		if err != nil {
+			http.Error(w, "failed to search content", http.StatusInternalServerError)
+			return
+		}
+		view.SearchResults = make([]theme.SearchResult, 0, len(results))
+		for _, result := range results {
+			view.SearchResults = append(view.SearchResults, theme.SearchResult{
+				Kind:    result.Kind,
+				Title:   result.Title,
+				Excerpt: result.Excerpt,
+				URL:     strings.TrimRight(view.LocaleBasePath, "/") + result.URL,
+			})
+		}
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := h.theme.Render(w, "search.html", view); err != nil {
+		http.Error(w, "failed to render search", http.StatusInternalServerError)
+		return
 	}
 }
 
@@ -522,6 +630,7 @@ func (h *PublicHandler) baseView(r *http.Request, space schema.Space) theme.View
 		HomeURL:        localeBasePath + "/",
 		BlogURL:        localeBasePath + "/blog",
 		LinksURL:       localeBasePath + "/links",
+		SearchURL:      localeBasePath + "/search",
 		Navigation:     navigationForSpace(space, localeBasePath),
 		Newsletter: theme.NewsletterSignup{
 			ActionURL:   fmt.Sprintf("/api/v1/public/spaces/%s/newsletter/subscribe", space.Slug),
@@ -604,6 +713,7 @@ func navigationForSpace(space schema.Space, basePath string) []schema.Navigation
 			{Label: "Home", URL: basePath + "/"},
 			{Label: "Blog", URL: basePath + "/blog"},
 			{Label: "Links", URL: basePath + "/links"},
+			{Label: "Search", URL: basePath + "/search"},
 		}
 	}
 
@@ -633,6 +743,8 @@ func alternateLocaleLinks(view theme.ViewData, entry content.Entry, kind string)
 			url = strings.TrimRight(url, "/") + "/blog"
 		case "links":
 			url = strings.TrimRight(url, "/") + "/links"
+		case "search":
+			url = strings.TrimRight(url, "/") + "/search"
 		case "page":
 			url = strings.TrimRight(url, "/")
 		}
@@ -681,6 +793,92 @@ func localizationConfig(space schema.Space) schema.LocalizationConfig {
 		config.Locales = []schema.LocaleInfo{current}
 	}
 	return config
+}
+
+func (h *PublicHandler) trackServedPage(w http.ResponseWriter, r *http.Request) {
+	if h.analytics == nil || r.Method != http.MethodGet {
+		return
+	}
+	tracker, _ := r.Context().Value(pageTrackInfoKey).(*pageTrackInfo)
+	if tracker == nil || strings.TrimSpace(tracker.spaceID) == "" {
+		return
+	}
+	if tw, ok := w.(*trackingResponseWriter); ok {
+		contentType := strings.ToLower(strings.TrimSpace(tw.Header().Get("Content-Type")))
+		if tw.status < 200 || tw.status >= 300 || !strings.HasPrefix(contentType, "text/html") {
+			return
+		}
+	}
+	visitorID, _ := r.Context().Value(visitorIDKey).(string)
+	if strings.TrimSpace(visitorID) == "" {
+		visitorID = readVisitorID(r)
+	}
+	if strings.TrimSpace(visitorID) == "" {
+		return
+	}
+	_ = h.analytics.TrackPageView(r.Context(), analytics.TrackPageViewInput{
+		SpaceID:   tracker.spaceID,
+		EntryID:   tracker.entryID,
+		Path:      firstNonEmptyPath(tracker.path, r.URL.Path),
+		Locale:    r.PathValue("locale"),
+		Host:      requestHost(r),
+		Referrer:  r.Referer(),
+		UserAgent: r.UserAgent(),
+		VisitorID: visitorID,
+		ViewedAt:  time.Now().UTC(),
+	})
+}
+
+func (h *PublicHandler) prepareTrackedPage(w http.ResponseWriter, r *http.Request) *http.Request {
+	if h.analytics == nil || r.Method != http.MethodGet {
+		return r
+	}
+	visitorID := readVisitorID(r)
+	if strings.TrimSpace(visitorID) == "" {
+		var err error
+		visitorID, err = analytics.GenerateVisitorID()
+		if err != nil {
+			return r
+		}
+		http.SetCookie(w, &http.Cookie{
+			Name:     "dhi_vid",
+			Value:    visitorID,
+			Path:     "/",
+			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
+			MaxAge:   60 * 60 * 24 * 365,
+			Secure:   r.TLS != nil,
+		})
+	}
+	return r.WithContext(context.WithValue(r.Context(), visitorIDKey, visitorID))
+}
+
+func (h *PublicHandler) setTrackedEntry(r *http.Request, entryID, path string) {
+	tracker, _ := r.Context().Value(pageTrackInfoKey).(*pageTrackInfo)
+	if tracker == nil {
+		return
+	}
+	tracker.entryID = strings.TrimSpace(entryID)
+	if strings.TrimSpace(path) != "" {
+		tracker.path = path
+	}
+}
+
+func readVisitorID(r *http.Request) string {
+	cookie, err := r.Cookie("dhi_vid")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(cookie.Value)
+}
+
+func firstNonEmptyPath(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return "/"
 }
 
 func localeExists(config schema.LocalizationConfig, locale string) bool {

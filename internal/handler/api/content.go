@@ -30,6 +30,38 @@ func NewContentHandler(authService *auth.Service, contentService *content.Servic
 	}
 }
 
+func (h *ContentHandler) SearchEntries(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if !access.Capabilities.ReadAdmin {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	limit := 25
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			limit = parsed
+		}
+	}
+
+	results, err := h.content.SearchEntries(r.Context(), access.UserID, r.PathValue("space"), r.URL.Query().Get("q"), limit, access.Role, access.AllowedCollections)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), "failed to search entries")
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"results": results,
+	})
+}
+
 func (h *ContentHandler) ListEntries(w http.ResponseWriter, r *http.Request) {
 	actor, ok := requireActor(w, r, h.auth, h.permissions)
 	if !ok {

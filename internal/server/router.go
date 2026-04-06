@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"dhi/internal/analytics"
 	"dhi/internal/assets"
 	"dhi/internal/auth"
 	"dhi/internal/automation"
@@ -36,6 +37,9 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	schemaHandler := api.NewSchemaHandler(authService, automationService, schemaService, permissionsService)
 	contentService := content.NewService(db, assetService, permissionsService)
 	contentHandler := api.NewContentHandler(authService, contentService, automationService, permissionsService)
+	commandSearchHandler := api.NewCommandSearchHandler(db, authService, contentService, permissionsService)
+	analyticsService := analytics.NewService(db, cfg.App.SecretKey)
+	analyticsHandler := api.NewAnalyticsHandler(authService, analyticsService, permissionsService)
 	communicationsService := communications.NewService(db, automationService, contentService, mailService)
 	communicationsHandler := api.NewCommunicationsHandler(authService, automationService, communicationsService, permissionsService)
 	automationHandler := api.NewAutomationHandler(authService, automationService, permissionsService)
@@ -44,7 +48,7 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	if err != nil {
 		return nil, err
 	}
-	publicHandler := site.NewPublicHandler(schemaService, contentService, communicationsService, themeService)
+	publicHandler := site.NewPublicHandler(schemaService, contentService, communicationsService, themeService, analyticsService)
 	homeHandler := site.Home(cfg)
 	authRateLimited := func(handler http.HandlerFunc) http.Handler {
 		return middleware.RateLimit(cfg.Auth.RateLimitRequests, cfg.Auth.RateLimitWindow)(handler)
@@ -135,6 +139,9 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.HandleFunc("GET /api/v1/spaces/{space}/assets/{asset}", assetsHandler.Get)
 	mux.HandleFunc("PATCH /api/v1/spaces/{space}/assets/{asset}", assetsHandler.Update)
 	mux.HandleFunc("DELETE /api/v1/spaces/{space}/assets/{asset}", assetsHandler.Delete)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/analytics", analyticsHandler.Overview)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/command-search", commandSearchHandler.Search)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/search", contentHandler.SearchEntries)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/content/{collection}", contentHandler.ListEntries)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/content/{collection}", contentHandler.CreateEntry)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/content/{collection}/{entry}", contentHandler.GetEntry)

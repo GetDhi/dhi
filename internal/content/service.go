@@ -374,12 +374,22 @@ func (s *Service) ListEntries(ctx context.Context, userID, spaceSlug, collection
 		conditions = append(conditions, fmt.Sprintf("locale = $%d", len(args)))
 		activeLocale = locale
 	}
+	searchParamIndex := 0
+	if search := strings.TrimSpace(query.Get("search")); search != "" {
+		args = append(args, search)
+		searchParamIndex = len(args)
+		conditions = append(conditions, fmt.Sprintf("%s @@ websearch_to_tsquery('simple', $%d)", searchVectorForCollectionSQL("", cc.Collection, roleDef), searchParamIndex))
+	}
 
 	fieldDefs := collectionFieldMap(cc.Collection.Schema)
+	readableFields := readableFieldMap(cc.Collection, roleDef)
 	filterFields := parseFilters(query)
 	for fieldName, fieldValue := range filterFields {
 		field, ok := fieldDefs[fieldName]
 		if !ok {
+			continue
+		}
+		if !readableFields[fieldName] {
 			continue
 		}
 		switch field.Type {
@@ -402,7 +412,10 @@ func (s *Service) ListEntries(ctx context.Context, userID, spaceSlug, collection
 	}
 
 	whereClause := strings.Join(conditions, " AND ")
-	sortClause := buildSortClause(query.Get("sort"), fieldDefs)
+	sortClause := buildSortClause(query.Get("sort"), fieldDefs, readableFields)
+	if searchParamIndex > 0 && strings.TrimSpace(query.Get("sort")) == "" {
+		sortClause = fmt.Sprintf("ts_rank(%s, websearch_to_tsquery('simple', $%d)) DESC, updated_at DESC", searchVectorForCollectionSQL("", cc.Collection, roleDef), searchParamIndex)
+	}
 
 	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM entries WHERE %s;", whereClause)
 	var total int
@@ -1928,7 +1941,7 @@ func timesEqual(left, right *time.Time) bool {
 	}
 }
 
-func buildSortClause(raw string, fields map[string]schema.FieldDefinition) string {
+func buildSortClause(raw string, fields map[string]schema.FieldDefinition, readableFields map[string]bool) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "created_at DESC"
@@ -1945,7 +1958,7 @@ func buildSortClause(raw string, fields map[string]schema.FieldDefinition) strin
 		return fmt.Sprintf("%s %s", raw, direction)
 	}
 
-	if field, ok := fields[raw]; ok {
+	if field, ok := fields[raw]; ok && readableFields[raw] {
 		switch field.Type {
 		case "number":
 			return fmt.Sprintf("(data->>'%s')::numeric %s NULLS LAST", raw, direction)
@@ -1955,6 +1968,16 @@ func buildSortClause(raw string, fields map[string]schema.FieldDefinition) strin
 	}
 
 	return "created_at DESC"
+}
+
+func readableFieldMap(collection schema.Collection, role permissions.RoleDefinition) map[string]bool {
+	readable := make(map[string]bool, len(collection.Schema.Fields))
+	for _, field := range collection.Schema.Fields {
+		if fieldAllowsRead(field, collection.Name, role) {
+			readable[field.Name] = true
+		}
+	}
+	return readable
 }
 
 func parseFilters(query url.Values) map[string]string {

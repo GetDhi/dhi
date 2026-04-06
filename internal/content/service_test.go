@@ -18,12 +18,30 @@ func TestBuildSortClauseUsesSchemaFields(t *testing.T) {
 		"title": {Name: "title", Type: "text"},
 		"price": {Name: "price", Type: "number"},
 	}
+	readable := map[string]bool{
+		"title": true,
+		"price": true,
+	}
 
-	if got := buildSortClause("-title", fields); got != "data->>'title' DESC NULLS LAST" {
+	if got := buildSortClause("-title", fields, readable); got != "data->>'title' DESC NULLS LAST" {
 		t.Fatalf("got %q", got)
 	}
-	if got := buildSortClause("price", fields); got != "(data->>'price')::numeric ASC NULLS LAST" {
+	if got := buildSortClause("price", fields, readable); got != "(data->>'price')::numeric ASC NULLS LAST" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestBuildSortClauseRejectsUnreadableFields(t *testing.T) {
+	fields := map[string]schema.FieldDefinition{
+		"title":          {Name: "title", Type: "text"},
+		"internal_notes": {Name: "internal_notes", Type: "text"},
+	}
+	readable := map[string]bool{
+		"title": true,
+	}
+
+	if got := buildSortClause("internal_notes", fields, readable); got != "created_at DESC" {
+		t.Fatalf("expected fallback sort for unreadable field, got %q", got)
 	}
 }
 
@@ -108,6 +126,26 @@ func TestFilterEntryForRoleRemovesRestrictedFields(t *testing.T) {
 	}
 	if _, ok := filtered.Data["internal_notes"]; ok {
 		t.Fatal("expected restricted field to be removed")
+	}
+}
+
+func TestReadableFieldMapReflectsRoleVisibility(t *testing.T) {
+	collection := schema.Collection{
+		Name: "posts",
+		Schema: schema.CollectionSchema{
+			Fields: []schema.FieldDefinition{
+				{Name: "title", Type: "text"},
+				{Name: "internal_notes", Type: "text", ReadRoles: []string{"owner"}},
+			},
+		},
+	}
+
+	readable := readableFieldMap(collection, permissions.RoleDefinition{Name: "viewer"})
+	if !readable["title"] {
+		t.Fatal("expected title to be readable")
+	}
+	if readable["internal_notes"] {
+		t.Fatal("expected internal_notes to be unreadable")
 	}
 }
 

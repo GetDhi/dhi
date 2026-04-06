@@ -15,7 +15,7 @@
   {{ if .Links }}
   <div class="link-list">
     {{ range .Links }}
-    <article class="link-card">
+    <article class="link-card" id="{{ .Entry.Slug }}">
       <h2><a href="{{ string_field .Entry.Data "url" }}">{{ .Title }}</a></h2>
       {{ if has_value .Excerpt }}<p>{{ .Excerpt }}</p>{{ end }}
       <p><a class="external-link" href="{{ string_field .Entry.Data "url" }}">{{ string_field .Entry.Data "url" }}</a></p>

@@ -95,7 +95,24 @@ export interface EntryDiff {
   published_at?: [string | null, string | null];
 }
 
+export interface SearchResult {
+  id: string;
+  collection: string;
+  collection_label: string;
+  status: string;
+  locale: string;
+  slug?: string;
+  title: string;
+  excerpt: string;
+  updated_at: string;
+}
+
 export const contentApi = {
+  search: (space: string, query: string, limit = 25) =>
+    api.get<{ results: SearchResult[] }>(
+      `/spaces/${space}/search?q=${encodeURIComponent(query)}&limit=${limit}`,
+    ),
+
   list: (space: string, collection: string, params: ListEntriesParams = {}) =>
     api.get<EntryListResponse>(
       `/spaces/${space}/content/${collection}${buildQuery(params)}`,

@@ -1,8 +1,8 @@
 <script lang="ts">
   import { canAccessPath, canAccessCollectionPath } from "$lib/access";
+  import { commandSearchApi, type CommandSearchResponse } from "$lib/api/command-search";
   import { app } from "$lib/stores/app.svelte";
   import { navigate } from "$lib/router";
-  import { Input } from "$lib/components/ui/input";
   import * as Dialog from "$lib/components/ui/dialog";
   import {
     LayoutDashboard,
@@ -27,17 +27,18 @@
     Inbox,
     UsersRound,
     Building2,
+    Workflow,
+    Link2,
+    FolderKanban,
+    Loader2,
   } from "@lucide/svelte";
 
-  let {
-    open = $bindable(false),
-  }: {
-    open: boolean;
-  } = $props();
+  let { open = $bindable(false) }: { open: boolean } = $props();
 
   let query = $state("");
   let selectedIndex = $state(0);
   let capabilities = $derived(app.currentSpace?.capabilities);
+  let activeSpaceSlug = $derived(app.currentSpace?.slug ?? "");
 
   interface CommandItem {
     id: string;
@@ -47,7 +48,22 @@
     path: string;
     action: () => void;
     category: string;
+    keywords?: string;
   }
+
+  let remoteResults = $state<CommandSearchResponse>({
+    entries: [],
+    collections: [],
+    assets: [],
+    members: [],
+    roles: [],
+    api_keys: [],
+    webhooks: [],
+    flows: [],
+  });
+  let remoteLoading = $state(false);
+  let searchToken = 0;
+  let lastOpenSpaceSlug = $state("");
 
   let staticCommands: CommandItem[] = $derived([
     {
@@ -170,7 +186,7 @@
     {
       id: "analytics",
       label: "Analytics",
-      description: "Content performance metrics",
+      description: "Traffic and content visibility",
       icon: BarChart3,
       path: "/analytics",
       action: () => go("/analytics"),
@@ -224,7 +240,7 @@
     {
       id: "search",
       label: "Search Content",
-      description: "Search across all collections",
+      description: "Open the full search page",
       icon: Search,
       path: "/search",
       action: () => go("/search"),
@@ -252,75 +268,235 @@
 
   let collectionCommands = $derived<CommandItem[]>(
     app.collections
-      .filter((col) =>
-        canAccessCollectionPath(capabilities, app.collections, col.name, false),
+      .filter((collection) =>
+        canAccessCollectionPath(capabilities, app.collections, collection.name, false),
       )
-      .map((col) => ({
-      id: `col-${col.name}`,
-      label: col.label || col.name,
-      description: `View ${col.label || col.name} entries`,
-      icon: FileText,
-      path: `/content/${col.name}`,
-      action: () => go(`/content/${col.name}`),
-      category: "Collections",
+      .map((collection) => ({
+        id: `collection-${collection.name}`,
+        label: collection.label || collection.name,
+        description: `Open ${collection.label || collection.name}`,
+        icon: FolderKanban,
+        path: `/content/${collection.name}`,
+        action: () => go(`/content/${collection.name}`),
+        category: "Collections",
+        keywords: collection.name,
       })),
   );
 
   let newEntryCommands = $derived<CommandItem[]>(
     app.collections
-      .filter((col) =>
-        canAccessCollectionPath(capabilities, app.collections, col.name, true),
+      .filter((collection) =>
+        canAccessCollectionPath(capabilities, app.collections, collection.name, true),
       )
-      .map((col) => ({
-      id: `new-${col.name}`,
-      label: `New ${col.label || col.name} entry`,
-      description: `Create entry in ${col.label || col.name}`,
-      icon: Plus,
-      path: `/content/${col.name}/new`,
-      action: () => go(`/content/${col.name}/new`),
-      category: "Create Entry",
+      .map((collection) => ({
+        id: `new-entry-${collection.name}`,
+        label: `New ${collection.label || collection.name} entry`,
+        description: `Create in ${collection.label || collection.name}`,
+        icon: Plus,
+        path: `/content/${collection.name}/new`,
+        action: () => go(`/content/${collection.name}/new`),
+        category: "Create Entry",
+        keywords: collection.name,
       })),
   );
 
-  let allCommands = $derived([
+  let localCommands = $derived([
     ...staticCommands,
     ...collectionCommands,
     ...newEntryCommands,
   ]);
 
-  let filteredCommands = $derived.by(() => {
-    if (!query.trim()) return allCommands;
-    const q = query.toLowerCase();
-    return allCommands.filter(
-      (c) =>
-        c.label.toLowerCase().includes(q) ||
-        c.description?.toLowerCase().includes(q) ||
-        c.category.toLowerCase().includes(q),
+  let filteredLocalCommands = $derived.by(() => {
+    const trimmed = query.trim().toLowerCase();
+    if (!trimmed) return localCommands;
+    return localCommands.filter((command) =>
+      `${command.label} ${command.description ?? ""} ${command.category} ${command.keywords ?? ""}`
+        .toLowerCase()
+        .includes(trimmed),
     );
   });
 
+  let remoteCommands = $derived.by(() => {
+    const trimmed = query.trim().toLowerCase();
+    if (trimmed.length < 2) return [] as CommandItem[];
+
+    const commands: CommandItem[] = [];
+
+    for (const result of remoteResults.entries) {
+      commands.push({
+        id: `entry-${result.collection}-${result.id}`,
+        label: result.title,
+        description: `${result.collection_label} · ${result.status}${result.locale ? ` · ${result.locale}` : ""}`,
+        icon: FileText,
+        path: `/content/${result.collection}/${result.id}`,
+        action: () => go(`/content/${result.collection}/${result.id}`),
+        category: "Entries",
+        keywords: `${result.collection} ${result.slug ?? ""}`,
+      });
+    }
+
+    for (const collection of remoteResults.collections) {
+      commands.push({
+        id: `search-collection-${collection.name}`,
+        label: collection.label || collection.name,
+        description: `Collection · ${collection.name}`,
+        icon: FolderKanban,
+        path: `/content/${collection.name}`,
+        action: () => go(`/content/${collection.name}`),
+        category: "Collections",
+        keywords: collection.name,
+      });
+    }
+
+    for (const asset of remoteResults.assets) {
+      commands.push({
+        id: `asset-${asset.id}`,
+        label: asset.name,
+        description: asset.description,
+        icon: Image,
+        path: "/media",
+        action: () => go("/media"),
+        category: "Media",
+      });
+    }
+
+    for (const member of remoteResults.members) {
+      commands.push({
+        id: `member-${member.user_id}`,
+        label: member.name || member.email,
+        description: `${member.email} · ${member.role}`,
+        icon: Users,
+        path: "/members",
+        action: () => go("/members"),
+        category: "Members",
+        keywords: member.email,
+      });
+    }
+
+    for (const role of remoteResults.roles) {
+      commands.push({
+        id: `role-${role.name}`,
+        label: role.label || role.name,
+        description: role.description || "Role and permission profile",
+        icon: Shield,
+        path: "/members/roles",
+        action: () => go("/members/roles"),
+        category: "Roles",
+        keywords: role.name,
+      });
+    }
+
+    for (const apiKey of remoteResults.api_keys) {
+      commands.push({
+        id: `api-key-${apiKey.id}`,
+        label: apiKey.name,
+        description: `API key · ${apiKey.role}`,
+        icon: Key,
+        path: "/members/api-keys",
+        action: () => go("/members/api-keys"),
+        category: "API Keys",
+        keywords: apiKey.role,
+      });
+    }
+
+    for (const webhook of remoteResults.webhooks) {
+      commands.push({
+        id: `webhook-${webhook.id}`,
+        label: webhook.name,
+        description: webhook.description,
+        icon: Link2,
+        path: "/automation/webhooks",
+        action: () => go("/automation/webhooks"),
+        category: "Webhooks",
+      });
+    }
+
+    for (const flow of remoteResults.flows) {
+      commands.push({
+        id: `flow-${flow.id}`,
+        label: flow.name,
+        description: flow.description,
+        icon: Workflow,
+        path: "/automation/flows",
+        action: () => go("/automation/flows"),
+        category: "Flows",
+      });
+    }
+
+    return commands;
+  });
+
+  let flatFiltered = $derived([
+    ...remoteCommands,
+    ...filteredLocalCommands,
+  ]);
+
   let groupedCommands = $derived.by(() => {
     const groups: Record<string, CommandItem[]> = {};
-    for (const cmd of filteredCommands) {
-      if (!groups[cmd.category]) groups[cmd.category] = [];
-      groups[cmd.category].push(cmd);
+    for (const command of flatFiltered) {
+      if (!groups[command.category]) groups[command.category] = [];
+      groups[command.category].push(command);
     }
     return groups;
   });
 
-  let flatFiltered = $derived(filteredCommands);
-
   $effect(() => {
     if (open) {
+      searchToken += 1;
       query = "";
       selectedIndex = 0;
+      remoteResults = emptyRemoteResults();
+      remoteLoading = false;
+      lastOpenSpaceSlug = activeSpaceSlug;
     }
   });
 
-  // Reset selected index when query changes
   $effect(() => {
     void query;
     selectedIndex = 0;
+  });
+
+  $effect(() => {
+    if (!open) return;
+    if (activeSpaceSlug !== lastOpenSpaceSlug) {
+      searchToken += 1;
+      remoteResults = emptyRemoteResults();
+      remoteLoading = false;
+      lastOpenSpaceSlug = activeSpaceSlug;
+    }
+  });
+
+  $effect(() => {
+    if (!open || !activeSpaceSlug) return;
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      searchToken += 1;
+      remoteResults = emptyRemoteResults();
+      remoteLoading = false;
+      return;
+    }
+
+    const token = ++searchToken;
+    const spaceSlug = activeSpaceSlug;
+    const timer = window.setTimeout(async () => {
+      remoteLoading = true;
+      try {
+        const response = await commandSearchApi.search(spaceSlug, trimmed);
+        if (token !== searchToken) return;
+        remoteResults = response;
+      } catch {
+        if (token !== searchToken) return;
+        remoteResults = emptyRemoteResults();
+      } finally {
+        if (token === searchToken) {
+          remoteLoading = false;
+        }
+      }
+    }, 160);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
   });
 
   function go(path: string) {
@@ -328,32 +504,42 @@
     navigate(path);
   }
 
-  function handleKeydown(e: KeyboardEvent) {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
+  function handleKeydown(event: KeyboardEvent) {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
       selectedIndex = Math.min(selectedIndex + 1, flatFiltered.length - 1);
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
       selectedIndex = Math.max(selectedIndex - 1, 0);
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      if (flatFiltered[selectedIndex]) {
-        flatFiltered[selectedIndex].action();
-      }
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      flatFiltered[selectedIndex]?.action();
     }
   }
 
-  // Global keyboard shortcut
   $effect(() => {
-    function onKeydown(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && e.key === "k") {
-        e.preventDefault();
+    function onKeydown(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key === "k") {
+        event.preventDefault();
         open = !open;
       }
     }
     window.addEventListener("keydown", onKeydown);
     return () => window.removeEventListener("keydown", onKeydown);
   });
+
+  function emptyRemoteResults(): CommandSearchResponse {
+    return {
+      entries: [],
+      collections: [],
+      assets: [],
+      members: [],
+      roles: [],
+      api_keys: [],
+      webhooks: [],
+      flows: [],
+    };
+  }
 </script>
 
 <Dialog.Root bind:open>
@@ -362,7 +548,7 @@
       <Search class="size-4 shrink-0 text-muted-foreground" />
       <input
         type="text"
-        placeholder="Type a command or search..."
+        placeholder="Search this project..."
         class="flex h-12 w-full bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted-foreground"
         bind:value={query}
         onkeydown={handleKeydown}
@@ -375,7 +561,11 @@
     <div class="max-h-80 overflow-y-auto p-1">
       {#if flatFiltered.length === 0}
         <div class="py-8 text-center text-sm text-muted-foreground">
-          No results found for "{query}"
+          {#if remoteLoading}
+            Searching…
+          {:else}
+            No results found for "{query}"
+          {/if}
         </div>
       {:else}
         {#each Object.entries(groupedCommands) as [category, items]}
@@ -384,10 +574,10 @@
               {category}
             </p>
           </div>
-          {#each items as item, i}
+          {#each items as item}
             {@const globalIndex = flatFiltered.indexOf(item)}
             <button
-              class="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors {globalIndex === selectedIndex ? 'bg-accent text-accent-foreground' : 'text-foreground hover:bg-accent/50'}"
+              class={`flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors ${globalIndex === selectedIndex ? "bg-accent text-accent-foreground" : "text-foreground hover:bg-accent/50"}`}
               onclick={() => item.action()}
               onmouseenter={() => (selectedIndex = globalIndex)}
             >
@@ -414,7 +604,13 @@
         <kbd class="rounded border bg-muted px-1 py-0.5 font-mono">↵</kbd>
         <span>select</span>
       </div>
-      <span>{flatFiltered.length} results</span>
+      <div class="flex items-center gap-2">
+        {#if remoteLoading}
+          <Loader2 class="size-3 animate-spin" />
+          <span>searching</span>
+        {/if}
+        <span>{flatFiltered.length} results</span>
+      </div>
     </div>
   </Dialog.Content>
 </Dialog.Root>
