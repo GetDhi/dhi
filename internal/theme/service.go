@@ -69,6 +69,26 @@ type NewsletterSignup struct {
 	SuccessHint string
 }
 
+type PublicFormField struct {
+	Name        string
+	Label       string
+	Type        string
+	Required    bool
+	Placeholder string
+	Options     []string
+}
+
+type PublicFormView struct {
+	CollectionName  string
+	CollectionLabel string
+	ActionURL       string
+	SuccessMessage  string
+	RedirectURL     string
+	CaptchaProvider string
+	CaptchaSiteKey  string
+	Fields          []PublicFormField
+}
+
 type SearchResult struct {
 	Kind    string
 	Title   string
@@ -103,6 +123,7 @@ type ViewData struct {
 	Comments          []CommentView
 	CommentsActionURL string
 	Newsletter        NewsletterSignup
+	Form              *PublicFormView
 	Pagination        Pagination
 	SearchQuery       string
 	SearchResults     []SearchResult

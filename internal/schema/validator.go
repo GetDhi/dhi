@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -13,7 +14,7 @@ var (
 	spaceSlugPattern      = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 	identifierPattern     = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	domainPattern         = regexp.MustCompile(`^(?i:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+)$`)
-	supportedFieldTypes   = map[string]struct{}{"text": {}, "number": {}, "date": {}, "boolean": {}, "json": {}, "relation": {}, "asset": {}, "blocks": {}}
+	supportedFieldTypes   = map[string]struct{}{"text": {}, "textarea": {}, "number": {}, "date": {}, "datetime": {}, "boolean": {}, "email": {}, "url": {}, "slug": {}, "select": {}, "multiselect": {}, "json": {}, "relation": {}, "asset": {}, "blocks": {}}
 	supportedBlockTypes   = map[string]struct{}{"paragraph": {}, "heading": {}, "image": {}, "quote": {}, "code": {}, "list": {}, "divider": {}, "table": {}, "grid": {}}
 	supportedCardinality  = map[string]struct{}{"one_to_one": {}, "one_to_many": {}, "many_to_one": {}, "many_to_many": {}}
 	reservedStatuses      = map[string]struct{}{"draft": {}, "scheduled": {}, "published": {}, "archived": {}}
@@ -108,6 +109,12 @@ func DefaultCollectionSettings() CollectionSettings {
 		AdditionalStatuses: []CollectionStatus{},
 		Versioning: CollectionVersioningRules{
 			Mode: "full",
+		},
+		Form: CollectionFormSettings{
+			SuccessMessage: "Thank you for your submission.",
+			Captcha: CollectionFormCaptchaConfig{
+				Provider: "turnstile",
+			},
 		},
 	}
 }
@@ -276,13 +283,106 @@ func ValidateCollectionSettings(input CollectionSettings) (CollectionSettings, e
 		return CollectionSettings{}, fmt.Errorf("unsupported versioning mode %q", input.Versioning.Mode)
 	}
 
+	form, err := validateCollectionFormSettings(input.Form)
+	if err != nil {
+		return CollectionSettings{}, err
+	}
+	settings.Form = form
+	if settings.Form.Managed {
+		settings.AdditionalStatuses = mergeFormStatuses(settings.AdditionalStatuses)
+	}
+
 	return settings, nil
+}
+
+func validateCollectionFormSettings(input CollectionFormSettings) (CollectionFormSettings, error) {
+	settings := DefaultCollectionSettings().Form
+	settings.Managed = input.Managed
+	settings.Enabled = input.Enabled
+	settings.SuccessMessage = strings.TrimSpace(firstNonEmpty(input.SuccessMessage, settings.SuccessMessage))
+	settings.RedirectURL = strings.TrimSpace(input.RedirectURL)
+	settings.EmailNotifications = input.EmailNotifications
+
+	seen := map[string]struct{}{}
+	settings.NotifyEmails = make([]string, 0, len(input.NotifyEmails))
+	for _, raw := range input.NotifyEmails {
+		email := strings.ToLower(strings.TrimSpace(raw))
+		if email == "" {
+			continue
+		}
+		if !strings.Contains(email, "@") {
+			return CollectionFormSettings{}, fmt.Errorf("invalid notification email %q", raw)
+		}
+		if _, ok := seen[email]; ok {
+			continue
+		}
+		seen[email] = struct{}{}
+		settings.NotifyEmails = append(settings.NotifyEmails, email)
+	}
+
+	settings.Captcha.Enabled = input.Captcha.Enabled
+	switch strings.TrimSpace(strings.ToLower(input.Captcha.Provider)) {
+	case "", "turnstile":
+		settings.Captcha.Provider = "turnstile"
+	case "recaptcha":
+		settings.Captcha.Provider = "recaptcha"
+	case "hcaptcha":
+		settings.Captcha.Provider = "hcaptcha"
+	default:
+		return CollectionFormSettings{}, fmt.Errorf("unsupported captcha provider %q", input.Captcha.Provider)
+	}
+	settings.Captcha.SiteKey = strings.TrimSpace(input.Captcha.SiteKey)
+	settings.Captcha.SecretKey = strings.TrimSpace(input.Captcha.SecretKey)
+
+	if settings.Enabled && !settings.Managed {
+		settings.Managed = true
+	}
+	if settings.EmailNotifications && len(settings.NotifyEmails) == 0 {
+		return CollectionFormSettings{}, errors.New("at least one notification email is required when email notifications are enabled")
+	}
+	if settings.Captcha.Enabled && settings.Enabled {
+		if settings.Captcha.SiteKey == "" || settings.Captcha.SecretKey == "" {
+			return CollectionFormSettings{}, errors.New("captcha site key and secret key are required when captcha is enabled")
+		}
+	}
+	if settings.RedirectURL != "" {
+		parsed, err := url.Parse(settings.RedirectURL)
+		if err != nil || (!parsed.IsAbs() && !strings.HasPrefix(settings.RedirectURL, "/")) {
+			return CollectionFormSettings{}, fmt.Errorf("invalid redirect url %q", input.RedirectURL)
+		}
+	}
+	return settings, nil
+}
+
+func mergeFormStatuses(statuses []CollectionStatus) []CollectionStatus {
+	out := make([]CollectionStatus, 0, len(statuses)+3)
+	seen := map[string]struct{}{}
+	for _, status := range statuses {
+		value := normalizeIdentifier(status.Value)
+		if value == "" {
+			continue
+		}
+		seen[value] = struct{}{}
+		out = append(out, status)
+	}
+	for _, status := range []CollectionStatus{
+		{Value: "new", Label: "New"},
+		{Value: "reviewed", Label: "Reviewed"},
+		{Value: "spam", Label: "Spam"},
+	} {
+		if _, ok := seen[status.Value]; ok {
+			continue
+		}
+		out = append(out, status)
+	}
+	return out
 }
 
 func ValidateFieldDefinition(input FieldDefinition) (FieldDefinition, error) {
 	name := normalizeIdentifier(input.Name)
 	label := strings.TrimSpace(input.Label)
 	fieldType := strings.TrimSpace(strings.ToLower(input.Type))
+	placeholder := strings.TrimSpace(input.Placeholder)
 
 	if name == "" {
 		return FieldDefinition{}, errors.New("field name is required")
@@ -298,6 +398,24 @@ func ValidateFieldDefinition(input FieldDefinition) (FieldDefinition, error) {
 	}
 	target := normalizeIdentifier(input.Target)
 	cardinality := ""
+	options := make([]string, 0, len(input.Options))
+	if fieldType == "select" || fieldType == "multiselect" {
+		seenOptions := map[string]struct{}{}
+		for _, raw := range input.Options {
+			value := strings.TrimSpace(raw)
+			if value == "" {
+				continue
+			}
+			if _, ok := seenOptions[value]; ok {
+				continue
+			}
+			seenOptions[value] = struct{}{}
+			options = append(options, value)
+		}
+		if len(options) == 0 {
+			return FieldDefinition{}, errors.New("select fields require at least one option")
+		}
+	}
 	if fieldType == "relation" {
 		if target == "" {
 			return FieldDefinition{}, errors.New("relation fields require a target collection")
@@ -341,6 +459,8 @@ func ValidateFieldDefinition(input FieldDefinition) (FieldDefinition, error) {
 		Label:         label,
 		Type:          fieldType,
 		Required:      input.Required,
+		Placeholder:   placeholder,
+		Options:       options,
 		Localized:     input.Localized,
 		Target:        target,
 		Cardinality:   cardinality,

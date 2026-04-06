@@ -16,6 +16,7 @@ import (
 	"dhi/internal/analytics"
 	"dhi/internal/communications"
 	"dhi/internal/content"
+	"dhi/internal/forms"
 	"dhi/internal/schema"
 	"dhi/internal/theme"
 )
@@ -24,6 +25,7 @@ type PublicHandler struct {
 	schema         *schema.Service
 	content        *content.Service
 	communications *communications.Service
+	forms          *forms.Service
 	theme          *theme.Service
 	analytics      *analytics.Service
 }
@@ -57,11 +59,12 @@ func (w *trackingResponseWriter) Write(data []byte) (int, error) {
 	return w.ResponseWriter.Write(data)
 }
 
-func NewPublicHandler(schemaService *schema.Service, contentService *content.Service, communicationsService *communications.Service, themeService *theme.Service, analyticsService *analytics.Service) *PublicHandler {
+func NewPublicHandler(schemaService *schema.Service, contentService *content.Service, communicationsService *communications.Service, formsService *forms.Service, themeService *theme.Service, analyticsService *analytics.Service) *PublicHandler {
 	return &PublicHandler{
 		schema:         schemaService,
 		content:        contentService,
 		communications: communicationsService,
+		forms:          formsService,
 		theme:          themeService,
 		analytics:      analyticsService,
 	}
@@ -151,6 +154,12 @@ func (h *PublicHandler) routeSegments(w http.ResponseWriter, r *http.Request, se
 			h.Search(tw, r)
 			h.trackServedPage(tw, r)
 			return true
+		case len(segments) == 2 && segments[0] == "forms":
+			r.SetPathValue("collection", segments[1])
+			r = h.prepareTrackedPage(tw, r)
+			h.FormPage(tw, r)
+			h.trackServedPage(tw, r)
+			return true
 		case len(segments) == 1 && segments[0] == "rss.xml":
 			h.RSS(tw, r)
 			return true
@@ -215,6 +224,12 @@ func (h *PublicHandler) routeSegments(w http.ResponseWriter, r *http.Request, se
 	case len(segments) == 1 && segments[0] == "search":
 		r = h.prepareTrackedPage(tw, r)
 		h.Search(tw, r)
+		h.trackServedPage(tw, r)
+		return true
+	case len(segments) == 2 && segments[0] == "forms":
+		r.SetPathValue("collection", segments[1])
+		r = h.prepareTrackedPage(tw, r)
+		h.FormPage(tw, r)
 		h.trackServedPage(tw, r)
 		return true
 	case len(segments) == 1 && segments[0] == "rss.xml":
@@ -419,6 +434,60 @@ func (h *PublicHandler) Search(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := h.theme.Render(w, "search.html", view); err != nil {
 		http.Error(w, "failed to render search", http.StatusInternalServerError)
+		return
+	}
+}
+
+func (h *PublicHandler) FormPage(w http.ResponseWriter, r *http.Request) {
+	space, err := h.schema.GetPublicSpace(r.Context(), r.PathValue("space"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if h.forms == nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	formDef, err := h.forms.PublicForm(r.Context(), space.Slug, r.PathValue("collection"), requestBase(r))
+	if err != nil {
+		if errors.Is(err, forms.ErrNotFound) || errors.Is(err, forms.ErrForbidden) {
+			h.notFound(w, r, space)
+			return
+		}
+		http.Error(w, "failed to load form", http.StatusInternalServerError)
+		return
+	}
+
+	view := h.baseView(r, space)
+	view.PageTitle = siteTitle(formDef.CollectionLabel, space.Site.SEO.TitleSuffix)
+	view.MetaDescription = firstNonEmpty(space.Site.SEO.Description, space.Site.Tagline, space.Description)
+	view.CanonicalURL = absoluteURL(r, h.localizedPathForSpace(r, space, r.PathValue("locale"), "forms/"+formDef.CollectionName))
+	view.AlternateLocales = alternateLocaleLinks(view, content.Entry{}, "forms/"+formDef.CollectionName)
+	view.Form = &theme.PublicFormView{
+		CollectionName:  formDef.CollectionName,
+		CollectionLabel: formDef.CollectionLabel,
+		ActionURL:       formDef.ActionURL,
+		SuccessMessage:  formDef.SuccessMessage,
+		RedirectURL:     formDef.RedirectURL,
+		CaptchaProvider: formDef.CaptchaProvider,
+		CaptchaSiteKey:  formDef.CaptchaSiteKey,
+		Fields:          make([]theme.PublicFormField, 0, len(formDef.Fields)),
+	}
+	for _, field := range formDef.Fields {
+		view.Form.Fields = append(view.Form.Fields, theme.PublicFormField{
+			Name:        field.Name,
+			Label:       field.Label,
+			Type:        field.Type,
+			Required:    field.Required,
+			Placeholder: field.Placeholder,
+			Options:     field.Options,
+		})
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := h.theme.Render(w, "form.html", view); err != nil {
+		http.Error(w, "failed to render form", http.StatusInternalServerError)
 		return
 	}
 }
@@ -664,6 +733,21 @@ func requestHost(r *http.Request) string {
 	return strings.ToLower(strings.TrimSpace(host))
 }
 
+func requestBase(r *http.Request) string {
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	if forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); forwarded != "" {
+		scheme = forwarded
+	}
+	host := requestHost(r)
+	if host == "" {
+		return ""
+	}
+	return scheme + "://" + host
+}
+
 func localizedBasePath(r *http.Request, spaceSlug, locale string) string {
 	basePath := "/" + spaceSlug
 	if domainMode, _ := r.Context().Value(domainModeKey).(bool); domainMode {
@@ -747,6 +831,10 @@ func alternateLocaleLinks(view theme.ViewData, entry content.Entry, kind string)
 			url = strings.TrimRight(url, "/") + "/search"
 		case "page":
 			url = strings.TrimRight(url, "/")
+		default:
+			if strings.HasPrefix(kind, "forms/") {
+				url = strings.TrimRight(url, "/") + "/" + kind
+			}
 		}
 		if entry.ID != "" {
 			for _, translation := range entry.Translations {

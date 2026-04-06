@@ -206,6 +206,55 @@ func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collection
 	return entry, nil
 }
 
+func (s *Service) CreatePublicEntry(ctx context.Context, actorID, spaceSlug, collectionName string, input PutEntryInput) (Entry, error) {
+	cc, err := s.loadPublicCollectionContext(ctx, spaceSlug, collectionName)
+	if err != nil {
+		return Entry{}, err
+	}
+
+	validatedData, relations, slug, locale, status, scheduledAt, err := s.validateEntryData(ctx, cc, input.Data, input.Locale, input.Status, input.ScheduledAt, permissions.RoleDefinition{}, "")
+	if err != nil {
+		return Entry{}, err
+	}
+	translationKey := strings.TrimSpace(input.TranslationKey)
+	if translationKey == "" {
+		translationKey, err = randomID("trk")
+		if err != nil {
+			return Entry{}, err
+		}
+	}
+
+	entryID, err := randomID("ent")
+	if err != nil {
+		return Entry{}, err
+	}
+	now := time.Now().UTC()
+	entry := Entry{
+		ID:             entryID,
+		SpaceID:        cc.Space.ID,
+		CollectionID:   cc.Collection.ID,
+		Collection:     cc.Collection.Name,
+		TranslationKey: translationKey,
+		Data:           validatedData,
+		Status:         status,
+		Locale:         locale,
+		Slug:           slug,
+		CreatedBy:      actorID,
+		UpdatedBy:      actorID,
+		CurrentVersion: 1,
+		ScheduledAt:    scheduledAt,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	if status == "published" {
+		entry.PublishedAt = &now
+	}
+	if err := s.persistEntry(ctx, entry, relations, versioningMode(cc.Collection)); err != nil {
+		return Entry{}, err
+	}
+	return s.decorateEntryLocalization(ctx, cc, entry)
+}
+
 func (s *Service) GetEntry(ctx context.Context, userID, spaceSlug, collectionName, entryID, role string) (Entry, error) {
 	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
 	if err != nil {
@@ -495,12 +544,22 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 		}
 
 		switch field.Type {
-		case "text":
+		case "text", "textarea", "email", "url", "slug":
 			text, ok := value.(string)
 			if !ok {
 				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s must be text", ErrInvalid, field.Name)
 			}
-			validated[field.Name] = strings.TrimSpace(text)
+			text = strings.TrimSpace(text)
+			if field.Type == "email" && text != "" && !strings.Contains(text, "@") {
+				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s must be a valid email", ErrInvalid, field.Name)
+			}
+			if field.Type == "url" && text != "" {
+				parsed, err := url.Parse(text)
+				if err != nil || (!parsed.IsAbs() && !strings.HasPrefix(text, "/")) {
+					return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s must be a valid url", ErrInvalid, field.Name)
+				}
+			}
+			validated[field.Name] = text
 		case "number":
 			number, ok := normalizeNumber(value)
 			if !ok {
@@ -516,12 +575,45 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s must be in YYYY-MM-DD format", ErrInvalid, field.Name)
 			}
 			validated[field.Name] = strings.TrimSpace(text)
+		case "datetime":
+			text, ok := value.(string)
+			if !ok || strings.TrimSpace(text) == "" {
+				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s must be a datetime string", ErrInvalid, field.Name)
+			}
+			text = strings.TrimSpace(text)
+			if _, err := time.Parse(time.RFC3339, text); err != nil {
+				if _, err := time.Parse("2006-01-02T15:04", text); err != nil {
+					return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s must be in RFC3339 or YYYY-MM-DDTHH:MM format", ErrInvalid, field.Name)
+				}
+			}
+			validated[field.Name] = text
 		case "boolean":
-			boolean, ok := value.(bool)
+			boolean, ok := normalizeBool(value)
 			if !ok {
 				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s must be true or false", ErrInvalid, field.Name)
 			}
 			validated[field.Name] = boolean
+		case "select":
+			text, ok := value.(string)
+			if !ok {
+				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s must be text", ErrInvalid, field.Name)
+			}
+			text = strings.TrimSpace(text)
+			if text != "" && !containsString(field.Options, text) {
+				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s must be one of the configured options", ErrInvalid, field.Name)
+			}
+			validated[field.Name] = text
+		case "multiselect":
+			values, err := normalizeStringSlice(value)
+			if err != nil {
+				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s must be a list of values", ErrInvalid, field.Name)
+			}
+			for _, item := range values {
+				if !containsString(field.Options, item) {
+					return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s contains an invalid option", ErrInvalid, field.Name)
+				}
+			}
+			validated[field.Name] = values
 		case "json":
 			validated[field.Name] = value
 		case "asset":
@@ -2026,6 +2118,52 @@ func normalizeNumber(value any) (float64, bool) {
 	default:
 		return 0, false
 	}
+}
+
+func normalizeBool(value any) (bool, bool) {
+	switch typed := value.(type) {
+	case bool:
+		return typed, true
+	case string:
+		next, err := strconv.ParseBool(strings.TrimSpace(typed))
+		return next, err == nil
+	default:
+		return false, false
+	}
+}
+
+func normalizeStringSlice(value any) ([]string, error) {
+	switch typed := value.(type) {
+	case []string:
+		return typed, nil
+	case []any:
+		out := make([]string, 0, len(typed))
+		for _, item := range typed {
+			text := strings.TrimSpace(fmt.Sprint(item))
+			if text == "" {
+				continue
+			}
+			out = append(out, text)
+		}
+		return out, nil
+	case string:
+		text := strings.TrimSpace(typed)
+		if text == "" {
+			return []string{}, nil
+		}
+		return []string{text}, nil
+	default:
+		return nil, errors.New("invalid string list")
+	}
+}
+
+func containsString(values []string, target string) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+	return false
 }
 
 func slugify(value string) string {

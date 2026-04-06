@@ -1,7 +1,7 @@
 <script lang="ts">
+  import { formsApi, type FormDefinition, type FormSubmission } from "$lib/api/forms";
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
-  import { navigate } from "$lib/router";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
@@ -15,7 +15,6 @@
     FileText,
     Plus,
     Settings,
-    Eye,
     Mail,
     Code,
     Copy,
@@ -40,7 +39,6 @@
 
   let activeTab = $state("forms");
 
-  // --- Form Collections ---
   interface FormConfig {
     collectionName: string;
     collectionLabel: string;
@@ -53,36 +51,30 @@
     captchaProvider: string;
     captchaSiteKey: string;
     captchaSecretKey: string;
+    captchaSecretSet: boolean;
+    fields: FormFieldSchema[];
+    submissionCounts: {
+      all: number;
+      new: number;
+      reviewed: number;
+      spam: number;
+    };
   }
 
-  let formConfigs = $state<FormConfig[]>([
-    {
-      collectionName: "contact_submissions",
-      collectionLabel: "Contact Submissions",
-      enabled: true,
-      successMessage: "Thanks for reaching out! We'll get back to you soon.",
-      redirectUrl: "",
-      emailNotifications: true,
-      notifyEmails: "admin@example.com",
-      captchaEnabled: true,
-      captchaProvider: "recaptcha",
-      captchaSiteKey: "",
-      captchaSecretKey: "",
-    },
-    {
-      collectionName: "feedback",
-      collectionLabel: "Feedback",
-      enabled: false,
-      successMessage: "Thank you for your feedback!",
-      redirectUrl: "/thank-you",
-      emailNotifications: false,
-      notifyEmails: "",
-      captchaEnabled: false,
-      captchaProvider: "recaptcha",
-      captchaSiteKey: "",
-      captchaSecretKey: "",
-    },
-  ]);
+  interface FormFieldSchema {
+    name: string;
+    label: string;
+    type: string;
+    required?: boolean;
+    placeholder?: string;
+    options?: string[];
+  }
+
+  let formConfigs = $state<FormConfig[]>([]);
+  let formsLoading = $state(false);
+  let formsError = $state("");
+  let submissionsLoading = $state(false);
+  let submissionsError = $state("");
 
   let editingForm = $state<FormConfig | null>(null);
   let showFormDialog = $state(false);
@@ -94,99 +86,72 @@
   }
 
   async function saveFormConfig() {
-    if (!editingForm) return;
+    if (!editingForm || !app.currentSpace) return;
     savingForm = true;
-    await new Promise((r) => setTimeout(r, 500));
-    const idx = formConfigs.findIndex((f) => f.collectionName === editingForm!.collectionName);
-    if (idx >= 0) formConfigs[idx] = { ...editingForm };
-    savingForm = false;
-    showFormDialog = false;
-    editingForm = null;
-    toast.success("Form configuration saved");
+    try {
+      const response = await formsApi.updateConfig(
+        app.currentSpace.slug,
+        editingForm.collectionName,
+        {
+          enabled: editingForm.enabled,
+          success_message: editingForm.successMessage,
+          redirect_url: editingForm.redirectUrl,
+          email_notifications: editingForm.emailNotifications,
+          notify_emails: splitEmails(editingForm.notifyEmails),
+          captcha_enabled: editingForm.captchaEnabled,
+          captcha_provider: editingForm.captchaProvider,
+          captcha_site_key: editingForm.captchaSiteKey,
+          captcha_secret_key: editingForm.captchaSecretKey,
+        },
+      );
+      upsertForm(mapDefinition(response.form));
+      showFormDialog = false;
+      editingForm = null;
+      toast.success("Form configuration saved");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save form configuration");
+    } finally {
+      savingForm = false;
+    }
   }
 
-  // --- Create new form dialog ---
   let showCreateForm = $state(false);
   let newFormCollection = $state("");
   let newFormLabel = $state("");
 
-  function createForm() {
-    if (!newFormCollection || !newFormLabel) return;
-    formConfigs = [
-      ...formConfigs,
-      {
-        collectionName: newFormCollection,
-        collectionLabel: newFormLabel,
-        enabled: false,
-        successMessage: "Thank you for your submission!",
-        redirectUrl: "",
-        emailNotifications: false,
-        notifyEmails: "",
-        captchaEnabled: false,
-        captchaProvider: "recaptcha",
-        captchaSiteKey: "",
-        captchaSecretKey: "",
-      },
-    ];
-    showCreateForm = false;
-    newFormCollection = "";
-    newFormLabel = "";
-    toast.success("Form created. Configure it to enable public submissions.");
+  async function createForm() {
+    if (!newFormCollection || !newFormLabel || !app.currentSpace) return;
+    try {
+      const response = await formsApi.create(app.currentSpace.slug, {
+        collection_name: slugify(newFormCollection),
+        collection_label: newFormLabel.trim(),
+      });
+      upsertForm(mapDefinition(response.form));
+      showCreateForm = false;
+      newFormCollection = "";
+      newFormLabel = "";
+      toast.success("Form created. Configure it to enable public submissions.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to create form");
+    }
   }
 
-  // --- Submissions ---
   interface Submission {
     id: string;
     formName: string;
     formLabel: string;
-    data: Record<string, string>;
+    data: Record<string, unknown>;
     status: "new" | "reviewed" | "spam";
     submittedAt: string;
     ip: string;
   }
 
-  let submissions = $state<Submission[]>([
-    {
-      id: "sub-1",
-      formName: "contact_submissions",
-      formLabel: "Contact Submissions",
-      data: { name: "Alice Smith", email: "alice@example.com", message: "I'd love to learn more about your platform." },
-      status: "new",
-      submittedAt: new Date(Date.now() - 3600000).toISOString(),
-      ip: "203.0.113.42",
-    },
-    {
-      id: "sub-2",
-      formName: "contact_submissions",
-      formLabel: "Contact Submissions",
-      data: { name: "Bob Jones", email: "bob@example.com", message: "Is there an enterprise plan available?" },
-      status: "reviewed",
-      submittedAt: new Date(Date.now() - 86400000).toISOString(),
-      ip: "198.51.100.17",
-    },
-    {
-      id: "sub-3",
-      formName: "feedback",
-      formLabel: "Feedback",
-      data: { rating: "5", comment: "Great tool! Very intuitive." },
-      status: "new",
-      submittedAt: new Date(Date.now() - 172800000).toISOString(),
-      ip: "192.0.2.88",
-    },
-    {
-      id: "sub-4",
-      formName: "contact_submissions",
-      formLabel: "Contact Submissions",
-      data: { name: "Sp4m Bot", email: "spam@spam.xyz", message: "Buy cheap watches!!!" },
-      status: "spam",
-      submittedAt: new Date(Date.now() - 259200000).toISOString(),
-      ip: "10.0.0.1",
-    },
-  ]);
+  let submissions = $state<Submission[]>([]);
 
   let submissionFilter = $state("all");
   let selectedSubmission = $state<Submission | null>(null);
   let showSubmissionDetail = $state(false);
+  let mutatingSubmissionId = $state("");
 
   let filteredSubmissions = $derived(
     submissionFilter === "all"
@@ -201,53 +166,138 @@
     spam: submissions.filter((s) => s.status === "spam").length,
   });
 
-  function markSubmission(id: string, status: "reviewed" | "spam") {
-    const idx = submissions.findIndex((s) => s.id === id);
-    if (idx >= 0) {
-      submissions[idx].status = status;
-      if (selectedSubmission?.id === id) selectedSubmission.status = status;
+  let currentSpaceSlug = $derived(app.currentSpace?.slug ?? "");
+
+  $effect(() => {
+    if (!currentSpaceSlug) return;
+    void loadForms();
+    void loadSubmissions();
+  });
+
+  async function loadForms() {
+    if (!app.currentSpace) return;
+    formsLoading = true;
+    formsError = "";
+    try {
+      const response = await formsApi.list(app.currentSpace.slug);
+      formConfigs = (response.forms ?? []).map(mapDefinition);
+    } catch (err) {
+      formConfigs = [];
+      formsError = err instanceof Error ? err.message : "Failed to load forms";
+    } finally {
+      formsLoading = false;
     }
   }
 
-  function deleteSubmission(id: string) {
-    submissions = submissions.filter((s) => s.id !== id);
-    if (selectedSubmission?.id === id) {
-      showSubmissionDetail = false;
-      selectedSubmission = null;
+  async function loadSubmissions() {
+    if (!app.currentSpace) return;
+    submissionsLoading = true;
+    submissionsError = "";
+    try {
+      const response = await formsApi.listSubmissions(app.currentSpace.slug);
+      submissions = (response.submissions ?? []).map(mapSubmission);
+    } catch (err) {
+      submissions = [];
+      submissionsError = err instanceof Error ? err.message : "Failed to load submissions";
+    } finally {
+      submissionsLoading = false;
     }
-    toast.success("Submission deleted");
   }
 
-  // --- Embed Code Generator ---
+  async function markSubmission(id: string, status: "reviewed" | "spam") {
+    if (!app.currentSpace) return;
+    mutatingSubmissionId = id;
+    try {
+      const response = await formsApi.updateSubmissionStatus(app.currentSpace.slug, id, status);
+      const next = mapSubmission(response.submission);
+      submissions = submissions.map((submission) =>
+        submission.id === id ? next : submission,
+      );
+      if (selectedSubmission?.id === id) {
+        selectedSubmission = next;
+      }
+      toast.success(status === "reviewed" ? "Submission marked reviewed" : "Submission marked as spam");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update submission");
+    } finally {
+      mutatingSubmissionId = "";
+    }
+  }
+
+  async function deleteSubmission(id: string) {
+    if (!app.currentSpace) return;
+    mutatingSubmissionId = id;
+    try {
+      await formsApi.deleteSubmission(app.currentSpace.slug, id);
+      submissions = submissions.filter((submission) => submission.id !== id);
+      if (selectedSubmission?.id === id) {
+        showSubmissionDetail = false;
+        selectedSubmission = null;
+      }
+      toast.success("Submission deleted");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to delete submission");
+    } finally {
+      mutatingSubmissionId = "";
+    }
+  }
+
   let showEmbed = $state(false);
   let embedForm = $state("");
   let embedFormat = $state("html");
 
+  let selectedEmbedForm = $derived(
+    formConfigs.find((form) => form.collectionName === embedForm) ?? null,
+  );
+
   function getEmbedCode(formName: string, format: string): string {
-    const apiUrl = `${window.location.origin}/api/spaces/${app.currentSpace?.slug ?? "my-space"}/forms/${formName}/submit`;
+    const form = formConfigs.find((item) => item.collectionName === formName);
+    const apiUrl = publicSubmitUrl(formName);
+    const pageUrl = publicFormUrl(formName);
+    if (!form) return "";
 
-    if (format === "html") {
-      return `<form action="${apiUrl}" method="POST">
-  <label for="name">Name</label>
-  <input type="text" id="name" name="name" required />
-
-  <label for="email">Email</label>
-  <input type="email" id="email" name="email" required />
-
-  <label for="message">Message</label>
-  <textarea id="message" name="message" required></textarea>
-
-  <button type="submit">Submit</button>
-</form>`;
-    }
-
-    return `<iframe
-  src="${window.location.origin}/admin/forms/embed/${formName}"
+    if (format === "iframe") {
+      return `<iframe
+  src="${pageUrl}"
   width="100%"
   height="500"
   frameborder="0"
-  title="${formName} form"
+  title="${form.collectionLabel}"
 ></iframe>`;
+    }
+
+    const fields = form.fields.map((field) => renderEmbedField(field)).join("\n\n");
+    const captcha = renderCaptchaSnippet(form);
+    return `<form action="${apiUrl}" method="POST" data-dhi-form>
+${fields}${captcha ? `\n\n${captcha}` : ""}
+
+  <button type="submit">Submit</button>
+  <p data-form-status aria-live="polite"></p>
+</form>
+<script>
+  (function () {
+    const form = document.currentScript.previousElementSibling;
+    const status = form.querySelector("[data-form-status]");
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const response = await fetch(form.action, {
+        method: "POST",
+        body: new FormData(form)
+      });
+      const payload = await response.json();
+      if (!response.ok) {
+        status.textContent = payload.error || "Submission failed";
+        return;
+      }
+      if (payload.redirect_url) {
+        window.location.href = payload.redirect_url;
+        return;
+      }
+      form.reset();
+      status.textContent = payload.success_message || "Submitted successfully";
+    });
+  })();
+<\/script>`;
   }
 
   let embedCode = $derived(getEmbedCode(embedForm, embedFormat));
@@ -310,17 +360,15 @@
   function openFormBuilder(formName: string) {
     builderFormName = formName;
     const form = formConfigs.find((f) => f.collectionName === formName);
-    // Initialize with some default fields based on the form
-    builderFields = formName === "contact_submissions"
-      ? [
-          { id: "f1", name: "name", label: "Name", type: "text", required: true, placeholder: "Your name", options: [] },
-          { id: "f2", name: "email", label: "Email", type: "email", required: true, placeholder: "you@example.com", options: [] },
-          { id: "f3", name: "message", label: "Message", type: "textarea", required: true, placeholder: "How can we help?", options: [] },
-        ]
-      : [
-          { id: "f1", name: "rating", label: "Rating", type: "select", required: true, placeholder: "", options: ["1", "2", "3", "4", "5"] },
-          { id: "f2", name: "comment", label: "Comment", type: "textarea", required: false, placeholder: "Tell us more...", options: [] },
-        ];
+    builderFields = (form?.fields ?? []).map((field, index) => ({
+      id: field.name || `field-${index}`,
+      name: field.name,
+      label: field.label,
+      type: toBuilderType(field.type),
+      required: Boolean(field.required),
+      placeholder: field.placeholder ?? "",
+      options: Array.isArray(field.options) ? [...field.options] : [],
+    }));
     editingFieldId = null;
     showFormBuilder = true;
   }
@@ -367,15 +415,193 @@
     dragOverFieldId = null;
   }
 
-  function saveFormSchema() {
-    // Auto-set name from label if empty
+  async function saveFormSchema() {
+    if (!app.currentSpace) return;
     for (const f of builderFields) {
       if (!f.name && f.label) {
-        f.name = f.label.toLowerCase().replace(/\s+/g, "_").replace(/[^a-z0-9_]/g, "");
+        f.name = slugify(f.label);
       }
     }
-    showFormBuilder = false;
-    toast.success("Form schema saved");
+    try {
+      const response = await formsApi.updateSchema(
+        app.currentSpace.slug,
+        builderFormName,
+        {
+          label: formConfigs.find((form) => form.collectionName === builderFormName)?.collectionLabel ?? builderFormName,
+          fields: builderFields.map((field) => ({
+            name: slugify(field.name),
+            label: field.label.trim(),
+            type: field.type === "checkbox" ? "boolean" : field.type,
+            required: field.required,
+            placeholder: field.placeholder.trim(),
+            options: field.type === "select" ? field.options : undefined,
+          })),
+        },
+      );
+      upsertForm(mapDefinition(response.form));
+      showFormBuilder = false;
+      toast.success("Form schema saved");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save form schema");
+    }
+  }
+
+  function mapDefinition(form: FormDefinition): FormConfig {
+    return {
+      collectionName: form.collection_name,
+      collectionLabel: form.collection_label,
+      enabled: form.enabled,
+      successMessage: form.success_message,
+      redirectUrl: form.redirect_url,
+      emailNotifications: form.email_notifications,
+      notifyEmails: form.notify_emails.join(", "),
+      captchaEnabled: form.captcha_enabled,
+      captchaProvider: form.captcha_provider || "turnstile",
+      captchaSiteKey: form.captcha_site_key,
+      captchaSecretKey: "",
+      captchaSecretSet: form.captcha_secret_set,
+      fields: (form.fields ?? []).map((field) => ({
+        name: field.name,
+        label: field.label,
+        type: field.type,
+        required: field.required,
+        placeholder: field.placeholder,
+        options: Array.isArray(field.options) ? [...field.options] : [],
+      })),
+      submissionCounts: form.submission_counts ?? { all: 0, new: 0, reviewed: 0, spam: 0 },
+    };
+  }
+
+  function mapSubmission(submission: FormSubmission): Submission {
+    return {
+      id: submission.id,
+      formName: submission.form_name,
+      formLabel: submission.form_label,
+      data: submission.data,
+      status: submission.status,
+      submittedAt: submission.submitted_at,
+      ip: submission.ip,
+    };
+  }
+
+  function upsertForm(next: FormConfig) {
+    const existingIndex = formConfigs.findIndex((form) => form.collectionName === next.collectionName);
+    if (existingIndex >= 0) {
+      formConfigs[existingIndex] = next;
+    } else {
+      formConfigs = [next, ...formConfigs];
+    }
+  }
+
+  function splitEmails(raw: string): string[] {
+    return raw
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean);
+  }
+
+  function slugify(value: string) {
+    return value
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, "_")
+      .replace(/[^a-z0-9_]/g, "")
+      .replace(/^_+|_+$/g, "");
+  }
+
+  function toBuilderType(type: string): FormField["type"] {
+    switch (type) {
+      case "email":
+      case "number":
+      case "textarea":
+      case "select":
+        return type;
+      case "boolean":
+        return "checkbox";
+      default:
+        return "text";
+    }
+  }
+
+  function publicSubmitUrl(formName: string) {
+    return `${window.location.origin}/api/v1/public/spaces/${app.currentSpace?.slug ?? "my-space"}/forms/${formName}/submit`;
+  }
+
+  function publicFormUrl(formName: string) {
+    return `${window.location.origin}/${app.currentSpace?.slug ?? "my-space"}/forms/${formName}`;
+  }
+
+  function renderEmbedField(field: FormFieldSchema) {
+    const required = field.required ? " required" : "";
+    const placeholder = field.placeholder ? ` placeholder="${escapeHtml(field.placeholder)}"` : "";
+    if (field.type === "textarea") {
+      return `  <label for="${field.name}">${escapeHtml(field.label)}</label>
+  <textarea id="${field.name}" name="${field.name}"${placeholder}${required}></textarea>`;
+    }
+    if (field.type === "select") {
+      const options = (field.options ?? [])
+        .map((option) => `    <option value="${escapeHtml(option)}">${escapeHtml(option)}</option>`)
+        .join("\n");
+      return `  <label for="${field.name}">${escapeHtml(field.label)}</label>
+  <select id="${field.name}" name="${field.name}"${required}>
+    <option value="">Select ${escapeHtml(field.label)}</option>
+${options}
+  </select>`;
+    }
+    if (field.type === "boolean") {
+      return `  <label>
+    <input type="checkbox" name="${field.name}" value="true" />
+    <span>${escapeHtml(field.label)}</span>
+  </label>`;
+    }
+    return `  <label for="${field.name}">${escapeHtml(field.label)}</label>
+  <input type="${htmlInputType(field.type)}" id="${field.name}" name="${field.name}"${placeholder}${required} />`;
+  }
+
+  function renderCaptchaSnippet(form: FormConfig) {
+    if (!form.captchaEnabled || !form.captchaSiteKey) return "";
+    if (form.captchaProvider === "turnstile") {
+      return `  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer><\/script>
+  <div class="cf-turnstile" data-sitekey="${escapeHtml(form.captchaSiteKey)}"></div>`;
+    }
+    if (form.captchaProvider === "hcaptcha") {
+      return `  <script src="https://js.hcaptcha.com/1/api.js" async defer><\/script>
+  <div class="h-captcha" data-sitekey="${escapeHtml(form.captchaSiteKey)}"></div>`;
+    }
+    return `  <script src="https://www.google.com/recaptcha/api.js" async defer><\/script>
+  <div class="g-recaptcha" data-sitekey="${escapeHtml(form.captchaSiteKey)}"></div>`;
+  }
+
+  function htmlInputType(type: string) {
+    switch (type) {
+      case "email":
+        return "email";
+      case "number":
+        return "number";
+      case "url":
+        return "url";
+      case "date":
+        return "date";
+      case "datetime":
+        return "datetime-local";
+      default:
+        return "text";
+    }
+  }
+
+  function escapeHtml(value: string) {
+    return value
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;");
+  }
+
+  function displayValue(value: unknown) {
+    if (Array.isArray(value)) return value.join(", ");
+    if (typeof value === "boolean") return value ? "Yes" : "No";
+    if (value && typeof value === "object") return JSON.stringify(value);
+    return String(value ?? "");
   }
 </script>
 
@@ -387,7 +613,7 @@
         Accept public submissions and manage form responses
       </p>
     </div>
-    <Button onclick={() => (showCreateForm = true)}>
+    <Button onclick={() => (showCreateForm = true)} disabled={!app.currentSpace}>
       <Plus class="mr-2 size-4" />
       New form
     </Button>
@@ -406,7 +632,20 @@
 
     <!-- Form endpoints -->
     <Tabs.Content value="forms" class="space-y-4 pt-4">
-      {#if formConfigs.length === 0}
+      {#if formsLoading}
+        <Card.Root>
+          <Card.Content class="flex items-center gap-3 py-10 text-sm text-muted-foreground">
+            <Loader2 class="size-4 animate-spin" />
+            Loading forms…
+          </Card.Content>
+        </Card.Root>
+      {:else if formsError}
+        <Card.Root>
+          <Card.Content class="py-8">
+            <p class="text-sm text-destructive">{formsError}</p>
+          </Card.Content>
+        </Card.Root>
+      {:else if formConfigs.length === 0}
         <Card.Root>
           <Card.Content class="flex flex-col items-center justify-center py-16">
             <Inbox class="mb-4 size-12 text-muted-foreground/50" />
@@ -437,7 +676,7 @@
                       </Badge>
                     </div>
                     <p class="text-xs text-muted-foreground font-mono">
-                      /api/spaces/{app.currentSpace?.slug ?? "..."}/forms/{form.collectionName}/submit
+                      /api/v1/public/spaces/{app.currentSpace?.slug ?? "..."}/forms/{form.collectionName}/submit
                     </p>
                   </div>
                 </div>
@@ -476,6 +715,14 @@
                   <Button
                     variant="outline"
                     size="sm"
+                    onclick={() => window.open(publicFormUrl(form.collectionName), "_blank", "noopener,noreferrer")}
+                  >
+                    <ExternalLink class="mr-1 size-3" />
+                    Open
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
                     onclick={() => openFormEditor(form)}
                   >
                     <Settings class="size-4" />
@@ -502,7 +749,20 @@
         {/each}
       </div>
 
-      {#if filteredSubmissions.length === 0}
+      {#if submissionsLoading}
+        <Card.Root>
+          <Card.Content class="flex items-center gap-3 py-10 text-sm text-muted-foreground">
+            <Loader2 class="size-4 animate-spin" />
+            Loading submissions…
+          </Card.Content>
+        </Card.Root>
+      {:else if submissionsError}
+        <Card.Root>
+          <Card.Content class="py-8">
+            <p class="text-sm text-destructive">{submissionsError}</p>
+          </Card.Content>
+        </Card.Root>
+      {:else if filteredSubmissions.length === 0}
         <Card.Root>
           <Card.Content class="flex flex-col items-center justify-center py-12">
             <Inbox class="mb-3 size-10 text-muted-foreground/50" />
@@ -560,7 +820,7 @@
         </Dialog.Description>
       </Dialog.Header>
       <form
-        onsubmit={(e) => { e.preventDefault(); saveFormConfig(); }}
+        onsubmit={(e) => { e.preventDefault(); void saveFormConfig(); }}
         class="space-y-5"
       >
         <!-- Enable/Disable -->
@@ -654,6 +914,9 @@
               <div class="space-y-2">
                 <label for="captcha-secret" class="text-sm font-medium">Secret Key</label>
                 <Input id="captcha-secret" type="password" placeholder="Enter secret key" bind:value={editingForm.captchaSecretKey} />
+                {#if editingForm.captchaSecretSet && !editingForm.captchaSecretKey}
+                  <p class="text-xs text-muted-foreground">A secret key is already saved. Leave this blank to keep it.</p>
+                {/if}
               </div>
             </div>
           {/if}
@@ -682,7 +945,7 @@
         Choose a collection to accept public submissions. A new API endpoint will be created.
       </Dialog.Description>
     </Dialog.Header>
-    <form onsubmit={(e) => { e.preventDefault(); createForm(); }} class="space-y-4">
+    <form onsubmit={(e) => { e.preventDefault(); void createForm(); }} class="space-y-4">
       <div class="space-y-2">
         <label for="form-label" class="text-sm font-medium">Form name</label>
         <Input id="form-label" placeholder="e.g. Contact Form" bind:value={newFormLabel} required />
@@ -733,27 +996,29 @@
               <span class="w-24 shrink-0 text-sm font-medium text-muted-foreground capitalize">
                 {key.replace(/_/g, " ")}
               </span>
-              <span class="text-sm">{value}</span>
+              <span class="text-sm break-words">{displayValue(value)}</span>
             </div>
           {/each}
         </div>
 
         <div class="flex items-center gap-2">
           {#if selectedSubmission.status !== "reviewed"}
-            <Button
-              size="sm"
-              onclick={() => markSubmission(selectedSubmission!.id, "reviewed")}
-            >
+              <Button
+                size="sm"
+                onclick={() => void markSubmission(selectedSubmission!.id, "reviewed")}
+                disabled={mutatingSubmissionId === selectedSubmission.id}
+              >
               <CheckCircle class="mr-1 size-3" />
               Mark reviewed
             </Button>
           {/if}
           {#if selectedSubmission.status !== "spam"}
-            <Button
-              variant="outline"
-              size="sm"
-              onclick={() => markSubmission(selectedSubmission!.id, "spam")}
-            >
+              <Button
+                variant="outline"
+                size="sm"
+                onclick={() => void markSubmission(selectedSubmission!.id, "spam")}
+                disabled={mutatingSubmissionId === selectedSubmission.id}
+              >
               <AlertTriangle class="mr-1 size-3" />
               Mark as spam
             </Button>
@@ -761,7 +1026,8 @@
           <Button
             variant="destructive"
             size="sm"
-            onclick={() => deleteSubmission(selectedSubmission!.id)}
+            onclick={() => void deleteSubmission(selectedSubmission!.id)}
+            disabled={mutatingSubmissionId === selectedSubmission.id}
           >
             <Trash2 class="mr-1 size-3" />
             Delete
@@ -776,7 +1042,7 @@
 <Dialog.Root bind:open={showEmbed}>
   <Dialog.Content class="sm:max-w-lg">
     <Dialog.Header>
-      <Dialog.Title>Embed Form</Dialog.Title>
+      <Dialog.Title>Embed {selectedEmbedForm?.collectionLabel ?? "Form"}</Dialog.Title>
       <Dialog.Description>
         Copy the code below and paste it into your website.
       </Dialog.Description>
@@ -815,9 +1081,9 @@
 
       <p class="text-xs text-muted-foreground">
         {#if embedFormat === "html"}
-          Customize the form fields to match your collection schema. Submitted data will appear in the Submissions tab.
+          This snippet is generated from the current form schema and posts directly to your public submission endpoint.
         {:else}
-          The iframe will render a styled form that matches your site's theme settings.
+          The iframe uses the hosted public form page and is the easiest option when CAPTCHA is enabled.
         {/if}
       </p>
     </div>
@@ -961,7 +1227,7 @@
 
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (showFormBuilder = false)}>Cancel</Button>
-      <Button onclick={saveFormSchema}>Save schema</Button>
+      <Button onclick={() => void saveFormSchema()}>Save schema</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

@@ -33,6 +33,20 @@ export interface CollectionSettings {
   versioning: {
     mode: "full" | "latest";
   };
+  form: {
+    managed: boolean;
+    enabled: boolean;
+    success_message: string;
+    redirect_url: string;
+    email_notifications: boolean;
+    notify_emails: string[];
+    captcha: {
+      enabled: boolean;
+      provider: string;
+      site_key: string;
+      secret_key: string;
+    };
+  };
 }
 
 export interface CollectionStatus {
@@ -47,7 +61,8 @@ export interface CollectionField {
   required?: boolean;
   unique?: boolean;
   default?: unknown;
-  options?: unknown;
+  placeholder?: string;
+  options?: string[];
   localized?: boolean;
   target?: string;
   cardinality?: "one_to_one" | "one_to_many" | "many_to_one" | "many_to_many";

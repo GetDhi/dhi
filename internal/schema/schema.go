@@ -108,6 +108,7 @@ type CollectionSchema struct {
 type CollectionSettings struct {
 	AdditionalStatuses []CollectionStatus        `json:"additional_statuses,omitempty"`
 	Versioning         CollectionVersioningRules `json:"versioning"`
+	Form               CollectionFormSettings    `json:"form"`
 }
 
 type CollectionStatus struct {
@@ -119,11 +120,30 @@ type CollectionVersioningRules struct {
 	Mode string `json:"mode"`
 }
 
+type CollectionFormSettings struct {
+	Managed            bool                        `json:"managed"`
+	Enabled            bool                        `json:"enabled"`
+	SuccessMessage     string                      `json:"success_message"`
+	RedirectURL        string                      `json:"redirect_url"`
+	EmailNotifications bool                        `json:"email_notifications"`
+	NotifyEmails       []string                    `json:"notify_emails,omitempty"`
+	Captcha            CollectionFormCaptchaConfig `json:"captcha"`
+}
+
+type CollectionFormCaptchaConfig struct {
+	Enabled   bool   `json:"enabled"`
+	Provider  string `json:"provider"`
+	SiteKey   string `json:"site_key"`
+	SecretKey string `json:"secret_key"`
+}
+
 type FieldDefinition struct {
 	Name          string   `json:"name"`
 	Label         string   `json:"label"`
 	Type          string   `json:"type"`
 	Required      bool     `json:"required"`
+	Placeholder   string   `json:"placeholder,omitempty"`
+	Options       []string `json:"options,omitempty"`
 	Localized     bool     `json:"localized,omitempty"`
 	Target        string   `json:"target,omitempty"`
 	Cardinality   string   `json:"cardinality,omitempty"`

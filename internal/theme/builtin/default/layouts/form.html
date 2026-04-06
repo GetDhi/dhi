@@ -1,0 +1,114 @@
+{{ define "form.html" }}
+<!doctype html>
+<html lang="{{ .CurrentLocale.Code }}" dir="{{ .Direction }}">
+<head>{{ template "partials/seo-head.html" . }}</head>
+<body>
+{{ template "partials/header.html" . }}
+<main class="wrap page-shell">
+  <section class="section-head">
+    <div>
+      <p class="eyebrow">Form</p>
+      <h1>{{ .Form.CollectionLabel }}</h1>
+      {{ if has_value .Site.Tagline }}<p class="lede">{{ .Site.Tagline }}</p>{{ end }}
+    </div>
+  </section>
+
+  <section class="search-shell">
+    <div class="panel form-panel">
+      <form class="stack-form public-form" method="post" action="{{ .Form.ActionURL }}" data-dhi-form>
+        {{ range .Form.Fields }}
+          <label>
+            <span>{{ .Label }}{{ if .Required }} *{{ end }}</span>
+            {{ if eq .Type "textarea" }}
+              <textarea name="{{ .Name }}" rows="5" placeholder="{{ .Placeholder }}" {{ if .Required }}required{{ end }}></textarea>
+            {{ else if eq .Type "select" }}
+              <select name="{{ .Name }}" {{ if .Required }}required{{ end }}>
+                <option value="">Select {{ .Label }}</option>
+                {{ range .Options }}
+                  <option value="{{ . }}">{{ . }}</option>
+                {{ end }}
+              </select>
+            {{ else if eq .Type "multiselect" }}
+              <select name="{{ .Name }}" multiple {{ if .Required }}required{{ end }}>
+                {{ range .Options }}
+                  <option value="{{ . }}">{{ . }}</option>
+                {{ end }}
+              </select>
+            {{ else if eq .Type "boolean" }}
+              <span class="checkbox-row">
+                <input type="checkbox" name="{{ .Name }}" value="true">
+                <span>{{ .Placeholder }}</span>
+              </span>
+            {{ else }}
+              <input type="{{ if eq .Type "email" }}email{{ else if eq .Type "number" }}number{{ else if eq .Type "url" }}url{{ else if eq .Type "date" }}date{{ else if eq .Type "datetime" }}datetime-local{{ else }}text{{ end }}" name="{{ .Name }}" placeholder="{{ .Placeholder }}" {{ if .Required }}required{{ end }}>
+            {{ end }}
+          </label>
+        {{ end }}
+
+        {{ if and (has_value .Form.CaptchaProvider) (has_value .Form.CaptchaSiteKey) }}
+          <div class="captcha-shell">
+            {{ if eq .Form.CaptchaProvider "turnstile" }}
+              <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+              <div class="cf-turnstile" data-sitekey="{{ .Form.CaptchaSiteKey }}"></div>
+            {{ else if eq .Form.CaptchaProvider "hcaptcha" }}
+              <script src="https://js.hcaptcha.com/1/api.js" async defer></script>
+              <div class="h-captcha" data-sitekey="{{ .Form.CaptchaSiteKey }}"></div>
+            {{ else if eq .Form.CaptchaProvider "recaptcha" }}
+              <script src="https://www.google.com/recaptcha/api.js" async defer></script>
+              <div class="g-recaptcha" data-sitekey="{{ .Form.CaptchaSiteKey }}"></div>
+            {{ end }}
+          </div>
+        {{ end }}
+
+        <div class="form-actions">
+          <button type="submit">Submit</button>
+          <p class="form-help">Responses are stored directly in {{ .Form.CollectionLabel }}.</p>
+        </div>
+        <p class="form-status" data-form-status aria-live="polite"></p>
+      </form>
+    </div>
+  </section>
+</main>
+{{ template "partials/footer.html" . }}
+<script>
+  (function () {
+    const form = document.querySelector("[data-dhi-form]");
+    if (!form) return;
+    const status = form.querySelector("[data-form-status]");
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const submitter = form.querySelector('button[type="submit"]');
+      const previous = submitter ? submitter.textContent : "";
+      if (submitter) {
+        submitter.disabled = true;
+        submitter.textContent = "Submitting...";
+      }
+      if (status) status.textContent = "";
+      try {
+        const response = await fetch(form.action, {
+          method: "POST",
+          body: new FormData(form),
+          credentials: "omit"
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || "Submission failed");
+        if (payload.redirect_url) {
+          window.location.href = payload.redirect_url;
+          return;
+        }
+        form.reset();
+        if (status) status.textContent = payload.success_message || "{{ .Form.SuccessMessage }}";
+      } catch (error) {
+        if (status) status.textContent = error instanceof Error ? error.message : "Submission failed";
+      } finally {
+        if (submitter) {
+          submitter.disabled = false;
+          submitter.textContent = previous || "Submit";
+        }
+      }
+    });
+  })();
+</script>
+</body>
+</html>
+{{ end }}

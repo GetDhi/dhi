@@ -286,6 +286,20 @@
           versioning: {
             mode: versioningMode,
           },
+          form: collection.settings?.form ?? {
+            managed: false,
+            enabled: false,
+            success_message: "",
+            redirect_url: "",
+            email_notifications: false,
+            notify_emails: [],
+            captcha: {
+              enabled: false,
+              provider: "turnstile",
+              site_key: "",
+              secret_key: "",
+            },
+          },
         },
       };
       const res = await spacesApi.updateCollection(

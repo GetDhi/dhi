@@ -14,6 +14,7 @@ import (
 	"dhi/internal/communications"
 	"dhi/internal/config"
 	"dhi/internal/content"
+	"dhi/internal/forms"
 	adminhandler "dhi/internal/handler/admin"
 	"dhi/internal/handler/api"
 	"dhi/internal/handler/site"
@@ -37,6 +38,8 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	schemaHandler := api.NewSchemaHandler(authService, automationService, schemaService, permissionsService)
 	contentService := content.NewService(db, assetService, permissionsService)
 	contentHandler := api.NewContentHandler(authService, contentService, automationService, permissionsService)
+	formsService := forms.NewService(db, schemaService, contentService, mailService)
+	formsHandler := api.NewFormsHandler(authService, formsService, permissionsService)
 	commandSearchHandler := api.NewCommandSearchHandler(db, authService, contentService, permissionsService)
 	analyticsService := analytics.NewService(db, cfg.App.SecretKey)
 	analyticsHandler := api.NewAnalyticsHandler(authService, analyticsService, permissionsService)
@@ -48,7 +51,7 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	if err != nil {
 		return nil, err
 	}
-	publicHandler := site.NewPublicHandler(schemaService, contentService, communicationsService, themeService, analyticsService)
+	publicHandler := site.NewPublicHandler(schemaService, contentService, communicationsService, formsService, themeService, analyticsService)
 	homeHandler := site.Home(cfg)
 	authRateLimited := func(handler http.HandlerFunc) http.Handler {
 		return middleware.RateLimit(cfg.Auth.RateLimitRequests, cfg.Auth.RateLimitWindow)(handler)
@@ -140,6 +143,13 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.HandleFunc("PATCH /api/v1/spaces/{space}/assets/{asset}", assetsHandler.Update)
 	mux.HandleFunc("DELETE /api/v1/spaces/{space}/assets/{asset}", assetsHandler.Delete)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/analytics", analyticsHandler.Overview)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/forms", formsHandler.ListDefinitions)
+	mux.HandleFunc("POST /api/v1/spaces/{space}/forms", formsHandler.CreateForm)
+	mux.HandleFunc("PUT /api/v1/spaces/{space}/forms/{collection}", formsHandler.UpdateConfig)
+	mux.HandleFunc("PUT /api/v1/spaces/{space}/forms/{collection}/schema", formsHandler.UpdateSchema)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/form-submissions", formsHandler.ListSubmissions)
+	mux.HandleFunc("PATCH /api/v1/spaces/{space}/form-submissions/{entry}", formsHandler.UpdateSubmissionStatus)
+	mux.HandleFunc("DELETE /api/v1/spaces/{space}/form-submissions/{entry}", formsHandler.DeleteSubmission)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/command-search", commandSearchHandler.Search)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/search", contentHandler.SearchEntries)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/content/{collection}", contentHandler.ListEntries)
@@ -167,6 +177,8 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.Handle("POST /api/v1/public/spaces/{space}/comments/{collection}/{entry}", publicWriteRateLimited(10, time.Minute, communicationsHandler.PublicCreateComment))
 	mux.Handle("POST /api/v1/public/spaces/{space}/newsletter/subscribe", publicWriteRateLimited(5, time.Minute, communicationsHandler.PublicSubscribe))
 	mux.HandleFunc("GET /api/v1/public/spaces/{space}/newsletter/unsubscribe", communicationsHandler.PublicUnsubscribe)
+	mux.HandleFunc("GET /api/v1/public/spaces/{space}/forms/{collection}", formsHandler.PublicForm)
+	mux.Handle("POST /api/v1/public/spaces/{space}/forms/{collection}/submit", publicWriteRateLimited(10, time.Minute, formsHandler.PublicSubmit))
 	mux.HandleFunc("GET /api/v1/spaces/{space}/webhooks", automationHandler.ListWebhooks)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/automation/catalog", automationHandler.Catalog)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/webhooks", automationHandler.CreateWebhook)
