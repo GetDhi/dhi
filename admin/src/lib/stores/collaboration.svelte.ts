@@ -1,0 +1,193 @@
+import { auth } from "$lib/stores/auth.svelte";
+import { app } from "$lib/stores/app.svelte";
+import type {
+  ActivityItem,
+  EntryLease,
+  PresenceUser,
+  RealtimeEvent,
+} from "$lib/api/collaboration";
+
+interface PresenceLocation {
+  path: string;
+  label: string;
+  collection?: string;
+  entryId?: string;
+  status?: "online" | "idle" | "editing";
+}
+
+interface State {
+  connected: boolean;
+  socket: WebSocket | null;
+  spaceSlug: string;
+  users: PresenceUser[];
+  leases: EntryLease[];
+  activity: ActivityItem[];
+  location: PresenceLocation;
+  reconnectTimer: ReturnType<typeof setTimeout> | null;
+}
+
+const state: State = $state({
+  connected: false,
+  socket: null,
+  spaceSlug: "",
+  users: [],
+  leases: [],
+  activity: [],
+  location: {
+    path: "/",
+    label: "Dashboard",
+    status: "online",
+  },
+  reconnectTimer: null,
+});
+
+function buildSocketURL(spaceSlug: string, location: PresenceLocation): string {
+  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const url = new URL(`${protocol}//${window.location.host}/api/v1/spaces/${spaceSlug}/realtime`);
+  url.searchParams.set("path", location.path);
+  url.searchParams.set("label", location.label);
+  if (location.collection) url.searchParams.set("collection", location.collection);
+  if (location.entryId) url.searchParams.set("entry_id", location.entryId);
+  if (location.status) url.searchParams.set("status", location.status);
+  return url.toString();
+}
+
+function mergeLease(incoming: EntryLease) {
+  const index = state.leases.findIndex((item) => item.entry_id === incoming.entry_id);
+  if (index === -1) {
+    state.leases = [incoming, ...state.leases];
+    return;
+  }
+  state.leases[index] = incoming;
+  state.leases = [...state.leases];
+}
+
+function removeLease(lease: EntryLease) {
+  state.leases = state.leases.filter((item) => item.entry_id !== lease.entry_id);
+}
+
+function prependActivity(item: ActivityItem) {
+  state.activity = [item, ...state.activity.filter((existing) => existing.id !== item.id)].slice(0, 50);
+}
+
+function sendPresence() {
+  if (!state.socket || state.socket.readyState !== WebSocket.OPEN) return;
+  state.socket.send(JSON.stringify({
+    type: "presence.update",
+    status: state.location.status ?? "online",
+    location: state.location.path,
+    location_label: state.location.label,
+    collection: state.location.collection ?? "",
+    entry_id: state.location.entryId ?? "",
+  }));
+}
+
+function connect(spaceSlug: string) {
+  if (!auth.isAuthenticated || !spaceSlug) return;
+  if (state.socket && state.spaceSlug === spaceSlug && state.socket.readyState <= WebSocket.OPEN) return;
+  collaboration.disconnect(false);
+  state.spaceSlug = spaceSlug;
+  const targetSpaceSlug = spaceSlug;
+  const socket = new WebSocket(buildSocketURL(targetSpaceSlug, state.location));
+  state.socket = socket;
+
+  socket.onopen = () => {
+    state.connected = true;
+    sendPresence();
+  };
+  socket.onmessage = (event) => {
+    const message = JSON.parse(event.data) as RealtimeEvent;
+    switch (message.type) {
+      case "snapshot": {
+        const payload = message.payload ?? {};
+        state.users = (payload.users as PresenceUser[] | undefined) ?? [];
+        state.leases = (payload.leases as EntryLease[] | undefined) ?? [];
+        state.activity = (payload.activity as ActivityItem[] | undefined) ?? [];
+        break;
+      }
+      case "presence.updated":
+        state.users = ((message.payload?.users as PresenceUser[]) ?? []).slice();
+        break;
+      case "activity.created":
+        if (message.payload?.item) {
+          prependActivity(message.payload.item as ActivityItem);
+        }
+        break;
+      case "entry.lease_acquired":
+      case "entry.lease_renewed":
+      case "entry.lease_taken_over":
+        if (message.payload?.lease) {
+          mergeLease(message.payload.lease as EntryLease);
+        }
+        break;
+      case "entry.lease_released":
+        if (message.payload?.lease) {
+          removeLease(message.payload.lease as EntryLease);
+        }
+        break;
+    }
+  };
+  socket.onclose = () => {
+    if (state.socket !== socket) return;
+    state.connected = false;
+    state.socket = null;
+    if (auth.isAuthenticated && app.currentSpace?.slug === targetSpaceSlug && state.spaceSlug === targetSpaceSlug) {
+      state.reconnectTimer = setTimeout(() => connect(targetSpaceSlug), 1500);
+    }
+  };
+  socket.onerror = () => {
+    state.connected = false;
+  };
+}
+
+export const collaboration = {
+  get connected() {
+    return state.connected;
+  },
+  get users() {
+    return state.users;
+  },
+  get leases() {
+    return state.leases;
+  },
+  get activity() {
+    return state.activity;
+  },
+
+  ensureConnected(spaceSlug: string) {
+    if (!spaceSlug) return;
+    connect(spaceSlug);
+  },
+
+  disconnect(clear = true) {
+    if (state.reconnectTimer) {
+      clearTimeout(state.reconnectTimer);
+      state.reconnectTimer = null;
+    }
+    if (state.socket) {
+      state.socket.close();
+      state.socket = null;
+    }
+    state.connected = false;
+    if (clear) {
+      state.spaceSlug = "";
+      state.users = [];
+      state.leases = [];
+      state.activity = [];
+    }
+  },
+
+  hydrate(users: PresenceUser[], leases: EntryLease[], activity: ActivityItem[]) {
+    state.users = users.slice();
+    state.leases = leases.slice();
+    state.activity = activity.slice();
+  },
+
+  setLocation(location: PresenceLocation) {
+    state.location = {
+      ...state.location,
+      ...location,
+    };
+    sendPresence();
+  },
+};

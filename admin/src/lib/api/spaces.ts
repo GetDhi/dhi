@@ -120,6 +120,16 @@ export interface SiteSettings {
     default_locale: string;
     locales: { code: string; label: string; direction?: "ltr" | "rtl" }[];
   };
+  collaboration: CollaborationSettings;
+}
+
+export interface CollaborationSettings {
+  realtime_enabled: boolean;
+  presence_enabled: boolean;
+  activity_feed_enabled: boolean;
+  entry_locking_mode: "lease_takeover" | "soft_warning" | "hard_lock";
+  lease_timeout_seconds: number;
+  idle_timeout_seconds: number;
 }
 
 export interface NavigationItem {

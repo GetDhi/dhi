@@ -5,28 +5,32 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"dhi/internal/auth"
 	"dhi/internal/automation"
+	"dhi/internal/collaboration"
 	"dhi/internal/content"
 	"dhi/internal/permissions"
 	"dhi/internal/respond"
 )
 
 type ContentHandler struct {
-	auth        *auth.Service
-	content     *content.Service
-	automation  *automation.Service
-	permissions *permissions.Service
+	auth          *auth.Service
+	content       *content.Service
+	automation    *automation.Service
+	collaboration *collaboration.Service
+	permissions   *permissions.Service
 }
 
-func NewContentHandler(authService *auth.Service, contentService *content.Service, automationService *automation.Service, permissionsService *permissions.Service) *ContentHandler {
+func NewContentHandler(authService *auth.Service, contentService *content.Service, automationService *automation.Service, collaborationService *collaboration.Service, permissionsService *permissions.Service) *ContentHandler {
 	return &ContentHandler{
-		auth:        authService,
-		content:     contentService,
-		automation:  automationService,
-		permissions: permissionsService,
+		auth:          authService,
+		content:       contentService,
+		automation:    automationService,
+		collaboration: collaborationService,
+		permissions:   permissionsService,
 	}
 }
 
@@ -208,10 +212,14 @@ func (h *ContentHandler) PutEntry(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
+	if err := h.assertCollaborationMutationAllowed(r, access, r.PathValue("entry")); err != nil {
+		h.respondCollaborationConflict(w, err)
+		return
+	}
 
 	entry, err := h.content.UpdateEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), input, access.Role)
 	if err != nil {
-		respond.Error(w, statusForContentError(err), err.Error())
+		h.respondContentMutationError(w, r, access, r.PathValue("entry"), err)
 		return
 	}
 
@@ -259,10 +267,14 @@ func (h *ContentHandler) PatchEntry(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
+	if err := h.assertCollaborationMutationAllowed(r, access, r.PathValue("entry")); err != nil {
+		h.respondCollaborationConflict(w, err)
+		return
+	}
 
 	entry, err := h.content.PatchEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), input, access.Role)
 	if err != nil {
-		respond.Error(w, statusForContentError(err), err.Error())
+		h.respondContentMutationError(w, r, access, r.PathValue("entry"), err)
 		return
 	}
 
@@ -298,6 +310,10 @@ func (h *ContentHandler) DeleteEntry(w http.ResponseWriter, r *http.Request) {
 	}
 	if !canDeleteEntry(access, existing) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+	if err := h.assertCollaborationMutationAllowed(r, access, r.PathValue("entry")); err != nil {
+		h.respondCollaborationConflict(w, err)
 		return
 	}
 
@@ -430,9 +446,17 @@ func (h *ContentHandler) RestoreEntryVersion(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	entry, err := h.content.RestoreEntryVersion(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), versionNumber, access.Role)
+	var input struct {
+		ExpectedVersion *int `json:"expected_version"`
+	}
+	_ = decodeJSON(r, &input)
+	if err := h.assertCollaborationMutationAllowed(r, access, r.PathValue("entry")); err != nil {
+		h.respondCollaborationConflict(w, err)
+		return
+	}
+	entry, err := h.content.RestoreEntryVersion(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), versionNumber, input.ExpectedVersion, access.Role)
 	if err != nil {
-		respond.Error(w, statusForContentError(err), err.Error())
+		h.respondContentMutationError(w, r, access, r.PathValue("entry"), err)
 		return
 	}
 	respond.JSON(w, http.StatusOK, map[string]any{"entry": entry})
@@ -469,10 +493,14 @@ func (h *ContentHandler) ScheduleEntry(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if err := h.assertCollaborationMutationAllowed(r, access, r.PathValue("entry")); err != nil {
+		h.respondCollaborationConflict(w, err)
+		return
+	}
 
 	entry, err := h.content.ScheduleEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), input, access.Role)
 	if err != nil {
-		respond.Error(w, statusForContentError(err), err.Error())
+		h.respondContentMutationError(w, r, access, r.PathValue("entry"), err)
 		return
 	}
 	respond.JSON(w, http.StatusOK, map[string]any{"entry": entry})
@@ -617,12 +645,79 @@ func (h *ContentHandler) logAudit(spaceID, actorID, action, resourceType, resour
 	_ = h.automation.LogAudit(context.Background(), spaceID, actorID, action, resourceType, resourceID, details)
 }
 
+func (h *ContentHandler) assertCollaborationMutationAllowed(r *http.Request, access permissions.SpaceAccess, entryID string) error {
+	if h.collaboration == nil {
+		return nil
+	}
+	token := h.auth.TokenFromRequest(r)
+	if strings.TrimSpace(token) == "" {
+		return nil
+	}
+	principal, err := h.auth.CurrentSessionPrincipal(r.Context(), token)
+	if err != nil {
+		return err
+	}
+	return h.collaboration.AssertMutationAllowed(r.Context(), r.PathValue("space"), r.PathValue("collection"), entryID, principal.SessionID)
+}
+
+func (h *ContentHandler) respondCollaborationConflict(w http.ResponseWriter, err error) {
+	var leaseErr *collaboration.LeaseConflictError
+	if errors.As(err, &leaseErr) {
+		respond.JSON(w, http.StatusConflict, map[string]any{
+			"error": "entry is currently being edited by another user",
+			"code":  "lease_conflict",
+			"conflict": map[string]any{
+				"lease": leaseErr.Lease,
+			},
+		})
+		return
+	}
+	if errors.Is(err, auth.ErrUnauthorized) {
+		respond.Error(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	respond.Error(w, http.StatusInternalServerError, "failed to resolve collaboration state")
+}
+
+func (h *ContentHandler) respondContentMutationError(w http.ResponseWriter, r *http.Request, access permissions.SpaceAccess, entryID string, err error) {
+	var versionErr *content.VersionConflictError
+	if errors.As(err, &versionErr) {
+		payload := map[string]any{
+			"expected_version": versionErr.ExpectedVersion,
+			"current_version":  versionErr.CurrentVersion,
+			"updated_by":       versionErr.UpdatedBy,
+			"updated_at":       versionErr.UpdatedAt,
+		}
+		if h.collaboration != nil {
+			if principal, principalErr := h.auth.CurrentSessionPrincipal(r.Context(), h.auth.TokenFromRequest(r)); principalErr == nil {
+				if lease, leaseErr := h.collaboration.GetLease(r.Context(), access.SpaceID, r.PathValue("collection"), entryID, principal.SessionID); leaseErr == nil {
+					payload["lease"] = lease
+				}
+			}
+		}
+		respond.JSON(w, http.StatusConflict, map[string]any{
+			"error":    "entry changed on the server",
+			"code":     "stale_version",
+			"conflict": payload,
+		})
+		return
+	}
+	var leaseErr *collaboration.LeaseConflictError
+	if errors.As(err, &leaseErr) {
+		h.respondCollaborationConflict(w, err)
+		return
+	}
+	respond.Error(w, statusForContentError(err), err.Error())
+}
+
 func statusForContentError(err error) int {
 	switch {
 	case errors.Is(err, content.ErrNotFound):
 		return http.StatusNotFound
 	case errors.Is(err, content.ErrForbidden):
 		return http.StatusForbidden
+	case errors.Is(err, content.ErrConflict):
+		return http.StatusConflict
 	case errors.Is(err, content.ErrInvalid):
 		return http.StatusBadRequest
 	default:

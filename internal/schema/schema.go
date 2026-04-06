@@ -36,16 +36,17 @@ type Domain struct {
 }
 
 type SiteSettings struct {
-	SiteName     string             `json:"site_name"`
-	Tagline      string             `json:"tagline"`
-	LogoURL      string             `json:"logo_url,omitempty"`
-	PostsPerPage int                `json:"posts_per_page"`
-	Collections  SiteCollections    `json:"collections"`
-	Navigation   []NavigationItem   `json:"navigation"`
-	SEO          SiteSEO            `json:"seo"`
-	Theme        SiteTheme          `json:"theme"`
-	Email        SiteEmail          `json:"email"`
-	Localization LocalizationConfig `json:"localization"`
+	SiteName      string              `json:"site_name"`
+	Tagline       string              `json:"tagline"`
+	LogoURL       string              `json:"logo_url,omitempty"`
+	PostsPerPage  int                 `json:"posts_per_page"`
+	Collections   SiteCollections     `json:"collections"`
+	Navigation    []NavigationItem    `json:"navigation"`
+	SEO           SiteSEO             `json:"seo"`
+	Theme         SiteTheme           `json:"theme"`
+	Email         SiteEmail           `json:"email"`
+	Localization  LocalizationConfig  `json:"localization"`
+	Collaboration CollaborationConfig `json:"collaboration"`
 }
 
 type SiteCollections struct {
@@ -81,6 +82,15 @@ type LocalizationConfig struct {
 	Enabled       bool         `json:"enabled"`
 	DefaultLocale string       `json:"default_locale"`
 	Locales       []LocaleInfo `json:"locales"`
+}
+
+type CollaborationConfig struct {
+	RealtimeEnabled  bool   `json:"realtime_enabled"`
+	PresenceEnabled  bool   `json:"presence_enabled"`
+	ActivityEnabled  bool   `json:"activity_feed_enabled"`
+	EntryLockingMode string `json:"entry_locking_mode"`
+	LeaseTimeoutSecs int    `json:"lease_timeout_seconds"`
+	IdleTimeoutSecs  int    `json:"idle_timeout_seconds"`
 }
 
 type LocaleInfo struct {

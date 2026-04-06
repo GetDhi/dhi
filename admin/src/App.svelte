@@ -2,6 +2,7 @@
   import { auth } from "$lib/stores/auth.svelte";
   import { canAccessCollectionPath, canAccessPath } from "$lib/access";
   import { app } from "$lib/stores/app.svelte";
+  import { collaboration } from "$lib/stores/collaboration.svelte";
   import { navigate, getPath } from "$lib/router";
   import * as Sidebar from "$lib/components/ui/sidebar";
   import AppSidebar from "$lib/components/layout/AppSidebar.svelte";
@@ -138,6 +139,34 @@
       );
     }
     return canAccessPath(capabilities, currentPath);
+  });
+
+  function routeLabel(path: string): string {
+    if (path === "/") return "Dashboard";
+    if (path === "/media") return "Media Library";
+    if (path === "/members") return "Members";
+    if (path === "/comments") return "Comments";
+    if (path === "/forms") return "Forms";
+    if (path === "/analytics") return "Analytics";
+    if (path === "/collaboration") return "Collaboration";
+    if (path.startsWith("/content/") && entryId) return "Editing entry";
+    if (path.startsWith("/content/")) return `${collectionName} collection`;
+    return path.replace(/^\//, "") || "Admin";
+  }
+
+  $effect(() => {
+    if (auth.isAuthenticated && app.currentSpace?.slug) {
+      collaboration.ensureConnected(app.currentSpace.slug);
+      collaboration.setLocation({
+        path: currentPath,
+        label: routeLabel(currentPath),
+        collection: collectionName || undefined,
+        entryId: entryId && entryId !== "new" ? entryId : undefined,
+        status: currentPath.startsWith("/content/") && entryId ? "editing" : "online",
+      });
+      return;
+    }
+    collaboration.disconnect();
   });
 </script>
 

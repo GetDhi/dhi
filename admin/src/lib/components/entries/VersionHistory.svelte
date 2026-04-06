@@ -107,6 +107,7 @@
         collectionName,
         entryId,
         restoreVersion,
+        currentVersion,
       );
       toast.success(`Restored to version ${restoreVersion}`);
       showRestoreDialog = false;

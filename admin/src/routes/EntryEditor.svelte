@@ -1,7 +1,16 @@
 <script lang="ts">
   import { app } from "$lib/stores/app.svelte";
+  import { auth } from "$lib/stores/auth.svelte";
+  import { collaboration } from "$lib/stores/collaboration.svelte";
   import { navigate } from "$lib/router";
   import { toast } from "$lib/stores/toast.svelte";
+  import { ApiError } from "$lib/api/client";
+  import {
+    collaborationApi,
+    type EntryLease,
+    type PresenceUser,
+    type SaveConflictError,
+  } from "$lib/api/collaboration";
   import { contentApi, type Entry, type TranslationInfo } from "$lib/api/content";
   import { systemApi, type RuntimeStatus } from "$lib/api/system";
   import {
@@ -81,44 +90,25 @@
   let translateTargetLocale = $state("");
   let translateCopySource = $state(true);
   let creatingTranslation = $state(false);
-  // Editing conflict / lock state (prototype)
-  interface EditingUser {
-    id: string;
-    name: string;
-    avatar?: string;
-    since: string;
-  }
-  let otherEditor = $state<EditingUser | null>(null);
+  let currentLease = $state<EntryLease | null>(null);
+  let leaseBlockedBy = $state<EntryLease | null>(null);
+  let softWarningBy = $state<PresenceUser | null>(null);
+  let staleConflict = $state<SaveConflictError | null>(null);
   let showTakeoverConfirm = $state(false);
-
-  // Prototype: simulate another user editing after a delay
-  $effect(() => {
-    if (!isNew && entryId) {
-      const timer = setTimeout(() => {
-        // Simulate ~30% chance another user is editing
-        if (Math.random() < 0.3) {
-          otherEditor = {
-            id: "u2",
-            name: "Jane Cooper",
-            avatar: undefined,
-            since: new Date(Date.now() - 180000).toISOString(),
-          };
-        }
-      }, 2000);
-      return () => clearTimeout(timer);
-    }
-  });
-
-  function takeoverEditing() {
-    otherEditor = null;
-    showTakeoverConfirm = false;
-    toast.success("You now have the editing lock");
-  }
+  let leaseRenewTimer: ReturnType<typeof setInterval> | undefined;
 
   let showSideBySide = $state(false);
   let sideBySideLocale = $state("");
   let sideBySideData = $state<Record<string, unknown>>({});
   let loadingSideBySide = $state(false);
+  let collaborationSettings = $state<SiteSettings["collaboration"]>({
+    realtime_enabled: true,
+    presence_enabled: true,
+    activity_feed_enabled: true,
+    entry_locking_mode: "lease_takeover",
+    lease_timeout_seconds: 300,
+    idle_timeout_seconds: 60,
+  });
 
   // RTL locales
   const RTL_LOCALES = new Set(["ar", "he", "fa", "ur"]);
@@ -158,6 +148,73 @@
     }
   });
 
+  $effect(() => {
+    if (!app.currentSpace || isNew || !entryId) return;
+    inspectLease();
+    startLeaseRenewal();
+    return () => {
+      stopLeaseRenewal();
+      releaseLease();
+      collaboration.setLocation({
+        path: `/content/${collectionName}`,
+        label: `${collectionName} collection`,
+        collection: collectionName,
+        entryId: undefined,
+        status: "online",
+      });
+    };
+  });
+
+  $effect(() => {
+    if (!entry || isNew) return;
+    const title =
+      typeof entry.data?.title === "string" && entry.data.title.trim()
+        ? entry.data.title
+        : typeof entry.data?.name === "string" && entry.data.name.trim()
+          ? entry.data.name
+          : "Editing entry";
+    collaboration.setLocation({
+      path: `/content/${collectionName}/${entry.id}`,
+      label: `Editing: ${title}`,
+      collection: collectionName,
+      entryId: entry.id,
+      status: currentLease?.is_current || collaborationSettings.entry_locking_mode === "soft_warning" ? "editing" : "online",
+    });
+  });
+
+  $effect(() => {
+    const lease = collaboration.leases.find((item) => item.entry_id === entryId);
+    if (!lease) {
+      if (leaseBlockedBy?.entry_id === entryId) {
+        leaseBlockedBy = null;
+      }
+      return;
+    }
+    if (lease.is_current) {
+      currentLease = lease;
+      leaseBlockedBy = null;
+      return;
+    }
+    leaseBlockedBy = lease;
+    if (currentLease && currentLease.entry_id === lease.entry_id && currentLease.session_id !== lease.session_id) {
+      currentLease = null;
+    }
+  });
+
+  $effect(() => {
+    if (collaborationSettings.entry_locking_mode !== "soft_warning") {
+      softWarningBy = null;
+      return;
+    }
+    const warning = collaboration.users.find((user) =>
+      user.id !== auth.user?.id &&
+      user.status === "editing" &&
+      user.collection === collectionName &&
+      user.entry_id === entryId,
+    );
+    softWarningBy = warning ?? null;
+  });
+
   async function loadRuntimeStatus() {
     schedulerStatusLoading = true;
     try {
@@ -184,6 +241,7 @@
       localizationEnabled = settings.localization?.enabled ?? false;
       availableLocales = settings.localization?.locales ?? [];
       defaultLocale = settings.localization?.default_locale ?? "en";
+      collaborationSettings = settings.collaboration ?? collaborationSettings;
 
       if (!isNew) {
         const entryRes = await contentApi.get(
@@ -236,6 +294,153 @@
     } finally {
       loading = false;
     }
+  }
+
+  async function inspectLease() {
+    if (!app.currentSpace || isNew) return;
+    if (collaborationSettings.entry_locking_mode === "soft_warning") {
+      currentLease = null;
+      leaseBlockedBy = null;
+      return;
+    }
+    try {
+      const { lease } = await collaborationApi.getLease(
+        app.currentSpace.slug,
+        collectionName,
+        entryId,
+      );
+      currentLease = lease?.is_current ? lease : null;
+      leaseBlockedBy = lease && !lease.is_current ? lease : null;
+      if (!lease) {
+        await acquireLease(false);
+      }
+    } catch {
+      currentLease = null;
+      leaseBlockedBy = null;
+    }
+  }
+
+  async function acquireLease(force: boolean) {
+    if (!app.currentSpace || isNew) return;
+    try {
+      const { lease } = await collaborationApi.acquireLease(
+        app.currentSpace.slug,
+        collectionName,
+        entryId,
+        force,
+      );
+      currentLease = lease;
+      leaseBlockedBy = null;
+      collaboration.setLocation({
+        path: `/content/${collectionName}/${entryId}`,
+        label: entryTitle() ? `Editing: ${entryTitle()}` : "Editing entry",
+        collection: collectionName,
+        entryId,
+        status: "editing",
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        leaseBlockedBy = ((err.data as { conflict?: { lease?: EntryLease } }).conflict?.lease ?? null);
+        currentLease = null;
+        return;
+      }
+      throw err;
+    }
+  }
+
+  function startLeaseRenewal() {
+    stopLeaseRenewal();
+    if (isNew || collaborationSettings.entry_locking_mode === "soft_warning") return;
+    leaseRenewTimer = setInterval(async () => {
+      if (!app.currentSpace || !currentLease) return;
+      try {
+        const { lease } = await collaborationApi.renewLease(
+          app.currentSpace.slug,
+          collectionName,
+          entryId,
+        );
+        currentLease = lease;
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409) {
+          leaseBlockedBy = ((err.data as { conflict?: { lease?: EntryLease } }).conflict?.lease ?? null);
+          currentLease = null;
+          toast.error("Your editing lease was taken over. Reload to continue.");
+        }
+      }
+    }, 45000);
+  }
+
+  function stopLeaseRenewal() {
+    if (leaseRenewTimer) {
+      clearInterval(leaseRenewTimer);
+      leaseRenewTimer = undefined;
+    }
+  }
+
+  async function releaseLease() {
+    if (!app.currentSpace || isNew) return;
+    try {
+      await collaborationApi.releaseLease(app.currentSpace.slug, collectionName, entryId);
+    } catch {
+      // Best effort on route changes and unload.
+    }
+  }
+
+  async function takeoverEditing() {
+    try {
+      await acquireLease(true);
+      showTakeoverConfirm = false;
+      toast.success("You now have the editing lock");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to take over editing");
+    }
+  }
+
+  function entryTitle(): string {
+    if (!entry) return "";
+    const title = entry.data?.title;
+    if (typeof title === "string" && title.trim()) return title.trim();
+    const name = entry.data?.name;
+    if (typeof name === "string" && name.trim()) return name.trim();
+    return "";
+  }
+
+  function applySavedEntry(saved: Entry) {
+    entry = saved;
+    formData = { ...saved.data };
+    status = saved.status;
+    scheduledAt = saved.scheduled_at
+      ? new Date(saved.scheduled_at).toISOString().slice(0, 16)
+      : "";
+    lastSavedData = JSON.stringify(saved.data);
+    staleConflict = null;
+  }
+
+  function handleSaveError(err: unknown, fallback = "Save failed") {
+    if (err instanceof ApiError && err.status === 409) {
+      const data = err.data as { code?: string; conflict?: SaveConflictError & { lease?: EntryLease } };
+      if (data.code === "stale_version" && data.conflict) {
+        staleConflict = data.conflict;
+        if (data.conflict.lease) {
+          leaseBlockedBy = data.conflict.lease;
+        }
+        toast.error("This entry changed on the server. Reload before saving again.");
+        return;
+      }
+      if (data.code === "lease_conflict") {
+        leaseBlockedBy = data.conflict?.lease ?? null;
+        currentLease = null;
+        toast.error("Another user is actively editing this entry.");
+        return;
+      }
+    }
+    toast.error(err instanceof Error ? err.message : fallback);
+  }
+
+  async function reloadFromServer() {
+    staleConflict = null;
+    await load();
+    await inspectLease();
   }
 
   function setField(name: string, value: unknown) {
@@ -535,7 +740,7 @@
 
   // Autosave: debounced draft save after 3 seconds of inactivity
   $effect(() => {
-    if (isNew || !entry || saving || loading) return;
+    if (isNew || !entry || saving || loading || !currentLease || staleConflict) return;
     const currentData = JSON.stringify(formData);
     if (currentData === lastSavedData) return;
 
@@ -548,18 +753,21 @@
   });
 
   async function autoSave(dataSnapshot: string) {
-    if (!app.currentSpace || isNew || saving || autosaving) return;
+    if (!app.currentSpace || isNew || saving || autosaving || !entry || !currentLease) return;
     autosaving = true;
     try {
-      await contentApi.patch(
+      const res = await contentApi.patch(
         app.currentSpace.slug,
         collectionName,
         entryId,
-        { data: JSON.parse(dataSnapshot) },
+        {
+          data: JSON.parse(dataSnapshot),
+          expected_version: entry.current_version,
+        },
       );
-      lastSavedData = dataSnapshot;
-    } catch {
-      // Silently fail autosave — user can still manual save
+      applySavedEntry(res.entry);
+    } catch (err) {
+      handleSaveError(err, "Autosave failed");
     } finally {
       autosaving = false;
     }
@@ -583,18 +791,14 @@
           app.currentSpace.slug,
           collectionName,
           entryId,
-          payload,
+          { ...payload, expected_version: entry?.current_version },
         );
-        entry = res.entry;
-        status = res.entry.status;
-        scheduledAt = res.entry.scheduled_at
-          ? new Date(res.entry.scheduled_at).toISOString().slice(0, 16)
-          : "";
+        applySavedEntry(res.entry);
         toast.success("Entry saved");
       }
       lastSavedData = JSON.stringify(formData);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Save failed");
+      handleSaveError(err);
     } finally {
       saving = false;
     }
@@ -619,21 +823,18 @@
   }
 
   async function changeStatus(newStatus: string) {
-    if (!app.currentSpace || isNew) return;
+    if (!app.currentSpace || isNew || !entry) return;
     try {
-      await contentApi.patch(
+      const res = await contentApi.patch(
         app.currentSpace.slug,
         collectionName,
         entryId,
-        { status: newStatus },
+        { status: newStatus, expected_version: entry.current_version },
       );
-      status = newStatus;
-      if (entry) {
-        entry = { ...entry, status: newStatus };
-      }
+      applySavedEntry(res.entry);
       toast.success(`Status changed to ${newStatus}`);
-    } catch {
-      toast.error("Failed to change status");
+    } catch (err) {
+      handleSaveError(err, "Failed to change status");
     }
   }
 
@@ -734,22 +935,19 @@
   }
 
   async function handleSchedule() {
-    if (!app.currentSpace || isNew || !scheduledAt) return;
+    if (!app.currentSpace || isNew || !scheduledAt || !entry) return;
     try {
       const res = await contentApi.schedule(
         app.currentSpace.slug,
         collectionName,
         entryId,
         new Date(scheduledAt).toISOString(),
+        entry.current_version,
       );
-      entry = res.entry;
-      status = res.entry.status;
-      scheduledAt = res.entry.scheduled_at
-        ? new Date(res.entry.scheduled_at).toISOString().slice(0, 16)
-        : scheduledAt;
+      applySavedEntry(res.entry);
       toast.success("Entry scheduled for publishing");
-    } catch {
-      toast.error("Failed to schedule entry");
+    } catch (err) {
+      handleSaveError(err, "Failed to schedule entry");
     }
   }
 
@@ -764,17 +962,17 @@
 
 <div class="mx-auto max-w-3xl space-y-6">
   <!-- Editing conflict banner -->
-  {#if otherEditor}
+  {#if leaseBlockedBy}
     <div class="flex items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 dark:border-amber-700 dark:bg-amber-950/30">
       <Avatar.Root class="size-7">
-        <Avatar.Fallback class="text-xs">{otherEditor.name.split(" ").map((n) => n[0]).join("")}</Avatar.Fallback>
+        <Avatar.Fallback class="text-xs">{leaseBlockedBy.user_name.split(" ").map((n) => n[0]).join("")}</Avatar.Fallback>
       </Avatar.Root>
       <div class="flex-1">
         <p class="text-sm font-medium text-amber-800 dark:text-amber-300">
-          {otherEditor.name} is currently editing this entry
+          {leaseBlockedBy.user_name} is currently editing this entry
         </p>
         <p class="text-xs text-amber-600 dark:text-amber-400">
-          Started editing {new Date(otherEditor.since).toLocaleTimeString()}. Your changes may conflict.
+          Started editing {new Date(leaseBlockedBy.acquired_at).toLocaleTimeString()}. Your changes may conflict.
         </p>
       </div>
       <Button
@@ -785,6 +983,37 @@
       >
         <Lock class="mr-1.5 size-3" />
         Take over
+      </Button>
+    </div>
+  {/if}
+
+  {#if !leaseBlockedBy && softWarningBy}
+    <div class="flex items-center gap-3 rounded-lg border border-sky-300 bg-sky-50 px-4 py-3 dark:border-sky-700 dark:bg-sky-950/30">
+      <Avatar.Root class="size-7">
+        <Avatar.Fallback class="text-xs">{softWarningBy.name.split(" ").map((n) => n[0]).join("")}</Avatar.Fallback>
+      </Avatar.Root>
+      <div class="flex-1">
+        <p class="text-sm font-medium text-sky-800 dark:text-sky-300">
+          {softWarningBy.name} is also editing this entry
+        </p>
+        <p class="text-xs text-sky-600 dark:text-sky-400">
+          Soft warning mode allows concurrent editing. Save conflicts will still be blocked if the server version changes.
+        </p>
+      </div>
+    </div>
+  {/if}
+
+  {#if staleConflict}
+    <div class="flex items-center gap-3 rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3">
+      <AlertCircle class="size-4 text-destructive" />
+      <div class="flex-1">
+        <p class="text-sm font-medium">This entry changed on the server</p>
+        <p class="text-xs text-muted-foreground">
+          A newer version is available. Reload this entry before saving again.
+        </p>
+      </div>
+      <Button variant="outline" size="sm" onclick={reloadFromServer}>
+        Reload
       </Button>
     </div>
   {/if}
@@ -810,10 +1039,22 @@
       </h1>
     </div>
     <div class="flex items-center gap-2">
-      {#if otherEditor}
+      {#if currentLease}
+        <Badge variant="outline" class="gap-1.5 border-emerald-300 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400">
+          <Lock class="size-3" />
+          You are editing
+        </Badge>
+      {/if}
+      {#if leaseBlockedBy}
         <Badge variant="outline" class="gap-1.5 border-amber-300 bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400">
           <Lock class="size-3" />
-          {otherEditor.name} is editing
+          {leaseBlockedBy.user_name} is editing
+        </Badge>
+      {/if}
+      {#if !leaseBlockedBy && softWarningBy}
+        <Badge variant="outline" class="gap-1.5 border-sky-300 bg-sky-50 text-sky-700 dark:bg-sky-950/30 dark:text-sky-400">
+          <Users class="size-3" />
+          {softWarningBy.name} is also editing
         </Badge>
       {/if}
       {#if autosaving}
@@ -850,7 +1091,7 @@
           </DropdownMenu.Content>
         </DropdownMenu.Root>
       {/if}
-      <Button onclick={handleSave} disabled={saving}>
+      <Button onclick={handleSave} disabled={saving || !!leaseBlockedBy || !!staleConflict}>
         {#if saving}
           <Loader2 class="mr-2 size-4 animate-spin" />
           Saving...
@@ -1694,7 +1935,7 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Take over editing?</AlertDialog.Title>
       <AlertDialog.Description>
-        {otherEditor?.name ?? "Another user"} is currently editing this entry. Taking over will lock them out and they may lose unsaved changes.
+        {leaseBlockedBy?.user_name ?? "Another user"} is currently editing this entry. Taking over will lock them out and they may lose unsaved changes.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"dhi/internal/mail"
@@ -25,9 +26,12 @@ var ErrNotFound = errors.New("not found")
 var ErrInvalid = errors.New("invalid automation input")
 
 type Service struct {
-	db     *sql.DB
-	mail   *mail.Service
-	client *http.Client
+	db             *sql.DB
+	mail           *mail.Service
+	client         *http.Client
+	mu             sync.RWMutex
+	eventListeners []func(Event)
+	auditListeners []func(AuditLog)
 }
 
 type Event struct {
@@ -457,6 +461,7 @@ LIMIT 100;
 func (s *Service) LogAudit(ctx context.Context, spaceID, actorID, action, resourceType, resourceID string, details map[string]any) error {
 	detailsJSON, _ := json.Marshal(details)
 	id, _ := randomID("aud")
+	createdAt := time.Now().UTC()
 	_, err := s.db.ExecContext(ctx, `
 INSERT INTO audit_logs (id, space_id, actor_id, action, resource_type, resource_id, details, created_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, NOW());
@@ -464,6 +469,16 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, NOW());
 	if err != nil {
 		return fmt.Errorf("insert audit log: %w", err)
 	}
+	s.notifyAuditListeners(AuditLog{
+		ID:           id,
+		SpaceID:      spaceID,
+		ActorID:      actorID,
+		Action:       action,
+		ResourceType: resourceType,
+		ResourceID:   resourceID,
+		Details:      details,
+		CreatedAt:    createdAt,
+	})
 	return nil
 }
 
@@ -471,7 +486,44 @@ func (s *Service) EmitEvent(ctx context.Context, event Event) {
 	if event.Timestamp.IsZero() {
 		event.Timestamp = time.Now().UTC()
 	}
+	s.notifyEventListeners(event)
 	go s.dispatchEvent(context.Background(), event)
+}
+
+func (s *Service) SubscribeEvents(listener func(Event)) {
+	if listener == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.eventListeners = append(s.eventListeners, listener)
+}
+
+func (s *Service) SubscribeAuditLogs(listener func(AuditLog)) {
+	if listener == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.auditListeners = append(s.auditListeners, listener)
+}
+
+func (s *Service) notifyEventListeners(event Event) {
+	s.mu.RLock()
+	listeners := append([]func(Event){}, s.eventListeners...)
+	s.mu.RUnlock()
+	for _, listener := range listeners {
+		go listener(event)
+	}
+}
+
+func (s *Service) notifyAuditListeners(log AuditLog) {
+	s.mu.RLock()
+	listeners := append([]func(AuditLog){}, s.auditListeners...)
+	s.mu.RUnlock()
+	for _, listener := range listeners {
+		go listener(log)
+	}
 }
 
 func (s *Service) RunDueScheduledFlows(ctx context.Context) (int, error) {

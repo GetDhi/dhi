@@ -162,6 +162,31 @@ func TestValidateSiteSettingsNormalizesLocalization(t *testing.T) {
 	}
 }
 
+func TestValidateSiteSettingsNormalizesCollaboration(t *testing.T) {
+	settings, err := ValidateSiteSettings(SiteSettings{
+		Collaboration: CollaborationConfig{
+			RealtimeEnabled:  false,
+			PresenceEnabled:  true,
+			ActivityEnabled:  false,
+			EntryLockingMode: "hard_lock",
+			LeaseTimeoutSecs: 600,
+			IdleTimeoutSecs:  120,
+		},
+	}, DefaultSiteSettings("Docs"))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if settings.Collaboration.EntryLockingMode != "hard_lock" {
+		t.Fatalf("unexpected collaboration settings: %#v", settings.Collaboration)
+	}
+	if settings.Collaboration.LeaseTimeoutSecs != 600 || settings.Collaboration.IdleTimeoutSecs != 120 {
+		t.Fatalf("unexpected collaboration timing: %#v", settings.Collaboration)
+	}
+	if settings.Collaboration.RealtimeEnabled {
+		t.Fatalf("expected explicit realtime false to persist: %#v", settings.Collaboration)
+	}
+}
+
 func TestValidateSiteSettingsRejectsMissingDefaultLocale(t *testing.T) {
 	_, err := ValidateSiteSettings(SiteSettings{
 		Localization: LocalizationConfig{

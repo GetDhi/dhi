@@ -101,6 +101,14 @@ func DefaultSiteSettings(spaceName string) SiteSettings {
 				{Code: "en", Label: "English", Direction: "ltr"},
 			},
 		},
+		Collaboration: CollaborationConfig{
+			RealtimeEnabled:  true,
+			PresenceEnabled:  true,
+			ActivityEnabled:  true,
+			EntryLockingMode: "lease_takeover",
+			LeaseTimeoutSecs: 300,
+			IdleTimeoutSecs:  60,
+		},
 	}
 }
 
@@ -208,6 +216,51 @@ func ValidateSiteSettings(input SiteSettings, fallback SiteSettings) (SiteSettin
 		return SiteSettings{}, err
 	}
 	next.Localization = localization
+
+	collaboration, err := validateCollaboration(input.Collaboration, fallback.Collaboration)
+	if err != nil {
+		return SiteSettings{}, err
+	}
+	next.Collaboration = collaboration
+
+	return next, nil
+}
+
+func validateCollaboration(input CollaborationConfig, fallback CollaborationConfig) (CollaborationConfig, error) {
+	next := fallback
+	if next.EntryLockingMode == "" {
+		next = DefaultSiteSettings("").Collaboration
+	}
+	if strings.TrimSpace(input.EntryLockingMode) == "" && input.LeaseTimeoutSecs == 0 && input.IdleTimeoutSecs == 0 {
+		return next, nil
+	}
+
+	next.RealtimeEnabled = input.RealtimeEnabled
+	next.PresenceEnabled = input.PresenceEnabled
+	next.ActivityEnabled = input.ActivityEnabled
+
+	if mode := strings.TrimSpace(input.EntryLockingMode); mode != "" {
+		switch mode {
+		case "lease_takeover", "soft_warning", "hard_lock":
+			next.EntryLockingMode = mode
+		default:
+			return CollaborationConfig{}, errors.New("collaboration entry locking mode must be lease_takeover, soft_warning, or hard_lock")
+		}
+	}
+
+	if input.LeaseTimeoutSecs > 0 {
+		next.LeaseTimeoutSecs = input.LeaseTimeoutSecs
+	}
+	if input.IdleTimeoutSecs > 0 {
+		next.IdleTimeoutSecs = input.IdleTimeoutSecs
+	}
+
+	if next.LeaseTimeoutSecs < 30 {
+		return CollaborationConfig{}, errors.New("lease timeout must be at least 30 seconds")
+	}
+	if next.IdleTimeoutSecs < 15 {
+		return CollaborationConfig{}, errors.New("idle timeout must be at least 15 seconds")
+	}
 
 	return next, nil
 }

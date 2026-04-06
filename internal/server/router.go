@@ -11,6 +11,7 @@ import (
 	"dhi/internal/assets"
 	"dhi/internal/auth"
 	"dhi/internal/automation"
+	"dhi/internal/collaboration"
 	"dhi/internal/communications"
 	"dhi/internal/config"
 	"dhi/internal/content"
@@ -35,9 +36,11 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	automationService := automation.NewService(db, mailService)
 	assetsHandler := api.NewAssetsHandler(authService, assetService, automationService, permissionsService, cfg.Assets)
 	schemaService := schema.NewService(db)
+	collaborationService := collaboration.NewService(db, automationService)
 	schemaHandler := api.NewSchemaHandler(authService, automationService, schemaService, permissionsService)
 	contentService := content.NewService(db, assetService, permissionsService)
-	contentHandler := api.NewContentHandler(authService, contentService, automationService, permissionsService)
+	contentHandler := api.NewContentHandler(authService, contentService, automationService, collaborationService, permissionsService)
+	collaborationHandler := api.NewCollaborationHandler(authService, collaborationService, schemaService, contentService, permissionsService)
 	formsService := forms.NewService(db, schemaService, contentService, mailService)
 	formsHandler := api.NewFormsHandler(authService, formsService, permissionsService)
 	commandSearchHandler := api.NewCommandSearchHandler(db, authService, contentService, permissionsService)
@@ -143,6 +146,14 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.HandleFunc("PATCH /api/v1/spaces/{space}/assets/{asset}", assetsHandler.Update)
 	mux.HandleFunc("DELETE /api/v1/spaces/{space}/assets/{asset}", assetsHandler.Delete)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/analytics", analyticsHandler.Overview)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/collaboration", collaborationHandler.Snapshot)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/collaboration/settings", collaborationHandler.GetSettings)
+	mux.HandleFunc("PUT /api/v1/spaces/{space}/collaboration/settings", collaborationHandler.UpdateSettings)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/realtime", collaborationHandler.Realtime)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/collaboration/entries/{collection}/{entry}/lease", collaborationHandler.GetLease)
+	mux.HandleFunc("POST /api/v1/spaces/{space}/collaboration/entries/{collection}/{entry}/lease", collaborationHandler.AcquireLease)
+	mux.HandleFunc("POST /api/v1/spaces/{space}/collaboration/entries/{collection}/{entry}/lease/renew", collaborationHandler.RenewLease)
+	mux.HandleFunc("DELETE /api/v1/spaces/{space}/collaboration/entries/{collection}/{entry}/lease", collaborationHandler.ReleaseLease)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/forms", formsHandler.ListDefinitions)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/forms", formsHandler.CreateForm)
 	mux.HandleFunc("PUT /api/v1/spaces/{space}/forms/{collection}", formsHandler.UpdateConfig)

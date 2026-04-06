@@ -25,6 +25,7 @@ import (
 var ErrNotFound = errors.New("not found")
 var ErrInvalid = errors.New("invalid entry")
 var ErrForbidden = errors.New("forbidden")
+var ErrConflict = errors.New("conflict")
 
 type Service struct {
 	db          *sql.DB
@@ -100,18 +101,20 @@ type CollectionContext struct {
 }
 
 type PutEntryInput struct {
-	Data           map[string]any `json:"data"`
-	Status         string         `json:"status"`
-	Locale         string         `json:"locale"`
-	TranslationKey string         `json:"translation_key"`
-	ScheduledAt    *time.Time     `json:"scheduled_at"`
+	Data            map[string]any `json:"data"`
+	Status          string         `json:"status"`
+	Locale          string         `json:"locale"`
+	TranslationKey  string         `json:"translation_key"`
+	ScheduledAt     *time.Time     `json:"scheduled_at"`
+	ExpectedVersion *int           `json:"expected_version,omitempty"`
 }
 
 type PatchEntryInput struct {
-	Data        map[string]any `json:"data"`
-	Status      *string        `json:"status"`
-	Locale      *string        `json:"locale"`
-	ScheduledAt *time.Time     `json:"scheduled_at"`
+	Data            map[string]any `json:"data"`
+	Status          *string        `json:"status"`
+	Locale          *string        `json:"locale"`
+	ScheduledAt     *time.Time     `json:"scheduled_at"`
+	ExpectedVersion *int           `json:"expected_version,omitempty"`
 }
 
 type TranslationInfo struct {
@@ -128,7 +131,23 @@ type CreateTranslationInput struct {
 }
 
 type ScheduleEntryInput struct {
-	ScheduledAt time.Time `json:"scheduled_at"`
+	ScheduledAt     time.Time `json:"scheduled_at"`
+	ExpectedVersion *int      `json:"expected_version,omitempty"`
+}
+
+type VersionConflictError struct {
+	ExpectedVersion int       `json:"expected_version"`
+	CurrentVersion  int       `json:"current_version"`
+	UpdatedBy       string    `json:"updated_by"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+func (e *VersionConflictError) Error() string {
+	return "entry changed on the server"
+}
+
+func (e *VersionConflictError) Is(target error) bool {
+	return target == ErrConflict
 }
 
 func NewService(db *sql.DB, assetService *assets.Service, permissionsService *permissions.Service) *Service {
@@ -295,6 +314,14 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 	if err != nil {
 		return Entry{}, err
 	}
+	if input.ExpectedVersion != nil && *input.ExpectedVersion != existing.CurrentVersion {
+		return Entry{}, &VersionConflictError{
+			ExpectedVersion: *input.ExpectedVersion,
+			CurrentVersion:  existing.CurrentVersion,
+			UpdatedBy:       existing.UpdatedBy,
+			UpdatedAt:       existing.UpdatedAt,
+		}
+	}
 	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
 	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "update") {
 		return Entry{}, ErrForbidden
@@ -369,10 +396,11 @@ func (s *Service) PatchEntry(ctx context.Context, userID, spaceSlug, collectionN
 	}
 
 	return s.UpdateEntry(ctx, userID, spaceSlug, collectionName, entryID, PutEntryInput{
-		Data:        nextData,
-		Status:      nextStatus,
-		Locale:      nextLocale,
-		ScheduledAt: input.ScheduledAt,
+		Data:            nextData,
+		Status:          nextStatus,
+		Locale:          nextLocale,
+		ScheduledAt:     input.ScheduledAt,
+		ExpectedVersion: input.ExpectedVersion,
 	}, role)
 }
 
@@ -1207,16 +1235,17 @@ func (s *Service) DiffEntryVersions(ctx context.Context, userID, spaceSlug, coll
 	return buildEntryDiff(left, right), nil
 }
 
-func (s *Service) RestoreEntryVersion(ctx context.Context, userID, spaceSlug, collectionName, entryID string, version int, role string) (Entry, error) {
+func (s *Service) RestoreEntryVersion(ctx context.Context, userID, spaceSlug, collectionName, entryID string, version int, expectedVersion *int, role string) (Entry, error) {
 	target, err := s.GetEntryVersion(ctx, userID, spaceSlug, collectionName, entryID, version, "")
 	if err != nil {
 		return Entry{}, err
 	}
 	return s.UpdateEntry(ctx, userID, spaceSlug, collectionName, entryID, PutEntryInput{
-		Data:        target.Data,
-		Status:      target.Status,
-		Locale:      target.Locale,
-		ScheduledAt: target.ScheduledAt,
+		Data:            target.Data,
+		Status:          target.Status,
+		Locale:          target.Locale,
+		ScheduledAt:     target.ScheduledAt,
+		ExpectedVersion: expectedVersion,
 	}, role)
 }
 
@@ -1229,10 +1258,11 @@ func (s *Service) ScheduleEntry(ctx context.Context, userID, spaceSlug, collecti
 		return Entry{}, err
 	}
 	return s.UpdateEntry(ctx, userID, spaceSlug, collectionName, entryID, PutEntryInput{
-		Data:        existing.Data,
-		Status:      "scheduled",
-		Locale:      existing.Locale,
-		ScheduledAt: &input.ScheduledAt,
+		Data:            existing.Data,
+		Status:          "scheduled",
+		Locale:          existing.Locale,
+		ScheduledAt:     &input.ScheduledAt,
+		ExpectedVersion: input.ExpectedVersion,
 	}, role)
 }
 

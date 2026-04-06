@@ -716,6 +716,12 @@ type sessionPrincipal struct {
 	OrganizationID string
 }
 
+type SessionPrincipal struct {
+	UserID         string
+	SessionID      string
+	OrganizationID string
+}
+
 func (s *Service) currentPrincipal(ctx context.Context, token string) (sessionPrincipal, error) {
 	if token == "" {
 		return sessionPrincipal{}, ErrUnauthorized
@@ -737,6 +743,18 @@ WHERE token_hash = $1
 	}
 
 	return principal, nil
+}
+
+func (s *Service) CurrentSessionPrincipal(ctx context.Context, token string) (SessionPrincipal, error) {
+	principal, err := s.currentPrincipal(ctx, token)
+	if err != nil {
+		return SessionPrincipal{}, err
+	}
+	return SessionPrincipal{
+		UserID:         principal.UserID,
+		SessionID:      principal.SessionID,
+		OrganizationID: principal.OrganizationID,
+	}, nil
 }
 
 func describeDevice(userAgent string) string {

@@ -1,0 +1,94 @@
+import { api } from "./client";
+import type { CollaborationSettings } from "./spaces";
+
+export interface PresenceUser {
+  id: string;
+  name: string;
+  email: string;
+  status: "online" | "idle" | "editing";
+  location: string;
+  location_label: string;
+  collection?: string;
+  entry_id?: string;
+  last_seen: string;
+}
+
+export interface EntryLease {
+  space_id: string;
+  collection_name: string;
+  entry_id: string;
+  entry_title: string;
+  slug?: string;
+  user_id: string;
+  user_name: string;
+  user_email: string;
+  session_id: string;
+  acquired_at: string;
+  renewed_at: string;
+  expires_at: string;
+  is_current?: boolean;
+  locked_by?: string;
+  locked_at?: string;
+}
+
+export interface ActivityItem {
+  id: string;
+  user: string;
+  action: string;
+  target: string;
+  target_path?: string;
+  timestamp: string;
+  type: "create" | "update" | "delete" | "publish";
+}
+
+export interface CollaborationSnapshot {
+  users: PresenceUser[];
+  leases: EntryLease[];
+  activity: ActivityItem[];
+  settings: CollaborationSettings;
+  connection: string;
+}
+
+export interface RealtimeEvent {
+  type: string;
+  space_id: string;
+  entry_id?: string;
+  occurred_at: string;
+  actor?: {
+    user_id: string;
+    name: string;
+    email: string;
+  };
+  payload?: Record<string, unknown>;
+}
+
+export interface SaveConflictError {
+  expected_version: number;
+  current_version: number;
+  updated_by: string;
+  updated_at: string;
+  lease?: EntryLease;
+}
+
+export const collaborationApi = {
+  snapshot: (space: string) =>
+    api.get<{ snapshot: CollaborationSnapshot }>(`/spaces/${space}/collaboration`),
+
+  getSettings: (space: string) =>
+    api.get<{ settings: CollaborationSettings }>(`/spaces/${space}/collaboration/settings`),
+
+  updateSettings: (space: string, settings: CollaborationSettings) =>
+    api.put<{ settings: CollaborationSettings }>(`/spaces/${space}/collaboration/settings`, { settings }),
+
+  getLease: (space: string, collection: string, entryId: string) =>
+    api.get<{ lease: EntryLease | null }>(`/spaces/${space}/collaboration/entries/${collection}/${entryId}/lease`),
+
+  acquireLease: (space: string, collection: string, entryId: string, force = false) =>
+    api.post<{ lease: EntryLease }>(`/spaces/${space}/collaboration/entries/${collection}/${entryId}/lease`, { force }),
+
+  renewLease: (space: string, collection: string, entryId: string) =>
+    api.post<{ lease: EntryLease }>(`/spaces/${space}/collaboration/entries/${collection}/${entryId}/lease/renew`),
+
+  releaseLease: (space: string, collection: string, entryId: string) =>
+    api.delete<{ status: string }>(`/spaces/${space}/collaboration/entries/${collection}/${entryId}/lease`),
+};

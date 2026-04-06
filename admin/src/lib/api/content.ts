@@ -137,7 +137,7 @@ export const contentApi = {
     space: string,
     collection: string,
     entryId: string,
-    data: { data: Record<string, unknown>; status?: string },
+    data: { data: Record<string, unknown>; status?: string; expected_version?: number },
   ) =>
     api.put<{ entry: Entry }>(
       `/spaces/${space}/content/${collection}/${entryId}`,
@@ -148,7 +148,7 @@ export const contentApi = {
     space: string,
     collection: string,
     entryId: string,
-    data: Partial<{ data: Record<string, unknown>; status: string }>,
+    data: Partial<{ data: Record<string, unknown>; status: string; expected_version: number }>,
   ) =>
     api.patch<{ entry: Entry }>(
       `/spaces/${space}/content/${collection}/${entryId}`,
@@ -194,9 +194,11 @@ export const contentApi = {
     collection: string,
     entryId: string,
     version: number,
+    expectedVersion?: number,
   ) =>
     api.post<{ entry: Entry }>(
       `/spaces/${space}/content/${collection}/${entryId}/versions/${version}/restore`,
+      expectedVersion ? { expected_version: expectedVersion } : undefined,
     ),
 
   // Scheduling
@@ -205,10 +207,11 @@ export const contentApi = {
     collection: string,
     entryId: string,
     scheduledAt: string,
+    expectedVersion?: number,
   ) =>
     api.post<{ entry: Entry }>(
       `/spaces/${space}/content/${collection}/${entryId}/schedule`,
-      { scheduled_at: scheduledAt },
+      { scheduled_at: scheduledAt, expected_version: expectedVersion },
     ),
 
   // Translations

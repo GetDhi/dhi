@@ -2,6 +2,7 @@ package content
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strings"
 	"testing"
@@ -202,6 +203,13 @@ func TestIsAllowedStatus(t *testing.T) {
 	}
 	if isAllowedStatus(collection, "unknown") {
 		t.Fatal("expected unknown status to be rejected")
+	}
+}
+
+func TestVersionConflictErrorMatchesErrConflict(t *testing.T) {
+	err := &VersionConflictError{ExpectedVersion: 2, CurrentVersion: 3}
+	if !errors.Is(err, ErrConflict) {
+		t.Fatal("expected version conflict error to match ErrConflict")
 	}
 }
 
