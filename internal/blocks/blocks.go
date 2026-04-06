@@ -8,8 +8,11 @@ import (
 	"fmt"
 	"html"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
+
+	"dhi/internal/extensionspec"
 )
 
 var (
@@ -150,21 +153,73 @@ var blockDefinitionByType = func() map[string]BlockDefinition {
 	return index
 }()
 
+var extensionBlockDefinitions = map[string]extensionspec.BlockType{}
+
+func RegisterExtensionDefinitions(definitions []extensionspec.BlockType) {
+	next := map[string]extensionspec.BlockType{}
+	for _, definition := range definitions {
+		key := strings.TrimSpace(strings.ToLower(definition.Key))
+		if key == "" {
+			continue
+		}
+		next[key] = definition
+	}
+	extensionBlockDefinitions = next
+}
+
 func SupportedTypes() []string {
+	out := make([]string, 0, len(blockDefinitions)+len(extensionBlockDefinitions))
+	for _, definition := range blockDefinitions {
+		out = append(out, definition.Type)
+	}
+	for key := range extensionBlockDefinitions {
+		out = append(out, key)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func BuiltinSupportedTypes() []string {
 	out := make([]string, 0, len(blockDefinitions))
 	for _, definition := range blockDefinitions {
 		out = append(out, definition.Type)
 	}
+	sort.Strings(out)
 	return out
 }
 
 func Definitions() []BlockDefinition {
-	out := make([]BlockDefinition, len(blockDefinitions))
-	copy(out, blockDefinitions)
+	out := make([]BlockDefinition, 0, len(blockDefinitions)+len(extensionBlockDefinitions))
+	out = append(out, blockDefinitions...)
+	for _, definition := range extensionBlockDefinitions {
+		out = append(out, BlockDefinition{
+			Type:        definition.Key,
+			Label:       definition.Name,
+			Description: definition.Description,
+			Fields:      extensionFieldsToBlockFields(definition.Fields),
+		})
+	}
 	return out
 }
 
 func DefinitionFor(blockType string) (BlockDefinition, bool) {
+	definition, ok := blockDefinitionByType[strings.TrimSpace(strings.ToLower(blockType))]
+	if ok {
+		return definition, true
+	}
+	extDefinition, ok := extensionBlockDefinitions[strings.TrimSpace(strings.ToLower(blockType))]
+	if ok {
+		return BlockDefinition{
+			Type:        extDefinition.Key,
+			Label:       extDefinition.Name,
+			Description: extDefinition.Description,
+			Fields:      extensionFieldsToBlockFields(extDefinition.Fields),
+		}, true
+	}
+	return BlockDefinition{}, false
+}
+
+func BuiltinDefinitionFor(blockType string) (BlockDefinition, bool) {
 	definition, ok := blockDefinitionByType[strings.TrimSpace(strings.ToLower(blockType))]
 	return definition, ok
 }
@@ -246,6 +301,22 @@ func PlainText(blocks []Block) string {
 				columnText := PlainText(column)
 				if strings.TrimSpace(columnText) != "" {
 					parts = append(parts, columnText)
+				}
+			}
+		default:
+			if definition, ok := extensionBlockDefinitions[block.Type]; ok {
+				switch definition.Style {
+				case "callout":
+					if title := stringValue(block.Data["title"]); title != "" {
+						parts = append(parts, title)
+					}
+					if body := stringValue(block.Data["body"]); body != "" {
+						parts = append(parts, body)
+					}
+				case "button":
+					if label := stringValue(block.Data["label"]); label != "" {
+						parts = append(parts, label)
+					}
 				}
 			}
 		}
@@ -402,6 +473,9 @@ func validateBlockData(blockType string, data map[string]any, allowed map[string
 			"columns": columns,
 		}, nil
 	default:
+		if definition, ok := extensionBlockDefinitions[blockType]; ok {
+			return extensionspec.ValidateFields(data, definition.Fields, nil)
+		}
 		return nil, fmt.Errorf("unsupported block type %s", blockType)
 	}
 }
@@ -474,7 +548,70 @@ func renderBlock(ctx context.Context, block Block, resolveAsset AssetResolver, d
 	case "grid":
 		return renderGrid(ctx, block, resolveAsset, depth+1)
 	default:
+		if definition, ok := extensionBlockDefinitions[block.Type]; ok {
+			return renderExtensionBlock(definition, block), nil
+		}
 		return "", fmt.Errorf("unsupported block type %s", block.Type)
+	}
+}
+
+func extensionFieldsToBlockFields(fields []extensionspec.SettingField) []BlockFieldDefinition {
+	out := make([]BlockFieldDefinition, 0, len(fields))
+	for _, field := range fields {
+		kind := FieldKindText
+		switch strings.TrimSpace(strings.ToLower(field.Type)) {
+		case "number":
+			kind = FieldKindNumber
+		case "boolean":
+			kind = FieldKindBoolean
+		}
+		out = append(out, BlockFieldDefinition{
+			Name:     field.Key,
+			Kind:     kind,
+			Required: field.Required,
+		})
+	}
+	return out
+}
+
+func renderExtensionBlock(definition extensionspec.BlockType, block Block) string {
+	switch definition.Style {
+	case "callout":
+		tone := html.EscapeString(stringValue(block.Data["tone"]))
+		if tone == "" {
+			tone = "info"
+		}
+		title := html.EscapeString(stringValue(block.Data["title"]))
+		body := html.EscapeString(stringValue(block.Data["body"]))
+		var out strings.Builder
+		out.WriteString(`<aside class="dhi-callout dhi-callout--`)
+		out.WriteString(tone)
+		out.WriteString(`">`)
+		if title != "" {
+			out.WriteString(`<strong class="dhi-callout__title">`)
+			out.WriteString(title)
+			out.WriteString(`</strong>`)
+		}
+		if body != "" {
+			out.WriteString(`<p class="dhi-callout__body">`)
+			out.WriteString(body)
+			out.WriteString(`</p>`)
+		}
+		out.WriteString(`</aside>`)
+		return out.String()
+	case "button":
+		label := html.EscapeString(stringValue(block.Data["label"]))
+		target := html.EscapeString(stringValue(block.Data["url"]))
+		variant := html.EscapeString(stringValue(block.Data["variant"]))
+		if variant == "" {
+			variant = "primary"
+		}
+		if label == "" {
+			label = "Open"
+		}
+		return `<p><a class="dhi-button dhi-button--` + variant + `" href="` + target + `">` + label + `</a></p>`
+	default:
+		return ""
 	}
 }
 

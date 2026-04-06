@@ -18,6 +18,7 @@ import (
 
 	"dhi/internal/assets"
 	"dhi/internal/blocks"
+	"dhi/internal/extensionspec"
 	"dhi/internal/permissions"
 	"dhi/internal/schema"
 )
@@ -31,6 +32,12 @@ type Service struct {
 	db          *sql.DB
 	assets      *assets.Service
 	permissions *permissions.Service
+	extensions  ExtensionProvider
+}
+
+type ExtensionProvider interface {
+	EnabledFieldTypes(ctx context.Context, spaceSlug string) ([]extensionspec.FieldType, error)
+	EnabledBlockTypes(ctx context.Context, spaceSlug string) ([]extensionspec.BlockType, error)
 }
 
 type Entry struct {
@@ -150,8 +157,52 @@ func (e *VersionConflictError) Is(target error) bool {
 	return target == ErrConflict
 }
 
-func NewService(db *sql.DB, assetService *assets.Service, permissionsService *permissions.Service) *Service {
-	return &Service{db: db, assets: assetService, permissions: permissionsService}
+func NewService(db *sql.DB, assetService *assets.Service, permissionsService *permissions.Service, providers ...ExtensionProvider) *Service {
+	var provider ExtensionProvider
+	if len(providers) > 0 {
+		provider = providers[0]
+	}
+	return &Service{db: db, assets: assetService, permissions: permissionsService, extensions: provider}
+}
+
+func (s *Service) allowedBlockTypes(ctx context.Context, spaceSlug string, field schema.FieldDefinition) ([]string, error) {
+	if len(field.AllowedBlocks) > 0 {
+		return field.AllowedBlocks, nil
+	}
+	allowed := blocks.BuiltinSupportedTypes()
+	if s.extensions == nil {
+		return allowed, nil
+	}
+	definitions, err := s.extensions.EnabledBlockTypes(ctx, spaceSlug)
+	if err != nil {
+		return nil, err
+	}
+	for _, definition := range definitions {
+		key := strings.TrimSpace(strings.ToLower(definition.Key))
+		if key != "" {
+			allowed = append(allowed, key)
+		}
+	}
+	return allowed, nil
+}
+
+func (s *Service) enabledExtensionFieldDefinitions(ctx context.Context, spaceSlug string) (map[string]extensionspec.FieldType, error) {
+	if s.extensions == nil {
+		return nil, nil
+	}
+	definitions, err := s.extensions.EnabledFieldTypes(ctx, spaceSlug)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]extensionspec.FieldType, len(definitions))
+	for _, definition := range definitions {
+		key := strings.TrimSpace(strings.ToLower(definition.Key))
+		if key == "" {
+			continue
+		}
+		out[key] = definition
+	}
+	return out, nil
 }
 
 func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collectionName string, input PutEntryInput, role string) (Entry, error) {
@@ -555,6 +606,10 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 	if input == nil {
 		input = map[string]any{}
 	}
+	enabledExtensionFields, err := s.enabledExtensionFieldDefinitions(ctx, cc.Space.Slug)
+	if err != nil {
+		return nil, nil, "", "", "", nil, fmt.Errorf("%w: load enabled extension field types: %v", ErrInvalid, err)
+	}
 	validated := make(map[string]any, len(cc.Collection.Schema.Fields))
 	relations := make([]relationWrite, 0)
 	fieldsByName := collectionFieldMap(cc.Collection.Schema)
@@ -658,7 +713,11 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 			}
 			validated[field.Name] = assetID
 		case "blocks":
-			rawBlocks, err := blocks.ValidateValue(value, field.AllowedBlocks)
+			allowedBlocks, err := s.allowedBlockTypes(ctx, cc.Space.Slug, field)
+			if err != nil {
+				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s %v", ErrInvalid, field.Name, err)
+			}
+			rawBlocks, err := blocks.ValidateValue(value, allowedBlocks)
 			if err != nil {
 				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s %v", ErrInvalid, field.Name, err)
 			}
@@ -703,6 +762,16 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 			} else if len(targetIDs) > 0 {
 				validated[field.Name] = targetIDs[0]
 			}
+		default:
+			if definition, ok := enabledExtensionFields[field.Type]; ok {
+				normalized, err := s.validateExtensionFieldValue(definition, field, value)
+				if err != nil {
+					return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s %v", ErrInvalid, field.Name, err)
+				}
+				validated[field.Name] = normalized
+				continue
+			}
+			return nil, nil, "", "", "", nil, fmt.Errorf("%w: unsupported field type %s", ErrInvalid, field.Type)
 		}
 	}
 
@@ -745,6 +814,48 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 	}
 
 	return validated, relations, slug, nextLocale, nextStatus, nextScheduledAt, nil
+}
+
+func (s *Service) validateExtensionFieldValue(definition extensionspec.FieldType, field schema.FieldDefinition, value any) (any, error) {
+	switch definition.BaseType {
+	case "text", "textarea":
+		return strings.TrimSpace(fmt.Sprint(value)), nil
+	case "url":
+		text := strings.TrimSpace(fmt.Sprint(value))
+		if text == "" {
+			return "", nil
+		}
+		parsed, err := url.Parse(text)
+		if err != nil || (!parsed.IsAbs() && !strings.HasPrefix(text, "/")) {
+			return nil, errors.New("must be a valid url")
+		}
+		return text, nil
+	case "number":
+		number, ok := normalizeNumber(value)
+		if !ok {
+			return nil, errors.New("must be a number")
+		}
+		if definition.Key == "rating" {
+			maxRating := 5.0
+			if rawMax, ok := field.Config["max"]; ok {
+				if configured, ok := normalizeNumber(rawMax); ok && configured > 0 {
+					maxRating = configured
+				}
+			}
+			if number < 0 || number > maxRating {
+				return nil, fmt.Errorf("must be between 0 and %.0f", maxRating)
+			}
+		}
+		return number, nil
+	case "boolean":
+		boolean, ok := normalizeBool(value)
+		if !ok {
+			return nil, errors.New("must be true or false")
+		}
+		return boolean, nil
+	default:
+		return nil, fmt.Errorf("unsupported extension base type %s", definition.BaseType)
+	}
 }
 
 func resolveLocale(cc CollectionContext, locale string) (string, error) {
@@ -1328,7 +1439,11 @@ func (s *Service) decorateRenderedFields(ctx context.Context, cc CollectionConte
 			continue
 		}
 
-		blockList, err := blocks.ValidateValue(value, field.AllowedBlocks)
+		allowedBlocks, err := s.allowedBlockTypes(ctx, cc.Space.Slug, field)
+		if err != nil {
+			return Entry{}, fmt.Errorf("render blocks field %s: %w", field.Name, err)
+		}
+		blockList, err := blocks.ValidateValue(value, allowedBlocks)
 		if err != nil {
 			return Entry{}, fmt.Errorf("render blocks field %s: %w", field.Name, err)
 		}

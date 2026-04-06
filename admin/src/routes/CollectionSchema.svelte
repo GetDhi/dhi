@@ -3,6 +3,11 @@
   import { navigate } from "$lib/router";
   import { toast } from "$lib/stores/toast.svelte";
   import {
+    extensionsApi,
+    type ExtensionFieldType,
+    type ExtensionSettingField,
+  } from "$lib/api/extensions";
+  import {
     spacesApi,
     type Collection,
     type CollectionField,
@@ -47,6 +52,7 @@
   let versioningMode = $state<"full" | "latest">("full");
   let newStatusValue = $state("");
   let newStatusLabel = $state("");
+  let extensionFieldTypes = $state<ExtensionFieldType[]>([]);
 
   // Field editor state
   let showFieldEditor = $state(false);
@@ -55,7 +61,7 @@
   let draggedFieldIndex = $state<number | null>(null);
   let dragOverFieldIndex = $state<number | null>(null);
 
-  const FIELD_TYPES = [
+  const CORE_FIELD_TYPES = [
     { value: "text", label: "Text", description: "Short text, titles, names" },
     { value: "number", label: "Number", description: "Integer or decimal" },
     {
@@ -90,6 +96,15 @@
     },
   ];
 
+  let FIELD_TYPES = $derived([
+    ...CORE_FIELD_TYPES,
+    ...extensionFieldTypes.map((fieldType) => ({
+      value: fieldType.key,
+      label: fieldType.name,
+      description: fieldType.description,
+    })),
+  ]);
+
   const RELATION_CARDINALITIES = [
     {
       value: "one_to_one",
@@ -121,6 +136,7 @@
       required: false,
       unique: false,
       cardinality: "many_to_one",
+      config: {},
     };
   }
 
@@ -134,12 +150,13 @@
   async function loadCollection() {
     loading = true;
     try {
-      const [res, spaceRes] = await Promise.all([
+      const [res, spaceRes, extRes] = await Promise.all([
         spacesApi.getCollection(
           app.currentSpace!.slug,
           collectionName,
         ),
         spacesApi.get(app.currentSpace!.slug),
+        extensionsApi.list(app.currentSpace!.slug),
       ]);
       collection = res.collection;
       fields = [...(res.collection.schema?.fields ?? [])];
@@ -151,6 +168,9 @@
       const site = (spaceRes.space.site ?? {}) as Partial<SiteSettings>;
       spaceLocalizationEnabled = site.localization?.enabled ?? false;
       spaceLocaleCount = site.localization?.locales?.length ?? 1;
+      extensionFieldTypes = (extRes.extensions ?? [])
+        .filter((item) => item.installed && item.enabled)
+        .flatMap((item) => item.field_types ?? []);
       hasChanges = false;
     } catch (err) {
       toast.error("Failed to load collection");
@@ -167,7 +187,7 @@
 
   function openEditField(index: number) {
     editingIndex = index;
-    fieldDraft = { ...fields[index] };
+    fieldDraft = { ...fields[index], config: { ...(fields[index].config ?? {}) } };
     showFieldEditor = true;
   }
 
@@ -183,6 +203,38 @@
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "_")
       .replace(/^_|_$/g, "");
+  }
+
+  function extensionDefinitionFor(fieldType: string): ExtensionFieldType | undefined {
+    return extensionFieldTypes.find((item) => item.key === fieldType);
+  }
+
+  function extensionConfigFields(): ExtensionSettingField[] {
+    return extensionDefinitionFor(fieldDraft.type)?.config_fields ?? [];
+  }
+
+  function defaultExtensionConfig(fieldType: string): Record<string, unknown> {
+    const definition = extensionDefinitionFor(fieldType);
+    if (!definition?.config_fields?.length) return {};
+    const config: Record<string, unknown> = {};
+    for (const field of definition.config_fields) {
+      if (field.default !== undefined) {
+        config[field.key] = field.default;
+      }
+    }
+    return config;
+  }
+
+  function updateFieldConfig(key: string, value: unknown) {
+    fieldDraft.config = { ...(fieldDraft.config ?? {}), [key]: value };
+  }
+
+  function stringValue(value: unknown): string {
+    return typeof value === "string" ? value : value == null ? "" : String(value);
+  }
+
+  function numberValue(value: unknown): number | "" {
+    return typeof value === "number" ? value : value == null || value === "" ? "" : Number(value);
   }
 
   function saveField() {
@@ -796,7 +848,10 @@
           type="single"
           value={fieldDraft.type}
           onValueChange={(v) => {
-            if (v) fieldDraft.type = v;
+            if (v) {
+              fieldDraft.type = v;
+              fieldDraft.config = defaultExtensionConfig(v);
+            }
           }}
         >
           <Select.Trigger class="w-full">
@@ -868,6 +923,85 @@
               {/each}
             </Select.Content>
           </Select.Root>
+        </div>
+      {/if}
+
+      {#if extensionConfigFields().length > 0}
+        <div class="space-y-3 rounded-lg border p-3">
+          <div>
+            <p class="text-sm font-medium">Extension settings</p>
+            <p class="text-xs text-muted-foreground">
+              Configure how this custom field behaves in the editor.
+            </p>
+          </div>
+          {#each extensionConfigFields() as setting (setting.key)}
+            <div class="space-y-2">
+              {#if setting.type === "boolean"}
+                <label class="flex items-center justify-between">
+                  <div>
+                    <p class="text-sm font-medium">{setting.label}</p>
+                    {#if setting.description}
+                      <p class="text-xs text-muted-foreground">{setting.description}</p>
+                    {/if}
+                  </div>
+                  <Switch
+                    bind:checked={
+                      () => fieldDraft.config?.[setting.key] === true,
+                      (value) => updateFieldConfig(setting.key, value)
+                    }
+                  />
+                </label>
+              {:else if setting.type === "select"}
+                <label class="space-y-2">
+                  <span class="text-sm font-medium">{setting.label}</span>
+                  <select
+                    class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    value={stringValue(fieldDraft.config?.[setting.key] ?? setting.default)}
+                    onchange={(e) => updateFieldConfig(setting.key, e.currentTarget.value)}
+                  >
+                    {#each setting.options ?? [] as option}
+                      <option value={option}>{option}</option>
+                    {/each}
+                  </select>
+                  {#if setting.description}
+                    <p class="text-xs text-muted-foreground">{setting.description}</p>
+                  {/if}
+                </label>
+              {:else if setting.type === "textarea"}
+                <label class="space-y-2">
+                  <span class="text-sm font-medium">{setting.label}</span>
+                  <textarea
+                    rows="4"
+                    class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    placeholder={setting.placeholder ?? ""}
+                    value={stringValue(fieldDraft.config?.[setting.key] ?? setting.default)}
+                    oninput={(e) => updateFieldConfig(setting.key, e.currentTarget.value)}
+                  ></textarea>
+                  {#if setting.description}
+                    <p class="text-xs text-muted-foreground">{setting.description}</p>
+                  {/if}
+                </label>
+              {:else}
+                <label class="space-y-2">
+                  <span class="text-sm font-medium">{setting.label}</span>
+                  <Input
+                    type={setting.type === "number" ? "number" : setting.secret ? "password" : "text"}
+                    placeholder={setting.placeholder ?? ""}
+                    value={setting.type === "number"
+                      ? numberValue(fieldDraft.config?.[setting.key] ?? setting.default)
+                      : stringValue(fieldDraft.config?.[setting.key] ?? setting.default)}
+                    oninput={(e) => updateFieldConfig(
+                      setting.key,
+                      setting.type === "number" ? Number(e.currentTarget.value) : e.currentTarget.value,
+                    )}
+                  />
+                  {#if setting.description}
+                    <p class="text-xs text-muted-foreground">{setting.description}</p>
+                  {/if}
+                </label>
+              {/if}
+            </div>
+          {/each}
         </div>
       {/if}
 

@@ -29,11 +29,19 @@ type SpaceTemplateCollection struct {
 }
 
 type SpaceExport struct {
-	Meta         SpaceTransferMeta `json:"meta"`
-	Space        CreateSpaceInput  `json:"space"`
-	SiteSettings SiteSettings      `json:"site_settings"`
-	Collections  []Collection      `json:"collections"`
-	Entries      []ExportEntry     `json:"entries"`
+	Meta         SpaceTransferMeta       `json:"meta"`
+	Space        CreateSpaceInput        `json:"space"`
+	SiteSettings SiteSettings            `json:"site_settings"`
+	Extensions   []SpaceExtensionInstall `json:"extensions,omitempty"`
+	Collections  []Collection            `json:"collections"`
+	Entries      []ExportEntry           `json:"entries"`
+}
+
+type SpaceExtensionInstall struct {
+	Key              string         `json:"key"`
+	Enabled          bool           `json:"enabled"`
+	InstalledVersion string         `json:"installed_version,omitempty"`
+	Settings         map[string]any `json:"settings,omitempty"`
 }
 
 type ExportEntry struct {
@@ -46,11 +54,12 @@ type ExportEntry struct {
 }
 
 type ImportSpaceInput struct {
-	Meta         SpaceTransferMeta `json:"meta"`
-	Space        CreateSpaceInput  `json:"space"`
-	SiteSettings SiteSettings      `json:"site_settings"`
-	Collections  []Collection      `json:"collections"`
-	Entries      []ExportEntry     `json:"entries"`
+	Meta         SpaceTransferMeta       `json:"meta"`
+	Space        CreateSpaceInput        `json:"space"`
+	SiteSettings SiteSettings            `json:"site_settings"`
+	Extensions   []SpaceExtensionInstall `json:"extensions,omitempty"`
+	Collections  []Collection            `json:"collections"`
+	Entries      []ExportEntry           `json:"entries"`
 }
 
 type SpaceTransferMeta struct {
@@ -334,6 +343,13 @@ func (s *Service) ExportSpace(ctx context.Context, userID, spaceSlug string) (Sp
 	if err != nil {
 		return SpaceExport{}, err
 	}
+	extensions := []SpaceExtensionInstall{}
+	if s.extensions != nil {
+		extensions, err = s.extensions.ListInstalledExtensions(ctx, spaceSlug)
+		if err != nil {
+			return SpaceExport{}, fmt.Errorf("export extensions: %w", err)
+		}
+	}
 	collections, err := s.ListCollections(ctx, userID, spaceSlug)
 	if err != nil {
 		return SpaceExport{}, err
@@ -373,6 +389,7 @@ ORDER BY c.name ASC, e.created_at ASC;
 			Description: space.Description,
 		},
 		SiteSettings: space.Site,
+		Extensions:   extensions,
 		Collections:  collections,
 		Entries:      entries,
 	}, rows.Err()
@@ -398,6 +415,21 @@ func (s *Service) ValidateImport(input ImportSpaceInput) ImportValidationResult 
 	if _, err := ValidateSiteSettings(input.SiteSettings, DefaultSiteSettings(firstNonEmpty(result.Suggested.Name, input.Space.Name))); err != nil {
 		result.Valid = false
 		result.Errors = append(result.Errors, err.Error())
+	}
+	seenExtensions := map[string]struct{}{}
+	for _, extension := range input.Extensions {
+		key := strings.TrimSpace(extension.Key)
+		if key == "" {
+			result.Valid = false
+			result.Errors = append(result.Errors, "Extension entries must include a key.")
+			continue
+		}
+		if _, exists := seenExtensions[key]; exists {
+			result.Valid = false
+			result.Errors = append(result.Errors, fmt.Sprintf("Duplicate extension %q in import file.", key))
+			continue
+		}
+		seenExtensions[key] = struct{}{}
 	}
 	seenCollections := map[string]struct{}{}
 	for _, collection := range input.Collections {
@@ -454,6 +486,11 @@ func (s *Service) ImportSpace(ctx context.Context, userID string, input ImportSp
 	}
 	if _, err := s.UpdateSite(ctx, userID, space.Slug, UpdateSiteInput{Site: input.SiteSettings}); err != nil {
 		return Space{}, err
+	}
+	if len(input.Extensions) > 0 && s.extensions != nil {
+		if err := s.extensions.ApplyInstalledExtensions(ctx, space.Slug, input.Extensions); err != nil {
+			return Space{}, fmt.Errorf("apply imported extensions: %w", err)
+		}
 	}
 	if len(input.Collections) == 0 {
 		return s.GetSpace(ctx, userID, space.Slug)

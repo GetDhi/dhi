@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -46,18 +47,43 @@ func (h *AutomationHandler) Catalog(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	actionCatalog, err := h.extensionActionCatalog(r.Context(), r.PathValue("space"))
+	if err != nil {
+		respond.Error(w, statusForAutomationError(err), "failed to load automation catalog")
+		return
+	}
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"events": automation.EventCatalog(),
 		"trigger_types": []map[string]string{
 			{"value": "event", "label": "Event", "description": "Triggered by a system event."},
 			{"value": "schedule", "label": "Schedule", "description": "Runs on a cron schedule."},
 		},
-		"step_types": []map[string]string{
+		"step_types": append([]map[string]any{
 			{"value": "http_request", "label": "HTTP Request", "description": "Send an HTTP request to an external URL."},
 			{"value": "send_email", "label": "Send Email", "description": "Send an email notification."},
 			{"value": "log", "label": "Log Message", "description": "Write to the audit log."},
-		},
+		}, actionCatalog...),
 	})
+}
+
+func (h *AutomationHandler) extensionActionCatalog(ctx context.Context, spaceSlug string) ([]map[string]any, error) {
+	definitions, err := h.automation.EnabledActionTypes(ctx, spaceSlug)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]map[string]any, 0, len(definitions))
+	for _, definition := range definitions {
+		items = append(items, map[string]any{
+			"value":         definition.Key,
+			"label":         definition.Name,
+			"description":   definition.Description,
+			"handler":       definition.Handler,
+			"category":      definition.Category,
+			"config_fields": definition.ConfigFields,
+			"defaults":      definition.Defaults,
+		})
+	}
+	return items, nil
 }
 
 func (h *AutomationHandler) CreateWebhook(w http.ResponseWriter, r *http.Request) {

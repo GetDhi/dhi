@@ -18,6 +18,7 @@ type Config struct {
 	Auth     AuthConfig     `yaml:"auth"`
 	Assets   AssetsConfig   `yaml:"assets"`
 	Email    EmailConfig    `yaml:"email"`
+	Extensions ExtensionsConfig `yaml:"extensions"`
 	HTTP     HTTPConfig     `yaml:"http"`
 	Database DatabaseConfig `yaml:"database"`
 	Log      LogConfig      `yaml:"log"`
@@ -53,6 +54,10 @@ type EmailConfig struct {
 	SMTPPort  int    `yaml:"smtp_port"`
 	SMTPUser  string `yaml:"smtp_user"`
 	SMTPPass  string `yaml:"smtp_pass"`
+}
+
+type ExtensionsConfig struct {
+	LocalDir string `yaml:"local_dir"`
 }
 
 type HTTPConfig struct {
@@ -101,6 +106,9 @@ func Default() Config {
 			FromEmail: "noreply@example.com",
 			SMTPHost:  "localhost",
 			SMTPPort:  1025,
+		},
+		Extensions: ExtensionsConfig{
+			LocalDir: "data/extensions",
 		},
 		HTTP: HTTPConfig{
 			Host:            "0.0.0.0",
@@ -221,6 +229,8 @@ func applyEnv(cfg *Config, environ []string) {
 	setInt(&cfg.Email.SMTPPort, env["DHI_EMAIL_SMTP_PORT"])
 	setString(&cfg.Email.SMTPUser, env["DHI_EMAIL_SMTP_USER"])
 	setString(&cfg.Email.SMTPPass, env["DHI_EMAIL_SMTP_PASS"])
+
+	setString(&cfg.Extensions.LocalDir, env["DHI_EXTENSIONS_LOCAL_DIR"])
 
 	setString(&cfg.HTTP.Host, env["DHI_HTTP_HOST"])
 	setInt(&cfg.HTTP.Port, env["DHI_HTTP_PORT"])

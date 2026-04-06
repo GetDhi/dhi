@@ -160,6 +160,7 @@ type FieldDefinition struct {
 	AllowedBlocks []string `json:"allowed_blocks,omitempty"`
 	ReadRoles     []string `json:"read_roles,omitempty"`
 	WriteRoles    []string `json:"write_roles,omitempty"`
+	Config        map[string]any `json:"config,omitempty"`
 }
 
 type CreateSpaceInput struct {

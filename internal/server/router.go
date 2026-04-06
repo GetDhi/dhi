@@ -15,6 +15,7 @@ import (
 	"dhi/internal/communications"
 	"dhi/internal/config"
 	"dhi/internal/content"
+	"dhi/internal/extensions"
 	"dhi/internal/forms"
 	adminhandler "dhi/internal/handler/admin"
 	"dhi/internal/handler/api"
@@ -31,14 +32,20 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	authService := auth.NewService(db, cfg.Auth, cfg.App.Environment, cfg.App.SecretKey)
 	mailService := mail.NewService(cfg.Email, logger)
 	authHandler := api.NewAuthHandler(authService, mailService)
+	extensionsService, err := extensions.NewService(db, cfg.Extensions.LocalDir)
+	if err != nil {
+		return nil, err
+	}
+	schema.SetDefaultExtensionProvider(extensionsService)
 	assetService := assets.NewService(db, cfg.Assets)
 	permissionsService := permissions.NewService(db)
-	automationService := automation.NewService(db, mailService)
+	automationService := automation.NewService(db, mailService, extensionsService)
+	extensionsHandler := api.NewExtensionsHandler(authService, automationService, extensionsService, permissionsService)
 	assetsHandler := api.NewAssetsHandler(authService, assetService, automationService, permissionsService, cfg.Assets)
-	schemaService := schema.NewService(db)
+	schemaService := schema.NewService(db, extensionsService)
 	collaborationService := collaboration.NewService(db, automationService)
 	schemaHandler := api.NewSchemaHandler(authService, automationService, schemaService, permissionsService)
-	contentService := content.NewService(db, assetService, permissionsService)
+	contentService := content.NewService(db, assetService, permissionsService, extensionsService)
 	contentHandler := api.NewContentHandler(authService, contentService, automationService, collaborationService, permissionsService)
 	collaborationHandler := api.NewCollaborationHandler(authService, collaborationService, schemaService, contentService, permissionsService)
 	formsService := forms.NewService(db, schemaService, contentService, mailService)
@@ -146,6 +153,10 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.HandleFunc("PATCH /api/v1/spaces/{space}/assets/{asset}", assetsHandler.Update)
 	mux.HandleFunc("DELETE /api/v1/spaces/{space}/assets/{asset}", assetsHandler.Delete)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/analytics", analyticsHandler.Overview)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/extensions", extensionsHandler.List)
+	mux.HandleFunc("POST /api/v1/spaces/{space}/extensions/{extension}/install", extensionsHandler.Install)
+	mux.HandleFunc("PUT /api/v1/spaces/{space}/extensions/{extension}", extensionsHandler.Update)
+	mux.HandleFunc("DELETE /api/v1/spaces/{space}/extensions/{extension}", extensionsHandler.Delete)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/collaboration", collaborationHandler.Snapshot)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/collaboration/settings", collaborationHandler.GetSettings)
 	mux.HandleFunc("PUT /api/v1/spaces/{space}/collaboration/settings", collaborationHandler.UpdateSettings)

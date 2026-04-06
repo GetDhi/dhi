@@ -8,20 +8,53 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"dhi/internal/blocks"
+	"dhi/internal/extensionspec"
 )
+
+type AvailableExtensions struct {
+	FieldTypes []extensionspec.FieldType
+	BlockTypes []extensionspec.BlockType
+}
 
 var (
 	spaceSlugPattern      = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 	identifierPattern     = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	domainPattern         = regexp.MustCompile(`^(?i:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+)$`)
 	supportedFieldTypes   = map[string]struct{}{"text": {}, "textarea": {}, "number": {}, "date": {}, "datetime": {}, "boolean": {}, "email": {}, "url": {}, "slug": {}, "select": {}, "multiselect": {}, "json": {}, "relation": {}, "asset": {}, "blocks": {}}
-	supportedBlockTypes   = map[string]struct{}{"paragraph": {}, "heading": {}, "image": {}, "quote": {}, "code": {}, "list": {}, "divider": {}, "table": {}, "grid": {}}
 	supportedCardinality  = map[string]struct{}{"one_to_one": {}, "one_to_many": {}, "many_to_one": {}, "many_to_many": {}}
 	reservedStatuses      = map[string]struct{}{"draft": {}, "scheduled": {}, "published": {}, "archived": {}}
 	errUnsupportedField   = errors.New("unsupported field type")
 	errInvalidIdentifier  = errors.New("invalid identifier")
 	errDuplicateFieldName = errors.New("duplicate field name")
+	extensionFieldTypes   = map[string]extensionspec.FieldType{}
 )
+
+func RegisterExtensionFieldTypes(definitions []extensionspec.FieldType) {
+	next := map[string]extensionspec.FieldType{}
+	for _, definition := range definitions {
+		key := strings.TrimSpace(strings.ToLower(definition.Key))
+		if key == "" {
+			continue
+		}
+		next[key] = definition
+	}
+	extensionFieldTypes = next
+}
+
+func RegisteredExtensionFieldTypes() []extensionspec.FieldType {
+	items := make([]extensionspec.FieldType, 0, len(extensionFieldTypes))
+	for _, definition := range extensionFieldTypes {
+		items = append(items, definition)
+	}
+	return items
+}
+
+func ExtensionFieldType(fieldType string) (extensionspec.FieldType, bool) {
+	definition, ok := extensionFieldTypes[strings.TrimSpace(strings.ToLower(fieldType))]
+	return definition, ok
+}
 
 func ValidateSpaceInput(input CreateSpaceInput) (CreateSpaceInput, error) {
 	name := strings.TrimSpace(input.Name)
@@ -128,6 +161,10 @@ func DefaultCollectionSettings() CollectionSettings {
 }
 
 func ValidateCollectionInput(input CreateCollectionInput) (CreateCollectionInput, error) {
+	return ValidateCollectionInputWithExtensions(input, AvailableExtensions{})
+}
+
+func ValidateCollectionInputWithExtensions(input CreateCollectionInput, available AvailableExtensions) (CreateCollectionInput, error) {
 	name := normalizeIdentifier(input.Name)
 	label := strings.TrimSpace(input.Label)
 	if name == "" {
@@ -140,7 +177,7 @@ func ValidateCollectionInput(input CreateCollectionInput) (CreateCollectionInput
 		return CreateCollectionInput{}, errors.New("collection label is required")
 	}
 
-	schema, err := ValidateCollectionSchema(input.Schema)
+	schema, err := ValidateCollectionSchemaWithExtensions(input.Schema, available)
 	if err != nil {
 		return CreateCollectionInput{}, err
 	}
@@ -156,6 +193,42 @@ func ValidateCollectionInput(input CreateCollectionInput) (CreateCollectionInput
 		Schema:   schema,
 		Settings: settings,
 	}, nil
+}
+
+func extensionFieldDefinitions(available AvailableExtensions) map[string]extensionspec.FieldType {
+	if len(available.FieldTypes) == 0 {
+		return extensionFieldTypes
+	}
+	out := make(map[string]extensionspec.FieldType, len(available.FieldTypes))
+	for _, definition := range available.FieldTypes {
+		key := strings.TrimSpace(strings.ToLower(definition.Key))
+		if key == "" {
+			continue
+		}
+		out[key] = definition
+	}
+	return out
+}
+
+func availableBlockTypes(available AvailableExtensions) map[string]struct{} {
+	out := map[string]struct{}{}
+	for _, blockType := range blocks.BuiltinSupportedTypes() {
+		out[blockType] = struct{}{}
+	}
+	if len(available.BlockTypes) == 0 {
+		for _, blockType := range blocks.SupportedTypes() {
+			out[blockType] = struct{}{}
+		}
+		return out
+	}
+	for _, definition := range available.BlockTypes {
+		key := strings.TrimSpace(strings.ToLower(definition.Key))
+		if key == "" {
+			continue
+		}
+		out[key] = struct{}{}
+	}
+	return out
 }
 
 func ValidateSiteSettings(input SiteSettings, fallback SiteSettings) (SiteSettings, error) {
@@ -266,6 +339,10 @@ func validateCollaboration(input CollaborationConfig, fallback CollaborationConf
 }
 
 func ValidateCollectionSchema(input CollectionSchema) (CollectionSchema, error) {
+	return ValidateCollectionSchemaWithExtensions(input, AvailableExtensions{})
+}
+
+func ValidateCollectionSchemaWithExtensions(input CollectionSchema, available AvailableExtensions) (CollectionSchema, error) {
 	if len(input.Fields) == 0 {
 		return CollectionSchema{}, errors.New("at least one field is required")
 	}
@@ -273,7 +350,7 @@ func ValidateCollectionSchema(input CollectionSchema) (CollectionSchema, error) 
 	seen := make(map[string]struct{}, len(input.Fields))
 	fields := make([]FieldDefinition, 0, len(input.Fields))
 	for _, field := range input.Fields {
-		next, err := ValidateFieldDefinition(field)
+		next, err := ValidateFieldDefinitionWithExtensions(field, available)
 		if err != nil {
 			return CollectionSchema{}, err
 		}
@@ -432,10 +509,15 @@ func mergeFormStatuses(statuses []CollectionStatus) []CollectionStatus {
 }
 
 func ValidateFieldDefinition(input FieldDefinition) (FieldDefinition, error) {
+	return ValidateFieldDefinitionWithExtensions(input, AvailableExtensions{})
+}
+
+func ValidateFieldDefinitionWithExtensions(input FieldDefinition, available AvailableExtensions) (FieldDefinition, error) {
 	name := normalizeIdentifier(input.Name)
 	label := strings.TrimSpace(input.Label)
 	fieldType := strings.TrimSpace(strings.ToLower(input.Type))
 	placeholder := strings.TrimSpace(input.Placeholder)
+	availableFieldTypes := extensionFieldDefinitions(available)
 
 	if name == "" {
 		return FieldDefinition{}, errors.New("field name is required")
@@ -447,11 +529,17 @@ func ValidateFieldDefinition(input FieldDefinition) (FieldDefinition, error) {
 		label = humanizeIdentifier(name)
 	}
 	if _, ok := supportedFieldTypes[fieldType]; !ok {
-		return FieldDefinition{}, fmt.Errorf("%w: %s", errUnsupportedField, fieldType)
+		if _, exists := availableFieldTypes[fieldType]; !exists {
+			return FieldDefinition{}, fmt.Errorf("%w: %s", errUnsupportedField, fieldType)
+		}
 	}
 	target := normalizeIdentifier(input.Target)
 	cardinality := ""
 	options := make([]string, 0, len(input.Options))
+	config := map[string]any{}
+	if fieldType == "" {
+		fieldType = "text"
+	}
 	if fieldType == "select" || fieldType == "multiselect" {
 		seenOptions := map[string]struct{}{}
 		for _, raw := range input.Options {
@@ -487,13 +575,14 @@ func ValidateFieldDefinition(input FieldDefinition) (FieldDefinition, error) {
 
 	allowedBlocks := make([]string, 0, len(input.AllowedBlocks))
 	if fieldType == "blocks" {
+		availableBlocks := availableBlockTypes(available)
 		seen := map[string]struct{}{}
 		for _, raw := range input.AllowedBlocks {
 			blockType := strings.TrimSpace(strings.ToLower(raw))
 			if blockType == "" {
 				continue
 			}
-			if _, ok := supportedBlockTypes[blockType]; !ok {
+			if _, ok := availableBlocks[blockType]; !ok {
 				return FieldDefinition{}, fmt.Errorf("%w: unsupported block type %s", errUnsupportedField, blockType)
 			}
 			if _, exists := seen[blockType]; exists {
@@ -501,6 +590,18 @@ func ValidateFieldDefinition(input FieldDefinition) (FieldDefinition, error) {
 			}
 			seen[blockType] = struct{}{}
 			allowedBlocks = append(allowedBlocks, blockType)
+		}
+	}
+	if definition, ok := availableFieldTypes[fieldType]; ok {
+		validatedConfig, err := extensionspec.ValidateFields(input.Config, definition.ConfigFields, nil)
+		if err != nil {
+			return FieldDefinition{}, fmt.Errorf("field %s %v", name, err)
+		}
+		config = validatedConfig
+		switch definition.BaseType {
+		case "text", "textarea", "number", "boolean", "url":
+		default:
+			return FieldDefinition{}, fmt.Errorf("%w: unsupported extension base type %s", errUnsupportedField, definition.BaseType)
 		}
 	}
 
@@ -520,6 +621,7 @@ func ValidateFieldDefinition(input FieldDefinition) (FieldDefinition, error) {
 		AllowedBlocks: allowedBlocks,
 		ReadRoles:     readRoles,
 		WriteRoles:    writeRoles,
+		Config:        config,
 	}, nil
 }
 

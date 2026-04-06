@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"dhi/internal/extensionspec"
 	"dhi/internal/permissions"
 )
 
@@ -19,11 +20,44 @@ var ErrForbidden = errors.New("forbidden")
 var ErrConflict = errors.New("conflict")
 
 type Service struct {
-	db *sql.DB
+	db         *sql.DB
+	extensions ExtensionProvider
 }
 
-func NewService(db *sql.DB) *Service {
-	return &Service{db: db}
+var defaultExtensionProvider ExtensionProvider
+
+type ExtensionProvider interface {
+	EnabledFieldTypes(ctx context.Context, spaceSlug string) ([]extensionspec.FieldType, error)
+	EnabledBlockTypes(ctx context.Context, spaceSlug string) ([]extensionspec.BlockType, error)
+	ListInstalledExtensions(ctx context.Context, spaceSlug string) ([]SpaceExtensionInstall, error)
+	ApplyInstalledExtensions(ctx context.Context, spaceSlug string, items []SpaceExtensionInstall) error
+}
+
+func NewService(db *sql.DB, providers ...ExtensionProvider) *Service {
+	provider := defaultExtensionProvider
+	if len(providers) > 0 {
+		provider = providers[0]
+	}
+	return &Service{db: db, extensions: provider}
+}
+
+func SetDefaultExtensionProvider(provider ExtensionProvider) {
+	defaultExtensionProvider = provider
+}
+
+func (s *Service) availableExtensions(ctx context.Context, spaceSlug string) (AvailableExtensions, error) {
+	if s.extensions == nil {
+		return AvailableExtensions{}, nil
+	}
+	fieldTypes, err := s.extensions.EnabledFieldTypes(ctx, spaceSlug)
+	if err != nil {
+		return AvailableExtensions{}, err
+	}
+	blockTypes, err := s.extensions.EnabledBlockTypes(ctx, spaceSlug)
+	if err != nil {
+		return AvailableExtensions{}, err
+	}
+	return AvailableExtensions{FieldTypes: fieldTypes, BlockTypes: blockTypes}, nil
 }
 
 func (s *Service) CreateSpace(ctx context.Context, userID string, input CreateSpaceInput) (Space, error) {
@@ -274,7 +308,11 @@ func (s *Service) CreateCollection(ctx context.Context, userID, spaceSlug string
 		return Collection{}, err
 	}
 
-	validated, err := ValidateCollectionInput(input)
+	available, err := s.availableExtensions(ctx, spaceSlug)
+	if err != nil {
+		return Collection{}, fmt.Errorf("load available extensions: %w", err)
+	}
+	validated, err := ValidateCollectionInputWithExtensions(input, available)
 	if err != nil {
 		return Collection{}, err
 	}
@@ -378,12 +416,16 @@ func (s *Service) UpdateCollection(ctx context.Context, userID, spaceSlug, colle
 	if label == "" {
 		label = existing.Label
 	}
-	validated, err := ValidateCollectionInput(CreateCollectionInput{
+	available, err := s.availableExtensions(ctx, spaceSlug)
+	if err != nil {
+		return Collection{}, fmt.Errorf("load available extensions: %w", err)
+	}
+	validated, err := ValidateCollectionInputWithExtensions(CreateCollectionInput{
 		Name:     existing.Name,
 		Label:    label,
 		Schema:   input.Schema,
 		Settings: input.Settings,
-	})
+	}, available)
 	if err != nil {
 		return Collection{}, err
 	}

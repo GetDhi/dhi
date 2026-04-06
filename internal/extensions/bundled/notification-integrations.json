@@ -1,0 +1,71 @@
+{
+  "key": "notification-integrations",
+  "name": "Notification Integrations",
+  "description": "Automation actions for sending workflow messages into external team channels.",
+  "author": "Dhi Team",
+  "version": "1.0.0",
+  "category": "Automation",
+  "icon": "bell-ring",
+  "tags": ["automation", "integrations"],
+  "lifecycle_hooks": ["installed", "updated", "uninstalled"],
+  "action_types": [
+    {
+      "key": "slack_webhook",
+      "name": "Slack Webhook",
+      "description": "Send a JSON payload to a Slack incoming webhook URL.",
+      "handler": "http_request",
+      "category": "Automation",
+      "defaults": {
+        "method": "POST",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": "{\"text\":\"{{entry.slug}} updated\"}"
+      },
+      "config_fields": [
+        {
+          "key": "url",
+          "label": "Webhook URL",
+          "type": "url",
+          "required": true
+        },
+        {
+          "key": "body",
+          "label": "JSON body",
+          "type": "textarea",
+          "required": true,
+          "default": "{\"text\":\"{{entry.slug}} updated\"}"
+        }
+      ]
+    },
+    {
+      "key": "discord_webhook",
+      "name": "Discord Webhook",
+      "description": "Post a content event message to a Discord webhook.",
+      "handler": "http_request",
+      "category": "Automation",
+      "defaults": {
+        "method": "POST",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": "{\"content\":\"{{entry.slug}} updated\"}"
+      },
+      "config_fields": [
+        {
+          "key": "url",
+          "label": "Webhook URL",
+          "type": "url",
+          "required": true
+        },
+        {
+          "key": "body",
+          "label": "JSON body",
+          "type": "textarea",
+          "required": true,
+          "default": "{\"content\":\"{{entry.slug}} updated\"}"
+        }
+      ]
+    }
+  ]
+}

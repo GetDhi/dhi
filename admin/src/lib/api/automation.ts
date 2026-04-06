@@ -1,4 +1,5 @@
 import { api } from "./client";
+import type { ExtensionSettingField } from "./extensions";
 
 export interface Webhook {
   id: string;
@@ -89,6 +90,10 @@ export interface AutomationCatalogOption {
   value: string;
   label: string;
   description: string;
+  handler?: string;
+  category?: string;
+  config_fields?: ExtensionSettingField[];
+  defaults?: Record<string, unknown>;
 }
 
 export interface AutomationCatalog {

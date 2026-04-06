@@ -6,6 +6,12 @@
   import { toast } from "$lib/stores/toast.svelte";
   import { ApiError } from "$lib/api/client";
   import {
+    extensionsApi,
+    type ExtensionBlockType,
+    type ExtensionFieldType,
+    type ExtensionSettingField,
+  } from "$lib/api/extensions";
+  import {
     collaborationApi,
     type EntryLease,
     type PresenceUser,
@@ -79,6 +85,8 @@
   let autosaving = $state(false);
   let runtimeStatus = $state<RuntimeStatus | null>(null);
   let schedulerStatusLoading = $state(false);
+  let extensionFieldTypes = $state<ExtensionFieldType[]>([]);
+  let extensionBlockTypes = $state<ExtensionBlockType[]>([]);
 
   // Localization state
   let localizationEnabled = $state(false);
@@ -230,11 +238,15 @@
   async function load() {
     loading = true;
     try {
-      const [colRes, spaceRes] = await Promise.all([
+      const [colRes, spaceRes, extRes] = await Promise.all([
         spacesApi.getCollection(app.currentSpace!.slug, collectionName),
         spacesApi.get(app.currentSpace!.slug),
+        extensionsApi.list(app.currentSpace!.slug),
       ]);
       collection = colRes.collection;
+      const enabledExtensions = (extRes.extensions ?? []).filter((item) => item.installed && item.enabled);
+      extensionFieldTypes = enabledExtensions.flatMap((item) => item.field_types ?? []);
+      extensionBlockTypes = enabledExtensions.flatMap((item) => item.block_types ?? []);
 
       // Load localization settings
       const settings = (spaceRes.space.site ?? {}) as Partial<SiteSettings>;
@@ -447,6 +459,29 @@
     formData = { ...formData, [name]: value };
   }
 
+  function extensionFieldDefinition(fieldType: string): ExtensionFieldType | undefined {
+    return extensionFieldTypes.find((item) => item.key === fieldType);
+  }
+
+  function customFieldInputKind(field: CollectionField): string | null {
+    const definition = extensionFieldDefinition(field.type);
+    if (!definition) return null;
+    return definition.admin_ui || definition.base_type;
+  }
+
+  function customFieldPlaceholder(field: CollectionField): string {
+    return extensionFieldDefinition(field.type)?.placeholder || field.label;
+  }
+
+  function customFieldNumberLimit(field: CollectionField): number {
+    const raw = field.config?.max;
+    return typeof raw === "number" && raw > 0 ? raw : 5;
+  }
+
+  function customFieldConfigFields(field: CollectionField): ExtensionSettingField[] {
+    return extensionFieldDefinition(field.type)?.config_fields ?? [];
+  }
+
   function relationAllowsMultiple(field: CollectionField): boolean {
     return field.cardinality === "one_to_many" || field.cardinality === "many_to_many";
   }
@@ -558,6 +593,18 @@
         const caption = String(data.caption ?? "").trim();
         const image = `<img src="/uploads/${escapeHtml(assetId)}" data-asset-id="${escapeHtml(assetId)}" alt="${escapeHtml(String(data.alt ?? ""))}">`;
         return `<figure>${image}${caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ""}</figure>`;
+      }
+      case "callout": {
+        const tone = escapeHtml(String(data.tone ?? "info"));
+        const title = escapeHtml(String(data.title ?? ""));
+        const body = escapeHtml(String(data.body ?? ""));
+        return `<aside data-extension-block="callout" data-tone="${tone}">${title ? `<strong>${title}</strong>` : ""}<p>${body}</p></aside>`;
+      }
+      case "button": {
+        const label = escapeHtml(String(data.label ?? "Learn more"));
+        const target = escapeHtml(String(data.url ?? "/"));
+        const variant = escapeHtml(String(data.variant ?? "primary"));
+        return `<p><a data-extension-block="button" data-variant="${variant}" href="${target}">${label}</a></p>`;
       }
       default:
         return `<p>${escapeHtml(String(data.text ?? ""))}</p>`;
@@ -692,6 +739,33 @@
           });
         }
         continue;
+      }
+
+      if (tag === "aside" && child.getAttribute("data-extension-block") === "callout") {
+        blocks.push({
+          type: "callout",
+          data: {
+            tone: child.getAttribute("data-tone") ?? "info",
+            title: child.querySelector("strong")?.textContent?.trim() ?? "",
+            body: child.querySelector("p")?.textContent?.trim() ?? child.textContent?.trim() ?? "",
+          },
+        });
+        continue;
+      }
+
+      if (tag === "p") {
+        const action = child.querySelector('a[data-extension-block="button"]');
+        if (action) {
+          blocks.push({
+            type: "button",
+            data: {
+              label: action.textContent?.trim() ?? "",
+              url: action.getAttribute("href") ?? "",
+              variant: action.getAttribute("data-variant") ?? "primary",
+            },
+          });
+          continue;
+        }
       }
 
       const text = child.textContent?.trim() ?? "";
@@ -1246,6 +1320,7 @@
                       content={String(formData[field.name] ?? "")}
                       onchange={(html) => setField(field.name, html)}
                       placeholder="Start writing, or type / for commands..."
+                      customBlocks={extensionBlockTypes}
                     />
                   </div>
                 {:else if field.type === "blocks"}
@@ -1255,6 +1330,7 @@
                       onchange={(html) =>
                         setField(field.name, htmlToBlockField(html))}
                       placeholder="Start writing, or type / for commands..."
+                      customBlocks={extensionBlockTypes}
                     />
                   </div>
                 {:else if field.type === "number"}
@@ -1436,6 +1512,62 @@
                     dir={fieldInputDirection(field)}
                     class={fieldInputDirection(field) === "rtl" ? "text-right" : ""}
                   />
+                {:else if customFieldInputKind(field) === "color"}
+                  <div class="flex items-center gap-3">
+                    <input
+                      id="field-{field.name}"
+                      type="color"
+                      class="size-10 rounded-md border border-input bg-background p-1"
+                      value={String(formData[field.name] || "#000000")}
+                      oninput={(e) => setField(field.name, e.currentTarget.value)}
+                    />
+                    <Input
+                      value={String(formData[field.name] ?? "")}
+                      oninput={(e) => setField(field.name, e.currentTarget.value)}
+                      placeholder={customFieldPlaceholder(field)}
+                      class="flex-1 font-mono"
+                    />
+                  </div>
+                {:else if customFieldInputKind(field) === "rating"}
+                  <Select.Root
+                    type="single"
+                    value={String(formData[field.name] ?? "")}
+                    onValueChange={(value) => setField(field.name, value ? Number(value) : "")}
+                  >
+                    <Select.Trigger class="w-full">
+                      {formData[field.name] ? `${formData[field.name]} / ${customFieldNumberLimit(field)}` : `Select ${field.label}`}
+                    </Select.Trigger>
+                    <Select.Content>
+                      {#each Array.from({ length: customFieldNumberLimit(field) }, (_, index) => index + 1) as rating}
+                        <Select.Item value={String(rating)}>
+                          {rating} / {customFieldNumberLimit(field)}
+                        </Select.Item>
+                      {/each}
+                    </Select.Content>
+                  </Select.Root>
+                {:else if customFieldInputKind(field) === "code"}
+                  <textarea
+                    id="field-{field.name}"
+                    rows="8"
+                    class="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    placeholder={customFieldPlaceholder(field)}
+                    value={String(formData[field.name] ?? "")}
+                    oninput={(e) => setField(field.name, e.currentTarget.value)}
+                  ></textarea>
+                  {#if customFieldConfigFields(field).find((item) => item.key === "language_hint")}
+                    <p class="text-xs text-muted-foreground">
+                      Language hint: {String(field.config?.language_hint || "not set")}
+                    </p>
+                  {/if}
+                {:else if customFieldInputKind(field) === "textarea"}
+                  <textarea
+                    id="field-{field.name}"
+                    rows="6"
+                    class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    placeholder={customFieldPlaceholder(field)}
+                    value={String(formData[field.name] ?? "")}
+                    oninput={(e) => setField(field.name, e.currentTarget.value)}
+                  ></textarea>
                 {:else}
                   <Input
                     id="field-{field.name}"

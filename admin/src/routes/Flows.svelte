@@ -7,6 +7,7 @@
     FLOW_TRIGGER_TYPES,
     FLOW_ACTION_TYPES,
     AUTOMATION_EVENT_OPTIONS,
+    type AutomationCatalogOption,
     type AutomationEventDefinition,
     type Flow,
     type FlowStep,
@@ -39,6 +40,7 @@
   let runtimeStatus = $state<RuntimeStatus | null>(null);
   let runtimeLoading = $state(false);
   let automationEvents = $state<AutomationEventDefinition[]>([...AUTOMATION_EVENT_OPTIONS]);
+  let automationStepTypes = $state<AutomationCatalogOption[]>([...FLOW_ACTION_TYPES]);
 
   let showCreate = $state(false);
   let flowName = $state("");
@@ -92,8 +94,10 @@
     try {
       const res = await automationApi.getCatalog(app.currentSpace!.slug);
       automationEvents = res.events?.length ? res.events : [...AUTOMATION_EVENT_OPTIONS];
+      automationStepTypes = res.step_types?.length ? res.step_types : [...FLOW_ACTION_TYPES];
     } catch {
       automationEvents = [...AUTOMATION_EVENT_OPTIONS];
+      automationStepTypes = [...FLOW_ACTION_TYPES];
     }
   }
 
@@ -108,12 +112,13 @@
   }
 
   function addStep() {
+    const defaultAction = automationStepTypes[0] ?? FLOW_ACTION_TYPES[0];
     steps = [
       ...steps,
       {
-        type: "http_request",
-        label: "HTTP Request",
-        config: { method: "POST", url: "", body: "" },
+        type: defaultAction.value,
+        label: defaultAction.label,
+        config: { ...(defaultAction.defaults ?? defaultStepConfig(defaultAction.value)) },
       },
     ];
   }
@@ -123,15 +128,8 @@
   }
 
   function updateStepType(index: number, type: FlowStep["type"]) {
-    const action = FLOW_ACTION_TYPES.find((item) => item.value === type);
-    let config: Record<string, unknown> = {};
-    if (type === "http_request") {
-      config = { method: "POST", url: "", body: "" };
-    } else if (type === "send_email") {
-      config = { to: "", subject: "", text: "", html: "" };
-    } else if (type === "log") {
-      config = { message: "" };
-    }
+    const action = automationStepTypes.find((item) => item.value === type);
+    const config = { ...(action?.defaults ?? defaultStepConfig(type)) };
     steps = steps.map((step, i) =>
       i === index
         ? { ...step, type, label: action?.label ?? type, config }
@@ -145,6 +143,23 @@
         ? { ...step, config: { ...step.config, [key]: value } }
         : step,
     );
+  }
+
+  function defaultStepConfig(type: string): Record<string, unknown> {
+    if (type === "http_request") {
+      return { method: "POST", url: "", body: "" };
+    }
+    if (type === "send_email") {
+      return { to: "", subject: "", text: "", html: "" };
+    }
+    if (type === "log") {
+      return { message: "" };
+    }
+    return {};
+  }
+
+  function stepTypeDef(type: string): AutomationCatalogOption | undefined {
+    return automationStepTypes.find((item) => item.value === type);
   }
 
   async function handleCreate() {
@@ -228,7 +243,7 @@
 
   function stepLabel(step: FlowStep): string {
     return (
-      FLOW_ACTION_TYPES.find((action) => action.value === step.type)?.label ??
+      automationStepTypes.find((action) => action.value === step.type)?.label ??
       step.label ??
       step.type
     );
@@ -385,7 +400,7 @@
     <Dialog.Header>
       <Dialog.Title>Create flow</Dialog.Title>
       <Dialog.Description>
-        Build a flow using the trigger and step types the backend executes today.
+        Build a flow using the installed trigger and step types the backend executes today.
       </Dialog.Description>
     </Dialog.Header>
     <form
@@ -499,16 +514,16 @@
                     type="single"
                     value={step.type}
                     onValueChange={(value) => {
-                      if (value === "http_request" || value === "send_email" || value === "log") {
+                      if (value) {
                         updateStepType(index, value);
                       }
                     }}
                   >
                     <Select.Trigger class="w-full">
-                      {FLOW_ACTION_TYPES.find((item) => item.value === step.type)?.label ?? "Select action"}
+                      {stepTypeDef(step.type)?.label ?? "Select action"}
                     </Select.Trigger>
                     <Select.Content>
-                      {#each FLOW_ACTION_TYPES as action}
+                      {#each automationStepTypes as action}
                         <Select.Item value={action.value}>
                           <div>
                             <p>{action.label}</p>
@@ -565,11 +580,72 @@
                       oninput={(e) => updateStepConfig(index, "html", (e.target as HTMLTextAreaElement).value)}
                     ></textarea>
                   {:else}
-                    <Input
-                      placeholder="Log message"
-                      value={(step.config.message as string) ?? ""}
-                      oninput={(e) => updateStepConfig(index, "message", (e.target as HTMLInputElement).value)}
-                    />
+                    {#if step.type === "log"}
+                      <Input
+                        placeholder="Log message"
+                        value={(step.config.message as string) ?? ""}
+                        oninput={(e) => updateStepConfig(index, "message", (e.target as HTMLInputElement).value)}
+                      />
+                    {:else}
+                      {#each stepTypeDef(step.type)?.config_fields ?? [] as field (field.key)}
+                        <div class="space-y-2">
+                          {#if field.type === "boolean"}
+                            <label class="flex items-center justify-between rounded-md border p-3">
+                              <div>
+                                <p class="text-sm font-medium">{field.label}</p>
+                                {#if field.description}
+                                  <p class="text-xs text-muted-foreground">{field.description}</p>
+                                {/if}
+                              </div>
+                              <Switch.Root
+                                checked={step.config[field.key] === true}
+                                onCheckedChange={(value) => {
+                                  steps = steps.map((current, currentIndex) =>
+                                    currentIndex === index
+                                      ? { ...current, config: { ...current.config, [field.key]: value } }
+                                      : current,
+                                  );
+                                }}
+                              />
+                            </label>
+                          {:else if field.type === "textarea"}
+                            <label class="space-y-2">
+                              <span class="text-sm font-medium">{field.label}</span>
+                              <textarea
+                                rows="4"
+                                class="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                placeholder={field.placeholder ?? ""}
+                                value={String(step.config[field.key] ?? field.default ?? "")}
+                                oninput={(e) => updateStepConfig(index, field.key, e.currentTarget.value)}
+                              ></textarea>
+                            </label>
+                          {:else if field.type === "select"}
+                            <label class="space-y-2">
+                              <span class="text-sm font-medium">{field.label}</span>
+                              <select
+                                class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                value={String(step.config[field.key] ?? field.default ?? "")}
+                                onchange={(e) => updateStepConfig(index, field.key, e.currentTarget.value)}
+                              >
+                                {#each field.options ?? [] as option}
+                                  <option value={option}>{option}</option>
+                                {/each}
+                              </select>
+                            </label>
+                          {:else}
+                            <label class="space-y-2">
+                              <span class="text-sm font-medium">{field.label}</span>
+                              <Input
+                                type={field.type === "number" ? "number" : field.secret ? "password" : "text"}
+                                placeholder={field.placeholder ?? ""}
+                                value={String(step.config[field.key] ?? field.default ?? "")}
+                                oninput={(e) => updateStepConfig(index, field.key, e.currentTarget.value)}
+                              />
+                            </label>
+                          {/if}
+                        </div>
+                      {/each}
+                    {/if}
                   {/if}
                 </div>
               </div>

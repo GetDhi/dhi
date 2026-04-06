@@ -490,6 +490,35 @@ WHERE id = $1;
 		}
 	}
 
+	extensionRows, err := s.db.QueryContext(ctx, `
+SELECT extension_key, enabled, installed_version, settings
+FROM space_extensions
+WHERE space_id = $1
+ORDER BY extension_key ASC;
+`, spaceID)
+	if err != nil {
+		return schema.SpaceExport{}, fmt.Errorf("list export extensions: %w", err)
+	}
+	defer extensionRows.Close()
+
+	extensions := []schema.SpaceExtensionInstall{}
+	for extensionRows.Next() {
+		var item schema.SpaceExtensionInstall
+		var settingsJSON []byte
+		if err := extensionRows.Scan(&item.Key, &item.Enabled, &item.InstalledVersion, &settingsJSON); err != nil {
+			return schema.SpaceExport{}, fmt.Errorf("scan export extension: %w", err)
+		}
+		if len(settingsJSON) > 0 {
+			if err := json.Unmarshal(settingsJSON, &item.Settings); err != nil {
+				return schema.SpaceExport{}, fmt.Errorf("decode export extension settings: %w", err)
+			}
+		}
+		extensions = append(extensions, item)
+	}
+	if err := extensionRows.Err(); err != nil {
+		return schema.SpaceExport{}, fmt.Errorf("iterate export extensions: %w", err)
+	}
+
 	collectionsRows, err := s.db.QueryContext(ctx, `
 SELECT id, name, label, schema, settings, created_at, updated_at
 FROM collections
@@ -561,6 +590,7 @@ ORDER BY c.name ASC, e.created_at ASC;
 			Description: description,
 		},
 		SiteSettings: site,
+		Extensions:   extensions,
 		Collections:  collections,
 		Entries:      entries,
 	}, nil

@@ -14,16 +14,21 @@
     ImagePlus,
     Table,
     Columns2,
+    MessageSquare,
+    MousePointerClick,
   } from "@lucide/svelte";
+  import type { ExtensionBlockType } from "$lib/api/extensions";
 
   let {
     x,
     y,
+    customBlocks = [],
     onselect,
     onclose,
   }: {
     x: number;
     y: number;
+    customBlocks?: ExtensionBlockType[];
     onselect: (command: string) => void;
     onclose: () => void;
   } = $props();
@@ -32,7 +37,7 @@
   let filter = $state("");
   let selectedIndex = $state(0);
 
-  const commands = [
+  const coreCommands = [
     {
       id: "paragraph",
       label: "Paragraph",
@@ -112,6 +117,16 @@
       icon: Columns2,
     },
   ];
+
+  let commands = $derived([
+    ...coreCommands,
+    ...customBlocks.map((block) => ({
+      id: block.key,
+      label: block.editor_label || block.name,
+      description: block.description,
+      icon: block.style === "button" ? MousePointerClick : MessageSquare,
+    })),
+  ]);
 
   let filtered = $derived(
     filter

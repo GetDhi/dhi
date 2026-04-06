@@ -17,6 +17,7 @@
   import AssetPicker from "$lib/components/media/AssetPicker.svelte";
   import type { Asset } from "$lib/api/assets";
   import { assetUrl } from "$lib/api/assets";
+  import type { ExtensionBlockType } from "$lib/api/extensions";
   import EditorToolbar from "./EditorToolbar.svelte";
   import SlashMenu from "./SlashMenu.svelte";
 
@@ -24,10 +25,12 @@
     content = "",
     onchange,
     placeholder = "Start writing, or type / for commands...",
+    customBlocks = [],
   }: {
     content: string;
     onchange?: (html: string) => void;
     placeholder?: string;
+    customBlocks?: ExtensionBlockType[];
   } = $props();
 
   let editorElement: HTMLDivElement | undefined = $state();
@@ -370,6 +373,37 @@
       case "grid":
         insertGrid();
         break;
+      default: {
+        const customBlock = customBlocks.find((block) => block.key === command);
+        if (customBlock) {
+          insertCustomBlock(customBlock);
+        }
+        break;
+      }
+    }
+  }
+
+  function insertCustomBlock(block: ExtensionBlockType) {
+    if (!editor) return;
+    switch (block.style) {
+      case "callout":
+        editor
+          .chain()
+          .focus()
+          .insertContent(
+            `<aside data-extension-block="callout" data-tone="info"><strong>${block.editor_label || block.name}</strong><p>${block.editor_prompt || "Add supporting detail"}</p></aside><p></p>`,
+          )
+          .run();
+        break;
+      case "button":
+        editor
+          .chain()
+          .focus()
+          .insertContent(
+            `<p><a data-extension-block="button" data-variant="primary" href="/">${block.editor_prompt || "Learn more"}</a></p><p></p>`,
+          )
+          .run();
+        break;
     }
   }
 </script>
@@ -499,6 +533,7 @@
     <SlashMenu
       x={slashMenuPos.x}
       y={slashMenuPos.y}
+      {customBlocks}
       onselect={handleSlashCommand}
       onclose={() => (showSlashMenu = false)}
     />

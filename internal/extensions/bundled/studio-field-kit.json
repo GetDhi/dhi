@@ -1,0 +1,55 @@
+{
+  "key": "studio-field-kit",
+  "name": "Studio Field Kit",
+  "description": "Extra editorial field types for color, ratings, and code-heavy content.",
+  "author": "Dhi Team",
+  "version": "1.0.0",
+  "category": "Fields",
+  "icon": "palette",
+  "tags": ["fields", "editorial"],
+  "lifecycle_hooks": ["installed", "updated", "uninstalled"],
+  "field_types": [
+    {
+      "key": "color_picker",
+      "name": "Color Picker",
+      "description": "Stores a brand or UI color as a hex value.",
+      "base_type": "text",
+      "admin_ui": "color",
+      "category": "Fields",
+      "placeholder": "#0f172a"
+    },
+    {
+      "key": "rating",
+      "name": "Rating",
+      "description": "Captures a review or score with a bounded numeric scale.",
+      "base_type": "number",
+      "admin_ui": "rating",
+      "category": "Fields",
+      "config_fields": [
+        {
+          "key": "max",
+          "label": "Maximum rating",
+          "type": "number",
+          "required": true,
+          "default": 5
+        }
+      ]
+    },
+    {
+      "key": "code_snippet",
+      "name": "Code Snippet",
+      "description": "Monospace text area for raw code or configuration snippets.",
+      "base_type": "textarea",
+      "admin_ui": "code",
+      "category": "Fields",
+      "config_fields": [
+        {
+          "key": "language_hint",
+          "label": "Language hint",
+          "type": "text",
+          "default": ""
+        }
+      ]
+    }
+  ]
+}

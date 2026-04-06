@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"dhi/internal/extensionspec"
 	"dhi/internal/mail"
 )
 
@@ -29,9 +30,36 @@ type Service struct {
 	db             *sql.DB
 	mail           *mail.Service
 	client         *http.Client
+	extensions     ActionProvider
 	mu             sync.RWMutex
 	eventListeners []func(Event)
 	auditListeners []func(AuditLog)
+}
+
+type ActionProvider interface {
+	EnabledActionTypes(ctx context.Context, spaceSlug string) ([]extensionspec.ActionType, error)
+}
+
+var extensionActionTypes = map[string]extensionspec.ActionType{}
+
+func RegisterExtensionActionTypes(definitions []extensionspec.ActionType) {
+	next := map[string]extensionspec.ActionType{}
+	for _, definition := range definitions {
+		key := strings.TrimSpace(strings.ToLower(definition.Key))
+		if key == "" {
+			continue
+		}
+		next[key] = definition
+	}
+	extensionActionTypes = next
+}
+
+func RegisteredExtensionActionTypes() []extensionspec.ActionType {
+	items := make([]extensionspec.ActionType, 0, len(extensionActionTypes))
+	for _, definition := range extensionActionTypes {
+		items = append(items, definition)
+	}
+	return items
 }
 
 type Event struct {
@@ -147,12 +175,24 @@ type CreateFlowInput struct {
 	Enabled       bool           `json:"enabled"`
 }
 
-func NewService(db *sql.DB, mailService *mail.Service) *Service {
-	return &Service{
-		db:     db,
-		mail:   mailService,
-		client: &http.Client{Timeout: 10 * time.Second},
+func NewService(db *sql.DB, mailService *mail.Service, providers ...ActionProvider) *Service {
+	var provider ActionProvider
+	if len(providers) > 0 {
+		provider = providers[0]
 	}
+	return &Service{
+		db:         db,
+		mail:       mailService,
+		client:     &http.Client{Timeout: 10 * time.Second},
+		extensions: provider,
+	}
+}
+
+func (s *Service) EnabledActionTypes(ctx context.Context, spaceSlug string) ([]extensionspec.ActionType, error) {
+	if s.extensions == nil {
+		return RegisteredExtensionActionTypes(), nil
+	}
+	return s.extensions.EnabledActionTypes(ctx, spaceSlug)
 }
 
 func (s *Service) ListWebhooks(ctx context.Context, spaceSlug string) ([]Webhook, error) {
@@ -369,7 +409,7 @@ func (s *Service) CreateFlow(ctx context.Context, spaceSlug string, input Create
 	if err != nil {
 		return Flow{}, err
 	}
-	if err := validateFlowInput(input); err != nil {
+	if err := s.validateFlowInput(ctx, spaceSlug, input); err != nil {
 		return Flow{}, err
 	}
 	triggerJSON, _ := json.Marshal(input.TriggerConfig)
@@ -691,8 +731,16 @@ func (s *Service) runFlow(ctx context.Context, flow Flow, triggerData map[string
 				stepError = err.Error()
 			}
 		default:
-			stepStatus = "failed"
-			stepError = "unsupported flow step"
+			if definition, ok := extensionActionTypes[step.Type]; ok {
+				err := s.runExtensionFlowStep(ctx, definition, step, triggerData)
+				if err != nil {
+					stepStatus = "failed"
+					stepError = err.Error()
+				}
+			} else {
+				stepStatus = "failed"
+				stepError = "unsupported flow step"
+			}
 		}
 
 		stepsLog = append(stepsLog, map[string]any{
@@ -752,7 +800,7 @@ func validateWebhookInput(input CreateWebhookInput) error {
 	return validateWebhookFields(input.Name, input.URL, input.Events)
 }
 
-func validateFlowInput(input CreateFlowInput) error {
+func (s *Service) validateFlowInput(ctx context.Context, spaceSlug string, input CreateFlowInput) error {
 	if strings.TrimSpace(input.Name) == "" {
 		return fmt.Errorf("%w: flow name is required", ErrInvalid)
 	}
@@ -773,8 +821,16 @@ func validateFlowInput(input CreateFlowInput) error {
 			return err
 		}
 	}
+	enabledActions, err := s.EnabledActionTypes(ctx, spaceSlug)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	enabledByKey := make(map[string]extensionspec.ActionType, len(enabledActions))
+	for _, definition := range enabledActions {
+		enabledByKey[strings.TrimSpace(strings.ToLower(definition.Key))] = definition
+	}
 	for _, step := range input.Steps {
-		if err := validateFlowStep(step); err != nil {
+		if err := validateFlowStep(step, enabledByKey); err != nil {
 			return err
 		}
 	}
@@ -799,7 +855,7 @@ func validateWebhookFields(name, target string, events []string) error {
 	return nil
 }
 
-func validateFlowStep(step FlowStep) error {
+func validateFlowStep(step FlowStep, enabledActions map[string]extensionspec.ActionType) error {
 	switch step.Type {
 	case "log":
 		if strings.TrimSpace(fmt.Sprint(step.Config["message"])) == "" {
@@ -821,9 +877,33 @@ func validateFlowStep(step FlowStep) error {
 			return fmt.Errorf("%w: http_request step requires url", ErrInvalid)
 		}
 	default:
+		if definition, ok := enabledActions[strings.TrimSpace(strings.ToLower(step.Type))]; ok {
+			_, err := extensionspec.ValidateFields(step.Config, definition.ConfigFields, definition.Defaults)
+			if err != nil {
+				return fmt.Errorf("%w: %v", ErrInvalid, err)
+			}
+			return nil
+		}
 		return fmt.Errorf("%w: unsupported flow step", ErrInvalid)
 	}
 	return nil
+}
+
+func (s *Service) runExtensionFlowStep(ctx context.Context, definition extensionspec.ActionType, step FlowStep, data map[string]any) error {
+	config, err := extensionspec.ValidateFields(step.Config, definition.ConfigFields, definition.Defaults)
+	if err != nil {
+		return err
+	}
+	switch definition.Handler {
+	case "http_request":
+		next := step
+		next.Config = config
+		return s.runFlowHTTPRequest(ctx, next, data)
+	case "log":
+		return nil
+	default:
+		return fmt.Errorf("unsupported extension action handler %s", definition.Handler)
+	}
 }
 
 func cloneMap(input map[string]any) map[string]any {

@@ -1,0 +1,78 @@
+{
+  "key": "editor-blocks-pack",
+  "name": "Editorial Blocks Pack",
+  "description": "Reusable editorial callouts and CTA blocks for richer publishing layouts.",
+  "author": "Dhi Team",
+  "version": "1.0.0",
+  "category": "Editor",
+  "icon": "blocks",
+  "tags": ["blocks", "content"],
+  "lifecycle_hooks": ["installed", "updated", "uninstalled"],
+  "block_types": [
+    {
+      "key": "callout",
+      "name": "Callout",
+      "description": "Highlighted callout block for notes, warnings, and highlights.",
+      "style": "callout",
+      "icon": "message-square",
+      "editor_label": "Callout",
+      "editor_prompt": "Important note",
+      "fields": [
+        {
+          "key": "tone",
+          "label": "Tone",
+          "type": "select",
+          "required": true,
+          "default": "info",
+          "options": ["info", "success", "warning", "danger"]
+        },
+        {
+          "key": "title",
+          "label": "Title",
+          "type": "text",
+          "default": ""
+        },
+        {
+          "key": "body",
+          "label": "Body",
+          "type": "textarea",
+          "required": true,
+          "default": ""
+        }
+      ]
+    },
+    {
+      "key": "button",
+      "name": "Button",
+      "description": "CTA block for links, signups, and launch actions.",
+      "style": "button",
+      "icon": "mouse-pointer-click",
+      "editor_label": "Button",
+      "editor_prompt": "Learn more",
+      "fields": [
+        {
+          "key": "label",
+          "label": "Label",
+          "type": "text",
+          "required": true,
+          "default": "Learn more"
+        },
+        {
+          "key": "url",
+          "label": "URL",
+          "type": "url",
+          "required": true,
+          "default": "/"
+        },
+        {
+          "key": "variant",
+          "label": "Variant",
+          "type": "select",
+          "required": true,
+          "default": "primary",
+          "options": ["primary", "secondary", "ghost"]
+        }
+      ]
+    }
+  ]
+}

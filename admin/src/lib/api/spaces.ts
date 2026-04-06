@@ -69,6 +69,7 @@ export interface CollectionField {
   allowed_blocks?: string[];
   read_roles?: string[];
   write_roles?: string[];
+  config?: Record<string, unknown>;
 }
 
 export interface CollectionSchema {
