@@ -390,7 +390,7 @@ WHERE token_hash = $1
 		return User{}, "", err
 	}
 	now := time.Now().UTC()
-	sessionTTL, err := s.sessionTTL(ctx)
+	sessionTTL, err := s.sessionTTL(ctx, user.Organization.ID)
 	if err != nil {
 		return User{}, "", err
 	}
@@ -427,9 +427,9 @@ WHERE id = $1;
 	}
 
 	_, err = tx.ExecContext(ctx, `
-INSERT INTO sessions (id, user_id, token_hash, ip, user_agent, expires_at, created_at, last_used_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
-`, sessionID, user.ID, hashToken(sessionToken), clientIP(r), truncate(r.UserAgent(), 512), expiresAt, now)
+INSERT INTO sessions (id, organization_id, user_id, token_hash, ip, user_agent, expires_at, created_at, last_used_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8);
+`, sessionID, user.Organization.ID, user.ID, hashToken(sessionToken), clientIP(r), truncate(r.UserAgent(), 512), expiresAt, now)
 	if err != nil {
 		return User{}, "", fmt.Errorf("insert session after mfa verify: %w", err)
 	}
@@ -511,15 +511,22 @@ func (s *Service) loadMFAUser(ctx context.Context, userID string) (User, string,
 	var secretCiphertext string
 	var backupJSON string
 	err := s.db.QueryRowContext(ctx, `
-SELECT id, email, name, is_owner, email_verified, mfa_enabled, created_at, last_login_at,
+SELECT u.id, u.email, u.name, u.is_owner, o.id, o.name, o.slug, o.description, o.created_at, o.updated_at, u.email_verified, u.mfa_enabled, u.created_at, u.last_login_at,
        COALESCE(mfa_secret_ciphertext, ''), COALESCE(mfa_backup_code_hashes::text, '[]')
-FROM users
-WHERE id = $1;
+FROM users u
+JOIN organizations o ON o.id = u.organization_id
+WHERE u.id = $1;
 `, userID).Scan(
 		&user.ID,
 		&user.Email,
 		&user.Name,
 		&user.IsOwner,
+		&user.Organization.ID,
+		&user.Organization.Name,
+		&user.Organization.Slug,
+		&user.Organization.Description,
+		&user.Organization.CreatedAt,
+		&user.Organization.UpdatedAt,
 		&user.EmailVerified,
 		&user.MFAEnabled,
 		&user.CreatedAt,

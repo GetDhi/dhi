@@ -11,7 +11,8 @@ import (
 )
 
 type ForgotPasswordInput struct {
-	Email string `json:"email"`
+	Email            string `json:"email"`
+	OrganizationSlug string `json:"organization_slug"`
 }
 
 type ResetPasswordInput struct {
@@ -24,7 +25,8 @@ type VerifyEmailInput struct {
 }
 
 type MagicLinkInput struct {
-	Email string `json:"email"`
+	Email            string `json:"email"`
+	OrganizationSlug string `json:"organization_slug"`
 }
 
 func (s *Service) CreatePasswordResetToken(ctx context.Context, input ForgotPasswordInput) (string, error) {
@@ -33,8 +35,13 @@ func (s *Service) CreatePasswordResetToken(ctx context.Context, input ForgotPass
 		return "", errors.New("valid email is required")
 	}
 
+	org, err := s.organizationBySlug(ctx, input.OrganizationSlug)
+	if err != nil {
+		return "", err
+	}
+
 	var userID string
-	err := s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE email = $1;`, email).Scan(&userID)
+	err = s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE organization_id = $1 AND email = $2;`, org.ID, email).Scan(&userID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", nil
@@ -75,24 +82,26 @@ func (s *Service) ResetPassword(ctx context.Context, input ResetPasswordInput) e
 	if strings.TrimSpace(input.Token) == "" {
 		return errors.New("token is required")
 	}
-	if err := s.validatePasswordWithPolicy(ctx, input.NewPassword); err != nil {
-		return err
-	}
 
 	var resetID string
 	var userID string
+	var organizationID string
 	err := s.db.QueryRowContext(ctx, `
-SELECT id, user_id
-FROM password_reset_tokens
-WHERE token_hash = $1
-  AND consumed_at IS NULL
-  AND expires_at > NOW();
-`, hashToken(input.Token)).Scan(&resetID, &userID)
+SELECT prt.id, prt.user_id, u.organization_id
+FROM password_reset_tokens prt
+JOIN users u ON u.id = prt.user_id
+WHERE prt.token_hash = $1
+  AND prt.consumed_at IS NULL
+  AND prt.expires_at > NOW();
+`, hashToken(input.Token)).Scan(&resetID, &userID, &organizationID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrUnauthorized
 		}
 		return fmt.Errorf("lookup password reset token: %w", err)
+	}
+	if err := s.validatePasswordWithPolicy(ctx, organizationID, input.NewPassword); err != nil {
+		return err
 	}
 
 	passwordHash, passwordAlgo, err := s.hasher.Hash(input.NewPassword)
@@ -232,8 +241,13 @@ func (s *Service) CreateMagicLinkToken(ctx context.Context, input MagicLinkInput
 		return "", errors.New("valid email is required")
 	}
 
+	org, err := s.organizationBySlug(ctx, input.OrganizationSlug)
+	if err != nil {
+		return "", err
+	}
+
 	var userID string
-	err := s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE email = $1;`, email).Scan(&userID)
+	err = s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE organization_id = $1 AND email = $2;`, org.ID, email).Scan(&userID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", nil
@@ -278,13 +292,15 @@ func (s *Service) VerifyMagicLink(ctx context.Context, token string, r *http.Req
 
 	var tokenID string
 	var userID string
+	var organizationID string
 	err := s.db.QueryRowContext(ctx, `
-SELECT id, user_id
-FROM magic_link_tokens
-WHERE token_hash = $1
-  AND consumed_at IS NULL
-  AND expires_at > NOW();
-`, hashToken(token)).Scan(&tokenID, &userID)
+SELECT mlt.id, mlt.user_id, u.organization_id
+FROM magic_link_tokens mlt
+JOIN users u ON u.id = mlt.user_id
+WHERE mlt.token_hash = $1
+  AND mlt.consumed_at IS NULL
+  AND mlt.expires_at > NOW();
+`, hashToken(token)).Scan(&tokenID, &userID, &organizationID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return User{}, "", ErrUnauthorized
@@ -293,13 +309,14 @@ WHERE token_hash = $1
 	}
 
 	userRow := s.db.QueryRowContext(ctx, `
-SELECT id, email, name, is_owner, email_verified, mfa_enabled, created_at, last_login_at
-FROM users
-WHERE id = $1;
+SELECT u.id, u.email, u.name, u.is_owner, o.id, o.name, o.slug, o.description, o.created_at, o.updated_at, u.email_verified, u.mfa_enabled, u.created_at, u.last_login_at
+FROM users u
+JOIN organizations o ON o.id = u.organization_id
+WHERE u.id = $1;
 `, userID)
 
 	var user User
-	if err := userRow.Scan(&user.ID, &user.Email, &user.Name, &user.IsOwner, &user.EmailVerified, &user.MFAEnabled, &user.CreatedAt, &user.LastLoginAt); err != nil {
+	if err := userRow.Scan(&user.ID, &user.Email, &user.Name, &user.IsOwner, &user.Organization.ID, &user.Organization.Name, &user.Organization.Slug, &user.Organization.Description, &user.Organization.CreatedAt, &user.Organization.UpdatedAt, &user.EmailVerified, &user.MFAEnabled, &user.CreatedAt, &user.LastLoginAt); err != nil {
 		return User{}, "", fmt.Errorf("load user for magic link: %w", err)
 	}
 
@@ -312,7 +329,7 @@ WHERE id = $1;
 		return User{}, "", err
 	}
 	now := time.Now().UTC()
-	sessionTTL, err := s.sessionTTL(ctx)
+	sessionTTL, err := s.sessionTTL(ctx, organizationID)
 	if err != nil {
 		return User{}, "", err
 	}
@@ -343,9 +360,9 @@ WHERE id = $1;
 	}
 
 	_, err = tx.ExecContext(ctx, `
-INSERT INTO sessions (id, user_id, token_hash, ip, user_agent, expires_at, created_at, last_used_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
-`, sessionID, user.ID, hashToken(sessionToken), clientIP(r), truncate(r.UserAgent(), 512), expiresAt, now)
+INSERT INTO sessions (id, organization_id, user_id, token_hash, ip, user_agent, expires_at, created_at, last_used_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8);
+`, sessionID, organizationID, user.ID, hashToken(sessionToken), clientIP(r), truncate(r.UserAgent(), 512), expiresAt, now)
 	if err != nil {
 		return User{}, "", fmt.Errorf("insert magic-link session: %w", err)
 	}

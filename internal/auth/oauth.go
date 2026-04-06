@@ -62,11 +62,12 @@ var supportedOAuthProviders = []oauthProviderDefinition{
 	{Provider: "oidc", Label: "Custom OIDC", SupportsOIDC: true},
 }
 
-func (s *Service) ListOAuthProviders(ctx context.Context, baseURL string) ([]OAuthProviderConfig, error) {
+func (s *Service) ListOAuthProviders(ctx context.Context, organizationID, baseURL string) ([]OAuthProviderConfig, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT provider, enabled, client_id, client_secret_ciphertext, issuer_url, discovery_url, updated_at
-FROM oauth_providers;
-`)
+FROM oauth_providers
+WHERE organization_id = $1;
+`, organizationID)
 	if err != nil {
 		return nil, fmt.Errorf("list oauth providers: %w", err)
 	}
@@ -106,7 +107,7 @@ FROM oauth_providers;
 	return out, nil
 }
 
-func (s *Service) UpdateOAuthProvider(ctx context.Context, provider string, input UpdateOAuthProviderInput, baseURL string) (OAuthProviderConfig, error) {
+func (s *Service) UpdateOAuthProvider(ctx context.Context, organizationID, provider string, input UpdateOAuthProviderInput, baseURL string) (OAuthProviderConfig, error) {
 	def, ok := oauthProviderByName(provider)
 	if !ok {
 		return OAuthProviderConfig{}, errors.New("unsupported oauth provider")
@@ -123,7 +124,7 @@ func (s *Service) UpdateOAuthProvider(ctx context.Context, provider string, inpu
 		return OAuthProviderConfig{}, errors.New("issuer url is required when enabling the oidc provider")
 	}
 
-	currentSecret, err := s.loadOAuthProviderSecret(ctx, def.Provider)
+	currentSecret, err := s.loadOAuthProviderSecret(ctx, organizationID, def.Provider)
 	if err != nil {
 		return OAuthProviderConfig{}, err
 	}
@@ -139,21 +140,21 @@ func (s *Service) UpdateOAuthProvider(ctx context.Context, provider string, inpu
 	}
 
 	_, err = s.db.ExecContext(ctx, `
-INSERT INTO oauth_providers (provider, enabled, client_id, client_secret_ciphertext, issuer_url, discovery_url, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, NOW())
-ON CONFLICT (provider) DO UPDATE
+INSERT INTO oauth_providers (organization_id, provider, enabled, client_id, client_secret_ciphertext, issuer_url, discovery_url, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+ON CONFLICT (organization_id, provider) DO UPDATE
 SET enabled = EXCLUDED.enabled,
     client_id = EXCLUDED.client_id,
     client_secret_ciphertext = EXCLUDED.client_secret_ciphertext,
     issuer_url = EXCLUDED.issuer_url,
     discovery_url = EXCLUDED.discovery_url,
     updated_at = NOW();
-`, def.Provider, input.Enabled, clientID, nextSecret, issuerURL, discoveryURL)
+`, organizationID, def.Provider, input.Enabled, clientID, nextSecret, issuerURL, discoveryURL)
 	if err != nil {
 		return OAuthProviderConfig{}, fmt.Errorf("update oauth provider: %w", err)
 	}
 
-	providers, err := s.ListOAuthProviders(ctx, baseURL)
+	providers, err := s.ListOAuthProviders(ctx, organizationID, baseURL)
 	if err != nil {
 		return OAuthProviderConfig{}, err
 	}
@@ -165,8 +166,8 @@ SET enabled = EXCLUDED.enabled,
 	return OAuthProviderConfig{}, errors.New("updated oauth provider not found")
 }
 
-func (s *Service) ListEnabledOAuthProviders(ctx context.Context, baseURL string) ([]OAuthProviderConfig, error) {
-	providers, err := s.ListOAuthProviders(ctx, baseURL)
+func (s *Service) ListEnabledOAuthProviders(ctx context.Context, organizationID, baseURL string) ([]OAuthProviderConfig, error) {
+	providers, err := s.ListOAuthProviders(ctx, organizationID, baseURL)
 	if err != nil {
 		return nil, err
 	}
@@ -179,13 +180,13 @@ func (s *Service) ListEnabledOAuthProviders(ctx context.Context, baseURL string)
 	return out, nil
 }
 
-func (s *Service) loadOAuthProviderSecret(ctx context.Context, provider string) (string, error) {
+func (s *Service) loadOAuthProviderSecret(ctx context.Context, organizationID, provider string) (string, error) {
 	var secret string
 	err := s.db.QueryRowContext(ctx, `
 SELECT client_secret_ciphertext
 FROM oauth_providers
-WHERE provider = $1;
-`, provider).Scan(&secret)
+WHERE organization_id = $1 AND provider = $2;
+`, organizationID, provider).Scan(&secret)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", nil
@@ -228,12 +229,13 @@ type oauthDiscoveryDocument struct {
 }
 
 type oauthStateRecord struct {
-	ID           string
-	Provider     string
-	Flow         string
-	UserID       string
-	CodeVerifier string
-	RedirectPath string
+	ID             string
+	OrganizationID string
+	Provider       string
+	Flow           string
+	UserID         string
+	CodeVerifier   string
+	RedirectPath   string
 }
 
 type oauthIdentity struct {
@@ -301,8 +303,8 @@ WHERE user_id = $1 AND provider = $2;
 	return nil
 }
 
-func (s *Service) StartOAuthFlow(ctx context.Context, provider, flow, token, baseURL string) (string, error) {
-	runtime, err := s.loadOAuthProviderRuntime(ctx, provider, baseURL)
+func (s *Service) StartOAuthFlow(ctx context.Context, organizationID, provider, flow, token, baseURL string) (string, error) {
+	runtime, err := s.loadOAuthProviderRuntime(ctx, organizationID, provider, baseURL)
 	if err != nil {
 		return "", err
 	}
@@ -340,9 +342,9 @@ func (s *Service) StartOAuthFlow(ctx context.Context, provider, flow, token, bas
 	codeChallenge := pkceChallenge(codeVerifier)
 
 	_, err = s.db.ExecContext(ctx, `
-INSERT INTO oauth_states (id, provider, token_hash, flow, user_id, code_verifier, redirect_path, expires_at)
-VALUES ($1, $2, $3, $4, NULLIF($5, ''), $6, $7, $8);
-`, stateID, provider, hashToken(stateToken), flow, userID, codeVerifier, redirectPath, time.Now().UTC().Add(10*time.Minute))
+INSERT INTO oauth_states (id, organization_id, provider, token_hash, flow, user_id, code_verifier, redirect_path, expires_at)
+VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), $7, $8, $9);
+`, stateID, organizationID, provider, hashToken(stateToken), flow, userID, codeVerifier, redirectPath, time.Now().UTC().Add(10*time.Minute))
 	if err != nil {
 		return "", fmt.Errorf("insert oauth state: %w", err)
 	}
@@ -372,7 +374,7 @@ func (s *Service) CompleteOAuthFlow(ctx context.Context, provider, stateToken, c
 		return OAuthCallbackResult{}, err
 	}
 
-	runtime, err := s.loadOAuthProviderRuntime(ctx, provider, baseURL)
+	runtime, err := s.loadOAuthProviderRuntime(ctx, record.OrganizationID, provider, baseURL)
 	if err != nil {
 		return OAuthCallbackResult{}, err
 	}
@@ -395,7 +397,7 @@ func (s *Service) CompleteOAuthFlow(ctx context.Context, provider, stateToken, c
 		}
 		return OAuthCallbackResult{RedirectPath: record.RedirectPath + "&linked=" + provider}, nil
 	case "login":
-		user, err := s.resolveOAuthLoginUser(ctx, provider, identity)
+		user, err := s.resolveOAuthLoginUser(ctx, record.OrganizationID, provider, identity)
 		if err != nil {
 			return OAuthCallbackResult{}, err
 		}
@@ -411,7 +413,7 @@ func (s *Service) CompleteOAuthFlow(ctx context.Context, provider, stateToken, c
 			}
 			return OAuthCallbackResult{
 				User:         &user,
-				RedirectPath: enrollmentRedirectPath(enrollmentToken),
+				RedirectPath: enrollmentRedirectPath(enrollmentToken, user.Organization.Slug),
 			}, nil
 		}
 		if user.MFAEnabled {
@@ -421,7 +423,7 @@ func (s *Service) CompleteOAuthFlow(ctx context.Context, provider, stateToken, c
 			}
 			return OAuthCallbackResult{
 				User:         &user,
-				RedirectPath: "/admin/login?challenge_token=" + url.QueryEscape(challengeToken),
+				RedirectPath: "/admin/login?challenge_token=" + url.QueryEscape(challengeToken) + "&org=" + url.QueryEscape(user.Organization.Slug),
 			}, nil
 		}
 		sessionToken, err := s.createSessionForUser(ctx, user.ID, r)
@@ -436,20 +438,20 @@ WHERE user_id = $1 AND provider = $2;
 		return OAuthCallbackResult{
 			User:         &user,
 			SessionToken: sessionToken,
-			RedirectPath: "/admin/",
+			RedirectPath: "/admin/?org=" + url.QueryEscape(user.Organization.Slug),
 		}, nil
 	default:
 		return OAuthCallbackResult{}, errors.New("unsupported oauth flow")
 	}
 }
 
-func (s *Service) resolveOAuthLoginUser(ctx context.Context, provider string, identity oauthIdentity) (User, error) {
+func (s *Service) resolveOAuthLoginUser(ctx context.Context, organizationID, provider string, identity oauthIdentity) (User, error) {
 	var userID string
 	err := s.db.QueryRowContext(ctx, `
 SELECT user_id
 FROM oauth_accounts
-WHERE provider = $1 AND provider_user_id = $2;
-`, provider, identity.ProviderUserID).Scan(&userID)
+WHERE organization_id = $1 AND provider = $2 AND provider_user_id = $3;
+`, organizationID, provider, identity.ProviderUserID).Scan(&userID)
 	if err == nil {
 		return s.loadUserByID(ctx, userID)
 	}
@@ -461,8 +463,8 @@ WHERE provider = $1 AND provider_user_id = $2;
 		err = s.db.QueryRowContext(ctx, `
 SELECT id
 FROM users
-WHERE email = $1;
-`, normalizeEmail(identity.Email)).Scan(&userID)
+WHERE organization_id = $1 AND email = $2;
+`, organizationID, normalizeEmail(identity.Email)).Scan(&userID)
 		if err == nil {
 			if err := s.linkOAuthIdentity(ctx, userID, provider, identity); err != nil {
 				return User{}, err
@@ -478,12 +480,17 @@ WHERE email = $1;
 }
 
 func (s *Service) linkOAuthIdentity(ctx context.Context, userID, provider string, identity oauthIdentity) error {
+	user, err := s.loadUserByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+
 	var existingUserID string
-	err := s.db.QueryRowContext(ctx, `
+	err = s.db.QueryRowContext(ctx, `
 SELECT user_id
 FROM oauth_accounts
-WHERE provider = $1 AND provider_user_id = $2;
-`, provider, identity.ProviderUserID).Scan(&existingUserID)
+WHERE organization_id = $1 AND provider = $2 AND provider_user_id = $3;
+`, user.Organization.ID, provider, identity.ProviderUserID).Scan(&existingUserID)
 	if err == nil && existingUserID != userID {
 		return errors.New("this oauth account is already linked to another user")
 	}
@@ -492,13 +499,13 @@ WHERE provider = $1 AND provider_user_id = $2;
 	}
 
 	_, err = s.db.ExecContext(ctx, `
-INSERT INTO oauth_accounts (provider, provider_user_id, user_id, email, created_at, last_used_at)
-VALUES ($1, $2, $3, $4, NOW(), NOW())
-ON CONFLICT (provider, provider_user_id) DO UPDATE
+INSERT INTO oauth_accounts (organization_id, provider, provider_user_id, user_id, email, created_at, last_used_at)
+VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
+ON CONFLICT (organization_id, provider, provider_user_id) DO UPDATE
 SET user_id = EXCLUDED.user_id,
     email = EXCLUDED.email,
     last_used_at = NOW();
-`, provider, identity.ProviderUserID, userID, normalizeEmail(identity.Email))
+`, user.Organization.ID, provider, identity.ProviderUserID, userID, normalizeEmail(identity.Email))
 	if err != nil {
 		return fmt.Errorf("upsert oauth link: %w", err)
 	}
@@ -514,8 +521,8 @@ WHERE provider = $1
   AND token_hash = $2
   AND consumed_at IS NULL
   AND expires_at > NOW()
-RETURNING id, provider, flow, COALESCE(user_id, ''), code_verifier, redirect_path;
-`, provider, hashToken(stateToken)).Scan(&record.ID, &record.Provider, &record.Flow, &record.UserID, &record.CodeVerifier, &record.RedirectPath)
+RETURNING id, organization_id, provider, flow, COALESCE(user_id, ''), code_verifier, redirect_path;
+`, provider, hashToken(stateToken)).Scan(&record.ID, &record.OrganizationID, &record.Provider, &record.Flow, &record.UserID, &record.CodeVerifier, &record.RedirectPath)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return oauthStateRecord{}, ErrUnauthorized
@@ -525,8 +532,8 @@ RETURNING id, provider, flow, COALESCE(user_id, ''), code_verifier, redirect_pat
 	return record, nil
 }
 
-func (s *Service) loadOAuthProviderRuntime(ctx context.Context, provider, baseURL string) (oauthProviderRuntime, error) {
-	configs, err := s.ListOAuthProviders(ctx, baseURL)
+func (s *Service) loadOAuthProviderRuntime(ctx context.Context, organizationID, provider, baseURL string) (oauthProviderRuntime, error) {
+	configs, err := s.ListOAuthProviders(ctx, organizationID, baseURL)
 	if err != nil {
 		return oauthProviderRuntime{}, err
 	}
@@ -547,7 +554,7 @@ func (s *Service) loadOAuthProviderRuntime(ctx context.Context, provider, baseUR
 		return oauthProviderRuntime{}, errors.New("oauth provider is disabled")
 	}
 
-	secretCiphertext, err := s.loadOAuthProviderSecret(ctx, provider)
+	secretCiphertext, err := s.loadOAuthProviderSecret(ctx, organizationID, provider)
 	if err != nil {
 		return oauthProviderRuntime{}, err
 	}
@@ -784,6 +791,10 @@ func fetchGitHubPrimaryEmail(accessToken string) (string, bool, error) {
 }
 
 func (s *Service) createSessionForUser(ctx context.Context, userID string, r *http.Request) (string, error) {
+	user, err := s.loadUserByID(ctx, userID)
+	if err != nil {
+		return "", err
+	}
 	sessionID, err := randomID("ses")
 	if err != nil {
 		return "", err
@@ -793,7 +804,7 @@ func (s *Service) createSessionForUser(ctx context.Context, userID string, r *ht
 		return "", err
 	}
 	now := time.Now().UTC()
-	sessionTTL, err := s.sessionTTL(ctx)
+	sessionTTL, err := s.sessionTTL(ctx, user.Organization.ID)
 	if err != nil {
 		return "", err
 	}
@@ -821,9 +832,9 @@ WHERE id = $1;
 	}
 
 	_, err = tx.ExecContext(ctx, `
-INSERT INTO sessions (id, user_id, token_hash, ip, user_agent, expires_at, created_at, last_used_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
-`, sessionID, userID, hashToken(sessionToken), ipAddress, userAgent, expiresAt, now)
+INSERT INTO sessions (id, organization_id, user_id, token_hash, ip, user_agent, expires_at, created_at, last_used_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8);
+`, sessionID, user.Organization.ID, userID, hashToken(sessionToken), ipAddress, userAgent, expiresAt, now)
 	if err != nil {
 		return "", fmt.Errorf("insert oauth session: %w", err)
 	}
@@ -837,14 +848,21 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
 func (s *Service) loadUserByID(ctx context.Context, userID string) (User, error) {
 	var user User
 	err := s.db.QueryRowContext(ctx, `
-SELECT id, email, name, is_owner, email_verified, mfa_enabled, created_at, last_login_at
-FROM users
-WHERE id = $1;
+SELECT u.id, u.email, u.name, u.is_owner, o.id, o.name, o.slug, o.description, o.created_at, o.updated_at, u.email_verified, u.mfa_enabled, u.created_at, u.last_login_at
+FROM users u
+JOIN organizations o ON o.id = u.organization_id
+WHERE u.id = $1;
 `, userID).Scan(
 		&user.ID,
 		&user.Email,
 		&user.Name,
 		&user.IsOwner,
+		&user.Organization.ID,
+		&user.Organization.Name,
+		&user.Organization.Slug,
+		&user.Organization.Description,
+		&user.Organization.CreatedAt,
+		&user.Organization.UpdatedAt,
 		&user.EmailVerified,
 		&user.MFAEnabled,
 		&user.CreatedAt,

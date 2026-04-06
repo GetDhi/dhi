@@ -27,12 +27,15 @@ type UpdateSecurityPolicyInput struct {
 	RequireSpecial    bool `json:"require_special"`
 }
 
-func (s *Service) GetSecurityPolicy(ctx context.Context) (SecurityPolicy, error) {
+func (s *Service) GetSecurityPolicyForOrganization(ctx context.Context, organizationID string) (SecurityPolicy, error) {
+	if strings.TrimSpace(organizationID) == "" {
+		return s.defaultSecurityPolicy(), nil
+	}
 	row := s.db.QueryRowContext(ctx, `
 SELECT session_ttl_hours, password_min_length, require_uppercase, require_numbers, require_special, updated_at
 FROM auth_settings
-WHERE id = 'default';
-`)
+WHERE organization_id = $1;
+`, organizationID)
 
 	var policy SecurityPolicy
 	if err := row.Scan(
@@ -52,6 +55,13 @@ WHERE id = 'default';
 }
 
 func (s *Service) UpdateSecurityPolicy(ctx context.Context, input UpdateSecurityPolicyInput) (SecurityPolicy, error) {
+	return SecurityPolicy{}, errors.New("organization is required")
+}
+
+func (s *Service) UpdateSecurityPolicyForOrganization(ctx context.Context, organizationID string, input UpdateSecurityPolicyInput) (SecurityPolicy, error) {
+	if strings.TrimSpace(organizationID) == "" {
+		return SecurityPolicy{}, errors.New("organization is required")
+	}
 	if input.SessionTTLHours < 1 {
 		return SecurityPolicy{}, errors.New("session ttl must be at least 1 hour")
 	}
@@ -64,22 +74,22 @@ func (s *Service) UpdateSecurityPolicy(ctx context.Context, input UpdateSecurity
 
 	_, err := s.db.ExecContext(ctx, `
 UPDATE auth_settings
-SET session_ttl_hours = $2,
-    password_min_length = $3,
-    require_uppercase = $4,
-    require_numbers = $5,
-    require_special = $6,
+SET session_ttl_hours = $1,
+    password_min_length = $2,
+    require_uppercase = $3,
+    require_numbers = $4,
+    require_special = $5,
     updated_at = NOW()
-WHERE id = 'default';
-`, "default", input.SessionTTLHours, input.PasswordMinLength, input.RequireUppercase, input.RequireNumbers, input.RequireSpecial)
+WHERE organization_id = $6;
+`, input.SessionTTLHours, input.PasswordMinLength, input.RequireUppercase, input.RequireNumbers, input.RequireSpecial, organizationID)
 	if err != nil {
 		return SecurityPolicy{}, fmt.Errorf("update security policy: %w", err)
 	}
-	return s.GetSecurityPolicy(ctx)
+	return s.GetSecurityPolicyForOrganization(ctx, organizationID)
 }
 
-func (s *Service) effectiveSecurityPolicy(ctx context.Context) (SecurityPolicy, error) {
-	policy, err := s.GetSecurityPolicy(ctx)
+func (s *Service) effectiveSecurityPolicy(ctx context.Context, organizationID string) (SecurityPolicy, error) {
+	policy, err := s.GetSecurityPolicyForOrganization(ctx, organizationID)
 	if err != nil {
 		return SecurityPolicy{}, err
 	}
@@ -100,16 +110,16 @@ func (s *Service) defaultSecurityPolicy() SecurityPolicy {
 	}
 }
 
-func (s *Service) sessionTTL(ctx context.Context) (time.Duration, error) {
-	policy, err := s.effectiveSecurityPolicy(ctx)
+func (s *Service) sessionTTL(ctx context.Context, organizationID string) (time.Duration, error) {
+	policy, err := s.effectiveSecurityPolicy(ctx, organizationID)
 	if err != nil {
 		return 0, err
 	}
 	return time.Duration(policy.SessionTTLHours) * time.Hour, nil
 }
 
-func (s *Service) validatePasswordWithPolicy(ctx context.Context, password string) error {
-	policy, err := s.effectiveSecurityPolicy(ctx)
+func (s *Service) validatePasswordWithPolicy(ctx context.Context, organizationID, password string) error {
+	policy, err := s.effectiveSecurityPolicy(ctx, organizationID)
 	if err != nil {
 		return err
 	}

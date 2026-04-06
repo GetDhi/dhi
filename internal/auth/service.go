@@ -32,26 +32,30 @@ type Service struct {
 }
 
 type User struct {
-	ID            string     `json:"id"`
-	Email         string     `json:"email"`
-	Name          string     `json:"name"`
-	IsOwner       bool       `json:"is_owner"`
-	EmailVerified bool       `json:"email_verified"`
-	MFAEnabled    bool       `json:"mfa_enabled"`
-	MFAEnforced   bool       `json:"mfa_enforced"`
-	CreatedAt     time.Time  `json:"created_at"`
-	LastLoginAt   *time.Time `json:"last_login_at,omitempty"`
+	ID            string              `json:"id"`
+	Email         string              `json:"email"`
+	Name          string              `json:"name"`
+	IsOwner       bool                `json:"is_owner"`
+	Organization  OrganizationSummary `json:"organization"`
+	EmailVerified bool                `json:"email_verified"`
+	MFAEnabled    bool                `json:"mfa_enabled"`
+	MFAEnforced   bool                `json:"mfa_enforced"`
+	CreatedAt     time.Time           `json:"created_at"`
+	LastLoginAt   *time.Time          `json:"last_login_at,omitempty"`
 }
 
 type SetupInput struct {
-	Email    string `json:"email"`
-	Name     string `json:"name"`
-	Password string `json:"password"`
+	Email            string `json:"email"`
+	Name             string `json:"name"`
+	Password         string `json:"password"`
+	OrganizationName string `json:"organization_name"`
+	OrganizationSlug string `json:"organization_slug"`
 }
 
 type LoginInput struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
+	Email            string `json:"email"`
+	Password         string `json:"password"`
+	OrganizationSlug string `json:"organization_slug"`
 }
 
 type UpdateProfileInput struct {
@@ -87,14 +91,6 @@ func (s *Service) IsDevelopment() bool {
 	return strings.EqualFold(s.appEnv, "development")
 }
 
-func (s *Service) SetupRequired(ctx context.Context) (bool, error) {
-	var count int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users;`).Scan(&count); err != nil {
-		return false, fmt.Errorf("count users: %w", err)
-	}
-	return count == 0, nil
-}
-
 func (s *Service) CreateInitialUser(ctx context.Context, input SetupInput, r *http.Request) (User, string, error) {
 	setupRequired, err := s.SetupRequired(ctx)
 	if err != nil {
@@ -104,7 +100,7 @@ func (s *Service) CreateInitialUser(ctx context.Context, input SetupInput, r *ht
 		return User{}, "", ErrSetupAlreadyComplete
 	}
 
-	email, name, err := s.validateCredentials(r.Context(), input.Email, input.Name, input.Password)
+	email, name, err := s.validateCredentials(r.Context(), "", input.Email, input.Name, input.Password)
 	if err != nil {
 		return User{}, "", err
 	}
@@ -114,7 +110,23 @@ func (s *Service) CreateInitialUser(ctx context.Context, input SetupInput, r *ht
 		return User{}, "", fmt.Errorf("hash password: %w", err)
 	}
 
+	orgName := strings.TrimSpace(input.OrganizationName)
+	if orgName == "" {
+		orgName = "My Organization"
+	}
+	orgSlug := normalizeOrganizationSlug(input.OrganizationSlug)
+	if orgSlug == "" {
+		orgSlug = normalizeOrganizationSlug(orgName)
+	}
+	if orgSlug == "" {
+		return User{}, "", errors.New("organization slug is required")
+	}
+
 	now := time.Now().UTC()
+	orgID, err := randomID("org")
+	if err != nil {
+		return User{}, "", err
+	}
 	userID, err := randomID("usr")
 	if err != nil {
 		return User{}, "", err
@@ -128,7 +140,7 @@ func (s *Service) CreateInitialUser(ctx context.Context, input SetupInput, r *ht
 		return User{}, "", err
 	}
 	tokenHash := hashToken(sessionToken)
-	sessionTTL, err := s.sessionTTL(ctx)
+	sessionTTL, err := s.sessionTTL(ctx, orgID)
 	if err != nil {
 		return User{}, "", err
 	}
@@ -143,17 +155,33 @@ func (s *Service) CreateInitialUser(ctx context.Context, input SetupInput, r *ht
 	defer tx.Rollback()
 
 	_, err = tx.ExecContext(ctx, `
-INSERT INTO users (id, email, password_hash, password_algo, name, is_owner, created_at, updated_at, last_login_at)
-VALUES ($1, $2, $3, $4, $5, TRUE, $6, $6, $6);
-`, userID, email, passwordHash, passwordAlgo, name, now)
+INSERT INTO organizations (id, slug, name, description, created_at, updated_at)
+VALUES ($1, $2, $3, '', $4, $4);
+`, orgID, orgSlug, orgName, now)
+	if err != nil {
+		return User{}, "", fmt.Errorf("insert organization: %w", err)
+	}
+
+	_, err = tx.ExecContext(ctx, `
+INSERT INTO users (id, organization_id, email, password_hash, password_algo, name, is_owner, created_at, updated_at, last_login_at)
+VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7, $7, $7);
+`, userID, orgID, email, passwordHash, passwordAlgo, name, now)
 	if err != nil {
 		return User{}, "", fmt.Errorf("insert initial user: %w", err)
 	}
 
 	_, err = tx.ExecContext(ctx, `
-INSERT INTO sessions (id, user_id, token_hash, ip, user_agent, expires_at, created_at, last_used_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
-`, sessionID, userID, tokenHash, ipAddress, userAgent, expiresAt, now)
+INSERT INTO auth_settings (id, organization_id, session_ttl_hours, password_min_length, require_uppercase, require_numbers, require_special, updated_at)
+VALUES ($1, $1, $2, $3, FALSE, FALSE, FALSE, $4);
+`, orgID, int(s.config.SessionTTL/time.Hour), s.config.PasswordMinLength, now)
+	if err != nil {
+		return User{}, "", fmt.Errorf("insert initial auth settings: %w", err)
+	}
+
+	_, err = tx.ExecContext(ctx, `
+INSERT INTO sessions (id, organization_id, user_id, token_hash, ip, user_agent, expires_at, created_at, last_used_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8);
+`, sessionID, orgID, userID, tokenHash, ipAddress, userAgent, expiresAt, now)
 	if err != nil {
 		return User{}, "", fmt.Errorf("insert initial session: %w", err)
 	}
@@ -167,6 +195,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
 		Email:         email,
 		Name:          name,
 		IsOwner:       true,
+		Organization:  OrganizationSummary{ID: orgID, Name: orgName, Slug: orgSlug, CreatedAt: now, UpdatedAt: now},
 		EmailVerified: false,
 		MFAEnabled:    false,
 		CreatedAt:     now,
@@ -175,6 +204,13 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
 }
 
 func (s *Service) Login(ctx context.Context, input LoginInput, r *http.Request) (User, string, error) {
+	org, err := s.resolveOrganizationForRequest(ctx, r, input.OrganizationSlug)
+	if err != nil {
+		if errors.Is(err, ErrOrganizationRequired) {
+			return User{}, "", ErrUnauthorized
+		}
+		return User{}, "", err
+	}
 	email := normalizeEmail(input.Email)
 	if email == "" || strings.TrimSpace(input.Password) == "" {
 		return User{}, "", ErrInvalidCredentials
@@ -183,8 +219,8 @@ func (s *Service) Login(ctx context.Context, input LoginInput, r *http.Request) 
 	row := s.db.QueryRowContext(ctx, `
 SELECT id, email, password_hash, password_algo, name, is_owner, email_verified, mfa_enabled, created_at, last_login_at
 FROM users
-WHERE email = $1;
-`, email)
+WHERE organization_id = $1 AND email = $2;
+`, org.ID, email)
 
 	var user User
 	var passwordHash string
@@ -218,6 +254,7 @@ WHERE email = $1;
 	if !match {
 		return User{}, "", ErrInvalidCredentials
 	}
+	user.Organization = org
 	requirement, err := s.requiresMFAEnrollment(ctx, user.ID)
 	if err != nil {
 		return User{}, "", err
@@ -247,7 +284,7 @@ WHERE email = $1;
 	if err != nil {
 		return User{}, "", err
 	}
-	sessionTTL, err := s.sessionTTL(ctx)
+	sessionTTL, err := s.sessionTTL(ctx, org.ID)
 	if err != nil {
 		return User{}, "", err
 	}
@@ -284,9 +321,9 @@ WHERE id = $1;
 	}
 
 	_, err = tx.ExecContext(ctx, `
-INSERT INTO sessions (id, user_id, token_hash, ip, user_agent, expires_at, created_at, last_used_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
-`, sessionID, user.ID, hashToken(sessionToken), clientIP(r), truncate(r.UserAgent(), 512), expiresAt, now)
+INSERT INTO sessions (id, organization_id, user_id, token_hash, ip, user_agent, expires_at, created_at, last_used_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8);
+`, sessionID, org.ID, user.ID, hashToken(sessionToken), clientIP(r), truncate(r.UserAgent(), 512), expiresAt, now)
 	if err != nil {
 		return User{}, "", fmt.Errorf("insert session: %w", err)
 	}
@@ -322,9 +359,10 @@ func (s *Service) CurrentUser(ctx context.Context, token string) (User, error) {
 	}
 
 	row := s.db.QueryRowContext(ctx, `
-SELECT u.id, u.email, u.name, u.is_owner, u.email_verified, u.mfa_enabled, u.created_at, u.last_login_at
+SELECT u.id, u.email, u.name, u.is_owner, o.id, o.name, o.slug, o.description, o.created_at, o.updated_at, u.email_verified, u.mfa_enabled, u.created_at, u.last_login_at
 FROM sessions s
 JOIN users u ON u.id = s.user_id
+JOIN organizations o ON o.id = s.organization_id
 WHERE s.token_hash = $1
   AND s.revoked_at IS NULL
   AND s.expires_at > NOW();
@@ -336,6 +374,12 @@ WHERE s.token_hash = $1
 		&user.Email,
 		&user.Name,
 		&user.IsOwner,
+		&user.Organization.ID,
+		&user.Organization.Name,
+		&user.Organization.Slug,
+		&user.Organization.Description,
+		&user.Organization.CreatedAt,
+		&user.Organization.UpdatedAt,
 		&user.EmailVerified,
 		&user.MFAEnabled,
 		&user.CreatedAt,
@@ -380,7 +424,7 @@ func (s *Service) UpdateProfile(ctx context.Context, token string, input UpdateP
 		return User{}, errors.New("current password is required to set a new password")
 	}
 	if changePassword {
-		if err := s.validatePasswordWithPolicy(ctx, input.NewPassword); err != nil {
+		if err := s.validatePasswordWithPolicy(ctx, currentUser.Organization.ID, input.NewPassword); err != nil {
 			return User{}, err
 		}
 	}
@@ -566,7 +610,11 @@ func (s *Service) SessionCookie(token string) *http.Cookie {
 }
 
 func (s *Service) SessionCookieForContext(ctx context.Context, token string) (*http.Cookie, error) {
-	ttl, err := s.sessionTTL(ctx)
+	principal, err := s.currentPrincipal(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	ttl, err := s.sessionTTL(ctx, principal.OrganizationID)
 	if err != nil {
 		return nil, err
 	}
@@ -606,7 +654,7 @@ func (s *Service) TokenFromRequest(r *http.Request) string {
 	return cookie.Value
 }
 
-func (s *Service) validateCredentials(ctx context.Context, email, name, password string) (string, string, error) {
+func (s *Service) validateCredentials(ctx context.Context, organizationID, email, name, password string) (string, string, error) {
 	normalizedEmail := normalizeEmail(email)
 	normalizedName := strings.TrimSpace(name)
 	if normalizedEmail == "" || !strings.Contains(normalizedEmail, "@") {
@@ -615,7 +663,7 @@ func (s *Service) validateCredentials(ctx context.Context, email, name, password
 	if normalizedName == "" {
 		return "", "", errors.New("name is required")
 	}
-	if err := s.validatePasswordWithPolicy(ctx, password); err != nil {
+	if err := s.validatePasswordWithPolicy(ctx, organizationID, password); err != nil {
 		return "", "", err
 	}
 
@@ -663,8 +711,9 @@ func truncate(value string, max int) string {
 }
 
 type sessionPrincipal struct {
-	UserID    string
-	SessionID string
+	UserID         string
+	SessionID      string
+	OrganizationID string
 }
 
 func (s *Service) currentPrincipal(ctx context.Context, token string) (sessionPrincipal, error) {
@@ -674,12 +723,12 @@ func (s *Service) currentPrincipal(ctx context.Context, token string) (sessionPr
 
 	var principal sessionPrincipal
 	err := s.db.QueryRowContext(ctx, `
-SELECT user_id, id
+SELECT user_id, id, organization_id
 FROM sessions
 WHERE token_hash = $1
   AND revoked_at IS NULL
   AND expires_at > NOW();
-`, hashToken(token)).Scan(&principal.UserID, &principal.SessionID)
+`, hashToken(token)).Scan(&principal.UserID, &principal.SessionID, &principal.OrganizationID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return sessionPrincipal{}, ErrUnauthorized

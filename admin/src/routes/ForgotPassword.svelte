@@ -5,16 +5,34 @@
   import { Input } from "$lib/components/ui/input";
 
   let email = $state("");
+  let organizations = $state<{ id: string; name: string; slug: string }[]>([]);
+  let organizationSlug = $state("");
   let loading = $state(false);
   let sent = $state(false);
   let error = $state("");
+
+  $effect(() => {
+    void loadOrganizations();
+  });
+
+  async function loadOrganizations() {
+    try {
+      const response = await authApi.organizations();
+      organizations = response.organizations;
+      if (!organizationSlug && organizations.length === 1) {
+        organizationSlug = organizations[0].slug;
+      }
+    } catch {
+      organizations = [];
+    }
+  }
 
   async function handleSubmit(e: Event) {
     e.preventDefault();
     error = "";
     loading = true;
     try {
-      await authApi.forgotPassword(email);
+      await authApi.forgotPassword(email, organizationSlug);
       sent = true;
     } catch (err) {
       error = err instanceof Error ? err.message : "Request failed";
@@ -48,6 +66,45 @@
         {/if}
 
         <div class="space-y-2">
+          <label for="organization" class="text-sm font-medium">Organization</label>
+          {#if organizations.length > 0}
+            <Input
+              id="organization"
+              bind:value={organizationSlug}
+              list="organization-slugs"
+              placeholder="organization-slug"
+              required
+              autocomplete="organization"
+              autocapitalize="none"
+              spellcheck={false}
+            />
+            <datalist id="organization-slugs">
+              {#each organizations as organization}
+                <option value={organization.slug}>{organization.name}</option>
+              {/each}
+            </datalist>
+            {#if organizations.find((organization) => organization.slug === organizationSlug)?.name}
+              <p class="text-xs text-muted-foreground">
+                {organizations.find((organization) => organization.slug === organizationSlug)?.name}
+              </p>
+            {/if}
+          {:else}
+            <Input
+              id="organization"
+              bind:value={organizationSlug}
+              placeholder="organization-slug"
+              required
+              autocomplete="organization"
+              autocapitalize="none"
+              spellcheck={false}
+            />
+            <p class="text-xs text-muted-foreground">
+              Enter the organization slug from your admin URL.
+            </p>
+          {/if}
+        </div>
+
+        <div class="space-y-2">
           <label for="email" class="text-sm font-medium">Email</label>
           <Input
             id="email"
@@ -59,7 +116,7 @@
           />
         </div>
 
-        <Button type="submit" class="w-full" disabled={loading}>
+        <Button type="submit" class="w-full" disabled={loading || organizationSlug.length === 0}>
           {loading ? "Sending..." : "Send reset link"}
         </Button>
       </form>

@@ -33,6 +33,7 @@
     Download,
     Inbox,
     UsersRound,
+    Building2,
   } from "@lucide/svelte";
 
   let currentPath = $state(getPath());
@@ -85,6 +86,7 @@
     { path: "/collaboration", label: "Collaboration", icon: UsersRound },
     { path: "/settings/localization", label: "Languages", icon: Languages },
     { path: "/settings/security", label: "Security", icon: Shield },
+    { path: "/settings/organization", label: "Organization", icon: Building2 },
     { path: "/settings", label: "Settings", icon: Settings },
   ];
 
@@ -114,11 +116,20 @@
                 <span class="font-semibold truncate">
                   {app.currentSpace?.name ?? "Dhi"}
                 </span>
+                {#if auth.user?.organization?.name}
+                  <span class="hidden truncate text-xs text-muted-foreground md:inline">
+                    {auth.user.organization.name}
+                  </span>
+                {/if}
                 <ChevronsUpDown class="ml-auto size-4 opacity-50" />
               </Sidebar.SidebarMenuButton>
             {/snippet}
           </DropdownMenu.Trigger>
           <DropdownMenu.Content class="w-56" align="start">
+            {#if auth.user?.organization?.name}
+              <DropdownMenu.Label>{auth.user.organization.name}</DropdownMenu.Label>
+              <DropdownMenu.Separator />
+            {/if}
             <DropdownMenu.Label>Spaces</DropdownMenu.Label>
             <DropdownMenu.Separator />
             {#each app.spaces as space}
@@ -136,6 +147,11 @@
                 {/if}
               </DropdownMenu.Item>
             {/each}
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item onclick={() => go("/settings/organization")}>
+              <Building2 class="size-4" />
+              <span>Organization settings</span>
+            </DropdownMenu.Item>
             <DropdownMenu.Separator />
             <DropdownMenu.Item onclick={() => go("/spaces/new")}>
               <Plus class="size-4" />

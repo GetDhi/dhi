@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { authApi, type OAuthProviderConfig } from "$lib/api/auth";
+  import { authApi, type OAuthProviderConfig, type Organization } from "$lib/api/auth";
   import { auth } from "$lib/stores/auth.svelte";
   import { navigate } from "$lib/router";
   import { Button } from "$lib/components/ui/button";
@@ -10,6 +10,8 @@
 
   let email = $state("");
   let password = $state("");
+  let organizations = $state<Organization[]>([]);
+  let organizationSlug = $state("");
   let loading = $state(false);
   let error = $state("");
   let challengeToken = $state("");
@@ -52,6 +54,14 @@
       error = "";
       void loadEnrollmentSetup(nextEnrollmentToken);
     }
+    const nextOrganizationSlug = params.get("org");
+    if (nextOrganizationSlug && nextOrganizationSlug !== organizationSlug) {
+      organizationSlug = nextOrganizationSlug;
+    }
+  });
+
+  $effect(() => {
+    void loadOrganizations();
   });
 
   $effect(() => {
@@ -65,7 +75,7 @@
     loading = true;
 
     try {
-      const response = await auth.login(email, password);
+      const response = await auth.login(email, password, organizationSlug);
       if (response.mfa_required && response.challenge_token) {
         challengeToken = response.challenge_token;
         verificationCode = "";
@@ -119,7 +129,9 @@
   async function loadProviders() {
     loadingProviders = true;
     try {
-      const response = await authApi.enabledProviders();
+      const response = await authApi.enabledProviders(
+        organizationSlug ? `?org=${encodeURIComponent(organizationSlug)}` : "",
+      );
       providers = response.providers;
     } catch {
       providers = [];
@@ -128,8 +140,23 @@
     }
   }
 
+  async function loadOrganizations() {
+    try {
+      const response = await authApi.organizations();
+      organizations = response.organizations;
+      if (!organizationSlug && organizations.length === 1) {
+        organizationSlug = organizations[0].slug;
+      }
+    } catch {
+      organizations = [];
+    }
+  }
+
   function startOAuth(provider: string) {
-    window.location.href = `/api/v1/auth/oauth/${provider}/start?flow=login`;
+    const query = organizationSlug
+      ? `?flow=login&org=${encodeURIComponent(organizationSlug)}`
+      : "?flow=login";
+    window.location.href = `/api/v1/auth/oauth/${provider}/start${query}`;
   }
 
   async function loadEnrollmentSetup(token = enrollmentToken) {
@@ -346,15 +373,56 @@
         </Button>
       </form>
     {:else}
-      <form onsubmit={handleSubmit} class="space-y-4">
-        {#if error}
+        <form onsubmit={handleSubmit} class="space-y-4">
+          {#if error}
           <div class="rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive">
             {error}
           </div>
         {/if}
 
         <div class="space-y-2">
-          <label for="email" class="text-sm font-medium">Email</label>
+          <label for="organization" class="text-sm font-medium">Organization</label>
+          {#if organizations.length > 0}
+            <Input
+              id="organization"
+              bind:value={organizationSlug}
+              list="organization-slugs"
+              placeholder="organization-slug"
+              oninput={() => void loadProviders()}
+              required
+              autocomplete="organization"
+              autocapitalize="none"
+              spellcheck={false}
+            />
+            <datalist id="organization-slugs">
+              {#each organizations as organization}
+                <option value={organization.slug}>{organization.name}</option>
+              {/each}
+            </datalist>
+            {#if organizations.find((organization) => organization.slug === organizationSlug)?.name}
+              <p class="text-xs text-muted-foreground">
+                {organizations.find((organization) => organization.slug === organizationSlug)?.name}
+              </p>
+            {/if}
+          {:else}
+            <Input
+              id="organization"
+              bind:value={organizationSlug}
+              placeholder="organization-slug"
+              oninput={() => void loadProviders()}
+              required
+              autocomplete="organization"
+              autocapitalize="none"
+              spellcheck={false}
+            />
+            <p class="text-xs text-muted-foreground">
+              Enter the organization slug from your admin URL.
+            </p>
+          {/if}
+        </div>
+
+          <div class="space-y-2">
+            <label for="email" class="text-sm font-medium">Email</label>
           <Input
             id="email"
             type="email"
@@ -386,9 +454,9 @@
           />
         </div>
 
-        <Button type="submit" class="w-full" disabled={loading}>
-          {loading ? "Signing in..." : "Sign in"}
-        </Button>
+          <Button type="submit" class="w-full" disabled={loading || organizationSlug.length === 0}>
+            {loading ? "Signing in..." : "Sign in"}
+          </Button>
       </form>
     {/if}
 

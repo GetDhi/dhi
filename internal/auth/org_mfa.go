@@ -258,8 +258,11 @@ RETURNING redirect_path;
 	return redirectPath, nil
 }
 
-func enrollmentRedirectPath(token string) string {
+func enrollmentRedirectPath(token, organizationSlug string) string {
 	params := url.Values{}
 	params.Set("enroll_token", token)
+	if strings.TrimSpace(organizationSlug) != "" {
+		params.Set("org", organizationSlug)
+	}
 	return "/admin/login?" + params.Encode()
 }

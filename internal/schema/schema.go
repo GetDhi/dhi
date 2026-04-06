@@ -7,16 +7,17 @@ import (
 )
 
 type Space struct {
-	ID           string                   `json:"id"`
-	Name         string                   `json:"name"`
-	Slug         string                   `json:"slug"`
-	Description  string                   `json:"description"`
-	Role         string                   `json:"role"`
-	Site         SiteSettings             `json:"site"`
-	Domains      []Domain                 `json:"domains,omitempty"`
-	Capabilities permissions.Capabilities `json:"capabilities"`
-	CreatedAt    time.Time                `json:"created_at"`
-	UpdatedAt    time.Time                `json:"updated_at"`
+	ID             string                   `json:"id"`
+	OrganizationID string                   `json:"organization_id"`
+	Name           string                   `json:"name"`
+	Slug           string                   `json:"slug"`
+	Description    string                   `json:"description"`
+	Role           string                   `json:"role"`
+	Site           SiteSettings             `json:"site"`
+	Domains        []Domain                 `json:"domains,omitempty"`
+	Capabilities   permissions.Capabilities `json:"capabilities"`
+	CreatedAt      time.Time                `json:"created_at"`
+	UpdatedAt      time.Time                `json:"updated_at"`
 }
 
 type Domain struct {
@@ -136,6 +137,36 @@ type CreateSpaceInput struct {
 	Slug        string `json:"slug"`
 	Description string `json:"description"`
 	Template    string `json:"template"`
+}
+
+type DuplicateSpaceInput struct {
+	Name string `json:"name"`
+	Slug string `json:"slug"`
+}
+
+type SpaceTransferInput struct {
+	TargetOrganizationSlug string `json:"target_organization_slug"`
+}
+
+type SpaceTransferMemberMapping struct {
+	SourceUserID string    `json:"source_user_id"`
+	Email        string    `json:"email"`
+	Name         string    `json:"name"`
+	Role         string    `json:"role,omitempty"`
+	JoinedAt     time.Time `json:"joined_at,omitempty"`
+	IsMember     bool      `json:"is_member"`
+	TargetUserID string    `json:"target_user_id,omitempty"`
+	TargetName   string    `json:"target_name,omitempty"`
+	Status       string    `json:"status"`
+}
+
+type SpaceTransferPreflight struct {
+	SourceOrganizationID   string                       `json:"source_organization_id"`
+	TargetOrganizationID   string                       `json:"target_organization_id"`
+	TargetOrganizationSlug string                       `json:"target_organization_slug"`
+	TargetOrganizationName string                       `json:"target_organization_name"`
+	MemberMappings         []SpaceTransferMemberMapping `json:"member_mappings"`
+	UnresolvedCount        int                          `json:"unresolved_count"`
 }
 
 type CreateDomainInput struct {

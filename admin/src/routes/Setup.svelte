@@ -6,6 +6,7 @@
   import { Input } from "$lib/components/ui/input";
 
   let name = $state("");
+  let organizationName = $state("");
   let email = $state("");
   let password = $state("");
   let confirmPassword = $state("");
@@ -27,7 +28,7 @@
 
     loading = true;
     try {
-      await auth.setup(name, email, password);
+      await auth.setup(name, email, password, organizationName);
       toast.success("Account created! Welcome to Dhi.");
       navigate("/");
     } catch (err) {
@@ -65,6 +66,18 @@
           bind:value={name}
           required
           autocomplete="name"
+        />
+      </div>
+
+      <div class="space-y-2">
+        <label for="organization" class="text-sm font-medium">Organization</label>
+        <Input
+          id="organization"
+          type="text"
+          placeholder="My Organization"
+          bind:value={organizationName}
+          required
+          autocomplete="organization"
         />
       </div>
 

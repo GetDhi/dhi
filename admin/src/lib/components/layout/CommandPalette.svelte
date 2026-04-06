@@ -26,6 +26,7 @@
     Download,
     Inbox,
     UsersRound,
+    Building2,
   } from "@lucide/svelte";
 
   let {
@@ -155,6 +156,15 @@
       icon: Shield,
       path: "/settings/security",
       action: () => go("/settings/security"),
+      category: "Navigation",
+    },
+    {
+      id: "organization",
+      label: "Organization",
+      description: "Manage current organization",
+      icon: Building2,
+      path: "/settings/organization",
+      action: () => go("/settings/organization"),
       category: "Navigation",
     },
     {

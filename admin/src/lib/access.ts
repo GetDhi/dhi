@@ -83,6 +83,10 @@ export function canAccessPath(
     return capabilities.manage_site;
   }
 
+  if (path === "/settings/organization") {
+    return capabilities.manage_site;
+  }
+
   if (
     path === "/settings/collections" ||
     path.startsWith("/settings/collections/")

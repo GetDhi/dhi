@@ -317,7 +317,7 @@ RETURNING id, space_id, domain, is_primary, verified_at, verification_host, veri
 
 func (s *Service) GetPublicSpaceByDomain(ctx context.Context, host string) (Space, error) {
 	row := s.db.QueryRowContext(ctx, `
-SELECT sp.id, sp.name, sp.slug, sp.description, '' AS role, sp.site_settings, sp.created_at, sp.updated_at
+SELECT sp.id, sp.organization_id, sp.name, sp.slug, sp.description, '' AS role, sp.site_settings, sp.created_at, sp.updated_at
 FROM domains d
 JOIN spaces sp ON sp.id = d.space_id
 WHERE d.domain = $1 AND d.verified_at IS NOT NULL;
@@ -518,6 +518,25 @@ VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8, NULLIF($9, ''), NULL, CASE WHEN $7 = 
 		return Space{}, fmt.Errorf("commit import entries transaction: %w", err)
 	}
 	return s.GetSpace(ctx, userID, space.Slug)
+}
+
+func (s *Service) DuplicateSpace(ctx context.Context, userID, spaceSlug string, input DuplicateSpaceInput) (Space, error) {
+	exported, err := s.ExportSpace(ctx, userID, spaceSlug)
+	if err != nil {
+		return Space{}, err
+	}
+
+	if strings.TrimSpace(input.Name) != "" {
+		exported.Space.Name = strings.TrimSpace(input.Name)
+	}
+	if strings.TrimSpace(input.Slug) != "" {
+		exported.Space.Slug = strings.TrimSpace(input.Slug)
+	}
+	if strings.TrimSpace(exported.Space.Name) == "" {
+		exported.Space.Name = exported.Space.Slug
+	}
+
+	return s.ImportSpace(ctx, userID, ImportSpaceInput(exported))
 }
 
 func (s *Service) getDomain(ctx context.Context, spaceID, domainID string) (Domain, error) {

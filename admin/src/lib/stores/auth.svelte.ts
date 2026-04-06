@@ -57,8 +57,16 @@ export const auth = {
     }
   },
 
-  async login(email: string, password: string): Promise<LoginResponse> {
-    const response = await authApi.login({ email, password });
+  async login(
+    email: string,
+    password: string,
+    organizationSlug?: string,
+  ): Promise<LoginResponse> {
+    const response = await authApi.login({
+      email,
+      password,
+      organization_slug: organizationSlug,
+    });
     if (response.user) {
       state.user = response.user;
       state.setupRequired = false;
@@ -76,8 +84,20 @@ export const auth = {
     return user;
   },
 
-  async setup(name: string, email: string, password: string) {
-    const { user } = await authApi.setup({ name, email, password });
+  async setup(
+    name: string,
+    email: string,
+    password: string,
+    organizationName: string,
+    organizationSlug?: string,
+  ) {
+    const { user } = await authApi.setup({
+      name,
+      email,
+      password,
+      organization_name: organizationName,
+      organization_slug: organizationSlug,
+    });
     state.user = user;
     state.setupRequired = false;
   },

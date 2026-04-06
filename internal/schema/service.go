@@ -62,6 +62,18 @@ func (s *Service) CreateSpace(ctx context.Context, userID string, input CreateSp
 		return Space{}, fmt.Errorf("marshal default site settings: %w", err)
 	}
 
+	var organizationID string
+	if err := s.db.QueryRowContext(ctx, `
+SELECT organization_id
+FROM users
+WHERE id = $1;
+`, userID).Scan(&organizationID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Space{}, ErrForbidden
+		}
+		return Space{}, fmt.Errorf("load creator organization: %w", err)
+	}
+
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Space{}, fmt.Errorf("begin create space transaction: %w", err)
@@ -69,9 +81,9 @@ func (s *Service) CreateSpace(ctx context.Context, userID string, input CreateSp
 	defer tx.Rollback()
 
 	_, err = tx.ExecContext(ctx, `
-INSERT INTO spaces (id, name, slug, description, created_by, created_at, updated_at, site_settings)
-VALUES ($1, $2, $3, $4, $5, $6, $6, $7);
-`, spaceID, validated.Name, validated.Slug, validated.Description, userID, now, siteSettings)
+INSERT INTO spaces (id, organization_id, name, slug, description, created_by, created_at, updated_at, site_settings)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8);
+`, spaceID, organizationID, validated.Name, validated.Slug, validated.Description, userID, now, siteSettings)
 	if err != nil {
 		return Space{}, fmt.Errorf("insert space: %w", err)
 	}
@@ -95,15 +107,16 @@ VALUES ($1, $2, 'owner', $3);
 	}
 
 	return Space{
-		ID:           spaceID,
-		Name:         validated.Name,
-		Slug:         validated.Slug,
-		Description:  validated.Description,
-		Role:         "owner",
-		Site:         site,
-		Capabilities: permissions.CapabilitiesFor("owner"),
-		CreatedAt:    now,
-		UpdatedAt:    now,
+		ID:             spaceID,
+		OrganizationID: organizationID,
+		Name:           validated.Name,
+		Slug:           validated.Slug,
+		Description:    validated.Description,
+		Role:           "owner",
+		Site:           site,
+		Capabilities:   permissions.CapabilitiesFor("owner"),
+		CreatedAt:      now,
+		UpdatedAt:      now,
 	}, nil
 }
 
@@ -171,7 +184,7 @@ VALUES ($1, $2, $3, $4, 1, $5, $6, 'published', 'en', $7, NULL, $8, $9, $10);
 
 func (s *Service) ListSpaces(ctx context.Context, userID string) ([]Space, error) {
 	rows, err := s.db.QueryContext(ctx, `
-SELECT sp.id, sp.name, sp.slug, sp.description, sm.role, sp.site_settings, sp.created_at, sp.updated_at
+SELECT sp.id, sp.organization_id, sp.name, sp.slug, sp.description, sm.role, sp.site_settings, sp.created_at, sp.updated_at
 FROM spaces sp
 JOIN space_members sm ON sm.space_id = sp.id
 WHERE sm.user_id = $1
@@ -200,7 +213,7 @@ ORDER BY sp.created_at ASC;
 
 func (s *Service) GetSpace(ctx context.Context, userID, slug string) (Space, error) {
 	row := s.db.QueryRowContext(ctx, `
-SELECT sp.id, sp.name, sp.slug, sp.description, sm.role, sp.site_settings, sp.created_at, sp.updated_at
+SELECT sp.id, sp.organization_id, sp.name, sp.slug, sp.description, sm.role, sp.site_settings, sp.created_at, sp.updated_at
 FROM spaces sp
 JOIN space_members sm ON sm.space_id = sp.id
 WHERE sp.slug = $1 AND sm.user_id = $2;
@@ -214,7 +227,7 @@ WHERE sp.slug = $1 AND sm.user_id = $2;
 
 func (s *Service) GetPublicSpace(ctx context.Context, slug string) (Space, error) {
 	row := s.db.QueryRowContext(ctx, `
-SELECT id, name, slug, description, '' AS role, site_settings, created_at, updated_at
+SELECT id, organization_id, name, slug, description, '' AS role, site_settings, created_at, updated_at
 FROM spaces
 WHERE slug = $1;
 `, slug)
@@ -506,6 +519,7 @@ func scanSpace(row scanner) (Space, error) {
 	var siteJSON []byte
 	err := row.Scan(
 		&space.ID,
+		&space.OrganizationID,
 		&space.Name,
 		&space.Slug,
 		&space.Description,

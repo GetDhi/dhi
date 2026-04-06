@@ -249,7 +249,11 @@ func (s *Service) AddMember(ctx context.Context, spaceID string, actor RoleDefin
 	var member Member
 	err = s.db.QueryRowContext(ctx, `
 WITH target_user AS (
-  SELECT id, email, name FROM users WHERE email = $1
+  SELECT u.id, u.email, u.name
+  FROM users u
+  JOIN spaces sp ON sp.id = $2
+  WHERE u.email = $1
+    AND u.organization_id = sp.organization_id
 ), upserted AS (
   INSERT INTO space_members (user_id, space_id, role, joined_at)
   SELECT id, $2, $3, NOW() FROM target_user

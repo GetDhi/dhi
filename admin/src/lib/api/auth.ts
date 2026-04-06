@@ -5,12 +5,33 @@ export interface User {
   email: string;
   name: string;
   role: string;
+  organization: Organization;
   avatar_url?: string;
   email_verified: boolean;
   mfa_enabled: boolean;
   mfa_enforced?: boolean;
   created_at: string;
   last_login?: string;
+}
+
+export interface Organization {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OrganizationTemplate {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string;
+  space_count: number;
+  provider_count: number;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface SetupStatus {
@@ -83,12 +104,57 @@ export interface SecurityPolicy {
 }
 
 export const authApi = {
+  organizations: () =>
+    api.get<{ organizations: Organization[] }>("/auth/organizations"),
+
+  updateOrganization: (data: { name: string; description?: string }) =>
+    api.patch<{ organization: Organization }>("/auth/organization", data),
+
+  createOrganization: (data: {
+    name: string;
+    slug?: string;
+    description?: string;
+  }) => api.post<{ user: User }>("/auth/organizations", data),
+
+  organizationTemplates: () =>
+    api.get<{ templates: OrganizationTemplate[] }>("/auth/organization-templates"),
+
+  createOrganizationTemplate: (data: {
+    name: string;
+    slug?: string;
+    description?: string;
+    include_spaces: boolean;
+    include_providers: boolean;
+  }) =>
+    api.post<{ template: OrganizationTemplate }>("/auth/organization-templates", data),
+
+  createOrganizationFromTemplate: (
+    templateId: string,
+    data: { name: string; slug?: string; description?: string },
+  ) =>
+    api.post<{ user: User }>(`/auth/organization-templates/${templateId}/organizations`, data),
+
+  duplicateOrganization: (data: {
+    name: string;
+    slug?: string;
+    description?: string;
+    include_spaces: boolean;
+    include_members: boolean;
+    include_providers: boolean;
+  }) => api.post<{ user: User }>("/auth/organization/duplicate", data),
+
   setupStatus: () => api.get<SetupStatus>("/auth/setup-status"),
 
-  setup: (data: { name: string; email: string; password: string }) =>
+  setup: (data: {
+    name: string;
+    email: string;
+    password: string;
+    organization_name: string;
+    organization_slug?: string;
+  }) =>
     api.post<{ user: User }>("/auth/setup", data),
 
-  login: (data: { email: string; password: string }) =>
+  login: (data: { email: string; password: string; organization_slug?: string }) =>
     api.post<LoginResponse>("/auth/login", data),
 
   verifyMFA: (data: { challenge_token: string; code: string }) =>
@@ -126,8 +192,8 @@ export const authApi = {
     },
   ) => api.put<{ provider: OAuthProviderConfig }>(`/auth/providers/${provider}`, data),
 
-  enabledProviders: () =>
-    api.get<{ providers: OAuthProviderConfig[] }>("/auth/oauth/enabled"),
+  enabledProviders: (query = "") =>
+    api.get<{ providers: OAuthProviderConfig[] }>(`/auth/oauth/enabled${query}`),
 
   linkedAccounts: () =>
     api.get<{ accounts: LinkedOAuthAccount[] }>("/auth/linked-accounts"),
@@ -156,8 +222,8 @@ export const authApi = {
   updateProfile: (data: Partial<{ name: string; email: string }>) =>
     api.patch<{ user: User }>("/auth/profile", data),
 
-  forgotPassword: (email: string) =>
-    api.post<void>("/auth/forgot-password", { email }),
+  forgotPassword: (email: string, organizationSlug: string) =>
+    api.post<void>("/auth/forgot-password", { email, organization_slug: organizationSlug }),
 
   resetPassword: (data: { token: string; password: string }) =>
     api.post<void>("/auth/reset-password", data),

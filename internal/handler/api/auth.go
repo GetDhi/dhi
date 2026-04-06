@@ -21,6 +21,179 @@ func NewAuthHandler(service *auth.Service, mailService *mail.Service) *AuthHandl
 	return &AuthHandler{service: service, mail: mailService}
 }
 
+func (h *AuthHandler) ListOrganizations(w http.ResponseWriter, r *http.Request) {
+	organizations, err := h.service.ListOrganizations(r.Context(), h.service.TokenFromRequest(r))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "authentication required")
+		default:
+			respond.Error(w, http.StatusInternalServerError, "failed to load organizations")
+		}
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"organizations": organizations,
+	})
+}
+
+func (h *AuthHandler) UpdateOrganization(w http.ResponseWriter, r *http.Request) {
+	var input auth.UpdateOrganizationInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	organization, err := h.service.UpdateOrganization(r.Context(), h.service.TokenFromRequest(r), input)
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "organization access denied")
+		default:
+			respond.Error(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"organization": organization,
+	})
+}
+
+func (h *AuthHandler) CreateOrganization(w http.ResponseWriter, r *http.Request) {
+	var input auth.CreateOrganizationInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	user, sessionToken, err := h.service.CreateOrganizationFromCurrentUser(r.Context(), h.service.TokenFromRequest(r), input, r)
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "organization access denied")
+		default:
+			respond.Error(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+
+	cookie, err := h.service.SessionCookieForContext(r.Context(), sessionToken)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to create session cookie")
+		return
+	}
+	http.SetCookie(w, cookie)
+	respond.JSON(w, http.StatusCreated, map[string]any{
+		"user": user,
+	})
+}
+
+func (h *AuthHandler) ListOrganizationTemplates(w http.ResponseWriter, r *http.Request) {
+	templates, err := h.service.ListOrganizationTemplates(r.Context(), h.service.TokenFromRequest(r))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "organization access denied")
+		default:
+			respond.Error(w, http.StatusInternalServerError, "failed to load organization templates")
+		}
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"templates": templates,
+	})
+}
+
+func (h *AuthHandler) CreateOrganizationTemplate(w http.ResponseWriter, r *http.Request) {
+	var input auth.CreateOrganizationTemplateInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	template, err := h.service.CreateOrganizationTemplate(r.Context(), h.service.TokenFromRequest(r), input)
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "organization access denied")
+		default:
+			respond.Error(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+
+	respond.JSON(w, http.StatusCreated, map[string]any{
+		"template": template,
+	})
+}
+
+func (h *AuthHandler) CreateOrganizationFromTemplate(w http.ResponseWriter, r *http.Request) {
+	var input auth.CreateOrganizationFromTemplateInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	user, sessionToken, err := h.service.CreateOrganizationFromTemplate(
+		r.Context(),
+		h.service.TokenFromRequest(r),
+		r.PathValue("template"),
+		input,
+		r,
+	)
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "organization access denied")
+		default:
+			respond.Error(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+
+	cookie, err := h.service.SessionCookieForContext(r.Context(), sessionToken)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to create session cookie")
+		return
+	}
+	http.SetCookie(w, cookie)
+	respond.JSON(w, http.StatusCreated, map[string]any{
+		"user": user,
+	})
+}
+
+func (h *AuthHandler) DuplicateOrganization(w http.ResponseWriter, r *http.Request) {
+	var input auth.DuplicateOrganizationInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	user, sessionToken, err := h.service.DuplicateOrganization(r.Context(), h.service.TokenFromRequest(r), input, r)
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "organization access denied")
+		default:
+			respond.Error(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+
+	cookie, err := h.service.SessionCookieForContext(r.Context(), sessionToken)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to create session cookie")
+		return
+	}
+	http.SetCookie(w, cookie)
+	respond.JSON(w, http.StatusCreated, map[string]any{
+		"user": user,
+	})
+}
+
 func (h *AuthHandler) SetupStatus(w http.ResponseWriter, r *http.Request) {
 	required, err := h.service.SetupRequired(r.Context())
 	if err != nil {
@@ -299,7 +472,7 @@ func (h *AuthHandler) ListOAuthProviders(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	providers, err := h.service.ListOAuthProviders(r.Context(), requestBaseURL(r))
+	providers, err := h.service.ListOAuthProviders(r.Context(), user.Organization.ID, requestBaseURL(r))
 	if err != nil {
 		respond.Error(w, http.StatusInternalServerError, "failed to load oauth providers")
 		return
@@ -311,7 +484,13 @@ func (h *AuthHandler) ListOAuthProviders(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *AuthHandler) ListEnabledOAuthProviders(w http.ResponseWriter, r *http.Request) {
-	providers, err := h.service.ListEnabledOAuthProviders(r.Context(), requestBaseURL(r))
+	org, err := h.service.ResolveOrganizationForRequest(r.Context(), r, r.URL.Query().Get("org"))
+	if err != nil {
+		respond.Error(w, http.StatusBadRequest, "organization context is required")
+		return
+	}
+
+	providers, err := h.service.ListEnabledOAuthProviders(r.Context(), org.ID, requestBaseURL(r))
 	if err != nil {
 		respond.Error(w, http.StatusInternalServerError, "failed to load login providers")
 		return
@@ -343,7 +522,7 @@ func (h *AuthHandler) UpdateOAuthProvider(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	provider, err := h.service.UpdateOAuthProvider(r.Context(), r.PathValue("provider"), input, requestBaseURL(r))
+	provider, err := h.service.UpdateOAuthProvider(r.Context(), user.Organization.ID, r.PathValue("provider"), input, requestBaseURL(r))
 	if err != nil {
 		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
@@ -357,7 +536,12 @@ func (h *AuthHandler) UpdateOAuthProvider(w http.ResponseWriter, r *http.Request
 func (h *AuthHandler) StartOAuth(w http.ResponseWriter, r *http.Request) {
 	provider := r.PathValue("provider")
 	flow := strings.TrimSpace(r.URL.Query().Get("flow"))
-	authorizeURL, err := h.service.StartOAuthFlow(r.Context(), provider, flow, h.service.TokenFromRequest(r), requestBaseURL(r))
+	org, err := h.service.ResolveOrganizationForRequest(r.Context(), r, r.URL.Query().Get("org"))
+	if err != nil {
+		respond.Error(w, http.StatusBadRequest, "organization context is required")
+		return
+	}
+	authorizeURL, err := h.service.StartOAuthFlow(r.Context(), org.ID, provider, flow, h.service.TokenFromRequest(r), requestBaseURL(r))
 	if err != nil {
 		switch {
 		case errors.Is(err, auth.ErrUnauthorized):
@@ -451,7 +635,7 @@ func (h *AuthHandler) GetSecurityPolicy(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	policy, err := h.service.GetSecurityPolicy(r.Context())
+	policy, err := h.service.GetSecurityPolicyForOrganization(r.Context(), user.Organization.ID)
 	if err != nil {
 		respond.Error(w, http.StatusInternalServerError, "failed to load security policy")
 		return
@@ -482,7 +666,7 @@ func (h *AuthHandler) UpdateSecurityPolicy(w http.ResponseWriter, r *http.Reques
 		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	policy, err := h.service.UpdateSecurityPolicy(r.Context(), input)
+	policy, err := h.service.UpdateSecurityPolicyForOrganization(r.Context(), user.Organization.ID, input)
 	if err != nil {
 		respond.Error(w, http.StatusBadRequest, err.Error())
 		return

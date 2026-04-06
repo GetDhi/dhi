@@ -97,6 +97,75 @@ func (h *SchemaHandler) CreateSpace(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (h *SchemaHandler) DuplicateSpace(w http.ResponseWriter, r *http.Request) {
+	user, ok := requireUserActor(w, r, h.auth)
+	if !ok {
+		return
+	}
+
+	var input schema.DuplicateSpaceInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	space, err := h.schema.DuplicateSpace(r.Context(), user.ID, r.PathValue("space"), input)
+	if err != nil {
+		respond.Error(w, statusForSchemaError(err), err.Error())
+		return
+	}
+
+	respond.JSON(w, http.StatusCreated, map[string]any{
+		"space": space,
+	})
+}
+
+func (h *SchemaHandler) TransferSpacePreflight(w http.ResponseWriter, r *http.Request) {
+	user, ok := requireUserActor(w, r, h.auth)
+	if !ok {
+		return
+	}
+
+	var input schema.SpaceTransferInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	preflight, err := h.schema.TransferSpacePreflight(r.Context(), user.ID, r.PathValue("space"), input)
+	if err != nil {
+		respond.Error(w, statusForSchemaError(err), err.Error())
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"transfer": preflight,
+	})
+}
+
+func (h *SchemaHandler) TransferSpace(w http.ResponseWriter, r *http.Request) {
+	user, ok := requireUserActor(w, r, h.auth)
+	if !ok {
+		return
+	}
+
+	var input schema.SpaceTransferInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	space, err := h.schema.TransferSpace(r.Context(), user.ID, r.PathValue("space"), input)
+	if err != nil {
+		respond.Error(w, statusForSchemaError(err), err.Error())
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"space": space,
+	})
+}
+
 func (h *SchemaHandler) ListTemplates(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"templates": h.schema.ListTemplates(),

@@ -4,6 +4,7 @@ import type { Capabilities } from "./permissions";
 
 export interface Space {
   id: string;
+  organization_id: string;
   name: string;
   slug: string;
   description?: string;
@@ -171,6 +172,27 @@ export interface ImportValidationResult {
   };
 }
 
+export interface SpaceTransferMemberMapping {
+  source_user_id: string;
+  email: string;
+  name: string;
+  role?: string;
+  joined_at?: string;
+  is_member: boolean;
+  target_user_id?: string;
+  target_name?: string;
+  status: "ready" | "unresolved";
+}
+
+export interface SpaceTransferPreflight {
+  source_organization_id: string;
+  target_organization_id: string;
+  target_organization_slug: string;
+  target_organization_name: string;
+  member_mappings: SpaceTransferMemberMapping[];
+  unresolved_count: number;
+}
+
 export const spacesApi = {
   list: () => api.get<{ spaces: Space[] }>("/spaces"),
 
@@ -247,4 +269,13 @@ export const spacesApi = {
 
   importSpace: (data: SpaceExport) =>
     api.post<{ space: Space }>("/import/space", data),
+
+  duplicate: (spaceSlug: string, data: { name: string; slug: string }) =>
+    api.post<{ space: Space }>(`/spaces/${spaceSlug}/duplicate`, data),
+
+  transferPreflight: (spaceSlug: string, data: { target_organization_slug: string }) =>
+    api.post<{ transfer: SpaceTransferPreflight }>(`/spaces/${spaceSlug}/transfer/preflight`, data),
+
+  transfer: (spaceSlug: string, data: { target_organization_slug: string }) =>
+    api.post<{ space: Space }>(`/spaces/${spaceSlug}/transfer`, data),
 };

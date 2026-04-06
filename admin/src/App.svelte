@@ -36,6 +36,7 @@
   import Localization from "./routes/Localization.svelte";
   import Profile from "./routes/Profile.svelte";
   import Security from "./routes/Security.svelte";
+  import OrganizationSettings from "./routes/OrganizationSettings.svelte";
   import SearchResults from "./routes/SearchResults.svelte";
   import Analytics from "./routes/Analytics.svelte";
   import Forms from "./routes/Forms.svelte";
@@ -215,6 +216,8 @@
           <CollectionSchema collectionName={schemaCollectionName} />
         {:else if currentPath === "/settings/security"}
           <Security />
+        {:else if currentPath === "/settings/organization"}
+          <OrganizationSettings />
         {:else if currentPath === "/settings"}
           <Settings />
         {:else if currentPath === "/search"}

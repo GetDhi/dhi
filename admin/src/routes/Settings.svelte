@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app } from "$lib/stores/app.svelte";
+  import { auth } from "$lib/stores/auth.svelte";
   import { toast } from "$lib/stores/toast.svelte";
   import {
     spacesApi,
@@ -8,7 +9,9 @@
     type Domain,
     type SpaceExport,
     type ImportValidationResult,
+    type SpaceTransferPreflight,
   } from "$lib/api/spaces";
+  import { authApi, type Organization } from "$lib/api/auth";
   import { navigate } from "$lib/router";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -26,6 +29,7 @@
     GripVertical,
     Globe,
     Download,
+    Copy,
     Upload,
     Mail,
     CheckCircle,
@@ -140,11 +144,20 @@
 
   // Import/Export
   let exporting = $state(false);
+  let duplicating = $state(false);
+  let duplicateName = $state("");
+  let duplicateSlug = $state("");
   let importFile = $state<File | null>(null);
   let importing = $state(false);
   let showImportConfirm = $state(false);
   let importPreview = $state<SpaceExport | null>(null);
   let importValidation = $state<ImportValidationResult | null>(null);
+  let organizations = $state<Organization[]>([]);
+  let transferTargetOrgSlug = $state("");
+  let transferPreview = $state<SpaceTransferPreflight | null>(null);
+  let transfering = $state(false);
+  let loadingTransferPreview = $state(false);
+  let showTransferConfirm = $state(false);
 
   // Email
   let smtpHost = $state("");
@@ -159,6 +172,10 @@
     if (app.currentSpace) {
       loadSettings();
     }
+  });
+
+  $effect(() => {
+    void loadOrganizations();
   });
 
   async function loadSettings() {
@@ -183,10 +200,21 @@
       smtpFooterHtml = settings.email?.footer_html ?? "";
       timezone = "UTC";
       dateFormat = "MMM D, YYYY";
+      duplicateName = `${space.name} Copy`;
+      duplicateSlug = duplicateSlugify(`${space.slug}-copy`);
     } catch {
       toast.error("Failed to load settings");
     } finally {
       loading = false;
+    }
+  }
+
+  async function loadOrganizations() {
+    try {
+      const { organizations: next } = await authApi.organizations();
+      organizations = next ?? [];
+    } catch {
+      organizations = [];
     }
   }
 
@@ -388,6 +416,68 @@
       toast.error("Failed to export space");
     } finally {
       exporting = false;
+    }
+  }
+
+  function duplicateSlugify(value: string) {
+    return value
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+  }
+
+  async function duplicateCurrentSpace() {
+    if (!app.currentSpace) return;
+    duplicating = true;
+    try {
+      const { space } = await spacesApi.duplicate(app.currentSpace.slug, {
+        name: duplicateName,
+        slug: duplicateSlug,
+      });
+      await app.loadSpaces();
+      await app.switchSpace(space);
+      toast.success("Space duplicated");
+      navigate("/settings");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to duplicate space");
+    } finally {
+      duplicating = false;
+    }
+  }
+
+  async function prepareTransfer() {
+    if (!app.currentSpace || !transferTargetOrgSlug) return;
+    loadingTransferPreview = true;
+    try {
+      const { transfer } = await spacesApi.transferPreflight(app.currentSpace.slug, {
+        target_organization_slug: transferTargetOrgSlug,
+      });
+      transferPreview = transfer;
+      showTransferConfirm = true;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to prepare transfer");
+    } finally {
+      loadingTransferPreview = false;
+    }
+  }
+
+  async function confirmTransfer() {
+    if (!app.currentSpace || !transferTargetOrgSlug) return;
+    transfering = true;
+    try {
+      await spacesApi.transfer(app.currentSpace.slug, {
+        target_organization_slug: transferTargetOrgSlug,
+      });
+      toast.success("Space transferred");
+      app.reset();
+      await auth.logout();
+      navigate(`/login?org=${encodeURIComponent(transferTargetOrgSlug)}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to transfer space");
+    } finally {
+      transfering = false;
+      showTransferConfirm = false;
     }
   }
 
@@ -1033,6 +1123,52 @@
 
           <Card.Root>
             <Card.Header>
+              <Card.Title>
+                <div class="flex items-center gap-2">
+                  <RefreshCw class="size-5" />
+                  Transfer Space
+                </div>
+              </Card.Title>
+              <Card.Description>
+                Move this space to another organization after reviewing every remapped member and historical user reference.
+              </Card.Description>
+            </Card.Header>
+            <Card.Content class="space-y-3">
+              <div class="space-y-2">
+                <label for="transfer-org" class="text-sm font-medium">Target organization</label>
+                <Select.Root type="single" value={transferTargetOrgSlug} onValueChange={(value) => { if (value) transferTargetOrgSlug = value; }}>
+                  <Select.Trigger id="transfer-org" class="w-full">
+                    {organizations.find((organization) => organization.slug === transferTargetOrgSlug)?.name ?? "Select organization"}
+                  </Select.Trigger>
+                  <Select.Content>
+                    {#each organizations.filter((organization) => organization.id !== auth.user?.organization?.id) as organization}
+                      <Select.Item value={organization.slug}>{organization.name}</Select.Item>
+                    {/each}
+                  </Select.Content>
+                </Select.Root>
+              </div>
+              <div class="rounded-md border bg-muted/30 px-3 py-3 text-sm text-muted-foreground">
+                Transfer is a high-impact operation. The move only succeeds if every carried user reference can be matched by email in the target organization.
+              </div>
+              <Button
+                onclick={prepareTransfer}
+                disabled={loadingTransferPreview || transferTargetOrgSlug.length === 0}
+                variant="outline"
+                class="w-full"
+              >
+                {#if loadingTransferPreview}
+                  <Loader2 class="mr-2 size-4 animate-spin" />
+                  Preparing transfer...
+                {:else}
+                  <RefreshCw class="mr-2 size-4" />
+                  Review transfer plan
+                {/if}
+              </Button>
+            </Card.Content>
+          </Card.Root>
+
+          <Card.Root>
+            <Card.Header>
               <Card.Title>DNS Configuration</Card.Title>
             </Card.Header>
             <Card.Content>
@@ -1065,7 +1201,7 @@
 
       <!-- Import/Export tab -->
       <Tabs.Content value="import-export">
-        <div class="mt-6 grid gap-6 sm:grid-cols-2">
+        <div class="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           <Card.Root>
             <Card.Header>
               <Card.Title>
@@ -1087,6 +1223,47 @@
                 {:else}
                   <Download class="mr-2 size-4" />
                   Export as JSON
+                {/if}
+              </Button>
+            </Card.Content>
+          </Card.Root>
+
+          <Card.Root>
+            <Card.Header>
+              <Card.Title>
+                <div class="flex items-center gap-2">
+                  <Copy class="size-5" />
+                  Duplicate Space
+                </div>
+              </Card.Title>
+              <Card.Description>
+                Clone this space into another space in the current organization.
+              </Card.Description>
+            </Card.Header>
+            <Card.Content class="space-y-3">
+              <div class="space-y-2">
+                <label for="duplicate-name" class="text-sm font-medium">New space name</label>
+                <Input id="duplicate-name" bind:value={duplicateName} />
+              </div>
+              <div class="space-y-2">
+                <label for="duplicate-slug" class="text-sm font-medium">New space slug</label>
+                <Input
+                  id="duplicate-slug"
+                  bind:value={duplicateSlug}
+                  oninput={() => (duplicateSlug = duplicateSlugify(duplicateSlug))}
+                />
+              </div>
+              <Button
+                onclick={duplicateCurrentSpace}
+                disabled={duplicating || duplicateName.trim().length === 0 || duplicateSlug.trim().length === 0}
+                class="w-full"
+              >
+                {#if duplicating}
+                  <Loader2 class="mr-2 size-4 animate-spin" />
+                  Duplicating...
+                {:else}
+                  <Copy class="mr-2 size-4" />
+                  Duplicate space
                 {/if}
               </Button>
             </Card.Content>
@@ -1359,6 +1536,61 @@
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
       <AlertDialog.Action onclick={handleImport} disabled={importing || !importValidation?.valid}>
         {importing ? "Importing..." : "Import"}
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>
+
+<AlertDialog.Root bind:open={showTransferConfirm}>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Transfer this space?</AlertDialog.Title>
+      <AlertDialog.Description>
+        This moves the space into {transferPreview?.target_organization_name ?? "the selected organization"} and remaps every member and carried user reference by email.
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+
+    {#if transferPreview}
+      <div class="max-h-80 space-y-3 overflow-y-auto rounded-md border px-3 py-3">
+        <div class="flex items-center justify-between text-sm">
+          <span class="font-medium">Transfer review</span>
+          <Badge variant={transferPreview.unresolved_count === 0 ? "outline" : "destructive"}>
+            {transferPreview.unresolved_count === 0 ? "Ready" : `${transferPreview.unresolved_count} unresolved`}
+          </Badge>
+        </div>
+        {#each transferPreview.member_mappings as mapping}
+          <div class="rounded-md border px-3 py-2 text-sm">
+            <div class="flex items-center justify-between gap-3">
+              <div class="min-w-0">
+                <p class="truncate font-medium">{mapping.name}</p>
+                <p class="truncate text-muted-foreground">{mapping.email}</p>
+              </div>
+              <Badge variant={mapping.status === "ready" ? "outline" : "destructive"}>
+                {mapping.status}
+              </Badge>
+            </div>
+            <div class="mt-2 text-xs text-muted-foreground">
+              {#if mapping.is_member}
+                Current role: {mapping.role || "member"}
+              {:else}
+                Historical reference carried by this space
+              {/if}
+              {#if mapping.target_name}
+                {" "}• Target account: {mapping.target_name}
+              {/if}
+            </div>
+          </div>
+        {/each}
+      </div>
+    {/if}
+
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+      <AlertDialog.Action
+        onclick={confirmTransfer}
+        disabled={transfering || (transferPreview?.unresolved_count ?? 1) > 0}
+      >
+        {transfering ? "Transferring..." : "Transfer space"}
       </AlertDialog.Action>
     </AlertDialog.Footer>
   </AlertDialog.Content>
