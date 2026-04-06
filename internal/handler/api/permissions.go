@@ -237,6 +237,86 @@ func (h *PermissionsHandler) ListMembers(w http.ResponseWriter, r *http.Request)
 	})
 }
 
+func (h *PermissionsHandler) GetMFAPolicy(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if !access.Capabilities.ManageMembers {
+		respond.Error(w, http.StatusForbidden, "member access denied")
+		return
+	}
+
+	policy, err := h.permissions.GetMFAPolicy(r.Context(), access.SpaceID)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to load 2fa policy")
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"policy": policy})
+}
+
+func (h *PermissionsHandler) UpdateMFAPolicy(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !access.Capabilities.ManageMembers {
+		respond.Error(w, http.StatusForbidden, "member access denied")
+		return
+	}
+
+	var input permissions.UpdateMFAPolicyInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	policy, err := h.permissions.UpdateMFAPolicy(r.Context(), access.SpaceID, input)
+	if err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"policy": policy})
+}
+
+func (h *PermissionsHandler) UpdateMemberMFAOverride(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !access.Capabilities.ManageMembers {
+		respond.Error(w, http.StatusForbidden, "member access denied")
+		return
+	}
+
+	var input permissions.UpdateMemberMFAOverrideInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := h.permissions.UpdateMemberMFAOverride(r.Context(), access.SpaceID, r.PathValue("member"), input); err != nil {
+		switch {
+		case errors.Is(err, permissions.ErrNotFound):
+			respond.Error(w, http.StatusNotFound, "member not found")
+		default:
+			respond.Error(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
 func (h *PermissionsHandler) AddMember(w http.ResponseWriter, r *http.Request) {
 	actor, ok := requireActor(w, r, h.auth, h.permissions)
 	if !ok {

@@ -35,12 +35,17 @@ type SpaceAccess struct {
 }
 
 type Member struct {
-	UserID    string    `json:"user_id"`
-	Email     string    `json:"email"`
-	Name      string    `json:"name"`
-	Role      string    `json:"role"`
-	JoinedAt  time.Time `json:"joined_at"`
-	IsCurrent bool      `json:"is_current"`
+	UserID               string    `json:"user_id"`
+	Email                string    `json:"email"`
+	Name                 string    `json:"name"`
+	Role                 string    `json:"role"`
+	JoinedAt             time.Time `json:"joined_at"`
+	IsCurrent            bool      `json:"is_current"`
+	MFAEnabled           bool      `json:"mfa_enabled"`
+	MFARequired          bool      `json:"mfa_required"`
+	MFACompliant         bool      `json:"mfa_compliant"`
+	MFARequirementSource string    `json:"mfa_requirement_source,omitempty"`
+	MFAOverride          string    `json:"mfa_override"`
 }
 
 type AddMemberInput struct {
@@ -178,10 +183,18 @@ func (a SpaceAccess) AllowsCollection(name string) bool {
 }
 
 func (s *Service) ListMembers(ctx context.Context, spaceID, currentUserID string) ([]Member, error) {
+	policy, err := s.GetMFAPolicy(ctx, spaceID)
+	if err != nil {
+		return nil, err
+	}
+
 	rows, err := s.db.QueryContext(ctx, `
-SELECT u.id, u.email, u.name, sm.role, sm.joined_at
+SELECT u.id, u.email, u.name, sm.role, sm.joined_at, u.mfa_enabled, COALESCE(ovr.mfa_override, 'inherit')
 FROM space_members sm
 JOIN users u ON u.id = sm.user_id
+LEFT JOIN space_member_auth_overrides ovr
+  ON ovr.space_id = sm.space_id
+ AND ovr.user_id = sm.user_id
 WHERE sm.space_id = $1
 ORDER BY sm.joined_at ASC;
 `, spaceID)
@@ -193,10 +206,25 @@ ORDER BY sm.joined_at ASC;
 	var members []Member
 	for rows.Next() {
 		var member Member
-		if err := rows.Scan(&member.UserID, &member.Email, &member.Name, &member.Role, &member.JoinedAt); err != nil {
+		if err := rows.Scan(
+			&member.UserID,
+			&member.Email,
+			&member.Name,
+			&member.Role,
+			&member.JoinedAt,
+			&member.MFAEnabled,
+			&member.MFAOverride,
+		); err != nil {
 			return nil, fmt.Errorf("scan member: %w", err)
 		}
 		member.IsCurrent = member.UserID == currentUserID
+		member.MFARequired, member.MFARequirementSource = memberMFARequirement(
+			member.Role,
+			policy.Mode,
+			policy.RequiredRoles,
+			member.MFAOverride,
+		)
+		member.MFACompliant = !member.MFARequired || member.MFAEnabled
 		members = append(members, member)
 	}
 	if err := rows.Err(); err != nil {

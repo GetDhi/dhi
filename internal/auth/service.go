@@ -38,6 +38,7 @@ type User struct {
 	IsOwner       bool       `json:"is_owner"`
 	EmailVerified bool       `json:"email_verified"`
 	MFAEnabled    bool       `json:"mfa_enabled"`
+	MFAEnforced   bool       `json:"mfa_enforced"`
 	CreatedAt     time.Time  `json:"created_at"`
 	LastLoginAt   *time.Time `json:"last_login_at,omitempty"`
 }
@@ -217,6 +218,18 @@ WHERE email = $1;
 	if !match {
 		return User{}, "", ErrInvalidCredentials
 	}
+	requirement, err := s.requiresMFAEnrollment(ctx, user.ID)
+	if err != nil {
+		return User{}, "", err
+	}
+	user.MFAEnforced = requirement.Required
+	if requirement.Required && !user.MFAEnabled {
+		enrollmentToken, err := s.createMFAEnrollmentToken(ctx, user.ID, "/admin/")
+		if err != nil {
+			return User{}, "", err
+		}
+		return User{}, "", &MFAEnrollmentRequiredError{EnrollmentToken: enrollmentToken}
+	}
 	if user.MFAEnabled {
 		challengeToken, err := s.maybeCreateMFAChallenge(ctx, user.ID)
 		if err != nil {
@@ -333,8 +346,13 @@ WHERE s.token_hash = $1
 		}
 		return User{}, fmt.Errorf("query current user: %w", err)
 	}
+	requirement, err := s.requiresMFAEnrollment(ctx, user.ID)
+	if err != nil {
+		return User{}, err
+	}
+	user.MFAEnforced = requirement.Required
 
-	_, err := s.db.ExecContext(ctx, `
+	_, err = s.db.ExecContext(ctx, `
 UPDATE sessions
 SET last_used_at = NOW()
 WHERE token_hash = $1 AND revoked_at IS NULL;

@@ -20,6 +20,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	qrcode "github.com/skip2/go-qrcode"
 )
 
 var ErrMFARequired = errors.New("multi-factor authentication required")
@@ -51,8 +53,9 @@ type MFASetup struct {
 }
 
 type MFAEnableInput struct {
-	SetupToken string `json:"setup_token"`
-	Code       string `json:"code"`
+	SetupToken      string `json:"setup_token"`
+	Code            string `json:"code"`
+	EnrollmentToken string `json:"enrollment_token"`
 }
 
 type MFADisableInput struct {
@@ -82,8 +85,8 @@ func (s *Service) GetMFAStatus(ctx context.Context, token string) (MFAStatus, er
 	}, nil
 }
 
-func (s *Service) BeginMFASetup(ctx context.Context, token string) (MFASetup, error) {
-	user, err := s.CurrentUser(ctx, token)
+func (s *Service) BeginMFASetup(ctx context.Context, token, enrollmentToken string) (MFASetup, error) {
+	user, _, err := s.resolveMFASetupUser(ctx, token, enrollmentToken)
 	if err != nil {
 		return MFASetup{}, err
 	}
@@ -144,15 +147,15 @@ VALUES ($1, $2, $3, $4, $5::jsonb, $6);
 	}, nil
 }
 
-func (s *Service) EnableMFA(ctx context.Context, token string, input MFAEnableInput) (User, error) {
-	user, err := s.CurrentUser(ctx, token)
+func (s *Service) EnableMFA(ctx context.Context, token string, input MFAEnableInput) (User, string, string, error) {
+	user, enrollment, err := s.resolveMFASetupUser(ctx, token, input.EnrollmentToken)
 	if err != nil {
-		return User{}, err
+		return User{}, "", "", err
 	}
 
 	setupToken := strings.TrimSpace(input.SetupToken)
 	if setupToken == "" {
-		return User{}, errors.New("setup token is required")
+		return User{}, "", "", errors.New("setup token is required")
 	}
 
 	var setupID string
@@ -168,22 +171,22 @@ WHERE user_id = $1
 `, user.ID, hashToken(setupToken)).Scan(&setupID, &secretCiphertext, &backupJSON)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return User{}, ErrUnauthorized
+			return User{}, "", "", ErrUnauthorized
 		}
-		return User{}, fmt.Errorf("load mfa setup token: %w", err)
+		return User{}, "", "", fmt.Errorf("load mfa setup token: %w", err)
 	}
 
 	secret, err := s.decryptString(secretCiphertext)
 	if err != nil {
-		return User{}, err
+		return User{}, "", "", err
 	}
 	if !verifyTOTP(secret, input.Code, time.Now().UTC()) {
-		return User{}, errors.New("invalid verification code")
+		return User{}, "", "", errors.New("invalid verification code")
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return User{}, fmt.Errorf("begin mfa enable transaction: %w", err)
+		return User{}, "", "", fmt.Errorf("begin mfa enable transaction: %w", err)
 	}
 	defer tx.Rollback()
 
@@ -196,7 +199,7 @@ SET mfa_enabled = TRUE,
 WHERE id = $1;
 `, user.ID, secretCiphertext, backupJSON)
 	if err != nil {
-		return User{}, fmt.Errorf("enable mfa on user: %w", err)
+		return User{}, "", "", fmt.Errorf("enable mfa on user: %w", err)
 	}
 
 	_, err = tx.ExecContext(ctx, `
@@ -205,15 +208,83 @@ SET consumed_at = NOW()
 WHERE id = $1;
 `, setupID)
 	if err != nil {
-		return User{}, fmt.Errorf("consume mfa setup token: %w", err)
+		return User{}, "", "", fmt.Errorf("consume mfa setup token: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {
-		return User{}, fmt.Errorf("commit mfa enable transaction: %w", err)
+		return User{}, "", "", fmt.Errorf("commit mfa enable transaction: %w", err)
 	}
 
 	user.MFAEnabled = true
-	return user, nil
+	if enrollment {
+		redirectPath, err := s.consumeEnrollmentToken(ctx, input.EnrollmentToken)
+		if err != nil {
+			return User{}, "", "", err
+		}
+		sessionToken, err := s.createSessionForUser(ctx, user.ID, nil)
+		if err != nil {
+			return User{}, "", "", err
+		}
+		return user, sessionToken, redirectPath, nil
+	}
+
+	return user, "", "", nil
+}
+
+func (s *Service) MFASetupQRCode(ctx context.Context, token, enrollmentToken, setupToken string) ([]byte, error) {
+	user, _, err := s.resolveMFASetupUser(ctx, token, enrollmentToken)
+	if err != nil {
+		return nil, err
+	}
+
+	setupToken = strings.TrimSpace(setupToken)
+	if setupToken == "" {
+		return nil, errors.New("setup token is required")
+	}
+
+	var secretCiphertext string
+	err = s.db.QueryRowContext(ctx, `
+SELECT secret_ciphertext
+FROM mfa_setup_tokens
+WHERE user_id = $1
+  AND token_hash = $2
+  AND consumed_at IS NULL
+  AND expires_at > NOW();
+`, user.ID, hashToken(setupToken)).Scan(&secretCiphertext)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrUnauthorized
+		}
+		return nil, fmt.Errorf("load mfa setup token: %w", err)
+	}
+
+	secret, err := s.decryptString(secretCiphertext)
+	if err != nil {
+		return nil, err
+	}
+
+	png, err := qrcode.Encode(buildOTPAuthURL(user.Email, secret), qrcode.Medium, 256)
+	if err != nil {
+		return nil, fmt.Errorf("encode mfa setup qr code: %w", err)
+	}
+
+	return png, nil
+}
+
+func (s *Service) resolveMFASetupUser(ctx context.Context, token, enrollmentToken string) (User, bool, error) {
+	if strings.TrimSpace(enrollmentToken) != "" {
+		record, err := s.loadEnrollmentUser(ctx, enrollmentToken)
+		if err != nil {
+			return User{}, false, err
+		}
+		return record.User, true, nil
+	}
+
+	user, err := s.CurrentUser(ctx, token)
+	if err != nil {
+		return User{}, false, err
+	}
+	return user, false, nil
 }
 
 func (s *Service) DisableMFA(ctx context.Context, token string, input MFADisableInput) (User, error) {

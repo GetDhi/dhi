@@ -8,6 +8,17 @@ export interface Member {
   role: string;
   joined_at: string;
   is_current: boolean;
+  mfa_enabled: boolean;
+  mfa_required: boolean;
+  mfa_compliant: boolean;
+  mfa_requirement_source?: string;
+  mfa_override: "inherit" | "required" | "not_required";
+}
+
+export interface MFAPolicy {
+  mode: "optional" | "admins_and_above" | "selected_roles" | "all_members";
+  required_roles: string[];
+  updated_at: string;
 }
 
 // Roles
@@ -76,6 +87,14 @@ export const permissionsApi = {
   listMembers: (space: string) =>
     api.get<{ members: Member[] }>(`/spaces/${space}/members`),
 
+  mfaPolicy: (space: string) =>
+    api.get<{ policy: MFAPolicy }>(`/spaces/${space}/mfa-policy`),
+
+  updateMFAPolicy: (
+    space: string,
+    data: { mode: MFAPolicy["mode"]; required_roles: string[] },
+  ) => api.put<{ policy: MFAPolicy }>(`/spaces/${space}/mfa-policy`, data),
+
   addMember: (space: string, data: { email: string; role: string }) =>
     api.post<{ member: Member }>(`/spaces/${space}/members`, data),
 
@@ -84,6 +103,12 @@ export const permissionsApi = {
     userId: string,
     data: { role: string },
   ) => api.patch<void>(`/spaces/${space}/members/${userId}`, data),
+
+  updateMemberMFAOverride: (
+    space: string,
+    userId: string,
+    data: { override: Member["mfa_override"] },
+  ) => api.patch<void>(`/spaces/${space}/members/${userId}/mfa-override`, data),
 
   removeMember: (space: string, userId: string) =>
     api.delete<void>(`/spaces/${space}/members/${userId}`),

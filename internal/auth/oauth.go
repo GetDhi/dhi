@@ -399,6 +399,31 @@ func (s *Service) CompleteOAuthFlow(ctx context.Context, provider, stateToken, c
 		if err != nil {
 			return OAuthCallbackResult{}, err
 		}
+		requirement, err := s.requiresMFAEnrollment(ctx, user.ID)
+		if err != nil {
+			return OAuthCallbackResult{}, err
+		}
+		user.MFAEnforced = requirement.Required
+		if requirement.Required && !user.MFAEnabled {
+			enrollmentToken, err := s.createMFAEnrollmentToken(ctx, user.ID, "/admin/")
+			if err != nil {
+				return OAuthCallbackResult{}, err
+			}
+			return OAuthCallbackResult{
+				User:         &user,
+				RedirectPath: enrollmentRedirectPath(enrollmentToken),
+			}, nil
+		}
+		if user.MFAEnabled {
+			challengeToken, err := s.maybeCreateMFAChallenge(ctx, user.ID)
+			if err != nil {
+				return OAuthCallbackResult{}, err
+			}
+			return OAuthCallbackResult{
+				User:         &user,
+				RedirectPath: "/admin/login?challenge_token=" + url.QueryEscape(challengeToken),
+			}, nil
+		}
 		sessionToken, err := s.createSessionForUser(ctx, user.ID, r)
 		if err != nil {
 			return OAuthCallbackResult{}, err
@@ -773,6 +798,12 @@ func (s *Service) createSessionForUser(ctx context.Context, userID string, r *ht
 		return "", err
 	}
 	expiresAt := now.Add(sessionTTL)
+	ipAddress := ""
+	userAgent := ""
+	if r != nil {
+		ipAddress = clientIP(r)
+		userAgent = truncate(r.UserAgent(), 512)
+	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -792,7 +823,7 @@ WHERE id = $1;
 	_, err = tx.ExecContext(ctx, `
 INSERT INTO sessions (id, user_id, token_hash, ip, user_agent, expires_at, created_at, last_used_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
-`, sessionID, userID, hashToken(sessionToken), clientIP(r), truncate(r.UserAgent(), 512), expiresAt, now)
+`, sessionID, userID, hashToken(sessionToken), ipAddress, userAgent, expiresAt, now)
 	if err != nil {
 		return "", fmt.Errorf("insert oauth session: %w", err)
 	}
@@ -822,5 +853,10 @@ WHERE id = $1;
 	if err != nil {
 		return User{}, fmt.Errorf("load user by id: %w", err)
 	}
+	requirement, err := s.requiresMFAEnrollment(ctx, user.ID)
+	if err != nil {
+		return User{}, err
+	}
+	user.MFAEnforced = requirement.Required
 	return user, nil
 }

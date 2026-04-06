@@ -78,6 +78,16 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 				"mfa_required":    true,
 				"challenge_token": mfaErr.ChallengeToken,
 			})
+		case errors.Is(err, auth.ErrMFAEnrollmentRequired):
+			var enrollErr *auth.MFAEnrollmentRequiredError
+			if errors.As(err, &enrollErr) {
+				respond.JSON(w, http.StatusAccepted, map[string]any{
+					"mfa_enrollment_required": true,
+					"enrollment_token":        enrollErr.EnrollmentToken,
+				})
+				return
+			}
+			respond.Error(w, http.StatusForbidden, "multi-factor authentication enrollment is required")
 		case errors.Is(err, auth.ErrInvalidCredentials):
 			respond.Error(w, http.StatusUnauthorized, "invalid credentials")
 		default:
@@ -144,7 +154,11 @@ func (h *AuthHandler) MFAStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AuthHandler) BeginMFASetup(w http.ResponseWriter, r *http.Request) {
-	setup, err := h.service.BeginMFASetup(r.Context(), h.service.TokenFromRequest(r))
+	setup, err := h.service.BeginMFASetup(
+		r.Context(),
+		h.service.TokenFromRequest(r),
+		r.URL.Query().Get("enrollment_token"),
+	)
 	if err != nil {
 		switch {
 		case errors.Is(err, auth.ErrUnauthorized):
@@ -160,14 +174,13 @@ func (h *AuthHandler) BeginMFASetup(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *AuthHandler) EnableMFA(w http.ResponseWriter, r *http.Request) {
-	var input auth.MFAEnableInput
-	if err := decodeJSON(r, &input); err != nil {
-		respond.Error(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	user, err := h.service.EnableMFA(r.Context(), h.service.TokenFromRequest(r), input)
+func (h *AuthHandler) MFASetupQRCode(w http.ResponseWriter, r *http.Request) {
+	png, err := h.service.MFASetupQRCode(
+		r.Context(),
+		h.service.TokenFromRequest(r),
+		r.URL.Query().Get("enrollment_token"),
+		r.URL.Query().Get("setup_token"),
+	)
 	if err != nil {
 		switch {
 		case errors.Is(err, auth.ErrUnauthorized):
@@ -178,8 +191,41 @@ func (h *AuthHandler) EnableMFA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(png)
+}
+
+func (h *AuthHandler) EnableMFA(w http.ResponseWriter, r *http.Request) {
+	var input auth.MFAEnableInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	user, sessionToken, redirectPath, err := h.service.EnableMFA(r.Context(), h.service.TokenFromRequest(r), input)
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "invalid or expired mfa setup token")
+		default:
+			respond.Error(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+	if sessionToken != "" {
+		cookie, err := h.service.SessionCookieForContext(r.Context(), sessionToken)
+		if err != nil {
+			respond.Error(w, http.StatusInternalServerError, "failed to create session cookie")
+			return
+		}
+		http.SetCookie(w, cookie)
+	}
+
 	respond.JSON(w, http.StatusOK, map[string]any{
-		"user": user,
+		"user":          user,
+		"redirect_path": redirectPath,
 	})
 }
 

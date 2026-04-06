@@ -4,15 +4,18 @@
   import {
     permissionsApi,
     type Member,
+    type MFAPolicy,
     type Role,
   } from "$lib/api/permissions";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
+  import { Checkbox } from "$lib/components/ui/checkbox";
   import * as Table from "$lib/components/ui/table";
   import * as Dialog from "$lib/components/ui/dialog";
   import * as Select from "$lib/components/ui/select";
   import * as AlertDialog from "$lib/components/ui/alert-dialog";
+  import { Separator } from "$lib/components/ui/separator";
   import { navigate } from "$lib/router";
   import {
     UserPlus,
@@ -30,6 +33,13 @@
   let members: Member[] = $state([]);
   let roles: Role[] = $state([]);
   let loading = $state(true);
+  let mfaPolicy = $state<MFAPolicy>({
+    mode: "optional",
+    required_roles: [],
+    updated_at: "",
+  });
+  let savingMFAPolicy = $state(false);
+  let updatingMFAOverride = $state<string | null>(null);
 
   // Invite
   let showInvite = $state(false);
@@ -63,6 +73,11 @@
         tasks.push(
           permissionsApi.listMembers(app.currentSpace.slug).then((membersRes) => {
             members = membersRes.members ?? [];
+          }),
+        );
+        tasks.push(
+          permissionsApi.mfaPolicy(app.currentSpace.slug).then((policyRes) => {
+            mfaPolicy = policyRes.policy;
           }),
         );
       } else {
@@ -144,6 +159,53 @@
     }
   }
 
+  async function saveMFAPolicy() {
+    if (!app.currentSpace) return;
+    savingMFAPolicy = true;
+    try {
+      const { policy } = await permissionsApi.updateMFAPolicy(app.currentSpace.slug, {
+        mode: mfaPolicy.mode,
+        required_roles: mfaPolicy.required_roles,
+      });
+      mfaPolicy = policy;
+      toast.success("2FA policy saved");
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save 2FA policy");
+    } finally {
+      savingMFAPolicy = false;
+    }
+  }
+
+  function toggleRequiredRole(roleName: string, checked: boolean) {
+    const next = new Set(mfaPolicy.required_roles);
+    if (checked) {
+      next.add(roleName);
+    } else {
+      next.delete(roleName);
+    }
+    mfaPolicy = {
+      ...mfaPolicy,
+      required_roles: [...next],
+    };
+  }
+
+  async function updateMemberMFAOverride(member: Member, override: Member["mfa_override"]) {
+    if (!app.currentSpace) return;
+    updatingMFAOverride = member.user_id;
+    try {
+      await permissionsApi.updateMemberMFAOverride(app.currentSpace.slug, member.user_id, {
+        override,
+      });
+      toast.success("2FA override updated");
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update 2FA override");
+    } finally {
+      updatingMFAOverride = null;
+    }
+  }
+
   function formatDate(dateStr: string): string {
     return new Date(dateStr).toLocaleDateString(undefined, {
       month: "short",
@@ -154,6 +216,19 @@
 
   function roleByName(name: string): Role | undefined {
     return roles.find((role) => role.name === name);
+  }
+
+  function formatMFAMode(mode: MFAPolicy["mode"]): string {
+    switch (mode) {
+      case "all_members":
+        return "All members";
+      case "admins_and_above":
+        return "Admins and above";
+      case "selected_roles":
+        return "Selected roles";
+      default:
+        return "Optional";
+    }
   }
 
   const capabilities = $derived(app.currentSpace?.capabilities);
@@ -221,6 +296,83 @@
       </Card.Content>
     </Card.Root>
   {:else}
+    <Card.Root>
+      <Card.Header>
+        <Card.Title>Two-factor requirements</Card.Title>
+        <Card.Description>
+          Require 2FA for this space by policy, role, or individual exception.
+        </Card.Description>
+      </Card.Header>
+      <Card.Content class="space-y-6">
+        <div class="grid gap-4 md:grid-cols-2">
+          <div class="space-y-2">
+            <label for="mfa-mode" class="text-sm font-medium">Policy</label>
+            <Select.Root
+              type="single"
+              value={mfaPolicy.mode}
+              onValueChange={(value) => {
+                if (!value) return;
+                mfaPolicy = {
+                  ...mfaPolicy,
+                  mode: value as MFAPolicy["mode"],
+                };
+              }}
+            >
+              <Select.Trigger id="mfa-mode" class="w-full">
+                {formatMFAMode(mfaPolicy.mode)}
+              </Select.Trigger>
+              <Select.Content>
+                <Select.Item value="optional">Optional</Select.Item>
+                <Select.Item value="admins_and_above">Admins and above</Select.Item>
+                <Select.Item value="selected_roles">Selected roles</Select.Item>
+                <Select.Item value="all_members">All members</Select.Item>
+              </Select.Content>
+            </Select.Root>
+          </div>
+
+          <div class="rounded-lg border bg-muted/20 px-4 py-3 text-sm text-muted-foreground">
+            <p class="font-medium text-foreground">Current rule</p>
+            <p class="mt-1">
+              {#if mfaPolicy.mode === "selected_roles"}
+                Members in the selected roles must enroll in 2FA unless they have an explicit exception.
+              {:else if mfaPolicy.mode === "admins_and_above"}
+                Owners and admins must enroll in 2FA unless they have an explicit exception.
+              {:else if mfaPolicy.mode === "all_members"}
+                Every member in this space must enroll in 2FA unless they have an explicit exception.
+              {:else}
+                2FA is optional unless a member has an explicit requirement override.
+              {/if}
+            </p>
+          </div>
+        </div>
+
+        {#if mfaPolicy.mode === "selected_roles"}
+          <div class="space-y-3">
+            <p class="text-sm font-medium">Roles that require 2FA</p>
+            <div class="grid gap-3 md:grid-cols-2">
+              {#each roles as role}
+                <label class="flex items-start gap-3 rounded-lg border px-4 py-3">
+                  <Checkbox
+                    checked={mfaPolicy.required_roles.includes(role.name)}
+                    onCheckedChange={(checked) => toggleRequiredRole(role.name, !!checked)}
+                  />
+                  <div class="space-y-1">
+                    <p class="font-medium">{role.label}</p>
+                    <p class="text-sm text-muted-foreground">{role.description}</p>
+                  </div>
+                </label>
+              {/each}
+            </div>
+          </div>
+        {/if}
+      </Card.Content>
+      <Card.Footer class="justify-end">
+        <Button onclick={saveMFAPolicy} disabled={savingMFAPolicy}>
+          {savingMFAPolicy ? "Saving..." : "Save 2FA policy"}
+        </Button>
+      </Card.Footer>
+    </Card.Root>
+
     <div class="rounded-lg border">
       <Table.Root>
         <Table.Header>
@@ -228,6 +380,7 @@
             <Table.Head>Name</Table.Head>
             <Table.Head>Email</Table.Head>
             <Table.Head>Role</Table.Head>
+            <Table.Head>2FA</Table.Head>
             <Table.Head>Joined</Table.Head>
             <Table.Head class="w-10"></Table.Head>
           </Table.Row>
@@ -256,6 +409,32 @@
                   {/if}
                 </div>
               </Table.Cell>
+              <Table.Cell>
+                <div class="space-y-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <Badge variant={member.mfa_enabled ? "default" : "secondary"}>
+                      {member.mfa_enabled ? "Enabled" : "Not enabled"}
+                    </Badge>
+                    {#if member.mfa_required}
+                      <Badge variant={member.mfa_compliant ? "outline" : "destructive"}>
+                        {member.mfa_compliant ? "Required" : "Required now"}
+                      </Badge>
+                    {/if}
+                    {#if member.mfa_override !== "inherit"}
+                      <Badge variant="outline">
+                        Override: {member.mfa_override === "required" ? "Required" : "Exempt"}
+                      </Badge>
+                    {/if}
+                  </div>
+                  <p class="text-xs text-muted-foreground">
+                    {#if member.mfa_required}
+                      {member.mfa_requirement_source || "Required by policy"}
+                    {:else}
+                      Optional
+                    {/if}
+                  </p>
+                </div>
+              </Table.Cell>
               <Table.Cell class="text-muted-foreground">
                 {formatDate(member.joined_at)}
               </Table.Cell>
@@ -277,6 +456,25 @@
                       >
                         <Shield class="size-4" />
                         <span>Change role</span>
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Separator />
+                      <DropdownMenu.Item
+                        disabled={updatingMFAOverride === member.user_id}
+                        onclick={() => updateMemberMFAOverride(member, "inherit")}
+                      >
+                        <span>Use space default</span>
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item
+                        disabled={updatingMFAOverride === member.user_id}
+                        onclick={() => updateMemberMFAOverride(member, "required")}
+                      >
+                        <span>Require 2FA</span>
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item
+                        disabled={updatingMFAOverride === member.user_id}
+                        onclick={() => updateMemberMFAOverride(member, "not_required")}
+                      >
+                        <span>Exempt from 2FA</span>
                       </DropdownMenu.Item>
                       <DropdownMenu.Separator />
                       <DropdownMenu.Item

@@ -94,3 +94,36 @@ func TestValidateMFAWithBackupConsumesBackupCode(t *testing.T) {
 		t.Fatalf("unexpected remaining hash set: %#v", remaining)
 	}
 }
+
+func TestMembershipRequiresMFA(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		role          string
+		mode          MFARequirementMode
+		requiredRoles []string
+		override      MemberMFAOverride
+		want          bool
+	}{
+		{name: "optional", role: "editor", mode: MFARequirementOptional, want: false},
+		{name: "all members", role: "viewer", mode: MFARequirementAllMembers, want: true},
+		{name: "admins and above owner", role: "owner", mode: MFARequirementAdminsAndAbove, want: true},
+		{name: "admins and above viewer", role: "viewer", mode: MFARequirementAdminsAndAbove, want: false},
+		{name: "selected role", role: "editor", mode: MFARequirementSelectedRoles, requiredRoles: []string{"editor"}, want: true},
+		{name: "required override", role: "viewer", mode: MFARequirementOptional, override: MemberMFAOverrideRequired, want: true},
+		{name: "not required override", role: "editor", mode: MFARequirementAllMembers, override: MemberMFAOverrideNotRequired, want: false},
+		{name: "owner exemption ignored", role: "owner", mode: MFARequirementAllMembers, override: MemberMFAOverrideNotRequired, want: true},
+	}
+
+	for _, test := range tests {
+		test := test
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			got := membershipRequiresMFA(test.role, test.mode, test.requiredRoles, test.override)
+			if got != test.want {
+				t.Fatalf("membershipRequiresMFA() = %v, want %v", got, test.want)
+			}
+		})
+	}
+}

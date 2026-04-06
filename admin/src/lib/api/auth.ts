@@ -8,6 +8,7 @@ export interface User {
   avatar_url?: string;
   email_verified: boolean;
   mfa_enabled: boolean;
+  mfa_enforced?: boolean;
   created_at: string;
   last_login?: string;
 }
@@ -20,6 +21,8 @@ export interface LoginResponse {
   user?: User;
   mfa_required?: boolean;
   challenge_token?: string;
+  mfa_enrollment_required?: boolean;
+  enrollment_token?: string;
 }
 
 export interface AuthSession {
@@ -98,9 +101,14 @@ export const authApi = {
   mfaStatus: () => api.get<{ mfa: MFAStatus }>("/auth/mfa"),
 
   beginMFASetup: () => api.post<{ setup: MFASetup }>("/auth/mfa/setup"),
+  beginMFAEnrollmentSetup: (enrollmentToken: string) =>
+    api.post<{ setup: MFASetup }>(
+      `/auth/mfa/setup?enrollment_token=${encodeURIComponent(enrollmentToken)}`,
+      {},
+    ),
 
-  enableMFA: (data: { setup_token: string; code: string }) =>
-    api.post<{ user: User }>("/auth/mfa/enable", data),
+  enableMFA: (data: { setup_token: string; code: string; enrollment_token?: string }) =>
+    api.post<{ user: User; redirect_path?: string }>("/auth/mfa/enable", data),
 
   disableMFA: (data: { password: string; code: string }) =>
     api.post<{ user: User }>("/auth/mfa/disable", data),
