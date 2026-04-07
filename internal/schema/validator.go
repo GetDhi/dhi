@@ -142,6 +142,7 @@ func DefaultSiteSettings(spaceName string) SiteSettings {
 			LeaseTimeoutSecs: 300,
 			IdleTimeoutSecs:  60,
 		},
+		Comments: DefaultCommentPolicy(),
 	}
 }
 
@@ -157,6 +158,29 @@ func DefaultCollectionSettings() CollectionSettings {
 				Provider: "turnstile",
 			},
 		},
+		Comments: CollectionCommentSettings{
+			Mode:   "inherit",
+			Policy: DefaultCommentPolicy(),
+		},
+	}
+}
+
+func DefaultCommentPolicy() CommentPolicy {
+	return CommentPolicy{
+		Enabled:                  true,
+		ModerationMode:           "premoderated",
+		RepliesEnabled:           true,
+		MaxNestingDepth:          3,
+		AnonymousAllowed:         true,
+		EmailRequired:            true,
+		RateLimit:                "standard",
+		MaxLinks:                 2,
+		SpamCheckEnabled:         true,
+		CloseAfterDays:           0,
+		RequireLogin:             false,
+		PublishedOnly:            true,
+		EmitAutomationEvents:     true,
+		NotificationEmailEnabled: false,
 	}
 }
 
@@ -296,7 +320,119 @@ func ValidateSiteSettings(input SiteSettings, fallback SiteSettings) (SiteSettin
 	}
 	next.Collaboration = collaboration
 
+	comments, err := validateCommentPolicy(input.Comments, fallback.Comments)
+	if err != nil {
+		return SiteSettings{}, err
+	}
+	next.Comments = comments
+
 	return next, nil
+}
+
+func validateCommentPolicy(input CommentPolicy, fallback CommentPolicy) (CommentPolicy, error) {
+	next := fallback
+	if next.ModerationMode == "" {
+		next = DefaultCommentPolicy()
+	}
+	if input == (CommentPolicy{}) {
+		return next, nil
+	}
+
+	next.Enabled = input.Enabled
+	next.RepliesEnabled = input.RepliesEnabled
+	next.AnonymousAllowed = input.AnonymousAllowed
+	next.EmailRequired = input.EmailRequired
+	next.SpamCheckEnabled = input.SpamCheckEnabled
+	next.RequireLogin = input.RequireLogin
+	next.PublishedOnly = input.PublishedOnly
+	next.EmitAutomationEvents = input.EmitAutomationEvents
+	next.NotificationEmailEnabled = input.NotificationEmailEnabled
+
+	switch strings.TrimSpace(strings.ToLower(input.ModerationMode)) {
+	case "", "premoderated":
+		next.ModerationMode = "premoderated"
+	case "auto_approve":
+		next.ModerationMode = "auto_approve"
+	default:
+		return CommentPolicy{}, errors.New("comment moderation mode must be premoderated or auto_approve")
+	}
+
+	switch strings.TrimSpace(strings.ToLower(input.RateLimit)) {
+	case "", "standard":
+		next.RateLimit = "standard"
+	case "relaxed", "strict":
+		next.RateLimit = strings.TrimSpace(strings.ToLower(input.RateLimit))
+	default:
+		return CommentPolicy{}, errors.New("comment rate limit must be relaxed, standard, or strict")
+	}
+
+	if input.MaxNestingDepth > 0 {
+		next.MaxNestingDepth = input.MaxNestingDepth
+	}
+	if next.MaxNestingDepth < 1 {
+		return CommentPolicy{}, errors.New("comment max nesting depth must be at least 1")
+	}
+	if next.MaxNestingDepth > 8 {
+		return CommentPolicy{}, errors.New("comment max nesting depth must be 8 or less")
+	}
+
+	if input.MaxLinks >= 0 {
+		next.MaxLinks = input.MaxLinks
+	}
+	if next.MaxLinks < 0 {
+		return CommentPolicy{}, errors.New("comment max links cannot be negative")
+	}
+	if next.MaxLinks > 20 {
+		return CommentPolicy{}, errors.New("comment max links must be 20 or less")
+	}
+
+	if input.CloseAfterDays >= 0 {
+		next.CloseAfterDays = input.CloseAfterDays
+	}
+	if next.CloseAfterDays < 0 {
+		return CommentPolicy{}, errors.New("comment close-after days cannot be negative")
+	}
+
+	if next.RequireLogin {
+		next.EmailRequired = true
+		next.AnonymousAllowed = false
+	}
+	if !next.RepliesEnabled {
+		next.MaxNestingDepth = 1
+	}
+
+	return next, nil
+}
+
+func validateCollectionCommentSettings(input CollectionCommentSettings, fallback CollectionCommentSettings) (CollectionCommentSettings, error) {
+	next := fallback
+	if next.Mode == "" {
+		next = DefaultCollectionSettings().Comments
+	}
+	if input == (CollectionCommentSettings{}) {
+		return next, nil
+	}
+	switch strings.TrimSpace(strings.ToLower(input.Mode)) {
+	case "", "inherit":
+		next.Mode = "inherit"
+	case "custom":
+		next.Mode = "custom"
+	default:
+		return CollectionCommentSettings{}, errors.New("collection comment mode must be inherit or custom")
+	}
+	policy, err := validateCommentPolicy(input.Policy, next.Policy)
+	if err != nil {
+		return CollectionCommentSettings{}, err
+	}
+	next.Policy = policy
+	return next, nil
+}
+
+func EffectiveCommentPolicy(spacePolicy CommentPolicy, collectionSettings CollectionCommentSettings) CommentPolicy {
+	if strings.TrimSpace(strings.ToLower(collectionSettings.Mode)) == "custom" {
+		return collectionSettings.Policy
+	}
+	return spacePolicy
 }
 
 func validateCollaboration(input CollaborationConfig, fallback CollaborationConfig) (CollaborationConfig, error) {
@@ -418,6 +554,11 @@ func ValidateCollectionSettings(input CollectionSettings) (CollectionSettings, e
 		return CollectionSettings{}, err
 	}
 	settings.Form = form
+	comments, err := validateCollectionCommentSettings(input.Comments, settings.Comments)
+	if err != nil {
+		return CollectionSettings{}, err
+	}
+	settings.Comments = comments
 	if settings.Form.Managed {
 		settings.AdditionalStatuses = mergeFormStatuses(settings.AdditionalStatuses)
 	}

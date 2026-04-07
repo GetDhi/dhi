@@ -47,6 +47,29 @@ export interface CollectionSettings {
       secret_key: string;
     };
   };
+  comments: CollectionCommentSettings;
+}
+
+export interface CommentPolicy {
+  enabled: boolean;
+  moderation_mode: "premoderated" | "auto_approve";
+  replies_enabled: boolean;
+  max_nesting_depth: number;
+  anonymous_allowed: boolean;
+  email_required: boolean;
+  rate_limit: "relaxed" | "standard" | "strict";
+  max_links: number;
+  spam_check_enabled: boolean;
+  close_after_days: number;
+  require_login: boolean;
+  published_only: boolean;
+  emit_automation_events: boolean;
+  notification_email_enabled: boolean;
+}
+
+export interface CollectionCommentSettings {
+  mode: "inherit" | "custom";
+  policy: CommentPolicy;
 }
 
 export interface CollectionStatus {
@@ -122,6 +145,7 @@ export interface SiteSettings {
     locales: { code: string; label: string; direction?: "ltr" | "rtl" }[];
   };
   collaboration: CollaborationSettings;
+  comments: CommentPolicy;
 }
 
 export interface CollaborationSettings {
@@ -174,6 +198,12 @@ export interface SpaceExport {
   meta: SpaceTransferMeta;
   space: { name: string; slug: string; description?: string };
   site_settings: SiteSettings;
+  extensions?: Array<{
+    key: string;
+    enabled: boolean;
+    installed_version?: string;
+    settings?: Record<string, unknown>;
+  }>;
   collections: Collection[];
   entries: Array<{
     collection: string;

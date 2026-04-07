@@ -3,7 +3,9 @@ package api
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"dhi/internal/auth"
@@ -30,12 +32,12 @@ func NewCommunicationsHandler(authService *auth.Service, automationService *auto
 }
 
 func (h *CommunicationsHandler) PublicListComments(w http.ResponseWriter, r *http.Request) {
-	comments, err := h.communications.ListComments(r.Context(), r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), false)
+	comments, presentation, err := h.communications.PublicListComments(r.Context(), r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"))
 	if err != nil {
 		respond.Error(w, statusForCommunicationsError(err), "failed to list comments")
 		return
 	}
-	respond.JSON(w, http.StatusOK, map[string]any{"comments": comments})
+	respond.JSON(w, http.StatusOK, map[string]any{"comments": comments, "presentation": presentation})
 }
 
 func (h *CommunicationsHandler) PublicCreateComment(w http.ResponseWriter, r *http.Request) {
@@ -44,18 +46,34 @@ func (h *CommunicationsHandler) PublicCreateComment(w http.ResponseWriter, r *ht
 		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	comment, err := h.communications.CreateComment(r.Context(), r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), input)
+	var author communications.PublicCommentAuthor
+	if token := h.auth.TokenFromRequest(r); token != "" {
+		if user, err := h.auth.CurrentUser(r.Context(), token); err == nil {
+			author = communications.PublicCommentAuthor{
+				UserID: user.ID,
+				Email:  user.Email,
+				Name:   user.Name,
+			}
+		}
+	}
+	result, err := h.communications.CreatePublicComment(r.Context(), r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), input, author, communications.PublicCommentRequest{
+		IP:        commentClientIP(r),
+		UserAgent: r.UserAgent(),
+	})
 	if err != nil {
 		respond.Error(w, statusForCommunicationsError(err), err.Error())
 		return
 	}
+	comment := result.Comment
 	respond.JSON(w, http.StatusCreated, map[string]any{"comment": comment})
-	h.emitEvent(comment.SpaceID, "comment.created", automation.EventPayload("comment", comment.ID, map[string]any{
-		"comment":    comment,
-		"collection": r.PathValue("collection"),
-		"entry":      r.PathValue("entry"),
-		"source":     "public",
-	}))
+	if result.Policy.EmitAutomationEvents {
+		h.emitEvent(comment.SpaceID, "comment.created", automation.EventPayload("comment", comment.ID, map[string]any{
+			"comment":    comment,
+			"collection": r.PathValue("collection"),
+			"entry":      r.PathValue("entry"),
+			"source":     "public",
+		}))
+	}
 }
 
 func (h *CommunicationsHandler) PublicSubscribe(w http.ResponseWriter, r *http.Request) {
@@ -293,11 +311,27 @@ func statusForCommunicationsError(err error) int {
 	switch {
 	case errors.Is(err, communications.ErrNotFound):
 		return http.StatusNotFound
+	case errors.Is(err, communications.ErrForbidden):
+		return http.StatusForbidden
+	case errors.Is(err, communications.ErrRateLimited):
+		return http.StatusTooManyRequests
 	case errors.Is(err, communications.ErrInvalid):
 		return http.StatusBadRequest
 	default:
 		return http.StatusBadRequest
 	}
+}
+
+func commentClientIP(r *http.Request) string {
+	if forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); forwarded != "" {
+		parts := strings.Split(forwarded, ",")
+		return strings.TrimSpace(parts[0])
+	}
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err == nil {
+		return host
+	}
+	return strings.TrimSpace(r.RemoteAddr)
 }
 
 func (h *CommunicationsHandler) emitEvent(spaceID, name string, data map[string]any) {

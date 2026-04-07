@@ -47,6 +47,7 @@ type SiteSettings struct {
 	Email         SiteEmail           `json:"email"`
 	Localization  LocalizationConfig  `json:"localization"`
 	Collaboration CollaborationConfig `json:"collaboration"`
+	Comments      CommentPolicy       `json:"comments"`
 }
 
 type SiteCollections struct {
@@ -119,6 +120,29 @@ type CollectionSettings struct {
 	AdditionalStatuses []CollectionStatus        `json:"additional_statuses,omitempty"`
 	Versioning         CollectionVersioningRules `json:"versioning"`
 	Form               CollectionFormSettings    `json:"form"`
+	Comments           CollectionCommentSettings `json:"comments"`
+}
+
+type CommentPolicy struct {
+	Enabled                  bool   `json:"enabled"`
+	ModerationMode           string `json:"moderation_mode"`
+	RepliesEnabled           bool   `json:"replies_enabled"`
+	MaxNestingDepth          int    `json:"max_nesting_depth"`
+	AnonymousAllowed         bool   `json:"anonymous_allowed"`
+	EmailRequired            bool   `json:"email_required"`
+	RateLimit                string `json:"rate_limit"`
+	MaxLinks                 int    `json:"max_links"`
+	SpamCheckEnabled         bool   `json:"spam_check_enabled"`
+	CloseAfterDays           int    `json:"close_after_days"`
+	RequireLogin             bool   `json:"require_login"`
+	PublishedOnly            bool   `json:"published_only"`
+	EmitAutomationEvents     bool   `json:"emit_automation_events"`
+	NotificationEmailEnabled bool   `json:"notification_email_enabled"`
+}
+
+type CollectionCommentSettings struct {
+	Mode   string        `json:"mode"`
+	Policy CommentPolicy `json:"policy"`
 }
 
 type CollectionStatus struct {
@@ -148,18 +172,18 @@ type CollectionFormCaptchaConfig struct {
 }
 
 type FieldDefinition struct {
-	Name          string   `json:"name"`
-	Label         string   `json:"label"`
-	Type          string   `json:"type"`
-	Required      bool     `json:"required"`
-	Placeholder   string   `json:"placeholder,omitempty"`
-	Options       []string `json:"options,omitempty"`
-	Localized     bool     `json:"localized,omitempty"`
-	Target        string   `json:"target,omitempty"`
-	Cardinality   string   `json:"cardinality,omitempty"`
-	AllowedBlocks []string `json:"allowed_blocks,omitempty"`
-	ReadRoles     []string `json:"read_roles,omitempty"`
-	WriteRoles    []string `json:"write_roles,omitempty"`
+	Name          string         `json:"name"`
+	Label         string         `json:"label"`
+	Type          string         `json:"type"`
+	Required      bool           `json:"required"`
+	Placeholder   string         `json:"placeholder,omitempty"`
+	Options       []string       `json:"options,omitempty"`
+	Localized     bool           `json:"localized,omitempty"`
+	Target        string         `json:"target,omitempty"`
+	Cardinality   string         `json:"cardinality,omitempty"`
+	AllowedBlocks []string       `json:"allowed_blocks,omitempty"`
+	ReadRoles     []string       `json:"read_roles,omitempty"`
+	WriteRoles    []string       `json:"write_roles,omitempty"`
 	Config        map[string]any `json:"config,omitempty"`
 }
 

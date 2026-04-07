@@ -14,6 +14,7 @@
     type CollectionStatus,
     type SiteSettings,
     type UpdateCollectionInput,
+    type CollectionCommentSettings,
   } from "$lib/api/spaces";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -53,6 +54,25 @@
   let newStatusValue = $state("");
   let newStatusLabel = $state("");
   let extensionFieldTypes = $state<ExtensionFieldType[]>([]);
+  let commentSettings = $state<CollectionCommentSettings>({
+    mode: "inherit",
+    policy: {
+      enabled: true,
+      moderation_mode: "premoderated",
+      replies_enabled: true,
+      max_nesting_depth: 3,
+      anonymous_allowed: true,
+      email_required: true,
+      rate_limit: "standard",
+      max_links: 2,
+      spam_check_enabled: true,
+      close_after_days: 0,
+      require_login: false,
+      published_only: true,
+      emit_automation_events: true,
+      notification_email_enabled: false,
+    },
+  });
 
   // Field editor state
   let showFieldEditor = $state(false);
@@ -165,6 +185,7 @@
         ...(res.collection.settings?.additional_statuses ?? []),
       ];
       versioningMode = res.collection.settings?.versioning?.mode ?? "full";
+      commentSettings = res.collection.settings?.comments ?? commentSettings;
       const site = (spaceRes.space.site ?? {}) as Partial<SiteSettings>;
       spaceLocalizationEnabled = site.localization?.enabled ?? false;
       spaceLocaleCount = site.localization?.locales?.length ?? 1;
@@ -338,6 +359,7 @@
           versioning: {
             mode: versioningMode,
           },
+          comments: commentSettings,
           form: collection.settings?.form ?? {
             managed: false,
             enabled: false,
@@ -424,6 +446,20 @@
 
   function canMarkFieldLocalized(): boolean {
     return localizationEnabled;
+  }
+
+  function updateCommentPolicy<K extends keyof CollectionCommentSettings["policy"]>(
+    key: K,
+    value: CollectionCommentSettings["policy"][K],
+  ) {
+    commentSettings = {
+      ...commentSettings,
+      policy: {
+        ...commentSettings.policy,
+        [key]: value,
+      },
+    };
+    hasChanges = true;
   }
 </script>
 
@@ -745,6 +781,119 @@
             <p class="text-xs text-muted-foreground">
               No extra statuses yet. Add custom workflow steps like <code>in_review</code> or <code>approved</code>.
             </p>
+          {/if}
+        </div>
+
+        <div class="space-y-3 rounded-lg border p-4">
+          <div>
+            <p class="text-sm font-medium">Comment policy override</p>
+            <p class="mt-1 text-xs text-muted-foreground">
+              Inherit the space-level defaults, or customize comment behavior just for this collection.
+            </p>
+          </div>
+
+          <Select.Root
+            type="single"
+            value={commentSettings.mode}
+            onValueChange={(value) => {
+              if (value) {
+                commentSettings = {
+                  ...commentSettings,
+                  mode: value as "inherit" | "custom",
+                };
+                hasChanges = true;
+              }
+            }}
+          >
+            <Select.Trigger class="w-full sm:w-72">
+              {commentSettings.mode === "custom"
+                ? "Custom override"
+                : "Inherit space defaults"}
+            </Select.Trigger>
+            <Select.Content>
+              <Select.Item value="inherit">Inherit space defaults</Select.Item>
+              <Select.Item value="custom">Custom override</Select.Item>
+            </Select.Content>
+          </Select.Root>
+
+          {#if commentSettings.mode === "custom"}
+            <div class="grid gap-4 md:grid-cols-2">
+              <div class="rounded-lg border p-4"><div class="flex items-start justify-between gap-4"><div><p class="text-sm font-medium">Enable comments</p><p class="text-xs text-muted-foreground">Show comments for this collection.</p></div><Switch checked={commentSettings.policy.enabled} onCheckedChange={(checked) => updateCommentPolicy("enabled", checked)} /></div></div>
+              <div class="rounded-lg border p-4"><div class="flex items-start justify-between gap-4"><div><p class="text-sm font-medium">Replies</p><p class="text-xs text-muted-foreground">Allow threaded replies on collection entries.</p></div><Switch checked={commentSettings.policy.replies_enabled} onCheckedChange={(checked) => updateCommentPolicy("replies_enabled", checked)} /></div></div>
+
+              <div class="space-y-2 rounded-lg border p-4">
+                <p class="text-sm font-medium">Moderation mode</p>
+                <Select.Root
+                  type="single"
+                  value={commentSettings.policy.moderation_mode}
+                  onValueChange={(value) => {
+                    if (value) {
+                      updateCommentPolicy(
+                        "moderation_mode",
+                        value as "premoderated" | "auto_approve",
+                      );
+                    }
+                  }}
+                >
+                  <Select.Trigger class="w-full">
+                    {commentSettings.policy.moderation_mode === "auto_approve"
+                      ? "Auto approve"
+                      : "Pre-moderated"}
+                  </Select.Trigger>
+                  <Select.Content>
+                    <Select.Item value="premoderated">Pre-moderated</Select.Item>
+                    <Select.Item value="auto_approve">Auto approve</Select.Item>
+                  </Select.Content>
+                </Select.Root>
+              </div>
+
+              <div class="space-y-2 rounded-lg border p-4">
+                <p class="text-sm font-medium">Rate limit</p>
+                <Select.Root
+                  type="single"
+                  value={commentSettings.policy.rate_limit}
+                  onValueChange={(value) => {
+                    if (value) {
+                      updateCommentPolicy(
+                        "rate_limit",
+                        value as "relaxed" | "standard" | "strict",
+                      );
+                    }
+                  }}
+                >
+                  <Select.Trigger class="w-full">
+                    {commentSettings.policy.rate_limit[0].toUpperCase() +
+                      commentSettings.policy.rate_limit.slice(1)}
+                  </Select.Trigger>
+                  <Select.Content>
+                    <Select.Item value="relaxed">Relaxed</Select.Item>
+                    <Select.Item value="standard">Standard</Select.Item>
+                    <Select.Item value="strict">Strict</Select.Item>
+                  </Select.Content>
+                </Select.Root>
+              </div>
+
+              <label class="space-y-2 rounded-lg border p-4">
+                <span class="text-sm font-medium">Max nesting depth</span>
+                <Input type="number" min="1" max="8" value={commentSettings.policy.max_nesting_depth} oninput={(event) => updateCommentPolicy("max_nesting_depth", Number((event.currentTarget as HTMLInputElement).value || 1))} disabled={!commentSettings.policy.replies_enabled} />
+              </label>
+              <label class="space-y-2 rounded-lg border p-4">
+                <span class="text-sm font-medium">Max links per comment</span>
+                <Input type="number" min="0" max="20" value={commentSettings.policy.max_links} oninput={(event) => updateCommentPolicy("max_links", Number((event.currentTarget as HTMLInputElement).value || 0))} />
+              </label>
+              <label class="space-y-2 rounded-lg border p-4">
+                <span class="text-sm font-medium">Close after days</span>
+                <Input type="number" min="0" value={commentSettings.policy.close_after_days} oninput={(event) => updateCommentPolicy("close_after_days", Number((event.currentTarget as HTMLInputElement).value || 0))} />
+              </label>
+
+              <div class="rounded-lg border p-4"><div class="flex items-start justify-between gap-4"><div><p class="text-sm font-medium">Allow anonymous comments</p><p class="text-xs text-muted-foreground">Visitors can comment without a CMS login.</p></div><Switch checked={commentSettings.policy.anonymous_allowed} disabled={commentSettings.policy.require_login} onCheckedChange={(checked) => updateCommentPolicy("anonymous_allowed", checked)} /></div></div>
+              <div class="rounded-lg border p-4"><div class="flex items-start justify-between gap-4"><div><p class="text-sm font-medium">Require email</p><p class="text-xs text-muted-foreground">Collect emails on public comments.</p></div><Switch checked={commentSettings.policy.email_required} onCheckedChange={(checked) => updateCommentPolicy("email_required", checked)} /></div></div>
+              <div class="rounded-lg border p-4"><div class="flex items-start justify-between gap-4"><div><p class="text-sm font-medium">Spam heuristics</p><p class="text-xs text-muted-foreground">Reject duplicate or suspicious repeated submissions.</p></div><Switch checked={commentSettings.policy.spam_check_enabled} onCheckedChange={(checked) => updateCommentPolicy("spam_check_enabled", checked)} /></div></div>
+              <div class="rounded-lg border p-4"><div class="flex items-start justify-between gap-4"><div><p class="text-sm font-medium">Require login</p><p class="text-xs text-muted-foreground">Only authenticated CMS users can comment.</p></div><Switch checked={commentSettings.policy.require_login} onCheckedChange={(checked) => updateCommentPolicy("require_login", checked)} /></div></div>
+              <div class="rounded-lg border p-4"><div class="flex items-start justify-between gap-4"><div><p class="text-sm font-medium">Published entries only</p><p class="text-xs text-muted-foreground">Restrict comments to published entries.</p></div><Switch checked={commentSettings.policy.published_only} onCheckedChange={(checked) => updateCommentPolicy("published_only", checked)} /></div></div>
+              <div class="rounded-lg border p-4"><div class="flex items-start justify-between gap-4"><div><p class="text-sm font-medium">Automation events</p><p class="text-xs text-muted-foreground">Emit new-comment events to flows and webhooks.</p></div><Switch checked={commentSettings.policy.emit_automation_events} onCheckedChange={(checked) => updateCommentPolicy("emit_automation_events", checked)} /></div></div>
+              <div class="rounded-lg border p-4"><div class="flex items-start justify-between gap-4"><div><p class="text-sm font-medium">Notification email</p><p class="text-xs text-muted-foreground">Send a new-comment email using the space email settings.</p></div><Switch checked={commentSettings.policy.notification_email_enabled} onCheckedChange={(checked) => updateCommentPolicy("notification_email_enabled", checked)} /></div></div>
+            </div>
           {/if}
         </div>
       </Card.Content>

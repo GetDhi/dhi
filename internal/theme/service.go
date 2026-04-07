@@ -61,6 +61,17 @@ type CommentView struct {
 	Replies    []CommentView
 }
 
+type CommentPresentation struct {
+	Enabled            bool
+	CommentsOpen       bool
+	FormEnabled        bool
+	ClosedReason       string
+	RequireLogin       bool
+	EmailRequired      bool
+	AnonymousAllowed   bool
+	RequiresModeration bool
+}
+
 type NewsletterSignup struct {
 	ActionURL   string
 	Enabled     bool
@@ -97,37 +108,38 @@ type SearchResult struct {
 }
 
 type ViewData struct {
-	Theme             Definition
-	Space             schema.Space
-	Site              schema.SiteSettings
-	BasePath          string
-	LocaleBasePath    string
-	SiteURL           string
-	CurrentPath       string
-	CurrentLocale     schema.LocaleInfo
-	AlternateLocales  []AlternateLocale
-	Direction         string
-	PageTitle         string
-	MetaDescription   string
-	CanonicalURL      string
-	FeedURL           string
-	HomeURL           string
-	BlogURL           string
-	LinksURL          string
-	SearchURL         string
-	Navigation        []schema.NavigationItem
-	Posts             []EntryCard
-	Links             []EntryCard
-	Entry             content.Entry
-	EntryURL          string
-	Comments          []CommentView
-	CommentsActionURL string
-	Newsletter        NewsletterSignup
-	Form              *PublicFormView
-	Pagination        Pagination
-	SearchQuery       string
-	SearchResults     []SearchResult
-	Year              int
+	Theme               Definition
+	Space               schema.Space
+	Site                schema.SiteSettings
+	BasePath            string
+	LocaleBasePath      string
+	SiteURL             string
+	CurrentPath         string
+	CurrentLocale       schema.LocaleInfo
+	AlternateLocales    []AlternateLocale
+	Direction           string
+	PageTitle           string
+	MetaDescription     string
+	CanonicalURL        string
+	FeedURL             string
+	HomeURL             string
+	BlogURL             string
+	LinksURL            string
+	SearchURL           string
+	Navigation          []schema.NavigationItem
+	Posts               []EntryCard
+	Links               []EntryCard
+	Entry               content.Entry
+	EntryURL            string
+	Comments            []CommentView
+	CommentsActionURL   string
+	CommentPresentation CommentPresentation
+	Newsletter          NewsletterSignup
+	Form                *PublicFormView
+	Pagination          Pagination
+	SearchQuery         string
+	SearchResults       []SearchResult
+	Year                int
 }
 
 type AlternateLocale struct {

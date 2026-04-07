@@ -3,6 +3,7 @@ package communications
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"encoding/csv"
@@ -10,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -22,6 +24,10 @@ import (
 
 var ErrNotFound = errors.New("not found")
 var ErrInvalid = errors.New("invalid communications input")
+var ErrForbidden = errors.New("forbidden")
+var ErrRateLimited = errors.New("rate limited")
+
+var linkPattern = regexp.MustCompile(`https?://[^\s]+|www\.[^\s]+`)
 
 type Service struct {
 	db      *sql.DB
@@ -31,18 +37,19 @@ type Service struct {
 }
 
 type Comment struct {
-	ID          string     `json:"id"`
-	SpaceID     string     `json:"space_id"`
-	EntryID     string     `json:"entry_id"`
-	ParentID    string     `json:"parent_id,omitempty"`
-	AuthorName  string     `json:"author_name"`
-	AuthorEmail string     `json:"author_email"`
-	Body        string     `json:"body"`
-	Status      string     `json:"status"`
-	ApprovedAt  *time.Time `json:"approved_at,omitempty"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
-	Replies     []Comment  `json:"replies,omitempty"`
+	ID           string     `json:"id"`
+	SpaceID      string     `json:"space_id"`
+	EntryID      string     `json:"entry_id"`
+	ParentID     string     `json:"parent_id,omitempty"`
+	AuthorUserID string     `json:"author_user_id,omitempty"`
+	AuthorName   string     `json:"author_name"`
+	AuthorEmail  string     `json:"author_email"`
+	Body         string     `json:"body"`
+	Status       string     `json:"status"`
+	ApprovedAt   *time.Time `json:"approved_at,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+	Replies      []Comment  `json:"replies,omitempty"`
 }
 
 type ModerationComment struct {
@@ -104,6 +111,41 @@ type CreateCommentInput struct {
 	ParentID    string `json:"parent_id"`
 }
 
+type PublicCommentAuthor struct {
+	UserID string
+	Email  string
+	Name   string
+}
+
+type PublicCommentRequest struct {
+	IP        string
+	UserAgent string
+}
+
+type PublicCommentResult struct {
+	Comment Comment
+	Policy  schema.CommentPolicy
+}
+
+type PublicCommentPresentation struct {
+	Policy             schema.CommentPolicy
+	CommentsOpen       bool
+	FormEnabled        bool
+	ClosedReason       string
+	RequireLogin       bool
+	EmailRequired      bool
+	AnonymousAllowed   bool
+	RequiresModeration bool
+}
+
+type publicCommentTarget struct {
+	Entry        content.Entry
+	Space        schema.Space
+	Collection   schema.Collection
+	Policy       schema.CommentPolicy
+	Presentation PublicCommentPresentation
+}
+
 type CreateSubscriberInput struct {
 	Email string         `json:"email"`
 	Name  string         `json:"name"`
@@ -149,7 +191,7 @@ func (s *Service) ListComments(ctx context.Context, spaceSlug, collectionName, e
 	}
 
 	query := `
-SELECT id, space_id, entry_id, COALESCE(parent_id, ''), author_name, author_email, body, status, approved_at, created_at, updated_at
+SELECT id, space_id, entry_id, COALESCE(parent_id, ''), COALESCE(author_user_id, ''), author_name, author_email, body, status, approved_at, created_at, updated_at
 FROM comments
 WHERE entry_id = $1
 `
@@ -177,6 +219,38 @@ WHERE entry_id = $1
 		return nil, fmt.Errorf("iterate comments: %w", err)
 	}
 	return nestComments(comments), nil
+}
+
+func (s *Service) PublicListComments(ctx context.Context, spaceSlug, collectionName, entrySlug string) ([]Comment, PublicCommentPresentation, error) {
+	target, err := s.loadPublicCommentTarget(ctx, spaceSlug, collectionName, entrySlug)
+	if err != nil {
+		return nil, PublicCommentPresentation{}, err
+	}
+	if !target.Policy.Enabled {
+		return []Comment{}, target.Presentation, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, space_id, entry_id, COALESCE(parent_id, ''), COALESCE(author_user_id, ''), author_name, author_email, body, status, approved_at, created_at, updated_at
+FROM comments
+WHERE entry_id = $1 AND status = 'approved'
+ORDER BY created_at ASC;
+`, target.Entry.ID)
+	if err != nil {
+		return nil, PublicCommentPresentation{}, fmt.Errorf("list public comments: %w", err)
+	}
+	defer rows.Close()
+	comments := []Comment{}
+	for rows.Next() {
+		comment, err := scanComment(rows)
+		if err != nil {
+			return nil, PublicCommentPresentation{}, err
+		}
+		comments = append(comments, comment)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, PublicCommentPresentation{}, fmt.Errorf("iterate public comments: %w", err)
+	}
+	return nestComments(comments), target.Presentation, nil
 }
 
 func (s *Service) CreateComment(ctx context.Context, spaceSlug, collectionName, entrySlug string, input CreateCommentInput) (Comment, error) {
@@ -211,13 +285,115 @@ func (s *Service) CreateComment(ctx context.Context, spaceSlug, collectionName, 
 	}
 
 	_, err = s.db.ExecContext(ctx, `
-INSERT INTO comments (id, space_id, entry_id, parent_id, author_name, author_email, body, status, approved_at, created_at, updated_at)
-VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7, $8, NULL, $9, $9);
+INSERT INTO comments (id, space_id, entry_id, parent_id, author_name, author_email, body, status, approved_at, author_ip_hash, user_agent, created_at, updated_at)
+VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7, $8, NULL, '', '', $9, $9);
 `, comment.ID, comment.SpaceID, comment.EntryID, comment.ParentID, comment.AuthorName, comment.AuthorEmail, comment.Body, comment.Status, now)
 	if err != nil {
 		return Comment{}, fmt.Errorf("insert comment: %w", err)
 	}
 	return comment, nil
+}
+
+func (s *Service) CreatePublicComment(ctx context.Context, spaceSlug, collectionName, entrySlug string, input CreateCommentInput, author PublicCommentAuthor, request PublicCommentRequest) (PublicCommentResult, error) {
+	target, err := s.loadPublicCommentTarget(ctx, spaceSlug, collectionName, entrySlug)
+	if err != nil {
+		return PublicCommentResult{}, err
+	}
+	if !target.Policy.Enabled {
+		return PublicCommentResult{}, fmt.Errorf("%w: comments are disabled for this content", ErrForbidden)
+	}
+	if !target.Presentation.CommentsOpen {
+		return PublicCommentResult{}, fmt.Errorf("%w: comments are closed for this entry", ErrForbidden)
+	}
+	if target.Policy.RequireLogin && strings.TrimSpace(author.UserID) == "" {
+		return PublicCommentResult{}, fmt.Errorf("%w: login is required to comment", ErrForbidden)
+	}
+
+	resolvedName := strings.TrimSpace(input.AuthorName)
+	resolvedEmail := strings.ToLower(strings.TrimSpace(input.AuthorEmail))
+	if strings.TrimSpace(author.UserID) != "" {
+		resolvedName = strings.TrimSpace(firstNonEmpty(author.Name, resolvedName))
+		resolvedEmail = strings.ToLower(strings.TrimSpace(firstNonEmpty(author.Email, resolvedEmail)))
+	}
+	if !target.Policy.AnonymousAllowed && resolvedName == "" {
+		return PublicCommentResult{}, fmt.Errorf("%w: author name is required", ErrInvalid)
+	}
+	if target.Policy.EmailRequired && !strings.Contains(resolvedEmail, "@") {
+		return PublicCommentResult{}, fmt.Errorf("%w: a valid email is required", ErrInvalid)
+	}
+	if resolvedName == "" {
+		resolvedName = "Anonymous"
+	}
+	if resolvedEmail != "" && !strings.Contains(resolvedEmail, "@") {
+		return PublicCommentResult{}, fmt.Errorf("%w: a valid email is required", ErrInvalid)
+	}
+
+	body := strings.TrimSpace(input.Body)
+	if body == "" {
+		return PublicCommentResult{}, fmt.Errorf("%w: comment body is required", ErrInvalid)
+	}
+	if target.Policy.MaxLinks >= 0 && countLinks(body) > target.Policy.MaxLinks {
+		return PublicCommentResult{}, fmt.Errorf("%w: comment contains too many links", ErrInvalid)
+	}
+	if target.Policy.SpamCheckEnabled {
+		if err := s.checkCommentSpam(ctx, target.Entry.ID, body, author, request); err != nil {
+			return PublicCommentResult{}, err
+		}
+	}
+	if err := s.enforceCommentRateLimit(ctx, target.Entry.ID, target.Policy, author, request); err != nil {
+		return PublicCommentResult{}, err
+	}
+
+	parentID := strings.TrimSpace(input.ParentID)
+	if !target.Policy.RepliesEnabled && parentID != "" {
+		return PublicCommentResult{}, fmt.Errorf("%w: replies are disabled for this collection", ErrForbidden)
+	}
+	if parentID != "" {
+		depth, err := s.validateCommentParent(ctx, target.Entry.ID, parentID)
+		if err != nil {
+			return PublicCommentResult{}, err
+		}
+		if depth >= target.Policy.MaxNestingDepth {
+			return PublicCommentResult{}, fmt.Errorf("%w: maximum reply depth reached", ErrInvalid)
+		}
+	}
+
+	now := time.Now().UTC()
+	commentID, err := randomID("cmt")
+	if err != nil {
+		return PublicCommentResult{}, err
+	}
+	status := "pending"
+	var approvedAt *time.Time
+	if target.Policy.ModerationMode == "auto_approve" {
+		status = "approved"
+		approvedAt = &now
+	}
+	comment := Comment{
+		ID:           commentID,
+		SpaceID:      target.Entry.SpaceID,
+		EntryID:      target.Entry.ID,
+		ParentID:     parentID,
+		AuthorUserID: strings.TrimSpace(author.UserID),
+		AuthorName:   resolvedName,
+		AuthorEmail:  resolvedEmail,
+		Body:         body,
+		Status:       status,
+		ApprovedAt:   approvedAt,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+	_, err = s.db.ExecContext(ctx, `
+INSERT INTO comments (id, space_id, entry_id, parent_id, author_user_id, author_name, author_email, body, status, approved_at, author_ip_hash, user_agent, created_at, updated_at)
+VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6, $7, $8, $9, $10, $11, $12, $13, $13);
+`, comment.ID, comment.SpaceID, comment.EntryID, comment.ParentID, comment.AuthorUserID, comment.AuthorName, comment.AuthorEmail, comment.Body, comment.Status, comment.ApprovedAt, hashCommentIP(request.IP), truncate(strings.TrimSpace(request.UserAgent), 255), now)
+	if err != nil {
+		return PublicCommentResult{}, fmt.Errorf("insert comment: %w", err)
+	}
+	if target.Policy.NotificationEmailEnabled {
+		_ = s.sendCommentNotification(ctx, target.Space, target.Collection, target.Entry, comment)
+	}
+	return PublicCommentResult{Comment: comment, Policy: target.Policy}, nil
 }
 
 func (s *Service) ModerateComment(ctx context.Context, spaceSlug, commentID, status string) (Comment, error) {
@@ -237,7 +413,7 @@ SET status = $3,
     approved_at = CASE WHEN $3 = 'approved' THEN NOW() ELSE NULL END,
     updated_at = NOW()
 WHERE id = $1 AND space_id = $2
-RETURNING id, space_id, entry_id, COALESCE(parent_id, ''), author_name, author_email, body, status, approved_at, created_at, updated_at;
+RETURNING id, space_id, entry_id, COALESCE(parent_id, ''), COALESCE(author_user_id, ''), author_name, author_email, body, status, approved_at, created_at, updated_at;
 `, commentID, spaceID, status)
 
 	comment, err := scanComment(row)
@@ -754,12 +930,290 @@ func (s *Service) lookupSpaceID(ctx context.Context, slug string) (string, error
 func scanComment(row interface{ Scan(dest ...any) error }) (Comment, error) {
 	var comment Comment
 	var parentID string
-	err := row.Scan(&comment.ID, &comment.SpaceID, &comment.EntryID, &parentID, &comment.AuthorName, &comment.AuthorEmail, &comment.Body, &comment.Status, &comment.ApprovedAt, &comment.CreatedAt, &comment.UpdatedAt)
+	var authorUserID string
+	err := row.Scan(&comment.ID, &comment.SpaceID, &comment.EntryID, &parentID, &authorUserID, &comment.AuthorName, &comment.AuthorEmail, &comment.Body, &comment.Status, &comment.ApprovedAt, &comment.CreatedAt, &comment.UpdatedAt)
 	if err != nil {
 		return Comment{}, err
 	}
 	comment.ParentID = parentID
+	comment.AuthorUserID = strings.TrimSpace(authorUserID)
 	return comment, nil
+}
+
+func (s *Service) loadPublicCommentTarget(ctx context.Context, spaceSlug, collectionName, entrySlug string) (publicCommentTarget, error) {
+	entry, err := s.content.GetPublishedEntryBySlug(ctx, spaceSlug, collectionName, entrySlug, "")
+	if err != nil {
+		return publicCommentTarget{}, err
+	}
+	space, err := s.contentSpace(ctx, spaceSlug)
+	if err != nil {
+		return publicCommentTarget{}, err
+	}
+	collection, err := s.loadCollection(ctx, entry.CollectionID)
+	if err != nil {
+		return publicCommentTarget{}, err
+	}
+	policy := schema.EffectiveCommentPolicy(space.Site.Comments, collection.Settings.Comments)
+	presentation := PublicCommentPresentation{
+		Policy:             policy,
+		CommentsOpen:       policy.Enabled && !commentsClosed(entry, policy),
+		FormEnabled:        policy.Enabled && !commentsClosed(entry, policy),
+		RequireLogin:       policy.RequireLogin,
+		EmailRequired:      policy.EmailRequired,
+		AnonymousAllowed:   policy.AnonymousAllowed,
+		RequiresModeration: policy.ModerationMode != "auto_approve",
+	}
+	if !policy.Enabled {
+		presentation.FormEnabled = false
+		presentation.ClosedReason = "Comments are disabled for this collection."
+	} else if commentsClosed(entry, policy) {
+		presentation.FormEnabled = false
+		presentation.ClosedReason = "Comments are closed for this entry."
+	}
+	return publicCommentTarget{
+		Entry:        entry,
+		Space:        space,
+		Collection:   collection,
+		Policy:       policy,
+		Presentation: presentation,
+	}, nil
+}
+
+func commentsClosed(entry content.Entry, policy schema.CommentPolicy) bool {
+	if policy.CloseAfterDays <= 0 {
+		return false
+	}
+	if entry.PublishedAt == nil {
+		return false
+	}
+	return time.Since(*entry.PublishedAt) > time.Duration(policy.CloseAfterDays)*24*time.Hour
+}
+
+func (s *Service) contentSpace(ctx context.Context, spaceSlug string) (schema.Space, error) {
+	row := s.db.QueryRowContext(ctx, `
+SELECT id, organization_id, name, slug, description, '' AS role, site_settings, created_at, updated_at
+FROM spaces
+WHERE slug = $1;
+`, spaceSlug)
+	return schemaScanSpace(row)
+}
+
+func (s *Service) loadCollection(ctx context.Context, collectionID string) (schema.Collection, error) {
+	row := s.db.QueryRowContext(ctx, `
+SELECT id, space_id, name, label, schema, settings, created_at, updated_at
+FROM collections
+WHERE id = $1;
+`, collectionID)
+	return schemaScanCollection(row)
+}
+
+func schemaScanSpace(row interface{ Scan(dest ...any) error }) (schema.Space, error) {
+	var space schema.Space
+	var siteJSON []byte
+	if err := row.Scan(&space.ID, &space.OrganizationID, &space.Name, &space.Slug, &space.Description, &space.Role, &siteJSON, &space.CreatedAt, &space.UpdatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return schema.Space{}, ErrNotFound
+		}
+		return schema.Space{}, err
+	}
+	if len(siteJSON) == 0 {
+		space.Site = schema.DefaultSiteSettings(space.Name)
+		return space, nil
+	}
+	if err := json.Unmarshal(siteJSON, &space.Site); err != nil {
+		return schema.Space{}, err
+	}
+	validated, err := schema.ValidateSiteSettings(space.Site, schema.DefaultSiteSettings(space.Name))
+	if err != nil {
+		return schema.Space{}, err
+	}
+	space.Site = validated
+	return space, nil
+}
+
+func schemaScanCollection(row interface{ Scan(dest ...any) error }) (schema.Collection, error) {
+	var collection schema.Collection
+	var schemaJSON []byte
+	var settingsJSON []byte
+	if err := row.Scan(&collection.ID, &collection.SpaceID, &collection.Name, &collection.Label, &schemaJSON, &settingsJSON, &collection.CreatedAt, &collection.UpdatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return schema.Collection{}, ErrNotFound
+		}
+		return schema.Collection{}, err
+	}
+	if err := json.Unmarshal(schemaJSON, &collection.Schema); err != nil {
+		return schema.Collection{}, err
+	}
+	if len(settingsJSON) == 0 {
+		collection.Settings = schema.DefaultCollectionSettings()
+		return collection, nil
+	}
+	if err := json.Unmarshal(settingsJSON, &collection.Settings); err != nil {
+		return schema.Collection{}, err
+	}
+	validated, err := schema.ValidateCollectionSettings(collection.Settings)
+	if err != nil {
+		return schema.Collection{}, err
+	}
+	collection.Settings = validated
+	return collection, nil
+}
+
+func (s *Service) validateCommentParent(ctx context.Context, entryID, parentID string) (int, error) {
+	depth := 1
+	current := parentID
+	for current != "" {
+		var nextParent string
+		err := s.db.QueryRowContext(ctx, `
+SELECT COALESCE(parent_id, '')
+FROM comments
+WHERE id = $1 AND entry_id = $2;
+`, current, entryID).Scan(&nextParent)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return 0, fmt.Errorf("%w: reply target does not exist", ErrInvalid)
+			}
+			return 0, err
+		}
+		current = strings.TrimSpace(nextParent)
+		if current != "" {
+			depth++
+		}
+	}
+	return depth, nil
+}
+
+func (s *Service) enforceCommentRateLimit(ctx context.Context, entryID string, policy schema.CommentPolicy, author PublicCommentAuthor, request PublicCommentRequest) error {
+	window, limit := commentRateLimitProfile(policy.RateLimit)
+	if limit <= 0 {
+		return nil
+	}
+	count, err := s.recentCommentCount(ctx, entryID, author, request, window)
+	if err != nil {
+		return err
+	}
+	if count >= limit {
+		return fmt.Errorf("%w: comment rate limit exceeded", ErrRateLimited)
+	}
+	return nil
+}
+
+func commentRateLimitProfile(mode string) (time.Duration, int) {
+	switch strings.TrimSpace(strings.ToLower(mode)) {
+	case "relaxed":
+		return 10 * time.Minute, 5
+	case "strict":
+		return 10 * time.Minute, 1
+	default:
+		return 10 * time.Minute, 3
+	}
+}
+
+func (s *Service) recentCommentCount(ctx context.Context, entryID string, author PublicCommentAuthor, request PublicCommentRequest, window time.Duration) (int, error) {
+	identityField, identityValue := commentIdentity(author, request)
+	if identityField == "" || identityValue == "" {
+		return 0, nil
+	}
+	query := fmt.Sprintf(`
+SELECT COUNT(*)
+FROM comments
+WHERE entry_id = $1 AND %s = $2 AND created_at >= $3;
+`, identityField)
+	var count int
+	if err := s.db.QueryRowContext(ctx, query, entryID, identityValue, time.Now().UTC().Add(-window)).Scan(&count); err != nil {
+		return 0, fmt.Errorf("count recent comments: %w", err)
+	}
+	return count, nil
+}
+
+func (s *Service) checkCommentSpam(ctx context.Context, entryID, body string, author PublicCommentAuthor, request PublicCommentRequest) error {
+	identityField, identityValue := commentIdentity(author, request)
+	if identityField == "" || identityValue == "" {
+		return nil
+	}
+	query := fmt.Sprintf(`
+SELECT COUNT(*)
+FROM comments
+WHERE entry_id = $1 AND %s = $2 AND body = $3 AND created_at >= $4;
+`, identityField)
+	var count int
+	if err := s.db.QueryRowContext(ctx, query, entryID, identityValue, strings.TrimSpace(body), time.Now().UTC().Add(-24*time.Hour)).Scan(&count); err != nil {
+		return fmt.Errorf("check duplicate comments: %w", err)
+	}
+	if count > 0 {
+		return fmt.Errorf("%w: duplicate comment detected", ErrInvalid)
+	}
+	return nil
+}
+
+func commentIdentity(author PublicCommentAuthor, request PublicCommentRequest) (string, string) {
+	if userID := strings.TrimSpace(author.UserID); userID != "" {
+		return "author_user_id", userID
+	}
+	if email := strings.ToLower(strings.TrimSpace(author.Email)); email != "" {
+		return "author_email", email
+	}
+	if ipHash := hashCommentIP(request.IP); ipHash != "" {
+		return "author_ip_hash", ipHash
+	}
+	return "", ""
+}
+
+func hashCommentIP(ip string) string {
+	ip = strings.TrimSpace(ip)
+	if ip == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(ip))
+	return hex.EncodeToString(sum[:])
+}
+
+func countLinks(body string) int {
+	return len(linkPattern.FindAllString(strings.ToLower(body), -1))
+}
+
+func (s *Service) sendCommentNotification(ctx context.Context, space schema.Space, collection schema.Collection, entry content.Entry, comment Comment) error {
+	if s.mail == nil {
+		return nil
+	}
+	email := strings.TrimSpace(space.Site.Email.ReplyToEmail)
+	if email == "" {
+		email = strings.TrimSpace(space.Site.Email.FromEmail)
+	}
+	if email == "" {
+		return nil
+	}
+	title := extractEntryTitle(entry.Slug, mustJSON(entry.Data))
+	subject := fmt.Sprintf("[%s] New comment on %s", firstNonEmpty(space.Site.SiteName, space.Name), title)
+	return s.mail.Send(ctx, mail.Message{
+		ToEmail:   email,
+		Subject:   subject,
+		TextBody:  fmt.Sprintf("A new comment was submitted in %s.\n\nCollection: %s\nEntry: %s\nAuthor: %s\nEmail: %s\nStatus: %s\n\n%s", firstNonEmpty(space.Site.SiteName, space.Name), collection.Label, title, comment.AuthorName, firstNonEmpty(comment.AuthorEmail, "(none)"), comment.Status, comment.Body),
+		FromName:  firstNonEmpty(space.Site.Email.FromName, space.Site.SiteName, space.Name),
+		FromEmail: space.Site.Email.FromEmail,
+		ReplyTo:   space.Site.Email.ReplyToEmail,
+	})
+}
+
+func mustJSON(data map[string]any) []byte {
+	encoded, _ := json.Marshal(data)
+	return encoded
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+func truncate(value string, limit int) string {
+	if limit <= 0 || len(value) <= limit {
+		return value
+	}
+	return value[:limit]
 }
 
 func scanSubscriber(row interface{ Scan(dest ...any) error }) (Subscriber, error) {
@@ -1191,15 +1645,6 @@ func errorText(err error) string {
 		return ""
 	}
 	return err.Error()
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return value
-		}
-	}
-	return ""
 }
 
 func randomID(prefix string) (string, error) {

@@ -335,9 +335,19 @@ func (h *PublicHandler) BlogPost(w http.ResponseWriter, r *http.Request) {
 	view.AlternateLocales = alternateLocaleLinks(view, entry, "blog")
 	h.setTrackedEntry(r, entry.ID, view.EntryURL)
 	if h.communications != nil {
-		comments, err := h.communications.ListComments(r.Context(), space.Slug, space.Site.Collections.Posts, entry.Slug, false)
+		comments, presentation, err := h.communications.PublicListComments(r.Context(), space.Slug, space.Site.Collections.Posts, entry.Slug)
 		if err == nil {
 			view.Comments = mapCommentViews(comments)
+			view.CommentPresentation = theme.CommentPresentation{
+				Enabled:            presentation.Policy.Enabled,
+				CommentsOpen:       presentation.CommentsOpen,
+				FormEnabled:        presentation.FormEnabled,
+				ClosedReason:       presentation.ClosedReason,
+				RequireLogin:       presentation.RequireLogin,
+				EmailRequired:      presentation.EmailRequired,
+				AnonymousAllowed:   presentation.AnonymousAllowed,
+				RequiresModeration: presentation.RequiresModeration,
+			}
 		}
 		view.CommentsActionURL = fmt.Sprintf("/api/v1/public/spaces/%s/comments/%s/%s", space.Slug, space.Site.Collections.Posts, entry.Slug)
 	}
