@@ -941,23 +941,24 @@ func scanComment(row interface{ Scan(dest ...any) error }) (Comment, error) {
 }
 
 func (s *Service) loadPublicCommentTarget(ctx context.Context, spaceSlug, collectionName, entrySlug string) (publicCommentTarget, error) {
-	entry, err := s.content.GetPublishedEntryBySlug(ctx, spaceSlug, collectionName, entrySlug, "")
-	if err != nil {
-		return publicCommentTarget{}, err
-	}
 	space, err := s.contentSpace(ctx, spaceSlug)
 	if err != nil {
 		return publicCommentTarget{}, err
 	}
-	collection, err := s.loadCollection(ctx, entry.CollectionID)
+	collection, err := s.loadCollectionByName(ctx, space.ID, collectionName)
 	if err != nil {
 		return publicCommentTarget{}, err
 	}
 	policy := schema.EffectiveCommentPolicy(space.Site.Comments, collection.Settings.Comments)
+	entry, err := s.loadPublicCommentEntry(ctx, space, collection, entrySlug, policy.PublishedOnly)
+	if err != nil {
+		return publicCommentTarget{}, err
+	}
+	policy, forceClosed := applyEntryCommentMode(policy, entry.CommentMode)
 	presentation := PublicCommentPresentation{
 		Policy:             policy,
-		CommentsOpen:       policy.Enabled && !commentsClosed(entry, policy),
-		FormEnabled:        policy.Enabled && !commentsClosed(entry, policy),
+		CommentsOpen:       policy.Enabled && !forceClosed && !commentsClosed(entry, policy),
+		FormEnabled:        policy.Enabled && !forceClosed && !commentsClosed(entry, policy),
 		RequireLogin:       policy.RequireLogin,
 		EmailRequired:      policy.EmailRequired,
 		AnonymousAllowed:   policy.AnonymousAllowed,
@@ -966,6 +967,9 @@ func (s *Service) loadPublicCommentTarget(ctx context.Context, spaceSlug, collec
 	if !policy.Enabled {
 		presentation.FormEnabled = false
 		presentation.ClosedReason = "Comments are disabled for this collection."
+	} else if forceClosed {
+		presentation.FormEnabled = false
+		presentation.ClosedReason = "Comments are closed for this entry."
 	} else if commentsClosed(entry, policy) {
 		presentation.FormEnabled = false
 		presentation.ClosedReason = "Comments are closed for this entry."
@@ -977,6 +981,104 @@ func (s *Service) loadPublicCommentTarget(ctx context.Context, spaceSlug, collec
 		Policy:       policy,
 		Presentation: presentation,
 	}, nil
+}
+
+func (s *Service) loadCollectionByName(ctx context.Context, spaceID, collectionName string) (schema.Collection, error) {
+	row := s.db.QueryRowContext(ctx, `
+SELECT id, space_id, name, label, schema, settings, created_at, updated_at
+FROM collections
+WHERE space_id = $1 AND name = $2;
+`, spaceID, collectionName)
+	return schemaScanCollection(row)
+}
+
+func (s *Service) loadPublicCommentEntry(ctx context.Context, space schema.Space, collection schema.Collection, entrySlug string, publishedOnly bool) (content.Entry, error) {
+	config := space.Site.Localization
+	locale := strings.TrimSpace(strings.ToLower(config.DefaultLocale))
+	if locale == "" {
+		locale = "en"
+	}
+
+	query := `
+SELECT id, space_id, collection_id, translation_key, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at, COALESCE(comment_mode, 'inherit')
+FROM entries
+WHERE space_id = $1 AND collection_id = $2 AND slug = $3 AND locale = $4`
+	if publishedOnly {
+		query += ` AND status = 'published'`
+	}
+	query += `
+ORDER BY
+  CASE WHEN status = 'published' THEN 0 ELSE 1 END,
+  updated_at DESC,
+  created_at DESC
+LIMIT 1;`
+
+	row := s.db.QueryRowContext(ctx, query, space.ID, collection.ID, entrySlug, locale)
+	entry, err := scanContentEntry(row, collection.Name)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return content.Entry{}, ErrNotFound
+		}
+		return content.Entry{}, fmt.Errorf("load public comment entry: %w", err)
+	}
+	return entry, nil
+}
+
+func scanContentEntry(row interface{ Scan(dest ...any) error }, collectionName string) (content.Entry, error) {
+	var entry content.Entry
+	var dataJSON []byte
+	err := row.Scan(
+		&entry.ID,
+		&entry.SpaceID,
+		&entry.CollectionID,
+		&entry.TranslationKey,
+		&dataJSON,
+		&entry.Status,
+		&entry.Locale,
+		&entry.Slug,
+		&entry.CreatedBy,
+		&entry.UpdatedBy,
+		&entry.PublishedAt,
+		&entry.CreatedAt,
+		&entry.UpdatedAt,
+		&entry.CurrentVersion,
+		&entry.ScheduledAt,
+		&entry.CommentMode,
+	)
+	if err != nil {
+		return content.Entry{}, err
+	}
+	if len(dataJSON) > 0 {
+		if err := json.Unmarshal(dataJSON, &entry.Data); err != nil {
+			return content.Entry{}, err
+		}
+	}
+	if entry.Data == nil {
+		entry.Data = map[string]any{}
+	}
+	entry.Collection = collectionName
+	if entry.CommentMode == "" {
+		entry.CommentMode = "inherit"
+	}
+	return entry, nil
+}
+
+func applyEntryCommentMode(policy schema.CommentPolicy, mode string) (schema.CommentPolicy, bool) {
+	switch strings.TrimSpace(strings.ToLower(mode)) {
+	case "", "inherit":
+		return policy, false
+	case "disabled":
+		policy.Enabled = false
+		return policy, false
+	case "open":
+		policy.Enabled = true
+		return policy, false
+	case "closed":
+		policy.Enabled = true
+		return policy, true
+	default:
+		return policy, false
+	}
 }
 
 func commentsClosed(entry content.Entry, policy schema.CommentPolicy) bool {
@@ -1064,16 +1166,20 @@ func (s *Service) validateCommentParent(ctx context.Context, entryID, parentID s
 	current := parentID
 	for current != "" {
 		var nextParent string
+		var status string
 		err := s.db.QueryRowContext(ctx, `
-SELECT COALESCE(parent_id, '')
+SELECT COALESCE(parent_id, ''), status
 FROM comments
 WHERE id = $1 AND entry_id = $2;
-`, current, entryID).Scan(&nextParent)
+`, current, entryID).Scan(&nextParent, &status)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return 0, fmt.Errorf("%w: reply target does not exist", ErrInvalid)
 			}
 			return 0, err
+		}
+		if strings.TrimSpace(strings.ToLower(status)) != "approved" {
+			return 0, fmt.Errorf("%w: replies are only allowed on approved comments", ErrForbidden)
 		}
 		current = strings.TrimSpace(nextParent)
 		if current != "" {

@@ -12,78 +12,7 @@
     <div class="rich-content">{{ rendered_field .Entry.Rendered "body" }}</div>
   </article>
 
-  <section class="engagement-grid">
-    {{ if .CommentPresentation.Enabled }}
-    <section class="panel comment-panel">
-      <div class="section-head inline">
-        <div>
-          <p class="eyebrow">Discussion</p>
-          <h2>Comments</h2>
-        </div>
-        <span class="count-pill">{{ len .Comments }}</span>
-      </div>
-
-      {{ if .Comments }}
-      <ul class="comment-list">
-        {{ range .Comments }}
-          {{ template "comment-node" . }}
-        {{ end }}
-      </ul>
-      {{ else }}
-      <div class="empty-state compact">
-        <h3>No approved comments yet</h3>
-        <p>Be the first reader to join the conversation.</p>
-      </div>
-      {{ end }}
-    </section>
-    {{ end }}
-
-    <section class="panel comment-form-panel">
-      <div class="section-head inline">
-        <div>
-          <p class="eyebrow">Join in</p>
-          <h2>Leave a comment</h2>
-        </div>
-      </div>
-      {{ if .CommentPresentation.FormEnabled }}
-      <form class="stack-form" data-comment-form data-action="{{ .CommentsActionURL }}">
-        <input type="hidden" name="parent_id" value="" />
-        <div class="form-grid">
-          <label>
-            <span>Name</span>
-            <input type="text" name="author_name" {{ if not .CommentPresentation.AnonymousAllowed }}required{{ end }} placeholder="Your name" />
-          </label>
-          <label>
-            <span>Email</span>
-            <input type="email" name="author_email" {{ if .CommentPresentation.EmailRequired }}required{{ end }} placeholder="you@example.com" />
-          </label>
-        </div>
-        <label>
-          <span>Comment</span>
-          <textarea name="body" rows="6" required placeholder="Share your thoughts about this post"></textarea>
-        </label>
-        <div class="form-actions">
-          <button type="submit">Submit comment</button>
-          <p class="form-help">
-            {{ if .CommentPresentation.RequireLogin }}
-              You need to be signed in with your CMS account to comment.
-            {{ else if .CommentPresentation.RequiresModeration }}
-              Comments are submitted for moderation before they appear publicly.
-            {{ else }}
-              Comments appear publicly as soon as they are submitted.
-            {{ end }}
-          </p>
-        </div>
-        <p class="form-status" aria-live="polite"></p>
-      </form>
-      {{ else }}
-      <div class="empty-state compact">
-        <h3>Comments are closed</h3>
-        <p>{{ .CommentPresentation.ClosedReason }}</p>
-      </div>
-      {{ end }}
-    </section>
-  </section>
+  {{ template "partials/comments-widget.html" . }}
 </main>
 {{ template "partials/footer.html" . }}
 </body>

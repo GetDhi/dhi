@@ -46,11 +46,74 @@
       }
       form.reset();
       if (status) status.textContent = successMessage;
+      return data;
     } catch (err) {
       if (status) status.textContent = err instanceof Error ? err.message : "Request failed";
+      throw err;
     } finally {
       if (button) button.disabled = false;
     }
+  }
+
+  function buildCommentNode(comment, replyLabel, canReply) {
+    const item = document.createElement("li");
+    item.className = "comment-item";
+    item.id = `comment-${comment.id}`;
+    item.dataset.commentId = comment.id;
+    item.dataset.commentAuthor = comment.author_name || "Guest";
+    item.dataset.commentDepth = String(comment.depth || 0);
+
+    const article = document.createElement("article");
+    article.className = "comment-card";
+
+    const meta = document.createElement("div");
+    meta.className = "comment-meta";
+
+    const author = document.createElement("strong");
+    author.textContent = comment.author_name || "Guest";
+    meta.appendChild(author);
+
+    const date = document.createElement("span");
+    date.textContent = new Intl.DateTimeFormat(undefined, {
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+    }).format(new Date(comment.created_at));
+    meta.appendChild(date);
+
+    article.appendChild(meta);
+
+    const body = document.createElement("p");
+    body.className = "comment-body";
+    body.textContent = comment.body || "";
+    article.appendChild(body);
+
+    if (canReply) {
+      const actions = document.createElement("div");
+      actions.className = "comment-actions";
+
+      const reply = document.createElement("button");
+      reply.type = "button";
+      reply.className = "comment-action-link";
+      reply.dataset.commentReply = comment.id;
+      reply.dataset.commentAuthor = comment.author_name || "Guest";
+      reply.textContent = replyLabel;
+      actions.appendChild(reply);
+
+      article.appendChild(actions);
+    }
+
+    item.appendChild(article);
+    return item;
+  }
+
+  function resetReplyState(form) {
+    const parent = form.elements.parent_id;
+    const banner = form.querySelector("[data-comment-reply-banner]");
+    const replyAuthor = form.querySelector("[data-comment-reply-author]");
+    if (parent) parent.value = "";
+    if (replyAuthor) replyAuthor.textContent = "";
+    if (banner) banner.hidden = true;
   }
 
   document.querySelectorAll("[data-newsletter-form]").forEach((form) => {
@@ -65,6 +128,36 @@
   });
 
   document.querySelectorAll("[data-comment-form]").forEach((form) => {
+    const module = form.closest(".comment-module");
+    const replyBanner = form.querySelector("[data-comment-reply-banner]");
+    const replyAuthor = form.querySelector("[data-comment-reply-author]");
+    const replyLabel = form.dataset.replyLabel || "Reply";
+    const successApproved = form.dataset.successApproved || "Comment posted. Refresh the page if it does not appear immediately.";
+    const successPending = form.dataset.successPending || "Comment submitted. It will appear once approved.";
+    const repliesEnabled = form.dataset.repliesEnabled === "true";
+    const maxNestingDepth = Number(form.dataset.maxNestingDepth || "1");
+
+    module?.querySelectorAll("[data-comment-reply]").forEach((button) => {
+      button.textContent = replyLabel;
+    });
+
+    module?.addEventListener("click", (event) => {
+      const target = event.target instanceof HTMLElement ? event.target.closest("[data-comment-reply], [data-comment-cancel]") : null;
+      if (!target) return;
+      if (target.hasAttribute("data-comment-cancel")) {
+        resetReplyState(form);
+        return;
+      }
+      const parentID = target.getAttribute("data-comment-reply");
+      const authorName = target.getAttribute("data-comment-author") || "this comment";
+      if (!parentID) return;
+      form.elements.parent_id.value = parentID;
+      if (replyAuthor) replyAuthor.textContent = authorName;
+      if (replyBanner) replyBanner.hidden = false;
+      form.querySelector("textarea")?.focus();
+      form.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const payload = {
@@ -73,7 +166,57 @@
         body: form.elements.body?.value || "",
         parent_id: form.elements.parent_id?.value || "",
       };
-      submitJSON(form, payload, "Comment submitted. It will appear once approved.");
+      submitJSON(form, payload, successPending).then((data) => {
+        const comment = data?.comment;
+        if (!comment) return;
+        if ((comment.status || "") !== "approved") {
+          if (form.querySelector(".form-status")) {
+            form.querySelector(".form-status").textContent = successPending;
+          }
+          resetReplyState(form);
+          return;
+        }
+
+        const list = module?.querySelector("[data-comment-list]");
+        const empty = module?.querySelector("[data-comment-empty]");
+        const count = module?.querySelector("[data-comment-count]");
+        if (empty) empty.hidden = true;
+        if (list) list.hidden = false;
+
+        const parentId = payload.parent_id;
+        const parent = parentId ? module?.querySelector(`#comment-${CSS.escape(parentId)}`) : null;
+        const parentDepth = parent ? Number(parent.getAttribute("data-comment-depth") || "0") : -1;
+        const canReply = repliesEnabled && parentDepth + 1 < maxNestingDepth;
+        const node = buildCommentNode(
+          {
+            ...comment,
+            depth: parent ? parentDepth + 1 : 0,
+          },
+          replyLabel,
+          canReply,
+        );
+
+        if (parent) {
+          let nested = parent.querySelector(".comment-list.nested");
+          if (!nested) {
+            nested = document.createElement("ul");
+            nested.className = "comment-list nested";
+            parent.appendChild(nested);
+          }
+          nested.appendChild(node);
+        } else if (list) {
+          list.prepend(node);
+        }
+
+        if (count) {
+          const nextCount = Number(count.textContent || "0") + 1;
+          count.textContent = String(nextCount);
+        }
+
+        const status = form.querySelector(".form-status");
+        if (status) status.textContent = successApproved;
+        resetReplyState(form);
+      }).catch(() => {});
     });
   });
 })();

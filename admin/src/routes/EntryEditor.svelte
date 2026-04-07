@@ -69,6 +69,7 @@
   let entry = $state<Entry | null>(null);
   let formData: Record<string, unknown> = $state({});
   let status: string = $state("draft");
+  let commentMode = $state<"inherit" | "disabled" | "open" | "closed">("inherit");
   let loading = $state(true);
   let saving = $state(false);
   let showDeleteDialog = $state(false);
@@ -264,11 +265,18 @@
         entry = entryRes.entry;
         formData = { ...entryRes.entry.data };
         status = entryRes.entry.status;
+        commentMode = entryRes.entry.comment_mode ?? "inherit";
         scheduledAt = entryRes.entry.scheduled_at
           ? new Date(entryRes.entry.scheduled_at).toISOString().slice(0, 16)
           : "";
         currentLocale = entryRes.entry.locale || defaultLocale;
-        lastSavedData = JSON.stringify(formData);
+        lastSavedData = editorSnapshot(
+          formData,
+          status,
+          commentMode,
+          entryRes.entry.scheduled_at,
+          currentLocale,
+        );
 
         // Load translations for this entry
         if (localizationActive) {
@@ -298,8 +306,16 @@
           }
         }
         status = "draft";
+        commentMode = "inherit";
         scheduledAt = "";
         currentLocale = defaultLocale;
+        lastSavedData = editorSnapshot(
+          formData,
+          status,
+          commentMode,
+          "",
+          currentLocale,
+        );
       }
     } catch {
       toast.error("Failed to load");
@@ -421,11 +437,34 @@
     entry = saved;
     formData = { ...saved.data };
     status = saved.status;
+    commentMode = saved.comment_mode ?? "inherit";
     scheduledAt = saved.scheduled_at
       ? new Date(saved.scheduled_at).toISOString().slice(0, 16)
       : "";
-    lastSavedData = JSON.stringify(saved.data);
+    lastSavedData = editorSnapshot(
+      saved.data,
+      saved.status,
+      saved.comment_mode ?? "inherit",
+      saved.scheduled_at,
+      saved.locale,
+    );
     staleConflict = null;
+  }
+
+  function editorSnapshot(
+    data: Record<string, unknown>,
+    entryStatus: string,
+    entryCommentMode: "inherit" | "disabled" | "open" | "closed",
+    entryScheduledAt: string | null | undefined,
+    entryLocale: string,
+  ) {
+    return JSON.stringify({
+      data,
+      status: entryStatus,
+      comment_mode: entryCommentMode,
+      scheduled_at: entryScheduledAt ?? "",
+      locale: entryLocale,
+    });
   }
 
   function handleSaveError(err: unknown, fallback = "Save failed") {
@@ -815,7 +854,13 @@
   // Autosave: debounced draft save after 3 seconds of inactivity
   $effect(() => {
     if (isNew || !entry || saving || loading || !currentLease || staleConflict) return;
-    const currentData = JSON.stringify(formData);
+    const currentData = editorSnapshot(
+      formData,
+      status,
+      commentMode,
+      scheduledAt || null,
+      currentLocale,
+    );
     if (currentData === lastSavedData) return;
 
     clearTimeout(autosaveTimer);
@@ -835,7 +880,9 @@
         collectionName,
         entryId,
         {
-          data: JSON.parse(dataSnapshot),
+          data: JSON.parse(dataSnapshot).data,
+          status: JSON.parse(dataSnapshot).status,
+          comment_mode: JSON.parse(dataSnapshot).comment_mode,
           expected_version: entry.current_version,
         },
       );
@@ -851,7 +898,7 @@
     if (!app.currentSpace) return;
     saving = true;
     try {
-      const payload = { data: formData, status };
+      const payload = { data: formData, status, comment_mode: commentMode };
       if (isNew) {
         const res = await contentApi.create(
           app.currentSpace.slug,
@@ -870,7 +917,13 @@
         applySavedEntry(res.entry);
         toast.success("Entry saved");
       }
-      lastSavedData = JSON.stringify(formData);
+      lastSavedData = editorSnapshot(
+        formData,
+        status,
+        commentMode,
+        scheduledAt || null,
+        currentLocale,
+      );
     } catch (err) {
       handleSaveError(err);
     } finally {
@@ -903,7 +956,11 @@
         app.currentSpace.slug,
         collectionName,
         entryId,
-        { status: newStatus, expected_version: entry.current_version },
+        {
+          status: newStatus,
+          comment_mode: commentMode,
+          expected_version: entry.current_version,
+        },
       );
       applySavedEntry(res.entry);
       toast.success(`Status changed to ${newStatus}`);
@@ -919,7 +976,7 @@
       const res = await contentApi.create(
         app.currentSpace.slug,
         collectionName,
-        { data: { ...formData }, status: "draft" },
+        { data: { ...formData }, status: "draft", comment_mode: commentMode },
       );
       toast.success("Entry duplicated");
       navigate(`/content/${collectionName}/${res.entry.id}`);
@@ -1136,7 +1193,7 @@
           <Loader2 class="size-3 animate-spin" />
           Saving...
         </span>
-      {:else if !isNew && lastSavedData && lastSavedData !== JSON.stringify(formData)}
+      {:else if !isNew && lastSavedData && lastSavedData !== editorSnapshot(formData, status, commentMode, scheduledAt || null, currentLocale)}
         <span class="text-xs text-muted-foreground">Unsaved changes</span>
       {/if}
       {#if !isNew}
@@ -1637,6 +1694,47 @@
                 {/each}
               </div>
             {/if}
+          </Card.Content>
+        </Card.Root>
+
+        <Card.Root>
+          <Card.Header>
+            <Card.Title class="text-sm">Comments</Card.Title>
+          </Card.Header>
+          <Card.Content class="space-y-3">
+            <div class="space-y-2">
+              <span class="text-xs font-medium text-muted-foreground">
+                Entry comment mode
+              </span>
+              <Select.Root
+                type="single"
+                value={commentMode}
+                onValueChange={(value) => {
+                  if (value) {
+                    commentMode = value as "inherit" | "disabled" | "open" | "closed";
+                  }
+                }}
+              >
+                <Select.Trigger class="w-full">
+                  {commentMode === "inherit"
+                    ? "Inherit collection policy"
+                    : commentMode === "disabled"
+                      ? "Disabled"
+                      : commentMode === "open"
+                        ? "Force open"
+                        : "Closed"}
+                </Select.Trigger>
+                <Select.Content>
+                  <Select.Item value="inherit">Inherit collection policy</Select.Item>
+                  <Select.Item value="disabled">Disabled</Select.Item>
+                  <Select.Item value="open">Force open</Select.Item>
+                  <Select.Item value="closed">Closed</Select.Item>
+                </Select.Content>
+              </Select.Root>
+            </div>
+            <p class="text-xs text-muted-foreground">
+              Inherit follows the space and collection policy. Disabled hides comments for this entry. Force open turns the thread and form on. Closed keeps existing discussion visible but stops new comments.
+            </p>
           </Card.Content>
         </Card.Root>
 

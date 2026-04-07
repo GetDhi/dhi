@@ -56,6 +56,7 @@ type Entry struct {
 	CreatedBy      string            `json:"created_by"`
 	UpdatedBy      string            `json:"updated_by"`
 	CurrentVersion int               `json:"current_version"`
+	CommentMode    string            `json:"comment_mode"`
 	ScheduledAt    *time.Time        `json:"scheduled_at,omitempty"`
 	PublishedAt    *time.Time        `json:"published_at,omitempty"`
 	CreatedAt      time.Time         `json:"created_at"`
@@ -73,6 +74,7 @@ type EntryVersion struct {
 	Status         string         `json:"status"`
 	Locale         string         `json:"locale"`
 	Slug           string         `json:"slug,omitempty"`
+	CommentMode    string         `json:"comment_mode"`
 	ScheduledAt    *time.Time     `json:"scheduled_at,omitempty"`
 	PublishedAt    *time.Time     `json:"published_at,omitempty"`
 	CreatedBy      string         `json:"created_by"`
@@ -88,6 +90,7 @@ type EntryDiff struct {
 	Status       [2]string         `json:"status,omitempty"`
 	Locale       [2]string         `json:"locale,omitempty"`
 	Slug         [2]string         `json:"slug,omitempty"`
+	CommentMode  [2]string         `json:"comment_mode,omitempty"`
 	ScheduledAt  [2]*time.Time     `json:"scheduled_at,omitempty"`
 	PublishedAt  [2]*time.Time     `json:"published_at,omitempty"`
 }
@@ -112,6 +115,7 @@ type PutEntryInput struct {
 	Status          string         `json:"status"`
 	Locale          string         `json:"locale"`
 	TranslationKey  string         `json:"translation_key"`
+	CommentMode     string         `json:"comment_mode"`
 	ScheduledAt     *time.Time     `json:"scheduled_at"`
 	ExpectedVersion *int           `json:"expected_version,omitempty"`
 }
@@ -120,6 +124,7 @@ type PatchEntryInput struct {
 	Data            map[string]any `json:"data"`
 	Status          *string        `json:"status"`
 	Locale          *string        `json:"locale"`
+	CommentMode     *string        `json:"comment_mode"`
 	ScheduledAt     *time.Time     `json:"scheduled_at"`
 	ExpectedVersion *int           `json:"expected_version,omitempty"`
 }
@@ -163,6 +168,21 @@ func NewService(db *sql.DB, assetService *assets.Service, permissionsService *pe
 		provider = providers[0]
 	}
 	return &Service{db: db, assets: assetService, permissions: permissionsService, extensions: provider}
+}
+
+func normalizeEntryCommentMode(value string) (string, error) {
+	switch strings.TrimSpace(strings.ToLower(value)) {
+	case "", "inherit":
+		return "inherit", nil
+	case "disabled":
+		return "disabled", nil
+	case "open":
+		return "open", nil
+	case "closed":
+		return "closed", nil
+	default:
+		return "", fmt.Errorf("%w: comment mode must be inherit, disabled, open, or closed", ErrInvalid)
+	}
 }
 
 func (s *Service) allowedBlockTypes(ctx context.Context, spaceSlug string, field schema.FieldDefinition) ([]string, error) {
@@ -260,6 +280,10 @@ func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collection
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}
+	entry.CommentMode, err = normalizeEntryCommentMode(input.CommentMode)
+	if err != nil {
+		return Entry{}, err
+	}
 
 	if status == "published" {
 		entry.PublishedAt = &now
@@ -316,6 +340,10 @@ func (s *Service) CreatePublicEntry(ctx context.Context, actorID, spaceSlug, col
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}
+	entry.CommentMode, err = normalizeEntryCommentMode(input.CommentMode)
+	if err != nil {
+		return Entry{}, err
+	}
 	if status == "published" {
 		entry.PublishedAt = &now
 	}
@@ -332,7 +360,7 @@ func (s *Service) GetEntry(ctx context.Context, userID, spaceSlug, collectionNam
 	}
 
 	row := s.db.QueryRowContext(ctx, `
-SELECT e.id, e.space_id, e.collection_id, e.translation_key, e.data, e.status, e.locale, COALESCE(e.slug, ''), e.created_by, e.updated_by, e.published_at, e.created_at, e.updated_at, e.current_version, e.scheduled_at
+SELECT e.id, e.space_id, e.collection_id, e.translation_key, e.data, e.status, e.locale, COALESCE(e.slug, ''), e.created_by, e.updated_by, e.published_at, e.created_at, e.updated_at, e.current_version, e.scheduled_at, COALESCE(e.comment_mode, 'inherit')
 FROM entries e
 WHERE e.id = $1 AND e.space_id = $2 AND e.collection_id = $3;
 `, entryID, cc.Space.ID, cc.Collection.ID)
@@ -395,6 +423,10 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 	existing.Data = validatedData
 	existing.Status = status
 	existing.Locale = locale
+	existing.CommentMode, err = normalizeEntryCommentMode(input.CommentMode)
+	if err != nil {
+		return Entry{}, err
+	}
 	existing.Slug = slug
 	existing.UpdatedBy = userID
 	existing.UpdatedAt = time.Now().UTC()
@@ -445,11 +477,16 @@ func (s *Service) PatchEntry(ctx context.Context, userID, spaceSlug, collectionN
 	if input.Locale != nil {
 		nextLocale = strings.TrimSpace(*input.Locale)
 	}
+	nextCommentMode := existing.CommentMode
+	if input.CommentMode != nil {
+		nextCommentMode = strings.TrimSpace(*input.CommentMode)
+	}
 
 	return s.UpdateEntry(ctx, userID, spaceSlug, collectionName, entryID, PutEntryInput{
 		Data:            nextData,
 		Status:          nextStatus,
 		Locale:          nextLocale,
+		CommentMode:     nextCommentMode,
 		ScheduledAt:     input.ScheduledAt,
 		ExpectedVersion: input.ExpectedVersion,
 	}, role)
@@ -553,7 +590,7 @@ func (s *Service) ListEntries(ctx context.Context, userID, spaceSlug, collection
 
 	args = append(args, limit, offset)
 	listQuery := fmt.Sprintf(`
-SELECT id, space_id, collection_id, translation_key, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at
+SELECT id, space_id, collection_id, translation_key, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at, COALESCE(comment_mode, 'inherit')
 FROM entries
 WHERE %s
 ORDER BY %s
@@ -931,7 +968,7 @@ func (s *Service) resolveBaseEntry(ctx context.Context, cc CollectionContext, en
 	}
 	config := localizationConfig(cc.Space)
 	row := s.db.QueryRowContext(ctx, `
-SELECT id, space_id, collection_id, translation_key, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at
+SELECT id, space_id, collection_id, translation_key, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at, COALESCE(comment_mode, 'inherit')
 FROM entries
 WHERE space_id = $1 AND collection_id = $2 AND translation_key = $3
 ORDER BY CASE WHEN locale = $4 THEN 0 ELSE 1 END, created_at ASC
@@ -1141,7 +1178,7 @@ func (s *Service) GetPublishedEntryBySlug(ctx context.Context, spaceSlug, collec
 	}
 
 	row := s.db.QueryRowContext(ctx, `
-SELECT id, space_id, collection_id, translation_key, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at
+SELECT id, space_id, collection_id, translation_key, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at, COALESCE(comment_mode, 'inherit')
 FROM entries
 WHERE space_id = $1 AND collection_id = $2 AND slug = $3 AND status = 'published' AND locale = $4;
 `, cc.Space.ID, cc.Collection.ID, slug, resolvedLocale)
@@ -1191,7 +1228,7 @@ WHERE space_id = $1 AND collection_id = $2 AND status = 'published' AND locale =
 	}
 
 	rows, err := s.db.QueryContext(ctx, `
-SELECT id, space_id, collection_id, translation_key, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at
+SELECT id, space_id, collection_id, translation_key, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at, COALESCE(comment_mode, 'inherit')
 FROM entries
 WHERE space_id = $1 AND collection_id = $2 AND status = 'published' AND locale = $3
 ORDER BY published_at DESC NULLS LAST, created_at DESC
@@ -1265,6 +1302,7 @@ func (s *Service) CreateTranslation(ctx context.Context, userID, spaceSlug, coll
 		Data:           copyMap(source.Data),
 		Status:         status,
 		Locale:         input.Locale,
+		CommentMode:    source.CommentMode,
 		TranslationKey: source.TranslationKey,
 	}, role)
 }
@@ -1284,6 +1322,7 @@ func (s *Service) ListEntryVersions(ctx context.Context, userID, spaceSlug, coll
 
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id, entry_id, version, translation_key, data, status, locale, COALESCE(slug, ''), scheduled_at, published_at, created_by, created_at
+       , COALESCE(comment_mode, 'inherit')
 FROM entry_versions
 WHERE entry_id = $1 AND space_id = $2 AND collection_id = $3
 ORDER BY version DESC;
@@ -1319,6 +1358,7 @@ func (s *Service) GetEntryVersion(ctx context.Context, userID, spaceSlug, collec
 	}
 	row := s.db.QueryRowContext(ctx, `
 SELECT id, entry_id, version, translation_key, data, status, locale, COALESCE(slug, ''), scheduled_at, published_at, created_by, created_at
+       , COALESCE(comment_mode, 'inherit')
 FROM entry_versions
 WHERE entry_id = $1 AND space_id = $2 AND collection_id = $3 AND version = $4;
 `, entryID, cc.Space.ID, cc.Collection.ID, version)
@@ -1355,6 +1395,7 @@ func (s *Service) RestoreEntryVersion(ctx context.Context, userID, spaceSlug, co
 		Data:            target.Data,
 		Status:          target.Status,
 		Locale:          target.Locale,
+		CommentMode:     target.CommentMode,
 		ScheduledAt:     target.ScheduledAt,
 		ExpectedVersion: expectedVersion,
 	}, role)
@@ -1372,6 +1413,7 @@ func (s *Service) ScheduleEntry(ctx context.Context, userID, spaceSlug, collecti
 		Data:            existing.Data,
 		Status:          "scheduled",
 		Locale:          existing.Locale,
+		CommentMode:     existing.CommentMode,
 		ScheduledAt:     &input.ScheduledAt,
 		ExpectedVersion: input.ExpectedVersion,
 	}, role)
@@ -1379,7 +1421,7 @@ func (s *Service) ScheduleEntry(ctx context.Context, userID, spaceSlug, collecti
 
 func (s *Service) PublishDueScheduledEntries(ctx context.Context) (int, error) {
 	rows, err := s.db.QueryContext(ctx, `
-SELECT id, space_id, collection_id, translation_key, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at
+SELECT id, space_id, collection_id, translation_key, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at, COALESCE(comment_mode, 'inherit')
 FROM entries
 WHERE status = 'scheduled' AND scheduled_at IS NOT NULL AND scheduled_at <= NOW()
 ORDER BY scheduled_at ASC;
@@ -1801,9 +1843,9 @@ func (s *Service) persistEntry(ctx context.Context, entry Entry, relations []rel
 	}
 
 	_, err = tx.ExecContext(ctx, `
-INSERT INTO entries (id, space_id, collection_id, translation_key, data, status, locale, slug, created_by, updated_by, scheduled_at, published_at, current_version, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), $9, $10, $11, $12, $13, $14, $15);
-`, entry.ID, entry.SpaceID, entry.CollectionID, entry.TranslationKey, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.CreatedBy, entry.UpdatedBy, entry.ScheduledAt, entry.PublishedAt, entry.CurrentVersion, entry.CreatedAt, entry.UpdatedAt)
+INSERT INTO entries (id, space_id, collection_id, translation_key, data, status, locale, slug, created_by, updated_by, scheduled_at, published_at, current_version, comment_mode, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), $9, $10, $11, $12, $13, $14, $15, $16);
+`, entry.ID, entry.SpaceID, entry.CollectionID, entry.TranslationKey, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.CreatedBy, entry.UpdatedBy, entry.ScheduledAt, entry.PublishedAt, entry.CurrentVersion, entry.CommentMode, entry.CreatedAt, entry.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("insert entry: %w", err)
 	}
@@ -1836,9 +1878,9 @@ func (s *Service) updateEntry(ctx context.Context, entry Entry, relations []rela
 
 	_, err = tx.ExecContext(ctx, `
 UPDATE entries
-SET data = $2, status = $3, locale = $4, slug = NULLIF($5, ''), updated_by = $6, published_at = $7, updated_at = $8, current_version = $9, scheduled_at = $10
+SET data = $2, status = $3, locale = $4, slug = NULLIF($5, ''), updated_by = $6, published_at = $7, updated_at = $8, current_version = $9, scheduled_at = $10, comment_mode = $11
 WHERE id = $1;
-`, entry.ID, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.UpdatedBy, entry.PublishedAt, entry.UpdatedAt, entry.CurrentVersion, entry.ScheduledAt)
+`, entry.ID, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.UpdatedBy, entry.PublishedAt, entry.UpdatedAt, entry.CurrentVersion, entry.ScheduledAt, entry.CommentMode)
 	if err != nil {
 		return fmt.Errorf("update entry: %w", err)
 	}
@@ -1873,8 +1915,8 @@ func (s *Service) insertEntryVersionTx(ctx context.Context, tx *sql.Tx, entry En
 
 	if mode == "latest" {
 		_, err = tx.ExecContext(ctx, `
-INSERT INTO entry_versions (id, entry_id, space_id, collection_id, version, translation_key, data, status, locale, slug, scheduled_at, published_at, created_by, created_at)
-VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8, NULLIF($9, ''), $10, $11, $12, $13)
+INSERT INTO entry_versions (id, entry_id, space_id, collection_id, version, translation_key, data, status, locale, slug, comment_mode, scheduled_at, published_at, created_by, created_at)
+VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8, NULLIF($9, ''), $10, $11, $12, $13, $14)
 ON CONFLICT (entry_id, version)
 DO UPDATE SET
   translation_key = EXCLUDED.translation_key,
@@ -1882,11 +1924,12 @@ DO UPDATE SET
   status = EXCLUDED.status,
   locale = EXCLUDED.locale,
   slug = EXCLUDED.slug,
+  comment_mode = EXCLUDED.comment_mode,
   scheduled_at = EXCLUDED.scheduled_at,
   published_at = EXCLUDED.published_at,
   created_by = EXCLUDED.created_by,
   created_at = EXCLUDED.created_at;
-`, versionID, entry.ID, entry.SpaceID, entry.CollectionID, entry.TranslationKey, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.ScheduledAt, entry.PublishedAt, entry.UpdatedBy, entry.UpdatedAt)
+`, versionID, entry.ID, entry.SpaceID, entry.CollectionID, entry.TranslationKey, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.CommentMode, entry.ScheduledAt, entry.PublishedAt, entry.UpdatedBy, entry.UpdatedAt)
 		if err != nil {
 			return fmt.Errorf("upsert latest entry version: %w", err)
 		}
@@ -1894,9 +1937,9 @@ DO UPDATE SET
 	}
 
 	_, err = tx.ExecContext(ctx, `
-INSERT INTO entry_versions (id, entry_id, space_id, collection_id, version, translation_key, data, status, locale, slug, scheduled_at, published_at, created_by, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''), $11, $12, $13, $14);
-`, versionID, entry.ID, entry.SpaceID, entry.CollectionID, entry.CurrentVersion, entry.TranslationKey, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.ScheduledAt, entry.PublishedAt, entry.UpdatedBy, entry.UpdatedAt)
+INSERT INTO entry_versions (id, entry_id, space_id, collection_id, version, translation_key, data, status, locale, slug, comment_mode, scheduled_at, published_at, created_by, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''), $11, $12, $13, $14, $15);
+`, versionID, entry.ID, entry.SpaceID, entry.CollectionID, entry.CurrentVersion, entry.TranslationKey, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.CommentMode, entry.ScheduledAt, entry.PublishedAt, entry.UpdatedBy, entry.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("insert entry version: %w", err)
 	}
@@ -2062,11 +2105,15 @@ func scanEntryVersion(row rowScanner) (EntryVersion, error) {
 		&version.PublishedAt,
 		&version.CreatedBy,
 		&version.CreatedAt,
+		&version.CommentMode,
 	)
 	if err != nil {
 		return EntryVersion{}, err
 	}
 	version.Slug = slug
+	if version.CommentMode == "" {
+		version.CommentMode = "inherit"
+	}
 	if err := json.Unmarshal(dataJSON, &version.Data); err != nil {
 		return EntryVersion{}, fmt.Errorf("decode entry version data: %w", err)
 	}
@@ -2096,6 +2143,7 @@ func scanEntry(row rowScanner, collectionName string) (Entry, error) {
 		&entry.UpdatedAt,
 		&entry.CurrentVersion,
 		&entry.ScheduledAt,
+		&entry.CommentMode,
 	)
 	if err != nil {
 		return Entry{}, err
@@ -2103,6 +2151,9 @@ func scanEntry(row rowScanner, collectionName string) (Entry, error) {
 
 	entry.Collection = collectionName
 	entry.Slug = slug
+	if entry.CommentMode == "" {
+		entry.CommentMode = "inherit"
+	}
 	if err := json.Unmarshal(dataJSON, &entry.Data); err != nil {
 		return Entry{}, fmt.Errorf("decode entry data: %w", err)
 	}
@@ -2144,6 +2195,9 @@ func buildEntryDiff(left, right EntryVersion) EntryDiff {
 	}
 	if left.Slug != right.Slug {
 		diff.Slug = [2]string{left.Slug, right.Slug}
+	}
+	if left.CommentMode != right.CommentMode {
+		diff.CommentMode = [2]string{left.CommentMode, right.CommentMode}
 	}
 	if !timesEqual(left.ScheduledAt, right.ScheduledAt) {
 		diff.ScheduledAt = [2]*time.Time{left.ScheduledAt, right.ScheduledAt}

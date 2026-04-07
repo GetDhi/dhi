@@ -21,6 +21,7 @@ export interface Entry {
   created_by: string;
   updated_by: string;
   current_version: number;
+  comment_mode: "inherit" | "disabled" | "open" | "closed";
   scheduled_at: string | null;
   published_at: string | null;
   created_at: string;
@@ -76,6 +77,7 @@ export interface EntryVersion {
   status: string;
   locale: string;
   slug: string;
+  comment_mode: "inherit" | "disabled" | "open" | "closed";
   scheduled_at: string | null;
   published_at: string | null;
   created_by: string;
@@ -91,6 +93,7 @@ export interface EntryDiff {
   status?: [string, string];
   locale?: [string, string];
   slug?: [string, string];
+  comment_mode?: [string, string];
   scheduled_at?: [string | null, string | null];
   published_at?: [string | null, string | null];
 }
@@ -126,7 +129,11 @@ export const contentApi = {
   create: (
     space: string,
     collection: string,
-    data: { data: Record<string, unknown>; status?: string },
+    data: {
+      data: Record<string, unknown>;
+      status?: string;
+      comment_mode?: "inherit" | "disabled" | "open" | "closed";
+    },
   ) =>
     api.post<{ entry: Entry }>(
       `/spaces/${space}/content/${collection}`,
@@ -137,7 +144,12 @@ export const contentApi = {
     space: string,
     collection: string,
     entryId: string,
-    data: { data: Record<string, unknown>; status?: string; expected_version?: number },
+    data: {
+      data: Record<string, unknown>;
+      status?: string;
+      comment_mode?: "inherit" | "disabled" | "open" | "closed";
+      expected_version?: number;
+    },
   ) =>
     api.put<{ entry: Entry }>(
       `/spaces/${space}/content/${collection}/${entryId}`,
@@ -148,7 +160,12 @@ export const contentApi = {
     space: string,
     collection: string,
     entryId: string,
-    data: Partial<{ data: Record<string, unknown>; status: string; expected_version: number }>,
+    data: Partial<{
+      data: Record<string, unknown>;
+      status: string;
+      comment_mode: "inherit" | "disabled" | "open" | "closed";
+      expected_version: number;
+    }>,
   ) =>
     api.patch<{ entry: Entry }>(
       `/spaces/${space}/content/${collection}/${entryId}`,

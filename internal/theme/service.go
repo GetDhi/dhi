@@ -58,6 +58,9 @@ type CommentView struct {
 	AuthorName string
 	Body       string
 	CreatedAt  time.Time
+	Depth      int
+	CanReply   bool
+	ReplyLabel string
 	Replies    []CommentView
 }
 
@@ -70,6 +73,8 @@ type CommentPresentation struct {
 	EmailRequired      bool
 	AnonymousAllowed   bool
 	RequiresModeration bool
+	RepliesEnabled     bool
+	MaxNestingDepth    int
 }
 
 type NewsletterSignup struct {
@@ -150,13 +155,15 @@ type AlternateLocale struct {
 func NewService() (*Service, error) {
 	definition := DefaultDefinition()
 	tmpl, err := template.New("theme").Funcs(template.FuncMap{
-		"safe_html":      safeHTML,
-		"string_field":   stringField,
-		"rendered_field": renderedField,
-		"date":           formatDate,
-		"theme_string":   themeString,
-		"theme_bool":     themeBool,
-		"has_value":      hasValue,
+		"safe_html":          safeHTML,
+		"string_field":       stringField,
+		"rendered_field":     renderedField,
+		"date":               formatDate,
+		"theme_string":       themeString,
+		"theme_bool":         themeBool,
+		"theme_bool_default": themeBoolWithDefault,
+		"has_value":          hasValue,
+		"comment_count":      commentCount,
 	}).ParseFS(builtinFS, "builtin/default/layouts/*.html", "builtin/default/partials/*.html")
 	if err != nil {
 		return nil, fmt.Errorf("parse default theme templates: %w", err)
@@ -177,6 +184,20 @@ func DefaultDefinition() Definition {
 			{Name: "accent_color", Label: "Accent Color", Type: "color", Default: "#0f766e"},
 			{Name: "show_sidebar", Label: "Show Sidebar", Type: "boolean", Default: false},
 			{Name: "footer_text", Label: "Footer Text", Type: "text", Default: ""},
+			{Name: "comments_layout", Label: "Comments Layout", Type: "text", Default: "split"},
+			{Name: "comments_show_count", Label: "Show Comment Count", Type: "boolean", Default: true},
+			{Name: "comments_eyebrow", Label: "Comments Eyebrow", Type: "text", Default: "Discussion"},
+			{Name: "comments_title", Label: "Comments Title", Type: "text", Default: "Comments"},
+			{Name: "comments_empty_title", Label: "Comments Empty Title", Type: "text", Default: "No approved comments yet"},
+			{Name: "comments_empty_body", Label: "Comments Empty Body", Type: "text", Default: "Be the first reader to join the conversation."},
+			{Name: "comments_form_eyebrow", Label: "Comment Form Eyebrow", Type: "text", Default: "Join in"},
+			{Name: "comments_form_title", Label: "Comment Form Title", Type: "text", Default: "Leave a comment"},
+			{Name: "comments_submit_label", Label: "Comment Submit Label", Type: "text", Default: "Submit comment"},
+			{Name: "comments_reply_label", Label: "Comment Reply Label", Type: "text", Default: "Reply"},
+			{Name: "comments_cancel_reply_label", Label: "Comment Cancel Reply Label", Type: "text", Default: "Cancel reply"},
+			{Name: "comments_closed_title", Label: "Comments Closed Title", Type: "text", Default: "Comments are closed"},
+			{Name: "comments_success_pending", Label: "Comment Pending Success Message", Type: "text", Default: "Comment submitted. It will appear once approved."},
+			{Name: "comments_success_approved", Label: "Comment Approved Success Message", Type: "text", Default: "Comment posted. Refresh the page if it does not appear immediately."},
 		},
 	}
 }
@@ -294,8 +315,36 @@ func themeBool(settings map[string]any, key string) bool {
 	}
 }
 
+func themeBoolWithDefault(settings map[string]any, key string, fallback bool) bool {
+	value, ok := settings[key]
+	if !ok {
+		return fallback
+	}
+	switch typed := value.(type) {
+	case bool:
+		return typed
+	case string:
+		trimmed := strings.TrimSpace(strings.ToLower(typed))
+		if trimmed == "" {
+			return fallback
+		}
+		return trimmed == "true"
+	default:
+		return fallback
+	}
+}
+
 func hasValue(value string) bool {
 	return strings.TrimSpace(value) != ""
+}
+
+func commentCount(comments []CommentView) int {
+	total := 0
+	for _, comment := range comments {
+		total++
+		total += commentCount(comment.Replies)
+	}
+	return total
 }
 
 func ThemeAssetPath(basePath, themeKey, assetName string) string {

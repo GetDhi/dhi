@@ -247,6 +247,10 @@
                   <span>{selectedVersion.locale}</span>
                 </div>
                 <div class="flex justify-between gap-3">
+                  <span>Comments</span>
+                  <span>{selectedVersion.comment_mode}</span>
+                </div>
+                <div class="flex justify-between gap-3">
                   <span>Created</span>
                   <span>{formatDate(selectedVersion.created_at)}</span>
                 </div>
@@ -354,6 +358,22 @@
             </div>
           </div>
         {/if}
+        {#if diff.comment_mode}
+          <div class="rounded-md border p-3">
+            <p class="mb-1 text-xs font-medium text-muted-foreground">
+              Comments
+            </p>
+            <div class="flex items-center gap-2 text-sm">
+              <span class="rounded bg-red-500/10 px-1.5 py-0.5 text-red-600 line-through dark:text-red-400">
+                {diff.comment_mode[0]}
+              </span>
+              <span class="text-muted-foreground">&rarr;</span>
+              <span class="rounded bg-green-500/10 px-1.5 py-0.5 text-green-600 dark:text-green-400">
+                {diff.comment_mode[1]}
+              </span>
+            </div>
+          </div>
+        {/if}
         {#if diff.scheduled_at}
           <div class="rounded-md border p-3">
             <p class="mb-1 text-xs font-medium text-muted-foreground">
@@ -417,7 +437,7 @@
             <pre class="whitespace-pre-wrap font-mono text-xs line-through">{formatDiffValue(value)}</pre>
           </div>
         {/each}
-        {#if !diff.status && !diff.slug && !diff.locale && !diff.scheduled_at && !diff.published_at && Object.keys(diff.modified ?? {}).length === 0 && Object.keys(diff.added ?? {}).length === 0 && Object.keys(diff.removed ?? {}).length === 0}
+        {#if !diff.status && !diff.slug && !diff.locale && !diff.comment_mode && !diff.scheduled_at && !diff.published_at && Object.keys(diff.modified ?? {}).length === 0 && Object.keys(diff.added ?? {}).length === 0 && Object.keys(diff.removed ?? {}).length === 0}
           <p class="py-4 text-center text-sm text-muted-foreground">
             No differences found
           </p>
@@ -447,6 +467,10 @@
           <div class="flex justify-between gap-3">
             <span class="text-muted-foreground">Locale</span>
             <span>{restorePreview.locale}</span>
+          </div>
+          <div class="flex justify-between gap-3">
+            <span class="text-muted-foreground">Comments</span>
+            <span>{restorePreview.comment_mode}</span>
           </div>
           <div class="flex justify-between gap-3">
             <span class="text-muted-foreground">Scheduled</span>

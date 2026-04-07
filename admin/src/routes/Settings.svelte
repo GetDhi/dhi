@@ -81,6 +81,22 @@
   // Appearance
   let themeKey = $state("default");
   let accentColor = $state("#6366f1");
+  let themeShowSidebar = $state(false);
+  let themeFooterText = $state("");
+  let themeCommentsLayout = $state<"split" | "stacked">("split");
+  let themeCommentsShowCount = $state(true);
+  let themeCommentsEyebrow = $state("Discussion");
+  let themeCommentsTitle = $state("Comments");
+  let themeCommentsEmptyTitle = $state("No approved comments yet");
+  let themeCommentsEmptyBody = $state("Be the first reader to join the conversation.");
+  let themeCommentsFormEyebrow = $state("Join in");
+  let themeCommentsFormTitle = $state("Leave a comment");
+  let themeCommentsSubmitLabel = $state("Submit comment");
+  let themeCommentsReplyLabel = $state("Reply");
+  let themeCommentsCancelReplyLabel = $state("Cancel reply");
+  let themeCommentsClosedTitle = $state("Comments are closed");
+  let themeCommentsSuccessPending = $state("Comment submitted. It will appear once approved.");
+  let themeCommentsSuccessApproved = $state("Comment posted. Refresh the page if it does not appear immediately.");
   let navItems = $state<NavigationItem[]>([]);
   let savingAppearance = $state(false);
 
@@ -210,6 +226,46 @@
       themeKey = settings.theme?.key ?? "default";
       accentColor =
         (settings.theme?.settings?.accent_color as string) ?? "#6366f1";
+      themeShowSidebar = !!settings.theme?.settings?.show_sidebar;
+      themeFooterText = (settings.theme?.settings?.footer_text as string) ?? "";
+      themeCommentsLayout =
+        ((settings.theme?.settings?.comments_layout as "split" | "stacked") ??
+          "split");
+      themeCommentsShowCount =
+        settings.theme?.settings?.comments_show_count !== false;
+      themeCommentsEyebrow =
+        (settings.theme?.settings?.comments_eyebrow as string) ?? "Discussion";
+      themeCommentsTitle =
+        (settings.theme?.settings?.comments_title as string) ?? "Comments";
+      themeCommentsEmptyTitle =
+        (settings.theme?.settings?.comments_empty_title as string) ??
+        "No approved comments yet";
+      themeCommentsEmptyBody =
+        (settings.theme?.settings?.comments_empty_body as string) ??
+        "Be the first reader to join the conversation.";
+      themeCommentsFormEyebrow =
+        (settings.theme?.settings?.comments_form_eyebrow as string) ??
+        "Join in";
+      themeCommentsFormTitle =
+        (settings.theme?.settings?.comments_form_title as string) ??
+        "Leave a comment";
+      themeCommentsSubmitLabel =
+        (settings.theme?.settings?.comments_submit_label as string) ??
+        "Submit comment";
+      themeCommentsReplyLabel =
+        (settings.theme?.settings?.comments_reply_label as string) ?? "Reply";
+      themeCommentsCancelReplyLabel =
+        (settings.theme?.settings?.comments_cancel_reply_label as string) ??
+        "Cancel reply";
+      themeCommentsClosedTitle =
+        (settings.theme?.settings?.comments_closed_title as string) ??
+        "Comments are closed";
+      themeCommentsSuccessPending =
+        (settings.theme?.settings?.comments_success_pending as string) ??
+        "Comment submitted. It will appear once approved.";
+      themeCommentsSuccessApproved =
+        (settings.theme?.settings?.comments_success_approved as string) ??
+        "Comment posted. Refresh the page if it does not appear immediately.";
       logoUrl = settings.logo_url ?? "";
       smtpFromName = settings.email?.from_name ?? settings.site_name ?? space.name;
       smtpFrom = settings.email?.from_email ?? "";
@@ -317,7 +373,25 @@
       await spacesApi.updateSite(app.currentSpace.slug, {
         theme: {
           key: themeKey,
-          settings: { accent_color: accentColor },
+          settings: {
+            accent_color: accentColor,
+            show_sidebar: themeShowSidebar,
+            footer_text: themeFooterText,
+            comments_layout: themeCommentsLayout,
+            comments_show_count: themeCommentsShowCount,
+            comments_eyebrow: themeCommentsEyebrow,
+            comments_title: themeCommentsTitle,
+            comments_empty_title: themeCommentsEmptyTitle,
+            comments_empty_body: themeCommentsEmptyBody,
+            comments_form_eyebrow: themeCommentsFormEyebrow,
+            comments_form_title: themeCommentsFormTitle,
+            comments_submit_label: themeCommentsSubmitLabel,
+            comments_reply_label: themeCommentsReplyLabel,
+            comments_cancel_reply_label: themeCommentsCancelReplyLabel,
+            comments_closed_title: themeCommentsClosedTitle,
+            comments_success_pending: themeCommentsSuccessPending,
+            comments_success_approved: themeCommentsSuccessApproved,
+          },
         },
         navigation: navItems.filter((n) => n.label && n.url),
       });
@@ -993,6 +1067,138 @@
                     placeholder="#6366f1"
                   />
                 </div>
+              </div>
+            </Card.Content>
+          </Card.Root>
+
+          <Card.Root>
+            <Card.Header>
+              <Card.Title>Comment Component</Card.Title>
+              <Card.Description>
+                Configure the built-in comment partial for themes that want a production-ready drop-in without custom frontend work.
+              </Card.Description>
+            </Card.Header>
+            <Card.Content class="space-y-4">
+              <div class="grid gap-4 md:grid-cols-2">
+                <div class="rounded-lg border p-4">
+                  <div class="flex items-start justify-between gap-4">
+                    <div>
+                      <p class="text-sm font-medium">Show sidebar</p>
+                      <p class="text-xs text-muted-foreground">
+                        Keep the default home page sidebar visible in this theme.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={themeShowSidebar}
+                      onCheckedChange={(checked) => (themeShowSidebar = checked)}
+                    />
+                  </div>
+                </div>
+                <div class="space-y-2 rounded-lg border p-4">
+                  <p class="text-sm font-medium">Comment layout</p>
+                  <Select.Root
+                    type="single"
+                    value={themeCommentsLayout}
+                    onValueChange={(value) => {
+                      if (value) {
+                        themeCommentsLayout = value as "split" | "stacked";
+                      }
+                    }}
+                  >
+                    <Select.Trigger class="w-full">
+                      {themeCommentsLayout === "stacked"
+                        ? "Stacked"
+                        : "Split"}
+                    </Select.Trigger>
+                    <Select.Content>
+                      <Select.Item value="split">Split</Select.Item>
+                      <Select.Item value="stacked">Stacked</Select.Item>
+                    </Select.Content>
+                  </Select.Root>
+                  <p class="text-xs text-muted-foreground">
+                    Split keeps discussion and form side by side. Stacked uses one column.
+                  </p>
+                </div>
+              </div>
+
+              <div class="rounded-lg border p-4">
+                <div class="flex items-start justify-between gap-4">
+                  <div>
+                    <p class="text-sm font-medium">Show comment count</p>
+                    <p class="text-xs text-muted-foreground">
+                      Display the total approved comment count in the discussion header.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={themeCommentsShowCount}
+                    onCheckedChange={(checked) => (themeCommentsShowCount = checked)}
+                  />
+                </div>
+              </div>
+
+              <div class="grid gap-4 md:grid-cols-2">
+                <label class="space-y-2">
+                  <span class="text-sm font-medium">Discussion eyebrow</span>
+                  <Input bind:value={themeCommentsEyebrow} />
+                </label>
+                <label class="space-y-2">
+                  <span class="text-sm font-medium">Discussion title</span>
+                  <Input bind:value={themeCommentsTitle} />
+                </label>
+                <label class="space-y-2">
+                  <span class="text-sm font-medium">Empty-state title</span>
+                  <Input bind:value={themeCommentsEmptyTitle} />
+                </label>
+                <label class="space-y-2">
+                  <span class="text-sm font-medium">Empty-state body</span>
+                  <Input bind:value={themeCommentsEmptyBody} />
+                </label>
+                <label class="space-y-2">
+                  <span class="text-sm font-medium">Form eyebrow</span>
+                  <Input bind:value={themeCommentsFormEyebrow} />
+                </label>
+                <label class="space-y-2">
+                  <span class="text-sm font-medium">Form title</span>
+                  <Input bind:value={themeCommentsFormTitle} />
+                </label>
+                <label class="space-y-2">
+                  <span class="text-sm font-medium">Submit label</span>
+                  <Input bind:value={themeCommentsSubmitLabel} />
+                </label>
+                <label class="space-y-2">
+                  <span class="text-sm font-medium">Reply label</span>
+                  <Input bind:value={themeCommentsReplyLabel} />
+                </label>
+                <label class="space-y-2">
+                  <span class="text-sm font-medium">Cancel reply label</span>
+                  <Input bind:value={themeCommentsCancelReplyLabel} />
+                </label>
+                <label class="space-y-2">
+                  <span class="text-sm font-medium">Closed title</span>
+                  <Input bind:value={themeCommentsClosedTitle} />
+                </label>
+                <label class="space-y-2 md:col-span-2">
+                  <span class="text-sm font-medium">Pending success message</span>
+                  <Input bind:value={themeCommentsSuccessPending} />
+                </label>
+                <label class="space-y-2 md:col-span-2">
+                  <span class="text-sm font-medium">Approved success message</span>
+                  <Input bind:value={themeCommentsSuccessApproved} />
+                </label>
+                <label class="space-y-2 md:col-span-2">
+                  <span class="text-sm font-medium">Theme footer text</span>
+                  <Input
+                    bind:value={themeFooterText}
+                    placeholder="Published with Dhi."
+                  />
+                </label>
+              </div>
+
+              <div class="rounded-lg border border-dashed p-4">
+                <p class="text-sm font-medium">Variable contract</p>
+                <p class="mt-1 text-xs text-muted-foreground">
+                  The comment partial first looks for `--comment-*` variables, then common theme variables like `--primary`, `--secondary`, `--accent`, and `--border`, and finally falls back to its built-in light and dark defaults. Theme developers can map their own design tokens into the comment namespace without rewriting the component.
+                </p>
               </div>
             </Card.Content>
           </Card.Root>

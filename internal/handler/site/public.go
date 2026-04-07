@@ -334,23 +334,7 @@ func (h *PublicHandler) BlogPost(w http.ResponseWriter, r *http.Request) {
 	view.CanonicalURL = absoluteURL(r, view.EntryURL)
 	view.AlternateLocales = alternateLocaleLinks(view, entry, "blog")
 	h.setTrackedEntry(r, entry.ID, view.EntryURL)
-	if h.communications != nil {
-		comments, presentation, err := h.communications.PublicListComments(r.Context(), space.Slug, space.Site.Collections.Posts, entry.Slug)
-		if err == nil {
-			view.Comments = mapCommentViews(comments)
-			view.CommentPresentation = theme.CommentPresentation{
-				Enabled:            presentation.Policy.Enabled,
-				CommentsOpen:       presentation.CommentsOpen,
-				FormEnabled:        presentation.FormEnabled,
-				ClosedReason:       presentation.ClosedReason,
-				RequireLogin:       presentation.RequireLogin,
-				EmailRequired:      presentation.EmailRequired,
-				AnonymousAllowed:   presentation.AnonymousAllowed,
-				RequiresModeration: presentation.RequiresModeration,
-			}
-		}
-		view.CommentsActionURL = fmt.Sprintf("/api/v1/public/spaces/%s/comments/%s/%s", space.Slug, space.Site.Collections.Posts, entry.Slug)
-	}
+	h.attachPublicComments(r, &view, space, space.Site.Collections.Posts, entry)
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := h.theme.Render(w, "post.html", view); err != nil {
@@ -403,12 +387,41 @@ func (h *PublicHandler) Page(w http.ResponseWriter, r *http.Request) {
 	view.CanonicalURL = absoluteURL(r, view.EntryURL)
 	view.AlternateLocales = alternateLocaleLinks(view, entry, "page")
 	h.setTrackedEntry(r, entry.ID, view.EntryURL)
+	h.attachPublicComments(r, &view, space, space.Site.Collections.Pages, entry)
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := h.theme.Render(w, "page.html", view); err != nil {
 		http.Error(w, "failed to render page", http.StatusInternalServerError)
 		return
 	}
+}
+
+func (h *PublicHandler) attachPublicComments(r *http.Request, view *theme.ViewData, space schema.Space, collectionName string, entry content.Entry) {
+	if h.communications == nil || view == nil {
+		return
+	}
+	comments, presentation, err := h.communications.PublicListComments(r.Context(), space.Slug, collectionName, entry.Slug)
+	if err != nil {
+		return
+	}
+	replyLabel := firstNonEmpty(
+		stringValue(space.Site.Theme.Settings["comments_reply_label"]),
+		"Reply",
+	)
+	view.Comments = mapCommentViews(comments, 0, presentation, replyLabel)
+	view.CommentPresentation = theme.CommentPresentation{
+		Enabled:            presentation.Policy.Enabled,
+		CommentsOpen:       presentation.CommentsOpen,
+		FormEnabled:        presentation.FormEnabled,
+		ClosedReason:       presentation.ClosedReason,
+		RequireLogin:       presentation.RequireLogin,
+		EmailRequired:      presentation.EmailRequired,
+		AnonymousAllowed:   presentation.AnonymousAllowed,
+		RequiresModeration: presentation.RequiresModeration,
+		RepliesEnabled:     presentation.Policy.RepliesEnabled,
+		MaxNestingDepth:    presentation.Policy.MaxNestingDepth,
+	}
+	view.CommentsActionURL = fmt.Sprintf("/api/v1/public/spaces/%s/comments/%s/%s", space.Slug, collectionName, entry.Slug)
 }
 
 func (h *PublicHandler) Search(w http.ResponseWriter, r *http.Request) {
@@ -721,15 +734,21 @@ func (h *PublicHandler) baseView(r *http.Request, space schema.Space) theme.View
 	}
 }
 
-func mapCommentViews(comments []communications.Comment) []theme.CommentView {
+func mapCommentViews(comments []communications.Comment, depth int, presentation communications.PublicCommentPresentation, replyLabel string) []theme.CommentView {
 	views := make([]theme.CommentView, 0, len(comments))
 	for _, comment := range comments {
+		canReply := presentation.FormEnabled &&
+			presentation.Policy.RepliesEnabled &&
+			depth+1 < presentation.Policy.MaxNestingDepth
 		views = append(views, theme.CommentView{
 			ID:         comment.ID,
 			AuthorName: comment.AuthorName,
 			Body:       comment.Body,
 			CreatedAt:  comment.CreatedAt,
-			Replies:    mapCommentViews(comment.Replies),
+			Depth:      depth,
+			CanReply:   canReply,
+			ReplyLabel: replyLabel,
+			Replies:    mapCommentViews(comment.Replies, depth+1, presentation, replyLabel),
 		})
 	}
 	return views
