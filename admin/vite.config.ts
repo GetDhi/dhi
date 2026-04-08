@@ -14,6 +14,32 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    chunkSizeWarningLimit: 600,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const normalized = id.replace(/\\/g, "/");
+
+          if (!normalized.includes("/node_modules/")) {
+            return undefined;
+          }
+
+          if (
+            normalized.includes("/@tiptap/") ||
+            normalized.includes("/prosemirror") ||
+            normalized.includes("/lowlight")
+          ) {
+            return "editor-vendor";
+          }
+
+          if (normalized.includes("/@lucide/svelte/")) {
+            return "vendor-lucide";
+          }
+
+          return undefined;
+        },
+      },
+    },
   },
   server: {
     port: 5173,

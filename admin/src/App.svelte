@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Component } from "svelte";
   import { untrack } from "svelte";
   import { auth } from "$lib/stores/auth.svelte";
   import { canAccessCollectionPath, canAccessPath } from "$lib/access";
@@ -17,40 +18,17 @@
   import Setup from "./routes/Setup.svelte";
   import ForgotPassword from "./routes/ForgotPassword.svelte";
   import ResetPassword from "./routes/ResetPassword.svelte";
-  import Dashboard from "./routes/Dashboard.svelte";
-  import Collections from "./routes/Collections.svelte";
-  import CollectionSchema from "./routes/CollectionSchema.svelte";
-  import EntryList from "./routes/EntryList.svelte";
-  import EntryEditor from "./routes/EntryEditor.svelte";
-  import Media from "./routes/Media.svelte";
-  import Members from "./routes/Members.svelte";
-  import Roles from "./routes/Roles.svelte";
-  import ApiKeys from "./routes/ApiKeys.svelte";
-  import Settings from "./routes/Settings.svelte";
-  import Comments from "./routes/Comments.svelte";
-  import Subscribers from "./routes/Subscribers.svelte";
-  import Newsletter from "./routes/Newsletter.svelte";
-  import Automation from "./routes/Automation.svelte";
-  import Webhooks from "./routes/Webhooks.svelte";
-  import Flows from "./routes/Flows.svelte";
-  import AuditLog from "./routes/AuditLog.svelte";
-  import CreateSpace from "./routes/CreateSpace.svelte";
-  import Localization from "./routes/Localization.svelte";
-  import Profile from "./routes/Profile.svelte";
-  import Security from "./routes/Security.svelte";
-  import OrganizationSettings from "./routes/OrganizationSettings.svelte";
-  import SearchResults from "./routes/SearchResults.svelte";
-  import Analytics from "./routes/Analytics.svelte";
-  import Forms from "./routes/Forms.svelte";
-  import Collaboration from "./routes/Collaboration.svelte";
-  import Extensions from "./routes/Extensions.svelte";
-  import DevTools from "./routes/DevTools.svelte";
-  import StaticExport from "./routes/StaticExport.svelte";
 
   let commandPaletteOpen = $state(false);
   let authInitStarted = $state(false);
   let spacesLoadStartedForUser = $state("");
   let collaborationSignature = $state("");
+  let activeRouteComponent = $state<Component<any> | null>(null);
+  let activeRouteProps = $state<Record<string, unknown>>({});
+  let activeRouteKey = $state("");
+  let routeLoadStartedKey = $state("");
+  let routeLoadError = $state("");
+  let activeRouteToken = 0;
 
   let currentPath = $state(getPath());
 
@@ -184,6 +162,166 @@
     return path.replace(/^\//, "") || "Admin";
   }
 
+  type RouteLoader = () => Promise<{ default: Component<any> }>;
+
+  let routeTarget = $derived.by(() => {
+    if (!auth.initialized || needsRedirect || !auth.isAuthenticated) return null;
+
+    if (currentPath === "/profile") {
+      return { key: currentPath, loader: () => import("./routes/Profile.svelte"), props: {} };
+    }
+    if (currentPath === "/") {
+      return { key: currentPath, loader: () => import("./routes/Dashboard.svelte"), props: {} };
+    }
+    if (collectionName && entryId) {
+      return {
+        key: currentPath,
+        loader: () => import("./routes/EntryEditor.svelte"),
+        props: { collectionName, entryId },
+      };
+    }
+    if (collectionName) {
+      return {
+        key: currentPath,
+        loader: () => import("./routes/EntryList.svelte"),
+        props: { collectionName },
+      };
+    }
+    if (currentPath === "/media") {
+      return { key: currentPath, loader: () => import("./routes/Media.svelte"), props: {} };
+    }
+    if (currentPath === "/spaces/new") {
+      return { key: currentPath, loader: () => import("./routes/CreateSpace.svelte"), props: {} };
+    }
+    if (currentPath === "/members/roles") {
+      return { key: currentPath, loader: () => import("./routes/Roles.svelte"), props: {} };
+    }
+    if (currentPath === "/members/api-keys") {
+      return { key: currentPath, loader: () => import("./routes/ApiKeys.svelte"), props: {} };
+    }
+    if (currentPath === "/members") {
+      return { key: currentPath, loader: () => import("./routes/Members.svelte"), props: {} };
+    }
+    if (currentPath === "/comments") {
+      return { key: currentPath, loader: () => import("./routes/Comments.svelte"), props: {} };
+    }
+    if (currentPath === "/subscribers") {
+      return { key: currentPath, loader: () => import("./routes/Subscribers.svelte"), props: {} };
+    }
+    if (currentPath === "/newsletter") {
+      return { key: currentPath, loader: () => import("./routes/Newsletter.svelte"), props: {} };
+    }
+    if (currentPath === "/automation/webhooks") {
+      return { key: currentPath, loader: () => import("./routes/Webhooks.svelte"), props: {} };
+    }
+    if (currentPath === "/automation/flows") {
+      return { key: currentPath, loader: () => import("./routes/Flows.svelte"), props: {} };
+    }
+    if (currentPath === "/automation/audit-log") {
+      return { key: currentPath, loader: () => import("./routes/AuditLog.svelte"), props: {} };
+    }
+    if (currentPath === "/automation") {
+      return { key: currentPath, loader: () => import("./routes/Automation.svelte"), props: {} };
+    }
+    if (currentPath === "/settings/localization") {
+      return { key: currentPath, loader: () => import("./routes/Localization.svelte"), props: {} };
+    }
+    if (currentPath === "/settings/collections") {
+      return { key: currentPath, loader: () => import("./routes/Collections.svelte"), props: {} };
+    }
+    if (schemaCollectionName) {
+      return {
+        key: currentPath,
+        loader: () => import("./routes/CollectionSchema.svelte"),
+        props: { collectionName: schemaCollectionName },
+      };
+    }
+    if (currentPath === "/settings/security") {
+      return { key: currentPath, loader: () => import("./routes/Security.svelte"), props: {} };
+    }
+    if (currentPath === "/settings/organization") {
+      return { key: currentPath, loader: () => import("./routes/OrganizationSettings.svelte"), props: {} };
+    }
+    if (currentPath === "/settings") {
+      return { key: currentPath, loader: () => import("./routes/Settings.svelte"), props: {} };
+    }
+    if (currentPath === "/search") {
+      return { key: currentPath, loader: () => import("./routes/SearchResults.svelte"), props: {} };
+    }
+    if (currentPath === "/analytics") {
+      return { key: currentPath, loader: () => import("./routes/Analytics.svelte"), props: {} };
+    }
+    if (currentPath === "/forms") {
+      return { key: currentPath, loader: () => import("./routes/Forms.svelte"), props: {} };
+    }
+    if (currentPath === "/collaboration") {
+      return { key: currentPath, loader: () => import("./routes/Collaboration.svelte"), props: {} };
+    }
+    if (currentPath === "/extensions") {
+      return { key: currentPath, loader: () => import("./routes/Extensions.svelte"), props: {} };
+    }
+    if (currentPath === "/dev-tools") {
+      return { key: currentPath, loader: () => import("./routes/DevTools.svelte"), props: {} };
+    }
+    if (currentPath === "/export") {
+      return { key: currentPath, loader: () => import("./routes/StaticExport.svelte"), props: {} };
+    }
+    return null;
+  });
+
+  async function loadRouteComponent(loader: RouteLoader, key: string, props: Record<string, unknown>, token: number) {
+    try {
+      const module = await loader();
+      if (token !== activeRouteToken || activeRouteKey !== key) return;
+      activeRouteComponent = module.default;
+      activeRouteProps = props;
+      routeLoadError = "";
+    } catch (error) {
+      if (token !== activeRouteToken || activeRouteKey !== key) return;
+      activeRouteComponent = null;
+      activeRouteProps = {};
+      routeLoadError = error instanceof Error ? error.message : "Failed to load page";
+    } finally {
+      if (token === activeRouteToken && activeRouteKey === key) {
+        routeLoadStartedKey = "";
+      }
+    }
+  }
+
+  $effect(() => {
+    if (!routeTarget) {
+      activeRouteComponent = null;
+      activeRouteProps = {};
+      activeRouteKey = "";
+      routeLoadStartedKey = "";
+      routeLoadError = "";
+      return;
+    }
+
+    if (activeRouteKey === routeTarget.key && activeRouteComponent) {
+      activeRouteProps = routeTarget.props;
+      routeLoadError = "";
+      return;
+    }
+
+    if (routeLoadStartedKey === routeTarget.key) return;
+
+    activeRouteToken += 1;
+    const token = activeRouteToken;
+    activeRouteKey = routeTarget.key;
+    activeRouteProps = routeTarget.props;
+    activeRouteComponent = null;
+    routeLoadError = "";
+    routeLoadStartedKey = routeTarget.key;
+
+    const loader = routeTarget.loader;
+    const key = routeTarget.key;
+    const props = routeTarget.props;
+    untrack(() => {
+      void loadRouteComponent(loader, key, props, token);
+    });
+  });
+
   $effect(() => {
     const spaceSlug = auth.isAuthenticated ? (app.currentSpace?.slug ?? "") : "";
     if (!spaceSlug) {
@@ -251,64 +389,24 @@
               Ask a space owner or admin to adjust your access if you need it.
             </p>
           </div>
-        {:else if currentPath === "/profile"}
-          <Profile />
-        {:else if currentPath === "/"}
-          <Dashboard />
-        {:else if collectionName && entryId}
-          <EntryEditor {collectionName} {entryId} />
-        {:else if collectionName}
-          <EntryList {collectionName} />
-        {:else if currentPath === "/media"}
-          <Media />
-        {:else if currentPath === "/spaces/new"}
-          <CreateSpace />
-        {:else if currentPath === "/members/roles"}
-          <Roles />
-        {:else if currentPath === "/members/api-keys"}
-          <ApiKeys />
-        {:else if currentPath === "/members"}
-          <Members />
-        {:else if currentPath === "/comments"}
-          <Comments />
-        {:else if currentPath === "/subscribers"}
-          <Subscribers />
-        {:else if currentPath === "/newsletter"}
-          <Newsletter />
-        {:else if currentPath === "/automation/webhooks"}
-          <Webhooks />
-        {:else if currentPath === "/automation/flows"}
-          <Flows />
-        {:else if currentPath === "/automation/audit-log"}
-          <AuditLog />
-        {:else if currentPath === "/automation"}
-          <Automation />
-        {:else if currentPath === "/settings/localization"}
-          <Localization />
-        {:else if currentPath === "/settings/collections"}
-          <Collections />
-        {:else if schemaCollectionName}
-          <CollectionSchema collectionName={schemaCollectionName} />
-        {:else if currentPath === "/settings/security"}
-          <Security />
-        {:else if currentPath === "/settings/organization"}
-          <OrganizationSettings />
-        {:else if currentPath === "/settings"}
-          <Settings />
-        {:else if currentPath === "/search"}
-          <SearchResults />
-        {:else if currentPath === "/analytics"}
-          <Analytics />
-        {:else if currentPath === "/forms"}
-          <Forms />
-        {:else if currentPath === "/collaboration"}
-          <Collaboration />
-        {:else if currentPath === "/extensions"}
-          <Extensions />
-        {:else if currentPath === "/dev-tools"}
-          <DevTools />
-        {:else if currentPath === "/export"}
-          <StaticExport />
+        {:else if routeTarget}
+          {#if routeLoadError}
+            <div class="mx-auto max-w-xl rounded-xl border bg-card p-8 text-center shadow-sm">
+              <h1 class="text-2xl font-semibold tracking-tight">Page failed to load</h1>
+              <p class="mt-2 text-sm text-muted-foreground">
+                {routeLoadError}
+              </p>
+            </div>
+          {:else if activeRouteComponent}
+            {@const ActiveRoute = activeRouteComponent}
+            <ActiveRoute {...activeRouteProps} />
+          {:else}
+            <div class="grid min-h-[40vh] place-items-center">
+              <div
+                class="size-8 animate-spin rounded-full border-2 border-muted-foreground/20 border-t-primary"
+              ></div>
+            </div>
+          {/if}
         {:else}
           <div class="space-y-4">
             <h1 class="text-2xl font-semibold">Not found</h1>
