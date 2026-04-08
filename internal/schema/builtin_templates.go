@@ -39,7 +39,7 @@ func BuiltinTemplates() []TemplateDefinition {
 						{Name: "title", Label: "Title", Type: "text", Required: true},
 						{Name: "slug", Label: "Slug", Type: "text"},
 						{Name: "excerpt", Label: "Excerpt", Type: "text"},
-						{Name: "body", Label: "Body", Type: "blocks", Required: true, AllowedBlocks: []string{"heading", "paragraph", "quote", "code", "image"}},
+						{Name: "body", Label: "Body", Type: "document", Required: true, AllowedBlocks: []string{"heading", "paragraph", "quote", "code", "image"}},
 					}},
 				},
 				{
@@ -48,7 +48,7 @@ func BuiltinTemplates() []TemplateDefinition {
 					Schema: CollectionSchema{Fields: []FieldDefinition{
 						{Name: "title", Label: "Title", Type: "text", Required: true},
 						{Name: "slug", Label: "Slug", Type: "text"},
-						{Name: "body", Label: "Body", Type: "blocks", Required: true, AllowedBlocks: []string{"heading", "paragraph", "quote", "code"}},
+						{Name: "body", Label: "Body", Type: "document", Required: true, AllowedBlocks: []string{"heading", "paragraph", "quote", "code"}},
 					}},
 				},
 			},
@@ -80,7 +80,7 @@ func BuiltinTemplates() []TemplateDefinition {
 					Schema: CollectionSchema{Fields: []FieldDefinition{
 						{Name: "title", Label: "Title", Type: "text", Required: true},
 						{Name: "slug", Label: "Slug", Type: "text"},
-						{Name: "body", Label: "Body", Type: "blocks", Required: true, AllowedBlocks: []string{"heading", "paragraph"}},
+						{Name: "body", Label: "Body", Type: "document", Required: true, AllowedBlocks: []string{"heading", "paragraph"}},
 					}},
 				},
 			},
@@ -100,7 +100,7 @@ func BuiltinTemplates() []TemplateDefinition {
 					Schema: CollectionSchema{Fields: []FieldDefinition{
 						{Name: "title", Label: "Title", Type: "text", Required: true},
 						{Name: "slug", Label: "Slug", Type: "text"},
-						{Name: "body", Label: "Body", Type: "blocks", Required: true, AllowedBlocks: []string{"heading", "paragraph", "quote", "code"}},
+						{Name: "body", Label: "Body", Type: "document", Required: true, AllowedBlocks: []string{"heading", "paragraph", "quote", "code"}},
 					}},
 				},
 			},

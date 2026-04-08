@@ -37,7 +37,13 @@
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import * as AlertDialog from "$lib/components/ui/alert-dialog";
   import { Separator } from "$lib/components/ui/separator";
-  import BlockEditor from "$lib/components/editor/BlockEditor.svelte";
+  import DocumentEditor from "$lib/components/editor/DocumentEditor.svelte";
+  import {
+    documentOutline,
+    documentSummary,
+    documentToBlocks,
+    normalizeDocumentValue,
+  } from "$lib/editor/document-schema";
   import {
     ArrowLeft,
     Save,
@@ -52,6 +58,12 @@
     Columns2,
     GripVertical,
     X,
+    PanelLeftClose,
+    PanelRightClose,
+    Maximize2,
+    Minimize2,
+    PencilLine,
+    PanelLeft,
   } from "@lucide/svelte";
   import AssetPicker from "$lib/components/media/AssetPicker.svelte";
   import RelationPicker from "$lib/components/entries/RelationPicker.svelte";
@@ -126,8 +138,25 @@
 
   // RTL locales
   const RTL_LOCALES = new Set(["ar", "he", "fa", "ur"]);
+  const WORKSPACE_PRESETS = [
+    { value: "write", label: "Write", description: "Focused canvas with lighter chrome" },
+    { value: "collaborate", label: "Collaborate", description: "Presence, comments, and navigation open" },
+    { value: "structured", label: "Structured", description: "Metadata-forward form editing" },
+    { value: "review", label: "Review", description: "Version history and compare tools visible" },
+    { value: "fullscreen", label: "Fullscreen", description: "Minimal distractions across the viewport" },
+  ] as const;
+  type WorkspacePreset = (typeof WORKSPACE_PRESETS)[number]["value"];
+
+  let workspacePreset = $state<WorkspacePreset>("write");
+  let leftRailOpen = $state(true);
+  let rightRailOpen = $state(true);
+  let workspacePrefsLoaded = $state(false);
 
   let fields = $derived<CollectionField[]>(collection?.schema?.fields ?? []);
+  let documentFields = $derived(fields.filter((field) => field.type === "document" || field.type === "blocks"));
+  let primaryDocumentField = $derived(documentFields[0] ?? null);
+  let editorOutline = $derived(primaryDocumentField ? documentOutline(formData[primaryDocumentField.name]) : []);
+  let editorSummary = $derived(primaryDocumentField ? documentSummary(formData[primaryDocumentField.name]) : "No document content yet");
   let collectionLocalized = $derived(collection?.schema?.localized ?? false);
   let localizationActive = $derived(
     localizationEnabled && collectionLocalized && availableLocales.length > 1,
@@ -148,6 +177,25 @@
     availableLocales
       .filter((l) => l.code !== defaultLocale)
       .filter((l) => !translations.some((t) => t.locale === l.code)),
+  );
+  let shellStorageKey = $derived(
+    app.currentSpace?.slug && collectionName
+      ? `dhi:editor-shell:${app.currentSpace.slug}:${collectionName}`
+      : "",
+  );
+  let shellContainerClass = $derived(
+    workspacePreset === "write"
+      ? "max-w-[1720px]"
+      : workspacePreset === "fullscreen"
+        ? "max-w-[1880px]"
+        : "max-w-[1800px]",
+  );
+  let canvasWidthClass = $derived(
+    workspacePreset === "write"
+      ? "mx-auto w-full max-w-4xl"
+      : workspacePreset === "structured"
+        ? "w-full max-w-6xl"
+        : "w-full max-w-5xl",
   );
 
   $effect(() => {
@@ -269,6 +317,40 @@
       user.entry_id === entryId,
     );
     softWarningBy = warning ?? null;
+  });
+
+  $effect(() => {
+    if (!shellStorageKey || typeof localStorage === "undefined" || workspacePrefsLoaded) return;
+    workspacePrefsLoaded = true;
+    const raw = localStorage.getItem(shellStorageKey);
+    if (!raw) {
+      applyWorkspacePreset("write");
+      return;
+    }
+    try {
+      const parsed = JSON.parse(raw) as Partial<{
+        workspacePreset: WorkspacePreset;
+        leftRailOpen: boolean;
+        rightRailOpen: boolean;
+      }>;
+      applyWorkspacePreset(parsed.workspacePreset ?? "write");
+      if (typeof parsed.leftRailOpen === "boolean") leftRailOpen = parsed.leftRailOpen;
+      if (typeof parsed.rightRailOpen === "boolean") rightRailOpen = parsed.rightRailOpen;
+    } catch {
+      applyWorkspacePreset("write");
+    }
+  });
+
+  $effect(() => {
+    if (!workspacePrefsLoaded || !shellStorageKey || typeof localStorage === "undefined") return;
+    localStorage.setItem(
+      shellStorageKey,
+      JSON.stringify({
+        workspacePreset,
+        leftRailOpen,
+        rightRailOpen,
+      }),
+    );
   });
 
   onDestroy(() => {
@@ -501,6 +583,33 @@
     const name = entry.data?.name;
     if (typeof name === "string" && name.trim()) return name.trim();
     return "";
+  }
+
+  function applyWorkspacePreset(nextPreset: WorkspacePreset) {
+    workspacePreset = nextPreset;
+    switch (nextPreset) {
+      case "write":
+        leftRailOpen = false;
+        rightRailOpen = true;
+        break;
+      case "collaborate":
+      case "review":
+        leftRailOpen = true;
+        rightRailOpen = true;
+        break;
+      case "structured":
+        leftRailOpen = true;
+        rightRailOpen = true;
+        break;
+      case "fullscreen":
+        leftRailOpen = false;
+        rightRailOpen = false;
+        break;
+    }
+  }
+
+  function isDocumentField(field: CollectionField): boolean {
+    return field.type === "document" || field.type === "blocks";
   }
 
   function applySavedEntry(saved: Entry) {
@@ -1199,7 +1308,7 @@
   });
 </script>
 
-<div class="mx-auto max-w-3xl space-y-6">
+<div class={`mx-auto flex w-full flex-col gap-6 px-4 pb-8 pt-4 ${shellContainerClass}`}>
   <!-- Editing conflict banner -->
   {#if leaseBlockedBy}
     <div class="flex items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 dark:border-amber-700 dark:bg-amber-950/30">
@@ -1257,27 +1366,108 @@
     </div>
   {/if}
 
-  <!-- Header -->
-  <div class="flex items-center gap-4">
-    <Button
-      variant="ghost"
-      size="sm"
-      onclick={() => navigate(`/content/${collectionName}`)}
-    >
-      <ArrowLeft class="size-4" />
-    </Button>
-    <div class="flex-1">
-      <h1 class="text-2xl font-semibold tracking-tight">
-        {#if loading}
-          Loading...
-        {:else if isNew}
-          New {collection?.label ?? collectionName} entry
-        {:else}
-          Edit entry
-        {/if}
-      </h1>
+  <div class="rounded-xl border bg-card/80 p-4 shadow-sm backdrop-blur-sm">
+    <div class="flex flex-wrap items-start gap-4">
+      <div class="flex min-w-0 flex-1 items-start gap-3">
+        <Button
+          variant="ghost"
+          size="sm"
+          class="mt-0.5"
+          onclick={() => navigate(`/content/${collectionName}`)}
+        >
+          <ArrowLeft class="size-4" />
+        </Button>
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <Badge variant="outline">{collection?.label ?? collectionName}</Badge>
+            {#if !isNew && entry}
+              <Badge variant="secondary">v{entry.current_version}</Badge>
+            {/if}
+            <Badge variant="outline">{liveState}</Badge>
+          </div>
+          <h1 class="mt-2 text-2xl font-semibold tracking-tight">
+            {#if loading}
+              Loading...
+            {:else if isNew}
+              New {collection?.label ?? collectionName} entry
+            {:else if entryTitle()}
+              {entryTitle()}
+            {:else}
+              Untitled entry
+            {/if}
+          </h1>
+          <p class="mt-2 max-w-3xl text-sm text-muted-foreground">
+            {editorSummary}
+          </p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => (leftRailOpen = !leftRailOpen)}
+        >
+          {#if leftRailOpen}
+            <PanelLeftClose class="mr-2 size-4" />
+            Hide Left Rail
+          {:else}
+            <PanelLeft class="mr-2 size-4" />
+            Show Left Rail
+          {/if}
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => (rightRailOpen = !rightRailOpen)}
+        >
+          {#if rightRailOpen}
+            <PanelRightClose class="mr-2 size-4" />
+            Hide Inspector
+          {:else}
+            <PanelRightClose class="mr-2 size-4 rotate-180" />
+            Show Inspector
+          {/if}
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => applyWorkspacePreset(workspacePreset === "fullscreen" ? "write" : "fullscreen")}
+        >
+          {#if workspacePreset === "fullscreen"}
+            <Minimize2 class="mr-2 size-4" />
+            Exit Fullscreen
+          {:else}
+            <Maximize2 class="mr-2 size-4" />
+            Fullscreen
+          {/if}
+        </Button>
+      </div>
     </div>
-    <div class="flex items-center gap-2">
+
+    <div class="mt-4 flex flex-wrap items-center gap-2">
+      {#each WORKSPACE_PRESETS as preset}
+        <Button
+          variant={workspacePreset === preset.value ? "default" : "outline"}
+          size="sm"
+          onclick={() => applyWorkspacePreset(preset.value)}
+        >
+          {#if preset.value === "write"}
+            <PencilLine class="mr-2 size-4" />
+          {:else if preset.value === "collaborate"}
+            <Users class="mr-2 size-4" />
+          {:else if preset.value === "structured"}
+            <Columns2 class="mr-2 size-4" />
+          {:else if preset.value === "review"}
+            <Copy class="mr-2 size-4" />
+          {:else}
+            <Maximize2 class="mr-2 size-4" />
+          {/if}
+          {preset.label}
+        </Button>
+      {/each}
+    </div>
+
+    <div class="mt-4 flex flex-wrap items-center gap-2">
       {#if currentLease}
         <Badge variant="outline" class="gap-1.5 border-emerald-300 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400">
           <Lock class="size-3" />
@@ -1422,9 +1612,85 @@
       <Loader2 class="size-6 animate-spin text-muted-foreground" />
     </div>
   {:else}
-    <div class="grid gap-6 lg:grid-cols-[1fr_280px]">
+    <div class={`grid items-start gap-6 ${workspacePreset === "fullscreen" ? "lg:grid-cols-[minmax(0,1fr)]" : leftRailOpen && rightRailOpen ? "lg:grid-cols-[260px_minmax(0,1fr)_320px]" : leftRailOpen || rightRailOpen ? "lg:grid-cols-[260px_minmax(0,1fr)]" : "lg:grid-cols-[minmax(0,1fr)]"}`}>
+      {#if leftRailOpen && workspacePreset !== "fullscreen"}
+        <div class="flex min-h-0 flex-col gap-4">
+          <Card.Root>
+            <Card.Header>
+              <Card.Title class="text-sm">Workspace</Card.Title>
+              <Card.Description>
+                {WORKSPACE_PRESETS.find((preset) => preset.value === workspacePreset)?.description}
+              </Card.Description>
+            </Card.Header>
+            <Card.Content class="flex flex-col gap-3">
+              <div class="rounded-lg border bg-muted/30 p-3">
+                <p class="text-xs font-medium text-muted-foreground">Document summary</p>
+                <p class="mt-2 text-sm leading-6">{editorSummary}</p>
+              </div>
+              <div class="rounded-lg border bg-muted/20 p-3">
+                <p class="text-xs font-medium text-muted-foreground">Current locale</p>
+                <p class="mt-2 text-sm font-medium">{getLocaleLabel(currentLocale || defaultLocale)}</p>
+                {#if collectionLocalized}
+                  <p class="mt-1 text-xs text-muted-foreground">
+                    {localizationActive ? "Localized fields follow the active locale." : "Localization is configured but not fully active for editing."}
+                  </p>
+                {/if}
+              </div>
+            </Card.Content>
+          </Card.Root>
+
+          {#if editorOutline.length > 0}
+            <Card.Root>
+              <Card.Header>
+                <Card.Title class="text-sm">Outline</Card.Title>
+              </Card.Header>
+              <Card.Content class="flex flex-col gap-2">
+                {#each editorOutline as heading}
+                  <button
+                    class="rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-accent"
+                    style={`padding-inline-start: ${Math.max(0.75, heading.level * 0.75)}rem;`}
+                  >
+                    {heading.text}
+                  </button>
+                {/each}
+              </Card.Content>
+            </Card.Root>
+          {/if}
+
+          {#if localizationActive}
+            <Card.Root>
+              <Card.Header>
+                <Card.Title class="text-sm">Translations</Card.Title>
+              </Card.Header>
+              <Card.Content class="flex flex-col gap-2">
+                {#each availableLocales as locale}
+                  {@const translation = translations.find((item) => item.locale === locale.code)}
+                  <button
+                    class={`flex items-center justify-between rounded-md border px-3 py-2 text-left text-sm transition-colors hover:bg-accent ${locale.code === currentLocale ? "border-primary bg-primary/5" : ""}`}
+                    onclick={() => {
+                      if (locale.code === currentLocale) return;
+                      if (translation) {
+                        navigate(`/content/${collectionName}/${translation.entry_id}`);
+                      } else {
+                        translateTargetLocale = locale.code;
+                        showTranslateDialog = true;
+                      }
+                    }}
+                  >
+                    <span>{locale.label}</span>
+                    <span class="text-xs text-muted-foreground">
+                      {locale.code === currentLocale ? "Current" : translation ? translation.status : "Missing"}
+                    </span>
+                  </button>
+                {/each}
+              </Card.Content>
+            </Card.Root>
+          {/if}
+        </div>
+      {/if}
+
       <!-- Main fields -->
-      <div class="space-y-6">
+      <div class={`min-w-0 ${canvasWidthClass}`}>
         <Card.Root>
           <Card.Content class="space-y-5 pt-6">
             {#if localizationActive}
@@ -1479,21 +1745,12 @@
                       Auto-generated from title. Edit to customize.
                     </p>
                   {/if}
-                {:else if field.type === "rich_text"}
+                {:else if isDocumentField(field)}
                   <div dir={fieldInputDirection(field)}>
-                    <BlockEditor
-                      content={String(formData[field.name] ?? "")}
-                      onchange={(html) => setField(field.name, html)}
-                      placeholder="Start writing, or type / for commands..."
-                      customBlocks={extensionBlockTypes}
-                    />
-                  </div>
-                {:else if field.type === "blocks"}
-                  <div dir={fieldInputDirection(field)}>
-                    <BlockEditor
-                      content={blockFieldToHtml(formData[field.name])}
-                      onchange={(html) =>
-                        setField(field.name, htmlToBlockField(html))}
+                    <DocumentEditor
+                      value={normalizeDocumentValue(formData[field.name])}
+                      onchange={(value) =>
+                        setField(field.name, field.type === "blocks" ? documentToBlocks(value) : value)}
                       placeholder="Start writing, or type / for commands..."
                       customBlocks={extensionBlockTypes}
                     />
@@ -1763,6 +2020,7 @@
         </Card.Root>
       </div>
 
+      {#if rightRailOpen && workspacePreset !== "fullscreen"}
       <!-- Sidebar -->
       <div class="space-y-4">
         <Card.Root>
@@ -2019,6 +2277,7 @@
           />
         {/if}
       </div>
+      {/if}
     </div>
   {/if}
 </div>

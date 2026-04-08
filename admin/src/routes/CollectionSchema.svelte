@@ -110,9 +110,14 @@
       description: "Image, file, or media reference",
     },
     {
+      value: "document",
+      label: "Document",
+      description: "Canonical rich document content with editor shell support",
+    },
+    {
       value: "blocks",
-      label: "Blocks",
-      description: "Block editor content (TipTap)",
+      label: "Blocks (Legacy)",
+      description: "Legacy block editor content retained only for cutover data",
     },
   ];
 

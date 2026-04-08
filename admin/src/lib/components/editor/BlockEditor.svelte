@@ -3,6 +3,7 @@
   import { Editor } from "@tiptap/core";
   import StarterKit from "@tiptap/starter-kit";
   import Image from "@tiptap/extension-image";
+  import Link from "@tiptap/extension-link";
   import Placeholder from "@tiptap/extension-placeholder";
   import TaskList from "@tiptap/extension-task-list";
   import TaskItem from "@tiptap/extension-task-item";
@@ -11,6 +12,7 @@
   import { TableCell } from "@tiptap/extension-table-cell";
   import { TableHeader } from "@tiptap/extension-table-header";
   import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
+  import Underline from "@tiptap/extension-underline";
   import { common, createLowlight } from "lowlight";
   import AssetPicker from "$lib/components/media/AssetPicker.svelte";
   import type { Asset } from "$lib/api/assets";
@@ -44,6 +46,7 @@
   // Slash menu state
   let showSlashMenu = $state(false);
   let slashMenuPos = $state({ x: 0, y: 0 });
+  let internalContent = $state("");
 
   const lowlight = createLowlight(common);
   const CMSImage = Image.extend({
@@ -87,6 +90,7 @@
 
   onMount(() => {
     if (!editorElement) return;
+    internalContent = content || "";
 
     editor = new Editor({
       element: editorElement,
@@ -94,11 +98,12 @@
         StarterKit.configure({
           codeBlock: false, // replaced by CodeBlockLowlight
           heading: { levels: [1, 2, 3, 4, 5, 6] },
-          link: {
-            openOnClick: false,
-            HTMLAttributes: { class: "text-primary underline" },
-          },
         }),
+        Link.configure({
+          openOnClick: false,
+          HTMLAttributes: { class: "text-primary underline underline-offset-4" },
+        }),
+        Underline,
         CMSImage.configure({
           HTMLAttributes: { class: "rounded-lg max-w-full" },
         }),
@@ -115,7 +120,7 @@
       editorProps: {
         attributes: {
           class:
-            "prose prose-neutral dark:prose-invert max-w-none min-h-[200px] px-4 py-3 focus:outline-none",
+            "editor-document max-w-none min-h-[320px] px-8 py-8 focus:outline-none",
         },
         handleKeyDown: (_view, event) => {
           if (event.key === "/" && editor && editor.state.selection.empty) {
@@ -138,6 +143,7 @@
       },
       onUpdate: ({ editor: ed }) => {
         const html = ed.getHTML();
+        internalContent = html;
         onchange?.(html);
         updateWordCount(ed);
         updateSelectedImage(ed);
@@ -156,6 +162,17 @@
     return () => {
       editor?.destroy();
     };
+  });
+
+  $effect(() => {
+    if (!editor) return;
+    const nextContent = content || "";
+    if (nextContent === internalContent) return;
+    editor.commands.setContent(nextContent, { emitUpdate: false });
+    internalContent = nextContent;
+    updateWordCount(editor);
+    updateSelectedImage(editor);
+    updateTableSelection(editor);
   });
 
   function updateWordCount(ed: Editor) {

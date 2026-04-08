@@ -77,6 +77,21 @@ func TestValidateBlocksFieldRejectsUnsupportedBlockType(t *testing.T) {
 	}
 }
 
+func TestValidateDocumentFieldAllowedBlocks(t *testing.T) {
+	field, err := ValidateFieldDefinition(FieldDefinition{
+		Name:          "body",
+		Type:          "document",
+		AllowedBlocks: []string{"paragraph", "heading", "paragraph"},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(field.AllowedBlocks) != 2 {
+		t.Fatalf("unexpected allowed blocks: %#v", field.AllowedBlocks)
+	}
+}
+
 func TestValidateSiteSettingsNormalizesCollectionsAndTheme(t *testing.T) {
 	defaults := DefaultSiteSettings("Kitchen Journal")
 

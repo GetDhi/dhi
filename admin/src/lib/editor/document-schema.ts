@@ -1,0 +1,619 @@
+export interface CanonicalDocument {
+  version: number;
+  type: "doc";
+  children: CanonicalNode[];
+}
+
+export interface CanonicalNode {
+  id?: string;
+  type: string;
+  text?: string;
+  attrs?: Record<string, unknown>;
+  children?: CanonicalNode[];
+}
+
+export interface LegacyBlock {
+  id?: string;
+  type: string;
+  data?: Record<string, unknown>;
+}
+
+export function createEmptyDocument(): CanonicalDocument {
+  return {
+    version: 1,
+    type: "doc",
+    children: [],
+  };
+}
+
+export function normalizeDocumentValue(value: unknown): CanonicalDocument {
+  if (isCanonicalDocument(value)) {
+    return canonicalizeDocument(value);
+  }
+  if (Array.isArray(value)) {
+    return blocksToDocument(value);
+  }
+  return createEmptyDocument();
+}
+
+export function documentToHtml(value: unknown): string {
+  return serializeBlocksToHtml(documentToBlocks(normalizeDocumentValue(value)));
+}
+
+export function editorHtmlToDocument(html: string): CanonicalDocument {
+  const doc = new DOMParser().parseFromString(html || "", "text/html");
+  return blocksToDocument(parseBlocksFromRoot(doc.body));
+}
+
+export function documentToBlocks(document: CanonicalDocument): LegacyBlock[] {
+  return document.children.map((child) => nodeToBlock(child)).filter(Boolean) as LegacyBlock[];
+}
+
+export function blocksToDocument(value: unknown): CanonicalDocument {
+  if (!Array.isArray(value)) return createEmptyDocument();
+  return {
+    version: 1,
+    type: "doc",
+    children: value.map((item, index) => blockToNode(item, index)).filter(Boolean) as CanonicalNode[],
+  };
+}
+
+export function documentSummary(value: unknown): string {
+  const text = documentText(value);
+  if (!text) return "Empty document";
+  if (text.length <= 160) return text;
+  return `${text.slice(0, 157).trimEnd()}...`;
+}
+
+export function documentText(value: unknown): string {
+  return documentToBlocks(normalizeDocumentValue(value))
+    .map((block) => {
+      const data = block.data ?? {};
+      switch (block.type) {
+        case "heading":
+        case "paragraph":
+        case "quote":
+          return String(data.text ?? "").trim();
+        case "code":
+          return String(data.code ?? "").trim();
+        case "list":
+          return Array.isArray(data.items) ? data.items.map(String).join(" ") : "";
+        case "table":
+          return Array.isArray(data.rows)
+            ? data.rows
+                .map((row) => (Array.isArray(row) ? row.map(String).join(" ") : ""))
+                .join(" ")
+            : "";
+        case "grid":
+          return Array.isArray(data.columns)
+            ? data.columns
+                .map((column) => documentText(blocksToDocument(Array.isArray(column) ? column : [])))
+                .join(" ")
+            : "";
+        case "image":
+          return String(data.caption ?? data.alt ?? "").trim();
+        default:
+          return Object.values(data)
+            .map((item) => (typeof item === "string" ? item.trim() : ""))
+            .filter(Boolean)
+            .join(" ");
+      }
+    })
+    .filter(Boolean)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function documentOutline(value: unknown): Array<{ id: string; level: number; text: string }> {
+  return documentToBlocks(normalizeDocumentValue(value))
+    .filter((block) => block.type === "heading")
+    .map((block, index) => ({
+      id: String(block.id || `heading-${index + 1}`),
+      level: Math.max(1, Math.min(6, Number(block.data?.level) || 2)),
+      text: String(block.data?.text ?? "").trim() || `Heading ${index + 1}`,
+    }));
+}
+
+function isCanonicalDocument(value: unknown): value is CanonicalDocument {
+  return Boolean(
+    value &&
+      typeof value === "object" &&
+      (value as { type?: string }).type === "doc" &&
+      Array.isArray((value as { children?: unknown[] }).children),
+  );
+}
+
+function canonicalizeDocument(document: CanonicalDocument): CanonicalDocument {
+  return {
+    version: Number(document.version) || 1,
+    type: "doc",
+    children: Array.isArray(document.children)
+      ? document.children.map((child) => canonicalizeNode(child)).filter(Boolean) as CanonicalNode[]
+      : [],
+  };
+}
+
+function canonicalizeNode(node: CanonicalNode | unknown): CanonicalNode | null {
+  if (!node || typeof node !== "object") return null;
+  const typed = node as CanonicalNode;
+  const type = String(typed.type ?? "").trim();
+  if (!type) return null;
+  return {
+    id: typed.id ? String(typed.id) : undefined,
+    type,
+    text: typed.text ? String(typed.text) : undefined,
+    attrs: typed.attrs && typeof typed.attrs === "object" ? { ...typed.attrs } : undefined,
+    children: Array.isArray(typed.children)
+      ? typed.children.map((child) => canonicalizeNode(child)).filter(Boolean) as CanonicalNode[]
+      : undefined,
+  };
+}
+
+function blockToNode(value: unknown, index: number): CanonicalNode | null {
+  if (!value || typeof value !== "object") return null;
+  const block = value as LegacyBlock;
+  const data = block.data ?? {};
+  const id = block.id ? String(block.id) : `node-${index + 1}`;
+
+  switch (block.type) {
+    case "paragraph":
+      return { id, type: "paragraph", children: [textNode(String(data.text ?? ""))] };
+    case "heading":
+      return {
+        id,
+        type: "heading",
+        attrs: { level: Number(data.level) || 2 },
+        children: [textNode(String(data.text ?? ""))],
+      };
+    case "quote":
+      return {
+        id,
+        type: "quote",
+        attrs: { citation: String(data.citation ?? "") },
+        children: [textNode(String(data.text ?? ""))],
+      };
+    case "code":
+      return {
+        id,
+        type: "code",
+        attrs: { language: String(data.language ?? "") },
+        children: [textNode(String(data.code ?? ""))],
+      };
+    case "list": {
+      const items = Array.isArray(data.items) ? data.items : [];
+      const checked = Array.isArray(data.checked) ? data.checked : [];
+      return {
+        id,
+        type: "list",
+        attrs: { style: String(data.style ?? "unordered") },
+        children: items.map((item, itemIndex) => ({
+          id: `${id}-item-${itemIndex + 1}`,
+          type: "listItem",
+          attrs: { checked: Boolean(checked[itemIndex]) },
+          children: [textNode(String(item ?? ""))],
+        })),
+      };
+    }
+    case "divider":
+      return { id, type: "divider" };
+    case "table": {
+      const rows = Array.isArray(data.rows) ? data.rows : [];
+      return {
+        id,
+        type: "table",
+        attrs: { has_header: Boolean(data.has_header) },
+        children: rows.map((row, rowIndex) => ({
+          id: `${id}-row-${rowIndex + 1}`,
+          type: "tableRow",
+          children: Array.isArray(row)
+            ? row.map((cell, cellIndex) => ({
+                id: `${id}-cell-${rowIndex + 1}-${cellIndex + 1}`,
+                type: "tableCell",
+                children: [textNode(String(cell ?? ""))],
+              }))
+            : [],
+        })),
+      };
+    }
+    case "grid": {
+      const columns = Array.isArray(data.columns) ? data.columns : [];
+      return {
+        id,
+        type: "grid",
+        children: columns.map((column, columnIndex) => ({
+          id: `${id}-column-${columnIndex + 1}`,
+          type: "gridColumn",
+          children: Array.isArray(column)
+            ? column
+                .map((child, childIndex) => blockToNode(child, childIndex))
+                .filter(Boolean) as CanonicalNode[]
+            : [],
+        })),
+      };
+    }
+    case "image":
+      return {
+        id,
+        type: "image",
+        attrs: {
+          asset_id: String(data.asset_id ?? ""),
+          alt: String(data.alt ?? ""),
+          caption: String(data.caption ?? ""),
+        },
+      };
+    default:
+      return {
+        id,
+        type: block.type,
+        attrs: { ...data },
+      };
+  }
+}
+
+function nodeToBlock(node: CanonicalNode): LegacyBlock | null {
+  const attrs = node.attrs ?? {};
+  const children = node.children ?? [];
+  const text = textFromChildren(children, node.text);
+
+  switch (node.type) {
+    case "paragraph":
+      return { id: node.id, type: "paragraph", data: { text } };
+    case "heading":
+      return {
+        id: node.id,
+        type: "heading",
+        data: { text, level: Number(attrs.level) || 2 },
+      };
+    case "quote":
+      return {
+        id: node.id,
+        type: "quote",
+        data: { text, citation: String(attrs.citation ?? "") },
+      };
+    case "code":
+      return {
+        id: node.id,
+        type: "code",
+        data: { code: text, language: String(attrs.language ?? "") },
+      };
+    case "list":
+      return {
+        id: node.id,
+        type: "list",
+        data: {
+          style: String(attrs.style ?? "unordered"),
+          items: children
+            .filter((child) => child.type === "listItem")
+            .map((child) => textFromChildren(child.children ?? [], child.text)),
+          checked: children
+            .filter((child) => child.type === "listItem")
+            .map((child) => Boolean(child.attrs?.checked)),
+        },
+      };
+    case "divider":
+      return { id: node.id, type: "divider", data: {} };
+    case "table":
+      return {
+        id: node.id,
+        type: "table",
+        data: {
+          rows: children
+            .filter((child) => child.type === "tableRow")
+            .map((row) =>
+              (row.children ?? [])
+                .filter((cell) => cell.type === "tableCell")
+                .map((cell) => textFromChildren(cell.children ?? [], cell.text)),
+            ),
+          has_header: Boolean(attrs.has_header),
+        },
+      };
+    case "grid":
+      return {
+        id: node.id,
+        type: "grid",
+        data: {
+          columns: children
+            .filter((child) => child.type === "gridColumn")
+            .map((column) =>
+              (column.children ?? [])
+                .map((child) => nodeToBlock(child))
+                .filter(Boolean) as LegacyBlock[],
+            ),
+        },
+      };
+    case "image":
+      return {
+        id: node.id,
+        type: "image",
+        data: {
+          asset_id: String(attrs.asset_id ?? ""),
+          alt: String(attrs.alt ?? ""),
+          caption: String(attrs.caption ?? ""),
+        },
+      };
+    case "text":
+      return null;
+    default:
+      return {
+        id: node.id,
+        type: node.type,
+        data: {
+          ...attrs,
+          ...(text ? { text } : {}),
+        },
+      };
+  }
+}
+
+function textNode(text: string): CanonicalNode {
+  return {
+    type: "text",
+    text,
+  };
+}
+
+function textFromChildren(children: CanonicalNode[], fallback = ""): string {
+  if (!children.length) return (fallback || "").trim();
+  const content = children
+    .map((child) => (child.type === "text" ? child.text ?? "" : textFromChildren(child.children ?? [], child.text ?? "")))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return content || fallback.trim();
+}
+
+function serializeBlocksToHtml(value: unknown): string {
+  if (!Array.isArray(value)) return "";
+  return value.map((rawBlock) => serializeSingleBlock(rawBlock)).join("");
+}
+
+function serializeSingleBlock(rawBlock: unknown): string {
+  if (!rawBlock || typeof rawBlock !== "object") return "";
+  const block = rawBlock as LegacyBlock;
+  const data = block.data ?? {};
+
+  switch (block.type) {
+    case "heading": {
+      const level = Math.min(6, Math.max(1, Number(data.level) || 2));
+      return `<h${level}>${escapeHtml(String(data.text ?? ""))}</h${level}>`;
+    }
+    case "quote": {
+      const text = `<p>${escapeHtml(String(data.text ?? ""))}</p>`;
+      const citation = String(data.citation ?? "").trim();
+      return `<blockquote>${text}${citation ? `<footer>${escapeHtml(citation)}</footer>` : ""}</blockquote>`;
+    }
+    case "code":
+      return `<pre><code>${escapeHtml(String(data.code ?? ""))}</code></pre>`;
+    case "list": {
+      const style = String(data.style ?? "unordered");
+      const items = Array.isArray(data.items) ? data.items : [];
+      const checked = Array.isArray(data.checked) ? data.checked : [];
+      if (style === "checklist") {
+        const listItems = items
+          .map((item, index) => {
+            const isChecked = checked[index] ? "true" : "false";
+            const checkedAttr = checked[index] ? " checked" : "";
+            return `<li data-type="taskItem" data-checked="${isChecked}"><label contenteditable="false"><input type="checkbox"${checkedAttr}><span></span></label><div><p>${escapeHtml(String(item ?? ""))}</p></div></li>`;
+          })
+          .join("");
+        return `<ul data-type="taskList">${listItems}</ul>`;
+      }
+      const tag = style === "ordered" ? "ol" : "ul";
+      const listItems = items.map((item) => `<li>${escapeHtml(String(item ?? ""))}</li>`).join("");
+      return `<${tag}>${listItems}</${tag}>`;
+    }
+    case "divider":
+      return "<hr>";
+    case "table": {
+      const rows = Array.isArray(data.rows) ? data.rows : [];
+      const hasHeader = Boolean(data.has_header);
+      const headerRow = hasHeader && Array.isArray(rows[0]) ? rows[0] : [];
+      const bodyRows = hasHeader ? rows.slice(1) : rows;
+      const thead = headerRow.length
+        ? `<thead><tr>${headerRow.map((cell) => `<th>${escapeHtml(String(cell ?? ""))}</th>`).join("")}</tr></thead>`
+        : "";
+      const tbody = `<tbody>${bodyRows
+        .map((row) =>
+          Array.isArray(row)
+            ? `<tr>${row.map((cell) => `<td>${escapeHtml(String(cell ?? ""))}</td>`).join("")}</tr>`
+            : "",
+        )
+        .join("")}</tbody>`;
+      return `<table>${thead}${tbody}</table>`;
+    }
+    case "grid": {
+      const rawColumns = Array.isArray(data.columns) ? data.columns : [];
+      const columns = rawColumns.length >= 2 ? rawColumns : [[], []];
+      const cells = columns
+        .map((column, index) => {
+          const content = serializeBlocksToHtml(column);
+          const fallback = content.trim() ? content : "<p></p>";
+          return `<td data-grid-column="${index}">${fallback}</td>`;
+        })
+        .join("");
+      return `<table data-block-type="grid" data-grid-columns="${columns.length}"><tbody><tr>${cells}</tr></tbody></table>`;
+    }
+    case "image": {
+      const assetId = String(data.asset_id ?? "").trim();
+      const caption = String(data.caption ?? "").trim();
+      const image = `<img src="/uploads/${escapeHtml(assetId)}" data-asset-id="${escapeHtml(assetId)}" alt="${escapeHtml(String(data.alt ?? ""))}">`;
+      return `<figure>${image}${caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ""}</figure>`;
+    }
+    case "callout": {
+      const tone = escapeHtml(String(data.tone ?? "info"));
+      const title = escapeHtml(String(data.title ?? ""));
+      const body = escapeHtml(String(data.body ?? ""));
+      return `<aside data-extension-block="callout" data-tone="${tone}">${title ? `<strong>${title}</strong>` : ""}<p>${body}</p></aside>`;
+    }
+    case "button": {
+      const label = escapeHtml(String(data.label ?? "Learn more"));
+      const target = escapeHtml(String(data.url ?? "/"));
+      const variant = escapeHtml(String(data.variant ?? "primary"));
+      return `<p><a data-extension-block="button" data-variant="${variant}" href="${target}">${label}</a></p>`;
+    }
+    default:
+      return `<p>${escapeHtml(String(data.text ?? ""))}</p>`;
+  }
+}
+
+function parseBlocksFromRoot(root: ParentNode): LegacyBlock[] {
+  const blocks: LegacyBlock[] = [];
+
+  for (const child of Array.from(root.children)) {
+    const tag = child.tagName.toLowerCase();
+
+    if (/^h[1-6]$/.test(tag)) {
+      blocks.push({
+        type: "heading",
+        data: {
+          text: child.textContent?.trim() ?? "",
+          level: Number(tag.slice(1)),
+        },
+      });
+      continue;
+    }
+
+    if (tag === "blockquote") {
+      blocks.push({
+        type: "quote",
+        data: {
+          text: child.querySelector("p")?.textContent?.trim() ?? child.textContent?.trim() ?? "",
+          citation: child.querySelector("footer")?.textContent?.trim() ?? "",
+        },
+      });
+      continue;
+    }
+
+    if (tag === "pre") {
+      const code = child.querySelector("code");
+      blocks.push({
+        type: "code",
+        data: {
+          code: code?.textContent ?? child.textContent ?? "",
+          language: "",
+        },
+      });
+      continue;
+    }
+
+    if (tag === "ul" || tag === "ol") {
+      const listItems = [...child.querySelectorAll(":scope > li")];
+      const checklist =
+        child.getAttribute("data-type") === "taskList" ||
+        listItems.some((item) => item.getAttribute("data-checked") !== null);
+      const items = listItems
+        .map((item) =>
+          checklist
+            ? item.querySelector("div")?.textContent?.trim() ?? item.textContent?.trim() ?? ""
+            : item.textContent?.trim() ?? "",
+        )
+        .filter(Boolean);
+      if (items.length) {
+        blocks.push({
+          type: "list",
+          data: {
+            style: checklist ? "checklist" : tag === "ol" ? "ordered" : "unordered",
+            items,
+            checked: checklist
+              ? listItems.map((item) => item.getAttribute("data-checked") === "true")
+              : undefined,
+          },
+        });
+      }
+      continue;
+    }
+
+    if (tag === "hr") {
+      blocks.push({ type: "divider", data: {} });
+      continue;
+    }
+
+    if (tag === "table" && child.getAttribute("data-block-type") === "grid") {
+      const cells = [...child.querySelectorAll(":scope > tbody > tr > td, :scope > tr > td")];
+      blocks.push({
+        type: "grid",
+        data: {
+          columns: cells.map((cell) => parseBlocksFromRoot(cell)),
+        },
+      });
+      continue;
+    }
+
+    if (tag === "table") {
+      const rows = [...child.querySelectorAll("tr")]
+        .map((row) => [...row.querySelectorAll("th, td")].map((cell) => cell.textContent?.trim() ?? ""))
+        .filter((row) => row.length > 0);
+      if (rows.length) {
+        blocks.push({
+          type: "table",
+          data: {
+            rows,
+            has_header: child.querySelector("thead") !== null,
+          },
+        });
+      }
+      continue;
+    }
+
+    if (tag === "figure") {
+      const img = child.querySelector("img");
+      if (img) {
+        blocks.push({
+          type: "image",
+          data: {
+            asset_id:
+              img.getAttribute("data-asset-id") ||
+              img.getAttribute("src")?.split("/").filter(Boolean).at(-1) ||
+              "",
+            alt: img.getAttribute("alt") ?? "",
+            caption: child.querySelector("figcaption")?.textContent?.trim() ?? "",
+          },
+        });
+      }
+      continue;
+    }
+
+    if (tag === "aside" && child.getAttribute("data-extension-block") === "callout") {
+      blocks.push({
+        type: "callout",
+        data: {
+          tone: child.getAttribute("data-tone") ?? "info",
+          title: child.querySelector("strong")?.textContent?.trim() ?? "",
+          body: child.querySelector("p")?.textContent?.trim() ?? child.textContent?.trim() ?? "",
+        },
+      });
+      continue;
+    }
+
+    if (tag === "p") {
+      const action = child.querySelector('a[data-extension-block="button"]');
+      if (action) {
+        blocks.push({
+          type: "button",
+          data: {
+            label: action.textContent?.trim() ?? "",
+            url: action.getAttribute("href") ?? "",
+            variant: action.getAttribute("data-variant") ?? "primary",
+          },
+        });
+        continue;
+      }
+    }
+
+    const text = child.textContent?.trim() ?? "";
+    if (text) {
+      blocks.push({ type: "paragraph", data: { text } });
+    }
+  }
+
+  return blocks;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
