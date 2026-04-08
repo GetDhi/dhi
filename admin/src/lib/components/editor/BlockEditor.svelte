@@ -2,8 +2,6 @@
   import { onMount } from "svelte";
   import { Editor } from "@tiptap/core";
   import StarterKit from "@tiptap/starter-kit";
-  import Underline from "@tiptap/extension-underline";
-  import Link from "@tiptap/extension-link";
   import Image from "@tiptap/extension-image";
   import Placeholder from "@tiptap/extension-placeholder";
   import TaskList from "@tiptap/extension-task-list";
@@ -96,11 +94,10 @@
         StarterKit.configure({
           codeBlock: false, // replaced by CodeBlockLowlight
           heading: { levels: [1, 2, 3, 4, 5, 6] },
-        }),
-        Underline,
-        Link.configure({
-          openOnClick: false,
-          HTMLAttributes: { class: "text-primary underline" },
+          link: {
+            openOnClick: false,
+            HTMLAttributes: { class: "text-primary underline" },
+          },
         }),
         CMSImage.configure({
           HTMLAttributes: { class: "rounded-lg max-w-full" },
