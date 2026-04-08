@@ -153,6 +153,19 @@
   let workspacePrefsLoaded = $state(false);
 
   let fields = $derived<CollectionField[]>(collection?.schema?.fields ?? []);
+  let editorPolicy = $derived(collection?.settings?.editor ?? {
+    workflow_profile: "editorial",
+    default_workspace: "write",
+    allowed_workspaces: ["write", "collaborate", "structured", "review", "fullscreen"],
+    source_modes: ["visual"],
+    preview_mode: "split",
+    review_policy: "optional",
+    contribution_mode: "closed",
+    node_whitelist: [],
+  });
+  let availableWorkspacePresets = $derived(
+    WORKSPACE_PRESETS.filter((preset) => editorPolicy.allowed_workspaces.includes(preset.value)),
+  );
   let documentFields = $derived(fields.filter((field) => field.type === "document" || field.type === "blocks"));
   let primaryDocumentField = $derived(documentFields[0] ?? null);
   let editorOutline = $derived(primaryDocumentField ? documentOutline(formData[primaryDocumentField.name]) : []);
@@ -197,6 +210,11 @@
         ? "w-full max-w-6xl"
         : "w-full max-w-5xl",
   );
+
+  $effect(() => {
+    shellStorageKey;
+    workspacePrefsLoaded = false;
+  });
 
   $effect(() => {
     const spaceSlug = app.currentSpace?.slug ?? "";
@@ -320,11 +338,11 @@
   });
 
   $effect(() => {
-    if (!shellStorageKey || typeof localStorage === "undefined" || workspacePrefsLoaded) return;
+    if (!collection || !shellStorageKey || typeof localStorage === "undefined" || workspacePrefsLoaded) return;
     workspacePrefsLoaded = true;
     const raw = localStorage.getItem(shellStorageKey);
     if (!raw) {
-      applyWorkspacePreset("write");
+      applyWorkspacePreset(editorPolicy.default_workspace as WorkspacePreset);
       return;
     }
     try {
@@ -333,11 +351,17 @@
         leftRailOpen: boolean;
         rightRailOpen: boolean;
       }>;
-      applyWorkspacePreset(parsed.workspacePreset ?? "write");
+      applyWorkspacePreset((parsed.workspacePreset ?? editorPolicy.default_workspace) as WorkspacePreset);
       if (typeof parsed.leftRailOpen === "boolean") leftRailOpen = parsed.leftRailOpen;
       if (typeof parsed.rightRailOpen === "boolean") rightRailOpen = parsed.rightRailOpen;
     } catch {
-      applyWorkspacePreset("write");
+      applyWorkspacePreset(editorPolicy.default_workspace as WorkspacePreset);
+    }
+  });
+
+  $effect(() => {
+    if (!availableWorkspacePresets.some((preset) => preset.value === workspacePreset)) {
+      applyWorkspacePreset(editorPolicy.default_workspace as WorkspacePreset);
     }
   });
 
@@ -586,6 +610,9 @@
   }
 
   function applyWorkspacePreset(nextPreset: WorkspacePreset) {
+    if (!availableWorkspacePresets.some((preset) => preset.value === nextPreset)) {
+      nextPreset = (editorPolicy.default_workspace as WorkspacePreset) || "write";
+    }
     workspacePreset = nextPreset;
     switch (nextPreset) {
       case "write":
@@ -610,6 +637,16 @@
 
   function isDocumentField(field: CollectionField): boolean {
     return field.type === "document" || field.type === "blocks";
+  }
+
+  function editorAllowedBlocks(field: CollectionField): string[] | undefined {
+    if (Array.isArray(field.allowed_blocks) && field.allowed_blocks.length > 0) {
+      return field.allowed_blocks;
+    }
+    if (Array.isArray(editorPolicy.node_whitelist) && editorPolicy.node_whitelist.length > 0) {
+      return editorPolicy.node_whitelist;
+    }
+    return undefined;
   }
 
   function applySavedEntry(saved: Entry) {
@@ -1445,7 +1482,7 @@
     </div>
 
     <div class="mt-4 flex flex-wrap items-center gap-2">
-      {#each WORKSPACE_PRESETS as preset}
+      {#each availableWorkspacePresets as preset}
         <Button
           variant={workspacePreset === preset.value ? "default" : "outline"}
           size="sm"
@@ -1619,7 +1656,7 @@
             <Card.Header>
               <Card.Title class="text-sm">Workspace</Card.Title>
               <Card.Description>
-                {WORKSPACE_PRESETS.find((preset) => preset.value === workspacePreset)?.description}
+                {availableWorkspacePresets.find((preset) => preset.value === workspacePreset)?.description}
               </Card.Description>
             </Card.Header>
             <Card.Content class="flex flex-col gap-3">
@@ -1753,6 +1790,7 @@
                         setField(field.name, field.type === "blocks" ? documentToBlocks(value) : value)}
                       placeholder="Start writing, or type / for commands..."
                       customBlocks={extensionBlockTypes}
+                      allowedBlocks={editorAllowedBlocks(field)}
                     />
                   </div>
                 {:else if field.type === "number"}

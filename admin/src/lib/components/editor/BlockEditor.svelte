@@ -26,11 +26,13 @@
     onchange,
     placeholder = "Start writing, or type / for commands...",
     customBlocks = [],
+    allowedBlocks = undefined,
   }: {
     content: string;
     onchange?: (html: string) => void;
     placeholder?: string;
     customBlocks?: ExtensionBlockType[];
+    allowedBlocks?: string[];
   } = $props();
 
   let editorElement: HTMLDivElement | undefined = $state();
@@ -47,6 +49,7 @@
   let showSlashMenu = $state(false);
   let slashMenuPos = $state({ x: 0, y: 0 });
   let internalContent = $state("");
+  let allowedBlockSet = $derived(new Set((allowedBlocks ?? []).map((item) => item.toLowerCase())));
 
   const lowlight = createLowlight(common);
   const CMSImage = Image.extend({
@@ -198,6 +201,7 @@
   }
 
   function openImagePicker() {
+    if (!isBlockAllowed("image")) return;
     showSlashMenu = false;
     showAssetPicker = true;
   }
@@ -256,6 +260,7 @@
   }
 
   function insertTable() {
+    if (!isBlockAllowed("table")) return;
     editor
       ?.chain()
       .focus()
@@ -264,6 +269,7 @@
   }
 
   function insertGrid(columns = 2) {
+    if (!isBlockAllowed("grid")) return;
     if (!editor) return;
     const count = Math.min(4, Math.max(2, columns));
     const cells = Array.from({ length: count }, (_, index) =>
@@ -397,8 +403,14 @@
     }
   }
 
+  function isBlockAllowed(blockType: string): boolean {
+    if (!allowedBlocks || allowedBlocks.length === 0) return true;
+    return allowedBlockSet.has(blockType.toLowerCase());
+  }
+
   function insertCustomBlock(block: ExtensionBlockType) {
     if (!editor) return;
+    if (!isBlockAllowed(block.key)) return;
     switch (block.style) {
       case "callout":
         editor
@@ -424,7 +436,7 @@
 
 <div class="rounded-lg border bg-background">
   {#if editor}
-    <EditorToolbar {editor} oninsertimage={openImagePicker} oninsertgrid={insertGrid} />
+    <EditorToolbar {editor} {allowedBlocks} oninsertimage={openImagePicker} oninsertgrid={insertGrid} />
   {/if}
 
   {#if tableSelected}
@@ -548,6 +560,7 @@
       x={slashMenuPos.x}
       y={slashMenuPos.y}
       {customBlocks}
+      {allowedBlocks}
       onselect={handleSlashCommand}
       onclose={() => (showSlashMenu = false)}
     />

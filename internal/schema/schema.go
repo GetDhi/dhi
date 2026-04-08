@@ -119,6 +119,7 @@ type CollectionSchema struct {
 type CollectionSettings struct {
 	AdditionalStatuses []CollectionStatus        `json:"additional_statuses,omitempty"`
 	Versioning         CollectionVersioningRules `json:"versioning"`
+	Editor             CollectionEditorSettings  `json:"editor"`
 	Form               CollectionFormSettings    `json:"form"`
 	Comments           CollectionCommentSettings `json:"comments"`
 }
@@ -152,6 +153,17 @@ type CollectionStatus struct {
 
 type CollectionVersioningRules struct {
 	Mode string `json:"mode"`
+}
+
+type CollectionEditorSettings struct {
+	WorkflowProfile   string   `json:"workflow_profile"`
+	DefaultWorkspace  string   `json:"default_workspace"`
+	AllowedWorkspaces []string `json:"allowed_workspaces,omitempty"`
+	SourceModes       []string `json:"source_modes,omitempty"`
+	PreviewMode       string   `json:"preview_mode"`
+	ReviewPolicy      string   `json:"review_policy"`
+	ContributionMode  string   `json:"contribution_mode"`
+	NodeWhitelist     []string `json:"node_whitelist,omitempty"`
 }
 
 type CollectionFormSettings struct {

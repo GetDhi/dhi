@@ -152,6 +152,21 @@ func DefaultCollectionSettings() CollectionSettings {
 		Versioning: CollectionVersioningRules{
 			Mode: "full",
 		},
+		Editor: CollectionEditorSettings{
+			WorkflowProfile:  "editorial",
+			DefaultWorkspace: "write",
+			AllowedWorkspaces: []string{
+				"write",
+				"collaborate",
+				"structured",
+				"review",
+				"fullscreen",
+			},
+			SourceModes:      []string{"visual"},
+			PreviewMode:      "split",
+			ReviewPolicy:     "optional",
+			ContributionMode: "closed",
+		},
 		Form: CollectionFormSettings{
 			SuccessMessage: "Thank you for your submission.",
 			Captcha: CollectionFormCaptchaConfig{
@@ -553,6 +568,12 @@ func ValidateCollectionSettings(input CollectionSettings) (CollectionSettings, e
 		return CollectionSettings{}, fmt.Errorf("unsupported versioning mode %q", input.Versioning.Mode)
 	}
 
+	editor, err := validateCollectionEditorSettings(input.Editor)
+	if err != nil {
+		return CollectionSettings{}, err
+	}
+	settings.Editor = editor
+
 	form, err := validateCollectionFormSettings(input.Form)
 	if err != nil {
 		return CollectionSettings{}, err
@@ -565,6 +586,120 @@ func ValidateCollectionSettings(input CollectionSettings) (CollectionSettings, e
 	settings.Comments = comments
 	if settings.Form.Managed {
 		settings.AdditionalStatuses = mergeFormStatuses(settings.AdditionalStatuses)
+	}
+
+	return settings, nil
+}
+
+func validateCollectionEditorSettings(input CollectionEditorSettings) (CollectionEditorSettings, error) {
+	settings := DefaultCollectionSettings().Editor
+
+	switch profile := strings.TrimSpace(strings.ToLower(input.WorkflowProfile)); profile {
+	case "", "solo", "editorial", "community", "structured", "strict":
+		if profile != "" {
+			settings.WorkflowProfile = profile
+		}
+	default:
+		return CollectionEditorSettings{}, fmt.Errorf("unsupported workflow profile %q", input.WorkflowProfile)
+	}
+
+	switch workspace := strings.TrimSpace(strings.ToLower(input.DefaultWorkspace)); workspace {
+	case "", "write", "collaborate", "structured", "review", "fullscreen":
+		if workspace != "" {
+			settings.DefaultWorkspace = workspace
+		}
+	default:
+		return CollectionEditorSettings{}, fmt.Errorf("unsupported default workspace %q", input.DefaultWorkspace)
+	}
+
+	allowedWorkspaceSet := map[string]struct{}{}
+	settings.AllowedWorkspaces = settings.AllowedWorkspaces[:0]
+	for _, raw := range input.AllowedWorkspaces {
+		workspace := strings.TrimSpace(strings.ToLower(raw))
+		switch workspace {
+		case "":
+			continue
+		case "write", "collaborate", "structured", "review", "fullscreen":
+		default:
+			return CollectionEditorSettings{}, fmt.Errorf("unsupported workspace %q", raw)
+		}
+		if _, exists := allowedWorkspaceSet[workspace]; exists {
+			continue
+		}
+		allowedWorkspaceSet[workspace] = struct{}{}
+		settings.AllowedWorkspaces = append(settings.AllowedWorkspaces, workspace)
+	}
+	if len(settings.AllowedWorkspaces) == 0 {
+		settings.AllowedWorkspaces = DefaultCollectionSettings().Editor.AllowedWorkspaces
+	}
+	if _, ok := allowedWorkspaceSet[settings.DefaultWorkspace]; len(allowedWorkspaceSet) > 0 && !ok {
+		settings.DefaultWorkspace = settings.AllowedWorkspaces[0]
+	}
+
+	sourceModeSet := map[string]struct{}{}
+	settings.SourceModes = settings.SourceModes[:0]
+	for _, raw := range input.SourceModes {
+		mode := strings.TrimSpace(strings.ToLower(raw))
+		switch mode {
+		case "":
+			continue
+		case "visual", "source":
+		default:
+			return CollectionEditorSettings{}, fmt.Errorf("unsupported source mode %q", raw)
+		}
+		if _, exists := sourceModeSet[mode]; exists {
+			continue
+		}
+		sourceModeSet[mode] = struct{}{}
+		settings.SourceModes = append(settings.SourceModes, mode)
+	}
+	if len(settings.SourceModes) == 0 {
+		settings.SourceModes = DefaultCollectionSettings().Editor.SourceModes
+	}
+
+	switch preview := strings.TrimSpace(strings.ToLower(input.PreviewMode)); preview {
+	case "", "none", "inline", "split":
+		if preview != "" {
+			settings.PreviewMode = preview
+		}
+	default:
+		return CollectionEditorSettings{}, fmt.Errorf("unsupported preview mode %q", input.PreviewMode)
+	}
+
+	switch policy := strings.TrimSpace(strings.ToLower(input.ReviewPolicy)); policy {
+	case "", "optional", "required":
+		if policy != "" {
+			settings.ReviewPolicy = policy
+		}
+	default:
+		return CollectionEditorSettings{}, fmt.Errorf("unsupported review policy %q", input.ReviewPolicy)
+	}
+
+	switch mode := strings.TrimSpace(strings.ToLower(input.ContributionMode)); mode {
+	case "", "closed", "inbox", "open":
+		if mode != "" {
+			settings.ContributionMode = mode
+		}
+	default:
+		return CollectionEditorSettings{}, fmt.Errorf("unsupported contribution mode %q", input.ContributionMode)
+	}
+
+	whitelistSeen := map[string]struct{}{}
+	settings.NodeWhitelist = settings.NodeWhitelist[:0]
+	availableBlocks := availableBlockTypes(AvailableExtensions{})
+	for _, raw := range input.NodeWhitelist {
+		blockType := strings.TrimSpace(strings.ToLower(raw))
+		if blockType == "" {
+			continue
+		}
+		if _, ok := availableBlocks[blockType]; !ok {
+			return CollectionEditorSettings{}, fmt.Errorf("unsupported editor node %q", raw)
+		}
+		if _, exists := whitelistSeen[blockType]; exists {
+			continue
+		}
+		whitelistSeen[blockType] = struct{}{}
+		settings.NodeWhitelist = append(settings.NodeWhitelist, blockType)
 	}
 
 	return settings, nil

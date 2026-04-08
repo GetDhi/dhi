@@ -30,10 +30,12 @@
     editor,
     oninsertimage,
     oninsertgrid,
+    allowedBlocks = undefined,
   }: {
     editor: Editor;
     oninsertimage?: () => void;
     oninsertgrid?: () => void;
+    allowedBlocks?: string[];
   } = $props();
 
   // Force re-render on editor state changes
@@ -197,6 +199,31 @@
       action: () => editor.chain().focus().setHorizontalRule().run(),
     },
   ];
+
+  let visibleHeadingItems = $derived(isBlockAllowed("heading") ? headingItems : []);
+  let visibleBlockItems = $derived(
+    blockItems.filter((item) => {
+      switch (item.label) {
+        case "Bullet list":
+        case "Ordered list":
+        case "Task list":
+          return isBlockAllowed("list");
+        case "Blockquote":
+          return isBlockAllowed("quote");
+        case "Code block":
+          return isBlockAllowed("code");
+        case "Divider":
+          return isBlockAllowed("divider");
+        default:
+          return true;
+      }
+    }),
+  );
+
+  function isBlockAllowed(blockType: string): boolean {
+    if (!allowedBlocks || allowedBlocks.length === 0) return true;
+    return allowedBlocks.includes(blockType);
+  }
 </script>
 
 <div
@@ -226,10 +253,12 @@
     <Redo2 class="size-4" />
   </Button>
 
-  <Separator orientation="vertical" class="mx-1 h-6" />
+  {#if visibleBlockItems.length > 0}
+    <Separator orientation="vertical" class="mx-1 h-6" />
+  {/if}
 
   <!-- Headings -->
-  {#each headingItems as item}
+  {#each visibleHeadingItems as item}
     <Button
       variant="ghost"
       size="sm"
@@ -241,7 +270,9 @@
     </Button>
   {/each}
 
-  <Separator orientation="vertical" class="mx-1 h-6" />
+  {#if visibleHeadingItems.length > 0}
+    <Separator orientation="vertical" class="mx-1 h-6" />
+  {/if}
 
   <!-- Inline formatting -->
   {#each formatItems as item}
@@ -274,7 +305,7 @@
   <Separator orientation="vertical" class="mx-1 h-6" />
 
   <!-- Block types -->
-  {#each blockItems as item}
+  {#each visibleBlockItems as item}
     <Button
       variant="ghost"
       size="sm"
@@ -287,32 +318,40 @@
   {/each}
 
   <!-- Insert -->
-  <Separator orientation="vertical" class="mx-1 h-6" />
-  <Button
-    variant="ghost"
-    size="sm"
-    class="size-8 p-0"
-    onclick={insertImage}
-    aria-label="Insert image"
-  >
-    <ImagePlus class="size-4" />
-  </Button>
-  <Button
-    variant="ghost"
-    size="sm"
-    class="size-8 p-0"
-    onclick={insertTable}
-    aria-label="Insert table"
-  >
-    <Table class="size-4" />
-  </Button>
-  <Button
-    variant="ghost"
-    size="sm"
-    class="size-8 p-0"
-    onclick={insertGrid}
-    aria-label="Insert grid"
-  >
-    <Columns2 class="size-4" />
-  </Button>
+  {#if isBlockAllowed("image") || isBlockAllowed("table") || isBlockAllowed("grid")}
+    <Separator orientation="vertical" class="mx-1 h-6" />
+    {#if isBlockAllowed("image")}
+      <Button
+        variant="ghost"
+        size="sm"
+        class="size-8 p-0"
+        onclick={insertImage}
+        aria-label="Insert image"
+      >
+        <ImagePlus class="size-4" />
+      </Button>
+    {/if}
+    {#if isBlockAllowed("table")}
+      <Button
+        variant="ghost"
+        size="sm"
+        class="size-8 p-0"
+        onclick={insertTable}
+        aria-label="Insert table"
+      >
+        <Table class="size-4" />
+      </Button>
+    {/if}
+    {#if isBlockAllowed("grid")}
+      <Button
+        variant="ghost"
+        size="sm"
+        class="size-8 p-0"
+        onclick={insertGrid}
+        aria-label="Insert grid"
+      >
+        <Columns2 class="size-4" />
+      </Button>
+    {/if}
+  {/if}
 </div>

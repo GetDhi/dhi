@@ -33,6 +33,7 @@ export interface CollectionSettings {
   versioning: {
     mode: "full" | "latest";
   };
+  editor: CollectionEditorSettings;
   form: {
     managed: boolean;
     enabled: boolean;
@@ -48,6 +49,17 @@ export interface CollectionSettings {
     };
   };
   comments: CollectionCommentSettings;
+}
+
+export interface CollectionEditorSettings {
+  workflow_profile: "solo" | "editorial" | "community" | "structured" | "strict";
+  default_workspace: "write" | "collaborate" | "structured" | "review" | "fullscreen";
+  allowed_workspaces: Array<"write" | "collaborate" | "structured" | "review" | "fullscreen">;
+  source_modes: Array<"visual" | "source">;
+  preview_mode: "none" | "inline" | "split";
+  review_policy: "optional" | "required";
+  contribution_mode: "closed" | "inbox" | "open";
+  node_whitelist?: string[];
 }
 
 export interface CommentPolicy {

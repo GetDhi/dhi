@@ -23,12 +23,14 @@
     x,
     y,
     customBlocks = [],
+    allowedBlocks = undefined,
     onselect,
     onclose,
   }: {
     x: number;
     y: number;
     customBlocks?: ExtensionBlockType[];
+    allowedBlocks?: string[];
     onselect: (command: string) => void;
     onclose: () => void;
   } = $props();
@@ -137,6 +139,11 @@
         )
       : commands,
   );
+  let visibleCommands = $derived(
+    !allowedBlocks || allowedBlocks.length === 0
+      ? filtered
+      : filtered.filter((command) => allowedBlocks.includes(commandToBlockType(command.id))),
+  );
 
   // Reset selection when filtered list changes
   $effect(() => {
@@ -151,20 +158,22 @@
         return;
       }
       if (e.key === "ArrowDown") {
+        if (visibleCommands.length === 0) return;
         e.preventDefault();
-        selectedIndex = (selectedIndex + 1) % filtered.length;
+        selectedIndex = (selectedIndex + 1) % visibleCommands.length;
         return;
       }
       if (e.key === "ArrowUp") {
+        if (visibleCommands.length === 0) return;
         e.preventDefault();
         selectedIndex =
-          (selectedIndex - 1 + filtered.length) % filtered.length;
+          (selectedIndex - 1 + visibleCommands.length) % visibleCommands.length;
         return;
       }
       if (e.key === "Enter") {
         e.preventDefault();
-        if (filtered[selectedIndex]) {
-          onselect(filtered[selectedIndex].id);
+        if (visibleCommands[selectedIndex]) {
+          onselect(visibleCommands[selectedIndex].id);
         }
         return;
       }
@@ -195,6 +204,27 @@
       document.removeEventListener("mousedown", handleClick);
     };
   });
+
+  function commandToBlockType(command: string): string {
+    switch (command) {
+      case "heading1":
+      case "heading2":
+      case "heading3":
+        return "heading";
+      case "bulletList":
+      case "orderedList":
+      case "taskList":
+        return "list";
+      case "blockquote":
+        return "quote";
+      case "codeBlock":
+        return "code";
+      case "horizontalRule":
+        return "divider";
+      default:
+        return command;
+    }
+  }
 </script>
 
 <div
@@ -209,12 +239,12 @@
       Filter: {filter}
     </div>
   {/if}
-  {#if filtered.length === 0}
+  {#if visibleCommands.length === 0}
     <div class="px-2 py-4 text-center text-sm text-muted-foreground">
       No matching blocks
     </div>
   {:else}
-    {#each filtered as command, i (command.id)}
+    {#each visibleCommands as command, i (command.id)}
       <button
         class="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm transition-colors {i ===
         selectedIndex

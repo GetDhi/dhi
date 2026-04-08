@@ -15,8 +15,10 @@
     type SiteSettings,
     type UpdateCollectionInput,
     type CollectionCommentSettings,
+    type CollectionEditorSettings,
   } from "$lib/api/spaces";
   import { Button } from "$lib/components/ui/button";
+  import { Badge } from "$lib/components/ui/badge";
   import { Input } from "$lib/components/ui/input";
   import { Switch } from "$lib/components/ui/switch";
   import * as Card from "$lib/components/ui/card";
@@ -72,6 +74,16 @@
       emit_automation_events: true,
       notification_email_enabled: false,
     },
+  });
+  let editorSettings = $state<CollectionEditorSettings>({
+    workflow_profile: "editorial",
+    default_workspace: "write",
+    allowed_workspaces: ["write", "collaborate", "structured", "review", "fullscreen"],
+    source_modes: ["visual"],
+    preview_mode: "split",
+    review_policy: "optional",
+    contribution_mode: "closed",
+    node_whitelist: [],
   });
 
   // Field editor state
@@ -152,6 +164,13 @@
       description: "Each entry links to multiple targets, and targets can be shared.",
     },
   ] as const;
+  const WORKSPACE_OPTIONS = [
+    { value: "write", label: "Write" },
+    { value: "collaborate", label: "Collaborate" },
+    { value: "structured", label: "Structured" },
+    { value: "review", label: "Review" },
+    { value: "fullscreen", label: "Fullscreen" },
+  ] as const;
 
   function emptyField(): CollectionField {
     return {
@@ -190,6 +209,7 @@
         ...(res.collection.settings?.additional_statuses ?? []),
       ];
       versioningMode = res.collection.settings?.versioning?.mode ?? "full";
+      editorSettings = res.collection.settings?.editor ?? editorSettings;
       commentSettings = res.collection.settings?.comments ?? commentSettings;
       const site = (spaceRes.space.site ?? {}) as Partial<SiteSettings>;
       spaceLocalizationEnabled = site.localization?.enabled ?? false;
@@ -364,6 +384,7 @@
           versioning: {
             mode: versioningMode,
           },
+          editor: editorSettings,
           comments: commentSettings,
           form: collection.settings?.form ?? {
             managed: false,
@@ -393,6 +414,7 @@
         ...(res.collection.settings?.additional_statuses ?? []),
       ];
       versioningMode = res.collection.settings?.versioning?.mode ?? "full";
+      editorSettings = res.collection.settings?.editor ?? editorSettings;
       await app.loadCollections();
       hasChanges = false;
       toast.success("Collection schema saved");
@@ -465,6 +487,66 @@
       },
     };
     hasChanges = true;
+  }
+
+  function updateEditorSetting<K extends keyof CollectionEditorSettings>(
+    key: K,
+    value: CollectionEditorSettings[K],
+  ) {
+    editorSettings = {
+      ...editorSettings,
+      [key]: value,
+    };
+    hasChanges = true;
+  }
+
+  function toggleAllowedWorkspace(
+    workspace: CollectionEditorSettings["allowed_workspaces"][number],
+    checked: boolean,
+  ) {
+    const current = new Set(editorSettings.allowed_workspaces);
+    if (checked) {
+      current.add(workspace);
+    } else {
+      current.delete(workspace);
+    }
+    const nextAllowed = WORKSPACE_OPTIONS
+      .map((option) => option.value)
+      .filter((option) => current.has(option));
+    const fallbackWorkspace = nextAllowed[0] ?? editorSettings.default_workspace;
+    editorSettings = {
+      ...editorSettings,
+      allowed_workspaces: nextAllowed,
+      default_workspace: nextAllowed.includes(editorSettings.default_workspace)
+        ? editorSettings.default_workspace
+        : fallbackWorkspace,
+    };
+    hasChanges = true;
+  }
+
+  function toggleSourceMode(
+    mode: CollectionEditorSettings["source_modes"][number],
+    checked: boolean,
+  ) {
+    const current = new Set(editorSettings.source_modes);
+    if (checked) {
+      current.add(mode);
+    } else {
+      current.delete(mode);
+    }
+    editorSettings = {
+      ...editorSettings,
+      source_modes: (["visual", "source"] as const).filter((item) => current.has(item)),
+    };
+    hasChanges = true;
+  }
+
+  function parseWhitelist(value: string): string[] {
+    return value
+      .split(",")
+      .map((item) => item.trim().toLowerCase())
+      .filter(Boolean)
+      .filter((item, index, list) => list.indexOf(item) === index);
   }
 </script>
 
@@ -731,6 +813,213 @@
               Latest-only mode is enabled. The collection keeps one up-to-date snapshot instead of a growing history.
             {/if}
           </p>
+        </div>
+
+        <div class="space-y-4 rounded-lg border p-4">
+          <div>
+            <p class="text-sm font-medium">Editor experience</p>
+            <p class="mt-1 text-xs text-muted-foreground">
+              Define the default shell, workflow posture, and source/preview capabilities for this collection.
+            </p>
+          </div>
+
+          <div class="grid gap-4 md:grid-cols-2">
+            <div class="space-y-2 rounded-lg border p-4">
+              <p class="text-sm font-medium">Workflow profile</p>
+              <Select.Root
+                type="single"
+                value={editorSettings.workflow_profile}
+                onValueChange={(value) => {
+                  if (value) {
+                    updateEditorSetting("workflow_profile", value as CollectionEditorSettings["workflow_profile"]);
+                  }
+                }}
+              >
+                <Select.Trigger class="w-full">
+                  {editorSettings.workflow_profile[0].toUpperCase() + editorSettings.workflow_profile.slice(1)}
+                </Select.Trigger>
+                <Select.Content>
+                  <Select.Item value="solo">Solo</Select.Item>
+                  <Select.Item value="editorial">Editorial</Select.Item>
+                  <Select.Item value="community">Community</Select.Item>
+                  <Select.Item value="structured">Structured</Select.Item>
+                  <Select.Item value="strict">Strict</Select.Item>
+                </Select.Content>
+              </Select.Root>
+            </div>
+
+            <div class="space-y-2 rounded-lg border p-4">
+              <p class="text-sm font-medium">Default workspace</p>
+              <Select.Root
+                type="single"
+                value={editorSettings.default_workspace}
+                onValueChange={(value) => {
+                  if (value) {
+                    updateEditorSetting("default_workspace", value as CollectionEditorSettings["default_workspace"]);
+                  }
+                }}
+              >
+                <Select.Trigger class="w-full">
+                  {WORKSPACE_OPTIONS.find((item) => item.value === editorSettings.default_workspace)?.label ?? editorSettings.default_workspace}
+                </Select.Trigger>
+                <Select.Content>
+                  {#each WORKSPACE_OPTIONS.filter((option) => editorSettings.allowed_workspaces.includes(option.value)) as option}
+                    <Select.Item value={option.value}>{option.label}</Select.Item>
+                  {/each}
+                </Select.Content>
+              </Select.Root>
+            </div>
+          </div>
+
+          <div class="rounded-lg border p-4">
+            <div class="flex items-start justify-between gap-4">
+              <div>
+                <p class="text-sm font-medium">Allowed workspaces</p>
+                <p class="text-xs text-muted-foreground">
+                  These presets appear in the editor shell. The default workspace must stay enabled.
+                </p>
+              </div>
+              <Badge variant="outline">{editorSettings.allowed_workspaces.length} enabled</Badge>
+            </div>
+            <div class="mt-4 grid gap-3 md:grid-cols-2">
+              {#each WORKSPACE_OPTIONS as option}
+                <div class="rounded-lg border p-4">
+                  <div class="flex items-start justify-between gap-4">
+                    <div>
+                      <p class="text-sm font-medium">{option.label}</p>
+                      <p class="text-xs text-muted-foreground">
+                        {option.value === "write"
+                          ? "Centered writing canvas"
+                          : option.value === "collaborate"
+                            ? "Live-oriented drafting surface"
+                            : option.value === "structured"
+                              ? "Metadata-first editor"
+                              : option.value === "review"
+                                ? "Diff and approval workflows"
+                                : "Minimal chrome across the viewport"}
+                      </p>
+                    </div>
+                    <Switch
+                      checked={editorSettings.allowed_workspaces.includes(option.value)}
+                      disabled={editorSettings.default_workspace === option.value && editorSettings.allowed_workspaces.length <= 1}
+                      onCheckedChange={(checked) => toggleAllowedWorkspace(option.value, checked)}
+                    />
+                  </div>
+                </div>
+              {/each}
+            </div>
+          </div>
+
+          <div class="grid gap-4 md:grid-cols-2">
+            <div class="space-y-2 rounded-lg border p-4">
+              <p class="text-sm font-medium">Source modes</p>
+              <div class="space-y-3">
+                <div class="flex items-start justify-between gap-4">
+                  <div>
+                    <p class="text-sm">Visual editor</p>
+                    <p class="text-xs text-muted-foreground">Primary WYSIWYG editing experience.</p>
+                  </div>
+                  <Switch
+                    checked={editorSettings.source_modes.includes("visual")}
+                    onCheckedChange={(checked) => toggleSourceMode("visual", checked)}
+                  />
+                </div>
+                <div class="flex items-start justify-between gap-4">
+                  <div>
+                    <p class="text-sm">Source mode</p>
+                    <p class="text-xs text-muted-foreground">Allow expert users to switch to source-oriented editing later.</p>
+                  </div>
+                  <Switch
+                    checked={editorSettings.source_modes.includes("source")}
+                    onCheckedChange={(checked) => toggleSourceMode("source", checked)}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div class="space-y-2 rounded-lg border p-4">
+              <p class="text-sm font-medium">Preview mode</p>
+              <Select.Root
+                type="single"
+                value={editorSettings.preview_mode}
+                onValueChange={(value) => {
+                  if (value) {
+                    updateEditorSetting("preview_mode", value as CollectionEditorSettings["preview_mode"]);
+                  }
+                }}
+              >
+                <Select.Trigger class="w-full">
+                  {editorSettings.preview_mode[0].toUpperCase() + editorSettings.preview_mode.slice(1)}
+                </Select.Trigger>
+                <Select.Content>
+                  <Select.Item value="none">None</Select.Item>
+                  <Select.Item value="inline">Inline</Select.Item>
+                  <Select.Item value="split">Split</Select.Item>
+                </Select.Content>
+              </Select.Root>
+            </div>
+          </div>
+
+          <div class="grid gap-4 md:grid-cols-2">
+            <div class="space-y-2 rounded-lg border p-4">
+              <p class="text-sm font-medium">Review policy</p>
+              <Select.Root
+                type="single"
+                value={editorSettings.review_policy}
+                onValueChange={(value) => {
+                  if (value) {
+                    updateEditorSetting("review_policy", value as CollectionEditorSettings["review_policy"]);
+                  }
+                }}
+              >
+                <Select.Trigger class="w-full">
+                  {editorSettings.review_policy === "required" ? "Required" : "Optional"}
+                </Select.Trigger>
+                <Select.Content>
+                  <Select.Item value="optional">Optional</Select.Item>
+                  <Select.Item value="required">Required</Select.Item>
+                </Select.Content>
+              </Select.Root>
+            </div>
+
+            <div class="space-y-2 rounded-lg border p-4">
+              <p class="text-sm font-medium">Contribution mode</p>
+              <Select.Root
+                type="single"
+                value={editorSettings.contribution_mode}
+                onValueChange={(value) => {
+                  if (value) {
+                    updateEditorSetting("contribution_mode", value as CollectionEditorSettings["contribution_mode"]);
+                  }
+                }}
+              >
+                <Select.Trigger class="w-full">
+                  {editorSettings.contribution_mode[0].toUpperCase() + editorSettings.contribution_mode.slice(1)}
+                </Select.Trigger>
+                <Select.Content>
+                  <Select.Item value="closed">Closed</Select.Item>
+                  <Select.Item value="inbox">Inbox</Select.Item>
+                  <Select.Item value="open">Open</Select.Item>
+                </Select.Content>
+              </Select.Root>
+            </div>
+          </div>
+
+          <div class="space-y-2 rounded-lg border p-4">
+            <p class="text-sm font-medium">Collection node whitelist</p>
+            <p class="text-xs text-muted-foreground">
+              Optional comma-separated default allowed nodes for document fields in this collection. Field-level allowed blocks still take precedence.
+            </p>
+            <Input
+              value={(editorSettings.node_whitelist ?? []).join(", ")}
+              oninput={(event) =>
+                updateEditorSetting(
+                  "node_whitelist",
+                  parseWhitelist((event.currentTarget as HTMLInputElement).value),
+                )}
+              placeholder="heading, paragraph, quote, code, image"
+            />
+          </div>
         </div>
 
         <div class="space-y-3 rounded-lg border p-4">

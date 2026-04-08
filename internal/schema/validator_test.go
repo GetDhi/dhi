@@ -92,6 +92,44 @@ func TestValidateDocumentFieldAllowedBlocks(t *testing.T) {
 	}
 }
 
+func TestValidateCollectionSettingsNormalizesEditorSettings(t *testing.T) {
+	settings, err := ValidateCollectionSettings(CollectionSettings{
+		Editor: CollectionEditorSettings{
+			WorkflowProfile:  "STRICT",
+			DefaultWorkspace: "review",
+			AllowedWorkspaces: []string{
+				"review",
+				"fullscreen",
+				"review",
+			},
+			SourceModes:      []string{"visual", "source", "visual"},
+			PreviewMode:      "inline",
+			ReviewPolicy:     "required",
+			ContributionMode: "inbox",
+			NodeWhitelist:    []string{"heading", "paragraph", "heading"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if settings.Editor.WorkflowProfile != "strict" {
+		t.Fatalf("unexpected workflow profile: %#v", settings.Editor)
+	}
+	if settings.Editor.DefaultWorkspace != "review" {
+		t.Fatalf("unexpected default workspace: %#v", settings.Editor)
+	}
+	if len(settings.Editor.AllowedWorkspaces) != 2 {
+		t.Fatalf("unexpected allowed workspaces: %#v", settings.Editor.AllowedWorkspaces)
+	}
+	if len(settings.Editor.SourceModes) != 2 {
+		t.Fatalf("unexpected source modes: %#v", settings.Editor.SourceModes)
+	}
+	if len(settings.Editor.NodeWhitelist) != 2 {
+		t.Fatalf("unexpected node whitelist: %#v", settings.Editor.NodeWhitelist)
+	}
+}
+
 func TestValidateSiteSettingsNormalizesCollectionsAndTheme(t *testing.T) {
 	defaults := DefaultSiteSettings("Kitchen Journal")
 

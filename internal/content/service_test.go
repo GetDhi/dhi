@@ -102,6 +102,73 @@ func TestDecorateRenderedFields(t *testing.T) {
 	}
 }
 
+func TestDecorateRenderedDocumentFields(t *testing.T) {
+	service := &Service{
+		assets: &assets.Service{},
+	}
+	cc := CollectionContext{
+		Space: schema.Space{ID: "sp_1"},
+		Collection: schema.Collection{
+			Name: "pages",
+			Schema: schema.CollectionSchema{
+				Fields: []schema.FieldDefinition{
+					{Name: "body", Type: "document", AllowedBlocks: []string{"heading", "paragraph"}},
+				},
+			},
+		},
+	}
+	entry := Entry{
+		ID: "ent_doc_1",
+		Data: map[string]any{
+			"body": map[string]any{
+				"type":    "doc",
+				"version": 1,
+				"children": []any{
+					map[string]any{
+						"type": "heading",
+						"attrs": map[string]any{
+							"level": 2,
+						},
+						"children": []any{
+							map[string]any{"type": "text", "text": "Welcome"},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	rendered, err := service.decorateRenderedFields(context.Background(), cc, entry)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(rendered.Rendered["body"], "<h2") {
+		t.Fatalf("unexpected rendered html: %q", rendered.Rendered["body"])
+	}
+	if rendered.PlainText["body"] != "Welcome" {
+		t.Fatalf("unexpected plain text: %q", rendered.PlainText["body"])
+	}
+}
+
+func TestAllowedBlockTypesUsesCollectionEditorWhitelist(t *testing.T) {
+	service := &Service{}
+	collection := schema.Collection{
+		Settings: schema.CollectionSettings{
+			Editor: schema.CollectionEditorSettings{
+				NodeWhitelist: []string{"heading", "paragraph"},
+			},
+		},
+	}
+
+	allowed, err := service.allowedBlockTypes(context.Background(), "demo", collection, schema.FieldDefinition{Name: "body", Type: "document"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(allowed) != 2 || allowed[0] != "heading" || allowed[1] != "paragraph" {
+		t.Fatalf("unexpected allowed block types: %#v", allowed)
+	}
+}
+
 func TestFilterEntryForRoleRemovesRestrictedFields(t *testing.T) {
 	service := &Service{}
 	cc := CollectionContext{
