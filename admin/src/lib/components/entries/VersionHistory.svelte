@@ -24,11 +24,13 @@
     entryId,
     currentVersion,
     onrestored,
+    oncompare,
   }: {
     collectionName: string;
     entryId: string;
     currentVersion: number;
     onrestored?: () => void;
+    oncompare?: (params: { leftVersion: number; rightVersion: number }) => void;
   } = $props();
 
   let versions: EntryVersion[] = $state([]);
@@ -77,6 +79,10 @@
   }
 
   async function viewDiff(left: number, right: number) {
+    if (oncompare) {
+      oncompare({ leftVersion: left, rightVersion: right });
+      return;
+    }
     if (!app.currentSpace) return;
     diffLeft = left;
     diffRight = right;
@@ -281,14 +287,16 @@
                     <GitCompare class="mr-2 size-3" />
                     Compare to current
                   </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onclick={() => selectedVersion && openRestore(selectedVersion)}
-                  >
-                    <RotateCcw class="mr-2 size-3" />
-                    Restore this version
-                  </Button>
+                  {#if canRestoreVersions}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onclick={() => selectedVersion && openRestore(selectedVersion)}
+                    >
+                      <RotateCcw class="mr-2 size-3" />
+                      Restore this version
+                    </Button>
+                  {/if}
                 </div>
               {/if}
             </div>

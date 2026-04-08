@@ -68,8 +68,10 @@
   import AssetPicker from "$lib/components/media/AssetPicker.svelte";
   import RelationPicker from "$lib/components/entries/RelationPicker.svelte";
   import VersionHistory from "$lib/components/entries/VersionHistory.svelte";
+  import EntryCompareSurface from "$lib/components/entries/EntryCompareSurface.svelte";
   import { Copy, Calendar, Users, Lock } from "@lucide/svelte";
   import * as Avatar from "$lib/components/ui/avatar";
+  import type { EntryVersion } from "$lib/api/content";
 
   let {
     collectionName = "",
@@ -123,6 +125,14 @@
   let sideBySideLocale = $state("");
   let sideBySideData = $state<Record<string, unknown>>({});
   let loadingSideBySide = $state(false);
+  let reviewSurfaceOpen = $state(false);
+  let reviewLayout = $state<"side-by-side" | "stacked">("side-by-side");
+  let reviewLoading = $state(false);
+  let reviewLeftVersion = $state<EntryVersion | null>(null);
+  let reviewRightVersion = $state<EntryVersion | null>(null);
+  let documentEditingMode = $state<"visual" | "source">("visual");
+  let sourceDrafts = $state<Record<string, string>>({});
+  let sourceErrors = $state<Record<string, string>>({});
   let loadRequestedKey = $state("");
   let runtimeRequestedSpace = $state("");
   let leaseBootstrapKey = $state("");
@@ -210,6 +220,7 @@
         ? "w-full max-w-6xl"
         : "w-full max-w-5xl",
   );
+  let canUseSourceMode = $derived(editorPolicy.source_modes.includes("source"));
 
   $effect(() => {
     shellStorageKey;
@@ -366,6 +377,12 @@
   });
 
   $effect(() => {
+    if (!canUseSourceMode && documentEditingMode !== "visual") {
+      documentEditingMode = "visual";
+    }
+  });
+
+  $effect(() => {
     if (!workspacePrefsLoaded || !shellStorageKey || typeof localStorage === "undefined") return;
     localStorage.setItem(
       shellStorageKey,
@@ -487,6 +504,8 @@
           currentLocale,
         );
       }
+      sourceDrafts = {};
+      sourceErrors = {};
     } catch {
       toast.error("Failed to load");
     } finally {
@@ -649,6 +668,79 @@
     return undefined;
   }
 
+  function syncSourceDraft(fieldName: string, value: unknown) {
+    sourceDrafts = {
+      ...sourceDrafts,
+      [fieldName]: JSON.stringify(normalizeDocumentValue(value), null, 2),
+    };
+    if (sourceErrors[fieldName]) {
+      const nextErrors = { ...sourceErrors };
+      delete nextErrors[fieldName];
+      sourceErrors = nextErrors;
+    }
+  }
+
+  function setDocumentField(field: CollectionField, value: unknown) {
+    const normalized = normalizeDocumentValue(value);
+    setField(field.name, field.type === "blocks" ? documentToBlocks(normalized) : normalized);
+  }
+
+  function setDocumentEditingMode(nextMode: "visual" | "source") {
+    if (nextMode === "source" && documentEditingMode !== "source") {
+      const nextDrafts = { ...sourceDrafts };
+      for (const field of documentFields) {
+        nextDrafts[field.name] = JSON.stringify(normalizeDocumentValue(formData[field.name]), null, 2);
+      }
+      sourceDrafts = nextDrafts;
+      sourceErrors = {};
+    }
+    documentEditingMode = nextMode;
+  }
+
+  function updateSourceDraft(field: CollectionField, raw: string) {
+    const fieldName = field.name;
+    sourceDrafts = {
+      ...sourceDrafts,
+      [fieldName]: raw,
+    };
+    try {
+      const parsed = JSON.parse(raw);
+      setDocumentField(field, parsed);
+      if (sourceErrors[fieldName]) {
+        const nextErrors = { ...sourceErrors };
+        delete nextErrors[fieldName];
+        sourceErrors = nextErrors;
+      }
+    } catch (err) {
+      sourceErrors = {
+        ...sourceErrors,
+        [fieldName]: err instanceof Error ? err.message : "Invalid JSON",
+      };
+    }
+  }
+
+  async function openVersionCompare(leftVersion: number, rightVersion: number) {
+    if (!app.currentSpace) return;
+    reviewLoading = true;
+    reviewSurfaceOpen = true;
+    try {
+      const [left, right] = await Promise.all([
+        contentApi.getVersion(app.currentSpace.slug, collectionName, entryId, leftVersion),
+        contentApi.getVersion(app.currentSpace.slug, collectionName, entryId, rightVersion),
+      ]);
+      reviewLeftVersion = left.version;
+      reviewRightVersion = right.version;
+      if (workspacePreset !== "review") {
+        applyWorkspacePreset("review");
+      }
+    } catch {
+      toast.error("Failed to load versions for review");
+      reviewSurfaceOpen = false;
+    } finally {
+      reviewLoading = false;
+    }
+  }
+
   function applySavedEntry(saved: Entry) {
     entry = saved;
     formData = { ...saved.data };
@@ -663,6 +755,8 @@
       saved.locale,
     );
     staleConflict = null;
+    sourceDrafts = {};
+    sourceErrors = {};
   }
 
   function editorSnapshot(
@@ -1502,6 +1596,34 @@
           {preset.label}
         </Button>
       {/each}
+      {#if canUseSourceMode}
+        <Separator orientation="vertical" class="hidden h-8 md:block" />
+        <Button
+          variant={documentEditingMode === "visual" ? "default" : "outline"}
+          size="sm"
+          onclick={() => setDocumentEditingMode("visual")}
+        >
+          Visual
+        </Button>
+        <Button
+          variant={documentEditingMode === "source" ? "default" : "outline"}
+          size="sm"
+          onclick={() => setDocumentEditingMode("source")}
+        >
+          Source
+        </Button>
+      {/if}
+      {#if reviewLeftVersion && reviewRightVersion}
+        <Separator orientation="vertical" class="hidden h-8 md:block" />
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => (reviewSurfaceOpen = !reviewSurfaceOpen)}
+        >
+          <Columns2 class="mr-2 size-4" />
+          {reviewSurfaceOpen ? "Hide Review" : "Show Review"}
+        </Button>
+      {/if}
     </div>
 
     <div class="mt-4 flex flex-wrap items-center gap-2">
@@ -1649,6 +1771,53 @@
       <Loader2 class="size-6 animate-spin text-muted-foreground" />
     </div>
   {:else}
+    {#if reviewSurfaceOpen}
+      <Card.Root>
+        <Card.Header>
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <Card.Title>Review Surface</Card.Title>
+              <Card.Description>
+                Compare saved versions inside the editor workspace.
+              </Card.Description>
+            </div>
+            <div class="flex items-center gap-2">
+              <Button
+                variant={reviewLayout === "side-by-side" ? "default" : "outline"}
+                size="sm"
+                onclick={() => (reviewLayout = "side-by-side")}
+              >
+                Side by Side
+              </Button>
+              <Button
+                variant={reviewLayout === "stacked" ? "default" : "outline"}
+                size="sm"
+                onclick={() => (reviewLayout = "stacked")}
+              >
+                Stacked
+              </Button>
+            </div>
+          </div>
+        </Card.Header>
+        <Card.Content>
+          {#if reviewLoading || !reviewLeftVersion || !reviewRightVersion}
+            <div class="flex items-center justify-center py-12">
+              <Loader2 class="size-5 animate-spin text-muted-foreground" />
+            </div>
+          {:else}
+            <EntryCompareSurface
+              {fields}
+              leftVersion={reviewLeftVersion}
+              rightVersion={reviewRightVersion}
+              layout={reviewLayout}
+              leftLabel={`v${reviewLeftVersion.version}`}
+              rightLabel={`v${reviewRightVersion.version}`}
+            />
+          {/if}
+        </Card.Content>
+      </Card.Root>
+    {/if}
+
     <div class={`grid items-start gap-6 ${workspacePreset === "fullscreen" ? "lg:grid-cols-[minmax(0,1fr)]" : leftRailOpen && rightRailOpen ? "lg:grid-cols-[260px_minmax(0,1fr)_320px]" : leftRailOpen || rightRailOpen ? "lg:grid-cols-[260px_minmax(0,1fr)]" : "lg:grid-cols-[minmax(0,1fr)]"}`}>
       {#if leftRailOpen && workspacePreset !== "fullscreen"}
         <div class="flex min-h-0 flex-col gap-4">
@@ -1784,14 +1953,43 @@
                   {/if}
                 {:else if isDocumentField(field)}
                   <div dir={fieldInputDirection(field)}>
-                    <DocumentEditor
-                      value={normalizeDocumentValue(formData[field.name])}
-                      onchange={(value) =>
-                        setField(field.name, field.type === "blocks" ? documentToBlocks(value) : value)}
-                      placeholder="Start writing, or type / for commands..."
-                      customBlocks={extensionBlockTypes}
-                      allowedBlocks={editorAllowedBlocks(field)}
-                    />
+                    {#if canUseSourceMode && documentEditingMode === "source"}
+                      <div class="space-y-3">
+                        <textarea
+                          id="field-{field.name}"
+                          class={`min-h-[420px] w-full rounded-md border bg-background px-3 py-3 font-mono text-sm leading-6 shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${sourceErrors[field.name] ? "border-destructive focus-visible:ring-destructive" : "border-input"}`}
+                          value={sourceDrafts[field.name] ?? JSON.stringify(normalizeDocumentValue(formData[field.name]), null, 2)}
+                          oninput={(event) => updateSourceDraft(field, event.currentTarget.value)}
+                          spellcheck="false"
+                          dir="ltr"
+                        ></textarea>
+                        <div class="flex flex-wrap items-start justify-between gap-3 text-xs">
+                          <p class="text-muted-foreground">
+                            Edit the canonical document JSON directly. Changes apply immediately when the JSON is valid.
+                          </p>
+                          {#if sourceErrors[field.name]}
+                            <p class="font-medium text-destructive">
+                              {sourceErrors[field.name]}
+                            </p>
+                          {:else}
+                            <p class="text-muted-foreground">
+                              Valid canonical document JSON
+                            </p>
+                          {/if}
+                        </div>
+                      </div>
+                    {:else}
+                      <DocumentEditor
+                        value={normalizeDocumentValue(formData[field.name])}
+                        onchange={(value) => {
+                          setDocumentField(field, value);
+                          syncSourceDraft(field.name, value);
+                        }}
+                        placeholder="Start writing, or type / for commands..."
+                        customBlocks={extensionBlockTypes}
+                        allowedBlocks={editorAllowedBlocks(field)}
+                      />
+                    {/if}
                   </div>
                 {:else if field.type === "number"}
                   <Input
@@ -2312,6 +2510,7 @@
             {entryId}
             currentVersion={entry.current_version}
             onrestored={() => void reloadFromServer()}
+            oncompare={({ leftVersion, rightVersion }) => void openVersionCompare(leftVersion, rightVersion)}
           />
         {/if}
       </div>
