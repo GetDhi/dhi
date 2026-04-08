@@ -133,6 +133,7 @@ export const contentApi = {
       data: Record<string, unknown>;
       status?: string;
       comment_mode?: "inherit" | "disabled" | "open" | "closed";
+      scheduled_at?: string | null;
     },
   ) =>
     api.post<{ entry: Entry }>(
@@ -148,6 +149,7 @@ export const contentApi = {
       data: Record<string, unknown>;
       status?: string;
       comment_mode?: "inherit" | "disabled" | "open" | "closed";
+      scheduled_at?: string | null;
       expected_version?: number;
     },
   ) =>
@@ -164,6 +166,7 @@ export const contentApi = {
       data: Record<string, unknown>;
       status: string;
       comment_mode: "inherit" | "disabled" | "open" | "closed";
+      scheduled_at: string | null;
       expected_version: number;
     }>,
   ) =>

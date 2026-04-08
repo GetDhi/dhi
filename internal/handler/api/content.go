@@ -1,7 +1,9 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -249,8 +251,8 @@ func (h *ContentHandler) PatchEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var input content.PatchEntryInput
-	if err := decodeJSON(r, &input); err != nil {
+	input, err := decodePatchEntryInput(r)
+	if err != nil {
 		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -288,6 +290,74 @@ func (h *ContentHandler) PatchEntry(w http.ResponseWriter, r *http.Request) {
 		"locale":          entry.Locale,
 	})
 	h.emitEntryMutation(access.SpaceID, existing, entry)
+}
+
+type patchEntryRequest struct {
+	Data            map[string]any  `json:"data"`
+	Status          *string         `json:"status"`
+	Locale          *string         `json:"locale"`
+	CommentMode     *string         `json:"comment_mode"`
+	ScheduledAt     json.RawMessage `json:"scheduled_at"`
+	ExpectedVersion *int            `json:"expected_version,omitempty"`
+}
+
+func decodePatchEntryInput(r *http.Request) (content.PatchEntryInput, error) {
+	defer r.Body.Close()
+
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+
+	var raw patchEntryRequest
+	if err := decoder.Decode(&raw); err != nil {
+		return content.PatchEntryInput{}, err
+	}
+	if decoder.More() {
+		return content.PatchEntryInput{}, errors.New("request body must contain a single JSON object")
+	}
+
+	input := content.PatchEntryInput{
+		Data:            raw.Data,
+		Status:          raw.Status,
+		Locale:          raw.Locale,
+		CommentMode:     raw.CommentMode,
+		ExpectedVersion: raw.ExpectedVersion,
+	}
+
+	if trimmed := bytes.TrimSpace(raw.ScheduledAt); len(trimmed) > 0 {
+		input.ScheduledAtSet = true
+		scheduledAt, err := decodeOptionalScheduledAt(trimmed)
+		if err != nil {
+			return content.PatchEntryInput{}, err
+		}
+		input.ScheduledAt = scheduledAt
+	}
+
+	return input, nil
+}
+
+func decodeOptionalScheduledAt(raw []byte) (*time.Time, error) {
+	if bytes.Equal(raw, []byte("null")) {
+		return nil, nil
+	}
+
+	var text string
+	if err := json.Unmarshal(raw, &text); err != nil {
+		return nil, err
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil, nil
+	}
+
+	if parsed, err := time.Parse(time.RFC3339, text); err == nil {
+		return &parsed, nil
+	}
+	if parsed, err := time.ParseInLocation("2006-01-02T15:04", text, time.Local); err == nil {
+		utc := parsed.UTC()
+		return &utc, nil
+	}
+
+	return nil, errors.New("scheduled_at must be RFC3339 or YYYY-MM-DDTHH:MM")
 }
 
 func (h *ContentHandler) DeleteEntry(w http.ResponseWriter, r *http.Request) {

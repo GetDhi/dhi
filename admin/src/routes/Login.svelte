@@ -19,6 +19,8 @@
   let verifyingMFA = $state(false);
   let providers = $state<OAuthProviderConfig[]>([]);
   let loadingProviders = $state(false);
+  let organizationsLoaded = $state(false);
+  let loadedProvidersForOrg = $state<string | null>(null);
   let enrollmentToken = $state("");
   let loadingEnrollmentSetup = $state(false);
   let enrollmentSetup = $state<null | {
@@ -61,12 +63,22 @@
   });
 
   $effect(() => {
-    void loadOrganizations();
+    if (!organizationsLoaded) {
+      void loadOrganizations();
+    }
   });
 
   $effect(() => {
-    if (providers.length > 0 || loadingProviders) return;
-    void loadProviders();
+    if (loadingProviders) return;
+    if (awaitingMFA || awaitingEnrollment) return;
+    if (!organizationsLoaded) return;
+    if (!organizationSlug) {
+      providers = [];
+      loadedProvidersForOrg = null;
+      return;
+    }
+    if (loadedProvidersForOrg === organizationSlug) return;
+    void loadProviders(organizationSlug);
   });
 
   async function handleSubmit(e: Event) {
@@ -126,15 +138,15 @@
     window.history.replaceState({}, "", url.pathname + url.search);
   }
 
-  async function loadProviders() {
+  async function loadProviders(slug: string) {
     loadingProviders = true;
     try {
-      const response = await authApi.enabledProviders(
-        organizationSlug ? `?org=${encodeURIComponent(organizationSlug)}` : "",
-      );
+      const response = await authApi.enabledProviders(`?org=${encodeURIComponent(slug)}`);
       providers = response.providers;
+      loadedProvidersForOrg = slug;
     } catch {
       providers = [];
+      loadedProvidersForOrg = null;
     } finally {
       loadingProviders = false;
     }
@@ -149,6 +161,8 @@
       }
     } catch {
       organizations = [];
+    } finally {
+      organizationsLoaded = true;
     }
   }
 
@@ -388,7 +402,6 @@
               bind:value={organizationSlug}
               list="organization-slugs"
               placeholder="organization-slug"
-              oninput={() => void loadProviders()}
               required
               autocomplete="organization"
               autocapitalize="none"
@@ -409,7 +422,6 @@
               id="organization"
               bind:value={organizationSlug}
               placeholder="organization-slug"
-              oninput={() => void loadProviders()}
               required
               autocomplete="organization"
               autocapitalize="none"

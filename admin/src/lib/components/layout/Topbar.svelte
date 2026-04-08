@@ -27,9 +27,11 @@
 
   let currentPath = $state(getPath());
   let organizations = $state<Organization[]>([]);
+  let organizationsLoaded = $state(false);
+  let organizationsLoading = $state(false);
 
   $effect(() => {
-    if (!auth.isAuthenticated || organizations.length > 0) return;
+    if (!auth.isAuthenticated || organizationsLoaded || organizationsLoading) return;
     void loadOrganizations();
   });
 
@@ -144,11 +146,15 @@
   }
 
   async function loadOrganizations() {
+    organizationsLoading = true;
     try {
       const response = await authApi.organizations();
       organizations = response.organizations ?? [];
     } catch {
       organizations = [];
+    } finally {
+      organizationsLoading = false;
+      organizationsLoaded = true;
     }
   }
 

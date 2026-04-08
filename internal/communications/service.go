@@ -1338,49 +1338,133 @@ func scanSubscriber(row interface{ Scan(dest ...any) error }) (Subscriber, error
 }
 
 func nestComments(flat []Comment) []Comment {
-	byParent := map[string][]Comment{}
+	byID := make(map[string]Comment, len(flat))
 	for _, comment := range flat {
 		comment.Replies = nil
+		byID[comment.ID] = comment
+	}
+
+	byParent := map[string][]Comment{}
+	for _, comment := range byID {
 		parentID := strings.TrimSpace(comment.ParentID)
+		if parentID != "" {
+			if parentID == comment.ID {
+				parentID = ""
+			} else if _, ok := byID[parentID]; !ok {
+				parentID = ""
+			}
+		}
 		byParent[parentID] = append(byParent[parentID], comment)
 	}
 
-	var attach func(parentID string) []Comment
-	attach = func(parentID string) []Comment {
+	attached := map[string]bool{}
+	var attach func(parentID string, stack map[string]bool) []Comment
+	attach = func(parentID string, stack map[string]bool) []Comment {
 		children := append([]Comment(nil), byParent[parentID]...)
 		sort.SliceStable(children, func(i, j int) bool {
 			return children[i].CreatedAt.Before(children[j].CreatedAt)
 		})
-		for i := range children {
-			children[i].Replies = attach(children[i].ID)
+		out := make([]Comment, 0, len(children))
+		for _, child := range children {
+			if attached[child.ID] || stack[child.ID] {
+				continue
+			}
+			nextStack := make(map[string]bool, len(stack)+1)
+			for key, value := range stack {
+				nextStack[key] = value
+			}
+			nextStack[child.ID] = true
+			child.Replies = attach(child.ID, nextStack)
+			attached[child.ID] = true
+			out = append(out, child)
 		}
-		return children
+		return out
 	}
 
-	return attach("")
+	roots := attach("", map[string]bool{})
+	if len(attached) == len(byID) {
+		return roots
+	}
+
+	fallback := make([]Comment, 0, len(byID)-len(attached))
+	for _, comment := range byID {
+		if attached[comment.ID] {
+			continue
+		}
+		comment.ParentID = ""
+		comment.Replies = attach(comment.ID, map[string]bool{comment.ID: true})
+		attached[comment.ID] = true
+		fallback = append(fallback, comment)
+	}
+	sort.SliceStable(fallback, func(i, j int) bool {
+		return fallback[i].CreatedAt.Before(fallback[j].CreatedAt)
+	})
+	return append(roots, fallback...)
 }
 
 func nestModerationComments(flat []ModerationComment) []ModerationComment {
-	byParent := map[string][]ModerationComment{}
+	byID := make(map[string]ModerationComment, len(flat))
 	for _, comment := range flat {
 		comment.Replies = nil
+		byID[comment.ID] = comment
+	}
+
+	byParent := map[string][]ModerationComment{}
+	for _, comment := range byID {
 		parentID := strings.TrimSpace(comment.ParentID)
+		if parentID != "" {
+			if parentID == comment.ID {
+				parentID = ""
+			} else if _, ok := byID[parentID]; !ok {
+				parentID = ""
+			}
+		}
 		byParent[parentID] = append(byParent[parentID], comment)
 	}
 
-	var attach func(parentID string) []ModerationComment
-	attach = func(parentID string) []ModerationComment {
+	attached := map[string]bool{}
+	var attach func(parentID string, stack map[string]bool) []ModerationComment
+	attach = func(parentID string, stack map[string]bool) []ModerationComment {
 		children := append([]ModerationComment(nil), byParent[parentID]...)
 		sort.SliceStable(children, func(i, j int) bool {
 			return children[i].CreatedAt.After(children[j].CreatedAt)
 		})
-		for i := range children {
-			children[i].Replies = attach(children[i].ID)
+		out := make([]ModerationComment, 0, len(children))
+		for _, child := range children {
+			if attached[child.ID] || stack[child.ID] {
+				continue
+			}
+			nextStack := make(map[string]bool, len(stack)+1)
+			for key, value := range stack {
+				nextStack[key] = value
+			}
+			nextStack[child.ID] = true
+			child.Replies = attach(child.ID, nextStack)
+			attached[child.ID] = true
+			out = append(out, child)
 		}
-		return children
+		return out
 	}
 
-	return attach("")
+	roots := attach("", map[string]bool{})
+	if len(attached) == len(byID) {
+		return roots
+	}
+
+	fallback := make([]ModerationComment, 0, len(byID)-len(attached))
+	for _, comment := range byID {
+		if attached[comment.ID] {
+			continue
+		}
+		comment.ParentID = ""
+		comment.Replies = attach(comment.ID, map[string]bool{comment.ID: true})
+		attached[comment.ID] = true
+		fallback = append(fallback, comment)
+	}
+	sort.SliceStable(fallback, func(i, j int) bool {
+		return fallback[i].CreatedAt.After(fallback[j].CreatedAt)
+	})
+	return append(roots, fallback...)
 }
 
 func extractEntryTitle(slug string, dataJSON []byte) string {

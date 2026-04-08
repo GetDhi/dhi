@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { navigate } from "$lib/router";
   import { assetsApi } from "$lib/api/assets";
@@ -26,6 +27,7 @@
   let initialContentReady = $state(false);
   let domainReady = $state(false);
   let metricsLoading = $state(false);
+  let metricsRequestedKey = $state("");
 
   const capabilities = $derived(app.currentSpace?.capabilities);
   const canReadAdmin = $derived(!!capabilities?.read_admin);
@@ -68,12 +70,26 @@
   ]);
 
   $effect(() => {
-    if (app.currentSpace) {
-      loadDashboardMetrics();
+    const spaceSlug = app.currentSpace?.slug ?? "";
+    if (!spaceSlug) {
+      metricsRequestedKey = "";
+      return;
     }
+    const nextKey = [
+      spaceSlug,
+      app.collections.length,
+      canReadAdmin ? "1" : "0",
+      canManageMembers ? "1" : "0",
+      canManageDomains ? "1" : "0",
+    ].join(":");
+    if (metricsRequestedKey === nextKey) return;
+    metricsRequestedKey = nextKey;
+    untrack(() => {
+      void loadDashboardMetrics(nextKey);
+    });
   });
 
-  async function loadDashboardMetrics() {
+  async function loadDashboardMetrics(requestKey: string) {
     if (!app.currentSpace) return;
     metricsLoading = true;
     try {
@@ -142,6 +158,16 @@
       await Promise.all(tasks);
     } finally {
       metricsLoading = false;
+      const currentKey = [
+        app.currentSpace?.slug ?? "",
+        app.collections.length,
+        canReadAdmin ? "1" : "0",
+        canManageMembers ? "1" : "0",
+        canManageDomains ? "1" : "0",
+      ].join(":");
+      if (metricsRequestedKey === requestKey && currentKey !== requestKey) {
+        metricsRequestedKey = "";
+      }
     }
   }
 </script>

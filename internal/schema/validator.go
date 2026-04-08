@@ -415,7 +415,7 @@ func validateCollectionCommentSettings(input CollectionCommentSettings, fallback
 	switch strings.TrimSpace(strings.ToLower(input.Mode)) {
 	case "", "inherit":
 		next.Mode = "inherit"
-	case "custom":
+	case "custom", "override":
 		next.Mode = "custom"
 	default:
 		return CollectionCommentSettings{}, errors.New("collection comment mode must be inherit or custom")
@@ -514,6 +514,7 @@ func ValidateCollectionSettings(input CollectionSettings) (CollectionSettings, e
 
 	statuses := make([]CollectionStatus, 0, len(input.AdditionalStatuses))
 	seen := map[string]struct{}{}
+	formManaged := input.Form.Managed || input.Form.Enabled
 	for _, raw := range input.AdditionalStatuses {
 		value := normalizeIdentifier(raw.Value)
 		if value == "" {
@@ -523,6 +524,9 @@ func ValidateCollectionSettings(input CollectionSettings) (CollectionSettings, e
 			return CollectionSettings{}, fmt.Errorf("%w: status values must start with a letter and contain only lowercase letters, numbers, and underscores", errInvalidIdentifier)
 		}
 		if _, reserved := reservedStatuses[value]; reserved {
+			if formManaged && (value == "new" || value == "reviewed" || value == "spam") {
+				continue
+			}
 			return CollectionSettings{}, fmt.Errorf("status %q is reserved and managed by the system", value)
 		}
 		if _, exists := seen[value]; exists {

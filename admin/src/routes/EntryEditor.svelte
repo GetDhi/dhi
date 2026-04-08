@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy, untrack } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { auth } from "$lib/stores/auth.svelte";
   import { collaboration } from "$lib/stores/collaboration.svelte";
@@ -110,6 +111,10 @@
   let sideBySideLocale = $state("");
   let sideBySideData = $state<Record<string, unknown>>({});
   let loadingSideBySide = $state(false);
+  let loadRequestedKey = $state("");
+  let runtimeRequestedSpace = $state("");
+  let leaseBootstrapKey = $state("");
+  let locationSignature = $state("");
   let collaborationSettings = $state<SiteSettings["collaboration"]>({
     realtime_enabled: true,
     presence_enabled: true,
@@ -146,48 +151,89 @@
   );
 
   $effect(() => {
-    if (app.currentSpace && collectionName) {
-      load();
+    const spaceSlug = app.currentSpace?.slug ?? "";
+    if (!spaceSlug || !collectionName) {
+      loadRequestedKey = "";
+      return;
     }
+    const nextKey = `${spaceSlug}:${collectionName}:${entryId}`;
+    if (loadRequestedKey === nextKey) return;
+    loadRequestedKey = nextKey;
+    untrack(() => {
+      void load(nextKey);
+    });
   });
 
   $effect(() => {
-    if (app.currentSpace && !runtimeStatus && !schedulerStatusLoading) {
-      loadRuntimeStatus();
+    const spaceSlug = app.currentSpace?.slug ?? "";
+    if (!spaceSlug) {
+      runtimeRequestedSpace = "";
+      return;
     }
+    if (runtimeRequestedSpace === spaceSlug) return;
+    runtimeRequestedSpace = spaceSlug;
+    untrack(() => {
+      void loadRuntimeStatus(spaceSlug);
+    });
   });
 
   $effect(() => {
-    if (!app.currentSpace || isNew || !entryId) return;
-    inspectLease();
+    const spaceSlug = app.currentSpace?.slug ?? "";
+    if (!spaceSlug || isNew || !entryId || loading || !entry) {
+      leaseBootstrapKey = "";
+      return;
+    }
+    if (collaborationSettings.entry_locking_mode === "soft_warning") {
+      leaseBootstrapKey = `${spaceSlug}:${collectionName}:${entryId}:soft_warning`;
+      currentLease = null;
+      leaseBlockedBy = null;
+      return;
+    }
+    const nextKey = `${spaceSlug}:${collectionName}:${entryId}`;
+    if (leaseBootstrapKey === nextKey) return;
+    leaseBootstrapKey = nextKey;
+    untrack(() => {
+      void inspectLease();
+    });
+  });
+
+  $effect(() => {
+    if (!currentLease || !currentLease.is_current || collaborationSettings.entry_locking_mode === "soft_warning") {
+      stopLeaseRenewal();
+      return;
+    }
     startLeaseRenewal();
     return () => {
       stopLeaseRenewal();
-      releaseLease();
-      collaboration.setLocation({
-        path: `/content/${collectionName}`,
-        label: `${collectionName} collection`,
-        collection: collectionName,
-        entryId: undefined,
-        status: "online",
-      });
     };
   });
 
   $effect(() => {
     if (!entry || isNew) return;
+    const activeEntry = entry;
     const title =
-      typeof entry.data?.title === "string" && entry.data.title.trim()
-        ? entry.data.title
-        : typeof entry.data?.name === "string" && entry.data.name.trim()
-          ? entry.data.name
+      typeof activeEntry.data?.title === "string" && activeEntry.data.title.trim()
+        ? activeEntry.data.title
+        : typeof activeEntry.data?.name === "string" && activeEntry.data.name.trim()
+          ? activeEntry.data.name
           : "Editing entry";
-    collaboration.setLocation({
-      path: `/content/${collectionName}/${entry.id}`,
-      label: `Editing: ${title}`,
-      collection: collectionName,
-      entryId: entry.id,
-      status: currentLease?.is_current || collaborationSettings.entry_locking_mode === "soft_warning" ? "editing" : "online",
+    const nextSignature = [
+      collectionName,
+      entry.id,
+      title,
+      currentLease?.session_id ?? "",
+      currentLease?.is_current ? "editing" : collaborationSettings.entry_locking_mode === "soft_warning" ? "editing" : "online",
+    ].join(":");
+    if (locationSignature === nextSignature) return;
+    locationSignature = nextSignature;
+    untrack(() => {
+      collaboration.setLocation({
+        path: `/content/${collectionName}/${activeEntry.id}`,
+        label: `Editing: ${title}`,
+        collection: collectionName,
+        entryId: activeEntry.id,
+        status: currentLease?.is_current || collaborationSettings.entry_locking_mode === "soft_warning" ? "editing" : "online",
+      });
     });
   });
 
@@ -202,6 +248,7 @@
     if (lease.is_current) {
       currentLease = lease;
       leaseBlockedBy = null;
+      leaseBootstrapKey = `${app.currentSpace?.slug ?? ""}:${collectionName}:${entryId}`;
       return;
     }
     leaseBlockedBy = lease;
@@ -224,7 +271,23 @@
     softWarningBy = warning ?? null;
   });
 
-  async function loadRuntimeStatus() {
+  onDestroy(() => {
+    stopLeaseRenewal();
+    if (!isNew && entryId) {
+      void releaseLease();
+    }
+    untrack(() => {
+      collaboration.setLocation({
+        path: `/content/${collectionName}`,
+        label: `${collectionName} collection`,
+        collection: collectionName,
+        entryId: undefined,
+        status: "online",
+      });
+    });
+  });
+
+  async function loadRuntimeStatus(requestedSpace: string) {
     schedulerStatusLoading = true;
     try {
       const res = await systemApi.runtime();
@@ -233,10 +296,13 @@
       runtimeStatus = null;
     } finally {
       schedulerStatusLoading = false;
+      if (app.currentSpace?.slug !== requestedSpace) {
+        runtimeRequestedSpace = "";
+      }
     }
   }
 
-  async function load() {
+  async function load(requestKey: string) {
     loading = true;
     try {
       const [colRes, spaceRes, extRes] = await Promise.all([
@@ -266,9 +332,7 @@
         formData = { ...entryRes.entry.data };
         status = entryRes.entry.status;
         commentMode = entryRes.entry.comment_mode ?? "inherit";
-        scheduledAt = entryRes.entry.scheduled_at
-          ? new Date(entryRes.entry.scheduled_at).toISOString().slice(0, 16)
-          : "";
+        scheduledAt = formatDateTimeLocal(entryRes.entry.scheduled_at);
         currentLocale = entryRes.entry.locale || defaultLocale;
         lastSavedData = editorSnapshot(
           formData,
@@ -321,11 +385,17 @@
       toast.error("Failed to load");
     } finally {
       loading = false;
+      const currentKey = app.currentSpace?.slug && collectionName
+        ? `${app.currentSpace.slug}:${collectionName}:${entryId}`
+        : "";
+      if (loadRequestedKey === requestKey && currentKey !== requestKey) {
+        loadRequestedKey = "";
+      }
     }
   }
 
   async function inspectLease() {
-    if (!app.currentSpace || isNew) return;
+    if (!app.currentSpace || isNew || !entryId) return;
     if (collaborationSettings.entry_locking_mode === "soft_warning") {
       currentLease = null;
       leaseBlockedBy = null;
@@ -349,7 +419,7 @@
   }
 
   async function acquireLease(force: boolean) {
-    if (!app.currentSpace || isNew) return;
+    if (!app.currentSpace || isNew || !entryId) return;
     try {
       const { lease } = await collaborationApi.acquireLease(
         app.currentSpace.slug,
@@ -378,7 +448,7 @@
 
   function startLeaseRenewal() {
     stopLeaseRenewal();
-    if (isNew || collaborationSettings.entry_locking_mode === "soft_warning") return;
+    if (isNew || !entryId || collaborationSettings.entry_locking_mode === "soft_warning") return;
     leaseRenewTimer = setInterval(async () => {
       if (!app.currentSpace || !currentLease) return;
       try {
@@ -406,7 +476,7 @@
   }
 
   async function releaseLease() {
-    if (!app.currentSpace || isNew) return;
+    if (!app.currentSpace || isNew || !entryId) return;
     try {
       await collaborationApi.releaseLease(app.currentSpace.slug, collectionName, entryId);
     } catch {
@@ -438,9 +508,7 @@
     formData = { ...saved.data };
     status = saved.status;
     commentMode = saved.comment_mode ?? "inherit";
-    scheduledAt = saved.scheduled_at
-      ? new Date(saved.scheduled_at).toISOString().slice(0, 16)
-      : "";
+    scheduledAt = formatDateTimeLocal(saved.scheduled_at);
     lastSavedData = editorSnapshot(
       saved.data,
       saved.status,
@@ -458,13 +526,35 @@
     entryScheduledAt: string | null | undefined,
     entryLocale: string,
   ) {
+    let normalizedScheduledAt: string | null = null;
+    if (entryScheduledAt) {
+      const parsed = new Date(entryScheduledAt);
+      if (!Number.isNaN(parsed.getTime())) {
+        normalizedScheduledAt = parsed.toISOString();
+      }
+    }
     return JSON.stringify({
       data,
       status: entryStatus,
       comment_mode: entryCommentMode,
-      scheduled_at: entryScheduledAt ?? "",
+      scheduled_at: normalizedScheduledAt,
       locale: entryLocale,
     });
+  }
+
+  function formatDateTimeLocal(value: string | null | undefined): string {
+    if (!value) return "";
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) return "";
+    const local = new Date(parsed.getTime() - parsed.getTimezoneOffset() * 60_000);
+    return local.toISOString().slice(0, 16);
+  }
+
+  function serializedScheduledAt(): string | null {
+    if (!scheduledAt) return null;
+    const parsed = new Date(scheduledAt);
+    if (Number.isNaN(parsed.getTime())) return null;
+    return parsed.toISOString();
   }
 
   function handleSaveError(err: unknown, fallback = "Save failed") {
@@ -490,7 +580,12 @@
 
   async function reloadFromServer() {
     staleConflict = null;
-    await load();
+    const requestKey = app.currentSpace?.slug && collectionName
+      ? `${app.currentSpace.slug}:${collectionName}:${entryId}`
+      : "";
+    if (!requestKey) return;
+    loadRequestedKey = requestKey;
+    await load(requestKey);
     await inspectLease();
   }
 
@@ -834,20 +929,21 @@
 
   // Auto-fill slug fields when title changes
   $effect(() => {
+    const titleField = fields.find((f) => f.name === "title" || f.name === "name");
+    if (!titleField) return;
+    const titleValue = String(formData[titleField.name] ?? "").trim();
+    if (!titleValue) return;
+    let nextData: Record<string, unknown> | null = null;
     for (const field of fields) {
-      if (field.type === "slug") {
-        const titleField = fields.find(
-          (f) => f.name === "title" || f.name === "name",
-        );
-        if (titleField && formData[titleField.name]) {
-          const currentSlug = formData[field.name];
-          if (!currentSlug || currentSlug === "") {
-            formData[field.name] = generateSlug(
-              String(formData[titleField.name]),
-            );
-          }
-        }
+      if (field.type !== "slug") continue;
+      const currentSlug = formData[field.name];
+      if (!currentSlug || currentSlug === "") {
+        nextData = nextData ?? { ...formData };
+        nextData[field.name] = generateSlug(titleValue);
       }
+    }
+    if (nextData) {
+      formData = nextData;
     }
   });
 
@@ -883,6 +979,7 @@
           data: JSON.parse(dataSnapshot).data,
           status: JSON.parse(dataSnapshot).status,
           comment_mode: JSON.parse(dataSnapshot).comment_mode,
+          scheduled_at: JSON.parse(dataSnapshot).scheduled_at,
           expected_version: entry.current_version,
         },
       );
@@ -898,7 +995,12 @@
     if (!app.currentSpace) return;
     saving = true;
     try {
-      const payload = { data: formData, status, comment_mode: commentMode };
+      const payload = {
+        data: formData,
+        status,
+        comment_mode: commentMode,
+        scheduled_at: serializedScheduledAt(),
+      };
       if (isNew) {
         const res = await contentApi.create(
           app.currentSpace.slug,
@@ -959,6 +1061,7 @@
         {
           status: newStatus,
           comment_mode: commentMode,
+          scheduled_at: newStatus === "scheduled" ? serializedScheduledAt() : null,
           expected_version: entry.current_version,
         },
       );
@@ -976,7 +1079,7 @@
       const res = await contentApi.create(
         app.currentSpace.slug,
         collectionName,
-        { data: { ...formData }, status: "draft", comment_mode: commentMode },
+        { data: { ...formData }, status: "draft", comment_mode: commentMode, scheduled_at: null },
       );
       toast.success("Entry duplicated");
       navigate(`/content/${collectionName}/${res.entry.id}`);
@@ -1067,12 +1170,17 @@
 
   async function handleSchedule() {
     if (!app.currentSpace || isNew || !scheduledAt || !entry) return;
+    const normalizedScheduledAt = serializedScheduledAt();
+    if (!normalizedScheduledAt) {
+      toast.error("Choose a valid schedule time first");
+      return;
+    }
     try {
       const res = await contentApi.schedule(
         app.currentSpace.slug,
         collectionName,
         entryId,
-        new Date(scheduledAt).toISOString(),
+        normalizedScheduledAt,
         entry.current_version,
       );
       applySavedEntry(res.entry);
@@ -1907,7 +2015,7 @@
             {collectionName}
             {entryId}
             currentVersion={entry.current_version}
-            onrestored={() => load()}
+            onrestored={() => void reloadFromServer()}
           />
         {/if}
       </div>
@@ -1927,7 +2035,7 @@
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
       <AlertDialog.Action
-        class="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+        variant="destructive"
         onclick={handleDelete}
         disabled={deleting}
       >

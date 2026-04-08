@@ -126,6 +126,7 @@ type PatchEntryInput struct {
 	Locale          *string        `json:"locale"`
 	CommentMode     *string        `json:"comment_mode"`
 	ScheduledAt     *time.Time     `json:"scheduled_at"`
+	ScheduledAtSet  bool           `json:"-"`
 	ExpectedVersion *int           `json:"expected_version,omitempty"`
 }
 
@@ -482,12 +483,17 @@ func (s *Service) PatchEntry(ctx context.Context, userID, spaceSlug, collectionN
 		nextCommentMode = strings.TrimSpace(*input.CommentMode)
 	}
 
+	nextScheduledAt := existing.ScheduledAt
+	if input.ScheduledAtSet {
+		nextScheduledAt = input.ScheduledAt
+	}
+
 	return s.UpdateEntry(ctx, userID, spaceSlug, collectionName, entryID, PutEntryInput{
 		Data:            nextData,
 		Status:          nextStatus,
 		Locale:          nextLocale,
 		CommentMode:     nextCommentMode,
-		ScheduledAt:     input.ScheduledAt,
+		ScheduledAt:     nextScheduledAt,
 		ExpectedVersion: input.ExpectedVersion,
 	}, role)
 }

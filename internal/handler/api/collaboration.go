@@ -390,6 +390,13 @@ func (h *CollaborationHandler) respondLeaseError(w http.ResponseWriter, err erro
 		respond.Error(w, http.StatusNotFound, "entry lease not found")
 		return
 	}
+	if h.auth != nil && h.auth.IsDevelopment() {
+		respond.JSON(w, http.StatusInternalServerError, map[string]any{
+			"error":  "failed to manage entry lease",
+			"detail": err.Error(),
+		})
+		return
+	}
 	respond.Error(w, http.StatusInternalServerError, "failed to manage entry lease")
 }
 

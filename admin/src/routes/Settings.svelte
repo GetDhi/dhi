@@ -171,6 +171,8 @@
   let importPreview = $state<SpaceExport | null>(null);
   let importValidation = $state<ImportValidationResult | null>(null);
   let organizations = $state<Organization[]>([]);
+  let organizationsLoaded = $state(false);
+  let organizationsLoading = $state(false);
   let transferTargetOrgSlug = $state("");
   let transferPreview = $state<SpaceTransferPreflight | null>(null);
   let transfering = $state(false);
@@ -209,7 +211,9 @@
   });
 
   $effect(() => {
-    void loadOrganizations();
+    if (!organizationsLoaded && !organizationsLoading) {
+      void loadOrganizations();
+    }
   });
 
   async function loadSettings() {
@@ -299,11 +303,15 @@
   }
 
   async function loadOrganizations() {
+    organizationsLoading = true;
     try {
       const { organizations: next } = await authApi.organizations();
       organizations = next ?? [];
     } catch {
       organizations = [];
+    } finally {
+      organizationsLoading = false;
+      organizationsLoaded = true;
     }
   }
 

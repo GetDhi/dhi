@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
   import {
@@ -37,28 +38,101 @@
   let moderating = $state(false);
 
   let loadError = $state(false);
+  let lastLoadedKey = $state("");
+  let loadTimer: ReturnType<typeof setTimeout> | undefined;
+  let activeLoadToken = 0;
 
   $effect(() => {
-    if (app.currentSpace) loadAllComments();
-  });
-
-  async function loadAllComments() {
+    const spaceSlug = app.currentSpace?.slug ?? "";
+    if (!spaceSlug) {
+      if (loadTimer) {
+        clearTimeout(loadTimer);
+        loadTimer = undefined;
+      }
+      activeLoadToken += 1;
+      lastLoadedKey = "";
+      allComments = [];
+      loadError = false;
+      loading = false;
+      return;
+    }
+    const nextKey = `${spaceSlug}:${search}`;
+    if (lastLoadedKey === nextKey && !loadError) return;
+    if (loadTimer) {
+      clearTimeout(loadTimer);
+    }
+    const requestToken = ++activeLoadToken;
     loading = true;
     loadError = false;
+    loadTimer = setTimeout(() => {
+      untrack(() => {
+        void loadAllComments(nextKey, requestToken, spaceSlug, search);
+      });
+    }, 200);
+    return () => {
+      if (loadTimer) {
+        clearTimeout(loadTimer);
+        loadTimer = undefined;
+      }
+    };
+  });
+
+  async function loadAllComments(
+    requestKey: string,
+    requestToken: number,
+    spaceSlug: string,
+    searchValue: string,
+  ) {
+    if (!spaceSlug) {
+      if (activeLoadToken === requestToken) {
+        loading = false;
+      }
+      return;
+    }
     try {
-      const res = await communicationsApi.listModerationComments(
-        app.currentSpace!.slug,
-        {
-          search,
-        },
-      );
+      const res = await Promise.race([
+        communicationsApi.listModerationComments(spaceSlug, { search: searchValue }),
+        new Promise<never>((_, reject) => {
+          setTimeout(() => reject(new Error("Comments request timed out")), 10000);
+        }),
+      ]);
+      if (activeLoadToken !== requestToken) return;
       allComments = res.comments ?? [];
+      lastLoadedKey = requestKey;
+      loadError = false;
     } catch {
+      if (activeLoadToken !== requestToken) return;
       loadError = true;
+      lastLoadedKey = "";
+      allComments = [];
       toast.error("Failed to load comments");
     } finally {
-      loading = false;
+      if (activeLoadToken === requestToken) {
+        loading = false;
+      }
     }
+  }
+
+  function retryLoad() {
+    lastLoadedKey = "";
+    const spaceSlug = app.currentSpace?.slug ?? "";
+    if (!spaceSlug) {
+      loading = false;
+      loadError = true;
+      return;
+    }
+    const requestKey = `${spaceSlug}:${search}`;
+    const requestToken = ++activeLoadToken;
+    loading = true;
+    loadError = false;
+    if (loadTimer) {
+      clearTimeout(loadTimer);
+    }
+    loadTimer = setTimeout(() => {
+      untrack(() => {
+        void loadAllComments(requestKey, requestToken, spaceSlug, search);
+      });
+    }, 0);
   }
 
   let pendingComments = $derived(countCommentsByStatus(allComments, "pending"));
@@ -66,21 +140,10 @@
   let rejectedComments = $derived(countCommentsByStatus(allComments, "rejected"));
   let displayedComments = $derived.by(() => {
     if (activeTab === "all") return allComments;
-    return filterCommentsByStatus(
+    return flattenCommentsByStatus(
       allComments,
       activeTab as "pending" | "approved" | "rejected",
     );
-  });
-
-  let reloadTimer: ReturnType<typeof setTimeout> | undefined;
-
-  $effect(() => {
-    if (!app.currentSpace) return;
-    clearTimeout(reloadTimer);
-    reloadTimer = setTimeout(() => {
-      loadAllComments();
-    }, 200);
-    return () => clearTimeout(reloadTimer);
   });
 
   async function handleModerate() {
@@ -99,7 +162,7 @@
       );
       showModerateDialog = false;
       moderateTarget = null;
-      await loadAllComments();
+      retryLoad();
     } catch {
       toast.error("Failed to moderate comment");
     } finally {
@@ -130,12 +193,14 @@
   }
 
   function getEntryMeta(comment: ModerationComment): {
+    entryId: string;
     collection: string;
     collectionLabel: string;
     entrySlug: string;
     entryTitle: string;
   } {
     return {
+      entryId: comment.entry_id ?? "",
       collection: comment.collection ?? "",
       collectionLabel: comment.collection_label ?? "",
       entrySlug: comment.entry_slug ?? "",
@@ -171,16 +236,43 @@
     return count;
   }
 
-  function filterCommentsByStatus(
+  function flattenCommentsByStatus(
     comments: ModerationComment[],
     status: "pending" | "approved" | "rejected",
   ): ModerationComment[] {
-    return comments
-      .filter((comment) => comment.status === status)
-      .map((comment) => ({
-        ...comment,
-        replies: filterCommentsByStatus(comment.replies ?? [], status),
-      }));
+    const flattened: ModerationComment[] = [];
+    const walk = (items: ModerationComment[]) => {
+      for (const item of items) {
+        if (item.status === status) {
+          flattened.push({
+            ...item,
+            replies: [],
+          });
+        }
+        if (item.replies?.length) walk(item.replies);
+      }
+    };
+    walk(comments);
+    return flattened;
+  }
+
+  function parentComment(comment: ModerationComment): ModerationComment | null {
+    if (!comment.parent_id) return null;
+    return findCommentById(allComments, comment.parent_id);
+  }
+
+  function findCommentById(
+    comments: ModerationComment[],
+    id: string,
+  ): ModerationComment | null {
+    for (const comment of comments) {
+      if (comment.id === id) return comment;
+      if (comment.replies?.length) {
+        const match = findCommentById(comment.replies, id);
+        if (match) return match;
+      }
+    }
+    return null;
   }
 </script>
 
@@ -203,6 +295,21 @@
     <div class="flex items-center justify-center py-16">
       <Loader2 class="size-6 animate-spin text-muted-foreground" />
     </div>
+  {:else if loadError}
+    <Card.Root>
+      <Card.Content class="flex flex-col items-center justify-center gap-3 py-16 text-center">
+        <p class="text-sm font-medium">Comments could not be loaded</p>
+        <p class="max-w-md text-sm text-muted-foreground">
+          The moderation feed failed to load for this space. Retry once the API is available.
+        </p>
+        <Button
+          variant="outline"
+          onclick={retryLoad}
+        >
+          Retry
+        </Button>
+      </Card.Content>
+    </Card.Root>
   {:else}
     <div class="space-y-4">
       <div class="flex items-center gap-4">
@@ -259,6 +366,7 @@
         <div class="space-y-3">
           {#each displayedComments as comment (comment.id)}
             {@const meta = getEntryMeta(comment)}
+            {@const parent = activeTab === "all" ? null : parentComment(comment)}
             <Card.Root>
               <Card.Content class="pt-6">
                 <div class="flex items-start gap-4">
@@ -338,6 +446,11 @@
                     </div>
 
                     <!-- Body -->
+                    {#if parent}
+                      <div class="mt-2 rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                        Replying to {parent.author_name}: {parent.body}
+                      </div>
+                    {/if}
                     <p class="mt-2 text-sm leading-relaxed">{comment.body}</p>
 
                     <!-- Entry link -->
@@ -346,7 +459,7 @@
                         class="mt-2 flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
                         onclick={() =>
                           navigate(
-                            `/content/${meta.collection}/${meta.entrySlug}`,
+                            `/content/${meta.collection}/${meta.entryId}`,
                           )}
                       >
                         <ExternalLink class="size-3" />
@@ -357,30 +470,8 @@
                     {/if}
 
                     <!-- Replies -->
-                    {#if comment.replies && comment.replies.length > 0}
-                      <div class="mt-3 space-y-2 border-l-2 pl-4">
-                        {#each comment.replies as reply}
-                          <div class="text-sm">
-                            <div class="flex items-center gap-2">
-                              <span class="font-medium">
-                                {reply.author_name}
-                              </span>
-                              <Badge
-                                variant={statusBadgeVariant(reply.status)}
-                                class="text-[10px]"
-                              >
-                                {reply.status}
-                              </Badge>
-                              <span class="text-xs text-muted-foreground">
-                                {formatDate(reply.created_at)}
-                              </span>
-                            </div>
-                            <p class="mt-1 text-muted-foreground">
-                              {reply.body}
-                            </p>
-                          </div>
-                        {/each}
-                      </div>
+                    {#if activeTab === "all" && comment.replies && comment.replies.length > 0}
+                      {@render renderReplies(comment.replies, 1)}
                     {/if}
                   </div>
                 </div>
@@ -413,9 +504,7 @@
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
       <AlertDialog.Action
-        class={moderateAction === "rejected"
-          ? "bg-destructive text-destructive-foreground hover:bg-destructive/90"
-          : ""}
+        variant={moderateAction === "rejected" ? "destructive" : "default"}
         onclick={handleModerate}
         disabled={moderating}
       >
@@ -428,3 +517,32 @@
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>
+
+{#snippet renderReplies(replies: ModerationComment[], depth: number)}
+  <div class="mt-3 space-y-2 border-l-2 pl-4">
+    {#each replies as reply (reply.id)}
+      <div class="text-sm">
+        <div class="flex items-center gap-2">
+          <span class="font-medium">
+            {reply.author_name}
+          </span>
+          <Badge
+            variant={statusBadgeVariant(reply.status)}
+            class="text-[10px]"
+          >
+            {reply.status}
+          </Badge>
+          <span class="text-xs text-muted-foreground">
+            {formatDate(reply.created_at)}
+          </span>
+        </div>
+        <p class="mt-1 text-muted-foreground">
+          {reply.body}
+        </p>
+        {#if reply.replies && reply.replies.length > 0}
+          {@render renderReplies(reply.replies, depth + 1)}
+        {/if}
+      </div>
+    {/each}
+  </div>
+{/snippet}

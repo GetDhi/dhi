@@ -50,6 +50,38 @@ func TestNestModerationComments(t *testing.T) {
 	}
 }
 
+func TestNestCommentsIgnoresCycles(t *testing.T) {
+	now := time.Now().UTC()
+	comments := []Comment{
+		{ID: "c1", ParentID: "c1", Body: "self-cycle", CreatedAt: now},
+		{ID: "c2", ParentID: "missing", Body: "orphan", CreatedAt: now.Add(time.Second)},
+	}
+
+	nested := nestComments(comments)
+	if len(nested) != 2 {
+		t.Fatalf("expected 2 root comments, got %d", len(nested))
+	}
+	if nested[0].ID != "c1" || nested[1].ID != "c2" {
+		t.Fatalf("unexpected root ordering or IDs: %#v", nested)
+	}
+}
+
+func TestNestModerationCommentsIgnoresCycles(t *testing.T) {
+	now := time.Now().UTC()
+	comments := []ModerationComment{
+		{Comment: Comment{ID: "c1", ParentID: "c1", Body: "self-cycle", CreatedAt: now}},
+		{Comment: Comment{ID: "c2", ParentID: "missing", Body: "orphan", CreatedAt: now.Add(time.Second)}},
+	}
+
+	nested := nestModerationComments(comments)
+	if len(nested) != 2 {
+		t.Fatalf("expected 2 root comments, got %d", len(nested))
+	}
+	if nested[0].ID != "c2" || nested[1].ID != "c1" {
+		t.Fatalf("unexpected moderation root ordering or IDs: %#v", nested)
+	}
+}
+
 func TestExtractEntryTitle(t *testing.T) {
 	got := extractEntryTitle("entry-slug", []byte(`{"title":"Hello world"}`))
 	if got != "Hello world" {

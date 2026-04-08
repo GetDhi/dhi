@@ -344,12 +344,12 @@ WHERE space_id = $1
 		} else {
 			if _, err := tx.ExecContext(ctx, `
 UPDATE entry_leases
-SET collection_name = $4,
-    user_id = $5,
-    session_id = $6,
-    acquired_at = $7,
-    renewed_at = $7,
-    expires_at = $8
+SET collection_name = $3,
+    user_id = $4,
+    session_id = $5,
+    acquired_at = $6,
+    renewed_at = $6,
+    expires_at = $7
 WHERE space_id = $1
   AND entry_id = $2;
 `, spaceID, entryID, collectionName, actor.UserID, sessionID, now, now.Add(timeout)); err != nil {
@@ -534,7 +534,7 @@ SELECT el.space_id, el.collection_name, el.entry_id, el.user_id, u.name, u.email
        el.acquired_at, el.renewed_at, el.expires_at, COALESCE(e.slug, ''), COALESCE(e.data->>'title', e.data->>'name', e.slug, el.entry_id)
 FROM entry_leases el
 JOIN users u ON u.id = el.user_id
-LEFT JOIN entries e ON e.id = el.entry_id
+JOIN entries e ON e.id = el.entry_id
 WHERE el.space_id = $1
   AND el.entry_id = $2
 FOR UPDATE;`

@@ -1197,7 +1197,7 @@
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
       <AlertDialog.Action
-        class="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+        variant="destructive"
         onclick={handleDelete}
         disabled={deleting}
       >

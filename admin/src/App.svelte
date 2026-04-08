@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { auth } from "$lib/stores/auth.svelte";
   import { canAccessCollectionPath, canAccessPath } from "$lib/access";
   import { app } from "$lib/stores/app.svelte";
@@ -47,6 +48,9 @@
   import StaticExport from "./routes/StaticExport.svelte";
 
   let commandPaletteOpen = $state(false);
+  let authInitStarted = $state(false);
+  let spacesLoadStartedForUser = $state("");
+  let collaborationSignature = $state("");
 
   let currentPath = $state(getPath());
 
@@ -61,15 +65,41 @@
 
   // Initialize auth on startup
   $effect(() => {
-    if (!auth.initialized) {
-      auth.initialize();
+    if (auth.initialized) {
+      authInitStarted = false;
+      return;
     }
+    if (authInitStarted) return;
+    authInitStarted = true;
+    untrack(() => {
+      void auth.initialize().finally(() => {
+        authInitStarted = false;
+      });
+    });
   });
 
   // Load spaces when authenticated
   $effect(() => {
-    if (auth.isAuthenticated && app.spaces.length === 0 && !app.spacesLoading) {
-      app.loadSpaces();
+    const userKey = auth.isAuthenticated ? auth.user?.id ?? "authenticated" : "";
+    if (!userKey) {
+      spacesLoadStartedForUser = "";
+      return;
+    }
+    if (app.spaces.length > 0 || app.spacesLoading) return;
+    if (spacesLoadStartedForUser === userKey) return;
+    spacesLoadStartedForUser = userKey;
+    untrack(() => {
+      void app.loadSpaces().finally(() => {
+        if (app.spaces.length === 0) {
+          spacesLoadStartedForUser = "";
+        }
+      });
+    });
+  });
+
+  $effect(() => {
+    if (!auth.isAuthenticated && !app.spacesLoading && app.spaces.length === 0) {
+      spacesLoadStartedForUser = "";
     }
   });
 
@@ -155,8 +185,26 @@
   }
 
   $effect(() => {
-    if (auth.isAuthenticated && app.currentSpace?.slug) {
-      collaboration.ensureConnected(app.currentSpace.slug);
+    const spaceSlug = auth.isAuthenticated ? (app.currentSpace?.slug ?? "") : "";
+    if (!spaceSlug) {
+      collaborationSignature = "";
+      untrack(() => collaboration.disconnect());
+      return;
+    }
+
+    const nextSignature = [
+      spaceSlug,
+      currentPath,
+      collectionName,
+      entryId,
+      currentPath.startsWith("/content/") && entryId ? "editing" : "online",
+    ].join(":");
+
+    if (collaborationSignature === nextSignature) return;
+    collaborationSignature = nextSignature;
+
+    untrack(() => {
+      collaboration.ensureConnected(spaceSlug);
       collaboration.setLocation({
         path: currentPath,
         label: routeLabel(currentPath),
@@ -164,9 +212,7 @@
         entryId: entryId && entryId !== "new" ? entryId : undefined,
         status: currentPath.startsWith("/content/") && entryId ? "editing" : "online",
       });
-      return;
-    }
-    collaboration.disconnect();
+    });
   });
 </script>
 

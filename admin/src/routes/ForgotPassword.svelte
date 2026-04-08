@@ -10,12 +10,17 @@
   let loading = $state(false);
   let sent = $state(false);
   let error = $state("");
+  let organizationsLoaded = $state(false);
+  let organizationsLoading = $state(false);
 
   $effect(() => {
-    void loadOrganizations();
+    if (!organizationsLoaded && !organizationsLoading) {
+      void loadOrganizations();
+    }
   });
 
   async function loadOrganizations() {
+    organizationsLoading = true;
     try {
       const response = await authApi.organizations();
       organizations = response.organizations;
@@ -24,6 +29,9 @@
       }
     } catch {
       organizations = [];
+    } finally {
+      organizationsLoading = false;
+      organizationsLoaded = true;
     }
   }
 

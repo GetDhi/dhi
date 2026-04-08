@@ -8,9 +8,8 @@ CREATE TABLE IF NOT EXISTS organizations (
 );
 
 INSERT INTO organizations (id, slug, name, description, created_at, updated_at)
-SELECT 'org_default', 'default', 'Default Organization', '', NOW(), NOW()
-WHERE EXISTS (SELECT 1 FROM users)
-  AND NOT EXISTS (SELECT 1 FROM organizations);
+VALUES ('org_default', 'default', 'Default Organization', '', NOW(), NOW())
+ON CONFLICT (id) DO NOTHING;
 
 ALTER TABLE users
     ADD COLUMN IF NOT EXISTS organization_id TEXT REFERENCES organizations(id) ON DELETE CASCADE;
