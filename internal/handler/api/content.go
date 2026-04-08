@@ -195,7 +195,7 @@ func (h *ContentHandler) PutEntry(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !access.Capabilities.RestoreVersions || !access.AllowsCollection(r.PathValue("collection")) {
+	if access.ReadOnly || !access.AllowsCollection(r.PathValue("collection")) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
@@ -505,14 +505,20 @@ func (h *ContentHandler) RestoreEntryVersion(w http.ResponseWriter, r *http.Requ
 		respond.Error(w, statusForContentError(err), "failed to load entry")
 		return
 	}
-	if !canMutateEntry(access, existing, existing.Status) {
-		respond.Error(w, http.StatusForbidden, "content access denied")
-		return
-	}
 
 	versionNumber, err := strconv.Atoi(r.PathValue("version"))
 	if err != nil || versionNumber < 1 {
 		respond.Error(w, http.StatusBadRequest, "invalid version")
+		return
+	}
+
+	target, err := h.content.GetEntryVersion(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), versionNumber, access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), "failed to load entry version")
+		return
+	}
+	if !canRestoreEntryVersion(access, existing, target) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
 
@@ -660,6 +666,13 @@ func canMutateEntry(access permissions.SpaceAccess, entry content.Entry, nextSta
 		return true
 	}
 	return false
+}
+
+func canRestoreEntryVersion(access permissions.SpaceAccess, existing content.Entry, target content.EntryVersion) bool {
+	if !access.Capabilities.RestoreVersions {
+		return false
+	}
+	return canMutateEntry(access, content.Entry{CreatedBy: existing.CreatedBy}, target.Status)
 }
 
 func canDeleteEntry(access permissions.SpaceAccess, entry content.Entry) bool {

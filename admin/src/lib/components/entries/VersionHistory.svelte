@@ -144,6 +144,8 @@
     if (!value) return "—";
     return formatDate(value);
   }
+
+  let canRestoreVersions = $derived(Boolean(app.currentSpace?.capabilities?.restore_versions));
 </script>
 
 <!-- Toggle button -->
@@ -213,18 +215,20 @@
                     >
                       <GitCompare class="size-3" />
                     </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      class="size-6 p-0"
-                      onclick={(event) => {
-                        event.stopPropagation();
-                        openRestore(ver);
-                      }}
-                      title="Restore this version"
-                    >
-                      <RotateCcw class="size-3" />
-                    </Button>
+                    {#if canRestoreVersions}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        class="size-6 p-0"
+                        onclick={(event) => {
+                          event.stopPropagation();
+                          openRestore(ver);
+                        }}
+                        title="Restore this version"
+                      >
+                        <RotateCcw class="size-3" />
+                      </Button>
+                    {/if}
                   {/if}
                 </div>
               </button>
