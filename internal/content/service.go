@@ -692,12 +692,18 @@ WHERE rt.entry_id = entries.id AND rt.status = 'open'
 				conditions = append(conditions, "1 = 0")
 				break
 			}
-			args = append(args, "approved")
-			conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
-			conditions = append(conditions, `NOT EXISTS (
+			if strings.EqualFold(cc.Collection.Settings.Editor.ReviewPolicy, "required") {
+				args = append(args, "approved")
+				conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
+				conditions = append(conditions, `NOT EXISTS (
 SELECT 1 FROM review_threads rt
 WHERE rt.entry_id = entries.id AND rt.status = 'open'
 )`)
+			}
+			if contributionMode(cc.Collection) != "closed" {
+				args = append(args, "accepted")
+				conditions = append(conditions, fmt.Sprintf("%s = $%d", contributionStateExpression("entries", cc.Collection), len(args)))
+			}
 			conditions = append(conditions, `status NOT IN ('published', 'scheduled')`)
 		}
 	}

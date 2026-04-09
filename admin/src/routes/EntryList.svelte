@@ -187,6 +187,7 @@
   let contributionEnabled = $derived(contributionMode !== "closed");
   let canStartContribution = $derived(contributionEnabled && canSubmitContributions);
   let canStartEntryFlow = $derived(canCreateEntries || canStartContribution);
+  let reviewPolicyRequired = $derived(collection?.settings?.editor?.review_policy === "required");
   let selfApprovalPolicy = $derived(collection?.settings?.editor?.self_approval_policy ?? "allow");
   let reviewAssignmentPolicy = $derived(collection?.settings?.editor?.review_assignment_policy ?? "optional");
   let requiredApprovals = $derived(collection?.settings?.editor?.required_approvals ?? 1);
@@ -891,13 +892,65 @@
     return "Draft only";
   }
 
+  function contributionReadyForLive(entry: Entry): boolean {
+    return !contributionEnabled || resolvedContributionState(entry) === "accepted";
+  }
+
+  function reviewReadyForLive(entry: Entry): boolean {
+    if (!reviewPolicyRequired) return true;
+    return resolvedReviewState(entry) === "approved" && (entry.review_state?.open_thread_count ?? 0) === 0;
+  }
+
+  function liveReady(entry: Entry): boolean {
+    return contributionReadyForLive(entry) && reviewReadyForLive(entry);
+  }
+
   function isReadyToPublish(entry: Entry): boolean {
     return (
-      resolvedReviewState(entry) === "approved" &&
-      (entry.review_state?.open_thread_count ?? 0) === 0 &&
+      liveReady(entry) &&
       entry.status !== "published" &&
       entry.status !== "scheduled"
     );
+  }
+
+  function liveReadinessLabel(entry: Entry): string {
+    if (entry.status === "published") return "Already live";
+    if (entry.status === "scheduled") return "Already scheduled";
+    if (contributionEnabled && resolvedContributionState(entry) === "rejected") {
+      return "Rejected contribution";
+    }
+    if (isReadyToPublish(entry)) {
+      return canPublishEntries && canScheduleEntries
+        ? "Ready for live"
+        : canScheduleEntries && !canPublishEntries
+          ? "Ready to schedule"
+          : "Ready to publish";
+    }
+    if (contributionEnabled && resolvedContributionState(entry) === "proposed") {
+      return "Needs contribution acceptance";
+    }
+    if (!reviewPolicyRequired) {
+      return "Draft only";
+    }
+    if (resolvedReviewState(entry) === "in_review" && (entry.review_state?.approval_count ?? 0) < (entry.review_state?.required_approvals ?? requiredApprovals)) {
+      const remaining = Math.max((entry.review_state?.required_approvals ?? requiredApprovals) - (entry.review_state?.approval_count ?? 0), 0);
+      return remaining === 1 ? "Needs 1 more approval" : `Needs ${remaining} more approvals`;
+    }
+    if (resolvedReviewState(entry) !== "approved") {
+      return "Needs approval";
+    }
+    const openThreads = entry.review_state?.open_thread_count ?? 0;
+    if (openThreads > 0) {
+      return openThreads === 1 ? "Resolve 1 open thread" : `Resolve ${openThreads} open threads`;
+    }
+    return "Draft only";
+  }
+
+  function liveReadinessVariant(entry: Entry): "default" | "secondary" | "destructive" | "outline" {
+    if (isReadyToPublish(entry)) return "default";
+    if (contributionEnabled && resolvedContributionState(entry) === "rejected") return "destructive";
+    if ((reviewPolicyRequired && !reviewReadyForLive(entry)) || !contributionReadyForLive(entry)) return "outline";
+    return "secondary";
   }
 
   function canQuickPublish(entry: Entry): boolean {
@@ -2733,6 +2786,9 @@
                   <Badge variant="outline" class="text-[10px]">
                     {liveStateLabel(entry)}
                   </Badge>
+                  <Badge variant={liveReadinessVariant(entry)} class="text-[10px]">
+                    {liveReadinessLabel(entry)}
+                  </Badge>
                 </div>
                 {#if latestReviewDecisionSummary(entry)}
                   <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
@@ -2741,6 +2797,10 @@
                 {:else if contributionDecisionSummary(entry)}
                   <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
                     {contributionDecisionSummary(entry)}
+                  </p>
+                {:else if !isReadyToPublish(entry)}
+                  <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
+                    {liveReadinessLabel(entry)}
                   </p>
                 {/if}
               </Table.Cell>
@@ -2965,6 +3025,9 @@
             <Badge variant="outline" class="text-[10px]">
               {liveStateLabel(entry)}
             </Badge>
+            <Badge variant={liveReadinessVariant(entry)} class="text-[10px]">
+              {liveReadinessLabel(entry)}
+            </Badge>
           </div>
           {#if latestReviewDecisionSummary(entry)}
             <p class="max-w-[240px] truncate text-xs text-muted-foreground">
@@ -2973,6 +3036,10 @@
           {:else if contributionDecisionSummary(entry)}
             <p class="max-w-[240px] truncate text-xs text-muted-foreground">
               {contributionDecisionSummary(entry)}
+            </p>
+          {:else if !isReadyToPublish(entry)}
+            <p class="max-w-[240px] truncate text-xs text-muted-foreground">
+              {liveReadinessLabel(entry)}
             </p>
           {/if}
         </button>
@@ -3033,6 +3100,9 @@
               <Badge variant="outline" class="text-[10px]">
                 {liveStateLabel(entry)}
               </Badge>
+              <Badge variant={liveReadinessVariant(entry)} class="text-[10px]">
+                {liveReadinessLabel(entry)}
+              </Badge>
             </div>
             <div class="flex items-center gap-3">
               <span class="flex items-center gap-1 text-xs text-muted-foreground">
@@ -3051,6 +3121,10 @@
           {:else if contributionDecisionSummary(entry)}
             <p class="mt-2 truncate text-xs text-muted-foreground">
               {contributionDecisionSummary(entry)}
+            </p>
+          {:else if !isReadyToPublish(entry)}
+            <p class="mt-2 truncate text-xs text-muted-foreground">
+              {liveReadinessLabel(entry)}
             </p>
           {/if}
         </button>
@@ -3182,6 +3256,9 @@
                             {reviewAssigneeSummary(entry)}
                           </Badge>
                         {/if}
+                        <Badge variant={liveReadinessVariant(entry)} class="text-[9px]">
+                          {liveReadinessLabel(entry)}
+                        </Badge>
                       </div>
                     </div>
                     {#if latestReviewDecisionSummary(entry)}
