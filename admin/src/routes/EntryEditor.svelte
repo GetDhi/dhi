@@ -151,6 +151,9 @@
   let reviewParticipantsLoading = $state(false);
   let reviewAssigneesMutating = $state(false);
   let showReviewerDialog = $state(false);
+  let showReviewDecisionDialog = $state(false);
+  let pendingReviewDecision = $state<EntryReviewState["status"] | null>(null);
+  let reviewDecisionNote = $state("");
   let selectedReviewerIds = $state<string[]>([]);
   let reviewerDirectoryKey = $state("");
   let loadRequestedKey = $state("");
@@ -938,7 +941,7 @@
         app.currentSpace.slug,
         collectionName,
         entry.id,
-        { status: nextStatus },
+        { status: nextStatus, note: reviewDecisionNote.trim() || undefined },
       );
       reviewState = res.review_state;
       toast.success(
@@ -955,10 +958,75 @@
       if (nextStatus === "in_review" && workspacePreset !== "review") {
         applyWorkspacePreset("review");
       }
+      showReviewDecisionDialog = false;
+      pendingReviewDecision = null;
+      reviewDecisionNote = "";
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to update review state");
     } finally {
       reviewStateMutating = false;
+    }
+  }
+
+  function openReviewDecisionDialog(nextStatus: EntryReviewState["status"]) {
+    pendingReviewDecision = nextStatus;
+    reviewDecisionNote = "";
+    showReviewDecisionDialog = true;
+  }
+
+  function reviewDecisionLabel(status: EntryReviewState["status"] | null): string {
+    switch (status) {
+      case "in_review":
+        return "Request review";
+      case "approved":
+        return "Approve";
+      case "changes_requested":
+        return "Request changes";
+      case "drafting":
+        return "Move to drafting";
+      default:
+        return "Update review state";
+    }
+  }
+
+  function reviewDecisionDescription(status: EntryReviewState["status"] | null): string {
+    switch (status) {
+      case "in_review":
+        return "Add optional context for reviewers before moving this draft into review.";
+      case "approved":
+        return "Record an optional approval note to explain what changed or what was validated.";
+      case "changes_requested":
+        return "Leave a clear review note so the author knows what needs to change next.";
+      case "drafting":
+        return "Add optional context about why this entry is moving back to drafting.";
+      default:
+        return "Add an optional note for the review timeline.";
+    }
+  }
+
+  function reviewDecisionBadge(status: EntryReviewState["status"]): "default" | "secondary" | "outline" {
+    switch (status) {
+      case "approved":
+        return "default";
+      case "in_review":
+        return "outline";
+      case "changes_requested":
+        return "secondary";
+      default:
+        return "secondary";
+    }
+  }
+
+  function reviewDecisionTimelineLabel(status: EntryReviewState["status"]): string {
+    switch (status) {
+      case "in_review":
+        return "Review requested";
+      case "approved":
+        return "Approved";
+      case "changes_requested":
+        return "Changes requested";
+      default:
+        return "Moved to drafting";
     }
   }
 
@@ -999,6 +1067,7 @@
           required_approvals: requiredApprovalCount,
           current_user_approved: false,
           approvals: [],
+          decisions: [],
           assignees: [],
           updated_at: new Date().toISOString(),
         }),
@@ -2906,7 +2975,7 @@
                     variant="outline"
                     size="sm"
                     class="w-full"
-                    onclick={() => void updateEntryReviewState("in_review")}
+                    onclick={() => openReviewDecisionDialog("in_review")}
                     disabled={reviewStateMutating || (reviewAssignmentRequired && ((reviewState?.assignees?.length ?? 0) === 0 || approvalCapableReviewerCount < requiredApprovalCount))}
                   >
                     Request review
@@ -2916,7 +2985,7 @@
                   <Button
                     size="sm"
                     class="w-full"
-                    onclick={() => void updateEntryReviewState("approved")}
+                    onclick={() => openReviewDecisionDialog("approved")}
                     disabled={reviewStateMutating || openReviewThreadCount > 0 || selfApprovalBlocked || currentUserApprovedReview || (reviewAssignmentRequired && !currentUserAssignedReviewer)}
                   >
                     {currentUserApprovedReview ? "Approval recorded" : "Approve"}
@@ -2925,7 +2994,7 @@
                     variant="outline"
                     size="sm"
                     class="w-full"
-                    onclick={() => void updateEntryReviewState("changes_requested")}
+                    onclick={() => openReviewDecisionDialog("changes_requested")}
                     disabled={reviewStateMutating || (reviewAssignmentRequired && !currentUserAssignedReviewer)}
                   >
                     Request changes
@@ -2936,13 +3005,47 @@
                     variant="ghost"
                     size="sm"
                     class="w-full"
-                    onclick={() => void updateEntryReviewState("drafting")}
+                    onclick={() => openReviewDecisionDialog("drafting")}
                     disabled={reviewStateMutating}
                   >
                     Move back to drafting
                   </Button>
                 {/if}
               </div>
+              {#if (reviewState?.decisions?.length ?? 0) > 0}
+                <div class="flex flex-col gap-2">
+                  <span class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                    Review timeline
+                  </span>
+                  <div class="flex max-h-72 flex-col gap-2 overflow-y-auto pr-1">
+                    {#each reviewState?.decisions ?? [] as decision}
+                      <div class="rounded-md border px-3 py-2 text-[11px]">
+                        <div class="flex items-start justify-between gap-3">
+                          <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-2">
+                              <Badge variant={reviewDecisionBadge(decision.to_status)} class="text-[10px]">
+                                {reviewDecisionTimelineLabel(decision.to_status)}
+                              </Badge>
+                              <span class="truncate font-medium text-foreground">
+                                {decision.actor_name || decision.actor_user_id}
+                              </span>
+                            </div>
+                            {#if decision.note}
+                              <p class="mt-2 whitespace-pre-wrap leading-5 text-muted-foreground">
+                                {decision.note}
+                              </p>
+                            {/if}
+                          </div>
+                          <div class="shrink-0 text-right text-[10px] text-muted-foreground">
+                            <p>{new Date(decision.created_at).toLocaleDateString()}</p>
+                            <p>{new Date(decision.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</p>
+                          </div>
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                </div>
+              {/if}
               {#if reviewGateMessage}
                 <div class="rounded-md border border-amber-500/20 bg-amber-500/5 p-2 text-[11px] leading-5 text-muted-foreground">
                   {reviewGateMessage}
@@ -3232,6 +3335,53 @@
           <Globe class="mr-2 size-4" />
           Create translation
         {/if}
+      </Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root bind:open={showReviewDecisionDialog}>
+  <Dialog.Content class="sm:max-w-lg">
+    <Dialog.Header>
+      <Dialog.Title>{reviewDecisionLabel(pendingReviewDecision)}</Dialog.Title>
+      <Dialog.Description>
+        {reviewDecisionDescription(pendingReviewDecision)}
+      </Dialog.Description>
+    </Dialog.Header>
+    <div class="space-y-3">
+      <label class="space-y-2">
+        <span class="text-sm font-medium">Review note</span>
+        <textarea
+          class="min-h-28 w-full rounded-md border bg-background px-3 py-2 text-sm outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          bind:value={reviewDecisionNote}
+          maxlength="2000"
+          placeholder="Add context for this review decision"
+        ></textarea>
+      </label>
+      <p class="text-xs text-muted-foreground">
+        {reviewDecisionNote.trim().length}/2000 characters
+      </p>
+    </div>
+    <Dialog.Footer>
+      <Button
+        variant="outline"
+        onclick={() => {
+          showReviewDecisionDialog = false;
+          pendingReviewDecision = null;
+          reviewDecisionNote = "";
+        }}
+        disabled={reviewStateMutating}
+      >
+        Cancel
+      </Button>
+      <Button
+        onclick={() => pendingReviewDecision && void updateEntryReviewState(pendingReviewDecision)}
+        disabled={reviewStateMutating || !pendingReviewDecision}
+      >
+        {#if reviewStateMutating}
+          <Loader2 class="mr-2 size-4 animate-spin" />
+        {/if}
+        {reviewDecisionLabel(pendingReviewDecision)}
       </Button>
     </Dialog.Footer>
   </Dialog.Content>

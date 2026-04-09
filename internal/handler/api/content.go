@@ -789,6 +789,7 @@ func (h *ContentHandler) UpdateEntryReviewState(w http.ResponseWriter, r *http.R
 	h.logAudit(access.SpaceID, access.UserID, "entry.review_state_updated", "entry", r.PathValue("entry"), map[string]any{
 		"collection":   r.PathValue("collection"),
 		"review_state": state.Status,
+		"review_note":  strings.TrimSpace(input.Note),
 	})
 }
 

@@ -2,6 +2,7 @@ package content
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -91,5 +92,21 @@ func TestReviewAssignmentConflictErrorIsConflict(t *testing.T) {
 
 	if !errors.Is(err, ErrConflict) {
 		t.Fatal("expected review assignment conflict to satisfy ErrConflict")
+	}
+}
+
+func TestNormalizeReviewDecisionNote(t *testing.T) {
+	note, err := normalizeReviewDecisionNote("  Looks good to ship.  ")
+	if err != nil {
+		t.Fatalf("normalize note: %v", err)
+	}
+	if note != "Looks good to ship." {
+		t.Fatalf("got %q want trimmed note", note)
+	}
+}
+
+func TestNormalizeReviewDecisionNoteTooLong(t *testing.T) {
+	if _, err := normalizeReviewDecisionNote(strings.Repeat("a", 2001)); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("expected ErrInvalid for oversized note, got %v", err)
 	}
 }

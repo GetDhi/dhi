@@ -23,6 +23,7 @@ type EntryReviewState struct {
 	RequiredApprovals   int              `json:"required_approvals"`
 	CurrentUserApproved bool             `json:"current_user_approved"`
 	Approvals           []ReviewApproval `json:"approvals"`
+	Decisions           []ReviewDecision `json:"decisions,omitempty"`
 	Assignees           []ReviewAssignee `json:"assignees"`
 	RequestedBy         string           `json:"requested_by,omitempty"`
 	RequestedByName     string           `json:"requested_by_name,omitempty"`
@@ -35,6 +36,7 @@ type EntryReviewState struct {
 
 type UpdateEntryReviewStateInput struct {
 	Status string `json:"status"`
+	Note   string `json:"note,omitempty"`
 }
 
 type ReviewStateConflictError struct {
@@ -137,6 +139,7 @@ func defaultEntryReviewState(entry Entry, requiredApprovals int) *EntryReviewSta
 		RequiredApprovals:   requiredApprovals,
 		CurrentUserApproved: false,
 		Approvals:           []ReviewApproval{},
+		Decisions:           []ReviewDecision{},
 		Assignees:           []ReviewAssignee{},
 		UpdatedAt:           entry.UpdatedAt,
 	}
@@ -449,6 +452,7 @@ WHERE s.entry_id = $1 AND s.space_id = $2 AND s.collection_id = $3;
 				RequiredApprovals:   requiredApprovals(cc.Collection),
 				CurrentUserApproved: summary.CurrentUserApproved,
 				Approvals:           approvalsByEntryID[entry.ID],
+				Decisions:           []ReviewDecision{},
 				Assignees:           assignees,
 				UpdatedAt:           entry.UpdatedAt,
 			}, nil
@@ -468,9 +472,16 @@ WHERE s.entry_id = $1 AND s.space_id = $2 AND s.collection_id = $3;
 	if approvalsErr == nil {
 		state.Approvals = approvalsByEntryID[entry.ID]
 	}
+	decisions, decisionsErr := s.listReviewDecisions(ctx, entry.ID, 20)
+	if decisionsErr == nil {
+		state.Decisions = decisions
+	}
 	state.RequiredApprovals = requiredApprovals(cc.Collection)
 	if state.Approvals == nil {
 		state.Approvals = []ReviewApproval{}
+	}
+	if state.Decisions == nil {
+		state.Decisions = []ReviewDecision{}
 	}
 	if state.Assignees == nil {
 		state.Assignees = []ReviewAssignee{}
@@ -492,6 +503,10 @@ func (s *Service) UpdateEntryReviewState(ctx context.Context, userID, spaceSlug,
 		return EntryReviewState{}, err
 	}
 	status, err := normalizeReviewStateStatus(input.Status)
+	if err != nil {
+		return EntryReviewState{}, err
+	}
+	note, err := normalizeReviewDecisionNote(input.Note)
 	if err != nil {
 		return EntryReviewState{}, err
 	}
@@ -532,6 +547,7 @@ func (s *Service) UpdateEntryReviewState(ctx context.Context, userID, spaceSlug,
 
 	existing, err := s.GetEntryReviewState(ctx, userID, spaceSlug, collectionName, entryID, role)
 	if err == nil {
+		state.Decisions = existing.Decisions
 		state.RequestedBy = existing.RequestedBy
 		state.RequestedByName = existing.RequestedByName
 		state.RequestedAt = existing.RequestedAt
@@ -627,6 +643,18 @@ func (s *Service) UpdateEntryReviewState(ctx context.Context, userID, spaceSlug,
 	}
 
 	if err := upsertEntryReviewStateTx(ctx, tx, state); err != nil {
+		return EntryReviewState{}, err
+	}
+	if err := insertReviewDecisionTx(ctx, tx, ReviewDecision{
+		EntryID:      entry.ID,
+		SpaceID:      entry.SpaceID,
+		CollectionID: entry.CollectionID,
+		ActorUserID:  userID,
+		FromStatus:   existing.Status,
+		ToStatus:     state.Status,
+		Note:         note,
+		CreatedAt:    now,
+	}); err != nil {
 		return EntryReviewState{}, err
 	}
 	if err := tx.Commit(); err != nil {

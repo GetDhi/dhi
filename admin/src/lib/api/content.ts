@@ -158,6 +158,19 @@ export interface ReviewApproval {
   approved_at: string;
 }
 
+export interface ReviewDecision {
+  id: string;
+  entry_id: string;
+  space_id: string;
+  collection_id: string;
+  actor_user_id: string;
+  actor_name?: string;
+  from_status?: string;
+  to_status: EntryReviewState["status"];
+  note?: string;
+  created_at: string;
+}
+
 export interface EntryReviewState {
   entry_id: string;
   space_id: string;
@@ -168,6 +181,7 @@ export interface EntryReviewState {
   required_approvals: number;
   current_user_approved: boolean;
   approvals: ReviewApproval[];
+  decisions?: ReviewDecision[];
   assignees: ReviewAssignee[];
   requested_by?: string;
   requested_by_name?: string;
@@ -319,7 +333,7 @@ export const contentApi = {
     space: string,
     collection: string,
     entryId: string,
-    data: { status: EntryReviewState["status"] },
+    data: { status: EntryReviewState["status"]; note?: string },
   ) =>
     api.patch<{ review_state: EntryReviewState }>(
       `/spaces/${space}/content/${collection}/${entryId}/review-state`,
