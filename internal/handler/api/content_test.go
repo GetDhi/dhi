@@ -170,6 +170,38 @@ func TestRespondContentMutationErrorReviewAssigneesRequired(t *testing.T) {
 	}
 }
 
+func TestRespondContentMutationErrorReviewApproversRequired(t *testing.T) {
+	handler := &ContentHandler{}
+	req := httptest.NewRequest(http.MethodPatch, "/spaces/demo/content/posts/entry_1/review-state", nil)
+	rec := httptest.NewRecorder()
+
+	handler.respondContentMutationError(rec, req, permissions.SpaceAccess{}, "entry_1", &content.ReviewApproversRequiredError{
+		RequiredApprovals: 2,
+		AssignedApprovers: 1,
+	})
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("got status %d want %d", rec.Code, http.StatusConflict)
+	}
+
+	var payload struct {
+		Code     string `json:"code"`
+		Conflict struct {
+			RequiredApprovals int `json:"required_approvals"`
+			AssignedApprovers int `json:"assigned_approvers"`
+		} `json:"conflict"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if payload.Code != "review_approvers_required" {
+		t.Fatalf("got code %q want review_approvers_required", payload.Code)
+	}
+	if payload.Conflict.RequiredApprovals != 2 || payload.Conflict.AssignedApprovers != 1 {
+		t.Fatalf("unexpected conflict payload: %#v", payload.Conflict)
+	}
+}
+
 func TestRespondContentMutationErrorReviewAssignmentRequired(t *testing.T) {
 	handler := &ContentHandler{}
 	req := httptest.NewRequest(http.MethodPatch, "/spaces/demo/content/posts/entry_1/review-state", nil)

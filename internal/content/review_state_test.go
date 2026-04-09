@@ -78,6 +78,14 @@ func TestReviewAssigneesRequiredErrorIsConflict(t *testing.T) {
 	}
 }
 
+func TestReviewApproversRequiredErrorIsConflict(t *testing.T) {
+	err := &ReviewApproversRequiredError{RequiredApprovals: 2, AssignedApprovers: 1}
+
+	if !errors.Is(err, ErrConflict) {
+		t.Fatal("expected review approvers required conflict to satisfy ErrConflict")
+	}
+}
+
 func TestReviewAssignmentConflictErrorIsConflict(t *testing.T) {
 	err := &ReviewAssignmentConflictError{}
 

@@ -80,6 +80,19 @@ func (e *ReviewAssigneesRequiredError) Is(target error) bool {
 	return target == ErrConflict
 }
 
+type ReviewApproversRequiredError struct {
+	RequiredApprovals int `json:"required_approvals"`
+	AssignedApprovers int `json:"assigned_approvers"`
+}
+
+func (e *ReviewApproversRequiredError) Error() string {
+	return "assign enough approval-capable reviewers before moving this entry into review"
+}
+
+func (e *ReviewApproversRequiredError) Is(target error) bool {
+	return target == ErrConflict
+}
+
 type ReviewAssignmentConflictError struct{}
 
 func (e *ReviewAssignmentConflictError) Error() string {
@@ -506,10 +519,17 @@ func (s *Service) UpdateEntryReviewState(ctx context.Context, userID, spaceSlug,
 	assigneeIDs := reviewAssigneeUserIDs(state.Assignees)
 	assignmentPolicy := reviewAssignmentPolicy(cc.Collection)
 	if assignmentPolicy == "required" {
+		approvalCapableAssignees := approvalCapableReviewAssigneeCount(state.Assignees)
 		switch status {
 		case "in_review":
 			if len(assigneeIDs) == 0 {
 				return EntryReviewState{}, &ReviewAssigneesRequiredError{}
+			}
+			if approvalCapableAssignees < requiredApprovalCount {
+				return EntryReviewState{}, &ReviewApproversRequiredError{
+					RequiredApprovals: requiredApprovalCount,
+					AssignedApprovers: approvalCapableAssignees,
+				}
 			}
 		case "approved", "changes_requested":
 			if len(assigneeIDs) == 0 {

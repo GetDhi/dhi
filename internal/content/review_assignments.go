@@ -76,6 +76,16 @@ func reviewAssigneeUserIDs(assignees []ReviewAssignee) []string {
 	return normalizeReviewAssigneeIDs(ids)
 }
 
+func approvalCapableReviewAssigneeCount(assignees []ReviewAssignee) int {
+	count := 0
+	for _, assignee := range assignees {
+		if assignee.CanApprove {
+			count++
+		}
+	}
+	return count
+}
+
 func (s *Service) reviewParticipantsForCollection(ctx context.Context, cc CollectionContext, currentUserID string) ([]ReviewParticipant, error) {
 	if s.permissions == nil {
 		return []ReviewParticipant{}, nil

@@ -258,6 +258,9 @@
     Boolean(auth.user?.id) &&
     (reviewState?.assignees ?? []).some((assignee) => assignee.user_id === auth.user?.id),
   );
+  let approvalCapableReviewerCount = $derived(
+    (reviewState?.assignees ?? []).filter((assignee) => assignee.can_approve).length,
+  );
   let openReviewThreadCount = $derived(reviewState?.open_thread_count ?? 0);
   let requiredApprovalCount = $derived(reviewState?.required_approvals ?? editorPolicy.required_approvals ?? 1);
   let approvalCount = $derived(reviewState?.approval_count ?? 0);
@@ -1096,6 +1099,10 @@
       }
       if (data.code === "review_assignees_required") {
         toast.error("Assign at least one reviewer before moving this entry into review.");
+        return;
+      }
+      if (data.code === "review_approvers_required") {
+        toast.error("Assign enough approval-capable reviewers before moving this entry into review.");
         return;
       }
       if (data.code === "review_assignment_required") {
@@ -2759,6 +2766,10 @@
                 <span>{reviewState?.assignees?.length ?? 0}</span>
               </div>
               <div class="flex justify-between">
+                <span>Can approve</span>
+                <span>{approvalCapableReviewerCount}</span>
+              </div>
+              <div class="flex justify-between">
                 <span>Approvals</span>
                 <span>{approvalProgressLabel}</span>
               </div>
@@ -2856,7 +2867,7 @@
                     size="sm"
                     class="w-full"
                     onclick={() => void updateEntryReviewState("in_review")}
-                    disabled={reviewStateMutating || (reviewAssignmentRequired && (reviewState?.assignees?.length ?? 0) === 0)}
+                    disabled={reviewStateMutating || (reviewAssignmentRequired && ((reviewState?.assignees?.length ?? 0) === 0 || approvalCapableReviewerCount < requiredApprovalCount))}
                   >
                     Request review
                   </Button>
@@ -2905,6 +2916,11 @@
               {#if reviewAssignmentRequired && (reviewState?.status === "drafting" || reviewState?.status === "changes_requested") && (reviewState?.assignees?.length ?? 0) === 0}
                 <div class="rounded-md border border-amber-500/20 bg-amber-500/5 p-2 text-[11px] leading-5 text-muted-foreground">
                   This collection requires reviewer assignment before the entry can move into review.
+                </div>
+              {/if}
+              {#if reviewAssignmentRequired && requiredApprovalCount > 1 && (reviewState?.status === "drafting" || reviewState?.status === "changes_requested") && approvalCapableReviewerCount < requiredApprovalCount}
+                <div class="rounded-md border border-amber-500/20 bg-amber-500/5 p-2 text-[11px] leading-5 text-muted-foreground">
+                  This collection requires {requiredApprovalCount} approvals, but only {approvalCapableReviewerCount} assigned reviewer{approvalCapableReviewerCount === 1 ? "" : "s"} can approve. Assign more approvers before requesting review.
                 </div>
               {/if}
               {#if reviewAssignmentRequired && canApproveEntries && reviewState?.status === "in_review" && !currentUserAssignedReviewer}

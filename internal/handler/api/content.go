@@ -1101,6 +1101,18 @@ func (h *ContentHandler) respondContentMutationError(w http.ResponseWriter, r *h
 		})
 		return
 	}
+	var approversRequiredErr *content.ReviewApproversRequiredError
+	if errors.As(err, &approversRequiredErr) {
+		respond.JSON(w, http.StatusConflict, map[string]any{
+			"error": "assign enough approval-capable reviewers before moving this entry into review",
+			"code":  "review_approvers_required",
+			"conflict": map[string]any{
+				"required_approvals": approversRequiredErr.RequiredApprovals,
+				"assigned_approvers": approversRequiredErr.AssignedApprovers,
+			},
+		})
+		return
+	}
 	var reviewAssignmentErr *content.ReviewAssignmentConflictError
 	if errors.As(err, &reviewAssignmentErr) {
 		respond.JSON(w, http.StatusConflict, map[string]any{

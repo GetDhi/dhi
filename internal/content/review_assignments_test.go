@@ -13,3 +13,15 @@ func TestNormalizeReviewAssigneeIDs(t *testing.T) {
 		t.Fatalf("got %#v want %#v", got, want)
 	}
 }
+
+func TestApprovalCapableReviewAssigneeCount(t *testing.T) {
+	assignees := []ReviewAssignee{
+		{UserID: "user_1", CanApprove: true},
+		{UserID: "user_2", CanApprove: false},
+		{UserID: "user_3", CanApprove: true},
+	}
+
+	if got := approvalCapableReviewAssigneeCount(assignees); got != 2 {
+		t.Fatalf("got %d want 2", got)
+	}
+}

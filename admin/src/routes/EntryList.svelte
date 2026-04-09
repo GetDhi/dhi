@@ -3,6 +3,7 @@
   import { auth } from "$lib/stores/auth.svelte";
   import { navigate } from "$lib/router";
   import { toast } from "$lib/stores/toast.svelte";
+  import { ApiError } from "$lib/api/client";
   import {
     contentApi,
     type Entry,
@@ -345,6 +346,10 @@
     return Boolean(auth.user?.id) && (entry.review_state?.assignees ?? []).some((assignee) => assignee.user_id === auth.user?.id);
   }
 
+  function approvalCapableAssignedReviewers(entry: Entry): number {
+    return (entry.review_state?.assignees ?? []).filter((assignee) => assignee.can_approve).length;
+  }
+
   function approvalProgress(entry: Entry): string | null {
     const needed = entry.review_state?.required_approvals ?? requiredApprovals;
     if (needed <= 1 && !(entry.review_state?.approval_count && resolvedReviewState(entry) === "in_review")) {
@@ -534,6 +539,7 @@
     switch (nextStatus) {
       case "in_review":
         if (entry && assignedReviewerRequired() && (entry.review_state?.assignees?.length ?? 0) === 0) return false;
+        if (entry && assignedReviewerRequired() && approvalCapableAssignedReviewers(entry) < (entry.review_state?.required_approvals ?? requiredApprovals)) return false;
         return canReviewEntries;
       case "drafting":
         return canReviewEntries;
@@ -573,6 +579,10 @@
       );
       await loadEntries();
     } catch (err) {
+      if (err instanceof ApiError && err.data && typeof err.data === "object" && "code" in err.data && err.data.code === "review_approvers_required") {
+        toast.error("Assign enough approval-capable reviewers before moving this entry into review.");
+        return;
+      }
       toast.error(err instanceof Error ? err.message : "Failed to update review state");
     }
   }
