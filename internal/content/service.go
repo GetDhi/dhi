@@ -568,6 +568,30 @@ SELECT 1 FROM entry_review_assignees era
 WHERE era.entry_id = entries.id AND era.user_id = $%d
 )`, len(args)))
 	}
+	if reviewQueue := strings.TrimSpace(strings.ToLower(query.Get("review_queue"))); reviewQueue == "needs_my_approval" {
+		if !roleDef.Capabilities.ApproveEntries {
+			conditions = append(conditions, "1 = 0")
+		} else {
+			args = append(args, "in_review")
+			conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
+			args = append(args, userID)
+			conditions = append(conditions, fmt.Sprintf(`NOT EXISTS (
+SELECT 1 FROM entry_review_approvals era
+WHERE era.entry_id = entries.id AND era.user_id = $%d
+)`, len(args)))
+			if selfApprovalPolicy(cc.Collection) == "disallow" {
+				args = append(args, userID)
+				conditions = append(conditions, fmt.Sprintf("updated_by <> $%d", len(args)))
+			}
+			if reviewAssignmentPolicy(cc.Collection) == "required" {
+				args = append(args, userID)
+				conditions = append(conditions, fmt.Sprintf(`EXISTS (
+SELECT 1 FROM entry_review_assignees era
+WHERE era.entry_id = entries.id AND era.user_id = $%d
+)`, len(args)))
+			}
+		}
+	}
 	activeLocale := ""
 	if locale := normalizeLocale(query.Get("locale")); locale != "" {
 		args = append(args, locale)

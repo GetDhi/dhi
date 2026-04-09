@@ -46,6 +46,7 @@ export interface ListEntriesParams {
   status?: string;
   review_state?: EntryReviewState["status"] | "all";
   review_assignee?: string;
+  review_queue?: "all" | "needs_my_approval";
   sort?: string;
   order?: "asc" | "desc";
   search?: string;
@@ -60,6 +61,7 @@ function buildQuery(params: ListEntriesParams): string {
   if (params.status) qs.set("status", params.status);
   if (params.review_state && params.review_state !== "all") qs.set("review_state", params.review_state);
   if (params.review_assignee && params.review_assignee !== "all") qs.set("review_assignee", params.review_assignee);
+  if (params.review_queue && params.review_queue !== "all") qs.set("review_queue", params.review_queue);
   if (params.sort) qs.set("sort", params.sort);
   if (params.order) qs.set("order", params.order);
   if (params.search) qs.set("search", params.search);

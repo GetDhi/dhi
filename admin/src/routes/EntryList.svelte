@@ -64,6 +64,7 @@
   let currentStatus = $state("all");
   let currentReviewState = $state<"all" | EntryReviewState["status"]>("all");
   let currentReviewAssignee = $state<"all" | "me">("all");
+  let currentReviewQueue = $state<"all" | "needs_my_approval">("all");
   let sortField = $state("");
   let sortOrder: "asc" | "desc" = $state("desc");
   let page = $state(1);
@@ -96,6 +97,7 @@
     currentStatus !== "all" ||
     currentReviewState !== "all" ||
     currentReviewAssignee !== "all" ||
+    currentReviewQueue !== "all" ||
     searchQuery.trim() !== "" ||
     Object.keys(fieldFilters).length > 0 ||
     (localizationActive && activeLocale !== defaultLocale),
@@ -153,6 +155,10 @@
     { value: "all", label: "All reviewers" },
     { value: "me", label: "Assigned to me" },
   ] as const;
+  const REVIEW_QUEUE_OPTIONS = [
+    { value: "all", label: "All queues" },
+    { value: "needs_my_approval", label: "Needs your approval" },
+  ] as const;
 
   const STATUS_OPTIONS = $derived(collectionStatuses);
   let statusLabel = $derived(
@@ -174,6 +180,7 @@
       void currentStatus;
       void currentReviewState;
       void currentReviewAssignee;
+      void currentReviewQueue;
       void sortField;
       void sortOrder;
       void page;
@@ -207,6 +214,7 @@
       if (currentStatus !== "all") params.status = currentStatus;
       if (currentReviewState !== "all") params.review_state = currentReviewState;
       if (currentReviewAssignee !== "all") params.review_assignee = currentReviewAssignee;
+      if (currentReviewQueue !== "all") params.review_queue = currentReviewQueue;
       if (sortField) {
         params.sort = sortField;
         params.order = sortOrder;
@@ -691,6 +699,7 @@
     status: string;
     reviewState?: "all" | EntryReviewState["status"];
     reviewAssignee?: "all" | "me";
+    reviewQueue?: "all" | "needs_my_approval";
     searchQuery: string;
     activeLocale: string;
     fieldFilters: Record<string, string>;
@@ -718,6 +727,7 @@
       status: currentStatus,
       reviewState: currentReviewState,
       reviewAssignee: currentReviewAssignee,
+      reviewQueue: currentReviewQueue,
       searchQuery,
       activeLocale,
       fieldFilters: { ...fieldFilters },
@@ -740,6 +750,7 @@
     currentStatus = preset.status;
     currentReviewState = preset.reviewState ?? "all";
     currentReviewAssignee = preset.reviewAssignee ?? "all";
+    currentReviewQueue = preset.reviewQueue ?? "all";
     searchQuery = preset.searchQuery;
     activeLocale = preset.activeLocale || defaultLocale;
     fieldFilters = { ...preset.fieldFilters };
@@ -808,6 +819,7 @@
     currentStatus = "all";
     currentReviewState = "all";
     currentReviewAssignee = "all";
+    currentReviewQueue = "all";
     fieldFilters = {};
     if (localizationActive) {
       activeLocale = defaultLocale;
@@ -854,6 +866,12 @@
         <Badge variant="secondary" class="gap-1">
           <Bookmark class="size-3" />
           Assigned to me
+        </Badge>
+      {/if}
+      {#if currentReviewQueue === "needs_my_approval"}
+        <Badge variant="secondary" class="gap-1">
+          <Check class="size-3" />
+          Needs your approval
         </Badge>
       {/if}
       {#if Object.keys(fieldFilters).length > 0}
@@ -977,6 +995,29 @@
       {/each}
     </Select.Content>
   </Select.Root>
+
+  {#if canApproveEntries}
+    <Select.Root
+      type="single"
+      value={currentReviewQueue}
+      onValueChange={(value) => {
+        if (value) {
+          currentReviewQueue = value as "all" | "needs_my_approval";
+          page = 1;
+          loadEntries();
+        }
+      }}
+    >
+      <Select.Trigger class="h-9 w-[190px]">
+        {REVIEW_QUEUE_OPTIONS.find((option) => option.value === currentReviewQueue)?.label ?? "All queues"}
+      </Select.Trigger>
+      <Select.Content>
+        {#each REVIEW_QUEUE_OPTIONS as option}
+          <Select.Item value={option.value}>{option.label}</Select.Item>
+        {/each}
+      </Select.Content>
+    </Select.Root>
+  {/if}
 
   <!-- Field filters toggle -->
   {#if filterableFields.length > 0}
