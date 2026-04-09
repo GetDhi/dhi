@@ -42,29 +42,30 @@ type ExtensionProvider interface {
 }
 
 type Entry struct {
-	ID             string            `json:"id"`
-	SpaceID        string            `json:"space_id"`
-	CollectionID   string            `json:"collection_id"`
-	Collection     string            `json:"collection"`
-	TranslationKey string            `json:"translation_key"`
-	Data           map[string]any    `json:"data"`
-	Status         string            `json:"status"`
-	Locale         string            `json:"locale"`
-	DefaultLocale  string            `json:"default_locale,omitempty"`
-	Translations   []TranslationInfo `json:"translations,omitempty"`
-	MissingLocales []string          `json:"missing_locales,omitempty"`
-	Slug           string            `json:"slug,omitempty"`
-	CreatedBy      string            `json:"created_by"`
-	UpdatedBy      string            `json:"updated_by"`
-	CurrentVersion int               `json:"current_version"`
-	CommentMode    string            `json:"comment_mode"`
-	ScheduledAt    *time.Time        `json:"scheduled_at,omitempty"`
-	PublishedAt    *time.Time        `json:"published_at,omitempty"`
-	ReviewState    *EntryReviewState `json:"review_state,omitempty"`
-	CreatedAt      time.Time         `json:"created_at"`
-	UpdatedAt      time.Time         `json:"updated_at"`
-	Rendered       map[string]string `json:"rendered,omitempty"`
-	PlainText      map[string]string `json:"plain_text,omitempty"`
+	ID                string                  `json:"id"`
+	SpaceID           string                  `json:"space_id"`
+	CollectionID      string                  `json:"collection_id"`
+	Collection        string                  `json:"collection"`
+	TranslationKey    string                  `json:"translation_key"`
+	Data              map[string]any          `json:"data"`
+	Status            string                  `json:"status"`
+	Locale            string                  `json:"locale"`
+	DefaultLocale     string                  `json:"default_locale,omitempty"`
+	Translations      []TranslationInfo       `json:"translations,omitempty"`
+	MissingLocales    []string                `json:"missing_locales,omitempty"`
+	Slug              string                  `json:"slug,omitempty"`
+	CreatedBy         string                  `json:"created_by"`
+	UpdatedBy         string                  `json:"updated_by"`
+	CurrentVersion    int                     `json:"current_version"`
+	CommentMode       string                  `json:"comment_mode"`
+	ScheduledAt       *time.Time              `json:"scheduled_at,omitempty"`
+	PublishedAt       *time.Time              `json:"published_at,omitempty"`
+	ContributionState *EntryContributionState `json:"contribution_state,omitempty"`
+	ReviewState       *EntryReviewState       `json:"review_state,omitempty"`
+	CreatedAt         time.Time               `json:"created_at"`
+	UpdatedAt         time.Time               `json:"updated_at"`
+	Rendered          map[string]string       `json:"rendered,omitempty"`
+	PlainText         map[string]string       `json:"plain_text,omitempty"`
 }
 
 type EntryVersion struct {
@@ -237,7 +238,9 @@ func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collection
 		return Entry{}, err
 	}
 	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
-	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "create") {
+	canCreateDirect := s.collectionActionAllowed(roleDef, cc.Collection.Name, "create")
+	canSubmitContribution := contributionSubmissionAllowed(cc.Collection, roleDef)
+	if !canCreateDirect && !canSubmitContribution {
 		return Entry{}, ErrForbidden
 	}
 
@@ -295,7 +298,12 @@ func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collection
 		entry.PublishedAt = &now
 	}
 
-	if err := s.persistEntry(ctx, entry, relations, versioningMode(cc.Collection)); err != nil {
+	initialContributionState := ""
+	if contributionMode(cc.Collection) != "closed" && !roleDef.Capabilities.ManageContributions {
+		initialContributionState = "proposed"
+	}
+
+	if err := s.persistEntry(ctx, cc.Collection, roleDef, entry, relations, versioningMode(cc.Collection), initialContributionState); err != nil {
 		return Entry{}, err
 	}
 
@@ -303,6 +311,11 @@ func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collection
 	if err != nil {
 		return Entry{}, err
 	}
+	entryBatch := []Entry{entry}
+	if err := s.attachContributionStates(ctx, cc.Collection, entryBatch); err != nil {
+		return Entry{}, err
+	}
+	entry = entryBatch[0]
 	return entry, nil
 }
 
@@ -353,10 +366,22 @@ func (s *Service) CreatePublicEntry(ctx context.Context, actorID, spaceSlug, col
 	if status == "published" {
 		entry.PublishedAt = &now
 	}
-	if err := s.persistEntry(ctx, entry, relations, versioningMode(cc.Collection)); err != nil {
+	initialContributionState := ""
+	if contributionMode(cc.Collection) != "closed" {
+		initialContributionState = "proposed"
+	}
+	if err := s.persistEntry(ctx, cc.Collection, permissions.RoleDefinition{}, entry, relations, versioningMode(cc.Collection), initialContributionState); err != nil {
 		return Entry{}, err
 	}
-	return s.decorateEntryLocalization(ctx, cc, entry)
+	entry, err = s.decorateEntryLocalization(ctx, cc, entry)
+	if err != nil {
+		return Entry{}, err
+	}
+	entryBatch := []Entry{entry}
+	if err := s.attachContributionStates(ctx, cc.Collection, entryBatch); err != nil {
+		return Entry{}, err
+	}
+	return entryBatch[0], nil
 }
 
 func (s *Service) GetEntry(ctx context.Context, userID, spaceSlug, collectionName, entryID, role string) (Entry, error) {
@@ -384,6 +409,9 @@ WHERE e.id = $1 AND e.space_id = $2 AND e.collection_id = $3;
 	}
 	entryBatch := []Entry{entry}
 	if err := s.attachReviewStates(ctx, userID, cc.Collection, entryBatch); err != nil {
+		return Entry{}, err
+	}
+	if err := s.attachContributionStates(ctx, cc.Collection, entryBatch); err != nil {
 		return Entry{}, err
 	}
 	entry = entryBatch[0]
@@ -414,7 +442,13 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 	}
 	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
 	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "update") {
-		return Entry{}, ErrForbidden
+		contributionState, stateErr := s.entryContributionState(ctx, cc.Collection, existing)
+		if stateErr != nil {
+			return Entry{}, stateErr
+		}
+		if !contributionEditableBySubmitter(cc.Collection, roleDef, userID, existing, contributionState) {
+			return Entry{}, ErrForbidden
+		}
 	}
 
 	validatedData, relations, slug, locale, status, scheduledAt, err := s.validateEntryData(ctx, cc, input.Data, input.Locale, input.Status, input.ScheduledAt, roleDef, existing.ID)
@@ -456,7 +490,12 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 		return Entry{}, &ReviewStateConflictError{CurrentStatus: "drafting"}
 	}
 
-	if err := s.updateEntry(ctx, previous, existing, relations, versioningMode(cc.Collection)); err != nil {
+	nextContributionState := ""
+	if contributionMode(cc.Collection) != "closed" && !roleDef.Capabilities.ManageContributions {
+		nextContributionState = "proposed"
+	}
+
+	if err := s.updateEntry(ctx, cc.Collection, roleDef, previous, existing, relations, versioningMode(cc.Collection), nextContributionState); err != nil {
 		return Entry{}, err
 	}
 
@@ -468,6 +507,11 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 	if err != nil {
 		return Entry{}, err
 	}
+	entryBatch := []Entry{existing}
+	if err := s.attachContributionStates(ctx, cc.Collection, entryBatch); err != nil {
+		return Entry{}, err
+	}
+	existing = entryBatch[0]
 	return s.filterEntryForRole(cc, existing, roleDef), nil
 }
 
@@ -555,6 +599,12 @@ func (s *Service) ListEntries(ctx context.Context, userID, spaceSlug, collection
 		if _, err := normalizeReviewStateStatus(reviewState); err == nil {
 			args = append(args, reviewState)
 			conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
+		}
+	}
+	if contributionState := strings.TrimSpace(strings.ToLower(query.Get("contribution_state"))); contributionState != "" && contributionState != "all" && contributionMode(cc.Collection) != "closed" {
+		if _, err := normalizeContributionStateStatus(contributionState); err == nil {
+			args = append(args, contributionState)
+			conditions = append(conditions, fmt.Sprintf("%s = $%d", contributionStateExpression("entries", cc.Collection), len(args)))
 		}
 	}
 	if reviewAssignee := strings.TrimSpace(query.Get("review_assignee")); reviewAssignee != "" && reviewAssignee != "all" {
@@ -651,6 +701,39 @@ WHERE rt.entry_id = entries.id AND rt.status = 'open'
 			conditions = append(conditions, `status NOT IN ('published', 'scheduled')`)
 		}
 	}
+	if contributionQueue := strings.TrimSpace(strings.ToLower(query.Get("contribution_queue"))); contributionQueue != "" && contributionQueue != "all" && contributionMode(cc.Collection) != "closed" {
+		switch contributionQueue {
+		case "needs_triage":
+			if !roleDef.Capabilities.ManageContributions {
+				conditions = append(conditions, "1 = 0")
+				break
+			}
+			args = append(args, "proposed")
+			conditions = append(conditions, fmt.Sprintf("%s = $%d", contributionStateExpression("entries", cc.Collection), len(args)))
+		case "submitted_by_me":
+			if !roleDef.Capabilities.SubmitContributions && !roleDef.Capabilities.ManageContributions {
+				conditions = append(conditions, "1 = 0")
+				break
+			}
+			args = append(args, userID)
+			conditions = append(conditions, fmt.Sprintf(`EXISTS (
+SELECT 1 FROM entry_contribution_states ecs
+WHERE ecs.entry_id = entries.id AND ecs.submitted_by = $%d
+)`, len(args)))
+		case "rejected_for_me":
+			if !roleDef.Capabilities.SubmitContributions && !roleDef.Capabilities.ManageContributions {
+				conditions = append(conditions, "1 = 0")
+				break
+			}
+			args = append(args, "rejected")
+			conditions = append(conditions, fmt.Sprintf("%s = $%d", contributionStateExpression("entries", cc.Collection), len(args)))
+			args = append(args, userID)
+			conditions = append(conditions, fmt.Sprintf(`EXISTS (
+SELECT 1 FROM entry_contribution_states ecs
+WHERE ecs.entry_id = entries.id AND ecs.submitted_by = $%d
+)`, len(args)))
+		}
+	}
 	activeLocale := ""
 	if locale := normalizeLocale(query.Get("locale")); locale != "" {
 		args = append(args, locale)
@@ -737,6 +820,9 @@ LIMIT $%d OFFSET $%d;
 		return ListResult{}, fmt.Errorf("iterate entries: %w", err)
 	}
 	if err := s.attachReviewStates(ctx, userID, cc.Collection, entries); err != nil {
+		return ListResult{}, err
+	}
+	if err := s.attachContributionStates(ctx, cc.Collection, entries); err != nil {
 		return ListResult{}, err
 	}
 
@@ -1632,7 +1718,7 @@ ORDER BY scheduled_at ASC;
 		if err != nil {
 			return count, err
 		}
-		if err := s.updateEntry(ctx, previous, entry, relations, mode); err != nil {
+		if err := s.updateEntry(ctx, schema.Collection{}, permissions.RoleDefinition{}, previous, entry, relations, mode, ""); err != nil {
 			return count, err
 		}
 		count++
@@ -2039,7 +2125,7 @@ WHERE r.target_entry_id = $1
 	return nil
 }
 
-func (s *Service) persistEntry(ctx context.Context, entry Entry, relations []relationWrite, mode string) error {
+func (s *Service) persistEntry(ctx context.Context, collection schema.Collection, role permissions.RoleDefinition, entry Entry, relations []relationWrite, mode string, contributionState string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin entry transaction: %w", err)
@@ -2069,6 +2155,13 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), $9, $10, $11, $12, $13, $14,
 	if err := ensureEntryReviewStateTx(ctx, tx, entry); err != nil {
 		return err
 	}
+	if strings.TrimSpace(contributionState) != "" {
+		if err := upsertEntryContributionStateTx(ctx, tx, entry, contributionState, entry.CreatedBy, ""); err != nil {
+			return err
+		}
+	} else if err := ensureEntryContributionStateTx(ctx, tx, collection, entry, role); err != nil {
+		return err
+	}
 
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit entry transaction: %w", err)
@@ -2076,7 +2169,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), $9, $10, $11, $12, $13, $14,
 	return nil
 }
 
-func (s *Service) updateEntry(ctx context.Context, previous, entry Entry, relations []relationWrite, mode string) error {
+func (s *Service) updateEntry(ctx context.Context, collection schema.Collection, role permissions.RoleDefinition, previous, entry Entry, relations []relationWrite, mode string, contributionState string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin update entry transaction: %w", err)
@@ -2108,6 +2201,13 @@ WHERE id = $1;
 		return err
 	}
 	if err := resetEntryReviewStateForContentChangeTx(ctx, tx, previous, entry); err != nil {
+		return err
+	}
+	if strings.TrimSpace(contributionState) != "" {
+		if err := upsertEntryContributionStateTx(ctx, tx, entry, contributionState, entry.UpdatedBy, ""); err != nil {
+			return err
+		}
+	} else if err := resetEntryContributionStateForContentChangeTx(ctx, tx, collection, previous, entry, role); err != nil {
 		return err
 	}
 

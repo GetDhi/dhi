@@ -48,8 +48,23 @@ func TestAuthorCapabilitiesStayScoped(t *testing.T) {
 	if !CanCreateEntries(RoleAuthor) {
 		t.Fatal("author should create entries")
 	}
+	if !CanSubmitContributions(RoleAuthor) {
+		t.Fatal("author should be able to submit contributions")
+	}
+	if CanManageContributions(RoleAuthor) {
+		t.Fatal("author should not manage contributions by default")
+	}
 	if CanManageMembers(RoleAuthor) {
 		t.Fatal("author should not manage members")
+	}
+}
+
+func TestEditorContributionCapabilities(t *testing.T) {
+	if !CanSubmitContributions(RoleEditor) {
+		t.Fatal("editor should be able to submit contributions")
+	}
+	if !CanManageContributions(RoleEditor) {
+		t.Fatal("editor should be able to manage contributions")
 	}
 }
 

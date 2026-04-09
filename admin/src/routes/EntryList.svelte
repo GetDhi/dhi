@@ -7,6 +7,7 @@
   import {
     contentApi,
     type Entry,
+    type EntryContributionState,
     type EntryReviewState,
     type ListEntriesParams,
     type ReviewParticipant,
@@ -68,6 +69,11 @@
     | "blocked_by_open_threads"
     | "needs_my_changes"
     | "ready_to_publish";
+  type ContributionQueueFilter =
+    | "all"
+    | "needs_triage"
+    | "submitted_by_me"
+    | "rejected_for_me";
 
   let collection = $state<Collection | null>(null);
   let entries: Entry[] = $state([]);
@@ -77,9 +83,11 @@
   let searchQuery = $state("");
   let searchTimeout: ReturnType<typeof setTimeout> | undefined;
   let currentStatus = $state("all");
+  let currentContributionState = $state<"all" | EntryContributionState["status"]>("all");
   let currentReviewState = $state<"all" | EntryReviewState["status"]>("all");
   let currentReviewAssignee = $state<"all" | "me">("all");
   let currentReviewQueue = $state<ReviewQueueFilter>("all");
+  let currentContributionQueue = $state<ContributionQueueFilter>("all");
   let sortField = $state("");
   let sortOrder: "asc" | "desc" = $state("desc");
   let page = $state(1);
@@ -110,9 +118,14 @@
   let bulkScheduling = $state(false);
   let bulkUnscheduling = $state(false);
   let showReviewDecisionDialog = $state(false);
+  let showContributionDecisionDialog = $state(false);
   let pendingReviewEntries = $state<Entry[]>([]);
   let pendingReviewStatus = $state<EntryReviewState["status"] | null>(null);
+  let pendingContributionEntries = $state<Entry[]>([]);
+  let pendingContributionStatus = $state<EntryContributionState["status"] | null>(null);
   let reviewDecisionNote = $state("");
+  let contributionDecisionNote = $state("");
+  let contributionStateMutating = $state(false);
   let showScheduleDialog = $state(false);
   let pendingScheduleEntries = $state<Entry[]>([]);
   let scheduleAt = $state("");
@@ -136,9 +149,11 @@
   let selectedEntries = $derived(entries.filter((entry) => selectedIds.has(entry.id)));
   let hasActiveFilters = $derived(
     currentStatus !== "all" ||
+    currentContributionState !== "all" ||
     currentReviewState !== "all" ||
     currentReviewAssignee !== "all" ||
     currentReviewQueue !== "all" ||
+    currentContributionQueue !== "all" ||
     searchQuery.trim() !== "" ||
     Object.keys(fieldFilters).length > 0 ||
     (localizationActive && activeLocale !== defaultLocale),
@@ -147,6 +162,8 @@
   let totalPages = $derived(Math.ceil(total / limit));
   let canReviewEntries = $derived(Boolean(app.currentSpace?.capabilities?.review_entries));
   let canApproveEntries = $derived(Boolean(app.currentSpace?.capabilities?.approve_entries));
+  let canSubmitContributions = $derived(Boolean(app.currentSpace?.capabilities?.submit_contributions));
+  let canManageContributions = $derived(Boolean(app.currentSpace?.capabilities?.manage_contributions));
   let canCreateEntries = $derived(
     canCreateCollectionEntries(app.currentSpace?.capabilities, collectionName, app.currentSpace?.current_role_scopes),
   );
@@ -160,6 +177,10 @@
   let canScheduleEntries = $derived(Boolean(app.currentSpace?.capabilities?.schedule_entries));
   let canSendLive = $derived(canPublishEntries || canScheduleEntries);
   let canManageReviewAssignments = $derived(canReviewEntries || canApproveEntries);
+  let contributionMode = $derived(collection?.settings?.editor?.contribution_mode ?? "closed");
+  let contributionEnabled = $derived(contributionMode !== "closed");
+  let canStartContribution = $derived(contributionEnabled && canSubmitContributions);
+  let canStartEntryFlow = $derived(canCreateEntries || canStartContribution);
   let selfApprovalPolicy = $derived(collection?.settings?.editor?.self_approval_policy ?? "allow");
   let reviewAssignmentPolicy = $derived(collection?.settings?.editor?.review_assignment_policy ?? "optional");
   let requiredApprovals = $derived(collection?.settings?.editor?.required_approvals ?? 1);
@@ -206,10 +227,29 @@
     { value: "approved", label: "Approved" },
     { value: "changes_requested", label: "Changes requested" },
   ] as const;
+  const CONTRIBUTION_STATE_OPTIONS = [
+    { value: "all", label: "All contributions" },
+    { value: "proposed", label: "Proposed" },
+    { value: "accepted", label: "Accepted" },
+    { value: "rejected", label: "Rejected" },
+  ] as const;
   const REVIEW_ASSIGNEE_OPTIONS = [
     { value: "all", label: "All reviewers" },
     { value: "me", label: "Assigned to me" },
   ] as const;
+  let contributionQueueOptions = $derived.by(() => {
+    const options: Array<{ value: ContributionQueueFilter; label: string }> = [
+      { value: "all", label: "All contribution queues" },
+    ];
+    if (contributionEnabled && canManageContributions) {
+      options.push({ value: "needs_triage", label: "Needs triage" });
+    }
+    if (contributionEnabled && (canSubmitContributions || canManageContributions)) {
+      options.push({ value: "submitted_by_me", label: "Submitted by me" });
+      options.push({ value: "rejected_for_me", label: "Rejected for me" });
+    }
+    return options;
+  });
   let reviewQueueOptions = $derived.by(() => {
     const options: Array<{ value: ReviewQueueFilter; label: string }> = [
       { value: "all", label: "All queues" },
@@ -331,9 +371,11 @@
     if (collection && app.currentSpace) {
       // Access reactive deps
       void currentStatus;
+      void currentContributionState;
       void currentReviewState;
       void currentReviewAssignee;
       void currentReviewQueue;
+      void currentContributionQueue;
       void sortField;
       void sortOrder;
       void page;
@@ -344,6 +386,12 @@
   $effect(() => {
     if (!reviewQueueOptions.some((option) => option.value === currentReviewQueue)) {
       currentReviewQueue = "all";
+    }
+  });
+
+  $effect(() => {
+    if (!contributionQueueOptions.some((option) => option.value === currentContributionQueue)) {
+      currentContributionQueue = "all";
     }
   });
 
@@ -371,9 +419,11 @@
     try {
       const params: ListEntriesParams = { page, limit };
       if (currentStatus !== "all") params.status = currentStatus;
+      if (currentContributionState !== "all") params.contribution_state = currentContributionState;
       if (currentReviewState !== "all") params.review_state = currentReviewState;
       if (currentReviewAssignee !== "all") params.review_assignee = currentReviewAssignee;
       if (currentReviewQueue !== "all") params.review_queue = currentReviewQueue;
+      if (currentContributionQueue !== "all") params.contribution_queue = currentContributionQueue;
       if (sortField) {
         params.sort = sortField;
         params.order = sortOrder;
@@ -518,6 +568,52 @@
     }
   }
 
+  function resolvedContributionState(entry: Entry): EntryContributionState["status"] | null {
+    return entry.contribution_state?.status ?? (contributionEnabled ? "accepted" : null);
+  }
+
+  function contributionStateLabel(entry: Entry): string | null {
+    switch (resolvedContributionState(entry)) {
+      case "proposed":
+        return "Proposed";
+      case "rejected":
+        return "Rejected";
+      case "accepted":
+        return contributionEnabled ? "Accepted" : null;
+      default:
+        return null;
+    }
+  }
+
+  function contributionStateVariant(
+    state: EntryContributionState["status"] | null,
+  ): "default" | "secondary" | "destructive" | "outline" {
+    switch (state) {
+      case "accepted":
+        return "default";
+      case "rejected":
+        return "destructive";
+      case "proposed":
+        return "outline";
+      default:
+        return "secondary";
+    }
+  }
+
+  function contributionDecisionSummary(entry: Entry): string | null {
+    const state = entry.contribution_state;
+    if (!state) return null;
+    if (state.status === "rejected" && state.decision_note?.trim()) {
+      const actor = state.decided_by_name?.trim() || "Contributor manager";
+      return `${actor}: ${state.decision_note.trim()}`;
+    }
+    if (state.status === "proposed" && state.submitted_at) {
+      const actor = state.submitted_by_name?.trim() || "Contributor";
+      return `${actor}: Submitted ${new Date(state.submitted_at).toLocaleDateString()}`;
+    }
+    return null;
+  }
+
   function resolvedReviewState(entry: Entry): EntryReviewState["status"] {
     if (entry.review_state?.status) return entry.review_state.status;
     if (entry.status === "published" || entry.status === "scheduled" || entry.published_at) return "approved";
@@ -592,12 +688,37 @@
   }
 
   function canEditEntry(entry: Entry): boolean {
-    if (!canUpdateEntries) return false;
+    if (!canUpdateEntries) {
+      return Boolean(auth.user?.id) &&
+        canSubmitContributions &&
+        entry.created_by === auth.user?.id &&
+        (resolvedContributionState(entry) === "proposed" || resolvedContributionState(entry) === "rejected");
+    }
     if (!isSystemRole(currentRoleName)) return true;
     if (currentRoleName === "owner" || currentRoleName === "admin" || currentRoleName === "editor") {
       return true;
     }
-    return currentRoleName === "author" && Boolean(auth.user?.id) && entry.created_by === auth.user?.id;
+    if (currentRoleName === "author" && Boolean(auth.user?.id) && entry.created_by === auth.user?.id) {
+      return true;
+    }
+    return Boolean(auth.user?.id) &&
+      canSubmitContributions &&
+      entry.created_by === auth.user?.id &&
+      (resolvedContributionState(entry) === "proposed" || resolvedContributionState(entry) === "rejected");
+  }
+
+  function canManageContribution(entry: Entry): boolean {
+    return contributionEnabled && canManageContributions && Boolean(entry.contribution_state);
+  }
+
+  function canAcceptContribution(entry: Entry): boolean {
+    const state = resolvedContributionState(entry);
+    return canManageContribution(entry) && state !== null && state !== "accepted";
+  }
+
+  function canRejectContribution(entry: Entry): boolean {
+    const state = resolvedContributionState(entry);
+    return canManageContribution(entry) && state === "proposed";
   }
 
   function canDeleteEntryAction(entry: Entry): boolean {
@@ -720,6 +841,12 @@
   );
   let selectedMoveToDraftingCount = $derived(
     selectedEntries.filter((entry) => canApplyReviewStateTransition("drafting", entry)).length,
+  );
+  let selectedAcceptContributionCount = $derived(
+    selectedEntries.filter((entry) => canAcceptContribution(entry)).length,
+  );
+  let selectedRejectContributionCount = $derived(
+    selectedEntries.filter((entry) => canRejectContribution(entry)).length,
   );
   let selectedReviewAssignmentCount = $derived(
     canManageReviewAssignments ? selectedEntries.length : 0,
@@ -1262,6 +1389,104 @@
     await submitReviewDecision(pendingReviewEntries, pendingReviewStatus);
   }
 
+  function contributionDecisionActionLabel(value: EntryContributionState["status"] | null): string {
+    switch (value) {
+      case "accepted":
+        return "Accept contribution";
+      case "rejected":
+        return "Reject contribution";
+      case "proposed":
+        return "Move back to proposed";
+      default:
+        return "Update contribution";
+    }
+  }
+
+  function contributionDecisionDescription(value: EntryContributionState["status"] | null): string {
+    switch (value) {
+      case "accepted":
+        return "Accept this contribution so it can move through the normal editorial workflow.";
+      case "rejected":
+        return "Explain why this contribution is being rejected. This note is required.";
+      case "proposed":
+        return "Move this contribution back into the inbox for another pass.";
+      default:
+        return "Update the contribution inbox state.";
+    }
+  }
+
+  function contributionDecisionNoteRequired(value: EntryContributionState["status"] | null): boolean {
+    return value === "rejected";
+  }
+
+  function openContributionDecisionDialog(entry: Entry, nextStatus: EntryContributionState["status"]) {
+    pendingContributionEntries = [entry];
+    pendingContributionStatus = nextStatus;
+    contributionDecisionNote = "";
+    showContributionDecisionDialog = true;
+  }
+
+  function openBulkContributionDecisionDialog(nextStatus: EntryContributionState["status"]) {
+    const eligibleEntries = selectedEntries.filter((entry) =>
+      nextStatus === "accepted" ? canAcceptContribution(entry) : nextStatus === "rejected" ? canRejectContribution(entry) : false,
+    );
+    if (eligibleEntries.length === 0) return;
+    pendingContributionEntries = eligibleEntries;
+    pendingContributionStatus = nextStatus;
+    contributionDecisionNote = "";
+    showContributionDecisionDialog = true;
+  }
+
+  async function confirmContributionDecision() {
+    if (!app.currentSpace || pendingContributionEntries.length === 0 || !pendingContributionStatus) return;
+    const nextStatus = pendingContributionStatus;
+    contributionStateMutating = true;
+    try {
+      const results = await Promise.allSettled(
+        pendingContributionEntries.map((entry) =>
+          contentApi.updateContributionState(
+            app.currentSpace!.slug,
+            collectionName,
+            entry.id,
+            { status: nextStatus, note: contributionDecisionNote.trim() || undefined },
+          ).then((res) => ({ entry, contributionState: res.contribution_state })),
+        ),
+      );
+
+      let successCount = 0;
+      let firstError: unknown = null;
+      for (const result of results) {
+        if (result.status === "fulfilled") {
+          successCount += 1;
+          result.value.entry.contribution_state = result.value.contributionState;
+        } else if (!firstError) {
+          firstError = result.reason;
+        }
+      }
+
+      if (successCount > 0) {
+        toast.success(
+          nextStatus === "accepted"
+            ? successCount === 1 ? "Contribution accepted" : `Accepted ${successCount} contributions`
+            : successCount === 1 ? "Contribution rejected" : `Rejected ${successCount} contributions`,
+        );
+        if (pendingContributionEntries.length > 1) {
+          selectedIds = new Set();
+        }
+        await loadEntries();
+      }
+      if (firstError) {
+        toast.error(firstError instanceof Error ? firstError.message : "Failed to update contribution state");
+      }
+    } finally {
+      contributionStateMutating = false;
+      showContributionDecisionDialog = false;
+      pendingContributionEntries = [];
+      pendingContributionStatus = null;
+      contributionDecisionNote = "";
+    }
+  }
+
   // --- Calendar View ---
   let calendarDate = $state(new Date());
   let calendarMonth = $derived(calendarDate.getMonth());
@@ -1364,6 +1589,8 @@
   interface FilterPreset {
     name: string;
     status: string;
+    contributionState?: "all" | EntryContributionState["status"];
+    contributionQueue?: ContributionQueueFilter;
     reviewState?: "all" | EntryReviewState["status"];
     reviewAssignee?: "all" | "me";
     reviewQueue?: ReviewQueueFilter;
@@ -1392,6 +1619,8 @@
     const preset: FilterPreset = {
       name: presetName.trim(),
       status: currentStatus,
+      contributionState: currentContributionState,
+      contributionQueue: currentContributionQueue,
       reviewState: currentReviewState,
       reviewAssignee: currentReviewAssignee,
       reviewQueue: currentReviewQueue,
@@ -1415,6 +1644,8 @@
 
   function applyPreset(preset: FilterPreset) {
     currentStatus = preset.status;
+    currentContributionState = preset.contributionState ?? "all";
+    currentContributionQueue = preset.contributionQueue ?? "all";
     currentReviewState = preset.reviewState ?? "all";
     currentReviewAssignee = preset.reviewAssignee ?? "all";
     currentReviewQueue = preset.reviewQueue ?? "all";
@@ -1484,9 +1715,11 @@
   function resetAllFilters() {
     searchQuery = "";
     currentStatus = "all";
+    currentContributionState = "all";
     currentReviewState = "all";
     currentReviewAssignee = "all";
     currentReviewQueue = "all";
+    currentContributionQueue = "all";
     fieldFilters = {};
     if (localizationActive) {
       activeLocale = defaultLocale;
@@ -1507,12 +1740,12 @@
         {total} {total === 1 ? "entry" : "entries"}
       </p>
     </div>
-    {#if canCreateEntries}
+    {#if canStartEntryFlow}
       <Button
         onclick={() => navigate(`/content/${collectionName}/new`)}
       >
         <Plus class="mr-2 size-4" />
-        New entry
+        {canCreateEntries ? "New entry" : "Submit contribution"}
       </Button>
     {/if}
   </div>
@@ -1593,6 +1826,30 @@
         <Badge variant="secondary" class="gap-1">
           <Rocket class="size-3" />
           Ready to publish
+        </Badge>
+      {/if}
+      {#if currentContributionState !== "all"}
+        <Badge variant="secondary" class="gap-1">
+          <Sparkles class="size-3" />
+          {CONTRIBUTION_STATE_OPTIONS.find((option) => option.value === currentContributionState)?.label ?? currentContributionState}
+        </Badge>
+      {/if}
+      {#if currentContributionQueue === "needs_triage"}
+        <Badge variant="secondary" class="gap-1">
+          <Sparkles class="size-3" />
+          Needs triage
+        </Badge>
+      {/if}
+      {#if currentContributionQueue === "submitted_by_me"}
+        <Badge variant="secondary" class="gap-1">
+          <Bookmark class="size-3" />
+          Submitted by me
+        </Badge>
+      {/if}
+      {#if currentContributionQueue === "rejected_for_me"}
+        <Badge variant="secondary" class="gap-1">
+          <AlertCircle class="size-3" />
+          Rejected for me
         </Badge>
       {/if}
       {#if Object.keys(fieldFilters).length > 0}
@@ -1677,6 +1934,27 @@
 
   <Select.Root
     type="single"
+    value={currentContributionState}
+    onValueChange={(value) => {
+      if (value) {
+        currentContributionState = value as "all" | EntryContributionState["status"];
+        page = 1;
+        loadEntries();
+      }
+    }}
+  >
+    <Select.Trigger class="h-9 w-[185px]">
+      {CONTRIBUTION_STATE_OPTIONS.find((option) => option.value === currentContributionState)?.label ?? "All contributions"}
+    </Select.Trigger>
+    <Select.Content>
+      {#each CONTRIBUTION_STATE_OPTIONS as option}
+        <Select.Item value={option.value}>{option.label}</Select.Item>
+      {/each}
+    </Select.Content>
+  </Select.Root>
+
+  <Select.Root
+    type="single"
     value={currentReviewState}
     onValueChange={(value) => {
       if (value) {
@@ -1734,6 +2012,29 @@
       </Select.Trigger>
       <Select.Content>
         {#each reviewQueueOptions as option}
+          <Select.Item value={option.value}>{option.label}</Select.Item>
+        {/each}
+      </Select.Content>
+    </Select.Root>
+  {/if}
+
+  {#if contributionQueueOptions.length > 1}
+    <Select.Root
+      type="single"
+      value={currentContributionQueue}
+      onValueChange={(value) => {
+        if (value) {
+          currentContributionQueue = value as ContributionQueueFilter;
+          page = 1;
+          loadEntries();
+        }
+      }}
+    >
+      <Select.Trigger class="h-9 w-[205px]">
+        {contributionQueueOptions.find((option) => option.value === currentContributionQueue)?.label ?? "All contribution queues"}
+      </Select.Trigger>
+      <Select.Content>
+        {#each contributionQueueOptions as option}
           <Select.Item value={option.value}>{option.label}</Select.Item>
         {/each}
       </Select.Content>
@@ -2052,6 +2353,32 @@
             : `Draft-ready (${selectedMoveToDraftingCount})`}
         </Button>
       {/if}
+      {#if canManageContributions && selectedAcceptContributionCount > 0}
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => openBulkContributionDecisionDialog("accepted")}
+          disabled={bulkDeleting || bulkPublishing || bulkScheduling || bulkUnscheduling || reviewAssigneesMutating || contributionStateMutating}
+        >
+          <Sparkles class="mr-1 size-3.5" />
+          {selectedAcceptContributionCount === selectedCount
+            ? `Accept contributions (${selectedAcceptContributionCount})`
+            : `Accept ready (${selectedAcceptContributionCount})`}
+        </Button>
+      {/if}
+      {#if canManageContributions && selectedRejectContributionCount > 0}
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => openBulkContributionDecisionDialog("rejected")}
+          disabled={bulkDeleting || bulkPublishing || bulkScheduling || bulkUnscheduling || reviewAssigneesMutating || contributionStateMutating}
+        >
+          <AlertCircle class="mr-1 size-3.5" />
+          {selectedRejectContributionCount === selectedCount
+            ? `Reject contributions (${selectedRejectContributionCount})`
+            : `Reject ready (${selectedRejectContributionCount})`}
+        </Button>
+      {/if}
       {#if canPublishEntries && selectedReadyToPublishCount > 0}
         <Button
           variant="default"
@@ -2150,18 +2477,18 @@
         {#if hasActiveFilters}
           No entries match your current filters.
         {:else}
-          Create your first entry in this collection.
+          {canCreateEntries ? "Create your first entry in this collection." : canStartContribution ? "Submit the first contribution to this collection." : "No entries are available yet."}
         {/if}
       </p>
       {#if !hasActiveFilters}
-        {#if canCreateEntries}
+        {#if canStartEntryFlow}
           <Button onclick={() => navigate(`/content/${collectionName}/new`)}>
             <Plus class="mr-2 size-4" />
-            Create entry
+            {canCreateEntries ? "Create entry" : "Submit contribution"}
           </Button>
         {:else}
           <p class="text-sm text-muted-foreground">
-            Your role can browse this collection, but cannot create new entries here.
+            Your role can browse this collection, but cannot create entries or submit contributions here.
           </p>
         {/if}
       {:else}
@@ -2231,6 +2558,11 @@
                   <Badge variant={statusVariant(entry.status)}>
                     {entry.status}
                   </Badge>
+                  {#if contributionStateLabel(entry)}
+                    <Badge variant={contributionStateVariant(resolvedContributionState(entry))} class="text-[10px]">
+                      {contributionStateLabel(entry)}
+                    </Badge>
+                  {/if}
                   <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[10px]">
                     {reviewStateLabel(entry)}
                   </Badge>
@@ -2256,6 +2588,10 @@
                 {#if latestReviewDecisionSummary(entry)}
                   <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
                     {latestReviewDecisionSummary(entry)}
+                  </p>
+                {:else if contributionDecisionSummary(entry)}
+                  <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
+                    {contributionDecisionSummary(entry)}
                   </p>
                 {/if}
               </Table.Cell>
@@ -2371,6 +2707,21 @@
                         </DropdownMenu.Item>
                       {/if}
                     {/if}
+                    {#if contributionEnabled && canManageContributions}
+                      <DropdownMenu.Separator />
+                      {#if canAcceptContribution(entry)}
+                        <DropdownMenu.Item onclick={() => openContributionDecisionDialog(entry, "accepted")}>
+                          <Sparkles class="size-4" />
+                          <span>Accept contribution</span>
+                        </DropdownMenu.Item>
+                      {/if}
+                      {#if canRejectContribution(entry)}
+                        <DropdownMenu.Item onclick={() => openContributionDecisionDialog(entry, "rejected")}>
+                          <AlertCircle class="size-4" />
+                          <span>Reject contribution</span>
+                        </DropdownMenu.Item>
+                      {/if}
+                    {/if}
                     <DropdownMenu.Separator />
                     <DropdownMenu.Item
                       class="text-destructive"
@@ -2433,6 +2784,11 @@
             <Badge variant={statusVariant(entry.status)}>
               {entry.status}
             </Badge>
+            {#if contributionStateLabel(entry)}
+              <Badge variant={contributionStateVariant(resolvedContributionState(entry))} class="text-[10px]">
+                {contributionStateLabel(entry)}
+              </Badge>
+            {/if}
             <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[10px]">
               {reviewStateLabel(entry)}
             </Badge>
@@ -2458,6 +2814,10 @@
           {#if latestReviewDecisionSummary(entry)}
             <p class="max-w-[240px] truncate text-xs text-muted-foreground">
               {latestReviewDecisionSummary(entry)}
+            </p>
+          {:else if contributionDecisionSummary(entry)}
+            <p class="max-w-[240px] truncate text-xs text-muted-foreground">
+              {contributionDecisionSummary(entry)}
             </p>
           {/if}
         </button>
@@ -2492,6 +2852,11 @@
               <Badge variant={statusVariant(entry.status)}>
                 {entry.status}
               </Badge>
+              {#if contributionStateLabel(entry)}
+                <Badge variant={contributionStateVariant(resolvedContributionState(entry))} class="text-[10px]">
+                  {contributionStateLabel(entry)}
+                </Badge>
+              {/if}
               <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[10px]">
                 {reviewStateLabel(entry)}
               </Badge>
@@ -2527,6 +2892,10 @@
           {#if latestReviewDecisionSummary(entry)}
             <p class="mt-2 truncate text-xs text-muted-foreground">
               {latestReviewDecisionSummary(entry)}
+            </p>
+          {:else if contributionDecisionSummary(entry)}
+            <p class="mt-2 truncate text-xs text-muted-foreground">
+              {contributionDecisionSummary(entry)}
             </p>
           {/if}
         </button>
@@ -2591,7 +2960,7 @@
                 </Badge>
                 <span class="text-xs text-muted-foreground">{columnEntries.length}</span>
               </div>
-              {#if canCreateEntries}
+              {#if canStartEntryFlow}
                 <Button
                   variant="ghost"
                   size="sm"
@@ -2629,6 +2998,11 @@
                         {#if kanbanGroupField !== "status"}
                           <Badge variant={statusVariant(entry.status)} class="text-[9px]">{entry.status}</Badge>
                         {/if}
+                        {#if contributionStateLabel(entry)}
+                          <Badge variant={contributionStateVariant(resolvedContributionState(entry))} class="text-[9px]">
+                            {contributionStateLabel(entry)}
+                          </Badge>
+                        {/if}
                         <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[9px]">
                           {reviewStateLabel(entry)}
                         </Badge>
@@ -2652,6 +3026,10 @@
                     {#if latestReviewDecisionSummary(entry)}
                       <p class="mt-2 truncate text-[10px] text-muted-foreground">
                         {latestReviewDecisionSummary(entry)}
+                      </p>
+                    {:else if contributionDecisionSummary(entry)}
+                      <p class="mt-2 truncate text-[10px] text-muted-foreground">
+                        {contributionDecisionSummary(entry)}
                       </p>
                     {/if}
                   </button>
@@ -2716,11 +3094,11 @@
                 <span class="text-xs {!day.isCurrentMonth ? 'text-muted-foreground/50' : day.date === today.date && day.month === today.month ? 'font-bold text-primary' : 'text-muted-foreground'}">
                   {day.date}
                 </span>
-                {#if day.isCurrentMonth && canCreateEntries}
+                {#if day.isCurrentMonth && canStartEntryFlow}
                   <button
                     class="rounded p-0.5 text-muted-foreground/30 hover:text-primary"
                     onclick={() => navigate(`/content/${collectionName}/new`)}
-                    title="Create entry on this date"
+                    title={canCreateEntries ? "Create entry on this date" : "Submit contribution"}
                   >
                     <Plus class="size-3" />
                   </button>
@@ -2999,6 +3377,67 @@
           <Loader2 class="mr-2 size-4 animate-spin" />
         {/if}
         Save reviewers
+      </Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root bind:open={showContributionDecisionDialog}>
+  <Dialog.Content class="sm:max-w-lg">
+    <Dialog.Header>
+      <Dialog.Title>{contributionDecisionActionLabel(pendingContributionStatus)}</Dialog.Title>
+      <Dialog.Description>
+        {contributionDecisionDescription(pendingContributionStatus)}
+      </Dialog.Description>
+    </Dialog.Header>
+    <div class="space-y-3">
+      {#if pendingContributionEntries.length === 1}
+        <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+          <p class="font-medium text-foreground">{getEntryTitle(pendingContributionEntries[0])}</p>
+          <p class="text-xs text-muted-foreground">
+            {pendingContributionEntries[0].slug || pendingContributionEntries[0].id}
+          </p>
+        </div>
+      {:else if pendingContributionEntries.length > 1}
+        <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+          <p class="font-medium text-foreground">{pendingContributionEntries.length} entries selected</p>
+          <p class="mt-1 text-xs text-muted-foreground">
+            This decision will be applied to every selected contribution.
+          </p>
+        </div>
+      {/if}
+      <label class="space-y-2">
+        <span class="text-sm font-medium">
+          Note{contributionDecisionNoteRequired(pendingContributionStatus) ? " (required)" : " (optional)"}
+        </span>
+        <textarea
+          class="min-h-[120px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          bind:value={contributionDecisionNote}
+          placeholder={pendingContributionStatus === "rejected" ? "Explain what needs to change before this can be accepted." : "Add optional context for the contribution inbox."}
+        ></textarea>
+      </label>
+    </div>
+    <Dialog.Footer>
+      <Button
+        variant="outline"
+        onclick={() => {
+          showContributionDecisionDialog = false;
+          pendingContributionEntries = [];
+          pendingContributionStatus = null;
+          contributionDecisionNote = "";
+        }}
+        disabled={contributionStateMutating}
+      >
+        Cancel
+      </Button>
+      <Button
+        onclick={() => void confirmContributionDecision()}
+        disabled={contributionStateMutating || !pendingContributionStatus || (contributionDecisionNoteRequired(pendingContributionStatus) && !contributionDecisionNote.trim())}
+      >
+        {#if contributionStateMutating}
+          <Loader2 class="mr-2 size-4 animate-spin" />
+        {/if}
+        {contributionDecisionActionLabel(pendingContributionStatus)}
       </Button>
     </Dialog.Footer>
   </Dialog.Content>

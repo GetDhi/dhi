@@ -24,6 +24,7 @@ export interface Entry {
   comment_mode: "inherit" | "disabled" | "open" | "closed";
   scheduled_at: string | null;
   published_at: string | null;
+  contribution_state?: EntryContributionState;
   review_state?: EntryReviewState;
   created_at: string;
   updated_at: string;
@@ -44,9 +45,11 @@ export interface ListEntriesParams {
   page?: number;
   limit?: number;
   status?: string;
+  contribution_state?: EntryContributionState["status"] | "all";
   review_state?: EntryReviewState["status"] | "all";
   review_assignee?: string;
   review_queue?: "all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals" | "blocked_by_open_threads" | "needs_my_changes" | "ready_to_publish";
+  contribution_queue?: "all" | "needs_triage" | "submitted_by_me" | "rejected_for_me";
   sort?: string;
   order?: "asc" | "desc";
   search?: string;
@@ -59,9 +62,11 @@ function buildQuery(params: ListEntriesParams): string {
   if (params.page) qs.set("page", String(params.page));
   if (params.limit) qs.set("limit", String(params.limit));
   if (params.status) qs.set("status", params.status);
+  if (params.contribution_state && params.contribution_state !== "all") qs.set("contribution_state", params.contribution_state);
   if (params.review_state && params.review_state !== "all") qs.set("review_state", params.review_state);
   if (params.review_assignee && params.review_assignee !== "all") qs.set("review_assignee", params.review_assignee);
   if (params.review_queue && params.review_queue !== "all") qs.set("review_queue", params.review_queue);
+  if (params.contribution_queue && params.contribution_queue !== "all") qs.set("contribution_queue", params.contribution_queue);
   if (params.sort) qs.set("sort", params.sort);
   if (params.order) qs.set("order", params.order);
   if (params.search) qs.set("search", params.search);
@@ -131,6 +136,21 @@ export interface ReviewThread {
   created_at: string;
   updated_at: string;
   messages: ReviewThreadMessage[];
+}
+
+export interface EntryContributionState {
+  entry_id: string;
+  space_id: string;
+  collection_id: string;
+  status: "proposed" | "accepted" | "rejected";
+  submitted_by?: string;
+  submitted_by_name?: string;
+  submitted_at?: string;
+  decided_by?: string;
+  decided_by_name?: string;
+  decided_at?: string;
+  decision_note?: string;
+  updated_at: string;
 }
 
 export interface ReviewParticipant {
@@ -318,10 +338,26 @@ export const contentApi = {
     entryId: string,
     version: number,
     expectedVersion?: number,
-  ) =>
+    ) =>
     api.post<{ entry: Entry }>(
       `/spaces/${space}/content/${collection}/${entryId}/versions/${version}/restore`,
       expectedVersion ? { expected_version: expectedVersion } : undefined,
+    ),
+
+  getContributionState: (space: string, collection: string, entryId: string) =>
+    api.get<{ contribution_state: EntryContributionState }>(
+      `/spaces/${space}/content/${collection}/${entryId}/contribution-state`,
+    ),
+
+  updateContributionState: (
+    space: string,
+    collection: string,
+    entryId: string,
+    data: { status: EntryContributionState["status"]; note?: string },
+  ) =>
+    api.patch<{ contribution_state: EntryContributionState }>(
+      `/spaces/${space}/content/${collection}/${entryId}/contribution-state`,
+      data,
     ),
 
   getReviewState: (space: string, collection: string, entryId: string) =>

@@ -18,27 +18,29 @@ var ErrInvalidRole = errors.New("invalid role")
 var roleNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 type Capabilities struct {
-	ManageSite        bool `json:"manage_site"`
-	ManageDomains     bool `json:"manage_domains"`
-	ManageMembers     bool `json:"manage_members"`
-	ManageCollections bool `json:"manage_collections"`
-	ManageAPIKeys     bool `json:"manage_api_keys"`
-	ManageRoles       bool `json:"manage_roles"`
-	ManageAssets      bool `json:"manage_assets"`
-	ManageEntries     bool `json:"manage_entries"`
-	ReviewEntries     bool `json:"review_entries"`
-	ApproveEntries    bool `json:"approve_entries"`
-	ResolveReviews    bool `json:"resolve_reviews"`
-	PublishEntries    bool `json:"publish_entries"`
-	ScheduleEntries   bool `json:"schedule_entries"`
-	RestoreVersions   bool `json:"restore_versions"`
-	ModerateComments  bool `json:"moderate_comments"`
-	ManageSubscribers bool `json:"manage_subscribers"`
-	SendNewsletters   bool `json:"send_newsletters"`
-	ManageAutomation  bool `json:"manage_automation"`
-	ViewAuditLogs     bool `json:"view_audit_logs"`
-	ExportData        bool `json:"export_data"`
-	ReadAdmin         bool `json:"read_admin"`
+	ManageSite          bool `json:"manage_site"`
+	ManageDomains       bool `json:"manage_domains"`
+	ManageMembers       bool `json:"manage_members"`
+	ManageCollections   bool `json:"manage_collections"`
+	ManageAPIKeys       bool `json:"manage_api_keys"`
+	ManageRoles         bool `json:"manage_roles"`
+	ManageAssets        bool `json:"manage_assets"`
+	ManageEntries       bool `json:"manage_entries"`
+	SubmitContributions bool `json:"submit_contributions"`
+	ManageContributions bool `json:"manage_contributions"`
+	ReviewEntries       bool `json:"review_entries"`
+	ApproveEntries      bool `json:"approve_entries"`
+	ResolveReviews      bool `json:"resolve_reviews"`
+	PublishEntries      bool `json:"publish_entries"`
+	ScheduleEntries     bool `json:"schedule_entries"`
+	RestoreVersions     bool `json:"restore_versions"`
+	ModerateComments    bool `json:"moderate_comments"`
+	ManageSubscribers   bool `json:"manage_subscribers"`
+	SendNewsletters     bool `json:"send_newsletters"`
+	ManageAutomation    bool `json:"manage_automation"`
+	ViewAuditLogs       bool `json:"view_audit_logs"`
+	ExportData          bool `json:"export_data"`
+	ReadAdmin           bool `json:"read_admin"`
 }
 
 type CollectionPermissions struct {
@@ -135,71 +137,78 @@ func capabilitiesFor(role string) Capabilities {
 	switch role {
 	case RoleOwner:
 		return Capabilities{
-			ManageSite:        true,
-			ManageDomains:     true,
-			ManageMembers:     true,
-			ManageCollections: true,
-			ManageAPIKeys:     true,
-			ManageRoles:       true,
-			ManageAssets:      true,
-			ManageEntries:     true,
-			ReviewEntries:     true,
-			ApproveEntries:    true,
-			ResolveReviews:    true,
-			PublishEntries:    true,
-			ScheduleEntries:   true,
-			RestoreVersions:   true,
-			ModerateComments:  true,
-			ManageSubscribers: true,
-			SendNewsletters:   true,
-			ManageAutomation:  true,
-			ViewAuditLogs:     true,
-			ExportData:        true,
-			ReadAdmin:         true,
+			ManageSite:          true,
+			ManageDomains:       true,
+			ManageMembers:       true,
+			ManageCollections:   true,
+			ManageAPIKeys:       true,
+			ManageRoles:         true,
+			ManageAssets:        true,
+			ManageEntries:       true,
+			SubmitContributions: true,
+			ManageContributions: true,
+			ReviewEntries:       true,
+			ApproveEntries:      true,
+			ResolveReviews:      true,
+			PublishEntries:      true,
+			ScheduleEntries:     true,
+			RestoreVersions:     true,
+			ModerateComments:    true,
+			ManageSubscribers:   true,
+			SendNewsletters:     true,
+			ManageAutomation:    true,
+			ViewAuditLogs:       true,
+			ExportData:          true,
+			ReadAdmin:           true,
 		}
 	case RoleAdmin:
 		return Capabilities{
-			ManageSite:        true,
-			ManageDomains:     true,
-			ManageMembers:     true,
-			ManageCollections: true,
-			ManageAPIKeys:     true,
-			ManageAssets:      true,
-			ManageEntries:     true,
-			ReviewEntries:     true,
-			ApproveEntries:    true,
-			ResolveReviews:    true,
-			PublishEntries:    true,
-			ScheduleEntries:   true,
-			RestoreVersions:   true,
-			ModerateComments:  true,
-			ManageSubscribers: true,
-			SendNewsletters:   true,
-			ManageAutomation:  true,
-			ViewAuditLogs:     true,
-			ExportData:        true,
-			ReadAdmin:         true,
+			ManageSite:          true,
+			ManageDomains:       true,
+			ManageMembers:       true,
+			ManageCollections:   true,
+			ManageAPIKeys:       true,
+			ManageAssets:        true,
+			ManageEntries:       true,
+			SubmitContributions: true,
+			ManageContributions: true,
+			ReviewEntries:       true,
+			ApproveEntries:      true,
+			ResolveReviews:      true,
+			PublishEntries:      true,
+			ScheduleEntries:     true,
+			RestoreVersions:     true,
+			ModerateComments:    true,
+			ManageSubscribers:   true,
+			SendNewsletters:     true,
+			ManageAutomation:    true,
+			ViewAuditLogs:       true,
+			ExportData:          true,
+			ReadAdmin:           true,
 		}
 	case RoleEditor:
 		return Capabilities{
-			ManageAssets:     true,
-			ManageEntries:    true,
-			ReviewEntries:    true,
-			ApproveEntries:   true,
-			ResolveReviews:   true,
-			PublishEntries:   true,
-			ScheduleEntries:  true,
-			RestoreVersions:  true,
-			ModerateComments: true,
-			ReadAdmin:        true,
+			ManageAssets:        true,
+			ManageEntries:       true,
+			SubmitContributions: true,
+			ManageContributions: true,
+			ReviewEntries:       true,
+			ApproveEntries:      true,
+			ResolveReviews:      true,
+			PublishEntries:      true,
+			ScheduleEntries:     true,
+			RestoreVersions:     true,
+			ModerateComments:    true,
+			ReadAdmin:           true,
 		}
 	case RoleAuthor:
 		return Capabilities{
-			ManageAssets:    true,
-			ManageEntries:   true,
-			ReviewEntries:   true,
-			ScheduleEntries: false,
-			ReadAdmin:       true,
+			ManageAssets:        true,
+			ManageEntries:       true,
+			SubmitContributions: true,
+			ReviewEntries:       true,
+			ScheduleEntries:     false,
+			ReadAdmin:           true,
 		}
 	case RoleViewer:
 		return Capabilities{ReadAdmin: true}
@@ -246,6 +255,14 @@ func CanCreateEntries(role string) bool {
 
 func CanPublishEntries(role string) bool {
 	return CapabilitiesFor(role).PublishEntries
+}
+
+func CanSubmitContributions(role string) bool {
+	return CapabilitiesFor(role).SubmitContributions
+}
+
+func CanManageContributions(role string) bool {
+	return CapabilitiesFor(role).ManageContributions
 }
 
 func CanReviewEntries(role string) bool {
@@ -456,6 +473,8 @@ func CapabilitySuperset(actor, target Capabilities) bool {
 		(!target.ManageRoles || actor.ManageRoles) &&
 		(!target.ManageAssets || actor.ManageAssets) &&
 		(!target.ManageEntries || actor.ManageEntries) &&
+		(!target.SubmitContributions || actor.SubmitContributions) &&
+		(!target.ManageContributions || actor.ManageContributions) &&
 		(!target.ReviewEntries || actor.ReviewEntries) &&
 		(!target.ApproveEntries || actor.ApproveEntries) &&
 		(!target.ResolveReviews || actor.ResolveReviews) &&
