@@ -58,6 +58,7 @@ export interface CollectionEditorSettings {
   source_modes: Array<"visual" | "source">;
   preview_mode: "none" | "inline" | "split";
   review_policy: "optional" | "required";
+  self_approval_policy: "allow" | "disallow";
   contribution_mode: "closed" | "inbox" | "open";
   node_whitelist?: string[];
 }

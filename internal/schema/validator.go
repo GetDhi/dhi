@@ -162,10 +162,11 @@ func DefaultCollectionSettings() CollectionSettings {
 				"review",
 				"fullscreen",
 			},
-			SourceModes:      []string{"visual"},
-			PreviewMode:      "split",
-			ReviewPolicy:     "optional",
-			ContributionMode: "closed",
+			SourceModes:        []string{"visual"},
+			PreviewMode:        "split",
+			ReviewPolicy:       "optional",
+			SelfApprovalPolicy: "allow",
+			ContributionMode:   "closed",
 		},
 		Form: CollectionFormSettings{
 			SuccessMessage: "Thank you for your submission.",
@@ -677,6 +678,15 @@ func validateCollectionEditorSettings(input CollectionEditorSettings) (Collectio
 		}
 	default:
 		return CollectionEditorSettings{}, fmt.Errorf("unsupported review policy %q", input.ReviewPolicy)
+	}
+
+	switch policy := strings.TrimSpace(strings.ToLower(input.SelfApprovalPolicy)); policy {
+	case "", "allow", "disallow":
+		if policy != "" {
+			settings.SelfApprovalPolicy = policy
+		}
+	default:
+		return CollectionEditorSettings{}, fmt.Errorf("unsupported self approval policy %q", input.SelfApprovalPolicy)
 	}
 
 	switch mode := strings.TrimSpace(strings.ToLower(input.ContributionMode)); mode {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app } from "$lib/stores/app.svelte";
+  import { auth } from "$lib/stores/auth.svelte";
   import { navigate } from "$lib/router";
   import { toast } from "$lib/stores/toast.svelte";
   import {
@@ -102,6 +103,7 @@
   let totalPages = $derived(Math.ceil(total / limit));
   let canReviewEntries = $derived(Boolean(app.currentSpace?.capabilities?.review_entries));
   let canApproveEntries = $derived(Boolean(app.currentSpace?.capabilities?.approve_entries));
+  let selfApprovalPolicy = $derived(collection?.settings?.editor?.self_approval_policy ?? "allow");
 
   let schemaFields = $derived<CollectionField[]>(
     collection?.schema?.fields ?? [],
@@ -329,6 +331,10 @@
     return REVIEW_STATE_OPTIONS.find((option) => option.value === value)?.label ?? value;
   }
 
+  function selfApprovalBlocked(entry: Entry): boolean {
+    return selfApprovalPolicy === "disallow" && Boolean(auth.user?.id) && entry.updated_by === auth.user?.id;
+  }
+
   function liveStateLabel(entry: Entry): string {
     if (entry.status === "published") return "Live";
     if (entry.status === "scheduled") return "Scheduled";
@@ -487,7 +493,7 @@
         toast.error("Failed to update entry");
       }
     } else if (kanbanGroupField === "review_state") {
-      if (!canApplyReviewStateTransition(column as EntryReviewState["status"])) return;
+      if (!canApplyReviewStateTransition(column as EntryReviewState["status"], entry)) return;
       if (resolvedReviewState(entry) === column) return;
       await updateEntryReviewStateAction(entry, column as EntryReviewState["status"]);
     } else {
@@ -505,12 +511,14 @@
     }
   }
 
-  function canApplyReviewStateTransition(nextStatus: EntryReviewState["status"]): boolean {
+  function canApplyReviewStateTransition(nextStatus: EntryReviewState["status"], entry?: Entry): boolean {
     switch (nextStatus) {
       case "in_review":
       case "drafting":
         return canReviewEntries;
       case "approved":
+        if (entry && selfApprovalBlocked(entry)) return false;
+        return canApproveEntries;
       case "changes_requested":
         return canApproveEntries;
       default:
@@ -519,7 +527,7 @@
   }
 
   async function updateEntryReviewStateAction(entry: Entry, nextStatus: EntryReviewState["status"]) {
-    if (!app.currentSpace || !canApplyReviewStateTransition(nextStatus)) return;
+    if (!app.currentSpace || !canApplyReviewStateTransition(nextStatus, entry)) return;
     try {
       const res = await contentApi.updateReviewState(
         app.currentSpace.slug,
@@ -1373,7 +1381,10 @@
                         </DropdownMenu.Item>
                       {/if}
                       {#if canApproveEntries && resolvedReviewState(entry) === "in_review"}
-                        <DropdownMenu.Item onclick={() => void updateEntryReviewStateAction(entry, "approved")}>
+                        <DropdownMenu.Item
+                          onclick={() => void updateEntryReviewStateAction(entry, "approved")}
+                          disabled={selfApprovalBlocked(entry)}
+                        >
                           <Check class="size-4" />
                           <span>Approve</span>
                         </DropdownMenu.Item>

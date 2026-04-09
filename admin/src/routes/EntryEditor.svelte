@@ -190,6 +190,7 @@
     source_modes: ["visual"],
     preview_mode: "split",
     review_policy: "optional",
+    self_approval_policy: "allow",
     contribution_mode: "closed",
     node_whitelist: [],
   });
@@ -244,6 +245,12 @@
   let canReviewEntries = $derived(Boolean(app.currentSpace?.capabilities?.review_entries));
   let canApproveEntries = $derived(Boolean(app.currentSpace?.capabilities?.approve_entries));
   let reviewPolicyRequired = $derived(editorPolicy.review_policy === "required");
+  let selfApprovalBlocked = $derived(
+    editorPolicy.self_approval_policy === "disallow" &&
+    Boolean(entry) &&
+    Boolean(auth.user?.id) &&
+    entry?.updated_by === auth.user?.id,
+  );
   let openReviewThreadCount = $derived(reviewState?.open_thread_count ?? 0);
   let reviewReadyForLive = $derived(
     !reviewPolicyRequired || (reviewState?.status === "approved" && openReviewThreadCount === 0),
@@ -2713,6 +2720,10 @@
                 <span>{reviewPolicyRequired ? "Required" : "Optional"}</span>
               </div>
               <div class="flex justify-between">
+                <span>Self approval</span>
+                <span>{editorPolicy.self_approval_policy === "disallow" ? "Disallowed" : "Allowed"}</span>
+              </div>
+              <div class="flex justify-between">
                 <span>Assigned reviewers</span>
                 <span>{reviewState?.assignees?.length ?? 0}</span>
               </div>
@@ -2820,7 +2831,7 @@
                     size="sm"
                     class="w-full"
                     onclick={() => void updateEntryReviewState("approved")}
-                    disabled={reviewStateMutating || openReviewThreadCount > 0}
+                    disabled={reviewStateMutating || openReviewThreadCount > 0 || selfApprovalBlocked}
                   >
                     Approve
                   </Button>
@@ -2849,6 +2860,11 @@
               {#if reviewGateMessage}
                 <div class="rounded-md border border-amber-500/20 bg-amber-500/5 p-2 text-[11px] leading-5 text-muted-foreground">
                   {reviewGateMessage}
+                </div>
+              {/if}
+              {#if selfApprovalBlocked && canApproveEntries && reviewState?.status === "in_review"}
+                <div class="rounded-md border border-amber-500/20 bg-amber-500/5 p-2 text-[11px] leading-5 text-muted-foreground">
+                  This collection disallows self-approval. Another reviewer must approve the latest changes before this entry can move forward.
                 </div>
               {/if}
               {#if hasLiveBaseline}

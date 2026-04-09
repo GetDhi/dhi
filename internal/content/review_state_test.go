@@ -61,3 +61,11 @@ func TestOpenReviewThreadsConflictErrorIsConflict(t *testing.T) {
 		t.Fatal("expected open review threads conflict to satisfy ErrConflict")
 	}
 }
+
+func TestSelfApprovalConflictErrorIsConflict(t *testing.T) {
+	err := &SelfApprovalConflictError{}
+
+	if !errors.Is(err, ErrConflict) {
+		t.Fatal("expected self approval conflict to satisfy ErrConflict")
+	}
+}

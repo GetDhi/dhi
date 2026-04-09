@@ -102,11 +102,12 @@ func TestValidateCollectionSettingsNormalizesEditorSettings(t *testing.T) {
 				"fullscreen",
 				"review",
 			},
-			SourceModes:      []string{"visual", "source", "visual"},
-			PreviewMode:      "inline",
-			ReviewPolicy:     "required",
-			ContributionMode: "inbox",
-			NodeWhitelist:    []string{"heading", "paragraph", "heading"},
+			SourceModes:        []string{"visual", "source", "visual"},
+			PreviewMode:        "inline",
+			ReviewPolicy:       "required",
+			SelfApprovalPolicy: "DISALLOW",
+			ContributionMode:   "inbox",
+			NodeWhitelist:      []string{"heading", "paragraph", "heading"},
 		},
 	})
 	if err != nil {
@@ -124,6 +125,9 @@ func TestValidateCollectionSettingsNormalizesEditorSettings(t *testing.T) {
 	}
 	if len(settings.Editor.SourceModes) != 2 {
 		t.Fatalf("unexpected source modes: %#v", settings.Editor.SourceModes)
+	}
+	if settings.Editor.SelfApprovalPolicy != "disallow" {
+		t.Fatalf("unexpected self approval policy: %#v", settings.Editor)
 	}
 	if len(settings.Editor.NodeWhitelist) != 2 {
 		t.Fatalf("unexpected node whitelist: %#v", settings.Editor.NodeWhitelist)

@@ -56,6 +56,16 @@ func (e *OpenReviewThreadsConflictError) Is(target error) bool {
 	return target == ErrConflict
 }
 
+type SelfApprovalConflictError struct{}
+
+func (e *SelfApprovalConflictError) Error() string {
+	return "another reviewer must approve the latest changes before this entry can be approved"
+}
+
+func (e *SelfApprovalConflictError) Is(target error) bool {
+	return target == ErrConflict
+}
+
 func normalizeReviewStateStatus(status string) (string, error) {
 	switch strings.TrimSpace(strings.ToLower(status)) {
 	case "", "drafting":
@@ -108,6 +118,16 @@ func reviewStateResetsForEntryChange(previous, next Entry) bool {
 		return true
 	}
 	return !reflect.DeepEqual(previous.Data, next.Data)
+}
+
+func selfApprovalPolicy(collection schema.Collection) string {
+	policy := strings.TrimSpace(strings.ToLower(collection.Settings.Editor.SelfApprovalPolicy))
+	switch policy {
+	case "disallow":
+		return "disallow"
+	default:
+		return "allow"
+	}
 }
 
 func (s *Service) openReviewThreadCount(ctx context.Context, spaceID, collectionID, entryID string) (int, error) {
@@ -397,6 +417,9 @@ func (s *Service) UpdateEntryReviewState(ctx context.Context, userID, spaceSlug,
 	openThreadCount, err := s.openReviewThreadCount(ctx, entry.SpaceID, entry.CollectionID, entry.ID)
 	if err != nil {
 		return EntryReviewState{}, err
+	}
+	if status == "approved" && selfApprovalPolicy(cc.Collection) == "disallow" && strings.TrimSpace(entry.UpdatedBy) == strings.TrimSpace(userID) {
+		return EntryReviewState{}, &SelfApprovalConflictError{}
 	}
 	if status == "approved" && openThreadCount > 0 {
 		return EntryReviewState{}, &OpenReviewThreadsConflictError{OpenThreadCount: openThreadCount}

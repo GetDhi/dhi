@@ -781,7 +781,7 @@ func (h *ContentHandler) UpdateEntryReviewState(w http.ResponseWriter, r *http.R
 
 	state, err := h.content.UpdateEntryReviewState(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), input, access.Role)
 	if err != nil {
-		respond.Error(w, statusForContentError(err), err.Error())
+		h.respondContentMutationError(w, r, access, r.PathValue("entry"), err)
 		return
 	}
 
@@ -1082,6 +1082,14 @@ func (h *ContentHandler) respondContentMutationError(w http.ResponseWriter, r *h
 			"conflict": map[string]any{
 				"open_thread_count": openThreadsErr.OpenThreadCount,
 			},
+		})
+		return
+	}
+	var selfApprovalErr *content.SelfApprovalConflictError
+	if errors.As(err, &selfApprovalErr) {
+		respond.JSON(w, http.StatusConflict, map[string]any{
+			"error": "another reviewer must approve the latest changes before this entry can be approved",
+			"code":  "self_approval_disallowed",
 		})
 		return
 	}
