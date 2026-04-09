@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { spacesApi, type CollectionEditorSettings } from "$lib/api/spaces";
   import { app } from "$lib/stores/app.svelte";
   import { collaboration } from "$lib/stores/collaboration.svelte";
   import { collaborationApi } from "$lib/api/collaboration";
@@ -21,12 +22,22 @@
     Loader2,
     Settings,
     RefreshCw,
+    Search,
+    ArrowUpRight,
+    FolderLock,
   } from "@lucide/svelte";
+
+  type CollectionLockingPolicy = CollectionEditorSettings["locking_policy"];
+  type EffectiveLockingMode = "lease_takeover" | "soft_warning" | "hard_lock";
 
   let loading = $state(true);
   let savingSettings = $state(false);
+  let savingCollection = $state<string | null>(null);
   let showTakeoverDialog = $state(false);
   let takeoverTarget = $state<string | null>(null);
+  let collectionSearch = $state("");
+  let collectionFilter = $state<"all" | "overrides" | "active">("all");
+  let collectionDraftPolicies = $state<Record<string, CollectionLockingPolicy>>({});
 
   let settings = $state({
     realtime_enabled: true,
@@ -41,6 +52,115 @@
     if (app.currentSpace) {
       loadSnapshot();
     }
+  });
+
+  $effect(() => {
+    if (!app.currentSpace) return;
+    collectionDraftPolicies = Object.fromEntries(
+      app.collections.map((collection) => [
+        collection.name,
+        collection.settings.editor.locking_policy ?? "inherit",
+      ]),
+    );
+  });
+
+  let canManageCollections = $derived(Boolean(app.currentSpace?.capabilities?.manage_collections));
+
+  function lockingModeLabel(mode: EffectiveLockingMode): string {
+    switch (mode) {
+      case "soft_warning":
+        return "Soft warning";
+      case "hard_lock":
+        return "Hard lock";
+      default:
+        return "Lease + takeover";
+    }
+  }
+
+  function lockingPolicyLabel(mode: CollectionLockingPolicy): string {
+    return mode === "inherit" ? "Inherit space" : lockingModeLabel(mode);
+  }
+
+  function lockingTone(mode: EffectiveLockingMode): string {
+    switch (mode) {
+      case "soft_warning":
+        return "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/20 dark:text-emerald-300";
+      case "hard_lock":
+        return "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/20 dark:text-rose-300";
+      default:
+        return "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-300";
+    }
+  }
+
+  function effectiveCollectionMode(policy: CollectionLockingPolicy): EffectiveLockingMode {
+    return policy === "inherit" ? settings.entry_locking_mode : policy;
+  }
+
+  function hasUnsavedCollectionPolicy(collectionName: string): boolean {
+    const collection = app.collections.find((item) => item.name === collectionName);
+    if (!collection) return false;
+    return (
+      (collectionDraftPolicies[collectionName] ?? "inherit")
+      !== (collection.settings.editor.locking_policy ?? "inherit")
+    );
+  }
+
+  let collectionRows = $derived.by(() => {
+    const query = collectionSearch.trim().toLowerCase();
+    return app.collections
+      .map((collection) => {
+        const configuredMode = collectionDraftPolicies[collection.name]
+          ?? collection.settings.editor.locking_policy
+          ?? "inherit";
+        const effectiveMode = effectiveCollectionMode(configuredMode);
+        const leases = collaboration.leases.filter((lease) => lease.collection_name === collection.name);
+        const activeEditors = new Set(leases.map((lease) => lease.user_id)).size;
+        return {
+          collection,
+          configuredMode,
+          effectiveMode,
+          leases,
+          activeEditors,
+          hasOverride: configuredMode !== "inherit",
+          hasUnsavedChanges: hasUnsavedCollectionPolicy(collection.name),
+        };
+      })
+      .filter((row) => {
+        if (collectionFilter === "overrides" && !row.hasOverride && !row.hasUnsavedChanges) return false;
+        if (collectionFilter === "active" && row.leases.length === 0) return false;
+        if (!query) return true;
+        const target = `${row.collection.label} ${row.collection.name} ${row.collection.settings.editor.workflow_profile}`.toLowerCase();
+        return target.includes(query);
+      })
+      .sort((a, b) => {
+        if (b.leases.length !== a.leases.length) return b.leases.length - a.leases.length;
+        if (a.effectiveMode !== b.effectiveMode) {
+          const weight = { hard_lock: 3, lease_takeover: 2, soft_warning: 1 };
+          return weight[b.effectiveMode] - weight[a.effectiveMode];
+        }
+        return a.collection.label.localeCompare(b.collection.label);
+      });
+  });
+
+  let collectionOverview = $derived.by(() => {
+    const rows = app.collections.map((collection) => {
+      const configuredMode = collectionDraftPolicies[collection.name]
+        ?? collection.settings.editor.locking_policy
+        ?? "inherit";
+      const effectiveMode = effectiveCollectionMode(configuredMode);
+      return {
+        configuredMode,
+        effectiveMode,
+        leaseCount: collaboration.leases.filter((lease) => lease.collection_name === collection.name).length,
+      };
+    });
+    return {
+      overrides: rows.filter((row) => row.configuredMode !== "inherit").length,
+      inheriting: rows.filter((row) => row.configuredMode === "inherit").length,
+      hardLockCollections: rows.filter((row) => row.effectiveMode === "hard_lock").length,
+      softWarningCollections: rows.filter((row) => row.effectiveMode === "soft_warning").length,
+      activeCollections: rows.filter((row) => row.leaseCount > 0).length,
+    };
   });
 
   async function loadSnapshot() {
@@ -74,6 +194,34 @@
   function requestTakeover(entryId: string) {
     takeoverTarget = entryId;
     showTakeoverDialog = true;
+  }
+
+  async function saveCollectionLockingPolicy(collectionName: string) {
+    if (!app.currentSpace) return;
+    const collection = app.collections.find((item) => item.name === collectionName);
+    if (!collection) return;
+    const lockingPolicy = collectionDraftPolicies[collectionName] ?? "inherit";
+    savingCollection = collectionName;
+    try {
+      await spacesApi.updateCollection(app.currentSpace.slug, collection.name, {
+        label: collection.label,
+        schema: collection.schema,
+        settings: {
+          ...collection.settings,
+          editor: {
+            ...collection.settings.editor,
+            locking_policy: lockingPolicy,
+          },
+        },
+      });
+      await app.loadCollections();
+      await loadSnapshot();
+      toast.success(`Saved locking policy for ${collection.label}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save collection locking policy");
+    } finally {
+      savingCollection = null;
+    }
   }
 
   async function confirmTakeover() {
@@ -344,6 +492,240 @@
       </Card.Root>
     </div>
   </div>
+
+  <Card.Root>
+    <Card.Header class="space-y-4">
+      <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div>
+          <Card.Title>
+            <div class="flex items-center gap-2">
+              <FolderLock class="size-4" />
+              Collection Locking Policies
+            </div>
+          </Card.Title>
+          <Card.Description>
+            Review effective locking across collections, override space defaults where needed, and spot active editing pressure.
+          </Card.Description>
+        </div>
+        <div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+          <div class="rounded-lg border bg-muted/30 px-3 py-2">
+            <p class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Space default</p>
+            <p class="mt-1 text-sm font-semibold">{lockingModeLabel(settings.entry_locking_mode)}</p>
+          </div>
+          <div class="rounded-lg border bg-muted/30 px-3 py-2">
+            <p class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Overrides</p>
+            <p class="mt-1 text-sm font-semibold">{collectionOverview.overrides}</p>
+          </div>
+          <div class="rounded-lg border bg-muted/30 px-3 py-2">
+            <p class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Hard lock</p>
+            <p class="mt-1 text-sm font-semibold">{collectionOverview.hardLockCollections}</p>
+          </div>
+          <div class="rounded-lg border bg-muted/30 px-3 py-2">
+            <p class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Soft warning</p>
+            <p class="mt-1 text-sm font-semibold">{collectionOverview.softWarningCollections}</p>
+          </div>
+          <div class="rounded-lg border bg-muted/30 px-3 py-2">
+            <p class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Active now</p>
+            <p class="mt-1 text-sm font-semibold">{collectionOverview.activeCollections}</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div class="relative max-w-md flex-1">
+          <Search class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <input
+            class="w-full rounded-md border bg-background py-2 pl-9 pr-3 text-sm"
+            placeholder="Search collections, profiles, or locking posture"
+            bind:value={collectionSearch}
+          />
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <Button
+            variant={collectionFilter === "all" ? "default" : "outline"}
+            size="sm"
+            onclick={() => (collectionFilter = "all")}
+          >
+            All collections
+          </Button>
+          <Button
+            variant={collectionFilter === "overrides" ? "default" : "outline"}
+            size="sm"
+            onclick={() => (collectionFilter = "overrides")}
+          >
+            Overrides
+          </Button>
+          <Button
+            variant={collectionFilter === "active" ? "default" : "outline"}
+            size="sm"
+            onclick={() => (collectionFilter = "active")}
+          >
+            Active edits
+          </Button>
+        </div>
+      </div>
+    </Card.Header>
+    <Card.Content class="space-y-4">
+      {#if collectionRows.length === 0}
+        <div class="rounded-lg border border-dashed px-4 py-10 text-center">
+          <p class="text-sm font-medium">No matching collections</p>
+          <p class="mt-1 text-xs text-muted-foreground">
+            Try clearing the search or filter to see the full collaboration posture for this space.
+          </p>
+        </div>
+      {:else}
+        <div class="space-y-3">
+          {#each collectionRows as row}
+            <div class="rounded-xl border p-4">
+              <div class="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+                <div class="min-w-0 flex-1 space-y-3">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <h3 class="text-sm font-semibold">{row.collection.label}</h3>
+                    <Badge variant="outline" class="text-[10px] uppercase tracking-wide">
+                      {row.collection.name}
+                    </Badge>
+                    <Badge variant="secondary" class="text-[10px] uppercase tracking-wide">
+                      {row.collection.settings.editor.workflow_profile}
+                    </Badge>
+                    {#if row.hasUnsavedChanges}
+                      <Badge class="text-[10px] uppercase tracking-wide">Unsaved</Badge>
+                    {/if}
+                  </div>
+
+                  <div class="flex flex-wrap gap-2">
+                    <div class={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${lockingTone(row.effectiveMode)}`}>
+                      <Lock class="size-3.5" />
+                      Effective: {lockingModeLabel(row.effectiveMode)}
+                    </div>
+                    <Badge variant="outline" class="text-xs">
+                      Configured: {lockingPolicyLabel(row.configuredMode)}
+                    </Badge>
+                    <Badge variant="outline" class="text-xs">
+                      {row.leases.length} active lock{row.leases.length === 1 ? "" : "s"}
+                    </Badge>
+                    <Badge variant="outline" class="text-xs">
+                      {row.activeEditors} active editor{row.activeEditors === 1 ? "" : "s"}
+                    </Badge>
+                  </div>
+
+                  <div class="grid gap-2 text-xs text-muted-foreground lg:grid-cols-3">
+                    <p>
+                      <span class="font-medium text-foreground">Workspace:</span>
+                      {" "}{row.collection.settings.editor.default_workspace}
+                    </p>
+                    <p>
+                      <span class="font-medium text-foreground">Review:</span>
+                      {" "}{row.collection.settings.editor.review_policy}
+                    </p>
+                    <p>
+                      <span class="font-medium text-foreground">Contribution:</span>
+                      {" "}{row.collection.settings.editor.contribution_mode}
+                    </p>
+                  </div>
+
+                  {#if row.leases.length > 0}
+                    <div class="rounded-lg border bg-muted/20 p-3">
+                      <p class="mb-2 text-xs font-medium text-foreground">Active editing pressure</p>
+                      <div class="space-y-2">
+                        {#each row.leases.slice(0, 3) as lease}
+                          <div class="flex items-center justify-between gap-3 text-xs">
+                            <div class="min-w-0">
+                              <p class="truncate font-medium text-foreground">{lease.entry_title}</p>
+                              <p class="truncate text-muted-foreground">
+                                {lease.user_name} · {timeAgo(lease.renewed_at)}
+                              </p>
+                            </div>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              class="h-7 px-2 text-xs"
+                              onclick={() => navigate(`/content/${lease.collection_name}/${lease.entry_id}`)}
+                            >
+                              Open
+                            </Button>
+                          </div>
+                        {/each}
+                        {#if row.leases.length > 3}
+                          <p class="text-[11px] text-muted-foreground">
+                            +{row.leases.length - 3} more active lock{row.leases.length - 3 === 1 ? "" : "s"}
+                          </p>
+                        {/if}
+                      </div>
+                    </div>
+                  {:else if row.effectiveMode === "hard_lock"}
+                    <p class="text-xs text-muted-foreground">
+                      Hard lock is enabled for this collection. Only one editor can actively control an entry at a time.
+                    </p>
+                  {:else if row.effectiveMode === "soft_warning"}
+                    <p class="text-xs text-muted-foreground">
+                      Soft warning is active here. Editors can work in parallel, with presence used as the primary coordination signal.
+                    </p>
+                  {/if}
+                </div>
+
+                <div class="w-full xl:w-[20rem]">
+                  <div class="rounded-lg border bg-muted/20 p-3">
+                    <div class="space-y-3">
+                      <label class="space-y-1 text-sm">
+                        <span class="font-medium">Collection locking policy</span>
+                        <select
+                          class="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                          bind:value={collectionDraftPolicies[row.collection.name]}
+                          disabled={!canManageCollections || savingCollection === row.collection.name}
+                        >
+                          <option value="inherit">Inherit space default ({lockingModeLabel(settings.entry_locking_mode)})</option>
+                          <option value="lease_takeover">Lease + takeover</option>
+                          <option value="soft_warning">Soft warning</option>
+                          <option value="hard_lock">Hard lock</option>
+                        </select>
+                      </label>
+                      <p class="text-xs text-muted-foreground">
+                        Use overrides for collections that need stricter or lighter coordination than the rest of the space.
+                      </p>
+                      <div class="flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          class="flex-1"
+                          disabled={!canManageCollections || savingCollection === row.collection.name || !row.hasUnsavedChanges}
+                          onclick={() => saveCollectionLockingPolicy(row.collection.name)}
+                        >
+                          {#if savingCollection === row.collection.name}
+                            <Loader2 class="mr-2 size-3 animate-spin" />
+                          {/if}
+                          Save policy
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onclick={() => navigate(`/settings/collections/${row.collection.name}`)}
+                        >
+                          <Settings class="mr-1 size-3.5" />
+                          Configure
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onclick={() => navigate(`/content/${row.collection.name}`)}
+                        >
+                          <ArrowUpRight class="mr-1 size-3.5" />
+                          Open content
+                        </Button>
+                      </div>
+                      {#if !canManageCollections}
+                        <p class="text-[11px] text-muted-foreground">
+                          You can review effective locking here, but only collection managers can change overrides.
+                        </p>
+                      {/if}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </Card.Content>
+  </Card.Root>
 </div>
 
 <AlertDialog.Root bind:open={showTakeoverDialog}>
