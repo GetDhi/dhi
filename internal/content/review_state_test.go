@@ -69,3 +69,19 @@ func TestSelfApprovalConflictErrorIsConflict(t *testing.T) {
 		t.Fatal("expected self approval conflict to satisfy ErrConflict")
 	}
 }
+
+func TestReviewAssigneesRequiredErrorIsConflict(t *testing.T) {
+	err := &ReviewAssigneesRequiredError{}
+
+	if !errors.Is(err, ErrConflict) {
+		t.Fatal("expected review assignees required conflict to satisfy ErrConflict")
+	}
+}
+
+func TestReviewAssignmentConflictErrorIsConflict(t *testing.T) {
+	err := &ReviewAssignmentConflictError{}
+
+	if !errors.Is(err, ErrConflict) {
+		t.Fatal("expected review assignment conflict to satisfy ErrConflict")
+	}
+}

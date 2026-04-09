@@ -104,6 +104,7 @@
   let canReviewEntries = $derived(Boolean(app.currentSpace?.capabilities?.review_entries));
   let canApproveEntries = $derived(Boolean(app.currentSpace?.capabilities?.approve_entries));
   let selfApprovalPolicy = $derived(collection?.settings?.editor?.self_approval_policy ?? "allow");
+  let reviewAssignmentPolicy = $derived(collection?.settings?.editor?.review_assignment_policy ?? "optional");
 
   let schemaFields = $derived<CollectionField[]>(
     collection?.schema?.fields ?? [],
@@ -335,6 +336,14 @@
     return selfApprovalPolicy === "disallow" && Boolean(auth.user?.id) && entry.updated_by === auth.user?.id;
   }
 
+  function assignedReviewerRequired(): boolean {
+    return reviewAssignmentPolicy === "required";
+  }
+
+  function currentUserAssignedReviewer(entry: Entry): boolean {
+    return Boolean(auth.user?.id) && (entry.review_state?.assignees ?? []).some((assignee) => assignee.user_id === auth.user?.id);
+  }
+
   function liveStateLabel(entry: Entry): string {
     if (entry.status === "published") return "Live";
     if (entry.status === "scheduled") return "Scheduled";
@@ -514,12 +523,16 @@
   function canApplyReviewStateTransition(nextStatus: EntryReviewState["status"], entry?: Entry): boolean {
     switch (nextStatus) {
       case "in_review":
+        if (entry && assignedReviewerRequired() && (entry.review_state?.assignees?.length ?? 0) === 0) return false;
+        return canReviewEntries;
       case "drafting":
         return canReviewEntries;
       case "approved":
         if (entry && selfApprovalBlocked(entry)) return false;
+        if (entry && assignedReviewerRequired() && !currentUserAssignedReviewer(entry)) return false;
         return canApproveEntries;
       case "changes_requested":
+        if (entry && assignedReviewerRequired() && !currentUserAssignedReviewer(entry)) return false;
         return canApproveEntries;
       default:
         return false;
@@ -1375,7 +1388,10 @@
                     {#if canReviewEntries || canApproveEntries}
                       <DropdownMenu.Separator />
                       {#if canReviewEntries && (resolvedReviewState(entry) === "drafting" || resolvedReviewState(entry) === "changes_requested")}
-                        <DropdownMenu.Item onclick={() => void updateEntryReviewStateAction(entry, "in_review")}>
+                        <DropdownMenu.Item
+                          onclick={() => void updateEntryReviewStateAction(entry, "in_review")}
+                          disabled={!canApplyReviewStateTransition("in_review", entry)}
+                        >
                           <Check class="size-4" />
                           <span>Request review</span>
                         </DropdownMenu.Item>
@@ -1388,7 +1404,10 @@
                           <Check class="size-4" />
                           <span>Approve</span>
                         </DropdownMenu.Item>
-                        <DropdownMenu.Item onclick={() => void updateEntryReviewStateAction(entry, "changes_requested")}>
+                        <DropdownMenu.Item
+                          onclick={() => void updateEntryReviewStateAction(entry, "changes_requested")}
+                          disabled={!canApplyReviewStateTransition("changes_requested", entry)}
+                        >
                           <AlertCircle class="size-4" />
                           <span>Request changes</span>
                         </DropdownMenu.Item>

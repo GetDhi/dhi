@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -63,6 +64,26 @@ func (e *SelfApprovalConflictError) Error() string {
 }
 
 func (e *SelfApprovalConflictError) Is(target error) bool {
+	return target == ErrConflict
+}
+
+type ReviewAssigneesRequiredError struct{}
+
+func (e *ReviewAssigneesRequiredError) Error() string {
+	return "assign at least one reviewer before moving this entry into review"
+}
+
+func (e *ReviewAssigneesRequiredError) Is(target error) bool {
+	return target == ErrConflict
+}
+
+type ReviewAssignmentConflictError struct{}
+
+func (e *ReviewAssignmentConflictError) Error() string {
+	return "only assigned reviewers can approve or request changes for this entry"
+}
+
+func (e *ReviewAssignmentConflictError) Is(target error) bool {
 	return target == ErrConflict
 }
 
@@ -443,8 +464,26 @@ func (s *Service) UpdateEntryReviewState(ctx context.Context, userID, spaceSlug,
 		state.ApprovedBy = existing.ApprovedBy
 		state.ApprovedByName = existing.ApprovedByName
 		state.ApprovedAt = existing.ApprovedAt
+		state.Assignees = existing.Assignees
 	} else if !errors.Is(err, ErrNotFound) {
 		return EntryReviewState{}, err
+	}
+	assigneeIDs := reviewAssigneeUserIDs(state.Assignees)
+	assignmentPolicy := reviewAssignmentPolicy(cc.Collection)
+	if assignmentPolicy == "required" {
+		switch status {
+		case "in_review":
+			if len(assigneeIDs) == 0 {
+				return EntryReviewState{}, &ReviewAssigneesRequiredError{}
+			}
+		case "approved", "changes_requested":
+			if len(assigneeIDs) == 0 {
+				return EntryReviewState{}, &ReviewAssigneesRequiredError{}
+			}
+			if !slices.Contains(assigneeIDs, strings.TrimSpace(userID)) {
+				return EntryReviewState{}, &ReviewAssignmentConflictError{}
+			}
+		}
 	}
 
 	switch status {

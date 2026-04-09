@@ -1093,6 +1093,22 @@ func (h *ContentHandler) respondContentMutationError(w http.ResponseWriter, r *h
 		})
 		return
 	}
+	var assigneesRequiredErr *content.ReviewAssigneesRequiredError
+	if errors.As(err, &assigneesRequiredErr) {
+		respond.JSON(w, http.StatusConflict, map[string]any{
+			"error": "assign at least one reviewer before moving this entry into review",
+			"code":  "review_assignees_required",
+		})
+		return
+	}
+	var reviewAssignmentErr *content.ReviewAssignmentConflictError
+	if errors.As(err, &reviewAssignmentErr) {
+		respond.JSON(w, http.StatusConflict, map[string]any{
+			"error": "only assigned reviewers can approve or request changes for this entry",
+			"code":  "review_assignment_required",
+		})
+		return
+	}
 	var leaseErr *collaboration.LeaseConflictError
 	if errors.As(err, &leaseErr) {
 		h.respondCollaborationConflict(w, err)

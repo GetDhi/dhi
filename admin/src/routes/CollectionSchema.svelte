@@ -84,6 +84,7 @@
     preview_mode: "split",
     review_policy: "optional",
     self_approval_policy: "allow",
+    review_assignment_policy: "optional",
     contribution_mode: "closed",
     node_whitelist: [],
   });
@@ -995,7 +996,7 @@
             </div>
           </div>
 
-          <div class="grid gap-4 md:grid-cols-3">
+          <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <div class="space-y-2 rounded-lg border p-4">
               <p class="text-sm font-medium">Review policy</p>
               <Select.Root
@@ -1034,6 +1035,27 @@
                 <Select.Content>
                   <Select.Item value="allow">Allow</Select.Item>
                   <Select.Item value="disallow">Disallow</Select.Item>
+                </Select.Content>
+              </Select.Root>
+            </div>
+
+            <div class="space-y-2 rounded-lg border p-4">
+              <p class="text-sm font-medium">Reviewer assignment</p>
+              <Select.Root
+                type="single"
+                value={editorSettings.review_assignment_policy}
+                onValueChange={(value) => {
+                  if (value) {
+                    updateEditorSetting("review_assignment_policy", value as CollectionEditorSettings["review_assignment_policy"]);
+                  }
+                }}
+              >
+                <Select.Trigger class="w-full">
+                  {editorSettings.review_assignment_policy === "required" ? "Required" : "Optional"}
+                </Select.Trigger>
+                <Select.Content>
+                  <Select.Item value="optional">Optional</Select.Item>
+                  <Select.Item value="required">Required</Select.Item>
                 </Select.Content>
               </Select.Root>
             </div>

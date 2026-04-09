@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"dhi/internal/permissions"
+	"dhi/internal/schema"
 )
 
 type ReviewParticipant struct {
@@ -53,6 +54,26 @@ func normalizeReviewAssigneeIDs(ids []string) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+func reviewAssignmentPolicy(collection schema.Collection) string {
+	policy := strings.TrimSpace(strings.ToLower(collection.Settings.Editor.ReviewAssignmentPolicy))
+	switch policy {
+	case "required":
+		return "required"
+	default:
+		return "optional"
+	}
+}
+
+func reviewAssigneeUserIDs(assignees []ReviewAssignee) []string {
+	ids := make([]string, 0, len(assignees))
+	for _, assignee := range assignees {
+		if userID := strings.TrimSpace(assignee.UserID); userID != "" {
+			ids = append(ids, userID)
+		}
+	}
+	return normalizeReviewAssigneeIDs(ids)
 }
 
 func (s *Service) reviewParticipantsForCollection(ctx context.Context, cc CollectionContext, currentUserID string) ([]ReviewParticipant, error) {

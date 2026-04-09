@@ -147,3 +147,47 @@ func TestRespondContentMutationErrorSelfApprovalConflict(t *testing.T) {
 		t.Fatalf("got code %q want self_approval_disallowed", payload.Code)
 	}
 }
+
+func TestRespondContentMutationErrorReviewAssigneesRequired(t *testing.T) {
+	handler := &ContentHandler{}
+	req := httptest.NewRequest(http.MethodPatch, "/spaces/demo/content/posts/entry_1/review-state", nil)
+	rec := httptest.NewRecorder()
+
+	handler.respondContentMutationError(rec, req, permissions.SpaceAccess{}, "entry_1", &content.ReviewAssigneesRequiredError{})
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("got status %d want %d", rec.Code, http.StatusConflict)
+	}
+
+	var payload struct {
+		Code string `json:"code"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if payload.Code != "review_assignees_required" {
+		t.Fatalf("got code %q want review_assignees_required", payload.Code)
+	}
+}
+
+func TestRespondContentMutationErrorReviewAssignmentRequired(t *testing.T) {
+	handler := &ContentHandler{}
+	req := httptest.NewRequest(http.MethodPatch, "/spaces/demo/content/posts/entry_1/review-state", nil)
+	rec := httptest.NewRecorder()
+
+	handler.respondContentMutationError(rec, req, permissions.SpaceAccess{}, "entry_1", &content.ReviewAssignmentConflictError{})
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("got status %d want %d", rec.Code, http.StatusConflict)
+	}
+
+	var payload struct {
+		Code string `json:"code"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if payload.Code != "review_assignment_required" {
+		t.Fatalf("got code %q want review_assignment_required", payload.Code)
+	}
+}

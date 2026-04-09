@@ -191,6 +191,7 @@
     preview_mode: "split",
     review_policy: "optional",
     self_approval_policy: "allow",
+    review_assignment_policy: "optional",
     contribution_mode: "closed",
     node_whitelist: [],
   });
@@ -245,11 +246,16 @@
   let canReviewEntries = $derived(Boolean(app.currentSpace?.capabilities?.review_entries));
   let canApproveEntries = $derived(Boolean(app.currentSpace?.capabilities?.approve_entries));
   let reviewPolicyRequired = $derived(editorPolicy.review_policy === "required");
+  let reviewAssignmentRequired = $derived(editorPolicy.review_assignment_policy === "required");
   let selfApprovalBlocked = $derived(
     editorPolicy.self_approval_policy === "disallow" &&
     Boolean(entry) &&
     Boolean(auth.user?.id) &&
     entry?.updated_by === auth.user?.id,
+  );
+  let currentUserAssignedReviewer = $derived(
+    Boolean(auth.user?.id) &&
+    (reviewState?.assignees ?? []).some((assignee) => assignee.user_id === auth.user?.id),
   );
   let openReviewThreadCount = $derived(reviewState?.open_thread_count ?? 0);
   let reviewReadyForLive = $derived(
@@ -1073,6 +1079,14 @@
           };
         }
         toast.error("This collection requires an approved review before content can go live.");
+        return;
+      }
+      if (data.code === "review_assignees_required") {
+        toast.error("Assign at least one reviewer before moving this entry into review.");
+        return;
+      }
+      if (data.code === "review_assignment_required") {
+        toast.error("Only assigned reviewers can approve or request changes for this entry.");
         return;
       }
       if (data.code === "open_review_threads") {
@@ -2724,6 +2738,10 @@
                 <span>{editorPolicy.self_approval_policy === "disallow" ? "Disallowed" : "Allowed"}</span>
               </div>
               <div class="flex justify-between">
+                <span>Reviewer assignment</span>
+                <span>{reviewAssignmentRequired ? "Required" : "Optional"}</span>
+              </div>
+              <div class="flex justify-between">
                 <span>Assigned reviewers</span>
                 <span>{reviewState?.assignees?.length ?? 0}</span>
               </div>
@@ -2821,7 +2839,7 @@
                     size="sm"
                     class="w-full"
                     onclick={() => void updateEntryReviewState("in_review")}
-                    disabled={reviewStateMutating}
+                    disabled={reviewStateMutating || (reviewAssignmentRequired && (reviewState?.assignees?.length ?? 0) === 0)}
                   >
                     Request review
                   </Button>
@@ -2831,7 +2849,7 @@
                     size="sm"
                     class="w-full"
                     onclick={() => void updateEntryReviewState("approved")}
-                    disabled={reviewStateMutating || openReviewThreadCount > 0 || selfApprovalBlocked}
+                    disabled={reviewStateMutating || openReviewThreadCount > 0 || selfApprovalBlocked || (reviewAssignmentRequired && !currentUserAssignedReviewer)}
                   >
                     Approve
                   </Button>
@@ -2840,7 +2858,7 @@
                     size="sm"
                     class="w-full"
                     onclick={() => void updateEntryReviewState("changes_requested")}
-                    disabled={reviewStateMutating}
+                    disabled={reviewStateMutating || (reviewAssignmentRequired && !currentUserAssignedReviewer)}
                   >
                     Request changes
                   </Button>
@@ -2865,6 +2883,16 @@
               {#if selfApprovalBlocked && canApproveEntries && reviewState?.status === "in_review"}
                 <div class="rounded-md border border-amber-500/20 bg-amber-500/5 p-2 text-[11px] leading-5 text-muted-foreground">
                   This collection disallows self-approval. Another reviewer must approve the latest changes before this entry can move forward.
+                </div>
+              {/if}
+              {#if reviewAssignmentRequired && (reviewState?.status === "drafting" || reviewState?.status === "changes_requested") && (reviewState?.assignees?.length ?? 0) === 0}
+                <div class="rounded-md border border-amber-500/20 bg-amber-500/5 p-2 text-[11px] leading-5 text-muted-foreground">
+                  This collection requires reviewer assignment before the entry can move into review.
+                </div>
+              {/if}
+              {#if reviewAssignmentRequired && canApproveEntries && reviewState?.status === "in_review" && !currentUserAssignedReviewer}
+                <div class="rounded-md border border-amber-500/20 bg-amber-500/5 p-2 text-[11px] leading-5 text-muted-foreground">
+                  Only assigned reviewers can approve or request changes for this entry.
                 </div>
               {/if}
               {#if hasLiveBaseline}
