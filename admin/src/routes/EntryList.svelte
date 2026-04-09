@@ -9,6 +9,7 @@
     type Entry,
     type EntryReviewState,
     type ListEntriesParams,
+    type ReviewParticipant,
   } from "$lib/api/content";
   import { spacesApi, type Collection, type CollectionField, type SiteSettings } from "$lib/api/spaces";
   import { Button } from "$lib/components/ui/button";
@@ -102,9 +103,15 @@
   let bulkDeleting = $state(false);
   let bulkPublishing = $state(false);
   let showReviewDecisionDialog = $state(false);
-  let pendingReviewEntry = $state<Entry | null>(null);
+  let pendingReviewEntries = $state<Entry[]>([]);
   let pendingReviewStatus = $state<EntryReviewState["status"] | null>(null);
   let reviewDecisionNote = $state("");
+  let reviewParticipants = $state<ReviewParticipant[]>([]);
+  let reviewParticipantsLoading = $state(false);
+  let reviewAssigneesMutating = $state(false);
+  let showReviewerDialog = $state(false);
+  let pendingReviewerEntries = $state<Entry[]>([]);
+  let selectedReviewerIds = $state<string[]>([]);
 
   // Localization
   let localizationEnabled = $state(false);
@@ -134,6 +141,7 @@
   let canPublishEntries = $derived(Boolean(app.currentSpace?.capabilities?.publish_entries));
   let canScheduleEntries = $derived(Boolean(app.currentSpace?.capabilities?.schedule_entries));
   let canSendLive = $derived(canPublishEntries || canScheduleEntries);
+  let canManageReviewAssignments = $derived(canReviewEntries || canApproveEntries);
   let selfApprovalPolicy = $derived(collection?.settings?.editor?.self_approval_policy ?? "allow");
   let reviewAssignmentPolicy = $derived(collection?.settings?.editor?.review_assignment_policy ?? "optional");
   let requiredApprovals = $derived(collection?.settings?.editor?.required_approvals ?? 1);
@@ -570,6 +578,40 @@
     return `${current}/${needed}`;
   }
 
+  function reviewAssigneeCount(entry: Entry): number {
+    return entry.review_state?.assignees?.length ?? 0;
+  }
+
+  function reviewAssigneeSummary(entry: Entry): string | null {
+    const count = reviewAssigneeCount(entry);
+    if (count === 0) return null;
+    return count === 1 ? "1 reviewer" : `${count} reviewers`;
+  }
+
+  function sharedReviewerIds(entriesToAssign: Entry[]): string[] {
+    if (entriesToAssign.length === 0) return [];
+    const [firstEntry, ...restEntries] = entriesToAssign;
+    const shared = new Set((firstEntry.review_state?.assignees ?? []).map((assignee) => assignee.user_id));
+    for (const entry of restEntries) {
+      const reviewerIDs = new Set((entry.review_state?.assignees ?? []).map((assignee) => assignee.user_id));
+      for (const reviewerID of Array.from(shared)) {
+        if (!reviewerIDs.has(reviewerID)) {
+          shared.delete(reviewerID);
+        }
+      }
+    }
+    return Array.from(shared);
+  }
+
+  function selectedApproverCount(): number {
+    const approverIds = new Set(
+      reviewParticipants
+        .filter((reviewer) => reviewer.can_approve)
+        .map((reviewer) => reviewer.user_id),
+    );
+    return selectedReviewerIds.filter((reviewerId) => approverIds.has(reviewerId)).length;
+  }
+
   function liveStateLabel(entry: Entry): string {
     if (entry.status === "published") return "Live";
     if (entry.status === "scheduled") return "Scheduled";
@@ -592,6 +634,21 @@
 
   let selectedReadyToPublishCount = $derived(
     selectedEntries.filter((entry) => canQuickPublish(entry)).length,
+  );
+  let selectedRequestReviewCount = $derived(
+    selectedEntries.filter((entry) => canApplyReviewStateTransition("in_review", entry)).length,
+  );
+  let selectedApproveCount = $derived(
+    selectedEntries.filter((entry) => canApplyReviewStateTransition("approved", entry)).length,
+  );
+  let selectedRequestChangesCount = $derived(
+    selectedEntries.filter((entry) => canApplyReviewStateTransition("changes_requested", entry)).length,
+  );
+  let selectedMoveToDraftingCount = $derived(
+    selectedEntries.filter((entry) => canApplyReviewStateTransition("drafting", entry)).length,
+  );
+  let selectedReviewAssignmentCount = $derived(
+    canManageReviewAssignments ? selectedEntries.length : 0,
   );
 
   function formatDate(dateStr: string): string {
@@ -696,6 +753,98 @@
       toast.error(err instanceof Error ? err.message : "Failed to publish selected entries");
     } finally {
       bulkPublishing = false;
+    }
+  }
+
+  async function ensureReviewParticipantsLoaded() {
+    if (!app.currentSpace || reviewParticipantsLoading || reviewParticipants.length > 0 || !canManageReviewAssignments) return;
+    reviewParticipantsLoading = true;
+    try {
+      const res = await contentApi.listReviewParticipants(app.currentSpace.slug, collectionName);
+      reviewParticipants = res.reviewers ?? [];
+    } catch {
+      reviewParticipants = [];
+      toast.error("Failed to load reviewers");
+    } finally {
+      reviewParticipantsLoading = false;
+    }
+  }
+
+  function toggleReviewerSelection(userId: string, checked: boolean) {
+    const next = new Set(selectedReviewerIds);
+    if (checked) {
+      next.add(userId);
+    } else {
+      next.delete(userId);
+    }
+    selectedReviewerIds = Array.from(next);
+  }
+
+  function openReviewerDialog(entriesToAssign: Entry[]) {
+    if (!canManageReviewAssignments || entriesToAssign.length === 0) return;
+    pendingReviewerEntries = entriesToAssign;
+    selectedReviewerIds = sharedReviewerIds(entriesToAssign);
+    showReviewerDialog = true;
+    void ensureReviewParticipantsLoaded();
+  }
+
+  async function saveReviewAssignees() {
+    if (!app.currentSpace || pendingReviewerEntries.length === 0) return;
+    reviewAssigneesMutating = true;
+    try {
+      const results = await Promise.allSettled(
+        pendingReviewerEntries.map((entry) =>
+          contentApi.updateReviewAssignees(
+            app.currentSpace!.slug,
+            collectionName,
+            entry.id,
+            { user_ids: selectedReviewerIds },
+          ).then((res) => ({ entry, reviewState: res.review_state })),
+        ),
+      );
+      let successCount = 0;
+      let reopenedApprovalCount = 0;
+      let firstError: unknown = null;
+      for (const result of results) {
+        if (result.status === "fulfilled") {
+          successCount += 1;
+          const previousStatus = result.value.entry.review_state?.status;
+          result.value.entry.review_state = result.value.reviewState;
+          if (previousStatus === "approved" && result.value.reviewState.status !== "approved") {
+            reopenedApprovalCount += 1;
+          }
+        } else if (!firstError) {
+          firstError = result.reason;
+        }
+      }
+      if (successCount > 0) {
+        toast.success(
+          successCount === 1
+            ? "Reviewers updated"
+            : `Reviewers updated for ${successCount} entries`,
+        );
+        if (reopenedApprovalCount > 0) {
+          toast.info(
+            reopenedApprovalCount === 1
+              ? "One approval was reopened because assigned approvers changed."
+              : `${reopenedApprovalCount} approvals were reopened because assigned approvers changed.`,
+          );
+        }
+      }
+      if (firstError) {
+        toast.error(firstError instanceof Error ? firstError.message : successCount > 0 ? "Some reviewer updates failed" : "Failed to update reviewers");
+      }
+      if (successCount > 0) {
+        if (pendingReviewerEntries.length > 1) {
+          selectedIds = new Set();
+        }
+        await loadEntries();
+      }
+    } finally {
+      reviewAssigneesMutating = false;
+      showReviewerDialog = false;
+      pendingReviewerEntries = [];
+      selectedReviewerIds = [];
     }
   }
 
@@ -820,52 +969,100 @@
     }
   }
 
-  async function updateEntryReviewStateAction(entry: Entry, nextStatus: EntryReviewState["status"]) {
-    if (!app.currentSpace || !canApplyReviewStateTransition(nextStatus, entry)) return;
+  async function submitReviewDecision(entriesToUpdate: Entry[], nextStatus: EntryReviewState["status"]) {
+    if (!app.currentSpace || entriesToUpdate.length === 0) return;
     try {
-      const res = await contentApi.updateReviewState(
-        app.currentSpace.slug,
-        collectionName,
-        entry.id,
-        { status: nextStatus, note: reviewDecisionNote.trim() || undefined },
+      const results = await Promise.allSettled(
+        entriesToUpdate.map((entry) =>
+          contentApi.updateReviewState(
+            app.currentSpace!.slug,
+            collectionName,
+            entry.id,
+            { status: nextStatus, note: reviewDecisionNote.trim() || undefined },
+          ).then((res) => ({ entry, reviewState: res.review_state })),
+        ),
       );
-      entry.review_state = res.review_state;
-      toast.success(
-        nextStatus === "in_review"
-          ? "Review requested"
-          : nextStatus === "approved"
-            ? res.review_state.status === "approved"
-              ? "Entry approved"
-              : `Approval recorded (${res.review_state.approval_count}/${res.review_state.required_approvals})`
-            : nextStatus === "changes_requested"
-              ? "Changes requested"
-              : "Moved back to drafting",
-      );
-      await loadEntries();
-    } catch (err) {
-      if (err instanceof ApiError && err.data && typeof err.data === "object" && "code" in err.data && err.data.code === "review_approvers_required") {
-        toast.error("Assign enough approval-capable reviewers before moving this entry into review.");
-        return;
+      let successCount = 0;
+      let partialApprovalCount = 0;
+      let firstError: unknown = null;
+      let firstSuccessfulReviewState: EntryReviewState | null = null;
+      for (const result of results) {
+        if (result.status === "fulfilled") {
+          successCount += 1;
+          result.value.entry.review_state = result.value.reviewState;
+          if (!firstSuccessfulReviewState) {
+            firstSuccessfulReviewState = result.value.reviewState;
+          }
+          if (nextStatus === "approved" && result.value.reviewState.status !== "approved") {
+            partialApprovalCount += 1;
+          }
+        } else if (!firstError) {
+          firstError = result.reason;
+        }
       }
-      toast.error(err instanceof Error ? err.message : "Failed to update review state");
+      if (successCount > 0) {
+        if (nextStatus === "in_review") {
+          toast.success(successCount === 1 ? "Review requested" : `Review requested for ${successCount} entries`);
+        } else if (nextStatus === "approved") {
+          if (successCount === 1) {
+            toast.success(
+              partialApprovalCount > 0 && firstSuccessfulReviewState
+                ? `Approval recorded (${firstSuccessfulReviewState.approval_count}/${firstSuccessfulReviewState.required_approvals})`
+                : "Entry approved",
+            );
+          } else if (partialApprovalCount > 0) {
+            toast.success(`Recorded approvals for ${successCount} entries`);
+          } else {
+            toast.success(`Approved ${successCount} entries`);
+          }
+        } else if (nextStatus === "changes_requested") {
+          toast.success(successCount === 1 ? "Changes requested" : `Requested changes for ${successCount} entries`);
+        } else {
+          toast.success(successCount === 1 ? "Moved back to drafting" : `Moved ${successCount} entries back to drafting`);
+        }
+      }
+      if (firstError) {
+        if (firstError instanceof ApiError && firstError.data && typeof firstError.data === "object" && "code" in firstError.data && firstError.data.code === "review_approvers_required") {
+          toast.error("Assign enough approval-capable reviewers before moving these entries into review.");
+        } else if (firstError instanceof Error) {
+          toast.error(firstError.message);
+        } else {
+          toast.error(successCount > 0 ? "Some review actions failed" : "Failed to update review state");
+        }
+      }
+      if (successCount > 0) {
+        if (pendingReviewEntries.length > 1) {
+          selectedIds = new Set();
+        }
+        await loadEntries();
+      }
     } finally {
       showReviewDecisionDialog = false;
-      pendingReviewEntry = null;
+      pendingReviewEntries = [];
       pendingReviewStatus = null;
       reviewDecisionNote = "";
     }
   }
 
   function openReviewDecisionDialog(entry: Entry, nextStatus: EntryReviewState["status"]) {
-    pendingReviewEntry = entry;
+    pendingReviewEntries = [entry];
+    pendingReviewStatus = nextStatus;
+    reviewDecisionNote = "";
+    showReviewDecisionDialog = true;
+  }
+
+  function openBulkReviewDecisionDialog(nextStatus: EntryReviewState["status"]) {
+    const eligibleEntries = selectedEntries.filter((entry) => canApplyReviewStateTransition(nextStatus, entry));
+    if (eligibleEntries.length === 0) return;
+    pendingReviewEntries = eligibleEntries;
     pendingReviewStatus = nextStatus;
     reviewDecisionNote = "";
     showReviewDecisionDialog = true;
   }
 
   async function confirmReviewDecision() {
-    if (!pendingReviewEntry || !pendingReviewStatus) return;
-    await updateEntryReviewStateAction(pendingReviewEntry, pendingReviewStatus);
+    if (pendingReviewEntries.length === 0 || !pendingReviewStatus) return;
+    await submitReviewDecision(pendingReviewEntries, pendingReviewStatus);
   }
 
   // --- Calendar View ---
@@ -1599,17 +1796,69 @@
   <!-- Bulk actions bar -->
   {#if selectedCount > 0}
     <div
-      class="flex items-center gap-3 rounded-lg border bg-muted/50 px-4 py-2"
+      class="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/50 px-4 py-2"
     >
       <span class="text-sm font-medium">
         {selectedCount} selected
       </span>
+      {#if canReviewEntries && selectedRequestReviewCount > 0}
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => openBulkReviewDecisionDialog("in_review")}
+          disabled={bulkDeleting || bulkPublishing || reviewAssigneesMutating}
+        >
+          <Check class="mr-1 size-3.5" />
+          {selectedRequestReviewCount === selectedCount
+            ? `Request review (${selectedRequestReviewCount})`
+            : `Review-ready (${selectedRequestReviewCount})`}
+        </Button>
+      {/if}
+      {#if canApproveEntries && selectedApproveCount > 0}
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => openBulkReviewDecisionDialog("approved")}
+          disabled={bulkDeleting || bulkPublishing || reviewAssigneesMutating}
+        >
+          <Check class="mr-1 size-3.5" />
+          {selectedApproveCount === selectedCount
+            ? `Approve (${selectedApproveCount})`
+            : `Approve ready (${selectedApproveCount})`}
+        </Button>
+      {/if}
+      {#if canApproveEntries && selectedRequestChangesCount > 0}
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => openBulkReviewDecisionDialog("changes_requested")}
+          disabled={bulkDeleting || bulkPublishing || reviewAssigneesMutating}
+        >
+          <AlertCircle class="mr-1 size-3.5" />
+          {selectedRequestChangesCount === selectedCount
+            ? `Request changes (${selectedRequestChangesCount})`
+            : `Changes-ready (${selectedRequestChangesCount})`}
+        </Button>
+      {/if}
+      {#if canReviewEntries && selectedMoveToDraftingCount > 0}
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => openBulkReviewDecisionDialog("drafting")}
+          disabled={bulkDeleting || bulkPublishing || reviewAssigneesMutating}
+        >
+          <RefreshCw class="mr-1 size-3.5" />
+          {selectedMoveToDraftingCount === selectedCount
+            ? `Move to drafting (${selectedMoveToDraftingCount})`
+            : `Draft-ready (${selectedMoveToDraftingCount})`}
+        </Button>
+      {/if}
       {#if canPublishEntries && selectedReadyToPublishCount > 0}
         <Button
           variant="default"
           size="sm"
           onclick={bulkPublishSelected}
-          disabled={bulkPublishing}
+          disabled={bulkPublishing || reviewAssigneesMutating}
         >
           <Rocket class="mr-1 size-3.5" />
           {bulkPublishing
@@ -1619,11 +1868,24 @@
               : `Publish ready (${selectedReadyToPublishCount})`}
         </Button>
       {/if}
+      {#if canManageReviewAssignments && selectedReviewAssignmentCount > 0}
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => openReviewerDialog(selectedEntries)}
+          disabled={bulkDeleting || bulkPublishing || showReviewDecisionDialog || reviewAssigneesMutating}
+        >
+          <Settings class="mr-1 size-3.5" />
+          {selectedReviewAssignmentCount === selectedCount
+            ? `Assign reviewers (${selectedReviewAssignmentCount})`
+            : `Reviewer-ready (${selectedReviewAssignmentCount})`}
+        </Button>
+      {/if}
       <Button
         variant="destructive"
         size="sm"
         onclick={bulkDelete}
-        disabled={bulkDeleting || bulkPublishing}
+        disabled={bulkDeleting || bulkPublishing || reviewAssigneesMutating}
       >
         {bulkDeleting ? "Deleting..." : "Delete selected"}
       </Button>
@@ -1631,7 +1893,7 @@
         variant="ghost"
         size="sm"
         onclick={() => (selectedIds = new Set())}
-        disabled={bulkPublishing}
+        disabled={bulkPublishing || showReviewDecisionDialog || reviewAssigneesMutating}
       >
         Clear
       </Button>
@@ -1741,6 +2003,11 @@
                       {approvalProgress(entry)}
                     </Badge>
                   {/if}
+                  {#if reviewAssigneeSummary(entry)}
+                    <Badge variant="outline" class="text-[10px]">
+                      {reviewAssigneeSummary(entry)}
+                    </Badge>
+                  {/if}
                   <Badge variant="outline" class="text-[10px]">
                     {liveStateLabel(entry)}
                   </Badge>
@@ -1813,6 +2080,12 @@
                     {/if}
                     {#if canReviewEntries || canApproveEntries}
                       <DropdownMenu.Separator />
+                      {#if canManageReviewAssignments}
+                        <DropdownMenu.Item onclick={() => openReviewerDialog([entry])}>
+                          <Settings class="size-4" />
+                          <span>Manage reviewers</span>
+                        </DropdownMenu.Item>
+                      {/if}
                       {#if canReviewEntries && (resolvedReviewState(entry) === "drafting" || resolvedReviewState(entry) === "changes_requested")}
                         <DropdownMenu.Item
                           onclick={() => openReviewDecisionDialog(entry, "in_review")}
@@ -1918,6 +2191,11 @@
                 {approvalProgress(entry)}
               </Badge>
             {/if}
+            {#if reviewAssigneeSummary(entry)}
+              <Badge variant="outline" class="text-[10px]">
+                {reviewAssigneeSummary(entry)}
+              </Badge>
+            {/if}
             <Badge variant="outline" class="text-[10px]">
               {liveStateLabel(entry)}
             </Badge>
@@ -1970,6 +2248,11 @@
               {#if approvalProgress(entry)}
                 <Badge variant="outline" class="text-[10px]">
                   {approvalProgress(entry)}
+                </Badge>
+              {/if}
+              {#if reviewAssigneeSummary(entry)}
+                <Badge variant="outline" class="text-[10px]">
+                  {reviewAssigneeSummary(entry)}
                 </Badge>
               {/if}
               <Badge variant="outline" class="text-[10px]">
@@ -2100,6 +2383,11 @@
                         {#if approvalProgress(entry)}
                           <Badge variant="outline" class="text-[9px]">
                             {approvalProgress(entry)}
+                          </Badge>
+                        {/if}
+                        {#if reviewAssigneeSummary(entry)}
+                          <Badge variant="outline" class="text-[9px]">
+                            {reviewAssigneeSummary(entry)}
                           </Badge>
                         {/if}
                       </div>
@@ -2244,15 +2532,25 @@
     <Dialog.Header>
       <Dialog.Title>{reviewDecisionActionLabel(pendingReviewStatus)}</Dialog.Title>
       <Dialog.Description>
-        Add optional context for this review action so the list workflow carries the same history as the editor.
+        {pendingReviewEntries.length > 1
+          ? `Apply this review action to ${pendingReviewEntries.length} selected entries with one shared note.`
+          : "Add optional context for this review action so the list workflow carries the same history as the editor."}
       </Dialog.Description>
     </Dialog.Header>
     <div class="space-y-3">
-      {#if pendingReviewEntry}
+      {#if pendingReviewEntries.length === 1}
         <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
-          <p class="font-medium text-foreground">{getEntryTitle(pendingReviewEntry)}</p>
+          <p class="font-medium text-foreground">{getEntryTitle(pendingReviewEntries[0])}</p>
           <p class="text-xs text-muted-foreground">
-            {pendingReviewEntry.slug || pendingReviewEntry.id}
+            {pendingReviewEntries[0].slug || pendingReviewEntries[0].id}
+          </p>
+        </div>
+      {:else if pendingReviewEntries.length > 1}
+        <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+          <p class="font-medium text-foreground">{pendingReviewEntries.length} entries selected</p>
+          <p class="mt-1 text-xs text-muted-foreground">
+            {pendingReviewEntries.slice(0, 3).map((entry) => getEntryTitle(entry)).join(", ")}
+            {pendingReviewEntries.length > 3 ? ` +${pendingReviewEntries.length - 3} more` : ""}
           </p>
         </div>
       {/if}
@@ -2279,7 +2577,7 @@
         variant="outline"
         onclick={() => {
           showReviewDecisionDialog = false;
-          pendingReviewEntry = null;
+          pendingReviewEntries = [];
           pendingReviewStatus = null;
           reviewDecisionNote = "";
         }}
@@ -2288,9 +2586,106 @@
       </Button>
       <Button
         onclick={() => void confirmReviewDecision()}
-        disabled={!pendingReviewEntry || !pendingReviewStatus || (reviewDecisionNoteRequired(pendingReviewStatus) && !reviewDecisionNote.trim())}
+        disabled={pendingReviewEntries.length === 0 || !pendingReviewStatus || (reviewDecisionNoteRequired(pendingReviewStatus) && !reviewDecisionNote.trim())}
       >
         {reviewDecisionActionLabel(pendingReviewStatus)}
+      </Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root bind:open={showReviewerDialog}>
+  <Dialog.Content class="sm:max-w-lg">
+    <Dialog.Header>
+      <Dialog.Title>Assign Reviewers</Dialog.Title>
+      <Dialog.Description>
+        {pendingReviewerEntries.length > 1
+          ? `Replace reviewers across ${pendingReviewerEntries.length} selected entries with one shared assignment set.`
+          : "Choose who should own review for this entry."}
+      </Dialog.Description>
+    </Dialog.Header>
+    <div class="space-y-3">
+      {#if pendingReviewerEntries.length === 1}
+        <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+          <p class="font-medium text-foreground">{getEntryTitle(pendingReviewerEntries[0])}</p>
+          <p class="text-xs text-muted-foreground">
+            {pendingReviewerEntries[0].slug || pendingReviewerEntries[0].id}
+          </p>
+        </div>
+      {:else if pendingReviewerEntries.length > 1}
+        <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+          <p class="font-medium text-foreground">{pendingReviewerEntries.length} entries selected</p>
+          <p class="mt-1 text-xs text-muted-foreground">
+            Saving replaces reviewer assignments on all selected entries.
+          </p>
+        </div>
+      {/if}
+      {#if reviewAssignmentPolicy === "required"}
+        <div class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+          This collection requires assigned reviewers before entries can move into review.
+          {#if selectedApproverCount() < requiredApprovals}
+            Select at least {requiredApprovals} approval-capable reviewer{requiredApprovals === 1 ? "" : "s"} to satisfy the approval threshold.
+          {/if}
+        </div>
+      {/if}
+      <div class="max-h-[55vh] space-y-3 overflow-y-auto">
+        {#if reviewParticipantsLoading}
+          <div class="flex items-center justify-center py-8">
+            <Loader2 class="size-4 animate-spin text-muted-foreground" />
+          </div>
+        {:else if reviewParticipants.length === 0}
+          <div class="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+            No eligible reviewers are available for this collection yet.
+          </div>
+        {:else}
+          {#each reviewParticipants as reviewer}
+            <label class="flex items-start gap-3 rounded-lg border p-3">
+              <input
+                type="checkbox"
+                class="mt-1 rounded border-input"
+                checked={selectedReviewerIds.includes(reviewer.user_id)}
+                onchange={(event) => toggleReviewerSelection(reviewer.user_id, event.currentTarget.checked)}
+              />
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <p class="truncate text-sm font-medium">
+                    {reviewer.name || reviewer.email || reviewer.user_id}
+                  </p>
+                  {#if reviewer.is_current}
+                    <Badge variant="secondary">You</Badge>
+                  {/if}
+                  {#if reviewer.can_approve}
+                    <Badge variant="default">Can approve</Badge>
+                  {:else if reviewer.can_review}
+                    <Badge variant="outline">Can review</Badge>
+                  {/if}
+                </div>
+                <p class="text-xs text-muted-foreground">
+                  {reviewer.email} • {reviewer.role}
+                </p>
+              </div>
+            </label>
+          {/each}
+        {/if}
+      </div>
+    </div>
+    <Dialog.Footer>
+      <Button
+        variant="outline"
+        onclick={() => {
+          showReviewerDialog = false;
+          pendingReviewerEntries = [];
+          selectedReviewerIds = [];
+        }}
+        disabled={reviewAssigneesMutating}
+      >
+        Cancel
+      </Button>
+      <Button onclick={() => void saveReviewAssignees()} disabled={reviewAssigneesMutating || reviewParticipantsLoading}>
+        {#if reviewAssigneesMutating}
+          <Loader2 class="mr-2 size-4 animate-spin" />
+        {/if}
+        Save reviewers
       </Button>
     </Dialog.Footer>
   </Dialog.Content>
