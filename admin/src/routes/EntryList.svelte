@@ -5,6 +5,10 @@
   import { toast } from "$lib/stores/toast.svelte";
   import { ApiError } from "$lib/api/client";
   import {
+    collaborationApi,
+    type EntryLease,
+  } from "$lib/api/collaboration";
+  import {
     contentApi,
     type Entry,
     type EntryContributionState,
@@ -54,6 +58,7 @@
     RefreshCw,
     Sparkles,
     Rocket,
+    Lock,
   } from "@lucide/svelte";
   import * as Dialog from "$lib/components/ui/dialog";
   import * as Switch from "$lib/components/ui/switch";
@@ -107,6 +112,8 @@
     submitted_by_me: 0,
     rejected_for_me: 0,
   });
+  let collectionLeasesLoading = $state(false);
+  let collectionLeases = $state<EntryLease[]>([]);
 
   // Delete confirmation
   let deleteTarget: Entry | null = $state(null);
@@ -181,6 +188,7 @@
   );
   let canPublishEntries = $derived(Boolean(app.currentSpace?.capabilities?.publish_entries));
   let canScheduleEntries = $derived(Boolean(app.currentSpace?.capabilities?.schedule_entries));
+  let canOverrideLocks = $derived(Boolean(app.currentSpace?.capabilities?.override_locks));
   let canSendLive = $derived(canPublishEntries || canScheduleEntries);
   let canManageReviewAssignments = $derived(canReviewEntries || canApproveEntries);
   let contributionMode = $derived(collection?.settings?.editor?.contribution_mode ?? "closed");
@@ -399,6 +407,40 @@
     }
     return cards;
   });
+  let collaborationCards = $derived.by(() => {
+    const cards: Array<{
+      label: string;
+      description: string;
+      count: number;
+      tone: "default" | "secondary" | "outline";
+      icon: typeof Lock;
+    }> = [
+      {
+        label: "Active edits",
+        description: "Entries in this collection with a live editing lease",
+        count: collectionLeases.length,
+        tone: "secondary",
+        icon: Pencil,
+      },
+    ];
+    if (auth.user?.id) {
+      cards.push({
+        label: "Locked by others",
+        description: "Entries currently blocked by another editor",
+        count: collectionLeases.filter((lease) => lease.user_id !== auth.user?.id).length,
+        tone: "outline",
+        icon: Lock,
+      });
+      cards.push({
+        label: "Your sessions",
+        description: "Entries where you currently hold the active lease",
+        count: collectionLeases.filter((lease) => lease.user_id === auth.user?.id).length,
+        tone: "default",
+        icon: Bookmark,
+      });
+    }
+    return cards;
+  });
 
   const STATUS_OPTIONS = $derived(collectionStatuses);
   let statusLabel = $derived(
@@ -494,7 +536,24 @@
       toast.error("Failed to load entries");
     } finally {
       loading = false;
-      await Promise.all([loadReviewQueueSummary(), loadContributionQueueSummary()]);
+      await Promise.all([
+        loadReviewQueueSummary(),
+        loadContributionQueueSummary(),
+        loadCollectionLeases(),
+      ]);
+    }
+  }
+
+  async function loadCollectionLeases() {
+    if (!app.currentSpace) return;
+    collectionLeasesLoading = true;
+    try {
+      const { snapshot } = await collaborationApi.snapshot(app.currentSpace.slug);
+      collectionLeases = (snapshot.leases ?? []).filter((lease) => lease.collection_name === collectionName);
+    } catch {
+      // Keep the last known lease overlay if collaboration refresh fails.
+    } finally {
+      collectionLeasesLoading = false;
     }
   }
 
@@ -805,6 +864,45 @@
       (resolvedContributionState(entry) === "proposed" || resolvedContributionState(entry) === "rejected");
   }
 
+  function leaseForEntry(entry: Entry): EntryLease | null {
+    return collectionLeases.find((lease) => lease.entry_id === entry.id) ?? null;
+  }
+
+  function entryLockedByOther(entry: Entry): EntryLease | null {
+    const lease = leaseForEntry(entry);
+    if (!lease || !auth.user?.id) return lease;
+    return lease.user_id === auth.user.id ? null : lease;
+  }
+
+  function entryEditingByCurrentUser(entry: Entry): boolean {
+    const lease = leaseForEntry(entry);
+    return Boolean(lease && auth.user?.id && lease.user_id === auth.user.id);
+  }
+
+  function entryMutationBlockedByLease(entry: Entry): boolean {
+    return Boolean(entryLockedByOther(entry));
+  }
+
+  function leaseStatusLabel(entry: Entry): string | null {
+    const blocker = entryLockedByOther(entry);
+    if (blocker) return `Locked by ${blocker.user_name}`;
+    if (entryEditingByCurrentUser(entry)) return "Editing now";
+    return null;
+  }
+
+  function leaseStatusHint(entry: Entry): string | null {
+    const blocker = entryLockedByOther(entry);
+    if (blocker) {
+      return canOverrideLocks
+        ? "Open the editor to take over this lease before making workflow changes."
+        : "Another editor is active here. Open the entry to coordinate before changing workflow state."
+    }
+    if (entryEditingByCurrentUser(entry)) {
+      return "You currently hold the active editing lease for this entry."
+    }
+    return null;
+  }
+
   function canManageContribution(entry: Entry): boolean {
     return contributionEnabled && canManageContributions && Boolean(entry.contribution_state);
   }
@@ -954,19 +1052,19 @@
   }
 
   function canQuickPublish(entry: Entry): boolean {
-    return canPublishEntries && isReadyToPublish(entry);
+    return canPublishEntries && isReadyToPublish(entry) && !entryMutationBlockedByLease(entry);
   }
 
   function canQuickSchedule(entry: Entry): boolean {
-    return canScheduleEntries && isReadyToPublish(entry);
+    return canScheduleEntries && isReadyToPublish(entry) && !entryMutationBlockedByLease(entry);
   }
 
   function canUnschedule(entry: Entry): boolean {
-    return canScheduleEntries && entry.status === "scheduled";
+    return canScheduleEntries && entry.status === "scheduled" && !entryMutationBlockedByLease(entry);
   }
 
   let selectedDeleteCount = $derived(
-    selectedEntries.filter((entry) => canDeleteEntryAction(entry)).length,
+    selectedEntries.filter((entry) => canDeleteEntryAction(entry) && !entryMutationBlockedByLease(entry)).length,
   );
 
   let selectedReadyToPublishCount = $derived(
@@ -998,6 +1096,9 @@
   );
   let selectedReviewAssignmentCount = $derived(
     canManageReviewAssignments ? selectedEntries.length : 0,
+  );
+  let selectedLeaseBlockedCount = $derived(
+    selectedEntries.filter((entry) => entryMutationBlockedByLease(entry)).length,
   );
 
   function formatDate(dateStr: string): string {
@@ -1037,6 +1138,10 @@
 
   async function deleteEntry(entry: Entry) {
     if (!app.currentSpace || !canDeleteEntryAction(entry)) return;
+    if (entryMutationBlockedByLease(entry)) {
+      toast.error(leaseStatusHint(entry) ?? "Another editor currently holds the editing lock.");
+      return;
+    }
     deleting = true;
     try {
       await contentApi.delete(app.currentSpace.slug, collectionName, entry.id);
@@ -1053,7 +1158,7 @@
 
   async function bulkDelete() {
     if (!app.currentSpace || selectedIds.size === 0) return;
-    const deletableEntries = selectedEntries.filter((entry) => canDeleteEntryAction(entry));
+    const deletableEntries = selectedEntries.filter((entry) => canDeleteEntryAction(entry) && !entryMutationBlockedByLease(entry));
     if (deletableEntries.length === 0) return;
     bulkDeleting = true;
     try {
@@ -1062,6 +1167,9 @@
       );
       await Promise.all(promises);
       toast.success(deletableEntries.length === 1 ? "1 entry deleted" : `${deletableEntries.length} entries deleted`);
+      if (selectedEntries.length > deletableEntries.length) {
+        toast.error("Some selected entries were skipped because another editor currently holds the lock.");
+      }
       selectedIds = new Set();
       await loadEntries();
     } catch {
@@ -1073,6 +1181,10 @@
 
   async function quickPublishEntry(entry: Entry) {
     if (!app.currentSpace || !canQuickPublish(entry)) return;
+    if (entryMutationBlockedByLease(entry)) {
+      toast.error(leaseStatusHint(entry) ?? "Another editor currently holds the editing lock.");
+      return;
+    }
     try {
       await contentApi.patch(app.currentSpace.slug, collectionName, entry.id, { status: "published" });
       toast.success("Entry published");
@@ -1098,6 +1210,9 @@
           ? "1 entry published"
           : `${publishableEntries.length} entries published`,
       );
+      if (selectedEntries.length > publishableEntries.length) {
+        toast.error("Some selected entries were skipped because they are locked or not ready for live workflow changes.");
+      }
       selectedIds = new Set();
       await loadEntries();
     } catch (err) {
@@ -1139,8 +1254,13 @@
     }
     bulkScheduling = true;
     try {
+      const eligibleEntries = pendingScheduleEntries.filter((entry) => !entryMutationBlockedByLease(entry));
+      if (eligibleEntries.length === 0) {
+        toast.error("These entries are currently locked by another editor. Open the entry to coordinate or take over the lock first.");
+        return;
+      }
       const results = await Promise.allSettled(
-        pendingScheduleEntries.map((entry) =>
+        eligibleEntries.map((entry) =>
           contentApi.schedule(
             app.currentSpace!.slug,
             collectionName,
@@ -1166,6 +1286,9 @@
             ? "Entry scheduled for publishing"
             : `${successCount} entries scheduled for publishing`,
         );
+        if (pendingScheduleEntries.length > eligibleEntries.length) {
+          toast.error("Some selected entries were skipped because another editor currently holds the lock.");
+        }
       }
       if (firstError) {
         toast.error(firstError instanceof Error ? firstError.message : successCount > 0 ? "Some entries failed to schedule" : "Failed to schedule entries");
@@ -1186,10 +1309,15 @@
 
   async function unscheduleEntries(entriesToUnschedule: Entry[]) {
     if (!app.currentSpace || entriesToUnschedule.length === 0) return;
+    const eligibleEntries = entriesToUnschedule.filter((entry) => !entryMutationBlockedByLease(entry));
+    if (eligibleEntries.length === 0) {
+      toast.error("These entries are currently locked by another editor. Open the entry to coordinate or take over the lock first.");
+      return;
+    }
     bulkUnscheduling = true;
     try {
       const results = await Promise.allSettled(
-        entriesToUnschedule.map((entry) =>
+        eligibleEntries.map((entry) =>
           contentApi.patch(app.currentSpace!.slug, collectionName, entry.id, {
             status: "draft",
             scheduled_at: null,
@@ -1213,6 +1341,9 @@
             ? "Schedule cleared"
             : `Cleared schedules for ${successCount} entries`,
         );
+        if (entriesToUnschedule.length > eligibleEntries.length) {
+          toast.error("Some selected entries were skipped because another editor currently holds the lock.");
+        }
       }
       if (firstError) {
         toast.error(firstError instanceof Error ? firstError.message : successCount > 0 ? "Some schedules failed to clear" : "Failed to clear schedule");
@@ -1401,6 +1532,10 @@
     if (kanbanGroupField === "status") {
       const nextStatus = column as Entry["status"];
       if (entry.status === nextStatus) return;
+      if (entryMutationBlockedByLease(entry)) {
+        toast.error(leaseStatusHint(entry) ?? "Another editor currently holds the editing lock.");
+        return;
+      }
       try {
         await contentApi.patch(app.currentSpace.slug, collectionName, entry.id, { status: nextStatus });
         entry.status = nextStatus;
@@ -1420,6 +1555,10 @@
     } else {
       const currentVal = String(entry.data[kanbanGroupField] ?? "");
       if (currentVal === column) return;
+      if (entryMutationBlockedByLease(entry)) {
+        toast.error(leaseStatusHint(entry) ?? "Another editor currently holds the editing lock.");
+        return;
+      }
       try {
         await contentApi.patch(app.currentSpace.slug, collectionName, entry.id, {
           data: { ...entry.data, [kanbanGroupField]: column },
@@ -1433,6 +1572,7 @@
   }
 
   function canApplyReviewStateTransition(nextStatus: EntryReviewState["status"], entry?: Entry): boolean {
+    if (entry && entryMutationBlockedByLease(entry)) return false;
     switch (nextStatus) {
       case "in_review":
         if (entry && assignedReviewerRequired() && (entry.review_state?.assignees?.length ?? 0) === 0) return false;
@@ -1455,6 +1595,7 @@
 
   function canApplyContributionStateTransition(nextStatus: EntryContributionState["status"], entry?: Entry): boolean {
     if (!entry || !canManageContribution(entry)) return false;
+    if (entryMutationBlockedByLease(entry)) return false;
     const currentState = resolvedContributionState(entry);
     if (!currentState || currentState === nextStatus) return false;
     switch (nextStatus) {
@@ -1970,6 +2111,25 @@
     </div>
   {/if}
 
+  {#if collaborationCards.length > 0}
+    <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      {#each collaborationCards as card}
+        <div class="rounded-lg border bg-background p-4">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <p class="text-sm font-medium">{card.label}</p>
+              <p class="mt-1 text-xs leading-5 text-muted-foreground">{card.description}</p>
+            </div>
+            <Badge variant={card.tone}>
+              <card.icon class="mr-1 size-3" />
+              {collectionLeasesLoading ? "…" : card.count}
+            </Badge>
+          </div>
+        </div>
+      {/each}
+    </div>
+  {/if}
+
   <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/20 px-4 py-3">
     <div class="flex flex-wrap items-center gap-2 text-sm">
       <span class="font-medium">
@@ -2064,6 +2224,12 @@
         <Badge variant="secondary" class="gap-1">
           <Globe class="size-3" />
           {availableLocales.find((locale) => locale.code === activeLocale)?.label ?? activeLocale}
+        </Badge>
+      {/if}
+      {#if collectionLeases.length > 0}
+        <Badge variant="secondary" class="gap-1">
+          <Lock class="size-3" />
+          {collectionLeases.length} active edit{collectionLeases.length === 1 ? "" : "s"}
         </Badge>
       {/if}
     </div>
@@ -2503,6 +2669,12 @@
       <span class="text-sm font-medium">
         {selectedCount} selected
       </span>
+      {#if selectedLeaseBlockedCount > 0}
+        <Badge variant="outline" class="gap-1">
+          <Lock class="size-3" />
+          {selectedLeaseBlockedCount} locked by another editor
+        </Badge>
+      {/if}
       {#if canReviewEntries && selectedRequestReviewCount > 0}
         <Button
           variant="outline"
@@ -2783,6 +2955,11 @@
                       {reviewAssigneeSummary(entry)}
                     </Badge>
                   {/if}
+                  {#if leaseStatusLabel(entry)}
+                    <Badge variant={entryMutationBlockedByLease(entry) ? "outline" : "secondary"} class="text-[10px]">
+                      {leaseStatusLabel(entry)}
+                    </Badge>
+                  {/if}
                   <Badge variant="outline" class="text-[10px]">
                     {liveStateLabel(entry)}
                   </Badge>
@@ -2801,6 +2978,10 @@
                 {:else if !isReadyToPublish(entry)}
                   <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
                     {liveReadinessLabel(entry)}
+                  </p>
+                {:else if leaseStatusHint(entry)}
+                  <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
+                    {leaseStatusHint(entry)}
                   </p>
                 {/if}
               </Table.Cell>
@@ -2940,9 +3121,9 @@
                     <DropdownMenu.Separator />
                     <DropdownMenu.Item
                       class="text-destructive"
-                      disabled={!canDeleteEntryAction(entry)}
+                      disabled={!canDeleteEntryAction(entry) || entryMutationBlockedByLease(entry)}
                       onclick={() => {
-                        if (!canDeleteEntryAction(entry)) return;
+                        if (!canDeleteEntryAction(entry) || entryMutationBlockedByLease(entry)) return;
                         deleteTarget = entry;
                         showDeleteDialog = true;
                       }}
@@ -3022,6 +3203,11 @@
                 {reviewAssigneeSummary(entry)}
               </Badge>
             {/if}
+            {#if leaseStatusLabel(entry)}
+              <Badge variant={entryMutationBlockedByLease(entry) ? "outline" : "secondary"} class="text-[10px]">
+                {leaseStatusLabel(entry)}
+              </Badge>
+            {/if}
             <Badge variant="outline" class="text-[10px]">
               {liveStateLabel(entry)}
             </Badge>
@@ -3040,6 +3226,10 @@
           {:else if !isReadyToPublish(entry)}
             <p class="max-w-[240px] truncate text-xs text-muted-foreground">
               {liveReadinessLabel(entry)}
+            </p>
+          {:else if leaseStatusHint(entry)}
+            <p class="max-w-[240px] truncate text-xs text-muted-foreground">
+              {leaseStatusHint(entry)}
             </p>
           {/if}
         </button>
@@ -3097,6 +3287,11 @@
                   {reviewAssigneeSummary(entry)}
                 </Badge>
               {/if}
+              {#if leaseStatusLabel(entry)}
+                <Badge variant={entryMutationBlockedByLease(entry) ? "outline" : "secondary"} class="text-[10px]">
+                  {leaseStatusLabel(entry)}
+                </Badge>
+              {/if}
               <Badge variant="outline" class="text-[10px]">
                 {liveStateLabel(entry)}
               </Badge>
@@ -3125,6 +3320,10 @@
           {:else if !isReadyToPublish(entry)}
             <p class="mt-2 truncate text-xs text-muted-foreground">
               {liveReadinessLabel(entry)}
+            </p>
+          {:else if leaseStatusHint(entry)}
+            <p class="mt-2 truncate text-xs text-muted-foreground">
+              {leaseStatusHint(entry)}
             </p>
           {/if}
         </button>
@@ -3256,6 +3455,11 @@
                             {reviewAssigneeSummary(entry)}
                           </Badge>
                         {/if}
+                        {#if leaseStatusLabel(entry)}
+                          <Badge variant={entryMutationBlockedByLease(entry) ? "outline" : "secondary"} class="text-[9px]">
+                            {leaseStatusLabel(entry)}
+                          </Badge>
+                        {/if}
                         <Badge variant={liveReadinessVariant(entry)} class="text-[9px]">
                           {liveReadinessLabel(entry)}
                         </Badge>
@@ -3268,6 +3472,10 @@
                     {:else if contributionDecisionSummary(entry)}
                       <p class="mt-2 truncate text-[10px] text-muted-foreground">
                         {contributionDecisionSummary(entry)}
+                      </p>
+                    {:else if leaseStatusHint(entry)}
+                      <p class="mt-2 truncate text-[10px] text-muted-foreground">
+                        {leaseStatusHint(entry)}
                       </p>
                     {/if}
                   </button>
