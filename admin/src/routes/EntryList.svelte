@@ -1095,7 +1095,9 @@
     selectedEntries.filter((entry) => canRejectContribution(entry)).length,
   );
   let selectedReviewAssignmentCount = $derived(
-    canManageReviewAssignments ? selectedEntries.length : 0,
+    canManageReviewAssignments
+      ? selectedEntries.filter((entry) => !entryMutationBlockedByLease(entry)).length
+      : 0,
   );
   let selectedLeaseBlockedCount = $derived(
     selectedEntries.filter((entry) => entryMutationBlockedByLease(entry)).length,
@@ -1385,8 +1387,16 @@
 
   function openReviewerDialog(entriesToAssign: Entry[]) {
     if (!canManageReviewAssignments || entriesToAssign.length === 0) return;
-    pendingReviewerEntries = entriesToAssign;
-    selectedReviewerIds = sharedReviewerIds(entriesToAssign);
+    const eligibleEntries = entriesToAssign.filter((entry) => !entryMutationBlockedByLease(entry));
+    if (eligibleEntries.length === 0) {
+      toast.error("These entries are currently locked by another editor. Open the entry to coordinate or take over the lock first.");
+      return;
+    }
+    if (eligibleEntries.length < entriesToAssign.length) {
+      toast.error("Some selected entries were skipped because another editor currently holds the lock.");
+    }
+    pendingReviewerEntries = eligibleEntries;
+    selectedReviewerIds = sharedReviewerIds(eligibleEntries);
     showReviewerDialog = true;
     void ensureReviewParticipantsLoaded();
   }
@@ -1395,8 +1405,13 @@
     if (!app.currentSpace || pendingReviewerEntries.length === 0) return;
     reviewAssigneesMutating = true;
     try {
+      const eligibleEntries = pendingReviewerEntries.filter((entry) => !entryMutationBlockedByLease(entry));
+      if (eligibleEntries.length === 0) {
+        toast.error("These entries are currently locked by another editor. Open the entry to coordinate or take over the lock first.");
+        return;
+      }
       const results = await Promise.allSettled(
-        pendingReviewerEntries.map((entry) =>
+        eligibleEntries.map((entry) =>
           contentApi.updateReviewAssignees(
             app.currentSpace!.slug,
             collectionName,
@@ -1426,6 +1441,9 @@
             ? "Reviewers updated"
             : `Reviewers updated for ${successCount} entries`,
         );
+        if (pendingReviewerEntries.length > eligibleEntries.length) {
+          toast.error("Some selected entries were skipped because another editor currently holds the lock.");
+        }
         if (reopenedApprovalCount > 0) {
           toast.info(
             reopenedApprovalCount === 1
@@ -3553,10 +3571,16 @@
               <div class="mt-0.5 space-y-0.5">
                 {#each day.entries.slice(0, 3) as entry}
                   <button
-                    class="w-full truncate rounded px-1 py-0.5 text-left text-[10px] transition-colors hover:bg-accent {entry.status === 'published' ? 'bg-primary/10 text-primary' : entry.status === 'draft' ? 'bg-muted text-muted-foreground' : 'bg-muted/50 text-muted-foreground/70'}"
+                    class="flex w-full items-center gap-1 truncate rounded px-1 py-0.5 text-left text-[10px] transition-colors hover:bg-accent {entry.status === 'published' ? 'bg-primary/10 text-primary' : entry.status === 'draft' ? 'bg-muted text-muted-foreground' : 'bg-muted/50 text-muted-foreground/70'} {entryMutationBlockedByLease(entry) ? 'ring-1 ring-amber-300 dark:ring-amber-700' : entryEditingByCurrentUser(entry) ? 'ring-1 ring-sky-300 dark:ring-sky-700' : ''}"
                     onclick={() => navigate(`/content/${collectionName}/${entry.id}`)}
+                    title={leaseStatusHint(entry) ?? getEntryTitle(entry)}
                   >
-                    {getEntryTitle(entry)}
+                    {#if entryMutationBlockedByLease(entry)}
+                      <Lock class="size-2.5 shrink-0" />
+                    {:else if entryEditingByCurrentUser(entry)}
+                      <Pencil class="size-2.5 shrink-0" />
+                    {/if}
+                    <span class="truncate">{getEntryTitle(entry)}</span>
                   </button>
                 {/each}
                 {#if day.entries.length > 3}
