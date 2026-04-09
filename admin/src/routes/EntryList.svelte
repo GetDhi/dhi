@@ -99,6 +99,10 @@
   let selectedIds: Set<string> = $state(new Set());
   let bulkDeleting = $state(false);
   let bulkPublishing = $state(false);
+  let showReviewDecisionDialog = $state(false);
+  let pendingReviewEntry = $state<Entry | null>(null);
+  let pendingReviewStatus = $state<EntryReviewState["status"] | null>(null);
+  let reviewDecisionNote = $state("");
 
   // Localization
   let localizationEnabled = $state(false);
@@ -490,6 +494,33 @@
     return REVIEW_STATE_OPTIONS.find((option) => option.value === value)?.label ?? value;
   }
 
+  function reviewDecisionActionLabel(value: EntryReviewState["status"] | null): string {
+    switch (value) {
+      case "in_review":
+        return "Request review";
+      case "approved":
+        return "Approve";
+      case "changes_requested":
+        return "Request changes";
+      case "drafting":
+        return "Move to drafting";
+      default:
+        return "Update review state";
+    }
+  }
+
+  function latestReviewDecision(entry: Entry) {
+    return (entry.review_state?.decisions ?? [])[0] ?? null;
+  }
+
+  function latestReviewDecisionSummary(entry: Entry): string | null {
+    const decision = latestReviewDecision(entry);
+    if (!decision) return null;
+    const actor = decision.actor_name?.trim() || "Reviewer";
+    const detail = decision.note?.trim() || reviewDecisionActionLabel(decision.to_status);
+    return `${actor}: ${detail}`;
+  }
+
   function selfApprovalBlocked(entry: Entry): boolean {
     return selfApprovalPolicy === "disallow" && Boolean(auth.user?.id) && entry.updated_by === auth.user?.id;
   }
@@ -728,7 +759,7 @@
     } else if (kanbanGroupField === "review_state") {
       if (!canApplyReviewStateTransition(column as EntryReviewState["status"], entry)) return;
       if (resolvedReviewState(entry) === column) return;
-      await updateEntryReviewStateAction(entry, column as EntryReviewState["status"]);
+      openReviewDecisionDialog(entry, column as EntryReviewState["status"]);
     } else {
       const currentVal = String(entry.data[kanbanGroupField] ?? "");
       if (currentVal === column) return;
@@ -772,7 +803,7 @@
         app.currentSpace.slug,
         collectionName,
         entry.id,
-        { status: nextStatus },
+        { status: nextStatus, note: reviewDecisionNote.trim() || undefined },
       );
       entry.review_state = res.review_state;
       toast.success(
@@ -793,7 +824,24 @@
         return;
       }
       toast.error(err instanceof Error ? err.message : "Failed to update review state");
+    } finally {
+      showReviewDecisionDialog = false;
+      pendingReviewEntry = null;
+      pendingReviewStatus = null;
+      reviewDecisionNote = "";
     }
+  }
+
+  function openReviewDecisionDialog(entry: Entry, nextStatus: EntryReviewState["status"]) {
+    pendingReviewEntry = entry;
+    pendingReviewStatus = nextStatus;
+    reviewDecisionNote = "";
+    showReviewDecisionDialog = true;
+  }
+
+  async function confirmReviewDecision() {
+    if (!pendingReviewEntry || !pendingReviewStatus) return;
+    await updateEntryReviewStateAction(pendingReviewEntry, pendingReviewStatus);
   }
 
   // --- Calendar View ---
@@ -1667,6 +1715,11 @@
                     {liveStateLabel(entry)}
                   </Badge>
                 </div>
+                {#if latestReviewDecisionSummary(entry)}
+                  <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
+                    {latestReviewDecisionSummary(entry)}
+                  </p>
+                {/if}
               </Table.Cell>
               <Table.Cell class="text-right">
                 <span class="flex items-center justify-end gap-1 text-xs text-muted-foreground">
@@ -1732,7 +1785,7 @@
                       <DropdownMenu.Separator />
                       {#if canReviewEntries && (resolvedReviewState(entry) === "drafting" || resolvedReviewState(entry) === "changes_requested")}
                         <DropdownMenu.Item
-                          onclick={() => void updateEntryReviewStateAction(entry, "in_review")}
+                          onclick={() => openReviewDecisionDialog(entry, "in_review")}
                           disabled={!canApplyReviewStateTransition("in_review", entry)}
                         >
                           <Check class="size-4" />
@@ -1741,14 +1794,14 @@
                       {/if}
                       {#if canApproveEntries && resolvedReviewState(entry) === "in_review"}
                         <DropdownMenu.Item
-                          onclick={() => void updateEntryReviewStateAction(entry, "approved")}
+                          onclick={() => openReviewDecisionDialog(entry, "approved")}
                           disabled={!canApplyReviewStateTransition("approved", entry)}
                         >
                           <Check class="size-4" />
                           <span>{entry.review_state?.current_user_approved ? "Approval recorded" : "Approve"}</span>
                         </DropdownMenu.Item>
                         <DropdownMenu.Item
-                          onclick={() => void updateEntryReviewStateAction(entry, "changes_requested")}
+                          onclick={() => openReviewDecisionDialog(entry, "changes_requested")}
                           disabled={!canApplyReviewStateTransition("changes_requested", entry)}
                         >
                           <AlertCircle class="size-4" />
@@ -1756,7 +1809,7 @@
                         </DropdownMenu.Item>
                       {/if}
                       {#if canReviewEntries && resolvedReviewState(entry) === "in_review"}
-                        <DropdownMenu.Item onclick={() => void updateEntryReviewStateAction(entry, "drafting")}>
+                        <DropdownMenu.Item onclick={() => openReviewDecisionDialog(entry, "drafting")}>
                           <RefreshCw class="size-4" />
                           <span>Move to drafting</span>
                         </DropdownMenu.Item>
@@ -1839,6 +1892,11 @@
               {liveStateLabel(entry)}
             </Badge>
           </div>
+          {#if latestReviewDecisionSummary(entry)}
+            <p class="max-w-[240px] truncate text-xs text-muted-foreground">
+              {latestReviewDecisionSummary(entry)}
+            </p>
+          {/if}
         </button>
       {/each}
       {#if loading}
@@ -1898,6 +1956,11 @@
               </span>
             </div>
           </div>
+          {#if latestReviewDecisionSummary(entry)}
+            <p class="mt-2 truncate text-xs text-muted-foreground">
+              {latestReviewDecisionSummary(entry)}
+            </p>
+          {/if}
         </button>
       {/each}
     </div>
@@ -2011,6 +2074,11 @@
                         {/if}
                       </div>
                     </div>
+                    {#if latestReviewDecisionSummary(entry)}
+                      <p class="mt-2 truncate text-[10px] text-muted-foreground">
+                        {latestReviewDecisionSummary(entry)}
+                      </p>
+                    {/if}
                   </button>
                 </div>
               {/each}
@@ -2140,6 +2208,55 @@
     </div>
   {/if}
 </div>
+
+<Dialog.Root bind:open={showReviewDecisionDialog}>
+  <Dialog.Content class="sm:max-w-lg">
+    <Dialog.Header>
+      <Dialog.Title>{reviewDecisionActionLabel(pendingReviewStatus)}</Dialog.Title>
+      <Dialog.Description>
+        Add optional context for this review action so the list workflow carries the same history as the editor.
+      </Dialog.Description>
+    </Dialog.Header>
+    <div class="space-y-3">
+      {#if pendingReviewEntry}
+        <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+          <p class="font-medium text-foreground">{getEntryTitle(pendingReviewEntry)}</p>
+          <p class="text-xs text-muted-foreground">
+            {pendingReviewEntry.slug || pendingReviewEntry.id}
+          </p>
+        </div>
+      {/if}
+      <label class="space-y-2">
+        <span class="text-sm font-medium">Review note</span>
+        <textarea
+          class="min-h-28 w-full rounded-md border bg-background px-3 py-2 text-sm outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          bind:value={reviewDecisionNote}
+          maxlength="2000"
+          placeholder="Add context for this review decision"
+        ></textarea>
+      </label>
+      <p class="text-xs text-muted-foreground">
+        {reviewDecisionNote.trim().length}/2000 characters
+      </p>
+    </div>
+    <Dialog.Footer>
+      <Button
+        variant="outline"
+        onclick={() => {
+          showReviewDecisionDialog = false;
+          pendingReviewEntry = null;
+          pendingReviewStatus = null;
+          reviewDecisionNote = "";
+        }}
+      >
+        Cancel
+      </Button>
+      <Button onclick={() => void confirmReviewDecision()} disabled={!pendingReviewEntry || !pendingReviewStatus}>
+        {reviewDecisionActionLabel(pendingReviewStatus)}
+      </Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
 
 <!-- Delete confirmation dialog -->
 <AlertDialog.Root bind:open={showDeleteDialog}>
