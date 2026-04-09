@@ -8,21 +8,24 @@ import (
 	"reflect"
 	"strings"
 	"time"
+
+	"dhi/internal/schema"
 )
 
 type EntryReviewState struct {
-	EntryID         string     `json:"entry_id"`
-	SpaceID         string     `json:"space_id"`
-	CollectionID    string     `json:"collection_id"`
-	Status          string     `json:"status"`
-	OpenThreadCount int        `json:"open_thread_count"`
-	RequestedBy     string     `json:"requested_by,omitempty"`
-	RequestedByName string     `json:"requested_by_name,omitempty"`
-	RequestedAt     *time.Time `json:"requested_at,omitempty"`
-	ApprovedBy      string     `json:"approved_by,omitempty"`
-	ApprovedByName  string     `json:"approved_by_name,omitempty"`
-	ApprovedAt      *time.Time `json:"approved_at,omitempty"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+	EntryID         string           `json:"entry_id"`
+	SpaceID         string           `json:"space_id"`
+	CollectionID    string           `json:"collection_id"`
+	Status          string           `json:"status"`
+	OpenThreadCount int              `json:"open_thread_count"`
+	Assignees       []ReviewAssignee `json:"assignees"`
+	RequestedBy     string           `json:"requested_by,omitempty"`
+	RequestedByName string           `json:"requested_by_name,omitempty"`
+	RequestedAt     *time.Time       `json:"requested_at,omitempty"`
+	ApprovedBy      string           `json:"approved_by,omitempty"`
+	ApprovedByName  string           `json:"approved_by_name,omitempty"`
+	ApprovedAt      *time.Time       `json:"approved_at,omitempty"`
+	UpdatedAt       time.Time        `json:"updated_at"`
 }
 
 type UpdateEntryReviewStateInput struct {
@@ -82,6 +85,7 @@ func defaultEntryReviewState(entry Entry) *EntryReviewState {
 		CollectionID:    entry.CollectionID,
 		Status:          reviewStateDefaultForEntry(entry),
 		OpenThreadCount: 0,
+		Assignees:       []ReviewAssignee{},
 		UpdatedAt:       entry.UpdatedAt,
 	}
 }
@@ -157,7 +161,7 @@ GROUP BY entry_id;
 	return out, nil
 }
 
-func (s *Service) attachReviewStates(ctx context.Context, entries []Entry) error {
+func (s *Service) attachReviewStates(ctx context.Context, currentUserID string, entries []Entry) error {
 	if len(entries) == 0 {
 		return nil
 	}
@@ -172,6 +176,13 @@ func (s *Service) attachReviewStates(ctx context.Context, entries []Entry) error
 		return nil
 	}
 	openThreadCounts, err := s.openReviewThreadCounts(ctx, ids)
+	if err != nil {
+		return err
+	}
+	assigneesByEntryID, err := s.listReviewAssigneesMap(ctx, CollectionContext{
+		Space:      schema.Space{ID: entries[0].SpaceID},
+		Collection: schema.Collection{ID: entries[0].CollectionID, Name: entries[0].Collection},
+	}, currentUserID, ids)
 	if err != nil {
 		return err
 	}
@@ -228,9 +239,17 @@ WHERE s.entry_id IN (%s);
 		if count, ok := openThreadCounts[entries[i].ID]; ok && entries[i].ReviewState != nil {
 			entries[i].ReviewState.OpenThreadCount = count
 		}
+		if assignees, ok := assigneesByEntryID[entries[i].ID]; ok && entries[i].ReviewState != nil {
+			entries[i].ReviewState.Assignees = assignees
+		}
 		if state, ok := stateByEntryID[entries[i].ID]; ok {
 			if count, ok := openThreadCounts[entries[i].ID]; ok {
 				state.OpenThreadCount = count
+			}
+			if assignees, ok := assigneesByEntryID[entries[i].ID]; ok {
+				state.Assignees = assignees
+			} else if state.Assignees == nil {
+				state.Assignees = []ReviewAssignee{}
 			}
 			entries[i].ReviewState = state
 		}
@@ -315,16 +334,35 @@ WHERE s.entry_id = $1 AND s.space_id = $2 AND s.collection_id = $3;
 			if countErr != nil {
 				return EntryReviewState{}, countErr
 			}
+			assigneesByEntryID, assigneeErr := s.listReviewAssigneesMap(ctx, cc, userID, []string{entry.ID})
+			if assigneeErr != nil {
+				return EntryReviewState{}, assigneeErr
+			}
+			assignees := assigneesByEntryID[entry.ID]
+			if assignees == nil {
+				assignees = []ReviewAssignee{}
+			}
 			return EntryReviewState{
 				EntryID:         entry.ID,
 				SpaceID:         entry.SpaceID,
 				CollectionID:    entry.CollectionID,
 				Status:          reviewStateDefaultForEntry(entry),
 				OpenThreadCount: openThreadCount,
+				Assignees:       assignees,
 				UpdatedAt:       entry.UpdatedAt,
 			}, nil
 		}
 		return EntryReviewState{}, fmt.Errorf("load entry review state: %w", err)
+	}
+	cc, ccErr := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
+	if ccErr == nil {
+		assigneesByEntryID, assigneeErr := s.listReviewAssigneesMap(ctx, cc, userID, []string{entry.ID})
+		if assigneeErr == nil {
+			state.Assignees = assigneesByEntryID[entry.ID]
+		}
+	}
+	if state.Assignees == nil {
+		state.Assignees = []ReviewAssignee{}
 	}
 	return state, nil
 }

@@ -45,6 +45,7 @@ export interface ListEntriesParams {
   limit?: number;
   status?: string;
   review_state?: EntryReviewState["status"] | "all";
+  review_assignee?: string;
   sort?: string;
   order?: "asc" | "desc";
   search?: string;
@@ -58,6 +59,7 @@ function buildQuery(params: ListEntriesParams): string {
   if (params.limit) qs.set("limit", String(params.limit));
   if (params.status) qs.set("status", params.status);
   if (params.review_state && params.review_state !== "all") qs.set("review_state", params.review_state);
+  if (params.review_assignee && params.review_assignee !== "all") qs.set("review_assignee", params.review_assignee);
   if (params.sort) qs.set("sort", params.sort);
   if (params.order) qs.set("order", params.order);
   if (params.search) qs.set("search", params.search);
@@ -129,12 +131,29 @@ export interface ReviewThread {
   messages: ReviewThreadMessage[];
 }
 
+export interface ReviewParticipant {
+  user_id: string;
+  email: string;
+  name: string;
+  role: string;
+  can_review: boolean;
+  can_approve: boolean;
+  is_current: boolean;
+}
+
+export interface ReviewAssignee extends ReviewParticipant {
+  assigned_at: string;
+  assigned_by?: string;
+  assigned_by_name?: string;
+}
+
 export interface EntryReviewState {
   entry_id: string;
   space_id: string;
   collection_id: string;
   status: "drafting" | "in_review" | "approved" | "changes_requested";
   open_thread_count: number;
+  assignees: ReviewAssignee[];
   requested_by?: string;
   requested_by_name?: string;
   requested_at?: string;
@@ -289,6 +308,22 @@ export const contentApi = {
   ) =>
     api.patch<{ review_state: EntryReviewState }>(
       `/spaces/${space}/content/${collection}/${entryId}/review-state`,
+      data,
+    ),
+
+  listReviewParticipants: (space: string, collection: string) =>
+    api.get<{ reviewers: ReviewParticipant[] }>(
+      `/spaces/${space}/content/${collection}/reviewers`,
+    ),
+
+  updateReviewAssignees: (
+    space: string,
+    collection: string,
+    entryId: string,
+    data: { user_ids: string[] },
+  ) =>
+    api.put<{ assignees: ReviewAssignee[] }>(
+      `/spaces/${space}/content/${collection}/${entryId}/review-assignees`,
       data,
     ),
 

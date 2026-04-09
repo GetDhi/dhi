@@ -190,6 +190,8 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.HandleFunc("POST /api/v1/spaces/{space}/content/{collection}/{entry}/schedule", contentHandler.ScheduleEntry)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/content/{collection}/{entry}/review-state", contentHandler.GetEntryReviewState)
 	mux.HandleFunc("PATCH /api/v1/spaces/{space}/content/{collection}/{entry}/review-state", contentHandler.UpdateEntryReviewState)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/content/{collection}/reviewers", contentHandler.ListReviewParticipants)
+	mux.HandleFunc("PUT /api/v1/spaces/{space}/content/{collection}/{entry}/review-assignees", contentHandler.UpdateEntryReviewAssignees)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/content/{collection}/{entry}/review-threads", contentHandler.ListReviewThreads)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/content/{collection}/{entry}/review-threads", contentHandler.CreateReviewThread)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/content/{collection}/{entry}/review-threads/{thread}/messages", contentHandler.AddReviewThreadMessage)

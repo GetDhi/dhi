@@ -22,6 +22,7 @@
     contentApi,
     type Entry,
     type EntryReviewState,
+    type ReviewParticipant,
     type TranslationInfo,
   } from "$lib/api/content";
   import { systemApi, type RuntimeStatus } from "$lib/api/system";
@@ -35,6 +36,7 @@
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
+  import { Checkbox } from "$lib/components/ui/checkbox";
   import { Switch } from "$lib/components/ui/switch";
   import * as Select from "$lib/components/ui/select";
   import * as Card from "$lib/components/ui/card";
@@ -145,6 +147,12 @@
   let reviewState = $state<EntryReviewState | null>(null);
   let reviewStateLoading = $state(false);
   let reviewStateMutating = $state(false);
+  let reviewParticipants = $state<ReviewParticipant[]>([]);
+  let reviewParticipantsLoading = $state(false);
+  let reviewAssigneesMutating = $state(false);
+  let showReviewerDialog = $state(false);
+  let selectedReviewerIds = $state<string[]>([]);
+  let reviewerDirectoryKey = $state("");
   let loadRequestedKey = $state("");
   let runtimeRequestedSpace = $state("");
   let leaseBootstrapKey = $state("");
@@ -280,6 +288,21 @@
   $effect(() => {
     shellStorageKey;
     workspacePrefsLoaded = false;
+  });
+
+  $effect(() => {
+    const spaceSlug = app.currentSpace?.slug ?? "";
+    if (!spaceSlug || !collectionName || (!canReviewEntries && !canApproveEntries)) {
+      reviewerDirectoryKey = "";
+      reviewParticipants = [];
+      return;
+    }
+    const nextKey = `${spaceSlug}:${collectionName}`;
+    if (reviewerDirectoryKey === nextKey) return;
+    reviewerDirectoryKey = nextKey;
+    untrack(() => {
+      void loadReviewParticipants();
+    });
   });
 
   $effect(() => {
@@ -596,6 +619,22 @@
     }
   }
 
+  async function loadReviewParticipants() {
+    if (!app.currentSpace || (!canReviewEntries && !canApproveEntries)) {
+      reviewParticipants = [];
+      return;
+    }
+    reviewParticipantsLoading = true;
+    try {
+      const res = await contentApi.listReviewParticipants(app.currentSpace.slug, collectionName);
+      reviewParticipants = res.reviewers ?? [];
+    } catch {
+      reviewParticipants = [];
+    } finally {
+      reviewParticipantsLoading = false;
+    }
+  }
+
   async function inspectLease() {
     if (!app.currentSpace || isNew || !entryId) return;
     if (collaborationSettings.entry_locking_mode === "soft_warning") {
@@ -891,6 +930,48 @@
       toast.error(err instanceof Error ? err.message : "Failed to update review state");
     } finally {
       reviewStateMutating = false;
+    }
+  }
+
+  function openReviewerDialog() {
+    selectedReviewerIds = (reviewState?.assignees ?? []).map((assignee) => assignee.user_id);
+    showReviewerDialog = true;
+  }
+
+  function toggleReviewerSelection(userId: string, checked: boolean) {
+    const next = new Set(selectedReviewerIds);
+    if (checked) {
+      next.add(userId);
+    } else {
+      next.delete(userId);
+    }
+    selectedReviewerIds = Array.from(next);
+  }
+
+  async function saveReviewAssignees() {
+    if (!app.currentSpace || isNew || !entry) return;
+    reviewAssigneesMutating = true;
+    try {
+      const res = await contentApi.updateReviewAssignees(
+        app.currentSpace.slug,
+        collectionName,
+        entry.id,
+        { user_ids: selectedReviewerIds },
+      );
+      if (reviewState) {
+        reviewState = {
+          ...reviewState,
+          assignees: res.assignees ?? [],
+        };
+      } else {
+        await loadReviewState(entry.id);
+      }
+      showReviewerDialog = false;
+      toast.success("Reviewers updated");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update reviewers");
+    } finally {
+      reviewAssigneesMutating = false;
     }
   }
 
@@ -2632,6 +2713,10 @@
                 <span>{reviewPolicyRequired ? "Required" : "Optional"}</span>
               </div>
               <div class="flex justify-between">
+                <span>Assigned reviewers</span>
+                <span>{reviewState?.assignees?.length ?? 0}</span>
+              </div>
+              <div class="flex justify-between">
                 <span>Open threads</span>
                 <span>{openReviewThreadCount}</span>
               </div>
@@ -2693,7 +2778,32 @@
                 </div>
               {/if}
               <Separator />
+              {#if (reviewState?.assignees?.length ?? 0) > 0}
+                <div class="flex flex-col gap-2">
+                  <span class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                    Reviewers
+                  </span>
+                  <div class="flex flex-wrap gap-1.5">
+                    {#each reviewState?.assignees ?? [] as assignee}
+                      <Badge variant={assignee.is_current ? "default" : "outline"}>
+                        {assignee.name || assignee.email || assignee.user_id}
+                      </Badge>
+                    {/each}
+                  </div>
+                </div>
+              {/if}
               <div class="flex flex-col gap-2">
+                {#if (canReviewEntries || canApproveEntries) && !isNew}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    class="w-full"
+                    onclick={openReviewerDialog}
+                    disabled={reviewParticipantsLoading || reviewAssigneesMutating}
+                  >
+                    Manage reviewers
+                  </Button>
+                {/if}
                 {#if canReviewEntries && (reviewState?.status === "drafting" || reviewState?.status === "changes_requested" || !reviewState)}
                   <Button
                     variant="outline"
@@ -2992,6 +3102,66 @@
           <Globe class="mr-2 size-4" />
           Create translation
         {/if}
+      </Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root bind:open={showReviewerDialog}>
+  <Dialog.Content class="sm:max-w-lg">
+    <Dialog.Header>
+      <Dialog.Title>Reviewers</Dialog.Title>
+      <Dialog.Description>
+        Assign people who should own review for this entry.
+      </Dialog.Description>
+    </Dialog.Header>
+    <div class="max-h-[55vh] space-y-3 overflow-y-auto">
+      {#if reviewParticipantsLoading}
+        <div class="flex items-center justify-center py-8">
+          <Loader2 class="size-4 animate-spin text-muted-foreground" />
+        </div>
+      {:else if reviewParticipants.length === 0}
+        <div class="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+          No eligible reviewers are available for this collection yet.
+        </div>
+      {:else}
+        {#each reviewParticipants as reviewer}
+          <label class="flex items-start gap-3 rounded-lg border p-3">
+            <Checkbox
+              checked={selectedReviewerIds.includes(reviewer.user_id)}
+              onCheckedChange={(checked) => toggleReviewerSelection(reviewer.user_id, Boolean(checked))}
+            />
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <p class="truncate text-sm font-medium">
+                  {reviewer.name || reviewer.email || reviewer.user_id}
+                </p>
+                {#if reviewer.is_current}
+                  <Badge variant="secondary">You</Badge>
+                {/if}
+                {#if reviewer.can_approve}
+                  <Badge variant="default">Can approve</Badge>
+                {:else if reviewer.can_review}
+                  <Badge variant="outline">Can review</Badge>
+                {/if}
+              </div>
+              <p class="text-xs text-muted-foreground">
+                {reviewer.email} • {reviewer.role}
+              </p>
+            </div>
+          </label>
+        {/each}
+      {/if}
+    </div>
+    <Dialog.Footer>
+      <Button variant="outline" onclick={() => (showReviewerDialog = false)} disabled={reviewAssigneesMutating}>
+        Cancel
+      </Button>
+      <Button onclick={() => void saveReviewAssignees()} disabled={reviewAssigneesMutating || reviewParticipantsLoading}>
+        {#if reviewAssigneesMutating}
+          <Loader2 class="mr-2 size-4 animate-spin" />
+        {/if}
+        Save reviewers
       </Button>
     </Dialog.Footer>
   </Dialog.Content>

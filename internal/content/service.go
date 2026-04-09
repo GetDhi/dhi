@@ -383,7 +383,7 @@ WHERE e.id = $1 AND e.space_id = $2 AND e.collection_id = $3;
 		return Entry{}, err
 	}
 	entryBatch := []Entry{entry}
-	if err := s.attachReviewStates(ctx, entryBatch); err != nil {
+	if err := s.attachReviewStates(ctx, userID, entryBatch); err != nil {
 		return Entry{}, err
 	}
 	entry = entryBatch[0]
@@ -557,6 +557,17 @@ func (s *Service) ListEntries(ctx context.Context, userID, spaceSlug, collection
 			conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
 		}
 	}
+	if reviewAssignee := strings.TrimSpace(query.Get("review_assignee")); reviewAssignee != "" && reviewAssignee != "all" {
+		targetUserID := reviewAssignee
+		if strings.EqualFold(reviewAssignee, "me") {
+			targetUserID = userID
+		}
+		args = append(args, targetUserID)
+		conditions = append(conditions, fmt.Sprintf(`EXISTS (
+SELECT 1 FROM entry_review_assignees era
+WHERE era.entry_id = entries.id AND era.user_id = $%d
+)`, len(args)))
+	}
 	activeLocale := ""
 	if locale := normalizeLocale(query.Get("locale")); locale != "" {
 		args = append(args, locale)
@@ -642,7 +653,7 @@ LIMIT $%d OFFSET $%d;
 	if err := rows.Err(); err != nil {
 		return ListResult{}, fmt.Errorf("iterate entries: %w", err)
 	}
-	if err := s.attachReviewStates(ctx, entries); err != nil {
+	if err := s.attachReviewStates(ctx, userID, entries); err != nil {
 		return ListResult{}, err
 	}
 

@@ -792,6 +792,61 @@ func (h *ContentHandler) UpdateEntryReviewState(w http.ResponseWriter, r *http.R
 	})
 }
 
+func (h *ContentHandler) ListReviewParticipants(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if !access.Capabilities.ReadAdmin || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	participants, err := h.content.ListReviewParticipants(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), err.Error())
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"reviewers": participants})
+}
+
+func (h *ContentHandler) UpdateEntryReviewAssignees(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	var input content.UpdateEntryReviewAssigneesInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	assignees, err := h.content.UpdateEntryReviewAssignees(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), input, access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), err.Error())
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{"assignees": assignees})
+	h.logAudit(access.SpaceID, access.UserID, "entry.review_assignees_updated", "entry", r.PathValue("entry"), map[string]any{
+		"collection":        r.PathValue("collection"),
+		"assignee_user_ids": input.UserIDs,
+	})
+}
+
 func (h *ContentHandler) ListTranslations(w http.ResponseWriter, r *http.Request) {
 	actor, ok := requireActor(w, r, h.auth, h.permissions)
 	if !ok {

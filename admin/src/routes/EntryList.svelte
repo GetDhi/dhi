@@ -61,6 +61,7 @@
   let searchTimeout: ReturnType<typeof setTimeout> | undefined;
   let currentStatus = $state("all");
   let currentReviewState = $state<"all" | EntryReviewState["status"]>("all");
+  let currentReviewAssignee = $state<"all" | "me">("all");
   let sortField = $state("");
   let sortOrder: "asc" | "desc" = $state("desc");
   let page = $state(1);
@@ -92,6 +93,7 @@
   let hasActiveFilters = $derived(
     currentStatus !== "all" ||
     currentReviewState !== "all" ||
+    currentReviewAssignee !== "all" ||
     searchQuery.trim() !== "" ||
     Object.keys(fieldFilters).length > 0 ||
     (localizationActive && activeLocale !== defaultLocale),
@@ -142,6 +144,10 @@
     { value: "approved", label: "Approved" },
     { value: "changes_requested", label: "Changes requested" },
   ] as const;
+  const REVIEW_ASSIGNEE_OPTIONS = [
+    { value: "all", label: "All reviewers" },
+    { value: "me", label: "Assigned to me" },
+  ] as const;
 
   const STATUS_OPTIONS = $derived(collectionStatuses);
   let statusLabel = $derived(
@@ -162,6 +168,7 @@
       // Access reactive deps
       void currentStatus;
       void currentReviewState;
+      void currentReviewAssignee;
       void sortField;
       void sortOrder;
       void page;
@@ -194,6 +201,7 @@
       const params: ListEntriesParams = { page, limit };
       if (currentStatus !== "all") params.status = currentStatus;
       if (currentReviewState !== "all") params.review_state = currentReviewState;
+      if (currentReviewAssignee !== "all") params.review_assignee = currentReviewAssignee;
       if (sortField) {
         params.sort = sortField;
         params.order = sortOrder;
@@ -638,6 +646,7 @@
     name: string;
     status: string;
     reviewState?: "all" | EntryReviewState["status"];
+    reviewAssignee?: "all" | "me";
     searchQuery: string;
     activeLocale: string;
     fieldFilters: Record<string, string>;
@@ -664,6 +673,7 @@
       name: presetName.trim(),
       status: currentStatus,
       reviewState: currentReviewState,
+      reviewAssignee: currentReviewAssignee,
       searchQuery,
       activeLocale,
       fieldFilters: { ...fieldFilters },
@@ -685,6 +695,7 @@
   function applyPreset(preset: FilterPreset) {
     currentStatus = preset.status;
     currentReviewState = preset.reviewState ?? "all";
+    currentReviewAssignee = preset.reviewAssignee ?? "all";
     searchQuery = preset.searchQuery;
     activeLocale = preset.activeLocale || defaultLocale;
     fieldFilters = { ...preset.fieldFilters };
@@ -752,6 +763,7 @@
     searchQuery = "";
     currentStatus = "all";
     currentReviewState = "all";
+    currentReviewAssignee = "all";
     fieldFilters = {};
     if (localizationActive) {
       activeLocale = defaultLocale;
@@ -792,6 +804,12 @@
         <Badge variant="secondary" class="gap-1">
           <Search class="size-3" />
           {searchQuery}
+        </Badge>
+      {/if}
+      {#if currentReviewAssignee === "me"}
+        <Badge variant="secondary" class="gap-1">
+          <Bookmark class="size-3" />
+          Assigned to me
         </Badge>
       {/if}
       {#if Object.keys(fieldFilters).length > 0}
@@ -890,6 +908,27 @@
     </Select.Trigger>
     <Select.Content>
       {#each REVIEW_STATE_OPTIONS as option}
+        <Select.Item value={option.value}>{option.label}</Select.Item>
+      {/each}
+    </Select.Content>
+  </Select.Root>
+
+  <Select.Root
+    type="single"
+    value={currentReviewAssignee}
+    onValueChange={(value) => {
+      if (value) {
+        currentReviewAssignee = value as "all" | "me";
+        page = 1;
+        loadEntries();
+      }
+    }}
+  >
+    <Select.Trigger class="h-9 w-[170px]">
+      {REVIEW_ASSIGNEE_OPTIONS.find((option) => option.value === currentReviewAssignee)?.label ?? "All reviewers"}
+    </Select.Trigger>
+    <Select.Content>
+      {#each REVIEW_ASSIGNEE_OPTIONS as option}
         <Select.Item value={option.value}>{option.label}</Select.Item>
       {/each}
     </Select.Content>
