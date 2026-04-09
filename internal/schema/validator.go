@@ -150,7 +150,7 @@ func DefaultCollectionSettings() CollectionSettings {
 	return CollectionSettings{
 		AdditionalStatuses: []CollectionStatus{},
 		Versioning: CollectionVersioningRules{
-			Mode: "full",
+			Mode: "timeline_plus_live",
 		},
 		Editor: CollectionEditorSettings{
 			WorkflowProfile:  "editorial",
@@ -560,10 +560,14 @@ func ValidateCollectionSettings(input CollectionSettings) (CollectionSettings, e
 	settings.AdditionalStatuses = statuses
 
 	switch strings.TrimSpace(strings.ToLower(input.Versioning.Mode)) {
-	case "", "full":
-		settings.Versioning.Mode = "full"
-	case "latest":
-		settings.Versioning.Mode = "latest"
+	case "", "timeline_plus_live":
+		settings.Versioning.Mode = "timeline_plus_live"
+	case "timeline", "full":
+		settings.Versioning.Mode = "timeline"
+	case "snapshot_latest", "latest":
+		settings.Versioning.Mode = "snapshot_latest"
+	case "none":
+		settings.Versioning.Mode = "none"
 	default:
 		return CollectionSettings{}, fmt.Errorf("unsupported versioning mode %q", input.Versioning.Mode)
 	}

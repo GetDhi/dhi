@@ -127,8 +127,8 @@ func (h *ContentHandler) CreateEntry(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if (input.Status == "published" || input.Status == "scheduled") && !access.Capabilities.PublishEntries {
-		respond.Error(w, http.StatusForbidden, "publish access denied")
+	if err := requireStatusCapability(access, input.Status); err != nil {
+		respond.Error(w, http.StatusForbidden, err.Error())
 		return
 	}
 
@@ -630,8 +630,8 @@ func (h *ContentHandler) CreateTranslation(w http.ResponseWriter, r *http.Reques
 		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if (input.Status == "published" || input.Status == "scheduled") && !access.Capabilities.PublishEntries {
-		respond.Error(w, http.StatusForbidden, "publish access denied")
+	if err := requireStatusCapability(access, input.Status); err != nil {
+		respond.Error(w, http.StatusForbidden, err.Error())
 		return
 	}
 
@@ -651,10 +651,8 @@ func (h *ContentHandler) CreateTranslation(w http.ResponseWriter, r *http.Reques
 }
 
 func canMutateEntry(access permissions.SpaceAccess, entry content.Entry, nextStatus string) bool {
-	if nextStatus == "published" || nextStatus == "scheduled" {
-		if !access.Capabilities.PublishEntries {
-			return false
-		}
+	if requiredStatusCapabilityMissing(access, nextStatus) {
+		return false
 	}
 	if access.Capabilities.ManageEntries && !permissions.IsSystemRole(access.Role) {
 		return true
@@ -673,6 +671,24 @@ func canRestoreEntryVersion(access permissions.SpaceAccess, existing content.Ent
 		return false
 	}
 	return canMutateEntry(access, content.Entry{CreatedBy: existing.CreatedBy}, target.Status)
+}
+
+func requireStatusCapability(access permissions.SpaceAccess, status string) error {
+	switch strings.TrimSpace(strings.ToLower(status)) {
+	case "published":
+		if !access.Capabilities.PublishEntries {
+			return errors.New("publish access denied")
+		}
+	case "scheduled":
+		if !access.Capabilities.ScheduleEntries {
+			return errors.New("schedule access denied")
+		}
+	}
+	return nil
+}
+
+func requiredStatusCapabilityMissing(access permissions.SpaceAccess, status string) bool {
+	return requireStatusCapability(access, status) != nil
 }
 
 func canDeleteEntry(access permissions.SpaceAccess, entry content.Entry) bool {

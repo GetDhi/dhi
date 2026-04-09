@@ -130,6 +130,35 @@ func TestValidateCollectionSettingsNormalizesEditorSettings(t *testing.T) {
 	}
 }
 
+func TestValidateCollectionSettingsNormalizesVersioningModes(t *testing.T) {
+	cases := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "default", input: "", want: "timeline_plus_live"},
+		{name: "legacy full", input: "full", want: "timeline"},
+		{name: "legacy latest", input: "latest", want: "snapshot_latest"},
+		{name: "timeline", input: "timeline", want: "timeline"},
+		{name: "timeline plus live", input: "timeline_plus_live", want: "timeline_plus_live"},
+		{name: "none", input: "none", want: "none"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			settings, err := ValidateCollectionSettings(CollectionSettings{
+				Versioning: CollectionVersioningRules{Mode: tc.input},
+			})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if settings.Versioning.Mode != tc.want {
+				t.Fatalf("got %q want %q", settings.Versioning.Mode, tc.want)
+			}
+		})
+	}
+}
+
 func TestValidateSiteSettingsNormalizesCollectionsAndTheme(t *testing.T) {
 	defaults := DefaultSiteSettings("Kitchen Journal")
 

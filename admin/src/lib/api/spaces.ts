@@ -31,7 +31,7 @@ export interface Collection {
 export interface CollectionSettings {
   additional_statuses: CollectionStatus[];
   versioning: {
-    mode: "full" | "latest";
+    mode: "none" | "snapshot_latest" | "timeline" | "timeline_plus_live";
   };
   editor: CollectionEditorSettings;
   form: {

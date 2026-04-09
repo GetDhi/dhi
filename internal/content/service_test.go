@@ -169,6 +169,34 @@ func TestAllowedBlockTypesUsesCollectionEditorWhitelist(t *testing.T) {
 	}
 }
 
+func TestVersioningModeNormalizesLegacyAndCurrentValues(t *testing.T) {
+	cases := []struct {
+		name string
+		mode string
+		want string
+	}{
+		{name: "default", mode: "", want: "timeline_plus_live"},
+		{name: "legacy full", mode: "full", want: "timeline"},
+		{name: "legacy latest", mode: "latest", want: "snapshot_latest"},
+		{name: "timeline", mode: "timeline", want: "timeline"},
+		{name: "timeline plus live", mode: "timeline_plus_live", want: "timeline_plus_live"},
+		{name: "none", mode: "none", want: "none"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := versioningMode(schema.Collection{
+				Settings: schema.CollectionSettings{
+					Versioning: schema.CollectionVersioningRules{Mode: tc.mode},
+				},
+			})
+			if got != tc.want {
+				t.Fatalf("got %q want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestFilterEntryForRoleRemovesRestrictedFields(t *testing.T) {
 	service := &Service{}
 	cc := CollectionContext{

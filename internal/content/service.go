@@ -442,11 +442,7 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 	if status != "published" {
 		existing.PublishedAt = nil
 	}
-	if versioningMode(cc.Collection) == "full" {
-		existing.CurrentVersion++
-	} else {
-		existing.CurrentVersion = 1
-	}
+	existing.CurrentVersion++
 
 	if err := s.updateEntry(ctx, existing, relations, versioningMode(cc.Collection)); err != nil {
 		return Entry{}, err
@@ -1481,11 +1477,7 @@ ORDER BY scheduled_at ASC;
 		entry.ScheduledAt = nil
 		entry.UpdatedAt = time.Now().UTC()
 		entry.UpdatedBy = entry.UpdatedBy
-		if mode == "full" {
-			entry.CurrentVersion++
-		} else {
-			entry.CurrentVersion = 1
-		}
+		entry.CurrentVersion++
 
 		relations, err := s.relationsForEntry(ctx, entry.ID)
 		if err != nil {
@@ -1729,10 +1721,18 @@ func allowedStatusesForCollection(collection schema.Collection) []string {
 
 func versioningMode(collection schema.Collection) string {
 	mode := strings.TrimSpace(strings.ToLower(collection.Settings.Versioning.Mode))
-	if mode == "latest" {
-		return "latest"
+	switch mode {
+	case "none":
+		return "none"
+	case "snapshot_latest", "latest":
+		return "snapshot_latest"
+	case "timeline_plus_live":
+		return "timeline_plus_live"
+	case "timeline", "full":
+		return "timeline"
+	default:
+		return "timeline_plus_live"
 	}
-	return "full"
 }
 
 func (s *Service) collectionVersioningMode(ctx context.Context, collectionID string) (string, error) {
@@ -1758,10 +1758,18 @@ WHERE id = $1;
 	}
 
 	mode := strings.TrimSpace(strings.ToLower(settings.Versioning.Mode))
-	if mode == "latest" {
-		return "latest", nil
+	switch mode {
+	case "none":
+		return "none", nil
+	case "snapshot_latest", "latest":
+		return "snapshot_latest", nil
+	case "timeline_plus_live":
+		return "timeline_plus_live", nil
+	case "timeline", "full":
+		return "timeline", nil
+	default:
+		return "timeline_plus_live", nil
 	}
-	return "full", nil
 }
 
 func normalizeScheduledAt(value *time.Time) *time.Time {
@@ -1955,6 +1963,10 @@ WHERE id = $1;
 }
 
 func (s *Service) insertEntryVersionTx(ctx context.Context, tx *sql.Tx, entry Entry, mode string) error {
+	if mode == "none" {
+		return nil
+	}
+
 	versionID, err := randomID("ver")
 	if err != nil {
 		return err
@@ -1965,25 +1977,16 @@ func (s *Service) insertEntryVersionTx(ctx context.Context, tx *sql.Tx, entry En
 		return fmt.Errorf("marshal entry version data: %w", err)
 	}
 
-	if mode == "latest" {
+	if mode == "snapshot_latest" {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM entry_versions WHERE entry_id = $1;`, entry.ID); err != nil {
+			return fmt.Errorf("clear latest snapshot versions: %w", err)
+		}
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO entry_versions (id, entry_id, space_id, collection_id, version, translation_key, data, status, locale, slug, comment_mode, scheduled_at, published_at, created_by, created_at)
-VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8, NULLIF($9, ''), $10, $11, $12, $13, $14)
-ON CONFLICT (entry_id, version)
-DO UPDATE SET
-  translation_key = EXCLUDED.translation_key,
-  data = EXCLUDED.data,
-  status = EXCLUDED.status,
-  locale = EXCLUDED.locale,
-  slug = EXCLUDED.slug,
-  comment_mode = EXCLUDED.comment_mode,
-  scheduled_at = EXCLUDED.scheduled_at,
-  published_at = EXCLUDED.published_at,
-  created_by = EXCLUDED.created_by,
-  created_at = EXCLUDED.created_at;
-`, versionID, entry.ID, entry.SpaceID, entry.CollectionID, entry.TranslationKey, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.CommentMode, entry.ScheduledAt, entry.PublishedAt, entry.UpdatedBy, entry.UpdatedAt)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''), $11, $12, $13, $14, $15);
+`, versionID, entry.ID, entry.SpaceID, entry.CollectionID, entry.CurrentVersion, entry.TranslationKey, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.CommentMode, entry.ScheduledAt, entry.PublishedAt, entry.UpdatedBy, entry.UpdatedAt)
 		if err != nil {
-			return fmt.Errorf("upsert latest entry version: %w", err)
+			return fmt.Errorf("insert latest snapshot version: %w", err)
 		}
 		return nil
 	}

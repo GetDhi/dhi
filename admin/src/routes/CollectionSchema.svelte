@@ -16,6 +16,7 @@
     type UpdateCollectionInput,
     type CollectionCommentSettings,
     type CollectionEditorSettings,
+    type CollectionSettings,
   } from "$lib/api/spaces";
   import { Button } from "$lib/components/ui/button";
   import { Badge } from "$lib/components/ui/badge";
@@ -52,7 +53,7 @@
   let showDeleteDialog = $state(false);
   let deleting = $state(false);
   let additionalStatuses = $state<CollectionStatus[]>([]);
-  let versioningMode = $state<"full" | "latest">("full");
+  let versioningMode = $state<CollectionSettings["versioning"]["mode"]>("timeline_plus_live");
   let newStatusValue = $state("");
   let newStatusLabel = $state("");
   let extensionFieldTypes = $state<ExtensionFieldType[]>([]);
@@ -171,6 +172,28 @@
     { value: "review", label: "Review" },
     { value: "fullscreen", label: "Fullscreen" },
   ] as const;
+  const VERSIONING_OPTIONS = [
+    {
+      value: "timeline_plus_live",
+      label: "Timeline + Live",
+      description: "Full revision history with editorial draft/live workflows.",
+    },
+    {
+      value: "timeline",
+      label: "Timeline",
+      description: "Keep every saved revision in a complete historical timeline.",
+    },
+    {
+      value: "snapshot_latest",
+      label: "Latest Snapshot",
+      description: "Keep a single rolling snapshot while preserving conflict detection.",
+    },
+    {
+      value: "none",
+      label: "No History",
+      description: "Skip stored revision history for disposable or low-governance content.",
+    },
+  ] as const;
 
   function emptyField(): CollectionField {
     return {
@@ -208,7 +231,7 @@
       additionalStatuses = [
         ...(res.collection.settings?.additional_statuses ?? []),
       ];
-      versioningMode = res.collection.settings?.versioning?.mode ?? "full";
+      versioningMode = res.collection.settings?.versioning?.mode ?? "timeline_plus_live";
       editorSettings = res.collection.settings?.editor ?? editorSettings;
       commentSettings = res.collection.settings?.comments ?? commentSettings;
       const site = (spaceRes.space.site ?? {}) as Partial<SiteSettings>;
@@ -413,7 +436,7 @@
       additionalStatuses = [
         ...(res.collection.settings?.additional_statuses ?? []),
       ];
-      versioningMode = res.collection.settings?.versioning?.mode ?? "full";
+      versioningMode = res.collection.settings?.versioning?.mode ?? "timeline_plus_live";
       editorSettings = res.collection.settings?.editor ?? editorSettings;
       await app.loadCollections();
       hasChanges = false;
@@ -791,28 +814,39 @@
       </Card.Header>
       <Card.Content class="space-y-4">
         <div class="space-y-3 rounded-lg border p-4">
-          <div class="flex items-center justify-between">
-            <div>
-              <p class="text-sm font-medium">Version history</p>
-              <p class="text-xs text-muted-foreground">
-                Choose whether this collection keeps a full timeline or only the latest snapshot.
-              </p>
-            </div>
-            <Switch
-              checked={versioningMode === "full"}
-              onCheckedChange={(checked) => {
-                versioningMode = checked ? "full" : "latest";
-                hasChanges = true;
-              }}
-            />
+          <div class="space-y-2">
+            <p class="text-sm font-medium">Version history</p>
+            <p class="text-xs text-muted-foreground">
+              Pick the persistence model that matches how this collection should draft, compare, restore, and publish.
+            </p>
           </div>
-          <p class="text-xs text-muted-foreground">
-            {#if versioningMode === "full"}
-              Full history is enabled. Every save creates a new version snapshot.
-            {:else}
-              Latest-only mode is enabled. The collection keeps one up-to-date snapshot instead of a growing history.
-            {/if}
-          </p>
+          <Select.Root
+            type="single"
+            value={versioningMode}
+            onValueChange={(value) => {
+              if (value) {
+                versioningMode = value as CollectionSettings["versioning"]["mode"];
+                hasChanges = true;
+              }
+            }}
+          >
+            <Select.Trigger class="w-full">
+              {VERSIONING_OPTIONS.find((option) => option.value === versioningMode)?.label ?? "Select versioning mode"}
+            </Select.Trigger>
+            <Select.Content>
+              {#each VERSIONING_OPTIONS as option}
+                <Select.Item value={option.value}>{option.label}</Select.Item>
+              {/each}
+            </Select.Content>
+          </Select.Root>
+          <div class="rounded-lg border bg-muted/20 p-3">
+            <p class="text-sm font-medium">
+              {VERSIONING_OPTIONS.find((option) => option.value === versioningMode)?.label}
+            </p>
+            <p class="mt-1 text-xs text-muted-foreground">
+              {VERSIONING_OPTIONS.find((option) => option.value === versioningMode)?.description}
+            </p>
+          </div>
         </div>
 
         <div class="space-y-4 rounded-lg border p-4">

@@ -58,3 +58,37 @@ func TestCanRestoreEntryVersionAllowsOwnedDraftRestoreForAuthor(t *testing.T) {
 		t.Fatal("expected restore to be allowed for an author's own draft version")
 	}
 }
+
+func TestCanMutateEntryRequiresScheduleCapabilityForScheduledStatus(t *testing.T) {
+	access := permissions.SpaceAccess{
+		UserID: "author_1",
+		Role:   permissions.RoleAuthor,
+		Capabilities: permissions.Capabilities{
+			ManageEntries:   true,
+			PublishEntries:  true,
+			ScheduleEntries: false,
+		},
+	}
+	entry := content.Entry{CreatedBy: "author_1"}
+
+	if canMutateEntry(access, entry, "scheduled") {
+		t.Fatal("expected scheduling to be denied without schedule capability")
+	}
+}
+
+func TestCanMutateEntryAllowsPublishWithoutScheduleCapability(t *testing.T) {
+	access := permissions.SpaceAccess{
+		UserID: "editor_1",
+		Role:   permissions.RoleEditor,
+		Capabilities: permissions.Capabilities{
+			ManageEntries:   true,
+			PublishEntries:  true,
+			ScheduleEntries: false,
+		},
+	}
+	entry := content.Entry{CreatedBy: "editor_1"}
+
+	if !canMutateEntry(access, entry, "published") {
+		t.Fatal("expected publish to remain allowed with publish capability")
+	}
+}
