@@ -1,6 +1,9 @@
 package api
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"dhi/internal/content"
@@ -90,5 +93,35 @@ func TestCanMutateEntryAllowsPublishWithoutScheduleCapability(t *testing.T) {
 
 	if !canMutateEntry(access, entry, "published") {
 		t.Fatal("expected publish to remain allowed with publish capability")
+	}
+}
+
+func TestRespondContentMutationErrorOpenReviewThreadsConflict(t *testing.T) {
+	handler := &ContentHandler{}
+	req := httptest.NewRequest(http.MethodPatch, "/spaces/demo/content/posts/entry_1", nil)
+	rec := httptest.NewRecorder()
+
+	handler.respondContentMutationError(rec, req, permissions.SpaceAccess{}, "entry_1", &content.OpenReviewThreadsConflictError{
+		OpenThreadCount: 3,
+	})
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("got status %d want %d", rec.Code, http.StatusConflict)
+	}
+
+	var payload struct {
+		Code     string `json:"code"`
+		Conflict struct {
+			OpenThreadCount int `json:"open_thread_count"`
+		} `json:"conflict"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if payload.Code != "open_review_threads" {
+		t.Fatalf("got code %q want open_review_threads", payload.Code)
+	}
+	if payload.Conflict.OpenThreadCount != 3 {
+		t.Fatalf("got open thread count %d want 3", payload.Conflict.OpenThreadCount)
 	}
 }

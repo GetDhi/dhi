@@ -1019,6 +1019,17 @@ func (h *ContentHandler) respondContentMutationError(w http.ResponseWriter, r *h
 		})
 		return
 	}
+	var openThreadsErr *content.OpenReviewThreadsConflictError
+	if errors.As(err, &openThreadsErr) {
+		respond.JSON(w, http.StatusConflict, map[string]any{
+			"error": "resolve all open review threads before approving or sending content live",
+			"code":  "open_review_threads",
+			"conflict": map[string]any{
+				"open_thread_count": openThreadsErr.OpenThreadCount,
+			},
+		})
+		return
+	}
 	var leaseErr *collaboration.LeaseConflictError
 	if errors.As(err, &leaseErr) {
 		h.respondCollaborationConflict(w, err)

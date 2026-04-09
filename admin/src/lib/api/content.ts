@@ -134,6 +134,7 @@ export interface EntryReviewState {
   space_id: string;
   collection_id: string;
   status: "drafting" | "in_review" | "approved" | "changes_requested";
+  open_thread_count: number;
   requested_by?: string;
   requested_by_name?: string;
   requested_at?: string;

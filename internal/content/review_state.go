@@ -15,6 +15,7 @@ type EntryReviewState struct {
 	SpaceID         string     `json:"space_id"`
 	CollectionID    string     `json:"collection_id"`
 	Status          string     `json:"status"`
+	OpenThreadCount int        `json:"open_thread_count"`
 	RequestedBy     string     `json:"requested_by,omitempty"`
 	RequestedByName string     `json:"requested_by_name,omitempty"`
 	RequestedAt     *time.Time `json:"requested_at,omitempty"`
@@ -37,6 +38,18 @@ func (e *ReviewStateConflictError) Error() string {
 }
 
 func (e *ReviewStateConflictError) Is(target error) bool {
+	return target == ErrConflict
+}
+
+type OpenReviewThreadsConflictError struct {
+	OpenThreadCount int `json:"open_thread_count"`
+}
+
+func (e *OpenReviewThreadsConflictError) Error() string {
+	return "resolve all open review threads before approving or sending content live"
+}
+
+func (e *OpenReviewThreadsConflictError) Is(target error) bool {
 	return target == ErrConflict
 }
 
@@ -64,11 +77,12 @@ func reviewStateDefaultForEntry(entry Entry) string {
 
 func defaultEntryReviewState(entry Entry) *EntryReviewState {
 	return &EntryReviewState{
-		EntryID:      entry.ID,
-		SpaceID:      entry.SpaceID,
-		CollectionID: entry.CollectionID,
-		Status:       reviewStateDefaultForEntry(entry),
-		UpdatedAt:    entry.UpdatedAt,
+		EntryID:         entry.ID,
+		SpaceID:         entry.SpaceID,
+		CollectionID:    entry.CollectionID,
+		Status:          reviewStateDefaultForEntry(entry),
+		OpenThreadCount: 0,
+		UpdatedAt:       entry.UpdatedAt,
 	}
 }
 
@@ -92,6 +106,57 @@ func reviewStateResetsForEntryChange(previous, next Entry) bool {
 	return !reflect.DeepEqual(previous.Data, next.Data)
 }
 
+func (s *Service) openReviewThreadCount(ctx context.Context, spaceID, collectionID, entryID string) (int, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx, `
+SELECT COUNT(*)
+FROM review_threads
+WHERE entry_id = $1 AND space_id = $2 AND collection_id = $3 AND status = 'open';
+`, entryID, spaceID, collectionID).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("count open review threads: %w", err)
+	}
+	return count, nil
+}
+
+func (s *Service) openReviewThreadCounts(ctx context.Context, entryIDs []string) (map[string]int, error) {
+	if len(entryIDs) == 0 {
+		return map[string]int{}, nil
+	}
+
+	args := make([]any, 0, len(entryIDs))
+	placeholders := make([]string, 0, len(entryIDs))
+	for i, id := range entryIDs {
+		args = append(args, id)
+		placeholders = append(placeholders, fmt.Sprintf("$%d", i+1))
+	}
+
+	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
+SELECT entry_id, COUNT(*)
+FROM review_threads
+WHERE entry_id IN (%s) AND status = 'open'
+GROUP BY entry_id;
+`, strings.Join(placeholders, ", ")), args...)
+	if err != nil {
+		return nil, fmt.Errorf("list open review thread counts: %w", err)
+	}
+	defer rows.Close()
+
+	out := map[string]int{}
+	for rows.Next() {
+		var entryID string
+		var count int
+		if err := rows.Scan(&entryID, &count); err != nil {
+			return nil, fmt.Errorf("scan open review thread count: %w", err)
+		}
+		out[entryID] = count
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate open review thread counts: %w", err)
+	}
+	return out, nil
+}
+
 func (s *Service) attachReviewStates(ctx context.Context, entries []Entry) error {
 	if len(entries) == 0 {
 		return nil
@@ -106,6 +171,10 @@ func (s *Service) attachReviewStates(ctx context.Context, entries []Entry) error
 	if len(ids) == 0 {
 		return nil
 	}
+	openThreadCounts, err := s.openReviewThreadCounts(ctx, ids)
+	if err != nil {
+		return err
+	}
 
 	placeholders := make([]string, 0, len(ids))
 	args := make([]any, 0, len(ids))
@@ -116,6 +185,7 @@ func (s *Service) attachReviewStates(ctx context.Context, entries []Entry) error
 
 	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
 SELECT s.entry_id, s.space_id, s.collection_id, s.status,
+       COALESCE((SELECT COUNT(*) FROM review_threads rt WHERE rt.entry_id = s.entry_id AND rt.status = 'open'), 0),
        COALESCE(s.requested_by, ''), COALESCE(requester.name, ''), s.requested_at,
        COALESCE(s.approved_by, ''), COALESCE(approver.name, ''), s.approved_at,
        s.updated_at
@@ -137,6 +207,7 @@ WHERE s.entry_id IN (%s);
 			&state.SpaceID,
 			&state.CollectionID,
 			&state.Status,
+			&state.OpenThreadCount,
 			&state.RequestedBy,
 			&state.RequestedByName,
 			&state.RequestedAt,
@@ -154,7 +225,13 @@ WHERE s.entry_id IN (%s);
 	}
 
 	for i := range entries {
+		if count, ok := openThreadCounts[entries[i].ID]; ok && entries[i].ReviewState != nil {
+			entries[i].ReviewState.OpenThreadCount = count
+		}
 		if state, ok := stateByEntryID[entries[i].ID]; ok {
+			if count, ok := openThreadCounts[entries[i].ID]; ok {
+				state.OpenThreadCount = count
+			}
 			entries[i].ReviewState = state
 		}
 	}
@@ -183,6 +260,9 @@ func (s *Service) RequireApprovedReviewState(ctx context.Context, userID, spaceS
 	if err != nil {
 		return err
 	}
+	if state.OpenThreadCount > 0 {
+		return &OpenReviewThreadsConflictError{OpenThreadCount: state.OpenThreadCount}
+	}
 	if state.Status != "approved" {
 		return &ReviewStateConflictError{CurrentStatus: state.Status}
 	}
@@ -205,6 +285,7 @@ func (s *Service) GetEntryReviewState(ctx context.Context, userID, spaceSlug, co
 
 	row := s.db.QueryRowContext(ctx, `
 SELECT s.entry_id, s.space_id, s.collection_id, s.status,
+       COALESCE((SELECT COUNT(*) FROM review_threads rt WHERE rt.entry_id = s.entry_id AND rt.status = 'open'), 0),
        COALESCE(s.requested_by, ''), COALESCE(requester.name, ''), s.requested_at,
        COALESCE(s.approved_by, ''), COALESCE(approver.name, ''), s.approved_at,
        s.updated_at
@@ -220,6 +301,7 @@ WHERE s.entry_id = $1 AND s.space_id = $2 AND s.collection_id = $3;
 		&state.SpaceID,
 		&state.CollectionID,
 		&state.Status,
+		&state.OpenThreadCount,
 		&state.RequestedBy,
 		&state.RequestedByName,
 		&state.RequestedAt,
@@ -229,12 +311,17 @@ WHERE s.entry_id = $1 AND s.space_id = $2 AND s.collection_id = $3;
 		&state.UpdatedAt,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
+			openThreadCount, countErr := s.openReviewThreadCount(ctx, entry.SpaceID, entry.CollectionID, entry.ID)
+			if countErr != nil {
+				return EntryReviewState{}, countErr
+			}
 			return EntryReviewState{
-				EntryID:      entry.ID,
-				SpaceID:      entry.SpaceID,
-				CollectionID: entry.CollectionID,
-				Status:       reviewStateDefaultForEntry(entry),
-				UpdatedAt:    entry.UpdatedAt,
+				EntryID:         entry.ID,
+				SpaceID:         entry.SpaceID,
+				CollectionID:    entry.CollectionID,
+				Status:          reviewStateDefaultForEntry(entry),
+				OpenThreadCount: openThreadCount,
+				UpdatedAt:       entry.UpdatedAt,
 			}, nil
 		}
 		return EntryReviewState{}, fmt.Errorf("load entry review state: %w", err)
@@ -269,14 +356,22 @@ func (s *Service) UpdateEntryReviewState(ctx context.Context, userID, spaceSlug,
 			return EntryReviewState{}, ErrForbidden
 		}
 	}
+	openThreadCount, err := s.openReviewThreadCount(ctx, entry.SpaceID, entry.CollectionID, entry.ID)
+	if err != nil {
+		return EntryReviewState{}, err
+	}
+	if status == "approved" && openThreadCount > 0 {
+		return EntryReviewState{}, &OpenReviewThreadsConflictError{OpenThreadCount: openThreadCount}
+	}
 
 	now := time.Now().UTC()
 	state := EntryReviewState{
-		EntryID:      entry.ID,
-		SpaceID:      entry.SpaceID,
-		CollectionID: entry.CollectionID,
-		Status:       status,
-		UpdatedAt:    now,
+		EntryID:         entry.ID,
+		SpaceID:         entry.SpaceID,
+		CollectionID:    entry.CollectionID,
+		Status:          status,
+		OpenThreadCount: openThreadCount,
+		UpdatedAt:       now,
 	}
 
 	existing, err := s.GetEntryReviewState(ctx, userID, spaceSlug, collectionName, entryID, role)

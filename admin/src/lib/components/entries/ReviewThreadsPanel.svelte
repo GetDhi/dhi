@@ -26,6 +26,7 @@
     activeLocale = "",
     disabled = false,
     reviewPolicy = "optional",
+    onthreadschange,
   }: {
     collectionName: string;
     entryId: string;
@@ -33,6 +34,7 @@
     activeLocale?: string;
     disabled?: boolean;
     reviewPolicy?: string;
+    onthreadschange?: () => void;
   } = $props();
 
   let threads = $state<ReviewThread[]>([]);
@@ -114,6 +116,7 @@
         body,
       });
       threads = [res.thread, ...threads];
+      onthreadschange?.();
       createBody = "";
       createFieldName = "";
       toast.success("Review thread created");
@@ -130,6 +133,7 @@
     try {
       const res = await contentApi.updateReviewThread(app.currentSpace.slug, collectionName, entryId, threadId, { status });
       threads = threads.map((thread) => (thread.id === threadId ? res.thread : thread));
+      onthreadschange?.();
       toast.success(status === "resolved" ? "Thread resolved" : "Thread reopened");
     } catch {
       toast.error("Failed to update review thread");

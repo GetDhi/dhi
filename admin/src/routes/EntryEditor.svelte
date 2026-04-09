@@ -236,7 +236,22 @@
   let canReviewEntries = $derived(Boolean(app.currentSpace?.capabilities?.review_entries));
   let canApproveEntries = $derived(Boolean(app.currentSpace?.capabilities?.approve_entries));
   let reviewPolicyRequired = $derived(editorPolicy.review_policy === "required");
-  let reviewReadyForLive = $derived(!reviewPolicyRequired || reviewState?.status === "approved");
+  let openReviewThreadCount = $derived(reviewState?.open_thread_count ?? 0);
+  let reviewReadyForLive = $derived(
+    !reviewPolicyRequired || (reviewState?.status === "approved" && openReviewThreadCount === 0),
+  );
+  let reviewGateMessage = $derived.by(() => {
+    if (!reviewPolicyRequired) return "";
+    if (reviewState?.status !== "approved") {
+      return "Live publishing stays locked until an approver marks this draft as approved.";
+    }
+    if (openReviewThreadCount > 0) {
+      return openReviewThreadCount === 1
+        ? "Live publishing stays locked until the remaining open review thread is resolved."
+        : `Live publishing stays locked until ${openReviewThreadCount} open review threads are resolved.`;
+    }
+    return "";
+  });
   let reviewStateLabel = $derived.by(() => {
     switch (reviewState?.status) {
       case "in_review":
@@ -945,6 +960,7 @@
         conflict?: SaveConflictError & {
           lease?: EntryLease;
           review_state?: EntryReviewState["status"];
+          open_thread_count?: number;
         };
       };
       if (data.code === "stale_version" && data.conflict) {
@@ -969,6 +985,23 @@
           };
         }
         toast.error("This collection requires an approved review before content can go live.");
+        return;
+      }
+      if (data.code === "open_review_threads") {
+        if (reviewState && typeof data.conflict?.open_thread_count === "number") {
+          reviewState = {
+            ...reviewState,
+            open_thread_count: data.conflict.open_thread_count,
+          };
+        }
+        const count = data.conflict?.open_thread_count ?? 0;
+        toast.error(
+          count === 1
+            ? "Resolve the remaining open review thread before approving or sending this entry live."
+            : count > 1
+              ? `Resolve ${count} open review threads before approving or sending this entry live.`
+              : "Resolve all open review threads before approving or sending this entry live.",
+        );
         return;
       }
     }
@@ -2599,6 +2632,10 @@
                 <span>{reviewPolicyRequired ? "Required" : "Optional"}</span>
               </div>
               <div class="flex justify-between">
+                <span>Open threads</span>
+                <span>{openReviewThreadCount}</span>
+              </div>
+              <div class="flex justify-between">
                 <span>Live state</span>
                 <span>{liveState}</span>
               </div>
@@ -2673,7 +2710,7 @@
                     size="sm"
                     class="w-full"
                     onclick={() => void updateEntryReviewState("approved")}
-                    disabled={reviewStateMutating}
+                    disabled={reviewStateMutating || openReviewThreadCount > 0}
                   >
                     Approve
                   </Button>
@@ -2699,9 +2736,9 @@
                   </Button>
                 {/if}
               </div>
-              {#if reviewPolicyRequired && !reviewReadyForLive}
+              {#if reviewGateMessage}
                 <div class="rounded-md border border-amber-500/20 bg-amber-500/5 p-2 text-[11px] leading-5 text-muted-foreground">
-                  Live publishing stays locked until an approver marks this draft as approved.
+                  {reviewGateMessage}
                 </div>
               {/if}
               {#if hasLiveBaseline}
@@ -2731,6 +2768,11 @@
             activeLocale={currentLocale}
             disabled={isNew}
             reviewPolicy={editorPolicy.review_policy}
+            onthreadschange={() => {
+              if (!isNew && entryId) {
+                void loadReviewState(entryId);
+              }
+            }}
           />
 
           <!-- Translation status -->

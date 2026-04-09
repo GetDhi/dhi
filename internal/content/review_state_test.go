@@ -1,6 +1,9 @@
 package content
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func TestReviewStateDefaultForEntry(t *testing.T) {
 	if got := reviewStateDefaultForEntry(Entry{Status: "draft"}); got != "drafting" {
@@ -48,5 +51,13 @@ func TestReviewStateResetsForEntryChange(t *testing.T) {
 	statusOnly.Status = "published"
 	if reviewStateResetsForEntryChange(base, statusOnly) {
 		t.Fatal("expected workflow-only status changes not to reset review state")
+	}
+}
+
+func TestOpenReviewThreadsConflictErrorIsConflict(t *testing.T) {
+	err := &OpenReviewThreadsConflictError{OpenThreadCount: 2}
+
+	if !errors.Is(err, ErrConflict) {
+		t.Fatal("expected open review threads conflict to satisfy ErrConflict")
 	}
 }
