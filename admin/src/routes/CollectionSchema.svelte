@@ -175,6 +175,38 @@
     { value: "review", label: "Review" },
     { value: "fullscreen", label: "Fullscreen" },
   ] as const;
+  const WORKFLOW_PROFILE_OPTIONS = [
+    {
+      value: "solo",
+      label: "Solo",
+      description: "Minimal authoring for small teams or single creators.",
+      highlights: ["Write + fullscreen", "Inline preview", "No contribution inbox"],
+    },
+    {
+      value: "editorial",
+      label: "Editorial",
+      description: "Balanced publishing workflow for blogs, docs, and content teams.",
+      highlights: ["All workspaces", "Split preview", "Review optional by default"],
+    },
+    {
+      value: "community",
+      label: "Community",
+      description: "Open contribution and collaborative drafting for broader contributor groups.",
+      highlights: ["Collaborate-first", "Source mode enabled", "Contribution mode open"],
+    },
+    {
+      value: "structured",
+      label: "Structured",
+      description: "Metadata-first editing for operational collections and records.",
+      highlights: ["Structured workspace", "Source mode enabled", "Inline preview"],
+    },
+    {
+      value: "strict",
+      label: "Strict",
+      description: "Governed editorial workflow with stronger review controls.",
+      highlights: ["Review-first", "Required review", "2 approvals + assigned reviewers"],
+    },
+  ] as const;
   const VERSIONING_OPTIONS = [
     {
       value: "timeline_plus_live",
@@ -197,6 +229,73 @@
       description: "Skip stored revision history for disposable or low-governance content.",
     },
   ] as const;
+  const WORKFLOW_PROFILE_DEFAULTS: Record<CollectionEditorSettings["workflow_profile"], CollectionEditorSettings> = {
+    solo: {
+      workflow_profile: "solo",
+      default_workspace: "write",
+      allowed_workspaces: ["write", "fullscreen"],
+      source_modes: ["visual"],
+      preview_mode: "inline",
+      review_policy: "optional",
+      self_approval_policy: "allow",
+      review_assignment_policy: "optional",
+      required_approvals: 1,
+      contribution_mode: "closed",
+      node_whitelist: [],
+    },
+    editorial: {
+      workflow_profile: "editorial",
+      default_workspace: "write",
+      allowed_workspaces: ["write", "collaborate", "structured", "review", "fullscreen"],
+      source_modes: ["visual"],
+      preview_mode: "split",
+      review_policy: "optional",
+      self_approval_policy: "allow",
+      review_assignment_policy: "optional",
+      required_approvals: 1,
+      contribution_mode: "closed",
+      node_whitelist: [],
+    },
+    community: {
+      workflow_profile: "community",
+      default_workspace: "collaborate",
+      allowed_workspaces: ["collaborate", "write", "review", "fullscreen"],
+      source_modes: ["visual", "source"],
+      preview_mode: "inline",
+      review_policy: "optional",
+      self_approval_policy: "allow",
+      review_assignment_policy: "optional",
+      required_approvals: 1,
+      contribution_mode: "open",
+      node_whitelist: [],
+    },
+    structured: {
+      workflow_profile: "structured",
+      default_workspace: "structured",
+      allowed_workspaces: ["structured", "review", "fullscreen"],
+      source_modes: ["visual", "source"],
+      preview_mode: "inline",
+      review_policy: "optional",
+      self_approval_policy: "allow",
+      review_assignment_policy: "optional",
+      required_approvals: 1,
+      contribution_mode: "closed",
+      node_whitelist: [],
+    },
+    strict: {
+      workflow_profile: "strict",
+      default_workspace: "review",
+      allowed_workspaces: ["review", "write", "structured", "fullscreen"],
+      source_modes: ["visual", "source"],
+      preview_mode: "split",
+      review_policy: "required",
+      self_approval_policy: "disallow",
+      review_assignment_policy: "required",
+      required_approvals: 2,
+      contribution_mode: "closed",
+      node_whitelist: [],
+    },
+  };
 
   function emptyField(): CollectionField {
     return {
@@ -567,6 +666,45 @@
     hasChanges = true;
   }
 
+  function workflowProfileDefaults(profile: CollectionEditorSettings["workflow_profile"]): CollectionEditorSettings {
+    const defaults = WORKFLOW_PROFILE_DEFAULTS[profile] ?? WORKFLOW_PROFILE_DEFAULTS.editorial;
+    return {
+      ...defaults,
+      allowed_workspaces: [...defaults.allowed_workspaces],
+      source_modes: [...defaults.source_modes],
+      node_whitelist: [...(defaults.node_whitelist ?? [])],
+    };
+  }
+
+  let selectedWorkflowProfile = $derived(
+    WORKFLOW_PROFILE_OPTIONS.find((option) => option.value === editorSettings.workflow_profile) ?? WORKFLOW_PROFILE_OPTIONS[1],
+  );
+  let profileDefaultsApplied = $derived.by(() => {
+    const defaults = workflowProfileDefaults(editorSettings.workflow_profile);
+    return (
+      editorSettings.default_workspace === defaults.default_workspace &&
+      JSON.stringify(editorSettings.allowed_workspaces) === JSON.stringify(defaults.allowed_workspaces) &&
+      JSON.stringify(editorSettings.source_modes) === JSON.stringify(defaults.source_modes) &&
+      editorSettings.preview_mode === defaults.preview_mode &&
+      editorSettings.review_policy === defaults.review_policy &&
+      editorSettings.self_approval_policy === defaults.self_approval_policy &&
+      editorSettings.review_assignment_policy === defaults.review_assignment_policy &&
+      editorSettings.required_approvals === defaults.required_approvals &&
+      editorSettings.contribution_mode === defaults.contribution_mode
+    );
+  });
+
+  function applyWorkflowProfileDefaults() {
+    const defaults = workflowProfileDefaults(editorSettings.workflow_profile);
+    editorSettings = {
+      ...editorSettings,
+      ...defaults,
+      node_whitelist: editorSettings.node_whitelist ?? [],
+    };
+    hasChanges = true;
+    toast.success(`${selectedWorkflowProfile.label} defaults applied`);
+  }
+
   function parseWhitelist(value: string): string[] {
     return value
       .split(",")
@@ -862,7 +1000,17 @@
 
           <div class="grid gap-4 md:grid-cols-2">
             <div class="space-y-2 rounded-lg border p-4">
-              <p class="text-sm font-medium">Workflow profile</p>
+              <div class="flex items-start justify-between gap-4">
+                <div>
+                  <p class="text-sm font-medium">Workflow profile</p>
+                  <p class="text-xs text-muted-foreground">
+                    Profiles set recommended editor defaults for the collection.
+                  </p>
+                </div>
+                <Badge variant={profileDefaultsApplied ? "secondary" : "outline"}>
+                  {profileDefaultsApplied ? "Defaults applied" : "Customizing"}
+                </Badge>
+              </div>
               <Select.Root
                 type="single"
                 value={editorSettings.workflow_profile}
@@ -873,16 +1021,34 @@
                 }}
               >
                 <Select.Trigger class="w-full">
-                  {editorSettings.workflow_profile[0].toUpperCase() + editorSettings.workflow_profile.slice(1)}
+                  {selectedWorkflowProfile.label}
                 </Select.Trigger>
                 <Select.Content>
-                  <Select.Item value="solo">Solo</Select.Item>
-                  <Select.Item value="editorial">Editorial</Select.Item>
-                  <Select.Item value="community">Community</Select.Item>
-                  <Select.Item value="structured">Structured</Select.Item>
-                  <Select.Item value="strict">Strict</Select.Item>
+                  {#each WORKFLOW_PROFILE_OPTIONS as option}
+                    <Select.Item value={option.value}>{option.label}</Select.Item>
+                  {/each}
                 </Select.Content>
               </Select.Root>
+              <div class="rounded-lg border bg-muted/20 p-3">
+                <p class="text-sm font-medium">{selectedWorkflowProfile.label}</p>
+                <p class="mt-1 text-xs text-muted-foreground">
+                  {selectedWorkflowProfile.description}
+                </p>
+                <div class="mt-3 flex flex-wrap gap-2">
+                  {#each selectedWorkflowProfile.highlights as highlight}
+                    <Badge variant="outline" class="text-[10px]">{highlight}</Badge>
+                  {/each}
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                class="w-full"
+                onclick={applyWorkflowProfileDefaults}
+                disabled={profileDefaultsApplied}
+              >
+                Apply profile defaults
+              </Button>
             </div>
 
             <div class="space-y-2 rounded-lg border p-4">

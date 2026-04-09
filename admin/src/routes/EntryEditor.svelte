@@ -3472,6 +3472,10 @@
                 </div>
               </div>
               <div class="flex justify-between">
+                <span>Workflow profile</span>
+                <span class="capitalize">{editorPolicy.workflow_profile}</span>
+              </div>
+              <div class="flex justify-between">
                 <span>Review policy</span>
                 <span>{reviewPolicyRequired ? "Required" : "Optional"}</span>
               </div>

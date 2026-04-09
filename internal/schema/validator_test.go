@@ -142,6 +142,59 @@ func TestValidateCollectionSettingsNormalizesEditorSettings(t *testing.T) {
 	}
 }
 
+func TestValidateCollectionSettingsAppliesWorkflowProfileDefaults(t *testing.T) {
+	settings, err := ValidateCollectionSettings(CollectionSettings{
+		Editor: CollectionEditorSettings{
+			WorkflowProfile: "community",
+		},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if settings.Editor.WorkflowProfile != "community" {
+		t.Fatalf("unexpected workflow profile: %#v", settings.Editor)
+	}
+	if settings.Editor.DefaultWorkspace != "collaborate" {
+		t.Fatalf("unexpected default workspace: %#v", settings.Editor)
+	}
+	if settings.Editor.PreviewMode != "inline" {
+		t.Fatalf("unexpected preview mode: %#v", settings.Editor)
+	}
+	if settings.Editor.ContributionMode != "open" {
+		t.Fatalf("unexpected contribution mode: %#v", settings.Editor)
+	}
+	if len(settings.Editor.SourceModes) != 2 {
+		t.Fatalf("unexpected source modes: %#v", settings.Editor.SourceModes)
+	}
+}
+
+func TestValidateCollectionSettingsAllowsProfileOverrides(t *testing.T) {
+	settings, err := ValidateCollectionSettings(CollectionSettings{
+		Editor: CollectionEditorSettings{
+			WorkflowProfile:   "strict",
+			ContributionMode:  "inbox",
+			RequiredApprovals: 3,
+		},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if settings.Editor.WorkflowProfile != "strict" {
+		t.Fatalf("unexpected workflow profile: %#v", settings.Editor)
+	}
+	if settings.Editor.ReviewPolicy != "required" {
+		t.Fatalf("strict profile should require review: %#v", settings.Editor)
+	}
+	if settings.Editor.RequiredApprovals != 3 {
+		t.Fatalf("expected explicit override to win, got %#v", settings.Editor)
+	}
+	if settings.Editor.ContributionMode != "inbox" {
+		t.Fatalf("expected explicit contribution mode override to win, got %#v", settings.Editor)
+	}
+}
+
 func TestValidateCollectionSettingsNormalizesVersioningModes(t *testing.T) {
 	cases := []struct {
 		name  string
