@@ -1,0 +1,413 @@
+package content
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"dhi/internal/permissions"
+	"dhi/internal/schema"
+)
+
+type ReviewThread struct {
+	ID             string                `json:"id"`
+	SpaceID        string                `json:"space_id"`
+	CollectionID   string                `json:"collection_id"`
+	EntryID        string                `json:"entry_id"`
+	FieldName      string                `json:"field_name,omitempty"`
+	Locale         string                `json:"locale,omitempty"`
+	Status         string                `json:"status"`
+	CreatedBy      string                `json:"created_by"`
+	CreatedByName  string                `json:"created_by_name"`
+	ResolvedBy     string                `json:"resolved_by,omitempty"`
+	ResolvedByName string                `json:"resolved_by_name,omitempty"`
+	ResolvedAt     *time.Time            `json:"resolved_at,omitempty"`
+	CreatedAt      time.Time             `json:"created_at"`
+	UpdatedAt      time.Time             `json:"updated_at"`
+	Messages       []ReviewThreadMessage `json:"messages,omitempty"`
+}
+
+type ReviewThreadMessage struct {
+	ID        string    `json:"id"`
+	ThreadID  string    `json:"thread_id"`
+	UserID    string    `json:"user_id"`
+	UserName  string    `json:"user_name"`
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type CreateReviewThreadInput struct {
+	FieldName string `json:"field_name"`
+	Locale    string `json:"locale"`
+	Body      string `json:"body"`
+}
+
+type AddReviewThreadMessageInput struct {
+	Body string `json:"body"`
+}
+
+type UpdateReviewThreadInput struct {
+	Status string `json:"status"`
+}
+
+func (s *Service) ListReviewThreads(ctx context.Context, userID, spaceSlug, collectionName, entryID, role string) ([]ReviewThread, error) {
+	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return nil, err
+	}
+	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
+	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "read") {
+		return nil, ErrForbidden
+	}
+	if _, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID, ""); err != nil {
+		return nil, err
+	}
+
+	rows, err := s.db.QueryContext(ctx, `
+SELECT t.id, t.space_id, t.collection_id, t.entry_id, COALESCE(t.field_name, ''), COALESCE(t.locale, ''), t.status,
+       t.created_by, creator.name, COALESCE(t.resolved_by, ''), COALESCE(resolver.name, ''), t.resolved_at,
+       t.created_at, t.updated_at
+FROM review_threads t
+JOIN users creator ON creator.id = t.created_by
+LEFT JOIN users resolver ON resolver.id = t.resolved_by
+WHERE t.entry_id = $1 AND t.space_id = $2 AND t.collection_id = $3
+ORDER BY CASE WHEN t.status = 'open' THEN 0 ELSE 1 END, t.updated_at DESC, t.created_at DESC;
+`, entryID, cc.Space.ID, cc.Collection.ID)
+	if err != nil {
+		return nil, fmt.Errorf("list review threads: %w", err)
+	}
+	defer rows.Close()
+
+	threads := []ReviewThread{}
+	visibleThreadIDs := make([]string, 0)
+	for rows.Next() {
+		var thread ReviewThread
+		if err := rows.Scan(
+			&thread.ID,
+			&thread.SpaceID,
+			&thread.CollectionID,
+			&thread.EntryID,
+			&thread.FieldName,
+			&thread.Locale,
+			&thread.Status,
+			&thread.CreatedBy,
+			&thread.CreatedByName,
+			&thread.ResolvedBy,
+			&thread.ResolvedByName,
+			&thread.ResolvedAt,
+			&thread.CreatedAt,
+			&thread.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan review thread: %w", err)
+		}
+		if !reviewThreadVisibleToRole(cc.Collection, roleDef, thread.FieldName) {
+			continue
+		}
+		thread.Messages = []ReviewThreadMessage{}
+		threads = append(threads, thread)
+		visibleThreadIDs = append(visibleThreadIDs, thread.ID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate review threads: %w", err)
+	}
+	if len(threads) == 0 {
+		return threads, nil
+	}
+
+	messagesByThread, err := s.reviewThreadMessages(ctx, visibleThreadIDs)
+	if err != nil {
+		return nil, err
+	}
+	for i := range threads {
+		threads[i].Messages = messagesByThread[threads[i].ID]
+	}
+	return threads, nil
+}
+
+func (s *Service) CreateReviewThread(ctx context.Context, userID, spaceSlug, collectionName, entryID string, input CreateReviewThreadInput, role string) (ReviewThread, error) {
+	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return ReviewThread{}, err
+	}
+	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
+	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "update") {
+		return ReviewThread{}, ErrForbidden
+	}
+	if _, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID, ""); err != nil {
+		return ReviewThread{}, err
+	}
+
+	fieldName, locale, body, err := validateReviewThreadInput(cc, roleDef, input.FieldName, input.Locale, input.Body)
+	if err != nil {
+		return ReviewThread{}, err
+	}
+
+	threadID, err := randomID("rth")
+	if err != nil {
+		return ReviewThread{}, err
+	}
+	messageID, err := randomID("rtm")
+	if err != nil {
+		return ReviewThread{}, err
+	}
+	now := time.Now().UTC()
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return ReviewThread{}, fmt.Errorf("begin review thread transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO review_threads (id, space_id, collection_id, entry_id, field_name, locale, status, created_by, created_at, updated_at)
+VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), 'open', $7, $8, $8);
+`, threadID, cc.Space.ID, cc.Collection.ID, entryID, fieldName, locale, userID, now); err != nil {
+		return ReviewThread{}, fmt.Errorf("insert review thread: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO review_thread_messages (id, thread_id, user_id, body, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $5);
+`, messageID, threadID, userID, body, now); err != nil {
+		return ReviewThread{}, fmt.Errorf("insert review thread message: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return ReviewThread{}, fmt.Errorf("commit review thread transaction: %w", err)
+	}
+
+	return s.GetReviewThread(ctx, userID, spaceSlug, collectionName, entryID, threadID, role)
+}
+
+func (s *Service) GetReviewThread(ctx context.Context, userID, spaceSlug, collectionName, entryID, threadID, role string) (ReviewThread, error) {
+	threads, err := s.ListReviewThreads(ctx, userID, spaceSlug, collectionName, entryID, role)
+	if err != nil {
+		return ReviewThread{}, err
+	}
+	for _, thread := range threads {
+		if thread.ID == threadID {
+			return thread, nil
+		}
+	}
+	return ReviewThread{}, ErrNotFound
+}
+
+func (s *Service) AddReviewThreadMessage(ctx context.Context, userID, spaceSlug, collectionName, entryID, threadID string, input AddReviewThreadMessageInput, role string) (ReviewThread, error) {
+	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return ReviewThread{}, err
+	}
+	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
+	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "update") {
+		return ReviewThread{}, ErrForbidden
+	}
+
+	thread, err := s.reviewThreadRecord(ctx, cc, roleDef, entryID, threadID)
+	if err != nil {
+		return ReviewThread{}, err
+	}
+	if thread.Status != "open" {
+		return ReviewThread{}, fmt.Errorf("%w: review thread is resolved", ErrInvalid)
+	}
+	body := strings.TrimSpace(input.Body)
+	if body == "" {
+		return ReviewThread{}, fmt.Errorf("%w: review reply body is required", ErrInvalid)
+	}
+
+	messageID, err := randomID("rtm")
+	if err != nil {
+		return ReviewThread{}, err
+	}
+	now := time.Now().UTC()
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return ReviewThread{}, fmt.Errorf("begin review reply transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO review_thread_messages (id, thread_id, user_id, body, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $5);
+`, messageID, threadID, userID, body, now); err != nil {
+		return ReviewThread{}, fmt.Errorf("insert review reply: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+UPDATE review_threads
+SET updated_at = $2
+WHERE id = $1;
+`, threadID, now); err != nil {
+		return ReviewThread{}, fmt.Errorf("touch review thread: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return ReviewThread{}, fmt.Errorf("commit review reply transaction: %w", err)
+	}
+
+	return s.GetReviewThread(ctx, userID, spaceSlug, collectionName, entryID, threadID, role)
+}
+
+func (s *Service) UpdateReviewThread(ctx context.Context, userID, spaceSlug, collectionName, entryID, threadID string, input UpdateReviewThreadInput, role string) (ReviewThread, error) {
+	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return ReviewThread{}, err
+	}
+	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
+	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "update") {
+		return ReviewThread{}, ErrForbidden
+	}
+	if _, err := s.reviewThreadRecord(ctx, cc, roleDef, entryID, threadID); err != nil {
+		return ReviewThread{}, err
+	}
+
+	status := strings.TrimSpace(strings.ToLower(input.Status))
+	if status != "open" && status != "resolved" {
+		return ReviewThread{}, fmt.Errorf("%w: review thread status must be open or resolved", ErrInvalid)
+	}
+
+	now := time.Now().UTC()
+	if status == "resolved" {
+		if _, err := s.db.ExecContext(ctx, `
+UPDATE review_threads
+SET status = 'resolved', resolved_by = $2, resolved_at = $3, updated_at = $3
+WHERE id = $1;
+`, threadID, userID, now); err != nil {
+			return ReviewThread{}, fmt.Errorf("resolve review thread: %w", err)
+		}
+	} else {
+		if _, err := s.db.ExecContext(ctx, `
+UPDATE review_threads
+SET status = 'open', resolved_by = NULL, resolved_at = NULL, updated_at = $2
+WHERE id = $1;
+`, threadID, now); err != nil {
+			return ReviewThread{}, fmt.Errorf("reopen review thread: %w", err)
+		}
+	}
+
+	return s.GetReviewThread(ctx, userID, spaceSlug, collectionName, entryID, threadID, role)
+}
+
+func validateReviewThreadInput(cc CollectionContext, roleDef permissions.RoleDefinition, fieldName, locale, body string) (string, string, string, error) {
+	fieldName = strings.TrimSpace(fieldName)
+	if fieldName != "" {
+		field, ok := collectionFieldByName(cc.Collection, fieldName)
+		if !ok {
+			return "", "", "", fmt.Errorf("%w: unknown field %s", ErrInvalid, fieldName)
+		}
+		if !fieldAllowsRead(field, cc.Collection.Name, roleDef) {
+			return "", "", "", ErrForbidden
+		}
+	}
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return "", "", "", fmt.Errorf("%w: review thread body is required", ErrInvalid)
+	}
+	locale = strings.TrimSpace(strings.ToLower(locale))
+	return fieldName, locale, body, nil
+}
+
+func collectionFieldByName(collection schema.Collection, fieldName string) (schema.FieldDefinition, bool) {
+	for _, field := range collection.Schema.Fields {
+		if field.Name == fieldName {
+			return field, true
+		}
+	}
+	return schema.FieldDefinition{}, false
+}
+
+func reviewThreadVisibleToRole(collection schema.Collection, roleDef permissions.RoleDefinition, fieldName string) bool {
+	if strings.TrimSpace(fieldName) == "" {
+		return true
+	}
+	field, ok := collectionFieldByName(collection, fieldName)
+	if !ok {
+		return false
+	}
+	return fieldAllowsRead(field, collection.Name, roleDef)
+}
+
+func (s *Service) reviewThreadRecord(ctx context.Context, cc CollectionContext, roleDef permissions.RoleDefinition, entryID, threadID string) (ReviewThread, error) {
+	row := s.db.QueryRowContext(ctx, `
+SELECT t.id, t.space_id, t.collection_id, t.entry_id, COALESCE(t.field_name, ''), COALESCE(t.locale, ''), t.status,
+       t.created_by, creator.name, COALESCE(t.resolved_by, ''), COALESCE(resolver.name, ''), t.resolved_at,
+       t.created_at, t.updated_at
+FROM review_threads t
+JOIN users creator ON creator.id = t.created_by
+LEFT JOIN users resolver ON resolver.id = t.resolved_by
+WHERE t.id = $1 AND t.entry_id = $2 AND t.space_id = $3 AND t.collection_id = $4;
+`, threadID, entryID, cc.Space.ID, cc.Collection.ID)
+
+	var thread ReviewThread
+	if err := row.Scan(
+		&thread.ID,
+		&thread.SpaceID,
+		&thread.CollectionID,
+		&thread.EntryID,
+		&thread.FieldName,
+		&thread.Locale,
+		&thread.Status,
+		&thread.CreatedBy,
+		&thread.CreatedByName,
+		&thread.ResolvedBy,
+		&thread.ResolvedByName,
+		&thread.ResolvedAt,
+		&thread.CreatedAt,
+		&thread.UpdatedAt,
+	); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ReviewThread{}, ErrNotFound
+		}
+		return ReviewThread{}, fmt.Errorf("load review thread: %w", err)
+	}
+	if !reviewThreadVisibleToRole(cc.Collection, roleDef, thread.FieldName) {
+		return ReviewThread{}, ErrForbidden
+	}
+	return thread, nil
+}
+
+func (s *Service) reviewThreadMessages(ctx context.Context, threadIDs []string) (map[string][]ReviewThreadMessage, error) {
+	if len(threadIDs) == 0 {
+		return map[string][]ReviewThreadMessage{}, nil
+	}
+
+	args := make([]any, 0, len(threadIDs))
+	placeholders := make([]string, 0, len(threadIDs))
+	for i, id := range threadIDs {
+		args = append(args, id)
+		placeholders = append(placeholders, fmt.Sprintf("$%d", i+1))
+	}
+
+	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
+SELECT m.id, m.thread_id, m.user_id, u.name, m.body, m.created_at, m.updated_at
+FROM review_thread_messages m
+JOIN users u ON u.id = m.user_id
+WHERE m.thread_id IN (%s)
+ORDER BY m.created_at ASC;
+`, strings.Join(placeholders, ", ")), args...)
+	if err != nil {
+		return nil, fmt.Errorf("list review thread messages: %w", err)
+	}
+	defer rows.Close()
+
+	out := map[string][]ReviewThreadMessage{}
+	for rows.Next() {
+		var message ReviewThreadMessage
+		if err := rows.Scan(
+			&message.ID,
+			&message.ThreadID,
+			&message.UserID,
+			&message.UserName,
+			&message.Body,
+			&message.CreatedAt,
+			&message.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan review thread message: %w", err)
+		}
+		out[message.ThreadID] = append(out[message.ThreadID], message)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate review thread messages: %w", err)
+	}
+	return out, nil
+}

@@ -69,6 +69,7 @@
   import RelationPicker from "$lib/components/entries/RelationPicker.svelte";
   import VersionHistory from "$lib/components/entries/VersionHistory.svelte";
   import EntryCompareSurface from "$lib/components/entries/EntryCompareSurface.svelte";
+  import ReviewThreadsPanel from "$lib/components/entries/ReviewThreadsPanel.svelte";
   import { Copy, Calendar, Users, Lock } from "@lucide/svelte";
   import * as Avatar from "$lib/components/ui/avatar";
   import type { EntryVersion } from "$lib/api/content";
@@ -2518,6 +2519,15 @@
               {/if}
             </Card.Content>
           </Card.Root>
+
+          <ReviewThreadsPanel
+            {collectionName}
+            entryId={isNew ? "" : entryId}
+            {fields}
+            activeLocale={currentLocale}
+            disabled={isNew}
+            reviewPolicy={editorPolicy.review_policy}
+          />
 
           <!-- Translation status -->
           {#if localizationActive}

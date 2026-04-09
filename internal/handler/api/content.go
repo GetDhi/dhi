@@ -611,6 +611,112 @@ func (h *ContentHandler) ScheduleEntry(w http.ResponseWriter, r *http.Request) {
 	h.emitEntryMutation(access.SpaceID, existing, entry)
 }
 
+func (h *ContentHandler) ListReviewThreads(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if !access.Capabilities.ReadAdmin || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	threads, err := h.content.ListReviewThreads(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), "failed to load review threads")
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"threads": threads})
+}
+
+func (h *ContentHandler) CreateReviewThread(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	var input content.CreateReviewThreadInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	thread, err := h.content.CreateReviewThread(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), input, access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), err.Error())
+		return
+	}
+	respond.JSON(w, http.StatusCreated, map[string]any{"thread": thread})
+}
+
+func (h *ContentHandler) AddReviewThreadMessage(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	var input content.AddReviewThreadMessageInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	thread, err := h.content.AddReviewThreadMessage(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), r.PathValue("thread"), input, access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), err.Error())
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"thread": thread})
+}
+
+func (h *ContentHandler) UpdateReviewThread(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	var input content.UpdateReviewThreadInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	thread, err := h.content.UpdateReviewThread(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), r.PathValue("thread"), input, access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), err.Error())
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"thread": thread})
+}
+
 func (h *ContentHandler) ListTranslations(w http.ResponseWriter, r *http.Request) {
 	actor, ok := requireActor(w, r, h.auth, h.permissions)
 	if !ok {

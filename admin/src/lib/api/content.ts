@@ -98,6 +98,34 @@ export interface EntryDiff {
   published_at?: [string | null, string | null];
 }
 
+export interface ReviewThreadMessage {
+  id: string;
+  thread_id: string;
+  user_id: string;
+  user_name: string;
+  body: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReviewThread {
+  id: string;
+  space_id: string;
+  collection_id: string;
+  entry_id: string;
+  field_name?: string;
+  locale?: string;
+  status: "open" | "resolved";
+  created_by: string;
+  created_by_name: string;
+  resolved_by?: string;
+  resolved_by_name?: string;
+  resolved_at?: string;
+  created_at: string;
+  updated_at: string;
+  messages: ReviewThreadMessage[];
+}
+
 export interface SearchResult {
   id: string;
   collection: string;
@@ -228,6 +256,50 @@ export const contentApi = {
     api.post<{ entry: Entry }>(
       `/spaces/${space}/content/${collection}/${entryId}/versions/${version}/restore`,
       expectedVersion ? { expected_version: expectedVersion } : undefined,
+    ),
+
+  listReviewThreads: (space: string, collection: string, entryId: string) =>
+    api.get<{ threads: ReviewThread[] }>(
+      `/spaces/${space}/content/${collection}/${entryId}/review-threads`,
+    ),
+
+  createReviewThread: (
+    space: string,
+    collection: string,
+    entryId: string,
+    data: {
+      field_name?: string;
+      locale?: string;
+      body: string;
+    },
+  ) =>
+    api.post<{ thread: ReviewThread }>(
+      `/spaces/${space}/content/${collection}/${entryId}/review-threads`,
+      data,
+    ),
+
+  addReviewThreadMessage: (
+    space: string,
+    collection: string,
+    entryId: string,
+    threadId: string,
+    data: { body: string },
+  ) =>
+    api.post<{ thread: ReviewThread }>(
+      `/spaces/${space}/content/${collection}/${entryId}/review-threads/${threadId}/messages`,
+      data,
+    ),
+
+  updateReviewThread: (
+    space: string,
+    collection: string,
+    entryId: string,
+    threadId: string,
+    data: { status: "open" | "resolved" },
+  ) =>
+    api.patch<{ thread: ReviewThread }>(
+      `/spaces/${space}/content/${collection}/${entryId}/review-threads/${threadId}`,
+      data,
     ),
 
   // Scheduling

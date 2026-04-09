@@ -1,0 +1,325 @@
+<script lang="ts">
+  import { app } from "$lib/stores/app.svelte";
+  import { toast } from "$lib/stores/toast.svelte";
+  import {
+    contentApi,
+    type ReviewThread,
+  } from "$lib/api/content";
+  import type { CollectionField } from "$lib/api/spaces";
+  import * as Card from "$lib/components/ui/card";
+  import { Button } from "$lib/components/ui/button";
+  import { Badge } from "$lib/components/ui/badge";
+  import { Separator } from "$lib/components/ui/separator";
+  import * as Select from "$lib/components/ui/select";
+  import {
+    Loader2,
+    MessageSquarePlus,
+    Send,
+    CheckCircle2,
+    RotateCcw,
+  } from "@lucide/svelte";
+
+  let {
+    collectionName,
+    entryId,
+    fields = [],
+    activeLocale = "",
+    disabled = false,
+    reviewPolicy = "optional",
+  }: {
+    collectionName: string;
+    entryId: string;
+    fields?: CollectionField[];
+    activeLocale?: string;
+    disabled?: boolean;
+    reviewPolicy?: string;
+  } = $props();
+
+  let threads = $state<ReviewThread[]>([]);
+  let loading = $state(false);
+  let creating = $state(false);
+  let updatingThreadId = $state("");
+  let replyingThreadId = $state("");
+  let createBody = $state("");
+  let createFieldName = $state("");
+  let replyDrafts = $state<Record<string, string>>({});
+
+  let requestKey = $derived(app.currentSpace?.slug && entryId ? `${app.currentSpace.slug}:${collectionName}:${entryId}` : "");
+  let availableFields = $derived([
+    { value: "", label: "General entry feedback" },
+    ...fields.map((field) => ({
+      value: field.name,
+      label: field.label || field.name,
+      localized: Boolean(field.localized),
+    })),
+  ]);
+  let openThreads = $derived(threads.filter((thread) => thread.status === "open"));
+  let resolvedThreads = $derived(threads.filter((thread) => thread.status === "resolved"));
+
+  $effect(() => {
+    if (!requestKey || disabled) {
+      threads = [];
+      loading = false;
+      return;
+    }
+    void loadThreads();
+  });
+
+  function fieldMeta(fieldName: string | undefined) {
+    return availableFields.find((field) => field.value === (fieldName ?? "")) ?? availableFields[0];
+  }
+
+  function threadLocale(thread: ReviewThread): string {
+    return thread.locale?.trim() ? thread.locale : "";
+  }
+
+  function formatDate(value: string): string {
+    return new Date(value).toLocaleString(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+
+  async function loadThreads() {
+    if (!app.currentSpace || !entryId || disabled) return;
+    loading = true;
+    try {
+      const res = await contentApi.listReviewThreads(app.currentSpace.slug, collectionName, entryId);
+      threads = res.threads ?? [];
+    } catch {
+      toast.error("Failed to load review threads");
+    } finally {
+      loading = false;
+    }
+  }
+
+  async function createThread() {
+    if (!app.currentSpace || !entryId || creating) return;
+    const body = createBody.trim();
+    if (!body) {
+      toast.error("Add a review note first");
+      return;
+    }
+    creating = true;
+    try {
+      const selectedField = fields.find((field) => field.name === createFieldName);
+      const locale = selectedField?.localized ? activeLocale : "";
+      const res = await contentApi.createReviewThread(app.currentSpace.slug, collectionName, entryId, {
+        field_name: createFieldName || undefined,
+        locale: locale || undefined,
+        body,
+      });
+      threads = [res.thread, ...threads];
+      createBody = "";
+      createFieldName = "";
+      toast.success("Review thread created");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to create review thread");
+    } finally {
+      creating = false;
+    }
+  }
+
+  async function updateThreadStatus(threadId: string, status: "open" | "resolved") {
+    if (!app.currentSpace || !entryId || updatingThreadId) return;
+    updatingThreadId = threadId;
+    try {
+      const res = await contentApi.updateReviewThread(app.currentSpace.slug, collectionName, entryId, threadId, { status });
+      threads = threads.map((thread) => (thread.id === threadId ? res.thread : thread));
+      toast.success(status === "resolved" ? "Thread resolved" : "Thread reopened");
+    } catch {
+      toast.error("Failed to update review thread");
+    } finally {
+      updatingThreadId = "";
+    }
+  }
+
+  async function submitReply(threadId: string) {
+    if (!app.currentSpace || !entryId || replyingThreadId) return;
+    const body = replyDrafts[threadId]?.trim();
+    if (!body) {
+      toast.error("Reply cannot be empty");
+      return;
+    }
+    replyingThreadId = threadId;
+    try {
+      const res = await contentApi.addReviewThreadMessage(app.currentSpace.slug, collectionName, entryId, threadId, { body });
+      threads = threads.map((thread) => (thread.id === threadId ? res.thread : thread));
+      replyDrafts = {
+        ...replyDrafts,
+        [threadId]: "",
+      };
+      toast.success("Reply added");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to add reply");
+    } finally {
+      replyingThreadId = "";
+    }
+  }
+</script>
+
+<Card.Root>
+  <Card.Header>
+    <div class="flex items-center justify-between gap-3">
+      <div>
+        <Card.Title class="text-sm">Review Threads</Card.Title>
+        <Card.Description>
+          Capture editorial feedback by field or for the whole entry.
+        </Card.Description>
+      </div>
+      <Badge variant={reviewPolicy === "required" ? "default" : "outline"}>
+        {reviewPolicy === "required" ? "Required" : "Optional"}
+      </Badge>
+    </div>
+  </Card.Header>
+  <Card.Content class="space-y-4">
+    {#if disabled}
+      <div class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+        Save the entry first to start review threads.
+      </div>
+    {:else}
+      <div class="space-y-3 rounded-lg border bg-muted/20 p-3">
+        <Select.Root
+          type="single"
+          value={createFieldName}
+          onValueChange={(value) => {
+            createFieldName = value ?? "";
+          }}
+        >
+          <Select.Trigger class="w-full">
+            {fieldMeta(createFieldName).label}
+          </Select.Trigger>
+          <Select.Content>
+            {#each availableFields as field}
+              <Select.Item value={field.value}>{field.label}</Select.Item>
+            {/each}
+          </Select.Content>
+        </Select.Root>
+        <textarea
+          class="min-h-[88px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          placeholder="Add a review note, question, or change request..."
+          value={createBody}
+          oninput={(event) => (createBody = event.currentTarget.value)}
+        ></textarea>
+        <div class="flex items-center justify-between gap-3">
+          <p class="text-xs text-muted-foreground">
+            {#if createFieldName}
+              Thread will be attached to {fieldMeta(createFieldName).label}.
+            {:else}
+              Thread will apply to the whole entry.
+            {/if}
+          </p>
+          <Button size="sm" onclick={() => void createThread()} disabled={creating}>
+            {#if creating}
+              <Loader2 class="mr-2 size-3 animate-spin" />
+            {:else}
+              <MessageSquarePlus class="mr-2 size-3" />
+            {/if}
+            New thread
+          </Button>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <Badge variant="secondary">{openThreads.length} open</Badge>
+        <Badge variant="outline">{resolvedThreads.length} resolved</Badge>
+      </div>
+
+      {#if loading}
+        <div class="flex items-center justify-center py-8">
+          <Loader2 class="size-4 animate-spin text-muted-foreground" />
+        </div>
+      {:else if threads.length === 0}
+        <div class="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+          No review threads yet.
+        </div>
+      {:else}
+        <div class="space-y-3">
+          {#each threads as thread}
+            <section class="rounded-lg border bg-card">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-3">
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <p class="text-sm font-medium">{fieldMeta(thread.field_name).label}</p>
+                    <Badge variant={thread.status === "open" ? "secondary" : "outline"}>
+                      {thread.status}
+                    </Badge>
+                    {#if threadLocale(thread)}
+                      <Badge variant="outline">{threadLocale(thread)}</Badge>
+                    {/if}
+                  </div>
+                  <p class="mt-1 text-xs text-muted-foreground">
+                    Opened by {thread.created_by_name} on {formatDate(thread.created_at)}
+                    {#if thread.status === "resolved" && thread.resolved_by_name}
+                      . Resolved by {thread.resolved_by_name}
+                    {/if}
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onclick={() => void updateThreadStatus(thread.id, thread.status === "open" ? "resolved" : "open")}
+                  disabled={updatingThreadId === thread.id}
+                >
+                  {#if updatingThreadId === thread.id}
+                    <Loader2 class="mr-2 size-3 animate-spin" />
+                  {:else if thread.status === "open"}
+                    <CheckCircle2 class="mr-2 size-3" />
+                  {:else}
+                    <RotateCcw class="mr-2 size-3" />
+                  {/if}
+                  {thread.status === "open" ? "Resolve" : "Reopen"}
+                </Button>
+              </div>
+
+              <div class="space-y-3 px-3 py-3">
+                {#each thread.messages as message, index}
+                  <div class="space-y-1">
+                    <div class="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                      <span class="font-medium text-foreground">{message.user_name}</span>
+                      <span>{formatDate(message.created_at)}</span>
+                    </div>
+                    <p class="whitespace-pre-wrap text-sm leading-6">{message.body}</p>
+                    {#if index < thread.messages.length - 1}
+                      <Separator />
+                    {/if}
+                  </div>
+                {/each}
+
+                {#if thread.status === "open"}
+                  <Separator />
+                  <div class="space-y-2">
+                    <textarea
+                      class="min-h-[72px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                      placeholder="Reply to this review thread..."
+                      value={replyDrafts[thread.id] ?? ""}
+                      oninput={(event) =>
+                        (replyDrafts = { ...replyDrafts, [thread.id]: event.currentTarget.value })}
+                    ></textarea>
+                    <div class="flex justify-end">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onclick={() => void submitReply(thread.id)}
+                        disabled={replyingThreadId === thread.id}
+                      >
+                        {#if replyingThreadId === thread.id}
+                          <Loader2 class="mr-2 size-3 animate-spin" />
+                        {:else}
+                          <Send class="mr-2 size-3" />
+                        {/if}
+                        Reply
+                      </Button>
+                    </div>
+                  </div>
+                {/if}
+              </div>
+            </section>
+          {/each}
+        </div>
+      {/if}
+    {/if}
+  </Card.Content>
+</Card.Root>
