@@ -740,6 +740,9 @@ WHERE ecs.entry_id = entries.id AND ecs.submitted_by = $%d
 )`, len(args)))
 		}
 	}
+	if editingQueue := strings.TrimSpace(strings.ToLower(query.Get("editing_queue"))); editingQueue != "" && editingQueue != "all" {
+		applyEditingQueueFilter(editingQueue, userID, &conditions, &args)
+	}
 	activeLocale := ""
 	if locale := normalizeLocale(query.Get("locale")); locale != "" {
 		args = append(args, locale)
@@ -845,6 +848,28 @@ LIMIT $%d OFFSET $%d;
 		result.Entries[i] = s.filterEntryForRole(cc, result.Entries[i], roleDef)
 	}
 	return result, nil
+}
+
+func applyEditingQueueFilter(queue, userID string, conditions *[]string, args *[]any) {
+	switch queue {
+	case "active":
+		*conditions = append(*conditions, `EXISTS (
+SELECT 1 FROM entry_leases el
+WHERE el.entry_id = entries.id AND el.expires_at > NOW()
+)`)
+	case "editing_by_me":
+		*args = append(*args, userID)
+		*conditions = append(*conditions, fmt.Sprintf(`EXISTS (
+SELECT 1 FROM entry_leases el
+WHERE el.entry_id = entries.id AND el.expires_at > NOW() AND el.user_id = $%d
+)`, len(*args)))
+	case "locked_by_others":
+		*args = append(*args, userID)
+		*conditions = append(*conditions, fmt.Sprintf(`EXISTS (
+SELECT 1 FROM entry_leases el
+WHERE el.entry_id = entries.id AND el.expires_at > NOW() AND el.user_id <> $%d
+)`, len(*args)))
+	}
 }
 
 type relationWrite struct {

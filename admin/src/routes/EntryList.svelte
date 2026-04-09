@@ -79,6 +79,11 @@
     | "needs_triage"
     | "submitted_by_me"
     | "rejected_for_me";
+  type EditingQueueFilter =
+    | "all"
+    | "active"
+    | "editing_by_me"
+    | "locked_by_others";
 
   let collection = $state<Collection | null>(null);
   let entries: Entry[] = $state([]);
@@ -93,6 +98,7 @@
   let currentReviewAssignee = $state<"all" | "me">("all");
   let currentReviewQueue = $state<ReviewQueueFilter>("all");
   let currentContributionQueue = $state<ContributionQueueFilter>("all");
+  let currentEditingQueue = $state<EditingQueueFilter>("all");
   let sortField = $state("");
   let sortOrder: "asc" | "desc" = $state("desc");
   let page = $state(1);
@@ -111,6 +117,12 @@
     needs_triage: 0,
     submitted_by_me: 0,
     rejected_for_me: 0,
+  });
+  let editingQueueSummaryLoading = $state(false);
+  let editingQueueSummary = $state<Record<Exclude<EditingQueueFilter, "all">, number>>({
+    active: 0,
+    editing_by_me: 0,
+    locked_by_others: 0,
   });
   let collectionLeasesLoading = $state(false);
   let collectionLeases = $state<EntryLease[]>([]);
@@ -167,6 +179,7 @@
     currentReviewAssignee !== "all" ||
     currentReviewQueue !== "all" ||
     currentContributionQueue !== "all" ||
+    currentEditingQueue !== "all" ||
     searchQuery.trim() !== "" ||
     Object.keys(fieldFilters).length > 0 ||
     (localizationActive && activeLocale !== defaultLocale),
@@ -262,6 +275,17 @@
     if (contributionEnabled && (canSubmitContributions || canManageContributions)) {
       options.push({ value: "submitted_by_me", label: "Submitted by me" });
       options.push({ value: "rejected_for_me", label: "Rejected for me" });
+    }
+    return options;
+  });
+  let editingQueueOptions = $derived.by(() => {
+    const options: Array<{ value: EditingQueueFilter; label: string }> = [
+      { value: "all", label: "All editing states" },
+      { value: "active", label: "Active edits" },
+    ];
+    if (auth.user?.id) {
+      options.push({ value: "editing_by_me", label: "Editing by me" });
+      options.push({ value: "locked_by_others", label: "Locked by others" });
     }
     return options;
   });
@@ -409,6 +433,7 @@
   });
   let collaborationCards = $derived.by(() => {
     const cards: Array<{
+      key: Exclude<EditingQueueFilter, "all">;
       label: string;
       description: string;
       count: number;
@@ -416,25 +441,28 @@
       icon: typeof Lock;
     }> = [
       {
+        key: "active",
         label: "Active edits",
         description: "Entries in this collection with a live editing lease",
-        count: collectionLeases.length,
+        count: editingQueueSummary.active,
         tone: "secondary",
         icon: Pencil,
       },
     ];
     if (auth.user?.id) {
       cards.push({
+        key: "locked_by_others",
         label: "Locked by others",
         description: "Entries currently blocked by another editor",
-        count: collectionLeases.filter((lease) => lease.user_id !== auth.user?.id).length,
+        count: editingQueueSummary.locked_by_others,
         tone: "outline",
         icon: Lock,
       });
       cards.push({
+        key: "editing_by_me",
         label: "Your sessions",
         description: "Entries where you currently hold the active lease",
-        count: collectionLeases.filter((lease) => lease.user_id === auth.user?.id).length,
+        count: editingQueueSummary.editing_by_me,
         tone: "default",
         icon: Bookmark,
       });
@@ -465,6 +493,7 @@
       void currentReviewAssignee;
       void currentReviewQueue;
       void currentContributionQueue;
+      void currentEditingQueue;
       void sortField;
       void sortOrder;
       void page;
@@ -481,6 +510,12 @@
   $effect(() => {
     if (!contributionQueueOptions.some((option) => option.value === currentContributionQueue)) {
       currentContributionQueue = "all";
+    }
+  });
+
+  $effect(() => {
+    if (!editingQueueOptions.some((option) => option.value === currentEditingQueue)) {
+      currentEditingQueue = "all";
     }
   });
 
@@ -513,6 +548,7 @@
       if (currentReviewAssignee !== "all") params.review_assignee = currentReviewAssignee;
       if (currentReviewQueue !== "all") params.review_queue = currentReviewQueue;
       if (currentContributionQueue !== "all") params.contribution_queue = currentContributionQueue;
+      if (currentEditingQueue !== "all") params.editing_queue = currentEditingQueue;
       if (sortField) {
         params.sort = sortField;
         params.order = sortOrder;
@@ -539,6 +575,7 @@
       await Promise.all([
         loadReviewQueueSummary(),
         loadContributionQueueSummary(),
+        loadEditingQueueSummary(),
         loadCollectionLeases(),
       ]);
     }
@@ -644,6 +681,41 @@
     }
   }
 
+  async function loadEditingQueueSummary() {
+    if (!app.currentSpace) return;
+    editingQueueSummaryLoading = true;
+    try {
+      const baseParams: ListEntriesParams = { page: 1, limit: 1 };
+      if (localizationActive && activeLocale) {
+        baseParams.locale = activeLocale;
+      }
+      const queues = editingQueueOptions
+        .filter((option) => option.value !== "all")
+        .map((option) => option.value) as Array<Exclude<EditingQueueFilter, "all">>;
+      const responses = await Promise.all(
+        queues.map((queue) =>
+          contentApi.list(app.currentSpace!.slug, collectionName, {
+            ...baseParams,
+            editing_queue: queue,
+          }).then((res) => [queue, res.total] as const),
+        ),
+      );
+      const nextSummary: Record<Exclude<EditingQueueFilter, "all">, number> = {
+        active: 0,
+        editing_by_me: 0,
+        locked_by_others: 0,
+      };
+      for (const [queue, summaryTotal] of responses) {
+        nextSummary[queue] = summaryTotal;
+      }
+      editingQueueSummary = nextSummary;
+    } catch {
+      // Keep the last known summary if refresh fails.
+    } finally {
+      editingQueueSummaryLoading = false;
+    }
+  }
+
   function applyReviewQueue(queue: Exclude<ReviewQueueFilter, "all">) {
     currentReviewQueue = queue;
     page = 1;
@@ -652,6 +724,12 @@
 
   function applyContributionQueue(queue: Exclude<ContributionQueueFilter, "all">) {
     currentContributionQueue = queue;
+    page = 1;
+    loadEntries();
+  }
+
+  function applyEditingQueue(queue: Exclude<EditingQueueFilter, "all">) {
+    currentEditingQueue = queue;
     page = 1;
     loadEntries();
   }
@@ -1926,6 +2004,7 @@
     status: string;
     contributionState?: "all" | EntryContributionState["status"];
     contributionQueue?: ContributionQueueFilter;
+    editingQueue?: EditingQueueFilter;
     reviewState?: "all" | EntryReviewState["status"];
     reviewAssignee?: "all" | "me";
     reviewQueue?: ReviewQueueFilter;
@@ -1956,6 +2035,7 @@
       status: currentStatus,
       contributionState: currentContributionState,
       contributionQueue: currentContributionQueue,
+      editingQueue: currentEditingQueue,
       reviewState: currentReviewState,
       reviewAssignee: currentReviewAssignee,
       reviewQueue: currentReviewQueue,
@@ -1981,6 +2061,7 @@
     currentStatus = preset.status;
     currentContributionState = preset.contributionState ?? "all";
     currentContributionQueue = preset.contributionQueue ?? "all";
+    currentEditingQueue = preset.editingQueue ?? "all";
     currentReviewState = preset.reviewState ?? "all";
     currentReviewAssignee = preset.reviewAssignee ?? "all";
     currentReviewQueue = preset.reviewQueue ?? "all";
@@ -2055,6 +2136,7 @@
     currentReviewAssignee = "all";
     currentReviewQueue = "all";
     currentContributionQueue = "all";
+    currentEditingQueue = "all";
     fieldFilters = {};
     if (localizationActive) {
       activeLocale = defaultLocale;
@@ -2132,7 +2214,10 @@
   {#if collaborationCards.length > 0}
     <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
       {#each collaborationCards as card}
-        <div class="rounded-lg border bg-background p-4">
+        <button
+          class="rounded-lg border bg-background p-4 text-left transition-colors hover:bg-muted/40 {currentEditingQueue === card.key ? 'border-primary bg-primary/5' : ''}"
+          onclick={() => applyEditingQueue(card.key)}
+        >
           <div class="flex items-start justify-between gap-3">
             <div>
               <p class="text-sm font-medium">{card.label}</p>
@@ -2140,10 +2225,10 @@
             </div>
             <Badge variant={card.tone}>
               <card.icon class="mr-1 size-3" />
-              {collectionLeasesLoading ? "…" : card.count}
+              {editingQueueSummaryLoading ? "…" : card.count}
             </Badge>
           </div>
-        </div>
+        </button>
       {/each}
     </div>
   {/if}
@@ -2248,6 +2333,24 @@
         <Badge variant="secondary" class="gap-1">
           <Lock class="size-3" />
           {collectionLeases.length} active edit{collectionLeases.length === 1 ? "" : "s"}
+        </Badge>
+      {/if}
+      {#if currentEditingQueue === "active"}
+        <Badge variant="secondary" class="gap-1">
+          <Pencil class="size-3" />
+          Active edits
+        </Badge>
+      {/if}
+      {#if currentEditingQueue === "editing_by_me"}
+        <Badge variant="secondary" class="gap-1">
+          <Bookmark class="size-3" />
+          Editing by me
+        </Badge>
+      {/if}
+      {#if currentEditingQueue === "locked_by_others"}
+        <Badge variant="secondary" class="gap-1">
+          <Lock class="size-3" />
+          Locked by others
         </Badge>
       {/if}
     </div>
@@ -2421,6 +2524,29 @@
       </Select.Trigger>
       <Select.Content>
         {#each contributionQueueOptions as option}
+          <Select.Item value={option.value}>{option.label}</Select.Item>
+        {/each}
+      </Select.Content>
+    </Select.Root>
+  {/if}
+
+  {#if editingQueueOptions.length > 1}
+    <Select.Root
+      type="single"
+      value={currentEditingQueue}
+      onValueChange={(value) => {
+        if (value) {
+          currentEditingQueue = value as EditingQueueFilter;
+          page = 1;
+          loadEntries();
+        }
+      }}
+    >
+      <Select.Trigger class="h-9 w-[190px]">
+        {editingQueueOptions.find((option) => option.value === currentEditingQueue)?.label ?? "All editing states"}
+      </Select.Trigger>
+      <Select.Content>
+        {#each editingQueueOptions as option}
           <Select.Item value={option.value}>{option.label}</Select.Item>
         {/each}
       </Select.Content>

@@ -308,6 +308,34 @@ func TestVersionConflictErrorMatchesErrConflict(t *testing.T) {
 	}
 }
 
+func TestApplyEditingQueueFilter(t *testing.T) {
+	conditions := []string{"space_id = $1"}
+	args := []any{"space_1"}
+
+	applyEditingQueueFilter("locked_by_others", "user_1", &conditions, &args)
+	if len(args) != 2 || args[1] != "user_1" {
+		t.Fatalf("unexpected args: %#v", args)
+	}
+	if !strings.Contains(conditions[len(conditions)-1], "el.user_id <> $2") {
+		t.Fatalf("unexpected condition: %q", conditions[len(conditions)-1])
+	}
+
+	applyEditingQueueFilter("editing_by_me", "user_1", &conditions, &args)
+	if len(args) != 3 || args[2] != "user_1" {
+		t.Fatalf("unexpected args after second filter: %#v", args)
+	}
+	if !strings.Contains(conditions[len(conditions)-1], "el.user_id = $3") {
+		t.Fatalf("unexpected condition: %q", conditions[len(conditions)-1])
+	}
+
+	beforeConditions := len(conditions)
+	beforeArgs := len(args)
+	applyEditingQueueFilter("unknown", "user_1", &conditions, &args)
+	if len(conditions) != beforeConditions || len(args) != beforeArgs {
+		t.Fatal("unknown editing queue should not change conditions or args")
+	}
+}
+
 func TestResolveLocaleFallsBackToDefaultWhenSpaceLocalizationDisabled(t *testing.T) {
 	cc := CollectionContext{
 		Space: schema.Space{

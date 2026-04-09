@@ -50,6 +50,7 @@ export interface ListEntriesParams {
   review_assignee?: string;
   review_queue?: "all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals" | "blocked_by_open_threads" | "needs_my_changes" | "ready_to_publish";
   contribution_queue?: "all" | "needs_triage" | "submitted_by_me" | "rejected_for_me";
+  editing_queue?: "all" | "active" | "editing_by_me" | "locked_by_others";
   sort?: string;
   order?: "asc" | "desc";
   search?: string;
@@ -67,6 +68,7 @@ function buildQuery(params: ListEntriesParams): string {
   if (params.review_assignee && params.review_assignee !== "all") qs.set("review_assignee", params.review_assignee);
   if (params.review_queue && params.review_queue !== "all") qs.set("review_queue", params.review_queue);
   if (params.contribution_queue && params.contribution_queue !== "all") qs.set("contribution_queue", params.contribution_queue);
+  if (params.editing_queue && params.editing_queue !== "all") qs.set("editing_queue", params.editing_queue);
   if (params.sort) qs.set("sort", params.sort);
   if (params.order) qs.set("order", params.order);
   if (params.search) qs.set("search", params.search);
