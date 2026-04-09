@@ -14,18 +14,19 @@ import (
 )
 
 type EntryContributionState struct {
-	EntryID         string     `json:"entry_id"`
-	SpaceID         string     `json:"space_id"`
-	CollectionID    string     `json:"collection_id"`
-	Status          string     `json:"status"`
-	SubmittedBy     string     `json:"submitted_by,omitempty"`
-	SubmittedByName string     `json:"submitted_by_name,omitempty"`
-	SubmittedAt     *time.Time `json:"submitted_at,omitempty"`
-	DecidedBy       string     `json:"decided_by,omitempty"`
-	DecidedByName   string     `json:"decided_by_name,omitempty"`
-	DecidedAt       *time.Time `json:"decided_at,omitempty"`
-	DecisionNote    string     `json:"decision_note,omitempty"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+	EntryID         string                 `json:"entry_id"`
+	SpaceID         string                 `json:"space_id"`
+	CollectionID    string                 `json:"collection_id"`
+	Status          string                 `json:"status"`
+	Decisions       []ContributionDecision `json:"decisions,omitempty"`
+	SubmittedBy     string                 `json:"submitted_by,omitempty"`
+	SubmittedByName string                 `json:"submitted_by_name,omitempty"`
+	SubmittedAt     *time.Time             `json:"submitted_at,omitempty"`
+	DecidedBy       string                 `json:"decided_by,omitempty"`
+	DecidedByName   string                 `json:"decided_by_name,omitempty"`
+	DecidedAt       *time.Time             `json:"decided_at,omitempty"`
+	DecisionNote    string                 `json:"decision_note,omitempty"`
+	UpdatedAt       time.Time              `json:"updated_at"`
 }
 
 type UpdateEntryContributionStateInput struct {
@@ -88,6 +89,7 @@ func defaultEntryContributionState(collection schema.Collection, entry Entry) *E
 		SpaceID:      entry.SpaceID,
 		CollectionID: entry.CollectionID,
 		Status:       "accepted",
+		Decisions:    []ContributionDecision{},
 		UpdatedAt:    entry.UpdatedAt,
 	}
 }
@@ -152,6 +154,10 @@ func (s *Service) attachContributionStates(ctx context.Context, collection schem
 	if len(ids) == 0 {
 		return nil
 	}
+	decisionMap, err := s.listContributionDecisionsMap(ctx, ids, 10)
+	if err != nil {
+		return err
+	}
 
 	placeholders := make([]string, 0, len(ids))
 	args := make([]any, 0, len(ids))
@@ -194,6 +200,11 @@ WHERE s.entry_id IN (%s);
 		); err != nil {
 			return fmt.Errorf("scan entry contribution state: %w", err)
 		}
+		if decisions, ok := decisionMap[state.EntryID]; ok {
+			state.Decisions = decisions
+		} else {
+			state.Decisions = []ContributionDecision{}
+		}
 		stateByEntryID[state.EntryID] = state
 	}
 	if err := rows.Err(); err != nil {
@@ -203,6 +214,8 @@ WHERE s.entry_id IN (%s);
 	for i := range entries {
 		if state, ok := stateByEntryID[entries[i].ID]; ok {
 			entries[i].ContributionState = state
+		} else if entries[i].ContributionState != nil {
+			entries[i].ContributionState.Decisions = []ContributionDecision{}
 		}
 	}
 	return nil
@@ -303,18 +316,25 @@ func upsertEntryContributionStateTx(ctx context.Context, tx *sql.Tx, entry Entry
 	if err != nil {
 		return err
 	}
+	decisionNote, err := normalizeContributionDecisionNote(note)
+	if err != nil {
+		return err
+	}
 
+	var currentStatus string
 	var currentSubmittedBy string
 	var currentSubmittedAt *time.Time
 	err = tx.QueryRowContext(ctx, `
-SELECT COALESCE(submitted_by, ''), submitted_at
+SELECT COALESCE(status, ''), COALESCE(submitted_by, ''), submitted_at
 FROM entry_contribution_states
 WHERE entry_id = $1;
-`, entry.ID).Scan(&currentSubmittedBy, &currentSubmittedAt)
+`, entry.ID).Scan(&currentStatus, &currentSubmittedBy, &currentSubmittedAt)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("load existing contribution state: %w", err)
 	}
+	existingState := !errors.Is(err, sql.ErrNoRows)
 	if errors.Is(err, sql.ErrNoRows) {
+		currentStatus = ""
 		currentSubmittedBy = ""
 		currentSubmittedAt = nil
 	}
@@ -324,7 +344,7 @@ WHERE entry_id = $1;
 	submittedAt := currentSubmittedAt
 	decidedBy := ""
 	var decidedAt *time.Time
-	decisionNote := ""
+	decisionNote = ""
 
 	switch status {
 	case "proposed":
@@ -339,7 +359,6 @@ WHERE entry_id = $1;
 		}
 		decidedBy = actorID
 		decidedAt = &now
-		decisionNote = strings.TrimSpace(note)
 	}
 
 	_, err = tx.ExecContext(ctx, `
@@ -358,6 +377,20 @@ ON CONFLICT (entry_id) DO UPDATE SET
 `, entry.ID, entry.SpaceID, entry.CollectionID, status, submittedBy, submittedAt, decidedBy, decidedAt, decisionNote, now)
 	if err != nil {
 		return fmt.Errorf("upsert contribution state: %w", err)
+	}
+	if currentStatus != status && (existingState || status != "accepted" || decisionNote != "") {
+		if err := insertContributionDecisionTx(ctx, tx, ContributionDecision{
+			EntryID:      entry.ID,
+			SpaceID:      entry.SpaceID,
+			CollectionID: entry.CollectionID,
+			ActorUserID:  actorID,
+			FromStatus:   currentStatus,
+			ToStatus:     status,
+			Note:         decisionNote,
+			CreatedAt:    now,
+		}); err != nil {
+			return err
+		}
 	}
 	return nil
 }

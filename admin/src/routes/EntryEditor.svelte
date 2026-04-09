@@ -1248,6 +1248,30 @@
     return status === "rejected";
   }
 
+  function contributionDecisionBadge(status: EntryContributionState["status"]): "default" | "secondary" | "destructive" | "outline" {
+    switch (status) {
+      case "accepted":
+        return "default";
+      case "rejected":
+        return "destructive";
+      case "proposed":
+        return "outline";
+      default:
+        return "secondary";
+    }
+  }
+
+  function contributionDecisionTimelineLabel(status: EntryContributionState["status"]): string {
+    switch (status) {
+      case "accepted":
+        return "Accepted";
+      case "rejected":
+        return "Rejected";
+      default:
+        return "Moved to proposed";
+    }
+  }
+
   function reviewDecisionBadge(status: EntryReviewState["status"]): "default" | "secondary" | "outline" {
     switch (status) {
       case "approved":
@@ -1277,6 +1301,11 @@
   let latestChangesRequestedDecision = $derived.by(() =>
     (reviewState?.decisions ?? []).find(
       (decision) => decision.to_status === "changes_requested" && Boolean(decision.note?.trim()),
+    ) ?? null,
+  );
+  let latestRejectedContributionDecision = $derived.by(() =>
+    (entry?.contribution_state?.decisions ?? []).find(
+      (decision) => decision.to_status === "rejected" && Boolean(decision.note?.trim()),
     ) ?? null,
   );
 
@@ -3298,8 +3327,59 @@
                     {entry.contribution_state.decision_note}
                   </div>
                 {/if}
+                {#if (entry.contribution_state?.decisions?.length ?? 0) > 0}
+                  <div class="flex flex-col gap-2">
+                    <span class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                      Contribution timeline
+                    </span>
+                    <div class="flex max-h-72 flex-col gap-2 overflow-y-auto pr-1">
+                      {#each entry.contribution_state?.decisions ?? [] as decision}
+                        <div class="rounded-md border px-3 py-2 text-[11px]">
+                          <div class="flex items-start justify-between gap-3">
+                            <div class="min-w-0">
+                              <div class="flex flex-wrap items-center gap-2">
+                                <Badge variant={contributionDecisionBadge(decision.to_status)} class="text-[10px]">
+                                  {contributionDecisionTimelineLabel(decision.to_status)}
+                                </Badge>
+                                <span class="truncate font-medium text-foreground">
+                                  {decision.actor_name || decision.actor_user_id}
+                                </span>
+                              </div>
+                              {#if decision.note}
+                                <p class="mt-2 whitespace-pre-wrap leading-5 text-muted-foreground">
+                                  {decision.note}
+                                </p>
+                              {/if}
+                            </div>
+                            <div class="shrink-0 text-right text-[10px] text-muted-foreground">
+                              <p>{new Date(decision.created_at).toLocaleDateString()}</p>
+                              <p>{new Date(decision.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</p>
+                            </div>
+                          </div>
+                        </div>
+                      {/each}
+                    </div>
+                  </div>
+                {/if}
+                {#if contributionStatus !== "accepted" && latestRejectedContributionDecision}
+                  <div class="rounded-md border border-orange-500/20 bg-orange-500/5 p-2 text-[11px] leading-5 text-muted-foreground">
+                    <span class="font-medium text-foreground">Latest rejection feedback:</span>
+                    <span class="ml-1">{latestRejectedContributionDecision.note}</span>
+                  </div>
+                {/if}
                 {#if canManageCurrentContribution}
                   <div class="flex flex-col gap-2">
+                    {#if contributionStatus !== "proposed"}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        class="w-full"
+                        onclick={() => openContributionDecisionDialog("proposed")}
+                        disabled={contributionStateMutating}
+                      >
+                        Move back to proposed
+                      </Button>
+                    {/if}
                     {#if contributionStatus !== "accepted"}
                       <Button
                         size="sm"

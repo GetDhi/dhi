@@ -2,6 +2,7 @@ package content
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -62,5 +63,21 @@ func TestMissingContributionDecisionNoteErrorIsInvalid(t *testing.T) {
 	err := &MissingContributionDecisionNoteError{}
 	if !errors.Is(err, ErrInvalid) {
 		t.Fatal("expected missing contribution decision note to satisfy ErrInvalid")
+	}
+}
+
+func TestNormalizeContributionDecisionNote(t *testing.T) {
+	note, err := normalizeContributionDecisionNote("  Please tighten the sourcing and resubmit.  ")
+	if err != nil {
+		t.Fatalf("normalize note: %v", err)
+	}
+	if note != "Please tighten the sourcing and resubmit." {
+		t.Fatalf("got %q want trimmed note", note)
+	}
+}
+
+func TestNormalizeContributionDecisionNoteTooLong(t *testing.T) {
+	if _, err := normalizeContributionDecisionNote(strings.Repeat("a", 2001)); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("expected ErrInvalid for oversized note, got %v", err)
 	}
 }

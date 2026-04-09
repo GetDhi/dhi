@@ -143,6 +143,7 @@ export interface EntryContributionState {
   space_id: string;
   collection_id: string;
   status: "proposed" | "accepted" | "rejected";
+  decisions?: ContributionDecision[];
   submitted_by?: string;
   submitted_by_name?: string;
   submitted_at?: string;
@@ -151,6 +152,19 @@ export interface EntryContributionState {
   decided_at?: string;
   decision_note?: string;
   updated_at: string;
+}
+
+export interface ContributionDecision {
+  id: string;
+  entry_id: string;
+  space_id: string;
+  collection_id: string;
+  actor_user_id: string;
+  actor_name?: string;
+  from_status?: string;
+  to_status: EntryContributionState["status"];
+  note?: string;
+  created_at: string;
 }
 
 export interface ReviewParticipant {

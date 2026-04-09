@@ -692,6 +692,12 @@
   }
 
   function contributionDecisionSummary(entry: Entry): string | null {
+    const latestDecision = entry.contribution_state?.decisions?.[0] ?? null;
+    if (latestDecision) {
+      const actor = latestDecision.actor_name?.trim() || "Contributor manager";
+      const detail = latestDecision.note?.trim() || contributionDecisionActionLabel(latestDecision.to_status);
+      return `${actor}: ${detail}`;
+    }
     const state = entry.contribution_state;
     if (!state) return null;
     if (state.status === "rejected" && state.decision_note?.trim()) {
