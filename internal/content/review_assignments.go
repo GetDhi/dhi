@@ -321,9 +321,23 @@ SET status = 'in_review',
     approved_by = NULL,
     approved_at = NULL,
     updated_at = $2
-WHERE entry_id = $1;
+	WHERE entry_id = $1;
 `, entry.ID, now); err != nil {
 				return nil, EntryReviewState{}, fmt.Errorf("downgrade review state after assignee update: %w", err)
+			}
+		} else if strings.TrimSpace(strings.ToLower(currentReviewStatus)) == "approved" {
+			latestApprovedBy, latestApprovedAt, err := latestReviewApprovalTx(ctx, tx, entry.ID)
+			if err != nil {
+				return nil, EntryReviewState{}, err
+			}
+			if _, err := tx.ExecContext(ctx, `
+UPDATE entry_review_states
+SET approved_by = NULLIF($2, ''),
+    approved_at = $3,
+    updated_at = $4
+WHERE entry_id = $1;
+`, entry.ID, latestApprovedBy, latestApprovedAt, now); err != nil {
+				return nil, EntryReviewState{}, fmt.Errorf("refresh review approval metadata after assignee update: %w", err)
 			}
 		}
 	}

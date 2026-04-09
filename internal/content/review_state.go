@@ -22,6 +22,7 @@ type EntryReviewState struct {
 	ApprovalCount       int              `json:"approval_count"`
 	RequiredApprovals   int              `json:"required_approvals"`
 	CurrentUserApproved bool             `json:"current_user_approved"`
+	Approvals           []ReviewApproval `json:"approvals"`
 	Assignees           []ReviewAssignee `json:"assignees"`
 	RequestedBy         string           `json:"requested_by,omitempty"`
 	RequestedByName     string           `json:"requested_by_name,omitempty"`
@@ -135,6 +136,7 @@ func defaultEntryReviewState(entry Entry, requiredApprovals int) *EntryReviewSta
 		ApprovalCount:       0,
 		RequiredApprovals:   requiredApprovals,
 		CurrentUserApproved: false,
+		Approvals:           []ReviewApproval{},
 		Assignees:           []ReviewAssignee{},
 		UpdatedAt:           entry.UpdatedAt,
 	}
@@ -251,6 +253,10 @@ func (s *Service) attachReviewStates(ctx context.Context, currentUserID string, 
 	if err != nil {
 		return err
 	}
+	approvalsByEntryID, err := s.listReviewApprovalsMap(ctx, currentUserID, ids)
+	if err != nil {
+		return err
+	}
 
 	placeholders := make([]string, 0, len(ids))
 	args := make([]any, 0, len(ids))
@@ -308,6 +314,9 @@ WHERE s.entry_id IN (%s);
 			entries[i].ReviewState.ApprovalCount = summary.Count
 			entries[i].ReviewState.CurrentUserApproved = summary.CurrentUserApproved
 		}
+		if approvals, ok := approvalsByEntryID[entries[i].ID]; ok && entries[i].ReviewState != nil {
+			entries[i].ReviewState.Approvals = approvals
+		}
 		if assignees, ok := assigneesByEntryID[entries[i].ID]; ok && entries[i].ReviewState != nil {
 			entries[i].ReviewState.Assignees = assignees
 		}
@@ -319,6 +328,11 @@ WHERE s.entry_id IN (%s);
 			if summary, ok := approvalSummaries[entries[i].ID]; ok {
 				state.ApprovalCount = summary.Count
 				state.CurrentUserApproved = summary.CurrentUserApproved
+			}
+			if approvals, ok := approvalsByEntryID[entries[i].ID]; ok {
+				state.Approvals = approvals
+			} else if state.Approvals == nil {
+				state.Approvals = []ReviewApproval{}
 			}
 			if assignees, ok := assigneesByEntryID[entries[i].ID]; ok {
 				state.Assignees = assignees
@@ -420,6 +434,10 @@ WHERE s.entry_id = $1 AND s.space_id = $2 AND s.collection_id = $3;
 			if approvalErr != nil {
 				return EntryReviewState{}, approvalErr
 			}
+			approvalsByEntryID, approvalsErr := s.listReviewApprovalsMap(ctx, userID, []string{entry.ID})
+			if approvalsErr != nil {
+				return EntryReviewState{}, approvalsErr
+			}
 			summary := approvalSummaries[entry.ID]
 			return EntryReviewState{
 				EntryID:             entry.ID,
@@ -430,6 +448,7 @@ WHERE s.entry_id = $1 AND s.space_id = $2 AND s.collection_id = $3;
 				ApprovalCount:       summary.Count,
 				RequiredApprovals:   requiredApprovals(cc.Collection),
 				CurrentUserApproved: summary.CurrentUserApproved,
+				Approvals:           approvalsByEntryID[entry.ID],
 				Assignees:           assignees,
 				UpdatedAt:           entry.UpdatedAt,
 			}, nil
@@ -445,7 +464,14 @@ WHERE s.entry_id = $1 AND s.space_id = $2 AND s.collection_id = $3;
 		state.ApprovalCount = approvalSummaries[entry.ID].Count
 		state.CurrentUserApproved = approvalSummaries[entry.ID].CurrentUserApproved
 	}
+	approvalsByEntryID, approvalsErr := s.listReviewApprovalsMap(ctx, userID, []string{entry.ID})
+	if approvalsErr == nil {
+		state.Approvals = approvalsByEntryID[entry.ID]
+	}
 	state.RequiredApprovals = requiredApprovals(cc.Collection)
+	if state.Approvals == nil {
+		state.Approvals = []ReviewApproval{}
+	}
 	if state.Assignees == nil {
 		state.Assignees = []ReviewAssignee{}
 	}

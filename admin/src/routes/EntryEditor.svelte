@@ -998,6 +998,7 @@
           approval_count: 0,
           required_approvals: requiredApprovalCount,
           current_user_approved: false,
+          approvals: [],
           assignees: [],
           updated_at: new Date().toISOString(),
         }),
@@ -2857,6 +2858,33 @@
                       <Badge variant={assignee.is_current ? "default" : "outline"}>
                         {assignee.name || assignee.email || assignee.user_id}
                       </Badge>
+                    {/each}
+                  </div>
+                </div>
+              {/if}
+              {#if (reviewState?.approvals?.length ?? 0) > 0}
+                <div class="flex flex-col gap-2">
+                  <span class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                    Approvals
+                  </span>
+                  <div class="flex flex-col gap-1.5">
+                    {#each reviewState?.approvals ?? [] as approval}
+                      <div class="flex items-center justify-between gap-3 rounded-md border px-2 py-1.5 text-[11px]">
+                        <div class="min-w-0">
+                          <p class="truncate font-medium text-foreground">
+                            {approval.name || approval.email || approval.user_id}
+                          </p>
+                          <p class="truncate text-muted-foreground">
+                            {approval.role || "Reviewer"}
+                          </p>
+                        </div>
+                        <div class="shrink-0 text-right text-muted-foreground">
+                          {#if approval.is_current}
+                            <p>You</p>
+                          {/if}
+                          <p>{new Date(approval.approved_at).toLocaleDateString()}</p>
+                        </div>
+                      </div>
                     {/each}
                   </div>
                 </div>

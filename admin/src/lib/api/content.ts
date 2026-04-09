@@ -147,6 +147,15 @@ export interface ReviewAssignee extends ReviewParticipant {
   assigned_by_name?: string;
 }
 
+export interface ReviewApproval {
+  user_id: string;
+  email: string;
+  name: string;
+  role: string;
+  is_current: boolean;
+  approved_at: string;
+}
+
 export interface EntryReviewState {
   entry_id: string;
   space_id: string;
@@ -156,6 +165,7 @@ export interface EntryReviewState {
   approval_count: number;
   required_approvals: number;
   current_user_approved: boolean;
+  approvals: ReviewApproval[];
   assignees: ReviewAssignee[];
   requested_by?: string;
   requested_by_name?: string;
