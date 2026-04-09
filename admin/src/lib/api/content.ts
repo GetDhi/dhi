@@ -24,6 +24,7 @@ export interface Entry {
   comment_mode: "inherit" | "disabled" | "open" | "closed";
   scheduled_at: string | null;
   published_at: string | null;
+  review_state?: EntryReviewState;
   created_at: string;
   updated_at: string;
   translations?: TranslationInfo[];
@@ -43,6 +44,7 @@ export interface ListEntriesParams {
   page?: number;
   limit?: number;
   status?: string;
+  review_state?: EntryReviewState["status"] | "all";
   sort?: string;
   order?: "asc" | "desc";
   search?: string;
@@ -55,6 +57,7 @@ function buildQuery(params: ListEntriesParams): string {
   if (params.page) qs.set("page", String(params.page));
   if (params.limit) qs.set("limit", String(params.limit));
   if (params.status) qs.set("status", params.status);
+  if (params.review_state && params.review_state !== "all") qs.set("review_state", params.review_state);
   if (params.sort) qs.set("sort", params.sort);
   if (params.order) qs.set("order", params.order);
   if (params.search) qs.set("search", params.search);

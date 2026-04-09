@@ -60,6 +60,7 @@ type Entry struct {
 	CommentMode    string            `json:"comment_mode"`
 	ScheduledAt    *time.Time        `json:"scheduled_at,omitempty"`
 	PublishedAt    *time.Time        `json:"published_at,omitempty"`
+	ReviewState    *EntryReviewState `json:"review_state,omitempty"`
 	CreatedAt      time.Time         `json:"created_at"`
 	UpdatedAt      time.Time         `json:"updated_at"`
 	Rendered       map[string]string `json:"rendered,omitempty"`
@@ -381,6 +382,11 @@ WHERE e.id = $1 AND e.space_id = $2 AND e.collection_id = $3;
 	if err != nil {
 		return Entry{}, err
 	}
+	entryBatch := []Entry{entry}
+	if err := s.attachReviewStates(ctx, entryBatch); err != nil {
+		return Entry{}, err
+	}
+	entry = entryBatch[0]
 	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
 	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "read") {
 		return Entry{}, ErrForbidden
@@ -545,6 +551,12 @@ func (s *Service) ListEntries(ctx context.Context, userID, spaceSlug, collection
 		args = append(args, status)
 		conditions = append(conditions, fmt.Sprintf("status = $%d", len(args)))
 	}
+	if reviewState := strings.TrimSpace(strings.ToLower(query.Get("review_state"))); reviewState != "" && reviewState != "all" {
+		if _, err := normalizeReviewStateStatus(reviewState); err == nil {
+			args = append(args, reviewState)
+			conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
+		}
+	}
 	activeLocale := ""
 	if locale := normalizeLocale(query.Get("locale")); locale != "" {
 		args = append(args, locale)
@@ -629,6 +641,9 @@ LIMIT $%d OFFSET $%d;
 	}
 	if err := rows.Err(); err != nil {
 		return ListResult{}, fmt.Errorf("iterate entries: %w", err)
+	}
+	if err := s.attachReviewStates(ctx, entries); err != nil {
+		return ListResult{}, err
 	}
 
 	result := ListResult{

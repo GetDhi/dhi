@@ -5,6 +5,7 @@
   import {
     contentApi,
     type Entry,
+    type EntryReviewState,
     type ListEntriesParams,
   } from "$lib/api/content";
   import { spacesApi, type Collection, type CollectionField, type SiteSettings } from "$lib/api/spaces";
@@ -59,6 +60,7 @@
   let searchQuery = $state("");
   let searchTimeout: ReturnType<typeof setTimeout> | undefined;
   let currentStatus = $state("all");
+  let currentReviewState = $state<"all" | EntryReviewState["status"]>("all");
   let sortField = $state("");
   let sortOrder: "asc" | "desc" = $state("desc");
   let page = $state(1);
@@ -89,6 +91,7 @@
   let selectedCount = $derived(selectedIds.size);
   let hasActiveFilters = $derived(
     currentStatus !== "all" ||
+    currentReviewState !== "all" ||
     searchQuery.trim() !== "" ||
     Object.keys(fieldFilters).length > 0 ||
     (localizationActive && activeLocale !== defaultLocale),
@@ -130,6 +133,14 @@
     }))),
   ]);
 
+  const REVIEW_STATE_OPTIONS = [
+    { value: "all", label: "All reviews" },
+    { value: "drafting", label: "Drafting" },
+    { value: "in_review", label: "In review" },
+    { value: "approved", label: "Approved" },
+    { value: "changes_requested", label: "Changes requested" },
+  ] as const;
+
   const STATUS_OPTIONS = $derived(collectionStatuses);
   let statusLabel = $derived(
     collectionStatuses.find((status) => status.value === currentStatus)?.label ?? currentStatus,
@@ -148,6 +159,7 @@
     if (collection && app.currentSpace) {
       // Access reactive deps
       void currentStatus;
+      void currentReviewState;
       void sortField;
       void sortOrder;
       void page;
@@ -179,6 +191,7 @@
     try {
       const params: ListEntriesParams = { page, limit };
       if (currentStatus !== "all") params.status = currentStatus;
+      if (currentReviewState !== "all") params.review_state = currentReviewState;
       if (sortField) {
         params.sort = sortField;
         params.order = sortOrder;
@@ -263,6 +276,40 @@
         return "secondary";
       case "archived":
         return "outline";
+      default:
+        return "secondary";
+    }
+  }
+
+  function resolvedReviewState(entry: Entry): EntryReviewState["status"] {
+    if (entry.review_state?.status) return entry.review_state.status;
+    if (entry.status === "published" || entry.status === "scheduled" || entry.published_at) return "approved";
+    return "drafting";
+  }
+
+  function reviewStateLabel(entry: Entry): string {
+    switch (resolvedReviewState(entry)) {
+      case "in_review":
+        return "In review";
+      case "approved":
+        return "Approved";
+      case "changes_requested":
+        return "Changes requested";
+      default:
+        return "Drafting";
+    }
+  }
+
+  function reviewStateVariant(
+    state: EntryReviewState["status"],
+  ): "default" | "secondary" | "destructive" | "outline" {
+    switch (state) {
+      case "approved":
+        return "default";
+      case "in_review":
+        return "outline";
+      case "changes_requested":
+        return "destructive";
       default:
         return "secondary";
     }
@@ -531,6 +578,7 @@
   interface FilterPreset {
     name: string;
     status: string;
+    reviewState?: "all" | EntryReviewState["status"];
     searchQuery: string;
     activeLocale: string;
     fieldFilters: Record<string, string>;
@@ -556,6 +604,7 @@
     const preset: FilterPreset = {
       name: presetName.trim(),
       status: currentStatus,
+      reviewState: currentReviewState,
       searchQuery,
       activeLocale,
       fieldFilters: { ...fieldFilters },
@@ -576,6 +625,7 @@
 
   function applyPreset(preset: FilterPreset) {
     currentStatus = preset.status;
+    currentReviewState = preset.reviewState ?? "all";
     searchQuery = preset.searchQuery;
     activeLocale = preset.activeLocale || defaultLocale;
     fieldFilters = { ...preset.fieldFilters };
@@ -642,6 +692,7 @@
   function resetAllFilters() {
     searchQuery = "";
     currentStatus = "all";
+    currentReviewState = "all";
     fieldFilters = {};
     if (localizationActive) {
       activeLocale = defaultLocale;
@@ -761,11 +812,32 @@
         >
           {opt.label}
         </button>
-      {/each}
-    </div>
+    {/each}
+  </div>
 
-    <!-- Field filters toggle -->
-    {#if filterableFields.length > 0}
+  <Select.Root
+    type="single"
+    value={currentReviewState}
+    onValueChange={(value) => {
+      if (value) {
+        currentReviewState = value as "all" | EntryReviewState["status"];
+        page = 1;
+        loadEntries();
+      }
+    }}
+  >
+    <Select.Trigger class="h-9 w-[170px]">
+      {REVIEW_STATE_OPTIONS.find((option) => option.value === currentReviewState)?.label ?? "All reviews"}
+    </Select.Trigger>
+    <Select.Content>
+      {#each REVIEW_STATE_OPTIONS as option}
+        <Select.Item value={option.value}>{option.label}</Select.Item>
+      {/each}
+    </Select.Content>
+  </Select.Root>
+
+  <!-- Field filters toggle -->
+  {#if filterableFields.length > 0}
       <Button
         variant={showFieldFilters ? "default" : "outline"}
         size="sm"
@@ -1132,6 +1204,9 @@
                   <Badge variant={statusVariant(entry.status)}>
                     {entry.status}
                   </Badge>
+                  <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[10px]">
+                    {reviewStateLabel(entry)}
+                  </Badge>
                   <Badge variant="outline" class="text-[10px]">
                     {liveStateLabel(entry)}
                   </Badge>
@@ -1251,6 +1326,9 @@
             <Badge variant={statusVariant(entry.status)}>
               {entry.status}
             </Badge>
+            <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[10px]">
+              {reviewStateLabel(entry)}
+            </Badge>
             <Badge variant="outline" class="text-[10px]">
               {liveStateLabel(entry)}
             </Badge>
@@ -1286,6 +1364,9 @@
             <div class="flex items-center gap-1">
               <Badge variant={statusVariant(entry.status)}>
                 {entry.status}
+              </Badge>
+              <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[10px]">
+                {reviewStateLabel(entry)}
               </Badge>
               <Badge variant="outline" class="text-[10px]">
                 {liveStateLabel(entry)}
@@ -1380,9 +1461,14 @@
                     {/if}
                     <div class="mt-2 flex items-center justify-between text-[10px] text-muted-foreground">
                       <span>{formatDate(entry.updated_at)}</span>
-                      {#if kanbanGroupField !== "status"}
-                        <Badge variant={statusVariant(entry.status)} class="text-[9px]">{entry.status}</Badge>
-                      {/if}
+                      <div class="flex items-center gap-1">
+                        {#if kanbanGroupField !== "status"}
+                          <Badge variant={statusVariant(entry.status)} class="text-[9px]">{entry.status}</Badge>
+                        {/if}
+                        <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[9px]">
+                          {reviewStateLabel(entry)}
+                        </Badge>
+                      </div>
                     </div>
                   </button>
                 </div>

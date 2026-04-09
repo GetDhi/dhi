@@ -62,11 +62,103 @@ func reviewStateDefaultForEntry(entry Entry) string {
 	return "drafting"
 }
 
+func defaultEntryReviewState(entry Entry) *EntryReviewState {
+	return &EntryReviewState{
+		EntryID:      entry.ID,
+		SpaceID:      entry.SpaceID,
+		CollectionID: entry.CollectionID,
+		Status:       reviewStateDefaultForEntry(entry),
+		UpdatedAt:    entry.UpdatedAt,
+	}
+}
+
+func reviewStateStatusExpression(entryTable string) string {
+	table := strings.TrimSpace(entryTable)
+	if table == "" {
+		table = "entries"
+	}
+	return fmt.Sprintf(
+		`COALESCE((SELECT rs.status FROM entry_review_states rs WHERE rs.entry_id = %s.id), CASE WHEN %s.status IN ('published', 'scheduled') OR %s.published_at IS NOT NULL THEN 'approved' ELSE 'drafting' END)`,
+		table,
+		table,
+		table,
+	)
+}
+
 func reviewStateResetsForEntryChange(previous, next Entry) bool {
 	if previous.Locale != next.Locale || previous.Slug != next.Slug {
 		return true
 	}
 	return !reflect.DeepEqual(previous.Data, next.Data)
+}
+
+func (s *Service) attachReviewStates(ctx context.Context, entries []Entry) error {
+	if len(entries) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(entries))
+	for i := range entries {
+		entries[i].ReviewState = defaultEntryReviewState(entries[i])
+		if strings.TrimSpace(entries[i].ID) != "" {
+			ids = append(ids, entries[i].ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+
+	placeholders := make([]string, 0, len(ids))
+	args := make([]any, 0, len(ids))
+	for i, id := range ids {
+		placeholders = append(placeholders, fmt.Sprintf("$%d", i+1))
+		args = append(args, id)
+	}
+
+	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
+SELECT s.entry_id, s.space_id, s.collection_id, s.status,
+       COALESCE(s.requested_by, ''), COALESCE(requester.name, ''), s.requested_at,
+       COALESCE(s.approved_by, ''), COALESCE(approver.name, ''), s.approved_at,
+       s.updated_at
+FROM entry_review_states s
+LEFT JOIN users requester ON requester.id = s.requested_by
+LEFT JOIN users approver ON approver.id = s.approved_by
+WHERE s.entry_id IN (%s);
+`, strings.Join(placeholders, ", ")), args...)
+	if err != nil {
+		return fmt.Errorf("list entry review states: %w", err)
+	}
+	defer rows.Close()
+
+	stateByEntryID := make(map[string]*EntryReviewState, len(ids))
+	for rows.Next() {
+		state := &EntryReviewState{}
+		if err := rows.Scan(
+			&state.EntryID,
+			&state.SpaceID,
+			&state.CollectionID,
+			&state.Status,
+			&state.RequestedBy,
+			&state.RequestedByName,
+			&state.RequestedAt,
+			&state.ApprovedBy,
+			&state.ApprovedByName,
+			&state.ApprovedAt,
+			&state.UpdatedAt,
+		); err != nil {
+			return fmt.Errorf("scan entry review state: %w", err)
+		}
+		stateByEntryID[state.EntryID] = state
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate entry review states: %w", err)
+	}
+
+	for i := range entries {
+		if state, ok := stateByEntryID[entries[i].ID]; ok {
+			entries[i].ReviewState = state
+		}
+	}
+	return nil
 }
 
 func (s *Service) RequireApprovedReviewState(ctx context.Context, userID, spaceSlug, collectionName, entryID, role, nextStatus string) error {
