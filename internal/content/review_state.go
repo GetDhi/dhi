@@ -106,6 +106,16 @@ func (e *ReviewAssignmentConflictError) Is(target error) bool {
 	return target == ErrConflict
 }
 
+type MissingReviewDecisionNoteError struct{}
+
+func (e *MissingReviewDecisionNoteError) Error() string {
+	return "a review note is required when requesting changes"
+}
+
+func (e *MissingReviewDecisionNoteError) Is(target error) bool {
+	return target == ErrInvalid
+}
+
 func normalizeReviewStateStatus(status string) (string, error) {
 	switch strings.TrimSpace(strings.ToLower(status)) {
 	case "", "drafting":
@@ -509,6 +519,9 @@ func (s *Service) UpdateEntryReviewState(ctx context.Context, userID, spaceSlug,
 	note, err := normalizeReviewDecisionNote(input.Note)
 	if err != nil {
 		return EntryReviewState{}, err
+	}
+	if status == "changes_requested" && note == "" {
+		return EntryReviewState{}, &MissingReviewDecisionNoteError{}
 	}
 	switch status {
 	case "drafting", "in_review":

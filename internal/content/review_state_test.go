@@ -95,6 +95,14 @@ func TestReviewAssignmentConflictErrorIsConflict(t *testing.T) {
 	}
 }
 
+func TestMissingReviewDecisionNoteErrorIsInvalid(t *testing.T) {
+	err := &MissingReviewDecisionNoteError{}
+
+	if !errors.Is(err, ErrInvalid) {
+		t.Fatal("expected missing review decision note to satisfy ErrInvalid")
+	}
+}
+
 func TestNormalizeReviewDecisionNote(t *testing.T) {
 	note, err := normalizeReviewDecisionNote("  Looks good to ship.  ")
 	if err != nil {

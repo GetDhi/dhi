@@ -996,12 +996,16 @@
       case "approved":
         return "Record an optional approval note to explain what changed or what was validated.";
       case "changes_requested":
-        return "Leave a clear review note so the author knows what needs to change next.";
+        return "Leave a clear review note so the author knows what needs to change next. This note is required.";
       case "drafting":
         return "Add optional context about why this entry is moving back to drafting.";
       default:
         return "Add an optional note for the review timeline.";
     }
+  }
+
+  function reviewDecisionNoteRequired(status: EntryReviewState["status"] | null): boolean {
+    return status === "changes_requested";
   }
 
   function reviewDecisionBadge(status: EntryReviewState["status"]): "default" | "secondary" | "outline" {
@@ -1029,6 +1033,12 @@
         return "Moved to drafting";
     }
   }
+
+  let latestChangesRequestedDecision = $derived.by(() =>
+    (reviewState?.decisions ?? []).find(
+      (decision) => decision.to_status === "changes_requested" && Boolean(decision.note?.trim()),
+    ) ?? null,
+  );
 
   function openReviewerDialog() {
     selectedReviewerIds = (reviewState?.assignees ?? []).map((assignee) => assignee.user_id);
@@ -3046,6 +3056,12 @@
                   </div>
                 </div>
               {/if}
+              {#if reviewState?.status === "changes_requested" && latestChangesRequestedDecision}
+                <div class="rounded-md border border-orange-500/20 bg-orange-500/5 p-2 text-[11px] leading-5 text-muted-foreground">
+                  <span class="font-medium text-foreground">Latest requested changes:</span>
+                  <span class="ml-1">{latestChangesRequestedDecision.note}</span>
+                </div>
+              {/if}
               {#if reviewGateMessage}
                 <div class="rounded-md border border-amber-500/20 bg-amber-500/5 p-2 text-[11px] leading-5 text-muted-foreground">
                   {reviewGateMessage}
@@ -3361,6 +3377,11 @@
       <p class="text-xs text-muted-foreground">
         {reviewDecisionNote.trim().length}/2000 characters
       </p>
+      {#if reviewDecisionNoteRequired(pendingReviewDecision)}
+        <p class="text-xs text-orange-600 dark:text-orange-400">
+          A review note is required when requesting changes.
+        </p>
+      {/if}
     </div>
     <Dialog.Footer>
       <Button
@@ -3376,7 +3397,7 @@
       </Button>
       <Button
         onclick={() => pendingReviewDecision && void updateEntryReviewState(pendingReviewDecision)}
-        disabled={reviewStateMutating || !pendingReviewDecision}
+        disabled={reviewStateMutating || !pendingReviewDecision || (reviewDecisionNoteRequired(pendingReviewDecision) && !reviewDecisionNote.trim())}
       >
         {#if reviewStateMutating}
           <Loader2 class="mr-2 size-4 animate-spin" />

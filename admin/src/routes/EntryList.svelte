@@ -521,6 +521,10 @@
     return `${actor}: ${detail}`;
   }
 
+  function reviewDecisionNoteRequired(value: EntryReviewState["status"] | null): boolean {
+    return value === "changes_requested";
+  }
+
   function selfApprovalBlocked(entry: Entry): boolean {
     return selfApprovalPolicy === "disallow" && Boolean(auth.user?.id) && entry.updated_by === auth.user?.id;
   }
@@ -2238,6 +2242,11 @@
       <p class="text-xs text-muted-foreground">
         {reviewDecisionNote.trim().length}/2000 characters
       </p>
+      {#if reviewDecisionNoteRequired(pendingReviewStatus)}
+        <p class="text-xs text-orange-600 dark:text-orange-400">
+          A review note is required when requesting changes.
+        </p>
+      {/if}
     </div>
     <Dialog.Footer>
       <Button
@@ -2251,7 +2260,10 @@
       >
         Cancel
       </Button>
-      <Button onclick={() => void confirmReviewDecision()} disabled={!pendingReviewEntry || !pendingReviewStatus}>
+      <Button
+        onclick={() => void confirmReviewDecision()}
+        disabled={!pendingReviewEntry || !pendingReviewStatus || (reviewDecisionNoteRequired(pendingReviewStatus) && !reviewDecisionNote.trim())}
+      >
         {reviewDecisionActionLabel(pendingReviewStatus)}
       </Button>
     </Dialog.Footer>
