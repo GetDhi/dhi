@@ -568,12 +568,15 @@ SELECT 1 FROM entry_review_assignees era
 WHERE era.entry_id = entries.id AND era.user_id = $%d
 )`, len(args)))
 	}
-	if reviewQueue := strings.TrimSpace(strings.ToLower(query.Get("review_queue"))); reviewQueue == "needs_my_approval" {
-		if !roleDef.Capabilities.ApproveEntries {
-			conditions = append(conditions, "1 = 0")
-		} else {
-			args = append(args, "in_review")
-			conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
+	if reviewQueue := strings.TrimSpace(strings.ToLower(query.Get("review_queue"))); reviewQueue != "" && reviewQueue != "all" {
+		args = append(args, "in_review")
+		conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
+		switch reviewQueue {
+		case "needs_my_approval":
+			if !roleDef.Capabilities.ApproveEntries {
+				conditions = append(conditions, "1 = 0")
+				break
+			}
 			args = append(args, userID)
 			conditions = append(conditions, fmt.Sprintf(`NOT EXISTS (
 SELECT 1 FROM entry_review_approvals era
@@ -590,6 +593,26 @@ SELECT 1 FROM entry_review_assignees era
 WHERE era.entry_id = entries.id AND era.user_id = $%d
 )`, len(args)))
 			}
+		case "requested_by_me":
+			if !roleDef.Capabilities.ReviewEntries {
+				conditions = append(conditions, "1 = 0")
+				break
+			}
+			args = append(args, userID)
+			conditions = append(conditions, fmt.Sprintf(`EXISTS (
+SELECT 1 FROM entry_review_states ers
+WHERE ers.entry_id = entries.id AND ers.requested_by = $%d
+)`, len(args)))
+		case "awaiting_other_approvals":
+			if !roleDef.Capabilities.ApproveEntries {
+				conditions = append(conditions, "1 = 0")
+				break
+			}
+			args = append(args, userID)
+			conditions = append(conditions, fmt.Sprintf(`EXISTS (
+SELECT 1 FROM entry_review_approvals era
+WHERE era.entry_id = entries.id AND era.user_id = $%d
+)`, len(args)))
 		}
 	}
 	activeLocale := ""

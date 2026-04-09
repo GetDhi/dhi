@@ -64,7 +64,7 @@
   let currentStatus = $state("all");
   let currentReviewState = $state<"all" | EntryReviewState["status"]>("all");
   let currentReviewAssignee = $state<"all" | "me">("all");
-  let currentReviewQueue = $state<"all" | "needs_my_approval">("all");
+  let currentReviewQueue = $state<"all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals">("all");
   let sortField = $state("");
   let sortOrder: "asc" | "desc" = $state("desc");
   let page = $state(1);
@@ -155,10 +155,19 @@
     { value: "all", label: "All reviewers" },
     { value: "me", label: "Assigned to me" },
   ] as const;
-  const REVIEW_QUEUE_OPTIONS = [
-    { value: "all", label: "All queues" },
-    { value: "needs_my_approval", label: "Needs your approval" },
-  ] as const;
+  let reviewQueueOptions = $derived.by(() => {
+    const options: Array<{ value: "all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals"; label: string }> = [
+      { value: "all", label: "All queues" },
+    ];
+    if (canApproveEntries) {
+      options.push({ value: "needs_my_approval", label: "Needs your approval" });
+      options.push({ value: "awaiting_other_approvals", label: "Awaiting others" });
+    }
+    if (canReviewEntries) {
+      options.push({ value: "requested_by_me", label: "Requested by me" });
+    }
+    return options;
+  });
 
   const STATUS_OPTIONS = $derived(collectionStatuses);
   let statusLabel = $derived(
@@ -185,6 +194,12 @@
       void sortOrder;
       void page;
       loadEntries();
+    }
+  });
+
+  $effect(() => {
+    if (!reviewQueueOptions.some((option) => option.value === currentReviewQueue)) {
+      currentReviewQueue = "all";
     }
   });
 
@@ -699,7 +714,7 @@
     status: string;
     reviewState?: "all" | EntryReviewState["status"];
     reviewAssignee?: "all" | "me";
-    reviewQueue?: "all" | "needs_my_approval";
+    reviewQueue?: "all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals";
     searchQuery: string;
     activeLocale: string;
     fieldFilters: Record<string, string>;
@@ -874,6 +889,18 @@
           Needs your approval
         </Badge>
       {/if}
+      {#if currentReviewQueue === "requested_by_me"}
+        <Badge variant="secondary" class="gap-1">
+          <Bookmark class="size-3" />
+          Requested by me
+        </Badge>
+      {/if}
+      {#if currentReviewQueue === "awaiting_other_approvals"}
+        <Badge variant="secondary" class="gap-1">
+          <Loader2 class="size-3" />
+          Awaiting others
+        </Badge>
+      {/if}
       {#if Object.keys(fieldFilters).length > 0}
         <Badge variant="secondary" class="gap-1">
           <Filter class="size-3" />
@@ -996,23 +1023,23 @@
     </Select.Content>
   </Select.Root>
 
-  {#if canApproveEntries}
+  {#if reviewQueueOptions.length > 1}
     <Select.Root
       type="single"
       value={currentReviewQueue}
       onValueChange={(value) => {
         if (value) {
-          currentReviewQueue = value as "all" | "needs_my_approval";
+          currentReviewQueue = value as "all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals";
           page = 1;
           loadEntries();
         }
       }}
     >
       <Select.Trigger class="h-9 w-[190px]">
-        {REVIEW_QUEUE_OPTIONS.find((option) => option.value === currentReviewQueue)?.label ?? "All queues"}
+        {reviewQueueOptions.find((option) => option.value === currentReviewQueue)?.label ?? "All queues"}
       </Select.Trigger>
       <Select.Content>
-        {#each REVIEW_QUEUE_OPTIONS as option}
+        {#each reviewQueueOptions as option}
           <Select.Item value={option.value}>{option.label}</Select.Item>
         {/each}
       </Select.Content>

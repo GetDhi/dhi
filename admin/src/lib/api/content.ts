@@ -46,7 +46,7 @@ export interface ListEntriesParams {
   status?: string;
   review_state?: EntryReviewState["status"] | "all";
   review_assignee?: string;
-  review_queue?: "all" | "needs_my_approval";
+  review_queue?: "all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals";
   sort?: string;
   order?: "asc" | "desc";
   search?: string;
