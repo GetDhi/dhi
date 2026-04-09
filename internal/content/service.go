@@ -569,10 +569,10 @@ WHERE era.entry_id = entries.id AND era.user_id = $%d
 )`, len(args)))
 	}
 	if reviewQueue := strings.TrimSpace(strings.ToLower(query.Get("review_queue"))); reviewQueue != "" && reviewQueue != "all" {
-		args = append(args, "in_review")
-		conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
 		switch reviewQueue {
 		case "needs_my_approval":
+			args = append(args, "in_review")
+			conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
 			if !roleDef.Capabilities.ApproveEntries {
 				conditions = append(conditions, "1 = 0")
 				break
@@ -594,6 +594,8 @@ WHERE era.entry_id = entries.id AND era.user_id = $%d
 )`, len(args)))
 			}
 		case "requested_by_me":
+			args = append(args, "in_review")
+			conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
 			if !roleDef.Capabilities.ReviewEntries {
 				conditions = append(conditions, "1 = 0")
 				break
@@ -604,6 +606,8 @@ SELECT 1 FROM entry_review_states ers
 WHERE ers.entry_id = entries.id AND ers.requested_by = $%d
 )`, len(args)))
 		case "awaiting_other_approvals":
+			args = append(args, "in_review")
+			conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
 			if !roleDef.Capabilities.ApproveEntries {
 				conditions = append(conditions, "1 = 0")
 				break
@@ -614,6 +618,8 @@ SELECT 1 FROM entry_review_approvals era
 WHERE era.entry_id = entries.id AND era.user_id = $%d
 )`, len(args)))
 		case "blocked_by_open_threads":
+			args = append(args, "in_review")
+			conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
 			if !roleDef.Capabilities.ReviewEntries && !roleDef.Capabilities.ApproveEntries {
 				conditions = append(conditions, "1 = 0")
 				break
@@ -622,6 +628,15 @@ WHERE era.entry_id = entries.id AND era.user_id = $%d
 SELECT 1 FROM review_threads rt
 WHERE rt.entry_id = entries.id AND rt.status = 'open'
 )`)
+		case "needs_my_changes":
+			args = append(args, "changes_requested")
+			conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
+			if !roleDef.Capabilities.ManageEntries {
+				conditions = append(conditions, "1 = 0")
+				break
+			}
+			args = append(args, userID)
+			conditions = append(conditions, fmt.Sprintf("(created_by = $%d OR updated_by = $%d)", len(args), len(args)))
 		case "ready_to_publish":
 			if !roleDef.Capabilities.PublishEntries && !roleDef.Capabilities.ScheduleEntries {
 				conditions = append(conditions, "1 = 0")

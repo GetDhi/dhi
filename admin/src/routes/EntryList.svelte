@@ -60,6 +60,7 @@
     | "requested_by_me"
     | "awaiting_other_approvals"
     | "blocked_by_open_threads"
+    | "needs_my_changes"
     | "ready_to_publish";
 
   let collection = $state<Collection | null>(null);
@@ -83,6 +84,7 @@
     requested_by_me: 0,
     awaiting_other_approvals: 0,
     blocked_by_open_threads: 0,
+    needs_my_changes: 0,
     ready_to_publish: 0,
   });
 
@@ -128,6 +130,7 @@
   let totalPages = $derived(Math.ceil(total / limit));
   let canReviewEntries = $derived(Boolean(app.currentSpace?.capabilities?.review_entries));
   let canApproveEntries = $derived(Boolean(app.currentSpace?.capabilities?.approve_entries));
+  let canManageEntries = $derived(Boolean(app.currentSpace?.capabilities?.manage_entries));
   let canPublishEntries = $derived(Boolean(app.currentSpace?.capabilities?.publish_entries));
   let canScheduleEntries = $derived(Boolean(app.currentSpace?.capabilities?.schedule_entries));
   let canSendLive = $derived(canPublishEntries || canScheduleEntries);
@@ -192,6 +195,9 @@
       options.push({ value: "requested_by_me", label: "Requested by me" });
       options.push({ value: "blocked_by_open_threads", label: "Blocked by open threads" });
     }
+    if (canManageEntries) {
+      options.push({ value: "needs_my_changes", label: "Needs your changes" });
+    }
     if (canSendLive) {
       options.push({ value: "ready_to_publish", label: "Ready to publish" });
     }
@@ -240,6 +246,16 @@
         count: reviewQueueSummary.blocked_by_open_threads,
         tone: "secondary",
         icon: AlertCircle,
+      });
+    }
+    if (canManageEntries) {
+      cards.push({
+        key: "needs_my_changes",
+        label: "Needs your changes",
+        description: "Entries returned to you with requested changes",
+        count: reviewQueueSummary.needs_my_changes,
+        tone: "secondary",
+        icon: Pencil,
       });
     }
     if (canSendLive) {
@@ -344,7 +360,7 @@
   }
 
   async function loadReviewQueueSummary() {
-    if (!app.currentSpace || (!canReviewEntries && !canApproveEntries && !canSendLive)) return;
+    if (!app.currentSpace || (!canReviewEntries && !canApproveEntries && !canManageEntries && !canSendLive)) return;
     reviewQueueSummaryLoading = true;
     try {
       const baseParams: ListEntriesParams = { page: 1, limit: 1 };
@@ -357,6 +373,9 @@
       }
       if (canReviewEntries) {
         queues.push("requested_by_me", "blocked_by_open_threads");
+      }
+      if (canManageEntries) {
+        queues.push("needs_my_changes");
       }
       if (canSendLive) {
         queues.push("ready_to_publish");
@@ -374,6 +393,7 @@
         requested_by_me: 0,
         awaiting_other_approvals: 0,
         blocked_by_open_threads: 0,
+        needs_my_changes: 0,
         ready_to_publish: 0,
       };
       for (const [queue, summaryTotal] of responses) {
@@ -1165,6 +1185,12 @@
         <Badge variant="secondary" class="gap-1">
           <AlertCircle class="size-3" />
           Blocked by open threads
+        </Badge>
+      {/if}
+      {#if currentReviewQueue === "needs_my_changes"}
+        <Badge variant="secondary" class="gap-1">
+          <Pencil class="size-3" />
+          Needs your changes
         </Badge>
       {/if}
       {#if currentReviewQueue === "ready_to_publish"}
