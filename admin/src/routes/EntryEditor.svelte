@@ -76,8 +76,9 @@
   import RelationPicker from "$lib/components/entries/RelationPicker.svelte";
   import VersionHistory from "$lib/components/entries/VersionHistory.svelte";
   import EntryCompareSurface from "$lib/components/entries/EntryCompareSurface.svelte";
+  import EntryPreviewSurface from "$lib/components/entries/EntryPreviewSurface.svelte";
   import ReviewThreadsPanel from "$lib/components/entries/ReviewThreadsPanel.svelte";
-  import { Copy, Calendar, Users, Lock } from "@lucide/svelte";
+  import { Copy, Calendar, Users, Lock, Eye } from "@lucide/svelte";
   import * as Avatar from "$lib/components/ui/avatar";
   import type { EntryVersion } from "$lib/api/content";
 
@@ -183,6 +184,7 @@
   let workspacePreset = $state<WorkspacePreset>("write");
   let leftRailOpen = $state(true);
   let rightRailOpen = $state(true);
+  let previewOpen = $state(true);
   let workspacePrefsLoaded = $state(false);
 
   let fields = $derived<CollectionField[]>(collection?.schema?.fields ?? []);
@@ -239,14 +241,52 @@
         ? "max-w-[1880px]"
         : "max-w-[1800px]",
   );
+  let canUseSourceMode = $derived(editorPolicy.source_modes.includes("source"));
+  let previewEnabled = $derived(editorPolicy.preview_mode !== "none");
+  let splitPreviewOpen = $derived(previewEnabled && previewOpen && editorPolicy.preview_mode === "split");
+  let inlinePreviewOpen = $derived(previewEnabled && previewOpen && editorPolicy.preview_mode === "inline");
   let canvasWidthClass = $derived(
-    workspacePreset === "write"
+    splitPreviewOpen
+      ? "w-full max-w-none"
+      : workspacePreset === "write"
       ? "mx-auto w-full max-w-4xl"
       : workspacePreset === "structured"
         ? "w-full max-w-6xl"
         : "w-full max-w-5xl",
   );
-  let canUseSourceMode = $derived(editorPolicy.source_modes.includes("source"));
+  let previewModeLabel = $derived(
+    editorPolicy.preview_mode === "split"
+      ? "Split preview"
+      : editorPolicy.preview_mode === "inline"
+        ? "Inline preview"
+        : "Preview disabled",
+  );
+  let editorGridClass = $derived.by(() => {
+    if (workspacePreset === "fullscreen") {
+      return splitPreviewOpen
+        ? "lg:grid-cols-[minmax(0,1fr)_minmax(360px,0.78fr)]"
+        : "lg:grid-cols-[minmax(0,1fr)]";
+    }
+    if (leftRailOpen && splitPreviewOpen && rightRailOpen) {
+      return "lg:grid-cols-[260px_minmax(0,1fr)_minmax(360px,0.78fr)_320px]";
+    }
+    if (leftRailOpen && splitPreviewOpen) {
+      return "lg:grid-cols-[260px_minmax(0,1fr)_minmax(360px,0.78fr)]";
+    }
+    if (splitPreviewOpen && rightRailOpen) {
+      return "lg:grid-cols-[minmax(0,1fr)_minmax(360px,0.78fr)_320px]";
+    }
+    if (splitPreviewOpen) {
+      return "lg:grid-cols-[minmax(0,1fr)_minmax(360px,0.78fr)]";
+    }
+    if (leftRailOpen && rightRailOpen) {
+      return "lg:grid-cols-[260px_minmax(0,1fr)_320px]";
+    }
+    if (leftRailOpen || rightRailOpen) {
+      return "lg:grid-cols-[260px_minmax(0,1fr)]";
+    }
+    return "lg:grid-cols-[minmax(0,1fr)]";
+  });
   let canReviewEntries = $derived(Boolean(app.currentSpace?.capabilities?.review_entries));
   let canApproveEntries = $derived(Boolean(app.currentSpace?.capabilities?.approve_entries));
   let reviewPolicyRequired = $derived(editorPolicy.review_policy === "required");
@@ -469,10 +509,12 @@
         workspacePreset: WorkspacePreset;
         leftRailOpen: boolean;
         rightRailOpen: boolean;
+        previewOpen: boolean;
       }>;
       applyWorkspacePreset((parsed.workspacePreset ?? editorPolicy.default_workspace) as WorkspacePreset);
       if (typeof parsed.leftRailOpen === "boolean") leftRailOpen = parsed.leftRailOpen;
       if (typeof parsed.rightRailOpen === "boolean") rightRailOpen = parsed.rightRailOpen;
+      if (typeof parsed.previewOpen === "boolean") previewOpen = parsed.previewOpen;
     } catch {
       applyWorkspacePreset(editorPolicy.default_workspace as WorkspacePreset);
     }
@@ -491,6 +533,19 @@
   });
 
   $effect(() => {
+    if (!previewEnabled) {
+      previewOpen = false;
+      return;
+    }
+    if (!workspacePrefsLoaded) return;
+    if (editorPolicy.preview_mode === "split" || editorPolicy.preview_mode === "inline") {
+      if (typeof localStorage !== "undefined" && shellStorageKey && localStorage.getItem(shellStorageKey) === null) {
+        previewOpen = true;
+      }
+    }
+  });
+
+  $effect(() => {
     if (!workspacePrefsLoaded || !shellStorageKey || typeof localStorage === "undefined") return;
     localStorage.setItem(
       shellStorageKey,
@@ -498,6 +553,7 @@
         workspacePreset,
         leftRailOpen,
         rightRailOpen,
+        previewOpen,
       }),
     );
   });
@@ -2029,6 +2085,17 @@
           Source
         </Button>
       {/if}
+      {#if previewEnabled}
+        <Separator orientation="vertical" class="hidden h-8 md:block" />
+        <Button
+          variant={previewOpen ? "default" : "outline"}
+          size="sm"
+          onclick={() => (previewOpen = !previewOpen)}
+        >
+          <Eye class="mr-2 size-4" />
+          {previewOpen ? `Hide ${previewModeLabel}` : `Show ${previewModeLabel}`}
+        </Button>
+      {/if}
       {#if reviewLeftVersion && reviewRightVersion}
         <Separator orientation="vertical" class="hidden h-8 md:block" />
         <Button
@@ -2249,7 +2316,7 @@
       </Card.Root>
     {/if}
 
-    <div class={`grid items-start gap-6 ${workspacePreset === "fullscreen" ? "lg:grid-cols-[minmax(0,1fr)]" : leftRailOpen && rightRailOpen ? "lg:grid-cols-[260px_minmax(0,1fr)_320px]" : leftRailOpen || rightRailOpen ? "lg:grid-cols-[260px_minmax(0,1fr)]" : "lg:grid-cols-[minmax(0,1fr)]"}`}>
+    <div class={`grid items-start gap-6 ${editorGridClass}`}>
       {#if leftRailOpen && workspacePreset !== "fullscreen"}
         <div class="flex min-h-0 flex-col gap-4">
           <Card.Root>
@@ -2685,7 +2752,37 @@
             {/if}
           </Card.Content>
         </Card.Root>
+
+        {#if inlinePreviewOpen}
+          <div class="mt-6">
+            <EntryPreviewSurface
+              {fields}
+              data={formData}
+              status={status}
+              slug={typeof formData.slug === "string" ? formData.slug : entry?.slug || ""}
+              locale={currentLocale || entry?.locale || defaultLocale}
+              {defaultLocale}
+              {liveState}
+              collectionLabel={collection?.label ?? collectionName}
+            />
+          </div>
+        {/if}
       </div>
+
+      {#if splitPreviewOpen}
+        <div class="min-w-0">
+          <EntryPreviewSurface
+            {fields}
+            data={formData}
+            status={status}
+            slug={typeof formData.slug === "string" ? formData.slug : entry?.slug || ""}
+            locale={currentLocale || entry?.locale || defaultLocale}
+            {defaultLocale}
+            {liveState}
+            collectionLabel={collection?.label ?? collectionName}
+          />
+        </div>
+      {/if}
 
       {#if rightRailOpen && workspacePreset !== "fullscreen"}
       <!-- Sidebar -->
@@ -2702,6 +2799,11 @@
               <Badge variant="outline">
                 {liveState}
               </Badge>
+              {#if previewEnabled}
+                <Badge variant="outline">
+                  {previewModeLabel}
+                </Badge>
+              {/if}
             </div>
             {#if entry?.published_at}
               <p class="text-xs text-muted-foreground">
