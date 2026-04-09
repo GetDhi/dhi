@@ -126,6 +126,43 @@ type leaseQueryer interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
+func (s *Service) effectiveEntryLockingMode(ctx context.Context, spaceID, collectionName string, fallback Settings) (string, error) {
+	mode := strings.TrimSpace(fallback.EntryLockingMode)
+	if strings.TrimSpace(collectionName) == "" {
+		return mode, nil
+	}
+
+	var settingsJSON []byte
+	err := s.db.QueryRowContext(ctx, `
+SELECT settings
+FROM collections
+WHERE space_id = $1 AND name = $2;
+`, spaceID, collectionName).Scan(&settingsJSON)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return mode, nil
+		}
+		return "", fmt.Errorf("load collection collaboration override: %w", err)
+	}
+
+	settings := schema.DefaultCollectionSettings()
+	if len(settingsJSON) > 0 {
+		if err := json.Unmarshal(settingsJSON, &settings); err != nil {
+			return "", fmt.Errorf("decode collection collaboration override: %w", err)
+		}
+	}
+
+	override := strings.TrimSpace(settings.Editor.LockingPolicy)
+	switch override {
+	case "", "inherit":
+		return mode, nil
+	case "lease_takeover", "soft_warning", "hard_lock":
+		return override, nil
+	default:
+		return mode, nil
+	}
+}
+
 func NewService(db *sql.DB, automationService *automation.Service) *Service {
 	svc := &Service{
 		db:          db,
@@ -293,6 +330,17 @@ ORDER BY el.renewed_at DESC;
 }
 
 func (s *Service) GetLease(ctx context.Context, spaceID, collectionName, entryID, sessionID string) (EntryLease, error) {
+	settings, err := s.loadSettingsBySpaceID(ctx, spaceID)
+	if err != nil {
+		return EntryLease{}, err
+	}
+	lockingMode, err := s.effectiveEntryLockingMode(ctx, spaceID, collectionName, settings)
+	if err != nil {
+		return EntryLease{}, err
+	}
+	if lockingMode == "soft_warning" {
+		return EntryLease{}, ErrNotFound
+	}
 	return s.getLease(ctx, s.db, spaceID, collectionName, entryID, sessionID)
 }
 
@@ -301,7 +349,11 @@ func (s *Service) AcquireLease(ctx context.Context, spaceSlug, collectionName, e
 	if err != nil {
 		return EntryLease{}, err
 	}
-	if settings.EntryLockingMode == "soft_warning" {
+	lockingMode, err := s.effectiveEntryLockingMode(ctx, spaceID, collectionName, settings)
+	if err != nil {
+		return EntryLease{}, err
+	}
+	if lockingMode == "soft_warning" {
 		return EntryLease{}, nil
 	}
 	timeout := time.Duration(settings.LeaseTimeoutSecs) * time.Second
@@ -394,7 +446,11 @@ func (s *Service) RenewLease(ctx context.Context, spaceSlug, collectionName, ent
 	if err != nil {
 		return EntryLease{}, err
 	}
-	if settings.EntryLockingMode == "soft_warning" {
+	lockingMode, err := s.effectiveEntryLockingMode(ctx, spaceID, collectionName, settings)
+	if err != nil {
+		return EntryLease{}, err
+	}
+	if lockingMode == "soft_warning" {
 		return EntryLease{}, ErrNotFound
 	}
 	now := time.Now().UTC()
@@ -466,7 +522,11 @@ func (s *Service) AssertMutationAllowed(ctx context.Context, spaceSlug, collecti
 	if err != nil {
 		return err
 	}
-	if settings.EntryLockingMode == "soft_warning" {
+	lockingMode, err := s.effectiveEntryLockingMode(ctx, spaceID, collectionName, settings)
+	if err != nil {
+		return err
+	}
+	if lockingMode == "soft_warning" {
 		return nil
 	}
 	lease, err := s.getLease(ctx, s.db, spaceID, collectionName, entryID, sessionID)

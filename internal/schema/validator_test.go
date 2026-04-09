@@ -104,6 +104,7 @@ func TestValidateCollectionSettingsNormalizesEditorSettings(t *testing.T) {
 			},
 			SourceModes:            []string{"visual", "source", "visual"},
 			PreviewMode:            "inline",
+			LockingPolicy:          "HARD_LOCK",
 			ReviewPolicy:           "required",
 			SelfApprovalPolicy:     "DISALLOW",
 			ReviewAssignmentPolicy: "REQUIRED",
@@ -127,6 +128,9 @@ func TestValidateCollectionSettingsNormalizesEditorSettings(t *testing.T) {
 	}
 	if len(settings.Editor.SourceModes) != 2 {
 		t.Fatalf("unexpected source modes: %#v", settings.Editor.SourceModes)
+	}
+	if settings.Editor.LockingPolicy != "hard_lock" {
+		t.Fatalf("unexpected locking policy: %#v", settings.Editor)
 	}
 	if settings.Editor.SelfApprovalPolicy != "disallow" {
 		t.Fatalf("unexpected self approval policy: %#v", settings.Editor)
@@ -161,6 +165,9 @@ func TestValidateCollectionSettingsAppliesWorkflowProfileDefaults(t *testing.T) 
 	if settings.Editor.PreviewMode != "inline" {
 		t.Fatalf("unexpected preview mode: %#v", settings.Editor)
 	}
+	if settings.Editor.LockingPolicy != "soft_warning" {
+		t.Fatalf("unexpected locking policy: %#v", settings.Editor)
+	}
 	if settings.Editor.ContributionMode != "open" {
 		t.Fatalf("unexpected contribution mode: %#v", settings.Editor)
 	}
@@ -186,6 +193,9 @@ func TestValidateCollectionSettingsAllowsProfileOverrides(t *testing.T) {
 	}
 	if settings.Editor.ReviewPolicy != "required" {
 		t.Fatalf("strict profile should require review: %#v", settings.Editor)
+	}
+	if settings.Editor.LockingPolicy != "hard_lock" {
+		t.Fatalf("strict profile should use hard lock: %#v", settings.Editor)
 	}
 	if settings.Editor.RequiredApprovals != 3 {
 		t.Fatalf("expected explicit override to win, got %#v", settings.Editor)

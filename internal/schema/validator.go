@@ -173,6 +173,7 @@ func defaultCollectionEditorSettingsForProfile(profile string) CollectionEditorS
 		AllowedWorkspaces:      []string{"write", "collaborate", "structured", "review", "fullscreen"},
 		SourceModes:            []string{"visual"},
 		PreviewMode:            "split",
+		LockingPolicy:          "lease_takeover",
 		ReviewPolicy:           "optional",
 		SelfApprovalPolicy:     "allow",
 		ReviewAssignmentPolicy: "optional",
@@ -187,12 +188,14 @@ func defaultCollectionEditorSettingsForProfile(profile string) CollectionEditorS
 		base.DefaultWorkspace = "write"
 		base.AllowedWorkspaces = []string{"write", "fullscreen"}
 		base.PreviewMode = "inline"
+		base.LockingPolicy = "soft_warning"
 	case "community":
 		base.WorkflowProfile = "community"
 		base.DefaultWorkspace = "collaborate"
 		base.AllowedWorkspaces = []string{"collaborate", "write", "review", "fullscreen"}
 		base.SourceModes = []string{"visual", "source"}
 		base.PreviewMode = "inline"
+		base.LockingPolicy = "soft_warning"
 		base.ContributionMode = "open"
 	case "structured":
 		base.WorkflowProfile = "structured"
@@ -200,11 +203,13 @@ func defaultCollectionEditorSettingsForProfile(profile string) CollectionEditorS
 		base.AllowedWorkspaces = []string{"structured", "review", "fullscreen"}
 		base.SourceModes = []string{"visual", "source"}
 		base.PreviewMode = "inline"
+		base.LockingPolicy = "lease_takeover"
 	case "strict":
 		base.WorkflowProfile = "strict"
 		base.DefaultWorkspace = "review"
 		base.AllowedWorkspaces = []string{"review", "write", "structured", "fullscreen"}
 		base.SourceModes = []string{"visual", "source"}
+		base.LockingPolicy = "hard_lock"
 		base.ReviewPolicy = "required"
 		base.SelfApprovalPolicy = "disallow"
 		base.ReviewAssignmentPolicy = "required"
@@ -712,6 +717,15 @@ func validateCollectionEditorSettings(input CollectionEditorSettings) (Collectio
 		}
 	default:
 		return CollectionEditorSettings{}, fmt.Errorf("unsupported preview mode %q", input.PreviewMode)
+	}
+
+	switch policy := strings.TrimSpace(strings.ToLower(input.LockingPolicy)); policy {
+	case "", "inherit", "lease_takeover", "soft_warning", "hard_lock":
+		if policy != "" {
+			settings.LockingPolicy = policy
+		}
+	default:
+		return CollectionEditorSettings{}, fmt.Errorf("unsupported locking policy %q", input.LockingPolicy)
 	}
 
 	switch policy := strings.TrimSpace(strings.ToLower(input.ReviewPolicy)); policy {

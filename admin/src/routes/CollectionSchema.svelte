@@ -82,6 +82,7 @@
     allowed_workspaces: ["write", "collaborate", "structured", "review", "fullscreen"],
     source_modes: ["visual"],
     preview_mode: "split",
+    locking_policy: "lease_takeover",
     review_policy: "optional",
     self_approval_policy: "allow",
     review_assignment_policy: "optional",
@@ -180,31 +181,31 @@
       value: "solo",
       label: "Solo",
       description: "Minimal authoring for small teams or single creators.",
-      highlights: ["Write + fullscreen", "Inline preview", "No contribution inbox"],
+      highlights: ["Write + fullscreen", "Inline preview", "Soft warning locking"],
     },
     {
       value: "editorial",
       label: "Editorial",
       description: "Balanced publishing workflow for blogs, docs, and content teams.",
-      highlights: ["All workspaces", "Split preview", "Review optional by default"],
+      highlights: ["All workspaces", "Split preview", "Lease takeover locking"],
     },
     {
       value: "community",
       label: "Community",
       description: "Open contribution and collaborative drafting for broader contributor groups.",
-      highlights: ["Collaborate-first", "Source mode enabled", "Contribution mode open"],
+      highlights: ["Collaborate-first", "Source mode enabled", "Soft warning locking"],
     },
     {
       value: "structured",
       label: "Structured",
       description: "Metadata-first editing for operational collections and records.",
-      highlights: ["Structured workspace", "Source mode enabled", "Inline preview"],
+      highlights: ["Structured workspace", "Source mode enabled", "Lease takeover locking"],
     },
     {
       value: "strict",
       label: "Strict",
       description: "Governed editorial workflow with stronger review controls.",
-      highlights: ["Review-first", "Required review", "2 approvals + assigned reviewers"],
+      highlights: ["Review-first", "Hard lock", "2 approvals + assigned reviewers"],
     },
   ] as const;
   const VERSIONING_OPTIONS = [
@@ -236,6 +237,7 @@
       allowed_workspaces: ["write", "fullscreen"],
       source_modes: ["visual"],
       preview_mode: "inline",
+      locking_policy: "soft_warning",
       review_policy: "optional",
       self_approval_policy: "allow",
       review_assignment_policy: "optional",
@@ -249,6 +251,7 @@
       allowed_workspaces: ["write", "collaborate", "structured", "review", "fullscreen"],
       source_modes: ["visual"],
       preview_mode: "split",
+      locking_policy: "lease_takeover",
       review_policy: "optional",
       self_approval_policy: "allow",
       review_assignment_policy: "optional",
@@ -262,6 +265,7 @@
       allowed_workspaces: ["collaborate", "write", "review", "fullscreen"],
       source_modes: ["visual", "source"],
       preview_mode: "inline",
+      locking_policy: "soft_warning",
       review_policy: "optional",
       self_approval_policy: "allow",
       review_assignment_policy: "optional",
@@ -275,6 +279,7 @@
       allowed_workspaces: ["structured", "review", "fullscreen"],
       source_modes: ["visual", "source"],
       preview_mode: "inline",
+      locking_policy: "lease_takeover",
       review_policy: "optional",
       self_approval_policy: "allow",
       review_assignment_policy: "optional",
@@ -288,6 +293,7 @@
       allowed_workspaces: ["review", "write", "structured", "fullscreen"],
       source_modes: ["visual", "source"],
       preview_mode: "split",
+      locking_policy: "hard_lock",
       review_policy: "required",
       self_approval_policy: "disallow",
       review_assignment_policy: "required",
@@ -686,6 +692,7 @@
       JSON.stringify(editorSettings.allowed_workspaces) === JSON.stringify(defaults.allowed_workspaces) &&
       JSON.stringify(editorSettings.source_modes) === JSON.stringify(defaults.source_modes) &&
       editorSettings.preview_mode === defaults.preview_mode &&
+      editorSettings.locking_policy === defaults.locking_policy &&
       editorSettings.review_policy === defaults.review_policy &&
       editorSettings.self_approval_policy === defaults.self_approval_policy &&
       editorSettings.review_assignment_policy === defaults.review_assignment_policy &&
@@ -1160,6 +1167,38 @@
                   <Select.Item value="split">Split</Select.Item>
                 </Select.Content>
               </Select.Root>
+            </div>
+
+            <div class="space-y-2 rounded-lg border p-4">
+              <p class="text-sm font-medium">Locking policy</p>
+              <Select.Root
+                type="single"
+                value={editorSettings.locking_policy}
+                onValueChange={(value) => {
+                  if (value) {
+                    updateEditorSetting("locking_policy", value as CollectionEditorSettings["locking_policy"]);
+                  }
+                }}
+              >
+                <Select.Trigger class="w-full">
+                  {editorSettings.locking_policy === "inherit"
+                    ? "Inherit space default"
+                    : editorSettings.locking_policy === "lease_takeover"
+                      ? "Lease takeover"
+                      : editorSettings.locking_policy === "soft_warning"
+                        ? "Soft warning"
+                        : "Hard lock"}
+                </Select.Trigger>
+                <Select.Content>
+                  <Select.Item value="inherit">Inherit space default</Select.Item>
+                  <Select.Item value="lease_takeover">Lease takeover</Select.Item>
+                  <Select.Item value="soft_warning">Soft warning</Select.Item>
+                  <Select.Item value="hard_lock">Hard lock</Select.Item>
+                </Select.Content>
+              </Select.Root>
+              <p class="text-xs text-muted-foreground">
+                Let this collection follow the space default, warn only, allow takeovers, or enforce hard locks for active editing.
+              </p>
             </div>
           </div>
 

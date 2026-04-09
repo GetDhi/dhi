@@ -214,6 +214,7 @@
     allowed_workspaces: ["write", "collaborate", "structured", "review", "fullscreen"],
     source_modes: ["visual"],
     preview_mode: "split",
+    locking_policy: "lease_takeover",
     review_policy: "optional",
     self_approval_policy: "allow",
     review_assignment_policy: "optional",
@@ -223,6 +224,11 @@
   });
   let availableWorkspacePresets = $derived(
     WORKSPACE_PRESETS.filter((preset) => editorPolicy.allowed_workspaces.includes(preset.value)),
+  );
+  let effectiveEntryLockingMode = $derived(
+    (editorPolicy.locking_policy ?? "inherit") === "inherit"
+      ? collaborationSettings.entry_locking_mode
+      : (editorPolicy.locking_policy ?? "inherit"),
   );
   let visibleFields = $derived(
     fields.filter((field) => fieldAccessLevel(field) !== "hidden"),
@@ -524,7 +530,7 @@
       leaseBootstrapKey = "";
       return;
     }
-    if (collaborationSettings.entry_locking_mode === "soft_warning") {
+    if (effectiveEntryLockingMode === "soft_warning") {
       leaseBootstrapKey = `${spaceSlug}:${collectionName}:${entryId}:soft_warning`;
       currentLease = null;
       leaseBlockedBy = null;
@@ -539,7 +545,7 @@
   });
 
   $effect(() => {
-    if (!currentLease || !currentLease.is_current || collaborationSettings.entry_locking_mode === "soft_warning") {
+    if (!currentLease || !currentLease.is_current || effectiveEntryLockingMode === "soft_warning") {
       stopLeaseRenewal();
       return;
     }
@@ -563,7 +569,7 @@
       entry.id,
       title,
       currentLease?.session_id ?? "",
-      currentLease?.is_current ? "editing" : collaborationSettings.entry_locking_mode === "soft_warning" ? "editing" : "online",
+      currentLease?.is_current ? "editing" : effectiveEntryLockingMode === "soft_warning" ? "editing" : "online",
     ].join(":");
     if (locationSignature === nextSignature) return;
     locationSignature = nextSignature;
@@ -573,7 +579,7 @@
         label: `Editing: ${title}`,
         collection: collectionName,
         entryId: activeEntry.id,
-        status: currentLease?.is_current || collaborationSettings.entry_locking_mode === "soft_warning" ? "editing" : "online",
+        status: currentLease?.is_current || effectiveEntryLockingMode === "soft_warning" ? "editing" : "online",
       });
     });
   });
@@ -599,7 +605,7 @@
   });
 
   $effect(() => {
-    if (collaborationSettings.entry_locking_mode !== "soft_warning") {
+    if (effectiveEntryLockingMode !== "soft_warning") {
       softWarningBy = null;
       return;
     }
@@ -839,7 +845,7 @@
 
   async function inspectLease() {
     if (!app.currentSpace || isNew || !entryId) return;
-    if (collaborationSettings.entry_locking_mode === "soft_warning") {
+    if (effectiveEntryLockingMode === "soft_warning") {
       currentLease = null;
       leaseBlockedBy = null;
       return;
@@ -891,7 +897,7 @@
 
   function startLeaseRenewal() {
     stopLeaseRenewal();
-    if (isNew || !entryId || collaborationSettings.entry_locking_mode === "soft_warning") return;
+    if (isNew || !entryId || effectiveEntryLockingMode === "soft_warning") return;
     leaseRenewTimer = setInterval(async () => {
       if (!app.currentSpace || !currentLease) return;
       try {
@@ -3474,6 +3480,10 @@
               <div class="flex justify-between">
                 <span>Workflow profile</span>
                 <span class="capitalize">{editorPolicy.workflow_profile}</span>
+              </div>
+              <div class="flex justify-between">
+                <span>Locking</span>
+                <span>{effectiveEntryLockingMode === "lease_takeover" ? "Lease takeover" : effectiveEntryLockingMode === "soft_warning" ? "Soft warning" : "Hard lock"}</span>
               </div>
               <div class="flex justify-between">
                 <span>Review policy</span>

@@ -162,6 +162,7 @@ type CollectionEditorSettings struct {
 	AllowedWorkspaces      []string `json:"allowed_workspaces,omitempty"`
 	SourceModes            []string `json:"source_modes,omitempty"`
 	PreviewMode            string   `json:"preview_mode"`
+	LockingPolicy          string   `json:"locking_policy"`
 	ReviewPolicy           string   `json:"review_policy"`
 	SelfApprovalPolicy     string   `json:"self_approval_policy"`
 	ReviewAssignmentPolicy string   `json:"review_assignment_policy"`

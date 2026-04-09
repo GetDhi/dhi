@@ -58,6 +58,7 @@ export interface CollectionEditorSettings {
   allowed_workspaces: Array<"write" | "collaborate" | "structured" | "review" | "fullscreen">;
   source_modes: Array<"visual" | "source">;
   preview_mode: "none" | "inline" | "split";
+  locking_policy: "inherit" | "lease_takeover" | "soft_warning" | "hard_lock";
   review_policy: "optional" | "required";
   self_approval_policy: "allow" | "disallow";
   review_assignment_policy: "optional" | "required";
