@@ -613,6 +613,15 @@ WHERE ers.entry_id = entries.id AND ers.requested_by = $%d
 SELECT 1 FROM entry_review_approvals era
 WHERE era.entry_id = entries.id AND era.user_id = $%d
 )`, len(args)))
+		case "blocked_by_open_threads":
+			if !roleDef.Capabilities.ReviewEntries && !roleDef.Capabilities.ApproveEntries {
+				conditions = append(conditions, "1 = 0")
+				break
+			}
+			conditions = append(conditions, `EXISTS (
+SELECT 1 FROM review_threads rt
+WHERE rt.entry_id = entries.id AND rt.status = 'open'
+)`)
 		}
 	}
 	activeLocale := ""

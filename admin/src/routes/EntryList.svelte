@@ -64,7 +64,7 @@
   let currentStatus = $state("all");
   let currentReviewState = $state<"all" | EntryReviewState["status"]>("all");
   let currentReviewAssignee = $state<"all" | "me">("all");
-  let currentReviewQueue = $state<"all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals">("all");
+  let currentReviewQueue = $state<"all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals" | "blocked_by_open_threads">("all");
   let sortField = $state("");
   let sortOrder: "asc" | "desc" = $state("desc");
   let page = $state(1);
@@ -156,7 +156,7 @@
     { value: "me", label: "Assigned to me" },
   ] as const;
   let reviewQueueOptions = $derived.by(() => {
-    const options: Array<{ value: "all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals"; label: string }> = [
+    const options: Array<{ value: "all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals" | "blocked_by_open_threads"; label: string }> = [
       { value: "all", label: "All queues" },
     ];
     if (canApproveEntries) {
@@ -165,6 +165,7 @@
     }
     if (canReviewEntries) {
       options.push({ value: "requested_by_me", label: "Requested by me" });
+      options.push({ value: "blocked_by_open_threads", label: "Blocked by open threads" });
     }
     return options;
   });
@@ -714,7 +715,7 @@
     status: string;
     reviewState?: "all" | EntryReviewState["status"];
     reviewAssignee?: "all" | "me";
-    reviewQueue?: "all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals";
+    reviewQueue?: "all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals" | "blocked_by_open_threads";
     searchQuery: string;
     activeLocale: string;
     fieldFilters: Record<string, string>;
@@ -901,6 +902,12 @@
           Awaiting others
         </Badge>
       {/if}
+      {#if currentReviewQueue === "blocked_by_open_threads"}
+        <Badge variant="secondary" class="gap-1">
+          <AlertCircle class="size-3" />
+          Blocked by open threads
+        </Badge>
+      {/if}
       {#if Object.keys(fieldFilters).length > 0}
         <Badge variant="secondary" class="gap-1">
           <Filter class="size-3" />
@@ -1029,7 +1036,7 @@
       value={currentReviewQueue}
       onValueChange={(value) => {
         if (value) {
-          currentReviewQueue = value as "all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals";
+          currentReviewQueue = value as "all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals" | "blocked_by_open_threads";
           page = 1;
           loadEntries();
         }
@@ -1417,6 +1424,11 @@
                   <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[10px]">
                     {reviewStateLabel(entry)}
                   </Badge>
+                  {#if (entry.review_state?.open_thread_count ?? 0) > 0}
+                    <Badge variant="secondary" class="text-[10px]">
+                      {entry.review_state?.open_thread_count} open thread{entry.review_state?.open_thread_count === 1 ? "" : "s"}
+                    </Badge>
+                  {/if}
                   {#if approvalProgress(entry)}
                     <Badge variant="outline" class="text-[10px]">
                       {approvalProgress(entry)}
@@ -1578,6 +1590,11 @@
             <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[10px]">
               {reviewStateLabel(entry)}
             </Badge>
+            {#if (entry.review_state?.open_thread_count ?? 0) > 0}
+              <Badge variant="secondary" class="text-[10px]">
+                {entry.review_state?.open_thread_count} open thread{entry.review_state?.open_thread_count === 1 ? "" : "s"}
+              </Badge>
+            {/if}
             {#if approvalProgress(entry)}
               <Badge variant="outline" class="text-[10px]">
                 {approvalProgress(entry)}
@@ -1622,6 +1639,11 @@
               <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[10px]">
                 {reviewStateLabel(entry)}
               </Badge>
+              {#if (entry.review_state?.open_thread_count ?? 0) > 0}
+                <Badge variant="secondary" class="text-[10px]">
+                  {entry.review_state?.open_thread_count} open thread{entry.review_state?.open_thread_count === 1 ? "" : "s"}
+                </Badge>
+              {/if}
               {#if approvalProgress(entry)}
                 <Badge variant="outline" class="text-[10px]">
                   {approvalProgress(entry)}
@@ -1742,6 +1764,11 @@
                         <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[9px]">
                           {reviewStateLabel(entry)}
                         </Badge>
+                        {#if (entry.review_state?.open_thread_count ?? 0) > 0}
+                          <Badge variant="secondary" class="text-[9px]">
+                            {entry.review_state?.open_thread_count} thread{entry.review_state?.open_thread_count === 1 ? "" : "s"}
+                          </Badge>
+                        {/if}
                         {#if approvalProgress(entry)}
                           <Badge variant="outline" class="text-[9px]">
                             {approvalProgress(entry)}
