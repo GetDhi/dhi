@@ -126,6 +126,20 @@ export interface ReviewThread {
   messages: ReviewThreadMessage[];
 }
 
+export interface EntryReviewState {
+  entry_id: string;
+  space_id: string;
+  collection_id: string;
+  status: "drafting" | "in_review" | "approved" | "changes_requested";
+  requested_by?: string;
+  requested_by_name?: string;
+  requested_at?: string;
+  approved_by?: string;
+  approved_by_name?: string;
+  approved_at?: string;
+  updated_at: string;
+}
+
 export interface SearchResult {
   id: string;
   collection: string;
@@ -256,6 +270,22 @@ export const contentApi = {
     api.post<{ entry: Entry }>(
       `/spaces/${space}/content/${collection}/${entryId}/versions/${version}/restore`,
       expectedVersion ? { expected_version: expectedVersion } : undefined,
+    ),
+
+  getReviewState: (space: string, collection: string, entryId: string) =>
+    api.get<{ review_state: EntryReviewState }>(
+      `/spaces/${space}/content/${collection}/${entryId}/review-state`,
+    ),
+
+  updateReviewState: (
+    space: string,
+    collection: string,
+    entryId: string,
+    data: { status: EntryReviewState["status"] },
+  ) =>
+    api.patch<{ review_state: EntryReviewState }>(
+      `/spaces/${space}/content/${collection}/${entryId}/review-state`,
+      data,
     ),
 
   listReviewThreads: (space: string, collection: string, entryId: string) =>

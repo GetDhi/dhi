@@ -425,6 +425,7 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 		return Entry{}, err
 	}
 
+	previous := existing
 	existing.Data = validatedData
 	existing.Status = status
 	existing.Locale = locale
@@ -443,8 +444,13 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 		existing.PublishedAt = nil
 	}
 	existing.CurrentVersion++
+	if strings.TrimSpace(strings.ToLower(cc.Collection.Settings.Editor.ReviewPolicy)) == "required" &&
+		reviewStateResetsForEntryChange(previous, existing) &&
+		(existing.Status == "published" || existing.Status == "scheduled") {
+		return Entry{}, &ReviewStateConflictError{CurrentStatus: "drafting"}
+	}
 
-	if err := s.updateEntry(ctx, existing, relations, versioningMode(cc.Collection)); err != nil {
+	if err := s.updateEntry(ctx, previous, existing, relations, versioningMode(cc.Collection)); err != nil {
 		return Entry{}, err
 	}
 
@@ -1501,6 +1507,7 @@ ORDER BY scheduled_at ASC;
 		if err != nil {
 			return count, err
 		}
+		previous := entry
 		mode, err := s.collectionVersioningMode(ctx, entry.CollectionID)
 		if err != nil {
 			return count, err
@@ -1516,7 +1523,7 @@ ORDER BY scheduled_at ASC;
 		if err != nil {
 			return count, err
 		}
-		if err := s.updateEntry(ctx, entry, relations, mode); err != nil {
+		if err := s.updateEntry(ctx, previous, entry, relations, mode); err != nil {
 			return count, err
 		}
 		count++
@@ -1950,6 +1957,9 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), $9, $10, $11, $12, $13, $14,
 	if err := s.insertEntryVersionTx(ctx, tx, entry, mode); err != nil {
 		return err
 	}
+	if err := ensureEntryReviewStateTx(ctx, tx, entry); err != nil {
+		return err
+	}
 
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit entry transaction: %w", err)
@@ -1957,7 +1967,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), $9, $10, $11, $12, $13, $14,
 	return nil
 }
 
-func (s *Service) updateEntry(ctx context.Context, entry Entry, relations []relationWrite, mode string) error {
+func (s *Service) updateEntry(ctx context.Context, previous, entry Entry, relations []relationWrite, mode string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin update entry transaction: %w", err)
@@ -1986,6 +1996,9 @@ WHERE id = $1;
 	}
 
 	if err := s.insertEntryVersionTx(ctx, tx, entry, mode); err != nil {
+		return err
+	}
+	if err := resetEntryReviewStateForContentChangeTx(ctx, tx, previous, entry); err != nil {
 		return err
 	}
 

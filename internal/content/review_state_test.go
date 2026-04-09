@@ -1,0 +1,52 @@
+package content
+
+import "testing"
+
+func TestReviewStateDefaultForEntry(t *testing.T) {
+	if got := reviewStateDefaultForEntry(Entry{Status: "draft"}); got != "drafting" {
+		t.Fatalf("draft entry => %q, want drafting", got)
+	}
+	if got := reviewStateDefaultForEntry(Entry{Status: "published"}); got != "approved" {
+		t.Fatalf("published entry => %q, want approved", got)
+	}
+	if got := reviewStateDefaultForEntry(Entry{Status: "scheduled"}); got != "approved" {
+		t.Fatalf("scheduled entry => %q, want approved", got)
+	}
+}
+
+func TestReviewStateResetsForEntryChange(t *testing.T) {
+	base := Entry{
+		Status: "draft",
+		Locale: "en",
+		Slug:   "hello-world",
+		Data: map[string]any{
+			"title": "Hello",
+			"body":  "World",
+		},
+	}
+
+	if reviewStateResetsForEntryChange(base, base) {
+		t.Fatal("expected identical entries not to reset review state")
+	}
+
+	changedData := base
+	changedData.Data = map[string]any{
+		"title": "Hello again",
+		"body":  "World",
+	}
+	if !reviewStateResetsForEntryChange(base, changedData) {
+		t.Fatal("expected content changes to reset review state")
+	}
+
+	changedSlug := base
+	changedSlug.Slug = "hello-dhi"
+	if !reviewStateResetsForEntryChange(base, changedSlug) {
+		t.Fatal("expected slug changes to reset review state")
+	}
+
+	statusOnly := base
+	statusOnly.Status = "published"
+	if reviewStateResetsForEntryChange(base, statusOnly) {
+		t.Fatal("expected workflow-only status changes not to reset review state")
+	}
+}

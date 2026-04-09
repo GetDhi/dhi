@@ -39,6 +39,9 @@ func TestAuthorCapabilitiesStayScoped(t *testing.T) {
 	if !CanReviewEntries(RoleAuthor) {
 		t.Fatal("author should be able to participate in review")
 	}
+	if CanApproveEntries(RoleAuthor) {
+		t.Fatal("author should not approve entries by default")
+	}
 	if CanResolveReviews(RoleAuthor) {
 		t.Fatal("author should not resolve reviews by default")
 	}
@@ -134,15 +137,17 @@ func TestCapabilitySupersetIncludesReviewCapabilities(t *testing.T) {
 	actor := Capabilities{
 		ReadAdmin:      true,
 		ReviewEntries:  true,
+		ApproveEntries: false,
 		ResolveReviews: false,
 	}
 	target := Capabilities{
 		ReadAdmin:      true,
 		ReviewEntries:  true,
+		ApproveEntries: true,
 		ResolveReviews: true,
 	}
 	if CapabilitySuperset(actor, target) {
-		t.Fatal("expected superset check to fail when resolve review capability is missing")
+		t.Fatal("expected superset check to fail when approval or resolve review capability is missing")
 	}
 }
 

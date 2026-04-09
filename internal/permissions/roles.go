@@ -27,6 +27,7 @@ type Capabilities struct {
 	ManageAssets      bool `json:"manage_assets"`
 	ManageEntries     bool `json:"manage_entries"`
 	ReviewEntries     bool `json:"review_entries"`
+	ApproveEntries    bool `json:"approve_entries"`
 	ResolveReviews    bool `json:"resolve_reviews"`
 	PublishEntries    bool `json:"publish_entries"`
 	ScheduleEntries   bool `json:"schedule_entries"`
@@ -143,6 +144,7 @@ func capabilitiesFor(role string) Capabilities {
 			ManageAssets:      true,
 			ManageEntries:     true,
 			ReviewEntries:     true,
+			ApproveEntries:    true,
 			ResolveReviews:    true,
 			PublishEntries:    true,
 			ScheduleEntries:   true,
@@ -165,6 +167,7 @@ func capabilitiesFor(role string) Capabilities {
 			ManageAssets:      true,
 			ManageEntries:     true,
 			ReviewEntries:     true,
+			ApproveEntries:    true,
 			ResolveReviews:    true,
 			PublishEntries:    true,
 			ScheduleEntries:   true,
@@ -182,6 +185,7 @@ func capabilitiesFor(role string) Capabilities {
 			ManageAssets:     true,
 			ManageEntries:    true,
 			ReviewEntries:    true,
+			ApproveEntries:   true,
 			ResolveReviews:   true,
 			PublishEntries:   true,
 			ScheduleEntries:  true,
@@ -246,6 +250,10 @@ func CanPublishEntries(role string) bool {
 
 func CanReviewEntries(role string) bool {
 	return CapabilitiesFor(role).ReviewEntries
+}
+
+func CanApproveEntries(role string) bool {
+	return CapabilitiesFor(role).ApproveEntries
 }
 
 func CanResolveReviews(role string) bool {
@@ -438,6 +446,7 @@ func CapabilitySuperset(actor, target Capabilities) bool {
 		(!target.ManageAssets || actor.ManageAssets) &&
 		(!target.ManageEntries || actor.ManageEntries) &&
 		(!target.ReviewEntries || actor.ReviewEntries) &&
+		(!target.ApproveEntries || actor.ApproveEntries) &&
 		(!target.ResolveReviews || actor.ResolveReviews) &&
 		(!target.PublishEntries || actor.PublishEntries) &&
 		(!target.ScheduleEntries || actor.ScheduleEntries) &&

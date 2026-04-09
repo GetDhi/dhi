@@ -127,6 +127,10 @@ func (h *ContentHandler) CreateEntry(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if err := h.content.RequireApprovedReviewState(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), "", access.Role, input.Status); err != nil {
+		h.respondContentMutationError(w, r, access, "", err)
+		return
+	}
 	if err := requireStatusCapability(access, input.Status); err != nil {
 		respond.Error(w, http.StatusForbidden, err.Error())
 		return
@@ -195,7 +199,7 @@ func (h *ContentHandler) PutEntry(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !access.Capabilities.ReviewEntries || !access.AllowsCollection(r.PathValue("collection")) {
+	if access.ReadOnly || !access.AllowsCollection(r.PathValue("collection")) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
@@ -212,6 +216,10 @@ func (h *ContentHandler) PutEntry(w http.ResponseWriter, r *http.Request) {
 	}
 	if !canMutateEntry(access, existing, input.Status) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+	if err := h.content.RequireApprovedReviewState(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), existing.ID, access.Role, input.Status); err != nil {
+		h.respondContentMutationError(w, r, access, r.PathValue("entry"), err)
 		return
 	}
 	if err := h.assertCollaborationMutationAllowed(r, access, r.PathValue("entry")); err != nil {
@@ -246,7 +254,7 @@ func (h *ContentHandler) PatchEntry(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !access.Capabilities.ReviewEntries || !access.AllowsCollection(r.PathValue("collection")) {
+	if access.ReadOnly || !access.AllowsCollection(r.PathValue("collection")) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
@@ -267,6 +275,10 @@ func (h *ContentHandler) PatchEntry(w http.ResponseWriter, r *http.Request) {
 	}
 	if !canMutateEntry(access, existing, nextStatus) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+	if err := h.content.RequireApprovedReviewState(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), existing.ID, access.Role, nextStatus); err != nil {
+		h.respondContentMutationError(w, r, access, r.PathValue("entry"), err)
 		return
 	}
 	if err := h.assertCollaborationMutationAllowed(r, access, r.PathValue("entry")); err != nil {
@@ -369,7 +381,7 @@ func (h *ContentHandler) DeleteEntry(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !access.Capabilities.ResolveReviews || !access.AllowsCollection(r.PathValue("collection")) {
+	if access.ReadOnly || !access.AllowsCollection(r.PathValue("collection")) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
@@ -543,6 +555,10 @@ func (h *ContentHandler) RestoreEntryVersion(w http.ResponseWriter, r *http.Requ
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
+	if err := h.content.RequireApprovedReviewState(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), existing.ID, access.Role, target.Status); err != nil {
+		h.respondContentMutationError(w, r, access, r.PathValue("entry"), err)
+		return
+	}
 
 	var input struct {
 		ExpectedVersion *int `json:"expected_version"`
@@ -589,6 +605,10 @@ func (h *ContentHandler) ScheduleEntry(w http.ResponseWriter, r *http.Request) {
 	var input content.ScheduleEntryInput
 	if err := decodeJSON(r, &input); err != nil {
 		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := h.content.RequireApprovedReviewState(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), existing.ID, access.Role, "scheduled"); err != nil {
+		h.respondContentMutationError(w, r, access, r.PathValue("entry"), err)
 		return
 	}
 	if err := h.assertCollaborationMutationAllowed(r, access, r.PathValue("entry")); err != nil {
@@ -717,6 +737,61 @@ func (h *ContentHandler) UpdateReviewThread(w http.ResponseWriter, r *http.Reque
 	respond.JSON(w, http.StatusOK, map[string]any{"thread": thread})
 }
 
+func (h *ContentHandler) GetEntryReviewState(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if !access.Capabilities.ReadAdmin || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	state, err := h.content.GetEntryReviewState(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), err.Error())
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"review_state": state})
+}
+
+func (h *ContentHandler) UpdateEntryReviewState(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	var input content.UpdateEntryReviewStateInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	state, err := h.content.UpdateEntryReviewState(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), input, access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), err.Error())
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{"review_state": state})
+	h.logAudit(access.SpaceID, access.UserID, "entry.review_state_updated", "entry", r.PathValue("entry"), map[string]any{
+		"collection":   r.PathValue("collection"),
+		"review_state": state.Status,
+	})
+}
+
 func (h *ContentHandler) ListTranslations(w http.ResponseWriter, r *http.Request) {
 	actor, ok := requireActor(w, r, h.auth, h.permissions)
 	if !ok {
@@ -756,6 +831,10 @@ func (h *ContentHandler) CreateTranslation(w http.ResponseWriter, r *http.Reques
 	var input content.CreateTranslationInput
 	if err := decodeJSON(r, &input); err != nil {
 		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := h.content.RequireApprovedReviewState(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), "", access.Role, input.Status); err != nil {
+		h.respondContentMutationError(w, r, access, "", err)
 		return
 	}
 	if err := requireStatusCapability(access, input.Status); err != nil {
@@ -926,6 +1005,17 @@ func (h *ContentHandler) respondContentMutationError(w http.ResponseWriter, r *h
 			"error":    "entry changed on the server",
 			"code":     "stale_version",
 			"conflict": payload,
+		})
+		return
+	}
+	var reviewErr *content.ReviewStateConflictError
+	if errors.As(err, &reviewErr) {
+		respond.JSON(w, http.StatusConflict, map[string]any{
+			"error": "entry must be approved before it can go live",
+			"code":  "review_required",
+			"conflict": map[string]any{
+				"review_state": reviewErr.CurrentStatus,
+			},
 		})
 		return
 	}

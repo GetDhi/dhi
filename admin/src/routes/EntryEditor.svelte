@@ -18,7 +18,12 @@
     type PresenceUser,
     type SaveConflictError,
   } from "$lib/api/collaboration";
-  import { contentApi, type Entry, type TranslationInfo } from "$lib/api/content";
+  import {
+    contentApi,
+    type Entry,
+    type EntryReviewState,
+    type TranslationInfo,
+  } from "$lib/api/content";
   import { systemApi, type RuntimeStatus } from "$lib/api/system";
   import {
     spacesApi,
@@ -137,6 +142,9 @@
   let sourceDrafts = $state<Record<string, string>>({});
   let sourceErrors = $state<Record<string, string>>({});
   let liveCompareLoading = $state(false);
+  let reviewState = $state<EntryReviewState | null>(null);
+  let reviewStateLoading = $state(false);
+  let reviewStateMutating = $state(false);
   let loadRequestedKey = $state("");
   let runtimeRequestedSpace = $state("");
   let leaseBootstrapKey = $state("");
@@ -225,6 +233,34 @@
         : "w-full max-w-5xl",
   );
   let canUseSourceMode = $derived(editorPolicy.source_modes.includes("source"));
+  let canReviewEntries = $derived(Boolean(app.currentSpace?.capabilities?.review_entries));
+  let canApproveEntries = $derived(Boolean(app.currentSpace?.capabilities?.approve_entries));
+  let reviewPolicyRequired = $derived(editorPolicy.review_policy === "required");
+  let reviewReadyForLive = $derived(!reviewPolicyRequired || reviewState?.status === "approved");
+  let reviewStateLabel = $derived.by(() => {
+    switch (reviewState?.status) {
+      case "in_review":
+        return "In review";
+      case "approved":
+        return "Approved";
+      case "changes_requested":
+        return "Changes requested";
+      default:
+        return "Drafting";
+    }
+  });
+  let reviewStateVariant = $derived.by((): "default" | "secondary" | "outline" => {
+    switch (reviewState?.status) {
+      case "approved":
+        return "default";
+      case "in_review":
+        return "outline";
+      case "changes_requested":
+        return "secondary";
+      default:
+        return "secondary";
+    }
+  });
 
   $effect(() => {
     shellStorageKey;
@@ -461,6 +497,7 @@
         commentMode = entryRes.entry.comment_mode ?? "inherit";
         scheduledAt = formatDateTimeLocal(entryRes.entry.scheduled_at);
         currentLocale = entryRes.entry.locale || defaultLocale;
+        await loadReviewState(entryRes.entry.id);
         lastSavedData = editorSnapshot(
           formData,
           status,
@@ -500,6 +537,7 @@
         commentMode = "inherit";
         scheduledAt = "";
         currentLocale = defaultLocale;
+        reviewState = null;
         lastSavedData = editorSnapshot(
           formData,
           status,
@@ -520,6 +558,26 @@
       if (loadRequestedKey === requestKey && currentKey !== requestKey) {
         loadRequestedKey = "";
       }
+    }
+  }
+
+  async function loadReviewState(targetEntryId: string) {
+    if (!app.currentSpace || !targetEntryId) {
+      reviewState = null;
+      return;
+    }
+    reviewStateLoading = true;
+    try {
+      const res = await contentApi.getReviewState(
+        app.currentSpace.slug,
+        collectionName,
+        targetEntryId,
+      );
+      reviewState = res.review_state;
+    } catch {
+      reviewState = null;
+    } finally {
+      reviewStateLoading = false;
     }
   }
 
@@ -791,6 +849,36 @@
     }
   }
 
+  async function updateEntryReviewState(nextStatus: EntryReviewState["status"]) {
+    if (!app.currentSpace || isNew || !entry) return;
+    reviewStateMutating = true;
+    try {
+      const res = await contentApi.updateReviewState(
+        app.currentSpace.slug,
+        collectionName,
+        entry.id,
+        { status: nextStatus },
+      );
+      reviewState = res.review_state;
+      toast.success(
+        nextStatus === "in_review"
+          ? "Review requested"
+          : nextStatus === "approved"
+            ? "Entry approved"
+            : nextStatus === "changes_requested"
+              ? "Changes requested"
+              : "Review state reset",
+      );
+      if (nextStatus === "in_review" && workspacePreset !== "review") {
+        applyWorkspacePreset("review");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update review state");
+    } finally {
+      reviewStateMutating = false;
+    }
+  }
+
   function applySavedEntry(saved: Entry) {
     entry = saved;
     formData = { ...saved.data };
@@ -807,6 +895,9 @@
     staleConflict = null;
     sourceDrafts = {};
     sourceErrors = {};
+    if (app.currentSpace && saved.id) {
+      void loadReviewState(saved.id);
+    }
   }
 
   function editorSnapshot(
@@ -849,7 +940,13 @@
 
   function handleSaveError(err: unknown, fallback = "Save failed") {
     if (err instanceof ApiError && err.status === 409) {
-      const data = err.data as { code?: string; conflict?: SaveConflictError & { lease?: EntryLease } };
+      const data = err.data as {
+        code?: string;
+        conflict?: SaveConflictError & {
+          lease?: EntryLease;
+          review_state?: EntryReviewState["status"];
+        };
+      };
       if (data.code === "stale_version" && data.conflict) {
         staleConflict = data.conflict;
         if (data.conflict.lease) {
@@ -862,6 +959,16 @@
         leaseBlockedBy = data.conflict?.lease ?? null;
         currentLease = null;
         toast.error("Another user is actively editing this entry.");
+        return;
+      }
+      if (data.code === "review_required") {
+        if (reviewState && data.conflict?.review_state) {
+          reviewState = {
+            ...reviewState,
+            status: data.conflict.review_state,
+          };
+        }
+        toast.error("This collection requires an approved review before content can go live.");
         return;
       }
     }
@@ -1343,6 +1450,10 @@
 
   async function changeStatus(newStatus: string) {
     if (!app.currentSpace || isNew || !entry) return;
+    if ((newStatus === "published" || newStatus === "scheduled") && !reviewReadyForLive) {
+      toast.error("This collection requires an approved review before content can go live.");
+      return;
+    }
     try {
       const res = await contentApi.patch(
         app.currentSpace.slug,
@@ -1460,6 +1571,10 @@
 
   async function handleSchedule() {
     if (!app.currentSpace || isNew || !scheduledAt || !entry) return;
+    if (!reviewReadyForLive) {
+      toast.error("This collection requires an approved review before content can be scheduled.");
+      return;
+    }
     const normalizedScheduledAt = serializedScheduledAt();
     if (!normalizedScheduledAt) {
       toast.error("Choose a valid schedule time first");
@@ -1566,6 +1681,9 @@
               <Badge variant="secondary">v{entry.current_version}</Badge>
             {/if}
             <Badge variant="outline">{liveState}</Badge>
+            {#if !isNew && reviewState}
+              <Badge variant={reviewStateVariant}>{reviewStateLabel}</Badge>
+            {/if}
           </div>
           <h1 class="mt-2 text-2xl font-semibold tracking-tight">
             {#if loading}
@@ -2356,10 +2474,16 @@
                     variant="outline"
                     class="w-full"
                     onclick={() => changeStatus(statusOption.value)}
+                    disabled={(statusOption.value === "published" || statusOption.value === "scheduled") && !reviewReadyForLive}
                   >
                     {statusOption.label}
                   </Button>
                 {/each}
+                {#if reviewPolicyRequired && !reviewReadyForLive}
+                  <p class="text-[11px] leading-5 text-muted-foreground">
+                    This collection requires an approved review before content can be published.
+                  </p>
+                {/if}
               </div>
             {/if}
           </Card.Content>
@@ -2441,11 +2565,16 @@
                   variant="outline"
                   size="sm"
                   onclick={handleSchedule}
-                  disabled={!scheduledAt}
+                  disabled={!scheduledAt || !reviewReadyForLive}
                 >
                   <Calendar class="size-4" />
                 </Button>
               </div>
+              {#if reviewPolicyRequired && !reviewReadyForLive}
+                <p class="text-[11px] leading-5 text-muted-foreground">
+                  Scheduling is locked until this draft is approved.
+                </p>
+              {/if}
             </Card.Content>
           </Card.Root>
 
@@ -2455,6 +2584,20 @@
               <Card.Title class="text-sm">Workflow</Card.Title>
             </Card.Header>
             <Card.Content class="space-y-2 text-xs text-muted-foreground">
+              <div class="flex items-center justify-between gap-3">
+                <span>Review state</span>
+                <div class="flex items-center gap-2">
+                  {#if reviewStateLoading}
+                    <Loader2 class="size-3 animate-spin" />
+                  {:else}
+                    <Badge variant={reviewStateVariant}>{reviewStateLabel}</Badge>
+                  {/if}
+                </div>
+              </div>
+              <div class="flex justify-between">
+                <span>Review policy</span>
+                <span>{reviewPolicyRequired ? "Required" : "Optional"}</span>
+              </div>
               <div class="flex justify-between">
                 <span>Live state</span>
                 <span>{liveState}</span>
@@ -2500,6 +2643,67 @@
                   {new Date(entry.updated_at).toLocaleDateString()}
                 </span>
               </div>
+              {#if reviewState?.requested_at}
+                <div class="flex justify-between">
+                  <span>Requested</span>
+                  <span>{new Date(reviewState.requested_at).toLocaleDateString()}</span>
+                </div>
+              {/if}
+              {#if reviewState?.approved_at}
+                <div class="flex justify-between">
+                  <span>Approved</span>
+                  <span>{new Date(reviewState.approved_at).toLocaleDateString()}</span>
+                </div>
+              {/if}
+              <Separator />
+              <div class="flex flex-col gap-2">
+                {#if canReviewEntries && (reviewState?.status === "drafting" || reviewState?.status === "changes_requested" || !reviewState)}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    class="w-full"
+                    onclick={() => void updateEntryReviewState("in_review")}
+                    disabled={reviewStateMutating}
+                  >
+                    Request review
+                  </Button>
+                {/if}
+                {#if canApproveEntries && reviewState?.status === "in_review"}
+                  <Button
+                    size="sm"
+                    class="w-full"
+                    onclick={() => void updateEntryReviewState("approved")}
+                    disabled={reviewStateMutating}
+                  >
+                    Approve
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    class="w-full"
+                    onclick={() => void updateEntryReviewState("changes_requested")}
+                    disabled={reviewStateMutating}
+                  >
+                    Request changes
+                  </Button>
+                {/if}
+                {#if canReviewEntries && reviewState?.status === "in_review"}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    class="w-full"
+                    onclick={() => void updateEntryReviewState("drafting")}
+                    disabled={reviewStateMutating}
+                  >
+                    Move back to drafting
+                  </Button>
+                {/if}
+              </div>
+              {#if reviewPolicyRequired && !reviewReadyForLive}
+                <div class="rounded-md border border-amber-500/20 bg-amber-500/5 p-2 text-[11px] leading-5 text-muted-foreground">
+                  Live publishing stays locked until an approver marks this draft as approved.
+                </div>
+              {/if}
               {#if hasLiveBaseline}
                 <Separator />
                 <Button

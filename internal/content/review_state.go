@@ -1,0 +1,293 @@
+package content
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"reflect"
+	"strings"
+	"time"
+)
+
+type EntryReviewState struct {
+	EntryID         string     `json:"entry_id"`
+	SpaceID         string     `json:"space_id"`
+	CollectionID    string     `json:"collection_id"`
+	Status          string     `json:"status"`
+	RequestedBy     string     `json:"requested_by,omitempty"`
+	RequestedByName string     `json:"requested_by_name,omitempty"`
+	RequestedAt     *time.Time `json:"requested_at,omitempty"`
+	ApprovedBy      string     `json:"approved_by,omitempty"`
+	ApprovedByName  string     `json:"approved_by_name,omitempty"`
+	ApprovedAt      *time.Time `json:"approved_at,omitempty"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+type UpdateEntryReviewStateInput struct {
+	Status string `json:"status"`
+}
+
+type ReviewStateConflictError struct {
+	CurrentStatus string `json:"current_status"`
+}
+
+func (e *ReviewStateConflictError) Error() string {
+	return "entry must be approved before publishing"
+}
+
+func (e *ReviewStateConflictError) Is(target error) bool {
+	return target == ErrConflict
+}
+
+func normalizeReviewStateStatus(status string) (string, error) {
+	switch strings.TrimSpace(strings.ToLower(status)) {
+	case "", "drafting":
+		return "drafting", nil
+	case "in_review":
+		return "in_review", nil
+	case "approved":
+		return "approved", nil
+	case "changes_requested":
+		return "changes_requested", nil
+	default:
+		return "", fmt.Errorf("%w: review state must be drafting, in_review, approved, or changes_requested", ErrInvalid)
+	}
+}
+
+func reviewStateDefaultForEntry(entry Entry) string {
+	if entry.Status == "published" || entry.Status == "scheduled" || entry.PublishedAt != nil {
+		return "approved"
+	}
+	return "drafting"
+}
+
+func reviewStateResetsForEntryChange(previous, next Entry) bool {
+	if previous.Locale != next.Locale || previous.Slug != next.Slug {
+		return true
+	}
+	return !reflect.DeepEqual(previous.Data, next.Data)
+}
+
+func (s *Service) RequireApprovedReviewState(ctx context.Context, userID, spaceSlug, collectionName, entryID, role, nextStatus string) error {
+	switch strings.TrimSpace(strings.ToLower(nextStatus)) {
+	case "published", "scheduled":
+	default:
+		return nil
+	}
+
+	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(strings.ToLower(cc.Collection.Settings.Editor.ReviewPolicy)) != "required" {
+		return nil
+	}
+	if strings.TrimSpace(entryID) == "" {
+		return &ReviewStateConflictError{CurrentStatus: "drafting"}
+	}
+
+	state, err := s.GetEntryReviewState(ctx, userID, spaceSlug, collectionName, entryID, role)
+	if err != nil {
+		return err
+	}
+	if state.Status != "approved" {
+		return &ReviewStateConflictError{CurrentStatus: state.Status}
+	}
+	return nil
+}
+
+func (s *Service) GetEntryReviewState(ctx context.Context, userID, spaceSlug, collectionName, entryID, role string) (EntryReviewState, error) {
+	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return EntryReviewState{}, err
+	}
+	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
+	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "read") {
+		return EntryReviewState{}, ErrForbidden
+	}
+	entry, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID, "")
+	if err != nil {
+		return EntryReviewState{}, err
+	}
+
+	row := s.db.QueryRowContext(ctx, `
+SELECT s.entry_id, s.space_id, s.collection_id, s.status,
+       COALESCE(s.requested_by, ''), COALESCE(requester.name, ''), s.requested_at,
+       COALESCE(s.approved_by, ''), COALESCE(approver.name, ''), s.approved_at,
+       s.updated_at
+FROM entry_review_states s
+LEFT JOIN users requester ON requester.id = s.requested_by
+LEFT JOIN users approver ON approver.id = s.approved_by
+WHERE s.entry_id = $1 AND s.space_id = $2 AND s.collection_id = $3;
+`, entryID, cc.Space.ID, cc.Collection.ID)
+
+	var state EntryReviewState
+	if err := row.Scan(
+		&state.EntryID,
+		&state.SpaceID,
+		&state.CollectionID,
+		&state.Status,
+		&state.RequestedBy,
+		&state.RequestedByName,
+		&state.RequestedAt,
+		&state.ApprovedBy,
+		&state.ApprovedByName,
+		&state.ApprovedAt,
+		&state.UpdatedAt,
+	); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return EntryReviewState{
+				EntryID:      entry.ID,
+				SpaceID:      entry.SpaceID,
+				CollectionID: entry.CollectionID,
+				Status:       reviewStateDefaultForEntry(entry),
+				UpdatedAt:    entry.UpdatedAt,
+			}, nil
+		}
+		return EntryReviewState{}, fmt.Errorf("load entry review state: %w", err)
+	}
+	return state, nil
+}
+
+func (s *Service) UpdateEntryReviewState(ctx context.Context, userID, spaceSlug, collectionName, entryID string, input UpdateEntryReviewStateInput, role string) (EntryReviewState, error) {
+	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return EntryReviewState{}, err
+	}
+	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
+	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "read") {
+		return EntryReviewState{}, ErrForbidden
+	}
+	entry, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID, "")
+	if err != nil {
+		return EntryReviewState{}, err
+	}
+	status, err := normalizeReviewStateStatus(input.Status)
+	if err != nil {
+		return EntryReviewState{}, err
+	}
+	switch status {
+	case "drafting", "in_review":
+		if !roleDef.Capabilities.ReviewEntries {
+			return EntryReviewState{}, ErrForbidden
+		}
+	case "approved", "changes_requested":
+		if !roleDef.Capabilities.ApproveEntries {
+			return EntryReviewState{}, ErrForbidden
+		}
+	}
+
+	now := time.Now().UTC()
+	state := EntryReviewState{
+		EntryID:      entry.ID,
+		SpaceID:      entry.SpaceID,
+		CollectionID: entry.CollectionID,
+		Status:       status,
+		UpdatedAt:    now,
+	}
+
+	existing, err := s.GetEntryReviewState(ctx, userID, spaceSlug, collectionName, entryID, role)
+	if err == nil {
+		state.RequestedBy = existing.RequestedBy
+		state.RequestedByName = existing.RequestedByName
+		state.RequestedAt = existing.RequestedAt
+		state.ApprovedBy = existing.ApprovedBy
+		state.ApprovedByName = existing.ApprovedByName
+		state.ApprovedAt = existing.ApprovedAt
+	} else if !errors.Is(err, ErrNotFound) {
+		return EntryReviewState{}, err
+	}
+
+	switch status {
+	case "drafting":
+		state.RequestedBy = ""
+		state.RequestedByName = ""
+		state.RequestedAt = nil
+		state.ApprovedBy = ""
+		state.ApprovedByName = ""
+		state.ApprovedAt = nil
+	case "in_review":
+		state.RequestedBy = userID
+		state.RequestedByName = ""
+		state.RequestedAt = &now
+		state.ApprovedBy = ""
+		state.ApprovedByName = ""
+		state.ApprovedAt = nil
+	case "approved":
+		if state.RequestedAt == nil {
+			state.RequestedBy = userID
+			state.RequestedAt = &now
+		}
+		state.ApprovedBy = userID
+		state.ApprovedByName = ""
+		state.ApprovedAt = &now
+	case "changes_requested":
+		state.ApprovedBy = ""
+		state.ApprovedByName = ""
+		state.ApprovedAt = nil
+	}
+
+	if err := s.upsertEntryReviewState(ctx, state); err != nil {
+		return EntryReviewState{}, err
+	}
+	return s.GetEntryReviewState(ctx, userID, spaceSlug, collectionName, entryID, role)
+}
+
+func (s *Service) upsertEntryReviewState(ctx context.Context, state EntryReviewState) error {
+	_, err := s.db.ExecContext(ctx, `
+INSERT INTO entry_review_states (entry_id, space_id, collection_id, status, requested_by, requested_at, approved_by, approved_at, updated_at)
+VALUES ($1, $2, $3, $4, NULLIF($5, ''), $6, NULLIF($7, ''), $8, $9)
+ON CONFLICT (entry_id) DO UPDATE SET
+  status = EXCLUDED.status,
+  requested_by = EXCLUDED.requested_by,
+  requested_at = EXCLUDED.requested_at,
+  approved_by = EXCLUDED.approved_by,
+  approved_at = EXCLUDED.approved_at,
+  updated_at = EXCLUDED.updated_at;
+`, state.EntryID, state.SpaceID, state.CollectionID, state.Status, state.RequestedBy, state.RequestedAt, state.ApprovedBy, state.ApprovedAt, state.UpdatedAt)
+	if err != nil {
+		return fmt.Errorf("upsert entry review state: %w", err)
+	}
+	return nil
+}
+
+func ensureEntryReviewStateTx(ctx context.Context, tx *sql.Tx, entry Entry) error {
+	status := reviewStateDefaultForEntry(entry)
+	var approvedBy any
+	var approvedAt any
+	if status == "approved" {
+		approvedBy = entry.UpdatedBy
+		approvedAt = entry.UpdatedAt
+	}
+	_, err := tx.ExecContext(ctx, `
+INSERT INTO entry_review_states (entry_id, space_id, collection_id, status, approved_by, approved_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (entry_id) DO NOTHING;
+`, entry.ID, entry.SpaceID, entry.CollectionID, status, approvedBy, approvedAt, entry.UpdatedAt)
+	if err != nil {
+		return fmt.Errorf("ensure entry review state: %w", err)
+	}
+	return nil
+}
+
+func resetEntryReviewStateForContentChangeTx(ctx context.Context, tx *sql.Tx, previous, next Entry) error {
+	if !reviewStateResetsForEntryChange(previous, next) {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `
+INSERT INTO entry_review_states (entry_id, space_id, collection_id, status, requested_by, requested_at, approved_by, approved_at, updated_at)
+VALUES ($1, $2, $3, 'drafting', NULL, NULL, NULL, NULL, $4)
+ON CONFLICT (entry_id) DO UPDATE SET
+  status = 'drafting',
+  requested_by = NULL,
+  requested_at = NULL,
+  approved_by = NULL,
+  approved_at = NULL,
+  updated_at = EXCLUDED.updated_at;
+`, next.ID, next.SpaceID, next.CollectionID, next.UpdatedAt)
+	if err != nil {
+		return fmt.Errorf("reset entry review state: %w", err)
+	}
+	return nil
+}
