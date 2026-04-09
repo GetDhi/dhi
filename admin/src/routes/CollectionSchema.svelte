@@ -85,6 +85,7 @@
     review_policy: "optional",
     self_approval_policy: "allow",
     review_assignment_policy: "optional",
+    required_approvals: 1,
     contribution_mode: "closed",
     node_whitelist: [],
   });
@@ -1058,6 +1059,23 @@
                   <Select.Item value="required">Required</Select.Item>
                 </Select.Content>
               </Select.Root>
+            </div>
+
+            <div class="space-y-2 rounded-lg border p-4">
+              <p class="text-sm font-medium">Required approvals</p>
+              <Input
+                type="number"
+                min="1"
+                max="10"
+                value={String(editorSettings.required_approvals)}
+                oninput={(event) => {
+                  const value = Number.parseInt((event.currentTarget as HTMLInputElement).value, 10);
+                  updateEditorSetting("required_approvals", Number.isNaN(value) ? 1 : Math.min(10, Math.max(1, value)));
+                }}
+              />
+              <p class="text-xs text-muted-foreground">
+                Number of approval actions required before the entry becomes approved.
+              </p>
             </div>
 
             <div class="space-y-2 rounded-lg border p-4">

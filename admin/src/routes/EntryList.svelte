@@ -105,6 +105,7 @@
   let canApproveEntries = $derived(Boolean(app.currentSpace?.capabilities?.approve_entries));
   let selfApprovalPolicy = $derived(collection?.settings?.editor?.self_approval_policy ?? "allow");
   let reviewAssignmentPolicy = $derived(collection?.settings?.editor?.review_assignment_policy ?? "optional");
+  let requiredApprovals = $derived(collection?.settings?.editor?.required_approvals ?? 1);
 
   let schemaFields = $derived<CollectionField[]>(
     collection?.schema?.fields ?? [],
@@ -344,6 +345,15 @@
     return Boolean(auth.user?.id) && (entry.review_state?.assignees ?? []).some((assignee) => assignee.user_id === auth.user?.id);
   }
 
+  function approvalProgress(entry: Entry): string | null {
+    const needed = entry.review_state?.required_approvals ?? requiredApprovals;
+    if (needed <= 1 && !(entry.review_state?.approval_count && resolvedReviewState(entry) === "in_review")) {
+      return null;
+    }
+    const current = entry.review_state?.approval_count ?? 0;
+    return `${current}/${needed}`;
+  }
+
   function liveStateLabel(entry: Entry): string {
     if (entry.status === "published") return "Live";
     if (entry.status === "scheduled") return "Scheduled";
@@ -529,6 +539,7 @@
         return canReviewEntries;
       case "approved":
         if (entry && selfApprovalBlocked(entry)) return false;
+        if (entry?.review_state?.current_user_approved) return false;
         if (entry && assignedReviewerRequired() && !currentUserAssignedReviewer(entry)) return false;
         return canApproveEntries;
       case "changes_requested":
@@ -553,7 +564,9 @@
         nextStatus === "in_review"
           ? "Review requested"
           : nextStatus === "approved"
-            ? "Entry approved"
+            ? res.review_state.status === "approved"
+              ? "Entry approved"
+              : `Approval recorded (${res.review_state.approval_count}/${res.review_state.required_approvals})`
             : nextStatus === "changes_requested"
               ? "Changes requested"
               : "Moved back to drafting",
@@ -1326,6 +1339,11 @@
                   <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[10px]">
                     {reviewStateLabel(entry)}
                   </Badge>
+                  {#if approvalProgress(entry)}
+                    <Badge variant="outline" class="text-[10px]">
+                      {approvalProgress(entry)}
+                    </Badge>
+                  {/if}
                   <Badge variant="outline" class="text-[10px]">
                     {liveStateLabel(entry)}
                   </Badge>
@@ -1399,10 +1417,10 @@
                       {#if canApproveEntries && resolvedReviewState(entry) === "in_review"}
                         <DropdownMenu.Item
                           onclick={() => void updateEntryReviewStateAction(entry, "approved")}
-                          disabled={selfApprovalBlocked(entry)}
+                          disabled={!canApplyReviewStateTransition("approved", entry)}
                         >
                           <Check class="size-4" />
-                          <span>Approve</span>
+                          <span>{entry.review_state?.current_user_approved ? "Approval recorded" : "Approve"}</span>
                         </DropdownMenu.Item>
                         <DropdownMenu.Item
                           onclick={() => void updateEntryReviewStateAction(entry, "changes_requested")}
@@ -1482,6 +1500,11 @@
             <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[10px]">
               {reviewStateLabel(entry)}
             </Badge>
+            {#if approvalProgress(entry)}
+              <Badge variant="outline" class="text-[10px]">
+                {approvalProgress(entry)}
+              </Badge>
+            {/if}
             <Badge variant="outline" class="text-[10px]">
               {liveStateLabel(entry)}
             </Badge>
@@ -1521,6 +1544,11 @@
               <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[10px]">
                 {reviewStateLabel(entry)}
               </Badge>
+              {#if approvalProgress(entry)}
+                <Badge variant="outline" class="text-[10px]">
+                  {approvalProgress(entry)}
+                </Badge>
+              {/if}
               <Badge variant="outline" class="text-[10px]">
                 {liveStateLabel(entry)}
               </Badge>
@@ -1636,6 +1664,11 @@
                         <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[9px]">
                           {reviewStateLabel(entry)}
                         </Badge>
+                        {#if approvalProgress(entry)}
+                          <Badge variant="outline" class="text-[9px]">
+                            {approvalProgress(entry)}
+                          </Badge>
+                        {/if}
                       </div>
                     </div>
                   </button>

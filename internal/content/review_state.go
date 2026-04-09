@@ -14,19 +14,22 @@ import (
 )
 
 type EntryReviewState struct {
-	EntryID         string           `json:"entry_id"`
-	SpaceID         string           `json:"space_id"`
-	CollectionID    string           `json:"collection_id"`
-	Status          string           `json:"status"`
-	OpenThreadCount int              `json:"open_thread_count"`
-	Assignees       []ReviewAssignee `json:"assignees"`
-	RequestedBy     string           `json:"requested_by,omitempty"`
-	RequestedByName string           `json:"requested_by_name,omitempty"`
-	RequestedAt     *time.Time       `json:"requested_at,omitempty"`
-	ApprovedBy      string           `json:"approved_by,omitempty"`
-	ApprovedByName  string           `json:"approved_by_name,omitempty"`
-	ApprovedAt      *time.Time       `json:"approved_at,omitempty"`
-	UpdatedAt       time.Time        `json:"updated_at"`
+	EntryID             string           `json:"entry_id"`
+	SpaceID             string           `json:"space_id"`
+	CollectionID        string           `json:"collection_id"`
+	Status              string           `json:"status"`
+	OpenThreadCount     int              `json:"open_thread_count"`
+	ApprovalCount       int              `json:"approval_count"`
+	RequiredApprovals   int              `json:"required_approvals"`
+	CurrentUserApproved bool             `json:"current_user_approved"`
+	Assignees           []ReviewAssignee `json:"assignees"`
+	RequestedBy         string           `json:"requested_by,omitempty"`
+	RequestedByName     string           `json:"requested_by_name,omitempty"`
+	RequestedAt         *time.Time       `json:"requested_at,omitempty"`
+	ApprovedBy          string           `json:"approved_by,omitempty"`
+	ApprovedByName      string           `json:"approved_by_name,omitempty"`
+	ApprovedAt          *time.Time       `json:"approved_at,omitempty"`
+	UpdatedAt           time.Time        `json:"updated_at"`
 }
 
 type UpdateEntryReviewStateInput struct {
@@ -109,15 +112,18 @@ func reviewStateDefaultForEntry(entry Entry) string {
 	return "drafting"
 }
 
-func defaultEntryReviewState(entry Entry) *EntryReviewState {
+func defaultEntryReviewState(entry Entry, requiredApprovals int) *EntryReviewState {
 	return &EntryReviewState{
-		EntryID:         entry.ID,
-		SpaceID:         entry.SpaceID,
-		CollectionID:    entry.CollectionID,
-		Status:          reviewStateDefaultForEntry(entry),
-		OpenThreadCount: 0,
-		Assignees:       []ReviewAssignee{},
-		UpdatedAt:       entry.UpdatedAt,
+		EntryID:             entry.ID,
+		SpaceID:             entry.SpaceID,
+		CollectionID:        entry.CollectionID,
+		Status:              reviewStateDefaultForEntry(entry),
+		OpenThreadCount:     0,
+		ApprovalCount:       0,
+		RequiredApprovals:   requiredApprovals,
+		CurrentUserApproved: false,
+		Assignees:           []ReviewAssignee{},
+		UpdatedAt:           entry.UpdatedAt,
 	}
 }
 
@@ -202,13 +208,14 @@ GROUP BY entry_id;
 	return out, nil
 }
 
-func (s *Service) attachReviewStates(ctx context.Context, currentUserID string, entries []Entry) error {
+func (s *Service) attachReviewStates(ctx context.Context, currentUserID string, collection schema.Collection, entries []Entry) error {
 	if len(entries) == 0 {
 		return nil
 	}
 	ids := make([]string, 0, len(entries))
+	requiredApprovalCount := requiredApprovals(collection)
 	for i := range entries {
-		entries[i].ReviewState = defaultEntryReviewState(entries[i])
+		entries[i].ReviewState = defaultEntryReviewState(entries[i], requiredApprovalCount)
 		if strings.TrimSpace(entries[i].ID) != "" {
 			ids = append(ids, entries[i].ID)
 		}
@@ -222,8 +229,12 @@ func (s *Service) attachReviewStates(ctx context.Context, currentUserID string, 
 	}
 	assigneesByEntryID, err := s.listReviewAssigneesMap(ctx, CollectionContext{
 		Space:      schema.Space{ID: entries[0].SpaceID},
-		Collection: schema.Collection{ID: entries[0].CollectionID, Name: entries[0].Collection},
+		Collection: collection,
 	}, currentUserID, ids)
+	if err != nil {
+		return err
+	}
+	approvalSummaries, err := s.reviewApprovalSummaries(ctx, currentUserID, ids)
 	if err != nil {
 		return err
 	}
@@ -280,12 +291,21 @@ WHERE s.entry_id IN (%s);
 		if count, ok := openThreadCounts[entries[i].ID]; ok && entries[i].ReviewState != nil {
 			entries[i].ReviewState.OpenThreadCount = count
 		}
+		if summary, ok := approvalSummaries[entries[i].ID]; ok && entries[i].ReviewState != nil {
+			entries[i].ReviewState.ApprovalCount = summary.Count
+			entries[i].ReviewState.CurrentUserApproved = summary.CurrentUserApproved
+		}
 		if assignees, ok := assigneesByEntryID[entries[i].ID]; ok && entries[i].ReviewState != nil {
 			entries[i].ReviewState.Assignees = assignees
 		}
 		if state, ok := stateByEntryID[entries[i].ID]; ok {
 			if count, ok := openThreadCounts[entries[i].ID]; ok {
 				state.OpenThreadCount = count
+			}
+			state.RequiredApprovals = requiredApprovalCount
+			if summary, ok := approvalSummaries[entries[i].ID]; ok {
+				state.ApprovalCount = summary.Count
+				state.CurrentUserApproved = summary.CurrentUserApproved
 			}
 			if assignees, ok := assigneesByEntryID[entries[i].ID]; ok {
 				state.Assignees = assignees
@@ -383,25 +403,36 @@ WHERE s.entry_id = $1 AND s.space_id = $2 AND s.collection_id = $3;
 			if assignees == nil {
 				assignees = []ReviewAssignee{}
 			}
+			approvalSummaries, approvalErr := s.reviewApprovalSummaries(ctx, userID, []string{entry.ID})
+			if approvalErr != nil {
+				return EntryReviewState{}, approvalErr
+			}
+			summary := approvalSummaries[entry.ID]
 			return EntryReviewState{
-				EntryID:         entry.ID,
-				SpaceID:         entry.SpaceID,
-				CollectionID:    entry.CollectionID,
-				Status:          reviewStateDefaultForEntry(entry),
-				OpenThreadCount: openThreadCount,
-				Assignees:       assignees,
-				UpdatedAt:       entry.UpdatedAt,
+				EntryID:             entry.ID,
+				SpaceID:             entry.SpaceID,
+				CollectionID:        entry.CollectionID,
+				Status:              reviewStateDefaultForEntry(entry),
+				OpenThreadCount:     openThreadCount,
+				ApprovalCount:       summary.Count,
+				RequiredApprovals:   requiredApprovals(cc.Collection),
+				CurrentUserApproved: summary.CurrentUserApproved,
+				Assignees:           assignees,
+				UpdatedAt:           entry.UpdatedAt,
 			}, nil
 		}
 		return EntryReviewState{}, fmt.Errorf("load entry review state: %w", err)
 	}
-	cc, ccErr := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
-	if ccErr == nil {
-		assigneesByEntryID, assigneeErr := s.listReviewAssigneesMap(ctx, cc, userID, []string{entry.ID})
-		if assigneeErr == nil {
-			state.Assignees = assigneesByEntryID[entry.ID]
-		}
+	assigneesByEntryID, assigneeErr := s.listReviewAssigneesMap(ctx, cc, userID, []string{entry.ID})
+	if assigneeErr == nil {
+		state.Assignees = assigneesByEntryID[entry.ID]
 	}
+	approvalSummaries, approvalErr := s.reviewApprovalSummaries(ctx, userID, []string{entry.ID})
+	if approvalErr == nil {
+		state.ApprovalCount = approvalSummaries[entry.ID].Count
+		state.CurrentUserApproved = approvalSummaries[entry.ID].CurrentUserApproved
+	}
+	state.RequiredApprovals = requiredApprovals(cc.Collection)
 	if state.Assignees == nil {
 		state.Assignees = []ReviewAssignee{}
 	}
@@ -447,13 +478,17 @@ func (s *Service) UpdateEntryReviewState(ctx context.Context, userID, spaceSlug,
 	}
 
 	now := time.Now().UTC()
+	requiredApprovalCount := requiredApprovals(cc.Collection)
 	state := EntryReviewState{
-		EntryID:         entry.ID,
-		SpaceID:         entry.SpaceID,
-		CollectionID:    entry.CollectionID,
-		Status:          status,
-		OpenThreadCount: openThreadCount,
-		UpdatedAt:       now,
+		EntryID:             entry.ID,
+		SpaceID:             entry.SpaceID,
+		CollectionID:        entry.CollectionID,
+		Status:              status,
+		OpenThreadCount:     openThreadCount,
+		ApprovalCount:       0,
+		RequiredApprovals:   requiredApprovalCount,
+		CurrentUserApproved: false,
+		UpdatedAt:           now,
 	}
 
 	existing, err := s.GetEntryReviewState(ctx, userID, spaceSlug, collectionName, entryID, role)
@@ -486,8 +521,19 @@ func (s *Service) UpdateEntryReviewState(ctx context.Context, userID, spaceSlug,
 		}
 	}
 
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return EntryReviewState{}, fmt.Errorf("begin review state transaction: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
 	switch status {
 	case "drafting":
+		if err := clearReviewApprovalsTx(ctx, tx, entry.ID); err != nil {
+			return EntryReviewState{}, err
+		}
 		state.RequestedBy = ""
 		state.RequestedByName = ""
 		state.RequestedAt = nil
@@ -495,6 +541,9 @@ func (s *Service) UpdateEntryReviewState(ctx context.Context, userID, spaceSlug,
 		state.ApprovedByName = ""
 		state.ApprovedAt = nil
 	case "in_review":
+		if err := clearReviewApprovalsTx(ctx, tx, entry.ID); err != nil {
+			return EntryReviewState{}, err
+		}
 		state.RequestedBy = userID
 		state.RequestedByName = ""
 		state.RequestedAt = &now
@@ -506,23 +555,42 @@ func (s *Service) UpdateEntryReviewState(ctx context.Context, userID, spaceSlug,
 			state.RequestedBy = userID
 			state.RequestedAt = &now
 		}
-		state.ApprovedBy = userID
-		state.ApprovedByName = ""
-		state.ApprovedAt = &now
+		count, currentUserApproved, approvalErr := recordReviewApprovalTx(ctx, tx, entry, userID, now)
+		if approvalErr != nil {
+			return EntryReviewState{}, approvalErr
+		}
+		state.ApprovalCount = count
+		state.CurrentUserApproved = currentUserApproved
+		if count >= requiredApprovalCount {
+			state.ApprovedBy = userID
+			state.ApprovedByName = ""
+			state.ApprovedAt = &now
+		} else {
+			state.Status = "in_review"
+			state.ApprovedBy = ""
+			state.ApprovedByName = ""
+			state.ApprovedAt = nil
+		}
 	case "changes_requested":
+		if err := clearReviewApprovalsTx(ctx, tx, entry.ID); err != nil {
+			return EntryReviewState{}, err
+		}
 		state.ApprovedBy = ""
 		state.ApprovedByName = ""
 		state.ApprovedAt = nil
 	}
 
-	if err := s.upsertEntryReviewState(ctx, state); err != nil {
+	if err := upsertEntryReviewStateTx(ctx, tx, state); err != nil {
 		return EntryReviewState{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return EntryReviewState{}, fmt.Errorf("commit review state transaction: %w", err)
 	}
 	return s.GetEntryReviewState(ctx, userID, spaceSlug, collectionName, entryID, role)
 }
 
-func (s *Service) upsertEntryReviewState(ctx context.Context, state EntryReviewState) error {
-	_, err := s.db.ExecContext(ctx, `
+func upsertEntryReviewStateTx(ctx context.Context, tx *sql.Tx, state EntryReviewState) error {
+	_, err := tx.ExecContext(ctx, `
 INSERT INTO entry_review_states (entry_id, space_id, collection_id, status, requested_by, requested_at, approved_by, approved_at, updated_at)
 VALUES ($1, $2, $3, $4, NULLIF($5, ''), $6, NULLIF($7, ''), $8, $9)
 ON CONFLICT (entry_id) DO UPDATE SET
@@ -575,6 +643,9 @@ ON CONFLICT (entry_id) DO UPDATE SET
 `, next.ID, next.SpaceID, next.CollectionID, next.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("reset entry review state: %w", err)
+	}
+	if err := clearReviewApprovalsTx(ctx, tx, next.ID); err != nil {
+		return err
 	}
 	return nil
 }

@@ -192,6 +192,7 @@
     review_policy: "optional",
     self_approval_policy: "allow",
     review_assignment_policy: "optional",
+    required_approvals: 1,
     contribution_mode: "closed",
     node_whitelist: [],
   });
@@ -258,11 +259,21 @@
     (reviewState?.assignees ?? []).some((assignee) => assignee.user_id === auth.user?.id),
   );
   let openReviewThreadCount = $derived(reviewState?.open_thread_count ?? 0);
+  let requiredApprovalCount = $derived(reviewState?.required_approvals ?? editorPolicy.required_approvals ?? 1);
+  let approvalCount = $derived(reviewState?.approval_count ?? 0);
+  let currentUserApprovedReview = $derived(Boolean(reviewState?.current_user_approved));
+  let remainingApprovals = $derived(Math.max(requiredApprovalCount - approvalCount, 0));
+  let approvalProgressLabel = $derived(`${approvalCount} / ${requiredApprovalCount}`);
   let reviewReadyForLive = $derived(
     !reviewPolicyRequired || (reviewState?.status === "approved" && openReviewThreadCount === 0),
   );
   let reviewGateMessage = $derived.by(() => {
     if (!reviewPolicyRequired) return "";
+    if (reviewState?.status === "in_review" && remainingApprovals > 0) {
+      return remainingApprovals === 1
+        ? "Live publishing stays locked until one more approval is recorded."
+        : `Live publishing stays locked until ${remainingApprovals} more approvals are recorded.`;
+    }
     if (reviewState?.status !== "approved") {
       return "Live publishing stays locked until an approver marks this draft as approved.";
     }
@@ -931,7 +942,9 @@
         nextStatus === "in_review"
           ? "Review requested"
           : nextStatus === "approved"
-            ? "Entry approved"
+            ? res.review_state.status === "approved"
+              ? "Entry approved"
+              : `Approval recorded (${res.review_state.approval_count}/${res.review_state.required_approvals})`
             : nextStatus === "changes_requested"
               ? "Changes requested"
               : "Review state reset",
@@ -2746,6 +2759,10 @@
                 <span>{reviewState?.assignees?.length ?? 0}</span>
               </div>
               <div class="flex justify-between">
+                <span>Approvals</span>
+                <span>{approvalProgressLabel}</span>
+              </div>
+              <div class="flex justify-between">
                 <span>Open threads</span>
                 <span>{openReviewThreadCount}</span>
               </div>
@@ -2849,9 +2866,9 @@
                     size="sm"
                     class="w-full"
                     onclick={() => void updateEntryReviewState("approved")}
-                    disabled={reviewStateMutating || openReviewThreadCount > 0 || selfApprovalBlocked || (reviewAssignmentRequired && !currentUserAssignedReviewer)}
+                    disabled={reviewStateMutating || openReviewThreadCount > 0 || selfApprovalBlocked || currentUserApprovedReview || (reviewAssignmentRequired && !currentUserAssignedReviewer)}
                   >
-                    Approve
+                    {currentUserApprovedReview ? "Approval recorded" : "Approve"}
                   </Button>
                   <Button
                     variant="outline"
@@ -2893,6 +2910,19 @@
               {#if reviewAssignmentRequired && canApproveEntries && reviewState?.status === "in_review" && !currentUserAssignedReviewer}
                 <div class="rounded-md border border-amber-500/20 bg-amber-500/5 p-2 text-[11px] leading-5 text-muted-foreground">
                   Only assigned reviewers can approve or request changes for this entry.
+                </div>
+              {/if}
+              {#if canApproveEntries && reviewState?.status === "in_review" && currentUserApprovedReview}
+                <div class="rounded-md border border-sky-500/20 bg-sky-500/5 p-2 text-[11px] leading-5 text-muted-foreground">
+                  Your approval has been recorded. This entry will move to approved once it reaches {requiredApprovalCount} total approval{requiredApprovalCount === 1 ? "" : "s"}.
+                </div>
+              {/if}
+              {#if reviewState?.status === "in_review" && requiredApprovalCount > 1}
+                <div class="rounded-md border border-border/60 bg-muted/40 p-2 text-[11px] leading-5 text-muted-foreground">
+                  Approval progress: {approvalProgressLabel}
+                  {#if remainingApprovals > 0}
+                    . {remainingApprovals === 1 ? "One more approval is still required." : `${remainingApprovals} more approvals are still required.`}
+                  {/if}
                 </div>
               {/if}
               {#if hasLiveBaseline}

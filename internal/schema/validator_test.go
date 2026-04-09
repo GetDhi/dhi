@@ -107,6 +107,7 @@ func TestValidateCollectionSettingsNormalizesEditorSettings(t *testing.T) {
 			ReviewPolicy:           "required",
 			SelfApprovalPolicy:     "DISALLOW",
 			ReviewAssignmentPolicy: "REQUIRED",
+			RequiredApprovals:      2,
 			ContributionMode:       "inbox",
 			NodeWhitelist:          []string{"heading", "paragraph", "heading"},
 		},
@@ -132,6 +133,9 @@ func TestValidateCollectionSettingsNormalizesEditorSettings(t *testing.T) {
 	}
 	if settings.Editor.ReviewAssignmentPolicy != "required" {
 		t.Fatalf("unexpected review assignment policy: %#v", settings.Editor)
+	}
+	if settings.Editor.RequiredApprovals != 2 {
+		t.Fatalf("unexpected required approvals: %#v", settings.Editor)
 	}
 	if len(settings.Editor.NodeWhitelist) != 2 {
 		t.Fatalf("unexpected node whitelist: %#v", settings.Editor.NodeWhitelist)

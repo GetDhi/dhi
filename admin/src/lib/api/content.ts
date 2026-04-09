@@ -153,6 +153,9 @@ export interface EntryReviewState {
   collection_id: string;
   status: "drafting" | "in_review" | "approved" | "changes_requested";
   open_thread_count: number;
+  approval_count: number;
+  required_approvals: number;
+  current_user_approved: boolean;
   assignees: ReviewAssignee[];
   requested_by?: string;
   requested_by_name?: string;

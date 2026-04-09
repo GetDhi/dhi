@@ -60,6 +60,7 @@ export interface CollectionEditorSettings {
   review_policy: "optional" | "required";
   self_approval_policy: "allow" | "disallow";
   review_assignment_policy: "optional" | "required";
+  required_approvals: number;
   contribution_mode: "closed" | "inbox" | "open";
   node_whitelist?: string[];
 }

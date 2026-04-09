@@ -167,6 +167,7 @@ func DefaultCollectionSettings() CollectionSettings {
 			ReviewPolicy:           "optional",
 			SelfApprovalPolicy:     "allow",
 			ReviewAssignmentPolicy: "optional",
+			RequiredApprovals:      1,
 			ContributionMode:       "closed",
 		},
 		Form: CollectionFormSettings{
@@ -697,6 +698,15 @@ func validateCollectionEditorSettings(input CollectionEditorSettings) (Collectio
 		}
 	default:
 		return CollectionEditorSettings{}, fmt.Errorf("unsupported review assignment policy %q", input.ReviewAssignmentPolicy)
+	}
+
+	switch {
+	case input.RequiredApprovals <= 0:
+		settings.RequiredApprovals = DefaultCollectionSettings().Editor.RequiredApprovals
+	case input.RequiredApprovals > 10:
+		return CollectionEditorSettings{}, fmt.Errorf("required approvals must be between 1 and 10")
+	default:
+		settings.RequiredApprovals = input.RequiredApprovals
 	}
 
 	switch mode := strings.TrimSpace(strings.ToLower(input.ContributionMode)); mode {

@@ -383,7 +383,7 @@ WHERE e.id = $1 AND e.space_id = $2 AND e.collection_id = $3;
 		return Entry{}, err
 	}
 	entryBatch := []Entry{entry}
-	if err := s.attachReviewStates(ctx, userID, entryBatch); err != nil {
+	if err := s.attachReviewStates(ctx, userID, cc.Collection, entryBatch); err != nil {
 		return Entry{}, err
 	}
 	entry = entryBatch[0]
@@ -653,7 +653,7 @@ LIMIT $%d OFFSET $%d;
 	if err := rows.Err(); err != nil {
 		return ListResult{}, fmt.Errorf("iterate entries: %w", err)
 	}
-	if err := s.attachReviewStates(ctx, userID, entries); err != nil {
+	if err := s.attachReviewStates(ctx, userID, cc.Collection, entries); err != nil {
 		return ListResult{}, err
 	}
 

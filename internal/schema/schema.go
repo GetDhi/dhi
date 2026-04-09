@@ -164,6 +164,7 @@ type CollectionEditorSettings struct {
 	ReviewPolicy           string   `json:"review_policy"`
 	SelfApprovalPolicy     string   `json:"self_approval_policy"`
 	ReviewAssignmentPolicy string   `json:"review_assignment_policy"`
+	RequiredApprovals      int      `json:"required_approvals"`
 	ContributionMode       string   `json:"contribution_mode"`
 	NodeWhitelist          []string `json:"node_whitelist,omitempty"`
 }
