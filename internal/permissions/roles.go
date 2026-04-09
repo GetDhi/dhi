@@ -31,6 +31,7 @@ type Capabilities struct {
 	ReviewEntries       bool `json:"review_entries"`
 	ApproveEntries      bool `json:"approve_entries"`
 	ResolveReviews      bool `json:"resolve_reviews"`
+	OverrideLocks       bool `json:"override_locks"`
 	PublishEntries      bool `json:"publish_entries"`
 	ScheduleEntries     bool `json:"schedule_entries"`
 	RestoreVersions     bool `json:"restore_versions"`
@@ -150,6 +151,7 @@ func capabilitiesFor(role string) Capabilities {
 			ReviewEntries:       true,
 			ApproveEntries:      true,
 			ResolveReviews:      true,
+			OverrideLocks:       true,
 			PublishEntries:      true,
 			ScheduleEntries:     true,
 			RestoreVersions:     true,
@@ -175,6 +177,7 @@ func capabilitiesFor(role string) Capabilities {
 			ReviewEntries:       true,
 			ApproveEntries:      true,
 			ResolveReviews:      true,
+			OverrideLocks:       true,
 			PublishEntries:      true,
 			ScheduleEntries:     true,
 			RestoreVersions:     true,
@@ -275,6 +278,10 @@ func CanApproveEntries(role string) bool {
 
 func CanResolveReviews(role string) bool {
 	return CapabilitiesFor(role).ResolveReviews
+}
+
+func CanOverrideLocks(role string) bool {
+	return CapabilitiesFor(role).OverrideLocks
 }
 
 func CanScheduleEntries(role string) bool {
@@ -478,6 +485,7 @@ func CapabilitySuperset(actor, target Capabilities) bool {
 		(!target.ReviewEntries || actor.ReviewEntries) &&
 		(!target.ApproveEntries || actor.ApproveEntries) &&
 		(!target.ResolveReviews || actor.ResolveReviews) &&
+		(!target.OverrideLocks || actor.OverrideLocks) &&
 		(!target.PublishEntries || actor.PublishEntries) &&
 		(!target.ScheduleEntries || actor.ScheduleEntries) &&
 		(!target.RestoreVersions || actor.RestoreVersions) &&

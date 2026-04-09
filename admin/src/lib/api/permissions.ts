@@ -36,6 +36,7 @@ export interface Capabilities {
   review_entries: boolean;
   approve_entries: boolean;
   resolve_reviews: boolean;
+  override_locks: boolean;
   publish_entries: boolean;
   schedule_entries: boolean;
   restore_versions: boolean;

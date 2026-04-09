@@ -66,6 +66,12 @@ func TestEditorContributionCapabilities(t *testing.T) {
 	if !CanManageContributions(RoleEditor) {
 		t.Fatal("editor should be able to manage contributions")
 	}
+	if CanOverrideLocks(RoleEditor) {
+		t.Fatal("editor should not override locks by default")
+	}
+	if !CanOverrideLocks(RoleAdmin) {
+		t.Fatal("admin should override locks by default")
+	}
 }
 
 func TestSpaceAccessAllowsCollectionRestrictions(t *testing.T) {
@@ -185,6 +191,20 @@ func TestCapabilitySupersetIncludesReviewCapabilities(t *testing.T) {
 	}
 	if CapabilitySuperset(actor, target) {
 		t.Fatal("expected superset check to fail when approval or resolve review capability is missing")
+	}
+}
+
+func TestCapabilitySupersetIncludesOverrideLocks(t *testing.T) {
+	actor := Capabilities{
+		ReadAdmin:     true,
+		OverrideLocks: false,
+	}
+	target := Capabilities{
+		ReadAdmin:     true,
+		OverrideLocks: true,
+	}
+	if CapabilitySuperset(actor, target) {
+		t.Fatal("expected superset check to fail when override_locks capability is missing")
 	}
 }
 

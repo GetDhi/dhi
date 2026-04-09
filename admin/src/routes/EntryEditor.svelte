@@ -321,6 +321,7 @@
   });
   let canReviewEntries = $derived(Boolean(app.currentSpace?.capabilities?.review_entries));
   let canApproveEntries = $derived(Boolean(app.currentSpace?.capabilities?.approve_entries));
+  let canOverrideLocks = $derived(Boolean(app.currentSpace?.capabilities?.override_locks));
   let canSubmitContributions = $derived(Boolean(app.currentSpace?.capabilities?.submit_contributions));
   let canManageContributions = $derived(Boolean(app.currentSpace?.capabilities?.manage_contributions));
   let canCreateEntries = $derived(
@@ -934,6 +935,10 @@
   }
 
   async function takeoverEditing() {
+    if (!canOverrideLocks) {
+      toast.error("Lock override access is required to take over editing");
+      return;
+    }
     try {
       await acquireLease(true);
       showTakeoverConfirm = false;
@@ -2270,15 +2275,24 @@
           Started editing {new Date(leaseBlockedBy.acquired_at).toLocaleTimeString()}. Your changes may conflict.
         </p>
       </div>
-      <Button
-        variant="outline"
-        size="sm"
-        class="border-amber-400 text-amber-700 hover:bg-amber-100 dark:text-amber-300"
-        onclick={() => (showTakeoverConfirm = true)}
-      >
-        <Lock class="mr-1.5 size-3" />
-        Take over
-      </Button>
+      {#if canOverrideLocks}
+        <Button
+          variant="outline"
+          size="sm"
+          class="border-amber-400 text-amber-700 hover:bg-amber-100 dark:text-amber-300"
+          onclick={() => (showTakeoverConfirm = true)}
+        >
+          <Lock class="mr-1.5 size-3" />
+          Take over
+        </Button>
+      {:else}
+        <div class="text-right">
+          <p class="text-xs font-medium text-amber-800 dark:text-amber-300">Locked for active editing</p>
+          <p class="text-[11px] text-amber-600 dark:text-amber-400">
+            Ask a lock manager to override this session if needed.
+          </p>
+        </div>
+      {/if}
     </div>
   {/if}
 
@@ -4327,7 +4341,7 @@
     </AlertDialog.Header>
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action onclick={takeoverEditing}>
+      <AlertDialog.Action onclick={takeoverEditing} disabled={!canOverrideLocks}>
         Take over
       </AlertDialog.Action>
     </AlertDialog.Footer>

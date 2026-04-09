@@ -65,6 +65,7 @@
   });
 
   let canManageCollections = $derived(Boolean(app.currentSpace?.capabilities?.manage_collections));
+  let canOverrideLocks = $derived(Boolean(app.currentSpace?.capabilities?.override_locks));
 
   function lockingModeLabel(mode: EffectiveLockingMode): string {
     switch (mode) {
@@ -192,6 +193,7 @@
   }
 
   function requestTakeover(entryId: string) {
+    if (!canOverrideLocks) return;
     takeoverTarget = entryId;
     showTakeoverDialog = true;
   }
@@ -225,6 +227,10 @@
   }
 
   async function confirmTakeover() {
+    if (!canOverrideLocks) {
+      toast.error("Lock override access is required to take over editing");
+      return;
+    }
     if (!app.currentSpace || !takeoverTarget) return;
     const lease = collaboration.leases.find((item) => item.entry_id === takeoverTarget);
     if (!lease) return;
@@ -349,18 +355,25 @@
                       Locked by <span class="font-medium">{lease.user_name}</span> &middot; {timeAgo(lease.acquired_at)}
                     </p>
                   </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    class="text-xs"
-                    onclick={() => requestTakeover(lease.entry_id)}
-                  >
-                    <Unlock class="mr-1 size-3" />
-                    Take over
-                  </Button>
+                  {#if canOverrideLocks}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      class="text-xs"
+                      onclick={() => requestTakeover(lease.entry_id)}
+                    >
+                      <Unlock class="mr-1 size-3" />
+                      Take over
+                    </Button>
+                  {/if}
                 </div>
               </div>
             {/each}
+            {#if !canOverrideLocks}
+              <p class="text-[11px] text-muted-foreground">
+                Your role can monitor active locks here, but only roles with lock override access can force takeovers.
+              </p>
+            {/if}
           </Card.Content>
         </Card.Root>
       {/if}
@@ -635,14 +648,26 @@
                                 {lease.user_name} · {timeAgo(lease.renewed_at)}
                               </p>
                             </div>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              class="h-7 px-2 text-xs"
-                              onclick={() => navigate(`/content/${lease.collection_name}/${lease.entry_id}`)}
-                            >
-                              Open
-                            </Button>
+                            <div class="flex items-center gap-1">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                class="h-7 px-2 text-xs"
+                                onclick={() => navigate(`/content/${lease.collection_name}/${lease.entry_id}`)}
+                              >
+                                Open
+                              </Button>
+                              {#if canOverrideLocks}
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  class="h-7 px-2 text-xs"
+                                  onclick={() => requestTakeover(lease.entry_id)}
+                                >
+                                  Take over
+                                </Button>
+                              {/if}
+                            </div>
                           </div>
                         {/each}
                         {#if row.leases.length > 3}
@@ -711,14 +736,19 @@
                           Open content
                         </Button>
                       </div>
-                      {#if !canManageCollections}
-                        <p class="text-[11px] text-muted-foreground">
-                          You can review effective locking here, but only collection managers can change overrides.
-                        </p>
-                      {/if}
-                    </div>
+                    {#if !canManageCollections}
+                      <p class="text-[11px] text-muted-foreground">
+                        You can review effective locking here, but only collection managers can change overrides.
+                      </p>
+                    {/if}
+                    {#if !canOverrideLocks}
+                      <p class="text-[11px] text-muted-foreground">
+                        Takeover actions stay hidden until your role is granted lock override access.
+                      </p>
+                    {/if}
                   </div>
                 </div>
+              </div>
               </div>
             </div>
           {/each}
@@ -738,7 +768,7 @@
     </AlertDialog.Header>
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action onclick={confirmTakeover}>
+      <AlertDialog.Action onclick={confirmTakeover} disabled={!canOverrideLocks}>
         Take over
       </AlertDialog.Action>
     </AlertDialog.Footer>

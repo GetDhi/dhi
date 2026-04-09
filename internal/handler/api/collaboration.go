@@ -237,8 +237,8 @@ func (h *CollaborationHandler) AcquireLease(w http.ResponseWriter, r *http.Reque
 		Force bool `json:"force"`
 	}
 	_ = decodeJSON(r, &input)
-	if input.Force && !(access.Role == permissions.RoleOwner || access.Role == permissions.RoleAdmin) {
-		respond.Error(w, http.StatusForbidden, "only owners and admins can take over active editing")
+	if input.Force && !canForceLeaseOverride(access) {
+		respond.Error(w, http.StatusForbidden, "lock override access denied")
 		return
 	}
 	lease, err := h.collaboration.AcquireLease(r.Context(), r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), collaboration.ActorSummary{
@@ -252,6 +252,10 @@ func (h *CollaborationHandler) AcquireLease(w http.ResponseWriter, r *http.Reque
 	}
 	_ = entry
 	respond.JSON(w, http.StatusOK, map[string]any{"lease": lease})
+}
+
+func canForceLeaseOverride(access permissions.SpaceAccess) bool {
+	return !access.ReadOnly && access.Capabilities.OverrideLocks
 }
 
 func (h *CollaborationHandler) RenewLease(w http.ResponseWriter, r *http.Request) {
