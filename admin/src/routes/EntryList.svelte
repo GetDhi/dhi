@@ -98,6 +98,7 @@
   // Bulk selection
   let selectedIds: Set<string> = $state(new Set());
   let bulkDeleting = $state(false);
+  let bulkPublishing = $state(false);
 
   // Localization
   let localizationEnabled = $state(false);
@@ -109,6 +110,7 @@
     localizationEnabled && collectionLocalized && availableLocales.length > 1,
   );
   let selectedCount = $derived(selectedIds.size);
+  let selectedEntries = $derived(entries.filter((entry) => selectedIds.has(entry.id)));
   let hasActiveFilters = $derived(
     currentStatus !== "all" ||
     currentReviewState !== "all" ||
@@ -520,6 +522,23 @@
     return "Draft only";
   }
 
+  function isReadyToPublish(entry: Entry): boolean {
+    return (
+      resolvedReviewState(entry) === "approved" &&
+      (entry.review_state?.open_thread_count ?? 0) === 0 &&
+      entry.status !== "published" &&
+      entry.status !== "scheduled"
+    );
+  }
+
+  function canQuickPublish(entry: Entry): boolean {
+    return canPublishEntries && isReadyToPublish(entry);
+  }
+
+  let selectedReadyToPublishCount = $derived(
+    selectedEntries.filter((entry) => canQuickPublish(entry)).length,
+  );
+
   function formatDate(dateStr: string): string {
     return new Date(dateStr).toLocaleDateString(undefined, {
       month: "short",
@@ -586,6 +605,42 @@
       toast.error("Some entries failed to delete");
     } finally {
       bulkDeleting = false;
+    }
+  }
+
+  async function quickPublishEntry(entry: Entry) {
+    if (!app.currentSpace || !canQuickPublish(entry)) return;
+    try {
+      await contentApi.patch(app.currentSpace.slug, collectionName, entry.id, { status: "published" });
+      toast.success("Entry published");
+      await loadEntries();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to publish entry");
+    }
+  }
+
+  async function bulkPublishSelected() {
+    if (!app.currentSpace || !canPublishEntries) return;
+    const publishableEntries = selectedEntries.filter((entry) => canQuickPublish(entry));
+    if (publishableEntries.length === 0) return;
+    bulkPublishing = true;
+    try {
+      await Promise.all(
+        publishableEntries.map((entry) =>
+          contentApi.patch(app.currentSpace!.slug, collectionName, entry.id, { status: "published" }),
+        ),
+      );
+      toast.success(
+        publishableEntries.length === 1
+          ? "1 entry published"
+          : `${publishableEntries.length} entries published`,
+      );
+      selectedIds = new Set();
+      await loadEntries();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to publish selected entries");
+    } finally {
+      bulkPublishing = false;
     }
   }
 
@@ -1471,11 +1526,26 @@
       <span class="text-sm font-medium">
         {selectedCount} selected
       </span>
+      {#if canPublishEntries && selectedReadyToPublishCount > 0}
+        <Button
+          variant="default"
+          size="sm"
+          onclick={bulkPublishSelected}
+          disabled={bulkPublishing}
+        >
+          <Rocket class="mr-1 size-3.5" />
+          {bulkPublishing
+            ? "Publishing..."
+            : selectedReadyToPublishCount === selectedCount
+              ? `Publish selected (${selectedReadyToPublishCount})`
+              : `Publish ready (${selectedReadyToPublishCount})`}
+        </Button>
+      {/if}
       <Button
         variant="destructive"
         size="sm"
         onclick={bulkDelete}
-        disabled={bulkDeleting}
+        disabled={bulkDeleting || bulkPublishing}
       >
         {bulkDeleting ? "Deleting..." : "Delete selected"}
       </Button>
@@ -1483,6 +1553,7 @@
         variant="ghost"
         size="sm"
         onclick={() => (selectedIds = new Set())}
+        disabled={bulkPublishing}
       >
         Clear
       </Button>
@@ -1651,6 +1722,12 @@
                       <Pencil class="size-4" />
                       <span>Edit</span>
                     </DropdownMenu.Item>
+                    {#if canQuickPublish(entry)}
+                      <DropdownMenu.Item onclick={() => void quickPublishEntry(entry)}>
+                        <Rocket class="size-4" />
+                        <span>Publish now</span>
+                      </DropdownMenu.Item>
+                    {/if}
                     {#if canReviewEntries || canApproveEntries}
                       <DropdownMenu.Separator />
                       {#if canReviewEntries && (resolvedReviewState(entry) === "drafting" || resolvedReviewState(entry) === "changes_requested")}
