@@ -25,3 +25,15 @@ func TestApprovalCapableReviewAssigneeCount(t *testing.T) {
 		t.Fatalf("got %d want 2", got)
 	}
 }
+
+func TestShouldDowngradeApprovedReviewState(t *testing.T) {
+	if !shouldDowngradeApprovedReviewState("approved", 1, 2) {
+		t.Fatal("expected approved state to downgrade when approval count falls below the threshold")
+	}
+	if shouldDowngradeApprovedReviewState("approved", 2, 2) {
+		t.Fatal("expected approved state to remain approved when threshold is met")
+	}
+	if shouldDowngradeApprovedReviewState("in_review", 0, 2) {
+		t.Fatal("expected non-approved states not to downgrade")
+	}
+}

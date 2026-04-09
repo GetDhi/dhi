@@ -834,13 +834,13 @@ func (h *ContentHandler) UpdateEntryReviewAssignees(w http.ResponseWriter, r *ht
 		return
 	}
 
-	assignees, err := h.content.UpdateEntryReviewAssignees(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), input, access.Role)
+	assignees, state, err := h.content.UpdateEntryReviewAssignees(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), input, access.Role)
 	if err != nil {
 		respond.Error(w, statusForContentError(err), err.Error())
 		return
 	}
 
-	respond.JSON(w, http.StatusOK, map[string]any{"assignees": assignees})
+	respond.JSON(w, http.StatusOK, map[string]any{"assignees": assignees, "review_state": state})
 	h.logAudit(access.SpaceID, access.UserID, "entry.review_assignees_updated", "entry", r.PathValue("entry"), map[string]any{
 		"collection":        r.PathValue("collection"),
 		"assignee_user_ids": input.UserIDs,

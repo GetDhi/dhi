@@ -76,6 +76,40 @@ func clearReviewApprovalsTx(ctx context.Context, tx *sql.Tx, entryID string) err
 	return nil
 }
 
+func pruneReviewApprovalsTx(ctx context.Context, tx *sql.Tx, entryID string, allowedUserIDs []string) (int, error) {
+	if len(allowedUserIDs) == 0 {
+		if err := clearReviewApprovalsTx(ctx, tx, entryID); err != nil {
+			return 0, err
+		}
+		return 0, nil
+	}
+
+	args := make([]any, 0, len(allowedUserIDs)+1)
+	args = append(args, entryID)
+	placeholders := make([]string, 0, len(allowedUserIDs))
+	for i, userID := range allowedUserIDs {
+		args = append(args, userID)
+		placeholders = append(placeholders, fmt.Sprintf("$%d", i+2))
+	}
+
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`
+DELETE FROM entry_review_approvals
+WHERE entry_id = $1 AND user_id NOT IN (%s);
+`, strings.Join(placeholders, ", ")), args...); err != nil {
+		return 0, fmt.Errorf("prune review approvals: %w", err)
+	}
+
+	var count int
+	if err := tx.QueryRowContext(ctx, `
+SELECT COUNT(*)
+FROM entry_review_approvals
+WHERE entry_id = $1;
+`, entryID).Scan(&count); err != nil {
+		return 0, fmt.Errorf("count review approvals: %w", err)
+	}
+	return count, nil
+}
+
 func recordReviewApprovalTx(ctx context.Context, tx *sql.Tx, entry Entry, userID string, approvedAt time.Time) (int, bool, error) {
 	if _, err := tx.ExecContext(ctx, `
 INSERT INTO entry_review_approvals (entry_id, space_id, collection_id, user_id, approved_at)

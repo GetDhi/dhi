@@ -86,6 +86,13 @@ func approvalCapableReviewAssigneeCount(assignees []ReviewAssignee) int {
 	return count
 }
 
+func shouldDowngradeApprovedReviewState(status string, approvalCount, requiredApprovals int) bool {
+	if requiredApprovals <= 0 {
+		requiredApprovals = 1
+	}
+	return strings.TrimSpace(strings.ToLower(status)) == "approved" && approvalCount < requiredApprovals
+}
+
 func (s *Service) reviewParticipantsForCollection(ctx context.Context, cc CollectionContext, currentUserID string) ([]ReviewParticipant, error) {
 	if s.permissions == nil {
 		return []ReviewParticipant{}, nil
@@ -228,43 +235,53 @@ ORDER BY a.assigned_at ASC, u.name ASC;
 	return assigneesByEntryID, nil
 }
 
-func (s *Service) UpdateEntryReviewAssignees(ctx context.Context, userID, spaceSlug, collectionName, entryID string, input UpdateEntryReviewAssigneesInput, role string) ([]ReviewAssignee, error) {
+func (s *Service) UpdateEntryReviewAssignees(ctx context.Context, userID, spaceSlug, collectionName, entryID string, input UpdateEntryReviewAssigneesInput, role string) ([]ReviewAssignee, EntryReviewState, error) {
 	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
 	if err != nil {
-		return nil, err
+		return nil, EntryReviewState{}, err
 	}
 	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
 	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "read") {
-		return nil, ErrForbidden
+		return nil, EntryReviewState{}, ErrForbidden
 	}
 	if !roleDef.Capabilities.ReviewEntries && !roleDef.Capabilities.ApproveEntries {
-		return nil, ErrForbidden
+		return nil, EntryReviewState{}, ErrForbidden
 	}
 
 	entry, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID, "")
 	if err != nil {
-		return nil, err
+		return nil, EntryReviewState{}, err
 	}
 
 	allowedParticipants, err := s.reviewParticipantsForCollection(ctx, cc, userID)
 	if err != nil {
-		return nil, err
+		return nil, EntryReviewState{}, err
 	}
 	allowedIDs := make(map[string]struct{}, len(allowedParticipants))
+	approverIDs := make(map[string]struct{}, len(allowedParticipants))
 	for _, participant := range allowedParticipants {
 		allowedIDs[participant.UserID] = struct{}{}
+		if participant.CanApprove {
+			approverIDs[participant.UserID] = struct{}{}
+		}
 	}
 
 	userIDs := normalizeReviewAssigneeIDs(input.UserIDs)
 	for _, reviewerID := range userIDs {
 		if _, ok := allowedIDs[reviewerID]; !ok {
-			return nil, fmt.Errorf("%w: selected reviewer is not eligible for this collection", ErrInvalid)
+			return nil, EntryReviewState{}, fmt.Errorf("%w: selected reviewer is not eligible for this collection", ErrInvalid)
+		}
+	}
+	assignedApproverIDs := make([]string, 0, len(userIDs))
+	for _, reviewerID := range userIDs {
+		if _, ok := approverIDs[reviewerID]; ok {
+			assignedApproverIDs = append(assignedApproverIDs, reviewerID)
 		}
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, fmt.Errorf("begin review assignee transaction: %w", err)
+		return nil, EntryReviewState{}, fmt.Errorf("begin review assignee transaction: %w", err)
 	}
 	defer tx.Rollback()
 
@@ -272,19 +289,42 @@ func (s *Service) UpdateEntryReviewAssignees(ctx context.Context, userID, spaceS
 DELETE FROM entry_review_assignees
 WHERE entry_id = $1 AND space_id = $2 AND collection_id = $3;
 `, entry.ID, entry.SpaceID, entry.CollectionID); err != nil {
-		return nil, fmt.Errorf("clear review assignees: %w", err)
+		return nil, EntryReviewState{}, fmt.Errorf("clear review assignees: %w", err)
 	}
 
 	now := time.Now().UTC()
 	if err := ensureEntryReviewStateTx(ctx, tx, entry); err != nil {
-		return nil, err
+		return nil, EntryReviewState{}, err
 	}
 	for _, reviewerID := range userIDs {
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO entry_review_assignees (entry_id, space_id, collection_id, user_id, assigned_by, assigned_at)
 VALUES ($1, $2, $3, $4, NULLIF($5, ''), $6);
 `, entry.ID, entry.SpaceID, entry.CollectionID, reviewerID, userID, now); err != nil {
-			return nil, fmt.Errorf("insert review assignee: %w", err)
+			return nil, EntryReviewState{}, fmt.Errorf("insert review assignee: %w", err)
+		}
+	}
+
+	if reviewAssignmentPolicy(cc.Collection) == "required" {
+		approvalCount, err := pruneReviewApprovalsTx(ctx, tx, entry.ID, assignedApproverIDs)
+		if err != nil {
+			return nil, EntryReviewState{}, err
+		}
+		currentReviewStatus := reviewStateDefaultForEntry(entry)
+		if entry.ReviewState != nil {
+			currentReviewStatus = entry.ReviewState.Status
+		}
+		if shouldDowngradeApprovedReviewState(currentReviewStatus, approvalCount, requiredApprovals(cc.Collection)) {
+			if _, err := tx.ExecContext(ctx, `
+UPDATE entry_review_states
+SET status = 'in_review',
+    approved_by = NULL,
+    approved_at = NULL,
+    updated_at = $2
+WHERE entry_id = $1;
+`, entry.ID, now); err != nil {
+				return nil, EntryReviewState{}, fmt.Errorf("downgrade review state after assignee update: %w", err)
+			}
 		}
 	}
 
@@ -293,16 +333,20 @@ UPDATE entry_review_states
 SET updated_at = $2
 WHERE entry_id = $1;
 `, entry.ID, now); err != nil {
-		return nil, fmt.Errorf("touch review state after assignee update: %w", err)
+		return nil, EntryReviewState{}, fmt.Errorf("touch review state after assignee update: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit review assignee transaction: %w", err)
+		return nil, EntryReviewState{}, fmt.Errorf("commit review assignee transaction: %w", err)
 	}
 
 	assigneesByEntryID, err := s.listReviewAssigneesMap(ctx, cc, userID, []string{entry.ID})
 	if err != nil {
-		return nil, err
+		return nil, EntryReviewState{}, err
 	}
-	return assigneesByEntryID[entry.ID], nil
+	state, err := s.GetEntryReviewState(ctx, userID, spaceSlug, collectionName, entryID, role)
+	if err != nil {
+		return nil, EntryReviewState{}, err
+	}
+	return assigneesByEntryID[entry.ID], state, nil
 }

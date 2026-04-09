@@ -325,7 +325,7 @@ export const contentApi = {
     entryId: string,
     data: { user_ids: string[] },
   ) =>
-    api.put<{ assignees: ReviewAssignee[] }>(
+    api.put<{ assignees: ReviewAssignee[]; review_state: EntryReviewState }>(
       `/spaces/${space}/content/${collection}/${entryId}/review-assignees`,
       data,
     ),

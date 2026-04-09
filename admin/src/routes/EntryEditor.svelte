@@ -987,16 +987,28 @@
         entry.id,
         { user_ids: selectedReviewerIds },
       );
-      if (reviewState) {
-        reviewState = {
-          ...reviewState,
-          assignees: res.assignees ?? [],
-        };
-      } else {
-        await loadReviewState(entry.id);
+      const previousStatus = reviewState?.status;
+      reviewState = res.review_state ?? {
+        ...(reviewState ?? {
+          entry_id: entry.id,
+          space_id: entry.space_id,
+          collection_id: entry.collection_id,
+          status: "drafting",
+          open_thread_count: 0,
+          approval_count: 0,
+          required_approvals: requiredApprovalCount,
+          current_user_approved: false,
+          assignees: [],
+          updated_at: new Date().toISOString(),
+        }),
+        assignees: res.assignees ?? [],
+      };
+      if (previousStatus === "approved" && reviewState.status !== "approved") {
+        toast.info("Reviewers updated. Approval was reopened because the assigned approvers changed.");
+      } else if (reviewState) {
+        toast.success("Reviewers updated");
       }
       showReviewerDialog = false;
-      toast.success("Reviewers updated");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to update reviewers");
     } finally {
