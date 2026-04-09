@@ -101,6 +101,12 @@
     needs_my_changes: 0,
     ready_to_publish: 0,
   });
+  let contributionQueueSummaryLoading = $state(false);
+  let contributionQueueSummary = $state<Record<Exclude<ContributionQueueFilter, "all">, number>>({
+    needs_triage: 0,
+    submitted_by_me: 0,
+    rejected_for_me: 0,
+  });
 
   // Delete confirmation
   let deleteTarget: Entry | null = $state(null);
@@ -352,6 +358,46 @@
     }
     return cards;
   });
+  let contributionQueueCards = $derived.by(() => {
+    const cards: Array<{
+      key: Exclude<ContributionQueueFilter, "all">;
+      label: string;
+      description: string;
+      count: number;
+      tone: "default" | "secondary" | "outline";
+      icon: typeof Check;
+    }> = [];
+    if (!contributionEnabled) return cards;
+    if (canManageContributions) {
+      cards.push({
+        key: "needs_triage",
+        label: "Needs triage",
+        description: "Incoming proposals that still need an accept or reject decision",
+        count: contributionQueueSummary.needs_triage,
+        tone: "default",
+        icon: Sparkles,
+      });
+    }
+    if (canSubmitContributions || canManageContributions) {
+      cards.push({
+        key: "submitted_by_me",
+        label: "Submitted by me",
+        description: "Contributions you have in flight",
+        count: contributionQueueSummary.submitted_by_me,
+        tone: "secondary",
+        icon: Bookmark,
+      });
+      cards.push({
+        key: "rejected_for_me",
+        label: "Rejected for me",
+        description: "Contributions returned with rejection notes for another pass",
+        count: contributionQueueSummary.rejected_for_me,
+        tone: "outline",
+        icon: AlertCircle,
+      });
+    }
+    return cards;
+  });
 
   const STATUS_OPTIONS = $derived(collectionStatuses);
   let statusLabel = $derived(
@@ -447,7 +493,7 @@
       toast.error("Failed to load entries");
     } finally {
       loading = false;
-      await loadReviewQueueSummary();
+      await Promise.all([loadReviewQueueSummary(), loadContributionQueueSummary()]);
     }
   }
 
@@ -499,8 +545,53 @@
     }
   }
 
+  async function loadContributionQueueSummary() {
+    if (!app.currentSpace || !contributionEnabled || (!canSubmitContributions && !canManageContributions)) return;
+    contributionQueueSummaryLoading = true;
+    try {
+      const baseParams: ListEntriesParams = { page: 1, limit: 1 };
+      if (localizationActive && activeLocale) {
+        baseParams.locale = activeLocale;
+      }
+      const queues: Array<Exclude<ContributionQueueFilter, "all">> = [];
+      if (canManageContributions) {
+        queues.push("needs_triage");
+      }
+      if (canSubmitContributions || canManageContributions) {
+        queues.push("submitted_by_me", "rejected_for_me");
+      }
+      const responses = await Promise.all(
+        queues.map((queue) =>
+          contentApi.list(app.currentSpace!.slug, collectionName, {
+            ...baseParams,
+            contribution_queue: queue,
+          }).then((res) => [queue, res.total] as const),
+        ),
+      );
+      const nextSummary: Record<Exclude<ContributionQueueFilter, "all">, number> = {
+        needs_triage: 0,
+        submitted_by_me: 0,
+        rejected_for_me: 0,
+      };
+      for (const [queue, summaryTotal] of responses) {
+        nextSummary[queue] = summaryTotal;
+      }
+      contributionQueueSummary = nextSummary;
+    } catch {
+      // Keep the last known summary if refresh fails.
+    } finally {
+      contributionQueueSummaryLoading = false;
+    }
+  }
+
   function applyReviewQueue(queue: Exclude<ReviewQueueFilter, "all">) {
     currentReviewQueue = queue;
+    page = 1;
+    loadEntries();
+  }
+
+  function applyContributionQueue(queue: Exclude<ContributionQueueFilter, "all">) {
+    currentContributionQueue = queue;
     page = 1;
     loadEntries();
   }
@@ -712,13 +803,11 @@
   }
 
   function canAcceptContribution(entry: Entry): boolean {
-    const state = resolvedContributionState(entry);
-    return canManageContribution(entry) && state !== null && state !== "accepted";
+    return canApplyContributionStateTransition("accepted", entry);
   }
 
   function canRejectContribution(entry: Entry): boolean {
-    const state = resolvedContributionState(entry);
-    return canManageContribution(entry) && state === "proposed";
+    return canApplyContributionStateTransition("rejected", entry);
   }
 
   function canDeleteEntryAction(entry: Entry): boolean {
@@ -1186,6 +1275,11 @@
         .filter((state) => state.value !== "all")
         .map((state) => state.value);
     }
+    if (kanbanGroupField === "contribution_state") {
+      return CONTRIBUTION_STATE_OPTIONS
+        .filter((state) => state.value !== "all")
+        .map((state) => state.value);
+    }
     const field = schemaFields.find((f) => f.name === kanbanGroupField);
     if (field?.type === "select" && Array.isArray(field.options)) {
       return field.options.map(String);
@@ -1197,6 +1291,7 @@
     [
       { name: "status", label: "Status" },
       ...(canReviewEntries || canApproveEntries ? [{ name: "review_state", label: "Review state" }] : []),
+      ...(contributionEnabled ? [{ name: "contribution_state", label: "Contribution state" }] : []),
       ...schemaFields.filter((f) => f.type === "select" && Array.isArray(f.options)).map((f) => ({ name: f.name, label: f.label || f.name })),
     ],
   );
@@ -1212,6 +1307,8 @@
           ? entry.status
           : kanbanGroupField === "review_state"
             ? resolvedReviewState(entry)
+            : kanbanGroupField === "contribution_state"
+              ? (resolvedContributionState(entry) ?? "accepted")
             : String(entry.data[kanbanGroupField] ?? "");
       if (cols[val]) {
         cols[val].push(entry);
@@ -1257,6 +1354,10 @@
       if (!canApplyReviewStateTransition(column as EntryReviewState["status"], entry)) return;
       if (resolvedReviewState(entry) === column) return;
       openReviewDecisionDialog(entry, column as EntryReviewState["status"]);
+    } else if (kanbanGroupField === "contribution_state") {
+      if (!canApplyContributionStateTransition(column as EntryContributionState["status"], entry)) return;
+      if (resolvedContributionState(entry) === column) return;
+      openContributionDecisionDialog(entry, column as EntryContributionState["status"]);
     } else {
       const currentVal = String(entry.data[kanbanGroupField] ?? "");
       if (currentVal === column) return;
@@ -1288,6 +1389,22 @@
       case "changes_requested":
         if (entry && assignedReviewerRequired() && !currentUserAssignedReviewer(entry)) return false;
         return canApproveEntries;
+      default:
+        return false;
+    }
+  }
+
+  function canApplyContributionStateTransition(nextStatus: EntryContributionState["status"], entry?: Entry): boolean {
+    if (!entry || !canManageContribution(entry)) return false;
+    const currentState = resolvedContributionState(entry);
+    if (!currentState || currentState === nextStatus) return false;
+    switch (nextStatus) {
+      case "accepted":
+        return currentState === "proposed" || currentState === "rejected";
+      case "rejected":
+        return currentState === "proposed";
+      case "proposed":
+        return currentState === "accepted" || currentState === "rejected";
       default:
         return false;
     }
@@ -1772,6 +1889,28 @@
     </div>
   {/if}
 
+  {#if contributionQueueCards.length > 0}
+    <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      {#each contributionQueueCards as card}
+        <button
+          class="rounded-lg border bg-background p-4 text-left transition-colors hover:bg-muted/40 {currentContributionQueue === card.key ? 'border-primary bg-primary/5' : ''}"
+          onclick={() => applyContributionQueue(card.key)}
+        >
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <p class="text-sm font-medium">{card.label}</p>
+              <p class="mt-1 text-xs leading-5 text-muted-foreground">{card.description}</p>
+            </div>
+            <Badge variant={card.tone}>
+              <card.icon class="mr-1 size-3" />
+              {contributionQueueSummaryLoading ? "…" : card.count}
+            </Badge>
+          </div>
+        </button>
+      {/each}
+    </div>
+  {/if}
+
   <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/20 px-4 py-3">
     <div class="flex flex-wrap items-center gap-2 text-sm">
       <span class="font-medium">
@@ -1825,7 +1964,11 @@
       {#if currentReviewQueue === "ready_to_publish"}
         <Badge variant="secondary" class="gap-1">
           <Rocket class="size-3" />
-          Ready to publish
+          {canPublishEntries && canScheduleEntries
+            ? "Ready for live"
+            : canScheduleEntries && !canPublishEntries
+              ? "Ready to schedule"
+              : "Ready to publish"}
         </Badge>
       {/if}
       {#if currentContributionState !== "all"}
@@ -2709,6 +2852,12 @@
                     {/if}
                     {#if contributionEnabled && canManageContributions}
                       <DropdownMenu.Separator />
+                      {#if canApplyContributionStateTransition("proposed", entry)}
+                        <DropdownMenu.Item onclick={() => openContributionDecisionDialog(entry, "proposed")}>
+                          <RefreshCw class="size-4" />
+                          <span>Move to proposed</span>
+                        </DropdownMenu.Item>
+                      {/if}
                       {#if canAcceptContribution(entry)}
                         <DropdownMenu.Item onclick={() => openContributionDecisionDialog(entry, "accepted")}>
                           <Sparkles class="size-4" />
@@ -2944,6 +3093,8 @@
                   variant={
                     kanbanGroupField === "review_state" && column !== "_other"
                       ? reviewStateVariant(column as EntryReviewState["status"])
+                      : kanbanGroupField === "contribution_state" && column !== "_other"
+                        ? contributionStateVariant(column as EntryContributionState["status"])
                       : column === "published"
                         ? "default"
                         : column === "archived"
@@ -2956,6 +3107,8 @@
                     ? "Other"
                     : kanbanGroupField === "review_state"
                       ? reviewStateOptionLabel(column as EntryReviewState["status"])
+                      : kanbanGroupField === "contribution_state"
+                        ? CONTRIBUTION_STATE_OPTIONS.find((state) => state.value === column)?.label ?? column
                       : column}
                 </Badge>
                 <span class="text-xs text-muted-foreground">{columnEntries.length}</span>
@@ -2998,14 +3151,16 @@
                         {#if kanbanGroupField !== "status"}
                           <Badge variant={statusVariant(entry.status)} class="text-[9px]">{entry.status}</Badge>
                         {/if}
-                        {#if contributionStateLabel(entry)}
+                        {#if kanbanGroupField !== "contribution_state" && contributionStateLabel(entry)}
                           <Badge variant={contributionStateVariant(resolvedContributionState(entry))} class="text-[9px]">
                             {contributionStateLabel(entry)}
                           </Badge>
                         {/if}
-                        <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[9px]">
-                          {reviewStateLabel(entry)}
-                        </Badge>
+                        {#if kanbanGroupField !== "review_state"}
+                          <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[9px]">
+                            {reviewStateLabel(entry)}
+                          </Badge>
+                        {/if}
                         {#if (entry.review_state?.open_thread_count ?? 0) > 0}
                           <Badge variant="secondary" class="text-[9px]">
                             {entry.review_state?.open_thread_count} thread{entry.review_state?.open_thread_count === 1 ? "" : "s"}
