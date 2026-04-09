@@ -102,10 +102,15 @@
   let selectedIds: Set<string> = $state(new Set());
   let bulkDeleting = $state(false);
   let bulkPublishing = $state(false);
+  let bulkScheduling = $state(false);
+  let bulkUnscheduling = $state(false);
   let showReviewDecisionDialog = $state(false);
   let pendingReviewEntries = $state<Entry[]>([]);
   let pendingReviewStatus = $state<EntryReviewState["status"] | null>(null);
   let reviewDecisionNote = $state("");
+  let showScheduleDialog = $state(false);
+  let pendingScheduleEntries = $state<Entry[]>([]);
+  let scheduleAt = $state("");
   let reviewParticipants = $state<ReviewParticipant[]>([]);
   let reviewParticipantsLoading = $state(false);
   let reviewAssigneesMutating = $state(false);
@@ -207,7 +212,14 @@
       options.push({ value: "needs_my_changes", label: "Needs your changes" });
     }
     if (canSendLive) {
-      options.push({ value: "ready_to_publish", label: "Ready to publish" });
+      options.push({
+        value: "ready_to_publish",
+        label: canPublishEntries && canScheduleEntries
+          ? "Ready for live"
+          : canScheduleEntries && !canPublishEntries
+            ? "Ready to schedule"
+            : "Ready to publish",
+      });
     }
     return options;
   });
@@ -269,8 +281,16 @@
     if (canSendLive) {
       cards.push({
         key: "ready_to_publish",
-        label: "Ready to publish",
-        description: "Approved entries with no open review blockers",
+        label: canPublishEntries && canScheduleEntries
+          ? "Ready for live"
+          : canScheduleEntries && !canPublishEntries
+            ? "Ready to schedule"
+            : "Ready to publish",
+        description: canPublishEntries && canScheduleEntries
+          ? "Approved entries with no open review blockers, ready to publish or schedule"
+          : canScheduleEntries && !canPublishEntries
+            ? "Approved entries with no open review blockers, ready to schedule"
+            : "Approved entries with no open review blockers",
         count: reviewQueueSummary.ready_to_publish,
         tone: "default",
         icon: Rocket,
@@ -632,8 +652,22 @@
     return canPublishEntries && isReadyToPublish(entry);
   }
 
+  function canQuickSchedule(entry: Entry): boolean {
+    return canScheduleEntries && isReadyToPublish(entry);
+  }
+
+  function canUnschedule(entry: Entry): boolean {
+    return canScheduleEntries && entry.status === "scheduled";
+  }
+
   let selectedReadyToPublishCount = $derived(
     selectedEntries.filter((entry) => canQuickPublish(entry)).length,
+  );
+  let selectedReadyToScheduleCount = $derived(
+    selectedEntries.filter((entry) => canQuickSchedule(entry)).length,
+  );
+  let selectedScheduledCount = $derived(
+    selectedEntries.filter((entry) => canUnschedule(entry)).length,
   );
   let selectedRequestReviewCount = $derived(
     selectedEntries.filter((entry) => canApplyReviewStateTransition("in_review", entry)).length,
@@ -753,6 +787,127 @@
       toast.error(err instanceof Error ? err.message : "Failed to publish selected entries");
     } finally {
       bulkPublishing = false;
+    }
+  }
+
+  function defaultScheduleInputValue(): string {
+    const now = new Date();
+    now.setMinutes(now.getMinutes() + 60);
+    now.setSeconds(0, 0);
+    const timezoneOffset = now.getTimezoneOffset();
+    const local = new Date(now.getTime() - timezoneOffset * 60_000);
+    return local.toISOString().slice(0, 16);
+  }
+
+  function serializedScheduleAt(value: string): string | null {
+    if (!value) return null;
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) return null;
+    return parsed.toISOString();
+  }
+
+  function openScheduleDialog(entriesToSchedule: Entry[]) {
+    if (entriesToSchedule.length === 0) return;
+    pendingScheduleEntries = entriesToSchedule;
+    scheduleAt = defaultScheduleInputValue();
+    showScheduleDialog = true;
+  }
+
+  async function submitScheduleEntries() {
+    if (!app.currentSpace || pendingScheduleEntries.length === 0) return;
+    const normalizedScheduledAt = serializedScheduleAt(scheduleAt);
+    if (!normalizedScheduledAt) {
+      toast.error("Choose a valid schedule time first");
+      return;
+    }
+    bulkScheduling = true;
+    try {
+      const results = await Promise.allSettled(
+        pendingScheduleEntries.map((entry) =>
+          contentApi.schedule(
+            app.currentSpace!.slug,
+            collectionName,
+            entry.id,
+            normalizedScheduledAt,
+            entry.current_version,
+          ).then((res) => ({ entry, saved: res.entry })),
+        ),
+      );
+      let successCount = 0;
+      let firstError: unknown = null;
+      for (const result of results) {
+        if (result.status === "fulfilled") {
+          successCount += 1;
+          Object.assign(result.value.entry, result.value.saved);
+        } else if (!firstError) {
+          firstError = result.reason;
+        }
+      }
+      if (successCount > 0) {
+        toast.success(
+          successCount === 1
+            ? "Entry scheduled for publishing"
+            : `${successCount} entries scheduled for publishing`,
+        );
+      }
+      if (firstError) {
+        toast.error(firstError instanceof Error ? firstError.message : successCount > 0 ? "Some entries failed to schedule" : "Failed to schedule entries");
+      }
+      if (successCount > 0) {
+        if (pendingScheduleEntries.length > 1) {
+          selectedIds = new Set();
+        }
+        await loadEntries();
+      }
+    } finally {
+      bulkScheduling = false;
+      showScheduleDialog = false;
+      pendingScheduleEntries = [];
+      scheduleAt = "";
+    }
+  }
+
+  async function unscheduleEntries(entriesToUnschedule: Entry[]) {
+    if (!app.currentSpace || entriesToUnschedule.length === 0) return;
+    bulkUnscheduling = true;
+    try {
+      const results = await Promise.allSettled(
+        entriesToUnschedule.map((entry) =>
+          contentApi.patch(app.currentSpace!.slug, collectionName, entry.id, {
+            status: "draft",
+            scheduled_at: null,
+            expected_version: entry.current_version,
+          }).then((res) => ({ entry, saved: res.entry })),
+        ),
+      );
+      let successCount = 0;
+      let firstError: unknown = null;
+      for (const result of results) {
+        if (result.status === "fulfilled") {
+          successCount += 1;
+          Object.assign(result.value.entry, result.value.saved);
+        } else if (!firstError) {
+          firstError = result.reason;
+        }
+      }
+      if (successCount > 0) {
+        toast.success(
+          successCount === 1
+            ? "Schedule cleared"
+            : `Cleared schedules for ${successCount} entries`,
+        );
+      }
+      if (firstError) {
+        toast.error(firstError instanceof Error ? firstError.message : successCount > 0 ? "Some schedules failed to clear" : "Failed to clear schedule");
+      }
+      if (successCount > 0) {
+        if (entriesToUnschedule.length > 1) {
+          selectedIds = new Set();
+        }
+        await loadEntries();
+      }
+    } finally {
+      bulkUnscheduling = false;
     }
   }
 
@@ -1858,7 +2013,7 @@
           variant="default"
           size="sm"
           onclick={bulkPublishSelected}
-          disabled={bulkPublishing || reviewAssigneesMutating}
+          disabled={bulkPublishing || bulkScheduling || bulkUnscheduling || reviewAssigneesMutating}
         >
           <Rocket class="mr-1 size-3.5" />
           {bulkPublishing
@@ -1866,6 +2021,36 @@
             : selectedReadyToPublishCount === selectedCount
               ? `Publish selected (${selectedReadyToPublishCount})`
               : `Publish ready (${selectedReadyToPublishCount})`}
+        </Button>
+      {/if}
+      {#if canScheduleEntries && selectedReadyToScheduleCount > 0}
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => openScheduleDialog(selectedEntries.filter((entry) => canQuickSchedule(entry)))}
+          disabled={bulkPublishing || bulkScheduling || bulkUnscheduling || reviewAssigneesMutating || showReviewDecisionDialog}
+        >
+          <Calendar class="mr-1 size-3.5" />
+          {bulkScheduling
+            ? "Scheduling..."
+            : selectedReadyToScheduleCount === selectedCount
+              ? `Schedule selected (${selectedReadyToScheduleCount})`
+              : `Schedule ready (${selectedReadyToScheduleCount})`}
+        </Button>
+      {/if}
+      {#if canScheduleEntries && selectedScheduledCount > 0}
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => void unscheduleEntries(selectedEntries.filter((entry) => canUnschedule(entry)))}
+          disabled={bulkPublishing || bulkScheduling || bulkUnscheduling || reviewAssigneesMutating || showReviewDecisionDialog}
+        >
+          <RefreshCw class="mr-1 size-3.5" />
+          {bulkUnscheduling
+            ? "Clearing..."
+            : selectedScheduledCount === selectedCount
+              ? `Clear schedule (${selectedScheduledCount})`
+              : `Clear ready (${selectedScheduledCount})`}
         </Button>
       {/if}
       {#if canManageReviewAssignments && selectedReviewAssignmentCount > 0}
@@ -1885,7 +2070,7 @@
         variant="destructive"
         size="sm"
         onclick={bulkDelete}
-        disabled={bulkDeleting || bulkPublishing || reviewAssigneesMutating}
+        disabled={bulkDeleting || bulkPublishing || bulkScheduling || bulkUnscheduling || reviewAssigneesMutating}
       >
         {bulkDeleting ? "Deleting..." : "Delete selected"}
       </Button>
@@ -1893,7 +2078,7 @@
         variant="ghost"
         size="sm"
         onclick={() => (selectedIds = new Set())}
-        disabled={bulkPublishing || showReviewDecisionDialog || reviewAssigneesMutating}
+        disabled={bulkPublishing || bulkScheduling || bulkUnscheduling || showReviewDecisionDialog || reviewAssigneesMutating}
       >
         Clear
       </Button>
@@ -2076,6 +2261,18 @@
                       <DropdownMenu.Item onclick={() => void quickPublishEntry(entry)}>
                         <Rocket class="size-4" />
                         <span>Publish now</span>
+                      </DropdownMenu.Item>
+                    {/if}
+                    {#if canQuickSchedule(entry)}
+                      <DropdownMenu.Item onclick={() => openScheduleDialog([entry])}>
+                        <Calendar class="size-4" />
+                        <span>Schedule…</span>
+                      </DropdownMenu.Item>
+                    {/if}
+                    {#if canUnschedule(entry)}
+                      <DropdownMenu.Item onclick={() => void unscheduleEntries([entry])}>
+                        <RefreshCw class="size-4" />
+                        <span>Clear schedule</span>
                       </DropdownMenu.Item>
                     {/if}
                     {#if canReviewEntries || canApproveEntries}
@@ -2589,6 +2786,62 @@
         disabled={pendingReviewEntries.length === 0 || !pendingReviewStatus || (reviewDecisionNoteRequired(pendingReviewStatus) && !reviewDecisionNote.trim())}
       >
         {reviewDecisionActionLabel(pendingReviewStatus)}
+      </Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root bind:open={showScheduleDialog}>
+  <Dialog.Content class="sm:max-w-lg">
+    <Dialog.Header>
+      <Dialog.Title>Schedule Publishing</Dialog.Title>
+      <Dialog.Description>
+        {pendingScheduleEntries.length > 1
+          ? `Schedule ${pendingScheduleEntries.length} selected entries with one shared publish time.`
+          : "Choose when this entry should go live."}
+      </Dialog.Description>
+    </Dialog.Header>
+    <div class="space-y-3">
+      {#if pendingScheduleEntries.length === 1}
+        <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+          <p class="font-medium text-foreground">{getEntryTitle(pendingScheduleEntries[0])}</p>
+          <p class="text-xs text-muted-foreground">
+            {pendingScheduleEntries[0].slug || pendingScheduleEntries[0].id}
+          </p>
+        </div>
+      {:else if pendingScheduleEntries.length > 1}
+        <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+          <p class="font-medium text-foreground">{pendingScheduleEntries.length} entries selected</p>
+          <p class="mt-1 text-xs text-muted-foreground">
+            Scheduling uses the same timestamp for every selected entry.
+          </p>
+        </div>
+      {/if}
+      <label class="space-y-2">
+        <span class="text-sm font-medium">Publish at</span>
+        <Input type="datetime-local" bind:value={scheduleAt} />
+      </label>
+      <p class="text-xs text-muted-foreground">
+        Entries must already be approved and free of open review blockers before they can be scheduled.
+      </p>
+    </div>
+    <Dialog.Footer>
+      <Button
+        variant="outline"
+        onclick={() => {
+          showScheduleDialog = false;
+          pendingScheduleEntries = [];
+          scheduleAt = "";
+        }}
+        disabled={bulkScheduling}
+      >
+        Cancel
+      </Button>
+      <Button onclick={() => void submitScheduleEntries()} disabled={bulkScheduling || !scheduleAt}>
+        {#if bulkScheduling}
+          <Loader2 class="mr-2 size-4 animate-spin" />
+        {/if}
+        Schedule
       </Button>
     </Dialog.Footer>
   </Dialog.Content>
