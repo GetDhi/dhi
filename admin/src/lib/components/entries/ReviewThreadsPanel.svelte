@@ -26,7 +26,9 @@
     activeLocale = "",
     disabled = false,
     reviewPolicy = "optional",
+    focusedFieldName = "",
     onthreadschange,
+    onthreadsloaded,
   }: {
     collectionName: string;
     entryId: string;
@@ -34,7 +36,9 @@
     activeLocale?: string;
     disabled?: boolean;
     reviewPolicy?: string;
+    focusedFieldName?: string;
     onthreadschange?: () => void;
+    onthreadsloaded?: (threads: ReviewThread[]) => void;
   } = $props();
 
   let threads = $state<ReviewThread[]>([]);
@@ -59,14 +63,28 @@
   let resolvedThreads = $derived(threads.filter((thread) => thread.status === "resolved"));
   let canReview = $derived(Boolean(app.currentSpace?.capabilities?.review_entries));
   let canResolve = $derived(Boolean(app.currentSpace?.capabilities?.resolve_reviews));
+  let normalizedFocusedFieldName = $derived(focusedFieldName?.trim() ?? "");
+  let visibleThreads = $derived.by(() => {
+    if (!normalizedFocusedFieldName) return threads;
+    return threads.filter((thread) => (thread.field_name ?? "") === normalizedFocusedFieldName);
+  });
+  let visibleOpenThreads = $derived(visibleThreads.filter((thread) => thread.status === "open"));
+  let visibleResolvedThreads = $derived(visibleThreads.filter((thread) => thread.status === "resolved"));
 
   $effect(() => {
     if (!requestKey || disabled) {
       threads = [];
       loading = false;
+      onthreadsloaded?.([]);
       return;
     }
     void loadThreads();
+  });
+
+  $effect(() => {
+    if (normalizedFocusedFieldName) {
+      createFieldName = normalizedFocusedFieldName;
+    }
   });
 
   function fieldMeta(fieldName: string | undefined) {
@@ -92,6 +110,7 @@
     try {
       const res = await contentApi.listReviewThreads(app.currentSpace.slug, collectionName, entryId);
       threads = res.threads ?? [];
+      onthreadsloaded?.(threads);
     } catch {
       toast.error("Failed to load review threads");
     } finally {
@@ -117,8 +136,9 @@
       });
       threads = [res.thread, ...threads];
       onthreadschange?.();
+      onthreadsloaded?.(threads);
       createBody = "";
-      createFieldName = "";
+      createFieldName = normalizedFocusedFieldName;
       toast.success("Review thread created");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to create review thread");
@@ -134,6 +154,7 @@
       const res = await contentApi.updateReviewThread(app.currentSpace.slug, collectionName, entryId, threadId, { status });
       threads = threads.map((thread) => (thread.id === threadId ? res.thread : thread));
       onthreadschange?.();
+      onthreadsloaded?.(threads);
       toast.success(status === "resolved" ? "Thread resolved" : "Thread reopened");
     } catch {
       toast.error("Failed to update review thread");
@@ -153,6 +174,7 @@
     try {
       const res = await contentApi.addReviewThreadMessage(app.currentSpace.slug, collectionName, entryId, threadId, { body });
       threads = threads.map((thread) => (thread.id === threadId ? res.thread : thread));
+      onthreadsloaded?.(threads);
       replyDrafts = {
         ...replyDrafts,
         [threadId]: "",
@@ -187,6 +209,17 @@
       </div>
     {:else}
       <div class="space-y-3 rounded-lg border bg-muted/20 p-3">
+        {#if normalizedFocusedFieldName}
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-background px-3 py-2 text-xs">
+            <div>
+              <p class="font-medium text-foreground">{fieldMeta(normalizedFocusedFieldName).label}</p>
+              <p class="text-muted-foreground">Showing review threads for this field.</p>
+            </div>
+            <Badge variant="outline">
+              {visibleOpenThreads.length} open
+            </Badge>
+          </div>
+        {/if}
         {#if canReview}
           <Select.Root
             type="single"
@@ -235,21 +268,28 @@
       </div>
 
       <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <Badge variant="secondary">{openThreads.length} open</Badge>
-        <Badge variant="outline">{resolvedThreads.length} resolved</Badge>
+        <Badge variant="secondary">{visibleOpenThreads.length} open</Badge>
+        <Badge variant="outline">{visibleResolvedThreads.length} resolved</Badge>
+        {#if normalizedFocusedFieldName}
+          <Badge variant="outline">{fieldMeta(normalizedFocusedFieldName).label}</Badge>
+        {/if}
       </div>
 
       {#if loading}
         <div class="flex items-center justify-center py-8">
           <Loader2 class="size-4 animate-spin text-muted-foreground" />
         </div>
-      {:else if threads.length === 0}
+      {:else if visibleThreads.length === 0}
         <div class="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-          No review threads yet.
+          {#if normalizedFocusedFieldName}
+            No review threads for this field yet.
+          {:else}
+            No review threads yet.
+          {/if}
         </div>
       {:else}
         <div class="space-y-3">
-          {#each threads as thread}
+          {#each visibleThreads as thread}
             <section class="rounded-lg border bg-card">
               <div class="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-3">
                 <div class="min-w-0">

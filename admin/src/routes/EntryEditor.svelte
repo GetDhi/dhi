@@ -23,6 +23,7 @@
     type Entry,
     type EntryReviewState,
     type ReviewParticipant,
+    type ReviewThread,
     type TranslationInfo,
   } from "$lib/api/content";
   import { systemApi, type RuntimeStatus } from "$lib/api/system";
@@ -151,6 +152,8 @@
   let reviewParticipants = $state<ReviewParticipant[]>([]);
   let reviewParticipantsLoading = $state(false);
   let reviewAssigneesMutating = $state(false);
+  let reviewThreads = $state<ReviewThread[]>([]);
+  let selectedReviewField = $state("");
   let showReviewerDialog = $state(false);
   let showReviewDecisionDialog = $state(false);
   let pendingReviewDecision = $state<EntryReviewState["status"] | null>(null);
@@ -329,6 +332,19 @@
         : `Live publishing stays locked until ${openReviewThreadCount} open review threads are resolved.`;
     }
     return "";
+  });
+  let reviewThreadsByField = $derived.by(() => {
+    const grouped = new Map<string, ReviewThread[]>();
+    for (const thread of reviewThreads) {
+      const key = thread.field_name?.trim() ?? "";
+      const existing = grouped.get(key);
+      if (existing) {
+        existing.push(thread);
+      } else {
+        grouped.set(key, [thread]);
+      }
+    }
+    return grouped;
   });
   let reviewStateLabel = $derived.by(() => {
     switch (reviewState?.status) {
@@ -1844,6 +1860,34 @@
     return field.localized ? "default" : "secondary";
   }
 
+  function fieldReviewThreads(fieldName: string): ReviewThread[] {
+    return reviewThreadsByField.get(fieldName) ?? [];
+  }
+
+  function fieldOpenThreadCount(fieldName: string): number {
+    return fieldReviewThreads(fieldName).filter((thread) => thread.status === "open").length;
+  }
+
+  function fieldResolvedThreadCount(fieldName: string): number {
+    return fieldReviewThreads(fieldName).filter((thread) => thread.status === "resolved").length;
+  }
+
+  function generalOpenThreadCount(): number {
+    return (reviewThreadsByField.get("") ?? []).filter((thread) => thread.status === "open").length;
+  }
+
+  function openFieldReview(fieldName: string) {
+    selectedReviewField = fieldName;
+    rightRailOpen = true;
+    if (workspacePreset === "fullscreen") {
+      applyWorkspacePreset("collaborate");
+    }
+  }
+
+  function clearFieldReviewFocus() {
+    selectedReviewField = "";
+  }
+
   function getTranslationStatus(locale: string): "translated" | "draft" | "missing" {
     const t = translations.find((t) => t.locale === locale);
     if (!t) return "missing";
@@ -2409,15 +2453,40 @@
             {/if}
             {#each fields as field}
               <div class="space-y-2">
-                <label for="field-{field.name}" class="text-sm font-medium">
-                  <span class="mr-2">{field.label || field.name}</span>
-                  {#if field.required}
-                    <span class="text-destructive">*</span>
-                  {/if}
-                  <Badge variant={fieldScopeVariant(field)} class="ml-2 text-[10px]">
-                    {fieldScopeLabel(field)}
-                  </Badge>
-                </label>
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                  <label for="field-{field.name}" class="text-sm font-medium">
+                    <span class="mr-2">{field.label || field.name}</span>
+                    {#if field.required}
+                      <span class="text-destructive">*</span>
+                    {/if}
+                    <Badge variant={fieldScopeVariant(field)} class="ml-2 text-[10px]">
+                      {fieldScopeLabel(field)}
+                    </Badge>
+                  </label>
+                  <div class="flex flex-wrap items-center gap-2">
+                    {#if fieldOpenThreadCount(field.name) > 0}
+                      <Badge variant="secondary" class="text-[10px]">
+                        {fieldOpenThreadCount(field.name)} open
+                      </Badge>
+                    {/if}
+                    {#if fieldResolvedThreadCount(field.name) > 0}
+                      <Badge variant="outline" class="text-[10px]">
+                        {fieldResolvedThreadCount(field.name)} resolved
+                      </Badge>
+                    {/if}
+                    {#if (canReviewEntries || canApproveEntries) && !isNew}
+                      <Button
+                        variant={selectedReviewField === field.name ? "default" : "outline"}
+                        size="sm"
+                        class="h-7 px-2 text-[11px]"
+                        onclick={() => openFieldReview(field.name)}
+                      >
+                        <Copy class="mr-1 size-3" />
+                        Review
+                      </Button>
+                    {/if}
+                  </div>
+                </div>
                 {#if localizationActive && field.localized}
                   <p class="text-xs text-muted-foreground">
                     Changes to this field apply only to the {getLocaleLabel(currentLocale)} translation.
@@ -3222,6 +3291,46 @@
             </Card.Content>
           </Card.Root>
 
+          <Card.Root>
+            <Card.Header>
+              <Card.Title class="text-sm">Review Focus</Card.Title>
+              <Card.Description>
+                Jump between field-specific review conversations without leaving the editor canvas.
+              </Card.Description>
+            </Card.Header>
+            <Card.Content class="space-y-3">
+              <div class="flex flex-wrap items-center gap-2">
+                <Button
+                  variant={selectedReviewField === "" ? "default" : "outline"}
+                  size="sm"
+                  onclick={clearFieldReviewFocus}
+                >
+                  Entry feedback
+                </Button>
+                {#if generalOpenThreadCount() > 0}
+                  <Badge variant="secondary">{generalOpenThreadCount()} open</Badge>
+                {/if}
+              </div>
+              <div class="flex max-h-44 flex-wrap gap-2 overflow-y-auto pr-1">
+                {#each fields as field}
+                  <Button
+                    variant={selectedReviewField === field.name ? "default" : "outline"}
+                    size="sm"
+                    class="h-7 text-[11px]"
+                    onclick={() => openFieldReview(field.name)}
+                  >
+                    {field.label || field.name}
+                    {#if fieldOpenThreadCount(field.name) > 0}
+                      <Badge variant="secondary" class="ml-2 text-[10px]">
+                        {fieldOpenThreadCount(field.name)}
+                      </Badge>
+                    {/if}
+                  </Button>
+                {/each}
+              </div>
+            </Card.Content>
+          </Card.Root>
+
           <ReviewThreadsPanel
             {collectionName}
             entryId={isNew ? "" : entryId}
@@ -3229,10 +3338,14 @@
             activeLocale={currentLocale}
             disabled={isNew}
             reviewPolicy={editorPolicy.review_policy}
+            focusedFieldName={selectedReviewField}
             onthreadschange={() => {
               if (!isNew && entryId) {
                 void loadReviewState(entryId);
               }
+            }}
+            onthreadsloaded={(threads) => {
+              reviewThreads = threads;
             }}
           />
 
