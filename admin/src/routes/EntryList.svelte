@@ -11,6 +11,11 @@
     type ListEntriesParams,
     type ReviewParticipant,
   } from "$lib/api/content";
+  import {
+    canCreateCollectionEntries,
+    canDeleteCollectionEntries,
+    canUpdateCollectionEntries,
+  } from "$lib/access";
   import { spacesApi, type Collection, type CollectionField, type SiteSettings } from "$lib/api/spaces";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -142,7 +147,15 @@
   let totalPages = $derived(Math.ceil(total / limit));
   let canReviewEntries = $derived(Boolean(app.currentSpace?.capabilities?.review_entries));
   let canApproveEntries = $derived(Boolean(app.currentSpace?.capabilities?.approve_entries));
-  let canManageEntries = $derived(Boolean(app.currentSpace?.capabilities?.manage_entries));
+  let canCreateEntries = $derived(
+    canCreateCollectionEntries(app.currentSpace?.capabilities, collectionName, app.currentSpace?.current_role_scopes),
+  );
+  let canUpdateEntries = $derived(
+    canUpdateCollectionEntries(app.currentSpace?.capabilities, collectionName, app.currentSpace?.current_role_scopes),
+  );
+  let canDeleteEntries = $derived(
+    canDeleteCollectionEntries(app.currentSpace?.capabilities, collectionName, app.currentSpace?.current_role_scopes),
+  );
   let canPublishEntries = $derived(Boolean(app.currentSpace?.capabilities?.publish_entries));
   let canScheduleEntries = $derived(Boolean(app.currentSpace?.capabilities?.schedule_entries));
   let canSendLive = $derived(canPublishEntries || canScheduleEntries);
@@ -150,6 +163,7 @@
   let selfApprovalPolicy = $derived(collection?.settings?.editor?.self_approval_policy ?? "allow");
   let reviewAssignmentPolicy = $derived(collection?.settings?.editor?.review_assignment_policy ?? "optional");
   let requiredApprovals = $derived(collection?.settings?.editor?.required_approvals ?? 1);
+  let currentRoleName = $derived((app.currentSpace?.role ?? "").trim().toLowerCase());
 
   let schemaFields = $derived<CollectionField[]>(
     collection?.schema?.fields ?? [],
@@ -208,7 +222,7 @@
       options.push({ value: "requested_by_me", label: "Requested by me" });
       options.push({ value: "blocked_by_open_threads", label: "Blocked by open threads" });
     }
-    if (canManageEntries) {
+    if (canUpdateEntries) {
       options.push({ value: "needs_my_changes", label: "Needs your changes" });
     }
     if (canSendLive) {
@@ -268,7 +282,7 @@
         icon: AlertCircle,
       });
     }
-    if (canManageEntries) {
+    if (canUpdateEntries) {
       cards.push({
         key: "needs_my_changes",
         label: "Needs your changes",
@@ -388,7 +402,7 @@
   }
 
   async function loadReviewQueueSummary() {
-    if (!app.currentSpace || (!canReviewEntries && !canApproveEntries && !canManageEntries && !canSendLive)) return;
+    if (!app.currentSpace || (!canReviewEntries && !canApproveEntries && !canUpdateEntries && !canSendLive)) return;
     reviewQueueSummaryLoading = true;
     try {
       const baseParams: ListEntriesParams = { page: 1, limit: 1 };
@@ -402,7 +416,7 @@
       if (canReviewEntries) {
         queues.push("requested_by_me", "blocked_by_open_threads");
       }
-      if (canManageEntries) {
+      if (canUpdateEntries) {
         queues.push("needs_my_changes");
       }
       if (canSendLive) {
@@ -573,6 +587,28 @@
     return value === "changes_requested";
   }
 
+  function isSystemRole(role: string): boolean {
+    return ["owner", "admin", "editor", "author", "viewer"].includes(role);
+  }
+
+  function canEditEntry(entry: Entry): boolean {
+    if (!canUpdateEntries) return false;
+    if (!isSystemRole(currentRoleName)) return true;
+    if (currentRoleName === "owner" || currentRoleName === "admin" || currentRoleName === "editor") {
+      return true;
+    }
+    return currentRoleName === "author" && Boolean(auth.user?.id) && entry.created_by === auth.user?.id;
+  }
+
+  function canDeleteEntryAction(entry: Entry): boolean {
+    if (!canDeleteEntries) return false;
+    if (!isSystemRole(currentRoleName)) return true;
+    if (currentRoleName === "owner" || currentRoleName === "admin" || currentRoleName === "editor") {
+      return true;
+    }
+    return currentRoleName === "author" && Boolean(auth.user?.id) && entry.created_by === auth.user?.id;
+  }
+
   function selfApprovalBlocked(entry: Entry): boolean {
     return selfApprovalPolicy === "disallow" && Boolean(auth.user?.id) && entry.updated_by === auth.user?.id;
   }
@@ -660,6 +696,10 @@
     return canScheduleEntries && entry.status === "scheduled";
   }
 
+  let selectedDeleteCount = $derived(
+    selectedEntries.filter((entry) => canDeleteEntryAction(entry)).length,
+  );
+
   let selectedReadyToPublishCount = $derived(
     selectedEntries.filter((entry) => canQuickPublish(entry)).length,
   );
@@ -721,7 +761,7 @@
   }
 
   async function deleteEntry(entry: Entry) {
-    if (!app.currentSpace) return;
+    if (!app.currentSpace || !canDeleteEntryAction(entry)) return;
     deleting = true;
     try {
       await contentApi.delete(app.currentSpace.slug, collectionName, entry.id);
@@ -738,13 +778,15 @@
 
   async function bulkDelete() {
     if (!app.currentSpace || selectedIds.size === 0) return;
+    const deletableEntries = selectedEntries.filter((entry) => canDeleteEntryAction(entry));
+    if (deletableEntries.length === 0) return;
     bulkDeleting = true;
     try {
-      const promises = [...selectedIds].map((id) =>
-        contentApi.delete(app.currentSpace!.slug, collectionName, id),
+      const promises = deletableEntries.map((entry) =>
+        contentApi.delete(app.currentSpace!.slug, collectionName, entry.id),
       );
       await Promise.all(promises);
-      toast.success(`${selectedIds.size} entries deleted`);
+      toast.success(deletableEntries.length === 1 ? "1 entry deleted" : `${deletableEntries.length} entries deleted`);
       selectedIds = new Set();
       await loadEntries();
     } catch {
@@ -1465,12 +1507,14 @@
         {total} {total === 1 ? "entry" : "entries"}
       </p>
     </div>
-    <Button
-      onclick={() => navigate(`/content/${collectionName}/new`)}
-    >
-      <Plus class="mr-2 size-4" />
-      New entry
-    </Button>
+    {#if canCreateEntries}
+      <Button
+        onclick={() => navigate(`/content/${collectionName}/new`)}
+      >
+        <Plus class="mr-2 size-4" />
+        New entry
+      </Button>
+    {/if}
   </div>
 
   {#if reviewQueueCards.length > 0}
@@ -2066,14 +2110,20 @@
             : `Reviewer-ready (${selectedReviewAssignmentCount})`}
         </Button>
       {/if}
-      <Button
-        variant="destructive"
-        size="sm"
-        onclick={bulkDelete}
-        disabled={bulkDeleting || bulkPublishing || bulkScheduling || bulkUnscheduling || reviewAssigneesMutating}
-      >
-        {bulkDeleting ? "Deleting..." : "Delete selected"}
-      </Button>
+      {#if selectedDeleteCount > 0}
+        <Button
+          variant="destructive"
+          size="sm"
+          onclick={bulkDelete}
+          disabled={bulkDeleting || bulkPublishing || bulkScheduling || bulkUnscheduling || reviewAssigneesMutating}
+        >
+          {bulkDeleting
+            ? "Deleting..."
+            : selectedDeleteCount === selectedCount
+              ? `Delete selected (${selectedDeleteCount})`
+              : `Delete ready (${selectedDeleteCount})`}
+        </Button>
+      {/if}
       <Button
         variant="ghost"
         size="sm"
@@ -2104,10 +2154,16 @@
         {/if}
       </p>
       {#if !hasActiveFilters}
-        <Button onclick={() => navigate(`/content/${collectionName}/new`)}>
-          <Plus class="mr-2 size-4" />
-          Create entry
-        </Button>
+        {#if canCreateEntries}
+          <Button onclick={() => navigate(`/content/${collectionName}/new`)}>
+            <Plus class="mr-2 size-4" />
+            Create entry
+          </Button>
+        {:else}
+          <p class="text-sm text-muted-foreground">
+            Your role can browse this collection, but cannot create new entries here.
+          </p>
+        {/if}
       {:else}
         <Button variant="outline" onclick={resetAllFilters}>
           <Sparkles class="mr-2 size-4" />
@@ -2255,7 +2311,7 @@
                         )}
                     >
                       <Pencil class="size-4" />
-                      <span>Edit</span>
+                      <span>{canEditEntry(entry) ? "Edit" : "Open"}</span>
                     </DropdownMenu.Item>
                     {#if canQuickPublish(entry)}
                       <DropdownMenu.Item onclick={() => void quickPublishEntry(entry)}>
@@ -2318,7 +2374,9 @@
                     <DropdownMenu.Separator />
                     <DropdownMenu.Item
                       class="text-destructive"
+                      disabled={!canDeleteEntryAction(entry)}
                       onclick={() => {
+                        if (!canDeleteEntryAction(entry)) return;
                         deleteTarget = entry;
                         showDeleteDialog = true;
                       }}
@@ -2533,14 +2591,16 @@
                 </Badge>
                 <span class="text-xs text-muted-foreground">{columnEntries.length}</span>
               </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                class="size-6 p-0"
-                onclick={() => navigate(`/content/${collectionName}/new`)}
-              >
-                <Plus class="size-3" />
-              </Button>
+              {#if canCreateEntries}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="size-6 p-0"
+                  onclick={() => navigate(`/content/${collectionName}/new`)}
+                >
+                  <Plus class="size-3" />
+                </Button>
+              {/if}
             </div>
 
             <!-- Cards -->
@@ -2656,7 +2716,7 @@
                 <span class="text-xs {!day.isCurrentMonth ? 'text-muted-foreground/50' : day.date === today.date && day.month === today.month ? 'font-bold text-primary' : 'text-muted-foreground'}">
                   {day.date}
                 </span>
-                {#if day.isCurrentMonth}
+                {#if day.isCurrentMonth && canCreateEntries}
                   <button
                     class="rounded p-0.5 text-muted-foreground/30 hover:text-primary"
                     onclick={() => navigate(`/content/${collectionName}/new`)}

@@ -20,10 +20,11 @@ func TestCanRestoreEntryVersionRequiresRestoreCapability(t *testing.T) {
 			RestoreVersions: false,
 		},
 	}
+	roleDef := permissions.RoleDefinition{Name: permissions.RoleEditor, Capabilities: access.Capabilities}
 	existing := content.Entry{CreatedBy: "user_1"}
 	target := content.EntryVersion{Status: "draft"}
 
-	if canRestoreEntryVersion(access, existing, target) {
+	if canRestoreEntryVersion(access, roleDef, "posts", existing, target) {
 		t.Fatal("expected restore to be denied without restore_versions capability")
 	}
 }
@@ -37,10 +38,11 @@ func TestCanRestoreEntryVersionRequiresPublishPermissionForPublishedTarget(t *te
 			RestoreVersions: true,
 		},
 	}
+	roleDef := permissions.RoleDefinition{Name: permissions.RoleAuthor, Capabilities: access.Capabilities}
 	existing := content.Entry{CreatedBy: "author_1"}
 	target := content.EntryVersion{Status: "published"}
 
-	if canRestoreEntryVersion(access, existing, target) {
+	if canRestoreEntryVersion(access, roleDef, "posts", existing, target) {
 		t.Fatal("expected restore to be denied when restoring a published version without publish permission")
 	}
 }
@@ -54,10 +56,11 @@ func TestCanRestoreEntryVersionAllowsOwnedDraftRestoreForAuthor(t *testing.T) {
 			RestoreVersions: true,
 		},
 	}
+	roleDef := permissions.RoleDefinition{Name: permissions.RoleAuthor, Capabilities: access.Capabilities}
 	existing := content.Entry{CreatedBy: "author_1"}
 	target := content.EntryVersion{Status: "draft"}
 
-	if !canRestoreEntryVersion(access, existing, target) {
+	if !canRestoreEntryVersion(access, roleDef, "posts", existing, target) {
 		t.Fatal("expected restore to be allowed for an author's own draft version")
 	}
 }
@@ -72,9 +75,10 @@ func TestCanMutateEntryRequiresScheduleCapabilityForScheduledStatus(t *testing.T
 			ScheduleEntries: false,
 		},
 	}
+	roleDef := permissions.RoleDefinition{Name: permissions.RoleAuthor, Capabilities: access.Capabilities}
 	entry := content.Entry{CreatedBy: "author_1"}
 
-	if canMutateEntry(access, entry, "scheduled") {
+	if canMutateEntry(access, roleDef, "posts", entry, "scheduled") {
 		t.Fatal("expected scheduling to be denied without schedule capability")
 	}
 }
@@ -89,10 +93,39 @@ func TestCanMutateEntryAllowsPublishWithoutScheduleCapability(t *testing.T) {
 			ScheduleEntries: false,
 		},
 	}
+	roleDef := permissions.RoleDefinition{Name: permissions.RoleEditor, Capabilities: access.Capabilities}
 	entry := content.Entry{CreatedBy: "editor_1"}
 
-	if !canMutateEntry(access, entry, "published") {
+	if !canMutateEntry(access, roleDef, "posts", entry, "published") {
 		t.Fatal("expected publish to remain allowed with publish capability")
+	}
+}
+
+func TestCanMutateEntryAllowsCustomScopedUpdateWithoutGlobalManageEntries(t *testing.T) {
+	access := permissions.SpaceAccess{
+		UserID: "reviewer_1",
+		Role:   "section_editor",
+		Capabilities: permissions.Capabilities{
+			ReadAdmin: true,
+		},
+	}
+	roleDef := permissions.RoleDefinition{
+		Name:         "section_editor",
+		Capabilities: access.Capabilities,
+		CollectionScopes: []permissions.CollectionScope{
+			{
+				Collection: "posts",
+				Permissions: permissions.CollectionPermissions{
+					Read:   true,
+					Update: true,
+				},
+			},
+		},
+	}
+	entry := content.Entry{CreatedBy: "someone_else"}
+
+	if !canMutateEntry(access, roleDef, "posts", entry, "draft") {
+		t.Fatal("expected scoped custom role to update entries without global manage_entries capability")
 	}
 }
 

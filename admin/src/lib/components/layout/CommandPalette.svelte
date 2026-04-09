@@ -269,7 +269,7 @@
   let collectionCommands = $derived<CommandItem[]>(
     app.collections
       .filter((collection) =>
-        canAccessCollectionPath(capabilities, app.collections, collection.name, false),
+        canAccessCollectionPath(capabilities, app.collections, collection.name, false, app.currentSpace?.current_role_scopes),
       )
       .map((collection) => ({
         id: `collection-${collection.name}`,
@@ -286,7 +286,7 @@
   let newEntryCommands = $derived<CommandItem[]>(
     app.collections
       .filter((collection) =>
-        canAccessCollectionPath(capabilities, app.collections, collection.name, true),
+        canAccessCollectionPath(capabilities, app.collections, collection.name, true, app.currentSpace?.current_role_scopes),
       )
       .map((collection) => ({
         id: `new-entry-${collection.name}`,

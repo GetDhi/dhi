@@ -91,6 +91,28 @@ func TestCollectionActionAllowedUsesScopesWhenPresent(t *testing.T) {
 	}
 }
 
+func TestCollectionActionAllowedUsesCapabilitiesForCustomRolesWithoutScopes(t *testing.T) {
+	role := RoleDefinition{
+		Name: "section_editor",
+		Capabilities: Capabilities{
+			ReadAdmin:     true,
+			ManageEntries: true,
+		},
+	}
+	if !CollectionActionAllowed(role, "posts", "create") {
+		t.Fatal("expected custom role with manage_entries to create on unscoped collections")
+	}
+	if !CollectionActionAllowed(role, "posts", "update") {
+		t.Fatal("expected custom role with manage_entries to update on unscoped collections")
+	}
+	if !CollectionActionAllowed(role, "posts", "delete") {
+		t.Fatal("expected custom role with manage_entries to delete on unscoped collections")
+	}
+	if !CollectionActionAllowed(role, "posts", "read") {
+		t.Fatal("expected custom role with read_admin to read on unscoped collections")
+	}
+}
+
 func TestFieldAccessForDefaultsAndOverrides(t *testing.T) {
 	role := RoleDefinition{
 		Name: RoleEditor,

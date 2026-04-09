@@ -407,6 +407,17 @@ func CollectionActionAllowed(def RoleDefinition, collection, action string) bool
 		}
 	}
 
+	if !IsSystemRole(def.Name) {
+		switch action {
+		case "create", "update", "delete":
+			return def.Capabilities.ManageEntries
+		case "read":
+			return def.Capabilities.ReadAdmin
+		default:
+			return false
+		}
+	}
+
 	switch action {
 	case "create":
 		return CanCreateEntries(def.Name)

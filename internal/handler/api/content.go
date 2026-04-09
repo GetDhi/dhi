@@ -117,7 +117,12 @@ func (h *ContentHandler) CreateEntry(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !access.Capabilities.ManageEntries || !access.AllowsCollection(r.PathValue("collection")) {
+	if access.ReadOnly || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+	roleDef := h.resolveRoleDefinition(r, access)
+	if !permissions.CollectionActionAllowed(roleDef, r.PathValue("collection"), "create") {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
@@ -203,6 +208,7 @@ func (h *ContentHandler) PutEntry(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
+	roleDef := h.resolveRoleDefinition(r, access)
 
 	var input content.PutEntryInput
 	if err := decodeJSON(r, &input); err != nil {
@@ -214,7 +220,7 @@ func (h *ContentHandler) PutEntry(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, statusForContentError(err), "failed to load entry")
 		return
 	}
-	if !canMutateEntry(access, existing, input.Status) {
+	if !canMutateEntry(access, roleDef, r.PathValue("collection"), existing, input.Status) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
@@ -258,6 +264,7 @@ func (h *ContentHandler) PatchEntry(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
+	roleDef := h.resolveRoleDefinition(r, access)
 
 	input, err := decodePatchEntryInput(r)
 	if err != nil {
@@ -273,7 +280,7 @@ func (h *ContentHandler) PatchEntry(w http.ResponseWriter, r *http.Request) {
 	if input.Status != nil {
 		nextStatus = *input.Status
 	}
-	if !canMutateEntry(access, existing, nextStatus) {
+	if !canMutateEntry(access, roleDef, r.PathValue("collection"), existing, nextStatus) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
@@ -385,12 +392,13 @@ func (h *ContentHandler) DeleteEntry(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
+	roleDef := h.resolveRoleDefinition(r, access)
 	existing, err := h.content.GetEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), "")
 	if err != nil {
 		respond.Error(w, statusForContentError(err), "failed to load entry")
 		return
 	}
-	if !canDeleteEntry(access, existing) {
+	if !canDeleteEntry(access, roleDef, r.PathValue("collection"), existing) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
@@ -533,6 +541,7 @@ func (h *ContentHandler) RestoreEntryVersion(w http.ResponseWriter, r *http.Requ
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
+	roleDef := h.resolveRoleDefinition(r, access)
 
 	existing, err := h.content.GetEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), "")
 	if err != nil {
@@ -551,7 +560,7 @@ func (h *ContentHandler) RestoreEntryVersion(w http.ResponseWriter, r *http.Requ
 		respond.Error(w, statusForContentError(err), "failed to load entry version")
 		return
 	}
-	if !canRestoreEntryVersion(access, existing, target) {
+	if !canRestoreEntryVersion(access, roleDef, r.PathValue("collection"), existing, target) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
@@ -596,9 +605,15 @@ func (h *ContentHandler) ScheduleEntry(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
+	roleDef := h.resolveRoleDefinition(r, access)
 	existing, err := h.content.GetEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), "")
 	if err != nil {
 		respond.Error(w, statusForContentError(err), "failed to load entry")
+		return
+	}
+
+	if !canMutateEntry(access, roleDef, r.PathValue("collection"), existing, "scheduled") {
+		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
 
@@ -879,7 +894,12 @@ func (h *ContentHandler) CreateTranslation(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !access.Capabilities.ManageEntries || !access.AllowsCollection(r.PathValue("collection")) {
+	if access.ReadOnly || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+	roleDef := h.resolveRoleDefinition(r, access)
+	if !permissions.CollectionActionAllowed(roleDef, r.PathValue("collection"), "create") {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
@@ -913,11 +933,25 @@ func (h *ContentHandler) CreateTranslation(w http.ResponseWriter, r *http.Reques
 	h.emitEntryEvent(access.SpaceID, "entry.created", entry)
 }
 
-func canMutateEntry(access permissions.SpaceAccess, entry content.Entry, nextStatus string) bool {
+func (h *ContentHandler) resolveRoleDefinition(r *http.Request, access permissions.SpaceAccess) permissions.RoleDefinition {
+	roleDef, err := h.permissions.ResolveRoleDefinition(r.Context(), access.SpaceID, access.Role)
+	if err != nil {
+		return permissions.RoleDefinition{
+			Name:         access.Role,
+			Capabilities: access.Capabilities,
+		}
+	}
+	return roleDef
+}
+
+func canMutateEntry(access permissions.SpaceAccess, role permissions.RoleDefinition, collectionName string, entry content.Entry, nextStatus string) bool {
 	if requiredStatusCapabilityMissing(access, nextStatus) {
 		return false
 	}
-	if access.Capabilities.ManageEntries && !permissions.IsSystemRole(access.Role) {
+	if !permissions.CollectionActionAllowed(role, collectionName, "update") {
+		return false
+	}
+	if !permissions.IsSystemRole(access.Role) {
 		return true
 	}
 	if permissions.CanUpdateAnyEntries(access.Role) {
@@ -929,11 +963,11 @@ func canMutateEntry(access permissions.SpaceAccess, entry content.Entry, nextSta
 	return false
 }
 
-func canRestoreEntryVersion(access permissions.SpaceAccess, existing content.Entry, target content.EntryVersion) bool {
+func canRestoreEntryVersion(access permissions.SpaceAccess, role permissions.RoleDefinition, collectionName string, existing content.Entry, target content.EntryVersion) bool {
 	if !access.Capabilities.RestoreVersions {
 		return false
 	}
-	return canMutateEntry(access, content.Entry{CreatedBy: existing.CreatedBy}, target.Status)
+	return canMutateEntry(access, role, collectionName, content.Entry{CreatedBy: existing.CreatedBy}, target.Status)
 }
 
 func requireStatusCapability(access permissions.SpaceAccess, status string) error {
@@ -954,8 +988,11 @@ func requiredStatusCapabilityMissing(access permissions.SpaceAccess, status stri
 	return requireStatusCapability(access, status) != nil
 }
 
-func canDeleteEntry(access permissions.SpaceAccess, entry content.Entry) bool {
-	if access.Capabilities.ManageEntries && !permissions.IsSystemRole(access.Role) {
+func canDeleteEntry(access permissions.SpaceAccess, role permissions.RoleDefinition, collectionName string, entry content.Entry) bool {
+	if !permissions.CollectionActionAllowed(role, collectionName, "delete") {
+		return false
+	}
+	if !permissions.IsSystemRole(access.Role) {
 		return true
 	}
 	if permissions.CanDeleteAnyEntries(access.Role) {

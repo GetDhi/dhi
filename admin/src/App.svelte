@@ -144,6 +144,7 @@
         app.collections,
         collectionName,
         isContentCreateRoute,
+        app.currentSpace?.current_role_scopes,
       );
     }
     return canAccessPath(capabilities, currentPath);

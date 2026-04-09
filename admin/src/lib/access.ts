@@ -1,5 +1,62 @@
-import type { Capabilities } from "$lib/api/permissions";
+import type { Capabilities, CollectionScope } from "$lib/api/permissions";
 import type { Collection } from "$lib/api/spaces";
+
+type CollectionAction = "create" | "read" | "update" | "delete";
+
+function scopedCollectionAction(
+  scopes: CollectionScope[] | undefined,
+  collectionName: string,
+  action: CollectionAction,
+): boolean | null {
+  if (!scopes || scopes.length === 0 || !collectionName) return null;
+  const scope = scopes.find((item) => item.collection === collectionName);
+  if (!scope) return null;
+  return scope.permissions[action];
+}
+
+export function canCreateCollectionEntries(
+  capabilities: Capabilities | undefined,
+  collectionName: string,
+  scopes?: CollectionScope[],
+): boolean {
+  const scoped = scopedCollectionAction(scopes, collectionName, "create");
+  if (scoped !== null) return scoped;
+  if (!capabilities) return true;
+  return capabilities.manage_entries;
+}
+
+export function canUpdateCollectionEntries(
+  capabilities: Capabilities | undefined,
+  collectionName: string,
+  scopes?: CollectionScope[],
+): boolean {
+  const scoped = scopedCollectionAction(scopes, collectionName, "update");
+  if (scoped !== null) return scoped;
+  if (!capabilities) return true;
+  return capabilities.manage_entries;
+}
+
+export function canDeleteCollectionEntries(
+  capabilities: Capabilities | undefined,
+  collectionName: string,
+  scopes?: CollectionScope[],
+): boolean {
+  const scoped = scopedCollectionAction(scopes, collectionName, "delete");
+  if (scoped !== null) return scoped;
+  if (!capabilities) return true;
+  return capabilities.manage_entries;
+}
+
+export function canReadCollectionEntries(
+  capabilities: Capabilities | undefined,
+  collectionName: string,
+  scopes?: CollectionScope[],
+): boolean {
+  const scoped = scopedCollectionAction(scopes, collectionName, "read");
+  if (scoped !== null) return scoped;
+  if (!capabilities) return true;
+  return capabilities.read_admin;
+}
 
 export function canAccessPath(
   capabilities: Capabilities | undefined,
@@ -106,13 +163,13 @@ export function canAccessCollectionPath(
   collections: Collection[],
   collectionName: string,
   isCreateRoute: boolean,
+  scopes?: CollectionScope[],
 ): boolean {
   if (!collectionName) return false;
   const exists = collections.some((collection) => collection.name === collectionName);
   if (!exists) return false;
-  if (!capabilities) return true;
   if (isCreateRoute) {
-    return capabilities.manage_entries;
+    return canCreateCollectionEntries(capabilities, collectionName, scopes);
   }
-  return capabilities.read_admin;
+  return canReadCollectionEntries(capabilities, collectionName, scopes);
 }

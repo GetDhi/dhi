@@ -13,6 +13,11 @@
     type ExtensionSettingField,
   } from "$lib/api/extensions";
   import {
+    canCreateCollectionEntries,
+    canDeleteCollectionEntries,
+    canUpdateCollectionEntries,
+  } from "$lib/access";
+  import {
     collaborationApi,
     type EntryLease,
     type PresenceUser,
@@ -304,8 +309,45 @@
   });
   let canReviewEntries = $derived(Boolean(app.currentSpace?.capabilities?.review_entries));
   let canApproveEntries = $derived(Boolean(app.currentSpace?.capabilities?.approve_entries));
+  let canCreateEntries = $derived(
+    canCreateCollectionEntries(app.currentSpace?.capabilities, collectionName, app.currentSpace?.current_role_scopes),
+  );
+  let canUpdateEntries = $derived(
+    canUpdateCollectionEntries(app.currentSpace?.capabilities, collectionName, app.currentSpace?.current_role_scopes),
+  );
+  let canDeleteEntries = $derived(
+    canDeleteCollectionEntries(app.currentSpace?.capabilities, collectionName, app.currentSpace?.current_role_scopes),
+  );
+  let currentUserOwnsEntry = $derived(Boolean(auth.user?.id) && entry?.created_by === auth.user?.id);
   let reviewPolicyRequired = $derived(editorPolicy.review_policy === "required");
   let reviewAssignmentRequired = $derived(editorPolicy.review_assignment_policy === "required");
+  let canEditCurrentEntry = $derived.by(() => {
+    if (isNew) {
+      return canCreateEntries;
+    }
+    if (!canUpdateEntries) {
+      return false;
+    }
+    if (!isSystemRole(currentRoleName)) {
+      return true;
+    }
+    if (currentRoleName === "owner" || currentRoleName === "admin" || currentRoleName === "editor") {
+      return true;
+    }
+    return currentRoleName === "author" && currentUserOwnsEntry;
+  });
+  let canDeleteCurrentEntry = $derived.by(() => {
+    if (isNew || !entry || !canDeleteEntries) {
+      return false;
+    }
+    if (!isSystemRole(currentRoleName)) {
+      return true;
+    }
+    if (currentRoleName === "owner" || currentRoleName === "admin" || currentRoleName === "editor") {
+      return true;
+    }
+    return currentRoleName === "author" && currentUserOwnsEntry;
+  });
   let selfApprovalBlocked = $derived(
     editorPolicy.self_approval_policy === "disallow" &&
     Boolean(entry) &&
@@ -1330,6 +1372,10 @@
     return allowedRoles.some((role) => role.trim().toLowerCase() === currentRoleName);
   }
 
+  function isSystemRole(role: string): boolean {
+    return ["owner", "admin", "editor", "author", "viewer"].includes(role);
+  }
+
   function scopedFieldAccess(fieldName: string): FieldAccessLevel {
     const scoped = currentCollectionScope?.field_access?.[fieldName];
     if (scoped === "hidden" || scoped === "read" || scoped === "write") {
@@ -1791,6 +1837,10 @@
 
   async function handleSave() {
     if (!app.currentSpace) return;
+    if (!canEditCurrentEntry) {
+      toast.error("Your role cannot save changes for this entry.");
+      return;
+    }
     saving = true;
     try {
       const payload = {
@@ -1833,6 +1883,10 @@
 
   async function handleDelete() {
     if (!app.currentSpace || !entry) return;
+    if (!canDeleteCurrentEntry) {
+      toast.error("Your role cannot delete this entry.");
+      return;
+    }
     deleting = true;
     try {
       await contentApi.delete(
@@ -1851,6 +1905,10 @@
 
   async function changeStatus(newStatus: string) {
     if (!app.currentSpace || isNew || !entry) return;
+    if (!canEditCurrentEntry) {
+      toast.error("Your role cannot update this entry.");
+      return;
+    }
     if ((newStatus === "published" || newStatus === "scheduled") && !reviewReadyForLive) {
       toast.error("This collection requires an approved review before content can go live.");
       return;
@@ -1876,6 +1934,10 @@
 
   async function handleDuplicate() {
     if (!app.currentSpace || !entry) return;
+    if (!canCreateEntries) {
+      toast.error("Your role cannot create entries in this collection.");
+      return;
+    }
     duplicating = true;
     try {
       const res = await contentApi.create(
@@ -2007,6 +2069,10 @@
 
   async function handleSchedule() {
     if (!app.currentSpace || isNew || !scheduledAt || !entry) return;
+    if (!canEditCurrentEntry) {
+      toast.error("Your role cannot update this entry.");
+      return;
+    }
     if (!reviewReadyForLive) {
       toast.error("This collection requires an approved review before content can be scheduled.");
       return;
@@ -2294,7 +2360,7 @@
           <DropdownMenu.Content align="end">
             <DropdownMenu.Item
               onclick={handleDuplicate}
-              disabled={duplicating}
+              disabled={duplicating || !canCreateEntries}
             >
               <Copy class="size-4" />
               <span>{duplicating ? "Duplicating..." : "Duplicate"}</span>
@@ -2302,6 +2368,7 @@
             <DropdownMenu.Separator />
             <DropdownMenu.Item
               class="text-destructive"
+              disabled={!canDeleteCurrentEntry}
               onclick={() => (showDeleteDialog = true)}
             >
               <Trash2 class="size-4" />
@@ -2310,7 +2377,7 @@
           </DropdownMenu.Content>
         </DropdownMenu.Root>
       {/if}
-      <Button onclick={handleSave} disabled={saving || !!leaseBlockedBy || !!staleConflict}>
+      <Button onclick={handleSave} disabled={!canEditCurrentEntry || saving || !!leaseBlockedBy || !!staleConflict}>
         {#if saving}
           <Loader2 class="mr-2 size-4 animate-spin" />
           Saving...
@@ -3018,7 +3085,7 @@
                     variant="outline"
                     class="w-full"
                     onclick={() => changeStatus(statusOption.value)}
-                    disabled={(statusOption.value === "published" || statusOption.value === "scheduled") && !reviewReadyForLive}
+                    disabled={!canEditCurrentEntry || ((statusOption.value === "published" || statusOption.value === "scheduled") && !reviewReadyForLive)}
                   >
                     {statusOption.label}
                   </Button>
@@ -3051,7 +3118,7 @@
                   }
                 }}
               >
-                <Select.Trigger class="w-full">
+                <Select.Trigger class="w-full" disabled={!canEditCurrentEntry}>
                   {commentMode === "inherit"
                     ? "Inherit collection policy"
                     : commentMode === "disabled"
@@ -3104,12 +3171,13 @@
                   type="datetime-local"
                   bind:value={scheduledAt}
                   class="flex-1 text-xs"
+                  disabled={!canEditCurrentEntry}
                 />
                 <Button
                   variant="outline"
                   size="sm"
                   onclick={handleSchedule}
-                  disabled={!scheduledAt || !reviewReadyForLive}
+                  disabled={!canEditCurrentEntry || !scheduledAt || !reviewReadyForLive}
                 >
                   <Calendar class="size-4" />
                 </Button>

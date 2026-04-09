@@ -631,7 +631,7 @@ WHERE rt.entry_id = entries.id AND rt.status = 'open'
 		case "needs_my_changes":
 			args = append(args, "changes_requested")
 			conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
-			if !roleDef.Capabilities.ManageEntries {
+			if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "update") {
 				conditions = append(conditions, "1 = 0")
 				break
 			}

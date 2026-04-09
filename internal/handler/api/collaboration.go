@@ -362,12 +362,19 @@ func (h *CollaborationHandler) requireEditableEntry(w http.ResponseWriter, r *ht
 		respond.Error(w, http.StatusForbidden, "collaboration access denied")
 		return content.Entry{}, false
 	}
+	roleDef, err := h.permissions.ResolveRoleDefinition(r.Context(), access.SpaceID, access.Role)
+	if err != nil {
+		roleDef = permissions.RoleDefinition{
+			Name:         access.Role,
+			Capabilities: access.Capabilities,
+		}
+	}
 	entry, err := h.content.GetEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), "")
 	if err != nil {
 		respond.Error(w, statusForContentError(err), "failed to load entry")
 		return content.Entry{}, false
 	}
-	if !canMutateEntry(access, entry, entry.Status) {
+	if !canMutateEntry(access, roleDef, r.PathValue("collection"), entry, entry.Status) {
 		respond.Error(w, http.StatusForbidden, "collaboration access denied")
 		return content.Entry{}, false
 	}
