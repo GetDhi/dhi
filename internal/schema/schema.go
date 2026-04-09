@@ -7,17 +7,18 @@ import (
 )
 
 type Space struct {
-	ID             string                   `json:"id"`
-	OrganizationID string                   `json:"organization_id"`
-	Name           string                   `json:"name"`
-	Slug           string                   `json:"slug"`
-	Description    string                   `json:"description"`
-	Role           string                   `json:"role"`
-	Site           SiteSettings             `json:"site"`
-	Domains        []Domain                 `json:"domains,omitempty"`
-	Capabilities   permissions.Capabilities `json:"capabilities"`
-	CreatedAt      time.Time                `json:"created_at"`
-	UpdatedAt      time.Time                `json:"updated_at"`
+	ID                string                        `json:"id"`
+	OrganizationID    string                        `json:"organization_id"`
+	Name              string                        `json:"name"`
+	Slug              string                        `json:"slug"`
+	Description       string                        `json:"description"`
+	Role              string                        `json:"role"`
+	Site              SiteSettings                  `json:"site"`
+	Domains           []Domain                      `json:"domains,omitempty"`
+	Capabilities      permissions.Capabilities      `json:"capabilities"`
+	CurrentRoleScopes []permissions.CollectionScope `json:"current_role_scopes,omitempty"`
+	CreatedAt         time.Time                     `json:"created_at"`
+	UpdatedAt         time.Time                     `json:"updated_at"`
 }
 
 type Domain struct {

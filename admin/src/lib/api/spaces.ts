@@ -1,6 +1,6 @@
 import { api } from "./client";
 
-import type { Capabilities } from "./permissions";
+import type { Capabilities, CollectionScope } from "./permissions";
 
 export interface Space {
   id: string;
@@ -12,6 +12,7 @@ export interface Space {
   logo_url?: string;
   site?: SiteSettings;
   capabilities?: Capabilities;
+  current_role_scopes?: CollectionScope[];
   created_at: string;
   updated_at: string;
 }

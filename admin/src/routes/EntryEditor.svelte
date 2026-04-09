@@ -34,6 +34,7 @@
     type CollectionSchema,
     type SiteSettings,
   } from "$lib/api/spaces";
+  import type { CollectionScope, FieldAccessLevel } from "$lib/api/permissions";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
@@ -49,6 +50,7 @@
   import {
     documentOutline,
     documentSummary,
+    documentToHtml,
     documentToBlocks,
     normalizeDocumentValue,
   } from "$lib/editor/document-schema";
@@ -191,6 +193,10 @@
   let workspacePrefsLoaded = $state(false);
 
   let fields = $derived<CollectionField[]>(collection?.schema?.fields ?? []);
+  let currentRoleName = $derived((app.currentSpace?.role ?? "").trim().toLowerCase());
+  let currentCollectionScope = $derived<CollectionScope | null>(
+    app.currentSpace?.current_role_scopes?.find((scope) => scope.collection === collectionName) ?? null,
+  );
   let editorPolicy = $derived(collection?.settings?.editor ?? {
     workflow_profile: "editorial",
     default_workspace: "write",
@@ -207,7 +213,13 @@
   let availableWorkspacePresets = $derived(
     WORKSPACE_PRESETS.filter((preset) => editorPolicy.allowed_workspaces.includes(preset.value)),
   );
-  let documentFields = $derived(fields.filter((field) => field.type === "document" || field.type === "blocks"));
+  let visibleFields = $derived(
+    fields.filter((field) => fieldAccessLevel(field) !== "hidden"),
+  );
+  let writableFields = $derived(
+    visibleFields.filter((field) => fieldAccessLevel(field) === "write"),
+  );
+  let documentFields = $derived(visibleFields.filter((field) => field.type === "document" || field.type === "blocks"));
   let primaryDocumentField = $derived(documentFields[0] ?? null);
   let editorOutline = $derived(primaryDocumentField ? documentOutline(formData[primaryDocumentField.name]) : []);
   let editorSummary = $derived(primaryDocumentField ? documentSummary(formData[primaryDocumentField.name]) : "No document content yet");
@@ -215,8 +227,8 @@
   let localizationActive = $derived(
     localizationEnabled && collectionLocalized && availableLocales.length > 1,
   );
-  let localizedFields = $derived(fields.filter((f) => f.localized));
-  let sharedFields = $derived(fields.filter((f) => !f.localized));
+  let localizedFields = $derived(visibleFields.filter((f) => f.localized));
+  let sharedFields = $derived(visibleFields.filter((f) => !f.localized));
   let availableStatuses = $derived([
     { value: "draft", label: "Draft" },
     { value: "scheduled", label: "Scheduled" },
@@ -899,6 +911,7 @@
   }
 
   function setDocumentField(field: CollectionField, value: unknown) {
+    if (fieldAccessLevel(field) !== "write") return;
     const normalized = normalizeDocumentValue(value);
     setField(field.name, field.type === "blocks" ? documentToBlocks(normalized) : normalized);
   }
@@ -1204,7 +1217,7 @@
       }
     }
     return JSON.stringify({
-      data,
+      data: writableEntryData(data),
       status: entryStatus,
       comment_mode: entryCommentMode,
       scheduled_at: normalizedScheduledAt,
@@ -1306,7 +1319,75 @@
   }
 
   function setField(name: string, value: unknown) {
+    const field = fields.find((item) => item.name === name);
+    if (field && fieldAccessLevel(field) !== "write") return;
     formData = { ...formData, [name]: value };
+  }
+
+  function roleMatches(allowedRoles: string[] | undefined): boolean {
+    if (!allowedRoles || allowedRoles.length === 0) return true;
+    if (!currentRoleName) return true;
+    return allowedRoles.some((role) => role.trim().toLowerCase() === currentRoleName);
+  }
+
+  function scopedFieldAccess(fieldName: string): FieldAccessLevel {
+    const scoped = currentCollectionScope?.field_access?.[fieldName];
+    if (scoped === "hidden" || scoped === "read" || scoped === "write") {
+      return scoped;
+    }
+    return "write";
+  }
+
+  function fieldAccessLevel(field: CollectionField): FieldAccessLevel {
+    const scopeLevel = scopedFieldAccess(field.name);
+    if (scopeLevel === "hidden") {
+      return "hidden";
+    }
+    if (!roleMatches(field.read_roles)) {
+      return "hidden";
+    }
+    if (scopeLevel === "read") {
+      return "read";
+    }
+    if (!roleMatches(field.write_roles)) {
+      return "read";
+    }
+    return "write";
+  }
+
+  function fieldReadOnly(field: CollectionField): boolean {
+    return fieldAccessLevel(field) !== "write";
+  }
+
+  function fieldAccessLabel(field: CollectionField): string | null {
+    const access = fieldAccessLevel(field);
+    return access === "read" ? "Read only" : null;
+  }
+
+  function fieldAccessVariant(field: CollectionField): "outline" | "secondary" {
+    return fieldAccessLevel(field) === "read" ? "outline" : "secondary";
+  }
+
+  function writableEntryData(data: Record<string, unknown>): Record<string, unknown> {
+    const next: Record<string, unknown> = {};
+    for (const field of writableFields) {
+      if (field.name in data) {
+        next[field.name] = data[field.name];
+      }
+    }
+    return next;
+  }
+
+  function fieldJsonValue(field: CollectionField): string {
+    const value = formData[field.name];
+    if (typeof value === "string") {
+      return value;
+    }
+    return JSON.stringify(value ?? null, null, 2);
+  }
+
+  function documentFieldHtml(field: CollectionField): string {
+    return documentToHtml(formData[field.name]);
   }
 
   function extensionFieldDefinition(fieldType: string): ExtensionFieldType | undefined {
@@ -1652,6 +1733,7 @@
     let nextData: Record<string, unknown> | null = null;
     for (const field of fields) {
       if (field.type !== "slug") continue;
+      if (fieldAccessLevel(field) !== "write") continue;
       const currentSlug = formData[field.name];
       if (!currentSlug || currentSlug === "") {
         nextData = nextData ?? { ...formData };
@@ -1712,7 +1794,7 @@
     saving = true;
     try {
       const payload = {
-        data: formData,
+        data: writableEntryData(formData),
         status,
         comment_mode: commentMode,
         scheduled_at: serializedScheduledAt(),
@@ -1799,7 +1881,7 @@
       const res = await contentApi.create(
         app.currentSpace.slug,
         collectionName,
-        { data: { ...formData }, status: "draft", comment_mode: commentMode, scheduled_at: null },
+        { data: writableEntryData(formData), status: "draft", comment_mode: commentMode, scheduled_at: null },
       );
       toast.success("Entry duplicated");
       navigate(`/content/${collectionName}/${res.entry.id}`);
@@ -1887,6 +1969,13 @@
   function clearFieldReviewFocus() {
     selectedReviewField = "";
   }
+
+  $effect(() => {
+    if (!selectedReviewField) return;
+    if (!visibleFields.some((field) => field.name === selectedReviewField)) {
+      selectedReviewField = "";
+    }
+  });
 
   function getTranslationStatus(locale: string): "translated" | "draft" | "missing" {
     const t = translations.find((t) => t.locale === locale);
@@ -2451,7 +2540,8 @@
                 This collection preserves localization settings, but space-level localization is currently inactive. Entries are operating in single-language mode until localization is re-enabled.
               </div>
             {/if}
-            {#each fields as field}
+            {#each visibleFields as field}
+              {@const readOnly = fieldReadOnly(field)}
               <div class="space-y-2">
                 <div class="flex flex-wrap items-start justify-between gap-3">
                   <label for="field-{field.name}" class="text-sm font-medium">
@@ -2462,6 +2552,11 @@
                     <Badge variant={fieldScopeVariant(field)} class="ml-2 text-[10px]">
                       {fieldScopeLabel(field)}
                     </Badge>
+                    {#if fieldAccessLabel(field)}
+                      <Badge variant={fieldAccessVariant(field)} class="ml-2 text-[10px]">
+                        {fieldAccessLabel(field)}
+                      </Badge>
+                    {/if}
                   </label>
                   <div class="flex flex-wrap items-center gap-2">
                     {#if fieldOpenThreadCount(field.name) > 0}
@@ -2496,6 +2591,11 @@
                     This field is shared across translations and follows the default locale.
                   </p>
                 {/if}
+                {#if fieldReadOnly(field)}
+                  <p class="text-xs text-muted-foreground">
+                    Your role can review this field but cannot edit it.
+                  </p>
+                {/if}
 
                 {#if field.type === "text" || field.type === "email" || field.type === "url" || field.type === "slug"}
                   <Input
@@ -2510,6 +2610,7 @@
                       setField(field.name, e.currentTarget.value)}
                     placeholder={field.label}
                     required={field.required}
+                    disabled={readOnly}
                     dir={fieldInputDirection(field)}
                     class={fieldInputDirection(field) === "rtl" ? "text-right" : ""}
                   />
@@ -2529,10 +2630,15 @@
                           oninput={(event) => updateSourceDraft(field, event.currentTarget.value)}
                           spellcheck="false"
                           dir="ltr"
+                          disabled={readOnly}
                         ></textarea>
                         <div class="flex flex-wrap items-start justify-between gap-3 text-xs">
                           <p class="text-muted-foreground">
-                            Edit the canonical document JSON directly. Changes apply immediately when the JSON is valid.
+                            {#if readOnly}
+                              Inspect the canonical document JSON for this field.
+                            {:else}
+                              Edit the canonical document JSON directly. Changes apply immediately when the JSON is valid.
+                            {/if}
                           </p>
                           {#if sourceErrors[field.name]}
                             <p class="font-medium text-destructive">
@@ -2540,10 +2646,14 @@
                             </p>
                           {:else}
                             <p class="text-muted-foreground">
-                              Valid canonical document JSON
+                              {readOnly ? "Read only" : "Valid canonical document JSON"}
                             </p>
                           {/if}
                         </div>
+                      </div>
+                    {:else if readOnly}
+                      <div class="editor-document min-h-[320px] rounded-xl border bg-background px-6 py-6">
+                        {@html documentFieldHtml(field)}
                       </div>
                     {:else}
                       <DocumentEditor
@@ -2572,6 +2682,7 @@
                       )}
                     placeholder={field.label}
                     required={field.required}
+                    disabled={readOnly}
                     dir={fieldInputDirection(field)}
                     class={fieldInputDirection(field) === "rtl" ? "text-right" : ""}
                   />
@@ -2580,6 +2691,7 @@
                     <Switch
                       checked={Boolean(formData[field.name])}
                       onCheckedChange={(v) => setField(field.name, v)}
+                      disabled={readOnly}
                     />
                     <span class="text-sm text-muted-foreground">
                       {formData[field.name] ? "Yes" : "No"}
@@ -2593,6 +2705,7 @@
                     oninput={(e) =>
                       setField(field.name, e.currentTarget.value)}
                     required={field.required}
+                    disabled={readOnly}
                     dir={fieldInputDirection(field)}
                     class={fieldInputDirection(field) === "rtl" ? "text-right" : ""}
                   />
@@ -2602,7 +2715,7 @@
                     value={String(formData[field.name] ?? "")}
                     onValueChange={(v) => setField(field.name, v)}
                   >
-                    <Select.Trigger class="w-full">
+                    <Select.Trigger class="w-full" disabled={readOnly}>
                       {String(formData[field.name] || `Select ${field.label}`)}
                     </Select.Trigger>
                     <Select.Content>
@@ -2620,9 +2733,7 @@
                     id="field-{field.name}"
                     class="flex min-h-[120px] w-full rounded-md border border-input bg-transparent px-3 py-2 font-mono text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                     dir={fieldInputDirection(field)}
-                    value={typeof formData[field.name] === "string"
-                      ? (formData[field.name] as string)
-                      : JSON.stringify(formData[field.name], null, 2)}
+                    value={fieldJsonValue(field)}
                     oninput={(e) => {
                       try {
                         setField(
@@ -2634,6 +2745,7 @@
                       }
                     }}
                     placeholder={'{"key": "value"}'}
+                    disabled={readOnly}
                   ></textarea>
                 {:else if field.type === "relation"}
                   <!-- Linked entry cards -->
@@ -2643,7 +2755,7 @@
                       <div class="space-y-1.5">
                         {#each ids as relId, ri}
                           <div class="flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-1.5">
-                            <GripVertical class="size-3.5 shrink-0 cursor-grab text-muted-foreground" />
+                            <GripVertical class={`size-3.5 shrink-0 text-muted-foreground ${readOnly ? "cursor-default opacity-60" : "cursor-grab"}`} />
                             <span class="flex-1 truncate font-mono text-xs">{relId}</span>
                             <Button
                               variant="ghost"
@@ -2657,6 +2769,7 @@
                                   setField(field.name, "");
                                 }
                               }}
+                              disabled={readOnly}
                             >
                               <X class="size-3" />
                             </Button>
@@ -2675,6 +2788,7 @@
                       relationPickerTarget = field.target ?? "";
                       relationPickerOpen = true;
                     }}
+                    disabled={readOnly}
                   >
                     <Plus class="mr-1.5 size-3.5" />
                     {ids.length > 0
@@ -2701,12 +2815,13 @@
                     <Input
                       id="field-{field.name}"
                       value={String(formData[field.name] ?? "")}
-                    oninput={(e) =>
-                      setField(field.name, e.currentTarget.value)}
-                    placeholder="Select or enter asset ID"
-                    class={`flex-1 ${fieldInputDirection(field) === "rtl" ? "text-right" : ""}`}
-                    dir={fieldInputDirection(field)}
-                  />
+                      oninput={(e) =>
+                        setField(field.name, e.currentTarget.value)}
+                      placeholder="Select or enter asset ID"
+                      disabled={readOnly}
+                      class={`flex-1 ${fieldInputDirection(field) === "rtl" ? "text-right" : ""}`}
+                      dir={fieldInputDirection(field)}
+                    />
                     <Button
                       variant="outline"
                       size="sm"
@@ -2715,6 +2830,7 @@
                         assetPickerField = field.name;
                         assetPickerOpen = true;
                       }}
+                      disabled={readOnly}
                     >
                       Browse
                     </Button>
@@ -2734,6 +2850,7 @@
                           .filter(Boolean),
                       )}
                     placeholder="Comma-separated values"
+                    disabled={readOnly}
                     dir={fieldInputDirection(field)}
                     class={fieldInputDirection(field) === "rtl" ? "text-right" : ""}
                   />
@@ -2745,11 +2862,13 @@
                       class="size-10 rounded-md border border-input bg-background p-1"
                       value={String(formData[field.name] || "#000000")}
                       oninput={(e) => setField(field.name, e.currentTarget.value)}
+                      disabled={readOnly}
                     />
                     <Input
                       value={String(formData[field.name] ?? "")}
                       oninput={(e) => setField(field.name, e.currentTarget.value)}
                       placeholder={customFieldPlaceholder(field)}
+                      disabled={readOnly}
                       class="flex-1 font-mono"
                     />
                   </div>
@@ -2759,7 +2878,7 @@
                     value={String(formData[field.name] ?? "")}
                     onValueChange={(value) => setField(field.name, value ? Number(value) : "")}
                   >
-                    <Select.Trigger class="w-full">
+                    <Select.Trigger class="w-full" disabled={readOnly}>
                       {formData[field.name] ? `${formData[field.name]} / ${customFieldNumberLimit(field)}` : `Select ${field.label}`}
                     </Select.Trigger>
                     <Select.Content>
@@ -2778,6 +2897,7 @@
                     placeholder={customFieldPlaceholder(field)}
                     value={String(formData[field.name] ?? "")}
                     oninput={(e) => setField(field.name, e.currentTarget.value)}
+                    disabled={readOnly}
                   ></textarea>
                   {#if customFieldConfigFields(field).find((item) => item.key === "language_hint")}
                     <p class="text-xs text-muted-foreground">
@@ -2792,6 +2912,7 @@
                     placeholder={customFieldPlaceholder(field)}
                     value={String(formData[field.name] ?? "")}
                     oninput={(e) => setField(field.name, e.currentTarget.value)}
+                    disabled={readOnly}
                   ></textarea>
                 {:else}
                   <Input
@@ -2800,6 +2921,7 @@
                     oninput={(e) =>
                       setField(field.name, e.currentTarget.value)}
                     placeholder={field.label}
+                    disabled={readOnly}
                     dir={fieldInputDirection(field)}
                     class={fieldInputDirection(field) === "rtl" ? "text-right" : ""}
                   />
@@ -2807,16 +2929,20 @@
               </div>
             {/each}
 
-            {#if fields.length === 0}
+            {#if visibleFields.length === 0}
               <p class="py-8 text-center text-sm text-muted-foreground">
-                This collection has no fields. Add fields in the
-                <button
-                  class="text-primary underline"
-                  onclick={() =>
-                    navigate(`/settings/collections/${collectionName}`)}
-                >
-                  schema builder
-                </button>.
+                {#if fields.length === 0}
+                  This collection has no fields. Add fields in the
+                  <button
+                    class="text-primary underline"
+                    onclick={() =>
+                      navigate(`/settings/collections/${collectionName}`)}
+                  >
+                    schema builder
+                  </button>.
+                {:else}
+                  No editable or readable fields are available for your role in this collection.
+                {/if}
               </p>
             {/if}
           </Card.Content>
@@ -2825,7 +2951,7 @@
         {#if inlinePreviewOpen}
           <div class="mt-6">
             <EntryPreviewSurface
-              {fields}
+              fields={visibleFields}
               data={formData}
               status={status}
               slug={typeof formData.slug === "string" ? formData.slug : entry?.slug || ""}
@@ -2841,7 +2967,7 @@
       {#if splitPreviewOpen}
         <div class="min-w-0">
           <EntryPreviewSurface
-            {fields}
+            fields={visibleFields}
             data={formData}
             status={status}
             slug={typeof formData.slug === "string" ? formData.slug : entry?.slug || ""}
@@ -3312,10 +3438,10 @@
                 {/if}
               </div>
               <div class="flex max-h-44 flex-wrap gap-2 overflow-y-auto pr-1">
-                {#each fields as field}
-                  <Button
-                    variant={selectedReviewField === field.name ? "default" : "outline"}
-                    size="sm"
+              {#each visibleFields as field}
+                <Button
+                  variant={selectedReviewField === field.name ? "default" : "outline"}
+                  size="sm"
                     class="h-7 text-[11px]"
                     onclick={() => openFieldReview(field.name)}
                   >
@@ -3334,7 +3460,7 @@
           <ReviewThreadsPanel
             {collectionName}
             entryId={isNew ? "" : entryId}
-            {fields}
+            fields={visibleFields}
             activeLocale={currentLocale}
             disabled={isNew}
             reviewPolicy={editorPolicy.review_policy}

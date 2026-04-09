@@ -189,6 +189,12 @@ func (h *SchemaHandler) GetSpace(w http.ResponseWriter, r *http.Request) {
 	}
 	space.Role = access.Role
 	space.Capabilities = access.Capabilities
+	roleDef, err := h.permissions.ResolveRoleDefinition(r.Context(), access.SpaceID, access.Role)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to resolve role access")
+		return
+	}
+	space.CurrentRoleScopes = roleDef.CollectionScopes
 
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"space": space,
