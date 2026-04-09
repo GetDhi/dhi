@@ -622,6 +622,18 @@ WHERE era.entry_id = entries.id AND era.user_id = $%d
 SELECT 1 FROM review_threads rt
 WHERE rt.entry_id = entries.id AND rt.status = 'open'
 )`)
+		case "ready_to_publish":
+			if !roleDef.Capabilities.PublishEntries && !roleDef.Capabilities.ScheduleEntries {
+				conditions = append(conditions, "1 = 0")
+				break
+			}
+			args = append(args, "approved")
+			conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
+			conditions = append(conditions, `NOT EXISTS (
+SELECT 1 FROM review_threads rt
+WHERE rt.entry_id = entries.id AND rt.status = 'open'
+)`)
+			conditions = append(conditions, `status NOT IN ('published', 'scheduled')`)
 		}
 	}
 	activeLocale := ""

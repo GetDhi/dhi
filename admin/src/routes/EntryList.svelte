@@ -46,6 +46,7 @@
     Settings,
     RefreshCw,
     Sparkles,
+    Rocket,
   } from "@lucide/svelte";
   import * as Dialog from "$lib/components/ui/dialog";
   import * as Switch from "$lib/components/ui/switch";
@@ -53,6 +54,13 @@
   let { collectionName = "" }: { collectionName: string } = $props();
 
   type ViewMode = "table" | "list" | "grid" | "kanban" | "calendar";
+  type ReviewQueueFilter =
+    | "all"
+    | "needs_my_approval"
+    | "requested_by_me"
+    | "awaiting_other_approvals"
+    | "blocked_by_open_threads"
+    | "ready_to_publish";
 
   let collection = $state<Collection | null>(null);
   let entries: Entry[] = $state([]);
@@ -64,11 +72,19 @@
   let currentStatus = $state("all");
   let currentReviewState = $state<"all" | EntryReviewState["status"]>("all");
   let currentReviewAssignee = $state<"all" | "me">("all");
-  let currentReviewQueue = $state<"all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals" | "blocked_by_open_threads">("all");
+  let currentReviewQueue = $state<ReviewQueueFilter>("all");
   let sortField = $state("");
   let sortOrder: "asc" | "desc" = $state("desc");
   let page = $state(1);
   let limit = $state(20);
+  let reviewQueueSummaryLoading = $state(false);
+  let reviewQueueSummary = $state<Record<Exclude<ReviewQueueFilter, "all">, number>>({
+    needs_my_approval: 0,
+    requested_by_me: 0,
+    awaiting_other_approvals: 0,
+    blocked_by_open_threads: 0,
+    ready_to_publish: 0,
+  });
 
   // Delete confirmation
   let deleteTarget: Entry | null = $state(null);
@@ -106,6 +122,9 @@
   let totalPages = $derived(Math.ceil(total / limit));
   let canReviewEntries = $derived(Boolean(app.currentSpace?.capabilities?.review_entries));
   let canApproveEntries = $derived(Boolean(app.currentSpace?.capabilities?.approve_entries));
+  let canPublishEntries = $derived(Boolean(app.currentSpace?.capabilities?.publish_entries));
+  let canScheduleEntries = $derived(Boolean(app.currentSpace?.capabilities?.schedule_entries));
+  let canSendLive = $derived(canPublishEntries || canScheduleEntries);
   let selfApprovalPolicy = $derived(collection?.settings?.editor?.self_approval_policy ?? "allow");
   let reviewAssignmentPolicy = $derived(collection?.settings?.editor?.review_assignment_policy ?? "optional");
   let requiredApprovals = $derived(collection?.settings?.editor?.required_approvals ?? 1);
@@ -156,7 +175,7 @@
     { value: "me", label: "Assigned to me" },
   ] as const;
   let reviewQueueOptions = $derived.by(() => {
-    const options: Array<{ value: "all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals" | "blocked_by_open_threads"; label: string }> = [
+    const options: Array<{ value: ReviewQueueFilter; label: string }> = [
       { value: "all", label: "All queues" },
     ];
     if (canApproveEntries) {
@@ -167,7 +186,67 @@
       options.push({ value: "requested_by_me", label: "Requested by me" });
       options.push({ value: "blocked_by_open_threads", label: "Blocked by open threads" });
     }
+    if (canSendLive) {
+      options.push({ value: "ready_to_publish", label: "Ready to publish" });
+    }
     return options;
+  });
+  let reviewQueueCards = $derived.by(() => {
+    const cards: Array<{
+      key: Exclude<ReviewQueueFilter, "all">;
+      label: string;
+      description: string;
+      count: number;
+      tone: "default" | "secondary" | "outline";
+      icon: typeof Check;
+    }> = [];
+    if (canApproveEntries) {
+      cards.push({
+        key: "needs_my_approval",
+        label: "Needs your approval",
+        description: "Entries you can approve right now",
+        count: reviewQueueSummary.needs_my_approval,
+        tone: "default",
+        icon: Check,
+      });
+      cards.push({
+        key: "awaiting_other_approvals",
+        label: "Awaiting others",
+        description: "Entries you've already approved that still need reviewers",
+        count: reviewQueueSummary.awaiting_other_approvals,
+        tone: "outline",
+        icon: Loader2,
+      });
+    }
+    if (canReviewEntries) {
+      cards.push({
+        key: "requested_by_me",
+        label: "Requested by me",
+        description: "Reviews you kicked off that are still in flight",
+        count: reviewQueueSummary.requested_by_me,
+        tone: "secondary",
+        icon: Bookmark,
+      });
+      cards.push({
+        key: "blocked_by_open_threads",
+        label: "Blocked by open threads",
+        description: "Entries stalled behind unresolved review feedback",
+        count: reviewQueueSummary.blocked_by_open_threads,
+        tone: "secondary",
+        icon: AlertCircle,
+      });
+    }
+    if (canSendLive) {
+      cards.push({
+        key: "ready_to_publish",
+        label: "Ready to publish",
+        description: "Approved entries with no open review blockers",
+        count: reviewQueueSummary.ready_to_publish,
+        tone: "default",
+        icon: Rocket,
+      });
+    }
+    return cards;
   });
 
   const STATUS_OPTIONS = $derived(collectionStatuses);
@@ -254,7 +333,58 @@
       toast.error("Failed to load entries");
     } finally {
       loading = false;
+      await loadReviewQueueSummary();
     }
+  }
+
+  async function loadReviewQueueSummary() {
+    if (!app.currentSpace || (!canReviewEntries && !canApproveEntries && !canSendLive)) return;
+    reviewQueueSummaryLoading = true;
+    try {
+      const baseParams: ListEntriesParams = { page: 1, limit: 1 };
+      if (localizationActive && activeLocale) {
+        baseParams.locale = activeLocale;
+      }
+      const queues: Array<Exclude<ReviewQueueFilter, "all">> = [];
+      if (canApproveEntries) {
+        queues.push("needs_my_approval", "awaiting_other_approvals");
+      }
+      if (canReviewEntries) {
+        queues.push("requested_by_me", "blocked_by_open_threads");
+      }
+      if (canSendLive) {
+        queues.push("ready_to_publish");
+      }
+      const responses = await Promise.all(
+        queues.map((queue) =>
+          contentApi.list(app.currentSpace!.slug, collectionName, {
+            ...baseParams,
+            review_queue: queue,
+          }).then((res) => [queue, res.total] as const),
+        ),
+      );
+      const nextSummary: Record<Exclude<ReviewQueueFilter, "all">, number> = {
+        needs_my_approval: 0,
+        requested_by_me: 0,
+        awaiting_other_approvals: 0,
+        blocked_by_open_threads: 0,
+        ready_to_publish: 0,
+      };
+      for (const [queue, summaryTotal] of responses) {
+        nextSummary[queue] = summaryTotal;
+      }
+      reviewQueueSummary = nextSummary;
+    } catch {
+      // Leave the last known summary in place if refresh fails.
+    } finally {
+      reviewQueueSummaryLoading = false;
+    }
+  }
+
+  function applyReviewQueue(queue: Exclude<ReviewQueueFilter, "all">) {
+    currentReviewQueue = queue;
+    page = 1;
+    loadEntries();
   }
 
   function handleSearch(value: string) {
@@ -715,7 +845,7 @@
     status: string;
     reviewState?: "all" | EntryReviewState["status"];
     reviewAssignee?: "all" | "me";
-    reviewQueue?: "all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals" | "blocked_by_open_threads";
+    reviewQueue?: ReviewQueueFilter;
     searchQuery: string;
     activeLocale: string;
     fieldFilters: Record<string, string>;
@@ -864,6 +994,28 @@
     </Button>
   </div>
 
+  {#if reviewQueueCards.length > 0}
+    <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+      {#each reviewQueueCards as card}
+        <button
+          class="rounded-lg border bg-background p-4 text-left transition-colors hover:bg-muted/40 {currentReviewQueue === card.key ? 'border-primary bg-primary/5' : ''}"
+          onclick={() => applyReviewQueue(card.key)}
+        >
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <p class="text-sm font-medium">{card.label}</p>
+              <p class="mt-1 text-xs leading-5 text-muted-foreground">{card.description}</p>
+            </div>
+            <Badge variant={card.tone}>
+              <card.icon class="mr-1 size-3" />
+              {reviewQueueSummaryLoading ? "…" : card.count}
+            </Badge>
+          </div>
+        </button>
+      {/each}
+    </div>
+  {/if}
+
   <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/20 px-4 py-3">
     <div class="flex flex-wrap items-center gap-2 text-sm">
       <span class="font-medium">
@@ -906,6 +1058,12 @@
         <Badge variant="secondary" class="gap-1">
           <AlertCircle class="size-3" />
           Blocked by open threads
+        </Badge>
+      {/if}
+      {#if currentReviewQueue === "ready_to_publish"}
+        <Badge variant="secondary" class="gap-1">
+          <Rocket class="size-3" />
+          Ready to publish
         </Badge>
       {/if}
       {#if Object.keys(fieldFilters).length > 0}
@@ -1036,7 +1194,7 @@
       value={currentReviewQueue}
       onValueChange={(value) => {
         if (value) {
-          currentReviewQueue = value as "all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals" | "blocked_by_open_threads";
+          currentReviewQueue = value as ReviewQueueFilter;
           page = 1;
           loadEntries();
         }
