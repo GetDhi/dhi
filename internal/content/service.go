@@ -1405,6 +1405,39 @@ WHERE entry_id = $1 AND space_id = $2 AND collection_id = $3 AND version = $4;
 	return entryVersion, nil
 }
 
+func (s *Service) GetLiveEntryVersion(ctx context.Context, userID, spaceSlug, collectionName, entryID string, role string) (EntryVersion, error) {
+	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return EntryVersion{}, err
+	}
+	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
+	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "read") {
+		return EntryVersion{}, ErrForbidden
+	}
+	if _, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID, ""); err != nil {
+		return EntryVersion{}, err
+	}
+
+	row := s.db.QueryRowContext(ctx, `
+SELECT id, entry_id, version, translation_key, data, status, locale, COALESCE(slug, ''), scheduled_at, published_at, created_by, created_at
+       , COALESCE(comment_mode, 'inherit')
+FROM entry_versions
+WHERE entry_id = $1 AND space_id = $2 AND collection_id = $3 AND status = 'published'
+ORDER BY published_at DESC NULLS LAST, version DESC
+LIMIT 1;
+`, entryID, cc.Space.ID, cc.Collection.ID)
+
+	entryVersion, err := scanEntryVersion(row)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return EntryVersion{}, ErrNotFound
+		}
+		return EntryVersion{}, err
+	}
+	entryVersion.Data = filterVersionDataForRole(cc, entryVersion.Data, roleDef)
+	return entryVersion, nil
+}
+
 func (s *Service) DiffEntryVersions(ctx context.Context, userID, spaceSlug, collectionName, entryID string, leftVersion, rightVersion int, role string) (EntryDiff, error) {
 	left, err := s.GetEntryVersion(ctx, userID, spaceSlug, collectionName, entryID, leftVersion, role)
 	if err != nil {

@@ -196,6 +196,15 @@ export const contentApi = {
       `/spaces/${space}/content/${collection}/${entryId}/versions/${version}`,
     ),
 
+  getLiveVersion: (
+    space: string,
+    collection: string,
+    entryId: string,
+  ) =>
+    api.get<{ version: EntryVersion }>(
+      `/spaces/${space}/content/${collection}/${entryId}/versions/live`,
+    ),
+
   diffVersions: (
     space: string,
     collection: string,

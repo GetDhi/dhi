@@ -453,6 +453,28 @@ func (h *ContentHandler) GetEntryVersion(w http.ResponseWriter, r *http.Request)
 	respond.JSON(w, http.StatusOK, map[string]any{"version": version})
 }
 
+func (h *ContentHandler) GetLiveEntryVersion(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if !access.Capabilities.ReadAdmin || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	version, err := h.content.GetLiveEntryVersion(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), "failed to load live entry version")
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"version": version})
+}
+
 func (h *ContentHandler) DiffEntryVersions(w http.ResponseWriter, r *http.Request) {
 	actor, ok := requireActor(w, r, h.auth, h.permissions)
 	if !ok {

@@ -130,9 +130,12 @@
   let reviewLoading = $state(false);
   let reviewLeftVersion = $state<EntryVersion | null>(null);
   let reviewRightVersion = $state<EntryVersion | null>(null);
+  let reviewLeftLabel = $state("Earlier");
+  let reviewRightLabel = $state("Later");
   let documentEditingMode = $state<"visual" | "source">("visual");
   let sourceDrafts = $state<Record<string, string>>({});
   let sourceErrors = $state<Record<string, string>>({});
+  let liveCompareLoading = $state(false);
   let loadRequestedKey = $state("");
   let runtimeRequestedSpace = $state("");
   let leaseBootstrapKey = $state("");
@@ -730,6 +733,8 @@
       ]);
       reviewLeftVersion = left.version;
       reviewRightVersion = right.version;
+      reviewLeftLabel = `v${left.version}`;
+      reviewRightLabel = `v${right.version}`;
       if (workspacePreset !== "review") {
         applyWorkspacePreset("review");
       }
@@ -737,6 +742,50 @@
       toast.error("Failed to load versions for review");
       reviewSurfaceOpen = false;
     } finally {
+      reviewLoading = false;
+    }
+  }
+
+  function currentDraftReviewSnapshot(): EntryVersion | null {
+    if (!entry) return null;
+    return {
+      id: `draft-${entry.id}`,
+      entry_id: entry.id,
+      version: entry.current_version,
+      translation_key: entry.translation_key,
+      data: { ...formData },
+      status,
+      locale: currentLocale || entry.locale,
+      slug: typeof formData.slug === "string" ? formData.slug : entry.slug,
+      comment_mode: commentMode,
+      scheduled_at: serializedScheduledAt(),
+      published_at: entry.published_at,
+      created_by: entry.updated_by,
+      created_at: entry.updated_at,
+    };
+  }
+
+  async function openDraftToLiveCompare() {
+    if (!app.currentSpace || isNew || !entry) return;
+    const draftSnapshot = currentDraftReviewSnapshot();
+    if (!draftSnapshot) return;
+    liveCompareLoading = true;
+    reviewLoading = true;
+    reviewSurfaceOpen = true;
+    try {
+      const res = await contentApi.getLiveVersion(app.currentSpace.slug, collectionName, entryId);
+      reviewLeftVersion = res.version;
+      reviewRightVersion = draftSnapshot;
+      reviewLeftLabel = `Live v${res.version.version}`;
+      reviewRightLabel = "Current draft";
+      if (workspacePreset !== "review") {
+        applyWorkspacePreset("review");
+      }
+    } catch {
+      toast.error("Failed to load the live baseline for comparison");
+      reviewSurfaceOpen = false;
+    } finally {
+      liveCompareLoading = false;
       reviewLoading = false;
     }
   }
@@ -1437,6 +1486,7 @@
     if (entry.published_at) return "Changes not live";
     return "Draft only";
   });
+  let hasLiveBaseline = $derived(Boolean(entry?.published_at || entry?.status === "published"));
 </script>
 
 <div class={`mx-auto flex w-full flex-col gap-6 px-4 pb-8 pt-4 ${shellContainerClass}`}>
@@ -1622,6 +1672,21 @@
         >
           <Columns2 class="mr-2 size-4" />
           {reviewSurfaceOpen ? "Hide Review" : "Show Review"}
+        </Button>
+      {/if}
+      {#if hasLiveBaseline && !isNew}
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => void openDraftToLiveCompare()}
+          disabled={liveCompareLoading}
+        >
+          {#if liveCompareLoading}
+            <Loader2 class="mr-2 size-4 animate-spin" />
+          {:else}
+            <Copy class="mr-2 size-4" />
+          {/if}
+          Compare Draft to Live
         </Button>
       {/if}
     </div>
@@ -1810,8 +1875,8 @@
               leftVersion={reviewLeftVersion}
               rightVersion={reviewRightVersion}
               layout={reviewLayout}
-              leftLabel={`v${reviewLeftVersion.version}`}
-              rightLabel={`v${reviewRightVersion.version}`}
+              leftLabel={reviewLeftLabel}
+              rightLabel={reviewRightLabel}
             />
           {/if}
         </Card.Content>
@@ -2394,6 +2459,10 @@
                 <span>{liveState}</span>
               </div>
               <div class="flex justify-between">
+                <span>Live baseline</span>
+                <span>{hasLiveBaseline ? "Available" : "None"}</span>
+              </div>
+              <div class="flex justify-between">
                 <span>Current status</span>
                 <span>{status}</span>
               </div>
@@ -2430,6 +2499,23 @@
                   {new Date(entry.updated_at).toLocaleDateString()}
                 </span>
               </div>
+              {#if hasLiveBaseline}
+                <Separator />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  class="w-full"
+                  onclick={() => void openDraftToLiveCompare()}
+                  disabled={liveCompareLoading}
+                >
+                  {#if liveCompareLoading}
+                    <Loader2 class="mr-2 size-3 animate-spin" />
+                  {:else}
+                    <Copy class="mr-2 size-3" />
+                  {/if}
+                  Compare draft to live
+                </Button>
+              {/if}
             </Card.Content>
           </Card.Root>
 

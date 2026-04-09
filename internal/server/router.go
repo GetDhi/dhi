@@ -183,6 +183,7 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.HandleFunc("GET /api/v1/spaces/{space}/content/{collection}/{entry}/translations", contentHandler.ListTranslations)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/content/{collection}/translations", contentHandler.CreateTranslation)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/content/{collection}/{entry}/versions", contentHandler.ListEntryVersions)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/content/{collection}/{entry}/versions/live", contentHandler.GetLiveEntryVersion)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/content/{collection}/{entry}/versions/{version}", contentHandler.GetEntryVersion)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/content/{collection}/{entry}/versions/{left}/diff/{right}", contentHandler.DiffEntryVersions)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/content/{collection}/{entry}/versions/{version}/restore", contentHandler.RestoreEntryVersion)
