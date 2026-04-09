@@ -26,6 +26,8 @@ type Capabilities struct {
 	ManageRoles       bool `json:"manage_roles"`
 	ManageAssets      bool `json:"manage_assets"`
 	ManageEntries     bool `json:"manage_entries"`
+	ReviewEntries     bool `json:"review_entries"`
+	ResolveReviews    bool `json:"resolve_reviews"`
 	PublishEntries    bool `json:"publish_entries"`
 	ScheduleEntries   bool `json:"schedule_entries"`
 	RestoreVersions   bool `json:"restore_versions"`
@@ -140,6 +142,8 @@ func capabilitiesFor(role string) Capabilities {
 			ManageRoles:       true,
 			ManageAssets:      true,
 			ManageEntries:     true,
+			ReviewEntries:     true,
+			ResolveReviews:    true,
 			PublishEntries:    true,
 			ScheduleEntries:   true,
 			RestoreVersions:   true,
@@ -160,6 +164,8 @@ func capabilitiesFor(role string) Capabilities {
 			ManageAPIKeys:     true,
 			ManageAssets:      true,
 			ManageEntries:     true,
+			ReviewEntries:     true,
+			ResolveReviews:    true,
 			PublishEntries:    true,
 			ScheduleEntries:   true,
 			RestoreVersions:   true,
@@ -175,6 +181,8 @@ func capabilitiesFor(role string) Capabilities {
 		return Capabilities{
 			ManageAssets:     true,
 			ManageEntries:    true,
+			ReviewEntries:    true,
+			ResolveReviews:   true,
 			PublishEntries:   true,
 			ScheduleEntries:  true,
 			RestoreVersions:  true,
@@ -185,6 +193,7 @@ func capabilitiesFor(role string) Capabilities {
 		return Capabilities{
 			ManageAssets:    true,
 			ManageEntries:   true,
+			ReviewEntries:   true,
 			ScheduleEntries: false,
 			ReadAdmin:       true,
 		}
@@ -233,6 +242,14 @@ func CanCreateEntries(role string) bool {
 
 func CanPublishEntries(role string) bool {
 	return CapabilitiesFor(role).PublishEntries
+}
+
+func CanReviewEntries(role string) bool {
+	return CapabilitiesFor(role).ReviewEntries
+}
+
+func CanResolveReviews(role string) bool {
+	return CapabilitiesFor(role).ResolveReviews
 }
 
 func CanScheduleEntries(role string) bool {
@@ -420,6 +437,8 @@ func CapabilitySuperset(actor, target Capabilities) bool {
 		(!target.ManageRoles || actor.ManageRoles) &&
 		(!target.ManageAssets || actor.ManageAssets) &&
 		(!target.ManageEntries || actor.ManageEntries) &&
+		(!target.ReviewEntries || actor.ReviewEntries) &&
+		(!target.ResolveReviews || actor.ResolveReviews) &&
 		(!target.PublishEntries || actor.PublishEntries) &&
 		(!target.ScheduleEntries || actor.ScheduleEntries) &&
 		(!target.RestoreVersions || actor.RestoreVersions) &&

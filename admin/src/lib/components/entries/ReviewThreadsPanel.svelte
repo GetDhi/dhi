@@ -55,6 +55,8 @@
   ]);
   let openThreads = $derived(threads.filter((thread) => thread.status === "open"));
   let resolvedThreads = $derived(threads.filter((thread) => thread.status === "resolved"));
+  let canReview = $derived(Boolean(app.currentSpace?.capabilities?.review_entries));
+  let canResolve = $derived(Boolean(app.currentSpace?.capabilities?.resolve_reviews));
 
   $effect(() => {
     if (!requestKey || disabled) {
@@ -181,45 +183,51 @@
       </div>
     {:else}
       <div class="space-y-3 rounded-lg border bg-muted/20 p-3">
-        <Select.Root
-          type="single"
-          value={createFieldName}
-          onValueChange={(value) => {
-            createFieldName = value ?? "";
-          }}
-        >
-          <Select.Trigger class="w-full">
-            {fieldMeta(createFieldName).label}
-          </Select.Trigger>
-          <Select.Content>
-            {#each availableFields as field}
-              <Select.Item value={field.value}>{field.label}</Select.Item>
-            {/each}
-          </Select.Content>
-        </Select.Root>
-        <textarea
-          class="min-h-[88px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          placeholder="Add a review note, question, or change request..."
-          value={createBody}
-          oninput={(event) => (createBody = event.currentTarget.value)}
-        ></textarea>
-        <div class="flex items-center justify-between gap-3">
-          <p class="text-xs text-muted-foreground">
-            {#if createFieldName}
-              Thread will be attached to {fieldMeta(createFieldName).label}.
-            {:else}
-              Thread will apply to the whole entry.
-            {/if}
-          </p>
-          <Button size="sm" onclick={() => void createThread()} disabled={creating}>
-            {#if creating}
-              <Loader2 class="mr-2 size-3 animate-spin" />
-            {:else}
-              <MessageSquarePlus class="mr-2 size-3" />
-            {/if}
-            New thread
-          </Button>
-        </div>
+        {#if canReview}
+          <Select.Root
+            type="single"
+            value={createFieldName}
+            onValueChange={(value) => {
+              createFieldName = value ?? "";
+            }}
+          >
+            <Select.Trigger class="w-full">
+              {fieldMeta(createFieldName).label}
+            </Select.Trigger>
+            <Select.Content>
+              {#each availableFields as field}
+                <Select.Item value={field.value}>{field.label}</Select.Item>
+              {/each}
+            </Select.Content>
+          </Select.Root>
+          <textarea
+            class="min-h-[88px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            placeholder="Add a review note, question, or change request..."
+            value={createBody}
+            oninput={(event) => (createBody = event.currentTarget.value)}
+          ></textarea>
+          <div class="flex items-center justify-between gap-3">
+            <p class="text-xs text-muted-foreground">
+              {#if createFieldName}
+                Thread will be attached to {fieldMeta(createFieldName).label}.
+              {:else}
+                Thread will apply to the whole entry.
+              {/if}
+            </p>
+            <Button size="sm" onclick={() => void createThread()} disabled={creating}>
+              {#if creating}
+                <Loader2 class="mr-2 size-3 animate-spin" />
+              {:else}
+                <MessageSquarePlus class="mr-2 size-3" />
+              {/if}
+              New thread
+            </Button>
+          </div>
+        {:else}
+          <div class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+            Your role can read review history here, but cannot start new review threads.
+          </div>
+        {/if}
       </div>
 
       <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -261,7 +269,7 @@
                   variant="outline"
                   size="sm"
                   onclick={() => void updateThreadStatus(thread.id, thread.status === "open" ? "resolved" : "open")}
-                  disabled={updatingThreadId === thread.id}
+                  disabled={!canResolve || updatingThreadId === thread.id}
                 >
                   {#if updatingThreadId === thread.id}
                     <Loader2 class="mr-2 size-3 animate-spin" />
@@ -291,28 +299,30 @@
                 {#if thread.status === "open"}
                   <Separator />
                   <div class="space-y-2">
-                    <textarea
-                      class="min-h-[72px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                      placeholder="Reply to this review thread..."
-                      value={replyDrafts[thread.id] ?? ""}
-                      oninput={(event) =>
-                        (replyDrafts = { ...replyDrafts, [thread.id]: event.currentTarget.value })}
-                    ></textarea>
-                    <div class="flex justify-end">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onclick={() => void submitReply(thread.id)}
-                        disabled={replyingThreadId === thread.id}
-                      >
-                        {#if replyingThreadId === thread.id}
-                          <Loader2 class="mr-2 size-3 animate-spin" />
-                        {:else}
-                          <Send class="mr-2 size-3" />
-                        {/if}
-                        Reply
-                      </Button>
-                    </div>
+                    {#if canReview}
+                      <textarea
+                        class="min-h-[72px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                        placeholder="Reply to this review thread..."
+                        value={replyDrafts[thread.id] ?? ""}
+                        oninput={(event) =>
+                          (replyDrafts = { ...replyDrafts, [thread.id]: event.currentTarget.value })}
+                      ></textarea>
+                      <div class="flex justify-end">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onclick={() => void submitReply(thread.id)}
+                          disabled={replyingThreadId === thread.id}
+                        >
+                          {#if replyingThreadId === thread.id}
+                            <Loader2 class="mr-2 size-3 animate-spin" />
+                          {:else}
+                            <Send class="mr-2 size-3" />
+                          {/if}
+                          Reply
+                        </Button>
+                      </div>
+                    {/if}
                   </div>
                 {/if}
               </div>

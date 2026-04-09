@@ -31,6 +31,8 @@ export interface Capabilities {
   manage_roles: boolean;
   manage_assets: boolean;
   manage_entries: boolean;
+  review_entries: boolean;
+  resolve_reviews: boolean;
   publish_entries: boolean;
   schedule_entries: boolean;
   restore_versions: boolean;

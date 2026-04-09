@@ -36,6 +36,12 @@ func TestAuthorCapabilitiesStayScoped(t *testing.T) {
 	if CanPublishEntries(RoleAuthor) {
 		t.Fatal("author should not publish entries")
 	}
+	if !CanReviewEntries(RoleAuthor) {
+		t.Fatal("author should be able to participate in review")
+	}
+	if CanResolveReviews(RoleAuthor) {
+		t.Fatal("author should not resolve reviews by default")
+	}
 	if !CanCreateEntries(RoleAuthor) {
 		t.Fatal("author should create entries")
 	}
@@ -121,6 +127,22 @@ func TestCanGrantRoleRequiresCapabilitySuperset(t *testing.T) {
 	}
 	if CanGrantRole(actor, target) {
 		t.Fatal("editor should not be able to grant newsletter send capability")
+	}
+}
+
+func TestCapabilitySupersetIncludesReviewCapabilities(t *testing.T) {
+	actor := Capabilities{
+		ReadAdmin:      true,
+		ReviewEntries:  true,
+		ResolveReviews: false,
+	}
+	target := Capabilities{
+		ReadAdmin:      true,
+		ReviewEntries:  true,
+		ResolveReviews: true,
+	}
+	if CapabilitySuperset(actor, target) {
+		t.Fatal("expected superset check to fail when resolve review capability is missing")
 	}
 }
 

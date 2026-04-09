@@ -195,7 +195,7 @@ func (h *ContentHandler) PutEntry(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !access.AllowsCollection(r.PathValue("collection")) {
+	if access.ReadOnly || !access.Capabilities.ReviewEntries || !access.AllowsCollection(r.PathValue("collection")) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
@@ -246,7 +246,7 @@ func (h *ContentHandler) PatchEntry(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !access.AllowsCollection(r.PathValue("collection")) {
+	if access.ReadOnly || !access.Capabilities.ReviewEntries || !access.AllowsCollection(r.PathValue("collection")) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
@@ -369,7 +369,7 @@ func (h *ContentHandler) DeleteEntry(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !access.AllowsCollection(r.PathValue("collection")) {
+	if access.ReadOnly || !access.Capabilities.ResolveReviews || !access.AllowsCollection(r.PathValue("collection")) {
 		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}

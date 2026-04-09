@@ -134,7 +134,7 @@ func (s *Service) CreateReviewThread(ctx context.Context, userID, spaceSlug, col
 		return ReviewThread{}, err
 	}
 	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
-	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "update") {
+	if !roleDef.Capabilities.ReviewEntries || !s.collectionActionAllowed(roleDef, cc.Collection.Name, "read") {
 		return ReviewThread{}, ErrForbidden
 	}
 	if _, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID, ""); err != nil {
@@ -200,7 +200,7 @@ func (s *Service) AddReviewThreadMessage(ctx context.Context, userID, spaceSlug,
 		return ReviewThread{}, err
 	}
 	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
-	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "update") {
+	if !roleDef.Capabilities.ReviewEntries || !s.collectionActionAllowed(roleDef, cc.Collection.Name, "read") {
 		return ReviewThread{}, ErrForbidden
 	}
 
@@ -254,7 +254,7 @@ func (s *Service) UpdateReviewThread(ctx context.Context, userID, spaceSlug, col
 		return ReviewThread{}, err
 	}
 	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
-	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "update") {
+	if !roleDef.Capabilities.ResolveReviews || !s.collectionActionAllowed(roleDef, cc.Collection.Name, "read") {
 		return ReviewThread{}, ErrForbidden
 	}
 	if _, err := s.reviewThreadRecord(ctx, cc, roleDef, entryID, threadID); err != nil {
