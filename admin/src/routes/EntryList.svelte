@@ -98,6 +98,8 @@
   );
 
   let totalPages = $derived(Math.ceil(total / limit));
+  let canReviewEntries = $derived(Boolean(app.currentSpace?.capabilities?.review_entries));
+  let canApproveEntries = $derived(Boolean(app.currentSpace?.capabilities?.approve_entries));
 
   let schemaFields = $derived<CollectionField[]>(
     collection?.schema?.fields ?? [],
@@ -315,6 +317,10 @@
     }
   }
 
+  function reviewStateOptionLabel(value: EntryReviewState["status"]): string {
+    return REVIEW_STATE_OPTIONS.find((option) => option.value === value)?.label ?? value;
+  }
+
   function liveStateLabel(entry: Entry): string {
     if (entry.status === "published") return "Live";
     if (entry.status === "scheduled") return "Scheduled";
@@ -400,6 +406,11 @@
         .filter((status) => status.value !== "all")
         .map((status) => status.value);
     }
+    if (kanbanGroupField === "review_state") {
+      return REVIEW_STATE_OPTIONS
+        .filter((state) => state.value !== "all")
+        .map((state) => state.value);
+    }
     const field = schemaFields.find((f) => f.name === kanbanGroupField);
     if (field?.type === "select" && Array.isArray(field.options)) {
       return field.options.map(String);
@@ -410,6 +421,7 @@
   let kanbanGroupableFields = $derived(
     [
       { name: "status", label: "Status" },
+      ...(canReviewEntries || canApproveEntries ? [{ name: "review_state", label: "Review state" }] : []),
       ...schemaFields.filter((f) => f.type === "select" && Array.isArray(f.options)).map((f) => ({ name: f.name, label: f.label || f.name })),
     ],
   );
@@ -420,7 +432,12 @@
       cols[opt] = [];
     }
     for (const entry of entries) {
-      const val = kanbanGroupField === "status" ? entry.status : String(entry.data[kanbanGroupField] ?? "");
+      const val =
+        kanbanGroupField === "status"
+          ? entry.status
+          : kanbanGroupField === "review_state"
+            ? resolvedReviewState(entry)
+            : String(entry.data[kanbanGroupField] ?? "");
       if (cols[val]) {
         cols[val].push(entry);
       } else {
@@ -461,6 +478,10 @@
       } catch {
         toast.error("Failed to update entry");
       }
+    } else if (kanbanGroupField === "review_state") {
+      if (!canApplyReviewStateTransition(column as EntryReviewState["status"])) return;
+      if (resolvedReviewState(entry) === column) return;
+      await updateEntryReviewStateAction(entry, column as EntryReviewState["status"]);
     } else {
       const currentVal = String(entry.data[kanbanGroupField] ?? "");
       if (currentVal === column) return;
@@ -473,6 +494,44 @@
       } catch {
         toast.error("Failed to update entry");
       }
+    }
+  }
+
+  function canApplyReviewStateTransition(nextStatus: EntryReviewState["status"]): boolean {
+    switch (nextStatus) {
+      case "in_review":
+      case "drafting":
+        return canReviewEntries;
+      case "approved":
+      case "changes_requested":
+        return canApproveEntries;
+      default:
+        return false;
+    }
+  }
+
+  async function updateEntryReviewStateAction(entry: Entry, nextStatus: EntryReviewState["status"]) {
+    if (!app.currentSpace || !canApplyReviewStateTransition(nextStatus)) return;
+    try {
+      const res = await contentApi.updateReviewState(
+        app.currentSpace.slug,
+        collectionName,
+        entry.id,
+        { status: nextStatus },
+      );
+      entry.review_state = res.review_state;
+      toast.success(
+        nextStatus === "in_review"
+          ? "Review requested"
+          : nextStatus === "approved"
+            ? "Entry approved"
+            : nextStatus === "changes_requested"
+              ? "Changes requested"
+              : "Moved back to drafting",
+      );
+      await loadEntries();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update review state");
     }
   }
 
@@ -1266,6 +1325,31 @@
                       <Pencil class="size-4" />
                       <span>Edit</span>
                     </DropdownMenu.Item>
+                    {#if canReviewEntries || canApproveEntries}
+                      <DropdownMenu.Separator />
+                      {#if canReviewEntries && (resolvedReviewState(entry) === "drafting" || resolvedReviewState(entry) === "changes_requested")}
+                        <DropdownMenu.Item onclick={() => void updateEntryReviewStateAction(entry, "in_review")}>
+                          <Check class="size-4" />
+                          <span>Request review</span>
+                        </DropdownMenu.Item>
+                      {/if}
+                      {#if canApproveEntries && resolvedReviewState(entry) === "in_review"}
+                        <DropdownMenu.Item onclick={() => void updateEntryReviewStateAction(entry, "approved")}>
+                          <Check class="size-4" />
+                          <span>Approve</span>
+                        </DropdownMenu.Item>
+                        <DropdownMenu.Item onclick={() => void updateEntryReviewStateAction(entry, "changes_requested")}>
+                          <AlertCircle class="size-4" />
+                          <span>Request changes</span>
+                        </DropdownMenu.Item>
+                      {/if}
+                      {#if canReviewEntries && resolvedReviewState(entry) === "in_review"}
+                        <DropdownMenu.Item onclick={() => void updateEntryReviewStateAction(entry, "drafting")}>
+                          <RefreshCw class="size-4" />
+                          <span>Move to drafting</span>
+                        </DropdownMenu.Item>
+                      {/if}
+                    {/if}
                     <DropdownMenu.Separator />
                     <DropdownMenu.Item
                       class="text-destructive"
@@ -1424,8 +1508,23 @@
             <!-- Column header -->
             <div class="flex items-center justify-between border-b px-3 py-2">
               <div class="flex items-center gap-2">
-                <Badge variant={column === "published" ? "default" : column === "archived" ? "outline" : "secondary"} class="text-[10px]">
-                  {column === "_other" ? "Other" : column}
+                <Badge
+                  variant={
+                    kanbanGroupField === "review_state" && column !== "_other"
+                      ? reviewStateVariant(column as EntryReviewState["status"])
+                      : column === "published"
+                        ? "default"
+                        : column === "archived"
+                          ? "outline"
+                          : "secondary"
+                  }
+                  class="text-[10px]"
+                >
+                  {column === "_other"
+                    ? "Other"
+                    : kanbanGroupField === "review_state"
+                      ? reviewStateOptionLabel(column as EntryReviewState["status"])
+                      : column}
                 </Badge>
                 <span class="text-xs text-muted-foreground">{columnEntries.length}</span>
               </div>
