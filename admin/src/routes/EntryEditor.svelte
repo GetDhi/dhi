@@ -164,6 +164,8 @@
   let reviewAssigneesMutating = $state(false);
   let reviewThreads = $state<ReviewThread[]>([]);
   let selectedReviewField = $state("");
+  let compareFocusedField = $state("");
+  let highlightedField = $state("");
   let showReviewerDialog = $state(false);
   let showReviewDecisionDialog = $state(false);
   let showContributionDecisionDialog = $state(false);
@@ -177,6 +179,7 @@
   let runtimeRequestedSpace = $state("");
   let leaseBootstrapKey = $state("");
   let locationSignature = $state("");
+  let fieldHighlightTimer: ReturnType<typeof setTimeout> | undefined;
   let collaborationSettings = $state<SiteSettings["collaboration"]>({
     realtime_enabled: true,
     presence_enabled: true,
@@ -765,11 +768,15 @@
         leftRailOpen: boolean;
         rightRailOpen: boolean;
         previewOpen: boolean;
+        reviewLayout: "side-by-side" | "stacked";
       }>;
       applyWorkspacePreset((parsed.workspacePreset ?? editorPolicy.default_workspace) as WorkspacePreset);
       if (typeof parsed.leftRailOpen === "boolean") leftRailOpen = parsed.leftRailOpen;
       if (typeof parsed.rightRailOpen === "boolean") rightRailOpen = parsed.rightRailOpen;
       if (typeof parsed.previewOpen === "boolean") previewOpen = parsed.previewOpen;
+      if (parsed.reviewLayout === "side-by-side" || parsed.reviewLayout === "stacked") {
+        reviewLayout = parsed.reviewLayout;
+      }
     } catch {
       applyWorkspacePreset(editorPolicy.default_workspace as WorkspacePreset);
     }
@@ -809,11 +816,15 @@
         leftRailOpen,
         rightRailOpen,
         previewOpen,
+        reviewLayout,
       }),
     );
   });
 
   onDestroy(() => {
+    if (fieldHighlightTimer) {
+      clearTimeout(fieldHighlightTimer);
+    }
     stopLeaseRenewal();
     if (!isNew && entryId) {
       void releaseLease();
@@ -1193,6 +1204,7 @@
     if (!app.currentSpace) return;
     reviewLoading = true;
     reviewSurfaceOpen = true;
+    compareFocusedField = "";
     reviewFields = [...visibleFields];
     try {
       const [left, right] = await Promise.all([
@@ -1240,6 +1252,7 @@
     liveCompareLoading = true;
     reviewLoading = true;
     reviewSurfaceOpen = true;
+    compareFocusedField = "";
     reviewFields = [...visibleFields];
     try {
       const res = await contentApi.getLiveVersion(app.currentSpace.slug, collectionName, entryId);
@@ -1320,6 +1333,7 @@
     loadingSideBySide = true;
     reviewLoading = true;
     reviewSurfaceOpen = true;
+    compareFocusedField = "";
     showSideBySide = false;
     reviewFields = [...localizedFields];
 
@@ -2461,10 +2475,37 @@
 
   function openFieldReview(fieldName: string) {
     selectedReviewField = fieldName;
+    compareFocusedField = fieldName;
     rightRailOpen = true;
     if (workspacePreset === "fullscreen") {
       applyWorkspacePreset("collaborate");
     }
+  }
+
+  function highlightField(fieldName: string) {
+    highlightedField = fieldName;
+    if (fieldHighlightTimer) {
+      clearTimeout(fieldHighlightTimer);
+    }
+    fieldHighlightTimer = setTimeout(() => {
+      if (highlightedField === fieldName) {
+        highlightedField = "";
+      }
+    }, 2200);
+  }
+
+  function focusComparedField(fieldName: string, mode: "focus" | "review" = "focus") {
+    compareFocusedField = fieldName;
+    highlightField(fieldName);
+    if (mode === "review") {
+      openFieldReview(fieldName);
+    }
+    requestAnimationFrame(() => {
+      document.getElementById(`field-section-${fieldName}`)?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+    });
   }
 
   function clearFieldReviewFocus() {
@@ -2475,6 +2516,15 @@
     if (!selectedReviewField) return;
     if (!visibleFields.some((field) => field.name === selectedReviewField)) {
       selectedReviewField = "";
+    }
+  });
+
+  $effect(() => {
+    if (compareFocusedField && !visibleFields.some((field) => field.name === compareFocusedField)) {
+      compareFocusedField = "";
+    }
+    if (highlightedField && !visibleFields.some((field) => field.name === highlightedField)) {
+      highlightedField = "";
     }
   });
 
@@ -2948,6 +2998,10 @@
               layout={reviewLayout}
               leftLabel={reviewLeftLabel}
               rightLabel={reviewRightLabel}
+              selectedFieldName={compareFocusedField}
+              onselectfield={(fieldName) => (compareFocusedField = fieldName)}
+              onopenfield={(fieldName) => focusComparedField(fieldName, "focus")}
+              onreviewfield={(fieldName) => focusComparedField(fieldName, "review")}
             />
           {/if}
         </Card.Content>
@@ -3047,7 +3101,10 @@
             {/if}
             {#each visibleFields as field}
               {@const readOnly = fieldReadOnly(field)}
-              <div class="space-y-2">
+              <div
+                id={`field-section-${field.name}`}
+                class={`scroll-mt-28 space-y-2 rounded-xl border border-transparent p-3 transition-colors ${compareFocusedField === field.name || highlightedField === field.name ? "border-primary/50 bg-primary/5 ring-1 ring-primary/20" : ""}`}
+              >
                 <div class="flex flex-wrap items-start justify-between gap-3">
                   <label for="field-{field.name}" class="text-sm font-medium">
                     <span class="mr-2">{field.label || field.name}</span>
@@ -3060,6 +3117,11 @@
                     {#if fieldAccessLabel(field)}
                       <Badge variant={fieldAccessVariant(field)} class="ml-2 text-[10px]">
                         {fieldAccessLabel(field)}
+                      </Badge>
+                    {/if}
+                    {#if compareFocusedField === field.name}
+                      <Badge variant="default" class="ml-2 text-[10px]">
+                        In review diff
                       </Badge>
                     {/if}
                   </label>

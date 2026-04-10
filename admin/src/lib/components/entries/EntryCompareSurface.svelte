@@ -1,8 +1,12 @@
 <script lang="ts">
-  import { documentToHtml, normalizeDocumentValue } from "$lib/editor/document-schema";
+  import { documentSummary, documentToHtml, normalizeDocumentValue } from "$lib/editor/document-schema";
   import type { CollectionField } from "$lib/api/spaces";
   import type { EntryVersion } from "$lib/api/content";
   import { Badge } from "$lib/components/ui/badge";
+  import { Button } from "$lib/components/ui/button";
+  import { Input } from "$lib/components/ui/input";
+  import * as ScrollArea from "$lib/components/ui/scroll-area";
+  import { ArrowRight, MessageSquareText, Search } from "@lucide/svelte";
 
   let {
     fields = [],
@@ -11,6 +15,10 @@
     layout = "side-by-side",
     leftLabel = "Earlier",
     rightLabel = "Later",
+    selectedFieldName = "",
+    onselectfield,
+    onopenfield,
+    onreviewfield,
   }: {
     fields: CollectionField[];
     leftVersion: EntryVersion;
@@ -18,11 +26,84 @@
     layout?: "side-by-side" | "stacked";
     leftLabel?: string;
     rightLabel?: string;
+    selectedFieldName?: string;
+    onselectfield?: ((fieldName: string) => void) | undefined;
+    onopenfield?: ((fieldName: string) => void) | undefined;
+    onreviewfield?: ((fieldName: string) => void) | undefined;
   } = $props();
 
-  let changedFields = $derived(
-    fields.filter((field) => !fieldValuesEqual(field, leftVersion.data?.[field.name], rightVersion.data?.[field.name])),
+  let fieldQuery = $state("");
+  let internalSelectedFieldName = $state("");
+
+  type ChangedFieldRecord = {
+    field: CollectionField;
+    leftValue: unknown;
+    rightValue: unknown;
+    leftPreview: string;
+    rightPreview: string;
+    changeKind: "added" | "removed" | "updated";
+  };
+
+  let changedFields = $derived.by(() =>
+    fields
+      .filter((field) => !fieldValuesEqual(field, leftVersion.data?.[field.name], rightVersion.data?.[field.name]))
+      .map((field) => {
+        const leftValue = leftVersion.data?.[field.name];
+        const rightValue = rightVersion.data?.[field.name];
+        return {
+          field,
+          leftValue,
+          rightValue,
+          leftPreview: summarizeValue(field, leftValue),
+          rightPreview: summarizeValue(field, rightValue),
+          changeKind: determineChangeKind(field, leftValue, rightValue),
+        } satisfies ChangedFieldRecord;
+      }),
   );
+  let filteredChangedFields = $derived.by(() => {
+    const query = fieldQuery.trim().toLowerCase();
+    if (!query) return changedFields;
+    return changedFields.filter((item) => {
+      const haystack = [
+        item.field.label,
+        item.field.name,
+        item.field.type,
+        item.leftPreview,
+        item.rightPreview,
+        item.field.localized ? "localized" : "shared",
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(query);
+    });
+  });
+  let localizedChangedCount = $derived(changedFields.filter((item) => item.field.localized).length);
+  let richChangedCount = $derived(changedFields.filter((item) => fieldIsRich(item.field)).length);
+  let filteredFieldNames = $derived(filteredChangedFields.map((item) => item.field.name));
+  let selectedField = $derived.by(() => {
+    const current = filteredChangedFields.find((item) => item.field.name === internalSelectedFieldName);
+    return current ?? filteredChangedFields[0] ?? null;
+  });
+  let selectedFieldIndex = $derived(
+    selectedField ? filteredChangedFields.findIndex((item) => item.field.name === selectedField.field.name) : -1,
+  );
+
+  $effect(() => {
+    if (selectedFieldName && selectedFieldName !== internalSelectedFieldName) {
+      internalSelectedFieldName = selectedFieldName;
+    }
+  });
+
+  $effect(() => {
+    if (filteredFieldNames.length === 0) {
+      internalSelectedFieldName = "";
+      return;
+    }
+    if (!filteredFieldNames.includes(internalSelectedFieldName)) {
+      internalSelectedFieldName = filteredFieldNames[0];
+    }
+  });
 
   function fieldValuesEqual(field: CollectionField, left: unknown, right: unknown): boolean {
     if (field.type === "document" || field.type === "blocks") {
@@ -44,85 +125,231 @@
     return field.type === "document" || field.type === "blocks";
   }
 
+  function valuePresent(field: CollectionField, value: unknown): boolean {
+    if (fieldIsRich(field)) {
+      return documentSummary(value) !== "Empty document";
+    }
+    if (value === null || value === undefined || value === "") return false;
+    if (Array.isArray(value)) return value.length > 0;
+    if (typeof value === "object") return Object.keys(value as Record<string, unknown>).length > 0;
+    return true;
+  }
+
+  function determineChangeKind(field: CollectionField, left: unknown, right: unknown): "added" | "removed" | "updated" {
+    const leftPresent = valuePresent(field, left);
+    const rightPresent = valuePresent(field, right);
+    if (!leftPresent && rightPresent) return "added";
+    if (leftPresent && !rightPresent) return "removed";
+    return "updated";
+  }
+
+  function summarizeValue(field: CollectionField, value: unknown): string {
+    if (fieldIsRich(field)) {
+      return documentSummary(value);
+    }
+    const formatted = formatValue(field, value).replace(/\s+/g, " ").trim();
+    if (!formatted || formatted === "—") return "Empty";
+    return formatted.length > 90 ? `${formatted.slice(0, 87).trimEnd()}...` : formatted;
+  }
+
   function fieldHtml(value: unknown): string {
     return documentToHtml(normalizeDocumentValue(value));
+  }
+
+  function selectField(fieldName: string) {
+    internalSelectedFieldName = fieldName;
+    onselectfield?.(fieldName);
+  }
+
+  function changeKindLabel(record: ChangedFieldRecord): string {
+    switch (record.changeKind) {
+      case "added":
+        return "Added";
+      case "removed":
+        return "Removed";
+      default:
+        return "Updated";
+    }
+  }
+
+  function nextField(offset: -1 | 1) {
+    if (!selectedField || filteredChangedFields.length <= 1) return;
+    const nextIndex = (selectedFieldIndex + offset + filteredChangedFields.length) % filteredChangedFields.length;
+    selectField(filteredChangedFields[nextIndex].field.name);
   }
 </script>
 
 <div class="space-y-4">
-  <div class="flex flex-wrap items-center gap-2">
-    <Badge variant="outline">{leftLabel}</Badge>
-    <Badge variant="outline">{rightLabel}</Badge>
-    <Badge variant="secondary">{changedFields.length} changed fields</Badge>
-  </div>
-
   {#if changedFields.length === 0}
     <div class="rounded-lg border bg-muted/20 px-4 py-6 text-center text-sm text-muted-foreground">
       No differences found between these versions.
     </div>
   {:else}
-    <div class="space-y-4">
-      {#each changedFields as field}
-        <section class="rounded-xl border bg-card">
-          <header class="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
-            <div>
-              <h3 class="text-sm font-medium">{field.label || field.name}</h3>
-              <p class="text-xs text-muted-foreground">{field.type}</p>
-            </div>
-            {#if field.localized}
-              <Badge variant="outline">Localized</Badge>
-            {/if}
-          </header>
+    <div class="grid gap-4 xl:grid-cols-[300px_minmax(0,1fr)]">
+      <aside class="space-y-4">
+        <div class="grid gap-3 sm:grid-cols-3 xl:grid-cols-1">
+          <div class="rounded-xl border bg-card p-3">
+            <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Changed Fields</p>
+            <p class="mt-2 text-2xl font-semibold">{changedFields.length}</p>
+          </div>
+          <div class="rounded-xl border bg-card p-3">
+            <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Localized</p>
+            <p class="mt-2 text-2xl font-semibold">{localizedChangedCount}</p>
+          </div>
+          <div class="rounded-xl border bg-card p-3">
+            <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Rich Content</p>
+            <p class="mt-2 text-2xl font-semibold">{richChangedCount}</p>
+          </div>
+        </div>
 
-          {#if layout === "side-by-side"}
-            <div class="grid gap-px bg-border lg:grid-cols-2">
-              <div class="bg-background p-4">
-                <p class="mb-3 text-xs font-medium text-muted-foreground">{leftLabel}</p>
-                {#if fieldIsRich(field)}
-                  <div class="editor-document min-h-16 rounded-lg border bg-muted/10 p-4">
-                    {@html fieldHtml(leftVersion.data?.[field.name])}
-                  </div>
-                {:else}
-                  <pre class="whitespace-pre-wrap break-words rounded-lg border bg-muted/10 p-4 text-sm">{formatValue(field, leftVersion.data?.[field.name])}</pre>
-                {/if}
-              </div>
-              <div class="bg-background p-4">
-                <p class="mb-3 text-xs font-medium text-muted-foreground">{rightLabel}</p>
-                {#if fieldIsRich(field)}
-                  <div class="editor-document min-h-16 rounded-lg border bg-muted/10 p-4">
-                    {@html fieldHtml(rightVersion.data?.[field.name])}
-                  </div>
-                {:else}
-                  <pre class="whitespace-pre-wrap break-words rounded-lg border bg-muted/10 p-4 text-sm">{formatValue(field, rightVersion.data?.[field.name])}</pre>
-                {/if}
-              </div>
+        <div class="rounded-xl border bg-card p-3">
+          <div class="mb-3 flex flex-wrap items-center gap-2">
+            <Badge variant="outline">{leftLabel}</Badge>
+            <Badge variant="outline">{rightLabel}</Badge>
+          </div>
+          <div class="relative">
+            <Search class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={fieldQuery}
+              oninput={(event) => (fieldQuery = event.currentTarget.value)}
+              placeholder="Search changed fields"
+              class="pl-9"
+            />
+          </div>
+          <ScrollArea.Root class="mt-3 h-[min(58vh,720px)]">
+            <div class="space-y-2 pr-3">
+              {#if filteredChangedFields.length === 0}
+                <div class="rounded-lg border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
+                  No changed fields match this search.
+                </div>
+              {:else}
+                {#each filteredChangedFields as item}
+                  <button
+                    class={`w-full rounded-xl border px-3 py-3 text-left transition-colors hover:bg-muted/40 ${selectedField?.field.name === item.field.name ? "border-primary bg-primary/5 ring-1 ring-primary/20" : "bg-background"}`}
+                    onclick={() => selectField(item.field.name)}
+                  >
+                    <div class="flex flex-wrap items-center gap-2">
+                      <p class="text-sm font-medium">{item.field.label || item.field.name}</p>
+                      <Badge variant="secondary" class="text-[10px]">{changeKindLabel(item)}</Badge>
+                      {#if item.field.localized}
+                        <Badge variant="outline" class="text-[10px]">Localized</Badge>
+                      {/if}
+                    </div>
+                    <p class="mt-1 text-[11px] uppercase tracking-[0.12em] text-muted-foreground">{item.field.type}</p>
+                    <div class="mt-3 space-y-2 text-xs text-muted-foreground">
+                      <p class="line-clamp-2">
+                        <span class="font-medium text-foreground/80">{leftLabel}:</span>
+                        {item.leftPreview}
+                      </p>
+                      <p class="line-clamp-2">
+                        <span class="font-medium text-foreground/80">{rightLabel}:</span>
+                        {item.rightPreview}
+                      </p>
+                    </div>
+                  </button>
+                {/each}
+              {/if}
             </div>
-          {:else}
-            <div class="space-y-3 p-4">
-              <div>
-                <p class="mb-2 text-xs font-medium text-muted-foreground">{leftLabel}</p>
-                {#if fieldIsRich(field)}
-                  <div class="editor-document min-h-16 rounded-lg border bg-muted/10 p-4">
-                    {@html fieldHtml(leftVersion.data?.[field.name])}
+          </ScrollArea.Root>
+        </div>
+      </aside>
+
+      <div class="min-w-0">
+        {#if selectedField}
+          <section class="rounded-xl border bg-card">
+            <header class="space-y-4 border-b px-4 py-4">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="space-y-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <h3 class="text-base font-semibold">{selectedField.field.label || selectedField.field.name}</h3>
+                    <Badge variant="secondary">{changeKindLabel(selectedField)}</Badge>
+                    <Badge variant="outline">{selectedField.field.type}</Badge>
+                    <Badge variant="outline">{selectedField.field.localized ? "Localized field" : "Shared field"}</Badge>
                   </div>
-                {:else}
-                  <pre class="whitespace-pre-wrap break-words rounded-lg border bg-muted/10 p-4 text-sm">{formatValue(field, leftVersion.data?.[field.name])}</pre>
-                {/if}
+                  <p class="text-sm text-muted-foreground">
+                    Reviewing field {selectedFieldIndex + 1} of {filteredChangedFields.length}.
+                  </p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <Button variant="outline" size="sm" onclick={() => nextField(-1)} disabled={filteredChangedFields.length <= 1}>
+                    Previous
+                  </Button>
+                  <Button variant="outline" size="sm" onclick={() => nextField(1)} disabled={filteredChangedFields.length <= 1}>
+                    Next
+                  </Button>
+                  <Button variant="outline" size="sm" onclick={() => onopenfield?.(selectedField.field.name)}>
+                    <ArrowRight class="size-3.5" />
+                    Jump to field
+                  </Button>
+                  <Button variant="outline" size="sm" onclick={() => onreviewfield?.(selectedField.field.name)}>
+                    <MessageSquareText class="size-3.5" />
+                    Open review
+                  </Button>
+                </div>
               </div>
-              <div>
-                <p class="mb-2 text-xs font-medium text-muted-foreground">{rightLabel}</p>
-                {#if fieldIsRich(field)}
-                  <div class="editor-document min-h-16 rounded-lg border bg-muted/10 p-4">
-                    {@html fieldHtml(rightVersion.data?.[field.name])}
-                  </div>
-                {:else}
-                  <pre class="whitespace-pre-wrap break-words rounded-lg border bg-muted/10 p-4 text-sm">{formatValue(field, rightVersion.data?.[field.name])}</pre>
-                {/if}
+
+              <div class="grid gap-3 lg:grid-cols-2">
+                <div class="rounded-lg border bg-muted/20 p-3 text-sm">
+                  <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">{leftLabel}</p>
+                  <p class="mt-2 line-clamp-3 text-muted-foreground">{selectedField.leftPreview}</p>
+                </div>
+                <div class="rounded-lg border bg-muted/20 p-3 text-sm">
+                  <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">{rightLabel}</p>
+                  <p class="mt-2 line-clamp-3 text-muted-foreground">{selectedField.rightPreview}</p>
+                </div>
               </div>
-            </div>
-          {/if}
-        </section>
-      {/each}
+            </header>
+
+            {#if layout === "side-by-side"}
+              <div class="grid gap-px bg-border lg:grid-cols-2">
+                <div class="bg-background p-4">
+                  <p class="mb-3 text-xs font-medium text-muted-foreground">{leftLabel}</p>
+                  {#if fieldIsRich(selectedField.field)}
+                    <div class="editor-document min-h-16 rounded-lg border bg-muted/10 p-4">
+                      {@html fieldHtml(selectedField.leftValue)}
+                    </div>
+                  {:else}
+                    <pre class="whitespace-pre-wrap break-words rounded-lg border bg-muted/10 p-4 text-sm">{formatValue(selectedField.field, selectedField.leftValue)}</pre>
+                  {/if}
+                </div>
+                <div class="bg-background p-4">
+                  <p class="mb-3 text-xs font-medium text-muted-foreground">{rightLabel}</p>
+                  {#if fieldIsRich(selectedField.field)}
+                    <div class="editor-document min-h-16 rounded-lg border bg-muted/10 p-4">
+                      {@html fieldHtml(selectedField.rightValue)}
+                    </div>
+                  {:else}
+                    <pre class="whitespace-pre-wrap break-words rounded-lg border bg-muted/10 p-4 text-sm">{formatValue(selectedField.field, selectedField.rightValue)}</pre>
+                  {/if}
+                </div>
+              </div>
+            {:else}
+              <div class="space-y-3 p-4">
+                <div>
+                  <p class="mb-2 text-xs font-medium text-muted-foreground">{leftLabel}</p>
+                  {#if fieldIsRich(selectedField.field)}
+                    <div class="editor-document min-h-16 rounded-lg border bg-muted/10 p-4">
+                      {@html fieldHtml(selectedField.leftValue)}
+                    </div>
+                  {:else}
+                    <pre class="whitespace-pre-wrap break-words rounded-lg border bg-muted/10 p-4 text-sm">{formatValue(selectedField.field, selectedField.leftValue)}</pre>
+                  {/if}
+                </div>
+                <div>
+                  <p class="mb-2 text-xs font-medium text-muted-foreground">{rightLabel}</p>
+                  {#if fieldIsRich(selectedField.field)}
+                    <div class="editor-document min-h-16 rounded-lg border bg-muted/10 p-4">
+                      {@html fieldHtml(selectedField.rightValue)}
+                    </div>
+                  {:else}
+                    <pre class="whitespace-pre-wrap break-words rounded-lg border bg-muted/10 p-4 text-sm">{formatValue(selectedField.field, selectedField.rightValue)}</pre>
+                  {/if}
+                </div>
+              </div>
+            {/if}
+          </section>
+        {/if}
+      </div>
     </div>
   {/if}
 </div>
