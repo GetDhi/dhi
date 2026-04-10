@@ -1212,7 +1212,8 @@ func (h *ContentHandler) respondContentMutationError(w http.ResponseWriter, r *h
 			"error": "resolve all open review threads before approving or sending content live",
 			"code":  "open_review_threads",
 			"conflict": map[string]any{
-				"open_thread_count": openThreadsErr.OpenThreadCount,
+				"open_thread_count":   openThreadsErr.OpenThreadCount,
+				"open_thread_targets": openThreadsErr.OpenThreadTargets,
 			},
 		})
 		return

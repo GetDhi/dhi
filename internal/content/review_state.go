@@ -59,7 +59,8 @@ func (e *ReviewStateConflictError) Is(target error) bool {
 }
 
 type OpenReviewThreadsConflictError struct {
-	OpenThreadCount int `json:"open_thread_count"`
+	OpenThreadCount   int                         `json:"open_thread_count"`
+	OpenThreadTargets []ReviewThreadTargetSummary `json:"open_thread_targets,omitempty"`
 }
 
 func (e *OpenReviewThreadsConflictError) Error() string {
@@ -440,7 +441,10 @@ func (s *Service) RequireApprovedReviewState(ctx context.Context, userID, spaceS
 		return err
 	}
 	if state.OpenThreadCount > 0 {
-		return &OpenReviewThreadsConflictError{OpenThreadCount: state.OpenThreadCount}
+		return &OpenReviewThreadsConflictError{
+			OpenThreadCount:   state.OpenThreadCount,
+			OpenThreadTargets: state.OpenThreadTargets,
+		}
 	}
 	if state.Status != "approved" {
 		return &ReviewStateConflictError{CurrentStatus: state.Status}
@@ -608,7 +612,14 @@ func (s *Service) UpdateEntryReviewState(ctx context.Context, userID, spaceSlug,
 		return EntryReviewState{}, &SelfApprovalConflictError{}
 	}
 	if status == "approved" && openThreadCount > 0 {
-		return EntryReviewState{}, &OpenReviewThreadsConflictError{OpenThreadCount: openThreadCount}
+		openThreadTargets, targetsErr := s.openReviewThreadTargets(ctx, []string{entry.ID})
+		if targetsErr != nil {
+			return EntryReviewState{}, targetsErr
+		}
+		return EntryReviewState{}, &OpenReviewThreadsConflictError{
+			OpenThreadCount:   openThreadCount,
+			OpenThreadTargets: openThreadTargets[entry.ID],
+		}
 	}
 
 	now := time.Now().UTC()

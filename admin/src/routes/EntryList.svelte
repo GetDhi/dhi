@@ -1188,6 +1188,43 @@
     navigate(`/content/${collectionName}/${entry.id}?${params.toString()}`);
   }
 
+  function reviewTargetSummaryFromTargets(targets: ReviewThreadTargetSummary[] | undefined): string {
+    const labels = (targets ?? [])
+      .slice(0, 2)
+      .map((target) => reviewThreadTargetLabel(target));
+    const remaining = Math.max((targets ?? []).length - labels.length, 0);
+    return remaining > 0 ? `${labels.join(", ")} +${remaining} more` : labels.join(", ");
+  }
+
+  function liveActionErrorMessage(err: unknown, fallback: string): string {
+    if (!(err instanceof ApiError) || !err.data || typeof err.data !== "object") {
+      return err instanceof Error ? err.message : fallback;
+    }
+    const payload = err.data as {
+      code?: string;
+      error?: string;
+      conflict?: {
+        open_thread_count?: number;
+        open_thread_targets?: ReviewThreadTargetSummary[];
+      };
+    };
+    if (payload.code === "open_review_threads") {
+      const count = payload.conflict?.open_thread_count ?? 0;
+      const summary = reviewTargetSummaryFromTargets(payload.conflict?.open_thread_targets);
+      if (summary) {
+        return count === 1
+          ? `Resolve the remaining open review thread in ${summary} before sending this entry live.`
+          : `Resolve ${count} open review threads across ${summary} before sending these entries live.`;
+      }
+      return count === 1
+        ? "Resolve the remaining open review thread before sending this entry live."
+        : count > 1
+          ? `Resolve ${count} open review threads before sending these entries live.`
+          : "Resolve open review threads before sending these entries live.";
+    }
+    return typeof payload.error === "string" && payload.error.trim() ? payload.error : err.message;
+  }
+
   function sharedReviewerIds(entriesToAssign: Entry[]): string[] {
     if (entriesToAssign.length === 0) return [];
     const [firstEntry, ...restEntries] = entriesToAssign;
@@ -1555,7 +1592,7 @@
       toast.success("Entry published");
       await loadEntries();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to publish entry");
+      toast.error(liveActionErrorMessage(err, "Failed to publish entry"));
     }
   }
 
@@ -1581,7 +1618,7 @@
       selectedIds = new Set();
       await loadEntries();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to publish selected entries");
+      toast.error(liveActionErrorMessage(err, "Failed to publish selected entries"));
     } finally {
       bulkPublishing = false;
     }
@@ -1656,7 +1693,7 @@
         }
       }
       if (firstError) {
-        toast.error(firstError instanceof Error ? firstError.message : successCount > 0 ? "Some entries failed to schedule" : "Failed to schedule entries");
+        toast.error(liveActionErrorMessage(firstError, successCount > 0 ? "Some entries failed to schedule" : "Failed to schedule entries"));
       }
       if (successCount > 0) {
         if (pendingScheduleEntries.length > 1) {

@@ -29,6 +29,7 @@
     type EntryContributionState,
     type EntryReviewState,
     type ReviewParticipant,
+    type ReviewThreadTargetSummary,
     type ReviewThread,
     type TranslationInfo,
   } from "$lib/api/content";
@@ -1762,6 +1763,7 @@
           lease?: EntryLease;
           review_state?: EntryReviewState["status"];
           open_thread_count?: number;
+          open_thread_targets?: ReviewThreadTargetSummary[];
           policy?: string;
           missing_locales?: string[];
           non_live_locales?: string[];
@@ -1836,15 +1838,29 @@
           reviewState = {
             ...reviewState,
             open_thread_count: data.conflict.open_thread_count,
+            open_thread_targets: data.conflict.open_thread_targets ?? reviewState.open_thread_targets,
           };
         }
+        const blocker = (data.conflict?.open_thread_targets ?? []).find((target) => target.field_name?.trim());
+        rightRailOpen = true;
+        if (workspacePreset === "fullscreen") {
+          applyWorkspacePreset("collaborate");
+        }
+        if (blocker?.field_name) {
+          focusComparedField(blocker.field_name, "review");
+        }
         const count = data.conflict?.open_thread_count ?? 0;
+        const summary = reviewTargetSummaryFromTargets(data.conflict?.open_thread_targets);
         toast.error(
-          count === 1
-            ? "Resolve the remaining open review thread before approving or sending this entry live."
-            : count > 1
-              ? `Resolve ${count} open review threads before approving or sending this entry live.`
-              : "Resolve all open review threads before approving or sending this entry live.",
+          summary
+            ? count === 1
+              ? `Resolve the remaining open review thread in ${summary} before approving or sending this entry live.`
+              : `Resolve ${count} open review threads across ${summary} before approving or sending this entry live.`
+            : count === 1
+              ? "Resolve the remaining open review thread before approving or sending this entry live."
+              : count > 1
+                ? `Resolve ${count} open review threads before approving or sending this entry live.`
+                : "Resolve all open review threads before approving or sending this entry live.",
         );
         return;
       }
@@ -2561,6 +2577,14 @@
 
   function primaryReviewBlocker() {
     return openReviewTargets.find((target) => reviewTargetMatchesCurrentLocale(target)) ?? openReviewTargets[0] ?? null;
+  }
+
+  function reviewTargetSummaryFromTargets(targets: ReviewThreadTargetSummary[] | undefined): string {
+    const labels = (targets ?? [])
+      .slice(0, 2)
+      .map((target) => reviewTargetScopeLabel(target));
+    const remaining = Math.max((targets ?? []).length - labels.length, 0);
+    return remaining > 0 ? `${labels.join(", ")} +${remaining} more` : labels.join(", ");
   }
 
   function focusReviewTarget(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]) {

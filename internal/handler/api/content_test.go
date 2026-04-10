@@ -136,6 +136,9 @@ func TestRespondContentMutationErrorOpenReviewThreadsConflict(t *testing.T) {
 
 	handler.respondContentMutationError(rec, req, permissions.SpaceAccess{}, "entry_1", &content.OpenReviewThreadsConflictError{
 		OpenThreadCount: 3,
+		OpenThreadTargets: []content.ReviewThreadTargetSummary{
+			{FieldName: "body", Locale: "en", Count: 2},
+		},
 	})
 
 	if rec.Code != http.StatusConflict {
@@ -145,7 +148,12 @@ func TestRespondContentMutationErrorOpenReviewThreadsConflict(t *testing.T) {
 	var payload struct {
 		Code     string `json:"code"`
 		Conflict struct {
-			OpenThreadCount int `json:"open_thread_count"`
+			OpenThreadCount   int `json:"open_thread_count"`
+			OpenThreadTargets []struct {
+				FieldName string `json:"field_name"`
+				Locale    string `json:"locale"`
+				Count     int    `json:"count"`
+			} `json:"open_thread_targets"`
 		} `json:"conflict"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
@@ -156,6 +164,12 @@ func TestRespondContentMutationErrorOpenReviewThreadsConflict(t *testing.T) {
 	}
 	if payload.Conflict.OpenThreadCount != 3 {
 		t.Fatalf("got open thread count %d want 3", payload.Conflict.OpenThreadCount)
+	}
+	if len(payload.Conflict.OpenThreadTargets) != 1 {
+		t.Fatalf("expected one target, got %#v", payload.Conflict.OpenThreadTargets)
+	}
+	if payload.Conflict.OpenThreadTargets[0].FieldName != "body" || payload.Conflict.OpenThreadTargets[0].Locale != "en" || payload.Conflict.OpenThreadTargets[0].Count != 2 {
+		t.Fatalf("unexpected open thread target payload: %#v", payload.Conflict.OpenThreadTargets[0])
 	}
 }
 
