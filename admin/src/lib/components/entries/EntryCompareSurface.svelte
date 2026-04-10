@@ -36,6 +36,7 @@
 
   let fieldQuery = $state("");
   let internalSelectedFieldName = $state("");
+  let compareFilter = $state<"all" | "blocking" | "localized" | "rich">("all");
 
   type ChangedFieldRecord = {
     field: CollectionField;
@@ -64,8 +65,17 @@
   );
   let filteredChangedFields = $derived.by(() => {
     const query = fieldQuery.trim().toLowerCase();
-    if (!query) return changedFields;
     return changedFields.filter((item) => {
+      if (compareFilter === "blocking" && !emphasizedFieldSet.has(item.field.name)) {
+        return false;
+      }
+      if (compareFilter === "localized" && !item.field.localized) {
+        return false;
+      }
+      if (compareFilter === "rich" && !fieldIsRich(item.field)) {
+        return false;
+      }
+      if (!query) return true;
       const haystack = [
         item.field.label,
         item.field.name,
@@ -86,6 +96,9 @@
   let emphasizedChangedCount = $derived(
     changedFields.filter((item) => emphasizedFieldSet.has(item.field.name)).length,
   );
+  let blockingFilteredFields = $derived(
+    filteredChangedFields.filter((item) => emphasizedFieldSet.has(item.field.name)),
+  );
   let filteredFieldNames = $derived(filteredChangedFields.map((item) => item.field.name));
   let selectedField = $derived.by(() => {
     const current = filteredChangedFields.find((item) => item.field.name === internalSelectedFieldName);
@@ -93,6 +106,9 @@
   });
   let selectedFieldIndex = $derived(
     selectedField ? filteredChangedFields.findIndex((item) => item.field.name === selectedField.field.name) : -1,
+  );
+  let selectedBlockingFieldIndex = $derived(
+    selectedField ? blockingFilteredFields.findIndex((item) => item.field.name === selectedField.field.name) : -1,
   );
 
   $effect(() => {
@@ -183,6 +199,16 @@
     const nextIndex = (selectedFieldIndex + offset + filteredChangedFields.length) % filteredChangedFields.length;
     selectField(filteredChangedFields[nextIndex].field.name);
   }
+
+  function nextBlockingField(offset: -1 | 1) {
+    if (!selectedField || blockingFilteredFields.length <= 1) return;
+    const nextIndex = (selectedBlockingFieldIndex + offset + blockingFilteredFields.length) % blockingFilteredFields.length;
+    selectField(blockingFilteredFields[nextIndex].field.name);
+  }
+
+  function setCompareFilter(nextFilter: "all" | "blocking" | "localized" | "rich") {
+    compareFilter = nextFilter;
+  }
 </script>
 
 <div class="space-y-4">
@@ -218,6 +244,45 @@
           <div class="mb-3 flex flex-wrap items-center gap-2">
             <Badge variant="outline">{leftLabel}</Badge>
             <Badge variant="outline">{rightLabel}</Badge>
+            {#if emphasizedChangedCount > 0}
+              <Badge variant="secondary">{emphasizedChangedCount} blocking</Badge>
+            {/if}
+          </div>
+          <div class="mb-3 flex flex-wrap items-center gap-2">
+            <Button
+              variant={compareFilter === "all" ? "default" : "outline"}
+              size="sm"
+              onclick={() => setCompareFilter("all")}
+            >
+              All
+            </Button>
+            {#if emphasizedChangedCount > 0}
+              <Button
+                variant={compareFilter === "blocking" ? "default" : "outline"}
+                size="sm"
+                onclick={() => setCompareFilter("blocking")}
+              >
+                Blocking
+              </Button>
+            {/if}
+            {#if localizedChangedCount > 0}
+              <Button
+                variant={compareFilter === "localized" ? "default" : "outline"}
+                size="sm"
+                onclick={() => setCompareFilter("localized")}
+              >
+                Localized
+              </Button>
+            {/if}
+            {#if richChangedCount > 0}
+              <Button
+                variant={compareFilter === "rich" ? "default" : "outline"}
+                size="sm"
+                onclick={() => setCompareFilter("rich")}
+              >
+                Rich
+              </Button>
+            {/if}
           </div>
           <div class="relative">
             <Search class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -287,6 +352,11 @@
                   <p class="text-sm text-muted-foreground">
                     Reviewing field {selectedFieldIndex + 1} of {filteredChangedFields.length}.
                   </p>
+                  {#if emphasizedFieldSet.has(selectedField.field.name)}
+                    <p class="text-sm text-muted-foreground">
+                      This field is actively blocking approval or live actions.
+                    </p>
+                  {/if}
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                   <Button variant="outline" size="sm" onclick={() => nextField(-1)} disabled={filteredChangedFields.length <= 1}>
@@ -295,6 +365,14 @@
                   <Button variant="outline" size="sm" onclick={() => nextField(1)} disabled={filteredChangedFields.length <= 1}>
                     Next
                   </Button>
+                  {#if blockingFilteredFields.length > 0}
+                    <Button variant="outline" size="sm" onclick={() => nextBlockingField(-1)} disabled={blockingFilteredFields.length <= 1}>
+                      Previous blocker
+                    </Button>
+                    <Button variant="outline" size="sm" onclick={() => nextBlockingField(1)} disabled={blockingFilteredFields.length <= 1}>
+                      Next blocker
+                    </Button>
+                  {/if}
                   <Button variant="outline" size="sm" onclick={() => onopenfield?.(selectedField.field.name)}>
                     <ArrowRight class="size-3.5" />
                     Jump to field

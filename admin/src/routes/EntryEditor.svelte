@@ -1222,7 +1222,7 @@
     if (!app.currentSpace) return;
     reviewLoading = true;
     reviewSurfaceOpen = true;
-    compareFocusedField = "";
+    compareFocusedField = preferredCompareField();
     reviewFields = [...visibleFields];
     try {
       const [left, right] = await Promise.all([
@@ -1270,7 +1270,7 @@
     liveCompareLoading = true;
     reviewLoading = true;
     reviewSurfaceOpen = true;
-    compareFocusedField = focusFieldName;
+    compareFocusedField = preferredCompareField(focusFieldName);
     reviewFields = [...visibleFields];
     try {
       const res = await contentApi.getLiveVersion(app.currentSpace.slug, collectionName, entryId);
@@ -1383,7 +1383,7 @@
     loadingSideBySide = true;
     reviewLoading = true;
     reviewSurfaceOpen = true;
-    compareFocusedField = "";
+    compareFocusedField = preferredCompareField();
     showSideBySide = false;
     reviewFields = [...localizedFields];
 
@@ -1655,6 +1655,37 @@
       ),
     ),
   );
+
+  function firstVisibleBlockingCompareField(): string {
+    return emphasizedCompareFields.find((fieldName) => visibleFields.some((field) => field.name === fieldName)) ?? "";
+  }
+
+  function preferredCompareField(focusFieldName = ""): string {
+    if (focusFieldName && visibleFields.some((field) => field.name === focusFieldName)) {
+      return focusFieldName;
+    }
+    if (compareFocusedField && visibleFields.some((field) => field.name === compareFocusedField)) {
+      return compareFocusedField;
+    }
+    if (selectedReviewField && visibleFields.some((field) => field.name === selectedReviewField)) {
+      return selectedReviewField;
+    }
+    return firstVisibleBlockingCompareField();
+  }
+
+  function focusFirstCompareBlocker(mode: "focus" | "review" = "focus") {
+    const fieldName = firstVisibleBlockingCompareField();
+    if (!fieldName) return;
+    focusComparedField(fieldName, mode);
+  }
+
+  function openFocusedCompareReview() {
+    if (compareFocusedField && emphasizedCompareFields.includes(compareFocusedField)) {
+      focusComparedField(compareFocusedField, "review");
+      return;
+    }
+    focusFirstCompareBlocker("review");
+  }
 
   function reviewRecoverySummaryLabel(): string {
     if (openReviewTargets.length > 0) {
@@ -3230,8 +3261,36 @@
               <Card.Description>
                 Compare saved versions inside the editor workspace.
               </Card.Description>
+              {#if emphasizedCompareFields.length > 0}
+                <div class="mt-2 flex flex-wrap items-center gap-2">
+                  <Badge variant="secondary">
+                    {emphasizedCompareFields.length} blocking field{emphasizedCompareFields.length === 1 ? "" : "s"}
+                  </Badge>
+                  {#if compareFocusedField && emphasizedCompareFields.includes(compareFocusedField)}
+                    <Badge variant="outline">Focused blocker</Badge>
+                  {/if}
+                </div>
+              {/if}
             </div>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              {#if emphasizedCompareFields.length > 0}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onclick={() => focusFirstCompareBlocker("focus")}
+                >
+                  <AlertCircle class="mr-2 size-3.5" />
+                  Focus first blocker
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onclick={openFocusedCompareReview}
+                >
+                  <Copy class="mr-2 size-3.5" />
+                  Open blocker review
+                </Button>
+              {/if}
               <Button
                 variant={reviewLayout === "side-by-side" ? "default" : "outline"}
                 size="sm"
