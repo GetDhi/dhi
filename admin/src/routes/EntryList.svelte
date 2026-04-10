@@ -1154,6 +1154,39 @@
     return remainder > 0 ? `${labels.join(", ")} +${remainder} more` : labels.join(", ");
   }
 
+  function entryHasLiveBaseline(entry: Entry): boolean {
+    return Boolean(entry.published_at || entry.status === "published" || entry.status === "scheduled");
+  }
+
+  function canResumeRequestedChanges(entry: Entry): boolean {
+    return resolvedReviewState(entry) === "changes_requested";
+  }
+
+  function canOpenReviewBlockers(entry: Entry): boolean {
+    return (entry.review_state?.open_thread_count ?? 0) > 0;
+  }
+
+  function reviewRecoveryActionLabel(entry: Entry): string | null {
+    if (canResumeRequestedChanges(entry)) return "Resume requested changes";
+    if (canOpenReviewBlockers(entry)) return "Open review blockers";
+    if (entryHasLiveBaseline(entry)) return "Compare draft to live";
+    return null;
+  }
+
+  function openPrimaryReviewRecovery(entry: Entry) {
+    if (canResumeRequestedChanges(entry)) {
+      resumeRequestedChanges(entry);
+      return;
+    }
+    if (canOpenReviewBlockers(entry)) {
+      openBlockedReview(entry);
+      return;
+    }
+    if (entryHasLiveBaseline(entry)) {
+      openDraftLiveCompare(entry);
+    }
+  }
+
   function firstOpenReviewField(entry: Entry): string | null {
     return openThreadTargets(entry).find((target) => (target.field_name ?? "").trim())?.field_name ?? null;
   }
@@ -1485,6 +1518,15 @@
   let selectedRequestChangesCount = $derived(
     selectedEntries.filter((entry) => canApplyReviewStateTransition("changes_requested", entry)).length,
   );
+  let selectedResumeChangesCount = $derived(
+    selectedEntries.filter((entry) => canResumeRequestedChanges(entry)).length,
+  );
+  let selectedOpenBlockersCount = $derived(
+    selectedEntries.filter((entry) => canOpenReviewBlockers(entry)).length,
+  );
+  let selectedDraftLiveCompareCount = $derived(
+    selectedEntries.filter((entry) => entryHasLiveBaseline(entry)).length,
+  );
   let selectedMoveToDraftingCount = $derived(
     selectedEntries.filter((entry) => canApplyReviewStateTransition("drafting", entry)).length,
   );
@@ -1502,6 +1544,53 @@
   let selectedLeaseBlockedCount = $derived(
     selectedEntries.filter((entry) => entryMutationBlockedByLease(entry)).length,
   );
+  let reviewRecoveryContextActive = $derived(
+    currentReviewQueue === "needs_my_changes" ||
+    currentReviewQueue === "blocked_by_open_threads" ||
+    currentReviewQueue === "requested_by_me" ||
+    currentReviewState === "changes_requested" ||
+    currentReviewState === "in_review",
+  );
+  let nextVisibleResumeEntry = $derived(
+    entries.find((entry) => canResumeRequestedChanges(entry)) ?? null,
+  );
+  let nextVisibleBlockedEntry = $derived(
+    entries.find((entry) => !canResumeRequestedChanges(entry) && canOpenReviewBlockers(entry)) ?? null,
+  );
+  let nextVisibleCompareEntry = $derived(
+    entries.find((entry) =>
+      !canResumeRequestedChanges(entry) &&
+      !canOpenReviewBlockers(entry) &&
+      entryHasLiveBaseline(entry)
+    ) ?? null,
+  );
+  let showReviewRecoveryStrip = $derived(
+    reviewRecoveryContextActive && Boolean(nextVisibleResumeEntry || nextVisibleBlockedEntry || nextVisibleCompareEntry),
+  );
+
+  function openFirstSelectedRecoveryEntry(mode: "resume" | "blockers" | "compare") {
+    const matcher =
+      mode === "resume"
+        ? canResumeRequestedChanges
+        : mode === "blockers"
+          ? canOpenReviewBlockers
+          : entryHasLiveBaseline;
+    const matchCount = selectedEntries.filter((entry) => matcher(entry)).length;
+    const firstEntry = selectedEntries.find((entry) => matcher(entry)) ?? null;
+    if (!firstEntry) return;
+    if (matchCount > 1) {
+      toast.success(`Opening the first of ${matchCount} matching entries.`);
+    }
+    if (mode === "resume") {
+      resumeRequestedChanges(firstEntry);
+      return;
+    }
+    if (mode === "blockers") {
+      openBlockedReview(firstEntry);
+      return;
+    }
+    openDraftLiveCompare(firstEntry);
+  }
 
   function formatDate(dateStr: string): string {
     return new Date(dateStr).toLocaleDateString(undefined, {
@@ -2581,6 +2670,63 @@
     </div>
   {/if}
 
+  {#if showReviewRecoveryStrip}
+    <div class="rounded-lg border bg-muted/20 px-4 py-4">
+      <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <Badge variant="secondary">Review recovery</Badge>
+            {#if currentReviewQueue === "needs_my_changes"}
+              <Badge variant="outline">Needs your changes</Badge>
+            {:else if currentReviewQueue === "blocked_by_open_threads"}
+              <Badge variant="outline">Blocked by open threads</Badge>
+            {:else if currentReviewState === "changes_requested"}
+              <Badge variant="outline">Changes requested</Badge>
+            {/if}
+          </div>
+          <p class="mt-2 text-sm font-medium">
+            Continue the next draft that still needs reviewer follow-up.
+          </p>
+          <p class="mt-1 text-sm text-muted-foreground">
+            Jump straight into returned drafts, unresolved blockers, or live comparison without digging through row menus.
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          {#if nextVisibleResumeEntry}
+            <Button
+              variant="outline"
+              size="sm"
+              onclick={() => resumeRequestedChanges(nextVisibleResumeEntry!)}
+            >
+              <Pencil class="mr-2 size-3.5" />
+              Resume next draft
+            </Button>
+          {/if}
+          {#if nextVisibleBlockedEntry}
+            <Button
+              variant="outline"
+              size="sm"
+              onclick={() => openBlockedReview(nextVisibleBlockedEntry!)}
+            >
+              <AlertCircle class="mr-2 size-3.5" />
+              Open next blocker
+            </Button>
+          {/if}
+          {#if nextVisibleCompareEntry}
+            <Button
+              variant="outline"
+              size="sm"
+              onclick={() => openDraftLiveCompare(nextVisibleCompareEntry!)}
+            >
+              <Columns3 class="mr-2 size-3.5" />
+              Compare next draft
+            </Button>
+          {/if}
+        </div>
+      </div>
+    </div>
+  {/if}
+
   <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/20 px-4 py-3">
     <div class="flex flex-wrap items-center gap-2 text-sm">
       <span class="font-medium">
@@ -3208,6 +3354,45 @@
           {selectedLeaseBlockedCount} locked by another editor
         </Badge>
       {/if}
+      {#if selectedResumeChangesCount > 0}
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => openFirstSelectedRecoveryEntry("resume")}
+          disabled={bulkDeleting || bulkPublishing || bulkScheduling || bulkUnscheduling || reviewAssigneesMutating || contributionStateMutating || showReviewDecisionDialog}
+        >
+          <Pencil class="mr-1 size-3.5" />
+          {selectedResumeChangesCount === selectedCount
+            ? `Resume changes (${selectedResumeChangesCount})`
+            : `Resume first (${selectedResumeChangesCount})`}
+        </Button>
+      {/if}
+      {#if selectedOpenBlockersCount > 0}
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => openFirstSelectedRecoveryEntry("blockers")}
+          disabled={bulkDeleting || bulkPublishing || bulkScheduling || bulkUnscheduling || reviewAssigneesMutating || contributionStateMutating || showReviewDecisionDialog}
+        >
+          <AlertCircle class="mr-1 size-3.5" />
+          {selectedOpenBlockersCount === selectedCount
+            ? `Open blockers (${selectedOpenBlockersCount})`
+            : `Blockers first (${selectedOpenBlockersCount})`}
+        </Button>
+      {/if}
+      {#if selectedDraftLiveCompareCount > 0}
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => openFirstSelectedRecoveryEntry("compare")}
+          disabled={bulkDeleting || bulkPublishing || bulkScheduling || bulkUnscheduling || reviewAssigneesMutating || contributionStateMutating || showReviewDecisionDialog}
+        >
+          <Columns3 class="mr-1 size-3.5" />
+          {selectedDraftLiveCompareCount === selectedCount
+            ? `Compare live (${selectedDraftLiveCompareCount})`
+            : `Compare first (${selectedDraftLiveCompareCount})`}
+        </Button>
+      {/if}
       {#if canReviewEntries && selectedRequestReviewCount > 0}
         <Button
           variant="outline"
@@ -3522,6 +3707,28 @@
                     Review blockers: {reviewThreadTargetSummary(entry)}
                   </p>
                 {/if}
+                {#if reviewRecoveryActionLabel(entry)}
+                  <div class="mt-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      class="h-7 px-2 text-xs"
+                      onclick={(event) => {
+                        event.stopPropagation();
+                        openPrimaryReviewRecovery(entry);
+                      }}
+                    >
+                      {#if canResumeRequestedChanges(entry)}
+                        <Pencil class="mr-1.5 size-3.5" />
+                      {:else if canOpenReviewBlockers(entry)}
+                        <AlertCircle class="mr-1.5 size-3.5" />
+                      {:else}
+                        <Columns3 class="mr-1.5 size-3.5" />
+                      {/if}
+                      {reviewRecoveryActionLabel(entry)}
+                    </Button>
+                  </div>
+                {/if}
               </Table.Cell>
               <Table.Cell class="text-right">
                 <span class="flex items-center justify-end gap-1 text-xs text-muted-foreground">
@@ -3828,6 +4035,11 @@
               Review blockers: {reviewThreadTargetSummary(entry)}
             </p>
           {/if}
+          {#if reviewRecoveryActionLabel(entry)}
+            <p class="max-w-[240px] truncate text-xs font-medium text-foreground/80">
+              Next: {reviewRecoveryActionLabel(entry)}
+            </p>
+          {/if}
         </button>
       {/each}
       {#if loading}
@@ -3933,6 +4145,11 @@
           {#if reviewThreadTargetSummary(entry)}
             <p class="mt-2 truncate text-xs text-muted-foreground">
               Review blockers: {reviewThreadTargetSummary(entry)}
+            </p>
+          {/if}
+          {#if reviewRecoveryActionLabel(entry)}
+            <p class="mt-2 truncate text-xs font-medium text-foreground/80">
+              Next: {reviewRecoveryActionLabel(entry)}
             </p>
           {/if}
         </button>
@@ -4099,6 +4316,11 @@
                     {#if reviewThreadTargetSummary(entry)}
                       <p class="mt-2 truncate text-[10px] text-muted-foreground">
                         Review blockers: {reviewThreadTargetSummary(entry)}
+                      </p>
+                    {/if}
+                    {#if reviewRecoveryActionLabel(entry)}
+                      <p class="mt-2 truncate text-[10px] font-medium text-foreground/80">
+                        Next: {reviewRecoveryActionLabel(entry)}
                       </p>
                     {/if}
                   </button>

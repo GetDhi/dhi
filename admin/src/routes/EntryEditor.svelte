@@ -1640,6 +1640,23 @@
     ) ?? null,
   );
 
+  function reviewRecoverySummaryLabel(): string {
+    if (openReviewTargets.length > 0) {
+      const summary = reviewBlockerSummary();
+      return summary
+        ? `Resolve feedback in ${summary} before the next approval or live step.`
+        : "Resolve the remaining review blockers before the next approval or live step.";
+    }
+    if (reviewState?.status === "changes_requested") {
+      return latestChangesRequestedDecision?.note?.trim()
+        ?? "Work through the requested changes and send the draft back for review when it is ready.";
+    }
+    if (hasLiveBaseline) {
+      return "Compare the working draft against the live baseline before requesting review or sending it live.";
+    }
+    return "Continue the next review step for this draft.";
+  }
+
   function openReviewerDialog() {
     selectedReviewerIds = (reviewState?.assignees ?? []).map((assignee) => assignee.user_id);
     showReviewerDialog = true;
@@ -3011,6 +3028,84 @@
         {/if}
       </Button>
     </div>
+
+    {#if reviewState?.status === "changes_requested" || openReviewTargets.length > 0 || hasLiveBaseline}
+      <div class="mt-4 rounded-lg border bg-muted/20 p-4">
+        <div class="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <Badge variant="secondary">Review recovery</Badge>
+              {#if reviewState?.status === "changes_requested"}
+                <Badge variant="outline">Changes requested</Badge>
+              {/if}
+              {#if openReviewTargets.length > 0}
+                <Badge variant="outline">
+                  {openReviewThreadCount} blocker{openReviewThreadCount === 1 ? "" : "s"}
+                </Badge>
+              {/if}
+            </div>
+            <p class="mt-2 text-sm font-medium">
+              Work through feedback without leaving the main editor shell.
+            </p>
+            <p class="mt-1 text-sm leading-6 text-muted-foreground">
+              {reviewRecoverySummaryLabel()}
+            </p>
+            {#if reviewState?.status === "changes_requested" && latestChangesRequestedDecision?.note}
+              <p class="mt-2 line-clamp-2 text-sm text-muted-foreground">
+                <span class="font-medium text-foreground">Latest requested changes:</span>
+                <span class="ml-1">{latestChangesRequestedDecision.note}</span>
+              </p>
+            {/if}
+          </div>
+          <div class="flex flex-wrap gap-2">
+            {#if primaryReviewBlocker()}
+              <Button
+                variant="outline"
+                size="sm"
+                onclick={() => focusReviewTarget(primaryReviewBlocker()!)}
+              >
+                <AlertCircle class="mr-2 size-3.5" />
+                Open next blocker
+              </Button>
+            {:else if openReviewThreadCount > 0}
+              <Button
+                variant="outline"
+                size="sm"
+                onclick={() => focusReviewTarget({ count: openReviewThreadCount })}
+              >
+                <AlertCircle class="mr-2 size-3.5" />
+                Open review blockers
+              </Button>
+            {/if}
+            {#if hasLiveBaseline}
+              <Button
+                variant="outline"
+                size="sm"
+                onclick={() => void openDraftToLiveCompare()}
+                disabled={liveCompareLoading}
+              >
+                {#if liveCompareLoading}
+                  <Loader2 class="mr-2 size-3.5 animate-spin" />
+                {:else}
+                  <Copy class="mr-2 size-3.5" />
+                {/if}
+                Compare draft to live
+              </Button>
+            {/if}
+            {#if canReviewEntries && reviewState?.status === "changes_requested" && openReviewThreadCount === 0}
+              <Button
+                size="sm"
+                onclick={() => openReviewDecisionDialog("in_review")}
+                disabled={reviewStateMutating || (reviewAssignmentRequired && ((reviewState?.assignees?.length ?? 0) === 0 || approvalCapableReviewerCount < requiredApprovalCount))}
+              >
+                <Check class="mr-2 size-3.5" />
+                Request review again
+              </Button>
+            {/if}
+          </div>
+        </div>
+      </div>
+    {/if}
   </div>
 
   <!-- Locale switcher tab bar -->
