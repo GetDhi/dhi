@@ -1263,14 +1263,14 @@
     };
   }
 
-  async function openDraftToLiveCompare() {
+  async function openDraftToLiveCompare(focusFieldName = "") {
     if (!app.currentSpace || isNew || !entry) return;
     const draftSnapshot = currentDraftReviewSnapshot();
     if (!draftSnapshot) return;
     liveCompareLoading = true;
     reviewLoading = true;
     reviewSurfaceOpen = true;
-    compareFocusedField = "";
+    compareFocusedField = focusFieldName;
     reviewFields = [...visibleFields];
     try {
       const res = await contentApi.getLiveVersion(app.currentSpace.slug, collectionName, entryId);
@@ -1345,6 +1345,11 @@
     return value === "live";
   }
 
+  function readRequestedCompareFieldFromUrl(): string {
+    if (typeof window === "undefined") return "";
+    return (new URLSearchParams(window.location.search).get("compare_field") ?? "").trim();
+  }
+
   function clearTranslationCompareLocaleFromUrl() {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
@@ -1358,6 +1363,7 @@
     url.searchParams.delete("review_field");
     url.searchParams.delete("open_review");
     url.searchParams.delete("review_compare");
+    url.searchParams.delete("compare_field");
     window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
   }
 
@@ -1417,10 +1423,11 @@
     const fieldName = readRequestedReviewFieldFromUrl();
     const openReview = readRequestedReviewOpenFromUrl();
     const openCompare = readRequestedReviewCompareFromUrl();
-    if (!fieldName && !openReview && !openCompare) return;
+    const compareFieldName = readRequestedCompareFieldFromUrl();
+    if (!fieldName && !openReview && !openCompare && !compareFieldName) return;
     clearRequestedReviewParamsFromUrl();
     if (openCompare && hasLiveBaseline) {
-      await openDraftToLiveCompare();
+      await openDraftToLiveCompare(compareFieldName || fieldName);
     }
     if (fieldName) {
       const field = visibleFields.find((item) => item.name === fieldName);
@@ -1638,6 +1645,15 @@
     (entry?.contribution_state?.decisions ?? []).find(
       (decision) => decision.to_status === "rejected" && Boolean(decision.note?.trim()),
     ) ?? null,
+  );
+  let emphasizedCompareFields = $derived.by(() =>
+    Array.from(
+      new Set(
+        openReviewTargets
+          .map((target) => target.field_name?.trim() ?? "")
+          .filter(Boolean),
+      ),
+    ),
   );
 
   function reviewRecoverySummaryLabel(): string {
@@ -3078,6 +3094,21 @@
               </Button>
             {/if}
             {#if hasLiveBaseline}
+              {#if primaryReviewBlocker()?.field_name}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onclick={() => void openDraftToLiveCompare(primaryReviewBlocker()!.field_name!)}
+                  disabled={liveCompareLoading}
+                >
+                  {#if liveCompareLoading}
+                    <Loader2 class="mr-2 size-3.5 animate-spin" />
+                  {:else}
+                    <Columns2 class="mr-2 size-3.5" />
+                  {/if}
+                  Compare blocker to live
+                </Button>
+              {/if}
               <Button
                 variant="outline"
                 size="sm"
@@ -3232,6 +3263,7 @@
               leftLabel={reviewLeftLabel}
               rightLabel={reviewRightLabel}
               selectedFieldName={compareFocusedField}
+              emphasizedFieldNames={emphasizedCompareFields}
               onselectfield={(fieldName) => (compareFocusedField = fieldName)}
               onopenfield={(fieldName) => focusComparedField(fieldName, "focus")}
               onreviewfield={(fieldName) => focusComparedField(fieldName, "review")}

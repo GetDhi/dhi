@@ -16,6 +16,7 @@
     leftLabel = "Earlier",
     rightLabel = "Later",
     selectedFieldName = "",
+    emphasizedFieldNames = [],
     onselectfield,
     onopenfield,
     onreviewfield,
@@ -27,6 +28,7 @@
     leftLabel?: string;
     rightLabel?: string;
     selectedFieldName?: string;
+    emphasizedFieldNames?: string[];
     onselectfield?: ((fieldName: string) => void) | undefined;
     onopenfield?: ((fieldName: string) => void) | undefined;
     onreviewfield?: ((fieldName: string) => void) | undefined;
@@ -80,6 +82,10 @@
   });
   let localizedChangedCount = $derived(changedFields.filter((item) => item.field.localized).length);
   let richChangedCount = $derived(changedFields.filter((item) => fieldIsRich(item.field)).length);
+  let emphasizedFieldSet = $derived(new Set((emphasizedFieldNames ?? []).filter(Boolean)));
+  let emphasizedChangedCount = $derived(
+    changedFields.filter((item) => emphasizedFieldSet.has(item.field.name)).length,
+  );
   let filteredFieldNames = $derived(filteredChangedFields.map((item) => item.field.name));
   let selectedField = $derived.by(() => {
     const current = filteredChangedFields.find((item) => item.field.name === internalSelectedFieldName);
@@ -200,6 +206,12 @@
             <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Rich Content</p>
             <p class="mt-2 text-2xl font-semibold">{richChangedCount}</p>
           </div>
+          {#if emphasizedChangedCount > 0}
+            <div class="rounded-xl border bg-card p-3">
+              <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Blocking</p>
+              <p class="mt-2 text-2xl font-semibold">{emphasizedChangedCount}</p>
+            </div>
+          {/if}
         </div>
 
         <div class="rounded-xl border bg-card p-3">
@@ -231,6 +243,9 @@
                     <div class="flex flex-wrap items-center gap-2">
                       <p class="text-sm font-medium">{item.field.label || item.field.name}</p>
                       <Badge variant="secondary" class="text-[10px]">{changeKindLabel(item)}</Badge>
+                      {#if emphasizedFieldSet.has(item.field.name)}
+                        <Badge variant="default" class="text-[10px]">Blocking</Badge>
+                      {/if}
                       {#if item.field.localized}
                         <Badge variant="outline" class="text-[10px]">Localized</Badge>
                       {/if}
@@ -263,6 +278,9 @@
                   <div class="flex flex-wrap items-center gap-2">
                     <h3 class="text-base font-semibold">{selectedField.field.label || selectedField.field.name}</h3>
                     <Badge variant="secondary">{changeKindLabel(selectedField)}</Badge>
+                    {#if emphasizedFieldSet.has(selectedField.field.name)}
+                      <Badge variant="default">Blocking field</Badge>
+                    {/if}
                     <Badge variant="outline">{selectedField.field.type}</Badge>
                     <Badge variant="outline">{selectedField.field.localized ? "Localized field" : "Shared field"}</Badge>
                   </div>

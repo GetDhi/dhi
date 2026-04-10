@@ -1166,11 +1166,21 @@
     return (entry.review_state?.open_thread_count ?? 0) > 0;
   }
 
+  function canCompareBlockedField(entry: Entry): boolean {
+    return entryHasLiveBaseline(entry) && Boolean(firstOpenReviewField(entry));
+  }
+
   function reviewRecoveryActionLabel(entry: Entry): string | null {
     if (canResumeRequestedChanges(entry)) return "Resume requested changes";
     if (canOpenReviewBlockers(entry)) return "Open review blockers";
     if (entryHasLiveBaseline(entry)) return "Compare draft to live";
     return null;
+  }
+
+  function blockedCompareLabel(entry: Entry): string | null {
+    const fieldName = firstOpenReviewField(entry);
+    if (!fieldName || !entryHasLiveBaseline(entry)) return null;
+    return `Compare blocker: ${reviewTargetFieldLabel(fieldName)}`;
   }
 
   function openPrimaryReviewRecovery(entry: Entry) {
@@ -1205,6 +1215,18 @@
 
   function openDraftLiveCompare(entry: Entry) {
     navigate(`/content/${collectionName}/${entry.id}?review_compare=live`);
+  }
+
+  function openBlockedFieldCompare(entry: Entry) {
+    const fieldName = firstOpenReviewField(entry);
+    if (!fieldName) {
+      openDraftLiveCompare(entry);
+      return;
+    }
+    const params = new URLSearchParams();
+    params.set("review_compare", "live");
+    params.set("compare_field", fieldName);
+    navigate(`/content/${collectionName}/${entry.id}?${params.toString()}`);
   }
 
   function resumeRequestedChanges(entry: Entry) {
@@ -1524,6 +1546,9 @@
   let selectedOpenBlockersCount = $derived(
     selectedEntries.filter((entry) => canOpenReviewBlockers(entry)).length,
   );
+  let selectedBlockedCompareCount = $derived(
+    selectedEntries.filter((entry) => canCompareBlockedField(entry)).length,
+  );
   let selectedDraftLiveCompareCount = $derived(
     selectedEntries.filter((entry) => entryHasLiveBaseline(entry)).length,
   );
@@ -1557,6 +1582,9 @@
   let nextVisibleBlockedEntry = $derived(
     entries.find((entry) => !canResumeRequestedChanges(entry) && canOpenReviewBlockers(entry)) ?? null,
   );
+  let nextVisibleBlockedCompareEntry = $derived(
+    entries.find((entry) => canCompareBlockedField(entry)) ?? null,
+  );
   let nextVisibleCompareEntry = $derived(
     entries.find((entry) =>
       !canResumeRequestedChanges(entry) &&
@@ -1568,12 +1596,14 @@
     reviewRecoveryContextActive && Boolean(nextVisibleResumeEntry || nextVisibleBlockedEntry || nextVisibleCompareEntry),
   );
 
-  function openFirstSelectedRecoveryEntry(mode: "resume" | "blockers" | "compare") {
+  function openFirstSelectedRecoveryEntry(mode: "resume" | "blockers" | "blocked_compare" | "compare") {
     const matcher =
       mode === "resume"
         ? canResumeRequestedChanges
         : mode === "blockers"
           ? canOpenReviewBlockers
+          : mode === "blocked_compare"
+            ? canCompareBlockedField
           : entryHasLiveBaseline;
     const matchCount = selectedEntries.filter((entry) => matcher(entry)).length;
     const firstEntry = selectedEntries.find((entry) => matcher(entry)) ?? null;
@@ -1587,6 +1617,10 @@
     }
     if (mode === "blockers") {
       openBlockedReview(firstEntry);
+      return;
+    }
+    if (mode === "blocked_compare") {
+      openBlockedFieldCompare(firstEntry);
       return;
     }
     openDraftLiveCompare(firstEntry);
@@ -2712,6 +2746,16 @@
               Open next blocker
             </Button>
           {/if}
+          {#if nextVisibleBlockedCompareEntry}
+            <Button
+              variant="outline"
+              size="sm"
+              onclick={() => openBlockedFieldCompare(nextVisibleBlockedCompareEntry!)}
+            >
+              <Columns3 class="mr-2 size-3.5" />
+              Compare blocker to live
+            </Button>
+          {/if}
           {#if nextVisibleCompareEntry}
             <Button
               variant="outline"
@@ -3380,6 +3424,19 @@
             : `Blockers first (${selectedOpenBlockersCount})`}
         </Button>
       {/if}
+      {#if selectedBlockedCompareCount > 0}
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => openFirstSelectedRecoveryEntry("blocked_compare")}
+          disabled={bulkDeleting || bulkPublishing || bulkScheduling || bulkUnscheduling || reviewAssigneesMutating || contributionStateMutating || showReviewDecisionDialog}
+        >
+          <Columns3 class="mr-1 size-3.5" />
+          {selectedBlockedCompareCount === selectedCount
+            ? `Compare blockers (${selectedBlockedCompareCount})`
+            : `Compare blocker (${selectedBlockedCompareCount})`}
+        </Button>
+      {/if}
       {#if selectedDraftLiveCompareCount > 0}
         <Button
           variant="outline"
@@ -3707,6 +3764,11 @@
                     Review blockers: {reviewThreadTargetSummary(entry)}
                   </p>
                 {/if}
+                {#if blockedCompareLabel(entry)}
+                  <p class="mt-1 max-w-[320px] truncate text-[11px] font-medium text-foreground/80">
+                    {blockedCompareLabel(entry)}
+                  </p>
+                {/if}
                 {#if reviewRecoveryActionLabel(entry)}
                   <div class="mt-2">
                     <Button
@@ -3841,6 +3903,12 @@
                         <DropdownMenu.Item onclick={() => openBlockedReview(entry)}>
                           <AlertCircle class="size-4" />
                           <span>Open review blockers</span>
+                        </DropdownMenu.Item>
+                      {/if}
+                      {#if canCompareBlockedField(entry)}
+                        <DropdownMenu.Item onclick={() => openBlockedFieldCompare(entry)}>
+                          <Columns3 class="size-4" />
+                          <span>Compare blocker to live</span>
                         </DropdownMenu.Item>
                       {/if}
                       {#if entry.published_at || entry.status === "published" || entry.status === "scheduled"}
@@ -4035,6 +4103,11 @@
               Review blockers: {reviewThreadTargetSummary(entry)}
             </p>
           {/if}
+          {#if blockedCompareLabel(entry)}
+            <p class="max-w-[240px] truncate text-xs font-medium text-foreground/80">
+              {blockedCompareLabel(entry)}
+            </p>
+          {/if}
           {#if reviewRecoveryActionLabel(entry)}
             <p class="max-w-[240px] truncate text-xs font-medium text-foreground/80">
               Next: {reviewRecoveryActionLabel(entry)}
@@ -4145,6 +4218,11 @@
           {#if reviewThreadTargetSummary(entry)}
             <p class="mt-2 truncate text-xs text-muted-foreground">
               Review blockers: {reviewThreadTargetSummary(entry)}
+            </p>
+          {/if}
+          {#if blockedCompareLabel(entry)}
+            <p class="mt-2 truncate text-xs font-medium text-foreground/80">
+              {blockedCompareLabel(entry)}
             </p>
           {/if}
           {#if reviewRecoveryActionLabel(entry)}
@@ -4316,6 +4394,11 @@
                     {#if reviewThreadTargetSummary(entry)}
                       <p class="mt-2 truncate text-[10px] text-muted-foreground">
                         Review blockers: {reviewThreadTargetSummary(entry)}
+                      </p>
+                    {/if}
+                    {#if blockedCompareLabel(entry)}
+                      <p class="mt-2 truncate text-[10px] font-medium text-foreground/80">
+                        {blockedCompareLabel(entry)}
                       </p>
                     {/if}
                     {#if reviewRecoveryActionLabel(entry)}
