@@ -447,6 +447,7 @@
     (reviewState?.assignees ?? []).filter((assignee) => assignee.can_approve).length,
   );
   let openReviewThreadCount = $derived(reviewState?.open_thread_count ?? 0);
+  let openReviewTargets = $derived(reviewState?.open_thread_targets ?? []);
   let requiredApprovalCount = $derived(reviewState?.required_approvals ?? editorPolicy.required_approvals ?? 1);
   let approvalCount = $derived(reviewState?.approval_count ?? 0);
   let currentUserApprovedReview = $derived(Boolean(reviewState?.current_user_approved));
@@ -490,6 +491,12 @@
       return "Live publishing stays locked until an approver marks this draft as approved.";
     }
     if (openReviewThreadCount > 0) {
+      const summary = reviewBlockerSummary();
+      if (summary) {
+        return openReviewThreadCount === 1
+          ? `Live publishing stays locked until the remaining open review thread is resolved in ${summary}.`
+          : `Live publishing stays locked until ${openReviewThreadCount} open review threads are resolved across ${summary}.`;
+      }
       return openReviewThreadCount === 1
         ? "Live publishing stays locked until the remaining open review thread is resolved."
         : `Live publishing stays locked until ${openReviewThreadCount} open review threads are resolved.`;
@@ -533,6 +540,15 @@
     }
     return grouped;
   });
+  let reviewFocusFields = $derived.by(() =>
+    [...visibleFields].sort((left, right) => {
+      const openDiff = fieldOpenThreadCount(right.name) - fieldOpenThreadCount(left.name);
+      if (openDiff !== 0) return openDiff;
+      const resolvedDiff = fieldResolvedThreadCount(right.name) - fieldResolvedThreadCount(left.name);
+      if (resolvedDiff !== 0) return resolvedDiff;
+      return (left.label || left.name).localeCompare(right.label || right.name);
+    }),
+  );
   let reviewStateLabel = $derived.by(() => {
     switch (reviewState?.status) {
       case "in_review":
@@ -2501,6 +2517,49 @@
     return (reviewThreadsByField.get(fieldName) ?? []).filter((thread) => threadAppliesToCurrentLocale(thread, field));
   }
 
+  function reviewTargetFieldLabel(fieldName: string): string {
+    return fieldDefinition(fieldName)?.label || fieldName;
+  }
+
+  function reviewTargetScopeLabel(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]): string {
+    if (target.field_name?.trim()) {
+      return reviewTargetFieldLabel(target.field_name);
+    }
+    return "Entry feedback";
+  }
+
+  function reviewTargetMatchesCurrentLocale(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]): boolean {
+    const locale = target.locale?.trim();
+    if (!locale) return true;
+    return locale === currentLocale;
+  }
+
+  function reviewTargetLocaleLabel(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]): string {
+    const locale = target.locale?.trim();
+    if (!locale) return "Shared";
+    return getLocaleLabel(locale);
+  }
+
+  function reviewBlockerSummary(): string {
+    const labels = openReviewTargets
+      .slice(0, 2)
+      .map((target) => reviewTargetScopeLabel(target));
+    const remaining = openReviewTargets.length - labels.length;
+    return remaining > 0 ? `${labels.join(", ")} +${remaining} more` : labels.join(", ");
+  }
+
+  function focusReviewTarget(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]) {
+    if (target.field_name?.trim()) {
+      focusComparedField(target.field_name, "review");
+      return;
+    }
+    selectedReviewField = "";
+    rightRailOpen = true;
+    if (workspacePreset === "fullscreen") {
+      applyWorkspacePreset("collaborate");
+    }
+  }
+
   function fieldOpenThreadCount(fieldName: string): number {
     return fieldReviewThreads(fieldName).filter((thread) => thread.status === "open").length;
   }
@@ -4102,6 +4161,48 @@
                   <span class="ml-1">{latestChangesRequestedDecision.note}</span>
                 </div>
               {/if}
+              {#if openReviewTargets.length > 0}
+                <div class="rounded-md border border-amber-500/20 bg-amber-500/5 p-3">
+                  <div class="flex items-center justify-between gap-3">
+                    <div>
+                      <p class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                        Review blockers
+                      </p>
+                      <p class="mt-1 text-[11px] leading-5 text-muted-foreground">
+                        Resolve these threads before approval or live actions can continue.
+                      </p>
+                    </div>
+                    <Badge variant="secondary">
+                      {openReviewThreadCount} open
+                    </Badge>
+                  </div>
+                  <div class="mt-3 flex flex-col gap-2">
+                    {#each openReviewTargets as target}
+                      <button
+                        class={`flex items-start justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors hover:bg-background/70 ${reviewTargetMatchesCurrentLocale(target) ? "border-primary/30 bg-background/70" : "bg-background/40"}`}
+                        onclick={() => focusReviewTarget(target)}
+                      >
+                        <div class="min-w-0">
+                          <div class="flex flex-wrap items-center gap-2">
+                            <span class="text-sm font-medium text-foreground">
+                              {reviewTargetScopeLabel(target)}
+                            </span>
+                            <Badge variant={reviewTargetMatchesCurrentLocale(target) ? "default" : "outline"} class="text-[10px]">
+                              {reviewTargetLocaleLabel(target)}
+                            </Badge>
+                          </div>
+                          <p class="mt-1 text-[11px] leading-5 text-muted-foreground">
+                            {target.count === 1 ? "1 open thread" : `${target.count} open threads`}
+                          </p>
+                        </div>
+                        <Badge variant="outline" class="shrink-0 text-[10px]">
+                          Open
+                        </Badge>
+                      </button>
+                    {/each}
+                  </div>
+                </div>
+              {/if}
               {#if reviewGateMessage}
                 <div class="rounded-md border border-amber-500/20 bg-amber-500/5 p-2 text-[11px] leading-5 text-muted-foreground">
                   {reviewGateMessage}
@@ -4181,7 +4282,7 @@
                 {/if}
               </div>
               <div class="flex max-h-44 flex-wrap gap-2 overflow-y-auto pr-1">
-              {#each visibleFields as field}
+              {#each reviewFocusFields as field}
                 <Button
                   variant={selectedReviewField === field.name ? "default" : "outline"}
                   size="sm"
