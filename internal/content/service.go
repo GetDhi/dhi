@@ -313,7 +313,7 @@ func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collection
 		return Entry{}, err
 	}
 	entryBatch := []Entry{entry}
-	if err := s.attachContributionStates(ctx, cc.Collection, entryBatch); err != nil {
+	if err := s.attachEntryStateBundle(ctx, userID, cc.Collection, entryBatch); err != nil {
 		return Entry{}, err
 	}
 	entry = entryBatch[0]
@@ -379,7 +379,7 @@ func (s *Service) CreatePublicEntry(ctx context.Context, actorID, spaceSlug, col
 		return Entry{}, err
 	}
 	entryBatch := []Entry{entry}
-	if err := s.attachContributionStates(ctx, cc.Collection, entryBatch); err != nil {
+	if err := s.attachEntryStateBundle(ctx, actorID, cc.Collection, entryBatch); err != nil {
 		return Entry{}, err
 	}
 	return entryBatch[0], nil
@@ -409,13 +409,7 @@ WHERE e.id = $1 AND e.space_id = $2 AND e.collection_id = $3;
 		return Entry{}, err
 	}
 	entryBatch := []Entry{entry}
-	if err := s.attachReviewStates(ctx, userID, cc.Collection, entryBatch); err != nil {
-		return Entry{}, err
-	}
-	if err := s.attachContributionStates(ctx, cc.Collection, entryBatch); err != nil {
-		return Entry{}, err
-	}
-	if err := s.attachEditingStates(ctx, userID, entryBatch); err != nil {
+	if err := s.attachEntryStateBundle(ctx, userID, cc.Collection, entryBatch); err != nil {
 		return Entry{}, err
 	}
 	entry = entryBatch[0]
@@ -512,7 +506,7 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 		return Entry{}, err
 	}
 	entryBatch := []Entry{existing}
-	if err := s.attachContributionStates(ctx, cc.Collection, entryBatch); err != nil {
+	if err := s.attachEntryStateBundle(ctx, userID, cc.Collection, entryBatch); err != nil {
 		return Entry{}, err
 	}
 	existing = entryBatch[0]
@@ -832,13 +826,7 @@ LIMIT $%d OFFSET $%d;
 	if err := rows.Err(); err != nil {
 		return ListResult{}, fmt.Errorf("iterate entries: %w", err)
 	}
-	if err := s.attachReviewStates(ctx, userID, cc.Collection, entries); err != nil {
-		return ListResult{}, err
-	}
-	if err := s.attachContributionStates(ctx, cc.Collection, entries); err != nil {
-		return ListResult{}, err
-	}
-	if err := s.attachEditingStates(ctx, userID, entries); err != nil {
+	if err := s.attachEntryStateBundle(ctx, userID, cc.Collection, entries); err != nil {
 		return ListResult{}, err
 	}
 

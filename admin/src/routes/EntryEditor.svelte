@@ -478,6 +478,61 @@
     }
   });
 
+  function inferredEntryTitle(target: Entry): string {
+    const title = target.data?.title;
+    if (typeof title === "string" && title.trim()) return title.trim();
+    const name = target.data?.name;
+    if (typeof name === "string" && name.trim()) return name.trim();
+    return target.slug || target.id;
+  }
+
+  function entryLeaseFromEditingState(target: Entry | null): EntryLease | null {
+    const editingState = target?.editing_state;
+    if (!target || !editingState?.active) return null;
+    const fallbackTime = new Date().toISOString();
+    return {
+      space_id: target.space_id,
+      collection_name: collectionName,
+      entry_id: target.id,
+      entry_title: inferredEntryTitle(target),
+      slug: target.slug,
+      user_id: editingState.user_id ?? "",
+      user_name: editingState.user_name ?? "Another editor",
+      user_email: editingState.user_email ?? "",
+      session_id: "",
+      acquired_at: editingState.acquired_at ?? fallbackTime,
+      renewed_at: editingState.renewed_at ?? editingState.acquired_at ?? fallbackTime,
+      expires_at: editingState.expires_at ?? editingState.renewed_at ?? editingState.acquired_at ?? fallbackTime,
+      is_current: editingState.current_user,
+    };
+  }
+
+  function syncLeaseStateFromEntry(target: Entry | null) {
+    if (effectiveEntryLockingMode === "soft_warning") {
+      currentLease = null;
+      leaseBlockedBy = null;
+      return;
+    }
+    const editingState = target?.editing_state;
+    if (!target || !editingState?.active) {
+      currentLease = null;
+      leaseBlockedBy = null;
+      return;
+    }
+    if (editingState.blocked_by_other) {
+      leaseBlockedBy = entryLeaseFromEditingState(target);
+      if (currentLease?.entry_id === target.id) {
+        currentLease = null;
+      }
+      return;
+    }
+    leaseBlockedBy = null;
+  }
+
+  function syncWorkflowStateFromEntry(target: Entry | null) {
+    reviewState = target?.review_state ?? null;
+  }
+
   $effect(() => {
     shellStorageKey;
     workspacePrefsLoaded = false;
@@ -744,7 +799,8 @@
         commentMode = entryRes.entry.comment_mode ?? "inherit";
         scheduledAt = formatDateTimeLocal(entryRes.entry.scheduled_at);
         currentLocale = entryRes.entry.locale || defaultLocale;
-        await loadReviewState(entryRes.entry.id);
+        syncWorkflowStateFromEntry(entryRes.entry);
+        syncLeaseStateFromEntry(entryRes.entry);
         lastSavedData = editorSnapshot(
           formData,
           status,
@@ -784,7 +840,10 @@
         commentMode = "inherit";
         scheduledAt = "";
         currentLocale = defaultLocale;
+        entry = null;
         reviewState = null;
+        currentLease = null;
+        leaseBlockedBy = null;
         lastSavedData = editorSnapshot(
           formData,
           status,
@@ -1381,7 +1440,10 @@
     formData = { ...saved.data };
     status = saved.status;
     commentMode = saved.comment_mode ?? "inherit";
+    currentLocale = saved.locale || currentLocale;
     scheduledAt = formatDateTimeLocal(saved.scheduled_at);
+    syncWorkflowStateFromEntry(saved);
+    syncLeaseStateFromEntry(saved);
     lastSavedData = editorSnapshot(
       saved.data,
       saved.status,
@@ -1392,9 +1454,6 @@
     staleConflict = null;
     sourceDrafts = {};
     sourceErrors = {};
-    if (app.currentSpace && saved.id) {
-      void loadReviewState(saved.id);
-    }
   }
 
   function editorSnapshot(
