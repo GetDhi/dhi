@@ -741,6 +741,9 @@ WHERE ecs.entry_id = entries.id AND ecs.submitted_by = $%d
 	if editingQueue := strings.TrimSpace(strings.ToLower(query.Get("editing_queue"))); editingQueue != "" && editingQueue != "all" {
 		applyEditingQueueFilter(editingQueue, userID, &conditions, &args)
 	}
+	if translationQueue := strings.TrimSpace(strings.ToLower(query.Get("translation_queue"))); translationQueue != "" && translationQueue != "all" && cc.Collection.Schema.Localized {
+		applyTranslationQueueFilter(localizationConfig(cc.Space), translationQueue, &conditions, &args)
+	}
 	activeLocale := ""
 	if locale := normalizeLocale(query.Get("locale")); locale != "" {
 		args = append(args, locale)

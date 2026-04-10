@@ -261,6 +261,37 @@
       .filter((l) => l.code !== defaultLocale)
       .filter((l) => !translations.some((t) => t.locale === l.code)),
   );
+  let publishedTranslationCount = $derived.by(() => {
+    let count = entry?.status === "published" ? 1 : 0;
+    count += translations.filter((translation) => translation.status === "published").length;
+    return count;
+  });
+  let draftTranslationCount = $derived.by(() => {
+    let count = entry && entry.status !== "published" ? 1 : 0;
+    count += translations.filter((translation) => translation.status !== "published").length;
+    return count;
+  });
+  let translationTargetCount = $derived(localizationActive ? availableLocales.length : 1);
+  let firstDraftTranslation = $derived.by(() =>
+    translations.find((translation) => translation.status !== "published") ?? null,
+  );
+  let firstMissingTranslationLocale = $derived(missingLocales[0]?.code ?? "");
+  let translationProgressLabel = $derived(`${publishedTranslationCount}/${translationTargetCount} published`);
+  let translationHealthMessage = $derived.by(() => {
+    if (!localizationActive) return "";
+    const missing = missingLocales.length;
+    const drafts = Math.max(draftTranslationCount - missing, 0);
+    if (missing === 0 && drafts === 0) {
+      return "Every configured locale is published.";
+    }
+    if (missing > 0 && drafts > 0) {
+      return `${missing} locale${missing === 1 ? "" : "s"} missing and ${drafts} locale${drafts === 1 ? "" : "s"} still in draft.`;
+    }
+    if (missing > 0) {
+      return `${missing} locale${missing === 1 ? "" : "s"} still need translation coverage.`;
+    }
+    return `${drafts} locale${drafts === 1 ? "" : "s"} still need publishing.`;
+  });
   let shellStorageKey = $derived(
     app.currentSpace?.slug && collectionName
       ? `dhi:editor-shell:${app.currentSpace.slug}:${collectionName}`
@@ -2191,6 +2222,11 @@
     }
   }
 
+  function promptCreateTranslation(locale: string) {
+    translateTargetLocale = locale;
+    showTranslateDialog = true;
+  }
+
   function getLocaleLabel(code: string): string {
     return availableLocales.find((l) => l.code === code)?.label ?? code;
   }
@@ -3909,6 +3945,22 @@
                   <span>Current:</span>
                   <Badge variant="outline">{getLocaleLabel(currentLocale)}</Badge>
                 </div>
+                <div class="rounded-md border bg-muted/30 p-3">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <Badge variant={missingLocales.length === 0 && draftTranslationCount === publishedTranslationCount ? "default" : "outline"}>
+                      {translationProgressLabel}
+                    </Badge>
+                    {#if missingLocales.length > 0}
+                      <Badge variant="outline">{missingLocales.length} missing</Badge>
+                    {/if}
+                    {#if Math.max(draftTranslationCount - missingLocales.length, 0) > 0}
+                      <Badge variant="secondary">{Math.max(draftTranslationCount - missingLocales.length, 0)} draft</Badge>
+                    {/if}
+                  </div>
+                  <p class="mt-2 text-[11px] leading-5 text-muted-foreground">
+                    {translationHealthMessage}
+                  </p>
+                </div>
                 <Separator />
                 <div class="space-y-1.5">
                   {#each availableLocales.filter((l) => l.code !== currentLocale) as locale}
@@ -3937,8 +3989,7 @@
                         <button
                           class="cursor-pointer"
                           onclick={() => {
-                            translateTargetLocale = locale.code;
-                            showTranslateDialog = true;
+                            promptCreateTranslation(locale.code);
                           }}
                         >
                           <Badge variant="outline" class="text-[9px] text-orange-500">
@@ -3952,14 +4003,38 @@
                 </div>
                 {#if missingLocales.length > 0}
                   <Separator />
+                  <div class="grid gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      class="w-full text-xs"
+                      onclick={() => promptCreateTranslation(firstMissingTranslationLocale || missingLocales[0]?.code || "")}
+                    >
+                      <Plus class="mr-1 size-3" />
+                      {firstMissingTranslationLocale ? `Create ${firstMissingTranslationLocale} translation` : "Create translation"}
+                    </Button>
+                    {#if firstDraftTranslation}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        class="w-full text-xs"
+                        onclick={() => navigate(`/content/${collectionName}/${firstDraftTranslation.entry_id}`)}
+                      >
+                        <Languages class="mr-1 size-3" />
+                        Open draft translation
+                      </Button>
+                    {/if}
+                  </div>
+                {:else if firstDraftTranslation}
+                  <Separator />
                   <Button
                     variant="outline"
                     size="sm"
                     class="w-full text-xs"
-                    onclick={() => (showTranslateDialog = true)}
+                    onclick={() => navigate(`/content/${collectionName}/${firstDraftTranslation.entry_id}`)}
                   >
-                    <Plus class="mr-1 size-3" />
-                    Create translation
+                    <Languages class="mr-1 size-3" />
+                    Open draft translation
                   </Button>
                 {/if}
               </Card.Content>

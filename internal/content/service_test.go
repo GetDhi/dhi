@@ -336,6 +336,78 @@ func TestApplyEditingQueueFilter(t *testing.T) {
 	}
 }
 
+func TestApplyTranslationQueueFilter(t *testing.T) {
+	config := schema.LocalizationConfig{
+		Enabled:       true,
+		DefaultLocale: "en",
+		Locales: []schema.LocaleInfo{
+			{Code: "en", Label: "English"},
+			{Code: "fr", Label: "French"},
+			{Code: "de", Label: "German"},
+		},
+	}
+
+	t.Run("missing locales", func(t *testing.T) {
+		conditions := []string{"space_id = $1"}
+		args := []any{"space_1"}
+
+		applyTranslationQueueFilter(config, "missing_locales", &conditions, &args)
+
+		if len(args) != 4 {
+			t.Fatalf("unexpected args: %#v", args)
+		}
+		if !strings.Contains(conditions[len(conditions)-1], "NOT EXISTS") || !strings.Contains(conditions[len(conditions)-1], " OR ") {
+			t.Fatalf("unexpected condition: %q", conditions[len(conditions)-1])
+		}
+	})
+
+	t.Run("unpublished translations", func(t *testing.T) {
+		conditions := []string{"space_id = $1"}
+		args := []any{"space_1"}
+
+		applyTranslationQueueFilter(config, "unpublished_translations", &conditions, &args)
+
+		if len(args) != 4 {
+			t.Fatalf("expected locale args to be reserved for stable placeholder behavior, got %#v", args)
+		}
+		if !strings.Contains(conditions[len(conditions)-1], "tr.status <> 'published'") {
+			t.Fatalf("unexpected condition: %q", conditions[len(conditions)-1])
+		}
+	})
+
+	t.Run("fully translated", func(t *testing.T) {
+		conditions := []string{"space_id = $1"}
+		args := []any{"space_1"}
+
+		applyTranslationQueueFilter(config, "fully_translated", &conditions, &args)
+
+		if len(conditions) != 3 {
+			t.Fatalf("expected two appended conditions, got %#v", conditions)
+		}
+		if !strings.Contains(conditions[1], "EXISTS") || !strings.Contains(conditions[1], " AND ") {
+			t.Fatalf("unexpected completeness condition: %q", conditions[1])
+		}
+		if !strings.Contains(conditions[2], "tr.status <> 'published'") {
+			t.Fatalf("unexpected status condition: %q", conditions[2])
+		}
+	})
+
+	t.Run("disabled localization", func(t *testing.T) {
+		conditions := []string{"space_id = $1"}
+		args := []any{"space_1"}
+
+		applyTranslationQueueFilter(schema.LocalizationConfig{
+			Enabled:       false,
+			DefaultLocale: "en",
+			Locales:       []schema.LocaleInfo{{Code: "en", Label: "English"}},
+		}, "missing_locales", &conditions, &args)
+
+		if len(conditions) != 1 || len(args) != 1 {
+			t.Fatalf("disabled localization should not change query, got conditions=%#v args=%#v", conditions, args)
+		}
+	})
+}
+
 func TestResolveLocaleFallsBackToDefaultWhenSpaceLocalizationDisabled(t *testing.T) {
 	cc := CollectionContext{
 		Space: schema.Space{

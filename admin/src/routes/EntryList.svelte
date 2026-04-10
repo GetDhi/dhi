@@ -56,6 +56,7 @@
     Sparkles,
     Rocket,
     Lock,
+    Languages,
   } from "@lucide/svelte";
   import * as Dialog from "$lib/components/ui/dialog";
   import * as Switch from "$lib/components/ui/switch";
@@ -81,6 +82,11 @@
     | "active"
     | "editing_by_me"
     | "locked_by_others";
+  type TranslationQueueFilter =
+    | "all"
+    | "missing_locales"
+    | "unpublished_translations"
+    | "fully_translated";
 
   let collection = $state<Collection | null>(null);
   let entries: Entry[] = $state([]);
@@ -96,6 +102,7 @@
   let currentReviewQueue = $state<ReviewQueueFilter>("all");
   let currentContributionQueue = $state<ContributionQueueFilter>("all");
   let currentEditingQueue = $state<EditingQueueFilter>("all");
+  let currentTranslationQueue = $state<TranslationQueueFilter>("all");
   let sortField = $state("");
   let sortOrder: "asc" | "desc" = $state("desc");
   let page = $state(1);
@@ -120,6 +127,12 @@
     active: 0,
     editing_by_me: 0,
     locked_by_others: 0,
+  });
+  let translationQueueSummaryLoading = $state(false);
+  let translationQueueSummary = $state<Record<Exclude<TranslationQueueFilter, "all">, number>>({
+    missing_locales: 0,
+    unpublished_translations: 0,
+    fully_translated: 0,
   });
 
   // Delete confirmation
@@ -175,6 +188,7 @@
     currentReviewQueue !== "all" ||
     currentContributionQueue !== "all" ||
     currentEditingQueue !== "all" ||
+    currentTranslationQueue !== "all" ||
     searchQuery.trim() !== "" ||
     Object.keys(fieldFilters).length > 0 ||
     (localizationActive && activeLocale !== defaultLocale),
@@ -272,6 +286,17 @@
       options.push({ value: "rejected_for_me", label: "Rejected for me" });
     }
     return options;
+  });
+  let translationQueueOptions = $derived.by(() => {
+    if (!localizationActive) {
+      return [{ value: "all", label: "All translation states" }] as Array<{ value: TranslationQueueFilter; label: string }>;
+    }
+    return [
+      { value: "all", label: "All translation states" },
+      { value: "missing_locales", label: "Missing locales" },
+      { value: "unpublished_translations", label: "Unpublished translations" },
+      { value: "fully_translated", label: "Fully translated" },
+    ] as Array<{ value: TranslationQueueFilter; label: string }>;
   });
   let editingQueueOptions = $derived.by(() => {
     const options: Array<{ value: EditingQueueFilter; label: string }> = [
@@ -464,6 +489,35 @@
     }
     return cards;
   });
+  let translationQueueCards = $derived.by(() => {
+    if (!localizationActive) return [];
+    return [
+      {
+        key: "missing_locales" as const,
+        label: "Missing locales",
+        description: "Entries that still need one or more translations created",
+        count: translationQueueSummary.missing_locales,
+        tone: "outline" as const,
+        icon: Languages,
+      },
+      {
+        key: "unpublished_translations" as const,
+        label: "Unpublished translations",
+        description: "Entries with translation work still in draft or review",
+        count: translationQueueSummary.unpublished_translations,
+        tone: "secondary" as const,
+        icon: Globe,
+      },
+      {
+        key: "fully_translated" as const,
+        label: "Fully translated",
+        description: "Entries published across every configured locale",
+        count: translationQueueSummary.fully_translated,
+        tone: "default" as const,
+        icon: Check,
+      },
+    ];
+  });
 
   const STATUS_OPTIONS = $derived(collectionStatuses);
   let statusLabel = $derived(
@@ -514,6 +568,12 @@
     }
   });
 
+  $effect(() => {
+    if (!translationQueueOptions.some((option) => option.value === currentTranslationQueue)) {
+      currentTranslationQueue = "all";
+    }
+  });
+
   async function loadCollection() {
     try {
       const [colRes, spaceRes] = await Promise.all([
@@ -544,6 +604,7 @@
       if (currentReviewQueue !== "all") params.review_queue = currentReviewQueue;
       if (currentContributionQueue !== "all") params.contribution_queue = currentContributionQueue;
       if (currentEditingQueue !== "all") params.editing_queue = currentEditingQueue;
+      if (currentTranslationQueue !== "all") params.translation_queue = currentTranslationQueue;
       if (sortField) {
         params.sort = sortField;
         params.order = sortOrder;
@@ -571,6 +632,7 @@
         loadReviewQueueSummary(),
         loadContributionQueueSummary(),
         loadEditingQueueSummary(),
+        loadTranslationQueueSummary(),
       ]);
     }
   }
@@ -697,6 +759,43 @@
     }
   }
 
+  async function loadTranslationQueueSummary() {
+    if (!app.currentSpace || !localizationActive) return;
+    translationQueueSummaryLoading = true;
+    try {
+      const baseParams: ListEntriesParams = { page: 1, limit: 1 };
+      if (activeLocale) {
+        baseParams.locale = activeLocale;
+      }
+      const queues: Array<Exclude<TranslationQueueFilter, "all">> = [
+        "missing_locales",
+        "unpublished_translations",
+        "fully_translated",
+      ];
+      const responses = await Promise.all(
+        queues.map((queue) =>
+          contentApi.list(app.currentSpace!.slug, collectionName, {
+            ...baseParams,
+            translation_queue: queue,
+          }).then((res) => [queue, res.total] as const),
+        ),
+      );
+      const nextSummary: Record<Exclude<TranslationQueueFilter, "all">, number> = {
+        missing_locales: 0,
+        unpublished_translations: 0,
+        fully_translated: 0,
+      };
+      for (const [queue, summaryTotal] of responses) {
+        nextSummary[queue] = summaryTotal;
+      }
+      translationQueueSummary = nextSummary;
+    } catch {
+      // Keep the last known summary if refresh fails.
+    } finally {
+      translationQueueSummaryLoading = false;
+    }
+  }
+
   function applyReviewQueue(queue: Exclude<ReviewQueueFilter, "all">) {
     currentReviewQueue = queue;
     page = 1;
@@ -711,6 +810,12 @@
 
   function applyEditingQueue(queue: Exclude<EditingQueueFilter, "all">) {
     currentEditingQueue = queue;
+    page = 1;
+    loadEntries();
+  }
+
+  function applyTranslationQueue(queue: Exclude<TranslationQueueFilter, "all">) {
+    currentTranslationQueue = queue;
     page = 1;
     loadEntries();
   }
@@ -1107,6 +1212,84 @@
     if (contributionEnabled && resolvedContributionState(entry) === "rejected") return "destructive";
     if ((reviewPolicyRequired && !reviewReadyForLive(entry)) || !contributionReadyForLive(entry)) return "outline";
     return "secondary";
+  }
+
+  function translatedLocaleCount(entry: Entry): number {
+    const locales = new Set((entry.translations ?? []).map((translation) => translation.locale));
+    if (entry.locale) {
+      locales.add(entry.locale);
+    }
+    return locales.size;
+  }
+
+  function publishedTranslationCount(entry: Entry): number {
+    let count = entry.status === "published" ? 1 : 0;
+    count += (entry.translations ?? []).filter((translation) => translation.status === "published").length;
+    return count;
+  }
+
+  function draftTranslationCount(entry: Entry): number {
+    let count = entry.status !== "published" ? 1 : 0;
+    count += (entry.translations ?? []).filter((translation) => translation.status !== "published").length;
+    return count;
+  }
+
+  function translationCoverageTarget(): number {
+    return localizationActive ? availableLocales.length : 1;
+  }
+
+  function translationCoverageLabel(entry: Entry): string {
+    const published = publishedTranslationCount(entry);
+    const total = translationCoverageTarget();
+    return `${published}/${total} published`;
+  }
+
+  function translationHealthSummary(entry: Entry): string {
+    const missing = entry.missing_locales?.length ?? 0;
+    const drafts = Math.max(draftTranslationCount(entry) - missing, 0);
+    if (missing > 0 && drafts > 0) {
+      return `${missing} missing, ${drafts} draft`;
+    }
+    if (missing > 0) {
+      return missing === 1 ? "1 locale missing" : `${missing} locales missing`;
+    }
+    if (drafts > 0) {
+      return drafts === 1 ? "1 locale in draft" : `${drafts} locales in draft`;
+    }
+    return "All locales published";
+  }
+
+  function translationHealthVariant(entry: Entry): "default" | "secondary" | "outline" {
+    const missing = entry.missing_locales?.length ?? 0;
+    const drafts = Math.max(draftTranslationCount(entry) - missing, 0);
+    if (missing === 0 && drafts === 0) return "default";
+    if (missing > 0) return "outline";
+    return "secondary";
+  }
+
+  function firstMissingLocale(entry: Entry): string | null {
+    return entry.missing_locales?.[0] ?? null;
+  }
+
+  function firstDraftTranslation(entry: Entry): { entry_id: string; locale: string } | null {
+    return (entry.translations ?? []).find((translation) => translation.status !== "published") ?? null;
+  }
+
+  async function createNextTranslation(entry: Entry) {
+    if (!app.currentSpace || !canCreateEntries) return;
+    const locale = firstMissingLocale(entry);
+    if (!locale) return;
+    try {
+      const res = await contentApi.createTranslation(app.currentSpace.slug, collectionName, {
+        source_entry_id: entry.id,
+        locale,
+        status: "draft",
+      });
+      toast.success(`Created ${locale} translation`);
+      navigate(`/content/${collectionName}/${res.entry.id}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to create translation");
+    }
   }
 
   function canQuickPublish(entry: Entry): boolean {
@@ -1985,6 +2168,7 @@
     contributionState?: "all" | EntryContributionState["status"];
     contributionQueue?: ContributionQueueFilter;
     editingQueue?: EditingQueueFilter;
+    translationQueue?: TranslationQueueFilter;
     reviewState?: "all" | EntryReviewState["status"];
     reviewAssignee?: "all" | "me";
     reviewQueue?: ReviewQueueFilter;
@@ -2016,6 +2200,7 @@
       contributionState: currentContributionState,
       contributionQueue: currentContributionQueue,
       editingQueue: currentEditingQueue,
+      translationQueue: currentTranslationQueue,
       reviewState: currentReviewState,
       reviewAssignee: currentReviewAssignee,
       reviewQueue: currentReviewQueue,
@@ -2042,6 +2227,7 @@
     currentContributionState = preset.contributionState ?? "all";
     currentContributionQueue = preset.contributionQueue ?? "all";
     currentEditingQueue = preset.editingQueue ?? "all";
+    currentTranslationQueue = preset.translationQueue ?? "all";
     currentReviewState = preset.reviewState ?? "all";
     currentReviewAssignee = preset.reviewAssignee ?? "all";
     currentReviewQueue = preset.reviewQueue ?? "all";
@@ -2117,6 +2303,7 @@
     currentReviewQueue = "all";
     currentContributionQueue = "all";
     currentEditingQueue = "all";
+    currentTranslationQueue = "all";
     fieldFilters = {};
     if (localizationActive) {
       activeLocale = defaultLocale;
@@ -2206,6 +2393,28 @@
             <Badge variant={card.tone}>
               <card.icon class="mr-1 size-3" />
               {editingQueueSummaryLoading ? "…" : card.count}
+            </Badge>
+          </div>
+        </button>
+      {/each}
+    </div>
+  {/if}
+
+  {#if translationQueueCards.length > 0}
+    <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      {#each translationQueueCards as card}
+        <button
+          class="rounded-lg border bg-background p-4 text-left transition-colors hover:bg-muted/40 {currentTranslationQueue === card.key ? 'border-primary bg-primary/5' : ''}"
+          onclick={() => applyTranslationQueue(card.key)}
+        >
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <p class="text-sm font-medium">{card.label}</p>
+              <p class="mt-1 text-xs leading-5 text-muted-foreground">{card.description}</p>
+            </div>
+            <Badge variant={card.tone}>
+              <card.icon class="mr-1 size-3" />
+              {translationQueueSummaryLoading ? "…" : card.count}
             </Badge>
           </div>
         </button>
@@ -2331,6 +2540,24 @@
         <Badge variant="secondary" class="gap-1">
           <Lock class="size-3" />
           Locked by others
+        </Badge>
+      {/if}
+      {#if currentTranslationQueue === "missing_locales"}
+        <Badge variant="secondary" class="gap-1">
+          <Languages class="size-3" />
+          Missing locales
+        </Badge>
+      {/if}
+      {#if currentTranslationQueue === "unpublished_translations"}
+        <Badge variant="secondary" class="gap-1">
+          <Globe class="size-3" />
+          Unpublished translations
+        </Badge>
+      {/if}
+      {#if currentTranslationQueue === "fully_translated"}
+        <Badge variant="secondary" class="gap-1">
+          <Check class="size-3" />
+          Fully translated
         </Badge>
       {/if}
     </div>
@@ -2527,6 +2754,29 @@
       </Select.Trigger>
       <Select.Content>
         {#each editingQueueOptions as option}
+          <Select.Item value={option.value}>{option.label}</Select.Item>
+        {/each}
+      </Select.Content>
+    </Select.Root>
+  {/if}
+
+  {#if translationQueueOptions.length > 1}
+    <Select.Root
+      type="single"
+      value={currentTranslationQueue}
+      onValueChange={(value) => {
+        if (value) {
+          currentTranslationQueue = value as TranslationQueueFilter;
+          page = 1;
+          loadEntries();
+        }
+      }}
+    >
+      <Select.Trigger class="h-9 w-[205px]">
+        {translationQueueOptions.find((option) => option.value === currentTranslationQueue)?.label ?? "All translation states"}
+      </Select.Trigger>
+      <Select.Content>
+        {#each translationQueueOptions as option}
           <Select.Item value={option.value}>{option.label}</Select.Item>
         {/each}
       </Select.Content>
@@ -3117,9 +3367,10 @@
               </Table.Cell>
               {#if localizationActive}
                 <Table.Cell>
-                  {#if entry.translations && entry.translations.length > 0}
+                  {@const visibleTranslations = entry.translations ?? []}
+                  <div class="space-y-1">
                     <div class="flex items-center gap-1">
-                      {#each entry.translations.slice(0, 3) as t}
+                      {#each visibleTranslations.slice(0, 3) as t}
                         <Badge
                           variant={t.status === "published" ? "default" : "secondary"}
                           class="text-[9px]"
@@ -3127,20 +3378,19 @@
                           {t.locale}
                         </Badge>
                       {/each}
-                      {#if entry.translations.length > 3}
+                      {#if visibleTranslations.length > 3}
                         <span class="text-[10px] text-muted-foreground">
-                          +{entry.translations.length - 3}
+                          +{visibleTranslations.length - 3}
                         </span>
                       {/if}
                     </div>
-                  {:else if entry.missing_locales && entry.missing_locales.length > 0}
-                    <span class="flex items-center gap-1 text-[10px] text-orange-500">
-                      <AlertCircle class="size-3" />
-                      {entry.missing_locales.length} missing
-                    </span>
-                  {:else}
-                    <span class="text-[10px] text-muted-foreground">—</span>
-                  {/if}
+                    <div class="flex flex-wrap items-center gap-1">
+                      <Badge variant={translationHealthVariant(entry)} class="text-[9px]">
+                        {translationCoverageLabel(entry)}
+                      </Badge>
+                      <span class="text-[10px] text-muted-foreground">{translationHealthSummary(entry)}</span>
+                    </div>
+                  </div>
                 </Table.Cell>
               {/if}
               <Table.Cell class="text-muted-foreground">
@@ -3180,6 +3430,23 @@
                         <RefreshCw class="size-4" />
                         <span>Clear schedule</span>
                       </DropdownMenu.Item>
+                    {/if}
+                    {#if localizationActive}
+                      <DropdownMenu.Separator />
+                      {#if firstDraftTranslation(entry)}
+                        <DropdownMenu.Item
+                          onclick={() => navigate(`/content/${collectionName}/${firstDraftTranslation(entry)?.entry_id}`)}
+                        >
+                          <Languages class="size-4" />
+                          <span>Open draft translation</span>
+                        </DropdownMenu.Item>
+                      {/if}
+                      {#if canCreateEntries && firstMissingLocale(entry)}
+                        <DropdownMenu.Item onclick={() => void createNextTranslation(entry)}>
+                          <Plus class="size-4" />
+                          <span>Create {firstMissingLocale(entry)} translation</span>
+                        </DropdownMenu.Item>
+                      {/if}
                     {/if}
                     {#if canReviewEntries || canApproveEntries}
                       <DropdownMenu.Separator />
@@ -3298,6 +3565,14 @@
                   {t.locale}
                 </Badge>
               {/each}
+            </div>
+          {/if}
+          {#if localizationActive}
+            <div class="min-w-[120px] text-right">
+              <Badge variant={translationHealthVariant(entry)} class="text-[9px]">
+                {translationCoverageLabel(entry)}
+              </Badge>
+              <p class="mt-1 text-[10px] text-muted-foreground">{translationHealthSummary(entry)}</p>
             </div>
           {/if}
           <div class="flex items-center gap-1">
@@ -3424,6 +3699,14 @@
               </Badge>
             </div>
             <div class="flex items-center gap-3">
+              {#if localizationActive}
+                <div class="text-right">
+                  <Badge variant={translationHealthVariant(entry)} class="text-[9px]">
+                    {translationCoverageLabel(entry)}
+                  </Badge>
+                  <p class="mt-1 text-[10px] text-muted-foreground">{translationHealthSummary(entry)}</p>
+                </div>
+              {/if}
               <span class="flex items-center gap-1 text-xs text-muted-foreground">
                 <Eye class="size-3" />
                 {formatViewCount(getViewCount(entry))}
@@ -3587,6 +3870,11 @@
                         <Badge variant={liveReadinessVariant(entry)} class="text-[9px]">
                           {liveReadinessLabel(entry)}
                         </Badge>
+                        {#if localizationActive}
+                          <Badge variant={translationHealthVariant(entry)} class="text-[9px]">
+                            {translationCoverageLabel(entry)}
+                          </Badge>
+                        {/if}
                       </div>
                     </div>
                     {#if latestReviewDecisionSummary(entry)}
@@ -3600,6 +3888,10 @@
                     {:else if leaseStatusHint(entry)}
                       <p class="mt-2 truncate text-[10px] text-muted-foreground">
                         {leaseStatusHint(entry)}
+                      </p>
+                    {:else if localizationActive}
+                      <p class="mt-2 truncate text-[10px] text-muted-foreground">
+                        {translationHealthSummary(entry)}
                       </p>
                     {/if}
                   </button>
