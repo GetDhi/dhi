@@ -12,6 +12,7 @@
     type EntryReviewState,
     type ListEntriesParams,
     type ReviewParticipant,
+    type ReviewThreadTargetSummary,
   } from "$lib/api/content";
   import {
     canCreateCollectionEntries,
@@ -1131,6 +1132,44 @@
     return count === 1 ? "1 reviewer" : `${count} reviewers`;
   }
 
+  function openThreadTargets(entry: Entry): ReviewThreadTargetSummary[] {
+    return entry.review_state?.open_thread_targets ?? [];
+  }
+
+  function reviewTargetFieldLabel(fieldName: string): string {
+    const field = schemaFields.find((item) => item.name === fieldName);
+    return field?.label || fieldName;
+  }
+
+  function reviewThreadTargetLabel(target: ReviewThreadTargetSummary): string {
+    const scope = target.field_name ? reviewTargetFieldLabel(target.field_name) : "Entry feedback";
+    return target.count > 1 ? `${scope} (${target.count})` : scope;
+  }
+
+  function reviewThreadTargetSummary(entry: Entry): string | null {
+    const targets = openThreadTargets(entry);
+    if (targets.length === 0) return null;
+    const labels = targets.slice(0, 2).map(reviewThreadTargetLabel);
+    const remainder = targets.length - labels.length;
+    return remainder > 0 ? `${labels.join(", ")} +${remainder} more` : labels.join(", ");
+  }
+
+  function firstOpenReviewField(entry: Entry): string | null {
+    return openThreadTargets(entry).find((target) => (target.field_name ?? "").trim())?.field_name ?? null;
+  }
+
+  function openBlockedReview(entry: Entry) {
+    const params = new URLSearchParams();
+    const fieldName = firstOpenReviewField(entry);
+    if (fieldName) {
+      params.set("review_field", fieldName);
+    } else {
+      params.set("open_review", "1");
+    }
+    const suffix = params.toString();
+    navigate(`/content/${collectionName}/${entry.id}${suffix ? `?${suffix}` : ""}`);
+  }
+
   function sharedReviewerIds(entriesToAssign: Entry[]): string[] {
     if (entriesToAssign.length === 0) return [];
     const [firstEntry, ...restEntries] = entriesToAssign;
@@ -1243,6 +1282,10 @@
     }
     const openThreads = entry.review_state?.open_thread_count ?? 0;
     if (openThreads > 0) {
+      const targets = reviewThreadTargetSummary(entry);
+      if (targets) {
+        return openThreads === 1 ? `Resolve open thread in ${targets}` : `Resolve open threads in ${targets}`;
+      }
       return openThreads === 1 ? "Resolve 1 open thread" : `Resolve ${openThreads} open threads`;
     }
     return "Draft only";
@@ -3419,6 +3462,11 @@
                     {leaseStatusHint(entry)}
                   </p>
                 {/if}
+                {#if reviewThreadTargetSummary(entry)}
+                  <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
+                    Review blockers: {reviewThreadTargetSummary(entry)}
+                  </p>
+                {/if}
               </Table.Cell>
               <Table.Cell class="text-right">
                 <span class="flex items-center justify-end gap-1 text-xs text-muted-foreground">
@@ -3521,6 +3569,12 @@
                     {/if}
                     {#if canReviewEntries || canApproveEntries}
                       <DropdownMenu.Separator />
+                      {#if (entry.review_state?.open_thread_count ?? 0) > 0}
+                        <DropdownMenu.Item onclick={() => openBlockedReview(entry)}>
+                          <AlertCircle class="size-4" />
+                          <span>Open review blockers</span>
+                        </DropdownMenu.Item>
+                      {/if}
                       {#if canManageReviewAssignments}
                         <DropdownMenu.Item onclick={() => openReviewerDialog([entry])}>
                           <Settings class="size-4" />
@@ -3702,6 +3756,11 @@
               {leaseStatusHint(entry)}
             </p>
           {/if}
+          {#if reviewThreadTargetSummary(entry)}
+            <p class="max-w-[240px] truncate text-xs text-muted-foreground">
+              Review blockers: {reviewThreadTargetSummary(entry)}
+            </p>
+          {/if}
         </button>
       {/each}
       {#if loading}
@@ -3802,6 +3861,11 @@
           {:else if leaseStatusHint(entry)}
             <p class="mt-2 truncate text-xs text-muted-foreground">
               {leaseStatusHint(entry)}
+            </p>
+          {/if}
+          {#if reviewThreadTargetSummary(entry)}
+            <p class="mt-2 truncate text-xs text-muted-foreground">
+              Review blockers: {reviewThreadTargetSummary(entry)}
             </p>
           {/if}
         </button>
@@ -3963,6 +4027,11 @@
                     {:else if localizationActive}
                       <p class="mt-2 truncate text-[10px] text-muted-foreground">
                         {translationHealthSummary(entry)}
+                      </p>
+                    {/if}
+                    {#if reviewThreadTargetSummary(entry)}
+                      <p class="mt-2 truncate text-[10px] text-muted-foreground">
+                        Review blockers: {reviewThreadTargetSummary(entry)}
                       </p>
                     {/if}
                   </button>

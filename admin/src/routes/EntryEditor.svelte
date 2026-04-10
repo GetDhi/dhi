@@ -914,6 +914,7 @@
           }
           await maybeOpenRequestedTranslationCompare();
         }
+        maybeOpenRequestedReviewFocus();
       } else {
         // Initialize defaults from schema
         formData = {};
@@ -1310,10 +1311,29 @@
     return (new URLSearchParams(window.location.search).get("compare_locale") ?? "").trim().toLowerCase();
   }
 
+  function readRequestedReviewFieldFromUrl(): string {
+    if (typeof window === "undefined") return "";
+    return (new URLSearchParams(window.location.search).get("review_field") ?? "").trim();
+  }
+
+  function readRequestedReviewOpenFromUrl(): boolean {
+    if (typeof window === "undefined") return false;
+    const value = (new URLSearchParams(window.location.search).get("open_review") ?? "").trim().toLowerCase();
+    return value === "1" || value === "true" || value === "yes";
+  }
+
   function clearTranslationCompareLocaleFromUrl() {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
     url.searchParams.delete("compare_locale");
+    window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+  }
+
+  function clearRequestedReviewParamsFromUrl() {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("review_field");
+    url.searchParams.delete("open_review");
     window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
   }
 
@@ -1367,6 +1387,26 @@
     clearTranslationCompareLocaleFromUrl();
     if (!localizationActive || locale === currentLocale) return;
     await openTranslationCompare(locale);
+  }
+
+  function maybeOpenRequestedReviewFocus() {
+    const fieldName = readRequestedReviewFieldFromUrl();
+    const openReview = readRequestedReviewOpenFromUrl();
+    if (!fieldName && !openReview) return;
+    clearRequestedReviewParamsFromUrl();
+    if (fieldName) {
+      const field = visibleFields.find((item) => item.name === fieldName);
+      if (field) {
+        focusComparedField(fieldName, "review");
+        return;
+      }
+    }
+    if (openReview && !isNew) {
+      rightRailOpen = true;
+      if (workspacePreset === "fullscreen") {
+        applyWorkspacePreset("collaborate");
+      }
+    }
   }
 
   async function updateEntryReviewState(nextStatus: EntryReviewState["status"]) {

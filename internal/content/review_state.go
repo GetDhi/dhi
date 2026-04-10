@@ -14,24 +14,31 @@ import (
 )
 
 type EntryReviewState struct {
-	EntryID             string           `json:"entry_id"`
-	SpaceID             string           `json:"space_id"`
-	CollectionID        string           `json:"collection_id"`
-	Status              string           `json:"status"`
-	OpenThreadCount     int              `json:"open_thread_count"`
-	ApprovalCount       int              `json:"approval_count"`
-	RequiredApprovals   int              `json:"required_approvals"`
-	CurrentUserApproved bool             `json:"current_user_approved"`
-	Approvals           []ReviewApproval `json:"approvals"`
-	Decisions           []ReviewDecision `json:"decisions,omitempty"`
-	Assignees           []ReviewAssignee `json:"assignees"`
-	RequestedBy         string           `json:"requested_by,omitempty"`
-	RequestedByName     string           `json:"requested_by_name,omitempty"`
-	RequestedAt         *time.Time       `json:"requested_at,omitempty"`
-	ApprovedBy          string           `json:"approved_by,omitempty"`
-	ApprovedByName      string           `json:"approved_by_name,omitempty"`
-	ApprovedAt          *time.Time       `json:"approved_at,omitempty"`
-	UpdatedAt           time.Time        `json:"updated_at"`
+	EntryID             string                      `json:"entry_id"`
+	SpaceID             string                      `json:"space_id"`
+	CollectionID        string                      `json:"collection_id"`
+	Status              string                      `json:"status"`
+	OpenThreadCount     int                         `json:"open_thread_count"`
+	OpenThreadTargets   []ReviewThreadTargetSummary `json:"open_thread_targets"`
+	ApprovalCount       int                         `json:"approval_count"`
+	RequiredApprovals   int                         `json:"required_approvals"`
+	CurrentUserApproved bool                        `json:"current_user_approved"`
+	Approvals           []ReviewApproval            `json:"approvals"`
+	Decisions           []ReviewDecision            `json:"decisions,omitempty"`
+	Assignees           []ReviewAssignee            `json:"assignees"`
+	RequestedBy         string                      `json:"requested_by,omitempty"`
+	RequestedByName     string                      `json:"requested_by_name,omitempty"`
+	RequestedAt         *time.Time                  `json:"requested_at,omitempty"`
+	ApprovedBy          string                      `json:"approved_by,omitempty"`
+	ApprovedByName      string                      `json:"approved_by_name,omitempty"`
+	ApprovedAt          *time.Time                  `json:"approved_at,omitempty"`
+	UpdatedAt           time.Time                   `json:"updated_at"`
+}
+
+type ReviewThreadTargetSummary struct {
+	FieldName string `json:"field_name,omitempty"`
+	Locale    string `json:"locale,omitempty"`
+	Count     int    `json:"count"`
 }
 
 type UpdateEntryReviewStateInput struct {
@@ -145,6 +152,7 @@ func defaultEntryReviewState(entry Entry, requiredApprovals int) *EntryReviewSta
 		CollectionID:        entry.CollectionID,
 		Status:              reviewStateDefaultForEntry(entry),
 		OpenThreadCount:     0,
+		OpenThreadTargets:   []ReviewThreadTargetSummary{},
 		ApprovalCount:       0,
 		RequiredApprovals:   requiredApprovals,
 		CurrentUserApproved: false,
@@ -236,6 +244,45 @@ GROUP BY entry_id;
 	return out, nil
 }
 
+func (s *Service) openReviewThreadTargets(ctx context.Context, entryIDs []string) (map[string][]ReviewThreadTargetSummary, error) {
+	if len(entryIDs) == 0 {
+		return map[string][]ReviewThreadTargetSummary{}, nil
+	}
+
+	args := make([]any, 0, len(entryIDs))
+	placeholders := make([]string, 0, len(entryIDs))
+	for i, id := range entryIDs {
+		args = append(args, id)
+		placeholders = append(placeholders, fmt.Sprintf("$%d", i+1))
+	}
+
+	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
+SELECT entry_id, COALESCE(field_name, ''), COALESCE(locale, ''), COUNT(*)
+FROM review_threads
+WHERE entry_id IN (%s) AND status = 'open'
+GROUP BY entry_id, COALESCE(field_name, ''), COALESCE(locale, '')
+ORDER BY entry_id ASC, COUNT(*) DESC, COALESCE(field_name, '') ASC, COALESCE(locale, '') ASC;
+`, strings.Join(placeholders, ", ")), args...)
+	if err != nil {
+		return nil, fmt.Errorf("list open review thread targets: %w", err)
+	}
+	defer rows.Close()
+
+	out := map[string][]ReviewThreadTargetSummary{}
+	for rows.Next() {
+		var entryID string
+		var target ReviewThreadTargetSummary
+		if err := rows.Scan(&entryID, &target.FieldName, &target.Locale, &target.Count); err != nil {
+			return nil, fmt.Errorf("scan open review thread target: %w", err)
+		}
+		out[entryID] = append(out[entryID], target)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate open review thread targets: %w", err)
+	}
+	return out, nil
+}
+
 func (s *Service) attachReviewStates(ctx context.Context, currentUserID string, collection schema.Collection, entries []Entry) error {
 	if len(entries) == 0 {
 		return nil
@@ -252,6 +299,10 @@ func (s *Service) attachReviewStates(ctx context.Context, currentUserID string, 
 		return nil
 	}
 	openThreadCounts, err := s.openReviewThreadCounts(ctx, ids)
+	if err != nil {
+		return err
+	}
+	openThreadTargets, err := s.openReviewThreadTargets(ctx, ids)
 	if err != nil {
 		return err
 	}
@@ -323,6 +374,9 @@ WHERE s.entry_id IN (%s);
 		if count, ok := openThreadCounts[entries[i].ID]; ok && entries[i].ReviewState != nil {
 			entries[i].ReviewState.OpenThreadCount = count
 		}
+		if targets, ok := openThreadTargets[entries[i].ID]; ok && entries[i].ReviewState != nil {
+			entries[i].ReviewState.OpenThreadTargets = targets
+		}
 		if summary, ok := approvalSummaries[entries[i].ID]; ok && entries[i].ReviewState != nil {
 			entries[i].ReviewState.ApprovalCount = summary.Count
 			entries[i].ReviewState.CurrentUserApproved = summary.CurrentUserApproved
@@ -336,6 +390,11 @@ WHERE s.entry_id IN (%s);
 		if state, ok := stateByEntryID[entries[i].ID]; ok {
 			if count, ok := openThreadCounts[entries[i].ID]; ok {
 				state.OpenThreadCount = count
+			}
+			if targets, ok := openThreadTargets[entries[i].ID]; ok {
+				state.OpenThreadTargets = targets
+			} else if state.OpenThreadTargets == nil {
+				state.OpenThreadTargets = []ReviewThreadTargetSummary{}
 			}
 			state.RequiredApprovals = requiredApprovalCount
 			if summary, ok := approvalSummaries[entries[i].ID]; ok {
@@ -462,6 +521,7 @@ WHERE s.entry_id = $1 AND s.space_id = $2 AND s.collection_id = $3;
 				RequiredApprovals:   requiredApprovals(cc.Collection),
 				CurrentUserApproved: summary.CurrentUserApproved,
 				Approvals:           approvalsByEntryID[entry.ID],
+				OpenThreadTargets:   []ReviewThreadTargetSummary{},
 				Decisions:           []ReviewDecision{},
 				Assignees:           assignees,
 				UpdatedAt:           entry.UpdatedAt,
@@ -472,6 +532,10 @@ WHERE s.entry_id = $1 AND s.space_id = $2 AND s.collection_id = $3;
 	assigneesByEntryID, assigneeErr := s.listReviewAssigneesMap(ctx, cc, userID, []string{entry.ID})
 	if assigneeErr == nil {
 		state.Assignees = assigneesByEntryID[entry.ID]
+	}
+	openThreadTargets, targetsErr := s.openReviewThreadTargets(ctx, []string{entry.ID})
+	if targetsErr == nil {
+		state.OpenThreadTargets = openThreadTargets[entry.ID]
 	}
 	approvalSummaries, approvalErr := s.reviewApprovalSummaries(ctx, userID, []string{entry.ID})
 	if approvalErr == nil {
@@ -489,6 +553,9 @@ WHERE s.entry_id = $1 AND s.space_id = $2 AND s.collection_id = $3;
 	state.RequiredApprovals = requiredApprovals(cc.Collection)
 	if state.Approvals == nil {
 		state.Approvals = []ReviewApproval{}
+	}
+	if state.OpenThreadTargets == nil {
+		state.OpenThreadTargets = []ReviewThreadTargetSummary{}
 	}
 	if state.Decisions == nil {
 		state.Decisions = []ReviewDecision{}

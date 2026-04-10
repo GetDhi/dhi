@@ -197,6 +197,12 @@ export interface ReviewApproval {
   approved_at: string;
 }
 
+export interface ReviewThreadTargetSummary {
+  field_name?: string;
+  locale?: string;
+  count: number;
+}
+
 export interface ReviewDecision {
   id: string;
   entry_id: string;
@@ -229,6 +235,7 @@ export interface EntryReviewState {
   collection_id: string;
   status: "drafting" | "in_review" | "approved" | "changes_requested";
   open_thread_count: number;
+  open_thread_targets: ReviewThreadTargetSummary[];
   approval_count: number;
   required_approvals: number;
   current_user_approved: boolean;

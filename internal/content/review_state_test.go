@@ -18,6 +18,26 @@ func TestReviewStateDefaultForEntry(t *testing.T) {
 	}
 }
 
+func TestDefaultEntryReviewStateInitializesTargetSlices(t *testing.T) {
+	state := defaultEntryReviewState(Entry{ID: "entry-1", Status: "draft"}, 2)
+
+	if state.OpenThreadTargets == nil {
+		t.Fatal("expected open thread targets to initialize as an empty slice")
+	}
+	if state.Approvals == nil {
+		t.Fatal("expected approvals to initialize as an empty slice")
+	}
+	if state.Decisions == nil {
+		t.Fatal("expected decisions to initialize as an empty slice")
+	}
+	if state.Assignees == nil {
+		t.Fatal("expected assignees to initialize as an empty slice")
+	}
+	if state.RequiredApprovals != 2 {
+		t.Fatalf("got required approvals %d want 2", state.RequiredApprovals)
+	}
+}
+
 func TestReviewStateResetsForEntryChange(t *testing.T) {
 	base := Entry{
 		Status: "draft",
