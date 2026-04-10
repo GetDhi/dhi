@@ -290,11 +290,15 @@ WHERE id = $1;
 
 func validateReviewThreadInput(cc CollectionContext, roleDef permissions.RoleDefinition, fieldName, locale, body string) (string, string, string, error) {
 	fieldName = strings.TrimSpace(fieldName)
+	field := schema.FieldDefinition{}
+	fieldFound := false
 	if fieldName != "" {
-		field, ok := collectionFieldByName(cc.Collection, fieldName)
+		var ok bool
+		field, ok = collectionFieldByName(cc.Collection, fieldName)
 		if !ok {
 			return "", "", "", fmt.Errorf("%w: unknown field %s", ErrInvalid, fieldName)
 		}
+		fieldFound = true
 		if !fieldAllowsRead(field, cc.Collection.Name, roleDef) {
 			return "", "", "", ErrForbidden
 		}
@@ -304,7 +308,22 @@ func validateReviewThreadInput(cc CollectionContext, roleDef permissions.RoleDef
 		return "", "", "", fmt.Errorf("%w: review thread body is required", ErrInvalid)
 	}
 	locale = strings.TrimSpace(strings.ToLower(locale))
-	return fieldName, locale, body, nil
+	if !fieldFound || !field.Localized {
+		return fieldName, "", body, nil
+	}
+	if !cc.Collection.Schema.Localized {
+		return "", "", "", fmt.Errorf("%w: localized review threads require a localized collection", ErrInvalid)
+	}
+	if locale == "" {
+		return "", "", "", fmt.Errorf("%w: localized review threads require a locale", ErrInvalid)
+	}
+	config := localizationConfig(cc.Space)
+	for _, item := range config.Locales {
+		if item.Code == locale {
+			return fieldName, locale, body, nil
+		}
+	}
+	return "", "", "", fmt.Errorf("%w: unsupported locale %s", ErrInvalid, locale)
 }
 
 func collectionFieldByName(collection schema.Collection, fieldName string) (schema.FieldDefinition, bool) {

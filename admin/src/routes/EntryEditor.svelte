@@ -2431,8 +2431,20 @@
     return field.localized ? "default" : "secondary";
   }
 
+  function fieldDefinition(fieldName: string): CollectionField | null {
+    return visibleFields.find((field) => field.name === fieldName) ?? null;
+  }
+
+  function threadAppliesToCurrentLocale(thread: ReviewThread, field: CollectionField | null): boolean {
+    if (!field?.localized) return true;
+    const locale = thread.locale?.trim();
+    if (!locale) return true;
+    return locale === currentLocale;
+  }
+
   function fieldReviewThreads(fieldName: string): ReviewThread[] {
-    return reviewThreadsByField.get(fieldName) ?? [];
+    const field = fieldDefinition(fieldName);
+    return (reviewThreadsByField.get(fieldName) ?? []).filter((thread) => threadAppliesToCurrentLocale(thread, field));
   }
 
   function fieldOpenThreadCount(fieldName: string): number {
@@ -2444,7 +2456,7 @@
   }
 
   function generalOpenThreadCount(): number {
-    return (reviewThreadsByField.get("") ?? []).filter((thread) => thread.status === "open").length;
+    return (reviewThreadsByField.get("") ?? []).filter((thread) => thread.status === "open" && !thread.locale?.trim()).length;
   }
 
   function openFieldReview(fieldName: string) {

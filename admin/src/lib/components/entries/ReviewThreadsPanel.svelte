@@ -48,6 +48,7 @@
   let replyingThreadId = $state("");
   let createBody = $state("");
   let createFieldName = $state("");
+  let localeVisibility = $state<"current" | "all">("current");
   let replyDrafts = $state<Record<string, string>>({});
 
   let requestKey = $derived(app.currentSpace?.slug && entryId ? `${app.currentSpace.slug}:${collectionName}:${entryId}` : "");
@@ -64,9 +65,24 @@
   let canReview = $derived(Boolean(app.currentSpace?.capabilities?.review_entries));
   let canResolve = $derived(Boolean(app.currentSpace?.capabilities?.resolve_reviews));
   let normalizedFocusedFieldName = $derived(focusedFieldName?.trim() ?? "");
-  let visibleThreads = $derived.by(() => {
+  let selectedField = $derived(fields.find((field) => field.name === createFieldName) ?? null);
+  let focusedField = $derived(fields.find((field) => field.name === normalizedFocusedFieldName) ?? null);
+  let createLocaleScoped = $derived(Boolean(activeLocale && selectedField?.localized));
+  let focusedLocaleScoped = $derived(Boolean(activeLocale && focusedField?.localized));
+  let fieldFilteredThreads = $derived.by(() => {
     if (!normalizedFocusedFieldName) return threads;
     return threads.filter((thread) => (thread.field_name ?? "") === normalizedFocusedFieldName);
+  });
+  let hiddenOtherLocaleThreadCount = $derived.by(() => {
+    if (!focusedLocaleScoped || localeVisibility !== "current" || !activeLocale) return 0;
+    return fieldFilteredThreads.filter((thread) => threadLocale(thread) && threadLocale(thread) !== activeLocale).length;
+  });
+  let visibleThreads = $derived.by(() => {
+    if (!focusedLocaleScoped || localeVisibility === "all" || !activeLocale) return fieldFilteredThreads;
+    return fieldFilteredThreads.filter((thread) => {
+      const locale = threadLocale(thread);
+      return !locale || locale === activeLocale;
+    });
   });
   let visibleOpenThreads = $derived(visibleThreads.filter((thread) => thread.status === "open"));
   let visibleResolvedThreads = $derived(visibleThreads.filter((thread) => thread.status === "resolved"));
@@ -87,12 +103,22 @@
     }
   });
 
+  $effect(() => {
+    if (focusedLocaleScoped && activeLocale) {
+      localeVisibility = "current";
+    }
+  });
+
   function fieldMeta(fieldName: string | undefined) {
     return availableFields.find((field) => field.value === (fieldName ?? "")) ?? availableFields[0];
   }
 
   function threadLocale(thread: ReviewThread): string {
     return thread.locale?.trim() ? thread.locale : "";
+  }
+
+  function localeBadgeLabel(locale: string): string {
+    return locale || "Shared";
   }
 
   function formatDate(value: string): string {
@@ -127,8 +153,7 @@
     }
     creating = true;
     try {
-      const selectedField = fields.find((field) => field.name === createFieldName);
-      const locale = selectedField?.localized ? activeLocale : "";
+      const locale = createLocaleScoped ? activeLocale : "";
       const res = await contentApi.createReviewThread(app.currentSpace.slug, collectionName, entryId, {
         field_name: createFieldName || undefined,
         locale: locale || undefined,
@@ -246,7 +271,12 @@
           <div class="flex items-center justify-between gap-3">
             <p class="text-xs text-muted-foreground">
               {#if createFieldName}
-                Thread will be attached to {fieldMeta(createFieldName).label}.
+                Thread will be attached to {fieldMeta(createFieldName).label}
+                {#if createLocaleScoped && activeLocale}
+                  for the {activeLocale} locale.
+                {:else}
+                  .
+                {/if}
               {:else}
                 Thread will apply to the whole entry.
               {/if}
@@ -273,7 +303,37 @@
         {#if normalizedFocusedFieldName}
           <Badge variant="outline">{fieldMeta(normalizedFocusedFieldName).label}</Badge>
         {/if}
+        {#if focusedLocaleScoped && activeLocale}
+          <Badge variant="outline">{activeLocale} locale</Badge>
+          {#if hiddenOtherLocaleThreadCount > 0}
+            <Badge variant="secondary">{hiddenOtherLocaleThreadCount} other locale</Badge>
+          {/if}
+        {/if}
       </div>
+
+      {#if focusedLocaleScoped && activeLocale}
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+          <p>
+            Showing {fieldMeta(normalizedFocusedFieldName).label} feedback for the {activeLocale} locale by default.
+          </p>
+          <div class="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant={localeVisibility === "current" ? "default" : "outline"}
+              onclick={() => (localeVisibility = "current")}
+            >
+              Current locale
+            </Button>
+            <Button
+              size="sm"
+              variant={localeVisibility === "all" ? "default" : "outline"}
+              onclick={() => (localeVisibility = "all")}
+            >
+              All locales
+            </Button>
+          </div>
+        </div>
+      {/if}
 
       {#if loading}
         <div class="flex items-center justify-center py-8">
@@ -299,7 +359,9 @@
                       {thread.status}
                     </Badge>
                     {#if threadLocale(thread)}
-                      <Badge variant="outline">{threadLocale(thread)}</Badge>
+                      <Badge variant={threadLocale(thread) === activeLocale ? "default" : "outline"}>
+                        {localeBadgeLabel(threadLocale(thread))}
+                      </Badge>
                     {/if}
                   </div>
                   <p class="mt-1 text-xs text-muted-foreground">

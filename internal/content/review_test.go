@@ -96,7 +96,107 @@ func TestValidateReviewThreadInputAcceptsGeneralThread(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if fieldName != "" || locale != "en" || body != "Looks good" {
+	if fieldName != "" || locale != "" || body != "Looks good" {
+		t.Fatalf("unexpected normalized values: field=%q locale=%q body=%q", fieldName, locale, body)
+	}
+}
+
+func TestValidateReviewThreadInputRequiresLocaleForLocalizedField(t *testing.T) {
+	cc := CollectionContext{
+		Space: schema.Space{
+			Site: schema.SiteSettings{
+				Localization: schema.LocalizationConfig{
+					Enabled:       true,
+					DefaultLocale: "en",
+					Locales: []schema.LocaleInfo{
+						{Code: "en", Label: "English"},
+						{Code: "fr", Label: "French"},
+					},
+				},
+			},
+		},
+		Collection: schema.Collection{
+			Name: "posts",
+			Schema: schema.CollectionSchema{
+				Localized: true,
+				Fields: []schema.FieldDefinition{
+					{Name: "body", Type: "document", Localized: true},
+				},
+			},
+		},
+	}
+
+	_, _, _, err := validateReviewThreadInput(cc, permissions.RoleDefinition{Name: "editor"}, "body", "", "Translate this")
+	if !errors.Is(err, ErrInvalid) {
+		t.Fatalf("expected invalid error, got %v", err)
+	}
+}
+
+func TestValidateReviewThreadInputAcceptsLocalizedFieldLocale(t *testing.T) {
+	cc := CollectionContext{
+		Space: schema.Space{
+			Site: schema.SiteSettings{
+				Localization: schema.LocalizationConfig{
+					Enabled:       true,
+					DefaultLocale: "en",
+					Locales: []schema.LocaleInfo{
+						{Code: "en", Label: "English"},
+						{Code: "fr", Label: "French"},
+					},
+				},
+			},
+		},
+		Collection: schema.Collection{
+			Name: "posts",
+			Schema: schema.CollectionSchema{
+				Localized: true,
+				Fields: []schema.FieldDefinition{
+					{Name: "body", Type: "document", Localized: true},
+					{Name: "summary", Type: "text"},
+				},
+			},
+		},
+	}
+
+	fieldName, locale, body, err := validateReviewThreadInput(cc, permissions.RoleDefinition{Name: "editor"}, "body", "fr", "Translate this")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if fieldName != "body" || locale != "fr" || body != "Translate this" {
+		t.Fatalf("unexpected normalized values: field=%q locale=%q body=%q", fieldName, locale, body)
+	}
+}
+
+func TestValidateReviewThreadInputClearsLocaleForSharedField(t *testing.T) {
+	cc := CollectionContext{
+		Space: schema.Space{
+			Site: schema.SiteSettings{
+				Localization: schema.LocalizationConfig{
+					Enabled:       true,
+					DefaultLocale: "en",
+					Locales: []schema.LocaleInfo{
+						{Code: "en", Label: "English"},
+						{Code: "fr", Label: "French"},
+					},
+				},
+			},
+		},
+		Collection: schema.Collection{
+			Name: "posts",
+			Schema: schema.CollectionSchema{
+				Localized: true,
+				Fields: []schema.FieldDefinition{
+					{Name: "summary", Type: "text"},
+				},
+			},
+		},
+	}
+
+	fieldName, locale, body, err := validateReviewThreadInput(cc, permissions.RoleDefinition{Name: "editor"}, "summary", "fr", "Shared note")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if fieldName != "summary" || locale != "" || body != "Shared note" {
 		t.Fatalf("unexpected normalized values: field=%q locale=%q body=%q", fieldName, locale, body)
 	}
 }
