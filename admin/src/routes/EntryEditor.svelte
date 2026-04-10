@@ -930,7 +930,7 @@
           }
           await maybeOpenRequestedTranslationCompare();
         }
-        maybeOpenRequestedReviewFocus();
+        await maybeOpenRequestedReviewFocus();
       } else {
         // Initialize defaults from schema
         formData = {};
@@ -1338,6 +1338,12 @@
     return value === "1" || value === "true" || value === "yes";
   }
 
+  function readRequestedReviewCompareFromUrl(): boolean {
+    if (typeof window === "undefined") return false;
+    const value = (new URLSearchParams(window.location.search).get("review_compare") ?? "").trim().toLowerCase();
+    return value === "live";
+  }
+
   function clearTranslationCompareLocaleFromUrl() {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
@@ -1350,6 +1356,7 @@
     const url = new URL(window.location.href);
     url.searchParams.delete("review_field");
     url.searchParams.delete("open_review");
+    url.searchParams.delete("review_compare");
     window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
   }
 
@@ -1405,11 +1412,15 @@
     await openTranslationCompare(locale);
   }
 
-  function maybeOpenRequestedReviewFocus() {
+  async function maybeOpenRequestedReviewFocus() {
     const fieldName = readRequestedReviewFieldFromUrl();
     const openReview = readRequestedReviewOpenFromUrl();
-    if (!fieldName && !openReview) return;
+    const openCompare = readRequestedReviewCompareFromUrl();
+    if (!fieldName && !openReview && !openCompare) return;
     clearRequestedReviewParamsFromUrl();
+    if (openCompare && hasLiveBaseline) {
+      await openDraftToLiveCompare();
+    }
     if (fieldName) {
       const field = visibleFields.find((item) => item.name === fieldName);
       if (field) {
@@ -2546,6 +2557,10 @@
       .map((target) => reviewTargetScopeLabel(target));
     const remaining = openReviewTargets.length - labels.length;
     return remaining > 0 ? `${labels.join(", ")} +${remaining} more` : labels.join(", ");
+  }
+
+  function primaryReviewBlocker() {
+    return openReviewTargets.find((target) => reviewTargetMatchesCurrentLocale(target)) ?? openReviewTargets[0] ?? null;
   }
 
   function focusReviewTarget(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]) {
@@ -4231,6 +4246,73 @@
               {#if canApproveEntries && reviewState?.status === "in_review" && currentUserApprovedReview}
                 <div class="rounded-md border border-sky-500/20 bg-sky-500/5 p-2 text-[11px] leading-5 text-muted-foreground">
                   Your approval has been recorded. This entry will move to approved once it reaches {requiredApprovalCount} total approval{requiredApprovalCount === 1 ? "" : "s"}.
+                </div>
+              {/if}
+              {#if reviewState?.status === "changes_requested" || openReviewTargets.length > 0 || (hasLiveBaseline && canReviewEntries)}
+                <div class="rounded-md border bg-muted/20 p-3">
+                  <div class="flex items-center justify-between gap-3">
+                    <div>
+                      <p class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                        Review recovery
+                      </p>
+                      <p class="mt-1 text-[11px] leading-5 text-muted-foreground">
+                        Work through the requested feedback, compare against live content, and send the draft back for review when it is ready.
+                      </p>
+                    </div>
+                    {#if reviewState?.status === "changes_requested"}
+                      <Badge variant="secondary">Changes requested</Badge>
+                    {/if}
+                  </div>
+                  <div class="mt-3 grid gap-2">
+                    {#if primaryReviewBlocker()}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        class="w-full justify-start"
+                        onclick={() => focusReviewTarget(primaryReviewBlocker()!)}
+                      >
+                        <AlertCircle class="mr-2 size-3.5" />
+                        Open next blocker: {reviewTargetScopeLabel(primaryReviewBlocker()!)}
+                      </Button>
+                    {:else if openReviewThreadCount > 0}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        class="w-full justify-start"
+                        onclick={() => focusReviewTarget({ count: openReviewThreadCount })}
+                      >
+                        <AlertCircle class="mr-2 size-3.5" />
+                        Open review blockers
+                      </Button>
+                    {/if}
+                    {#if hasLiveBaseline}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        class="w-full justify-start"
+                        onclick={() => void openDraftToLiveCompare()}
+                        disabled={liveCompareLoading}
+                      >
+                        {#if liveCompareLoading}
+                          <Loader2 class="mr-2 size-3.5 animate-spin" />
+                        {:else}
+                          <Copy class="mr-2 size-3.5" />
+                        {/if}
+                        Compare current draft to live
+                      </Button>
+                    {/if}
+                    {#if canReviewEntries && reviewState?.status === "changes_requested" && openReviewThreadCount === 0}
+                      <Button
+                        size="sm"
+                        class="w-full justify-start"
+                        onclick={() => openReviewDecisionDialog("in_review")}
+                        disabled={reviewStateMutating || (reviewAssignmentRequired && ((reviewState?.assignees?.length ?? 0) === 0 || approvalCapableReviewerCount < requiredApprovalCount))}
+                      >
+                        <Check class="mr-2 size-3.5" />
+                        Request review again
+                      </Button>
+                    {/if}
+                  </div>
                 </div>
               {/if}
               {#if reviewState?.status === "in_review" && requiredApprovalCount > 1}

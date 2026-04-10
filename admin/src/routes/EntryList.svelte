@@ -1170,6 +1170,24 @@
     navigate(`/content/${collectionName}/${entry.id}${suffix ? `?${suffix}` : ""}`);
   }
 
+  function openDraftLiveCompare(entry: Entry) {
+    navigate(`/content/${collectionName}/${entry.id}?review_compare=live`);
+  }
+
+  function resumeRequestedChanges(entry: Entry) {
+    const params = new URLSearchParams();
+    const fieldName = firstOpenReviewField(entry);
+    if (fieldName) {
+      params.set("review_field", fieldName);
+    } else {
+      params.set("open_review", "1");
+    }
+    if (entry.published_at || entry.status === "published" || entry.status === "scheduled") {
+      params.set("review_compare", "live");
+    }
+    navigate(`/content/${collectionName}/${entry.id}?${params.toString()}`);
+  }
+
   function sharedReviewerIds(entriesToAssign: Entry[]): string[] {
     if (entriesToAssign.length === 0) return [];
     const [firstEntry, ...restEntries] = entriesToAssign;
@@ -3569,10 +3587,22 @@
                     {/if}
                     {#if canReviewEntries || canApproveEntries}
                       <DropdownMenu.Separator />
+                      {#if resolvedReviewState(entry) === "changes_requested"}
+                        <DropdownMenu.Item onclick={() => resumeRequestedChanges(entry)}>
+                          <Pencil class="size-4" />
+                          <span>Resume requested changes</span>
+                        </DropdownMenu.Item>
+                      {/if}
                       {#if (entry.review_state?.open_thread_count ?? 0) > 0}
                         <DropdownMenu.Item onclick={() => openBlockedReview(entry)}>
                           <AlertCircle class="size-4" />
                           <span>Open review blockers</span>
+                        </DropdownMenu.Item>
+                      {/if}
+                      {#if entry.published_at || entry.status === "published" || entry.status === "scheduled"}
+                        <DropdownMenu.Item onclick={() => openDraftLiveCompare(entry)}>
+                          <Columns3 class="size-4" />
+                          <span>Compare draft to live</span>
                         </DropdownMenu.Item>
                       {/if}
                       {#if canManageReviewAssignments}
