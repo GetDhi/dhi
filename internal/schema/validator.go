@@ -168,18 +168,19 @@ func DefaultCollectionSettings() CollectionSettings {
 
 func defaultCollectionEditorSettingsForProfile(profile string) CollectionEditorSettings {
 	base := CollectionEditorSettings{
-		WorkflowProfile:        "editorial",
-		DefaultWorkspace:       "write",
-		AllowedWorkspaces:      []string{"write", "collaborate", "structured", "review", "fullscreen"},
-		SourceModes:            []string{"visual"},
-		PreviewMode:            "split",
-		LockingPolicy:          "lease_takeover",
-		ReviewPolicy:           "optional",
-		SelfApprovalPolicy:     "allow",
-		ReviewAssignmentPolicy: "optional",
-		RequiredApprovals:      1,
-		ContributionMode:       "closed",
-		NodeWhitelist:          []string{},
+		WorkflowProfile:             "editorial",
+		DefaultWorkspace:            "write",
+		AllowedWorkspaces:           []string{"write", "collaborate", "structured", "review", "fullscreen"},
+		SourceModes:                 []string{"visual"},
+		PreviewMode:                 "split",
+		LockingPolicy:               "lease_takeover",
+		ReviewPolicy:                "optional",
+		SelfApprovalPolicy:          "allow",
+		ReviewAssignmentPolicy:      "optional",
+		RequiredApprovals:           1,
+		ContributionMode:            "closed",
+		TranslationCompletionPolicy: "optional",
+		NodeWhitelist:               []string{},
 	}
 
 	switch strings.TrimSpace(strings.ToLower(profile)) {
@@ -214,6 +215,7 @@ func defaultCollectionEditorSettingsForProfile(profile string) CollectionEditorS
 		base.SelfApprovalPolicy = "disallow"
 		base.ReviewAssignmentPolicy = "required"
 		base.RequiredApprovals = 2
+		base.TranslationCompletionPolicy = "require_all_locales_live"
 	case "", "editorial":
 		base.WorkflowProfile = "editorial"
 	default:
@@ -771,6 +773,15 @@ func validateCollectionEditorSettings(input CollectionEditorSettings) (Collectio
 		}
 	default:
 		return CollectionEditorSettings{}, fmt.Errorf("unsupported contribution mode %q", input.ContributionMode)
+	}
+
+	switch policy := strings.TrimSpace(strings.ToLower(input.TranslationCompletionPolicy)); policy {
+	case "", "optional", "require_all_locales_present", "require_all_locales_live":
+		if policy != "" {
+			settings.TranslationCompletionPolicy = policy
+		}
+	default:
+		return CollectionEditorSettings{}, fmt.Errorf("unsupported translation completion policy %q", input.TranslationCompletionPolicy)
 	}
 
 	whitelistSeen := map[string]struct{}{}

@@ -220,6 +220,7 @@
     review_assignment_policy: "optional",
     required_approvals: 1,
     contribution_mode: "closed",
+    translation_completion_policy: "optional",
     node_whitelist: [],
   });
   let availableWorkspacePresets = $derived(
@@ -261,36 +262,48 @@
       .filter((l) => l.code !== defaultLocale)
       .filter((l) => !translations.some((t) => t.locale === l.code)),
   );
+  let translationCompletionPolicy = $derived(editorPolicy.translation_completion_policy ?? "optional");
   let publishedTranslationCount = $derived.by(() => {
     let count = entry?.status === "published" ? 1 : 0;
     count += translations.filter((translation) => translation.status === "published").length;
     return count;
   });
-  let draftTranslationCount = $derived.by(() => {
-    let count = entry && entry.status !== "published" ? 1 : 0;
-    count += translations.filter((translation) => translation.status !== "published").length;
+  let nonLiveTranslationCount = $derived.by(() => {
+    let count = entry && entry.status !== "published" && entry.status !== "scheduled" ? 1 : 0;
+    count += translations.filter((translation) => translation.status !== "published" && translation.status !== "scheduled").length;
     return count;
   });
   let translationTargetCount = $derived(localizationActive ? availableLocales.length : 1);
   let firstDraftTranslation = $derived.by(() =>
-    translations.find((translation) => translation.status !== "published") ?? null,
+    translations.find((translation) => translation.status !== "published" && translation.status !== "scheduled") ?? null,
   );
   let firstMissingTranslationLocale = $derived(missingLocales[0]?.code ?? "");
   let translationProgressLabel = $derived(`${publishedTranslationCount}/${translationTargetCount} published`);
+  let translationReadyForLive = $derived.by(() => {
+    if (!localizationActive) return true;
+    switch (translationCompletionPolicy) {
+      case "require_all_locales_present":
+        return missingLocales.length === 0;
+      case "require_all_locales_live":
+        return missingLocales.length === 0 && nonLiveTranslationCount === 0;
+      default:
+        return true;
+    }
+  });
   let translationHealthMessage = $derived.by(() => {
     if (!localizationActive) return "";
     const missing = missingLocales.length;
-    const drafts = Math.max(draftTranslationCount - missing, 0);
+    const drafts = nonLiveTranslationCount;
     if (missing === 0 && drafts === 0) {
-      return "Every configured locale is published.";
+      return "Every configured locale is already live or scheduled.";
     }
     if (missing > 0 && drafts > 0) {
-      return `${missing} locale${missing === 1 ? "" : "s"} missing and ${drafts} locale${drafts === 1 ? "" : "s"} still in draft.`;
+      return `${missing} locale${missing === 1 ? "" : "s"} missing and ${drafts} locale${drafts === 1 ? "" : "s"} still not live.`;
     }
     if (missing > 0) {
       return `${missing} locale${missing === 1 ? "" : "s"} still need translation coverage.`;
     }
-    return `${drafts} locale${drafts === 1 ? "" : "s"} still need publishing.`;
+    return `${drafts} locale${drafts === 1 ? "" : "s"} still need publishing or scheduling.`;
   });
   let shellStorageKey = $derived(
     app.currentSpace?.slug && collectionName
@@ -423,13 +436,31 @@
   let approvalProgressLabel = $derived(`${approvalCount} / ${requiredApprovalCount}`);
   let reviewReadyForLive = $derived(
     (!reviewPolicyRequired || (reviewState?.status === "approved" && openReviewThreadCount === 0)) &&
-    (!contributionEnabled || contributionStatus === "accepted"),
+    (!contributionEnabled || contributionStatus === "accepted") &&
+    translationReadyForLive,
   );
   let reviewGateMessage = $derived.by(() => {
     if (contributionEnabled && contributionStatus && contributionStatus !== "accepted") {
       return contributionStatus === "rejected"
         ? "Live publishing stays locked until this rejected contribution is reworked and accepted."
         : "Live publishing stays locked until this contribution is accepted into the editorial workflow.";
+    }
+    if (translationCompletionPolicy === "require_all_locales_present" && missingLocales.length > 0) {
+      return missingLocales.length === 1
+        ? "Live publishing stays locked until the remaining locale is created."
+        : `Live publishing stays locked until ${missingLocales.length} missing locales are created.`;
+    }
+    if (translationCompletionPolicy === "require_all_locales_live") {
+      if (missingLocales.length > 0) {
+        return missingLocales.length === 1
+          ? "Live publishing stays locked until the remaining locale is created."
+          : `Live publishing stays locked until ${missingLocales.length} missing locales are created.`;
+      }
+      if (nonLiveTranslationCount > 0) {
+        return nonLiveTranslationCount === 1
+          ? "Live publishing stays locked until the remaining locale is published or scheduled."
+          : `Live publishing stays locked until ${nonLiveTranslationCount} locales are published or scheduled.`;
+      }
     }
     if (!reviewPolicyRequired) return "";
     if (reviewState?.status === "in_review" && remainingApprovals > 0) {
@@ -1533,6 +1564,9 @@
           lease?: EntryLease;
           review_state?: EntryReviewState["status"];
           open_thread_count?: number;
+          policy?: string;
+          missing_locales?: string[];
+          non_live_locales?: string[];
         };
       };
       if (data.code === "stale_version" && data.conflict) {
@@ -1557,6 +1591,34 @@
           };
         }
         toast.error("This collection requires an approved review before content can go live.");
+        return;
+      }
+      if (data.code === "translation_completion_required") {
+        const missing = data.conflict?.missing_locales?.length ?? 0;
+        const nonLive = data.conflict?.non_live_locales?.length ?? 0;
+        if (missing > 0 && nonLive > 0) {
+          toast.error(
+            `This collection requires complete locale coverage before going live: ${missing} missing and ${nonLive} not yet live.`,
+          );
+          return;
+        }
+        if (missing > 0) {
+          toast.error(
+            missing === 1
+              ? "This collection requires the remaining locale to be created before going live."
+              : `This collection requires ${missing} missing locales to be created before going live.`,
+          );
+          return;
+        }
+        if (nonLive > 0) {
+          toast.error(
+            nonLive === 1
+              ? "This collection requires the remaining locale to be published or scheduled before going live."
+              : `This collection requires ${nonLive} locales to be published or scheduled before going live.`,
+          );
+          return;
+        }
+        toast.error("This collection requires complete locale coverage before content can go live.");
         return;
       }
       if (data.code === "review_assignees_required") {
@@ -2290,7 +2352,7 @@
   function getTranslationStatus(locale: string): "translated" | "draft" | "missing" {
     const t = translations.find((t) => t.locale === locale);
     if (!t) return "missing";
-    return t.status === "published" ? "translated" : "draft";
+    return t.status === "published" || t.status === "scheduled" ? "translated" : "draft";
   }
 
   async function loadSideBySideEntry(locale: string) {
@@ -3353,9 +3415,9 @@
                     {statusOption.label}
                   </Button>
                 {/each}
-                {#if reviewPolicyRequired && !reviewReadyForLive}
+                {#if !reviewReadyForLive && reviewGateMessage}
                   <p class="text-[11px] leading-5 text-muted-foreground">
-                    This collection requires an approved review before content can be published.
+                    {reviewGateMessage}
                   </p>
                 {/if}
               </div>
@@ -3562,9 +3624,9 @@
                   <Calendar class="size-4" />
                 </Button>
               </div>
-              {#if reviewPolicyRequired && !reviewReadyForLive}
+              {#if !reviewReadyForLive && reviewGateMessage}
                 <p class="text-[11px] leading-5 text-muted-foreground">
-                  Scheduling is locked until this draft is approved.
+                  {reviewGateMessage}
                 </p>
               {/if}
             </Card.Content>
@@ -3605,6 +3667,16 @@
               <div class="flex justify-between">
                 <span>Reviewer assignment</span>
                 <span>{reviewAssignmentRequired ? "Required" : "Optional"}</span>
+              </div>
+              <div class="flex justify-between">
+                <span>Locale completion</span>
+                <span>
+                  {translationCompletionPolicy === "require_all_locales_live"
+                    ? "All locales live"
+                    : translationCompletionPolicy === "require_all_locales_present"
+                      ? "All locales present"
+                      : "Optional"}
+                </span>
               </div>
               <div class="flex justify-between">
                 <span>Assigned reviewers</span>
@@ -3947,14 +4019,19 @@
                 </div>
                 <div class="rounded-md border bg-muted/30 p-3">
                   <div class="flex flex-wrap items-center gap-2">
-                    <Badge variant={missingLocales.length === 0 && draftTranslationCount === publishedTranslationCount ? "default" : "outline"}>
+                    <Badge variant={missingLocales.length === 0 && nonLiveTranslationCount === 0 ? "default" : "outline"}>
                       {translationProgressLabel}
                     </Badge>
                     {#if missingLocales.length > 0}
                       <Badge variant="outline">{missingLocales.length} missing</Badge>
                     {/if}
-                    {#if Math.max(draftTranslationCount - missingLocales.length, 0) > 0}
-                      <Badge variant="secondary">{Math.max(draftTranslationCount - missingLocales.length, 0)} draft</Badge>
+                    {#if nonLiveTranslationCount > 0}
+                      <Badge variant="secondary">{nonLiveTranslationCount} not live</Badge>
+                    {/if}
+                    {#if translationCompletionPolicy !== "optional"}
+                      <Badge variant={translationReadyForLive ? "default" : "outline"}>
+                        {translationCompletionPolicy === "require_all_locales_live" ? "Live gate" : "Coverage gate"}
+                      </Badge>
                     {/if}
                   </div>
                   <p class="mt-2 text-[11px] leading-5 text-muted-foreground">
@@ -3974,7 +4051,7 @@
                       {#if tStatus === "translated"}
                         <Badge variant="default" class="text-[9px]">
                           <Check class="mr-0.5 size-2.5" />
-                          Published
+                          Live
                         </Badge>
                       {:else if tStatus === "draft"}
                         <button

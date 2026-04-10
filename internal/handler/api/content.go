@@ -138,7 +138,7 @@ func (h *ContentHandler) CreateEntry(w http.ResponseWriter, r *http.Request) {
 
 	entry, err := h.content.CreateEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), input, access.Role)
 	if err != nil {
-		respond.Error(w, statusForContentError(err), err.Error())
+		h.respondContentMutationError(w, r, access, "", err)
 		return
 	}
 
@@ -990,7 +990,7 @@ func (h *ContentHandler) CreateTranslation(w http.ResponseWriter, r *http.Reques
 
 	entry, err := h.content.CreateTranslation(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), input, access.Role)
 	if err != nil {
-		respond.Error(w, statusForContentError(err), err.Error())
+		h.respondContentMutationError(w, r, access, "", err)
 		return
 	}
 	respond.JSON(w, http.StatusCreated, map[string]any{"entry": entry})
@@ -1189,6 +1189,19 @@ func (h *ContentHandler) respondContentMutationError(w http.ResponseWriter, r *h
 			"code":  "contribution_acceptance_required",
 			"conflict": map[string]any{
 				"contribution_state": contributionErr.CurrentStatus,
+			},
+		})
+		return
+	}
+	var translationErr *content.TranslationCompletionConflictError
+	if errors.As(err, &translationErr) {
+		respond.JSON(w, http.StatusConflict, map[string]any{
+			"error": translationErr.Error(),
+			"code":  "translation_completion_required",
+			"conflict": map[string]any{
+				"policy":           translationErr.Policy,
+				"missing_locales":  translationErr.MissingLocales,
+				"non_live_locales": translationErr.NonLiveLocales,
 			},
 		})
 		return

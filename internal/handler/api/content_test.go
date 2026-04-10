@@ -256,3 +256,43 @@ func TestRespondContentMutationErrorReviewAssignmentRequired(t *testing.T) {
 		t.Fatalf("got code %q want review_assignment_required", payload.Code)
 	}
 }
+
+func TestRespondContentMutationErrorTranslationCompletionRequired(t *testing.T) {
+	handler := &ContentHandler{}
+	req := httptest.NewRequest(http.MethodPatch, "/spaces/demo/content/posts/entry_1", nil)
+	rec := httptest.NewRecorder()
+
+	handler.respondContentMutationError(rec, req, permissions.SpaceAccess{}, "entry_1", &content.TranslationCompletionConflictError{
+		Policy:         "require_all_locales_live",
+		MissingLocales: []string{"fr"},
+		NonLiveLocales: []string{"de"},
+	})
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("got status %d want %d", rec.Code, http.StatusConflict)
+	}
+
+	var payload struct {
+		Code     string `json:"code"`
+		Conflict struct {
+			Policy         string   `json:"policy"`
+			MissingLocales []string `json:"missing_locales"`
+			NonLiveLocales []string `json:"non_live_locales"`
+		} `json:"conflict"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if payload.Code != "translation_completion_required" {
+		t.Fatalf("got code %q want translation_completion_required", payload.Code)
+	}
+	if payload.Conflict.Policy != "require_all_locales_live" {
+		t.Fatalf("unexpected policy: %#v", payload.Conflict)
+	}
+	if len(payload.Conflict.MissingLocales) != 1 || payload.Conflict.MissingLocales[0] != "fr" {
+		t.Fatalf("unexpected missing locales: %#v", payload.Conflict.MissingLocales)
+	}
+	if len(payload.Conflict.NonLiveLocales) != 1 || payload.Conflict.NonLiveLocales[0] != "de" {
+		t.Fatalf("unexpected non-live locales: %#v", payload.Conflict.NonLiveLocales)
+	}
+}

@@ -88,6 +88,7 @@
     review_assignment_policy: "optional",
     required_approvals: 1,
     contribution_mode: "closed",
+    translation_completion_policy: "optional",
     node_whitelist: [],
   });
 
@@ -243,6 +244,7 @@
       review_assignment_policy: "optional",
       required_approvals: 1,
       contribution_mode: "closed",
+      translation_completion_policy: "optional",
       node_whitelist: [],
     },
     editorial: {
@@ -257,6 +259,7 @@
       review_assignment_policy: "optional",
       required_approvals: 1,
       contribution_mode: "closed",
+      translation_completion_policy: "optional",
       node_whitelist: [],
     },
     community: {
@@ -271,6 +274,7 @@
       review_assignment_policy: "optional",
       required_approvals: 1,
       contribution_mode: "open",
+      translation_completion_policy: "optional",
       node_whitelist: [],
     },
     structured: {
@@ -285,6 +289,7 @@
       review_assignment_policy: "optional",
       required_approvals: 1,
       contribution_mode: "closed",
+      translation_completion_policy: "optional",
       node_whitelist: [],
     },
     strict: {
@@ -299,6 +304,7 @@
       review_assignment_policy: "required",
       required_approvals: 2,
       contribution_mode: "closed",
+      translation_completion_policy: "require_all_locales_live",
       node_whitelist: [],
     },
   };
@@ -697,7 +703,8 @@
       editorSettings.self_approval_policy === defaults.self_approval_policy &&
       editorSettings.review_assignment_policy === defaults.review_assignment_policy &&
       editorSettings.required_approvals === defaults.required_approvals &&
-      editorSettings.contribution_mode === defaults.contribution_mode
+      editorSettings.contribution_mode === defaults.contribution_mode &&
+      editorSettings.translation_completion_policy === defaults.translation_completion_policy
     );
   });
 
@@ -1303,6 +1310,38 @@
                   <Select.Item value="open">Open</Select.Item>
                 </Select.Content>
               </Select.Root>
+            </div>
+
+            <div class="space-y-2 rounded-lg border p-4">
+              <p class="text-sm font-medium">Translation completion</p>
+              <Select.Root
+                type="single"
+                value={editorSettings.translation_completion_policy}
+                onValueChange={(value) => {
+                  if (value) {
+                    updateEditorSetting(
+                      "translation_completion_policy",
+                      value as CollectionEditorSettings["translation_completion_policy"],
+                    );
+                  }
+                }}
+              >
+                <Select.Trigger class="w-full">
+                  {editorSettings.translation_completion_policy === "require_all_locales_live"
+                    ? "All locales live"
+                    : editorSettings.translation_completion_policy === "require_all_locales_present"
+                      ? "All locales present"
+                      : "Optional"}
+                </Select.Trigger>
+                <Select.Content>
+                  <Select.Item value="optional">Optional</Select.Item>
+                  <Select.Item value="require_all_locales_present">Require all locales present</Select.Item>
+                  <Select.Item value="require_all_locales_live">Require all locales live</Select.Item>
+                </Select.Content>
+              </Select.Root>
+              <p class="text-xs text-muted-foreground">
+                Applies only to localized collections. Use it to keep publish and schedule actions blocked until the required locale coverage exists.
+              </p>
             </div>
           </div>
 

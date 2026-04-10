@@ -157,18 +157,19 @@ type CollectionVersioningRules struct {
 }
 
 type CollectionEditorSettings struct {
-	WorkflowProfile        string   `json:"workflow_profile"`
-	DefaultWorkspace       string   `json:"default_workspace"`
-	AllowedWorkspaces      []string `json:"allowed_workspaces,omitempty"`
-	SourceModes            []string `json:"source_modes,omitempty"`
-	PreviewMode            string   `json:"preview_mode"`
-	LockingPolicy          string   `json:"locking_policy"`
-	ReviewPolicy           string   `json:"review_policy"`
-	SelfApprovalPolicy     string   `json:"self_approval_policy"`
-	ReviewAssignmentPolicy string   `json:"review_assignment_policy"`
-	RequiredApprovals      int      `json:"required_approvals"`
-	ContributionMode       string   `json:"contribution_mode"`
-	NodeWhitelist          []string `json:"node_whitelist,omitempty"`
+	WorkflowProfile             string   `json:"workflow_profile"`
+	DefaultWorkspace            string   `json:"default_workspace"`
+	AllowedWorkspaces           []string `json:"allowed_workspaces,omitempty"`
+	SourceModes                 []string `json:"source_modes,omitempty"`
+	PreviewMode                 string   `json:"preview_mode"`
+	LockingPolicy               string   `json:"locking_policy"`
+	ReviewPolicy                string   `json:"review_policy"`
+	SelfApprovalPolicy          string   `json:"self_approval_policy"`
+	ReviewAssignmentPolicy      string   `json:"review_assignment_policy"`
+	RequiredApprovals           int      `json:"required_approvals"`
+	ContributionMode            string   `json:"contribution_mode"`
+	TranslationCompletionPolicy string   `json:"translation_completion_policy"`
+	NodeWhitelist               []string `json:"node_whitelist,omitempty"`
 }
 
 type CollectionFormSettings struct {

@@ -408,6 +408,69 @@ func TestApplyTranslationQueueFilter(t *testing.T) {
 	})
 }
 
+func TestApplyTranslationCompletionPolicyFilter(t *testing.T) {
+	config := schema.LocalizationConfig{
+		Enabled:       true,
+		DefaultLocale: "en",
+		Locales: []schema.LocaleInfo{
+			{Code: "en", Label: "English"},
+			{Code: "fr", Label: "French"},
+			{Code: "de", Label: "German"},
+		},
+	}
+	collection := schema.Collection{
+		Schema: schema.CollectionSchema{Localized: true},
+		Settings: schema.CollectionSettings{
+			Editor: schema.CollectionEditorSettings{
+				TranslationCompletionPolicy: "require_all_locales_live",
+			},
+		},
+	}
+
+	t.Run("optional policy does not change query", func(t *testing.T) {
+		conditions := []string{"space_id = $1"}
+		args := []any{"space_1"}
+		optionalCollection := collection
+		optionalCollection.Settings.Editor.TranslationCompletionPolicy = "optional"
+
+		applyTranslationCompletionPolicyFilter(optionalCollection, config, &conditions, &args)
+
+		if len(conditions) != 1 || len(args) != 1 {
+			t.Fatalf("optional policy should not change query, got conditions=%#v args=%#v", conditions, args)
+		}
+	})
+
+	t.Run("require all locales present", func(t *testing.T) {
+		conditions := []string{"space_id = $1"}
+		args := []any{"space_1"}
+		presentCollection := collection
+		presentCollection.Settings.Editor.TranslationCompletionPolicy = "require_all_locales_present"
+
+		applyTranslationCompletionPolicyFilter(presentCollection, config, &conditions, &args)
+
+		if len(conditions) != 2 {
+			t.Fatalf("expected one appended condition, got %#v", conditions)
+		}
+		if !strings.Contains(conditions[1], "EXISTS") || !strings.Contains(conditions[1], " AND ") {
+			t.Fatalf("unexpected presence condition: %q", conditions[1])
+		}
+	})
+
+	t.Run("require all locales live", func(t *testing.T) {
+		conditions := []string{"space_id = $1"}
+		args := []any{"space_1"}
+
+		applyTranslationCompletionPolicyFilter(collection, config, &conditions, &args)
+
+		if len(conditions) != 3 {
+			t.Fatalf("expected two appended conditions, got %#v", conditions)
+		}
+		if !strings.Contains(conditions[2], "tr.status IN ('published', 'scheduled')") {
+			t.Fatalf("unexpected live condition: %q", conditions[2])
+		}
+	})
+}
+
 func TestResolveLocaleFallsBackToDefaultWhenSpaceLocalizationDisabled(t *testing.T) {
 	cc := CollectionContext{
 		Space: schema.Space{

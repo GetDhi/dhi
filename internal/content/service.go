@@ -256,6 +256,9 @@ func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collection
 			return Entry{}, err
 		}
 	}
+	if err := s.requireTranslationCompletionState(ctx, cc, "", translationKey, locale, status); err != nil {
+		return Entry{}, err
+	}
 	baseEntry, err := s.resolveBaseEntry(ctx, cc, Entry{TranslationKey: translationKey, Locale: locale})
 	if err != nil {
 		return Entry{}, err
@@ -336,6 +339,9 @@ func (s *Service) CreatePublicEntry(ctx context.Context, actorID, spaceSlug, col
 		if err != nil {
 			return Entry{}, err
 		}
+	}
+	if err := s.requireTranslationCompletionState(ctx, cc, "", translationKey, locale, status); err != nil {
+		return Entry{}, err
 	}
 
 	entryID, err := randomID("ent")
@@ -451,6 +457,9 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 
 	validatedData, relations, slug, locale, status, scheduledAt, err := s.validateEntryData(ctx, cc, input.Data, input.Locale, input.Status, input.ScheduledAt, roleDef, existing.ID)
 	if err != nil {
+		return Entry{}, err
+	}
+	if err := s.requireTranslationCompletionState(ctx, cc, existing.ID, existing.TranslationKey, locale, status); err != nil {
 		return Entry{}, err
 	}
 
@@ -702,6 +711,7 @@ WHERE rt.entry_id = entries.id AND rt.status = 'open'
 				args = append(args, "accepted")
 				conditions = append(conditions, fmt.Sprintf("%s = $%d", contributionStateExpression("entries", cc.Collection), len(args)))
 			}
+			applyTranslationCompletionPolicyFilter(cc.Collection, localizationConfig(cc.Space), &conditions, &args)
 			conditions = append(conditions, `status NOT IN ('published', 'scheduled')`)
 		}
 	}

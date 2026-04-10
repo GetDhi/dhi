@@ -221,6 +221,9 @@
   let selfApprovalPolicy = $derived(collection?.settings?.editor?.self_approval_policy ?? "allow");
   let reviewAssignmentPolicy = $derived(collection?.settings?.editor?.review_assignment_policy ?? "optional");
   let requiredApprovals = $derived(collection?.settings?.editor?.required_approvals ?? 1);
+  let translationCompletionPolicy = $derived(
+    collection?.settings?.editor?.translation_completion_policy ?? "optional",
+  );
   let currentRoleName = $derived((app.currentSpace?.role ?? "").trim().toLowerCase());
 
   let schemaFields = $derived<CollectionField[]>(
@@ -399,11 +402,17 @@
           : canScheduleEntries && !canPublishEntries
             ? "Ready to schedule"
             : "Ready to publish",
-        description: canPublishEntries && canScheduleEntries
-          ? "Approved entries with no open review blockers, ready to publish or schedule"
-          : canScheduleEntries && !canPublishEntries
-            ? "Approved entries with no open review blockers, ready to schedule"
-            : "Approved entries with no open review blockers",
+        description: translationCompletionPolicy === "optional"
+          ? canPublishEntries && canScheduleEntries
+            ? "Approved entries with no open review blockers, ready to publish or schedule"
+            : canScheduleEntries && !canPublishEntries
+              ? "Approved entries with no open review blockers, ready to schedule"
+              : "Approved entries with no open review blockers"
+          : canPublishEntries && canScheduleEntries
+            ? "Entries that satisfy review, contribution, and locale completion gates for live release"
+            : canScheduleEntries && !canPublishEntries
+              ? "Entries that satisfy review, contribution, and locale completion gates for scheduling"
+              : "Entries that satisfy review, contribution, and locale completion gates",
         count: reviewQueueSummary.ready_to_publish,
         tone: "default",
         icon: Rocket,
@@ -1162,8 +1171,26 @@
     return resolvedReviewState(entry) === "approved" && (entry.review_state?.open_thread_count ?? 0) === 0;
   }
 
+  function nonLiveTranslationCount(entry: Entry): number {
+    let count = entry.status !== "published" && entry.status !== "scheduled" ? 1 : 0;
+    count += (entry.translations ?? []).filter((translation) => translation.status !== "published" && translation.status !== "scheduled").length;
+    return count;
+  }
+
+  function translationReadyForLive(entry: Entry): boolean {
+    if (!localizationActive) return true;
+    switch (translationCompletionPolicy) {
+      case "require_all_locales_present":
+        return (entry.missing_locales?.length ?? 0) === 0;
+      case "require_all_locales_live":
+        return (entry.missing_locales?.length ?? 0) === 0 && nonLiveTranslationCount(entry) === 0;
+      default:
+        return true;
+    }
+  }
+
   function liveReady(entry: Entry): boolean {
-    return contributionReadyForLive(entry) && reviewReadyForLive(entry);
+    return contributionReadyForLive(entry) && reviewReadyForLive(entry) && translationReadyForLive(entry);
   }
 
   function isReadyToPublish(entry: Entry): boolean {
@@ -1190,6 +1217,20 @@
     if (contributionEnabled && resolvedContributionState(entry) === "proposed") {
       return "Needs contribution acceptance";
     }
+    if (translationCompletionPolicy === "require_all_locales_present" && (entry.missing_locales?.length ?? 0) > 0) {
+      const missing = entry.missing_locales?.length ?? 0;
+      return missing === 1 ? "Add 1 missing locale" : `Add ${missing} missing locales`;
+    }
+    if (translationCompletionPolicy === "require_all_locales_live") {
+      const missing = entry.missing_locales?.length ?? 0;
+      if (missing > 0) {
+        return missing === 1 ? "Add 1 missing locale" : `Add ${missing} missing locales`;
+      }
+      const nonLive = nonLiveTranslationCount(entry);
+      if (nonLive > 0) {
+        return nonLive === 1 ? "1 locale still not live" : `${nonLive} locales still not live`;
+      }
+    }
     if (!reviewPolicyRequired) {
       return "Draft only";
     }
@@ -1210,7 +1251,7 @@
   function liveReadinessVariant(entry: Entry): "default" | "secondary" | "destructive" | "outline" {
     if (isReadyToPublish(entry)) return "default";
     if (contributionEnabled && resolvedContributionState(entry) === "rejected") return "destructive";
-    if ((reviewPolicyRequired && !reviewReadyForLive(entry)) || !contributionReadyForLive(entry)) return "outline";
+    if ((reviewPolicyRequired && !reviewReadyForLive(entry)) || !contributionReadyForLive(entry) || !translationReadyForLive(entry)) return "outline";
     return "secondary";
   }
 
@@ -1229,8 +1270,8 @@
   }
 
   function draftTranslationCount(entry: Entry): number {
-    let count = entry.status !== "published" ? 1 : 0;
-    count += (entry.translations ?? []).filter((translation) => translation.status !== "published").length;
+    let count = entry.status !== "published" && entry.status !== "scheduled" ? 1 : 0;
+    count += (entry.translations ?? []).filter((translation) => translation.status !== "published" && translation.status !== "scheduled").length;
     return count;
   }
 
@@ -1246,23 +1287,23 @@
 
   function translationHealthSummary(entry: Entry): string {
     const missing = entry.missing_locales?.length ?? 0;
-    const drafts = Math.max(draftTranslationCount(entry) - missing, 0);
-    if (missing > 0 && drafts > 0) {
-      return `${missing} missing, ${drafts} draft`;
+    const nonLive = draftTranslationCount(entry);
+    if (missing > 0 && nonLive > 0) {
+      return `${missing} missing, ${nonLive} not live`;
     }
     if (missing > 0) {
       return missing === 1 ? "1 locale missing" : `${missing} locales missing`;
     }
-    if (drafts > 0) {
-      return drafts === 1 ? "1 locale in draft" : `${drafts} locales in draft`;
+    if (nonLive > 0) {
+      return nonLive === 1 ? "1 locale not live" : `${nonLive} locales not live`;
     }
-    return "All locales published";
+    return "All locales live or scheduled";
   }
 
   function translationHealthVariant(entry: Entry): "default" | "secondary" | "outline" {
     const missing = entry.missing_locales?.length ?? 0;
-    const drafts = Math.max(draftTranslationCount(entry) - missing, 0);
-    if (missing === 0 && drafts === 0) return "default";
+    const nonLive = draftTranslationCount(entry);
+    if (missing === 0 && nonLive === 0) return "default";
     if (missing > 0) return "outline";
     return "secondary";
   }
@@ -1272,7 +1313,7 @@
   }
 
   function firstDraftTranslation(entry: Entry): { entry_id: string; locale: string } | null {
-    return (entry.translations ?? []).find((translation) => translation.status !== "published") ?? null;
+    return (entry.translations ?? []).find((translation) => translation.status !== "published" && translation.status !== "scheduled") ?? null;
   }
 
   async function createNextTranslation(entry: Entry) {

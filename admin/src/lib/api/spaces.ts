@@ -64,6 +64,7 @@ export interface CollectionEditorSettings {
   review_assignment_policy: "optional" | "required";
   required_approvals: number;
   contribution_mode: "closed" | "inbox" | "open";
+  translation_completion_policy: "optional" | "require_all_locales_present" | "require_all_locales_live";
   node_whitelist?: string[];
 }
 
