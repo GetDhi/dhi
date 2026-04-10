@@ -142,11 +142,11 @@
 
   let showSideBySide = $state(false);
   let sideBySideLocale = $state("");
-  let sideBySideData = $state<Record<string, unknown>>({});
   let loadingSideBySide = $state(false);
   let reviewSurfaceOpen = $state(false);
   let reviewLayout = $state<"side-by-side" | "stacked">("side-by-side");
   let reviewLoading = $state(false);
+  let reviewFields = $state<CollectionField[]>([]);
   let reviewLeftVersion = $state<EntryVersion | null>(null);
   let reviewRightVersion = $state<EntryVersion | null>(null);
   let reviewLeftLabel = $state("Earlier");
@@ -247,6 +247,21 @@
   );
   let localizedFields = $derived(visibleFields.filter((f) => f.localized));
   let sharedFields = $derived(visibleFields.filter((f) => !f.localized));
+  let compareableTranslations = $derived(
+    translations.filter((translation) => translation.locale !== currentLocale),
+  );
+  let baseLocaleTranslation = $derived.by(() => {
+    if (!entry) return null;
+    if ((currentLocale || entry.locale) === defaultLocale) {
+      return {
+        entry_id: entry.id,
+        locale: defaultLocale,
+        status: status,
+        slug: entry.slug,
+      } satisfies TranslationInfo;
+    }
+    return translations.find((translation) => translation.locale === defaultLocale) ?? null;
+  });
   let availableStatuses = $derived([
     { value: "draft", label: "Draft" },
     { value: "scheduled", label: "Scheduled" },
@@ -848,6 +863,9 @@
       availableLocales = settings.localization?.locales ?? [];
       defaultLocale = settings.localization?.default_locale ?? "en";
       collaborationSettings = settings.collaboration ?? collaborationSettings;
+      if (!localizationActive && readTranslationCompareLocaleFromUrl()) {
+        clearTranslationCompareLocaleFromUrl();
+      }
 
       if (!isNew) {
         const entryRes = await contentApi.get(
@@ -883,6 +901,7 @@
           } catch {
             translations = entry.translations ?? [];
           }
+          await maybeOpenRequestedTranslationCompare();
         }
       } else {
         // Initialize defaults from schema
@@ -1174,6 +1193,7 @@
     if (!app.currentSpace) return;
     reviewLoading = true;
     reviewSurfaceOpen = true;
+    reviewFields = [...visibleFields];
     try {
       const [left, right] = await Promise.all([
         contentApi.getVersion(app.currentSpace.slug, collectionName, entryId, leftVersion),
@@ -1220,6 +1240,7 @@
     liveCompareLoading = true;
     reviewLoading = true;
     reviewSurfaceOpen = true;
+    reviewFields = [...visibleFields];
     try {
       const res = await contentApi.getLiveVersion(app.currentSpace.slug, collectionName, entryId);
       reviewLeftVersion = res.version;
@@ -1236,6 +1257,102 @@
       liveCompareLoading = false;
       reviewLoading = false;
     }
+  }
+
+  function translationStatusLabel(statusValue: string): string {
+    switch (statusValue) {
+      case "published":
+        return "Published";
+      case "scheduled":
+        return "Scheduled";
+      case "draft":
+        return "Draft";
+      case "archived":
+        return "Archived";
+      default:
+        return statusValue || "Draft";
+    }
+  }
+
+  function entryToReviewSnapshot(source: Entry): EntryVersion {
+    return {
+      id: `translation-${source.id}`,
+      entry_id: source.id,
+      version: source.current_version,
+      translation_key: source.translation_key,
+      data: { ...source.data },
+      status: source.status,
+      locale: source.locale,
+      slug: source.slug,
+      comment_mode: source.comment_mode,
+      scheduled_at: source.scheduled_at,
+      published_at: source.published_at,
+      created_by: source.updated_by,
+      created_at: source.updated_at,
+    };
+  }
+
+  function readTranslationCompareLocaleFromUrl(): string {
+    if (typeof window === "undefined") return "";
+    return (new URLSearchParams(window.location.search).get("compare_locale") ?? "").trim().toLowerCase();
+  }
+
+  function clearTranslationCompareLocaleFromUrl() {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("compare_locale");
+    window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+  }
+
+  async function openTranslationCompare(locale: string) {
+    if (!app.currentSpace || !entry || !localizationActive) return;
+    if (!locale || locale === currentLocale) return;
+
+    const currentSnapshot = currentDraftReviewSnapshot();
+    if (!currentSnapshot) return;
+
+    const targetTranslation = compareableTranslations.find((translation) => translation.locale === locale);
+    if (!targetTranslation) {
+      toast.error(`No ${getLocaleLabel(locale)} translation is available to compare yet.`);
+      return;
+    }
+
+    loadingSideBySide = true;
+    reviewLoading = true;
+    reviewSurfaceOpen = true;
+    showSideBySide = false;
+    reviewFields = [...localizedFields];
+
+    try {
+      const res = await contentApi.get(
+        app.currentSpace.slug,
+        collectionName,
+        targetTranslation.entry_id,
+      );
+      const targetSnapshot = entryToReviewSnapshot(res.entry);
+      const compareToBaseLocale = locale === defaultLocale && currentSnapshot.locale !== defaultLocale;
+      reviewLeftVersion = compareToBaseLocale ? targetSnapshot : currentSnapshot;
+      reviewRightVersion = compareToBaseLocale ? currentSnapshot : targetSnapshot;
+      reviewLeftLabel = `${getLocaleLabel(reviewLeftVersion.locale)} · ${compareToBaseLocale ? translationStatusLabel(targetSnapshot.status) : "Current draft"}`;
+      reviewRightLabel = `${getLocaleLabel(reviewRightVersion.locale)} · ${compareToBaseLocale ? "Current draft" : translationStatusLabel(targetSnapshot.status)}`;
+      if (workspacePreset !== "review") {
+        applyWorkspacePreset("review");
+      }
+    } catch {
+      toast.error("Failed to load the selected translation for comparison");
+      reviewSurfaceOpen = false;
+    } finally {
+      loadingSideBySide = false;
+      reviewLoading = false;
+    }
+  }
+
+  async function maybeOpenRequestedTranslationCompare() {
+    const locale = readTranslationCompareLocaleFromUrl();
+    if (!locale) return;
+    clearTranslationCompareLocaleFromUrl();
+    if (!localizationActive || locale === currentLocale) return;
+    await openTranslationCompare(locale);
   }
 
   async function updateEntryReviewState(nextStatus: EntryReviewState["status"]) {
@@ -2356,25 +2473,7 @@
   }
 
   async function loadSideBySideEntry(locale: string) {
-    if (!app.currentSpace || !entry) return;
-    loadingSideBySide = true;
     sideBySideLocale = locale;
-    try {
-      const t = translations.find((t) => t.locale === locale);
-      if (t) {
-        const res = await contentApi.get(
-          app.currentSpace.slug,
-          collectionName,
-          t.entry_id,
-        );
-        sideBySideData = { ...res.entry.data };
-      }
-    } catch {
-      toast.error("Failed to load translation for comparison");
-      sideBySideData = {};
-    } finally {
-      loadingSideBySide = false;
-    }
   }
 
   async function handleSchedule() {
@@ -2757,16 +2856,18 @@
         {/if}
       {/each}
       <div class="ml-auto flex shrink-0 items-center gap-1">
-        {#if translations.length > 0}
+        {#if compareableTranslations.length > 0}
           <Button
             variant="ghost"
             size="sm"
             class="h-7 text-xs"
             onclick={() => {
-              const translated = translations.filter((t) => t.locale !== currentLocale);
+              const translated = compareableTranslations;
               if (translated.length > 0) {
                 showSideBySide = true;
-                loadSideBySideEntry(translated[0].locale);
+                sideBySideLocale = baseLocaleTranslation?.locale && baseLocaleTranslation.locale !== currentLocale
+                  ? baseLocaleTranslation.locale
+                  : translated[0].locale;
               }
             }}
           >
@@ -2829,7 +2930,7 @@
             </div>
           {:else}
             <EntryCompareSurface
-              {fields}
+              fields={reviewFields.length > 0 ? reviewFields : visibleFields}
               leftVersion={reviewLeftVersion}
               rightVersion={reviewRightVersion}
               layout={reviewLayout}
@@ -4038,6 +4139,51 @@
                     {translationHealthMessage}
                   </p>
                 </div>
+                <div class="rounded-md border bg-muted/20 p-3 text-[11px] leading-5 text-muted-foreground">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-medium text-foreground">Field scope</span>
+                    <Badge variant="default">{localizedFields.length} localized</Badge>
+                    <Badge variant="secondary">{sharedFields.length} shared</Badge>
+                  </div>
+                  <p class="mt-2">
+                    Shared fields always follow the {getLocaleLabel(defaultLocale)} locale. Translation compare focuses on localized fields so reviewers can spot real language drift quickly.
+                  </p>
+                </div>
+                {#if currentLocale !== defaultLocale && baseLocaleTranslation}
+                  <div class="rounded-md border bg-muted/20 p-3 text-[11px] leading-5 text-muted-foreground">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="font-medium text-foreground">Base locale</span>
+                      <Badge variant="outline">{getLocaleLabel(defaultLocale)}</Badge>
+                      <Badge variant={baseLocaleTranslation.status === "published" || baseLocaleTranslation.status === "scheduled" ? "default" : "secondary"}>
+                        {translationStatusLabel(baseLocaleTranslation.status)}
+                      </Badge>
+                    </div>
+                    <p class="mt-2">
+                      Open or compare against the base locale before requesting review or sending this translation live.
+                    </p>
+                    <div class="mt-3 grid gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        class="w-full text-xs"
+                        onclick={() => void openTranslationCompare(defaultLocale)}
+                        disabled={loadingSideBySide}
+                      >
+                        <Columns2 class="mr-1 size-3" />
+                        Compare with base locale
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        class="w-full text-xs"
+                        onclick={() => navigate(`/content/${collectionName}/${baseLocaleTranslation.entry_id}`)}
+                      >
+                        <Globe class="mr-1 size-3" />
+                        Open base locale
+                      </Button>
+                    </div>
+                  </div>
+                {/if}
                 <Separator />
                 <div class="space-y-1.5">
                   {#each availableLocales.filter((l) => l.code !== currentLocale) as locale}
@@ -4112,6 +4258,23 @@
                   >
                     <Languages class="mr-1 size-3" />
                     Open draft translation
+                  </Button>
+                {/if}
+                {#if compareableTranslations.length > 0}
+                  <Separator />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    class="w-full text-xs"
+                    onclick={() => {
+                      showSideBySide = true;
+                      sideBySideLocale = baseLocaleTranslation?.locale && baseLocaleTranslation.locale !== currentLocale
+                        ? baseLocaleTranslation.locale
+                        : compareableTranslations[0]?.locale ?? "";
+                    }}
+                  >
+                    <Columns2 class="mr-1 size-3" />
+                    Compare with another locale
                   </Button>
                 {/if}
               </Card.Content>
@@ -4433,36 +4596,41 @@
   </Dialog.Content>
 </Dialog.Root>
 
-<!-- Side-by-side translation comparison (prototype) -->
+<!-- Translation comparison picker -->
 <Dialog.Root bind:open={showSideBySide}>
-  <Dialog.Content class="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-4xl">
+  <Dialog.Content class="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-2xl">
     <Dialog.Header>
       <Dialog.Title>Compare translations</Dialog.Title>
       <Dialog.Description>
-        Side-by-side view of localizable fields
+        Choose another locale to compare against the current draft. The compare surface will focus on localized fields.
       </Dialog.Description>
     </Dialog.Header>
     <div class="space-y-4">
-      <!-- Locale selector for right side -->
-      <div class="flex items-center gap-3">
-        <div class="flex-1 rounded-lg bg-muted/50 px-3 py-2 text-center text-sm font-medium">
-          {getLocaleLabel(currentLocale)}
-          <Badge variant="default" class="ml-2 text-[9px]">Current</Badge>
+      <div class="rounded-lg border bg-muted/30 p-3 text-sm">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="font-medium">Current draft</span>
+          <Badge variant="default">{getLocaleLabel(currentLocale)}</Badge>
+          <Badge variant="outline">{localizedFields.length} localized fields</Badge>
         </div>
-        <span class="text-muted-foreground">vs</span>
-        <div class="flex-1">
+      </div>
+
+      <div class="space-y-2">
+        <span class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Compare against</span>
+        <div>
           <Select.Root
             type="single"
             value={sideBySideLocale}
             onValueChange={(v) => {
-              if (v) loadSideBySideEntry(v);
+              if (v) {
+                sideBySideLocale = v;
+              }
             }}
           >
             <Select.Trigger class="w-full">
               {sideBySideLocale ? getLocaleLabel(sideBySideLocale) : "Select locale"}
             </Select.Trigger>
             <Select.Content>
-              {#each translations.filter((t) => t.locale !== currentLocale) as t}
+              {#each compareableTranslations as t}
                 <Select.Item value={t.locale}>
                   {getLocaleLabel(t.locale)}
                   <span class="ml-1 text-muted-foreground">({t.locale})</span>
@@ -4473,11 +4641,7 @@
         </div>
       </div>
 
-      {#if loadingSideBySide}
-        <div class="flex items-center justify-center py-8">
-          <Loader2 class="size-5 animate-spin text-muted-foreground" />
-        </div>
-      {:else if !localizationActive}
+      {#if !localizationActive}
         <p class="py-8 text-center text-sm text-muted-foreground">
           Localization is not active for this collection right now. Re-enable it at the space and collection levels to compare translations here.
         </p>
@@ -4485,55 +4649,49 @@
         <p class="py-8 text-center text-sm text-muted-foreground">
           No localizable fields defined. Mark fields as "Localizable" in the schema builder.
         </p>
+      {:else if compareableTranslations.length === 0}
+        <p class="py-8 text-center text-sm text-muted-foreground">
+          There are no other translations available yet for comparison.
+        </p>
       {:else}
-        <div class="space-y-3">
-          {#each localizedFields as field}
-            <div class="rounded-lg border">
-              <div class="border-b bg-muted/30 px-3 py-1.5">
-                <span class="text-xs font-medium">{field.label || field.name}</span>
-                <span class="ml-1 text-[10px] text-muted-foreground">({field.type})</span>
-              </div>
-              <div class="grid grid-cols-2 divide-x">
-                <div class="p-3">
-                  <p class="mb-1 text-[10px] font-medium text-muted-foreground">
-                    {getLocaleLabel(currentLocale)}
-                  </p>
-                  <p class="text-sm {localeDirection(currentLocale) === 'rtl' ? 'text-right' : ''}">
-                    {String(formData[field.name] ?? "—").slice(0, 200)}
-                  </p>
-                </div>
-                <div class="p-3">
-                  <p class="mb-1 text-[10px] font-medium text-muted-foreground">
-                    {getLocaleLabel(sideBySideLocale)}
-                  </p>
-                  <p class="text-sm {localeDirection(sideBySideLocale) === 'rtl' ? 'text-right' : ''}">
-                    {String(sideBySideData[field.name] ?? "—").slice(0, 200)}
-                  </p>
-                </div>
-              </div>
-            </div>
+        <div class="space-y-2">
+          {#each compareableTranslations as translation}
+            <button
+              type="button"
+              class={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left transition-colors hover:bg-muted/30 ${sideBySideLocale === translation.locale ? "border-primary bg-primary/5" : ""}`}
+              onclick={() => {
+                sideBySideLocale = translation.locale;
+              }}
+            >
+              <span class="flex items-center gap-2">
+                <span class="font-medium">{getLocaleLabel(translation.locale)}</span>
+                <code class="text-[10px] text-muted-foreground">{translation.locale}</code>
+              </span>
+              <Badge variant={translation.status === "published" || translation.status === "scheduled" ? "default" : "secondary"}>
+                {translationStatusLabel(translation.status)}
+              </Badge>
+            </button>
           {/each}
         </div>
       {/if}
-
-      <p class="text-center text-xs text-muted-foreground">
-        Side-by-side editing will be available in a future update.
-      </p>
     </div>
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (showSideBySide = false)}>
         Close
       </Button>
       {#if sideBySideLocale}
-        {@const translation = translations.find((t) => t.locale === sideBySideLocale)}
+        {@const translation = compareableTranslations.find((t) => t.locale === sideBySideLocale)}
         {#if translation}
           <Button
-            onclick={() => {
-              showSideBySide = false;
-              navigate(`/content/${collectionName}/${translation.entry_id}`);
-            }}
+            onclick={() => void openTranslationCompare(sideBySideLocale)}
+            disabled={loadingSideBySide}
           >
-            Edit {getLocaleLabel(sideBySideLocale)} version
+            {#if loadingSideBySide}
+              <Loader2 class="mr-2 size-3 animate-spin" />
+            {:else}
+              <Columns2 class="mr-2 size-3" />
+            {/if}
+            Compare with {getLocaleLabel(sideBySideLocale)}
           </Button>
         {/if}
       {/if}

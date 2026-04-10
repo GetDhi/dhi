@@ -1316,6 +1316,26 @@
     return (entry.translations ?? []).find((translation) => translation.status !== "published" && translation.status !== "scheduled") ?? null;
   }
 
+  function baseLocaleTranslation(entry: Entry): { entry_id: string; locale: string; status: string } | null {
+    const baseLocale = entry.default_locale || defaultLocale;
+    if (!localizationActive || !baseLocale || entry.locale === baseLocale) {
+      return null;
+    }
+    return (entry.translations ?? []).find((translation) => translation.locale === baseLocale) ?? null;
+  }
+
+  function openBaseLocaleEntry(entry: Entry) {
+    const baseTranslation = baseLocaleTranslation(entry);
+    if (!baseTranslation) return;
+    navigate(`/content/${collectionName}/${baseTranslation.entry_id}`);
+  }
+
+  function compareToBaseLocale(entry: Entry) {
+    const baseTranslation = baseLocaleTranslation(entry);
+    if (!baseTranslation) return;
+    navigate(`/content/${collectionName}/${entry.id}?compare_locale=${baseTranslation.locale}`);
+  }
+
   async function createNextTranslation(entry: Entry) {
     if (!app.currentSpace || !canCreateEntries) return;
     const locale = firstMissingLocale(entry);
@@ -3474,6 +3494,16 @@
                     {/if}
                     {#if localizationActive}
                       <DropdownMenu.Separator />
+                      {#if baseLocaleTranslation(entry)}
+                        <DropdownMenu.Item onclick={() => openBaseLocaleEntry(entry)}>
+                          <Globe class="size-4" />
+                          <span>Open base locale</span>
+                        </DropdownMenu.Item>
+                        <DropdownMenu.Item onclick={() => compareToBaseLocale(entry)}>
+                          <Columns3 class="size-4" />
+                          <span>Compare to base locale</span>
+                        </DropdownMenu.Item>
+                      {/if}
                       {#if firstDraftTranslation(entry)}
                         <DropdownMenu.Item
                           onclick={() => navigate(`/content/${collectionName}/${firstDraftTranslation(entry)?.entry_id}`)}
