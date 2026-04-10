@@ -62,6 +62,7 @@ type Entry struct {
 	PublishedAt       *time.Time              `json:"published_at,omitempty"`
 	ContributionState *EntryContributionState `json:"contribution_state,omitempty"`
 	ReviewState       *EntryReviewState       `json:"review_state,omitempty"`
+	EditingState      *EntryEditingState      `json:"editing_state,omitempty"`
 	CreatedAt         time.Time               `json:"created_at"`
 	UpdatedAt         time.Time               `json:"updated_at"`
 	Rendered          map[string]string       `json:"rendered,omitempty"`
@@ -412,6 +413,9 @@ WHERE e.id = $1 AND e.space_id = $2 AND e.collection_id = $3;
 		return Entry{}, err
 	}
 	if err := s.attachContributionStates(ctx, cc.Collection, entryBatch); err != nil {
+		return Entry{}, err
+	}
+	if err := s.attachEditingStates(ctx, userID, entryBatch); err != nil {
 		return Entry{}, err
 	}
 	entry = entryBatch[0]
@@ -832,6 +836,9 @@ LIMIT $%d OFFSET $%d;
 		return ListResult{}, err
 	}
 	if err := s.attachContributionStates(ctx, cc.Collection, entries); err != nil {
+		return ListResult{}, err
+	}
+	if err := s.attachEditingStates(ctx, userID, entries); err != nil {
 		return ListResult{}, err
 	}
 

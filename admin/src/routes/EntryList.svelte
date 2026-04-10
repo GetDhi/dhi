@@ -5,13 +5,10 @@
   import { toast } from "$lib/stores/toast.svelte";
   import { ApiError } from "$lib/api/client";
   import {
-    collaborationApi,
-    type EntryLease,
-  } from "$lib/api/collaboration";
-  import {
     contentApi,
     type Entry,
     type EntryContributionState,
+    type EntryEditingState,
     type EntryReviewState,
     type ListEntriesParams,
     type ReviewParticipant,
@@ -124,8 +121,6 @@
     editing_by_me: 0,
     locked_by_others: 0,
   });
-  let collectionLeasesLoading = $state(false);
-  let collectionLeases = $state<EntryLease[]>([]);
 
   // Delete confirmation
   let deleteTarget: Entry | null = $state(null);
@@ -576,21 +571,7 @@
         loadReviewQueueSummary(),
         loadContributionQueueSummary(),
         loadEditingQueueSummary(),
-        loadCollectionLeases(),
       ]);
-    }
-  }
-
-  async function loadCollectionLeases() {
-    if (!app.currentSpace) return;
-    collectionLeasesLoading = true;
-    try {
-      const { snapshot } = await collaborationApi.snapshot(app.currentSpace.slug);
-      collectionLeases = (snapshot.leases ?? []).filter((lease) => lease.collection_name === collectionName);
-    } catch {
-      // Keep the last known lease overlay if collaboration refresh fails.
-    } finally {
-      collectionLeasesLoading = false;
     }
   }
 
@@ -942,19 +923,18 @@
       (resolvedContributionState(entry) === "proposed" || resolvedContributionState(entry) === "rejected");
   }
 
-  function leaseForEntry(entry: Entry): EntryLease | null {
-    return collectionLeases.find((lease) => lease.entry_id === entry.id) ?? null;
+  function editingStateForEntry(entry: Entry): EntryEditingState | null {
+    return entry.editing_state ?? null;
   }
 
-  function entryLockedByOther(entry: Entry): EntryLease | null {
-    const lease = leaseForEntry(entry);
-    if (!lease || !auth.user?.id) return lease;
-    return lease.user_id === auth.user.id ? null : lease;
+  function entryLockedByOther(entry: Entry): EntryEditingState | null {
+    const editingState = editingStateForEntry(entry);
+    if (!editingState?.active || !editingState.blocked_by_other) return null;
+    return editingState;
   }
 
   function entryEditingByCurrentUser(entry: Entry): boolean {
-    const lease = leaseForEntry(entry);
-    return Boolean(lease && auth.user?.id && lease.user_id === auth.user.id);
+    return Boolean(editingStateForEntry(entry)?.current_user);
   }
 
   function entryMutationBlockedByLease(entry: Entry): boolean {
@@ -963,7 +943,7 @@
 
   function leaseStatusLabel(entry: Entry): string | null {
     const blocker = entryLockedByOther(entry);
-    if (blocker) return `Locked by ${blocker.user_name}`;
+    if (blocker) return `Locked by ${blocker.user_name?.trim() || "another editor"}`;
     if (entryEditingByCurrentUser(entry)) return "Editing now";
     return null;
   }
@@ -2329,10 +2309,10 @@
           {availableLocales.find((locale) => locale.code === activeLocale)?.label ?? activeLocale}
         </Badge>
       {/if}
-      {#if collectionLeases.length > 0}
+      {#if editingQueueSummary.active > 0}
         <Badge variant="secondary" class="gap-1">
           <Lock class="size-3" />
-          {collectionLeases.length} active edit{collectionLeases.length === 1 ? "" : "s"}
+          {editingQueueSummary.active} active edit{editingQueueSummary.active === 1 ? "" : "s"}
         </Badge>
       {/if}
       {#if currentEditingQueue === "active"}

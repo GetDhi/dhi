@@ -26,6 +26,7 @@ export interface Entry {
   published_at: string | null;
   contribution_state?: EntryContributionState;
   review_state?: EntryReviewState;
+  editing_state?: EntryEditingState;
   created_at: string;
   updated_at: string;
   translations?: TranslationInfo[];
@@ -205,6 +206,19 @@ export interface ReviewDecision {
   to_status: EntryReviewState["status"];
   note?: string;
   created_at: string;
+}
+
+export interface EntryEditingState {
+  entry_id: string;
+  active: boolean;
+  current_user: boolean;
+  blocked_by_other: boolean;
+  user_id?: string;
+  user_name?: string;
+  user_email?: string;
+  acquired_at?: string;
+  renewed_at?: string;
+  expires_at?: string;
 }
 
 export interface EntryReviewState {
