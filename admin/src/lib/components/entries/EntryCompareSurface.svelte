@@ -1,7 +1,7 @@
 <script lang="ts">
   import { documentSummary, documentToHtml, normalizeDocumentValue } from "$lib/editor/document-schema";
   import type { CollectionField } from "$lib/api/spaces";
-  import type { EntryVersion, ReviewThreadTargetSummary } from "$lib/api/content";
+  import type { EntryVersion, ReviewThread, ReviewThreadTargetSummary } from "$lib/api/content";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -17,6 +17,7 @@
     rightLabel = "Later",
     selectedFieldName = "",
     focusedThreadId = "",
+    reviewThreads = [],
     emphasizedFieldNames = [],
     emphasizedTargets = [],
     onselectfield,
@@ -25,6 +26,8 @@
     onopenthread,
     onapplynextsuggestion,
     onapplynextsuggestionandresolve,
+    onapplythreadsuggestion,
+    onapplythreadsuggestionandresolve,
   }: {
     fields: CollectionField[];
     leftVersion: EntryVersion;
@@ -34,6 +37,7 @@
     rightLabel?: string;
     selectedFieldName?: string;
     focusedThreadId?: string;
+    reviewThreads?: ReviewThread[];
     emphasizedFieldNames?: string[];
     emphasizedTargets?: ReviewThreadTargetSummary[];
     onselectfield?: ((fieldName: string) => void) | undefined;
@@ -42,6 +46,8 @@
     onopenthread?: ((threadId: string, fieldName?: string) => void) | undefined;
     onapplynextsuggestion?: ((fieldName: string) => void) | undefined;
     onapplynextsuggestionandresolve?: ((fieldName: string) => void) | undefined;
+    onapplythreadsuggestion?: ((threadId: string) => void) | undefined;
+    onapplythreadsuggestionandresolve?: ((threadId: string) => void) | undefined;
   } = $props();
 
   let fieldQuery = $state("");
@@ -118,6 +124,11 @@
       ? (emphasizedTargets ?? []).find((target) => target.thread_id === normalizedFocusedThreadId) ?? null
       : null,
   );
+  let focusedThread = $derived(
+    normalizedFocusedThreadId
+      ? reviewThreads.find((thread) => thread.id === normalizedFocusedThreadId) ?? null
+      : null,
+  );
   let focusedThreadFieldName = $derived(focusedTarget?.field_name?.trim() ?? "");
   let focusedChangedField = $derived(
     focusedThreadFieldName
@@ -141,6 +152,21 @@
   let selectedBlockingFieldIndex = $derived(
     selectedField ? blockingFilteredFields.findIndex((item) => item.field.name === selectedField.field.name) : -1,
   );
+  let selectedFieldSuggestionThread = $derived.by(() => {
+    if (!selectedField) return null;
+    if (
+      focusedThread
+      && focusedThread.field_name === selectedField.field.name
+      && focusedThread.suggested_text?.trim()
+    ) {
+      return focusedThread;
+    }
+    return reviewThreads.find((thread) =>
+      thread.status === "open"
+      && thread.field_name === selectedField.field.name
+      && Boolean(thread.suggested_text?.trim()),
+    ) ?? null;
+  });
 
   $effect(() => {
     if (selectedFieldName && selectedFieldName !== internalSelectedFieldName) {
@@ -293,6 +319,20 @@
     if (!fieldName) return;
     onapplynextsuggestionandresolve?.(fieldName);
   }
+
+  function applyFocusedThreadSuggestion(resolveAfterApply = false) {
+    if (!focusedThread?.id) return;
+    if (resolveAfterApply) {
+      onapplythreadsuggestionandresolve?.(focusedThread.id);
+      return;
+    }
+    onapplythreadsuggestion?.(focusedThread.id);
+  }
+
+  function selectedSuggestionStatus(thread: ReviewThread | null): string | null {
+    if (!thread?.suggested_text?.trim()) return null;
+    return thread.suggestion_applied_at ? "Applied suggestion" : "Pending suggestion";
+  }
 </script>
 
 <div class="space-y-4">
@@ -350,11 +390,36 @@
                 <p class="mt-2 whitespace-pre-wrap text-foreground">"{focusedTarget.anchor_quote}"</p>
               </div>
             {/if}
+            {#if focusedThread?.suggested_text?.trim()}
+              <div class="mt-3 rounded-lg border border-dashed bg-background/70 px-3 py-2 text-sm text-muted-foreground">
+                <div class="flex flex-wrap items-center gap-2">
+                  <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Suggested replacement</p>
+                  <Badge variant={focusedThread.suggestion_applied_at ? "secondary" : "outline"} class="text-[10px]">
+                    {selectedSuggestionStatus(focusedThread)}
+                  </Badge>
+                </div>
+                <p class="mt-2 whitespace-pre-wrap text-foreground">{focusedThread.suggested_text}</p>
+              </div>
+            {/if}
             <div class="mt-3 flex flex-wrap items-center gap-2">
               {#if focusedThreadFieldName}
                 <Button variant="outline" size="sm" onclick={() => selectField(focusedThreadFieldName)}>
                   Focus field
                 </Button>
+              {/if}
+              {#if focusedThread?.suggested_text?.trim() && !focusedThread.suggestion_applied_at}
+                {#if onapplythreadsuggestionandresolve}
+                  <Button variant="outline" size="sm" onclick={() => applyFocusedThreadSuggestion(true)}>
+                    <Check class="size-3.5" />
+                    Apply + resolve
+                  </Button>
+                {/if}
+                {#if onapplythreadsuggestion}
+                  <Button variant="outline" size="sm" onclick={() => applyFocusedThreadSuggestion(false)}>
+                    <Sparkles class="size-3.5" />
+                    Apply focused suggestion
+                  </Button>
+                {/if}
               {/if}
               {#if hasPendingSuggestion(focusedTarget)}
                 {#if onapplynextsuggestionandresolve}
@@ -528,6 +593,24 @@
                       Pending suggestions are available for this field directly from the compare workspace.
                     </p>
                   {/if}
+                  {#if selectedFieldSuggestionThread?.suggested_text?.trim()}
+                    <div class="max-w-2xl rounded-lg border border-dashed bg-background/70 px-3 py-2 text-sm text-muted-foreground">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Suggestion preview</p>
+                        <Badge
+                          variant={selectedFieldSuggestionThread.suggestion_applied_at ? "secondary" : "outline"}
+                          class="text-[10px]">
+                          {selectedSuggestionStatus(selectedFieldSuggestionThread)}
+                        </Badge>
+                      </div>
+                      {#if selectedFieldSuggestionThread.anchor?.quote}
+                        <p class="mt-2 whitespace-pre-wrap text-foreground">
+                          "{selectedFieldSuggestionThread.anchor.quote}"
+                        </p>
+                      {/if}
+                      <p class="mt-2 whitespace-pre-wrap text-foreground">{selectedFieldSuggestionThread.suggested_text}</p>
+                    </div>
+                  {/if}
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                   <Button variant="outline" size="sm" onclick={() => nextField(-1)} disabled={filteredChangedFields.length <= 1}>
@@ -553,6 +636,20 @@
                     Open review
                   </Button>
                   {#if hasPendingSuggestion(emphasizedTargetByField.get(selectedField.field.name))}
+                    {#if selectedFieldSuggestionThread?.id && !selectedFieldSuggestionThread.suggestion_applied_at}
+                      {#if onapplythreadsuggestionandresolve}
+                        <Button variant="outline" size="sm" onclick={() => onapplythreadsuggestionandresolve?.(selectedFieldSuggestionThread.id)}>
+                          <Check class="size-3.5" />
+                          Apply + resolve preview
+                        </Button>
+                      {/if}
+                      {#if onapplythreadsuggestion}
+                        <Button variant="outline" size="sm" onclick={() => onapplythreadsuggestion?.(selectedFieldSuggestionThread.id)}>
+                          <Sparkles class="size-3.5" />
+                          Apply preview suggestion
+                        </Button>
+                      {/if}
+                    {/if}
                     {#if onapplynextsuggestionandresolve}
                       <Button variant="outline" size="sm" onclick={() => applyNextSuggestionAndResolve(selectedField.field.name)}>
                         <Check class="size-3.5" />

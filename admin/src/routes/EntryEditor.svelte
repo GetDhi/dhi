@@ -1290,6 +1290,19 @@
     return openSuggestionThreads.find((thread) => thread.field_name === fieldName) ?? null;
   }
 
+  function reviewThreadById(threadId: string): ReviewThread | null {
+    return reviewThreads.find((thread) => thread.id === threadId) ?? null;
+  }
+
+  function applyReviewSuggestionById(threadId: string, resolveAfterApply = false) {
+    const thread = reviewThreadById(threadId);
+    if (!thread) {
+      toast.error("The selected review thread could not be found.");
+      return;
+    }
+    applyReviewSuggestion(thread, resolveAfterApply);
+  }
+
   function applyNextSuggestionForField(fieldName: string, resolveAfterApply = false) {
     const thread = nextApplicableSuggestionThreadForField(fieldName);
     if (!thread) {
@@ -1309,6 +1322,15 @@
 
   function applyAndResolveReviewSuggestion(thread: ReviewThread) {
     applyReviewSuggestion(thread, true);
+  }
+
+  function handleDocumentReviewAnchorClick(fieldName: string, threadId: string) {
+    const thread = reviewThreadById(threadId);
+    if (thread?.field_name === fieldName) {
+      focusReviewThread(thread);
+      return;
+    }
+    openFieldReview(fieldName);
   }
 
   function handleSuggestionApplyResult(fieldName: string, result: { requestKey: string; success: boolean; message?: string }) {
@@ -3769,6 +3791,7 @@
               rightLabel={reviewRightLabel}
               selectedFieldName={compareFocusedField}
               focusedThreadId={focusedReviewThreadId}
+              reviewThreads={reviewThreads}
               emphasizedFieldNames={emphasizedCompareFields}
               emphasizedTargets={openReviewTargets}
               onselectfield={(fieldName) => (compareFocusedField = fieldName)}
@@ -3776,6 +3799,8 @@
               onreviewfield={(fieldName) => focusComparedField(fieldName, "review")}
               onapplynextsuggestion={(fieldName) => applyNextSuggestionForField(fieldName)}
               onapplynextsuggestionandresolve={(fieldName) => applyNextSuggestionForField(fieldName, true)}
+              onapplythreadsuggestion={(threadId) => applyReviewSuggestionById(threadId)}
+              onapplythreadsuggestionandresolve={(threadId) => applyReviewSuggestionById(threadId, true)}
               onopenthread={(threadId) => {
                 focusedReviewThreadId = threadId;
                 openFocusedReviewThread();
@@ -4086,6 +4111,25 @@
                                 "{nextAnchoredReviewThread(field.name)?.anchor?.quote}"
                               </p>
                             {/if}
+                            {#if nextAnchoredReviewThread(field.name)?.suggested_text?.trim()}
+                              <div class="mt-3 rounded-md border border-dashed bg-background px-3 py-3 text-xs text-muted-foreground">
+                                <div class="flex flex-wrap items-center gap-2">
+                                  <p class="font-medium text-foreground">Suggested replacement</p>
+                                  <Badge
+                                    variant={nextAnchoredReviewThread(field.name)?.suggestion_applied_at ? "secondary" : "outline"}>
+                                    {fieldAnchoredThreadLabel(nextAnchoredReviewThread(field.name)!)}
+                                  </Badge>
+                                </div>
+                                <p class="mt-2 whitespace-pre-wrap text-sm text-foreground">
+                                  {nextAnchoredReviewThread(field.name)?.suggested_text}
+                                </p>
+                                {#if nextAnchoredReviewThread(field.name)?.suggestion_applied_at}
+                                  <p class="mt-2 text-[11px] text-muted-foreground">
+                                    This suggestion is already applied in the current draft but still belongs to an open review thread.
+                                  </p>
+                                {/if}
+                              </div>
+                            {/if}
                           {/if}
                           {#if fieldAnchoredOpenThreads(field.name).length > 1}
                             <div class="mt-3 grid gap-2">
@@ -4140,6 +4184,7 @@
                         }}
                         onselectionchange={(selection) => updateDocumentReviewSelection(field, selection)}
                         onapplyresult={(result) => handleSuggestionApplyResult(field.name, result)}
+                        onreviewanchorclick={(threadId) => handleDocumentReviewAnchorClick(field.name, threadId)}
                         placeholder="Start writing, or type / for commands..."
                         customBlocks={extensionBlockTypes}
                         allowedBlocks={editorAllowedBlocks(field)}

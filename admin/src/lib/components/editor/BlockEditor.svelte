@@ -28,6 +28,7 @@
     onchange,
     onselectionchange,
     onapplyresult,
+    onreviewanchorclick,
     placeholder = "Start writing, or type / for commands...",
     customBlocks = [],
     allowedBlocks = undefined,
@@ -39,6 +40,7 @@
     onchange?: (html: string) => void;
     onselectionchange?: (selection: { kind: "text_selection"; from: number; to: number; quote: string } | null) => void;
     onapplyresult?: (result: { requestKey: string; success: boolean; message?: string }) => void;
+    onreviewanchorclick?: (threadId: string) => void;
     placeholder?: string;
     customBlocks?: ExtensionBlockType[];
     allowedBlocks?: string[];
@@ -209,6 +211,16 @@
                 showSlashMenu = true;
               }, 0);
             }
+          }
+          return false;
+        },
+        handleClick: (_view, _pos, event) => {
+          const target = event.target instanceof HTMLElement
+            ? event.target.closest<HTMLElement>("[data-review-anchor-id]")
+            : null;
+          const threadId = target?.dataset.reviewAnchorId?.trim() ?? "";
+          if (threadId) {
+            onreviewanchorclick?.(threadId);
           }
           return false;
         },

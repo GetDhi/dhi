@@ -14,6 +14,7 @@
     onchange,
     onselectionchange,
     onapplyresult,
+    onreviewanchorclick,
     placeholder = "Start writing, or type / for commands...",
     customBlocks = [],
     allowedBlocks = undefined,
@@ -25,6 +26,7 @@
     onchange?: (value: CanonicalDocument) => void;
     onselectionchange?: (selection: ReviewThreadAnchor | null) => void;
     onapplyresult?: (result: { requestKey: string; success: boolean; message?: string }) => void;
+    onreviewanchorclick?: (threadId: string) => void;
     placeholder?: string;
     customBlocks?: ExtensionBlockType[];
     allowedBlocks?: string[];
@@ -48,4 +50,5 @@
   onchange={(html) => onchange?.(editorHtmlToDocument(html))}
   onselectionchange={onselectionchange}
   onapplyresult={onapplyresult}
+  onreviewanchorclick={onreviewanchorclick}
 />
