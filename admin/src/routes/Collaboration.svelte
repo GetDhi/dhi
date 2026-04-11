@@ -91,6 +91,23 @@
     return labels.join(" · ");
   }
 
+  function activityLabel(user: PresenceUser): string {
+    switch ((user.activity_kind ?? "").trim()) {
+      case "review_thread":
+        return "Reviewing thread";
+      case "review_field":
+        return "Reviewing field";
+      case "compare_field":
+        return "Comparing";
+      case "source_field":
+        return "Editing source";
+      case "write_field":
+        return "Writing";
+      default:
+        return user.workspace === "review" ? "Reviewing" : "Editing";
+    }
+  }
+
   function openDocumentSession(session: {
     collection: string;
     entryId: string;
@@ -414,6 +431,7 @@
                   <p class="truncate text-[10px] text-muted-foreground">{user.location_label}</p>
                   {#if user.document_session}
                     <div class="mt-1 flex flex-wrap items-center gap-1">
+                      <Badge variant="secondary" class="text-[10px]">{activityLabel(user)}</Badge>
                       <Badge variant="outline" class="text-[10px]">{documentPresenceLabel(user)}</Badge>
                       <Badge variant="secondary" class="text-[10px]">{collectionLabel(user.collection ?? "")}</Badge>
                     </div>
@@ -472,6 +490,7 @@
                         </Avatar.Fallback>
                       </Avatar.Root>
                       <span class="font-medium text-foreground">{user.name}</span>
+                      <span>{activityLabel(user)}</span>
                     </div>
                   {/each}
                   {#if session.users.length > 4}

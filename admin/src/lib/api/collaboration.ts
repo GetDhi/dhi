@@ -6,6 +6,8 @@ export interface PresenceUser {
   name: string;
   email: string;
   status: "online" | "idle" | "editing";
+  workspace?: string;
+  activity_kind?: string;
   location: string;
   location_label: string;
   collection?: string;
@@ -13,6 +15,7 @@ export interface PresenceUser {
   field_name?: string;
   locale?: string;
   document_session?: string;
+  thread_id?: string;
   last_seen: string;
 }
 

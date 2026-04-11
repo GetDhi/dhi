@@ -765,9 +765,16 @@
     const activeDocumentField = activePresenceDocumentField;
     const activeDocumentLocale = activeDocumentField ? documentFieldLocale(activeDocumentField) : "";
     const documentSession = activeDocumentField ? documentSessionForField(activeDocumentField) : "";
-    const locationLabelParts = [`Editing: ${title}`];
-    if (activeDocumentField) {
-      locationLabelParts.push(activeDocumentField.label);
+    const presenceActivity = currentPresenceActivity();
+    const locationLabelParts = [
+      presenceActivity.activityKind === "review_thread"
+        ? `Reviewing: ${title}`
+        : presenceActivity.activityKind === "compare_field"
+          ? `Comparing: ${title}`
+          : `Editing: ${title}`,
+    ];
+    if (presenceActivity.fieldLabel) {
+      locationLabelParts.push(presenceActivity.fieldLabel);
       if (activeDocumentLocale) {
         locationLabelParts.push(getLocaleLabel(activeDocumentLocale));
       }
@@ -780,6 +787,9 @@
       activeDocumentField?.name ?? "",
       activeDocumentLocale,
       documentSession,
+      presenceActivity.workspace,
+      presenceActivity.activityKind,
+      presenceActivity.threadId,
       currentLease?.is_current ? "editing" : effectiveEntryLockingMode === "soft_warning" ? "editing" : "online",
     ].join(":");
     if (locationSignature === nextSignature) return;
@@ -793,6 +803,9 @@
         fieldName: activeDocumentField?.name,
         locale: activeDocumentLocale || undefined,
         documentSession: documentSession || undefined,
+        workspace: presenceActivity.workspace,
+        activityKind: presenceActivity.activityKind,
+        threadId: presenceActivity.threadId || undefined,
         status: currentLease?.is_current || effectiveEntryLockingMode === "soft_warning" ? "editing" : "online",
       });
     });
@@ -916,6 +929,9 @@
         fieldName: undefined,
         locale: undefined,
         documentSession: undefined,
+        workspace: undefined,
+        activityKind: undefined,
+        threadId: undefined,
         status: "online",
       });
     });
@@ -3053,6 +3069,65 @@
     return labels.join(" · ");
   }
 
+  function collaboratorActivityLabel(user: PresenceUser): string {
+    switch ((user.activity_kind ?? "").trim()) {
+      case "review_thread":
+        return "Reviewing thread";
+      case "review_field":
+        return "Reviewing field";
+      case "compare_field":
+        return "Comparing field";
+      case "source_field":
+        return "Editing source";
+      case "write_field":
+        return "Writing";
+      default:
+        return user.workspace === "review" ? "Reviewing" : user.workspace === "structured" ? "Editing fields" : "Editing";
+    }
+  }
+
+  function currentPresenceActivity() {
+    const activeDocumentField = activePresenceDocumentField;
+    if (reviewSurfaceOpen && focusedReviewThreadId && activeDocumentField) {
+      return {
+        workspace: "review",
+        activityKind: "review_thread",
+        threadId: focusedReviewThreadId,
+        fieldLabel: activeDocumentField.label,
+      };
+    }
+    if (reviewSurfaceOpen && compareFocusedField && activeDocumentField?.name === compareFocusedField) {
+      return {
+        workspace: "review",
+        activityKind: "compare_field",
+        threadId: "",
+        fieldLabel: activeDocumentField.label,
+      };
+    }
+    if (selectedReviewField && activeDocumentField?.name === selectedReviewField) {
+      return {
+        workspace: workspacePreset,
+        activityKind: "review_field",
+        threadId: "",
+        fieldLabel: activeDocumentField.label,
+      };
+    }
+    if (activeDocumentField) {
+      return {
+        workspace: workspacePreset,
+        activityKind: documentEditingMode === "source" ? "source_field" : "write_field",
+        threadId: "",
+        fieldLabel: activeDocumentField.label,
+      };
+    }
+    return {
+      workspace: workspacePreset,
+      activityKind: "entry",
+      threadId: "",
+      fieldLabel: "",
+    };
+  }
+
   function threadAppliesToCurrentLocale(thread: ReviewThread, field: CollectionField | null): boolean {
     if (!field?.localized) return true;
     const locale = thread.locale?.trim();
@@ -4238,6 +4313,7 @@
                                   {#if collaboratorScopeLabel(collaborator)}
                                     <span>{collaboratorScopeLabel(collaborator)}</span>
                                   {/if}
+                                  <span>{collaboratorActivityLabel(collaborator)}</span>
                                 </div>
                               {/each}
                               {#if documentFieldCollaborators(field.name).length > 4}
@@ -4833,7 +4909,7 @@
                     <div class="min-w-0 flex-1">
                       <p class="truncate font-medium text-foreground">{collaborator.name}</p>
                       <p class="truncate text-[11px]">
-                        {collaboratorScopeLabel(collaborator) || collaborator.location_label}
+                        {collaboratorActivityLabel(collaborator)} · {collaboratorScopeLabel(collaborator) || collaborator.location_label}
                       </p>
                     </div>
                   </div>

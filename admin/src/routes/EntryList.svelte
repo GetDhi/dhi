@@ -1129,6 +1129,23 @@
     return availableLocales.find((item) => item.code === locale)?.label ?? locale.toUpperCase();
   }
 
+  function collaboratorActivityLabel(user: PresenceUser): string {
+    switch ((user.activity_kind ?? "").trim()) {
+      case "review_thread":
+        return "Reviewing thread";
+      case "review_field":
+        return "Reviewing field";
+      case "compare_field":
+        return "Comparing";
+      case "source_field":
+        return "Editing source";
+      case "write_field":
+        return "Writing";
+      default:
+        return user.workspace === "review" ? "Reviewing" : "Editing";
+    }
+  }
+
   function entryDocumentSessions(entry: Entry): EntryDocumentSession[] {
     const sessions = collaboration.users
       .filter((user) =>
@@ -1177,10 +1194,11 @@
     const session = primaryDocumentSession(entry);
     if (!session) return null;
     const lead = session.users[0]?.name ?? "A collaborator";
+    const leadAction = session.users[0] ? collaboratorActivityLabel(session.users[0]).toLowerCase() : "working";
     if (session.users.length === 1) {
-      return `${lead} is active in ${session.field_label} · ${session.locale_label}.`;
+      return `${lead} is ${leadAction} in ${session.field_label} · ${session.locale_label}.`;
     }
-    return `${lead} and ${session.users.length - 1} other collaborator${session.users.length - 1 === 1 ? "" : "s"} are active in ${session.field_label} · ${session.locale_label}.`;
+    return `${lead} and ${session.users.length - 1} other collaborator${session.users.length - 1 === 1 ? "" : "s"} are ${leadAction} in ${session.field_label} · ${session.locale_label}.`;
   }
 
   function openDocumentSession(entry: Entry, session: EntryDocumentSession | null = primaryDocumentSession(entry)) {

@@ -32,6 +32,8 @@ type PresenceUser struct {
 	Name            string    `json:"name"`
 	Email           string    `json:"email"`
 	Status          string    `json:"status"`
+	Workspace       string    `json:"workspace,omitempty"`
+	ActivityKind    string    `json:"activity_kind,omitempty"`
 	Location        string    `json:"location"`
 	LocationLabel   string    `json:"location_label"`
 	Collection      string    `json:"collection,omitempty"`
@@ -39,6 +41,7 @@ type PresenceUser struct {
 	FieldName       string    `json:"field_name,omitempty"`
 	Locale          string    `json:"locale,omitempty"`
 	DocumentSession string    `json:"document_session,omitempty"`
+	ThreadID        string    `json:"thread_id,omitempty"`
 	LastSeen        time.Time `json:"last_seen"`
 }
 
@@ -110,6 +113,8 @@ type presenceSession struct {
 	Name            string
 	Email           string
 	Status          string
+	Workspace       string
+	ActivityKind    string
 	Location        string
 	LocationLabel   string
 	EntryID         string
@@ -117,6 +122,7 @@ type presenceSession struct {
 	FieldName       string
 	Locale          string
 	DocumentSession string
+	ThreadID        string
 	LastSeen        time.Time
 }
 
@@ -233,7 +239,7 @@ func (s *Service) Register(spaceID string, allowedCollections []string) (string,
 	return id, ch, cancel
 }
 
-func (s *Service) UpdatePresence(ctx context.Context, spaceID, connectionID string, actor ActorSummary, status, location, locationLabel, collectionName, entryID, fieldName, locale, documentSession string) error {
+func (s *Service) UpdatePresence(ctx context.Context, spaceID, connectionID string, actor ActorSummary, status, workspace, activityKind, location, locationLabel, collectionName, entryID, fieldName, locale, documentSession, threadID string) error {
 	if strings.TrimSpace(spaceID) == "" || strings.TrimSpace(connectionID) == "" {
 		return nil
 	}
@@ -247,9 +253,11 @@ func (s *Service) UpdatePresence(ctx context.Context, spaceID, connectionID stri
 	fieldName = strings.TrimSpace(fieldName)
 	locale = strings.TrimSpace(locale)
 	documentSession = strings.TrimSpace(documentSession)
+	threadID = strings.TrimSpace(threadID)
 	if fieldName == "" {
 		locale = ""
 		documentSession = ""
+		threadID = ""
 	}
 	now := time.Now().UTC()
 	s.mu.Lock()
@@ -261,6 +269,8 @@ func (s *Service) UpdatePresence(ctx context.Context, spaceID, connectionID stri
 		Name:            actor.Name,
 		Email:           actor.Email,
 		Status:          normalizePresenceStatus(status),
+		Workspace:       strings.TrimSpace(workspace),
+		ActivityKind:    strings.TrimSpace(activityKind),
 		Location:        strings.TrimSpace(location),
 		LocationLabel:   strings.TrimSpace(locationLabel),
 		Collection:      strings.TrimSpace(collectionName),
@@ -268,6 +278,7 @@ func (s *Service) UpdatePresence(ctx context.Context, spaceID, connectionID stri
 		FieldName:       fieldName,
 		Locale:          locale,
 		DocumentSession: documentSession,
+		ThreadID:        threadID,
 		LastSeen:        now,
 	}
 	s.mu.Unlock()
@@ -770,6 +781,8 @@ func (s *Service) listPresence(ctx context.Context, spaceID string, settings Set
 				Name:            session.Name,
 				Email:           session.Email,
 				Status:          status,
+				Workspace:       session.Workspace,
+				ActivityKind:    session.ActivityKind,
 				Location:        session.Location,
 				LocationLabel:   session.LocationLabel,
 				Collection:      session.Collection,
@@ -777,6 +790,7 @@ func (s *Service) listPresence(ctx context.Context, spaceID string, settings Set
 				FieldName:       session.FieldName,
 				Locale:          session.Locale,
 				DocumentSession: session.DocumentSession,
+				ThreadID:        session.ThreadID,
 				LastSeen:        session.LastSeen,
 			}
 		}
