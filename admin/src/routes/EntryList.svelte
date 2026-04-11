@@ -1228,6 +1228,9 @@
   function openBlockedReview(entry: Entry) {
     const params = new URLSearchParams();
     const target = firstOpenReviewTarget(entry);
+    if (target?.thread_id) {
+      params.set("review_thread", target.thread_id);
+    }
     if (target?.field_name) {
       params.set("review_field", target.field_name);
       if (target.anchor_from && target.anchor_to) {
@@ -1252,13 +1255,21 @@
       return;
     }
     const params = new URLSearchParams();
+    const target = firstOpenReviewTarget(entry);
     params.set("review_compare", "live");
     params.set("compare_field", fieldName);
+    if (target?.thread_id) {
+      params.set("review_thread", target.thread_id);
+    }
     navigate(`/content/${collectionName}/${entry.id}?${params.toString()}`);
   }
 
   function resumeRequestedChanges(entry: Entry) {
     const params = new URLSearchParams();
+    const target = firstOpenReviewTarget(entry);
+    if (target?.thread_id) {
+      params.set("review_thread", target.thread_id);
+    }
     const fieldName = firstOpenReviewField(entry);
     if (fieldName) {
       params.set("review_field", fieldName);

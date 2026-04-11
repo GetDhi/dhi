@@ -137,7 +137,7 @@ func TestRespondContentMutationErrorOpenReviewThreadsConflict(t *testing.T) {
 	handler.respondContentMutationError(rec, req, permissions.SpaceAccess{}, "entry_1", &content.OpenReviewThreadsConflictError{
 		OpenThreadCount: 3,
 		OpenThreadTargets: []content.ReviewThreadTargetSummary{
-			{FieldName: "body", Locale: "en", Count: 2, AnchoredCount: 1, SuggestedCount: 1, AppliedSuggestionCount: 2, AnchorQuote: "Quoted blocker", AnchorFrom: 12, AnchorTo: 28},
+			{ThreadID: "rth_1", FieldName: "body", Locale: "en", Count: 2, AnchoredCount: 1, SuggestedCount: 1, AppliedSuggestionCount: 2, AnchorQuote: "Quoted blocker", AnchorFrom: 12, AnchorTo: 28},
 		},
 	})
 
@@ -150,6 +150,7 @@ func TestRespondContentMutationErrorOpenReviewThreadsConflict(t *testing.T) {
 		Conflict struct {
 			OpenThreadCount   int `json:"open_thread_count"`
 			OpenThreadTargets []struct {
+				ThreadID               string `json:"thread_id"`
 				FieldName              string `json:"field_name"`
 				Locale                 string `json:"locale"`
 				Count                  int    `json:"count"`
@@ -174,7 +175,8 @@ func TestRespondContentMutationErrorOpenReviewThreadsConflict(t *testing.T) {
 	if len(payload.Conflict.OpenThreadTargets) != 1 {
 		t.Fatalf("expected one target, got %#v", payload.Conflict.OpenThreadTargets)
 	}
-	if payload.Conflict.OpenThreadTargets[0].FieldName != "body" ||
+	if payload.Conflict.OpenThreadTargets[0].ThreadID != "rth_1" ||
+		payload.Conflict.OpenThreadTargets[0].FieldName != "body" ||
 		payload.Conflict.OpenThreadTargets[0].Locale != "en" ||
 		payload.Conflict.OpenThreadTargets[0].Count != 2 ||
 		payload.Conflict.OpenThreadTargets[0].AnchoredCount != 1 ||

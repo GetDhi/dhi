@@ -29,6 +29,7 @@
     reloadKey = "",
     reviewPolicy = "optional",
     focusedFieldName = "",
+    focusedThreadId = "",
     selectionAnchor = null,
     onclearselectionanchor,
     onthreadfocus,
@@ -46,6 +47,7 @@
     reloadKey?: string | number;
     reviewPolicy?: string;
     focusedFieldName?: string;
+    focusedThreadId?: string;
     selectionAnchor?: { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null;
     onclearselectionanchor?: () => void;
     onthreadfocus?: (thread: ReviewThread) => void;
@@ -138,6 +140,7 @@
   });
   let visibleOpenThreads = $derived(visibleThreads.filter((thread) => thread.status === "open"));
   let visibleResolvedThreads = $derived(visibleThreads.filter((thread) => thread.status === "resolved"));
+  let normalizedFocusedThreadId = $derived(focusedThreadId?.trim() ?? "");
 
   $effect(() => {
     if (!requestKey || disabled) {
@@ -170,6 +173,30 @@
     } else if (threadFilter === "comments" && commentOnlyThreadCount === 0) {
       threadFilter = pendingSuggestionThreadCount > 0 ? "pending_suggestions" : appliedSuggestionThreadCount > 0 ? "applied_suggestions" : "all";
     }
+  });
+
+  $effect(() => {
+    if (!normalizedFocusedThreadId) return;
+    const focusedThread = threads.find((thread) => thread.id === normalizedFocusedThreadId);
+    if (!focusedThread) return;
+    if (focusedThread.field_name && normalizedFocusedFieldName !== focusedThread.field_name) return;
+    if (focusedThread.suggested_text?.trim()) {
+      threadFilter = focusedThread.suggestion_applied_at ? "applied_suggestions" : "pending_suggestions";
+    } else {
+      threadFilter = "comments";
+    }
+    if (focusedLocaleScoped && activeLocale && threadLocale(focusedThread) && threadLocale(focusedThread) !== activeLocale) {
+      localeVisibility = "all";
+    }
+  });
+
+  $effect(() => {
+    if (!normalizedFocusedThreadId || loading) return;
+    const element = document.getElementById(`review-thread-${normalizedFocusedThreadId}`);
+    if (!element) return;
+    requestAnimationFrame(() => {
+      element.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
   });
 
   function fieldMeta(fieldName: string | undefined) {
@@ -512,7 +539,10 @@
       {:else}
         <div class="space-y-3">
           {#each visibleThreads as thread}
-            <section class="rounded-lg border bg-card">
+            <section
+              id={`review-thread-${thread.id}`}
+              class={`rounded-lg border bg-card transition-colors ${normalizedFocusedThreadId === thread.id ? "border-primary/50 bg-primary/5 ring-1 ring-primary/20" : ""}`}
+            >
               <div class="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-3">
                 <div class="min-w-0">
                   <div class="flex flex-wrap items-center gap-2">
@@ -520,6 +550,9 @@
                     <Badge variant={thread.status === "open" ? "secondary" : "outline"}>
                       {thread.status}
                     </Badge>
+                    {#if normalizedFocusedThreadId === thread.id}
+                      <Badge variant="outline">Focused</Badge>
+                    {/if}
                     {#if threadLocale(thread)}
                       <Badge variant={threadLocale(thread) === activeLocale ? "default" : "outline"}>
                         {localeBadgeLabel(threadLocale(thread))}

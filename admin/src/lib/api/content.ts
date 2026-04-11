@@ -210,6 +210,7 @@ export interface ReviewApproval {
 }
 
 export interface ReviewThreadTargetSummary {
+  thread_id?: string;
   field_name?: string;
   locale?: string;
   count: number;

@@ -165,6 +165,7 @@
   let reviewParticipantsLoading = $state(false);
   let reviewAssigneesMutating = $state(false);
   let reviewThreads = $state<ReviewThread[]>([]);
+  let focusedReviewThreadId = $state("");
   let documentReviewSelections = $state<Record<string, { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null>>({});
   let documentReviewFocus = $state<Record<string, { from: number; to: number; requestKey: string } | null>>({});
   let documentSuggestionApplications = $state<Record<string, { threadId: string; resolveAfterApply?: boolean; from: number; to: number; text: string; expectedQuote?: string; requestKey: string } | null>>({});
@@ -1219,6 +1220,7 @@
   }
 
   function focusReviewThread(thread: ReviewThread) {
+    focusedReviewThreadId = thread.id;
     if (!thread.field_name) {
       clearFieldReviewFocus();
       rightRailOpen = true;
@@ -1478,6 +1480,11 @@
     return (new URLSearchParams(window.location.search).get("review_field") ?? "").trim();
   }
 
+  function readRequestedReviewThreadFromUrl(): string {
+    if (typeof window === "undefined") return "";
+    return (new URLSearchParams(window.location.search).get("review_thread") ?? "").trim();
+  }
+
   function readRequestedReviewOpenFromUrl(): boolean {
     if (typeof window === "undefined") return false;
     const value = (new URLSearchParams(window.location.search).get("open_review") ?? "").trim().toLowerCase();
@@ -1515,6 +1522,7 @@
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
     url.searchParams.delete("review_field");
+    url.searchParams.delete("review_thread");
     url.searchParams.delete("open_review");
     url.searchParams.delete("review_compare");
     url.searchParams.delete("compare_field");
@@ -1577,11 +1585,12 @@
 
   async function maybeOpenRequestedReviewFocus() {
     const fieldName = readRequestedReviewFieldFromUrl();
+    const threadId = readRequestedReviewThreadFromUrl();
     const openReview = readRequestedReviewOpenFromUrl();
     const openCompare = readRequestedReviewCompareFromUrl();
     const compareFieldName = readRequestedCompareFieldFromUrl();
     const reviewAnchor = readRequestedReviewAnchorFromUrl();
-    if (!fieldName && !openReview && !openCompare && !compareFieldName && !reviewAnchor) return;
+    if (!fieldName && !threadId && !openReview && !openCompare && !compareFieldName && !reviewAnchor) return;
     clearRequestedReviewParamsFromUrl();
     if (openCompare && hasLiveBaseline) {
       await openDraftToLiveCompare(compareFieldName || fieldName);
@@ -1603,7 +1612,18 @@
             },
           };
         }
+        if (threadId) {
+          focusedReviewThreadId = threadId;
+          rightRailOpen = true;
+        }
         return;
+      }
+    }
+    if (threadId && !isNew) {
+      focusedReviewThreadId = threadId;
+      rightRailOpen = true;
+      if (workspacePreset === "fullscreen") {
+        applyWorkspacePreset("collaborate");
       }
     }
     if (openReview && !isNew) {
@@ -2107,6 +2127,9 @@
         }
         if (blocker?.field_name) {
           focusComparedField(blocker.field_name, "review");
+        }
+        if (blocker?.thread_id) {
+          focusedReviewThreadId = blocker.thread_id;
         }
         const count = data.conflict?.open_thread_count ?? 0;
         const summary = reviewTargetSummaryFromTargets(data.conflict?.open_thread_targets);
@@ -2991,6 +3014,7 @@
 
   function openFieldReview(fieldName: string) {
     selectedReviewField = fieldName;
+    focusedReviewThreadId = "";
     compareFocusedField = fieldName;
     rightRailOpen = true;
     if (workspacePreset === "fullscreen") {
@@ -3026,6 +3050,7 @@
 
   function clearFieldReviewFocus() {
     selectedReviewField = "";
+    focusedReviewThreadId = "";
   }
 
   $effect(() => {
@@ -5125,6 +5150,7 @@
             reloadKey={reviewThreadReloadNonce}
             reviewPolicy={editorPolicy.review_policy}
             focusedFieldName={selectedReviewField}
+            focusedThreadId={focusedReviewThreadId}
             selectionAnchor={activeReviewSelection}
             onclearselectionanchor={() => {
               if (selectedReviewField) {

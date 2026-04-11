@@ -36,6 +36,7 @@ type EntryReviewState struct {
 }
 
 type ReviewThreadTargetSummary struct {
+	ThreadID               string `json:"thread_id,omitempty"`
 	FieldName              string `json:"field_name,omitempty"`
 	Locale                 string `json:"locale,omitempty"`
 	Count                  int    `json:"count"`
@@ -264,7 +265,11 @@ func (s *Service) openReviewThreadTargets(ctx context.Context, entryIDs []string
 	}
 
 	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
-SELECT entry_id, COALESCE(field_name, ''), COALESCE(locale, ''), COUNT(*),
+SELECT entry_id,
+       COALESCE((ARRAY_AGG(id ORDER BY updated_at DESC))[1], ''),
+       COALESCE(field_name, ''),
+       COALESCE(locale, ''),
+       COUNT(*),
        COUNT(*) FILTER (WHERE anchor_json IS NOT NULL),
        COUNT(*) FILTER (WHERE COALESCE(suggested_text, '') <> '' AND suggestion_applied_at IS NULL),
        COUNT(*) FILTER (WHERE COALESCE(suggested_text, '') <> '' AND suggestion_applied_at IS NOT NULL),
@@ -287,6 +292,7 @@ ORDER BY entry_id ASC, COUNT(*) DESC, COALESCE(field_name, '') ASC, COALESCE(loc
 		var target ReviewThreadTargetSummary
 		if err := rows.Scan(
 			&entryID,
+			&target.ThreadID,
 			&target.FieldName,
 			&target.Locale,
 			&target.Count,

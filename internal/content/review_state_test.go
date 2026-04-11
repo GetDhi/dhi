@@ -40,6 +40,7 @@ func TestDefaultEntryReviewStateInitializesTargetSlices(t *testing.T) {
 
 func TestReviewThreadTargetSummarySupportsAnchorContext(t *testing.T) {
 	target := ReviewThreadTargetSummary{
+		ThreadID:               "rth_123",
 		FieldName:              "body",
 		Locale:                 "en",
 		Count:                  2,
@@ -53,6 +54,9 @@ func TestReviewThreadTargetSummarySupportsAnchorContext(t *testing.T) {
 
 	if target.AnchoredCount != 1 {
 		t.Fatalf("got anchored count %d want 1", target.AnchoredCount)
+	}
+	if target.ThreadID != "rth_123" {
+		t.Fatalf("got thread id %q want rth_123", target.ThreadID)
 	}
 	if target.SuggestedCount != 1 {
 		t.Fatalf("got suggested count %d want 1", target.SuggestedCount)
