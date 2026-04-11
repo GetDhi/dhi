@@ -40,14 +40,15 @@ func TestDefaultEntryReviewStateInitializesTargetSlices(t *testing.T) {
 
 func TestReviewThreadTargetSummarySupportsAnchorContext(t *testing.T) {
 	target := ReviewThreadTargetSummary{
-		FieldName:      "body",
-		Locale:         "en",
-		Count:          2,
-		AnchoredCount:  1,
-		SuggestedCount: 1,
-		AnchorQuote:    "Quoted blocker",
-		AnchorFrom:     12,
-		AnchorTo:       28,
+		FieldName:              "body",
+		Locale:                 "en",
+		Count:                  2,
+		AnchoredCount:          1,
+		SuggestedCount:         1,
+		AppliedSuggestionCount: 2,
+		AnchorQuote:            "Quoted blocker",
+		AnchorFrom:             12,
+		AnchorTo:               28,
 	}
 
 	if target.AnchoredCount != 1 {
@@ -55,6 +56,9 @@ func TestReviewThreadTargetSummarySupportsAnchorContext(t *testing.T) {
 	}
 	if target.SuggestedCount != 1 {
 		t.Fatalf("got suggested count %d want 1", target.SuggestedCount)
+	}
+	if target.AppliedSuggestionCount != 2 {
+		t.Fatalf("got applied suggestion count %d want 2", target.AppliedSuggestionCount)
 	}
 	if target.AnchorQuote != "Quoted blocker" || target.AnchorFrom != 12 || target.AnchorTo != 28 {
 		t.Fatalf("unexpected anchor context: %#v", target)

@@ -137,7 +137,7 @@ func TestRespondContentMutationErrorOpenReviewThreadsConflict(t *testing.T) {
 	handler.respondContentMutationError(rec, req, permissions.SpaceAccess{}, "entry_1", &content.OpenReviewThreadsConflictError{
 		OpenThreadCount: 3,
 		OpenThreadTargets: []content.ReviewThreadTargetSummary{
-			{FieldName: "body", Locale: "en", Count: 2, AnchoredCount: 1, SuggestedCount: 1, AnchorQuote: "Quoted blocker", AnchorFrom: 12, AnchorTo: 28},
+			{FieldName: "body", Locale: "en", Count: 2, AnchoredCount: 1, SuggestedCount: 1, AppliedSuggestionCount: 2, AnchorQuote: "Quoted blocker", AnchorFrom: 12, AnchorTo: 28},
 		},
 	})
 
@@ -150,14 +150,15 @@ func TestRespondContentMutationErrorOpenReviewThreadsConflict(t *testing.T) {
 		Conflict struct {
 			OpenThreadCount   int `json:"open_thread_count"`
 			OpenThreadTargets []struct {
-				FieldName      string `json:"field_name"`
-				Locale         string `json:"locale"`
-				Count          int    `json:"count"`
-				AnchoredCount  int    `json:"anchored_count"`
-				SuggestedCount int    `json:"suggested_count"`
-				AnchorQuote    string `json:"anchor_quote"`
-				AnchorFrom     int    `json:"anchor_from"`
-				AnchorTo       int    `json:"anchor_to"`
+				FieldName              string `json:"field_name"`
+				Locale                 string `json:"locale"`
+				Count                  int    `json:"count"`
+				AnchoredCount          int    `json:"anchored_count"`
+				SuggestedCount         int    `json:"suggested_count"`
+				AppliedSuggestionCount int    `json:"applied_suggestion_count"`
+				AnchorQuote            string `json:"anchor_quote"`
+				AnchorFrom             int    `json:"anchor_from"`
+				AnchorTo               int    `json:"anchor_to"`
 			} `json:"open_thread_targets"`
 		} `json:"conflict"`
 	}
@@ -178,6 +179,7 @@ func TestRespondContentMutationErrorOpenReviewThreadsConflict(t *testing.T) {
 		payload.Conflict.OpenThreadTargets[0].Count != 2 ||
 		payload.Conflict.OpenThreadTargets[0].AnchoredCount != 1 ||
 		payload.Conflict.OpenThreadTargets[0].SuggestedCount != 1 ||
+		payload.Conflict.OpenThreadTargets[0].AppliedSuggestionCount != 2 ||
 		payload.Conflict.OpenThreadTargets[0].AnchorQuote != "Quoted blocker" ||
 		payload.Conflict.OpenThreadTargets[0].AnchorFrom != 12 ||
 		payload.Conflict.OpenThreadTargets[0].AnchorTo != 28 {

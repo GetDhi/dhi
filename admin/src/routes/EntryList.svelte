@@ -1146,7 +1146,8 @@
     const suffixParts = [
       target.count > 1 ? String(target.count) : "",
       target.anchored_count ? (target.anchored_count === 1 ? "1 anchored" : `${target.anchored_count} anchored`) : "",
-      target.suggested_count ? (target.suggested_count === 1 ? "1 suggestion" : `${target.suggested_count} suggestions`) : "",
+      target.suggested_count ? (target.suggested_count === 1 ? "1 pending suggestion" : `${target.suggested_count} pending suggestions`) : "",
+      target.applied_suggestion_count ? (target.applied_suggestion_count === 1 ? "1 applied suggestion" : `${target.applied_suggestion_count} applied suggestions`) : "",
     ].filter(Boolean);
     return suffixParts.length > 0 ? `${scope} (${suffixParts.join(", ")})` : scope;
   }

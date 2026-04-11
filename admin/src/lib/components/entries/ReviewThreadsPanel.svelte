@@ -63,7 +63,7 @@
   let createSuggestedText = $state("");
   let createFieldName = $state("");
   let localeVisibility = $state<"current" | "all">("current");
-  let threadFilter = $state<"all" | "suggestions" | "comments">("all");
+  let threadFilter = $state<"all" | "pending_suggestions" | "applied_suggestions" | "comments">("all");
   let replyDrafts = $state<Record<string, string>>({});
 
   let requestKey = $derived(app.currentSpace?.slug && entryId ? `${app.currentSpace.slug}:${collectionName}:${entryId}` : "");
@@ -111,16 +111,25 @@
         }),
   );
   let suggestionThreadCount = $derived(localeScopedThreads.filter((thread) => Boolean(thread.suggested_text?.trim())).length);
+  let pendingSuggestionThreadCount = $derived(
+    localeScopedThreads.filter((thread) => Boolean(thread.suggested_text?.trim()) && !thread.suggestion_applied_at).length,
+  );
+  let appliedSuggestionThreadCount = $derived(
+    localeScopedThreads.filter((thread) => Boolean(thread.suggested_text?.trim()) && Boolean(thread.suggestion_applied_at)).length,
+  );
   let commentOnlyThreadCount = $derived(localeScopedThreads.filter((thread) => !thread.suggested_text?.trim()).length);
   let visibleThreads = $derived.by(() => {
     const filteredByType = localeScopedThreads.filter((thread) => {
-      if (threadFilter === "suggestions") return Boolean(thread.suggested_text?.trim());
+      if (threadFilter === "pending_suggestions") return Boolean(thread.suggested_text?.trim()) && !thread.suggestion_applied_at;
+      if (threadFilter === "applied_suggestions") return Boolean(thread.suggested_text?.trim()) && Boolean(thread.suggestion_applied_at);
       if (threadFilter === "comments") return !thread.suggested_text?.trim();
       return true;
     });
     return [...filteredByType].sort((left, right) => {
       const suggestionDiff = Number(Boolean(right.suggested_text?.trim())) - Number(Boolean(left.suggested_text?.trim()));
       if (suggestionDiff !== 0) return suggestionDiff;
+      const appliedDiff = Number(Boolean(left.suggestion_applied_at)) - Number(Boolean(right.suggestion_applied_at));
+      if (appliedDiff !== 0) return appliedDiff;
       if (left.status !== right.status) return left.status === "open" ? -1 : 1;
       return new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime();
     });
@@ -152,10 +161,12 @@
   });
 
   $effect(() => {
-    if (threadFilter === "suggestions" && suggestionThreadCount === 0) {
-      threadFilter = commentOnlyThreadCount > 0 ? "comments" : "all";
+    if (threadFilter === "pending_suggestions" && pendingSuggestionThreadCount === 0) {
+      threadFilter = appliedSuggestionThreadCount > 0 ? "applied_suggestions" : commentOnlyThreadCount > 0 ? "comments" : "all";
+    } else if (threadFilter === "applied_suggestions" && appliedSuggestionThreadCount === 0) {
+      threadFilter = pendingSuggestionThreadCount > 0 ? "pending_suggestions" : commentOnlyThreadCount > 0 ? "comments" : "all";
     } else if (threadFilter === "comments" && commentOnlyThreadCount === 0) {
-      threadFilter = suggestionThreadCount > 0 ? "suggestions" : "all";
+      threadFilter = pendingSuggestionThreadCount > 0 ? "pending_suggestions" : appliedSuggestionThreadCount > 0 ? "applied_suggestions" : "all";
     }
   });
 
@@ -169,6 +180,16 @@
 
   function localeBadgeLabel(locale: string): string {
     return locale || "Shared";
+  }
+
+  function canResetSuggestion(thread: ReviewThread): boolean {
+    if (!thread.field_name || !thread.anchor || !thread.suggested_text?.trim() || thread.status !== "open" || !thread.suggestion_applied_at) {
+      return false;
+    }
+    if (canapplysuggestion) {
+      return canapplysuggestion({ ...thread, suggestion_applied_at: undefined });
+    }
+    return canReview;
   }
 
   function formatDate(value: string): string {
@@ -263,6 +284,24 @@
       toast.error(err instanceof Error ? err.message : "Failed to add reply");
     } finally {
       replyingThreadId = "";
+    }
+  }
+
+  async function updateSuggestionApplied(threadId: string, suggestionApplied: boolean) {
+    if (!app.currentSpace || !entryId || updatingThreadId) return;
+    updatingThreadId = threadId;
+    try {
+      const res = await contentApi.updateReviewThread(app.currentSpace.slug, collectionName, entryId, threadId, {
+        suggestion_applied: suggestionApplied,
+      });
+      threads = threads.map((thread) => (thread.id === threadId ? res.thread : thread));
+      onthreadschange?.();
+      onthreadsloaded?.(threads);
+      toast.success(suggestionApplied ? "Suggestion marked applied" : "Suggestion moved back to pending");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update suggestion state");
+    } finally {
+      updatingThreadId = "";
     }
   }
 </script>
@@ -376,8 +415,11 @@
       <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <Badge variant="secondary">{visibleOpenThreads.length} open</Badge>
         <Badge variant="outline">{visibleResolvedThreads.length} resolved</Badge>
-        {#if suggestionThreadCount > 0}
-          <Badge variant="outline">{suggestionThreadCount} suggestions</Badge>
+        {#if pendingSuggestionThreadCount > 0}
+          <Badge variant="outline">{pendingSuggestionThreadCount} pending suggestions</Badge>
+        {/if}
+        {#if appliedSuggestionThreadCount > 0}
+          <Badge variant="outline">{appliedSuggestionThreadCount} applied suggestions</Badge>
         {/if}
         {#if normalizedFocusedFieldName}
           <Badge variant="outline">{fieldMeta(normalizedFocusedFieldName).label}</Badge>
@@ -423,13 +465,22 @@
           >
             All threads
           </Button>
-          {#if suggestionThreadCount > 0}
+          {#if pendingSuggestionThreadCount > 0}
             <Button
               size="sm"
-              variant={threadFilter === "suggestions" ? "default" : "outline"}
-              onclick={() => (threadFilter = "suggestions")}
+              variant={threadFilter === "pending_suggestions" ? "default" : "outline"}
+              onclick={() => (threadFilter = "pending_suggestions")}
             >
-              Suggestions
+              Pending suggestions
+            </Button>
+          {/if}
+          {#if appliedSuggestionThreadCount > 0}
+            <Button
+              size="sm"
+              variant={threadFilter === "applied_suggestions" ? "default" : "outline"}
+              onclick={() => (threadFilter = "applied_suggestions")}
+            >
+              Applied suggestions
             </Button>
           {/if}
           {#if commentOnlyThreadCount > 0}
@@ -514,6 +565,18 @@
                       onclick={() => onapplysuggestion?.(thread)}
                     >
                       Apply suggestion
+                    </Button>
+                  {:else if thread.suggested_text && thread.suggestion_applied_at && canResetSuggestion(thread)}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onclick={() => void updateSuggestionApplied(thread.id, false)}
+                      disabled={updatingThreadId === thread.id}
+                    >
+                      {#if updatingThreadId === thread.id}
+                        <Loader2 class="mr-2 size-3 animate-spin" />
+                      {/if}
+                      Mark pending
                     </Button>
                   {:else if thread.suggested_text && thread.suggestion_applied_at}
                     <Badge variant="secondary">Applied</Badge>

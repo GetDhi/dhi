@@ -228,9 +228,18 @@
   }
 
   function blockerSuggestionLabel(target: ReviewThreadTargetSummary | undefined): string | null {
-    if (!target?.suggested_count) return null;
-    if (target.suggested_count === 1) return "1 suggestion";
-    return `${target.suggested_count} suggestions`;
+    const labels: string[] = [];
+    if (target?.suggested_count) {
+      labels.push(target.suggested_count === 1 ? "1 pending suggestion" : `${target.suggested_count} pending suggestions`);
+    }
+    if (target?.applied_suggestion_count) {
+      labels.push(
+        target.applied_suggestion_count === 1
+          ? "1 applied suggestion"
+          : `${target.applied_suggestion_count} applied suggestions`,
+      );
+    }
+    return labels.length > 0 ? labels.join(" · ") : null;
   }
 </script>
 
@@ -394,7 +403,7 @@
                   {/if}
                   {#if blockerSuggestionLabel(emphasizedTargetByField.get(selectedField.field.name))}
                     <p class="text-sm text-muted-foreground">
-                      {blockerSuggestionLabel(emphasizedTargetByField.get(selectedField.field.name))} available for this blocking field.
+                      {blockerSuggestionLabel(emphasizedTargetByField.get(selectedField.field.name))} tracked for this blocking field.
                     </p>
                   {/if}
                 </div>

@@ -1817,6 +1817,9 @@
   let suggestionBlockerCount = $derived(
     openReviewTargets.reduce((count, target) => count + (target.suggested_count ?? 0), 0),
   );
+  let appliedSuggestionBlockerCount = $derived(
+    openReviewTargets.reduce((count, target) => count + (target.applied_suggestion_count ?? 0), 0),
+  );
   let nextApplicableSuggestionThread = $derived.by(() => {
     if (openSuggestionThreads.length === 0) return null;
     return openSuggestionThreads.find((thread) => {
@@ -1869,9 +1872,13 @@
   function reviewRecoverySummaryLabel(): string {
     if (openReviewTargets.length > 0) {
       const summary = reviewBlockerSummary();
-      return summary
+      const blockerMessage = summary
         ? `Resolve feedback in ${summary} before the next approval or live step.`
         : "Resolve the remaining review blockers before the next approval or live step.";
+      if (appliedSuggestionBlockerCount > 0) {
+        return `${blockerMessage} ${appliedSuggestionBlockerCount} suggestion${appliedSuggestionBlockerCount === 1 ? " is" : "s are"} already applied in the draft.`;
+      }
+      return blockerMessage;
     }
     if (reviewState?.status === "changes_requested") {
       return latestChangesRequestedDecision?.note?.trim()
@@ -2828,8 +2835,14 @@
   }
 
   function reviewTargetSuggestionLabel(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]): string | null {
-    if (!target.suggested_count) return null;
-    return target.suggested_count === 1 ? "1 suggestion" : `${target.suggested_count} suggestions`;
+    const labels: string[] = [];
+    if (target.suggested_count) {
+      labels.push(target.suggested_count === 1 ? "1 pending suggestion" : `${target.suggested_count} pending suggestions`);
+    }
+    if (target.applied_suggestion_count) {
+      labels.push(target.applied_suggestion_count === 1 ? "1 applied suggestion" : `${target.applied_suggestion_count} applied suggestions`);
+    }
+    return labels.length > 0 ? labels.join(" · ") : null;
   }
 
   function reviewTargetAnchorQuote(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]): string {
@@ -3302,6 +3315,11 @@
               {#if suggestionBlockerCount > 0}
                 <Badge variant="outline">
                   {suggestionBlockerCount} suggestion{suggestionBlockerCount === 1 ? "" : "s"}
+                </Badge>
+              {/if}
+              {#if appliedSuggestionBlockerCount > 0}
+                <Badge variant="outline">
+                  {appliedSuggestionBlockerCount} applied suggestion{appliedSuggestionBlockerCount === 1 ? "" : "s"}
                 </Badge>
               {/if}
             </div>
@@ -4732,6 +4750,11 @@
                       <Badge variant="secondary">Changes requested</Badge>
                     {/if}
                   </div>
+                  {#if appliedSuggestionBlockerCount > 0}
+                    <div class="mt-3 rounded-md border border-sky-500/20 bg-sky-500/5 p-2 text-[11px] leading-5 text-muted-foreground">
+                      {appliedSuggestionBlockerCount} suggestion{appliedSuggestionBlockerCount === 1 ? "" : "s"} already applied to the draft still belong to open review threads. Resolve or revisit them here before sending the entry forward.
+                    </div>
+                  {/if}
                   <div class="mt-3 grid gap-2">
                     {#if primaryReviewBlocker()}
                       <Button

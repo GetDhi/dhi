@@ -215,6 +215,7 @@ export interface ReviewThreadTargetSummary {
   count: number;
   anchored_count?: number;
   suggested_count?: number;
+  applied_suggestion_count?: number;
   anchor_quote?: string;
   anchor_from?: number;
   anchor_to?: number;
