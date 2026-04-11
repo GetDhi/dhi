@@ -141,6 +141,9 @@ export interface ReviewThread {
   locale?: string;
   anchor?: ReviewThreadAnchor;
   suggested_text?: string;
+  suggestion_applied_by?: string;
+  suggestion_applied_by_name?: string;
+  suggestion_applied_at?: string;
   status: "open" | "resolved";
   created_by: string;
   created_by_name: string;
@@ -484,7 +487,7 @@ export const contentApi = {
     collection: string,
     entryId: string,
     threadId: string,
-    data: { status: "open" | "resolved" },
+    data: { status?: "open" | "resolved"; suggestion_applied?: boolean },
   ) =>
     api.patch<{ thread: ReviewThread }>(
       `/spaces/${space}/content/${collection}/${entryId}/review-threads/${threadId}`,

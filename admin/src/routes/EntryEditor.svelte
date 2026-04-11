@@ -167,7 +167,7 @@
   let reviewThreads = $state<ReviewThread[]>([]);
   let documentReviewSelections = $state<Record<string, { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null>>({});
   let documentReviewFocus = $state<Record<string, { from: number; to: number; requestKey: string } | null>>({});
-  let documentSuggestionApplications = $state<Record<string, { from: number; to: number; text: string; expectedQuote?: string; requestKey: string } | null>>({});
+  let documentSuggestionApplications = $state<Record<string, { threadId: string; from: number; to: number; text: string; expectedQuote?: string; requestKey: string } | null>>({});
   let selectedReviewField = $state("");
   let compareFocusedField = $state("");
   let highlightedField = $state("");
@@ -179,6 +179,7 @@
   let pendingReviewDecision = $state<EntryReviewState["status"] | null>(null);
   let reviewDecisionNote = $state("");
   let selectedReviewerIds = $state<string[]>([]);
+  let reviewThreadReloadNonce = $state(0);
   let reviewerDirectoryKey = $state("");
   let loadRequestedKey = $state("");
   let runtimeRequestedSpace = $state("");
@@ -1239,7 +1240,7 @@
   }
 
   function canApplyReviewSuggestion(thread: ReviewThread): boolean {
-    if (!thread.field_name || !thread.anchor || !thread.suggested_text?.trim() || thread.status !== "open") return false;
+    if (!thread.field_name || !thread.anchor || !thread.suggested_text?.trim() || thread.status !== "open" || Boolean(thread.suggestion_applied_at)) return false;
     const field = visibleFields.find((item) => item.name === thread.field_name);
     if (!field || fieldAccessLevel(field) !== "write" || !isDocumentField(field)) return false;
     if (field.localized) {
@@ -1262,6 +1263,7 @@
     documentSuggestionApplications = {
       ...documentSuggestionApplications,
       [thread.field_name]: {
+        threadId: thread.id,
         from: thread.anchor.from,
         to: thread.anchor.to,
         text: thread.suggested_text,
@@ -1280,6 +1282,7 @@
   }
 
   function handleSuggestionApplyResult(fieldName: string, result: { requestKey: string; success: boolean; message?: string }) {
+    const pendingApplication = documentSuggestionApplications[fieldName] ?? null;
     documentSuggestionApplications = {
       ...documentSuggestionApplications,
       [fieldName]: null,
@@ -1288,7 +1291,33 @@
       toast.error(result.message ?? "Failed to apply suggestion.");
       return;
     }
-    toast.success("Suggestion applied to the draft. Save when you’re ready.");
+    if (!app.currentSpace || !entryId || !pendingApplication?.threadId) {
+      toast.success("Suggestion applied to the draft. Save when you’re ready.");
+      return;
+    }
+    void persistAppliedSuggestion(pendingApplication.threadId);
+  }
+
+  async function persistAppliedSuggestion(threadId: string) {
+    if (!app.currentSpace || !entryId) return;
+    try {
+      const res = await contentApi.updateReviewThread(
+        app.currentSpace.slug,
+        collectionName,
+        entryId,
+        threadId,
+        { suggestion_applied: true },
+      );
+      reviewThreads = reviewThreads.map((thread) => (thread.id === threadId ? res.thread : thread));
+      reviewThreadReloadNonce += 1;
+      if (!isNew && entryId) {
+        void loadReviewState(entryId);
+      }
+      toast.success("Suggestion applied to the draft. Save when you’re ready.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Suggestion was applied locally, but review state could not be updated.");
+      reviewThreadReloadNonce += 1;
+    }
   }
 
   function setDocumentEditingMode(nextMode: "visual" | "source") {
@@ -4840,6 +4869,7 @@
             fields={visibleFields}
             activeLocale={currentLocale}
             disabled={isNew}
+            reloadKey={reviewThreadReloadNonce}
             reviewPolicy={editorPolicy.review_policy}
             focusedFieldName={selectedReviewField}
             selectionAnchor={activeReviewSelection}

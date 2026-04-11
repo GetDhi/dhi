@@ -21,23 +21,26 @@ type ReviewThreadAnchor struct {
 }
 
 type ReviewThread struct {
-	ID             string                `json:"id"`
-	SpaceID        string                `json:"space_id"`
-	CollectionID   string                `json:"collection_id"`
-	EntryID        string                `json:"entry_id"`
-	FieldName      string                `json:"field_name,omitempty"`
-	Locale         string                `json:"locale,omitempty"`
-	Anchor         *ReviewThreadAnchor   `json:"anchor,omitempty"`
-	SuggestedText  string                `json:"suggested_text,omitempty"`
-	Status         string                `json:"status"`
-	CreatedBy      string                `json:"created_by"`
-	CreatedByName  string                `json:"created_by_name"`
-	ResolvedBy     string                `json:"resolved_by,omitempty"`
-	ResolvedByName string                `json:"resolved_by_name,omitempty"`
-	ResolvedAt     *time.Time            `json:"resolved_at,omitempty"`
-	CreatedAt      time.Time             `json:"created_at"`
-	UpdatedAt      time.Time             `json:"updated_at"`
-	Messages       []ReviewThreadMessage `json:"messages,omitempty"`
+	ID                      string                `json:"id"`
+	SpaceID                 string                `json:"space_id"`
+	CollectionID            string                `json:"collection_id"`
+	EntryID                 string                `json:"entry_id"`
+	FieldName               string                `json:"field_name,omitempty"`
+	Locale                  string                `json:"locale,omitempty"`
+	Anchor                  *ReviewThreadAnchor   `json:"anchor,omitempty"`
+	SuggestedText           string                `json:"suggested_text,omitempty"`
+	SuggestionAppliedBy     string                `json:"suggestion_applied_by,omitempty"`
+	SuggestionAppliedByName string                `json:"suggestion_applied_by_name,omitempty"`
+	SuggestionAppliedAt     *time.Time            `json:"suggestion_applied_at,omitempty"`
+	Status                  string                `json:"status"`
+	CreatedBy               string                `json:"created_by"`
+	CreatedByName           string                `json:"created_by_name"`
+	ResolvedBy              string                `json:"resolved_by,omitempty"`
+	ResolvedByName          string                `json:"resolved_by_name,omitempty"`
+	ResolvedAt              *time.Time            `json:"resolved_at,omitempty"`
+	CreatedAt               time.Time             `json:"created_at"`
+	UpdatedAt               time.Time             `json:"updated_at"`
+	Messages                []ReviewThreadMessage `json:"messages,omitempty"`
 }
 
 type ReviewThreadMessage struct {
@@ -63,7 +66,8 @@ type AddReviewThreadMessageInput struct {
 }
 
 type UpdateReviewThreadInput struct {
-	Status string `json:"status"`
+	Status            string `json:"status"`
+	SuggestionApplied *bool  `json:"suggestion_applied,omitempty"`
 }
 
 func (s *Service) ListReviewThreads(ctx context.Context, userID, spaceSlug, collectionName, entryID, role string) ([]ReviewThread, error) {
@@ -80,12 +84,13 @@ func (s *Service) ListReviewThreads(ctx context.Context, userID, spaceSlug, coll
 	}
 
 	rows, err := s.db.QueryContext(ctx, `
-SELECT t.id, t.space_id, t.collection_id, t.entry_id, COALESCE(t.field_name, ''), COALESCE(t.locale, ''), COALESCE(t.anchor_json::text, ''), COALESCE(t.suggested_text, ''), t.status,
+SELECT t.id, t.space_id, t.collection_id, t.entry_id, COALESCE(t.field_name, ''), COALESCE(t.locale, ''), COALESCE(t.anchor_json::text, ''), COALESCE(t.suggested_text, ''), COALESCE(t.suggestion_applied_by, ''), COALESCE(suggestion_applier.name, ''), t.suggestion_applied_at, t.status,
        t.created_by, creator.name, COALESCE(t.resolved_by, ''), COALESCE(resolver.name, ''), t.resolved_at,
        t.created_at, t.updated_at
 FROM review_threads t
 JOIN users creator ON creator.id = t.created_by
 LEFT JOIN users resolver ON resolver.id = t.resolved_by
+LEFT JOIN users suggestion_applier ON suggestion_applier.id = t.suggestion_applied_by
 WHERE t.entry_id = $1 AND t.space_id = $2 AND t.collection_id = $3
 ORDER BY CASE WHEN t.status = 'open' THEN 0 ELSE 1 END, t.updated_at DESC, t.created_at DESC;
 `, entryID, cc.Space.ID, cc.Collection.ID)
@@ -108,6 +113,9 @@ ORDER BY CASE WHEN t.status = 'open' THEN 0 ELSE 1 END, t.updated_at DESC, t.cre
 			&thread.Locale,
 			&anchorJSON,
 			&thread.SuggestedText,
+			&thread.SuggestionAppliedBy,
+			&thread.SuggestionAppliedByName,
+			&thread.SuggestionAppliedAt,
 			&thread.Status,
 			&thread.CreatedBy,
 			&thread.CreatedByName,
@@ -277,20 +285,54 @@ func (s *Service) UpdateReviewThread(ctx context.Context, userID, spaceSlug, col
 		return ReviewThread{}, err
 	}
 	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
-	if !roleDef.Capabilities.ResolveReviews || !s.collectionActionAllowed(roleDef, cc.Collection.Name, "read") {
+	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "read") {
 		return ReviewThread{}, ErrForbidden
 	}
-	if _, err := s.reviewThreadRecord(ctx, cc, roleDef, entryID, threadID); err != nil {
+	thread, err := s.reviewThreadRecord(ctx, cc, roleDef, entryID, threadID)
+	if err != nil {
 		return ReviewThread{}, err
 	}
 
 	status := strings.TrimSpace(strings.ToLower(input.Status))
-	if status != "open" && status != "resolved" {
+	updateStatus := status != ""
+	if updateStatus && status != "open" && status != "resolved" {
 		return ReviewThread{}, fmt.Errorf("%w: review thread status must be open or resolved", ErrInvalid)
+	}
+	updateSuggestionApplied := input.SuggestionApplied != nil
+	if !updateStatus && !updateSuggestionApplied {
+		return ReviewThread{}, fmt.Errorf("%w: no review thread changes requested", ErrInvalid)
+	}
+	if updateStatus && !roleDef.Capabilities.ResolveReviews {
+		return ReviewThread{}, ErrForbidden
+	}
+	if updateSuggestionApplied && strings.TrimSpace(thread.SuggestedText) == "" {
+		return ReviewThread{}, fmt.Errorf("%w: only suggestion threads can be marked applied", ErrInvalid)
+	}
+	if updateSuggestionApplied && !s.collectionActionAllowed(roleDef, cc.Collection.Name, "update") && !roleDef.Capabilities.ReviewEntries {
+		return ReviewThread{}, ErrForbidden
 	}
 
 	now := time.Now().UTC()
-	if status == "resolved" {
+	if updateSuggestionApplied {
+		if *input.SuggestionApplied {
+			if _, err := s.db.ExecContext(ctx, `
+UPDATE review_threads
+SET suggestion_applied_by = $2, suggestion_applied_at = $3, updated_at = $3
+WHERE id = $1;
+`, threadID, userID, now); err != nil {
+				return ReviewThread{}, fmt.Errorf("mark review suggestion applied: %w", err)
+			}
+		} else {
+			if _, err := s.db.ExecContext(ctx, `
+UPDATE review_threads
+SET suggestion_applied_by = NULL, suggestion_applied_at = NULL, updated_at = $2
+WHERE id = $1;
+`, threadID, now); err != nil {
+				return ReviewThread{}, fmt.Errorf("clear review suggestion applied state: %w", err)
+			}
+		}
+	}
+	if updateStatus && status == "resolved" {
 		if _, err := s.db.ExecContext(ctx, `
 UPDATE review_threads
 SET status = 'resolved', resolved_by = $2, resolved_at = $3, updated_at = $3
@@ -298,7 +340,7 @@ WHERE id = $1;
 `, threadID, userID, now); err != nil {
 			return ReviewThread{}, fmt.Errorf("resolve review thread: %w", err)
 		}
-	} else {
+	} else if updateStatus && status == "open" {
 		if _, err := s.db.ExecContext(ctx, `
 UPDATE review_threads
 SET status = 'open', resolved_by = NULL, resolved_at = NULL, updated_at = $2
@@ -393,11 +435,12 @@ func reviewThreadVisibleToRole(collection schema.Collection, roleDef permissions
 func (s *Service) reviewThreadRecord(ctx context.Context, cc CollectionContext, roleDef permissions.RoleDefinition, entryID, threadID string) (ReviewThread, error) {
 	row := s.db.QueryRowContext(ctx, `
 SELECT t.id, t.space_id, t.collection_id, t.entry_id, COALESCE(t.field_name, ''), COALESCE(t.locale, ''), t.status,
-       COALESCE(t.anchor_json::text, ''), COALESCE(t.suggested_text, ''), t.created_by, creator.name, COALESCE(t.resolved_by, ''), COALESCE(resolver.name, ''), t.resolved_at,
+       COALESCE(t.anchor_json::text, ''), COALESCE(t.suggested_text, ''), COALESCE(t.suggestion_applied_by, ''), COALESCE(suggestion_applier.name, ''), t.suggestion_applied_at, t.created_by, creator.name, COALESCE(t.resolved_by, ''), COALESCE(resolver.name, ''), t.resolved_at,
        t.created_at, t.updated_at
 FROM review_threads t
 JOIN users creator ON creator.id = t.created_by
 LEFT JOIN users resolver ON resolver.id = t.resolved_by
+LEFT JOIN users suggestion_applier ON suggestion_applier.id = t.suggestion_applied_by
 WHERE t.id = $1 AND t.entry_id = $2 AND t.space_id = $3 AND t.collection_id = $4;
 `, threadID, entryID, cc.Space.ID, cc.Collection.ID)
 
@@ -413,6 +456,9 @@ WHERE t.id = $1 AND t.entry_id = $2 AND t.space_id = $3 AND t.collection_id = $4
 		&thread.Status,
 		&anchorJSON,
 		&thread.SuggestedText,
+		&thread.SuggestionAppliedBy,
+		&thread.SuggestionAppliedByName,
+		&thread.SuggestionAppliedAt,
 		&thread.CreatedBy,
 		&thread.CreatedByName,
 		&thread.ResolvedBy,

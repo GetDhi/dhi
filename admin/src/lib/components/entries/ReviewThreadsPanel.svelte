@@ -26,6 +26,7 @@
     fields = [],
     activeLocale = "",
     disabled = false,
+    reloadKey = "",
     reviewPolicy = "optional",
     focusedFieldName = "",
     selectionAnchor = null,
@@ -41,6 +42,7 @@
     fields?: CollectionField[];
     activeLocale?: string;
     disabled?: boolean;
+    reloadKey?: string | number;
     reviewPolicy?: string;
     focusedFieldName?: string;
     selectionAnchor?: { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null;
@@ -133,6 +135,7 @@
       onthreadsloaded?.([]);
       return;
     }
+    reloadKey;
     void loadThreads();
   });
 
@@ -484,13 +487,27 @@
                   {/if}
                   {#if thread.suggested_text}
                     <div class="mt-2 rounded-md border border-dashed bg-background px-2 py-2 text-xs text-muted-foreground">
-                      <p class="font-medium text-foreground">Suggested replacement</p>
+                      <div class="flex flex-wrap items-center gap-2">
+                        <p class="font-medium text-foreground">Suggested replacement</p>
+                        {#if thread.suggestion_applied_at}
+                          <Badge variant="secondary">Applied</Badge>
+                        {/if}
+                      </div>
                       <p class="mt-1 whitespace-pre-wrap text-foreground">{thread.suggested_text}</p>
+                      {#if thread.suggestion_applied_at}
+                        <p class="mt-2 text-[11px] text-muted-foreground">
+                          Applied
+                          {#if thread.suggestion_applied_by_name}
+                            by {thread.suggestion_applied_by_name}
+                          {/if}
+                          on {formatDate(thread.suggestion_applied_at)}.
+                        </p>
+                      {/if}
                     </div>
                   {/if}
                 </div>
                 <div class="flex flex-wrap items-center justify-end gap-2">
-                  {#if thread.anchor && thread.field_name && thread.suggested_text && thread.status === "open" && canapplysuggestion?.(thread)}
+                  {#if thread.anchor && thread.field_name && thread.suggested_text && thread.status === "open" && !thread.suggestion_applied_at && canapplysuggestion?.(thread)}
                     <Button
                       variant="outline"
                       size="sm"
@@ -498,6 +515,8 @@
                     >
                       Apply suggestion
                     </Button>
+                  {:else if thread.suggested_text && thread.suggestion_applied_at}
+                    <Badge variant="secondary">Applied</Badge>
                   {/if}
                   {#if thread.anchor && thread.field_name}
                     <Button

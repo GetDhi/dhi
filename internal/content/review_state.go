@@ -265,7 +265,7 @@ func (s *Service) openReviewThreadTargets(ctx context.Context, entryIDs []string
 	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
 SELECT entry_id, COALESCE(field_name, ''), COALESCE(locale, ''), COUNT(*),
        COUNT(*) FILTER (WHERE anchor_json IS NOT NULL),
-       COUNT(*) FILTER (WHERE COALESCE(suggested_text, '') <> ''),
+       COUNT(*) FILTER (WHERE COALESCE(suggested_text, '') <> '' AND suggestion_applied_at IS NULL),
        COALESCE((ARRAY_REMOVE(ARRAY_AGG(CASE WHEN anchor_json IS NOT NULL THEN anchor_json->>'quote' END ORDER BY updated_at DESC), NULL))[1], ''),
        COALESCE(((ARRAY_REMOVE(ARRAY_AGG(CASE WHEN anchor_json IS NOT NULL THEN anchor_json->>'from' END ORDER BY updated_at DESC), NULL))[1])::int, 0),
        COALESCE(((ARRAY_REMOVE(ARRAY_AGG(CASE WHEN anchor_json IS NOT NULL THEN anchor_json->>'to' END ORDER BY updated_at DESC), NULL))[1])::int, 0)
