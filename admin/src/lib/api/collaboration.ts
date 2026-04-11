@@ -10,6 +10,9 @@ export interface PresenceUser {
   location_label: string;
   collection?: string;
   entry_id?: string;
+  field_name?: string;
+  locale?: string;
+  document_session?: string;
   last_seen: string;
 }
 

@@ -168,13 +168,29 @@ func (h *CollaborationHandler) Realtime(w http.ResponseWriter, r *http.Request) 
 
 	actor := collaboration.ActorSummary{UserID: user.ID, Name: user.Name, Email: user.Email}
 	initial := presenceMessage{
-		Status:        queryValue(r, "status", "online"),
-		Location:      queryValue(r, "path", "/"),
-		LocationLabel: queryValue(r, "label", "Admin"),
-		EntryID:       strings.TrimSpace(r.URL.Query().Get("entry_id")),
-		Collection:    strings.TrimSpace(r.URL.Query().Get("collection")),
+		Status:          queryValue(r, "status", "online"),
+		Location:        queryValue(r, "path", "/"),
+		LocationLabel:   queryValue(r, "label", "Admin"),
+		EntryID:         strings.TrimSpace(r.URL.Query().Get("entry_id")),
+		Collection:      strings.TrimSpace(r.URL.Query().Get("collection")),
+		FieldName:       strings.TrimSpace(r.URL.Query().Get("field_name")),
+		Locale:          strings.TrimSpace(r.URL.Query().Get("locale")),
+		DocumentSession: strings.TrimSpace(r.URL.Query().Get("document_session")),
 	}
-	_ = h.collaboration.UpdatePresence(r.Context(), access.SpaceID, connectionID, actor, initial.Status, initial.Location, initial.LocationLabel, initial.Collection, initial.EntryID)
+	_ = h.collaboration.UpdatePresence(
+		r.Context(),
+		access.SpaceID,
+		connectionID,
+		actor,
+		initial.Status,
+		initial.Location,
+		initial.LocationLabel,
+		initial.Collection,
+		initial.EntryID,
+		initial.FieldName,
+		initial.Locale,
+		initial.DocumentSession,
+	)
 
 	done := make(chan struct{})
 	go func() {
@@ -193,7 +209,20 @@ func (h *CollaborationHandler) Realtime(w http.ResponseWriter, r *http.Request) 
 		}
 		switch message.Type {
 		case "", "heartbeat", "presence.update":
-			_ = h.collaboration.UpdatePresence(r.Context(), access.SpaceID, connectionID, actor, message.Status, message.Location, message.LocationLabel, message.Collection, message.EntryID)
+			_ = h.collaboration.UpdatePresence(
+				r.Context(),
+				access.SpaceID,
+				connectionID,
+				actor,
+				message.Status,
+				message.Location,
+				message.LocationLabel,
+				message.Collection,
+				message.EntryID,
+				message.FieldName,
+				message.Locale,
+				message.DocumentSession,
+			)
 		}
 		select {
 		case <-done:
@@ -328,12 +357,15 @@ func (h *CollaborationHandler) visibleCollaborationCollections(ctx context.Conte
 }
 
 type presenceMessage struct {
-	Type          string `json:"type"`
-	Status        string `json:"status"`
-	Location      string `json:"location"`
-	LocationLabel string `json:"location_label"`
-	Collection    string `json:"collection"`
-	EntryID       string `json:"entry_id"`
+	Type            string `json:"type"`
+	Status          string `json:"status"`
+	Location        string `json:"location"`
+	LocationLabel   string `json:"location_label"`
+	Collection      string `json:"collection"`
+	EntryID         string `json:"entry_id"`
+	FieldName       string `json:"field_name"`
+	Locale          string `json:"locale"`
+	DocumentSession string `json:"document_session"`
 }
 
 func (h *CollaborationHandler) requireUserSpaceAccess(w http.ResponseWriter, r *http.Request) (auth.User, permissions.SpaceAccess, bool) {

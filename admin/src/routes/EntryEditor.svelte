@@ -139,6 +139,7 @@
   let currentLease = $state<EntryLease | null>(null);
   let leaseBlockedBy = $state<EntryLease | null>(null);
   let softWarningBy = $state<PresenceUser | null>(null);
+  let activeDocumentPresenceField = $state("");
   let staleConflict = $state<SaveConflictError | null>(null);
   let showTakeoverConfirm = $state(false);
   let leaseRenewTimer: ReturnType<typeof setInterval> | undefined;
@@ -251,6 +252,9 @@
   );
   let documentFields = $derived(visibleFields.filter((field) => field.type === "document" || field.type === "blocks"));
   let primaryDocumentField = $derived(documentFields[0] ?? null);
+  let activePresenceDocumentField = $derived.by(() =>
+    documentFields.find((field) => field.name === activeDocumentPresenceField) ?? primaryDocumentField ?? null,
+  );
   let editorOutline = $derived(primaryDocumentField ? documentOutline(formData[primaryDocumentField.name]) : []);
   let editorSummary = $derived(primaryDocumentField ? documentSummary(formData[primaryDocumentField.name]) : "No document content yet");
   let collectionLocalized = $derived(collection?.schema?.localized ?? false);
@@ -306,6 +310,15 @@
   );
   let firstMissingTranslationLocale = $derived(missingLocales[0]?.code ?? "");
   let translationProgressLabel = $derived(`${publishedTranslationCount}/${translationTargetCount} published`);
+  let entryCollaborators = $derived.by(() => {
+    if (isNew || !entry) return [] as PresenceUser[];
+    const activeEntryId = entry.id;
+    return collaboration.users.filter((user) =>
+      user.id !== auth.user?.id &&
+      user.collection === collectionName &&
+      user.entry_id === activeEntryId,
+    );
+  });
   let translationReadyForLive = $derived.by(() => {
     if (!localizationActive) return true;
     switch (translationCompletionPolicy) {
@@ -731,6 +744,16 @@
   });
 
   $effect(() => {
+    if (documentFields.length === 0) {
+      activeDocumentPresenceField = "";
+      return;
+    }
+    if (!documentFields.some((field) => field.name === activeDocumentPresenceField)) {
+      activeDocumentPresenceField = documentFields[0]?.name ?? "";
+    }
+  });
+
+  $effect(() => {
     if (!entry || isNew) return;
     const activeEntry = entry;
     const title =
@@ -739,11 +762,24 @@
         : typeof activeEntry.data?.name === "string" && activeEntry.data.name.trim()
           ? activeEntry.data.name
           : "Editing entry";
+    const activeDocumentField = activePresenceDocumentField;
+    const activeDocumentLocale = activeDocumentField ? documentFieldLocale(activeDocumentField) : "";
+    const documentSession = activeDocumentField ? documentSessionForField(activeDocumentField) : "";
+    const locationLabelParts = [`Editing: ${title}`];
+    if (activeDocumentField) {
+      locationLabelParts.push(activeDocumentField.label);
+      if (activeDocumentLocale) {
+        locationLabelParts.push(getLocaleLabel(activeDocumentLocale));
+      }
+    }
     const nextSignature = [
       collectionName,
       entry.id,
       title,
       currentLease?.session_id ?? "",
+      activeDocumentField?.name ?? "",
+      activeDocumentLocale,
+      documentSession,
       currentLease?.is_current ? "editing" : effectiveEntryLockingMode === "soft_warning" ? "editing" : "online",
     ].join(":");
     if (locationSignature === nextSignature) return;
@@ -751,9 +787,12 @@
     untrack(() => {
       collaboration.setLocation({
         path: `/content/${collectionName}/${activeEntry.id}`,
-        label: `Editing: ${title}`,
+        label: locationLabelParts.join(" · "),
         collection: collectionName,
         entryId: activeEntry.id,
+        fieldName: activeDocumentField?.name,
+        locale: activeDocumentLocale || undefined,
+        documentSession: documentSession || undefined,
         status: currentLease?.is_current || effectiveEntryLockingMode === "soft_warning" ? "editing" : "online",
       });
     });
@@ -874,6 +913,9 @@
         label: `${collectionName} collection`,
         collection: collectionName,
         entryId: undefined,
+        fieldName: undefined,
+        locale: undefined,
+        documentSession: undefined,
         status: "online",
       });
     });
@@ -1207,6 +1249,7 @@
   }
 
   function updateDocumentReviewSelection(field: CollectionField, anchor: ReviewThreadAnchor | null) {
+    touchDocumentPresenceField(field.name);
     const locale = field.localized ? currentLocale || defaultLocale : "";
     documentReviewSelections = {
       ...documentReviewSelections,
@@ -1235,6 +1278,7 @@
       return;
     }
     focusComparedField(thread.field_name, "review");
+    touchDocumentPresenceField(thread.field_name);
     reviewThreadFilterHint = nextFilter;
     if (thread.anchor) {
       if (documentEditingMode !== "visual") {
@@ -1325,6 +1369,7 @@
   }
 
   function handleDocumentReviewAnchorClick(fieldName: string, threadId: string) {
+    touchDocumentPresenceField(fieldName);
     const thread = reviewThreadById(threadId);
     if (thread?.field_name === fieldName) {
       focusReviewThread(thread);
@@ -2890,6 +2935,62 @@
     return visibleFields.find((field) => field.name === fieldName) ?? null;
   }
 
+  function documentFieldLocale(field: CollectionField): string {
+    if (!field.localized) return "";
+    return (currentLocale || entry?.locale || defaultLocale).trim();
+  }
+
+  function documentSessionForField(field: CollectionField | null): string {
+    if (!field || !entry?.id) return "";
+    const locale = documentFieldLocale(field);
+    return `${entry.id}:${field.name}:${locale || "shared"}`;
+  }
+
+  function touchDocumentPresenceField(fieldName: string) {
+    if (!documentFields.some((field) => field.name === fieldName)) return;
+    activeDocumentPresenceField = fieldName;
+  }
+
+  function documentFieldCollaborators(fieldName: string): PresenceUser[] {
+    const field = fieldDefinition(fieldName);
+    if (!field || !entry?.id) return [];
+    const sessionKey = documentSessionForField(field);
+    return entryCollaborators
+      .filter((user) => {
+        if (sessionKey && user.document_session?.trim()) {
+          return user.document_session === sessionKey;
+        }
+        return user.field_name === fieldName && (user.locale?.trim() ?? "") === documentFieldLocale(field);
+      })
+      .sort((left, right) => new Date(right.last_seen).getTime() - new Date(left.last_seen).getTime());
+  }
+
+  function documentFieldIsActiveSession(fieldName: string): boolean {
+    return activePresenceDocumentField?.name === fieldName;
+  }
+
+  function activeDocumentSessionCollaborators(): PresenceUser[] {
+    if (!activePresenceDocumentField) return [];
+    return documentFieldCollaborators(activePresenceDocumentField.name);
+  }
+
+  function collaboratorInitials(user: PresenceUser): string {
+    return user.name.split(" ").map((part) => part[0] ?? "").join("").slice(0, 2).toUpperCase();
+  }
+
+  function collaboratorScopeLabel(user: PresenceUser): string {
+    const labels: string[] = [];
+    if (user.field_name?.trim()) {
+      labels.push(fieldDefinition(user.field_name)?.label ?? user.field_name);
+    }
+    if (user.locale?.trim()) {
+      labels.push(getLocaleLabel(user.locale));
+    } else if (user.document_session?.trim()) {
+      labels.push("Shared");
+    }
+    return labels.join(" · ");
+  }
+
   function threadAppliesToCurrentLocale(thread: ReviewThread, field: CollectionField | null): boolean {
     if (!field?.localized) return true;
     const locale = thread.locale?.trim();
@@ -3097,6 +3198,7 @@
   }
 
   function openFieldReview(fieldName: string) {
+    touchDocumentPresenceField(fieldName);
     selectedReviewField = fieldName;
     focusedReviewThreadId = "";
     reviewThreadFilterHint = "all";
@@ -3120,6 +3222,7 @@
   }
 
   function focusComparedField(fieldName: string, mode: "focus" | "review" = "focus") {
+    touchDocumentPresenceField(fieldName);
     compareFocusedField = fieldName;
     highlightField(fieldName);
     if (mode === "review") {
@@ -4026,6 +4129,62 @@
                         {@html documentFieldHtml(field)}
                       </div>
                     {:else}
+                      {#if documentFieldCollaborators(field.name).length > 0 || documentFieldIsActiveSession(field.name)}
+                        <div class="mb-3 rounded-md border bg-muted/20 px-3 py-3 text-xs text-muted-foreground">
+                          <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                            <div>
+                              <div class="flex flex-wrap items-center gap-2">
+                                <p class="text-sm font-medium text-foreground">Live collaboration</p>
+                                <Badge variant={documentFieldIsActiveSession(field.name) ? "default" : "outline"}>
+                                  {documentFieldIsActiveSession(field.name) ? "Active session" : "Observed session"}
+                                </Badge>
+                                <Badge variant="outline">
+                                  {documentFieldLocale(field) ? getLocaleLabel(documentFieldLocale(field)) : "Shared"}
+                                </Badge>
+                              </div>
+                              <p class="mt-1 leading-5">
+                                {#if documentFieldCollaborators(field.name).length === 0}
+                                  You are the only active editor in this document session right now.
+                                {:else}
+                                  {documentFieldCollaborators(field.name)[0].name}
+                                  {#if documentFieldCollaborators(field.name).length > 1}
+                                    {" "}and {documentFieldCollaborators(field.name).length - 1} other collaborator{documentFieldCollaborators(field.name).length - 1 === 1 ? "" : "s"}
+                                  {/if}
+                                  {" "}are active in this document session.
+                                {/if}
+                              </p>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2">
+                              {#if documentFieldIsActiveSession(field.name)}
+                                <Badge variant="outline">Broadcasting</Badge>
+                              {/if}
+                              <Badge variant="outline">
+                                {documentFieldCollaborators(field.name).length + 1} in session
+                              </Badge>
+                            </div>
+                          </div>
+                          {#if documentFieldCollaborators(field.name).length > 0}
+                            <div class="mt-3 flex flex-wrap items-center gap-2">
+                              {#each documentFieldCollaborators(field.name).slice(0, 4) as collaborator}
+                                <div class="flex items-center gap-2 rounded-full border bg-background px-2.5 py-1">
+                                  <Avatar.Root class="size-5">
+                                    <Avatar.Fallback class="text-[10px]">{collaboratorInitials(collaborator)}</Avatar.Fallback>
+                                  </Avatar.Root>
+                                  <span class="font-medium text-foreground">{collaborator.name}</span>
+                                  {#if collaboratorScopeLabel(collaborator)}
+                                    <span>{collaboratorScopeLabel(collaborator)}</span>
+                                  {/if}
+                                </div>
+                              {/each}
+                              {#if documentFieldCollaborators(field.name).length > 4}
+                                <Badge variant="outline">
+                                  +{documentFieldCollaborators(field.name).length - 4} more
+                                </Badge>
+                              {/if}
+                            </div>
+                          {/if}
+                        </div>
+                      {/if}
                       {#if fieldAnchoredOpenThreadCount(field.name) > 0}
                         <div class="mb-3 rounded-md border bg-muted/20 px-3 py-3 text-xs text-muted-foreground">
                           <div class="flex flex-wrap items-center justify-between gap-3">
@@ -4179,10 +4338,14 @@
                       <DocumentEditor
                         value={normalizeDocumentValue(formData[field.name])}
                         onchange={(value) => {
+                          touchDocumentPresenceField(field.name);
                           setDocumentField(field, value);
                           syncSourceDraft(field.name, value);
                         }}
-                        onselectionchange={(selection) => updateDocumentReviewSelection(field, selection)}
+                        onselectionchange={(selection) => {
+                          touchDocumentPresenceField(field.name);
+                          updateDocumentReviewSelection(field, selection);
+                        }}
                         onapplyresult={(result) => handleSuggestionApplyResult(field.name, result)}
                         onreviewanchorclick={(threadId) => handleDocumentReviewAnchorClick(field.name, threadId)}
                         placeholder="Start writing, or type / for commands..."
@@ -4553,6 +4716,66 @@
                   <p class="text-[11px] leading-5 text-muted-foreground">
                     {reviewGateMessage}
                   </p>
+                {/if}
+              </div>
+            {/if}
+          </Card.Content>
+        </Card.Root>
+
+        <Card.Root>
+          <Card.Header>
+            <Card.Title class="text-sm">Live Collaboration</Card.Title>
+          </Card.Header>
+          <Card.Content class="space-y-3 text-xs text-muted-foreground">
+            <div class="flex items-center justify-between gap-3">
+              <span>Entry presence</span>
+              <Badge variant="outline">
+                {entryCollaborators.length + 1} active
+              </Badge>
+            </div>
+            {#if activePresenceDocumentField}
+              <div class="rounded-md border bg-muted/20 px-3 py-3">
+                <div class="flex flex-wrap items-center gap-2">
+                  <p class="font-medium text-foreground">Current document session</p>
+                  <Badge variant="secondary">{activePresenceDocumentField.label}</Badge>
+                  <Badge variant="outline">
+                    {documentFieldLocale(activePresenceDocumentField)
+                      ? getLocaleLabel(documentFieldLocale(activePresenceDocumentField))
+                      : "Shared"}
+                  </Badge>
+                </div>
+                <p class="mt-2 leading-5">
+                  {#if activeDocumentSessionCollaborators().length === 0}
+                    You’re alone in this document session right now.
+                  {:else}
+                    {activeDocumentSessionCollaborators()[0].name}
+                    {#if activeDocumentSessionCollaborators().length > 1}
+                      {" "}and {activeDocumentSessionCollaborators().length - 1} other collaborator{activeDocumentSessionCollaborators().length - 1 === 1 ? "" : "s"}
+                    {/if}
+                    {" "}are here with you.
+                  {/if}
+                </p>
+              </div>
+            {/if}
+            {#if entryCollaborators.length === 0}
+              <p>You’re the only active editor on this entry right now.</p>
+            {:else}
+              <div class="space-y-2">
+                {#each entryCollaborators.slice(0, 4) as collaborator}
+                  <div class="flex items-center gap-2 rounded-md border bg-background px-3 py-2">
+                    <Avatar.Root class="size-6">
+                      <Avatar.Fallback class="text-[10px]">{collaboratorInitials(collaborator)}</Avatar.Fallback>
+                    </Avatar.Root>
+                    <div class="min-w-0 flex-1">
+                      <p class="truncate font-medium text-foreground">{collaborator.name}</p>
+                      <p class="truncate text-[11px]">
+                        {collaboratorScopeLabel(collaborator) || collaborator.location_label}
+                      </p>
+                    </div>
+                  </div>
+                {/each}
+                {#if entryCollaborators.length > 4}
+                  <p>+{entryCollaborators.length - 4} more active collaborator{entryCollaborators.length - 4 === 1 ? "" : "s"} on this entry.</p>
                 {/if}
               </div>
             {/if}

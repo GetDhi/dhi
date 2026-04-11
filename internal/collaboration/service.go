@@ -28,15 +28,18 @@ type ActorSummary struct {
 }
 
 type PresenceUser struct {
-	ID            string    `json:"id"`
-	Name          string    `json:"name"`
-	Email         string    `json:"email"`
-	Status        string    `json:"status"`
-	Location      string    `json:"location"`
-	LocationLabel string    `json:"location_label"`
-	Collection    string    `json:"collection,omitempty"`
-	EntryID       string    `json:"entry_id,omitempty"`
-	LastSeen      time.Time `json:"last_seen"`
+	ID              string    `json:"id"`
+	Name            string    `json:"name"`
+	Email           string    `json:"email"`
+	Status          string    `json:"status"`
+	Location        string    `json:"location"`
+	LocationLabel   string    `json:"location_label"`
+	Collection      string    `json:"collection,omitempty"`
+	EntryID         string    `json:"entry_id,omitempty"`
+	FieldName       string    `json:"field_name,omitempty"`
+	Locale          string    `json:"locale,omitempty"`
+	DocumentSession string    `json:"document_session,omitempty"`
+	LastSeen        time.Time `json:"last_seen"`
 }
 
 type ActivityItem struct {
@@ -103,15 +106,18 @@ type subscriber struct {
 }
 
 type presenceSession struct {
-	UserID        string
-	Name          string
-	Email         string
-	Status        string
-	Location      string
-	LocationLabel string
-	EntryID       string
-	Collection    string
-	LastSeen      time.Time
+	UserID          string
+	Name            string
+	Email           string
+	Status          string
+	Location        string
+	LocationLabel   string
+	EntryID         string
+	Collection      string
+	FieldName       string
+	Locale          string
+	DocumentSession string
+	LastSeen        time.Time
 }
 
 type Service struct {
@@ -227,7 +233,7 @@ func (s *Service) Register(spaceID string, allowedCollections []string) (string,
 	return id, ch, cancel
 }
 
-func (s *Service) UpdatePresence(ctx context.Context, spaceID, connectionID string, actor ActorSummary, status, location, locationLabel, collectionName, entryID string) error {
+func (s *Service) UpdatePresence(ctx context.Context, spaceID, connectionID string, actor ActorSummary, status, location, locationLabel, collectionName, entryID, fieldName, locale, documentSession string) error {
 	if strings.TrimSpace(spaceID) == "" || strings.TrimSpace(connectionID) == "" {
 		return nil
 	}
@@ -238,21 +244,31 @@ func (s *Service) UpdatePresence(ctx context.Context, spaceID, connectionID stri
 	if !settings.RealtimeEnabled || !settings.PresenceEnabled {
 		return nil
 	}
+	fieldName = strings.TrimSpace(fieldName)
+	locale = strings.TrimSpace(locale)
+	documentSession = strings.TrimSpace(documentSession)
+	if fieldName == "" {
+		locale = ""
+		documentSession = ""
+	}
 	now := time.Now().UTC()
 	s.mu.Lock()
 	if s.presence[spaceID] == nil {
 		s.presence[spaceID] = map[string]*presenceSession{}
 	}
 	s.presence[spaceID][connectionID] = &presenceSession{
-		UserID:        actor.UserID,
-		Name:          actor.Name,
-		Email:         actor.Email,
-		Status:        normalizePresenceStatus(status),
-		Location:      strings.TrimSpace(location),
-		LocationLabel: strings.TrimSpace(locationLabel),
-		Collection:    strings.TrimSpace(collectionName),
-		EntryID:       strings.TrimSpace(entryID),
-		LastSeen:      now,
+		UserID:          actor.UserID,
+		Name:            actor.Name,
+		Email:           actor.Email,
+		Status:          normalizePresenceStatus(status),
+		Location:        strings.TrimSpace(location),
+		LocationLabel:   strings.TrimSpace(locationLabel),
+		Collection:      strings.TrimSpace(collectionName),
+		EntryID:         strings.TrimSpace(entryID),
+		FieldName:       fieldName,
+		Locale:          locale,
+		DocumentSession: documentSession,
+		LastSeen:        now,
 	}
 	s.mu.Unlock()
 	return s.broadcastPresence(ctx, spaceID)
@@ -750,15 +766,18 @@ func (s *Service) listPresence(ctx context.Context, spaceID string, settings Set
 		current, ok := items[session.UserID]
 		if !ok || presencePriority(status, session.LastSeen).after(presencePriority(current.Status, current.LastSeen)) {
 			items[session.UserID] = PresenceUser{
-				ID:            session.UserID,
-				Name:          session.Name,
-				Email:         session.Email,
-				Status:        status,
-				Location:      session.Location,
-				LocationLabel: session.LocationLabel,
-				Collection:    session.Collection,
-				EntryID:       session.EntryID,
-				LastSeen:      session.LastSeen,
+				ID:              session.UserID,
+				Name:            session.Name,
+				Email:           session.Email,
+				Status:          status,
+				Location:        session.Location,
+				LocationLabel:   session.LocationLabel,
+				Collection:      session.Collection,
+				EntryID:         session.EntryID,
+				FieldName:       session.FieldName,
+				Locale:          session.Locale,
+				DocumentSession: session.DocumentSession,
+				LastSeen:        session.LastSeen,
 			}
 		}
 	}

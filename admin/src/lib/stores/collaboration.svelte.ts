@@ -12,6 +12,9 @@ interface PresenceLocation {
   label: string;
   collection?: string;
   entryId?: string;
+  fieldName?: string;
+  locale?: string;
+  documentSession?: string;
   status?: "online" | "idle" | "editing";
 }
 
@@ -48,6 +51,9 @@ function buildSocketURL(spaceSlug: string, location: PresenceLocation): string {
   url.searchParams.set("label", location.label);
   if (location.collection) url.searchParams.set("collection", location.collection);
   if (location.entryId) url.searchParams.set("entry_id", location.entryId);
+  if (location.fieldName) url.searchParams.set("field_name", location.fieldName);
+  if (location.locale) url.searchParams.set("locale", location.locale);
+  if (location.documentSession) url.searchParams.set("document_session", location.documentSession);
   if (location.status) url.searchParams.set("status", location.status);
   return url.toString();
 }
@@ -79,6 +85,9 @@ function sendPresence() {
     location_label: state.location.label,
     collection: state.location.collection ?? "",
     entry_id: state.location.entryId ?? "",
+    field_name: state.location.fieldName ?? "",
+    locale: state.location.locale ?? "",
+    document_session: state.location.documentSession ?? "",
   }));
 }
 

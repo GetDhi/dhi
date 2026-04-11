@@ -2,7 +2,7 @@
   import { spacesApi, type CollectionEditorSettings } from "$lib/api/spaces";
   import { app } from "$lib/stores/app.svelte";
   import { collaboration } from "$lib/stores/collaboration.svelte";
-  import { collaborationApi } from "$lib/api/collaboration";
+  import { collaborationApi, type PresenceUser } from "$lib/api/collaboration";
   import { navigate } from "$lib/router";
   import { toast } from "$lib/stores/toast.svelte";
   import { Button } from "$lib/components/ui/button";
@@ -66,6 +66,30 @@
 
   let canManageCollections = $derived(Boolean(app.currentSpace?.capabilities?.manage_collections));
   let canOverrideLocks = $derived(Boolean(app.currentSpace?.capabilities?.override_locks));
+
+  function collectionLabel(name: string): string {
+    return app.collections.find((collection) => collection.name === name)?.label ?? name;
+  }
+
+  function fieldLabel(collectionName: string | undefined, fieldName: string | undefined): string {
+    if (!collectionName || !fieldName) return fieldName ?? "Document";
+    const collection = app.collections.find((item) => item.name === collectionName);
+    return collection?.schema?.fields?.find((field) => field.name === fieldName)?.label ?? fieldName;
+  }
+
+  function localeLabel(locale?: string): string {
+    if (!locale?.trim()) return "Shared";
+    const localized = app.currentSpace?.site?.localization?.locales?.find((item) => item.code === locale);
+    return localized?.label ?? locale.toUpperCase();
+  }
+
+  function documentPresenceLabel(user: (typeof collaboration.users)[number]): string {
+    const labels = [
+      fieldLabel(user.collection, user.field_name),
+      localeLabel(user.locale),
+    ].filter(Boolean);
+    return labels.join(" · ");
+  }
 
   function lockingModeLabel(mode: EffectiveLockingMode): string {
     switch (mode) {
@@ -162,6 +186,49 @@
       softWarningCollections: rows.filter((row) => row.effectiveMode === "soft_warning").length,
       activeCollections: rows.filter((row) => row.leaseCount > 0).length,
     };
+  });
+
+  let activeDocumentSessions = $derived.by(() => {
+    const sessions = collaboration.users
+      .filter((user) => user.status === "editing" && user.document_session?.trim())
+      .reduce((items, user) => {
+        const key = user.document_session!;
+        const existing = items.get(key);
+        if (existing) {
+          existing.users.push(user);
+          if (new Date(user.last_seen).getTime() > new Date(existing.lastSeen).getTime()) {
+            existing.lastSeen = user.last_seen;
+          }
+          return items;
+        }
+        items.set(key, {
+          key,
+          collection: user.collection ?? "",
+          collectionLabel: collectionLabel(user.collection ?? ""),
+          entryId: user.entry_id ?? "",
+        entryLabel: user.location_label || "Entry",
+        fieldLabel: fieldLabel(user.collection, user.field_name),
+        localeLabel: localeLabel(user.locale),
+        users: [user],
+        lastSeen: user.last_seen,
+        });
+        return items;
+      }, new Map<string, {
+        key: string;
+        collection: string;
+        collectionLabel: string;
+        entryId: string;
+        entryLabel: string;
+        fieldLabel: string;
+        localeLabel: string;
+        users: PresenceUser[];
+        lastSeen: string;
+      }>());
+
+    return [...sessions.values()].sort((left, right) => {
+      if (right.users.length !== left.users.length) return right.users.length - left.users.length;
+      return new Date(right.lastSeen).getTime() - new Date(left.lastSeen).getTime();
+    });
   });
 
   async function loadSnapshot() {
@@ -327,8 +394,61 @@
                 <div class="min-w-0 flex-1">
                   <p class="truncate text-sm font-medium">{user.name}</p>
                   <p class="truncate text-[10px] text-muted-foreground">{user.location_label}</p>
+                  {#if user.document_session}
+                    <div class="mt-1 flex flex-wrap items-center gap-1">
+                      <Badge variant="outline" class="text-[10px]">{documentPresenceLabel(user)}</Badge>
+                      <Badge variant="secondary" class="text-[10px]">{collectionLabel(user.collection ?? "")}</Badge>
+                    </div>
+                  {/if}
                 </div>
                 <span class="text-[10px] text-muted-foreground">{timeAgo(user.last_seen)}</span>
+              </div>
+            {/each}
+          {/if}
+        </Card.Content>
+      </Card.Root>
+
+      <Card.Root>
+        <Card.Header class="pb-3">
+          <div class="flex items-center justify-between">
+            <Card.Title class="text-sm">
+              <div class="flex items-center gap-2">
+                <Pencil class="size-4" />
+                Active Document Sessions
+              </div>
+            </Card.Title>
+            <Badge variant="secondary" class="text-[10px]">{activeDocumentSessions.length}</Badge>
+          </div>
+        </Card.Header>
+        <Card.Content class="space-y-3">
+          {#if activeDocumentSessions.length === 0}
+            <p class="text-xs text-muted-foreground">No one is actively inside a document field right now.</p>
+          {:else}
+            {#each activeDocumentSessions.slice(0, 6) as session}
+              <div class="rounded-lg border px-3 py-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p class="text-sm font-medium text-foreground">{session.fieldLabel}</p>
+                    <p class="text-[11px] text-muted-foreground">{session.collectionLabel} · {session.localeLabel}</p>
+                  </div>
+                  <Badge variant="outline">{session.users.length} active</Badge>
+                </div>
+                <p class="mt-2 line-clamp-2 text-[11px] text-muted-foreground">{session.entryLabel}</p>
+                <div class="mt-3 flex flex-wrap items-center gap-2">
+                  {#each session.users.slice(0, 4) as user}
+                    <div class="flex items-center gap-2 rounded-full border bg-muted/30 px-2.5 py-1 text-[11px]">
+                      <Avatar.Root class="size-5">
+                        <Avatar.Fallback class="text-[10px]">
+                          {user.name.charAt(0).toUpperCase()}
+                        </Avatar.Fallback>
+                      </Avatar.Root>
+                      <span class="font-medium text-foreground">{user.name}</span>
+                    </div>
+                  {/each}
+                  {#if session.users.length > 4}
+                    <Badge variant="outline" class="text-[10px]">+{session.users.length - 4} more</Badge>
+                  {/if}
+                </div>
               </div>
             {/each}
           {/if}
