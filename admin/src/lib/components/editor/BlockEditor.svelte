@@ -25,18 +25,22 @@
     content = "",
     onchange,
     onselectionchange,
+    onapplyresult,
     placeholder = "Start writing, or type / for commands...",
     customBlocks = [],
     allowedBlocks = undefined,
     focusSelection = null,
+    applySelectionReplacement = null,
   }: {
     content: string;
     onchange?: (html: string) => void;
     onselectionchange?: (selection: { kind: "text_selection"; from: number; to: number; quote: string } | null) => void;
+    onapplyresult?: (result: { requestKey: string; success: boolean; message?: string }) => void;
     placeholder?: string;
     customBlocks?: ExtensionBlockType[];
     allowedBlocks?: string[];
     focusSelection?: { from: number; to: number; requestKey: string } | null;
+    applySelectionReplacement?: { from: number; to: number; text: string; expectedQuote?: string; requestKey: string } | null;
   } = $props();
 
   let editorElement: HTMLDivElement | undefined = $state();
@@ -54,6 +58,7 @@
   let slashMenuPos = $state({ x: 0, y: 0 });
   let internalContent = $state("");
   let appliedFocusSelectionKey = $state("");
+  let appliedReplacementKey = $state("");
   let allowedBlockSet = $derived(new Set((allowedBlocks ?? []).map((item) => item.toLowerCase())));
 
   const lowlight = createLowlight(common);
@@ -195,6 +200,31 @@
     const to = Math.max(from, Math.min(focusSelection.to, docSize));
     appliedFocusSelectionKey = focusSelection.requestKey;
     editor.chain().focus().setTextSelection({ from, to }).scrollIntoView().run();
+  });
+
+  $effect(() => {
+    if (!editor || !applySelectionReplacement || !applySelectionReplacement.requestKey) return;
+    if (applySelectionReplacement.requestKey === appliedReplacementKey) return;
+    appliedReplacementKey = applySelectionReplacement.requestKey;
+
+    const docSize = editor.state.doc.content.size;
+    const from = Math.max(1, Math.min(applySelectionReplacement.from, docSize));
+    const to = Math.max(from, Math.min(applySelectionReplacement.to, docSize));
+    const currentQuote = editor.state.doc.textBetween(from, to, " ").trim();
+    const expectedQuote = applySelectionReplacement.expectedQuote?.trim() ?? "";
+    if (expectedQuote && currentQuote !== expectedQuote) {
+      onapplyresult?.({
+        requestKey: applySelectionReplacement.requestKey,
+        success: false,
+        message: "The selected text changed since the suggestion was created. Review the latest draft before applying it.",
+      });
+      return;
+    }
+    editor.chain().focus().insertContentAt({ from, to }, applySelectionReplacement.text).run();
+    onapplyresult?.({
+      requestKey: applySelectionReplacement.requestKey,
+      success: true,
+    });
   });
 
   function updateWordCount(ed: Editor) {

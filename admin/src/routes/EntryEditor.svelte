@@ -167,6 +167,7 @@
   let reviewThreads = $state<ReviewThread[]>([]);
   let documentReviewSelections = $state<Record<string, { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null>>({});
   let documentReviewFocus = $state<Record<string, { from: number; to: number; requestKey: string } | null>>({});
+  let documentSuggestionApplications = $state<Record<string, { from: number; to: number; text: string; expectedQuote?: string; requestKey: string } | null>>({});
   let selectedReviewField = $state("");
   let compareFocusedField = $state("");
   let highlightedField = $state("");
@@ -1235,6 +1236,51 @@
         },
       };
     }
+  }
+
+  function canApplyReviewSuggestion(thread: ReviewThread): boolean {
+    if (!thread.field_name || !thread.anchor || !thread.suggested_text?.trim() || thread.status !== "open") return false;
+    const field = visibleFields.find((item) => item.name === thread.field_name);
+    if (!field || fieldAccessLevel(field) !== "write" || !isDocumentField(field)) return false;
+    if (field.localized) {
+      const locale = thread.locale?.trim();
+      if (locale && locale !== currentLocale) return false;
+    }
+    return true;
+  }
+
+  function applyReviewSuggestion(thread: ReviewThread) {
+    if (!thread.field_name || !thread.anchor || !thread.suggested_text?.trim()) return;
+    if (!canApplyReviewSuggestion(thread)) {
+      toast.error("You cannot apply this suggestion in the current editing context.");
+      return;
+    }
+    focusReviewThread(thread);
+    if (documentEditingMode !== "visual") {
+      setDocumentEditingMode("visual");
+    }
+    documentSuggestionApplications = {
+      ...documentSuggestionApplications,
+      [thread.field_name]: {
+        from: thread.anchor.from,
+        to: thread.anchor.to,
+        text: thread.suggested_text,
+        expectedQuote: thread.anchor.quote,
+        requestKey: `${thread.id}:${thread.updated_at}:suggestion`,
+      },
+    };
+  }
+
+  function handleSuggestionApplyResult(fieldName: string, result: { requestKey: string; success: boolean; message?: string }) {
+    documentSuggestionApplications = {
+      ...documentSuggestionApplications,
+      [fieldName]: null,
+    };
+    if (!result.success) {
+      toast.error(result.message ?? "Failed to apply suggestion.");
+      return;
+    }
+    toast.success("Suggestion applied to the draft. Save when you’re ready.");
   }
 
   function setDocumentEditingMode(nextMode: "visual" | "source") {
@@ -3673,10 +3719,12 @@
                           syncSourceDraft(field.name, value);
                         }}
                         onselectionchange={(selection) => updateDocumentReviewSelection(field, selection)}
+                        onapplyresult={(result) => handleSuggestionApplyResult(field.name, result)}
                         placeholder="Start writing, or type / for commands..."
                         customBlocks={extensionBlockTypes}
                         allowedBlocks={editorAllowedBlocks(field)}
                         focusSelection={documentReviewFocus[field.name] ?? null}
+                        applySelectionReplacement={documentSuggestionApplications[field.name] ?? null}
                       />
                     {/if}
                   </div>
@@ -4739,6 +4787,8 @@
               }
             }}
             onthreadfocus={focusReviewThread}
+            canapplysuggestion={canApplyReviewSuggestion}
+            onapplysuggestion={applyReviewSuggestion}
             onthreadschange={() => {
               if (!isNew && entryId) {
                 void loadReviewState(entryId);

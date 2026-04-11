@@ -140,6 +140,7 @@ export interface ReviewThread {
   field_name?: string;
   locale?: string;
   anchor?: ReviewThreadAnchor;
+  suggested_text?: string;
   status: "open" | "resolved";
   created_by: string;
   created_by_name: string;
@@ -456,6 +457,7 @@ export const contentApi = {
       field_name?: string;
       locale?: string;
       anchor?: ReviewThreadAnchor;
+      suggested_text?: string;
       body: string;
     },
   ) =>

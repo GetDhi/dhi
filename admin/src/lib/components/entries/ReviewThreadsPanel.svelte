@@ -31,6 +31,8 @@
     selectionAnchor = null,
     onclearselectionanchor,
     onthreadfocus,
+    canapplysuggestion,
+    onapplysuggestion,
     onthreadschange,
     onthreadsloaded,
   }: {
@@ -44,6 +46,8 @@
     selectionAnchor?: { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null;
     onclearselectionanchor?: () => void;
     onthreadfocus?: (thread: ReviewThread) => void;
+    canapplysuggestion?: (thread: ReviewThread) => boolean;
+    onapplysuggestion?: (thread: ReviewThread) => void;
     onthreadschange?: () => void;
     onthreadsloaded?: (threads: ReviewThread[]) => void;
   } = $props();
@@ -54,6 +58,7 @@
   let updatingThreadId = $state("");
   let replyingThreadId = $state("");
   let createBody = $state("");
+  let createSuggestedText = $state("");
   let createFieldName = $state("");
   let localeVisibility = $state<"current" | "all">("current");
   let replyDrafts = $state<Record<string, string>>({});
@@ -175,12 +180,14 @@
         field_name: createFieldName || undefined,
         locale: locale || undefined,
         anchor: activeSelectionAnchor?.anchor,
+        suggested_text: createSuggestedText.trim() || undefined,
         body,
       });
       threads = [res.thread, ...threads];
       onthreadschange?.();
       onthreadsloaded?.(threads);
       createBody = "";
+      createSuggestedText = "";
       createFieldName = normalizedFocusedFieldName;
       onclearselectionanchor?.();
       toast.success("Review thread created");
@@ -292,6 +299,16 @@
               <p class="font-medium text-foreground">Anchored selection</p>
               <p class="mt-1 line-clamp-3 whitespace-pre-wrap">"{activeSelectionAnchor.anchor.quote}"</p>
             </div>
+            <div class="space-y-2">
+              <label for="review-thread-suggested-text" class="text-xs font-medium text-foreground">Suggested replacement</label>
+              <textarea
+                id="review-thread-suggested-text"
+                class="min-h-[72px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                placeholder="Optionally suggest replacement text for this selection..."
+                value={createSuggestedText}
+                oninput={(event) => (createSuggestedText = event.currentTarget.value)}
+              ></textarea>
+            </div>
           {/if}
           <div class="flex items-center justify-between gap-3">
             <p class="text-xs text-muted-foreground">
@@ -304,6 +321,9 @@
                 {/if}
                 {#if activeSelectionAnchor}
                   It will also stay anchored to the selected text.
+                  {#if createSuggestedText.trim()}
+                    It includes a suggested replacement.
+                  {/if}
                 {/if}
               {:else}
                 Thread will apply to the whole entry.
@@ -404,8 +424,23 @@
                       <p class="mt-1 line-clamp-3 whitespace-pre-wrap">"{thread.anchor.quote}"</p>
                     </div>
                   {/if}
+                  {#if thread.suggested_text}
+                    <div class="mt-2 rounded-md border border-dashed bg-background px-2 py-2 text-xs text-muted-foreground">
+                      <p class="font-medium text-foreground">Suggested replacement</p>
+                      <p class="mt-1 whitespace-pre-wrap text-foreground">{thread.suggested_text}</p>
+                    </div>
+                  {/if}
                 </div>
                 <div class="flex flex-wrap items-center justify-end gap-2">
+                  {#if thread.anchor && thread.field_name && thread.suggested_text && thread.status === "open" && canapplysuggestion?.(thread)}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onclick={() => onapplysuggestion?.(thread)}
+                    >
+                      Apply suggestion
+                    </Button>
+                  {/if}
                   {#if thread.anchor && thread.field_name}
                     <Button
                       variant="outline"
