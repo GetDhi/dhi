@@ -209,6 +209,10 @@ export interface ReviewThreadTargetSummary {
   field_name?: string;
   locale?: string;
   count: number;
+  anchored_count?: number;
+  anchor_quote?: string;
+  anchor_from?: number;
+  anchor_to?: number;
 }
 
 export interface ReviewDecision {

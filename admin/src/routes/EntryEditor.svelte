@@ -1403,6 +1403,15 @@
     return (new URLSearchParams(window.location.search).get("compare_field") ?? "").trim();
   }
 
+  function readRequestedReviewAnchorFromUrl(): { from: number; to: number } | null {
+    if (typeof window === "undefined") return null;
+    const params = new URLSearchParams(window.location.search);
+    const from = Number(params.get("review_anchor_from") ?? "");
+    const to = Number(params.get("review_anchor_to") ?? "");
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to <= from) return null;
+    return { from, to };
+  }
+
   function clearTranslationCompareLocaleFromUrl() {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
@@ -1417,6 +1426,8 @@
     url.searchParams.delete("open_review");
     url.searchParams.delete("review_compare");
     url.searchParams.delete("compare_field");
+    url.searchParams.delete("review_anchor_from");
+    url.searchParams.delete("review_anchor_to");
     window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
   }
 
@@ -1477,7 +1488,8 @@
     const openReview = readRequestedReviewOpenFromUrl();
     const openCompare = readRequestedReviewCompareFromUrl();
     const compareFieldName = readRequestedCompareFieldFromUrl();
-    if (!fieldName && !openReview && !openCompare && !compareFieldName) return;
+    const reviewAnchor = readRequestedReviewAnchorFromUrl();
+    if (!fieldName && !openReview && !openCompare && !compareFieldName && !reviewAnchor) return;
     clearRequestedReviewParamsFromUrl();
     if (openCompare && hasLiveBaseline) {
       await openDraftToLiveCompare(compareFieldName || fieldName);
@@ -1486,6 +1498,19 @@
       const field = visibleFields.find((item) => item.name === fieldName);
       if (field) {
         focusComparedField(fieldName, "review");
+        if (reviewAnchor) {
+          if (documentEditingMode !== "visual") {
+            setDocumentEditingMode("visual");
+          }
+          documentReviewFocus = {
+            ...documentReviewFocus,
+            [fieldName]: {
+              from: reviewAnchor.from,
+              to: reviewAnchor.to,
+              requestKey: `url:${fieldName}:${reviewAnchor.from}:${reviewAnchor.to}`,
+            },
+          };
+        }
         return;
       }
     }
@@ -2696,10 +2721,22 @@
     return openReviewTargets.find((target) => reviewTargetMatchesCurrentLocale(target)) ?? openReviewTargets[0] ?? null;
   }
 
+  function reviewTargetAnchorLabel(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]): string | null {
+    if (!target.anchored_count) return null;
+    return target.anchored_count === 1 ? "1 anchored blocker" : `${target.anchored_count} anchored blockers`;
+  }
+
+  function reviewTargetAnchorQuote(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]): string {
+    return target.anchor_quote?.trim() ?? "";
+  }
+
   function reviewTargetSummaryFromTargets(targets: ReviewThreadTargetSummary[] | undefined): string {
     const labels = (targets ?? [])
       .slice(0, 2)
-      .map((target) => reviewTargetScopeLabel(target));
+      .map((target) => {
+        const anchorLabel = reviewTargetAnchorLabel(target);
+        return anchorLabel ? `${reviewTargetScopeLabel(target)} · ${anchorLabel}` : reviewTargetScopeLabel(target);
+      });
     const remaining = Math.max((targets ?? []).length - labels.length, 0);
     return remaining > 0 ? `${labels.join(", ")} +${remaining} more` : labels.join(", ");
   }
@@ -2707,6 +2744,19 @@
   function focusReviewTarget(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]) {
     if (target.field_name?.trim()) {
       focusComparedField(target.field_name, "review");
+      if (target.anchor_from && target.anchor_to) {
+        if (documentEditingMode !== "visual") {
+          setDocumentEditingMode("visual");
+        }
+        documentReviewFocus = {
+          ...documentReviewFocus,
+          [target.field_name]: {
+            from: target.anchor_from,
+            to: target.anchor_to,
+            requestKey: `blocker:${target.field_name}:${target.anchor_from}:${target.anchor_to}:${target.locale ?? ""}`,
+          },
+        };
+      }
       return;
     }
     selectedReviewField = "";
@@ -3376,6 +3426,7 @@
               rightLabel={reviewRightLabel}
               selectedFieldName={compareFocusedField}
               emphasizedFieldNames={emphasizedCompareFields}
+              emphasizedTargets={openReviewTargets}
               onselectfield={(fieldName) => (compareFocusedField = fieldName)}
               onopenfield={(fieldName) => focusComparedField(fieldName, "focus")}
               onreviewfield={(fieldName) => focusComparedField(fieldName, "review")}
@@ -4485,10 +4536,20 @@
                             <Badge variant={reviewTargetMatchesCurrentLocale(target) ? "default" : "outline"} class="text-[10px]">
                               {reviewTargetLocaleLabel(target)}
                             </Badge>
+                            {#if reviewTargetAnchorLabel(target)}
+                              <Badge variant="outline" class="text-[10px]">
+                                {reviewTargetAnchorLabel(target)}
+                              </Badge>
+                            {/if}
                           </div>
                           <p class="mt-1 text-[11px] leading-5 text-muted-foreground">
                             {target.count === 1 ? "1 open thread" : `${target.count} open threads`}
                           </p>
+                          {#if reviewTargetAnchorQuote(target)}
+                            <p class="mt-2 line-clamp-2 whitespace-pre-wrap text-[11px] leading-5 text-foreground/80">
+                              "{reviewTargetAnchorQuote(target)}"
+                            </p>
+                          {/if}
                         </div>
                         <Badge variant="outline" class="shrink-0 text-[10px]">
                           Open

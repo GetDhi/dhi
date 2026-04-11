@@ -1,7 +1,7 @@
 <script lang="ts">
   import { documentSummary, documentToHtml, normalizeDocumentValue } from "$lib/editor/document-schema";
   import type { CollectionField } from "$lib/api/spaces";
-  import type { EntryVersion } from "$lib/api/content";
+  import type { EntryVersion, ReviewThreadTargetSummary } from "$lib/api/content";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -17,6 +17,7 @@
     rightLabel = "Later",
     selectedFieldName = "",
     emphasizedFieldNames = [],
+    emphasizedTargets = [],
     onselectfield,
     onopenfield,
     onreviewfield,
@@ -29,6 +30,7 @@
     rightLabel?: string;
     selectedFieldName?: string;
     emphasizedFieldNames?: string[];
+    emphasizedTargets?: ReviewThreadTargetSummary[];
     onselectfield?: ((fieldName: string) => void) | undefined;
     onopenfield?: ((fieldName: string) => void) | undefined;
     onreviewfield?: ((fieldName: string) => void) | undefined;
@@ -93,6 +95,15 @@
   let localizedChangedCount = $derived(changedFields.filter((item) => item.field.localized).length);
   let richChangedCount = $derived(changedFields.filter((item) => fieldIsRich(item.field)).length);
   let emphasizedFieldSet = $derived(new Set((emphasizedFieldNames ?? []).filter(Boolean)));
+  let emphasizedTargetByField = $derived.by(() => {
+    const targets = new Map<string, ReviewThreadTargetSummary>();
+    for (const target of emphasizedTargets ?? []) {
+      const fieldName = target.field_name?.trim() ?? "";
+      if (!fieldName || targets.has(fieldName)) continue;
+      targets.set(fieldName, target);
+    }
+    return targets;
+  });
   let emphasizedChangedCount = $derived(
     changedFields.filter((item) => emphasizedFieldSet.has(item.field.name)).length,
   );
@@ -209,6 +220,12 @@
   function setCompareFilter(nextFilter: "all" | "blocking" | "localized" | "rich") {
     compareFilter = nextFilter;
   }
+
+  function blockerAnchorLabel(target: ReviewThreadTargetSummary | undefined): string | null {
+    if (!target?.anchored_count) return null;
+    if (target.anchored_count === 1) return "1 anchored blocker";
+    return `${target.anchored_count} anchored blockers`;
+  }
 </script>
 
 <div class="space-y-4">
@@ -311,6 +328,9 @@
                       {#if emphasizedFieldSet.has(item.field.name)}
                         <Badge variant="default" class="text-[10px]">Blocking</Badge>
                       {/if}
+                      {#if blockerAnchorLabel(emphasizedTargetByField.get(item.field.name))}
+                        <Badge variant="outline" class="text-[10px]">{blockerAnchorLabel(emphasizedTargetByField.get(item.field.name))}</Badge>
+                      {/if}
                       {#if item.field.localized}
                         <Badge variant="outline" class="text-[10px]">Localized</Badge>
                       {/if}
@@ -356,6 +376,12 @@
                     <p class="text-sm text-muted-foreground">
                       This field is actively blocking approval or live actions.
                     </p>
+                  {/if}
+                  {#if emphasizedTargetByField.get(selectedField.field.name)?.anchor_quote}
+                    <div class="max-w-2xl rounded-lg border border-dashed bg-muted/20 px-3 py-2 text-sm text-muted-foreground">
+                      <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Anchored blocker</p>
+                      <p class="mt-2 whitespace-pre-wrap text-foreground">"{emphasizedTargetByField.get(selectedField.field.name)?.anchor_quote}"</p>
+                    </div>
                   {/if}
                 </div>
                 <div class="flex flex-wrap items-center gap-2">

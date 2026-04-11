@@ -1143,7 +1143,11 @@
 
   function reviewThreadTargetLabel(target: ReviewThreadTargetSummary): string {
     const scope = target.field_name ? reviewTargetFieldLabel(target.field_name) : "Entry feedback";
-    return target.count > 1 ? `${scope} (${target.count})` : scope;
+    const suffixParts = [
+      target.count > 1 ? String(target.count) : "",
+      target.anchored_count ? (target.anchored_count === 1 ? "1 anchored" : `${target.anchored_count} anchored`) : "",
+    ].filter(Boolean);
+    return suffixParts.length > 0 ? `${scope} (${suffixParts.join(", ")})` : scope;
   }
 
   function reviewThreadTargetSummary(entry: Entry): string | null {
@@ -1201,11 +1205,19 @@
     return openThreadTargets(entry).find((target) => (target.field_name ?? "").trim())?.field_name ?? null;
   }
 
+  function firstOpenReviewTarget(entry: Entry): ReviewThreadTargetSummary | null {
+    return openThreadTargets(entry).find((target) => (target.field_name ?? "").trim()) ?? openThreadTargets(entry)[0] ?? null;
+  }
+
   function openBlockedReview(entry: Entry) {
     const params = new URLSearchParams();
-    const fieldName = firstOpenReviewField(entry);
-    if (fieldName) {
-      params.set("review_field", fieldName);
+    const target = firstOpenReviewTarget(entry);
+    if (target?.field_name) {
+      params.set("review_field", target.field_name);
+      if (target.anchor_from && target.anchor_to) {
+        params.set("review_anchor_from", String(target.anchor_from));
+        params.set("review_anchor_to", String(target.anchor_to));
+      }
     } else {
       params.set("open_review", "1");
     }
