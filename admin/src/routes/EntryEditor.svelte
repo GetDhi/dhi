@@ -2942,8 +2942,43 @@
       }));
   }
 
+  function activeAnchoredReviewThread(fieldName: string): ReviewThread | null {
+    const threads = fieldAnchoredOpenThreads(fieldName);
+    if (threads.length === 0) return null;
+    const focus = documentReviewFocus[fieldName];
+    if (!focus) return threads[0];
+    return threads.find((thread) =>
+      thread.anchor
+      && thread.anchor.from === focus.from
+      && thread.anchor.to === focus.to,
+    ) ?? threads[0];
+  }
+
+  function activeAnchoredReviewThreadIndex(fieldName: string): number {
+    const activeThread = activeAnchoredReviewThread(fieldName);
+    if (!activeThread) return -1;
+    return fieldAnchoredOpenThreads(fieldName).findIndex((thread) => thread.id === activeThread.id);
+  }
+
+  function moveFieldReviewAnchor(fieldName: string, offset: -1 | 1) {
+    const threads = fieldAnchoredOpenThreads(fieldName);
+    if (threads.length === 0) return;
+    const currentIndex = activeAnchoredReviewThreadIndex(fieldName);
+    const nextIndex = currentIndex < 0
+      ? 0
+      : (currentIndex + offset + threads.length) % threads.length;
+    focusReviewThread(threads[nextIndex]);
+  }
+
+  function fieldAnchoredThreadLabel(thread: ReviewThread): string {
+    if (thread.suggested_text?.trim()) {
+      return thread.suggestion_applied_at ? "Applied suggestion" : "Pending suggestion";
+    }
+    return "Comment";
+  }
+
   function nextAnchoredReviewThread(fieldName: string): ReviewThread | null {
-    return fieldAnchoredOpenThreads(fieldName)[0] ?? null;
+    return activeAnchoredReviewThread(fieldName);
   }
 
   function fieldResolvedThreadCount(fieldName: string): number {
@@ -3858,31 +3893,59 @@
                       </div>
                     {:else}
                       {#if fieldAnchoredOpenThreadCount(field.name) > 0}
-                        <div class="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
-                          <div class="flex flex-wrap items-center gap-2">
-                            <Badge variant="secondary">
-                              {fieldAnchoredOpenThreadCount(field.name)} anchored thread{fieldAnchoredOpenThreadCount(field.name) === 1 ? "" : "s"}
-                            </Badge>
-                            {#if fieldPendingSuggestionCount(field.name) > 0}
-                              <Badge variant="outline">
-                                {fieldPendingSuggestionCount(field.name)} pending suggestion{fieldPendingSuggestionCount(field.name) === 1 ? "" : "s"}
+                        <div class="mb-3 rounded-md border bg-muted/20 px-3 py-3 text-xs text-muted-foreground">
+                          <div class="flex flex-wrap items-center justify-between gap-3">
+                            <div class="flex flex-wrap items-center gap-2">
+                              <Badge variant="secondary">
+                                {fieldAnchoredOpenThreadCount(field.name)} anchored thread{fieldAnchoredOpenThreadCount(field.name) === 1 ? "" : "s"}
                               </Badge>
-                            {/if}
-                            {#if fieldAppliedSuggestionCount(field.name) > 0}
-                              <Badge variant="outline">
-                                {fieldAppliedSuggestionCount(field.name)} applied suggestion{fieldAppliedSuggestionCount(field.name) === 1 ? "" : "s"}
-                              </Badge>
+                              {#if fieldPendingSuggestionCount(field.name) > 0}
+                                <Badge variant="outline">
+                                  {fieldPendingSuggestionCount(field.name)} pending suggestion{fieldPendingSuggestionCount(field.name) === 1 ? "" : "s"}
+                                </Badge>
+                              {/if}
+                              {#if fieldAppliedSuggestionCount(field.name) > 0}
+                                <Badge variant="outline">
+                                  {fieldAppliedSuggestionCount(field.name)} applied suggestion{fieldAppliedSuggestionCount(field.name) === 1 ? "" : "s"}
+                                </Badge>
+                              {/if}
+                            </div>
+                            {#if nextAnchoredReviewThread(field.name)}
+                              <div class="flex flex-wrap items-center gap-2">
+                                {#if fieldAnchoredOpenThreadCount(field.name) > 1}
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onclick={() => moveFieldReviewAnchor(field.name, -1)}
+                                  >
+                                    Prev anchor
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onclick={() => moveFieldReviewAnchor(field.name, 1)}
+                                  >
+                                    Next anchor
+                                  </Button>
+                                {/if}
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onclick={() => focusReviewThread(nextAnchoredReviewThread(field.name)!)}
+                                >
+                                  Jump to active anchor
+                                </Button>
+                              </div>
                             {/if}
                           </div>
                           {#if nextAnchoredReviewThread(field.name)}
-                            <div class="flex flex-wrap items-center gap-2">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onclick={() => focusReviewThread(nextAnchoredReviewThread(field.name)!)}
-                              >
-                                Jump to next anchor
-                              </Button>
+                            <div class="mt-3 flex flex-wrap items-center gap-2">
+                              <Badge variant="outline">
+                                Anchor {activeAnchoredReviewThreadIndex(field.name) + 1} of {fieldAnchoredOpenThreadCount(field.name)}
+                              </Badge>
+                              <Badge variant="outline">
+                                {fieldAnchoredThreadLabel(nextAnchoredReviewThread(field.name)!)}
+                              </Badge>
                               {#if nextAnchoredReviewThread(field.name)?.suggested_text?.trim() && !nextAnchoredReviewThread(field.name)?.suggestion_applied_at && canApplyReviewSuggestion(nextAnchoredReviewThread(field.name)!)}
                                 <Button
                                   size="sm"
@@ -3892,12 +3955,56 @@
                                   Apply next suggestion
                                 </Button>
                               {/if}
+                              {#if nextAnchoredReviewThread(field.name)?.suggested_text?.trim() && !nextAnchoredReviewThread(field.name)?.suggestion_applied_at && canResolveReviewThreads && canApplyReviewSuggestion(nextAnchoredReviewThread(field.name)!)}
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onclick={() => applyAndResolveReviewSuggestion(nextAnchoredReviewThread(field.name)!)}
+                                >
+                                  Apply + resolve
+                                </Button>
+                              {/if}
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onclick={() => openFieldReview(field.name)}
+                              >
+                                Open field review
+                              </Button>
                             </div>
+                            {#if nextAnchoredReviewThread(field.name)?.anchor?.quote}
+                              <p class="mt-3 line-clamp-2 whitespace-pre-wrap text-[11px] leading-5 text-foreground/80">
+                                "{nextAnchoredReviewThread(field.name)?.anchor?.quote}"
+                              </p>
+                            {/if}
                           {/if}
-                          {#if nextAnchoredReviewThread(field.name)?.anchor?.quote}
-                            <p class="basis-full line-clamp-2 whitespace-pre-wrap text-[11px] leading-5 text-foreground/80">
-                              "{nextAnchoredReviewThread(field.name)?.anchor?.quote}"
-                            </p>
+                          {#if fieldAnchoredOpenThreads(field.name).length > 1}
+                            <div class="mt-3 grid gap-2">
+                              {#each fieldAnchoredOpenThreads(field.name).slice(0, 3) as thread}
+                                <button
+                                  type="button"
+                                  class={`rounded-md border px-3 py-2 text-left transition-colors ${nextAnchoredReviewThread(field.name)?.id === thread.id ? "border-primary/40 bg-primary/5" : "bg-background hover:bg-muted/40"}`}
+                                  onclick={() => focusReviewThread(thread)}
+                                >
+                                  <div class="flex flex-wrap items-center gap-2">
+                                    <p class="font-medium text-foreground">{fieldAnchoredThreadLabel(thread)}</p>
+                                    {#if thread.suggested_text?.trim() && thread.suggestion_applied_at}
+                                      <Badge variant="outline">Applied</Badge>
+                                    {/if}
+                                  </div>
+                                  {#if thread.anchor?.quote}
+                                    <p class="mt-1 line-clamp-2 whitespace-pre-wrap text-[11px] leading-5 text-muted-foreground">
+                                      "{thread.anchor.quote}"
+                                    </p>
+                                  {/if}
+                                </button>
+                              {/each}
+                              {#if fieldAnchoredOpenThreads(field.name).length > 3}
+                                <p class="text-[11px] text-muted-foreground">
+                                  +{fieldAnchoredOpenThreads(field.name).length - 3} more anchored thread{fieldAnchoredOpenThreads(field.name).length - 3 === 1 ? "" : "s"} in field review
+                                </p>
+                              {/if}
+                            </div>
                           {/if}
                         </div>
                       {/if}
