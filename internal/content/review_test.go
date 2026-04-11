@@ -56,7 +56,7 @@ func TestValidateReviewThreadInputRejectsUnknownField(t *testing.T) {
 		},
 	}
 
-	_, _, _, err := validateReviewThreadInput(cc, permissions.RoleDefinition{Name: "editor"}, "body", "", "Check this")
+	_, _, _, _, err := validateReviewThreadInput(cc, permissions.RoleDefinition{Name: "editor"}, "body", "", nil, "Check this")
 	if !errors.Is(err, ErrInvalid) {
 		t.Fatalf("expected invalid error, got %v", err)
 	}
@@ -74,7 +74,7 @@ func TestValidateReviewThreadInputRejectsHiddenField(t *testing.T) {
 		},
 	}
 
-	_, _, _, err := validateReviewThreadInput(cc, permissions.RoleDefinition{Name: "viewer"}, "internal_notes", "", "Check this")
+	_, _, _, _, err := validateReviewThreadInput(cc, permissions.RoleDefinition{Name: "viewer"}, "internal_notes", "", nil, "Check this")
 	if !errors.Is(err, ErrForbidden) {
 		t.Fatalf("expected forbidden error, got %v", err)
 	}
@@ -92,11 +92,11 @@ func TestValidateReviewThreadInputAcceptsGeneralThread(t *testing.T) {
 		},
 	}
 
-	fieldName, locale, body, err := validateReviewThreadInput(cc, permissions.RoleDefinition{Name: "editor"}, "", "en", "Looks good")
+	fieldName, locale, anchor, body, err := validateReviewThreadInput(cc, permissions.RoleDefinition{Name: "editor"}, "", "en", nil, "Looks good")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if fieldName != "" || locale != "" || body != "Looks good" {
+	if fieldName != "" || locale != "" || anchor != nil || body != "Looks good" {
 		t.Fatalf("unexpected normalized values: field=%q locale=%q body=%q", fieldName, locale, body)
 	}
 }
@@ -126,7 +126,7 @@ func TestValidateReviewThreadInputRequiresLocaleForLocalizedField(t *testing.T) 
 		},
 	}
 
-	_, _, _, err := validateReviewThreadInput(cc, permissions.RoleDefinition{Name: "editor"}, "body", "", "Translate this")
+	_, _, _, _, err := validateReviewThreadInput(cc, permissions.RoleDefinition{Name: "editor"}, "body", "", nil, "Translate this")
 	if !errors.Is(err, ErrInvalid) {
 		t.Fatalf("expected invalid error, got %v", err)
 	}
@@ -158,11 +158,11 @@ func TestValidateReviewThreadInputAcceptsLocalizedFieldLocale(t *testing.T) {
 		},
 	}
 
-	fieldName, locale, body, err := validateReviewThreadInput(cc, permissions.RoleDefinition{Name: "editor"}, "body", "fr", "Translate this")
+	fieldName, locale, anchor, body, err := validateReviewThreadInput(cc, permissions.RoleDefinition{Name: "editor"}, "body", "fr", nil, "Translate this")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if fieldName != "body" || locale != "fr" || body != "Translate this" {
+	if fieldName != "body" || locale != "fr" || anchor != nil || body != "Translate this" {
 		t.Fatalf("unexpected normalized values: field=%q locale=%q body=%q", fieldName, locale, body)
 	}
 }
@@ -192,11 +192,142 @@ func TestValidateReviewThreadInputClearsLocaleForSharedField(t *testing.T) {
 		},
 	}
 
-	fieldName, locale, body, err := validateReviewThreadInput(cc, permissions.RoleDefinition{Name: "editor"}, "summary", "fr", "Shared note")
+	fieldName, locale, anchor, body, err := validateReviewThreadInput(cc, permissions.RoleDefinition{Name: "editor"}, "summary", "fr", nil, "Shared note")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if fieldName != "summary" || locale != "" || body != "Shared note" {
+	if fieldName != "summary" || locale != "" || anchor != nil || body != "Shared note" {
 		t.Fatalf("unexpected normalized values: field=%q locale=%q body=%q", fieldName, locale, body)
+	}
+}
+
+func TestValidateReviewThreadInputAcceptsDocumentAnchor(t *testing.T) {
+	cc := CollectionContext{
+		Collection: schema.Collection{
+			Name: "posts",
+			Schema: schema.CollectionSchema{
+				Fields: []schema.FieldDefinition{
+					{Name: "body", Type: "document"},
+				},
+			},
+		},
+	}
+
+	fieldName, locale, anchor, body, err := validateReviewThreadInput(
+		cc,
+		permissions.RoleDefinition{Name: "editor"},
+		"body",
+		"",
+		&ReviewThreadAnchor{Kind: "text_selection", From: 5, To: 18, Quote: "anchored quote"},
+		"Review this selection",
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if fieldName != "body" || locale != "" || body != "Review this selection" {
+		t.Fatalf("unexpected normalized values: field=%q locale=%q body=%q", fieldName, locale, body)
+	}
+	if anchor == nil || anchor.Kind != "text_selection" || anchor.From != 5 || anchor.To != 18 || anchor.Quote != "anchored quote" {
+		t.Fatalf("unexpected anchor: %#v", anchor)
+	}
+}
+
+func TestValidateReviewThreadInputRejectsAnchorWithoutField(t *testing.T) {
+	cc := CollectionContext{
+		Collection: schema.Collection{
+			Name: "posts",
+			Schema: schema.CollectionSchema{
+				Fields: []schema.FieldDefinition{
+					{Name: "body", Type: "document"},
+				},
+			},
+		},
+	}
+
+	_, _, _, _, err := validateReviewThreadInput(
+		cc,
+		permissions.RoleDefinition{Name: "editor"},
+		"",
+		"",
+		&ReviewThreadAnchor{Kind: "text_selection", From: 1, To: 5, Quote: "text"},
+		"Review this",
+	)
+	if !errors.Is(err, ErrInvalid) {
+		t.Fatalf("expected invalid error, got %v", err)
+	}
+}
+
+func TestValidateReviewThreadInputRejectsAnchorForNonDocumentField(t *testing.T) {
+	cc := CollectionContext{
+		Collection: schema.Collection{
+			Name: "posts",
+			Schema: schema.CollectionSchema{
+				Fields: []schema.FieldDefinition{
+					{Name: "title", Type: "text"},
+				},
+			},
+		},
+	}
+
+	_, _, _, _, err := validateReviewThreadInput(
+		cc,
+		permissions.RoleDefinition{Name: "editor"},
+		"title",
+		"",
+		&ReviewThreadAnchor{Kind: "text_selection", From: 1, To: 5, Quote: "title"},
+		"Review this",
+	)
+	if !errors.Is(err, ErrInvalid) {
+		t.Fatalf("expected invalid error, got %v", err)
+	}
+}
+
+func TestValidateReviewThreadInputRejectsInvalidAnchorRange(t *testing.T) {
+	cc := CollectionContext{
+		Collection: schema.Collection{
+			Name: "posts",
+			Schema: schema.CollectionSchema{
+				Fields: []schema.FieldDefinition{
+					{Name: "body", Type: "document"},
+				},
+			},
+		},
+	}
+
+	_, _, _, _, err := validateReviewThreadInput(
+		cc,
+		permissions.RoleDefinition{Name: "editor"},
+		"body",
+		"",
+		&ReviewThreadAnchor{Kind: "text_selection", From: 10, To: 10, Quote: "body"},
+		"Review this",
+	)
+	if !errors.Is(err, ErrInvalid) {
+		t.Fatalf("expected invalid error, got %v", err)
+	}
+}
+
+func TestValidateReviewThreadInputRejectsMissingAnchorQuote(t *testing.T) {
+	cc := CollectionContext{
+		Collection: schema.Collection{
+			Name: "posts",
+			Schema: schema.CollectionSchema{
+				Fields: []schema.FieldDefinition{
+					{Name: "body", Type: "document"},
+				},
+			},
+		},
+	}
+
+	_, _, _, _, err := validateReviewThreadInput(
+		cc,
+		permissions.RoleDefinition{Name: "editor"},
+		"body",
+		"",
+		&ReviewThreadAnchor{Kind: "text_selection", From: 2, To: 8, Quote: "   "},
+		"Review this",
+	)
+	if !errors.Is(err, ErrInvalid) {
+		t.Fatalf("expected invalid error, got %v", err)
 	}
 }

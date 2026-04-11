@@ -24,15 +24,19 @@
   let {
     content = "",
     onchange,
+    onselectionchange,
     placeholder = "Start writing, or type / for commands...",
     customBlocks = [],
     allowedBlocks = undefined,
+    focusSelection = null,
   }: {
     content: string;
     onchange?: (html: string) => void;
+    onselectionchange?: (selection: { kind: "text_selection"; from: number; to: number; quote: string } | null) => void;
     placeholder?: string;
     customBlocks?: ExtensionBlockType[];
     allowedBlocks?: string[];
+    focusSelection?: { from: number; to: number; requestKey: string } | null;
   } = $props();
 
   let editorElement: HTMLDivElement | undefined = $state();
@@ -49,6 +53,7 @@
   let showSlashMenu = $state(false);
   let slashMenuPos = $state({ x: 0, y: 0 });
   let internalContent = $state("");
+  let appliedFocusSelectionKey = $state("");
   let allowedBlockSet = $derived(new Set((allowedBlocks ?? []).map((item) => item.toLowerCase())));
 
   const lowlight = createLowlight(common);
@@ -151,16 +156,19 @@
         updateWordCount(ed);
         updateSelectedImage(ed);
         updateTableSelection(ed);
+        emitSelection(ed);
       },
       onSelectionUpdate: ({ editor: ed }) => {
         updateSelectedImage(ed);
         updateTableSelection(ed);
+        emitSelection(ed);
       },
     });
 
     updateWordCount(editor);
     updateSelectedImage(editor);
     updateTableSelection(editor);
+    emitSelection(editor);
 
     return () => {
       editor?.destroy();
@@ -176,6 +184,17 @@
     updateWordCount(editor);
     updateSelectedImage(editor);
     updateTableSelection(editor);
+    emitSelection(editor);
+  });
+
+  $effect(() => {
+    if (!editor || !focusSelection || !focusSelection.requestKey) return;
+    if (focusSelection.requestKey === appliedFocusSelectionKey) return;
+    const docSize = editor.state.doc.content.size;
+    const from = Math.max(1, Math.min(focusSelection.from, docSize));
+    const to = Math.max(from, Math.min(focusSelection.to, docSize));
+    appliedFocusSelectionKey = focusSelection.requestKey;
+    editor.chain().focus().setTextSelection({ from, to }).scrollIntoView().run();
   });
 
   function updateWordCount(ed: Editor) {
@@ -198,6 +217,25 @@
       alt: typeof attrs.alt === "string" ? attrs.alt : "",
       assetId: typeof attrs.assetId === "string" ? attrs.assetId : "",
     };
+  }
+
+  function emitSelection(ed: Editor) {
+    const { from, to, empty } = ed.state.selection;
+    if (empty || to <= from) {
+      onselectionchange?.(null);
+      return;
+    }
+    const quote = ed.state.doc.textBetween(from, to, " ").trim();
+    if (!quote) {
+      onselectionchange?.(null);
+      return;
+    }
+    onselectionchange?.({
+      kind: "text_selection",
+      from,
+      to,
+      quote,
+    });
   }
 
   function openImagePicker() {

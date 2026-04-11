@@ -125,6 +125,13 @@ export interface ReviewThreadMessage {
   updated_at: string;
 }
 
+export interface ReviewThreadAnchor {
+  kind: "text_selection";
+  from: number;
+  to: number;
+  quote: string;
+}
+
 export interface ReviewThread {
   id: string;
   space_id: string;
@@ -132,6 +139,7 @@ export interface ReviewThread {
   entry_id: string;
   field_name?: string;
   locale?: string;
+  anchor?: ReviewThreadAnchor;
   status: "open" | "resolved";
   created_by: string;
   created_by_name: string;
@@ -443,6 +451,7 @@ export const contentApi = {
     data: {
       field_name?: string;
       locale?: string;
+      anchor?: ReviewThreadAnchor;
       body: string;
     },
   ) =>

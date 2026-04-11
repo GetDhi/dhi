@@ -29,6 +29,7 @@
     type EntryContributionState,
     type EntryReviewState,
     type ReviewParticipant,
+    type ReviewThreadAnchor,
     type ReviewThreadTargetSummary,
     type ReviewThread,
     type TranslationInfo,
@@ -164,6 +165,8 @@
   let reviewParticipantsLoading = $state(false);
   let reviewAssigneesMutating = $state(false);
   let reviewThreads = $state<ReviewThread[]>([]);
+  let documentReviewSelections = $state<Record<string, { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null>>({});
+  let documentReviewFocus = $state<Record<string, { from: number; to: number; requestKey: string } | null>>({});
   let selectedReviewField = $state("");
   let compareFocusedField = $state("");
   let highlightedField = $state("");
@@ -540,6 +543,19 @@
       }
     }
     return grouped;
+  });
+  let activeReviewSelection = $derived.by(() => {
+    if (!selectedReviewField) return null;
+    const selection = documentReviewSelections[selectedReviewField];
+    if (!selection) return null;
+    const field = visibleFields.find((item) => item.name === selectedReviewField);
+    if (field?.localized) {
+      const selectionLocale = selection.locale?.trim() ?? "";
+      if (selectionLocale && selectionLocale !== currentLocale) {
+        return null;
+      }
+    }
+    return selection;
   });
   let reviewFocusFields = $derived.by(() =>
     [...visibleFields].sort((left, right) => {
@@ -1182,6 +1198,43 @@
     if (fieldAccessLevel(field) !== "write") return;
     const normalized = normalizeDocumentValue(value);
     setField(field.name, field.type === "blocks" ? documentToBlocks(normalized) : normalized);
+  }
+
+  function updateDocumentReviewSelection(field: CollectionField, anchor: ReviewThreadAnchor | null) {
+    const locale = field.localized ? currentLocale || defaultLocale : "";
+    documentReviewSelections = {
+      ...documentReviewSelections,
+      [field.name]: anchor ? { field_name: field.name, locale: locale || undefined, anchor } : null,
+    };
+  }
+
+  function clearDocumentReviewSelection(fieldName: string) {
+    documentReviewSelections = {
+      ...documentReviewSelections,
+      [fieldName]: null,
+    };
+  }
+
+  function focusReviewThread(thread: ReviewThread) {
+    if (!thread.field_name) {
+      clearFieldReviewFocus();
+      rightRailOpen = true;
+      return;
+    }
+    focusComparedField(thread.field_name, "review");
+    if (thread.anchor) {
+      if (documentEditingMode !== "visual") {
+        setDocumentEditingMode("visual");
+      }
+      documentReviewFocus = {
+        ...documentReviewFocus,
+        [thread.field_name]: {
+          from: thread.anchor.from,
+          to: thread.anchor.to,
+          requestKey: `${thread.id}:${thread.updated_at}`,
+        },
+      };
+    }
   }
 
   function setDocumentEditingMode(nextMode: "visual" | "source") {
@@ -3547,15 +3600,32 @@
                         {@html documentFieldHtml(field)}
                       </div>
                     {:else}
+                      {#if documentReviewSelections[field.name]?.anchor}
+                        <div class="mb-3 flex items-center justify-between gap-3 rounded-md border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+                          <div>
+                            <p class="font-medium text-foreground">Selected text ready for review</p>
+                            <p class="line-clamp-2 whitespace-pre-wrap">"{documentReviewSelections[field.name]?.anchor.quote}"</p>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onclick={() => openFieldReview(field.name)}
+                          >
+                            Review selection
+                          </Button>
+                        </div>
+                      {/if}
                       <DocumentEditor
                         value={normalizeDocumentValue(formData[field.name])}
                         onchange={(value) => {
                           setDocumentField(field, value);
                           syncSourceDraft(field.name, value);
                         }}
+                        onselectionchange={(selection) => updateDocumentReviewSelection(field, selection)}
                         placeholder="Start writing, or type / for commands..."
                         customBlocks={extensionBlockTypes}
                         allowedBlocks={editorAllowedBlocks(field)}
+                        focusSelection={documentReviewFocus[field.name] ?? null}
                       />
                     {/if}
                   </div>
@@ -4601,6 +4671,13 @@
             disabled={isNew}
             reviewPolicy={editorPolicy.review_policy}
             focusedFieldName={selectedReviewField}
+            selectionAnchor={activeReviewSelection}
+            onclearselectionanchor={() => {
+              if (selectedReviewField) {
+                clearDocumentReviewSelection(selectedReviewField);
+              }
+            }}
+            onthreadfocus={focusReviewThread}
             onthreadschange={() => {
               if (!isNew && entryId) {
                 void loadReviewState(entryId);

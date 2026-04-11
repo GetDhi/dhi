@@ -3,6 +3,7 @@ package content
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -12,6 +13,13 @@ import (
 	"dhi/internal/schema"
 )
 
+type ReviewThreadAnchor struct {
+	Kind  string `json:"kind"`
+	From  int    `json:"from"`
+	To    int    `json:"to"`
+	Quote string `json:"quote"`
+}
+
 type ReviewThread struct {
 	ID             string                `json:"id"`
 	SpaceID        string                `json:"space_id"`
@@ -19,6 +27,7 @@ type ReviewThread struct {
 	EntryID        string                `json:"entry_id"`
 	FieldName      string                `json:"field_name,omitempty"`
 	Locale         string                `json:"locale,omitempty"`
+	Anchor         *ReviewThreadAnchor   `json:"anchor,omitempty"`
 	Status         string                `json:"status"`
 	CreatedBy      string                `json:"created_by"`
 	CreatedByName  string                `json:"created_by_name"`
@@ -41,9 +50,10 @@ type ReviewThreadMessage struct {
 }
 
 type CreateReviewThreadInput struct {
-	FieldName string `json:"field_name"`
-	Locale    string `json:"locale"`
-	Body      string `json:"body"`
+	FieldName string              `json:"field_name"`
+	Locale    string              `json:"locale"`
+	Anchor    *ReviewThreadAnchor `json:"anchor"`
+	Body      string              `json:"body"`
 }
 
 type AddReviewThreadMessageInput struct {
@@ -68,7 +78,7 @@ func (s *Service) ListReviewThreads(ctx context.Context, userID, spaceSlug, coll
 	}
 
 	rows, err := s.db.QueryContext(ctx, `
-SELECT t.id, t.space_id, t.collection_id, t.entry_id, COALESCE(t.field_name, ''), COALESCE(t.locale, ''), t.status,
+SELECT t.id, t.space_id, t.collection_id, t.entry_id, COALESCE(t.field_name, ''), COALESCE(t.locale, ''), COALESCE(t.anchor_json::text, ''), t.status,
        t.created_by, creator.name, COALESCE(t.resolved_by, ''), COALESCE(resolver.name, ''), t.resolved_at,
        t.created_at, t.updated_at
 FROM review_threads t
@@ -86,6 +96,7 @@ ORDER BY CASE WHEN t.status = 'open' THEN 0 ELSE 1 END, t.updated_at DESC, t.cre
 	visibleThreadIDs := make([]string, 0)
 	for rows.Next() {
 		var thread ReviewThread
+		var anchorJSON string
 		if err := rows.Scan(
 			&thread.ID,
 			&thread.SpaceID,
@@ -93,6 +104,7 @@ ORDER BY CASE WHEN t.status = 'open' THEN 0 ELSE 1 END, t.updated_at DESC, t.cre
 			&thread.EntryID,
 			&thread.FieldName,
 			&thread.Locale,
+			&anchorJSON,
 			&thread.Status,
 			&thread.CreatedBy,
 			&thread.CreatedByName,
@@ -103,6 +115,10 @@ ORDER BY CASE WHEN t.status = 'open' THEN 0 ELSE 1 END, t.updated_at DESC, t.cre
 			&thread.UpdatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan review thread: %w", err)
+		}
+		thread.Anchor, err = parseReviewThreadAnchorJSON(anchorJSON)
+		if err != nil {
+			return nil, err
 		}
 		if !reviewThreadVisibleToRole(cc.Collection, roleDef, thread.FieldName) {
 			continue
@@ -141,7 +157,7 @@ func (s *Service) CreateReviewThread(ctx context.Context, userID, spaceSlug, col
 		return ReviewThread{}, err
 	}
 
-	fieldName, locale, body, err := validateReviewThreadInput(cc, roleDef, input.FieldName, input.Locale, input.Body)
+	fieldName, locale, anchor, body, err := validateReviewThreadInput(cc, roleDef, input.FieldName, input.Locale, input.Anchor, input.Body)
 	if err != nil {
 		return ReviewThread{}, err
 	}
@@ -155,6 +171,10 @@ func (s *Service) CreateReviewThread(ctx context.Context, userID, spaceSlug, col
 		return ReviewThread{}, err
 	}
 	now := time.Now().UTC()
+	anchorJSON, err := reviewThreadAnchorJSON(anchor)
+	if err != nil {
+		return ReviewThread{}, err
+	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -163,9 +183,9 @@ func (s *Service) CreateReviewThread(ctx context.Context, userID, spaceSlug, col
 	defer tx.Rollback()
 
 	if _, err := tx.ExecContext(ctx, `
-INSERT INTO review_threads (id, space_id, collection_id, entry_id, field_name, locale, status, created_by, created_at, updated_at)
-VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), 'open', $7, $8, $8);
-`, threadID, cc.Space.ID, cc.Collection.ID, entryID, fieldName, locale, userID, now); err != nil {
+INSERT INTO review_threads (id, space_id, collection_id, entry_id, field_name, locale, anchor_json, status, created_by, created_at, updated_at)
+VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), $7, 'open', $8, $9, $9);
+`, threadID, cc.Space.ID, cc.Collection.ID, entryID, fieldName, locale, anchorJSON, userID, now); err != nil {
 		return ReviewThread{}, fmt.Errorf("insert review thread: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `
@@ -288,7 +308,7 @@ WHERE id = $1;
 	return s.GetReviewThread(ctx, userID, spaceSlug, collectionName, entryID, threadID, role)
 }
 
-func validateReviewThreadInput(cc CollectionContext, roleDef permissions.RoleDefinition, fieldName, locale, body string) (string, string, string, error) {
+func validateReviewThreadInput(cc CollectionContext, roleDef permissions.RoleDefinition, fieldName, locale string, anchor *ReviewThreadAnchor, body string) (string, string, *ReviewThreadAnchor, string, error) {
 	fieldName = strings.TrimSpace(fieldName)
 	field := schema.FieldDefinition{}
 	fieldFound := false
@@ -296,34 +316,47 @@ func validateReviewThreadInput(cc CollectionContext, roleDef permissions.RoleDef
 		var ok bool
 		field, ok = collectionFieldByName(cc.Collection, fieldName)
 		if !ok {
-			return "", "", "", fmt.Errorf("%w: unknown field %s", ErrInvalid, fieldName)
+			return "", "", nil, "", fmt.Errorf("%w: unknown field %s", ErrInvalid, fieldName)
 		}
 		fieldFound = true
 		if !fieldAllowsRead(field, cc.Collection.Name, roleDef) {
-			return "", "", "", ErrForbidden
+			return "", "", nil, "", ErrForbidden
 		}
 	}
 	body = strings.TrimSpace(body)
 	if body == "" {
-		return "", "", "", fmt.Errorf("%w: review thread body is required", ErrInvalid)
+		return "", "", nil, "", fmt.Errorf("%w: review thread body is required", ErrInvalid)
+	}
+	if anchor != nil {
+		if !fieldFound {
+			return "", "", nil, "", fmt.Errorf("%w: anchored review threads require a field", ErrInvalid)
+		}
+		if field.Type != "document" && field.Type != "blocks" {
+			return "", "", nil, "", fmt.Errorf("%w: review anchors are only supported on document fields", ErrInvalid)
+		}
+		var err error
+		anchor, err = normalizeReviewThreadAnchor(anchor)
+		if err != nil {
+			return "", "", nil, "", err
+		}
 	}
 	locale = strings.TrimSpace(strings.ToLower(locale))
 	if !fieldFound || !field.Localized {
-		return fieldName, "", body, nil
+		return fieldName, "", anchor, body, nil
 	}
 	if !cc.Collection.Schema.Localized {
-		return "", "", "", fmt.Errorf("%w: localized review threads require a localized collection", ErrInvalid)
+		return "", "", nil, "", fmt.Errorf("%w: localized review threads require a localized collection", ErrInvalid)
 	}
 	if locale == "" {
-		return "", "", "", fmt.Errorf("%w: localized review threads require a locale", ErrInvalid)
+		return "", "", nil, "", fmt.Errorf("%w: localized review threads require a locale", ErrInvalid)
 	}
 	config := localizationConfig(cc.Space)
 	for _, item := range config.Locales {
 		if item.Code == locale {
-			return fieldName, locale, body, nil
+			return fieldName, locale, anchor, body, nil
 		}
 	}
-	return "", "", "", fmt.Errorf("%w: unsupported locale %s", ErrInvalid, locale)
+	return "", "", nil, "", fmt.Errorf("%w: unsupported locale %s", ErrInvalid, locale)
 }
 
 func collectionFieldByName(collection schema.Collection, fieldName string) (schema.FieldDefinition, bool) {
@@ -349,7 +382,7 @@ func reviewThreadVisibleToRole(collection schema.Collection, roleDef permissions
 func (s *Service) reviewThreadRecord(ctx context.Context, cc CollectionContext, roleDef permissions.RoleDefinition, entryID, threadID string) (ReviewThread, error) {
 	row := s.db.QueryRowContext(ctx, `
 SELECT t.id, t.space_id, t.collection_id, t.entry_id, COALESCE(t.field_name, ''), COALESCE(t.locale, ''), t.status,
-       t.created_by, creator.name, COALESCE(t.resolved_by, ''), COALESCE(resolver.name, ''), t.resolved_at,
+       COALESCE(t.anchor_json::text, ''), t.created_by, creator.name, COALESCE(t.resolved_by, ''), COALESCE(resolver.name, ''), t.resolved_at,
        t.created_at, t.updated_at
 FROM review_threads t
 JOIN users creator ON creator.id = t.created_by
@@ -358,6 +391,7 @@ WHERE t.id = $1 AND t.entry_id = $2 AND t.space_id = $3 AND t.collection_id = $4
 `, threadID, entryID, cc.Space.ID, cc.Collection.ID)
 
 	var thread ReviewThread
+	var anchorJSON string
 	if err := row.Scan(
 		&thread.ID,
 		&thread.SpaceID,
@@ -366,6 +400,7 @@ WHERE t.id = $1 AND t.entry_id = $2 AND t.space_id = $3 AND t.collection_id = $4
 		&thread.FieldName,
 		&thread.Locale,
 		&thread.Status,
+		&anchorJSON,
 		&thread.CreatedBy,
 		&thread.CreatedByName,
 		&thread.ResolvedBy,
@@ -379,6 +414,11 @@ WHERE t.id = $1 AND t.entry_id = $2 AND t.space_id = $3 AND t.collection_id = $4
 		}
 		return ReviewThread{}, fmt.Errorf("load review thread: %w", err)
 	}
+	anchor, parseErr := parseReviewThreadAnchorJSON(anchorJSON)
+	if parseErr != nil {
+		return ReviewThread{}, parseErr
+	}
+	thread.Anchor = anchor
 	if !reviewThreadVisibleToRole(cc.Collection, roleDef, thread.FieldName) {
 		return ReviewThread{}, ErrForbidden
 	}
@@ -429,4 +469,69 @@ ORDER BY m.created_at ASC;
 		return nil, fmt.Errorf("iterate review thread messages: %w", err)
 	}
 	return out, nil
+}
+
+func normalizeReviewThreadAnchor(anchor *ReviewThreadAnchor) (*ReviewThreadAnchor, error) {
+	if anchor == nil {
+		return nil, nil
+	}
+	normalized := &ReviewThreadAnchor{
+		Kind:  strings.TrimSpace(strings.ToLower(anchor.Kind)),
+		From:  anchor.From,
+		To:    anchor.To,
+		Quote: strings.TrimSpace(anchor.Quote),
+	}
+	if normalized.Kind == "" {
+		normalized.Kind = "text_selection"
+	}
+	if normalized.Kind != "text_selection" {
+		return nil, fmt.Errorf("%w: unsupported review anchor kind %s", ErrInvalid, normalized.Kind)
+	}
+	if normalized.From < 1 {
+		return nil, fmt.Errorf("%w: review anchor start must be at least 1", ErrInvalid)
+	}
+	if normalized.To <= normalized.From {
+		return nil, fmt.Errorf("%w: review anchor end must be greater than start", ErrInvalid)
+	}
+	if normalized.To-normalized.From > 4000 {
+		return nil, fmt.Errorf("%w: review anchor selection is too large", ErrInvalid)
+	}
+	if normalized.Quote == "" {
+		return nil, fmt.Errorf("%w: review anchor quote is required", ErrInvalid)
+	}
+	if len([]rune(normalized.Quote)) > 500 {
+		return nil, fmt.Errorf("%w: review anchor quote is too long", ErrInvalid)
+	}
+	return normalized, nil
+}
+
+func reviewThreadAnchorJSON(anchor *ReviewThreadAnchor) ([]byte, error) {
+	normalized, err := normalizeReviewThreadAnchor(anchor)
+	if err != nil {
+		return nil, err
+	}
+	if normalized == nil {
+		return nil, nil
+	}
+	payload, err := json.Marshal(normalized)
+	if err != nil {
+		return nil, fmt.Errorf("marshal review thread anchor: %w", err)
+	}
+	return payload, nil
+}
+
+func parseReviewThreadAnchorJSON(raw string) (*ReviewThreadAnchor, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	var anchor ReviewThreadAnchor
+	if err := json.Unmarshal([]byte(raw), &anchor); err != nil {
+		return nil, fmt.Errorf("parse review thread anchor: %w", err)
+	}
+	normalized, err := normalizeReviewThreadAnchor(&anchor)
+	if err != nil {
+		return nil, err
+	}
+	return normalized, nil
 }

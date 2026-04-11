@@ -4,6 +4,7 @@
   import {
     contentApi,
     type ReviewThread,
+    type ReviewThreadAnchor,
   } from "$lib/api/content";
   import type { CollectionField } from "$lib/api/spaces";
   import * as Card from "$lib/components/ui/card";
@@ -27,6 +28,9 @@
     disabled = false,
     reviewPolicy = "optional",
     focusedFieldName = "",
+    selectionAnchor = null,
+    onclearselectionanchor,
+    onthreadfocus,
     onthreadschange,
     onthreadsloaded,
   }: {
@@ -37,6 +41,9 @@
     disabled?: boolean;
     reviewPolicy?: string;
     focusedFieldName?: string;
+    selectionAnchor?: { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null;
+    onclearselectionanchor?: () => void;
+    onthreadfocus?: (thread: ReviewThread) => void;
     onthreadschange?: () => void;
     onthreadsloaded?: (threads: ReviewThread[]) => void;
   } = $props();
@@ -69,6 +76,16 @@
   let focusedField = $derived(fields.find((field) => field.name === normalizedFocusedFieldName) ?? null);
   let createLocaleScoped = $derived(Boolean(activeLocale && selectedField?.localized));
   let focusedLocaleScoped = $derived(Boolean(activeLocale && focusedField?.localized));
+  let activeSelectionAnchor = $derived.by(() => {
+    if (!selectionAnchor) return null;
+    if ((selectionAnchor.field_name ?? "") !== createFieldName) return null;
+    const normalizedSelectionLocale = selectionAnchor.locale?.trim() ?? "";
+    const normalizedCreateLocale = createLocaleScoped ? activeLocale : "";
+    if ((normalizedSelectionLocale || normalizedCreateLocale) && normalizedSelectionLocale !== normalizedCreateLocale) {
+      return null;
+    }
+    return selectionAnchor;
+  });
   let fieldFilteredThreads = $derived.by(() => {
     if (!normalizedFocusedFieldName) return threads;
     return threads.filter((thread) => (thread.field_name ?? "") === normalizedFocusedFieldName);
@@ -157,6 +174,7 @@
       const res = await contentApi.createReviewThread(app.currentSpace.slug, collectionName, entryId, {
         field_name: createFieldName || undefined,
         locale: locale || undefined,
+        anchor: activeSelectionAnchor?.anchor,
         body,
       });
       threads = [res.thread, ...threads];
@@ -164,6 +182,7 @@
       onthreadsloaded?.(threads);
       createBody = "";
       createFieldName = normalizedFocusedFieldName;
+      onclearselectionanchor?.();
       toast.success("Review thread created");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to create review thread");
@@ -268,6 +287,12 @@
             value={createBody}
             oninput={(event) => (createBody = event.currentTarget.value)}
           ></textarea>
+          {#if activeSelectionAnchor}
+            <div class="rounded-md border border-dashed bg-background px-3 py-2 text-xs text-muted-foreground">
+              <p class="font-medium text-foreground">Anchored selection</p>
+              <p class="mt-1 line-clamp-3 whitespace-pre-wrap">"{activeSelectionAnchor.anchor.quote}"</p>
+            </div>
+          {/if}
           <div class="flex items-center justify-between gap-3">
             <p class="text-xs text-muted-foreground">
               {#if createFieldName}
@@ -276,6 +301,9 @@
                   for the {activeLocale} locale.
                 {:else}
                   .
+                {/if}
+                {#if activeSelectionAnchor}
+                  It will also stay anchored to the selected text.
                 {/if}
               {:else}
                 Thread will apply to the whole entry.
@@ -370,22 +398,39 @@
                       . Resolved by {thread.resolved_by_name}
                     {/if}
                   </p>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onclick={() => void updateThreadStatus(thread.id, thread.status === "open" ? "resolved" : "open")}
-                  disabled={!canResolve || updatingThreadId === thread.id}
-                >
-                  {#if updatingThreadId === thread.id}
-                    <Loader2 class="mr-2 size-3 animate-spin" />
-                  {:else if thread.status === "open"}
-                    <CheckCircle2 class="mr-2 size-3" />
-                  {:else}
-                    <RotateCcw class="mr-2 size-3" />
+                  {#if thread.anchor?.quote}
+                    <div class="mt-2 rounded-md border border-dashed bg-muted/30 px-2 py-2 text-xs text-muted-foreground">
+                      <p class="font-medium text-foreground">Anchored selection</p>
+                      <p class="mt-1 line-clamp-3 whitespace-pre-wrap">"{thread.anchor.quote}"</p>
+                    </div>
                   {/if}
-                  {thread.status === "open" ? "Resolve" : "Reopen"}
-                </Button>
+                </div>
+                <div class="flex flex-wrap items-center justify-end gap-2">
+                  {#if thread.anchor && thread.field_name}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onclick={() => onthreadfocus?.(thread)}
+                    >
+                      Jump to selection
+                    </Button>
+                  {/if}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onclick={() => void updateThreadStatus(thread.id, thread.status === "open" ? "resolved" : "open")}
+                    disabled={!canResolve || updatingThreadId === thread.id}
+                  >
+                    {#if updatingThreadId === thread.id}
+                      <Loader2 class="mr-2 size-3 animate-spin" />
+                    {:else if thread.status === "open"}
+                      <CheckCircle2 class="mr-2 size-3" />
+                    {:else}
+                      <RotateCcw class="mr-2 size-3" />
+                    {/if}
+                    {thread.status === "open" ? "Resolve" : "Reopen"}
+                  </Button>
+                </div>
               </div>
 
               <div class="space-y-3 px-3 py-3">
