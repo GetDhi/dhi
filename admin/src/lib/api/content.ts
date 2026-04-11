@@ -211,6 +211,7 @@ export interface ReviewThreadTargetSummary {
   locale?: string;
   count: number;
   anchored_count?: number;
+  suggested_count?: number;
   anchor_quote?: string;
   anchor_from?: number;
   anchor_to?: number;

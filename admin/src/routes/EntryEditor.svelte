@@ -1271,6 +1271,14 @@
     };
   }
 
+  function applyNextReviewSuggestion() {
+    if (!nextApplicableSuggestionThread) {
+      toast.error("No applicable open suggestions are available in this editor context.");
+      return;
+    }
+    applyReviewSuggestion(nextApplicableSuggestionThread);
+  }
+
   function handleSuggestionApplyResult(fieldName: string, result: { requestKey: string; success: boolean; message?: string }) {
     documentSuggestionApplications = {
       ...documentSuggestionApplications,
@@ -1770,6 +1778,24 @@
       (decision) => decision.to_status === "rejected" && Boolean(decision.note?.trim()),
     ) ?? null,
   );
+  let openSuggestionThreads = $derived.by(() =>
+    reviewThreads.filter((thread) =>
+      thread.status === "open"
+      && Boolean(thread.suggested_text?.trim())
+      && canApplyReviewSuggestion(thread),
+    ),
+  );
+  let suggestionBlockerCount = $derived(
+    openReviewTargets.reduce((count, target) => count + (target.suggested_count ?? 0), 0),
+  );
+  let nextApplicableSuggestionThread = $derived.by(() => {
+    if (openSuggestionThreads.length === 0) return null;
+    return openSuggestionThreads.find((thread) => {
+      if (!thread.field_name) return false;
+      const field = visibleFields.find((item) => item.name === thread.field_name) ?? null;
+      return threadAppliesToCurrentLocale(thread, field);
+    }) ?? openSuggestionThreads[0];
+  });
   let emphasizedCompareFields = $derived.by(() =>
     Array.from(
       new Set(
@@ -2772,6 +2798,11 @@
     return target.anchored_count === 1 ? "1 anchored blocker" : `${target.anchored_count} anchored blockers`;
   }
 
+  function reviewTargetSuggestionLabel(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]): string | null {
+    if (!target.suggested_count) return null;
+    return target.suggested_count === 1 ? "1 suggestion" : `${target.suggested_count} suggestions`;
+  }
+
   function reviewTargetAnchorQuote(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]): string {
     return target.anchor_quote?.trim() ?? "";
   }
@@ -2780,8 +2811,8 @@
     const labels = (targets ?? [])
       .slice(0, 2)
       .map((target) => {
-        const anchorLabel = reviewTargetAnchorLabel(target);
-        return anchorLabel ? `${reviewTargetScopeLabel(target)} · ${anchorLabel}` : reviewTargetScopeLabel(target);
+        const labels = [reviewTargetAnchorLabel(target), reviewTargetSuggestionLabel(target)].filter(Boolean);
+        return labels.length > 0 ? `${reviewTargetScopeLabel(target)} · ${labels.join(" · ")}` : reviewTargetScopeLabel(target);
       });
     const remaining = Math.max((targets ?? []).length - labels.length, 0);
     return remaining > 0 ? `${labels.join(", ")} +${remaining} more` : labels.join(", ");
@@ -3239,6 +3270,11 @@
                   {openReviewThreadCount} blocker{openReviewThreadCount === 1 ? "" : "s"}
                 </Badge>
               {/if}
+              {#if suggestionBlockerCount > 0}
+                <Badge variant="outline">
+                  {suggestionBlockerCount} suggestion{suggestionBlockerCount === 1 ? "" : "s"}
+                </Badge>
+              {/if}
             </div>
             <p class="mt-2 text-sm font-medium">
               Work through feedback without leaving the main editor shell.
@@ -3271,6 +3307,16 @@
               >
                 <AlertCircle class="mr-2 size-3.5" />
                 Open review blockers
+              </Button>
+            {/if}
+            {#if nextApplicableSuggestionThread}
+              <Button
+                variant="outline"
+                size="sm"
+                onclick={applyNextReviewSuggestion}
+              >
+                <Sparkles class="mr-2 size-3.5" />
+                Apply next suggestion
               </Button>
             {/if}
             {#if hasLiveBaseline}
@@ -4589,6 +4635,11 @@
                                 {reviewTargetAnchorLabel(target)}
                               </Badge>
                             {/if}
+                            {#if reviewTargetSuggestionLabel(target)}
+                              <Badge variant="outline" class="text-[10px]">
+                                {reviewTargetSuggestionLabel(target)}
+                              </Badge>
+                            {/if}
                           </div>
                           <p class="mt-1 text-[11px] leading-5 text-muted-foreground">
                             {target.count === 1 ? "1 open thread" : `${target.count} open threads`}
@@ -4672,6 +4723,17 @@
                       >
                         <AlertCircle class="mr-2 size-3.5" />
                         Open review blockers
+                      </Button>
+                    {/if}
+                    {#if nextApplicableSuggestionThread}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        class="w-full justify-start"
+                        onclick={applyNextReviewSuggestion}
+                      >
+                        <Sparkles class="mr-2 size-3.5" />
+                        Apply next suggestion
                       </Button>
                     {/if}
                     {#if hasLiveBaseline}

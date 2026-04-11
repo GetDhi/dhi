@@ -226,6 +226,12 @@
     if (target.anchored_count === 1) return "1 anchored blocker";
     return `${target.anchored_count} anchored blockers`;
   }
+
+  function blockerSuggestionLabel(target: ReviewThreadTargetSummary | undefined): string | null {
+    if (!target?.suggested_count) return null;
+    if (target.suggested_count === 1) return "1 suggestion";
+    return `${target.suggested_count} suggestions`;
+  }
 </script>
 
 <div class="space-y-4">
@@ -331,6 +337,9 @@
                       {#if blockerAnchorLabel(emphasizedTargetByField.get(item.field.name))}
                         <Badge variant="outline" class="text-[10px]">{blockerAnchorLabel(emphasizedTargetByField.get(item.field.name))}</Badge>
                       {/if}
+                      {#if blockerSuggestionLabel(emphasizedTargetByField.get(item.field.name))}
+                        <Badge variant="outline" class="text-[10px]">{blockerSuggestionLabel(emphasizedTargetByField.get(item.field.name))}</Badge>
+                      {/if}
                       {#if item.field.localized}
                         <Badge variant="outline" class="text-[10px]">Localized</Badge>
                       {/if}
@@ -382,6 +391,11 @@
                       <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Anchored blocker</p>
                       <p class="mt-2 whitespace-pre-wrap text-foreground">"{emphasizedTargetByField.get(selectedField.field.name)?.anchor_quote}"</p>
                     </div>
+                  {/if}
+                  {#if blockerSuggestionLabel(emphasizedTargetByField.get(selectedField.field.name))}
+                    <p class="text-sm text-muted-foreground">
+                      {blockerSuggestionLabel(emphasizedTargetByField.get(selectedField.field.name))} available for this blocking field.
+                    </p>
                   {/if}
                 </div>
                 <div class="flex flex-wrap items-center gap-2">

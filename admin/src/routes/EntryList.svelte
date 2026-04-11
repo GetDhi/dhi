@@ -1146,6 +1146,7 @@
     const suffixParts = [
       target.count > 1 ? String(target.count) : "",
       target.anchored_count ? (target.anchored_count === 1 ? "1 anchored" : `${target.anchored_count} anchored`) : "",
+      target.suggested_count ? (target.suggested_count === 1 ? "1 suggestion" : `${target.suggested_count} suggestions`) : "",
     ].filter(Boolean);
     return suffixParts.length > 0 ? `${scope} (${suffixParts.join(", ")})` : scope;
   }
@@ -1175,6 +1176,7 @@
   }
 
   function reviewRecoveryActionLabel(entry: Entry): string | null {
+    if ((firstOpenReviewTarget(entry)?.suggested_count ?? 0) > 0) return "Open next suggestion";
     if (canResumeRequestedChanges(entry)) return "Resume requested changes";
     if (canOpenReviewBlockers(entry)) return "Open review blockers";
     if (entryHasLiveBaseline(entry)) return "Compare draft to live";

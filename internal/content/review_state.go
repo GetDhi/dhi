@@ -36,13 +36,14 @@ type EntryReviewState struct {
 }
 
 type ReviewThreadTargetSummary struct {
-	FieldName     string `json:"field_name,omitempty"`
-	Locale        string `json:"locale,omitempty"`
-	Count         int    `json:"count"`
-	AnchoredCount int    `json:"anchored_count,omitempty"`
-	AnchorQuote   string `json:"anchor_quote,omitempty"`
-	AnchorFrom    int    `json:"anchor_from,omitempty"`
-	AnchorTo      int    `json:"anchor_to,omitempty"`
+	FieldName      string `json:"field_name,omitempty"`
+	Locale         string `json:"locale,omitempty"`
+	Count          int    `json:"count"`
+	AnchoredCount  int    `json:"anchored_count,omitempty"`
+	SuggestedCount int    `json:"suggested_count,omitempty"`
+	AnchorQuote    string `json:"anchor_quote,omitempty"`
+	AnchorFrom     int    `json:"anchor_from,omitempty"`
+	AnchorTo       int    `json:"anchor_to,omitempty"`
 }
 
 type UpdateEntryReviewStateInput struct {
@@ -264,6 +265,7 @@ func (s *Service) openReviewThreadTargets(ctx context.Context, entryIDs []string
 	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
 SELECT entry_id, COALESCE(field_name, ''), COALESCE(locale, ''), COUNT(*),
        COUNT(*) FILTER (WHERE anchor_json IS NOT NULL),
+       COUNT(*) FILTER (WHERE COALESCE(suggested_text, '') <> ''),
        COALESCE((ARRAY_REMOVE(ARRAY_AGG(CASE WHEN anchor_json IS NOT NULL THEN anchor_json->>'quote' END ORDER BY updated_at DESC), NULL))[1], ''),
        COALESCE(((ARRAY_REMOVE(ARRAY_AGG(CASE WHEN anchor_json IS NOT NULL THEN anchor_json->>'from' END ORDER BY updated_at DESC), NULL))[1])::int, 0),
        COALESCE(((ARRAY_REMOVE(ARRAY_AGG(CASE WHEN anchor_json IS NOT NULL THEN anchor_json->>'to' END ORDER BY updated_at DESC), NULL))[1])::int, 0)
@@ -287,6 +289,7 @@ ORDER BY entry_id ASC, COUNT(*) DESC, COALESCE(field_name, '') ASC, COALESCE(loc
 			&target.Locale,
 			&target.Count,
 			&target.AnchoredCount,
+			&target.SuggestedCount,
 			&target.AnchorQuote,
 			&target.AnchorFrom,
 			&target.AnchorTo,

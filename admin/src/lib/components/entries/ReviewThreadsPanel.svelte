@@ -61,6 +61,7 @@
   let createSuggestedText = $state("");
   let createFieldName = $state("");
   let localeVisibility = $state<"current" | "all">("current");
+  let threadFilter = $state<"all" | "suggestions" | "comments">("all");
   let replyDrafts = $state<Record<string, string>>({});
 
   let requestKey = $derived(app.currentSpace?.slug && entryId ? `${app.currentSpace.slug}:${collectionName}:${entryId}` : "");
@@ -99,11 +100,27 @@
     if (!focusedLocaleScoped || localeVisibility !== "current" || !activeLocale) return 0;
     return fieldFilteredThreads.filter((thread) => threadLocale(thread) && threadLocale(thread) !== activeLocale).length;
   });
+  let localeScopedThreads = $derived.by(() =>
+    !focusedLocaleScoped || localeVisibility === "all" || !activeLocale
+      ? fieldFilteredThreads
+      : fieldFilteredThreads.filter((thread) => {
+          const locale = threadLocale(thread);
+          return !locale || locale === activeLocale;
+        }),
+  );
+  let suggestionThreadCount = $derived(localeScopedThreads.filter((thread) => Boolean(thread.suggested_text?.trim())).length);
+  let commentOnlyThreadCount = $derived(localeScopedThreads.filter((thread) => !thread.suggested_text?.trim()).length);
   let visibleThreads = $derived.by(() => {
-    if (!focusedLocaleScoped || localeVisibility === "all" || !activeLocale) return fieldFilteredThreads;
-    return fieldFilteredThreads.filter((thread) => {
-      const locale = threadLocale(thread);
-      return !locale || locale === activeLocale;
+    const filteredByType = localeScopedThreads.filter((thread) => {
+      if (threadFilter === "suggestions") return Boolean(thread.suggested_text?.trim());
+      if (threadFilter === "comments") return !thread.suggested_text?.trim();
+      return true;
+    });
+    return [...filteredByType].sort((left, right) => {
+      const suggestionDiff = Number(Boolean(right.suggested_text?.trim())) - Number(Boolean(left.suggested_text?.trim()));
+      if (suggestionDiff !== 0) return suggestionDiff;
+      if (left.status !== right.status) return left.status === "open" ? -1 : 1;
+      return new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime();
     });
   });
   let visibleOpenThreads = $derived(visibleThreads.filter((thread) => thread.status === "open"));
@@ -128,6 +145,14 @@
   $effect(() => {
     if (focusedLocaleScoped && activeLocale) {
       localeVisibility = "current";
+    }
+  });
+
+  $effect(() => {
+    if (threadFilter === "suggestions" && suggestionThreadCount === 0) {
+      threadFilter = commentOnlyThreadCount > 0 ? "comments" : "all";
+    } else if (threadFilter === "comments" && commentOnlyThreadCount === 0) {
+      threadFilter = suggestionThreadCount > 0 ? "suggestions" : "all";
     }
   });
 
@@ -348,6 +373,9 @@
       <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <Badge variant="secondary">{visibleOpenThreads.length} open</Badge>
         <Badge variant="outline">{visibleResolvedThreads.length} resolved</Badge>
+        {#if suggestionThreadCount > 0}
+          <Badge variant="outline">{suggestionThreadCount} suggestions</Badge>
+        {/if}
         {#if normalizedFocusedFieldName}
           <Badge variant="outline">{fieldMeta(normalizedFocusedFieldName).label}</Badge>
         {/if}
@@ -380,6 +408,36 @@
               All locales
             </Button>
           </div>
+        </div>
+      {/if}
+
+      {#if suggestionThreadCount > 0 || commentOnlyThreadCount > 0}
+        <div class="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant={threadFilter === "all" ? "default" : "outline"}
+            onclick={() => (threadFilter = "all")}
+          >
+            All threads
+          </Button>
+          {#if suggestionThreadCount > 0}
+            <Button
+              size="sm"
+              variant={threadFilter === "suggestions" ? "default" : "outline"}
+              onclick={() => (threadFilter = "suggestions")}
+            >
+              Suggestions
+            </Button>
+          {/if}
+          {#if commentOnlyThreadCount > 0}
+            <Button
+              size="sm"
+              variant={threadFilter === "comments" ? "default" : "outline"}
+              onclick={() => (threadFilter = "comments")}
+            >
+              Comments
+            </Button>
+          {/if}
         </div>
       {/if}
 
