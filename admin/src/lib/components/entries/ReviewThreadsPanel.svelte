@@ -6,6 +6,7 @@
     type ReviewThread,
     type ReviewThreadAnchor,
   } from "$lib/api/content";
+  import type { PresenceUser } from "$lib/api/collaboration";
   import type { CollectionField } from "$lib/api/spaces";
   import * as Card from "$lib/components/ui/card";
   import { Button } from "$lib/components/ui/button";
@@ -30,6 +31,8 @@
     reviewPolicy = "optional",
     focusedFieldName = "",
     focusedThreadId = "",
+    entryCollaborators = [],
+    focusedFieldCollaborators = [],
     preferredThreadFilter = "all",
     selectionAnchor = null,
     onclearselectionanchor,
@@ -49,6 +52,8 @@
     reviewPolicy?: string;
     focusedFieldName?: string;
     focusedThreadId?: string;
+    entryCollaborators?: PresenceUser[];
+    focusedFieldCollaborators?: PresenceUser[];
     preferredThreadFilter?: "all" | "pending_suggestions" | "applied_suggestions" | "comments";
     selectionAnchor?: { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null;
     onclearselectionanchor?: () => void;
@@ -238,6 +243,10 @@
       hour: "2-digit",
       minute: "2-digit",
     });
+  }
+
+  function collaboratorInitials(user: PresenceUser): string {
+    return user.name.split(" ").map((part) => part[0] ?? "").join("").slice(0, 2).toUpperCase();
   }
 
   async function loadThreads() {
@@ -470,6 +479,47 @@
           {/if}
         {/if}
       </div>
+
+      {#if focusedFieldCollaborators.length > 0 || entryCollaborators.length > 0}
+        <div class="rounded-lg border bg-muted/20 px-3 py-3 text-xs text-muted-foreground">
+          <div class="flex flex-wrap items-center gap-2">
+            <p class="font-medium text-foreground">Live collaboration</p>
+            {#if normalizedFocusedFieldName}
+              <Badge variant="secondary">{fieldMeta(normalizedFocusedFieldName).label}</Badge>
+            {/if}
+            <Badge variant="outline">
+              {focusedFieldCollaborators.length > 0
+                ? `${focusedFieldCollaborators.length} in focused field`
+                : `${entryCollaborators.length} on this entry`}
+            </Badge>
+          </div>
+          <p class="mt-2 leading-5">
+            {#if focusedFieldCollaborators.length > 0}
+              {focusedFieldCollaborators[0].name}
+              {#if focusedFieldCollaborators.length > 1}
+                {" "}and {focusedFieldCollaborators.length - 1} other collaborator{focusedFieldCollaborators.length - 1 === 1 ? "" : "s"}
+              {/if}
+              {" "}are active in this review field right now.
+            {:else}
+              {entryCollaborators[0].name}
+              {#if entryCollaborators.length > 1}
+                {" "}and {entryCollaborators.length - 1} other collaborator{entryCollaborators.length - 1 === 1 ? "" : "s"}
+              {/if}
+              {" "}are active elsewhere in this entry.
+            {/if}
+          </p>
+          <div class="mt-3 flex flex-wrap items-center gap-2">
+            {#each (focusedFieldCollaborators.length > 0 ? focusedFieldCollaborators : entryCollaborators).slice(0, 4) as collaborator}
+              <div class="flex items-center gap-2 rounded-full border bg-background px-2.5 py-1">
+                <span class="inline-flex size-5 items-center justify-center rounded-full bg-muted text-[10px] font-medium text-foreground">
+                  {collaboratorInitials(collaborator)}
+                </span>
+                <span class="font-medium text-foreground">{collaborator.name}</span>
+              </div>
+            {/each}
+          </div>
+        </div>
+      {/if}
 
       {#if focusedLocaleScoped && activeLocale}
         <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">

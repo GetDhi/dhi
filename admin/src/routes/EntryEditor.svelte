@@ -3019,6 +3019,23 @@
     return documentFieldCollaborators(activePresenceDocumentField.name);
   }
 
+  function selectedReviewFieldCollaborators(): PresenceUser[] {
+    if (!selectedReviewField) return [];
+    return documentFieldCollaborators(selectedReviewField);
+  }
+
+  function focusedReviewThreadCollaborators(): PresenceUser[] {
+    if (!focusedReviewThreadId) return [];
+    const thread = reviewThreadById(focusedReviewThreadId);
+    if (!thread?.field_name) return [];
+    return documentFieldCollaborators(thread.field_name);
+  }
+
+  function compareFieldCollaborators(): PresenceUser[] {
+    if (!compareFocusedField) return [];
+    return documentFieldCollaborators(compareFocusedField);
+  }
+
   function collaboratorInitials(user: PresenceUser): string {
     return user.name.split(" ").map((part) => part[0] ?? "").join("").slice(0, 2).toUpperCase();
   }
@@ -3939,6 +3956,8 @@
               rightLabel={reviewRightLabel}
               selectedFieldName={compareFocusedField}
               focusedThreadId={focusedReviewThreadId}
+              selectedFieldCollaborators={compareFieldCollaborators()}
+              focusedThreadCollaborators={focusedReviewThreadCollaborators()}
               reviewThreads={reviewThreads}
               emphasizedFieldNames={emphasizedCompareFields}
               emphasizedTargets={openReviewTargets}
@@ -5548,6 +5567,8 @@
             reviewPolicy={editorPolicy.review_policy}
             focusedFieldName={selectedReviewField}
             focusedThreadId={focusedReviewThreadId}
+            entryCollaborators={entryCollaborators}
+            focusedFieldCollaborators={selectedReviewFieldCollaborators()}
             preferredThreadFilter={reviewThreadFilterHint}
             selectionAnchor={activeReviewSelection}
             onclearselectionanchor={() => {

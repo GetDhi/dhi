@@ -2,6 +2,7 @@
   import { documentSummary, documentToHtml, normalizeDocumentValue } from "$lib/editor/document-schema";
   import type { CollectionField } from "$lib/api/spaces";
   import type { EntryVersion, ReviewThread, ReviewThreadTargetSummary } from "$lib/api/content";
+  import type { PresenceUser } from "$lib/api/collaboration";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -17,6 +18,8 @@
     rightLabel = "Later",
     selectedFieldName = "",
     focusedThreadId = "",
+    selectedFieldCollaborators = [],
+    focusedThreadCollaborators = [],
     reviewThreads = [],
     emphasizedFieldNames = [],
     emphasizedTargets = [],
@@ -37,6 +40,8 @@
     rightLabel?: string;
     selectedFieldName?: string;
     focusedThreadId?: string;
+    selectedFieldCollaborators?: PresenceUser[];
+    focusedThreadCollaborators?: PresenceUser[];
     reviewThreads?: ReviewThread[];
     emphasizedFieldNames?: string[];
     emphasizedTargets?: ReviewThreadTargetSummary[];
@@ -333,6 +338,10 @@
     if (!thread?.suggested_text?.trim()) return null;
     return thread.suggestion_applied_at ? "Applied suggestion" : "Pending suggestion";
   }
+
+  function collaboratorInitials(user: PresenceUser): string {
+    return user.name.split(" ").map((part) => part[0] ?? "").join("").slice(0, 2).toUpperCase();
+  }
 </script>
 
 <div class="space-y-4">
@@ -399,6 +408,24 @@
                   </Badge>
                 </div>
                 <p class="mt-2 whitespace-pre-wrap text-foreground">{focusedThread.suggested_text}</p>
+              </div>
+            {/if}
+            {#if focusedThreadCollaborators.length > 0}
+              <div class="mt-3 rounded-lg border border-dashed bg-background/70 px-3 py-2 text-sm text-muted-foreground">
+                <div class="flex flex-wrap items-center gap-2">
+                  <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Active collaborators</p>
+                  <Badge variant="outline" class="text-[10px]">{focusedThreadCollaborators.length} in this field</Badge>
+                </div>
+                <div class="mt-2 flex flex-wrap items-center gap-2">
+                  {#each focusedThreadCollaborators.slice(0, 4) as collaborator}
+                    <div class="flex items-center gap-2 rounded-full border bg-background px-2.5 py-1 text-[11px]">
+                      <span class="inline-flex size-5 items-center justify-center rounded-full bg-muted font-medium text-foreground">
+                        {collaboratorInitials(collaborator)}
+                      </span>
+                      <span class="font-medium text-foreground">{collaborator.name}</span>
+                    </div>
+                  {/each}
+                </div>
               </div>
             {/if}
             <div class="mt-3 flex flex-wrap items-center gap-2">
@@ -609,6 +636,31 @@
                         </p>
                       {/if}
                       <p class="mt-2 whitespace-pre-wrap text-foreground">{selectedFieldSuggestionThread.suggested_text}</p>
+                    </div>
+                  {/if}
+                  {#if selectedFieldCollaborators.length > 0}
+                    <div class="max-w-2xl rounded-lg border border-dashed bg-background/70 px-3 py-2 text-sm text-muted-foreground">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Live session</p>
+                        <Badge variant="outline" class="text-[10px]">{selectedFieldCollaborators.length} active</Badge>
+                      </div>
+                      <p class="mt-2">
+                        {selectedFieldCollaborators[0].name}
+                        {#if selectedFieldCollaborators.length > 1}
+                          {" "}and {selectedFieldCollaborators.length - 1} other collaborator{selectedFieldCollaborators.length - 1 === 1 ? "" : "s"}
+                        {/if}
+                        {" "}are active in this field while you review.
+                      </p>
+                      <div class="mt-2 flex flex-wrap items-center gap-2">
+                        {#each selectedFieldCollaborators.slice(0, 4) as collaborator}
+                          <div class="flex items-center gap-2 rounded-full border bg-background px-2.5 py-1 text-[11px]">
+                            <span class="inline-flex size-5 items-center justify-center rounded-full bg-muted font-medium text-foreground">
+                              {collaboratorInitials(collaborator)}
+                            </span>
+                            <span class="font-medium text-foreground">{collaborator.name}</span>
+                          </div>
+                        {/each}
+                      </div>
                     </div>
                   {/if}
                 </div>
