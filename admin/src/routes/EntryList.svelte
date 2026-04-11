@@ -71,6 +71,7 @@
     | "requested_by_me"
     | "awaiting_other_approvals"
     | "blocked_by_open_threads"
+    | "pending_suggestions"
     | "applied_suggestions"
     | "needs_my_changes"
     | "ready_to_publish";
@@ -115,6 +116,7 @@
     requested_by_me: 0,
     awaiting_other_approvals: 0,
     blocked_by_open_threads: 0,
+    pending_suggestions: 0,
     applied_suggestions: 0,
     needs_my_changes: 0,
     ready_to_publish: 0,
@@ -326,6 +328,7 @@
     if (canReviewEntries) {
       options.push({ value: "requested_by_me", label: "Requested by me" });
       options.push({ value: "blocked_by_open_threads", label: "Blocked by open threads" });
+      options.push({ value: "pending_suggestions", label: "Pending suggestions" });
       options.push({ value: "applied_suggestions", label: "Applied suggestions" });
     }
     if (canUpdateEntries) {
@@ -386,6 +389,14 @@
         count: reviewQueueSummary.blocked_by_open_threads,
         tone: "secondary",
         icon: AlertCircle,
+      });
+      cards.push({
+        key: "pending_suggestions",
+        label: "Pending suggestions",
+        description: "Open suggestions that still need to be applied or reviewed in the draft",
+        count: reviewQueueSummary.pending_suggestions,
+        tone: "secondary",
+        icon: Sparkles,
       });
       cards.push({
         key: "applied_suggestions",
@@ -671,7 +682,7 @@
         queues.push("needs_my_approval", "awaiting_other_approvals");
       }
       if (canReviewEntries) {
-        queues.push("requested_by_me", "blocked_by_open_threads", "applied_suggestions");
+        queues.push("requested_by_me", "blocked_by_open_threads", "pending_suggestions", "applied_suggestions");
       }
       if (canUpdateEntries) {
         queues.push("needs_my_changes");
@@ -692,6 +703,7 @@
         requested_by_me: 0,
         awaiting_other_approvals: 0,
         blocked_by_open_threads: 0,
+        pending_suggestions: 0,
         applied_suggestions: 0,
         needs_my_changes: 0,
         ready_to_publish: 0,
@@ -1585,6 +1597,9 @@
   let selectedOpenBlockersCount = $derived(
     selectedEntries.filter((entry) => canOpenReviewBlockers(entry)).length,
   );
+  let selectedPendingSuggestionCount = $derived(
+    selectedEntries.filter((entry) => (firstOpenReviewTarget(entry)?.suggested_count ?? 0) > 0).length,
+  );
   let selectedBlockedCompareCount = $derived(
     selectedEntries.filter((entry) => canCompareBlockedField(entry)).length,
   );
@@ -1611,10 +1626,14 @@
   let reviewRecoveryContextActive = $derived(
     currentReviewQueue === "needs_my_changes" ||
     currentReviewQueue === "blocked_by_open_threads" ||
+    currentReviewQueue === "pending_suggestions" ||
     currentReviewQueue === "applied_suggestions" ||
     currentReviewQueue === "requested_by_me" ||
     currentReviewState === "changes_requested" ||
     currentReviewState === "in_review",
+  );
+  let nextVisiblePendingSuggestionEntry = $derived(
+    entries.find((entry) => (firstOpenReviewTarget(entry)?.suggested_count ?? 0) > 0) ?? null,
   );
   let nextVisibleResumeEntry = $derived(
     entries.find((entry) => canResumeRequestedChanges(entry)) ?? null,
@@ -1633,12 +1652,14 @@
     ) ?? null,
   );
   let showReviewRecoveryStrip = $derived(
-    reviewRecoveryContextActive && Boolean(nextVisibleResumeEntry || nextVisibleBlockedEntry || nextVisibleCompareEntry),
+    reviewRecoveryContextActive && Boolean(nextVisiblePendingSuggestionEntry || nextVisibleResumeEntry || nextVisibleBlockedEntry || nextVisibleCompareEntry),
   );
 
-  function openFirstSelectedRecoveryEntry(mode: "resume" | "blockers" | "blocked_compare" | "compare") {
+  function openFirstSelectedRecoveryEntry(mode: "pending_suggestion" | "resume" | "blockers" | "blocked_compare" | "compare") {
     const matcher =
-      mode === "resume"
+      mode === "pending_suggestion"
+        ? ((entry: Entry) => (firstOpenReviewTarget(entry)?.suggested_count ?? 0) > 0)
+        : mode === "resume"
         ? canResumeRequestedChanges
         : mode === "blockers"
           ? canOpenReviewBlockers
@@ -1650,6 +1671,10 @@
     if (!firstEntry) return;
     if (matchCount > 1) {
       toast.success(`Opening the first of ${matchCount} matching entries.`);
+    }
+    if (mode === "pending_suggestion") {
+      openBlockedReview(firstEntry);
+      return;
     }
     if (mode === "resume") {
       resumeRequestedChanges(firstEntry);
@@ -2754,6 +2779,8 @@
               <Badge variant="outline">Needs your changes</Badge>
             {:else if currentReviewQueue === "blocked_by_open_threads"}
               <Badge variant="outline">Blocked by open threads</Badge>
+            {:else if currentReviewQueue === "pending_suggestions"}
+              <Badge variant="outline">Pending suggestions</Badge>
             {:else if currentReviewQueue === "applied_suggestions"}
               <Badge variant="outline">Applied suggestions</Badge>
             {:else if currentReviewState === "changes_requested"}
@@ -2768,6 +2795,16 @@
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
+          {#if nextVisiblePendingSuggestionEntry}
+            <Button
+              variant="outline"
+              size="sm"
+              onclick={() => openBlockedReview(nextVisiblePendingSuggestionEntry!)}
+            >
+              <Sparkles class="mr-2 size-3.5" />
+              Open next suggestion
+            </Button>
+          {/if}
           {#if nextVisibleResumeEntry}
             <Button
               variant="outline"
@@ -2855,6 +2892,12 @@
         <Badge variant="secondary" class="gap-1">
           <AlertCircle class="size-3" />
           Blocked by open threads
+        </Badge>
+      {/if}
+      {#if currentReviewQueue === "pending_suggestions"}
+        <Badge variant="secondary" class="gap-1">
+          <Sparkles class="size-3" />
+          Pending suggestions
         </Badge>
       {/if}
       {#if currentReviewQueue === "applied_suggestions"}
@@ -3457,6 +3500,19 @@
           {selectedResumeChangesCount === selectedCount
             ? `Resume changes (${selectedResumeChangesCount})`
             : `Resume first (${selectedResumeChangesCount})`}
+        </Button>
+      {/if}
+      {#if selectedPendingSuggestionCount > 0}
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => openFirstSelectedRecoveryEntry("pending_suggestion")}
+          disabled={bulkDeleting || bulkPublishing || bulkScheduling || bulkUnscheduling || reviewAssigneesMutating || contributionStateMutating || showReviewDecisionDialog}
+        >
+          <Sparkles class="mr-1 size-3.5" />
+          {selectedPendingSuggestionCount === selectedCount
+            ? `Open suggestions (${selectedPendingSuggestionCount})`
+            : `Suggestion first (${selectedPendingSuggestionCount})`}
         </Button>
       {/if}
       {#if selectedOpenBlockersCount > 0}

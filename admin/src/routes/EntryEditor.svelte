@@ -1278,6 +1278,19 @@
     };
   }
 
+  function nextApplicableSuggestionThreadForField(fieldName: string): ReviewThread | null {
+    return openSuggestionThreads.find((thread) => thread.field_name === fieldName) ?? null;
+  }
+
+  function applyNextSuggestionForField(fieldName: string, resolveAfterApply = false) {
+    const thread = nextApplicableSuggestionThreadForField(fieldName);
+    if (!thread) {
+      toast.error("No applicable open suggestions are available for this field.");
+      return;
+    }
+    applyReviewSuggestion(thread, resolveAfterApply);
+  }
+
   function applyNextReviewSuggestion() {
     if (!nextApplicableSuggestionThread) {
       toast.error("No applicable open suggestions are available in this editor context.");
@@ -3722,6 +3735,8 @@
               onselectfield={(fieldName) => (compareFocusedField = fieldName)}
               onopenfield={(fieldName) => focusComparedField(fieldName, "focus")}
               onreviewfield={(fieldName) => focusComparedField(fieldName, "review")}
+              onapplynextsuggestion={(fieldName) => applyNextSuggestionForField(fieldName)}
+              onapplynextsuggestionandresolve={(fieldName) => applyNextSuggestionForField(fieldName, true)}
               onopenthread={(threadId) => {
                 focusedReviewThreadId = threadId;
                 openFocusedReviewThread();

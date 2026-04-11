@@ -6,7 +6,7 @@
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import * as ScrollArea from "$lib/components/ui/scroll-area";
-  import { ArrowRight, MessageSquareText, Search } from "@lucide/svelte";
+  import { ArrowRight, Check, MessageSquareText, Search, Sparkles } from "@lucide/svelte";
 
   let {
     fields = [],
@@ -23,6 +23,8 @@
     onopenfield,
     onreviewfield,
     onopenthread,
+    onapplynextsuggestion,
+    onapplynextsuggestionandresolve,
   }: {
     fields: CollectionField[];
     leftVersion: EntryVersion;
@@ -38,6 +40,8 @@
     onopenfield?: ((fieldName: string) => void) | undefined;
     onreviewfield?: ((fieldName: string) => void) | undefined;
     onopenthread?: ((threadId: string, fieldName?: string) => void) | undefined;
+    onapplynextsuggestion?: ((fieldName: string) => void) | undefined;
+    onapplynextsuggestionandresolve?: ((fieldName: string) => void) | undefined;
   } = $props();
 
   let fieldQuery = $state("");
@@ -275,6 +279,20 @@
       onreviewfield?.(focusedThreadFieldName);
     }
   }
+
+  function hasPendingSuggestion(target: ReviewThreadTargetSummary | undefined | null): boolean {
+    return (target?.suggested_count ?? 0) > 0;
+  }
+
+  function applyNextSuggestion(fieldName: string | undefined) {
+    if (!fieldName) return;
+    onapplynextsuggestion?.(fieldName);
+  }
+
+  function applyNextSuggestionAndResolve(fieldName: string | undefined) {
+    if (!fieldName) return;
+    onapplynextsuggestionandresolve?.(fieldName);
+  }
 </script>
 
 <div class="space-y-4">
@@ -337,6 +355,20 @@
                 <Button variant="outline" size="sm" onclick={() => selectField(focusedThreadFieldName)}>
                   Focus field
                 </Button>
+              {/if}
+              {#if hasPendingSuggestion(focusedTarget)}
+                {#if onapplynextsuggestionandresolve}
+                  <Button variant="outline" size="sm" onclick={() => applyNextSuggestionAndResolve(focusedThreadFieldName)}>
+                    <Check class="size-3.5" />
+                    Apply + resolve
+                  </Button>
+                {/if}
+                {#if onapplynextsuggestion}
+                  <Button variant="outline" size="sm" onclick={() => applyNextSuggestion(focusedThreadFieldName)}>
+                    <Sparkles class="size-3.5" />
+                    Apply suggestion
+                  </Button>
+                {/if}
               {/if}
               <Button variant="outline" size="sm" onclick={openFocusedThread}>
                 <MessageSquareText class="size-3.5" />
@@ -491,6 +523,11 @@
                       The current compare focus is tied to an exact quoted review thread in this field.
                     </p>
                   {/if}
+                  {#if hasPendingSuggestion(emphasizedTargetByField.get(selectedField.field.name))}
+                    <p class="text-sm text-muted-foreground">
+                      Pending suggestions are available for this field directly from the compare workspace.
+                    </p>
+                  {/if}
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                   <Button variant="outline" size="sm" onclick={() => nextField(-1)} disabled={filteredChangedFields.length <= 1}>
@@ -515,6 +552,20 @@
                     <MessageSquareText class="size-3.5" />
                     Open review
                   </Button>
+                  {#if hasPendingSuggestion(emphasizedTargetByField.get(selectedField.field.name))}
+                    {#if onapplynextsuggestionandresolve}
+                      <Button variant="outline" size="sm" onclick={() => applyNextSuggestionAndResolve(selectedField.field.name)}>
+                        <Check class="size-3.5" />
+                        Apply + resolve
+                      </Button>
+                    {/if}
+                    {#if onapplynextsuggestion}
+                      <Button variant="outline" size="sm" onclick={() => applyNextSuggestion(selectedField.field.name)}>
+                        <Sparkles class="size-3.5" />
+                        Apply suggestion
+                      </Button>
+                    {/if}
+                  {/if}
                   {#if isFocusedThreadField(selectedField.field.name)}
                     <Button variant="outline" size="sm" onclick={openFocusedThread}>
                       <MessageSquareText class="size-3.5" />

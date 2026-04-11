@@ -685,6 +685,18 @@ WHERE era.entry_id = entries.id AND era.user_id = $%d
 SELECT 1 FROM review_threads rt
 WHERE rt.entry_id = entries.id AND rt.status = 'open'
 )`)
+		case "pending_suggestions":
+			if !roleDef.Capabilities.ReviewEntries && !roleDef.Capabilities.ApproveEntries && !s.collectionActionAllowed(roleDef, cc.Collection.Name, "update") {
+				conditions = append(conditions, "1 = 0")
+				break
+			}
+			conditions = append(conditions, `EXISTS (
+SELECT 1 FROM review_threads rt
+WHERE rt.entry_id = entries.id
+  AND rt.status = 'open'
+  AND COALESCE(rt.suggested_text, '') <> ''
+  AND rt.suggestion_applied_at IS NULL
+)`)
 		case "applied_suggestions":
 			if !roleDef.Capabilities.ReviewEntries && !roleDef.Capabilities.ApproveEntries && !s.collectionActionAllowed(roleDef, cc.Collection.Name, "update") {
 				conditions = append(conditions, "1 = 0")
