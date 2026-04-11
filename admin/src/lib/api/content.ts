@@ -49,7 +49,7 @@ export interface ListEntriesParams {
   contribution_state?: EntryContributionState["status"] | "all";
   review_state?: EntryReviewState["status"] | "all";
   review_assignee?: string;
-  review_queue?: "all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals" | "blocked_by_open_threads" | "needs_my_changes" | "ready_to_publish";
+  review_queue?: "all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals" | "blocked_by_open_threads" | "applied_suggestions" | "needs_my_changes" | "ready_to_publish";
   contribution_queue?: "all" | "needs_triage" | "submitted_by_me" | "rejected_for_me";
   editing_queue?: "all" | "active" | "editing_by_me" | "locked_by_others";
   translation_queue?: "all" | "missing_locales" | "unpublished_translations" | "fully_translated";

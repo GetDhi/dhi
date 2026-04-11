@@ -34,6 +34,7 @@
     onthreadfocus,
     canapplysuggestion,
     onapplysuggestion,
+    onapplyandresolve,
     onthreadschange,
     onthreadsloaded,
   }: {
@@ -50,6 +51,7 @@
     onthreadfocus?: (thread: ReviewThread) => void;
     canapplysuggestion?: (thread: ReviewThread) => boolean;
     onapplysuggestion?: (thread: ReviewThread) => void;
+    onapplyandresolve?: (thread: ReviewThread) => void;
     onthreadschange?: () => void;
     onthreadsloaded?: (threads: ReviewThread[]) => void;
   } = $props();
@@ -559,6 +561,15 @@
                 </div>
                 <div class="flex flex-wrap items-center justify-end gap-2">
                   {#if thread.anchor && thread.field_name && thread.suggested_text && thread.status === "open" && !thread.suggestion_applied_at && canapplysuggestion?.(thread)}
+                    {#if canResolve}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onclick={() => onapplyandresolve?.(thread) ?? onapplysuggestion?.(thread)}
+                      >
+                        Apply + resolve
+                      </Button>
+                    {/if}
                     <Button
                       variant="outline"
                       size="sm"

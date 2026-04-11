@@ -71,6 +71,7 @@
     | "requested_by_me"
     | "awaiting_other_approvals"
     | "blocked_by_open_threads"
+    | "applied_suggestions"
     | "needs_my_changes"
     | "ready_to_publish";
   type ContributionQueueFilter =
@@ -114,6 +115,7 @@
     requested_by_me: 0,
     awaiting_other_approvals: 0,
     blocked_by_open_threads: 0,
+    applied_suggestions: 0,
     needs_my_changes: 0,
     ready_to_publish: 0,
   });
@@ -324,6 +326,7 @@
     if (canReviewEntries) {
       options.push({ value: "requested_by_me", label: "Requested by me" });
       options.push({ value: "blocked_by_open_threads", label: "Blocked by open threads" });
+      options.push({ value: "applied_suggestions", label: "Applied suggestions" });
     }
     if (canUpdateEntries) {
       options.push({ value: "needs_my_changes", label: "Needs your changes" });
@@ -383,6 +386,14 @@
         count: reviewQueueSummary.blocked_by_open_threads,
         tone: "secondary",
         icon: AlertCircle,
+      });
+      cards.push({
+        key: "applied_suggestions",
+        label: "Applied suggestions",
+        description: "Open suggestions already applied in drafts but still awaiting review closure",
+        count: reviewQueueSummary.applied_suggestions,
+        tone: "outline",
+        icon: Sparkles,
       });
     }
     if (canUpdateEntries) {
@@ -660,7 +671,7 @@
         queues.push("needs_my_approval", "awaiting_other_approvals");
       }
       if (canReviewEntries) {
-        queues.push("requested_by_me", "blocked_by_open_threads");
+        queues.push("requested_by_me", "blocked_by_open_threads", "applied_suggestions");
       }
       if (canUpdateEntries) {
         queues.push("needs_my_changes");
@@ -681,6 +692,7 @@
         requested_by_me: 0,
         awaiting_other_approvals: 0,
         blocked_by_open_threads: 0,
+        applied_suggestions: 0,
         needs_my_changes: 0,
         ready_to_publish: 0,
       };
@@ -1178,6 +1190,7 @@
 
   function reviewRecoveryActionLabel(entry: Entry): string | null {
     if ((firstOpenReviewTarget(entry)?.suggested_count ?? 0) > 0) return "Open next suggestion";
+    if ((firstOpenReviewTarget(entry)?.applied_suggestion_count ?? 0) > 0) return "Resolve applied suggestion";
     if (canResumeRequestedChanges(entry)) return "Resume requested changes";
     if (canOpenReviewBlockers(entry)) return "Open review blockers";
     if (entryHasLiveBaseline(entry)) return "Compare draft to live";
@@ -1587,6 +1600,7 @@
   let reviewRecoveryContextActive = $derived(
     currentReviewQueue === "needs_my_changes" ||
     currentReviewQueue === "blocked_by_open_threads" ||
+    currentReviewQueue === "applied_suggestions" ||
     currentReviewQueue === "requested_by_me" ||
     currentReviewState === "changes_requested" ||
     currentReviewState === "in_review",
@@ -2729,6 +2743,8 @@
               <Badge variant="outline">Needs your changes</Badge>
             {:else if currentReviewQueue === "blocked_by_open_threads"}
               <Badge variant="outline">Blocked by open threads</Badge>
+            {:else if currentReviewQueue === "applied_suggestions"}
+              <Badge variant="outline">Applied suggestions</Badge>
             {:else if currentReviewState === "changes_requested"}
               <Badge variant="outline">Changes requested</Badge>
             {/if}
@@ -2828,6 +2844,12 @@
         <Badge variant="secondary" class="gap-1">
           <AlertCircle class="size-3" />
           Blocked by open threads
+        </Badge>
+      {/if}
+      {#if currentReviewQueue === "applied_suggestions"}
+        <Badge variant="secondary" class="gap-1">
+          <Sparkles class="size-3" />
+          Applied suggestions
         </Badge>
       {/if}
       {#if currentReviewQueue === "needs_my_changes"}

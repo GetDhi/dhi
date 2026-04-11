@@ -167,7 +167,7 @@
   let reviewThreads = $state<ReviewThread[]>([]);
   let documentReviewSelections = $state<Record<string, { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null>>({});
   let documentReviewFocus = $state<Record<string, { from: number; to: number; requestKey: string } | null>>({});
-  let documentSuggestionApplications = $state<Record<string, { threadId: string; from: number; to: number; text: string; expectedQuote?: string; requestKey: string } | null>>({});
+  let documentSuggestionApplications = $state<Record<string, { threadId: string; resolveAfterApply?: boolean; from: number; to: number; text: string; expectedQuote?: string; requestKey: string } | null>>({});
   let selectedReviewField = $state("");
   let compareFocusedField = $state("");
   let highlightedField = $state("");
@@ -388,6 +388,7 @@
     return "lg:grid-cols-[minmax(0,1fr)]";
   });
   let canReviewEntries = $derived(Boolean(app.currentSpace?.capabilities?.review_entries));
+  let canResolveReviewThreads = $derived(Boolean(app.currentSpace?.capabilities?.resolve_reviews));
   let canApproveEntries = $derived(Boolean(app.currentSpace?.capabilities?.approve_entries));
   let canOverrideLocks = $derived(Boolean(app.currentSpace?.capabilities?.override_locks));
   let canSubmitContributions = $derived(Boolean(app.currentSpace?.capabilities?.submit_contributions));
@@ -1250,7 +1251,7 @@
     return true;
   }
 
-  function applyReviewSuggestion(thread: ReviewThread) {
+  function applyReviewSuggestion(thread: ReviewThread, resolveAfterApply = false) {
     if (!thread.field_name || !thread.anchor || !thread.suggested_text?.trim()) return;
     if (!canApplyReviewSuggestion(thread)) {
       toast.error("You cannot apply this suggestion in the current editing context.");
@@ -1264,6 +1265,7 @@
       ...documentSuggestionApplications,
       [thread.field_name]: {
         threadId: thread.id,
+        resolveAfterApply,
         from: thread.anchor.from,
         to: thread.anchor.to,
         text: thread.suggested_text,
@@ -1281,6 +1283,10 @@
     applyReviewSuggestion(nextApplicableSuggestionThread);
   }
 
+  function applyAndResolveReviewSuggestion(thread: ReviewThread) {
+    applyReviewSuggestion(thread, true);
+  }
+
   function handleSuggestionApplyResult(fieldName: string, result: { requestKey: string; success: boolean; message?: string }) {
     const pendingApplication = documentSuggestionApplications[fieldName] ?? null;
     documentSuggestionApplications = {
@@ -1295,10 +1301,10 @@
       toast.success("Suggestion applied to the draft. Save when you’re ready.");
       return;
     }
-    void persistAppliedSuggestion(pendingApplication.threadId);
+    void persistAppliedSuggestion(pendingApplication.threadId, Boolean(pendingApplication.resolveAfterApply));
   }
 
-  async function persistAppliedSuggestion(threadId: string) {
+  async function persistAppliedSuggestion(threadId: string, resolveAfterApply = false) {
     if (!app.currentSpace || !entryId) return;
     try {
       const res = await contentApi.updateReviewThread(
@@ -1306,14 +1312,17 @@
         collectionName,
         entryId,
         threadId,
-        { suggestion_applied: true },
+        {
+          suggestion_applied: true,
+          ...(resolveAfterApply ? { status: "resolved" as const } : {}),
+        },
       );
       reviewThreads = reviewThreads.map((thread) => (thread.id === threadId ? res.thread : thread));
       reviewThreadReloadNonce += 1;
       if (!isNew && entryId) {
         void loadReviewState(entryId);
       }
-      toast.success("Suggestion applied to the draft. Save when you’re ready.");
+      toast.success(resolveAfterApply ? "Suggestion applied and thread resolved. Save when you’re ready." : "Suggestion applied to the draft. Save when you’re ready.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Suggestion was applied locally, but review state could not be updated.");
       reviewThreadReloadNonce += 1;
@@ -3357,6 +3366,16 @@
               </Button>
             {/if}
             {#if nextApplicableSuggestionThread}
+              {#if canResolveReviewThreads}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onclick={() => applyAndResolveReviewSuggestion(nextApplicableSuggestionThread)}
+                >
+                  <Check class="mr-2 size-3.5" />
+                  Apply + resolve
+                </Button>
+              {/if}
               <Button
                 variant="outline"
                 size="sm"
@@ -4778,6 +4797,17 @@
                       </Button>
                     {/if}
                     {#if nextApplicableSuggestionThread}
+                      {#if canResolveReviewThreads}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          class="w-full justify-start"
+                          onclick={() => applyAndResolveReviewSuggestion(nextApplicableSuggestionThread)}
+                        >
+                          <Check class="mr-2 size-3.5" />
+                          Apply + resolve
+                        </Button>
+                      {/if}
                       <Button
                         variant="outline"
                         size="sm"
@@ -4904,6 +4934,7 @@
             onthreadfocus={focusReviewThread}
             canapplysuggestion={canApplyReviewSuggestion}
             onapplysuggestion={applyReviewSuggestion}
+            onapplyandresolve={applyAndResolveReviewSuggestion}
             onthreadschange={() => {
               if (!isNew && entryId) {
                 void loadReviewState(entryId);
