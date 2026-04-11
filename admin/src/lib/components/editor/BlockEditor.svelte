@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Editor } from "@tiptap/core";
+  import { Editor, Extension } from "@tiptap/core";
+  import { Plugin, PluginKey } from "@tiptap/pm/state";
+  import { Decoration, DecorationSet } from "@tiptap/pm/view";
   import StarterKit from "@tiptap/starter-kit";
   import Image from "@tiptap/extension-image";
   import Link from "@tiptap/extension-link";
@@ -31,6 +33,7 @@
     allowedBlocks = undefined,
     focusSelection = null,
     applySelectionReplacement = null,
+    reviewAnchors = [],
   }: {
     content: string;
     onchange?: (html: string) => void;
@@ -41,6 +44,7 @@
     allowedBlocks?: string[];
     focusSelection?: { from: number; to: number; requestKey: string } | null;
     applySelectionReplacement?: { from: number; to: number; text: string; expectedQuote?: string; requestKey: string } | null;
+    reviewAnchors?: Array<{ id: string; from: number; to: number; status: "open" | "resolved"; suggestionState?: "pending" | "applied"; active?: boolean; quote?: string }>;
   } = $props();
 
   let editorElement: HTMLDivElement | undefined = $state();
@@ -60,6 +64,60 @@
   let appliedFocusSelectionKey = $state("");
   let appliedReplacementKey = $state("");
   let allowedBlockSet = $derived(new Set((allowedBlocks ?? []).map((item) => item.toLowerCase())));
+
+  type ReviewAnchorDecoration = {
+    id: string;
+    from: number;
+    to: number;
+    status: "open" | "resolved";
+    suggestionState?: "pending" | "applied";
+    active?: boolean;
+    quote?: string;
+  };
+
+  const reviewAnchorPluginKey = new PluginKey<ReviewAnchorDecoration[]>("review-anchors");
+  const ReviewAnchorsExtension = Extension.create({
+    name: "reviewAnchors",
+    addProseMirrorPlugins() {
+      return [
+        new Plugin({
+          key: reviewAnchorPluginKey,
+          state: {
+            init: (): ReviewAnchorDecoration[] => [],
+            apply(tr, value) {
+              const next = tr.getMeta(reviewAnchorPluginKey);
+              return Array.isArray(next) ? (next as ReviewAnchorDecoration[]) : value;
+            },
+          },
+          props: {
+            decorations(state) {
+              const anchors = reviewAnchorPluginKey.getState(state) ?? [];
+              if (!anchors.length) return null;
+              const maxPos = state.doc.content.size;
+              const decorations = anchors.flatMap((anchor) => {
+                const from = Math.max(1, Math.min(anchor.from, maxPos));
+                const to = Math.max(from, Math.min(anchor.to, maxPos));
+                if (to <= from) return [];
+                const classes = ["editor-review-anchor"];
+                if (anchor.suggestionState === "pending") classes.push("editor-review-anchor-pending");
+                if (anchor.suggestionState === "applied") classes.push("editor-review-anchor-applied");
+                if (anchor.active) classes.push("editor-review-anchor-active");
+                return [
+                  Decoration.inline(from, to, {
+                    class: classes.join(" "),
+                    "data-review-anchor-id": anchor.id,
+                    "data-review-anchor-state": anchor.suggestionState ?? "comment",
+                    ...(anchor.quote?.trim() ? { title: anchor.quote.trim() } : {}),
+                  }),
+                ];
+              });
+              return decorations.length ? DecorationSet.create(state.doc, decorations) : null;
+            },
+          },
+        }),
+      ];
+    },
+  });
 
   const lowlight = createLowlight(common);
   const CMSImage = Image.extend({
@@ -128,6 +186,7 @@
         TableCell,
         TableHeader,
         CodeBlockLowlight.configure({ lowlight }),
+        ReviewAnchorsExtension,
       ],
       content: content || "",
       editorProps: {
@@ -225,6 +284,11 @@
       requestKey: applySelectionReplacement.requestKey,
       success: true,
     });
+  });
+
+  $effect(() => {
+    if (!editor) return;
+    editor.view.dispatch(editor.state.tr.setMeta(reviewAnchorPluginKey, reviewAnchors));
   });
 
   function updateWordCount(ed: Editor) {

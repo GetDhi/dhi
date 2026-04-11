@@ -19,6 +19,7 @@
     allowedBlocks = undefined,
     focusSelection = null,
     applySelectionReplacement = null,
+    reviewAnchors = [],
   }: {
     value?: unknown;
     onchange?: (value: CanonicalDocument) => void;
@@ -29,6 +30,7 @@
     allowedBlocks?: string[];
     focusSelection?: { from: number; to: number; requestKey: string } | null;
     applySelectionReplacement?: { from: number; to: number; text: string; expectedQuote?: string; requestKey: string } | null;
+    reviewAnchors?: Array<{ id: string; from: number; to: number; status: "open" | "resolved"; suggestionState?: "pending" | "applied"; active?: boolean; quote?: string }>;
   } = $props();
 
   let normalizedValue = $derived(normalizeDocumentValue(value));
@@ -42,6 +44,7 @@
   {allowedBlocks}
   {focusSelection}
   {applySelectionReplacement}
+  {reviewAnchors}
   onchange={(html) => onchange?.(editorHtmlToDocument(html))}
   onselectionchange={onselectionchange}
   onapplyresult={onapplyresult}

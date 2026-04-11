@@ -2898,6 +2898,54 @@
     return fieldReviewThreads(fieldName).filter((thread) => thread.status === "open").length;
   }
 
+  function fieldAnchoredOpenThreads(fieldName: string): ReviewThread[] {
+    return fieldReviewThreads(fieldName)
+      .filter((thread) => thread.status === "open" && Boolean(thread.anchor))
+      .sort((left, right) => {
+        const suggestionDiff = Number(Boolean(right.suggested_text?.trim())) - Number(Boolean(left.suggested_text?.trim()));
+        if (suggestionDiff !== 0) return suggestionDiff;
+        const appliedDiff = Number(Boolean(left.suggestion_applied_at)) - Number(Boolean(right.suggestion_applied_at));
+        if (appliedDiff !== 0) return appliedDiff;
+        return new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime();
+      });
+  }
+
+  function fieldAnchoredOpenThreadCount(fieldName: string): number {
+    return fieldAnchoredOpenThreads(fieldName).length;
+  }
+
+  function fieldPendingSuggestionCount(fieldName: string): number {
+    return fieldAnchoredOpenThreads(fieldName).filter((thread) => Boolean(thread.suggested_text?.trim()) && !thread.suggestion_applied_at).length;
+  }
+
+  function fieldAppliedSuggestionCount(fieldName: string): number {
+    return fieldAnchoredOpenThreads(fieldName).filter((thread) => Boolean(thread.suggested_text?.trim()) && Boolean(thread.suggestion_applied_at)).length;
+  }
+
+  function fieldReviewAnchors(fieldName: string) {
+    return fieldAnchoredOpenThreads(fieldName)
+      .filter((thread) => thread.anchor)
+      .map((thread) => ({
+        id: thread.id,
+        from: thread.anchor!.from,
+        to: thread.anchor!.to,
+        status: thread.status as "open" | "resolved",
+        suggestionState: (thread.suggested_text?.trim()
+          ? (thread.suggestion_applied_at ? "applied" : "pending")
+          : undefined) as "pending" | "applied" | undefined,
+        active: Boolean(
+          documentReviewFocus[fieldName]
+          && documentReviewFocus[fieldName]?.from === thread.anchor!.from
+          && documentReviewFocus[fieldName]?.to === thread.anchor!.to,
+        ),
+        quote: thread.anchor?.quote,
+      }));
+  }
+
+  function nextAnchoredReviewThread(fieldName: string): ReviewThread | null {
+    return fieldAnchoredOpenThreads(fieldName)[0] ?? null;
+  }
+
   function fieldResolvedThreadCount(fieldName: string): number {
     return fieldReviewThreads(fieldName).filter((thread) => thread.status === "resolved").length;
   }
@@ -3809,6 +3857,50 @@
                         {@html documentFieldHtml(field)}
                       </div>
                     {:else}
+                      {#if fieldAnchoredOpenThreadCount(field.name) > 0}
+                        <div class="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+                          <div class="flex flex-wrap items-center gap-2">
+                            <Badge variant="secondary">
+                              {fieldAnchoredOpenThreadCount(field.name)} anchored thread{fieldAnchoredOpenThreadCount(field.name) === 1 ? "" : "s"}
+                            </Badge>
+                            {#if fieldPendingSuggestionCount(field.name) > 0}
+                              <Badge variant="outline">
+                                {fieldPendingSuggestionCount(field.name)} pending suggestion{fieldPendingSuggestionCount(field.name) === 1 ? "" : "s"}
+                              </Badge>
+                            {/if}
+                            {#if fieldAppliedSuggestionCount(field.name) > 0}
+                              <Badge variant="outline">
+                                {fieldAppliedSuggestionCount(field.name)} applied suggestion{fieldAppliedSuggestionCount(field.name) === 1 ? "" : "s"}
+                              </Badge>
+                            {/if}
+                          </div>
+                          {#if nextAnchoredReviewThread(field.name)}
+                            <div class="flex flex-wrap items-center gap-2">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onclick={() => focusReviewThread(nextAnchoredReviewThread(field.name)!)}
+                              >
+                                Jump to next anchor
+                              </Button>
+                              {#if nextAnchoredReviewThread(field.name)?.suggested_text?.trim() && !nextAnchoredReviewThread(field.name)?.suggestion_applied_at && canApplyReviewSuggestion(nextAnchoredReviewThread(field.name)!)}
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onclick={() => applyReviewSuggestion(nextAnchoredReviewThread(field.name)!)}
+                                >
+                                  Apply next suggestion
+                                </Button>
+                              {/if}
+                            </div>
+                          {/if}
+                          {#if nextAnchoredReviewThread(field.name)?.anchor?.quote}
+                            <p class="basis-full line-clamp-2 whitespace-pre-wrap text-[11px] leading-5 text-foreground/80">
+                              "{nextAnchoredReviewThread(field.name)?.anchor?.quote}"
+                            </p>
+                          {/if}
+                        </div>
+                      {/if}
                       {#if documentReviewSelections[field.name]?.anchor}
                         <div class="mb-3 flex items-center justify-between gap-3 rounded-md border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
                           <div>
@@ -3837,6 +3929,7 @@
                         allowedBlocks={editorAllowedBlocks(field)}
                         focusSelection={documentReviewFocus[field.name] ?? null}
                         applySelectionReplacement={documentSuggestionApplications[field.name] ?? null}
+                        reviewAnchors={fieldReviewAnchors(field.name)}
                       />
                     {/if}
                   </div>
