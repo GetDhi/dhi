@@ -76,6 +76,7 @@
     Sparkles,
     Columns2,
     GripVertical,
+    MessageSquareText,
     X,
     PanelLeftClose,
     PanelRightClose,
@@ -1898,6 +1899,17 @@
     focusFirstCompareBlocker("review");
   }
 
+  function openFocusedReviewThread() {
+    const focusedThread = focusedReviewThreadId
+      ? reviewThreads.find((thread) => thread.id === focusedReviewThreadId)
+      : null;
+    if (!focusedThread) {
+      openFocusedCompareReview();
+      return;
+    }
+    focusReviewThread(focusedThread);
+  }
+
   function reviewRecoverySummaryLabel(): string {
     if (openReviewTargets.length > 0) {
       const summary = reviewBlockerSummary();
@@ -3638,6 +3650,9 @@
                   {#if compareFocusedField && emphasizedCompareFields.includes(compareFocusedField)}
                     <Badge variant="outline">Focused blocker</Badge>
                   {/if}
+                  {#if focusedReviewThreadId}
+                    <Badge variant="outline">Focused thread</Badge>
+                  {/if}
                 </div>
               {/if}
             </div>
@@ -3658,6 +3673,16 @@
                 >
                   <Copy class="mr-2 size-3.5" />
                   Open blocker review
+                </Button>
+              {/if}
+              {#if focusedReviewThreadId}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onclick={openFocusedReviewThread}
+                >
+                  <MessageSquareText class="mr-2 size-3.5" />
+                  Open focused thread
                 </Button>
               {/if}
               <Button
@@ -3691,11 +3716,16 @@
               leftLabel={reviewLeftLabel}
               rightLabel={reviewRightLabel}
               selectedFieldName={compareFocusedField}
+              focusedThreadId={focusedReviewThreadId}
               emphasizedFieldNames={emphasizedCompareFields}
               emphasizedTargets={openReviewTargets}
               onselectfield={(fieldName) => (compareFocusedField = fieldName)}
               onopenfield={(fieldName) => focusComparedField(fieldName, "focus")}
               onreviewfield={(fieldName) => focusComparedField(fieldName, "review")}
+              onopenthread={(threadId) => {
+                focusedReviewThreadId = threadId;
+                openFocusedReviewThread();
+              }}
             />
           {/if}
         </Card.Content>

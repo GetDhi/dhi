@@ -16,11 +16,13 @@
     leftLabel = "Earlier",
     rightLabel = "Later",
     selectedFieldName = "",
+    focusedThreadId = "",
     emphasizedFieldNames = [],
     emphasizedTargets = [],
     onselectfield,
     onopenfield,
     onreviewfield,
+    onopenthread,
   }: {
     fields: CollectionField[];
     leftVersion: EntryVersion;
@@ -29,16 +31,19 @@
     leftLabel?: string;
     rightLabel?: string;
     selectedFieldName?: string;
+    focusedThreadId?: string;
     emphasizedFieldNames?: string[];
     emphasizedTargets?: ReviewThreadTargetSummary[];
     onselectfield?: ((fieldName: string) => void) | undefined;
     onopenfield?: ((fieldName: string) => void) | undefined;
     onreviewfield?: ((fieldName: string) => void) | undefined;
+    onopenthread?: ((threadId: string, fieldName?: string) => void) | undefined;
   } = $props();
 
   let fieldQuery = $state("");
   let internalSelectedFieldName = $state("");
   let compareFilter = $state<"all" | "blocking" | "localized" | "rich">("all");
+  let normalizedFocusedThreadId = $derived(focusedThreadId?.trim() ?? "");
 
   type ChangedFieldRecord = {
     field: CollectionField;
@@ -104,6 +109,17 @@
     }
     return targets;
   });
+  let focusedTarget = $derived(
+    normalizedFocusedThreadId
+      ? (emphasizedTargets ?? []).find((target) => target.thread_id === normalizedFocusedThreadId) ?? null
+      : null,
+  );
+  let focusedThreadFieldName = $derived(focusedTarget?.field_name?.trim() ?? "");
+  let focusedChangedField = $derived(
+    focusedThreadFieldName
+      ? changedFields.find((item) => item.field.name === focusedThreadFieldName) ?? null
+      : null,
+  );
   let emphasizedChangedCount = $derived(
     changedFields.filter((item) => emphasizedFieldSet.has(item.field.name)).length,
   );
@@ -241,6 +257,24 @@
     }
     return labels.length > 0 ? labels.join(" · ") : null;
   }
+
+  function isFocusedThreadField(fieldName: string): boolean {
+    return Boolean(
+      normalizedFocusedThreadId
+        && focusedTarget?.thread_id === normalizedFocusedThreadId
+        && focusedThreadFieldName === fieldName,
+    );
+  }
+
+  function openFocusedThread() {
+    if (focusedTarget?.thread_id) {
+      onopenthread?.(focusedTarget.thread_id, focusedThreadFieldName || undefined);
+      return;
+    }
+    if (focusedThreadFieldName) {
+      onreviewfield?.(focusedThreadFieldName);
+    }
+  }
 </script>
 
 <div class="space-y-4">
@@ -271,6 +305,46 @@
             </div>
           {/if}
         </div>
+
+        {#if focusedTarget}
+          <div class="rounded-xl border border-primary/30 bg-primary/5 p-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Focused Thread</p>
+              <Badge variant="default" class="text-[10px]">Thread focus</Badge>
+              {#if focusedChangedField?.field.localized}
+                <Badge variant="outline" class="text-[10px]">Localized</Badge>
+              {/if}
+            </div>
+            <div class="mt-3 flex flex-wrap items-center gap-2">
+              <p class="text-sm font-medium text-foreground">
+                {focusedChangedField?.field.label || focusedThreadFieldName || "Entry review"}
+              </p>
+              {#if blockerAnchorLabel(focusedTarget)}
+                <Badge variant="outline" class="text-[10px]">{blockerAnchorLabel(focusedTarget)}</Badge>
+              {/if}
+              {#if blockerSuggestionLabel(focusedTarget)}
+                <Badge variant="outline" class="text-[10px]">{blockerSuggestionLabel(focusedTarget)}</Badge>
+              {/if}
+            </div>
+            {#if focusedTarget.anchor_quote}
+              <div class="mt-3 rounded-lg border border-dashed bg-background/70 px-3 py-2 text-sm text-muted-foreground">
+                <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Quoted blocker</p>
+                <p class="mt-2 whitespace-pre-wrap text-foreground">"{focusedTarget.anchor_quote}"</p>
+              </div>
+            {/if}
+            <div class="mt-3 flex flex-wrap items-center gap-2">
+              {#if focusedThreadFieldName}
+                <Button variant="outline" size="sm" onclick={() => selectField(focusedThreadFieldName)}>
+                  Focus field
+                </Button>
+              {/if}
+              <Button variant="outline" size="sm" onclick={openFocusedThread}>
+                <MessageSquareText class="size-3.5" />
+                Open thread
+              </Button>
+            </div>
+          </div>
+        {/if}
 
         <div class="rounded-xl border bg-card p-3">
           <div class="mb-3 flex flex-wrap items-center gap-2">
@@ -343,6 +417,9 @@
                       {#if emphasizedFieldSet.has(item.field.name)}
                         <Badge variant="default" class="text-[10px]">Blocking</Badge>
                       {/if}
+                      {#if isFocusedThreadField(item.field.name)}
+                        <Badge variant="default" class="text-[10px]">Focused thread</Badge>
+                      {/if}
                       {#if blockerAnchorLabel(emphasizedTargetByField.get(item.field.name))}
                         <Badge variant="outline" class="text-[10px]">{blockerAnchorLabel(emphasizedTargetByField.get(item.field.name))}</Badge>
                       {/if}
@@ -384,6 +461,9 @@
                     {#if emphasizedFieldSet.has(selectedField.field.name)}
                       <Badge variant="default">Blocking field</Badge>
                     {/if}
+                    {#if isFocusedThreadField(selectedField.field.name)}
+                      <Badge variant="default">Focused thread</Badge>
+                    {/if}
                     <Badge variant="outline">{selectedField.field.type}</Badge>
                     <Badge variant="outline">{selectedField.field.localized ? "Localized field" : "Shared field"}</Badge>
                   </div>
@@ -404,6 +484,11 @@
                   {#if blockerSuggestionLabel(emphasizedTargetByField.get(selectedField.field.name))}
                     <p class="text-sm text-muted-foreground">
                       {blockerSuggestionLabel(emphasizedTargetByField.get(selectedField.field.name))} tracked for this blocking field.
+                    </p>
+                  {/if}
+                  {#if isFocusedThreadField(selectedField.field.name) && focusedTarget?.anchor_quote}
+                    <p class="text-sm text-muted-foreground">
+                      The current compare focus is tied to an exact quoted review thread in this field.
                     </p>
                   {/if}
                 </div>
@@ -430,6 +515,12 @@
                     <MessageSquareText class="size-3.5" />
                     Open review
                   </Button>
+                  {#if isFocusedThreadField(selectedField.field.name)}
+                    <Button variant="outline" size="sm" onclick={openFocusedThread}>
+                      <MessageSquareText class="size-3.5" />
+                      Open focused thread
+                    </Button>
+                  {/if}
                 </div>
               </div>
 
