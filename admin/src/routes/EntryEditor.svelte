@@ -167,6 +167,7 @@
   let reviewAssigneesMutating = $state(false);
   let reviewThreads = $state<ReviewThread[]>([]);
   let focusedReviewThreadId = $state("");
+  let reviewThreadFilterHint = $state<"all" | "pending_suggestions" | "applied_suggestions" | "comments">("all");
   let documentReviewSelections = $state<Record<string, { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null>>({});
   let documentReviewFocus = $state<Record<string, { from: number; to: number; requestKey: string } | null>>({});
   let documentSuggestionApplications = $state<Record<string, { threadId: string; resolveAfterApply?: boolean; from: number; to: number; text: string; expectedQuote?: string; requestKey: string } | null>>({});
@@ -1222,12 +1223,19 @@
 
   function focusReviewThread(thread: ReviewThread) {
     focusedReviewThreadId = thread.id;
+    const nextFilter = thread.suggested_text?.trim()
+      ? (thread.suggestion_applied_at ? "applied_suggestions" : "pending_suggestions")
+      : "comments";
+    reviewThreadFilterHint = nextFilter;
     if (!thread.field_name) {
       clearFieldReviewFocus();
+      reviewThreadFilterHint = nextFilter;
+      focusedReviewThreadId = thread.id;
       rightRailOpen = true;
       return;
     }
     focusComparedField(thread.field_name, "review");
+    reviewThreadFilterHint = nextFilter;
     if (thread.anchor) {
       if (documentEditingMode !== "visual") {
         setDocumentEditingMode("visual");
@@ -1499,6 +1507,15 @@
     return (new URLSearchParams(window.location.search).get("review_thread") ?? "").trim();
   }
 
+  function readRequestedReviewFilterFromUrl(): "all" | "pending_suggestions" | "applied_suggestions" | "comments" {
+    if (typeof window === "undefined") return "all";
+    const value = (new URLSearchParams(window.location.search).get("review_filter") ?? "").trim().toLowerCase();
+    if (value === "pending_suggestions" || value === "applied_suggestions" || value === "comments") {
+      return value;
+    }
+    return "all";
+  }
+
   function readRequestedReviewOpenFromUrl(): boolean {
     if (typeof window === "undefined") return false;
     const value = (new URLSearchParams(window.location.search).get("open_review") ?? "").trim().toLowerCase();
@@ -1537,6 +1554,7 @@
     const url = new URL(window.location.href);
     url.searchParams.delete("review_field");
     url.searchParams.delete("review_thread");
+    url.searchParams.delete("review_filter");
     url.searchParams.delete("open_review");
     url.searchParams.delete("review_compare");
     url.searchParams.delete("compare_field");
@@ -1600,6 +1618,7 @@
   async function maybeOpenRequestedReviewFocus() {
     const fieldName = readRequestedReviewFieldFromUrl();
     const threadId = readRequestedReviewThreadFromUrl();
+    const reviewFilter = readRequestedReviewFilterFromUrl();
     const openReview = readRequestedReviewOpenFromUrl();
     const openCompare = readRequestedReviewCompareFromUrl();
     const compareFieldName = readRequestedCompareFieldFromUrl();
@@ -1613,6 +1632,7 @@
       const field = visibleFields.find((item) => item.name === fieldName);
       if (field) {
         focusComparedField(fieldName, "review");
+        reviewThreadFilterHint = reviewFilter;
         if (reviewAnchor) {
           if (documentEditingMode !== "visual") {
             setDocumentEditingMode("visual");
@@ -1635,12 +1655,14 @@
     }
     if (threadId && !isNew) {
       focusedReviewThreadId = threadId;
+      reviewThreadFilterHint = reviewFilter;
       rightRailOpen = true;
       if (workspacePreset === "fullscreen") {
         applyWorkspacePreset("collaborate");
       }
     }
     if (openReview && !isNew) {
+      reviewThreadFilterHint = reviewFilter;
       rightRailOpen = true;
       if (workspacePreset === "fullscreen") {
         applyWorkspacePreset("collaborate");
@@ -2155,6 +2177,13 @@
         }
         if (blocker?.thread_id) {
           focusedReviewThreadId = blocker.thread_id;
+        }
+        if ((blocker?.suggested_count ?? 0) > 0) {
+          reviewThreadFilterHint = "pending_suggestions";
+        } else if ((blocker?.applied_suggestion_count ?? 0) > 0) {
+          reviewThreadFilterHint = "applied_suggestions";
+        } else {
+          reviewThreadFilterHint = "comments";
         }
         const count = data.conflict?.open_thread_count ?? 0;
         const summary = reviewTargetSummaryFromTargets(data.conflict?.open_thread_targets);
@@ -2918,8 +2947,15 @@
   }
 
   function focusReviewTarget(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]) {
+    const nextFilter = (target.suggested_count ?? 0) > 0
+      ? "pending_suggestions"
+      : (target.applied_suggestion_count ?? 0) > 0
+        ? "applied_suggestions"
+        : "comments";
+    reviewThreadFilterHint = nextFilter;
     if (target.field_name?.trim()) {
       focusComparedField(target.field_name, "review");
+      reviewThreadFilterHint = nextFilter;
       if (target.anchor_from && target.anchor_to) {
         if (documentEditingMode !== "visual") {
           setDocumentEditingMode("visual");
@@ -2936,6 +2972,7 @@
       return;
     }
     selectedReviewField = "";
+    reviewThreadFilterHint = nextFilter;
     rightRailOpen = true;
     if (workspacePreset === "fullscreen") {
       applyWorkspacePreset("collaborate");
@@ -3040,6 +3077,7 @@
   function openFieldReview(fieldName: string) {
     selectedReviewField = fieldName;
     focusedReviewThreadId = "";
+    reviewThreadFilterHint = "all";
     compareFocusedField = fieldName;
     rightRailOpen = true;
     if (workspacePreset === "fullscreen") {
@@ -3076,6 +3114,7 @@
   function clearFieldReviewFocus() {
     selectedReviewField = "";
     focusedReviewThreadId = "";
+    reviewThreadFilterHint = "all";
   }
 
   $effect(() => {
@@ -5196,6 +5235,7 @@
             reviewPolicy={editorPolicy.review_policy}
             focusedFieldName={selectedReviewField}
             focusedThreadId={focusedReviewThreadId}
+            preferredThreadFilter={reviewThreadFilterHint}
             selectionAnchor={activeReviewSelection}
             onclearselectionanchor={() => {
               if (selectedReviewField) {

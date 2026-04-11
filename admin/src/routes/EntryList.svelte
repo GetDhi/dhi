@@ -1215,7 +1215,24 @@
     return `Compare blocker: ${reviewTargetFieldLabel(fieldName)}`;
   }
 
+  function reviewFilterForEntry(entry: Entry): "" | "pending_suggestions" | "applied_suggestions" {
+    if (currentReviewQueue === "pending_suggestions") return "pending_suggestions";
+    if (currentReviewQueue === "applied_suggestions") return "applied_suggestions";
+    const target = firstOpenReviewTarget(entry);
+    if ((target?.suggested_count ?? 0) > 0) return "pending_suggestions";
+    if ((target?.applied_suggestion_count ?? 0) > 0) return "applied_suggestions";
+    return "";
+  }
+
   function openPrimaryReviewRecovery(entry: Entry) {
+    if ((firstOpenReviewTarget(entry)?.suggested_count ?? 0) > 0) {
+      openBlockedReview(entry);
+      return;
+    }
+    if ((firstOpenReviewTarget(entry)?.applied_suggestion_count ?? 0) > 0) {
+      openBlockedReview(entry);
+      return;
+    }
     if (canResumeRequestedChanges(entry)) {
       resumeRequestedChanges(entry);
       return;
@@ -1240,6 +1257,7 @@
   function openBlockedReview(entry: Entry) {
     const params = new URLSearchParams();
     const target = firstOpenReviewTarget(entry);
+    const reviewFilter = reviewFilterForEntry(entry);
     if (target?.thread_id) {
       params.set("review_thread", target.thread_id);
     }
@@ -1251,6 +1269,9 @@
       }
     } else {
       params.set("open_review", "1");
+    }
+    if (reviewFilter) {
+      params.set("review_filter", reviewFilter);
     }
     const suffix = params.toString();
     navigate(`/content/${collectionName}/${entry.id}${suffix ? `?${suffix}` : ""}`);
@@ -1268,10 +1289,14 @@
     }
     const params = new URLSearchParams();
     const target = firstOpenReviewTarget(entry);
+    const reviewFilter = reviewFilterForEntry(entry);
     params.set("review_compare", "live");
     params.set("compare_field", fieldName);
     if (target?.thread_id) {
       params.set("review_thread", target.thread_id);
+    }
+    if (reviewFilter) {
+      params.set("review_filter", reviewFilter);
     }
     navigate(`/content/${collectionName}/${entry.id}?${params.toString()}`);
   }
@@ -1279,6 +1304,7 @@
   function resumeRequestedChanges(entry: Entry) {
     const params = new URLSearchParams();
     const target = firstOpenReviewTarget(entry);
+    const reviewFilter = reviewFilterForEntry(entry);
     if (target?.thread_id) {
       params.set("review_thread", target.thread_id);
     }
@@ -1290,6 +1316,9 @@
     }
     if (entry.published_at || entry.status === "published" || entry.status === "scheduled") {
       params.set("review_compare", "live");
+    }
+    if (reviewFilter) {
+      params.set("review_filter", reviewFilter);
     }
     navigate(`/content/${collectionName}/${entry.id}?${params.toString()}`);
   }

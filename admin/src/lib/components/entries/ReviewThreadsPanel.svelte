@@ -30,6 +30,7 @@
     reviewPolicy = "optional",
     focusedFieldName = "",
     focusedThreadId = "",
+    preferredThreadFilter = "all",
     selectionAnchor = null,
     onclearselectionanchor,
     onthreadfocus,
@@ -48,6 +49,7 @@
     reviewPolicy?: string;
     focusedFieldName?: string;
     focusedThreadId?: string;
+    preferredThreadFilter?: "all" | "pending_suggestions" | "applied_suggestions" | "comments";
     selectionAnchor?: { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null;
     onclearselectionanchor?: () => void;
     onthreadfocus?: (thread: ReviewThread) => void;
@@ -141,6 +143,7 @@
   let visibleOpenThreads = $derived(visibleThreads.filter((thread) => thread.status === "open"));
   let visibleResolvedThreads = $derived(visibleThreads.filter((thread) => thread.status === "resolved"));
   let normalizedFocusedThreadId = $derived(focusedThreadId?.trim() ?? "");
+  let normalizedPreferredThreadFilter = $derived(preferredThreadFilter ?? "all");
 
   $effect(() => {
     if (!requestKey || disabled) {
@@ -172,6 +175,13 @@
       threadFilter = pendingSuggestionThreadCount > 0 ? "pending_suggestions" : commentOnlyThreadCount > 0 ? "comments" : "all";
     } else if (threadFilter === "comments" && commentOnlyThreadCount === 0) {
       threadFilter = pendingSuggestionThreadCount > 0 ? "pending_suggestions" : appliedSuggestionThreadCount > 0 ? "applied_suggestions" : "all";
+    }
+  });
+
+  $effect(() => {
+    if (normalizedPreferredThreadFilter === "all") return;
+    if (threadFilter !== normalizedPreferredThreadFilter) {
+      threadFilter = normalizedPreferredThreadFilter;
     }
   });
 
