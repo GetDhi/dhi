@@ -91,6 +91,24 @@
     return labels.join(" · ");
   }
 
+  function openDocumentSession(session: {
+    collection: string;
+    entryId: string;
+    users: PresenceUser[];
+  }) {
+    if (!session.collection || !session.entryId) return;
+    const leadUser = session.users[0];
+    const url = new URL(`/content/${session.collection}/${session.entryId}`, window.location.origin);
+    if (leadUser?.field_name) {
+      url.searchParams.set("collab_field", leadUser.field_name);
+      url.searchParams.set("collab_open", "1");
+    }
+    if (leadUser?.locale) {
+      url.searchParams.set("collab_locale", leadUser.locale);
+    }
+    navigate(`${url.pathname}${url.search}`);
+  }
+
   function lockingModeLabel(mode: EffectiveLockingMode): string {
     switch (mode) {
       case "soft_warning":
@@ -431,7 +449,18 @@
                     <p class="text-sm font-medium text-foreground">{session.fieldLabel}</p>
                     <p class="text-[11px] text-muted-foreground">{session.collectionLabel} · {session.localeLabel}</p>
                   </div>
-                  <Badge variant="outline">{session.users.length} active</Badge>
+                  <div class="flex items-center gap-2">
+                    <Badge variant="outline">{session.users.length} active</Badge>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      class="text-xs"
+                      onclick={() => openDocumentSession(session)}
+                    >
+                      <ArrowUpRight class="mr-1 size-3" />
+                      Open
+                    </Button>
+                  </div>
                 </div>
                 <p class="mt-2 line-clamp-2 text-[11px] text-muted-foreground">{session.entryLabel}</p>
                 <div class="mt-3 flex flex-wrap items-center gap-2">

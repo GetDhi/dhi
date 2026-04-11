@@ -995,6 +995,7 @@
           }
           await maybeOpenRequestedTranslationCompare();
         }
+        await maybeOpenRequestedCollaborationFocus();
         await maybeOpenRequestedReviewFocus();
       } else {
         // Initialize defaults from schema
@@ -1569,6 +1570,22 @@
     return (new URLSearchParams(window.location.search).get("review_field") ?? "").trim();
   }
 
+  function readRequestedCollaborationFieldFromUrl(): string {
+    if (typeof window === "undefined") return "";
+    return (new URLSearchParams(window.location.search).get("collab_field") ?? "").trim();
+  }
+
+  function readRequestedCollaborationLocaleFromUrl(): string {
+    if (typeof window === "undefined") return "";
+    return (new URLSearchParams(window.location.search).get("collab_locale") ?? "").trim().toLowerCase();
+  }
+
+  function readRequestedCollaborationOpenFromUrl(): boolean {
+    if (typeof window === "undefined") return false;
+    const value = (new URLSearchParams(window.location.search).get("collab_open") ?? "").trim().toLowerCase();
+    return value === "1" || value === "true" || value === "yes";
+  }
+
   function readRequestedReviewThreadFromUrl(): string {
     if (typeof window === "undefined") return "";
     return (new URLSearchParams(window.location.search).get("review_thread") ?? "").trim();
@@ -1628,6 +1645,34 @@
     url.searchParams.delete("review_anchor_from");
     url.searchParams.delete("review_anchor_to");
     window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+  }
+
+  function clearRequestedCollaborationParamsFromUrl() {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("collab_field");
+    url.searchParams.delete("collab_locale");
+    url.searchParams.delete("collab_open");
+    window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+  }
+
+  async function maybeOpenRequestedCollaborationFocus() {
+    const fieldName = readRequestedCollaborationFieldFromUrl();
+    const requestedLocale = readRequestedCollaborationLocaleFromUrl();
+    const shouldOpen = readRequestedCollaborationOpenFromUrl();
+    if (!fieldName && !shouldOpen) return;
+    clearRequestedCollaborationParamsFromUrl();
+    const field = visibleFields.find((item) => item.name === fieldName);
+    if (!field) return;
+    const activeLocaleCode = (currentLocale || entry?.locale || "").trim().toLowerCase();
+    if (requestedLocale && field.localized && requestedLocale !== activeLocaleCode) {
+      return;
+    }
+    touchDocumentPresenceField(field.name);
+    focusComparedField(field.name);
+    if (shouldOpen && workspacePreset === "fullscreen") {
+      applyWorkspacePreset("collaborate");
+    }
   }
 
   async function openTranslationCompare(locale: string) {

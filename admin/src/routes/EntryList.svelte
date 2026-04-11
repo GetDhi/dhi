@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app } from "$lib/stores/app.svelte";
   import { auth } from "$lib/stores/auth.svelte";
+  import { collaboration } from "$lib/stores/collaboration.svelte";
   import { navigate } from "$lib/router";
   import { toast } from "$lib/stores/toast.svelte";
   import { ApiError } from "$lib/api/client";
@@ -14,6 +15,7 @@
     type ReviewParticipant,
     type ReviewThreadTargetSummary,
   } from "$lib/api/content";
+  import type { PresenceUser } from "$lib/api/collaboration";
   import {
     canCreateCollectionEntries,
     canDeleteCollectionEntries,
@@ -520,6 +522,49 @@
       });
     }
     return cards;
+  });
+  let documentSessionCards = $derived.by(() => {
+    const sessions = collaboration.users
+      .filter((user) => user.status === "editing" && user.collection === collectionName && user.document_session?.trim())
+      .reduce((items, user) => {
+        items.add(user.document_session!);
+        return items;
+      }, new Set<string>());
+    const mySessions = collaboration.users
+      .filter((user) =>
+        user.status === "editing" &&
+        user.collection === collectionName &&
+        user.document_session?.trim() &&
+        user.id === auth.user?.id,
+      )
+      .reduce((items, user) => {
+        items.add(user.document_session!);
+        return items;
+      }, new Set<string>());
+    const multiEditorSessions = collaboration.users
+      .filter((user) => user.status === "editing" && user.collection === collectionName && user.document_session?.trim())
+      .reduce((items, user) => {
+        const key = user.document_session!;
+        items.set(key, (items.get(key) ?? 0) + 1);
+        return items;
+      }, new Map<string, number>());
+    return [
+      {
+        label: "Live document sessions",
+        description: "Active document-field sessions in this collection right now",
+        count: sessions.size,
+      },
+      {
+        label: "Your doc sessions",
+        description: "Document sessions you are currently in",
+        count: mySessions.size,
+      },
+      {
+        label: "Shared sessions",
+        description: "Document sessions with more than one active editor",
+        count: [...multiEditorSessions.values()].filter((count) => count > 1).length,
+      },
+    ];
   });
   let translationQueueCards = $derived.by(() => {
     if (!localizationActive) return [];
@@ -1064,6 +1109,92 @@
 
   function editingStateForEntry(entry: Entry): EntryEditingState | null {
     return entry.editing_state ?? null;
+  }
+
+  type EntryDocumentSession = {
+    key: string;
+    field_name: string;
+    field_label: string;
+    locale?: string;
+    locale_label: string;
+    users: PresenceUser[];
+  };
+
+  function fieldDefinition(fieldName: string): CollectionField | null {
+    return schemaFields.find((field) => field.name === fieldName) ?? null;
+  }
+
+  function sessionLocaleLabel(locale?: string): string {
+    if (!locale?.trim()) return "Shared";
+    return availableLocales.find((item) => item.code === locale)?.label ?? locale.toUpperCase();
+  }
+
+  function entryDocumentSessions(entry: Entry): EntryDocumentSession[] {
+    const sessions = collaboration.users
+      .filter((user) =>
+        user.status === "editing" &&
+        user.collection === collectionName &&
+        user.entry_id === entry.id &&
+        user.document_session?.trim() &&
+        user.field_name?.trim(),
+      )
+      .reduce((items, user) => {
+        const key = user.document_session!;
+        const existing = items.get(key);
+        if (existing) {
+          existing.users.push(user);
+          return items;
+        }
+        items.set(key, {
+          key,
+          field_name: user.field_name!,
+          field_label: fieldDefinition(user.field_name!)?.label ?? user.field_name!,
+          locale: user.locale?.trim() || undefined,
+          locale_label: sessionLocaleLabel(user.locale),
+          users: [user],
+        });
+        return items;
+      }, new Map<string, EntryDocumentSession>());
+
+    return [...sessions.values()].sort((left, right) => {
+      if (right.users.length !== left.users.length) return right.users.length - left.users.length;
+      return new Date(right.users[0]?.last_seen ?? 0).getTime() - new Date(left.users[0]?.last_seen ?? 0).getTime();
+    });
+  }
+
+  function primaryDocumentSession(entry: Entry): EntryDocumentSession | null {
+    return entryDocumentSessions(entry)[0] ?? null;
+  }
+
+  function entryDocumentSessionLabel(entry: Entry): string | null {
+    const session = primaryDocumentSession(entry);
+    if (!session) return null;
+    const editorCount = session.users.length;
+    return `${session.field_label} · ${session.locale_label} · ${editorCount} active`;
+  }
+
+  function entryDocumentSessionHint(entry: Entry): string | null {
+    const session = primaryDocumentSession(entry);
+    if (!session) return null;
+    const lead = session.users[0]?.name ?? "A collaborator";
+    if (session.users.length === 1) {
+      return `${lead} is active in ${session.field_label} · ${session.locale_label}.`;
+    }
+    return `${lead} and ${session.users.length - 1} other collaborator${session.users.length - 1 === 1 ? "" : "s"} are active in ${session.field_label} · ${session.locale_label}.`;
+  }
+
+  function openDocumentSession(entry: Entry, session: EntryDocumentSession | null = primaryDocumentSession(entry)) {
+    if (!session) {
+      navigate(`/content/${collectionName}/${entry.id}`);
+      return;
+    }
+    const url = new URL(`/content/${collectionName}/${entry.id}`, window.location.origin);
+    url.searchParams.set("collab_field", session.field_name);
+    url.searchParams.set("collab_open", "1");
+    if (session.locale) {
+      url.searchParams.set("collab_locale", session.locale);
+    }
+    navigate(`${url.pathname}${url.search}`);
   }
 
   function entryLockedByOther(entry: Entry): EntryEditingState | null {
@@ -2776,6 +2907,25 @@
     </div>
   {/if}
 
+  {#if documentSessionCards.some((card) => card.count > 0)}
+    <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      {#each documentSessionCards as card}
+        <button
+          class="rounded-lg border bg-background p-4 text-left transition-colors hover:bg-muted/40"
+          onclick={() => navigate("/collaboration")}
+        >
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <p class="text-sm font-medium">{card.label}</p>
+              <p class="mt-1 text-xs leading-5 text-muted-foreground">{card.description}</p>
+            </div>
+            <Badge variant="outline">{card.count}</Badge>
+          </div>
+        </button>
+      {/each}
+    </div>
+  {/if}
+
   {#if translationQueueCards.length > 0}
     <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
       {#each translationQueueCards as card}
@@ -3868,6 +4018,11 @@
                       {leaseStatusLabel(entry)}
                     </Badge>
                   {/if}
+                  {#if entryDocumentSessionLabel(entry)}
+                    <Badge variant="outline" class="text-[10px]">
+                      {entryDocumentSessionLabel(entry)}
+                    </Badge>
+                  {/if}
                   <Badge variant="outline" class="text-[10px]">
                     {liveStateLabel(entry)}
                   </Badge>
@@ -3890,6 +4045,10 @@
                 {:else if leaseStatusHint(entry)}
                   <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
                     {leaseStatusHint(entry)}
+                  </p>
+                {:else if entryDocumentSessionHint(entry)}
+                  <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
+                    {entryDocumentSessionHint(entry)}
                   </p>
                 {/if}
                 {#if reviewThreadTargetSummary(entry)}
@@ -3979,6 +4138,12 @@
                       <Pencil class="size-4" />
                       <span>{canEditEntry(entry) ? "Edit" : "Open"}</span>
                     </DropdownMenu.Item>
+                    {#if primaryDocumentSession(entry)}
+                      <DropdownMenu.Item onclick={() => openDocumentSession(entry)}>
+                        <Sparkles class="size-4" />
+                        <span>Open active document session</span>
+                      </DropdownMenu.Item>
+                    {/if}
                     {#if canQuickPublish(entry)}
                       <DropdownMenu.Item onclick={() => void quickPublishEntry(entry)}>
                         <Rocket class="size-4" />
@@ -4207,6 +4372,11 @@
                 {leaseStatusLabel(entry)}
               </Badge>
             {/if}
+            {#if entryDocumentSessionLabel(entry)}
+              <Badge variant="outline" class="text-[10px]">
+                {entryDocumentSessionLabel(entry)}
+              </Badge>
+            {/if}
             <Badge variant="outline" class="text-[10px]">
               {liveStateLabel(entry)}
             </Badge>
@@ -4229,6 +4399,10 @@
           {:else if leaseStatusHint(entry)}
             <p class="max-w-[240px] truncate text-xs text-muted-foreground">
               {leaseStatusHint(entry)}
+            </p>
+          {:else if entryDocumentSessionHint(entry)}
+            <p class="max-w-[240px] truncate text-xs text-muted-foreground">
+              {entryDocumentSessionHint(entry)}
             </p>
           {/if}
           {#if reviewThreadTargetSummary(entry)}
@@ -4306,6 +4480,11 @@
                   {leaseStatusLabel(entry)}
                 </Badge>
               {/if}
+              {#if entryDocumentSessionLabel(entry)}
+                <Badge variant="outline" class="text-[10px]">
+                  {entryDocumentSessionLabel(entry)}
+                </Badge>
+              {/if}
               <Badge variant="outline" class="text-[10px]">
                 {liveStateLabel(entry)}
               </Badge>
@@ -4346,6 +4525,10 @@
           {:else if leaseStatusHint(entry)}
             <p class="mt-2 truncate text-xs text-muted-foreground">
               {leaseStatusHint(entry)}
+            </p>
+          {:else if entryDocumentSessionHint(entry)}
+            <p class="mt-2 truncate text-xs text-muted-foreground">
+              {entryDocumentSessionHint(entry)}
             </p>
           {/if}
           {#if reviewThreadTargetSummary(entry)}
@@ -4497,6 +4680,11 @@
                             {leaseStatusLabel(entry)}
                           </Badge>
                         {/if}
+                        {#if entryDocumentSessionLabel(entry)}
+                          <Badge variant="outline" class="text-[9px]">
+                            {entryDocumentSessionLabel(entry)}
+                          </Badge>
+                        {/if}
                         <Badge variant={liveReadinessVariant(entry)} class="text-[9px]">
                           {liveReadinessLabel(entry)}
                         </Badge>
@@ -4518,6 +4706,10 @@
                     {:else if leaseStatusHint(entry)}
                       <p class="mt-2 truncate text-[10px] text-muted-foreground">
                         {leaseStatusHint(entry)}
+                      </p>
+                    {:else if entryDocumentSessionHint(entry)}
+                      <p class="mt-2 truncate text-[10px] text-muted-foreground">
+                        {entryDocumentSessionHint(entry)}
                       </p>
                     {:else if localizationActive}
                       <p class="mt-2 truncate text-[10px] text-muted-foreground">
@@ -4616,7 +4808,7 @@
                   <button
                     class="flex w-full items-center gap-1 truncate rounded px-1 py-0.5 text-left text-[10px] transition-colors hover:bg-accent {entry.status === 'published' ? 'bg-primary/10 text-primary' : entry.status === 'draft' ? 'bg-muted text-muted-foreground' : 'bg-muted/50 text-muted-foreground/70'} {entryMutationBlockedByLease(entry) ? 'ring-1 ring-amber-300 dark:ring-amber-700' : entryEditingByCurrentUser(entry) ? 'ring-1 ring-sky-300 dark:ring-sky-700' : ''}"
                     onclick={() => navigate(`/content/${collectionName}/${entry.id}`)}
-                    title={leaseStatusHint(entry) ?? getEntryTitle(entry)}
+                    title={entryDocumentSessionHint(entry) ?? leaseStatusHint(entry) ?? getEntryTitle(entry)}
                   >
                     {#if entryMutationBlockedByLease(entry)}
                       <Lock class="size-2.5 shrink-0" />
