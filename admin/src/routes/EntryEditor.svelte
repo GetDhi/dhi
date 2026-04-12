@@ -91,6 +91,7 @@
   import EntryCompareSurface from "$lib/components/entries/EntryCompareSurface.svelte";
   import EntryPreviewSurface from "$lib/components/entries/EntryPreviewSurface.svelte";
   import ReviewThreadsPanel from "$lib/components/entries/ReviewThreadsPanel.svelte";
+  import { collaborationActivityLabel as collaboratorActivityLabel } from "$lib/collaboration/presence";
   import { Copy, Calendar, Users, Lock, Eye } from "@lucide/svelte";
   import * as Avatar from "$lib/components/ui/avatar";
   import type { EntryVersion } from "$lib/api/content";
@@ -1602,6 +1603,15 @@
     return value === "1" || value === "true" || value === "yes";
   }
 
+  function readRequestedCollaborationModeFromUrl(): "write" | "source" | "review" | "compare" | "" {
+    if (typeof window === "undefined") return "";
+    const value = (new URLSearchParams(window.location.search).get("collab_mode") ?? "").trim().toLowerCase();
+    if (value === "write" || value === "source" || value === "review" || value === "compare") {
+      return value;
+    }
+    return "";
+  }
+
   function readRequestedReviewThreadFromUrl(): string {
     if (typeof window === "undefined") return "";
     return (new URLSearchParams(window.location.search).get("review_thread") ?? "").trim();
@@ -1669,6 +1679,7 @@
     url.searchParams.delete("collab_field");
     url.searchParams.delete("collab_locale");
     url.searchParams.delete("collab_open");
+    url.searchParams.delete("collab_mode");
     window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
   }
 
@@ -1676,7 +1687,8 @@
     const fieldName = readRequestedCollaborationFieldFromUrl();
     const requestedLocale = readRequestedCollaborationLocaleFromUrl();
     const shouldOpen = readRequestedCollaborationOpenFromUrl();
-    if (!fieldName && !shouldOpen) return;
+    const mode = readRequestedCollaborationModeFromUrl();
+    if (!fieldName && !shouldOpen && !mode) return;
     clearRequestedCollaborationParamsFromUrl();
     const field = visibleFields.find((item) => item.name === fieldName);
     if (!field) return;
@@ -1685,9 +1697,19 @@
       return;
     }
     touchDocumentPresenceField(field.name);
-    focusComparedField(field.name);
+    if (mode === "source") {
+      if (documentEditingMode !== "source") {
+        setDocumentEditingMode("source");
+      }
+      focusComparedField(field.name);
+    } else {
+      if (documentEditingMode !== "visual") {
+        setDocumentEditingMode("visual");
+      }
+      focusComparedField(field.name, mode === "review" ? "review" : "focus");
+    }
     if (shouldOpen && workspacePreset === "fullscreen") {
-      applyWorkspacePreset("collaborate");
+      applyWorkspacePreset(mode === "review" || mode === "compare" ? "review" : "collaborate");
     }
   }
 
@@ -3069,21 +3091,54 @@
     return labels.join(" · ");
   }
 
-  function collaboratorActivityLabel(user: PresenceUser): string {
-    switch ((user.activity_kind ?? "").trim()) {
-      case "review_thread":
-        return "Reviewing thread";
-      case "review_field":
-        return "Reviewing field";
-      case "compare_field":
-        return "Comparing field";
-      case "source_field":
-        return "Editing source";
-      case "write_field":
-        return "Writing";
-      default:
-        return user.workspace === "review" ? "Reviewing" : user.workspace === "structured" ? "Editing fields" : "Editing";
+  function collaboratorCountByActivity(users: PresenceUser[], activityKind: string): number {
+    return users.filter((user) => (user.activity_kind ?? "").trim() === activityKind).length;
+  }
+
+  function documentFieldCoordinationHint(fieldName: string): string | null {
+    const collaborators = documentFieldCollaborators(fieldName);
+    const reviewing = collaboratorCountByActivity(collaborators, "review_thread") + collaboratorCountByActivity(collaborators, "review_field");
+    const comparing = collaboratorCountByActivity(collaborators, "compare_field");
+    const sourceEditing = collaboratorCountByActivity(collaborators, "source_field");
+    if (reviewing > 0) {
+      return reviewing === 1
+        ? "Someone is actively reviewing this document field right now."
+        : `${reviewing} collaborators are actively reviewing this document field right now.`;
     }
+    if (comparing > 0) {
+      return comparing === 1
+        ? "Someone is comparing draft changes for this field right now."
+        : `${comparing} collaborators are comparing draft changes for this field right now.`;
+    }
+    if (sourceEditing > 0) {
+      return sourceEditing === 1
+        ? "Someone is editing this field in source mode right now."
+        : `${sourceEditing} collaborators are editing this field in source mode right now.`;
+    }
+    return null;
+  }
+
+  function activeDocumentSessionCoordinationHint(): string | null {
+    const collaborators = activeDocumentSessionCollaborators();
+    const reviewing = collaboratorCountByActivity(collaborators, "review_thread") + collaboratorCountByActivity(collaborators, "review_field");
+    const comparing = collaboratorCountByActivity(collaborators, "compare_field");
+    const sourceEditing = collaboratorCountByActivity(collaborators, "source_field");
+    if (reviewing > 0) {
+      return reviewing === 1
+        ? "A collaborator is reviewing feedback in this same document session."
+        : `${reviewing} collaborators are reviewing feedback in this same document session.`;
+    }
+    if (comparing > 0) {
+      return comparing === 1
+        ? "A collaborator is comparing changes on this document session."
+        : `${comparing} collaborators are comparing changes on this document session.`;
+    }
+    if (sourceEditing > 0) {
+      return sourceEditing === 1
+        ? "A collaborator is editing this document in source mode."
+        : `${sourceEditing} collaborators are editing this document in source mode.`;
+    }
+    return null;
   }
 
   function currentPresenceActivity() {
@@ -4292,6 +4347,9 @@
                                   {" "}are active in this document session.
                                 {/if}
                               </p>
+                              {#if documentFieldCoordinationHint(field.name)}
+                                <p class="mt-2 text-[11px] text-foreground/80">{documentFieldCoordinationHint(field.name)}</p>
+                              {/if}
                             </div>
                             <div class="flex flex-wrap items-center gap-2">
                               {#if documentFieldIsActiveSession(field.name)}
@@ -4300,6 +4358,21 @@
                               <Badge variant="outline">
                                 {documentFieldCollaborators(field.name).length + 1} in session
                               </Badge>
+                              {#if collaboratorCountByActivity(documentFieldCollaborators(field.name), "review_thread") + collaboratorCountByActivity(documentFieldCollaborators(field.name), "review_field") > 0}
+                                <Badge variant="secondary">
+                                  {collaboratorCountByActivity(documentFieldCollaborators(field.name), "review_thread") + collaboratorCountByActivity(documentFieldCollaborators(field.name), "review_field")} reviewing
+                                </Badge>
+                              {/if}
+                              {#if collaboratorCountByActivity(documentFieldCollaborators(field.name), "compare_field") > 0}
+                                <Badge variant="outline">
+                                  {collaboratorCountByActivity(documentFieldCollaborators(field.name), "compare_field")} comparing
+                                </Badge>
+                              {/if}
+                              {#if collaboratorCountByActivity(documentFieldCollaborators(field.name), "source_field") > 0}
+                                <Badge variant="outline">
+                                  {collaboratorCountByActivity(documentFieldCollaborators(field.name), "source_field")} in source
+                                </Badge>
+                              {/if}
                             </div>
                           </div>
                           {#if documentFieldCollaborators(field.name).length > 0}
@@ -4895,6 +4968,26 @@
                     {" "}are here with you.
                   {/if}
                 </p>
+                {#if activeDocumentSessionCoordinationHint()}
+                  <p class="mt-2 text-[11px] text-foreground/80">{activeDocumentSessionCoordinationHint()}</p>
+                {/if}
+                <div class="mt-3 flex flex-wrap items-center gap-2">
+                  {#if collaboratorCountByActivity(activeDocumentSessionCollaborators(), "review_thread") + collaboratorCountByActivity(activeDocumentSessionCollaborators(), "review_field") > 0}
+                    <Badge variant="secondary">
+                      {collaboratorCountByActivity(activeDocumentSessionCollaborators(), "review_thread") + collaboratorCountByActivity(activeDocumentSessionCollaborators(), "review_field")} reviewing
+                    </Badge>
+                  {/if}
+                  {#if collaboratorCountByActivity(activeDocumentSessionCollaborators(), "compare_field") > 0}
+                    <Badge variant="outline">
+                      {collaboratorCountByActivity(activeDocumentSessionCollaborators(), "compare_field")} comparing
+                    </Badge>
+                  {/if}
+                  {#if collaboratorCountByActivity(activeDocumentSessionCollaborators(), "source_field") > 0}
+                    <Badge variant="outline">
+                      {collaboratorCountByActivity(activeDocumentSessionCollaborators(), "source_field")} in source
+                    </Badge>
+                  {/if}
+                </div>
               </div>
             {/if}
             {#if entryCollaborators.length === 0}

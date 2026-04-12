@@ -17,6 +17,12 @@
   } from "$lib/api/content";
   import type { PresenceUser } from "$lib/api/collaboration";
   import {
+    collaborationActivityLabel,
+    collaborationActivityMode,
+    collaborationEntryHref,
+    leadCollaborator,
+  } from "$lib/collaboration/presence";
+  import {
     canCreateCollectionEntries,
     canDeleteCollectionEntries,
     canUpdateCollectionEntries,
@@ -527,42 +533,56 @@
     const sessions = collaboration.users
       .filter((user) => user.status === "editing" && user.collection === collectionName && user.document_session?.trim())
       .reduce((items, user) => {
-        items.add(user.document_session!);
-        return items;
-      }, new Set<string>());
-    const mySessions = collaboration.users
-      .filter((user) =>
-        user.status === "editing" &&
-        user.collection === collectionName &&
-        user.document_session?.trim() &&
-        user.id === auth.user?.id,
-      )
-      .reduce((items, user) => {
-        items.add(user.document_session!);
-        return items;
-      }, new Set<string>());
-    const multiEditorSessions = collaboration.users
-      .filter((user) => user.status === "editing" && user.collection === collectionName && user.document_session?.trim())
-      .reduce((items, user) => {
         const key = user.document_session!;
-        items.set(key, (items.get(key) ?? 0) + 1);
+        const existing = items.get(key);
+        if (existing) {
+          existing.push(user);
+          return items;
+        }
+        items.set(key, [user]);
         return items;
-      }, new Map<string, number>());
+      }, new Map<string, PresenceUser[]>());
+    const mySessions = [...sessions.values()].filter((users) => users.some((user) => user.id === auth.user?.id));
+    const reviewSessions = [...sessions.values()].filter((users) => collaborationActivityMode(leadCollaborator(users) ?? users[0]) === "review");
+    const compareSessions = [...sessions.values()].filter((users) => collaborationActivityMode(leadCollaborator(users) ?? users[0]) === "compare");
+    const sourceSessions = [...sessions.values()].filter((users) => collaborationActivityMode(leadCollaborator(users) ?? users[0]) === "source");
+    const multiEditorSessions = [...sessions.values()].filter((users) => users.length > 1);
     return [
       {
         label: "Live document sessions",
         description: "Active document-field sessions in this collection right now",
         count: sessions.size,
+        filter: "all",
       },
       {
         label: "Your doc sessions",
         description: "Document sessions you are currently in",
-        count: mySessions.size,
+        count: mySessions.length,
+        filter: "all",
+      },
+      {
+        label: "Review sessions",
+        description: "Active review-thread and review-field collaboration right now",
+        count: reviewSessions.length,
+        filter: "review",
+      },
+      {
+        label: "Compare sessions",
+        description: "Collaborators actively reviewing diffs in this collection",
+        count: compareSessions.length,
+        filter: "compare",
+      },
+      {
+        label: "Source sessions",
+        description: "Editors currently working in source mode",
+        count: sourceSessions.length,
+        filter: "source",
       },
       {
         label: "Shared sessions",
         description: "Document sessions with more than one active editor",
-        count: [...multiEditorSessions.values()].filter((count) => count > 1).length,
+        count: multiEditorSessions.length,
+        filter: "shared",
       },
     ];
   });
@@ -1117,6 +1137,7 @@
     field_label: string;
     locale?: string;
     locale_label: string;
+    lead_user: PresenceUser | null;
     users: PresenceUser[];
   };
 
@@ -1127,23 +1148,6 @@
   function sessionLocaleLabel(locale?: string): string {
     if (!locale?.trim()) return "Shared";
     return availableLocales.find((item) => item.code === locale)?.label ?? locale.toUpperCase();
-  }
-
-  function collaboratorActivityLabel(user: PresenceUser): string {
-    switch ((user.activity_kind ?? "").trim()) {
-      case "review_thread":
-        return "Reviewing thread";
-      case "review_field":
-        return "Reviewing field";
-      case "compare_field":
-        return "Comparing";
-      case "source_field":
-        return "Editing source";
-      case "write_field":
-        return "Writing";
-      default:
-        return user.workspace === "review" ? "Reviewing" : "Editing";
-    }
   }
 
   function entryDocumentSessions(entry: Entry): EntryDocumentSession[] {
@@ -1168,12 +1172,16 @@
           field_label: fieldDefinition(user.field_name!)?.label ?? user.field_name!,
           locale: user.locale?.trim() || undefined,
           locale_label: sessionLocaleLabel(user.locale),
+          lead_user: user,
           users: [user],
         });
         return items;
       }, new Map<string, EntryDocumentSession>());
 
-    return [...sessions.values()].sort((left, right) => {
+    return [...sessions.values()].map((session) => ({
+      ...session,
+      lead_user: leadCollaborator(session.users),
+    })).sort((left, right) => {
       if (right.users.length !== left.users.length) return right.users.length - left.users.length;
       return new Date(right.users[0]?.last_seen ?? 0).getTime() - new Date(left.users[0]?.last_seen ?? 0).getTime();
     });
@@ -1187,14 +1195,15 @@
     const session = primaryDocumentSession(entry);
     if (!session) return null;
     const editorCount = session.users.length;
-    return `${session.field_label} · ${session.locale_label} · ${editorCount} active`;
+    const modeLabel = session.lead_user ? collaborationActivityLabel(session.lead_user) : "Editing";
+    return `${session.field_label} · ${session.locale_label} · ${modeLabel} · ${editorCount} active`;
   }
 
   function entryDocumentSessionHint(entry: Entry): string | null {
     const session = primaryDocumentSession(entry);
     if (!session) return null;
-    const lead = session.users[0]?.name ?? "A collaborator";
-    const leadAction = session.users[0] ? collaboratorActivityLabel(session.users[0]).toLowerCase() : "working";
+    const lead = session.lead_user?.name ?? session.users[0]?.name ?? "A collaborator";
+    const leadAction = (session.lead_user ? collaborationActivityLabel(session.lead_user) : "Editing").toLowerCase();
     if (session.users.length === 1) {
       return `${lead} is ${leadAction} in ${session.field_label} · ${session.locale_label}.`;
     }
@@ -1206,13 +1215,7 @@
       navigate(`/content/${collectionName}/${entry.id}`);
       return;
     }
-    const url = new URL(`/content/${collectionName}/${entry.id}`, window.location.origin);
-    url.searchParams.set("collab_field", session.field_name);
-    url.searchParams.set("collab_open", "1");
-    if (session.locale) {
-      url.searchParams.set("collab_locale", session.locale);
-    }
-    navigate(`${url.pathname}${url.search}`);
+    navigate(collaborationEntryHref(collectionName, entry.id, session.lead_user ?? session.users[0]));
   }
 
   function entryLockedByOther(entry: Entry): EntryEditingState | null {
@@ -2926,11 +2929,14 @@
   {/if}
 
   {#if documentSessionCards.some((card) => card.count > 0)}
-    <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+    <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
       {#each documentSessionCards as card}
         <button
           class="rounded-lg border bg-background p-4 text-left transition-colors hover:bg-muted/40"
-          onclick={() => navigate("/collaboration")}
+          onclick={() =>
+            navigate(
+              `/collaboration?session_collection=${encodeURIComponent(collectionName)}${card.filter !== "all" ? `&session_filter=${encodeURIComponent(card.filter)}` : ""}`,
+            )}
         >
           <div class="flex items-start justify-between gap-3">
             <div>
@@ -4159,7 +4165,7 @@
                     {#if primaryDocumentSession(entry)}
                       <DropdownMenu.Item onclick={() => openDocumentSession(entry)}>
                         <Sparkles class="size-4" />
-                        <span>Open active document session</span>
+                        <span>Open active collaboration context</span>
                       </DropdownMenu.Item>
                     {/if}
                     {#if canQuickPublish(entry)}

@@ -3,6 +3,13 @@
   import { app } from "$lib/stores/app.svelte";
   import { collaboration } from "$lib/stores/collaboration.svelte";
   import { collaborationApi, type PresenceUser } from "$lib/api/collaboration";
+  import {
+    collaborationActivityLabel,
+    collaborationActivityMode,
+    collaborationEntryHref,
+    leadCollaborator,
+    type CollaborationActivityMode,
+  } from "$lib/collaboration/presence";
   import { navigate } from "$lib/router";
   import { toast } from "$lib/stores/toast.svelte";
   import { Button } from "$lib/components/ui/button";
@@ -29,6 +36,16 @@
 
   type CollectionLockingPolicy = CollectionEditorSettings["locking_policy"];
   type EffectiveLockingMode = "lease_takeover" | "soft_warning" | "hard_lock";
+  type SessionFilter = "all" | CollaborationActivityMode | "shared";
+
+  function initialSessionFilter(): SessionFilter {
+    if (typeof window === "undefined") return "all";
+    const value = (new URLSearchParams(window.location.search).get("session_filter") ?? "").trim().toLowerCase();
+    if (value === "review" || value === "compare" || value === "source" || value === "write" || value === "entry" || value === "shared") {
+      return value;
+    }
+    return "all";
+  }
 
   let loading = $state(true);
   let savingSettings = $state(false);
@@ -37,6 +54,10 @@
   let takeoverTarget = $state<string | null>(null);
   let collectionSearch = $state("");
   let collectionFilter = $state<"all" | "overrides" | "active">("all");
+  let sessionFilter = $state<SessionFilter>(initialSessionFilter());
+  let sessionCollectionFilter = $state(
+    typeof window === "undefined" ? "" : (new URLSearchParams(window.location.search).get("session_collection") ?? "").trim(),
+  );
   let collectionDraftPolicies = $state<Record<string, CollectionLockingPolicy>>({});
 
   let settings = $state({
@@ -91,39 +112,14 @@
     return labels.join(" · ");
   }
 
-  function activityLabel(user: PresenceUser): string {
-    switch ((user.activity_kind ?? "").trim()) {
-      case "review_thread":
-        return "Reviewing thread";
-      case "review_field":
-        return "Reviewing field";
-      case "compare_field":
-        return "Comparing";
-      case "source_field":
-        return "Editing source";
-      case "write_field":
-        return "Writing";
-      default:
-        return user.workspace === "review" ? "Reviewing" : "Editing";
-    }
-  }
-
   function openDocumentSession(session: {
     collection: string;
     entryId: string;
+    leadUser: PresenceUser | null;
     users: PresenceUser[];
   }) {
     if (!session.collection || !session.entryId) return;
-    const leadUser = session.users[0];
-    const url = new URL(`/content/${session.collection}/${session.entryId}`, window.location.origin);
-    if (leadUser?.field_name) {
-      url.searchParams.set("collab_field", leadUser.field_name);
-      url.searchParams.set("collab_open", "1");
-    }
-    if (leadUser?.locale) {
-      url.searchParams.set("collab_locale", leadUser.locale);
-    }
-    navigate(`${url.pathname}${url.search}`);
+    navigate(collaborationEntryHref(session.collection, session.entryId, session.leadUser));
   }
 
   function lockingModeLabel(mode: EffectiveLockingMode): string {
@@ -241,11 +237,11 @@
           collection: user.collection ?? "",
           collectionLabel: collectionLabel(user.collection ?? ""),
           entryId: user.entry_id ?? "",
-        entryLabel: user.location_label || "Entry",
-        fieldLabel: fieldLabel(user.collection, user.field_name),
-        localeLabel: localeLabel(user.locale),
-        users: [user],
-        lastSeen: user.last_seen,
+          entryLabel: user.location_label || "Entry",
+          fieldLabel: fieldLabel(user.collection, user.field_name),
+          localeLabel: localeLabel(user.locale),
+          users: [user],
+          lastSeen: user.last_seen,
         });
         return items;
       }, new Map<string, {
@@ -260,11 +256,61 @@
         lastSeen: string;
       }>());
 
-    return [...sessions.values()].sort((left, right) => {
+    return [...sessions.values()].map((session) => ({
+      ...session,
+      leadUser: leadCollaborator(session.users),
+      mode: collaborationActivityMode(leadCollaborator(session.users) ?? session.users[0]),
+      isShared: session.users.length > 1,
+    })).sort((left, right) => {
       if (right.users.length !== left.users.length) return right.users.length - left.users.length;
       return new Date(right.lastSeen).getTime() - new Date(left.lastSeen).getTime();
     });
   });
+
+  let sessionSummaryCards = $derived.by(() => {
+    const sessions = activeDocumentSessions;
+    return [
+      {
+        key: "all" as const,
+        label: "All sessions",
+        description: "Every active document session in the space",
+        count: sessions.length,
+      },
+      {
+        key: "review" as const,
+        label: "Review sessions",
+        description: "People actively reviewing fields or threads",
+        count: sessions.filter((session) => session.mode === "review").length,
+      },
+      {
+        key: "compare" as const,
+        label: "Compare sessions",
+        description: "Reviewers actively comparing draft changes",
+        count: sessions.filter((session) => session.mode === "compare").length,
+      },
+      {
+        key: "source" as const,
+        label: "Source sessions",
+        description: "Editors working in source mode",
+        count: sessions.filter((session) => session.mode === "source").length,
+      },
+      {
+        key: "shared" as const,
+        label: "Shared sessions",
+        description: "Document sessions with more than one active collaborator",
+        count: sessions.filter((session) => session.isShared).length,
+      },
+    ];
+  });
+
+  let visibleDocumentSessions = $derived.by(() =>
+    activeDocumentSessions.filter((session) => {
+      if (sessionCollectionFilter && session.collection !== sessionCollectionFilter) return false;
+      if (sessionFilter === "shared") return session.isShared;
+      if (sessionFilter !== "all" && session.mode !== sessionFilter) return false;
+      return true;
+    }),
+  );
 
   async function loadSnapshot() {
     if (!app.currentSpace) return;
@@ -431,7 +477,7 @@
                   <p class="truncate text-[10px] text-muted-foreground">{user.location_label}</p>
                   {#if user.document_session}
                     <div class="mt-1 flex flex-wrap items-center gap-1">
-                      <Badge variant="secondary" class="text-[10px]">{activityLabel(user)}</Badge>
+                      <Badge variant="secondary" class="text-[10px]">{collaborationActivityLabel(user)}</Badge>
                       <Badge variant="outline" class="text-[10px]">{documentPresenceLabel(user)}</Badge>
                       <Badge variant="secondary" class="text-[10px]">{collectionLabel(user.collection ?? "")}</Badge>
                     </div>
@@ -453,18 +499,49 @@
                 Active Document Sessions
               </div>
             </Card.Title>
-            <Badge variant="secondary" class="text-[10px]">{activeDocumentSessions.length}</Badge>
+            <Badge variant="secondary" class="text-[10px]">{visibleDocumentSessions.length}</Badge>
           </div>
         </Card.Header>
         <Card.Content class="space-y-3">
-          {#if activeDocumentSessions.length === 0}
+          <div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {#each sessionSummaryCards as card}
+              <button
+                class="rounded-lg border bg-muted/20 px-3 py-3 text-left transition-colors hover:bg-muted/40 {sessionFilter === card.key ? 'border-primary bg-primary/5' : ''}"
+                onclick={() => (sessionFilter = card.key)}
+              >
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <p class="text-sm font-medium text-foreground">{card.label}</p>
+                    <p class="mt-1 text-[11px] leading-5 text-muted-foreground">{card.description}</p>
+                  </div>
+                  <Badge variant={sessionFilter === card.key ? "default" : "outline"}>{card.count}</Badge>
+                </div>
+              </button>
+            {/each}
+          </div>
+          {#if sessionCollectionFilter}
+            <div class="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/20 px-3 py-2 text-[11px] text-muted-foreground">
+              <Badge variant="secondary">Collection focus</Badge>
+              <span>Showing document sessions for <span class="font-medium text-foreground">{collectionLabel(sessionCollectionFilter)}</span>.</span>
+              <Button variant="ghost" size="sm" class="h-7 px-2 text-xs" onclick={() => (sessionCollectionFilter = "")}>
+                Clear
+              </Button>
+            </div>
+          {/if}
+          {#if visibleDocumentSessions.length === 0}
             <p class="text-xs text-muted-foreground">No one is actively inside a document field right now.</p>
           {:else}
-            {#each activeDocumentSessions.slice(0, 6) as session}
+            {#each visibleDocumentSessions.slice(0, 8) as session}
               <div class="rounded-lg border px-3 py-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p class="text-sm font-medium text-foreground">{session.fieldLabel}</p>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <p class="text-sm font-medium text-foreground">{session.fieldLabel}</p>
+                      <Badge variant="secondary" class="text-[10px]">{collaborationActivityLabel(session.leadUser ?? session.users[0])}</Badge>
+                      {#if session.isShared}
+                        <Badge variant="outline" class="text-[10px]">Shared</Badge>
+                      {/if}
+                    </div>
                     <p class="text-[11px] text-muted-foreground">{session.collectionLabel} · {session.localeLabel}</p>
                   </div>
                   <div class="flex items-center gap-2">
@@ -490,7 +567,7 @@
                         </Avatar.Fallback>
                       </Avatar.Root>
                       <span class="font-medium text-foreground">{user.name}</span>
-                      <span>{activityLabel(user)}</span>
+                      <span>{collaborationActivityLabel(user)}</span>
                     </div>
                   {/each}
                   {#if session.users.length > 4}

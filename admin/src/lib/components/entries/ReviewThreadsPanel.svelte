@@ -7,6 +7,7 @@
     type ReviewThreadAnchor,
   } from "$lib/api/content";
   import type { PresenceUser } from "$lib/api/collaboration";
+  import { collaborationActivityLabel as collaboratorActivityLabel } from "$lib/collaboration/presence";
   import type { CollectionField } from "$lib/api/spaces";
   import * as Card from "$lib/components/ui/card";
   import { Button } from "$lib/components/ui/button";
@@ -247,23 +248,6 @@
 
   function collaboratorInitials(user: PresenceUser): string {
     return user.name.split(" ").map((part) => part[0] ?? "").join("").slice(0, 2).toUpperCase();
-  }
-
-  function collaboratorActivityLabel(user: PresenceUser): string {
-    switch ((user.activity_kind ?? "").trim()) {
-      case "review_thread":
-        return "Reviewing thread";
-      case "review_field":
-        return "Reviewing field";
-      case "compare_field":
-        return "Comparing";
-      case "source_field":
-        return "Editing source";
-      case "write_field":
-        return "Writing";
-      default:
-        return user.workspace === "review" ? "Reviewing" : "Editing";
-    }
   }
 
   async function loadThreads() {
