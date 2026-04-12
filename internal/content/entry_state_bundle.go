@@ -16,5 +16,8 @@ func (s *Service) attachEntryStateBundle(ctx context.Context, currentUserID stri
 	if err := s.attachEditingStates(ctx, currentUserID, entries); err != nil {
 		return err
 	}
+	if err := s.attachDocumentCollabStates(ctx, collection, entries); err != nil {
+		return err
+	}
 	return nil
 }

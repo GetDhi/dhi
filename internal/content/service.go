@@ -18,6 +18,7 @@ import (
 
 	"dhi/internal/assets"
 	"dhi/internal/blocks"
+	"dhi/internal/collaboration"
 	"dhi/internal/document"
 	"dhi/internal/extensionspec"
 	"dhi/internal/permissions"
@@ -32,6 +33,7 @@ var ErrConflict = errors.New("conflict")
 type Service struct {
 	db          *sql.DB
 	assets      *assets.Service
+	collab      *collaboration.Service
 	permissions *permissions.Service
 	extensions  ExtensionProvider
 }
@@ -63,10 +65,40 @@ type Entry struct {
 	ContributionState *EntryContributionState `json:"contribution_state,omitempty"`
 	ReviewState       *EntryReviewState       `json:"review_state,omitempty"`
 	EditingState      *EntryEditingState      `json:"editing_state,omitempty"`
+	DocumentCollab    *EntryDocumentCollab    `json:"document_collaboration,omitempty"`
 	CreatedAt         time.Time               `json:"created_at"`
 	UpdatedAt         time.Time               `json:"updated_at"`
 	Rendered          map[string]string       `json:"rendered,omitempty"`
 	PlainText         map[string]string       `json:"plain_text,omitempty"`
+}
+
+type EntryDocumentCollab struct {
+	Enabled            bool                         `json:"enabled"`
+	RealtimeEnabled    bool                         `json:"realtime_enabled"`
+	PresenceEnabled    bool                         `json:"presence_enabled"`
+	SupportedModes     []string                     `json:"supported_modes,omitempty"`
+	DocumentFields     []EntryDocumentCollabField   `json:"document_fields,omitempty"`
+	ActiveSessionCount int                          `json:"active_session_count"`
+	SharedSessionCount int                          `json:"shared_session_count"`
+	FieldSessions      []EntryDocumentCollabSession `json:"field_sessions,omitempty"`
+}
+
+type EntryDocumentCollabField struct {
+	FieldName   string `json:"field_name"`
+	SessionKey  string `json:"session_key"`
+	Localizable bool   `json:"localizable"`
+	Locale      string `json:"locale,omitempty"`
+}
+
+type EntryDocumentCollabSession struct {
+	Key              string    `json:"key"`
+	FieldName        string    `json:"field_name"`
+	Locale           string    `json:"locale,omitempty"`
+	Workspace        string    `json:"workspace,omitempty"`
+	ActivityKind     string    `json:"activity_kind,omitempty"`
+	Shared           bool      `json:"shared"`
+	ParticipantCount int       `json:"participant_count"`
+	LastSeen         time.Time `json:"last_seen"`
 }
 
 type EntryVersion struct {
@@ -167,12 +199,12 @@ func (e *VersionConflictError) Is(target error) bool {
 	return target == ErrConflict
 }
 
-func NewService(db *sql.DB, assetService *assets.Service, permissionsService *permissions.Service, providers ...ExtensionProvider) *Service {
+func NewService(db *sql.DB, assetService *assets.Service, permissionsService *permissions.Service, collaborationService *collaboration.Service, providers ...ExtensionProvider) *Service {
 	var provider ExtensionProvider
 	if len(providers) > 0 {
 		provider = providers[0]
 	}
-	return &Service{db: db, assets: assetService, permissions: permissionsService, extensions: provider}
+	return &Service{db: db, assets: assetService, collab: collaborationService, permissions: permissionsService, extensions: provider}
 }
 
 func normalizeEntryCommentMode(value string) (string, error) {

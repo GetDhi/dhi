@@ -27,10 +27,40 @@ export interface Entry {
   contribution_state?: EntryContributionState;
   review_state?: EntryReviewState;
   editing_state?: EntryEditingState;
+  document_collaboration?: EntryDocumentCollaboration;
   created_at: string;
   updated_at: string;
   translations?: TranslationInfo[];
   missing_locales?: string[];
+}
+
+export interface EntryDocumentCollabField {
+  field_name: string;
+  session_key: string;
+  localizable: boolean;
+  locale?: string;
+}
+
+export interface EntryDocumentCollabSession {
+  key: string;
+  field_name: string;
+  locale?: string;
+  workspace?: string;
+  activity_kind?: string;
+  shared: boolean;
+  participant_count: number;
+  last_seen: string;
+}
+
+export interface EntryDocumentCollaboration {
+  enabled: boolean;
+  realtime_enabled: boolean;
+  presence_enabled: boolean;
+  supported_modes: string[];
+  document_fields: EntryDocumentCollabField[];
+  active_session_count: number;
+  shared_session_count: number;
+  field_sessions: EntryDocumentCollabSession[];
 }
 
 export interface EntryListResponse {

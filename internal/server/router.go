@@ -45,7 +45,7 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	schemaService := schema.NewService(db, extensionsService)
 	collaborationService := collaboration.NewService(db, automationService)
 	schemaHandler := api.NewSchemaHandler(authService, automationService, schemaService, permissionsService)
-	contentService := content.NewService(db, assetService, permissionsService, extensionsService)
+	contentService := content.NewService(db, assetService, permissionsService, collaborationService, extensionsService)
 	contentHandler := api.NewContentHandler(authService, contentService, automationService, collaborationService, permissionsService)
 	collaborationHandler := api.NewCollaborationHandler(authService, collaborationService, schemaService, contentService, permissionsService)
 	formsService := forms.NewService(db, schemaService, contentService, mailService)

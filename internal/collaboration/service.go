@@ -99,6 +99,36 @@ type Snapshot struct {
 	Connection       string            `json:"connection"`
 }
 
+func (s *Service) ListDocumentSessions(ctx context.Context, spaceID string, allowedCollections []string) ([]DocumentSession, error) {
+	settings, err := s.loadSettingsBySpaceID(ctx, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	users, err := s.listPresence(ctx, spaceID, settings, collectionSet(allowedCollections))
+	if err != nil {
+		return nil, err
+	}
+	return buildDocumentSessions(users), nil
+}
+
+func (s *Service) ListEntryDocumentSessions(ctx context.Context, spaceID, collectionName, entryID string) ([]DocumentSession, error) {
+	sessions, err := s.ListDocumentSessions(ctx, spaceID, []string{collectionName})
+	if err != nil {
+		return nil, err
+	}
+	filtered := make([]DocumentSession, 0, len(sessions))
+	for _, session := range sessions {
+		if session.Collection == collectionName && session.EntryID == entryID {
+			filtered = append(filtered, session)
+		}
+	}
+	return filtered, nil
+}
+
+func (s *Service) GetSettingsBySpaceID(ctx context.Context, spaceID string) (Settings, error) {
+	return s.loadSettingsBySpaceID(ctx, spaceID)
+}
+
 type EventEnvelope struct {
 	Type       string         `json:"type"`
 	SpaceID    string         `json:"space_id"`

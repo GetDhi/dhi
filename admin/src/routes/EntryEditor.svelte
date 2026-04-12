@@ -315,6 +315,13 @@
     if (isNew || !entry) return [] as PresenceUser[];
     return collaboration.usersForEntry(collectionName, entry.id, auth.user?.id);
   });
+  let documentCollaboration = $derived(entry?.document_collaboration ?? null);
+  let documentCollaborationSessions = $derived(documentCollaboration?.field_sessions ?? []);
+  let documentCollaborationModesLabel = $derived.by(() => {
+    const modes = documentCollaboration?.supported_modes ?? [];
+    if (modes.length === 0) return "No live document modes available";
+    return modes.map((mode) => mode.replace(/_/g, " ")).join(" · ");
+  });
   let translationReadyForLive = $derived.by(() => {
     if (!localizationActive) return true;
     switch (translationCompletionPolicy) {
@@ -3013,8 +3020,49 @@
     return (currentLocale || entry?.locale || defaultLocale).trim();
   }
 
+  function documentFieldBootstrap(fieldName: string) {
+    return entry?.document_collaboration?.document_fields?.find((item) => item.field_name === fieldName) ?? null;
+  }
+
+  function documentCollabSessionsForField(fieldName: string) {
+    const field = fieldDefinition(fieldName);
+    const locale = field ? documentFieldLocale(field) : "";
+    return documentCollaborationSessions
+      .filter((session) => session.field_name === fieldName && (session.locale ?? "") === (locale || ""))
+      .sort((left, right) => new Date(right.last_seen).getTime() - new Date(left.last_seen).getTime());
+  }
+
+  function documentCollabSessionScopeLabel(session: (typeof documentCollaborationSessions)[number]): string {
+    const labels: string[] = [];
+    const field = fieldDefinition(session.field_name);
+    labels.push(field?.label ?? session.field_name);
+    if (session.locale?.trim()) {
+      labels.push(getLocaleLabel(session.locale));
+    } else if (session.shared) {
+      labels.push("Shared");
+    }
+    return labels.join(" · ");
+  }
+
+  function documentCollabSessionActivityLabel(session: (typeof documentCollaborationSessions)[number]): string {
+    switch ((session.activity_kind ?? "").trim()) {
+      case "review_thread":
+        return "Reviewing thread";
+      case "review_field":
+        return "Reviewing field";
+      case "compare_field":
+        return "Comparing";
+      case "source_field":
+        return "Editing source";
+      default:
+        return "Writing";
+    }
+  }
+
   function documentSessionForField(field: CollectionField | null): string {
     if (!field || !entry?.id) return "";
+    const bootstrap = documentFieldBootstrap(field.name);
+    if (bootstrap) return bootstrap.session_key;
     const locale = documentFieldLocale(field);
     return `${entry.id}:${field.name}:${locale || "shared"}`;
   }
@@ -4944,6 +4992,67 @@
             <Card.Title class="text-sm">Live Collaboration</Card.Title>
           </Card.Header>
           <Card.Content class="space-y-3 text-xs text-muted-foreground">
+            {#if documentCollaboration}
+              <div class="rounded-md border bg-muted/20 px-3 py-3">
+                <div class="flex flex-wrap items-center gap-2">
+                  <p class="font-medium text-foreground">Document collaboration</p>
+                  <Badge variant={documentCollaboration.enabled ? "default" : "outline"}>
+                    {documentCollaboration.enabled ? "Enabled" : "Unavailable"}
+                  </Badge>
+                  <Badge variant={documentCollaboration.realtime_enabled ? "secondary" : "outline"}>
+                    {documentCollaboration.realtime_enabled ? "Realtime on" : "Realtime off"}
+                  </Badge>
+                  <Badge variant={documentCollaboration.presence_enabled ? "secondary" : "outline"}>
+                    {documentCollaboration.presence_enabled ? "Presence on" : "Presence off"}
+                  </Badge>
+                </div>
+                <p class="mt-2 leading-5">
+                  {documentCollaboration.document_fields.length} document field{documentCollaboration.document_fields.length === 1 ? "" : "s"} ready for shared editing.
+                  {#if documentCollaboration.active_session_count > 0}
+                    {" "}{documentCollaboration.active_session_count} live session{documentCollaboration.active_session_count === 1 ? "" : "s"} currently observed.
+                  {/if}
+                </p>
+                <p class="mt-2 text-[11px] text-foreground/80">{documentCollaborationModesLabel}</p>
+                <div class="mt-3 flex flex-wrap items-center gap-2">
+                  <Badge variant="outline">
+                    {documentCollaboration.document_fields.length} field{documentCollaboration.document_fields.length === 1 ? "" : "s"}
+                  </Badge>
+                  <Badge variant="outline">
+                    {documentCollaboration.active_session_count} active session{documentCollaboration.active_session_count === 1 ? "" : "s"}
+                  </Badge>
+                  {#if documentCollaboration.shared_session_count > 0}
+                    <Badge variant="outline">
+                      {documentCollaboration.shared_session_count} shared session{documentCollaboration.shared_session_count === 1 ? "" : "s"}
+                    </Badge>
+                  {/if}
+                </div>
+                {#if documentCollaborationSessions.length > 0}
+                  <div class="mt-3 space-y-2">
+                    {#each documentCollaborationSessions.slice(0, 4) as session}
+                      <div class="rounded-md border bg-background px-3 py-2">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                          <p class="font-medium text-foreground">{documentCollabSessionScopeLabel(session)}</p>
+                          <Badge variant="outline">
+                            {session.participant_count} active
+                          </Badge>
+                        </div>
+                        <p class="mt-1 text-[11px]">
+                          {documentCollabSessionActivityLabel(session)}
+                          {#if session.workspace?.trim()}
+                            {" "}· {session.workspace}
+                          {/if}
+                        </p>
+                      </div>
+                    {/each}
+                    {#if documentCollaborationSessions.length > 4}
+                      <p class="text-[11px]">
+                        +{documentCollaborationSessions.length - 4} more live document session{documentCollaborationSessions.length - 4 === 1 ? "" : "s"} on this entry.
+                      </p>
+                    {/if}
+                  </div>
+                {/if}
+              </div>
+            {/if}
             <div class="flex items-center justify-between gap-3">
               <span>Entry presence</span>
               <Badge variant="outline">
@@ -4976,6 +5085,11 @@
                   <p class="mt-2 text-[11px] text-foreground/80">{activeDocumentSessionCoordinationHint()}</p>
                 {/if}
                 <div class="mt-3 flex flex-wrap items-center gap-2">
+                  {#if documentCollabSessionsForField(activePresenceDocumentField.name).length > 0}
+                    <Badge variant="outline">
+                      {documentCollabSessionsForField(activePresenceDocumentField.name).length} live session{documentCollabSessionsForField(activePresenceDocumentField.name).length === 1 ? "" : "s"}
+                    </Badge>
+                  {/if}
                   {#if collaboratorCountByActivity(activeDocumentSessionCollaborators(), "review_thread") + collaboratorCountByActivity(activeDocumentSessionCollaborators(), "review_field") > 0}
                     <Badge variant="secondary">
                       {collaboratorCountByActivity(activeDocumentSessionCollaborators(), "review_thread") + collaboratorCountByActivity(activeDocumentSessionCollaborators(), "review_field")} reviewing
