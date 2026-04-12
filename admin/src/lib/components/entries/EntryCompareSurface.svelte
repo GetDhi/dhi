@@ -3,7 +3,10 @@
   import type { CollectionField } from "$lib/api/spaces";
   import type { EntryVersion, ReviewThread, ReviewThreadTargetSummary } from "$lib/api/content";
   import type { PresenceUser } from "$lib/api/collaboration";
-  import { collaborationActivityLabel as collaboratorActivityLabel } from "$lib/collaboration/presence";
+  import {
+    collaborationActivityCounts,
+    collaborationActivityLabel as collaboratorActivityLabel,
+  } from "$lib/collaboration/presence";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -173,6 +176,8 @@
       && Boolean(thread.suggested_text?.trim()),
     ) ?? null;
   });
+  let focusedThreadActivityBreakdown = $derived(collaborationActivityCounts(focusedThreadCollaborators));
+  let selectedFieldActivityBreakdown = $derived(collaborationActivityCounts(selectedFieldCollaborators));
 
   $effect(() => {
     if (selectedFieldName && selectedFieldName !== internalSelectedFieldName) {
@@ -417,6 +422,9 @@
                 <div class="flex flex-wrap items-center gap-2">
                   <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Active collaborators</p>
                   <Badge variant="outline" class="text-[10px]">{focusedThreadCollaborators.length} in this field</Badge>
+                  {#each focusedThreadActivityBreakdown as item}
+                    <Badge variant="outline" class="text-[10px]">{item.count} {item.label.toLowerCase()}</Badge>
+                  {/each}
                 </div>
                 <div class="mt-2 flex flex-wrap items-center gap-2">
                   {#each focusedThreadCollaborators.slice(0, 4) as collaborator}
@@ -646,6 +654,9 @@
                       <div class="flex flex-wrap items-center gap-2">
                         <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Live session</p>
                         <Badge variant="outline" class="text-[10px]">{selectedFieldCollaborators.length} active</Badge>
+                        {#each selectedFieldActivityBreakdown as item}
+                          <Badge variant="outline" class="text-[10px]">{item.count} {item.label.toLowerCase()}</Badge>
+                        {/each}
                       </div>
                       <p class="mt-2">
                         {selectedFieldCollaborators[0].name}

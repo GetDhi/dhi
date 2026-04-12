@@ -7,7 +7,10 @@
     type ReviewThreadAnchor,
   } from "$lib/api/content";
   import type { PresenceUser } from "$lib/api/collaboration";
-  import { collaborationActivityLabel as collaboratorActivityLabel } from "$lib/collaboration/presence";
+  import {
+    collaborationActivityCounts,
+    collaborationActivityLabel as collaboratorActivityLabel,
+  } from "$lib/collaboration/presence";
   import type { CollectionField } from "$lib/api/spaces";
   import * as Card from "$lib/components/ui/card";
   import { Button } from "$lib/components/ui/button";
@@ -132,6 +135,15 @@
     localeScopedThreads.filter((thread) => Boolean(thread.suggested_text?.trim()) && Boolean(thread.suggestion_applied_at)).length,
   );
   let commentOnlyThreadCount = $derived(localeScopedThreads.filter((thread) => !thread.suggested_text?.trim()).length);
+  let activeCollaborationBreakdown = $derived.by(() =>
+    collaborationActivityCounts(
+      focusedThreadCollaborators.length > 0
+        ? focusedThreadCollaborators
+        : focusedFieldCollaborators.length > 0
+          ? focusedFieldCollaborators
+          : entryCollaborators,
+    ),
+  );
   let visibleThreads = $derived.by(() => {
     const filteredByType = localeScopedThreads.filter((thread) => {
       if (threadFilter === "pending_suggestions") return Boolean(thread.suggested_text?.trim()) && !thread.suggestion_applied_at;
@@ -519,6 +531,13 @@
               {" "}are active elsewhere in this entry.
             {/if}
           </p>
+          {#if activeCollaborationBreakdown.length > 0}
+            <div class="mt-3 flex flex-wrap items-center gap-2">
+              {#each activeCollaborationBreakdown as item}
+                <Badge variant="outline" class="text-[10px]">{item.count} {item.label.toLowerCase()}</Badge>
+              {/each}
+            </div>
+          {/if}
           <div class="mt-3 flex flex-wrap items-center gap-2">
             {#each (focusedThreadCollaborators.length > 0
               ? focusedThreadCollaborators

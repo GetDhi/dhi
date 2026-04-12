@@ -4,6 +4,7 @@
   import { collaboration } from "$lib/stores/collaboration.svelte";
   import { collaborationApi, type PresenceUser } from "$lib/api/collaboration";
   import {
+    collaborationActivityCounts,
     collaborationActivityLabel,
     collaborationActivityMode,
     collaborationEntryHref,
@@ -37,6 +38,7 @@
   type CollectionLockingPolicy = CollectionEditorSettings["locking_policy"];
   type EffectiveLockingMode = "lease_takeover" | "soft_warning" | "hard_lock";
   type SessionFilter = "all" | CollaborationActivityMode | "shared";
+  type PresenceFilter = "all" | CollaborationActivityMode;
 
   function initialSessionFilter(): SessionFilter {
     if (typeof window === "undefined") return "all";
@@ -54,6 +56,7 @@
   let takeoverTarget = $state<string | null>(null);
   let collectionSearch = $state("");
   let collectionFilter = $state<"all" | "overrides" | "active">("all");
+  let presenceFilter = $state<PresenceFilter>("all");
   let sessionFilter = $state<SessionFilter>(initialSessionFilter());
   let sessionCollectionFilter = $state(
     typeof window === "undefined" ? "" : (new URLSearchParams(window.location.search).get("session_collection") ?? "").trim(),
@@ -87,6 +90,44 @@
 
   let canManageCollections = $derived(Boolean(app.currentSpace?.capabilities?.manage_collections));
   let canOverrideLocks = $derived(Boolean(app.currentSpace?.capabilities?.override_locks));
+  let presenceSummaryCards = $derived.by(() => {
+    const users = collaboration.users;
+    return [
+      {
+        key: "all" as const,
+        label: "Everyone",
+        description: "All active people in this space",
+        count: users.length,
+      },
+      {
+        key: "review" as const,
+        label: "Reviewing",
+        description: "People reviewing fields or threads",
+        count: users.filter((user) => collaborationActivityMode(user) === "review").length,
+      },
+      {
+        key: "compare" as const,
+        label: "Comparing",
+        description: "People actively comparing drafts",
+        count: users.filter((user) => collaborationActivityMode(user) === "compare").length,
+      },
+      {
+        key: "source" as const,
+        label: "Source",
+        description: "People editing in source mode",
+        count: users.filter((user) => collaborationActivityMode(user) === "source").length,
+      },
+      {
+        key: "write" as const,
+        label: "Writing",
+        description: "People actively writing in documents",
+        count: users.filter((user) => collaborationActivityMode(user) === "write").length,
+      },
+    ];
+  });
+  let visiblePresenceUsers = $derived.by(() =>
+    collaboration.users.filter((user) => presenceFilter === "all" || collaborationActivityMode(user) === presenceFilter),
+  );
 
   function collectionLabel(name: string): string {
     return app.collections.find((collection) => collection.name === name)?.label ?? name;
@@ -424,14 +465,30 @@
                 Online Now
               </div>
             </Card.Title>
-            <Badge variant="secondary" class="text-[10px]">{collaboration.users.length}</Badge>
+            <Badge variant="secondary" class="text-[10px]">{visiblePresenceUsers.length}</Badge>
           </div>
         </Card.Header>
         <Card.Content class="space-y-3">
-          {#if collaboration.users.length === 0}
+          <div class="grid gap-2 sm:grid-cols-2">
+            {#each presenceSummaryCards as card}
+              <button
+                class="rounded-lg border bg-muted/20 px-3 py-3 text-left transition-colors hover:bg-muted/40 {presenceFilter === card.key ? 'border-primary bg-primary/5' : ''}"
+                onclick={() => (presenceFilter = card.key)}
+              >
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <p class="text-sm font-medium text-foreground">{card.label}</p>
+                    <p class="mt-1 text-[11px] leading-5 text-muted-foreground">{card.description}</p>
+                  </div>
+                  <Badge variant={presenceFilter === card.key ? "default" : "outline"}>{card.count}</Badge>
+                </div>
+              </button>
+            {/each}
+          </div>
+          {#if visiblePresenceUsers.length === 0}
             <p class="text-xs text-muted-foreground">No one else is active in this space right now.</p>
           {:else}
-            {#each collaboration.users as user}
+            {#each visiblePresenceUsers as user}
               <div class="flex items-center gap-3">
                 <div class="relative">
                   <Avatar.Root class="size-8">
@@ -449,6 +506,9 @@
                       <Badge variant="secondary" class="text-[10px]">{collaborationActivityLabel(user)}</Badge>
                       <Badge variant="outline" class="text-[10px]">{documentPresenceLabel(user)}</Badge>
                       <Badge variant="secondary" class="text-[10px]">{collectionLabel(user.collection ?? "")}</Badge>
+                      {#if user.thread_id}
+                        <Badge variant="outline" class="text-[10px]">Focused thread</Badge>
+                      {/if}
                     </div>
                   {/if}
                 </div>

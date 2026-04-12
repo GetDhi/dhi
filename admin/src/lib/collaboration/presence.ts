@@ -1,6 +1,13 @@
 import type { PresenceUser } from "$lib/api/collaboration";
 
 export type CollaborationActivityMode = "entry" | "write" | "source" | "review" | "compare";
+export type CollaborationActivityCountKey = "review" | "compare" | "source" | "write" | "entry";
+
+export interface CollaborationActivityCount {
+  key: CollaborationActivityCountKey;
+  label: string;
+  count: number;
+}
 
 export function collaborationActivityMode(user: PresenceUser): CollaborationActivityMode {
   switch ((user.activity_kind ?? "").trim()) {
@@ -64,6 +71,28 @@ export function leadCollaborator(users: PresenceUser[]): PresenceUser | null {
     if (priorityDiff !== 0) return priorityDiff;
     return new Date(right.last_seen).getTime() - new Date(left.last_seen).getTime();
   })[0] ?? null;
+}
+
+export function collaborationActivityCounts(users: PresenceUser[]): CollaborationActivityCount[] {
+  const counts: Record<CollaborationActivityCountKey, number> = {
+    review: 0,
+    compare: 0,
+    source: 0,
+    write: 0,
+    entry: 0,
+  };
+
+  for (const user of users) {
+    counts[collaborationActivityMode(user)] += 1;
+  }
+
+  return [
+    { key: "review" as const, label: "Reviewing", count: counts.review },
+    { key: "compare" as const, label: "Comparing", count: counts.compare },
+    { key: "source" as const, label: "Source", count: counts.source },
+    { key: "write" as const, label: "Writing", count: counts.write },
+    { key: "entry" as const, label: "Editing fields", count: counts.entry },
+  ].filter((item) => item.count > 0);
 }
 
 export function collaborationEntryHref(
