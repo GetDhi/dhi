@@ -85,6 +85,17 @@ function prependActivity(item: ActivityItem) {
   state.activity = [item, ...state.activity.filter((existing) => existing.id !== item.id)].slice(0, 50);
 }
 
+function dedupeUsers(users: PresenceUser[]): PresenceUser[] {
+  const items = new Map<string, PresenceUser>();
+  for (const user of users) {
+    const existing = items.get(user.id);
+    if (!existing || new Date(user.last_seen).getTime() > new Date(existing.last_seen).getTime()) {
+      items.set(user.id, user);
+    }
+  }
+  return [...items.values()].sort((left, right) => new Date(right.last_seen).getTime() - new Date(left.last_seen).getTime());
+}
+
 function sendPresence() {
   if (!state.socket || state.socket.readyState !== WebSocket.OPEN) return;
   state.socket.send(JSON.stringify({
@@ -217,6 +228,35 @@ export const collaboration = {
 
   sessionsForEntry(collection: string, entryId: string) {
     return state.documentSessions.filter((session) => session.collection === collection && session.entry_id === entryId);
+  },
+
+  sessionsForField(collection: string, entryId: string, fieldName: string, locale?: string) {
+    return state.documentSessions.filter((session) =>
+      session.collection === collection &&
+      session.entry_id === entryId &&
+      session.field_name === fieldName &&
+      ((session.locale ?? "") === (locale ?? "")),
+    );
+  },
+
+  sessionsForThread(collection: string, entryId: string, threadId: string) {
+    return state.documentSessions.filter((session) =>
+      session.collection === collection &&
+      session.entry_id === entryId &&
+      session.users.some((user) => user.thread_id === threadId),
+    );
+  },
+
+  usersForEntry(collection: string, entryId: string, excludeUserId?: string) {
+    const sessionUsers = state.documentSessions
+      .filter((session) => session.collection === collection && session.entry_id === entryId)
+      .flatMap((session) => session.users);
+    const otherUsers = state.users.filter((user) =>
+      user.collection === collection &&
+      user.entry_id === entryId &&
+      !user.document_session?.trim(),
+    );
+    return dedupeUsers([...sessionUsers, ...otherUsers]).filter((user) => user.id !== excludeUserId);
   },
 
   findSession(key: string) {

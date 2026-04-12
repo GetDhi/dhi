@@ -313,12 +313,7 @@
   let translationProgressLabel = $derived(`${publishedTranslationCount}/${translationTargetCount} published`);
   let entryCollaborators = $derived.by(() => {
     if (isNew || !entry) return [] as PresenceUser[];
-    const activeEntryId = entry.id;
-    return collaboration.users.filter((user) =>
-      user.id !== auth.user?.id &&
-      user.collection === collectionName &&
-      user.entry_id === activeEntryId,
-    );
+    return collaboration.usersForEntry(collectionName, entry.id, auth.user?.id);
   });
   let translationReadyForLive = $derived.by(() => {
     if (!localizationActive) return true;
@@ -837,12 +832,7 @@
       softWarningBy = null;
       return;
     }
-    const warning = collaboration.users.find((user) =>
-      user.id !== auth.user?.id &&
-      user.status === "editing" &&
-      user.collection === collectionName &&
-      user.entry_id === entryId,
-    );
+    const warning = entryCollaborators.find((user) => user.status === "editing");
     softWarningBy = warning ?? null;
   });
 
@@ -3037,18 +3027,21 @@
   function documentFieldCollaborators(fieldName: string): PresenceUser[] {
     const field = fieldDefinition(fieldName);
     if (!field || !entry?.id) return [];
-    const sessionKey = documentSessionForField(field);
-    if (sessionKey) {
-      const session = collaboration.findSession(sessionKey);
-      if (session) {
-        return session.users.filter((user) => user.id !== auth.user?.id);
-      }
+    const sessions = collaboration.sessionsForField(
+      collectionName,
+      entry.id,
+      fieldName,
+      documentFieldLocale(field) || undefined,
+    );
+    if (sessions.length > 0) {
+      return sessions
+        .flatMap((session) => session.users)
+        .filter((user, index, items) => user.id !== auth.user?.id && items.findIndex((candidate) => candidate.id === user.id) === index)
+        .sort((left, right) => new Date(right.last_seen).getTime() - new Date(left.last_seen).getTime());
     }
-    return entryCollaborators
-      .filter((user) =>
-        user.field_name === fieldName && (user.locale?.trim() ?? "") === documentFieldLocale(field),
-      )
-      .sort((left, right) => new Date(right.last_seen).getTime() - new Date(left.last_seen).getTime());
+    return entryCollaborators.filter((user) =>
+      user.field_name === fieldName && (user.locale?.trim() ?? "") === documentFieldLocale(field),
+    );
   }
 
   function documentFieldIsActiveSession(fieldName: string): boolean {
@@ -3067,6 +3060,14 @@
 
   function focusedReviewThreadCollaborators(): PresenceUser[] {
     if (!focusedReviewThreadId) return [];
+    if (!entry?.id) return [];
+    const threadSessions = collaboration.sessionsForThread(collectionName, entry.id, focusedReviewThreadId);
+    if (threadSessions.length > 0) {
+      return threadSessions
+        .flatMap((session) => session.users)
+        .filter((user, index, items) => user.id !== auth.user?.id && items.findIndex((candidate) => candidate.id === user.id) === index)
+        .sort((left, right) => new Date(right.last_seen).getTime() - new Date(left.last_seen).getTime());
+    }
     const thread = reviewThreadById(focusedReviewThreadId);
     if (!thread?.field_name) return [];
     return documentFieldCollaborators(thread.field_name);
@@ -5741,6 +5742,7 @@
             focusedThreadId={focusedReviewThreadId}
             entryCollaborators={entryCollaborators}
             focusedFieldCollaborators={selectedReviewFieldCollaborators()}
+            focusedThreadCollaborators={focusedReviewThreadCollaborators()}
             preferredThreadFilter={reviewThreadFilterHint}
             selectionAnchor={activeReviewSelection}
             onclearselectionanchor={() => {

@@ -34,6 +34,7 @@
     focusedThreadId = "",
     entryCollaborators = [],
     focusedFieldCollaborators = [],
+    focusedThreadCollaborators = [],
     preferredThreadFilter = "all",
     selectionAnchor = null,
     onclearselectionanchor,
@@ -55,6 +56,7 @@
     focusedThreadId?: string;
     entryCollaborators?: PresenceUser[];
     focusedFieldCollaborators?: PresenceUser[];
+    focusedThreadCollaborators?: PresenceUser[];
     preferredThreadFilter?: "all" | "pending_suggestions" | "applied_suggestions" | "comments";
     selectionAnchor?: { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null;
     onclearselectionanchor?: () => void;
@@ -481,7 +483,7 @@
         {/if}
       </div>
 
-      {#if focusedFieldCollaborators.length > 0 || entryCollaborators.length > 0}
+      {#if focusedThreadCollaborators.length > 0 || focusedFieldCollaborators.length > 0 || entryCollaborators.length > 0}
         <div class="rounded-lg border bg-muted/20 px-3 py-3 text-xs text-muted-foreground">
           <div class="flex flex-wrap items-center gap-2">
             <p class="font-medium text-foreground">Live collaboration</p>
@@ -489,13 +491,21 @@
               <Badge variant="secondary">{fieldMeta(normalizedFocusedFieldName).label}</Badge>
             {/if}
             <Badge variant="outline">
-              {focusedFieldCollaborators.length > 0
-                ? `${focusedFieldCollaborators.length} in focused field`
-                : `${entryCollaborators.length} on this entry`}
+              {focusedThreadCollaborators.length > 0
+                ? `${focusedThreadCollaborators.length} in focused thread`
+                : focusedFieldCollaborators.length > 0
+                  ? `${focusedFieldCollaborators.length} in focused field`
+                  : `${entryCollaborators.length} on this entry`}
             </Badge>
           </div>
           <p class="mt-2 leading-5">
-            {#if focusedFieldCollaborators.length > 0}
+            {#if focusedThreadCollaborators.length > 0}
+              {focusedThreadCollaborators[0].name}
+              {#if focusedThreadCollaborators.length > 1}
+                {" "}and {focusedThreadCollaborators.length - 1} other collaborator{focusedThreadCollaborators.length - 1 === 1 ? "" : "s"}
+              {/if}
+              {" "}are active in this focused review thread right now.
+            {:else if focusedFieldCollaborators.length > 0}
               {focusedFieldCollaborators[0].name}
               {#if focusedFieldCollaborators.length > 1}
                 {" "}and {focusedFieldCollaborators.length - 1} other collaborator{focusedFieldCollaborators.length - 1 === 1 ? "" : "s"}
@@ -510,7 +520,11 @@
             {/if}
           </p>
           <div class="mt-3 flex flex-wrap items-center gap-2">
-            {#each (focusedFieldCollaborators.length > 0 ? focusedFieldCollaborators : entryCollaborators).slice(0, 4) as collaborator}
+            {#each (focusedThreadCollaborators.length > 0
+              ? focusedThreadCollaborators
+              : focusedFieldCollaborators.length > 0
+                ? focusedFieldCollaborators
+                : entryCollaborators).slice(0, 4) as collaborator}
               <div class="flex items-center gap-2 rounded-full border bg-background px-2.5 py-1">
                 <span class="inline-flex size-5 items-center justify-center rounded-full bg-muted text-[10px] font-medium text-foreground">
                   {collaboratorInitials(collaborator)}
