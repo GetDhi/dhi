@@ -19,6 +19,21 @@ export interface PresenceUser {
   last_seen: string;
 }
 
+export interface DocumentSession {
+  key: string;
+  collection?: string;
+  entry_id?: string;
+  entry_label?: string;
+  field_name?: string;
+  locale?: string;
+  workspace?: string;
+  activity_kind?: string;
+  shared: boolean;
+  participant_count: number;
+  last_seen: string;
+  users: PresenceUser[];
+}
+
 export interface EntryLease {
   space_id: string;
   collection_name: string;
@@ -49,6 +64,7 @@ export interface ActivityItem {
 
 export interface CollaborationSnapshot {
   users: PresenceUser[];
+  document_sessions: DocumentSession[];
   leases: EntryLease[];
   activity: ActivityItem[];
   settings: CollaborationSettings;

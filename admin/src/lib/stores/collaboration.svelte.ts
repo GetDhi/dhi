@@ -2,6 +2,7 @@ import { auth } from "$lib/stores/auth.svelte";
 import { app } from "$lib/stores/app.svelte";
 import type {
   ActivityItem,
+  DocumentSession,
   EntryLease,
   PresenceUser,
   RealtimeEvent,
@@ -26,6 +27,7 @@ interface State {
   socket: WebSocket | null;
   spaceSlug: string;
   users: PresenceUser[];
+  documentSessions: DocumentSession[];
   leases: EntryLease[];
   activity: ActivityItem[];
   location: PresenceLocation;
@@ -37,6 +39,7 @@ const state: State = $state({
   socket: null,
   spaceSlug: "",
   users: [],
+  documentSessions: [],
   leases: [],
   activity: [],
   location: {
@@ -119,12 +122,14 @@ function connect(spaceSlug: string) {
       case "snapshot": {
         const payload = message.payload ?? {};
         state.users = (payload.users as PresenceUser[] | undefined) ?? [];
+        state.documentSessions = (payload.document_sessions as DocumentSession[] | undefined) ?? [];
         state.leases = (payload.leases as EntryLease[] | undefined) ?? [];
         state.activity = (payload.activity as ActivityItem[] | undefined) ?? [];
         break;
       }
       case "presence.updated":
         state.users = ((message.payload?.users as PresenceUser[]) ?? []).slice();
+        state.documentSessions = ((message.payload?.document_sessions as DocumentSession[]) ?? []).slice();
         break;
       case "activity.created":
         if (message.payload?.item) {
@@ -165,6 +170,9 @@ export const collaboration = {
   get users() {
     return state.users;
   },
+  get documentSessions() {
+    return state.documentSessions;
+  },
   get leases() {
     return state.leases;
   },
@@ -190,15 +198,29 @@ export const collaboration = {
     if (clear) {
       state.spaceSlug = "";
       state.users = [];
+      state.documentSessions = [];
       state.leases = [];
       state.activity = [];
     }
   },
 
-  hydrate(users: PresenceUser[], leases: EntryLease[], activity: ActivityItem[]) {
+  hydrate(users: PresenceUser[], documentSessions: DocumentSession[], leases: EntryLease[], activity: ActivityItem[]) {
     state.users = users.slice();
+    state.documentSessions = documentSessions.slice();
     state.leases = leases.slice();
     state.activity = activity.slice();
+  },
+
+  sessionsForCollection(collection: string) {
+    return state.documentSessions.filter((session) => session.collection === collection);
+  },
+
+  sessionsForEntry(collection: string, entryId: string) {
+    return state.documentSessions.filter((session) => session.collection === collection && session.entry_id === entryId);
+  },
+
+  findSession(key: string) {
+    return state.documentSessions.find((session) => session.key === key) ?? null;
   },
 
   setLocation(location: PresenceLocation) {

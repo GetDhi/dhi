@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -45,6 +46,21 @@ type PresenceUser struct {
 	LastSeen        time.Time `json:"last_seen"`
 }
 
+type DocumentSession struct {
+	Key              string         `json:"key"`
+	Collection       string         `json:"collection,omitempty"`
+	EntryID          string         `json:"entry_id,omitempty"`
+	EntryLabel       string         `json:"entry_label,omitempty"`
+	FieldName        string         `json:"field_name,omitempty"`
+	Locale           string         `json:"locale,omitempty"`
+	Workspace        string         `json:"workspace,omitempty"`
+	ActivityKind     string         `json:"activity_kind,omitempty"`
+	Shared           bool           `json:"shared"`
+	ParticipantCount int            `json:"participant_count"`
+	LastSeen         time.Time      `json:"last_seen"`
+	Users            []PresenceUser `json:"users"`
+}
+
 type ActivityItem struct {
 	ID         string    `json:"id"`
 	User       string    `json:"user"`
@@ -75,11 +91,12 @@ type EntryLease struct {
 }
 
 type Snapshot struct {
-	Users      []PresenceUser `json:"users"`
-	Leases     []EntryLease   `json:"leases"`
-	Activity   []ActivityItem `json:"activity"`
-	Settings   Settings       `json:"settings"`
-	Connection string         `json:"connection"`
+	Users            []PresenceUser    `json:"users"`
+	DocumentSessions []DocumentSession `json:"document_sessions"`
+	Leases           []EntryLease      `json:"leases"`
+	Activity         []ActivityItem    `json:"activity"`
+	Settings         Settings          `json:"settings"`
+	Connection       string            `json:"connection"`
 }
 
 type EventEnvelope struct {
@@ -207,11 +224,12 @@ func (s *Service) Snapshot(ctx context.Context, spaceSlug string, allowedCollect
 		return Snapshot{}, err
 	}
 	return Snapshot{
-		Users:      users,
-		Leases:     leases,
-		Activity:   activity,
-		Settings:   settings,
-		Connection: "websocket",
+		Users:            users,
+		DocumentSessions: buildDocumentSessions(users),
+		Leases:           leases,
+		Activity:         activity,
+		Settings:         settings,
+		Connection:       "websocket",
 	}, nil
 }
 
@@ -803,6 +821,57 @@ func (s *Service) listPresence(ctx context.Context, spaceID string, settings Set
 	return result, nil
 }
 
+func buildDocumentSessions(users []PresenceUser) []DocumentSession {
+	items := map[string]*DocumentSession{}
+	for _, user := range users {
+		if user.Status != "editing" || strings.TrimSpace(user.DocumentSession) == "" {
+			continue
+		}
+		key := strings.TrimSpace(user.DocumentSession)
+		current := items[key]
+		if current == nil {
+			current = &DocumentSession{
+				Key:              key,
+				Collection:       strings.TrimSpace(user.Collection),
+				EntryID:          strings.TrimSpace(user.EntryID),
+				EntryLabel:       strings.TrimSpace(user.LocationLabel),
+				FieldName:        strings.TrimSpace(user.FieldName),
+				Locale:           strings.TrimSpace(user.Locale),
+				Workspace:        strings.TrimSpace(user.Workspace),
+				ActivityKind:     strings.TrimSpace(user.ActivityKind),
+				Shared:           false,
+				ParticipantCount: 0,
+				LastSeen:         user.LastSeen,
+				Users:            []PresenceUser{},
+			}
+			items[key] = current
+		}
+		current.Users = append(current.Users, user)
+		current.ParticipantCount++
+		if user.LastSeen.After(current.LastSeen) {
+			current.LastSeen = user.LastSeen
+		}
+	}
+
+	result := make([]DocumentSession, 0, len(items))
+	for _, item := range items {
+		item.Shared = item.ParticipantCount > 1
+		sortPresence(item.Users)
+		if len(item.Users) > 0 {
+			item.Workspace = strings.TrimSpace(item.Users[0].Workspace)
+			item.ActivityKind = strings.TrimSpace(item.Users[0].ActivityKind)
+		}
+		result = append(result, *item)
+	}
+	sort.SliceStable(result, func(i, j int) bool {
+		if result[i].ParticipantCount != result[j].ParticipantCount {
+			return result[i].ParticipantCount > result[j].ParticipantCount
+		}
+		return result[i].LastSeen.After(result[j].LastSeen)
+	})
+	return result
+}
+
 func (s *Service) listActivity(ctx context.Context, spaceID string, settings Settings, allowedCollections map[string]struct{}) ([]ActivityItem, error) {
 	if !settings.RealtimeEnabled || !settings.ActivityEnabled {
 		return []ActivityItem{}, nil
@@ -1120,7 +1189,10 @@ func (s *Service) filterEnvelopeForSubscriber(spaceID string, sub subscriber, en
 		if err != nil {
 			return EventEnvelope{}, false
 		}
-		envelope.Payload = map[string]any{"users": users}
+		envelope.Payload = map[string]any{
+			"users":             users,
+			"document_sessions": buildDocumentSessions(users),
+		}
 		return envelope, true
 	case "activity.created":
 		if item, ok := envelope.Payload["item"].(ActivityItem); ok {

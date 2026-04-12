@@ -61,3 +61,55 @@ func TestListPresenceIncludesDocumentSessionMetadata(t *testing.T) {
 		t.Fatalf("expected thread id thread_1, got %q", users[0].ThreadID)
 	}
 }
+
+func TestBuildDocumentSessionsAggregatesPresenceUsers(t *testing.T) {
+	now := time.Now().UTC()
+	sessions := buildDocumentSessions([]PresenceUser{
+		{
+			ID:              "user_1",
+			Name:            "Ada Lovelace",
+			Status:          "editing",
+			Collection:      "posts",
+			EntryID:         "entry_1",
+			LocationLabel:   "Editing: Launch post",
+			FieldName:       "body",
+			Locale:          "fr",
+			DocumentSession: "entry_1:body:fr",
+			Workspace:       "review",
+			ActivityKind:    "review_thread",
+			LastSeen:        now.Add(-time.Minute),
+		},
+		{
+			ID:              "user_2",
+			Name:            "Grace Hopper",
+			Status:          "editing",
+			Collection:      "posts",
+			EntryID:         "entry_1",
+			LocationLabel:   "Editing: Launch post",
+			FieldName:       "body",
+			Locale:          "fr",
+			DocumentSession: "entry_1:body:fr",
+			Workspace:       "collaborate",
+			ActivityKind:    "write_field",
+			LastSeen:        now,
+		},
+	})
+	if len(sessions) != 1 {
+		t.Fatalf("expected 1 document session, got %d", len(sessions))
+	}
+	if sessions[0].ParticipantCount != 2 {
+		t.Fatalf("expected participant count 2, got %d", sessions[0].ParticipantCount)
+	}
+	if !sessions[0].Shared {
+		t.Fatalf("expected shared session to be true")
+	}
+	if sessions[0].FieldName != "body" {
+		t.Fatalf("expected field body, got %q", sessions[0].FieldName)
+	}
+	if sessions[0].Locale != "fr" {
+		t.Fatalf("expected locale fr, got %q", sessions[0].Locale)
+	}
+	if len(sessions[0].Users) != 2 {
+		t.Fatalf("expected 2 session users, got %d", len(sessions[0].Users))
+	}
+}

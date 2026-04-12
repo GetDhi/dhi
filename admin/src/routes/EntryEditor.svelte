@@ -3038,13 +3038,16 @@
     const field = fieldDefinition(fieldName);
     if (!field || !entry?.id) return [];
     const sessionKey = documentSessionForField(field);
+    if (sessionKey) {
+      const session = collaboration.findSession(sessionKey);
+      if (session) {
+        return session.users.filter((user) => user.id !== auth.user?.id);
+      }
+    }
     return entryCollaborators
-      .filter((user) => {
-        if (sessionKey && user.document_session?.trim()) {
-          return user.document_session === sessionKey;
-        }
-        return user.field_name === fieldName && (user.locale?.trim() ?? "") === documentFieldLocale(field);
-      })
+      .filter((user) =>
+        user.field_name === fieldName && (user.locale?.trim() ?? "") === documentFieldLocale(field),
+      )
       .sort((left, right) => new Date(right.last_seen).getTime() - new Date(left.last_seen).getTime());
   }
 

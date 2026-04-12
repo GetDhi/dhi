@@ -220,51 +220,20 @@
   });
 
   let activeDocumentSessions = $derived.by(() => {
-    const sessions = collaboration.users
-      .filter((user) => user.status === "editing" && user.document_session?.trim())
-      .reduce((items, user) => {
-        const key = user.document_session!;
-        const existing = items.get(key);
-        if (existing) {
-          existing.users.push(user);
-          if (new Date(user.last_seen).getTime() > new Date(existing.lastSeen).getTime()) {
-            existing.lastSeen = user.last_seen;
-          }
-          return items;
-        }
-        items.set(key, {
-          key,
-          collection: user.collection ?? "",
-          collectionLabel: collectionLabel(user.collection ?? ""),
-          entryId: user.entry_id ?? "",
-          entryLabel: user.location_label || "Entry",
-          fieldLabel: fieldLabel(user.collection, user.field_name),
-          localeLabel: localeLabel(user.locale),
-          users: [user],
-          lastSeen: user.last_seen,
-        });
-        return items;
-      }, new Map<string, {
-        key: string;
-        collection: string;
-        collectionLabel: string;
-        entryId: string;
-        entryLabel: string;
-        fieldLabel: string;
-        localeLabel: string;
-        users: PresenceUser[];
-        lastSeen: string;
-      }>());
-
-    return [...sessions.values()].map((session) => ({
-      ...session,
+    return collaboration.documentSessions.map((session) => ({
+      key: session.key,
+      collection: session.collection ?? "",
+      collectionLabel: collectionLabel(session.collection ?? ""),
+      entryId: session.entry_id ?? "",
+      entryLabel: session.entry_label || "Entry",
+      fieldLabel: fieldLabel(session.collection, session.field_name),
+      localeLabel: localeLabel(session.locale),
+      users: session.users,
+      lastSeen: session.last_seen,
       leadUser: leadCollaborator(session.users),
       mode: collaborationActivityMode(leadCollaborator(session.users) ?? session.users[0]),
-      isShared: session.users.length > 1,
-    })).sort((left, right) => {
-      if (right.users.length !== left.users.length) return right.users.length - left.users.length;
-      return new Date(right.lastSeen).getTime() - new Date(left.lastSeen).getTime();
-    });
+      isShared: session.shared || session.users.length > 1,
+    }));
   });
 
   let sessionSummaryCards = $derived.by(() => {
@@ -317,7 +286,7 @@
     loading = true;
     try {
       const { snapshot } = await collaborationApi.snapshot(app.currentSpace.slug);
-      collaboration.hydrate(snapshot.users, snapshot.leases, snapshot.activity);
+      collaboration.hydrate(snapshot.users, snapshot.document_sessions ?? [], snapshot.leases, snapshot.activity);
       settings = { ...snapshot.settings };
     } catch {
       toast.error("Failed to load collaboration state");

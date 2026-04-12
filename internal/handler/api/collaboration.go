@@ -159,9 +159,10 @@ func (h *CollaborationHandler) Realtime(w http.ResponseWriter, r *http.Request) 
 			SpaceID:    access.SpaceID,
 			OccurredAt: snapshotTimestamp(snapshot),
 			Payload: map[string]any{
-				"users":    snapshot.Users,
-				"leases":   snapshot.Leases,
-				"activity": snapshot.Activity,
+				"users":             snapshot.Users,
+				"document_sessions": snapshot.DocumentSessions,
+				"leases":            snapshot.Leases,
+				"activity":          snapshot.Activity,
 			},
 		})
 	}

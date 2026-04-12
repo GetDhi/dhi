@@ -530,28 +530,17 @@
     return cards;
   });
   let documentSessionCards = $derived.by(() => {
-    const sessions = collaboration.users
-      .filter((user) => user.status === "editing" && user.collection === collectionName && user.document_session?.trim())
-      .reduce((items, user) => {
-        const key = user.document_session!;
-        const existing = items.get(key);
-        if (existing) {
-          existing.push(user);
-          return items;
-        }
-        items.set(key, [user]);
-        return items;
-      }, new Map<string, PresenceUser[]>());
-    const mySessions = [...sessions.values()].filter((users) => users.some((user) => user.id === auth.user?.id));
-    const reviewSessions = [...sessions.values()].filter((users) => collaborationActivityMode(leadCollaborator(users) ?? users[0]) === "review");
-    const compareSessions = [...sessions.values()].filter((users) => collaborationActivityMode(leadCollaborator(users) ?? users[0]) === "compare");
-    const sourceSessions = [...sessions.values()].filter((users) => collaborationActivityMode(leadCollaborator(users) ?? users[0]) === "source");
-    const multiEditorSessions = [...sessions.values()].filter((users) => users.length > 1);
+    const sessions = collaboration.sessionsForCollection(collectionName);
+    const mySessions = sessions.filter((session) => session.users.some((user) => user.id === auth.user?.id));
+    const reviewSessions = sessions.filter((session) => collaborationActivityMode(leadCollaborator(session.users) ?? session.users[0]) === "review");
+    const compareSessions = sessions.filter((session) => collaborationActivityMode(leadCollaborator(session.users) ?? session.users[0]) === "compare");
+    const sourceSessions = sessions.filter((session) => collaborationActivityMode(leadCollaborator(session.users) ?? session.users[0]) === "source");
+    const multiEditorSessions = sessions.filter((session) => session.shared || session.users.length > 1);
     return [
       {
         label: "Live document sessions",
         description: "Active document-field sessions in this collection right now",
-        count: sessions.size,
+        count: sessions.length,
         filter: "all",
       },
       {
@@ -1151,40 +1140,17 @@
   }
 
   function entryDocumentSessions(entry: Entry): EntryDocumentSession[] {
-    const sessions = collaboration.users
-      .filter((user) =>
-        user.status === "editing" &&
-        user.collection === collectionName &&
-        user.entry_id === entry.id &&
-        user.document_session?.trim() &&
-        user.field_name?.trim(),
-      )
-      .reduce((items, user) => {
-        const key = user.document_session!;
-        const existing = items.get(key);
-        if (existing) {
-          existing.users.push(user);
-          return items;
-        }
-        items.set(key, {
-          key,
-          field_name: user.field_name!,
-          field_label: fieldDefinition(user.field_name!)?.label ?? user.field_name!,
-          locale: user.locale?.trim() || undefined,
-          locale_label: sessionLocaleLabel(user.locale),
-          lead_user: user,
-          users: [user],
-        });
-        return items;
-      }, new Map<string, EntryDocumentSession>());
-
-    return [...sessions.values()].map((session) => ({
-      ...session,
-      lead_user: leadCollaborator(session.users),
-    })).sort((left, right) => {
-      if (right.users.length !== left.users.length) return right.users.length - left.users.length;
-      return new Date(right.users[0]?.last_seen ?? 0).getTime() - new Date(left.users[0]?.last_seen ?? 0).getTime();
-    });
+    return collaboration.sessionsForEntry(collectionName, entry.id)
+      .filter((session) => session.field_name?.trim())
+      .map((session) => ({
+        key: session.key,
+        field_name: session.field_name!,
+        field_label: fieldDefinition(session.field_name!)?.label ?? session.field_name!,
+        locale: session.locale?.trim() || undefined,
+        locale_label: sessionLocaleLabel(session.locale),
+        lead_user: leadCollaborator(session.users),
+        users: session.users,
+      }));
   }
 
   function primaryDocumentSession(entry: Entry): EntryDocumentSession | null {
