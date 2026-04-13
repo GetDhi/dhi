@@ -154,3 +154,49 @@ func TestFilterEnvelopeForSubscriberDocumentSessionUpdate(t *testing.T) {
 		t.Fatal("expected document session update to be hidden for disallowed collection")
 	}
 }
+
+func TestSummarizeDocumentStateNotices(t *testing.T) {
+	now := time.Now().UTC()
+	summary := summarizeDocumentStateNotices([]DocumentStateNotice{
+		{
+			Key:            "entry_1:body:shared",
+			CollectionName: "posts",
+			EntryID:        "entry_1",
+			FieldName:      "body",
+			Shared:         true,
+			Version:        4,
+			UpdatedAt:      now,
+		},
+		{
+			Key:            "entry_2:body:fr",
+			CollectionName: "posts",
+			EntryID:        "entry_2",
+			FieldName:      "body",
+			Locale:         "fr",
+			Version:        2,
+			UpdatedAt:      now.Add(-time.Minute),
+		},
+		{
+			Key:            "entry_3:hero:shared",
+			CollectionName: "pages",
+			EntryID:        "entry_3",
+			FieldName:      "hero",
+			Shared:         true,
+			Version:        1,
+			UpdatedAt:      now.Add(-2 * time.Minute),
+		},
+	}, 2)
+
+	if summary.PersistedCount != 3 {
+		t.Fatalf("expected 3 persisted states, got %d", summary.PersistedCount)
+	}
+	if len(summary.Recent) != 2 {
+		t.Fatalf("expected 2 recent items, got %d", len(summary.Recent))
+	}
+	if len(summary.Collections) != 2 {
+		t.Fatalf("expected 2 collection summaries, got %d", len(summary.Collections))
+	}
+	if summary.Collections[0].CollectionName != "posts" || summary.Collections[0].Count != 2 {
+		t.Fatalf("unexpected leading collection summary: %+v", summary.Collections[0])
+	}
+}

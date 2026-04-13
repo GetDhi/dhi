@@ -73,14 +73,17 @@ type Entry struct {
 }
 
 type EntryDocumentCollab struct {
-	Enabled            bool                         `json:"enabled"`
-	RealtimeEnabled    bool                         `json:"realtime_enabled"`
-	PresenceEnabled    bool                         `json:"presence_enabled"`
-	SupportedModes     []string                     `json:"supported_modes,omitempty"`
-	DocumentFields     []EntryDocumentCollabField   `json:"document_fields,omitempty"`
-	ActiveSessionCount int                          `json:"active_session_count"`
-	SharedSessionCount int                          `json:"shared_session_count"`
-	FieldSessions      []EntryDocumentCollabSession `json:"field_sessions,omitempty"`
+	Enabled             bool                         `json:"enabled"`
+	RealtimeEnabled     bool                         `json:"realtime_enabled"`
+	PresenceEnabled     bool                         `json:"presence_enabled"`
+	SupportedModes      []string                     `json:"supported_modes,omitempty"`
+	DocumentFields      []EntryDocumentCollabField   `json:"document_fields,omitempty"`
+	ActiveSessionCount  int                          `json:"active_session_count"`
+	SharedSessionCount  int                          `json:"shared_session_count"`
+	PersistedStateCount int                          `json:"persisted_state_count"`
+	DivergedFieldCount  int                          `json:"diverged_field_count"`
+	FieldSessions       []EntryDocumentCollabSession `json:"field_sessions,omitempty"`
+	FieldStates         []EntryDocumentCollabState   `json:"field_states,omitempty"`
 }
 
 type EntryDocumentCollabField struct {
@@ -99,6 +102,18 @@ type EntryDocumentCollabSession struct {
 	Shared           bool      `json:"shared"`
 	ParticipantCount int       `json:"participant_count"`
 	LastSeen         time.Time `json:"last_seen"`
+}
+
+type EntryDocumentCollabState struct {
+	Key               string    `json:"key"`
+	FieldName         string    `json:"field_name"`
+	Locale            string    `json:"locale,omitempty"`
+	Shared            bool      `json:"shared"`
+	Version           int       `json:"version"`
+	UpdatedBy         string    `json:"updated_by,omitempty"`
+	UpdatedByName     string    `json:"updated_by_name,omitempty"`
+	UpdatedAt         time.Time `json:"updated_at"`
+	DivergedFromEntry bool      `json:"diverged_from_entry"`
 }
 
 type EntryVersion struct {
@@ -933,6 +948,11 @@ WHERE el.entry_id = entries.id AND el.expires_at > NOW() AND el.user_id = $%d
 SELECT 1 FROM entry_leases el
 WHERE el.entry_id = entries.id AND el.expires_at > NOW() AND el.user_id <> $%d
 )`, len(*args)))
+	case "shared_drafts":
+		*conditions = append(*conditions, `EXISTS (
+SELECT 1 FROM document_collaboration_sessions dcs
+WHERE dcs.entry_id = entries.id
+)`)
 	}
 }
 

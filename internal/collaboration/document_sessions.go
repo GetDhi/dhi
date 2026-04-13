@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 )
@@ -36,6 +37,17 @@ type DocumentStateNotice struct {
 	UpdatedBy      string    `json:"updated_by,omitempty"`
 	UpdatedByName  string    `json:"updated_by_name,omitempty"`
 	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+type DocumentStateCollectionSummary struct {
+	CollectionName string `json:"collection_name"`
+	Count          int    `json:"count"`
+}
+
+type DocumentStateSummary struct {
+	PersistedCount int                              `json:"persisted_count"`
+	Collections    []DocumentStateCollectionSummary `json:"collections"`
+	Recent         []DocumentStateNotice            `json:"recent"`
 }
 
 type PutDocumentStateInput struct {
@@ -161,6 +173,157 @@ RETURNING collection_name,
 	return state, nil
 }
 
+func (s *Service) ListDocumentStates(ctx context.Context, spaceID, collectionName string, entryIDs []string) ([]DocumentState, error) {
+	if strings.TrimSpace(spaceID) == "" || strings.TrimSpace(collectionName) == "" || len(entryIDs) == 0 {
+		return []DocumentState{}, nil
+	}
+
+	placeholders := make([]string, 0, len(entryIDs))
+	args := make([]any, 0, len(entryIDs)+2)
+	args = append(args, spaceID, collectionName)
+	for _, entryID := range entryIDs {
+		trimmed := strings.TrimSpace(entryID)
+		if trimmed == "" {
+			continue
+		}
+		args = append(args, trimmed)
+		placeholders = append(placeholders, fmt.Sprintf("$%d", len(args)))
+	}
+	if len(placeholders) == 0 {
+		return []DocumentState{}, nil
+	}
+
+	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
+SELECT dcs.collection_name,
+       dcs.entry_id,
+       dcs.field_name,
+       dcs.locale,
+       dcs.session_key,
+       dcs.document,
+       dcs.version,
+       COALESCE(dcs.updated_by, ''),
+       COALESCE(u.name, ''),
+       dcs.updated_at,
+       dcs.created_at
+FROM document_collaboration_sessions dcs
+LEFT JOIN users u ON u.id = dcs.updated_by
+WHERE dcs.space_id = $1
+  AND dcs.collection_name = $2
+  AND dcs.entry_id IN (%s)
+ORDER BY dcs.updated_at DESC;
+`, strings.Join(placeholders, ", ")), args...)
+	if err != nil {
+		return nil, fmt.Errorf("list document session states: %w", err)
+	}
+	defer rows.Close()
+
+	states := make([]DocumentState, 0)
+	for rows.Next() {
+		state, err := scanDocumentState(rows)
+		if err != nil {
+			return nil, err
+		}
+		states = append(states, state)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate document session states: %w", err)
+	}
+	return states, nil
+}
+
+func (s *Service) ListDocumentStateNotices(ctx context.Context, spaceID string, allowedCollections []string) ([]DocumentStateNotice, error) {
+	if strings.TrimSpace(spaceID) == "" {
+		return []DocumentStateNotice{}, nil
+	}
+
+	args := []any{spaceID}
+	clauses := []string{"dcs.space_id = $1"}
+	if len(allowedCollections) > 0 {
+		placeholders := make([]string, 0, len(allowedCollections))
+		for _, collectionName := range allowedCollections {
+			trimmed := strings.TrimSpace(collectionName)
+			if trimmed == "" {
+				continue
+			}
+			args = append(args, trimmed)
+			placeholders = append(placeholders, fmt.Sprintf("$%d", len(args)))
+		}
+		if len(placeholders) == 0 {
+			return []DocumentStateNotice{}, nil
+		}
+		clauses = append(clauses, fmt.Sprintf("dcs.collection_name IN (%s)", strings.Join(placeholders, ", ")))
+	}
+
+	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
+SELECT dcs.collection_name,
+       dcs.entry_id,
+       dcs.field_name,
+       dcs.locale,
+       dcs.session_key,
+       dcs.version,
+       COALESCE(dcs.updated_by, ''),
+       COALESCE(u.name, ''),
+       dcs.updated_at
+FROM document_collaboration_sessions dcs
+LEFT JOIN users u ON u.id = dcs.updated_by
+WHERE %s
+ORDER BY dcs.updated_at DESC;
+`, strings.Join(clauses, " AND ")), args...)
+	if err != nil {
+		return nil, fmt.Errorf("list document session state notices: %w", err)
+	}
+	defer rows.Close()
+
+	notices := make([]DocumentStateNotice, 0)
+	for rows.Next() {
+		notice, err := scanDocumentStateNotice(rows)
+		if err != nil {
+			return nil, err
+		}
+		notices = append(notices, notice)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate document session state notices: %w", err)
+	}
+	return notices, nil
+}
+
+func summarizeDocumentStateNotices(notices []DocumentStateNotice, limit int) DocumentStateSummary {
+	summary := DocumentStateSummary{
+		PersistedCount: len(notices),
+		Collections:    []DocumentStateCollectionSummary{},
+		Recent:         []DocumentStateNotice{},
+	}
+	if len(notices) == 0 {
+		return summary
+	}
+
+	if limit <= 0 || limit > len(notices) {
+		limit = len(notices)
+	}
+	summary.Recent = append(summary.Recent, notices[:limit]...)
+
+	counts := map[string]int{}
+	for _, notice := range notices {
+		counts[notice.CollectionName]++
+	}
+	collections := make([]DocumentStateCollectionSummary, 0, len(counts))
+	for collectionName, count := range counts {
+		collections = append(collections, DocumentStateCollectionSummary{
+			CollectionName: collectionName,
+			Count:          count,
+		})
+	}
+	sort.Slice(collections, func(left, right int) bool {
+		if collections[left].Count != collections[right].Count {
+			return collections[left].Count > collections[right].Count
+		}
+		return collections[left].CollectionName < collections[right].CollectionName
+	})
+	summary.Collections = collections
+	return summary
+}
+
 type documentStateScanner interface {
 	Scan(dest ...any) error
 }
@@ -203,4 +366,33 @@ func scanDocumentState(scanner documentStateScanner) (DocumentState, error) {
 		state.Document = map[string]any{}
 	}
 	return state, nil
+}
+
+func scanDocumentStateNotice(scanner documentStateScanner) (DocumentStateNotice, error) {
+	var (
+		notice     DocumentStateNotice
+		locale     string
+		sessionKey string
+	)
+	err := scanner.Scan(
+		&notice.CollectionName,
+		&notice.EntryID,
+		&notice.FieldName,
+		&locale,
+		&sessionKey,
+		&notice.Version,
+		&notice.UpdatedBy,
+		&notice.UpdatedByName,
+		&notice.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return DocumentStateNotice{}, ErrNotFound
+		}
+		return DocumentStateNotice{}, fmt.Errorf("scan document session state notice: %w", err)
+	}
+	notice.Locale = normalizeDocumentSessionLocale(locale)
+	notice.Shared = notice.Locale == ""
+	notice.Key = strings.TrimSpace(sessionKey)
+	return notice, nil
 }

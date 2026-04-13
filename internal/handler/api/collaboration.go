@@ -161,6 +161,7 @@ func (h *CollaborationHandler) Realtime(w http.ResponseWriter, r *http.Request) 
 			Payload: map[string]any{
 				"users":             snapshot.Users,
 				"document_sessions": snapshot.DocumentSessions,
+				"document_states":   snapshot.DocumentStates,
 				"leases":            snapshot.Leases,
 				"activity":          snapshot.Activity,
 			},

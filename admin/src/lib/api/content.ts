@@ -52,6 +52,18 @@ export interface EntryDocumentCollabSession {
   last_seen: string;
 }
 
+export interface EntryDocumentCollabState {
+  key: string;
+  field_name: string;
+  locale?: string;
+  shared: boolean;
+  version: number;
+  updated_by?: string;
+  updated_by_name?: string;
+  updated_at: string;
+  diverged_from_entry: boolean;
+}
+
 export interface EntryDocumentCollaboration {
   enabled: boolean;
   realtime_enabled: boolean;
@@ -60,7 +72,10 @@ export interface EntryDocumentCollaboration {
   document_fields: EntryDocumentCollabField[];
   active_session_count: number;
   shared_session_count: number;
+  persisted_state_count: number;
+  diverged_field_count: number;
   field_sessions: EntryDocumentCollabSession[];
+  field_states: EntryDocumentCollabState[];
 }
 
 export interface EntryListResponse {
@@ -81,7 +96,7 @@ export interface ListEntriesParams {
   review_assignee?: string;
   review_queue?: "all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals" | "blocked_by_open_threads" | "pending_suggestions" | "applied_suggestions" | "needs_my_changes" | "ready_to_publish";
   contribution_queue?: "all" | "needs_triage" | "submitted_by_me" | "rejected_for_me";
-  editing_queue?: "all" | "active" | "editing_by_me" | "locked_by_others";
+  editing_queue?: "all" | "active" | "editing_by_me" | "locked_by_others" | "shared_drafts";
   translation_queue?: "all" | "missing_locales" | "unpublished_translations" | "fully_translated";
   sort?: string;
   order?: "asc" | "desc";

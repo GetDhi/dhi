@@ -92,7 +92,8 @@
     | "all"
     | "active"
     | "editing_by_me"
-    | "locked_by_others";
+    | "locked_by_others"
+    | "shared_drafts";
   type TranslationQueueFilter =
     | "all"
     | "missing_locales"
@@ -140,6 +141,7 @@
     active: 0,
     editing_by_me: 0,
     locked_by_others: 0,
+    shared_drafts: 0,
   });
   let translationQueueSummaryLoading = $state(false);
   let translationQueueSummary = $state<Record<Exclude<TranslationQueueFilter, "all">, number>>({
@@ -318,6 +320,7 @@
     const options: Array<{ value: EditingQueueFilter; label: string }> = [
       { value: "all", label: "All editing states" },
       { value: "active", label: "Active edits" },
+      { value: "shared_drafts", label: "Shared drafts" },
     ];
     if (auth.user?.id) {
       options.push({ value: "editing_by_me", label: "Editing by me" });
@@ -507,6 +510,14 @@
         count: editingQueueSummary.active,
         tone: "secondary",
         icon: Pencil,
+      },
+      {
+        key: "shared_drafts",
+        label: "Shared drafts",
+        description: "Entries with persisted collaborative draft state",
+        count: editingQueueSummary.shared_drafts,
+        tone: "default",
+        icon: Sparkles,
       },
     ];
     if (auth.user?.id) {
@@ -835,6 +846,7 @@
         active: 0,
         editing_by_me: 0,
         locked_by_others: 0,
+        shared_drafts: 0,
       };
       for (const [queue, summaryTotal] of responses) {
         nextSummary[queue] = summaryTotal;
@@ -1130,6 +1142,8 @@
     users: PresenceUser[];
   };
 
+  type EntrySharedDraftState = NonNullable<Entry["document_collaboration"]>["field_states"][number];
+
   function fieldDefinition(fieldName: string): CollectionField | null {
     return schemaFields.find((field) => field.name === fieldName) ?? null;
   }
@@ -1182,6 +1196,68 @@
       return;
     }
     navigate(collaborationEntryHref(collectionName, entry.id, session.lead_user ?? session.users[0]));
+  }
+
+  function entrySharedDraftStates(entry: Entry): EntrySharedDraftState[] {
+    return entry.document_collaboration?.field_states ?? [];
+  }
+
+  function primarySharedDraftState(entry: Entry): EntrySharedDraftState | null {
+    return entrySharedDraftStates(entry)[0] ?? null;
+  }
+
+  function primaryDivergedSharedDraftState(entry: Entry): EntrySharedDraftState | null {
+    return entrySharedDraftStates(entry).find((state) => state.diverged_from_entry) ?? primarySharedDraftState(entry);
+  }
+
+  function sharedDraftScopeLabel(state: EntrySharedDraftState): string {
+    const fieldLabel = fieldDefinition(state.field_name)?.label ?? state.field_name;
+    const labels = [fieldLabel];
+    if (state.locale?.trim()) {
+      labels.push(sessionLocaleLabel(state.locale));
+    } else if (state.shared) {
+      labels.push("Shared");
+    }
+    return labels.join(" · ");
+  }
+
+  function sharedDraftBadgeLabel(entry: Entry): string | null {
+    const collab = entry.document_collaboration;
+    if (!collab || collab.persisted_state_count === 0) return null;
+    if (collab.diverged_field_count > 0) {
+      return collab.diverged_field_count === 1 ? "1 shared change" : `${collab.diverged_field_count} shared changes`;
+    }
+    return collab.persisted_state_count === 1 ? "1 shared draft" : `${collab.persisted_state_count} shared drafts`;
+  }
+
+  function sharedDraftHint(entry: Entry): string | null {
+    const state = primaryDivergedSharedDraftState(entry);
+    if (!state) return null;
+    const scope = sharedDraftScopeLabel(state);
+    const actor = state.updated_by_name?.trim() || "another collaborator";
+    if (state.diverged_from_entry) {
+      return `${scope} has collaborative draft changes ahead of the saved entry from ${actor}.`;
+    }
+    return `${scope} has a saved collaborative draft snapshot from ${actor}.`;
+  }
+
+  function openSharedDraft(entry: Entry, state: EntrySharedDraftState | null = primaryDivergedSharedDraftState(entry)) {
+    if (!state) {
+      navigate(`/content/${collectionName}/${entry.id}`);
+      return;
+    }
+    const query = new URLSearchParams();
+    query.set("collab_field", state.field_name);
+    navigate(`/content/${collectionName}/${entry.id}?${query.toString()}`);
+  }
+
+  function openPrimaryCollaborationContext(entry: Entry) {
+    const session = primaryDocumentSession(entry);
+    if (session) {
+      openDocumentSession(entry, session);
+      return;
+    }
+    openSharedDraft(entry);
   }
 
   function entryLockedByOther(entry: Entry): EntryEditingState | null {
@@ -4013,6 +4089,11 @@
                       {entryDocumentSessionLabel(entry)}
                     </Badge>
                   {/if}
+                  {#if sharedDraftBadgeLabel(entry)}
+                    <Badge variant={entry.document_collaboration?.diverged_field_count ? "default" : "outline"} class="text-[10px]">
+                      {sharedDraftBadgeLabel(entry)}
+                    </Badge>
+                  {/if}
                   <Badge variant="outline" class="text-[10px]">
                     {liveStateLabel(entry)}
                   </Badge>
@@ -4039,6 +4120,10 @@
                 {:else if entryDocumentSessionHint(entry)}
                   <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
                     {entryDocumentSessionHint(entry)}
+                  </p>
+                {:else if sharedDraftHint(entry)}
+                  <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
+                    {sharedDraftHint(entry)}
                   </p>
                 {/if}
                 {#if reviewThreadTargetSummary(entry)}
@@ -4128,10 +4213,18 @@
                       <Pencil class="size-4" />
                       <span>{canEditEntry(entry) ? "Edit" : "Open"}</span>
                     </DropdownMenu.Item>
-                    {#if primaryDocumentSession(entry)}
-                      <DropdownMenu.Item onclick={() => openDocumentSession(entry)}>
+                    {#if primaryDocumentSession(entry) || primarySharedDraftState(entry)}
+                      <DropdownMenu.Item onclick={() => openPrimaryCollaborationContext(entry)}>
                         <Sparkles class="size-4" />
-                        <span>Open active collaboration context</span>
+                        <span>
+                          {#if primaryDocumentSession(entry)}
+                            Open active collaboration context
+                          {:else if primaryDivergedSharedDraftState(entry)?.diverged_from_entry}
+                            Open diverged shared draft
+                          {:else}
+                            Open shared draft context
+                          {/if}
+                        </span>
                       </DropdownMenu.Item>
                     {/if}
                     {#if canQuickPublish(entry)}
@@ -4367,6 +4460,11 @@
                 {entryDocumentSessionLabel(entry)}
               </Badge>
             {/if}
+            {#if sharedDraftBadgeLabel(entry)}
+              <Badge variant={entry.document_collaboration?.diverged_field_count ? "default" : "outline"} class="text-[10px]">
+                {sharedDraftBadgeLabel(entry)}
+              </Badge>
+            {/if}
             <Badge variant="outline" class="text-[10px]">
               {liveStateLabel(entry)}
             </Badge>
@@ -4393,6 +4491,10 @@
           {:else if entryDocumentSessionHint(entry)}
             <p class="max-w-[240px] truncate text-xs text-muted-foreground">
               {entryDocumentSessionHint(entry)}
+            </p>
+          {:else if sharedDraftHint(entry)}
+            <p class="max-w-[240px] truncate text-xs text-muted-foreground">
+              {sharedDraftHint(entry)}
             </p>
           {/if}
           {#if reviewThreadTargetSummary(entry)}
@@ -4475,6 +4577,11 @@
                   {entryDocumentSessionLabel(entry)}
                 </Badge>
               {/if}
+              {#if sharedDraftBadgeLabel(entry)}
+                <Badge variant={entry.document_collaboration?.diverged_field_count ? "default" : "outline"} class="text-[10px]">
+                  {sharedDraftBadgeLabel(entry)}
+                </Badge>
+              {/if}
               <Badge variant="outline" class="text-[10px]">
                 {liveStateLabel(entry)}
               </Badge>
@@ -4519,6 +4626,10 @@
           {:else if entryDocumentSessionHint(entry)}
             <p class="mt-2 truncate text-xs text-muted-foreground">
               {entryDocumentSessionHint(entry)}
+            </p>
+          {:else if sharedDraftHint(entry)}
+            <p class="mt-2 truncate text-xs text-muted-foreground">
+              {sharedDraftHint(entry)}
             </p>
           {/if}
           {#if reviewThreadTargetSummary(entry)}
@@ -4675,6 +4786,11 @@
                             {entryDocumentSessionLabel(entry)}
                           </Badge>
                         {/if}
+                        {#if sharedDraftBadgeLabel(entry)}
+                          <Badge variant={entry.document_collaboration?.diverged_field_count ? "default" : "outline"} class="text-[9px]">
+                            {sharedDraftBadgeLabel(entry)}
+                          </Badge>
+                        {/if}
                         <Badge variant={liveReadinessVariant(entry)} class="text-[9px]">
                           {liveReadinessLabel(entry)}
                         </Badge>
@@ -4700,6 +4816,10 @@
                     {:else if entryDocumentSessionHint(entry)}
                       <p class="mt-2 truncate text-[10px] text-muted-foreground">
                         {entryDocumentSessionHint(entry)}
+                      </p>
+                    {:else if sharedDraftHint(entry)}
+                      <p class="mt-2 truncate text-[10px] text-muted-foreground">
+                        {sharedDraftHint(entry)}
                       </p>
                     {:else if localizationActive}
                       <p class="mt-2 truncate text-[10px] text-muted-foreground">

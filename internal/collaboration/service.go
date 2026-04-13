@@ -91,12 +91,13 @@ type EntryLease struct {
 }
 
 type Snapshot struct {
-	Users            []PresenceUser    `json:"users"`
-	DocumentSessions []DocumentSession `json:"document_sessions"`
-	Leases           []EntryLease      `json:"leases"`
-	Activity         []ActivityItem    `json:"activity"`
-	Settings         Settings          `json:"settings"`
-	Connection       string            `json:"connection"`
+	Users            []PresenceUser       `json:"users"`
+	DocumentSessions []DocumentSession    `json:"document_sessions"`
+	DocumentStates   DocumentStateSummary `json:"document_states"`
+	Leases           []EntryLease         `json:"leases"`
+	Activity         []ActivityItem       `json:"activity"`
+	Settings         Settings             `json:"settings"`
+	Connection       string               `json:"connection"`
 }
 
 func (s *Service) ListDocumentSessions(ctx context.Context, spaceID string, allowedCollections []string) ([]DocumentSession, error) {
@@ -253,9 +254,14 @@ func (s *Service) Snapshot(ctx context.Context, spaceSlug string, allowedCollect
 	if err != nil {
 		return Snapshot{}, err
 	}
+	documentStateNotices, err := s.ListDocumentStateNotices(ctx, spaceID, allowedCollections)
+	if err != nil {
+		return Snapshot{}, err
+	}
 	return Snapshot{
 		Users:            users,
 		DocumentSessions: buildDocumentSessions(users),
+		DocumentStates:   summarizeDocumentStateNotices(documentStateNotices, 10),
 		Leases:           leases,
 		Activity:         activity,
 		Settings:         settings,

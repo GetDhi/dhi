@@ -2,7 +2,12 @@
   import { spacesApi, type CollectionEditorSettings } from "$lib/api/spaces";
   import { app } from "$lib/stores/app.svelte";
   import { collaboration } from "$lib/stores/collaboration.svelte";
-  import { collaborationApi, type PresenceUser } from "$lib/api/collaboration";
+  import {
+    collaborationApi,
+    type DocumentStateSummary,
+    type DocumentSessionStateNotice,
+    type PresenceUser,
+  } from "$lib/api/collaboration";
   import {
     collaborationActivityCounts,
     collaborationActivityLabel,
@@ -62,6 +67,11 @@
     typeof window === "undefined" ? "" : (new URLSearchParams(window.location.search).get("session_collection") ?? "").trim(),
   );
   let collectionDraftPolicies = $state<Record<string, CollectionLockingPolicy>>({});
+  let documentStateSummary = $state<DocumentStateSummary>({
+    persisted_count: 0,
+    collections: [],
+    recent: [],
+  });
 
   let settings = $state({
     realtime_enabled: true,
@@ -151,6 +161,12 @@
       localeLabel(user.locale),
     ].filter(Boolean);
     return labels.join(" · ");
+  }
+
+  function openSharedDraftNotice(notice: DocumentSessionStateNotice) {
+    const params = new URLSearchParams();
+    params.set("collab_field", notice.field_name);
+    navigate(`/content/${notice.collection_name}/${notice.entry_id}?${params.toString()}`);
   }
 
   function openDocumentSession(session: {
@@ -321,6 +337,23 @@
       return true;
     }),
   );
+  let documentStateCards = $derived.by(() => [
+    {
+      label: "Persisted drafts",
+      description: "Collaborative draft states currently saved across visible collections",
+      count: documentStateSummary.persisted_count,
+    },
+    {
+      label: "Collections with drafts",
+      description: "Collections that currently have at least one persisted collaborative draft",
+      count: documentStateSummary.collections.length,
+    },
+    {
+      label: "Recent draft updates",
+      description: "Latest shared-draft changes observed across the space",
+      count: documentStateSummary.recent.length,
+    },
+  ]);
 
   async function loadSnapshot() {
     if (!app.currentSpace) return;
@@ -329,6 +362,11 @@
       const { snapshot } = await collaborationApi.snapshot(app.currentSpace.slug);
       collaboration.hydrate(snapshot.users, snapshot.document_sessions ?? [], snapshot.leases, snapshot.activity);
       settings = { ...snapshot.settings };
+      documentStateSummary = {
+        persisted_count: snapshot.document_states?.persisted_count ?? 0,
+        collections: snapshot.document_states?.collections ?? [],
+        recent: snapshot.document_states?.recent ?? [],
+      };
     } catch {
       toast.error("Failed to load collaboration state");
     } finally {
@@ -602,6 +640,74 @@
                   {#if session.users.length > 4}
                     <Badge variant="outline" class="text-[10px]">+{session.users.length - 4} more</Badge>
                   {/if}
+                </div>
+              </div>
+            {/each}
+          {/if}
+        </Card.Content>
+      </Card.Root>
+
+      <Card.Root>
+        <Card.Header class="pb-3">
+          <div class="flex items-center justify-between">
+            <Card.Title class="text-sm">
+              <div class="flex items-center gap-2">
+                <RefreshCw class="size-4" />
+                Shared Draft States
+              </div>
+            </Card.Title>
+            <Badge variant="secondary" class="text-[10px]">{documentStateSummary.persisted_count}</Badge>
+          </div>
+        </Card.Header>
+        <Card.Content class="space-y-3">
+          <div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {#each documentStateCards as card}
+              <div class="rounded-lg border bg-muted/20 px-3 py-3">
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <p class="text-sm font-medium text-foreground">{card.label}</p>
+                    <p class="mt-1 text-[11px] leading-5 text-muted-foreground">{card.description}</p>
+                  </div>
+                  <Badge variant="outline">{card.count}</Badge>
+                </div>
+              </div>
+            {/each}
+          </div>
+          {#if documentStateSummary.collections.length > 0}
+            <div class="flex flex-wrap items-center gap-2">
+              {#each documentStateSummary.collections.slice(0, 6) as row}
+                <Badge variant="secondary" class="text-[10px]">
+                  {collectionLabel(row.collection_name)} · {row.count}
+                </Badge>
+              {/each}
+              {#if documentStateSummary.collections.length > 6}
+                <Badge variant="outline" class="text-[10px]">
+                  +{documentStateSummary.collections.length - 6} more collections
+                </Badge>
+              {/if}
+            </div>
+          {/if}
+          {#if documentStateSummary.recent.length === 0}
+            <p class="text-xs text-muted-foreground">No persisted collaborative draft states are currently stored.</p>
+          {:else}
+            {#each documentStateSummary.recent.slice(0, 8) as notice}
+              <div class="rounded-lg border px-3 py-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <p class="text-sm font-medium text-foreground">{fieldLabel(notice.collection_name, notice.field_name)}</p>
+                      <Badge variant="secondary" class="text-[10px]">{collectionLabel(notice.collection_name)}</Badge>
+                      <Badge variant="outline" class="text-[10px]">{localeLabel(notice.locale)}</Badge>
+                      <Badge variant="outline" class="text-[10px]">v{notice.version}</Badge>
+                    </div>
+                    <p class="mt-1 text-[11px] text-muted-foreground">
+                      {notice.updated_by_name?.trim() || "A collaborator"} updated this shared draft {timeAgo(notice.updated_at)}.
+                    </p>
+                  </div>
+                  <Button variant="outline" size="sm" class="text-xs" onclick={() => openSharedDraftNotice(notice)}>
+                    <ArrowUpRight class="mr-1 size-3" />
+                    Open
+                  </Button>
                 </div>
               </div>
             {/each}

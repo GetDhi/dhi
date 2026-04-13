@@ -180,11 +180,14 @@
   let showReviewerDialog = $state(false);
   let showReviewDecisionDialog = $state(false);
   let showContributionDecisionDialog = $state(false);
+  let showSharedDraftResetDialog = $state(false);
   let pendingContributionDecision = $state<EntryContributionState["status"] | null>(null);
   let contributionDecisionNote = $state("");
   let pendingReviewDecision = $state<EntryReviewState["status"] | null>(null);
   let reviewDecisionNote = $state("");
   let selectedReviewerIds = $state<string[]>([]);
+  let sharedDraftResetTargetField = $state<CollectionField | null>(null);
+  let sharedDraftResetSubmitting = $state(false);
   let reviewThreadReloadNonce = $state(0);
   let reviewerDirectoryKey = $state("");
   let loadRequestedKey = $state("");
@@ -326,6 +329,7 @@
   });
   let documentCollaboration = $derived(entry?.document_collaboration ?? null);
   let documentCollaborationSessions = $derived(documentCollaboration?.field_sessions ?? []);
+  let documentCollaborationFieldStates = $derived(documentCollaboration?.field_states ?? []);
   let documentCollaborationModesLabel = $derived.by(() => {
     const modes = documentCollaboration?.supported_modes ?? [];
     if (modes.length === 0) return "No live document modes available";
@@ -2286,10 +2290,45 @@
     return `Shared draft v${state.version} updated by ${who} on ${new Date(state.updated_at).toLocaleString()}`;
   }
 
+  function documentCollaborationStateForField(fieldName: string): (typeof documentCollaborationFieldStates)[number] | null {
+    return documentCollaborationFieldStates.find((state) => state.field_name === fieldName) ?? null;
+  }
+
   function documentSessionHasUnsyncedLocalChanges(fieldName: string): boolean {
     const base = documentSessionSyncedSnapshots[fieldName];
     if (!base) return false;
     return documentFieldSnapshot(fieldName) !== base;
+  }
+
+  function syncDocumentCollaborationFieldState(field: CollectionField, state: DocumentSessionState | null) {
+    if (!entry?.document_collaboration) return;
+    const locale = documentFieldLocale(field) || "";
+    const currentStates = entry.document_collaboration.field_states ?? [];
+    const nextStates = currentStates.filter((item) => item.field_name !== field.name || (item.locale ?? "") !== locale);
+    if (state) {
+      const normalizedSnapshot = JSON.stringify(normalizeDocumentValue(state.document));
+      nextStates.unshift({
+        key: state.key,
+        field_name: field.name,
+        locale,
+        shared: !locale,
+        version: state.version,
+        updated_by: state.updated_by,
+        updated_by_name: state.updated_by_name,
+        updated_at: state.updated_at,
+        diverged_from_entry: normalizedSnapshot !== entryDocumentFieldSnapshot(field.name),
+      });
+    }
+    nextStates.sort((left, right) => new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime());
+    entry = {
+      ...entry,
+      document_collaboration: {
+        ...entry.document_collaboration,
+        field_states: nextStates,
+        persisted_state_count: nextStates.length,
+        diverged_field_count: nextStates.filter((item) => item.diverged_from_entry).length,
+      },
+    };
   }
 
   function applyDocumentSessionState(field: CollectionField, state: DocumentSessionState) {
@@ -2314,6 +2353,12 @@
       delete nextErrors[field.name];
       documentSessionSyncErrors = nextErrors;
     }
+    syncDocumentCollaborationFieldState(field, state);
+  }
+
+  function requestSharedDraftReset(field: CollectionField) {
+    sharedDraftResetTargetField = field;
+    showSharedDraftResetDialog = true;
   }
 
   async function loadDocumentSession(field: CollectionField) {
@@ -2392,8 +2437,8 @@
     documentSessionSaveTimers.set(field.name, timer);
   }
 
-  async function saveDocumentSession(field: CollectionField, value: unknown) {
-    if (!app.currentSpace || isNew || !entry || !documentCollaboration?.realtime_enabled) return;
+  async function saveDocumentSession(field: CollectionField, value: unknown): Promise<DocumentSessionState | null> {
+    if (!app.currentSpace || isNew || !entry || !documentCollaboration?.realtime_enabled) return null;
     const fieldName = field.name;
     documentSessionSaving = {
       ...documentSessionSaving,
@@ -2426,20 +2471,55 @@
         delete nextErrors[fieldName];
         documentSessionSyncErrors = nextErrors;
       }
+      syncDocumentCollaborationFieldState(field, state);
       documentSessionLoadTokens = {
         ...documentSessionLoadTokens,
         [fieldName]: `${state.key}:${state.version}`,
       };
+      return state;
     } catch (err) {
       documentSessionSyncErrors = {
         ...documentSessionSyncErrors,
         [fieldName]: err instanceof Error ? err.message : "Failed to sync shared draft state.",
       };
+      return null;
     } finally {
       documentSessionSaving = {
         ...documentSessionSaving,
         [fieldName]: false,
       };
+    }
+  }
+
+  async function confirmSharedDraftReset() {
+    const field = sharedDraftResetTargetField;
+    if (!field || !entry || !documentCollaboration?.realtime_enabled) return;
+    const fallbackValue = field.type === "blocks"
+      ? documentToBlocks(normalizeDocumentValue(undefined))
+      : normalizeDocumentValue(undefined);
+    const savedValue = typeof entry.data?.[field.name] === "undefined" ? fallbackValue : entry.data[field.name];
+    sharedDraftResetSubmitting = true;
+    try {
+      formData = {
+        ...formData,
+        [field.name]: savedValue,
+      };
+      syncSourceDraft(field.name, savedValue);
+      documentSessionPendingStates = {
+        ...documentSessionPendingStates,
+        [field.name]: null,
+      };
+      const savedState = await saveDocumentSession(field, savedValue);
+      if (!savedState) {
+        throw new Error("Failed to reset shared draft");
+      }
+      toast.success(`Reset shared draft for ${field.label} to the saved entry`);
+      showSharedDraftResetDialog = false;
+      sharedDraftResetTargetField = null;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to reset shared draft");
+    } finally {
+      sharedDraftResetSubmitting = false;
     }
   }
 
@@ -3329,6 +3409,27 @@
       default:
         return "Writing";
     }
+  }
+
+  function documentCollabFieldStateScopeLabel(state: (typeof documentCollaborationFieldStates)[number]): string {
+    const field = fieldDefinition(state.field_name);
+    const labels = [field?.label ?? state.field_name];
+    if (state.locale?.trim()) {
+      labels.push(getLocaleLabel(state.locale));
+    } else if (state.shared) {
+      labels.push("Shared");
+    }
+    return labels.join(" · ");
+  }
+
+  function documentCollabFieldStateLabel(state: (typeof documentCollaborationFieldStates)[number]): string {
+    const actor = state.updated_by_name?.trim() || "another collaborator";
+    return `Shared draft v${state.version} · ${actor}`;
+  }
+
+  function openDocumentCollabFieldState(fieldName: string) {
+    focusComparedField(fieldName, "focus");
+    rightRailOpen = true;
   }
 
   function documentSessionForField(field: CollectionField | null): string {
@@ -4741,6 +4842,23 @@
                             <p class="mt-3 text-[11px] text-foreground/80">
                               {documentSessionUpdatedLabel(documentSessionStateForField(field.name))}
                             </p>
+                            <div class="mt-2 flex flex-wrap items-center gap-2">
+                              {#if documentCollaborationStateForField(field.name)?.diverged_from_entry}
+                                <Badge variant="secondary" class="text-[10px]">Ahead of saved entry</Badge>
+                              {/if}
+                              {#if documentSessionHasUnsyncedLocalChanges(field.name)}
+                                <Badge variant="outline" class="text-[10px]">Local draft differs</Badge>
+                              {/if}
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                class="h-7 px-2 text-xs"
+                                onclick={() => requestSharedDraftReset(field)}
+                                disabled={!canEditCurrentEntry || documentSessionSyncing(field.name)}
+                              >
+                                Reset to saved entry
+                              </Button>
+                            </div>
                           {/if}
                           {#if pendingDocumentSessionStateForField(field.name)}
                             <div class="mt-3 rounded-md border border-dashed bg-background px-3 py-3">
@@ -4754,6 +4872,14 @@
                                 </Button>
                                 <Button size="sm" variant="ghost" onclick={() => dismissRemoteDocumentSession(field.name)}>
                                   Keep local draft
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onclick={() => requestSharedDraftReset(field)}
+                                  disabled={!canEditCurrentEntry || documentSessionSyncing(field.name)}
+                                >
+                                  Reset to saved entry
                                 </Button>
                               </div>
                             </div>
@@ -5335,6 +5461,16 @@
                   <Badge variant="outline">
                     {documentCollaboration.active_session_count} active session{documentCollaboration.active_session_count === 1 ? "" : "s"}
                   </Badge>
+                  {#if documentCollaboration.persisted_state_count > 0}
+                    <Badge variant="outline">
+                      {documentCollaboration.persisted_state_count} shared draft{documentCollaboration.persisted_state_count === 1 ? "" : "s"}
+                    </Badge>
+                  {/if}
+                  {#if documentCollaboration.diverged_field_count > 0}
+                    <Badge variant="secondary">
+                      {documentCollaboration.diverged_field_count} ahead of saved entry
+                    </Badge>
+                  {/if}
                   {#if documentCollaboration.shared_session_count > 0}
                     <Badge variant="outline">
                       {documentCollaboration.shared_session_count} shared session{documentCollaboration.shared_session_count === 1 ? "" : "s"}
@@ -5362,6 +5498,36 @@
                     {#if documentCollaborationSessions.length > 4}
                       <p class="text-[11px]">
                         +{documentCollaborationSessions.length - 4} more live document session{documentCollaborationSessions.length - 4 === 1 ? "" : "s"} on this entry.
+                      </p>
+                    {/if}
+                  </div>
+                {/if}
+                {#if documentCollaborationFieldStates.length > 0}
+                  <div class="mt-3 space-y-2">
+                    <p class="font-medium text-foreground">Shared draft states</p>
+                    {#each documentCollaborationFieldStates.slice(0, 4) as state}
+                      <button
+                        type="button"
+                        class="w-full rounded-md border bg-background px-3 py-2 text-left transition-colors hover:bg-muted/40"
+                        onclick={() => openDocumentCollabFieldState(state.field_name)}
+                      >
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                          <p class="font-medium text-foreground">{documentCollabFieldStateScopeLabel(state)}</p>
+                          <div class="flex flex-wrap items-center gap-2">
+                            <Badge variant="outline">v{state.version}</Badge>
+                            {#if state.diverged_from_entry}
+                              <Badge variant="secondary">Ahead of saved</Badge>
+                            {/if}
+                          </div>
+                        </div>
+                        <p class="mt-1 text-[11px] text-muted-foreground">
+                          {documentCollabFieldStateLabel(state)} · {new Date(state.updated_at).toLocaleString()}
+                        </p>
+                      </button>
+                    {/each}
+                    {#if documentCollaborationFieldStates.length > 4}
+                      <p class="text-[11px]">
+                        +{documentCollaborationFieldStates.length - 4} more shared draft state{documentCollaborationFieldStates.length - 4 === 1 ? "" : "s"} on this entry.
                       </p>
                     {/if}
                   </div>
@@ -5433,6 +5599,25 @@
                   <p class="mt-3 text-[11px] text-foreground/80">
                     {documentSessionUpdatedLabel(activeDocumentSessionState)}
                   </p>
+                  <div class="mt-2 flex flex-wrap items-center gap-2">
+                    {#if activePresenceDocumentField && documentCollaborationStateForField(activePresenceDocumentField.name)?.diverged_from_entry}
+                      <Badge variant="secondary">Ahead of saved entry</Badge>
+                    {/if}
+                    {#if activePresenceDocumentField && documentSessionHasUnsyncedLocalChanges(activePresenceDocumentField.name)}
+                      <Badge variant="outline">Local draft differs</Badge>
+                    {/if}
+                    {#if activePresenceDocumentField}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        class="h-7 px-2 text-xs"
+                        onclick={() => requestSharedDraftReset(activePresenceDocumentField!)}
+                        disabled={!canEditCurrentEntry || documentSessionSyncing(activePresenceDocumentField.name)}
+                      >
+                        Reset to saved entry
+                      </Button>
+                    {/if}
+                  </div>
                 {/if}
                 {#if activeDocumentPendingState && activePresenceDocumentField}
                   <div class="mt-3 rounded-md border border-dashed bg-background px-3 py-3">
@@ -5443,6 +5628,14 @@
                       </Button>
                       <Button size="sm" variant="ghost" onclick={() => dismissRemoteDocumentSession(activePresenceDocumentField!.name)}>
                         Keep local draft
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onclick={() => requestSharedDraftReset(activePresenceDocumentField!)}
+                        disabled={!canEditCurrentEntry || documentSessionSyncing(activePresenceDocumentField.name)}
+                      >
+                        Reset to saved entry
                       </Button>
                     </div>
                   </div>
@@ -6428,6 +6621,38 @@
         disabled={deleting}
       >
         {deleting ? "Deleting..." : "Delete"}
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>
+
+<AlertDialog.Root bind:open={showSharedDraftResetDialog}>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Reset shared draft</AlertDialog.Title>
+      <AlertDialog.Description>
+        {#if sharedDraftResetTargetField}
+          This will replace the current collaborative draft for <span class="font-medium text-foreground">{sharedDraftResetTargetField.label}</span> with the last saved entry content and update your local field to match.
+        {:else}
+          This will replace the current collaborative draft with the last saved entry content.
+        {/if}
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel
+        onclick={() => {
+          showSharedDraftResetDialog = false;
+          sharedDraftResetTargetField = null;
+        }}
+      >
+        Cancel
+      </AlertDialog.Cancel>
+      <AlertDialog.Action
+        variant="destructive"
+        onclick={confirmSharedDraftReset}
+        disabled={sharedDraftResetSubmitting}
+      >
+        {sharedDraftResetSubmitting ? "Resetting..." : "Reset shared draft"}
       </AlertDialog.Action>
     </AlertDialog.Footer>
   </AlertDialog.Content>

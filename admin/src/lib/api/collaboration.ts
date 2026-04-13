@@ -47,6 +47,17 @@ export interface DocumentSessionStateNotice {
   updated_at: string;
 }
 
+export interface DocumentStateCollectionSummary {
+  collection_name: string;
+  count: number;
+}
+
+export interface DocumentStateSummary {
+  persisted_count: number;
+  collections: DocumentStateCollectionSummary[];
+  recent: DocumentSessionStateNotice[];
+}
+
 export interface DocumentSessionState extends DocumentSessionStateNotice {
   document: unknown;
   created_at: string;
@@ -83,6 +94,7 @@ export interface ActivityItem {
 export interface CollaborationSnapshot {
   users: PresenceUser[];
   document_sessions: DocumentSession[];
+  document_states: DocumentStateSummary;
   leases: EntryLease[];
   activity: ActivityItem[];
   settings: CollaborationSettings;
