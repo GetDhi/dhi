@@ -113,3 +113,44 @@ func TestBuildDocumentSessionsAggregatesPresenceUsers(t *testing.T) {
 		t.Fatalf("expected 2 session users, got %d", len(sessions[0].Users))
 	}
 }
+
+func TestFilterEnvelopeForSubscriberDocumentSessionUpdate(t *testing.T) {
+	service := &Service{}
+	sub := subscriber{
+		allowedCollections: map[string]struct{}{
+			"posts": {},
+		},
+	}
+
+	filtered, ok := service.filterEnvelopeForSubscriber("space_1", sub, EventEnvelope{
+		Type: "document.session.updated",
+		Payload: map[string]any{
+			"state": DocumentStateNotice{
+				CollectionName: "posts",
+				EntryID:        "entry_1",
+				FieldName:      "body",
+				Version:        2,
+			},
+		},
+	})
+	if !ok {
+		t.Fatal("expected document session update to be visible for allowed collection")
+	}
+	if filtered.Type != "document.session.updated" {
+		t.Fatalf("unexpected filtered type %q", filtered.Type)
+	}
+
+	if _, ok := service.filterEnvelopeForSubscriber("space_1", sub, EventEnvelope{
+		Type: "document.session.updated",
+		Payload: map[string]any{
+			"state": DocumentStateNotice{
+				CollectionName: "pages",
+				EntryID:        "entry_2",
+				FieldName:      "body",
+				Version:        1,
+			},
+		},
+	}); ok {
+		t.Fatal("expected document session update to be hidden for disallowed collection")
+	}
+}

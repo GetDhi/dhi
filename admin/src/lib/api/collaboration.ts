@@ -34,6 +34,24 @@ export interface DocumentSession {
   users: PresenceUser[];
 }
 
+export interface DocumentSessionStateNotice {
+  key: string;
+  collection_name: string;
+  entry_id: string;
+  field_name: string;
+  locale?: string;
+  shared: boolean;
+  version: number;
+  updated_by?: string;
+  updated_by_name?: string;
+  updated_at: string;
+}
+
+export interface DocumentSessionState extends DocumentSessionStateNotice {
+  document: unknown;
+  created_at: string;
+}
+
 export interface EntryLease {
   space_id: string;
   collection_name: string;
@@ -113,4 +131,22 @@ export const collaborationApi = {
 
   releaseLease: (space: string, collection: string, entryId: string) =>
     api.delete<{ status: string }>(`/spaces/${space}/collaboration/entries/${collection}/${entryId}/lease`),
+
+  getDocumentSession: (space: string, collection: string, entryId: string, fieldName: string, locale?: string) =>
+    api.get<{ state: DocumentSessionState | null }>(
+      `/spaces/${space}/collaboration/document-sessions/${collection}/${entryId}/${encodeURIComponent(fieldName)}${locale ? `?locale=${encodeURIComponent(locale)}` : ""}`,
+    ),
+
+  saveDocumentSession: (
+    space: string,
+    collection: string,
+    entryId: string,
+    fieldName: string,
+    document: unknown,
+    locale?: string,
+  ) =>
+    api.put<{ state: DocumentSessionState }>(
+      `/spaces/${space}/collaboration/document-sessions/${collection}/${entryId}/${encodeURIComponent(fieldName)}${locale ? `?locale=${encodeURIComponent(locale)}` : ""}`,
+      { document },
+    ),
 };

@@ -330,6 +330,85 @@ func (h *CollaborationHandler) ReleaseLease(w http.ResponseWriter, r *http.Reque
 	respond.JSON(w, http.StatusOK, map[string]any{"status": "ok"})
 }
 
+func (h *CollaborationHandler) GetDocumentSession(w http.ResponseWriter, r *http.Request) {
+	_, access, _, ok := h.requireUserSpaceSessionAccess(w, r)
+	if !ok {
+		return
+	}
+	settings, _, err := h.collaboration.GetSettings(r.Context(), r.PathValue("space"))
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to load collaboration settings")
+		return
+	}
+	if !settings.RealtimeEnabled {
+		respond.Error(w, http.StatusForbidden, "document collaboration is disabled for this space")
+		return
+	}
+	entry, field, locale, ok := h.resolveDocumentSessionTarget(w, r, access, false)
+	if !ok {
+		return
+	}
+	state, err := h.collaboration.GetDocumentState(r.Context(), access.SpaceID, r.PathValue("collection"), entry.ID, field.Name, locale)
+	if err != nil {
+		if errors.Is(err, collaboration.ErrNotFound) {
+			respond.JSON(w, http.StatusOK, map[string]any{"state": nil})
+			return
+		}
+		respond.Error(w, http.StatusInternalServerError, "failed to load document collaboration state")
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"state": state})
+}
+
+func (h *CollaborationHandler) PutDocumentSession(w http.ResponseWriter, r *http.Request) {
+	user, access, principal, ok := h.requireUserSpaceSessionAccess(w, r)
+	if !ok {
+		return
+	}
+	settings, _, err := h.collaboration.GetSettings(r.Context(), r.PathValue("space"))
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to load collaboration settings")
+		return
+	}
+	if !settings.RealtimeEnabled {
+		respond.Error(w, http.StatusForbidden, "document collaboration is disabled for this space")
+		return
+	}
+	entry, field, locale, ok := h.resolveDocumentSessionTarget(w, r, access, true)
+	if !ok {
+		return
+	}
+	if err := h.collaboration.AssertMutationAllowed(r.Context(), r.PathValue("space"), r.PathValue("collection"), entry.ID, principal.SessionID); err != nil {
+		h.respondLeaseError(w, err)
+		return
+	}
+	var input struct {
+		Document any `json:"document"`
+	}
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	state, err := h.collaboration.SaveDocumentState(r.Context(), collaboration.PutDocumentStateInput{
+		SpaceID:        access.SpaceID,
+		CollectionName: r.PathValue("collection"),
+		EntryID:        entry.ID,
+		FieldName:      field.Name,
+		Locale:         locale,
+		Document:       input.Document,
+		UpdatedBy: collaboration.ActorSummary{
+			UserID: user.ID,
+			Name:   user.Name,
+			Email:  user.Email,
+		},
+	})
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to save document collaboration state")
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"state": state})
+}
+
 func sameOriginWebsocketRequest(r *http.Request) bool {
 	origin := strings.TrimSpace(r.Header.Get("Origin"))
 	if origin == "" {
@@ -461,6 +540,61 @@ func queryValue(r *http.Request, key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+func (h *CollaborationHandler) resolveDocumentSessionTarget(w http.ResponseWriter, r *http.Request, access permissions.SpaceAccess, requireWrite bool) (content.Entry, schema.FieldDefinition, string, bool) {
+	if !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "collaboration access denied")
+		return content.Entry{}, schema.FieldDefinition{}, "", false
+	}
+
+	var (
+		entry content.Entry
+		err   error
+	)
+	if requireWrite {
+		var ok bool
+		entry, ok = h.requireEditableEntry(w, r, access)
+		if !ok {
+			return content.Entry{}, schema.FieldDefinition{}, "", false
+		}
+	} else {
+		entry, err = h.content.GetEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), "")
+		if err != nil {
+			respond.Error(w, statusForContentError(err), "failed to load entry")
+			return content.Entry{}, schema.FieldDefinition{}, "", false
+		}
+	}
+
+	collection, err := h.schema.GetCollection(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"))
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to load collection schema")
+		return content.Entry{}, schema.FieldDefinition{}, "", false
+	}
+	fieldName := strings.TrimSpace(r.PathValue("field"))
+	for _, field := range collection.Schema.Fields {
+		if field.Name != fieldName {
+			continue
+		}
+		if field.Type != "document" && field.Type != "blocks" {
+			respond.Error(w, http.StatusBadRequest, "field does not support document collaboration")
+			return content.Entry{}, schema.FieldDefinition{}, "", false
+		}
+		locale := ""
+		if field.Localized {
+			locale = strings.TrimSpace(r.URL.Query().Get("locale"))
+			if locale == "" {
+				locale = strings.TrimSpace(entry.Locale)
+			}
+			if locale == "" {
+				locale = strings.TrimSpace(entry.DefaultLocale)
+			}
+		}
+		return entry, field, locale, true
+	}
+
+	respond.Error(w, http.StatusNotFound, "field not found")
+	return content.Entry{}, schema.FieldDefinition{}, "", false
 }
 
 func snapshotTimestamp(snapshot collaboration.Snapshot) time.Time {

@@ -165,6 +165,8 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.HandleFunc("POST /api/v1/spaces/{space}/collaboration/entries/{collection}/{entry}/lease", collaborationHandler.AcquireLease)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/collaboration/entries/{collection}/{entry}/lease/renew", collaborationHandler.RenewLease)
 	mux.HandleFunc("DELETE /api/v1/spaces/{space}/collaboration/entries/{collection}/{entry}/lease", collaborationHandler.ReleaseLease)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/collaboration/document-sessions/{collection}/{entry}/{field}", collaborationHandler.GetDocumentSession)
+	mux.HandleFunc("PUT /api/v1/spaces/{space}/collaboration/document-sessions/{collection}/{entry}/{field}", collaborationHandler.PutDocumentSession)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/forms", formsHandler.ListDefinitions)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/forms", formsHandler.CreateForm)
 	mux.HandleFunc("PUT /api/v1/spaces/{space}/forms/{collection}", formsHandler.UpdateConfig)

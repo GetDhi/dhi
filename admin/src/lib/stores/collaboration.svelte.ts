@@ -3,6 +3,7 @@ import { app } from "$lib/stores/app.svelte";
 import type {
   ActivityItem,
   DocumentSession,
+  DocumentSessionStateNotice,
   EntryLease,
   PresenceUser,
   RealtimeEvent,
@@ -30,6 +31,7 @@ interface State {
   documentSessions: DocumentSession[];
   leases: EntryLease[];
   activity: ActivityItem[];
+  documentStateNotices: Record<string, DocumentSessionStateNotice>;
   location: PresenceLocation;
   reconnectTimer: ReturnType<typeof setTimeout> | null;
 }
@@ -42,6 +44,7 @@ const state: State = $state({
   documentSessions: [],
   leases: [],
   activity: [],
+  documentStateNotices: {},
   location: {
     path: "/",
     label: "Dashboard",
@@ -147,6 +150,15 @@ function connect(spaceSlug: string) {
           prependActivity(message.payload.item as ActivityItem);
         }
         break;
+      case "document.session.updated":
+        if (message.payload?.state) {
+          const stateNotice = message.payload.state as DocumentSessionStateNotice;
+          state.documentStateNotices = {
+            ...state.documentStateNotices,
+            [stateNotice.key]: stateNotice,
+          };
+        }
+        break;
       case "entry.lease_acquired":
       case "entry.lease_renewed":
       case "entry.lease_taken_over":
@@ -212,6 +224,7 @@ export const collaboration = {
       state.documentSessions = [];
       state.leases = [];
       state.activity = [];
+      state.documentStateNotices = {};
     }
   },
 
@@ -220,6 +233,11 @@ export const collaboration = {
     state.documentSessions = documentSessions.slice();
     state.leases = leases.slice();
     state.activity = activity.slice();
+    state.documentStateNotices = {};
+  },
+
+  latestDocumentStateNotice(key: string) {
+    return state.documentStateNotices[key] ?? null;
   },
 
   sessionsForCollection(collection: string) {

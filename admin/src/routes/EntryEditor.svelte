@@ -19,6 +19,7 @@
   } from "$lib/access";
   import {
     collaborationApi,
+    type DocumentSessionState,
     type EntryLease,
     type PresenceUser,
     type SaveConflictError,
@@ -190,7 +191,15 @@
   let runtimeRequestedSpace = $state("");
   let leaseBootstrapKey = $state("");
   let locationSignature = $state("");
+  let documentSessionStates = $state<Record<string, DocumentSessionState | null>>({});
+  let documentSessionPendingStates = $state<Record<string, DocumentSessionState | null>>({});
+  let documentSessionLoading = $state<Record<string, boolean>>({});
+  let documentSessionSaving = $state<Record<string, boolean>>({});
+  let documentSessionSyncErrors = $state<Record<string, string>>({});
+  let documentSessionSyncedSnapshots = $state<Record<string, string>>({});
+  let documentSessionLoadTokens = $state<Record<string, string>>({});
   let fieldHighlightTimer: ReturnType<typeof setTimeout> | undefined;
+  const documentSessionSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
   let collaborationSettings = $state<SiteSettings["collaboration"]>({
     realtime_enabled: true,
     presence_enabled: true,
@@ -321,6 +330,14 @@
     const modes = documentCollaboration?.supported_modes ?? [];
     if (modes.length === 0) return "No live document modes available";
     return modes.map((mode) => mode.replace(/_/g, " ")).join(" · ");
+  });
+  let activeDocumentSessionState = $derived.by(() => {
+    if (!activePresenceDocumentField) return null;
+    return documentSessionStates[activePresenceDocumentField.name] ?? null;
+  });
+  let activeDocumentPendingState = $derived.by(() => {
+    if (!activePresenceDocumentField) return null;
+    return documentSessionPendingStates[activePresenceDocumentField.name] ?? null;
   });
   let translationReadyForLive = $derived.by(() => {
     if (!localizationActive) return true;
@@ -757,6 +774,31 @@
   });
 
   $effect(() => {
+    if (!entry || isNew || !documentCollaboration?.realtime_enabled) {
+      documentSessionLoadTokens = {};
+      return;
+    }
+    const field = activePresenceDocumentField;
+    if (!field) return;
+    const sessionKey = documentSessionForField(field);
+    if (!sessionKey) return;
+    const currentState = documentSessionStates[field.name];
+    const remoteNotice = collaboration.latestDocumentStateNotice(sessionKey);
+    const needsInitialLoad = !currentState;
+    const needsRemoteRefresh = Boolean(remoteNotice && (!currentState || remoteNotice.version > currentState.version));
+    if (!needsInitialLoad && !needsRemoteRefresh) return;
+    const token = needsRemoteRefresh ? `${sessionKey}:${remoteNotice?.version ?? 0}` : `${sessionKey}:initial`;
+    if (documentSessionLoadTokens[field.name] === token) return;
+    documentSessionLoadTokens = {
+      ...documentSessionLoadTokens,
+      [field.name]: token,
+    };
+    untrack(() => {
+      void loadDocumentSession(field);
+    });
+  });
+
+  $effect(() => {
     if (!entry || isNew) return;
     const activeEntry = entry;
     const title =
@@ -915,6 +957,10 @@
       clearTimeout(fieldHighlightTimer);
     }
     stopLeaseRenewal();
+    for (const timer of documentSessionSaveTimers.values()) {
+      clearTimeout(timer);
+    }
+    documentSessionSaveTimers.clear();
     if (!isNew && entryId) {
       void releaseLease();
     }
@@ -987,6 +1033,13 @@
         currentLocale = entryRes.entry.locale || defaultLocale;
         syncWorkflowStateFromEntry(entryRes.entry);
         syncLeaseStateFromEntry(entryRes.entry);
+        documentSessionStates = {};
+        documentSessionPendingStates = {};
+        documentSessionLoading = {};
+        documentSessionSaving = {};
+        documentSessionSyncErrors = {};
+        documentSessionSyncedSnapshots = {};
+        documentSessionLoadTokens = {};
         lastSavedData = editorSnapshot(
           formData,
           status,
@@ -1033,6 +1086,13 @@
         reviewState = null;
         currentLease = null;
         leaseBlockedBy = null;
+        documentSessionStates = {};
+        documentSessionPendingStates = {};
+        documentSessionLoading = {};
+        documentSessionSaving = {};
+        documentSessionSyncErrors = {};
+        documentSessionSyncedSnapshots = {};
+        documentSessionLoadTokens = {};
         lastSavedData = editorSnapshot(
           formData,
           status,
@@ -1260,7 +1320,9 @@
   function setDocumentField(field: CollectionField, value: unknown) {
     if (fieldAccessLevel(field) !== "write") return;
     const normalized = normalizeDocumentValue(value);
-    setField(field.name, field.type === "blocks" ? documentToBlocks(normalized) : normalized);
+    const stored = field.type === "blocks" ? documentToBlocks(normalized) : normalized;
+    setField(field.name, stored);
+    queueDocumentSessionSave(field, stored);
   }
 
   function updateDocumentReviewSelection(field: CollectionField, anchor: ReviewThreadAnchor | null) {
@@ -2188,6 +2250,216 @@
     staleConflict = null;
     sourceDrafts = {};
     sourceErrors = {};
+  }
+
+  function documentSessionStateForField(fieldName: string): DocumentSessionState | null {
+    return documentSessionStates[fieldName] ?? null;
+  }
+
+  function pendingDocumentSessionStateForField(fieldName: string): DocumentSessionState | null {
+    return documentSessionPendingStates[fieldName] ?? null;
+  }
+
+  function documentSessionSyncing(fieldName: string): boolean {
+    return Boolean(documentSessionSaving[fieldName]);
+  }
+
+  function documentSessionLoadingField(fieldName: string): boolean {
+    return Boolean(documentSessionLoading[fieldName]);
+  }
+
+  function documentSessionSyncError(fieldName: string): string {
+    return documentSessionSyncErrors[fieldName] ?? "";
+  }
+
+  function documentFieldSnapshot(fieldName: string): string {
+    return JSON.stringify(normalizeDocumentValue(formData[fieldName]));
+  }
+
+  function entryDocumentFieldSnapshot(fieldName: string): string {
+    return JSON.stringify(normalizeDocumentValue(entry?.data?.[fieldName]));
+  }
+
+  function documentSessionUpdatedLabel(state: DocumentSessionState | null): string {
+    if (!state) return "";
+    const who = state.updated_by_name?.trim() || "another collaborator";
+    return `Shared draft v${state.version} updated by ${who} on ${new Date(state.updated_at).toLocaleString()}`;
+  }
+
+  function documentSessionHasUnsyncedLocalChanges(fieldName: string): boolean {
+    const base = documentSessionSyncedSnapshots[fieldName];
+    if (!base) return false;
+    return documentFieldSnapshot(fieldName) !== base;
+  }
+
+  function applyDocumentSessionState(field: CollectionField, state: DocumentSessionState) {
+    const normalized = normalizeDocumentValue(state.document);
+    const stored = field.type === "blocks" ? documentToBlocks(normalized) : normalized;
+    formData = { ...formData, [field.name]: stored };
+    syncSourceDraft(field.name, stored);
+    documentSessionStates = {
+      ...documentSessionStates,
+      [field.name]: state,
+    };
+    documentSessionPendingStates = {
+      ...documentSessionPendingStates,
+      [field.name]: null,
+    };
+    documentSessionSyncedSnapshots = {
+      ...documentSessionSyncedSnapshots,
+      [field.name]: JSON.stringify(normalizeDocumentValue(stored)),
+    };
+    if (documentSessionSyncErrors[field.name]) {
+      const nextErrors = { ...documentSessionSyncErrors };
+      delete nextErrors[field.name];
+      documentSessionSyncErrors = nextErrors;
+    }
+  }
+
+  async function loadDocumentSession(field: CollectionField) {
+    if (!app.currentSpace || isNew || !entry || !documentCollaboration?.realtime_enabled) return;
+    const fieldName = field.name;
+    documentSessionLoading = {
+      ...documentSessionLoading,
+      [fieldName]: true,
+    };
+    try {
+      const res = await collaborationApi.getDocumentSession(
+        app.currentSpace.slug,
+        collectionName,
+        entry.id,
+        fieldName,
+        documentFieldLocale(field) || undefined,
+      );
+      const state = res.state;
+      if (!state) {
+        documentSessionStates = {
+          ...documentSessionStates,
+          [fieldName]: null,
+        };
+        documentSessionPendingStates = {
+          ...documentSessionPendingStates,
+          [fieldName]: null,
+        };
+        return;
+      }
+      const currentSnapshot = documentFieldSnapshot(fieldName);
+      const entrySnapshot = entryDocumentFieldSnapshot(fieldName);
+      const previousSyncedSnapshot = documentSessionSyncedSnapshots[fieldName] ?? entrySnapshot;
+      const nextSnapshot = JSON.stringify(normalizeDocumentValue(state.document));
+      const currentState = documentSessionStates[fieldName];
+      const isNewer = !currentState || state.version > currentState.version || state.updated_at !== currentState.updated_at;
+      const canApplyDirectly =
+        currentSnapshot === nextSnapshot ||
+        currentSnapshot === entrySnapshot ||
+        currentSnapshot === previousSyncedSnapshot;
+
+      if (canApplyDirectly) {
+        applyDocumentSessionState(field, state);
+      } else if (isNewer && currentSnapshot !== nextSnapshot) {
+        documentSessionStates = {
+          ...documentSessionStates,
+          [fieldName]: state,
+        };
+        documentSessionPendingStates = {
+          ...documentSessionPendingStates,
+          [fieldName]: state,
+        };
+      }
+    } catch (err) {
+      documentSessionSyncErrors = {
+        ...documentSessionSyncErrors,
+        [fieldName]: err instanceof Error ? err.message : "Failed to load shared draft state.",
+      };
+    } finally {
+      documentSessionLoading = {
+        ...documentSessionLoading,
+        [fieldName]: false,
+      };
+    }
+  }
+
+  function queueDocumentSessionSave(field: CollectionField, value: unknown) {
+    if (!app.currentSpace || isNew || !entry || !documentCollaboration?.realtime_enabled) return;
+    const existingTimer = documentSessionSaveTimers.get(field.name);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+    }
+    const timer = setTimeout(() => {
+      documentSessionSaveTimers.delete(field.name);
+      void saveDocumentSession(field, value);
+    }, 1200);
+    documentSessionSaveTimers.set(field.name, timer);
+  }
+
+  async function saveDocumentSession(field: CollectionField, value: unknown) {
+    if (!app.currentSpace || isNew || !entry || !documentCollaboration?.realtime_enabled) return;
+    const fieldName = field.name;
+    documentSessionSaving = {
+      ...documentSessionSaving,
+      [fieldName]: true,
+    };
+    try {
+      const res = await collaborationApi.saveDocumentSession(
+        app.currentSpace.slug,
+        collectionName,
+        entry.id,
+        fieldName,
+        value,
+        documentFieldLocale(field) || undefined,
+      );
+      const state = res.state;
+      documentSessionStates = {
+        ...documentSessionStates,
+        [fieldName]: state,
+      };
+      documentSessionPendingStates = {
+        ...documentSessionPendingStates,
+        [fieldName]: null,
+      };
+      documentSessionSyncedSnapshots = {
+        ...documentSessionSyncedSnapshots,
+        [fieldName]: JSON.stringify(normalizeDocumentValue(value)),
+      };
+      if (documentSessionSyncErrors[fieldName]) {
+        const nextErrors = { ...documentSessionSyncErrors };
+        delete nextErrors[fieldName];
+        documentSessionSyncErrors = nextErrors;
+      }
+      documentSessionLoadTokens = {
+        ...documentSessionLoadTokens,
+        [fieldName]: `${state.key}:${state.version}`,
+      };
+    } catch (err) {
+      documentSessionSyncErrors = {
+        ...documentSessionSyncErrors,
+        [fieldName]: err instanceof Error ? err.message : "Failed to sync shared draft state.",
+      };
+    } finally {
+      documentSessionSaving = {
+        ...documentSessionSaving,
+        [fieldName]: false,
+      };
+    }
+  }
+
+  function acceptRemoteDocumentSession(field: CollectionField) {
+    const pending = pendingDocumentSessionStateForField(field.name);
+    if (!pending) return;
+    applyDocumentSessionState(field, pending);
+  }
+
+  function dismissRemoteDocumentSession(fieldName: string) {
+    const pending = pendingDocumentSessionStateForField(fieldName);
+    if (!pending) return;
+    documentSessionStates = {
+      ...documentSessionStates,
+      [fieldName]: pending,
+    };
+    documentSessionPendingStates = {
+      ...documentSessionPendingStates,
+      [fieldName]: null,
+    };
   }
 
   function editorSnapshot(
@@ -4404,6 +4676,23 @@
                               {/if}
                             </div>
                             <div class="flex flex-wrap items-center gap-2">
+                              {#if documentSessionStateForField(field.name)}
+                                <Badge variant="outline">
+                                  Shared draft v{documentSessionStateForField(field.name)?.version}
+                                </Badge>
+                              {/if}
+                              {#if documentSessionLoadingField(field.name)}
+                                <Badge variant="outline">Loading shared draft</Badge>
+                              {/if}
+                              {#if documentSessionSyncing(field.name)}
+                                <Badge variant="secondary">Syncing draft</Badge>
+                              {/if}
+                              {#if documentSessionHasUnsyncedLocalChanges(field.name)}
+                                <Badge variant="outline">Local draft ahead</Badge>
+                              {/if}
+                              {#if pendingDocumentSessionStateForField(field.name)}
+                                <Badge variant="secondary">Remote update waiting</Badge>
+                              {/if}
                               {#if documentFieldIsActiveSession(field.name)}
                                 <Badge variant="outline">Broadcasting</Badge>
                               {/if}
@@ -4447,6 +4736,32 @@
                                 </Badge>
                               {/if}
                             </div>
+                          {/if}
+                          {#if documentSessionStateForField(field.name)}
+                            <p class="mt-3 text-[11px] text-foreground/80">
+                              {documentSessionUpdatedLabel(documentSessionStateForField(field.name))}
+                            </p>
+                          {/if}
+                          {#if pendingDocumentSessionStateForField(field.name)}
+                            <div class="mt-3 rounded-md border border-dashed bg-background px-3 py-3">
+                              <p class="font-medium text-foreground">A newer shared draft is available for this field.</p>
+                              <p class="mt-1 text-[11px] leading-5">
+                                {documentSessionUpdatedLabel(pendingDocumentSessionStateForField(field.name))}
+                              </p>
+                              <div class="mt-3 flex flex-wrap items-center gap-2">
+                                <Button size="sm" variant="outline" onclick={() => acceptRemoteDocumentSession(field)}>
+                                  Load shared draft
+                                </Button>
+                                <Button size="sm" variant="ghost" onclick={() => dismissRemoteDocumentSession(field.name)}>
+                                  Keep local draft
+                                </Button>
+                              </div>
+                            </div>
+                          {/if}
+                          {#if documentSessionSyncError(field.name)}
+                            <p class="mt-3 text-[11px] text-destructive">
+                              {documentSessionSyncError(field.name)}
+                            </p>
                           {/if}
                         </div>
                       {/if}
@@ -5085,6 +5400,14 @@
                   <p class="mt-2 text-[11px] text-foreground/80">{activeDocumentSessionCoordinationHint()}</p>
                 {/if}
                 <div class="mt-3 flex flex-wrap items-center gap-2">
+                  {#if activeDocumentSessionState}
+                    <Badge variant="outline">
+                      Shared draft v{activeDocumentSessionState.version}
+                    </Badge>
+                  {/if}
+                  {#if activeDocumentPendingState}
+                    <Badge variant="secondary">Remote update waiting</Badge>
+                  {/if}
                   {#if documentCollabSessionsForField(activePresenceDocumentField.name).length > 0}
                     <Badge variant="outline">
                       {documentCollabSessionsForField(activePresenceDocumentField.name).length} live session{documentCollabSessionsForField(activePresenceDocumentField.name).length === 1 ? "" : "s"}
@@ -5106,6 +5429,24 @@
                     </Badge>
                   {/if}
                 </div>
+                {#if activeDocumentSessionState}
+                  <p class="mt-3 text-[11px] text-foreground/80">
+                    {documentSessionUpdatedLabel(activeDocumentSessionState)}
+                  </p>
+                {/if}
+                {#if activeDocumentPendingState && activePresenceDocumentField}
+                  <div class="mt-3 rounded-md border border-dashed bg-background px-3 py-3">
+                    <p class="font-medium text-foreground">A newer shared draft is waiting for this session.</p>
+                    <div class="mt-3 flex flex-wrap items-center gap-2">
+                      <Button size="sm" variant="outline" onclick={() => acceptRemoteDocumentSession(activePresenceDocumentField!)}>
+                        Load shared draft
+                      </Button>
+                      <Button size="sm" variant="ghost" onclick={() => dismissRemoteDocumentSession(activePresenceDocumentField!.name)}>
+                        Keep local draft
+                      </Button>
+                    </div>
+                  </div>
+                {/if}
               </div>
             {/if}
             {#if entryCollaborators.length === 0}

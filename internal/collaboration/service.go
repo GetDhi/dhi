@@ -1255,6 +1255,21 @@ func (s *Service) filterEnvelopeForSubscriber(spaceID string, sub subscriber, en
 			return envelope, true
 		}
 		return EventEnvelope{}, false
+	case "document.session.updated":
+		if state, ok := envelope.Payload["state"].(DocumentStateNotice); ok {
+			if !collectionAllowed(sub.allowedCollections, state.CollectionName) {
+				return EventEnvelope{}, false
+			}
+			return envelope, true
+		}
+		if raw, ok := envelope.Payload["state"].(map[string]any); ok {
+			collectionName, _ := raw["collection_name"].(string)
+			if !collectionAllowed(sub.allowedCollections, collectionName) {
+				return EventEnvelope{}, false
+			}
+			return envelope, true
+		}
+		return EventEnvelope{}, false
 	default:
 		return envelope, true
 	}
