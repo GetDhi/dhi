@@ -167,7 +167,9 @@
   let reviewDraftCompareLabel = $state("");
   let documentEditingMode = $state<"visual" | "source">("visual");
   let sourceDrafts = $state<Record<string, string>>({});
+  let sourceLiveDrafts = $state<Record<string, string>>({});
   let sourceErrors = $state<Record<string, string>>({});
+  let sourceLiveDrift = $state<Record<string, boolean>>({});
   let liveCompareLoading = $state(false);
   let reviewState = $state<EntryReviewState | null>(null);
   let contributionStateMutating = $state(false);
@@ -1186,7 +1188,9 @@
         );
       }
       sourceDrafts = {};
+      sourceLiveDrafts = {};
       sourceErrors = {};
+      sourceLiveDrift = {};
     } catch {
       toast.error("Failed to load");
     } finally {
@@ -1390,10 +1394,34 @@
   }
 
   function syncSourceDraft(fieldName: string, value: unknown) {
+    const nextDraft = JSON.stringify(normalizeDocumentValue(value), null, 2);
+    const previousLiveDraft = sourceLiveDrafts[fieldName];
+    const currentLocalDraft = sourceDrafts[fieldName];
+    const preserveLocalSourceDraft =
+      documentEditingMode === "source"
+      && typeof currentLocalDraft === "string"
+      && typeof previousLiveDraft === "string"
+      && currentLocalDraft !== previousLiveDraft;
+    sourceLiveDrafts = {
+      ...sourceLiveDrafts,
+      [fieldName]: nextDraft,
+    };
+    if (preserveLocalSourceDraft) {
+      sourceLiveDrift = {
+        ...sourceLiveDrift,
+        [fieldName]: currentLocalDraft !== nextDraft,
+      };
+      return;
+    }
     sourceDrafts = {
       ...sourceDrafts,
-      [fieldName]: JSON.stringify(normalizeDocumentValue(value), null, 2),
+      [fieldName]: nextDraft,
     };
+    if (sourceLiveDrift[fieldName]) {
+      const nextDrift = { ...sourceLiveDrift };
+      delete nextDrift[fieldName];
+      sourceLiveDrift = nextDrift;
+    }
     if (sourceErrors[fieldName]) {
       const nextErrors = { ...sourceErrors };
       delete nextErrors[fieldName];
@@ -1586,11 +1614,16 @@
   function setDocumentEditingMode(nextMode: "visual" | "source") {
     if (nextMode === "source" && documentEditingMode !== "source") {
       const nextDrafts = { ...sourceDrafts };
+      const nextLiveDrafts = { ...sourceLiveDrafts };
       for (const field of documentFields) {
-        nextDrafts[field.name] = JSON.stringify(normalizeDocumentValue(formData[field.name]), null, 2);
+        const normalized = JSON.stringify(normalizeDocumentValue(formData[field.name]), null, 2);
+        nextDrafts[field.name] = normalized;
+        nextLiveDrafts[field.name] = normalized;
       }
       sourceDrafts = nextDrafts;
+      sourceLiveDrafts = nextLiveDrafts;
       sourceErrors = {};
+      sourceLiveDrift = {};
     }
     documentEditingMode = nextMode;
   }
@@ -1602,8 +1635,7 @@
       [fieldName]: raw,
     };
     try {
-      const parsed = JSON.parse(raw);
-      setDocumentField(field, parsed);
+      JSON.parse(raw);
       if (sourceErrors[fieldName]) {
         const nextErrors = { ...sourceErrors };
         delete nextErrors[fieldName];
@@ -1615,6 +1647,123 @@
         [fieldName]: err instanceof Error ? err.message : "Invalid JSON",
       };
     }
+  }
+
+  function sourceLiveDraftValue(field: CollectionField): string {
+    return sourceLiveDrafts[field.name] ?? JSON.stringify(normalizeDocumentValue(formData[field.name]), null, 2);
+  }
+
+  function sourceDraftValue(field: CollectionField): string {
+    return sourceDrafts[field.name] ?? sourceLiveDraftValue(field);
+  }
+
+  function sourceDraftDirty(field: CollectionField): boolean {
+    return sourceDraftValue(field) !== sourceLiveDraftValue(field);
+  }
+
+  function sourceDraftReadyToCommit(field: CollectionField): boolean {
+    return fieldAccessLevel(field) === "write" && sourceDraftDirty(field) && !sourceErrors[field.name];
+  }
+
+  function sourceDraftNeedsRecovery(field: CollectionField): boolean {
+    return Boolean(sourceLiveDrift[field.name]);
+  }
+
+  function resetSourceDraftToLive(field: CollectionField) {
+    const nextDraft = sourceLiveDraftValue(field);
+    sourceDrafts = {
+      ...sourceDrafts,
+      [field.name]: nextDraft,
+    };
+    if (sourceErrors[field.name]) {
+      const nextErrors = { ...sourceErrors };
+      delete nextErrors[field.name];
+      sourceErrors = nextErrors;
+    }
+    if (sourceLiveDrift[field.name]) {
+      const nextDrift = { ...sourceLiveDrift };
+      delete nextDrift[field.name];
+      sourceLiveDrift = nextDrift;
+    }
+  }
+
+  function commitSourceDraft(field: CollectionField, options?: { silent?: boolean }) {
+    if (fieldAccessLevel(field) !== "write") return;
+    const raw = sourceDraftValue(field);
+    try {
+      const parsed = JSON.parse(raw);
+      setDocumentField(field, parsed);
+      const normalized = JSON.stringify(normalizeDocumentValue(parsed), null, 2);
+      sourceDrafts = {
+        ...sourceDrafts,
+        [field.name]: normalized,
+      };
+      sourceLiveDrafts = {
+        ...sourceLiveDrafts,
+        [field.name]: normalized,
+      };
+      if (sourceErrors[field.name]) {
+        const nextErrors = { ...sourceErrors };
+        delete nextErrors[field.name];
+        sourceErrors = nextErrors;
+      }
+      if (sourceLiveDrift[field.name]) {
+        const nextDrift = { ...sourceLiveDrift };
+        delete nextDrift[field.name];
+        sourceLiveDrift = nextDrift;
+      }
+      if (!options?.silent) {
+        toast.success(`Committed ${field.label} source changes to the live draft.`);
+      }
+    } catch (err) {
+      sourceErrors = {
+        ...sourceErrors,
+        [field.name]: err instanceof Error ? err.message : "Invalid JSON",
+      };
+      if (!options?.silent) {
+        toast.error(`Fix the JSON in ${field.label} before committing it to the live draft.`);
+      }
+    }
+  }
+
+  function writableSourceFields(): CollectionField[] {
+    return documentFields.filter((field) => fieldAccessLevel(field) === "write");
+  }
+
+  function readySourceFields(): CollectionField[] {
+    return writableSourceFields().filter((field) => sourceDraftReadyToCommit(field));
+  }
+
+  function invalidSourceFields(): CollectionField[] {
+    return writableSourceFields().filter((field) => Boolean(sourceErrors[field.name]));
+  }
+
+  function driftedSourceFields(): CollectionField[] {
+    return writableSourceFields().filter((field) => sourceDraftNeedsRecovery(field));
+  }
+
+  function commitReadySourceDrafts() {
+    const fields = readySourceFields();
+    if (fields.length === 0) {
+      toast.error("No valid source changes are ready to commit.");
+      return;
+    }
+    for (const field of fields) {
+      commitSourceDraft(field, { silent: true });
+    }
+    toast.success(`Committed ${fields.length} source document ${fields.length === 1 ? "field" : "fields"} to the live draft.`);
+  }
+
+  function resetAllSourceDraftsToLive() {
+    const fields = writableSourceFields().filter((field) => sourceDraftDirty(field) || Boolean(sourceErrors[field.name]) || sourceDraftNeedsRecovery(field));
+    if (fields.length === 0) {
+      toast.success("Source workspace is already aligned with the live draft.");
+      return;
+    }
+    for (const field of fields) {
+      resetSourceDraftToLive(field);
+    }
+    toast.success("Reset local source edits back to the current live draft.");
   }
 
   async function openVersionCompare(leftVersion: number, rightVersion: number) {
@@ -2382,7 +2531,9 @@
     );
     staleConflict = null;
     sourceDrafts = {};
+    sourceLiveDrafts = {};
     sourceErrors = {};
+    sourceLiveDrift = {};
   }
 
   function documentSessionStateForField(fieldName: string): DocumentSessionState | null {
@@ -4384,14 +4535,48 @@
         >
           Visual
         </Button>
-        <Button
-          variant={documentEditingMode === "source" ? "default" : "outline"}
-          size="sm"
-          onclick={() => setDocumentEditingMode("source")}
-        >
-          Source
-        </Button>
+      <Button
+        variant={documentEditingMode === "source" ? "default" : "outline"}
+        size="sm"
+        onclick={() => setDocumentEditingMode("source")}
+      >
+        Source
+      </Button>
+      {#if documentEditingMode === "source"}
+        <div class="flex flex-wrap items-center gap-2 rounded-md border bg-muted/20 px-3 py-2 text-xs">
+          <p class="font-medium text-foreground">Source workspace</p>
+          {#if readySourceFields().length > 0}
+            <Badge variant="outline">{readySourceFields().length} ready to commit</Badge>
+          {/if}
+          {#if invalidSourceFields().length > 0}
+            <Badge variant="secondary">{invalidSourceFields().length} invalid</Badge>
+          {/if}
+          {#if driftedSourceFields().length > 0}
+            <Badge variant="outline">{driftedSourceFields().length} drifted from live</Badge>
+          {/if}
+          <div class="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onclick={commitReadySourceDrafts}
+              disabled={readySourceFields().length === 0}
+            >
+              <Save class="mr-2 size-3.5" />
+              Commit ready JSON
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onclick={resetAllSourceDraftsToLive}
+              disabled={readySourceFields().length === 0 && invalidSourceFields().length === 0 && driftedSourceFields().length === 0}
+            >
+              <X class="mr-2 size-3.5" />
+              Reset to live draft
+            </Button>
+          </div>
+        </div>
       {/if}
+    {/if}
       {#if previewEnabled}
         <Separator orientation="vertical" class="hidden h-8 md:block" />
         <Button
@@ -4430,6 +4615,50 @@
         </Button>
       {/if}
     </div>
+
+    {#if documentEditingMode === "source" && (readySourceFields().length > 0 || invalidSourceFields().length > 0 || driftedSourceFields().length > 0)}
+      <div class="mt-4 rounded-md border bg-muted/20 px-4 py-3">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <p class="text-sm font-medium text-foreground">Source recovery</p>
+              {#if readySourceFields().length > 0}
+                <Badge variant="outline">{readySourceFields().length} ready</Badge>
+              {/if}
+              {#if invalidSourceFields().length > 0}
+                <Badge variant="secondary">{invalidSourceFields().length} invalid</Badge>
+              {/if}
+              {#if driftedSourceFields().length > 0}
+                <Badge variant="outline">{driftedSourceFields().length} drifted</Badge>
+              {/if}
+            </div>
+            <p class="mt-1 text-xs leading-5 text-muted-foreground">
+              Local source buffers stay separate from the live CRDT draft until you commit them. Review and compare continue to follow the live draft.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onclick={commitReadySourceDrafts}
+              disabled={readySourceFields().length === 0}
+            >
+              <Save class="mr-2 size-3.5" />
+              Commit ready JSON
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onclick={resetAllSourceDraftsToLive}
+              disabled={readySourceFields().length === 0 && invalidSourceFields().length === 0 && driftedSourceFields().length === 0}
+            >
+              <X class="mr-2 size-3.5" />
+              Reset to live draft
+            </Button>
+          </div>
+        </div>
+      </div>
+    {/if}
 
     <div class="mt-4 flex flex-wrap items-center gap-2">
       {#if currentLease}
@@ -5003,6 +5232,98 @@
                   <div dir={fieldInputDirection(field)}>
                     {#if canUseSourceMode && documentEditingMode === "source"}
                       <div class="space-y-3">
+                        <div class="rounded-md border bg-muted/20 px-3 py-3 text-xs">
+                          <div class="flex flex-wrap items-start justify-between gap-3">
+                            <div class="space-y-2">
+                              <div class="flex flex-wrap items-center gap-2">
+                                <p class="font-medium text-foreground">Source draft workspace</p>
+                                {#if sourceDraftReadyToCommit(field)}
+                                  <Badge variant="outline">Ready to commit</Badge>
+                                {:else if sourceErrors[field.name]}
+                                  <Badge variant="secondary">Invalid JSON</Badge>
+                                {:else if sourceDraftNeedsRecovery(field)}
+                                  <Badge variant="outline">Live draft moved</Badge>
+                                {:else}
+                                  <Badge variant="outline">In sync with live draft</Badge>
+                                {/if}
+                              </div>
+                              <p class="leading-5 text-muted-foreground">
+                                {#if readOnly}
+                                  Inspect the canonical document JSON for this field.
+                                {:else if sourceErrors[field.name]}
+                                  Your JSON is local-only until it becomes valid. The live draft keeps syncing in the background.
+                                {:else if sourceDraftNeedsRecovery(field)}
+                                  The live draft changed while you were editing source locally. Review the newest draft, then commit or reset this buffer.
+                                {:else if sourceDraftReadyToCommit(field)}
+                                  This valid JSON is local-only until you commit it into the live draft.
+                                {:else if documentRuntimeSession(field)}
+                                  This source view stays attached to the live CRDT draft while you work.
+                                {:else}
+                                  This source view is currently using the persisted shared-draft fallback.
+                                {/if}
+                              </p>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2">
+                              {#if !readOnly}
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onclick={() => commitSourceDraft(field)}
+                                  disabled={!sourceDraftReadyToCommit(field)}
+                                >
+                                  <Save class="mr-2 size-3.5" />
+                                  Commit JSON
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onclick={() => resetSourceDraftToLive(field)}
+                                  disabled={!sourceDraftDirty(field) && !sourceErrors[field.name] && !sourceDraftNeedsRecovery(field)}
+                                >
+                                  <X class="mr-2 size-3.5" />
+                                  Reset to live
+                                </Button>
+                              {/if}
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onclick={() => openFieldReview(field.name)}
+                              >
+                                <MessageSquareText class="mr-2 size-3.5" />
+                                Open review
+                              </Button>
+                              {#if hasLiveBaseline}
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onclick={() => void openDraftToLiveCompare(field.name)}
+                                  disabled={liveCompareLoading}
+                                >
+                                  <Copy class="mr-2 size-3.5" />
+                                  Compare to live
+                                </Button>
+                              {/if}
+                            </div>
+                          </div>
+                          <div class="mt-3 flex flex-wrap items-center gap-2">
+                            {#if sourceDraftDirty(field)}
+                              <Badge variant="outline">Local buffer diverged</Badge>
+                            {/if}
+                            {#if sourceDraftNeedsRecovery(field)}
+                              <Badge variant="secondary">Refresh recommended</Badge>
+                            {/if}
+                            {#if documentRuntimeSession(field)}
+                              <Badge variant={documentRuntimeStatusTone(field.name)}>
+                                {documentRuntimeStatusLabel(field.name)}
+                              </Badge>
+                            {/if}
+                            {#if fieldAnchoredOpenThreads(field.name).length > 0}
+                              <Badge variant="outline">
+                                {fieldAnchoredOpenThreads(field.name).length} anchored review thread{fieldAnchoredOpenThreads(field.name).length === 1 ? "" : "s"}
+                              </Badge>
+                            {/if}
+                          </div>
+                        </div>
                         {#if documentRuntimeSession(field)}
                           <div class={`rounded-md border px-3 py-3 text-xs ${documentRuntimeStateForField(field.name)?.status === "degraded" ? "border-amber-300/60 bg-amber-50 text-amber-950" : "bg-muted/20 text-muted-foreground"}`}>
                             <div class="flex flex-wrap items-center gap-2">
@@ -5020,7 +5341,7 @@
                         <textarea
                           id="field-{field.name}"
                           class={`min-h-[420px] w-full rounded-md border bg-background px-3 py-3 font-mono text-sm leading-6 shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${sourceErrors[field.name] ? "border-destructive focus-visible:ring-destructive" : "border-input"}`}
-                          value={sourceDrafts[field.name] ?? JSON.stringify(normalizeDocumentValue(formData[field.name]), null, 2)}
+                          value={sourceDraftValue(field)}
                           oninput={(event) => updateSourceDraft(field, event.currentTarget.value)}
                           spellcheck="false"
                           dir="ltr"
@@ -5030,10 +5351,14 @@
                           <p class="text-muted-foreground">
                             {#if readOnly}
                               Inspect the canonical document JSON for this field.
+                            {:else if sourceErrors[field.name]}
+                              Invalid JSON stays local until you fix it. It will not overwrite the live draft.
+                            {:else if sourceDraftReadyToCommit(field)}
+                              This JSON is valid and ready to commit into the live draft.
                             {:else if documentRuntimeSession(field)}
-                              Edit the canonical document JSON for the live CRDT draft. Valid JSON commits into the shared document immediately.
+                              Edit canonical JSON locally, then commit it into the live CRDT draft when you’re ready.
                             {:else}
-                              Edit the canonical document JSON directly. Changes apply immediately when the JSON is valid.
+                              Edit canonical JSON locally, then commit it into the persisted shared-draft fallback when you’re ready.
                             {/if}
                           </p>
                           {#if sourceErrors[field.name]}
@@ -5042,7 +5367,7 @@
                             </p>
                           {:else}
                             <p class="text-muted-foreground">
-                              {readOnly ? "Read only" : "Valid canonical document JSON"}
+                              {readOnly ? "Read only" : sourceDraftDirty(field) ? "Local changes pending" : "Live draft in sync"}
                             </p>
                           {/if}
                         </div>
