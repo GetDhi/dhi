@@ -93,7 +93,8 @@
     | "active"
     | "editing_by_me"
     | "locked_by_others"
-    | "shared_drafts";
+    | "shared_drafts"
+    | "recovery_recommended";
   type TranslationQueueFilter =
     | "all"
     | "missing_locales"
@@ -142,6 +143,7 @@
     editing_by_me: 0,
     locked_by_others: 0,
     shared_drafts: 0,
+    recovery_recommended: 0,
   });
   let translationQueueSummaryLoading = $state(false);
   let translationQueueSummary = $state<Record<Exclude<TranslationQueueFilter, "all">, number>>({
@@ -321,6 +323,7 @@
       { value: "all", label: "All editing states" },
       { value: "active", label: "Active edits" },
       { value: "shared_drafts", label: "Shared drafts" },
+      { value: "recovery_recommended", label: "Recovery candidates" },
     ];
     if (auth.user?.id) {
       options.push({ value: "editing_by_me", label: "Editing by me" });
@@ -518,6 +521,14 @@
         count: editingQueueSummary.shared_drafts,
         tone: "default",
         icon: Sparkles,
+      },
+      {
+        key: "recovery_recommended",
+        label: "Recovery candidates",
+        description: "Entries where persisted shared drafts should be inspected against current CRDT health",
+        count: editingQueueSummary.recovery_recommended,
+        tone: "outline",
+        icon: RefreshCw,
       },
     ];
     if (auth.user?.id) {
@@ -847,6 +858,7 @@
         editing_by_me: 0,
         locked_by_others: 0,
         shared_drafts: 0,
+        recovery_recommended: 0,
       };
       for (const [queue, summaryTotal] of responses) {
         nextSummary[queue] = summaryTotal;
@@ -1142,6 +1154,7 @@
     users: PresenceUser[];
   };
 
+  type EntryDocumentCollabFieldState = NonNullable<Entry["document_collaboration"]>["document_fields"][number];
   type EntrySharedDraftState = NonNullable<Entry["document_collaboration"]>["field_states"][number];
 
   function fieldDefinition(fieldName: string): CollectionField | null {
@@ -1202,6 +1215,10 @@
     return entry.document_collaboration?.field_states ?? [];
   }
 
+  function entryDocumentCollabFields(entry: Entry): EntryDocumentCollabFieldState[] {
+    return entry.document_collaboration?.document_fields ?? [];
+  }
+
   function primarySharedDraftState(entry: Entry): EntrySharedDraftState | null {
     return entrySharedDraftStates(entry)[0] ?? null;
   }
@@ -1219,6 +1236,59 @@
       labels.push("Shared");
     }
     return labels.join(" · ");
+  }
+
+  function recoveryScopeLabel(field: EntryDocumentCollabFieldState): string {
+    const fieldLabel = fieldDefinition(field.field_name)?.label ?? field.field_name;
+    const labels = [fieldLabel];
+    if (field.locale?.trim()) {
+      labels.push(sessionLocaleLabel(field.locale));
+    } else if (!field.localizable) {
+      labels.push("Shared");
+    }
+    return labels.join(" · ");
+  }
+
+  function recoveryCandidateFields(entry: Entry, recommendedOnly = false): EntryDocumentCollabFieldState[] {
+    const fields = entryDocumentCollabFields(entry)
+      .filter((field) => recommendedOnly ? field.recovery_recommended : field.recovery_available);
+    return [...fields].sort((left, right) => {
+      if (Boolean(right.recovery_recommended) !== Boolean(left.recovery_recommended)) {
+        return Number(Boolean(right.recovery_recommended)) - Number(Boolean(left.recovery_recommended));
+      }
+      const rightUpdatedAt = new Date(right.persisted_state_updated_at ?? 0).getTime();
+      const leftUpdatedAt = new Date(left.persisted_state_updated_at ?? 0).getTime();
+      return rightUpdatedAt - leftUpdatedAt;
+    });
+  }
+
+  function primaryRecoveryField(entry: Entry): EntryDocumentCollabFieldState | null {
+    return recoveryCandidateFields(entry, true)[0]
+      ?? recoveryCandidateFields(entry)[0]
+      ?? null;
+  }
+
+  function recoveryBadgeLabel(entry: Entry): string | null {
+    const recommendedCount = recoveryCandidateFields(entry, true).length;
+    if (recommendedCount > 0) {
+      return recommendedCount === 1 ? "Recovery recommended" : `${recommendedCount} recovery candidates`;
+    }
+    const availableCount = recoveryCandidateFields(entry).length;
+    if (availableCount > 0) {
+      return availableCount === 1 ? "Recovery available" : `${availableCount} recovery options`;
+    }
+    return null;
+  }
+
+  function recoveryHint(entry: Entry): string | null {
+    const field = primaryRecoveryField(entry);
+    if (!field) return null;
+    const scope = recoveryScopeLabel(field);
+    const message = field.recovery_message?.trim();
+    if (message) {
+      return `${scope}: ${message}`;
+    }
+    return `${scope} has persisted shared draft state that may be safer to inspect before continuing.`;
   }
 
   function sharedDraftBadgeLabel(entry: Entry): string | null {
@@ -1248,6 +1318,24 @@
     }
     const query = new URLSearchParams();
     query.set("collab_field", state.field_name);
+    if (state.locale?.trim()) {
+      query.set("collab_locale", state.locale);
+    }
+    navigate(`/content/${collectionName}/${entry.id}?${query.toString()}`);
+  }
+
+  function openRecoveryContext(entry: Entry, field: EntryDocumentCollabFieldState | null = primaryRecoveryField(entry)) {
+    if (!field) {
+      openSharedDraft(entry);
+      return;
+    }
+    const query = new URLSearchParams();
+    query.set("collab_field", field.field_name);
+    query.set("collab_open", "1");
+    query.set("inspect_shared_draft", "1");
+    if (field.locale?.trim()) {
+      query.set("collab_locale", field.locale);
+    }
     navigate(`/content/${collectionName}/${entry.id}?${query.toString()}`);
   }
 
@@ -1255,6 +1343,10 @@
     const session = primaryDocumentSession(entry);
     if (session) {
       openDocumentSession(entry, session);
+      return;
+    }
+    if (primaryRecoveryField(entry)) {
+      openRecoveryContext(entry);
       return;
     }
     openSharedDraft(entry);
@@ -3209,6 +3301,12 @@
           {editingQueueSummary.active} active edit{editingQueueSummary.active === 1 ? "" : "s"}
         </Badge>
       {/if}
+      {#if editingQueueSummary.recovery_recommended > 0}
+        <Badge variant="secondary" class="gap-1">
+          <RefreshCw class="size-3" />
+          {editingQueueSummary.recovery_recommended} recovery candidate{editingQueueSummary.recovery_recommended === 1 ? "" : "s"}
+        </Badge>
+      {/if}
       {#if currentEditingQueue === "active"}
         <Badge variant="secondary" class="gap-1">
           <Pencil class="size-3" />
@@ -3225,6 +3323,18 @@
         <Badge variant="secondary" class="gap-1">
           <Lock class="size-3" />
           Locked by others
+        </Badge>
+      {/if}
+      {#if currentEditingQueue === "shared_drafts"}
+        <Badge variant="secondary" class="gap-1">
+          <Sparkles class="size-3" />
+          Shared drafts
+        </Badge>
+      {/if}
+      {#if currentEditingQueue === "recovery_recommended"}
+        <Badge variant="secondary" class="gap-1">
+          <RefreshCw class="size-3" />
+          Recovery candidates
         </Badge>
       {/if}
       {#if currentTranslationQueue === "missing_locales"}
@@ -4094,6 +4204,11 @@
                       {sharedDraftBadgeLabel(entry)}
                     </Badge>
                   {/if}
+                  {#if recoveryBadgeLabel(entry)}
+                    <Badge variant={recoveryCandidateFields(entry, true).length > 0 ? "secondary" : "outline"} class="text-[10px]">
+                      {recoveryBadgeLabel(entry)}
+                    </Badge>
+                  {/if}
                   <Badge variant="outline" class="text-[10px]">
                     {liveStateLabel(entry)}
                   </Badge>
@@ -4120,6 +4235,10 @@
                 {:else if entryDocumentSessionHint(entry)}
                   <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
                     {entryDocumentSessionHint(entry)}
+                  </p>
+                {:else if recoveryHint(entry)}
+                  <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
+                    {recoveryHint(entry)}
                   </p>
                 {:else if sharedDraftHint(entry)}
                   <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
@@ -4213,18 +4332,26 @@
                       <Pencil class="size-4" />
                       <span>{canEditEntry(entry) ? "Edit" : "Open"}</span>
                     </DropdownMenu.Item>
-                    {#if primaryDocumentSession(entry) || primarySharedDraftState(entry)}
+                    {#if primaryDocumentSession(entry) || primarySharedDraftState(entry) || primaryRecoveryField(entry)}
                       <DropdownMenu.Item onclick={() => openPrimaryCollaborationContext(entry)}>
                         <Sparkles class="size-4" />
                         <span>
                           {#if primaryDocumentSession(entry)}
                             Open active collaboration context
+                          {:else if primaryRecoveryField(entry)}
+                            Inspect recommended recovery draft
                           {:else if primaryDivergedSharedDraftState(entry)?.diverged_from_entry}
                             Open diverged shared draft
                           {:else}
                             Open shared draft context
                           {/if}
                         </span>
+                      </DropdownMenu.Item>
+                    {/if}
+                    {#if primaryRecoveryField(entry)}
+                      <DropdownMenu.Item onclick={() => openRecoveryContext(entry)}>
+                        <RefreshCw class="size-4" />
+                        <span>Inspect persisted draft recovery</span>
                       </DropdownMenu.Item>
                     {/if}
                     {#if canQuickPublish(entry)}
@@ -4465,6 +4592,11 @@
                 {sharedDraftBadgeLabel(entry)}
               </Badge>
             {/if}
+            {#if recoveryBadgeLabel(entry)}
+              <Badge variant={recoveryCandidateFields(entry, true).length > 0 ? "secondary" : "outline"} class="text-[10px]">
+                {recoveryBadgeLabel(entry)}
+              </Badge>
+            {/if}
             <Badge variant="outline" class="text-[10px]">
               {liveStateLabel(entry)}
             </Badge>
@@ -4491,6 +4623,10 @@
           {:else if entryDocumentSessionHint(entry)}
             <p class="max-w-[240px] truncate text-xs text-muted-foreground">
               {entryDocumentSessionHint(entry)}
+            </p>
+          {:else if recoveryHint(entry)}
+            <p class="max-w-[240px] truncate text-xs text-muted-foreground">
+              {recoveryHint(entry)}
             </p>
           {:else if sharedDraftHint(entry)}
             <p class="max-w-[240px] truncate text-xs text-muted-foreground">
@@ -4582,6 +4718,11 @@
                   {sharedDraftBadgeLabel(entry)}
                 </Badge>
               {/if}
+              {#if recoveryBadgeLabel(entry)}
+                <Badge variant={recoveryCandidateFields(entry, true).length > 0 ? "secondary" : "outline"} class="text-[10px]">
+                  {recoveryBadgeLabel(entry)}
+                </Badge>
+              {/if}
               <Badge variant="outline" class="text-[10px]">
                 {liveStateLabel(entry)}
               </Badge>
@@ -4626,6 +4767,10 @@
           {:else if entryDocumentSessionHint(entry)}
             <p class="mt-2 truncate text-xs text-muted-foreground">
               {entryDocumentSessionHint(entry)}
+            </p>
+          {:else if recoveryHint(entry)}
+            <p class="mt-2 truncate text-xs text-muted-foreground">
+              {recoveryHint(entry)}
             </p>
           {:else if sharedDraftHint(entry)}
             <p class="mt-2 truncate text-xs text-muted-foreground">
@@ -4791,6 +4936,11 @@
                             {sharedDraftBadgeLabel(entry)}
                           </Badge>
                         {/if}
+                        {#if recoveryBadgeLabel(entry)}
+                          <Badge variant={recoveryCandidateFields(entry, true).length > 0 ? "secondary" : "outline"} class="text-[9px]">
+                            {recoveryBadgeLabel(entry)}
+                          </Badge>
+                        {/if}
                         <Badge variant={liveReadinessVariant(entry)} class="text-[9px]">
                           {liveReadinessLabel(entry)}
                         </Badge>
@@ -4816,6 +4966,10 @@
                     {:else if entryDocumentSessionHint(entry)}
                       <p class="mt-2 truncate text-[10px] text-muted-foreground">
                         {entryDocumentSessionHint(entry)}
+                      </p>
+                    {:else if recoveryHint(entry)}
+                      <p class="mt-2 truncate text-[10px] text-muted-foreground">
+                        {recoveryHint(entry)}
                       </p>
                     {:else if sharedDraftHint(entry)}
                       <p class="mt-2 truncate text-[10px] text-muted-foreground">

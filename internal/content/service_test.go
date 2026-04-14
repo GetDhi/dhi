@@ -328,6 +328,14 @@ func TestApplyEditingQueueFilter(t *testing.T) {
 		t.Fatalf("unexpected condition: %q", conditions[len(conditions)-1])
 	}
 
+	applyEditingQueueFilter("recovery_recommended", "user_1", &conditions, &args)
+	if !strings.Contains(conditions[len(conditions)-1], "document_collab_checkpoints") {
+		t.Fatalf("expected recovery filter to reference document collaboration checkpoints, got %q", conditions[len(conditions)-1])
+	}
+	if !strings.Contains(conditions[len(conditions)-1], "dcs.updated_at > dcc.updated_at") {
+		t.Fatalf("expected recovery filter to compare persisted state freshness, got %q", conditions[len(conditions)-1])
+	}
+
 	beforeConditions := len(conditions)
 	beforeArgs := len(args)
 	applyEditingQueueFilter("unknown", "user_1", &conditions, &args)

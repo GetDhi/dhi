@@ -95,22 +95,22 @@ type EntryDocumentCollab struct {
 }
 
 type EntryDocumentCollabField struct {
-	FieldName           string     `json:"field_name"`
-	SessionKey          string     `json:"session_key"`
-	Localizable         bool       `json:"localizable"`
-	Locale              string     `json:"locale,omitempty"`
-	HasActiveSession    bool       `json:"has_active_session,omitempty"`
-	ParticipantCount    int        `json:"participant_count,omitempty"`
-	LastActivityAt      *time.Time `json:"last_activity_at,omitempty"`
-	CheckpointLastSeq   int64      `json:"checkpoint_last_seq,omitempty"`
-	CheckpointUpdatedAt *time.Time `json:"checkpoint_updated_at,omitempty"`
-	HealthStatus        string     `json:"health_status,omitempty"`
-	HealthMessage       string     `json:"health_message,omitempty"`
-	PersistedStateVersion int      `json:"persisted_state_version,omitempty"`
+	FieldName               string     `json:"field_name"`
+	SessionKey              string     `json:"session_key"`
+	Localizable             bool       `json:"localizable"`
+	Locale                  string     `json:"locale,omitempty"`
+	HasActiveSession        bool       `json:"has_active_session,omitempty"`
+	ParticipantCount        int        `json:"participant_count,omitempty"`
+	LastActivityAt          *time.Time `json:"last_activity_at,omitempty"`
+	CheckpointLastSeq       int64      `json:"checkpoint_last_seq,omitempty"`
+	CheckpointUpdatedAt     *time.Time `json:"checkpoint_updated_at,omitempty"`
+	HealthStatus            string     `json:"health_status,omitempty"`
+	HealthMessage           string     `json:"health_message,omitempty"`
+	PersistedStateVersion   int        `json:"persisted_state_version,omitempty"`
 	PersistedStateUpdatedAt *time.Time `json:"persisted_state_updated_at,omitempty"`
-	RecoveryAvailable  bool       `json:"recovery_available,omitempty"`
-	RecoveryRecommended bool      `json:"recovery_recommended,omitempty"`
-	RecoveryMessage    string     `json:"recovery_message,omitempty"`
+	RecoveryAvailable       bool       `json:"recovery_available,omitempty"`
+	RecoveryRecommended     bool       `json:"recovery_recommended,omitempty"`
+	RecoveryMessage         string     `json:"recovery_message,omitempty"`
 }
 
 type EntryDocumentCollabSession struct {
@@ -972,6 +972,22 @@ WHERE el.entry_id = entries.id AND el.expires_at > NOW() AND el.user_id <> $%d
 		*conditions = append(*conditions, `EXISTS (
 SELECT 1 FROM document_collaboration_sessions dcs
 WHERE dcs.entry_id = entries.id
+)`)
+	case "recovery_recommended":
+		*conditions = append(*conditions, `EXISTS (
+SELECT 1
+FROM document_collaboration_sessions dcs
+LEFT JOIN document_collab_checkpoints dcc
+  ON dcc.space_id = dcs.space_id
+ AND dcc.collection_name = dcs.collection_name
+ AND dcc.entry_id = dcs.entry_id
+ AND dcc.session_key = dcs.session_key
+WHERE dcs.entry_id = entries.id
+  AND dcs.space_id = entries.space_id
+  AND (
+    dcc.session_key IS NULL
+    OR dcs.updated_at > dcc.updated_at
+  )
 )`)
 	}
 }

@@ -1930,6 +1930,12 @@
     return value === "1" || value === "true" || value === "yes";
   }
 
+  function readRequestedCollaborationInspectPersistedDraftFromUrl(): boolean {
+    if (typeof window === "undefined") return false;
+    const value = (new URLSearchParams(window.location.search).get("inspect_shared_draft") ?? "").trim().toLowerCase();
+    return value === "1" || value === "true" || value === "yes";
+  }
+
   function readRequestedCollaborationModeFromUrl(): "write" | "source" | "review" | "compare" | "" {
     if (typeof window === "undefined") return "";
     const value = (new URLSearchParams(window.location.search).get("collab_mode") ?? "").trim().toLowerCase();
@@ -2007,6 +2013,7 @@
     url.searchParams.delete("collab_locale");
     url.searchParams.delete("collab_open");
     url.searchParams.delete("collab_mode");
+    url.searchParams.delete("inspect_shared_draft");
     window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
   }
 
@@ -2014,8 +2021,9 @@
     const fieldName = readRequestedCollaborationFieldFromUrl();
     const requestedLocale = readRequestedCollaborationLocaleFromUrl();
     const shouldOpen = readRequestedCollaborationOpenFromUrl();
+    const shouldInspectPersistedDraft = readRequestedCollaborationInspectPersistedDraftFromUrl();
     const mode = readRequestedCollaborationModeFromUrl();
-    if (!fieldName && !shouldOpen && !mode) return;
+    if (!fieldName && !shouldOpen && !shouldInspectPersistedDraft && !mode) return;
     clearRequestedCollaborationParamsFromUrl();
     const field = visibleFields.find((item) => item.name === fieldName);
     if (!field) return;
@@ -2037,6 +2045,9 @@
     }
     if (shouldOpen && workspacePreset === "fullscreen") {
       applyWorkspacePreset(mode === "review" || mode === "compare" ? "review" : "collaborate");
+    }
+    if (shouldInspectPersistedDraft) {
+      await inspectPersistedSharedDraft(field);
     }
   }
 
