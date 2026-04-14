@@ -58,6 +58,30 @@ export interface DocumentStateSummary {
   recent: DocumentSessionStateNotice[];
 }
 
+export interface DocumentRealtimeSessionHealth {
+  session_key: string;
+  collection_name?: string;
+  entry_id?: string;
+  field_name?: string;
+  locale?: string;
+  shared: boolean;
+  participant_count: number;
+  last_seen: string;
+  checkpoint_last_seq?: number;
+  checkpoint_updated_at?: string;
+  health_status: "pending" | "healthy" | "stale" | "degraded";
+  health_message?: string;
+}
+
+export interface DocumentRealtimeSummary {
+  active_count: number;
+  healthy_count: number;
+  pending_count: number;
+  stale_count: number;
+  degraded_count: number;
+  sessions: DocumentRealtimeSessionHealth[];
+}
+
 export interface DocumentSessionState extends DocumentSessionStateNotice {
   document: unknown;
   created_at: string;
@@ -95,6 +119,7 @@ export interface CollaborationSnapshot {
   users: PresenceUser[];
   document_sessions: DocumentSession[];
   document_states: DocumentStateSummary;
+  document_realtime: DocumentRealtimeSummary;
   leases: EntryLease[];
   activity: ActivityItem[];
   settings: CollaborationSettings;

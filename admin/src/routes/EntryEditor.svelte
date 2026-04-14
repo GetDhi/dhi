@@ -3722,6 +3722,35 @@
     return entry?.document_collaboration?.document_fields?.find((item) => item.field_name === fieldName) ?? null;
   }
 
+  function documentCollabFieldHealthTone(fieldName: string): "outline" | "secondary" | "default" {
+    switch (documentFieldBootstrap(fieldName)?.health_status) {
+      case "healthy":
+        return "default";
+      case "stale":
+      case "degraded":
+        return "secondary";
+      default:
+        return "outline";
+    }
+  }
+
+  function documentCollabFieldHealthLabel(fieldName: string): string {
+    switch (documentFieldBootstrap(fieldName)?.health_status) {
+      case "healthy":
+        return "Healthy";
+      case "pending":
+        return "Pending checkpoint";
+      case "stale":
+        return "Stale checkpoint";
+      case "degraded":
+        return "Degraded";
+      case "disabled":
+        return "Disabled";
+      default:
+        return "Idle";
+    }
+  }
+
   function documentCollabSessionsForField(fieldName: string) {
     const field = fieldDefinition(fieldName);
     const locale = field ? documentFieldLocale(field) : "";
@@ -6149,7 +6178,76 @@
                       {documentCollaboration.shared_session_count} shared session{documentCollaboration.shared_session_count === 1 ? "" : "s"}
                     </Badge>
                   {/if}
+                  {#if documentCollaboration.healthy_field_count > 0}
+                    <Badge variant="default">
+                      {documentCollaboration.healthy_field_count} healthy
+                    </Badge>
+                  {/if}
+                  {#if documentCollaboration.pending_field_count > 0}
+                    <Badge variant="outline">
+                      {documentCollaboration.pending_field_count} pending checkpoint
+                    </Badge>
+                  {/if}
+                  {#if documentCollaboration.stale_field_count > 0}
+                    <Badge variant="secondary">
+                      {documentCollaboration.stale_field_count} stale
+                    </Badge>
+                  {/if}
+                  {#if documentCollaboration.degraded_field_count > 0}
+                    <Badge variant="secondary">
+                      {documentCollaboration.degraded_field_count} degraded
+                    </Badge>
+                  {/if}
                 </div>
+                {#if documentCollaboration.document_fields.length > 0}
+                  <div class="mt-3 space-y-2">
+                    <p class="font-medium text-foreground">CRDT field health</p>
+                    {#each documentCollaboration.document_fields.slice(0, 4) as field}
+                      <div class="rounded-md border bg-background px-3 py-2">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                          <p class="font-medium text-foreground">
+                            {fieldDefinition(field.field_name)?.label ?? field.field_name}
+                            {#if field.locale?.trim()}
+                              · {getLocaleLabel(field.locale)}
+                            {:else if !field.localizable}
+                              · Shared
+                            {/if}
+                          </p>
+                          <div class="flex flex-wrap items-center gap-2">
+                            <Badge variant={documentCollabFieldHealthTone(field.field_name)}>
+                              {documentCollabFieldHealthLabel(field.field_name)}
+                            </Badge>
+                            {#if field.has_active_session}
+                              <Badge variant="outline">
+                                {field.participant_count ?? 0} active
+                              </Badge>
+                            {/if}
+                          </div>
+                        </div>
+                        {#if field.health_message}
+                          <p class="mt-1 text-[11px] text-muted-foreground">{field.health_message}</p>
+                        {/if}
+                        <div class="mt-2 flex flex-wrap items-center gap-2">
+                          {#if field.checkpoint_updated_at}
+                            <Badge variant="outline" class="text-[10px]">
+                              Checkpoint {field.checkpoint_last_seq ?? 0}
+                            </Badge>
+                          {/if}
+                          {#if field.last_activity_at}
+                            <Badge variant="outline" class="text-[10px]">
+                              Active {new Date(field.last_activity_at).toLocaleTimeString()}
+                            </Badge>
+                          {/if}
+                        </div>
+                      </div>
+                    {/each}
+                    {#if documentCollaboration.document_fields.length > 4}
+                      <p class="text-[11px]">
+                        +{documentCollaboration.document_fields.length - 4} more document field{documentCollaboration.document_fields.length - 4 === 1 ? "" : "s"} with CRDT health details.
+                      </p>
+                    {/if}
+                  </div>
+                {/if}
                 {#if documentCollaborationSessions.length > 0}
                   <div class="mt-3 space-y-2">
                     {#each documentCollaborationSessions.slice(0, 4) as session}
@@ -6244,6 +6342,11 @@
                       {documentRuntimeStatusLabel(activePresenceDocumentField.name)}
                     </Badge>
                   {/if}
+                  {#if documentFieldBootstrap(activePresenceDocumentField.name)}
+                    <Badge variant={documentCollabFieldHealthTone(activePresenceDocumentField.name)}>
+                      {documentCollabFieldHealthLabel(activePresenceDocumentField.name)}
+                    </Badge>
+                  {/if}
                   {#if activeDocumentSessionState}
                     <Badge variant="outline">
                       Shared draft v{activeDocumentSessionState.version}
@@ -6272,7 +6375,17 @@
                       {collaboratorCountByActivity(activeDocumentSessionCollaborators(), "source_field")} in source
                     </Badge>
                   {/if}
+                  {#if documentFieldBootstrap(activePresenceDocumentField.name)?.checkpoint_updated_at}
+                    <Badge variant="outline">
+                      Checkpoint {documentFieldBootstrap(activePresenceDocumentField.name)?.checkpoint_last_seq ?? 0}
+                    </Badge>
+                  {/if}
                 </div>
+                {#if documentFieldBootstrap(activePresenceDocumentField.name)?.health_message}
+                  <p class="mt-2 text-[11px] text-foreground/80">
+                    {documentFieldBootstrap(activePresenceDocumentField.name)?.health_message}
+                  </p>
+                {/if}
                 {#if activeDocumentSessionState}
                   <p class="mt-3 text-[11px] text-foreground/80">
                     {documentSessionUpdatedLabel(activeDocumentSessionState)}

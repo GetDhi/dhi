@@ -200,3 +200,88 @@ func TestSummarizeDocumentStateNotices(t *testing.T) {
 		t.Fatalf("unexpected leading collection summary: %+v", summary.Collections[0])
 	}
 }
+
+func TestDocumentRealtimeHealth(t *testing.T) {
+	now := time.Now().UTC()
+	checkpoint := &DocumentRealtimeCheckpointState{
+		SessionKey: "entry_1:body:shared",
+		UpdatedAt:  now.Add(-time.Minute),
+		LastSeq:    12,
+	}
+
+	status, _ := DocumentRealtimeHealth(true, nil, now)
+	if status != "pending" {
+		t.Fatalf("expected pending status without checkpoint, got %q", status)
+	}
+
+	status, _ = DocumentRealtimeHealth(false, nil, now)
+	if status != "idle" {
+		t.Fatalf("expected idle status without active session, got %q", status)
+	}
+
+	status, _ = DocumentRealtimeHealth(true, checkpoint, now)
+	if status != "healthy" {
+		t.Fatalf("expected healthy status for fresh checkpoint, got %q", status)
+	}
+
+	status, _ = DocumentRealtimeHealth(true, &DocumentRealtimeCheckpointState{
+		SessionKey: "entry_1:body:shared",
+		UpdatedAt:  now.Add(-5 * time.Minute),
+	}, now)
+	if status != "stale" {
+		t.Fatalf("expected stale status for aging checkpoint, got %q", status)
+	}
+
+	status, _ = DocumentRealtimeHealth(true, &DocumentRealtimeCheckpointState{
+		SessionKey: "entry_1:body:shared",
+		UpdatedAt:  now.Add(-15 * time.Minute),
+	}, now)
+	if status != "degraded" {
+		t.Fatalf("expected degraded status for very old checkpoint, got %q", status)
+	}
+}
+
+func TestSummarizeDocumentRealtimeSessions(t *testing.T) {
+	now := time.Now().UTC()
+	summary := SummarizeDocumentRealtimeSessions([]DocumentSession{
+		{
+			Key:              "entry_1:body:shared",
+			Collection:       "posts",
+			EntryID:          "entry_1",
+			FieldName:        "body",
+			ParticipantCount: 2,
+			LastSeen:         now,
+		},
+		{
+			Key:              "entry_2:body:fr",
+			Collection:       "posts",
+			EntryID:          "entry_2",
+			FieldName:        "body",
+			Locale:           "fr",
+			ParticipantCount: 1,
+			LastSeen:         now.Add(-time.Minute),
+		},
+	}, []DocumentRealtimeCheckpointState{
+		{
+			SessionKey: "entry_1:body:shared",
+			UpdatedAt:  now.Add(-30 * time.Second),
+			LastSeq:    9,
+		},
+	}, now)
+
+	if summary.ActiveCount != 2 {
+		t.Fatalf("expected 2 active sessions, got %d", summary.ActiveCount)
+	}
+	if summary.HealthyCount != 1 {
+		t.Fatalf("expected 1 healthy session, got %d", summary.HealthyCount)
+	}
+	if summary.PendingCount != 1 {
+		t.Fatalf("expected 1 pending session, got %d", summary.PendingCount)
+	}
+	if len(summary.Sessions) != 2 {
+		t.Fatalf("expected 2 session summaries, got %d", len(summary.Sessions))
+	}
+	if summary.Sessions[0].SessionKey != "entry_1:body:shared" {
+		t.Fatalf("expected freshest session first, got %q", summary.Sessions[0].SessionKey)
+	}
+}

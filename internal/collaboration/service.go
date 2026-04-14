@@ -91,13 +91,14 @@ type EntryLease struct {
 }
 
 type Snapshot struct {
-	Users            []PresenceUser       `json:"users"`
-	DocumentSessions []DocumentSession    `json:"document_sessions"`
-	DocumentStates   DocumentStateSummary `json:"document_states"`
-	Leases           []EntryLease         `json:"leases"`
-	Activity         []ActivityItem       `json:"activity"`
-	Settings         Settings             `json:"settings"`
-	Connection       string               `json:"connection"`
+	Users            []PresenceUser          `json:"users"`
+	DocumentSessions []DocumentSession       `json:"document_sessions"`
+	DocumentStates   DocumentStateSummary    `json:"document_states"`
+	DocumentRealtime DocumentRealtimeSummary `json:"document_realtime"`
+	Leases           []EntryLease            `json:"leases"`
+	Activity         []ActivityItem          `json:"activity"`
+	Settings         Settings                `json:"settings"`
+	Connection       string                  `json:"connection"`
 }
 
 func (s *Service) ListDocumentSessions(ctx context.Context, spaceID string, allowedCollections []string) ([]DocumentSession, error) {
@@ -262,14 +263,27 @@ func (s *Service) Snapshot(ctx context.Context, spaceSlug string, allowedCollect
 	if err != nil {
 		return Snapshot{}, err
 	}
+	documentSessions := buildDocumentSessions(users)
 	documentStateNotices, err := s.ListDocumentStateNotices(ctx, spaceID, allowedCollections)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	entryIDs := make([]string, 0, len(documentSessions))
+	for _, session := range documentSessions {
+		if strings.TrimSpace(session.EntryID) == "" {
+			continue
+		}
+		entryIDs = append(entryIDs, session.EntryID)
+	}
+	checkpoints, err := s.ListDocumentRealtimeCheckpointStates(ctx, spaceID, allowedCollections, entryIDs)
 	if err != nil {
 		return Snapshot{}, err
 	}
 	return Snapshot{
 		Users:            users,
-		DocumentSessions: buildDocumentSessions(users),
+		DocumentSessions: documentSessions,
 		DocumentStates:   summarizeDocumentStateNotices(documentStateNotices, 10),
+		DocumentRealtime: SummarizeDocumentRealtimeSessions(documentSessions, checkpoints, time.Now().UTC()),
 		Leases:           leases,
 		Activity:         activity,
 		Settings:         settings,

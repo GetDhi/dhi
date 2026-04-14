@@ -4,6 +4,7 @@
   import { collaboration } from "$lib/stores/collaboration.svelte";
   import {
     collaborationApi,
+    type DocumentRealtimeSummary,
     type DocumentStateSummary,
     type DocumentSessionStateNotice,
     type PresenceUser,
@@ -71,6 +72,14 @@
     persisted_count: 0,
     collections: [],
     recent: [],
+  });
+  let documentRealtimeSummary = $state<DocumentRealtimeSummary>({
+    active_count: 0,
+    healthy_count: 0,
+    pending_count: 0,
+    stale_count: 0,
+    degraded_count: 0,
+    sessions: [],
   });
 
   let settings = $state({
@@ -167,6 +176,39 @@
     const params = new URLSearchParams();
     params.set("collab_field", notice.field_name);
     navigate(`/content/${notice.collection_name}/${notice.entry_id}?${params.toString()}`);
+  }
+
+  function realtimeSessionHealth(sessionKey: string) {
+    return documentRealtimeSummary.sessions.find((session) => session.session_key === sessionKey) ?? null;
+  }
+
+  function realtimeHealthTone(status?: string) {
+    switch (status) {
+      case "healthy":
+        return "default";
+      case "pending":
+        return "outline";
+      case "stale":
+      case "degraded":
+        return "secondary";
+      default:
+        return "outline";
+    }
+  }
+
+  function realtimeHealthLabel(status?: string) {
+    switch (status) {
+      case "healthy":
+        return "Healthy";
+      case "pending":
+        return "Pending checkpoint";
+      case "stale":
+        return "Stale checkpoint";
+      case "degraded":
+        return "Degraded";
+      default:
+        return "Unknown";
+    }
   }
 
   function openDocumentSession(session: {
@@ -290,6 +332,7 @@
       leadUser: leadCollaborator(session.users),
       mode: collaborationActivityMode(leadCollaborator(session.users) ?? session.users[0]),
       isShared: session.shared || session.users.length > 1,
+      health: realtimeSessionHealth(session.key),
     }));
   });
 
@@ -329,6 +372,29 @@
     ];
   });
 
+  let realtimeHealthCards = $derived.by(() => [
+    {
+      label: "Healthy",
+      description: "Sessions with fresh CRDT checkpoints",
+      count: documentRealtimeSummary.healthy_count,
+    },
+    {
+      label: "Pending",
+      description: "Active sessions waiting for their first checkpoint",
+      count: documentRealtimeSummary.pending_count,
+    },
+    {
+      label: "Stale",
+      description: "Sessions whose checkpoints are aging while people are still active",
+      count: documentRealtimeSummary.stale_count,
+    },
+    {
+      label: "Degraded",
+      description: "Sessions whose checkpoint freshness suggests fallback recovery may be safer",
+      count: documentRealtimeSummary.degraded_count,
+    },
+  ]);
+
   let visibleDocumentSessions = $derived.by(() =>
     activeDocumentSessions.filter((session) => {
       if (sessionCollectionFilter && session.collection !== sessionCollectionFilter) return false;
@@ -366,6 +432,14 @@
         persisted_count: snapshot.document_states?.persisted_count ?? 0,
         collections: snapshot.document_states?.collections ?? [],
         recent: snapshot.document_states?.recent ?? [],
+      };
+      documentRealtimeSummary = {
+        active_count: snapshot.document_realtime?.active_count ?? 0,
+        healthy_count: snapshot.document_realtime?.healthy_count ?? 0,
+        pending_count: snapshot.document_realtime?.pending_count ?? 0,
+        stale_count: snapshot.document_realtime?.stale_count ?? 0,
+        degraded_count: snapshot.document_realtime?.degraded_count ?? 0,
+        sessions: snapshot.document_realtime?.sessions ?? [],
       };
     } catch {
       toast.error("Failed to load collaboration state");
@@ -586,6 +660,19 @@
               </button>
             {/each}
           </div>
+          <div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+            {#each realtimeHealthCards as card}
+              <div class="rounded-lg border bg-muted/20 px-3 py-3">
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <p class="text-sm font-medium text-foreground">{card.label}</p>
+                    <p class="mt-1 text-[11px] leading-5 text-muted-foreground">{card.description}</p>
+                  </div>
+                  <Badge variant="outline">{card.count}</Badge>
+                </div>
+              </div>
+            {/each}
+          </div>
           {#if sessionCollectionFilter}
             <div class="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/20 px-3 py-2 text-[11px] text-muted-foreground">
               <Badge variant="secondary">Collection focus</Badge>
@@ -605,6 +692,11 @@
                     <div class="flex flex-wrap items-center gap-2">
                       <p class="text-sm font-medium text-foreground">{session.fieldLabel}</p>
                       <Badge variant="secondary" class="text-[10px]">{collaborationActivityLabel(session.leadUser ?? session.users[0])}</Badge>
+                      {#if session.health}
+                        <Badge variant={realtimeHealthTone(session.health.health_status)} class="text-[10px]">
+                          {realtimeHealthLabel(session.health.health_status)}
+                        </Badge>
+                      {/if}
                       {#if session.isShared}
                         <Badge variant="outline" class="text-[10px]">Shared</Badge>
                       {/if}
@@ -625,7 +717,17 @@
                   </div>
                 </div>
                 <p class="mt-2 line-clamp-2 text-[11px] text-muted-foreground">{session.entryLabel}</p>
+                {#if session.health?.health_message}
+                  <p class="mt-2 text-[11px] leading-5 text-muted-foreground">
+                    {session.health.health_message}
+                  </p>
+                {/if}
                 <div class="mt-3 flex flex-wrap items-center gap-2">
+                  {#if session.health?.checkpoint_updated_at}
+                    <Badge variant="outline" class="text-[10px]">
+                      Checkpoint {session.health.checkpoint_last_seq ?? 0}
+                    </Badge>
+                  {/if}
                   {#each session.users.slice(0, 4) as user}
                     <div class="flex items-center gap-2 rounded-full border bg-muted/30 px-2.5 py-1 text-[11px]">
                       <Avatar.Root class="size-5">

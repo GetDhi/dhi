@@ -86,15 +86,26 @@ type EntryDocumentCollab struct {
 	SharedSessionCount  int                          `json:"shared_session_count"`
 	PersistedStateCount int                          `json:"persisted_state_count"`
 	DivergedFieldCount  int                          `json:"diverged_field_count"`
+	HealthyFieldCount   int                          `json:"healthy_field_count"`
+	PendingFieldCount   int                          `json:"pending_field_count"`
+	StaleFieldCount     int                          `json:"stale_field_count"`
+	DegradedFieldCount  int                          `json:"degraded_field_count"`
 	FieldSessions       []EntryDocumentCollabSession `json:"field_sessions,omitempty"`
 	FieldStates         []EntryDocumentCollabState   `json:"field_states,omitempty"`
 }
 
 type EntryDocumentCollabField struct {
-	FieldName   string `json:"field_name"`
-	SessionKey  string `json:"session_key"`
-	Localizable bool   `json:"localizable"`
-	Locale      string `json:"locale,omitempty"`
+	FieldName           string     `json:"field_name"`
+	SessionKey          string     `json:"session_key"`
+	Localizable         bool       `json:"localizable"`
+	Locale              string     `json:"locale,omitempty"`
+	HasActiveSession    bool       `json:"has_active_session,omitempty"`
+	ParticipantCount    int        `json:"participant_count,omitempty"`
+	LastActivityAt      *time.Time `json:"last_activity_at,omitempty"`
+	CheckpointLastSeq   int64      `json:"checkpoint_last_seq,omitempty"`
+	CheckpointUpdatedAt *time.Time `json:"checkpoint_updated_at,omitempty"`
+	HealthStatus        string     `json:"health_status,omitempty"`
+	HealthMessage       string     `json:"health_message,omitempty"`
 }
 
 type EntryDocumentCollabSession struct {

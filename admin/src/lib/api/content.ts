@@ -39,6 +39,13 @@ export interface EntryDocumentCollabField {
   session_key: string;
   localizable: boolean;
   locale?: string;
+  has_active_session?: boolean;
+  participant_count?: number;
+  last_activity_at?: string;
+  checkpoint_last_seq?: number;
+  checkpoint_updated_at?: string;
+  health_status?: "idle" | "pending" | "healthy" | "stale" | "degraded" | "disabled";
+  health_message?: string;
 }
 
 export interface EntryDocumentCollabSession {
@@ -78,6 +85,10 @@ export interface EntryDocumentCollaboration {
   shared_session_count: number;
   persisted_state_count: number;
   diverged_field_count: number;
+  healthy_field_count: number;
+  pending_field_count: number;
+  stale_field_count: number;
+  degraded_field_count: number;
   field_sessions: EntryDocumentCollabSession[];
   field_states: EntryDocumentCollabState[];
 }

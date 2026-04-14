@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"sort"
 	"strings"
+	"time"
 
 	"dhi/internal/collaboration"
 	"dhi/internal/schema"
@@ -70,6 +71,17 @@ func (s *Service) attachDocumentCollabStates(ctx context.Context, collection sch
 		for _, index := range indexes {
 			entryIDs = append(entryIDs, entries[index].ID)
 		}
+		checkpoints, err := s.collab.ListDocumentRealtimeCheckpointStates(ctx, spaceID, []string{collection.Name}, entryIDs)
+		if err != nil {
+			return err
+		}
+		checkpointsByEntry := map[string]map[string]collaboration.DocumentRealtimeCheckpointState{}
+		for _, checkpoint := range checkpoints {
+			if checkpointsByEntry[checkpoint.EntryID] == nil {
+				checkpointsByEntry[checkpoint.EntryID] = map[string]collaboration.DocumentRealtimeCheckpointState{}
+			}
+			checkpointsByEntry[checkpoint.EntryID][checkpoint.SessionKey] = checkpoint
+		}
 		states, err := s.collab.ListDocumentStates(ctx, spaceID, collection.Name, entryIDs)
 		if err != nil {
 			return err
@@ -82,10 +94,12 @@ func (s *Service) attachDocumentCollabStates(ctx context.Context, collection sch
 		for _, index := range indexes {
 			entry := &entries[index]
 			activeSessions := sessionsByEntry[entry.ID]
+			activeSessionByKey := map[string]collaboration.DocumentSession{}
 			if len(activeSessions) > 0 {
 				fieldSessions := make([]EntryDocumentCollabSession, 0, len(activeSessions))
 				sharedCount := 0
 				for _, session := range activeSessions {
+					activeSessionByKey[session.Key] = session
 					fieldSessions = append(fieldSessions, EntryDocumentCollabSession{
 						Key:              session.Key,
 						FieldName:        session.FieldName,
@@ -106,6 +120,52 @@ func (s *Service) attachDocumentCollabStates(ctx context.Context, collection sch
 				entry.DocumentCollab.FieldSessions = fieldSessions
 				entry.DocumentCollab.ActiveSessionCount = len(fieldSessions)
 				entry.DocumentCollab.SharedSessionCount = sharedCount
+			}
+
+			fieldCheckpoints := checkpointsByEntry[entry.ID]
+			enrichedFields := make([]EntryDocumentCollabField, 0, len(entry.DocumentCollab.DocumentFields))
+			healthyCount := 0
+			pendingCount := 0
+			staleCount := 0
+			degradedCount := 0
+			for _, field := range entry.DocumentCollab.DocumentFields {
+				session, hasSession := activeSessionByKey[field.SessionKey]
+				checkpoint, hasCheckpoint := fieldCheckpoints[field.SessionKey]
+				var checkpointRef *collaboration.DocumentRealtimeCheckpointState
+				if hasCheckpoint {
+					checkpointRef = &checkpoint
+					field.CheckpointLastSeq = checkpoint.LastSeq
+					field.CheckpointUpdatedAt = &checkpoint.UpdatedAt
+				}
+				if hasSession {
+					field.HasActiveSession = true
+					field.ParticipantCount = session.ParticipantCount
+					field.LastActivityAt = &session.LastSeen
+				}
+				field.HealthStatus, field.HealthMessage = collaboration.DocumentRealtimeHealth(hasSession, checkpointRef, time.Now().UTC())
+				switch field.HealthStatus {
+				case "healthy":
+					healthyCount++
+				case "pending":
+					pendingCount++
+				case "stale":
+					staleCount++
+				case "degraded":
+					degradedCount++
+				}
+				enrichedFields = append(enrichedFields, field)
+			}
+			entry.DocumentCollab.DocumentFields = enrichedFields
+			entry.DocumentCollab.HealthyFieldCount = healthyCount
+			entry.DocumentCollab.PendingFieldCount = pendingCount
+			entry.DocumentCollab.StaleFieldCount = staleCount
+			entry.DocumentCollab.DegradedFieldCount = degradedCount
+			if entry.DocumentCollab.RuntimeStatus != "disabled" {
+				if degradedCount > 0 {
+					entry.DocumentCollab.RuntimeStatus = "degraded"
+				} else {
+					entry.DocumentCollab.RuntimeStatus = "active"
+				}
 			}
 
 			fieldStates := make([]EntryDocumentCollabState, 0, len(statesByEntry[entry.ID]))
@@ -160,10 +220,18 @@ func buildDocumentCollabBootstrap(collection schema.Collection, entry Entry, set
 		if field.Type != "document" && field.Type != "blocks" {
 			continue
 		}
+		healthStatus := "disabled"
+		healthMessage := "Realtime CRDT collaboration is disabled for this space."
+		if settings.RealtimeEnabled {
+			healthStatus = "idle"
+			healthMessage = "No live CRDT checkpoint has been stored for this field yet."
+		}
 		documentFields = append(documentFields, EntryDocumentCollabField{
-			FieldName:   field.Name,
-			SessionKey:  documentCollabSessionKey(entry, field),
-			Localizable: field.Localized,
+			FieldName:     field.Name,
+			SessionKey:    documentCollabSessionKey(entry, field),
+			Localizable:   field.Localized,
+			HealthStatus:  healthStatus,
+			HealthMessage: healthMessage,
 			Locale: func() string {
 				if field.Localized {
 					return strings.TrimSpace(entry.Locale)
@@ -199,6 +267,10 @@ func buildDocumentCollabBootstrap(collection schema.Collection, entry Entry, set
 		SharedSessionCount:  0,
 		PersistedStateCount: 0,
 		DivergedFieldCount:  0,
+		HealthyFieldCount:   0,
+		PendingFieldCount:   0,
+		StaleFieldCount:     0,
+		DegradedFieldCount:  0,
 		FieldSessions:       []EntryDocumentCollabSession{},
 		FieldStates:         []EntryDocumentCollabState{},
 	}
