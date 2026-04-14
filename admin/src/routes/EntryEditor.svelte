@@ -3751,6 +3751,29 @@
     }
   }
 
+  function documentFieldRecoveryAvailable(fieldName: string): boolean {
+    return Boolean(documentFieldBootstrap(fieldName)?.recovery_available);
+  }
+
+  function documentFieldRecoveryRecommended(fieldName: string): boolean {
+    return Boolean(documentFieldBootstrap(fieldName)?.recovery_recommended);
+  }
+
+  function documentFieldRecoveryMessage(fieldName: string): string {
+    return documentFieldBootstrap(fieldName)?.recovery_message?.trim() ?? "";
+  }
+
+  async function inspectPersistedSharedDraft(field: CollectionField) {
+    await loadDocumentSession(field);
+    const pending = pendingDocumentSessionStateForField(field.name);
+    const current = documentSessionStateForField(field.name);
+    if (pending || current) {
+      toast.success(`Loaded persisted shared draft state for ${field.label}.`);
+      return;
+    }
+    toast.error(`No persisted shared draft state is available for ${field.label}.`);
+  }
+
   function documentCollabSessionsForField(fieldName: string) {
     const field = fieldDefinition(fieldName);
     const locale = field ? documentFieldLocale(field) : "";
@@ -5542,6 +5565,11 @@
                               {#if documentSessionHasUnsyncedLocalChanges(field.name)}
                                 <Badge variant="outline" class="text-[10px]">Local draft differs</Badge>
                               {/if}
+                              {#if documentFieldRecoveryAvailable(field.name)}
+                                <Badge variant={documentFieldRecoveryRecommended(field.name) ? "secondary" : "outline"} class="text-[10px]">
+                                  {documentFieldRecoveryRecommended(field.name) ? "Recovery recommended" : "Recovery available"}
+                                </Badge>
+                              {/if}
                               <Button
                                 size="sm"
                                 variant="ghost"
@@ -5551,6 +5579,50 @@
                               >
                                 Reset to saved entry
                               </Button>
+                              {#if documentFieldRecoveryAvailable(field.name) && documentRuntimeUsesFallback(field.name)}
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  class="h-7 px-2 text-xs"
+                                  onclick={() => void inspectPersistedSharedDraft(field)}
+                                  disabled={documentSessionLoadingField(field.name)}
+                                >
+                                  Inspect persisted draft
+                                </Button>
+                              {/if}
+                            </div>
+                          {/if}
+                          {#if documentFieldRecoveryAvailable(field.name) && !pendingDocumentSessionStateForField(field.name)}
+                            <div class="mt-3 rounded-md border border-dashed bg-background px-3 py-3">
+                              <p class="font-medium text-foreground">
+                                {documentFieldRecoveryRecommended(field.name) ? "Shared draft recovery is recommended for this field." : "Shared draft recovery is available for this field."}
+                              </p>
+                              <p class="mt-1 text-[11px] leading-5 text-muted-foreground">
+                                {documentFieldRecoveryMessage(field.name)}
+                              </p>
+                              <div class="mt-3 flex flex-wrap items-center gap-2">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onclick={() => void inspectPersistedSharedDraft(field)}
+                                  disabled={documentSessionLoadingField(field.name)}
+                                >
+                                  {#if documentSessionLoadingField(field.name)}
+                                    <Loader2 class="mr-2 size-3.5 animate-spin" />
+                                  {/if}
+                                  Check persisted draft
+                                </Button>
+                                {#if hasLiveBaseline}
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onclick={() => void openDraftToLiveCompare(field.name)}
+                                    disabled={liveCompareLoading}
+                                  >
+                                    Compare to live
+                                  </Button>
+                                {/if}
+                              </div>
                             </div>
                           {/if}
                           {#if pendingDocumentSessionStateForField(field.name) && documentRuntimeUsesFallback(field.name)}
@@ -6238,12 +6310,25 @@
                               Checkpoint {field.checkpoint_last_seq ?? 0}
                             </Badge>
                           {/if}
+                          {#if field.persisted_state_updated_at}
+                            <Badge variant="outline" class="text-[10px]">
+                              Shared draft v{field.persisted_state_version ?? 0}
+                            </Badge>
+                          {/if}
+                          {#if field.recovery_available}
+                            <Badge variant={field.recovery_recommended ? "secondary" : "outline"} class="text-[10px]">
+                              {field.recovery_recommended ? "Recovery recommended" : "Recovery available"}
+                            </Badge>
+                          {/if}
                           {#if field.last_activity_at}
                             <Badge variant="outline" class="text-[10px]">
                               Active {new Date(field.last_activity_at).toLocaleTimeString()}
                             </Badge>
                           {/if}
                         </div>
+                        {#if field.recovery_message}
+                          <p class="mt-2 text-[11px] text-muted-foreground">{field.recovery_message}</p>
+                        {/if}
                       </div>
                     {/each}
                     {#if documentCollaboration.document_fields.length > 4}
@@ -6385,10 +6470,20 @@
                       Checkpoint {documentFieldBootstrap(activePresenceDocumentField.name)?.checkpoint_last_seq ?? 0}
                     </Badge>
                   {/if}
+                  {#if documentFieldRecoveryAvailable(activePresenceDocumentField.name)}
+                    <Badge variant={documentFieldRecoveryRecommended(activePresenceDocumentField.name) ? "secondary" : "outline"}>
+                      {documentFieldRecoveryRecommended(activePresenceDocumentField.name) ? "Recovery recommended" : "Recovery available"}
+                    </Badge>
+                  {/if}
                 </div>
                 {#if documentFieldBootstrap(activePresenceDocumentField.name)?.health_message}
                   <p class="mt-2 text-[11px] text-foreground/80">
                     {documentFieldBootstrap(activePresenceDocumentField.name)?.health_message}
+                  </p>
+                {/if}
+                {#if documentFieldRecoveryMessage(activePresenceDocumentField.name)}
+                  <p class="mt-2 text-[11px] text-foreground/80">
+                    {documentFieldRecoveryMessage(activePresenceDocumentField.name)}
                   </p>
                 {/if}
                 {#if activeDocumentSessionState}
@@ -6417,7 +6512,51 @@
                       >
                         Reset to saved entry
                       </Button>
+                      {#if documentFieldRecoveryAvailable(activePresenceDocumentField.name) && documentRuntimeUsesFallback(activePresenceDocumentField.name)}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          class="h-7 px-2 text-xs"
+                          onclick={() => void inspectPersistedSharedDraft(activePresenceDocumentField!)}
+                          disabled={documentSessionLoadingField(activePresenceDocumentField.name)}
+                        >
+                          Inspect persisted draft
+                        </Button>
+                      {/if}
                     {/if}
+                  </div>
+                {/if}
+                {#if activePresenceDocumentField && documentFieldRecoveryAvailable(activePresenceDocumentField.name) && !activeDocumentPendingState}
+                  <div class="mt-3 rounded-md border border-dashed bg-background px-3 py-3">
+                    <p class="font-medium text-foreground">
+                      {documentFieldRecoveryRecommended(activePresenceDocumentField.name) ? "Persisted shared draft recovery is recommended here." : "Persisted shared draft recovery is available here."}
+                    </p>
+                    <p class="mt-1 text-[11px] leading-5 text-muted-foreground">
+                      {documentFieldRecoveryMessage(activePresenceDocumentField.name)}
+                    </p>
+                    <div class="mt-3 flex flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onclick={() => void inspectPersistedSharedDraft(activePresenceDocumentField!)}
+                        disabled={documentSessionLoadingField(activePresenceDocumentField.name)}
+                      >
+                        {#if documentSessionLoadingField(activePresenceDocumentField.name)}
+                          <Loader2 class="mr-2 size-3.5 animate-spin" />
+                        {/if}
+                        Check persisted draft
+                      </Button>
+                      {#if hasLiveBaseline}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onclick={() => void openDraftToLiveCompare(activePresenceDocumentField!.name)}
+                          disabled={liveCompareLoading}
+                        >
+                          Compare to live
+                        </Button>
+                      {/if}
+                    </div>
                   </div>
                 {/if}
                 {#if activeDocumentPendingState && activePresenceDocumentField}

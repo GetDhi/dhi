@@ -26,6 +26,35 @@ func documentCollabSessionKey(entry Entry, field schema.FieldDefinition) string 
 	return entry.ID + ":" + field.Name + ":" + locale
 }
 
+func documentStateForSessionKey(states []collaboration.DocumentState, sessionKey string) (collaboration.DocumentState, bool) {
+	for _, state := range states {
+		if state.Key == sessionKey {
+			return state, true
+		}
+	}
+	return collaboration.DocumentState{}, false
+}
+
+func documentCollabRecoveryStatus(
+	healthStatus string,
+	persistedState collaboration.DocumentState,
+	hasPersistedState bool,
+	checkpoint collaboration.DocumentRealtimeCheckpointState,
+	hasCheckpoint bool,
+) (bool, bool, string) {
+	if !hasPersistedState {
+		return false, false, ""
+	}
+	switch {
+	case !hasCheckpoint:
+		return true, healthStatus == "pending" || healthStatus == "degraded" || healthStatus == "disabled", "A persisted shared draft exists for this field, but no CRDT checkpoint is available yet."
+	case persistedState.UpdatedAt.After(checkpoint.UpdatedAt):
+		return true, healthStatus == "stale" || healthStatus == "degraded", "The persisted shared draft is newer than the latest CRDT checkpoint for this field."
+	default:
+		return false, false, ""
+	}
+}
+
 func (s *Service) attachDocumentCollabStates(ctx context.Context, collection schema.Collection, entries []Entry) error {
 	settingsBySpace := map[string]collaboration.Settings{}
 	for i := range entries {
@@ -131,6 +160,7 @@ func (s *Service) attachDocumentCollabStates(ctx context.Context, collection sch
 			for _, field := range entry.DocumentCollab.DocumentFields {
 				session, hasSession := activeSessionByKey[field.SessionKey]
 				checkpoint, hasCheckpoint := fieldCheckpoints[field.SessionKey]
+				persistedState, hasPersistedState := documentStateForSessionKey(statesByEntry[entry.ID], field.SessionKey)
 				var checkpointRef *collaboration.DocumentRealtimeCheckpointState
 				if hasCheckpoint {
 					checkpointRef = &checkpoint
@@ -142,7 +172,18 @@ func (s *Service) attachDocumentCollabStates(ctx context.Context, collection sch
 					field.ParticipantCount = session.ParticipantCount
 					field.LastActivityAt = &session.LastSeen
 				}
+				if hasPersistedState {
+					field.PersistedStateVersion = persistedState.Version
+					field.PersistedStateUpdatedAt = &persistedState.UpdatedAt
+				}
 				field.HealthStatus, field.HealthMessage = collaboration.DocumentRealtimeHealth(hasSession, checkpointRef, time.Now().UTC())
+				field.RecoveryAvailable, field.RecoveryRecommended, field.RecoveryMessage = documentCollabRecoveryStatus(
+					field.HealthStatus,
+					persistedState,
+					hasPersistedState,
+					checkpoint,
+					hasCheckpoint,
+				)
 				switch field.HealthStatus {
 				case "healthy":
 					healthyCount++

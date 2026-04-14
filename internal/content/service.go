@@ -106,6 +106,11 @@ type EntryDocumentCollabField struct {
 	CheckpointUpdatedAt *time.Time `json:"checkpoint_updated_at,omitempty"`
 	HealthStatus        string     `json:"health_status,omitempty"`
 	HealthMessage       string     `json:"health_message,omitempty"`
+	PersistedStateVersion int      `json:"persisted_state_version,omitempty"`
+	PersistedStateUpdatedAt *time.Time `json:"persisted_state_updated_at,omitempty"`
+	RecoveryAvailable  bool       `json:"recovery_available,omitempty"`
+	RecoveryRecommended bool      `json:"recovery_recommended,omitempty"`
+	RecoveryMessage    string     `json:"recovery_message,omitempty"`
 }
 
 type EntryDocumentCollabSession struct {

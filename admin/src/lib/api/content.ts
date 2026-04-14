@@ -46,6 +46,11 @@ export interface EntryDocumentCollabField {
   checkpoint_updated_at?: string;
   health_status?: "idle" | "pending" | "healthy" | "stale" | "degraded" | "disabled";
   health_message?: string;
+  persisted_state_version?: number;
+  persisted_state_updated_at?: string;
+  recovery_available?: boolean;
+  recovery_recommended?: boolean;
+  recovery_message?: string;
 }
 
 export interface EntryDocumentCollabSession {
