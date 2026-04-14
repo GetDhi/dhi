@@ -76,6 +76,10 @@ type EntryDocumentCollab struct {
 	Enabled             bool                         `json:"enabled"`
 	RealtimeEnabled     bool                         `json:"realtime_enabled"`
 	PresenceEnabled     bool                         `json:"presence_enabled"`
+	CrdtEnabled         bool                         `json:"crdt_enabled,omitempty"`
+	FallbackAvailable   bool                         `json:"fallback_available,omitempty"`
+	Transport           string                       `json:"transport,omitempty"`
+	RuntimeStatus       string                       `json:"runtime_status,omitempty"`
 	SupportedModes      []string                     `json:"supported_modes,omitempty"`
 	DocumentFields      []EntryDocumentCollabField   `json:"document_fields,omitempty"`
 	ActiveSessionCount  int                          `json:"active_session_count"`

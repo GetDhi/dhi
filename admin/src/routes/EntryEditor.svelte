@@ -93,6 +93,10 @@
   import EntryPreviewSurface from "$lib/components/entries/EntryPreviewSurface.svelte";
   import ReviewThreadsPanel from "$lib/components/entries/ReviewThreadsPanel.svelte";
   import { collaborationActivityLabel as collaboratorActivityLabel } from "$lib/collaboration/presence";
+  import {
+    DocumentCollabSession,
+    type DocumentCollabSessionSnapshot,
+  } from "$lib/collaboration/document-collab";
   import { Copy, Calendar, Users, Lock, Eye } from "@lucide/svelte";
   import * as Avatar from "$lib/components/ui/avatar";
   import type { EntryVersion } from "$lib/api/content";
@@ -201,8 +205,11 @@
   let documentSessionSyncErrors = $state<Record<string, string>>({});
   let documentSessionSyncedSnapshots = $state<Record<string, string>>({});
   let documentSessionLoadTokens = $state<Record<string, string>>({});
+  let documentCollabRuntimeState = $state<Record<string, DocumentCollabSessionSnapshot | null>>({});
   let fieldHighlightTimer: ReturnType<typeof setTimeout> | undefined;
   const documentSessionSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const documentCollabRuntimeSessions = new Map<string, DocumentCollabSession>();
+  const documentCollabRuntimeUnsubs = new Map<string, () => void>();
   let collaborationSettings = $state<SiteSettings["collaboration"]>({
     realtime_enabled: true,
     presence_enabled: true,
@@ -803,6 +810,66 @@
   });
 
   $effect(() => {
+    const realtimeEnabled = Boolean(
+      app.currentSpace?.slug &&
+      entry?.id &&
+      !isNew &&
+      documentCollaboration?.realtime_enabled &&
+      documentCollaboration?.crdt_enabled,
+    );
+    if (!realtimeEnabled) {
+      destroyAllDocumentRuntimeSessions();
+      return;
+    }
+
+    const activeFieldNames = new Set(documentFields.map((field) => field.name));
+    for (const [fieldName] of documentCollabRuntimeSessions) {
+      if (!activeFieldNames.has(fieldName)) {
+        destroyDocumentRuntimeSession(fieldName);
+      }
+    }
+
+    for (const field of documentFields) {
+      const expectedSessionKey = documentSessionForField(field);
+      const current = documentCollabRuntimeSessions.get(field.name);
+      if (current && current.sessionKey === expectedSessionKey) {
+        continue;
+      }
+      if (current) {
+        destroyDocumentRuntimeSession(field.name);
+      }
+
+      const userName = auth.user?.name?.trim() || auth.user?.email?.trim() || "Collaborator";
+      const activeEntry = entry;
+      if (!activeEntry) {
+        continue;
+      }
+      const session = new DocumentCollabSession({
+        spaceSlug: app.currentSpace!.slug,
+        collection: collectionName,
+        entryId: activeEntry.id,
+        fieldName: field.name,
+        locale: documentFieldLocale(field) || undefined,
+        sessionKey: expectedSessionKey,
+        user: {
+          name: userName,
+          color: collaborationUserColor(auth.user?.email || auth.user?.id || userName),
+        },
+      });
+      documentCollabRuntimeSessions.set(field.name, session);
+      documentCollabRuntimeUnsubs.set(
+        field.name,
+        session.subscribe((snapshot) => {
+          documentCollabRuntimeState = {
+            ...documentCollabRuntimeState,
+            [field.name]: snapshot,
+          };
+        }),
+      );
+    }
+  });
+
+  $effect(() => {
     if (!entry || isNew) return;
     const activeEntry = entry;
     const title =
@@ -965,6 +1032,7 @@
       clearTimeout(timer);
     }
     documentSessionSaveTimers.clear();
+    destroyAllDocumentRuntimeSessions();
     if (!isNew && entryId) {
       void releaseLease();
     }
@@ -1321,12 +1389,14 @@
     }
   }
 
-  function setDocumentField(field: CollectionField, value: unknown) {
+  function setDocumentField(field: CollectionField, value: unknown, options?: { skipSharedDraftSave?: boolean }) {
     if (fieldAccessLevel(field) !== "write") return;
     const normalized = normalizeDocumentValue(value);
     const stored = field.type === "blocks" ? documentToBlocks(normalized) : normalized;
     setField(field.name, stored);
-    queueDocumentSessionSave(field, stored);
+    if (!options?.skipSharedDraftSave) {
+      queueDocumentSessionSave(field, stored);
+    }
   }
 
   function updateDocumentReviewSelection(field: CollectionField, anchor: ReviewThreadAnchor | null) {
@@ -3372,6 +3442,15 @@
     return (currentLocale || entry?.locale || defaultLocale).trim();
   }
 
+  function collaborationUserColor(seed: string): string {
+    const palette = ["#2563eb", "#059669", "#dc2626", "#7c3aed", "#ea580c", "#0891b2", "#4f46e5", "#db2777"];
+    let hash = 0;
+    for (let index = 0; index < seed.length; index += 1) {
+      hash = ((hash << 5) - hash + seed.charCodeAt(index)) | 0;
+    }
+    return palette[Math.abs(hash) % palette.length] ?? palette[0];
+  }
+
   function documentFieldBootstrap(fieldName: string) {
     return entry?.document_collaboration?.document_fields?.find((item) => item.field_name === fieldName) ?? null;
   }
@@ -3438,6 +3517,53 @@
     if (bootstrap) return bootstrap.session_key;
     const locale = documentFieldLocale(field);
     return `${entry.id}:${field.name}:${locale || "shared"}`;
+  }
+
+  function documentRuntimeSession(field: CollectionField): DocumentCollabSession | null {
+    return documentCollabRuntimeSessions.get(field.name) ?? null;
+  }
+
+  function documentRuntimeStateForField(fieldName: string): DocumentCollabSessionSnapshot | null {
+    return documentCollabRuntimeState[fieldName] ?? null;
+  }
+
+  function documentRuntimeStatusLabel(fieldName: string): string {
+    const state = documentRuntimeStateForField(fieldName);
+    switch (state?.status) {
+      case "active":
+        return "CRDT live";
+      case "connecting":
+        return "Connecting live draft";
+      case "reconnecting":
+        return "Reconnecting live draft";
+      case "degraded":
+        return "Fallback draft mode";
+      default:
+        return "";
+    }
+  }
+
+  function destroyDocumentRuntimeSession(fieldName: string) {
+    const unsubscribe = documentCollabRuntimeUnsubs.get(fieldName);
+    if (unsubscribe) {
+      unsubscribe();
+      documentCollabRuntimeUnsubs.delete(fieldName);
+    }
+    const session = documentCollabRuntimeSessions.get(fieldName);
+    if (session) {
+      session.destroy();
+      documentCollabRuntimeSessions.delete(fieldName);
+    }
+    documentCollabRuntimeState = {
+      ...documentCollabRuntimeState,
+      [fieldName]: null,
+    };
+  }
+
+  function destroyAllDocumentRuntimeSessions() {
+    for (const fieldName of [...documentCollabRuntimeSessions.keys()]) {
+      destroyDocumentRuntimeSession(fieldName);
+    }
   }
 
   function touchDocumentPresenceField(fieldName: string) {
@@ -4742,6 +4868,31 @@
                             </p>
                           {/if}
                         </div>
+                        {#if documentRuntimeSession(field)}
+                          <div class="hidden" aria-hidden="true">
+                            <DocumentEditor
+                              value={normalizeDocumentValue(formData[field.name])}
+                              onchange={(value, origin) => {
+                                touchDocumentPresenceField(field.name);
+                                setDocumentField(field, value, { skipSharedDraftSave: origin === "remote" });
+                                syncSourceDraft(field.name, value);
+                              }}
+                              onselectionchange={(selection) => {
+                                touchDocumentPresenceField(field.name);
+                                updateDocumentReviewSelection(field, selection);
+                              }}
+                              onapplyresult={(result) => handleSuggestionApplyResult(field.name, result)}
+                              onreviewanchorclick={(threadId) => handleDocumentReviewAnchorClick(field.name, threadId)}
+                              placeholder="Start writing, or type / for commands..."
+                              customBlocks={extensionBlockTypes}
+                              allowedBlocks={editorAllowedBlocks(field)}
+                              focusSelection={documentReviewFocus[field.name] ?? null}
+                              applySelectionReplacement={documentSuggestionApplications[field.name] ?? null}
+                              reviewAnchors={fieldReviewAnchors(field.name)}
+                              collaborationSession={documentRuntimeSession(field)}
+                            />
+                          </div>
+                        {/if}
                       </div>
                     {:else if readOnly}
                       <div class="editor-document min-h-[320px] rounded-xl border bg-background px-6 py-6">
@@ -4796,6 +4947,11 @@
                               {/if}
                               {#if documentFieldIsActiveSession(field.name)}
                                 <Badge variant="outline">Broadcasting</Badge>
+                              {/if}
+                              {#if documentRuntimeStatusLabel(field.name)}
+                                <Badge variant={documentRuntimeStateForField(field.name)?.status === "degraded" ? "secondary" : "outline"}>
+                                  {documentRuntimeStatusLabel(field.name)}
+                                </Badge>
                               {/if}
                               <Badge variant="outline">
                                 {documentFieldCollaborators(field.name).length + 1} in session
@@ -5043,9 +5199,9 @@
                       {/if}
                       <DocumentEditor
                         value={normalizeDocumentValue(formData[field.name])}
-                        onchange={(value) => {
+                        onchange={(value, origin) => {
                           touchDocumentPresenceField(field.name);
-                          setDocumentField(field, value);
+                          setDocumentField(field, value, { skipSharedDraftSave: origin === "remote" });
                           syncSourceDraft(field.name, value);
                         }}
                         onselectionchange={(selection) => {
@@ -5060,6 +5216,7 @@
                         focusSelection={documentReviewFocus[field.name] ?? null}
                         applySelectionReplacement={documentSuggestionApplications[field.name] ?? null}
                         reviewAnchors={fieldReviewAnchors(field.name)}
+                        collaborationSession={documentRuntimeSession(field)}
                       />
                     {/if}
                   </div>

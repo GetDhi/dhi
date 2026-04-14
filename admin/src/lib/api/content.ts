@@ -68,6 +68,10 @@ export interface EntryDocumentCollaboration {
   enabled: boolean;
   realtime_enabled: boolean;
   presence_enabled: boolean;
+  crdt_enabled?: boolean;
+  fallback_available?: boolean;
+  transport?: string;
+  runtime_status?: "active" | "disabled" | "degraded";
   supported_modes: string[];
   document_fields: EntryDocumentCollabField[];
   active_session_count: number;

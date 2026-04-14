@@ -175,11 +175,15 @@ type presenceSession struct {
 }
 
 type Service struct {
-	db *sql.DB
+	db    *sql.DB
+	pgURL string
 
-	mu          sync.RWMutex
-	subscribers map[string]map[string]subscriber
-	presence    map[string]map[string]*presenceSession
+	mu                   sync.RWMutex
+	subscribers          map[string]map[string]subscriber
+	presence             map[string]map[string]*presenceSession
+	documentSubscribers  map[string]map[string]documentSubscriber
+	documentAwareness    map[string]map[uint64]documentAwarenessState
+	documentListenerOnce sync.Once
 }
 
 type leaseQueryer interface {
@@ -223,16 +227,20 @@ WHERE space_id = $1 AND name = $2;
 	}
 }
 
-func NewService(db *sql.DB, automationService *automation.Service) *Service {
+func NewService(db *sql.DB, pgURL string, automationService *automation.Service) *Service {
 	svc := &Service{
-		db:          db,
-		subscribers: map[string]map[string]subscriber{},
-		presence:    map[string]map[string]*presenceSession{},
+		db:                  db,
+		pgURL:               strings.TrimSpace(pgURL),
+		subscribers:         map[string]map[string]subscriber{},
+		presence:            map[string]map[string]*presenceSession{},
+		documentSubscribers: map[string]map[string]documentSubscriber{},
+		documentAwareness:   map[string]map[uint64]documentAwarenessState{},
 	}
 	if automationService != nil {
 		automationService.SubscribeAuditLogs(svc.handleAuditLog)
 		automationService.SubscribeEvents(svc.handleEvent)
 	}
+	svc.startDocumentRealtimeListener()
 	return svc
 }
 

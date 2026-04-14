@@ -181,9 +181,18 @@ func buildDocumentCollabBootstrap(collection schema.Collection, entry Entry, set
 		supportedModes = documentCollabSupportedModes()
 	}
 	return &EntryDocumentCollab{
-		Enabled:             enabled,
-		RealtimeEnabled:     settings.RealtimeEnabled,
-		PresenceEnabled:     settings.PresenceEnabled,
+		Enabled:           enabled,
+		RealtimeEnabled:   settings.RealtimeEnabled,
+		PresenceEnabled:   settings.PresenceEnabled,
+		CrdtEnabled:       settings.RealtimeEnabled,
+		FallbackAvailable: true,
+		Transport:         "yjs",
+		RuntimeStatus: func() string {
+			if settings.RealtimeEnabled {
+				return "active"
+			}
+			return "disabled"
+		}(),
 		SupportedModes:      supportedModes,
 		DocumentFields:      documentFields,
 		ActiveSessionCount:  0,

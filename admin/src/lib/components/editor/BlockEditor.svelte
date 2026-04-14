@@ -14,6 +14,8 @@
   import { TableCell } from "@tiptap/extension-table-cell";
   import { TableHeader } from "@tiptap/extension-table-header";
   import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
+  import Collaboration from "@tiptap/extension-collaboration";
+  import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
   import Underline from "@tiptap/extension-underline";
   import { common, createLowlight } from "lowlight";
   import AssetPicker from "$lib/components/media/AssetPicker.svelte";
@@ -22,6 +24,8 @@
   import type { ExtensionBlockType } from "$lib/api/extensions";
   import EditorToolbar from "./EditorToolbar.svelte";
   import SlashMenu from "./SlashMenu.svelte";
+  import type { DocumentCollabSession } from "$lib/collaboration/document-collab";
+  import { ySyncPluginKey } from "@tiptap/y-tiptap";
 
   let {
     content = "",
@@ -35,9 +39,10 @@
     focusSelection = null,
     applySelectionReplacement = null,
     reviewAnchors = [],
+    collaborationSession = null,
   }: {
     content: string;
-    onchange?: (html: string) => void;
+    onchange?: (html: string, origin?: "local" | "remote") => void;
     onselectionchange?: (selection: { kind: "text_selection"; from: number; to: number; quote: string } | null) => void;
     onapplyresult?: (result: { requestKey: string; success: boolean; message?: string }) => void;
     onreviewanchorclick?: (threadId: string) => void;
@@ -47,6 +52,7 @@
     focusSelection?: { from: number; to: number; requestKey: string } | null;
     applySelectionReplacement?: { from: number; to: number; text: string; expectedQuote?: string; requestKey: string } | null;
     reviewAnchors?: Array<{ id: string; from: number; to: number; status: "open" | "resolved"; suggestionState?: "pending" | "applied"; active?: boolean; quote?: string }>;
+    collaborationSession?: DocumentCollabSession | null;
   } = $props();
 
   let editorElement: HTMLDivElement | undefined = $state();
@@ -65,6 +71,7 @@
   let internalContent = $state("");
   let appliedFocusSelectionKey = $state("");
   let appliedReplacementKey = $state("");
+  let initializedCollabKey = $state("");
   let allowedBlockSet = $derived(new Set((allowedBlocks ?? []).map((item) => item.toLowerCase())));
 
   type ReviewAnchorDecoration = {
@@ -161,15 +168,32 @@
     },
   });
 
-  onMount(() => {
+  function createEditor() {
     if (!editorElement) return;
     internalContent = content || "";
+
+    const collaborationExtensions = collaborationSession
+      ? [
+          Collaboration.configure({
+            document: collaborationSession.doc,
+            field: "default",
+          }),
+          CollaborationCursor.configure({
+            provider: collaborationSession.yProvider,
+            user: collaborationSession.awareness.getLocalState()?.user ?? {
+              name: "Collaborator",
+              color: "#2563eb",
+            },
+          }),
+        ]
+      : [];
 
     editor = new Editor({
       element: editorElement,
       extensions: [
         StarterKit.configure({
           codeBlock: false, // replaced by CodeBlockLowlight
+          undoRedo: collaborationSession ? false : undefined,
           heading: { levels: [1, 2, 3, 4, 5, 6] },
         }),
         Link.configure({
@@ -189,6 +213,7 @@
         TableHeader,
         CodeBlockLowlight.configure({ lowlight }),
         ReviewAnchorsExtension,
+        ...collaborationExtensions,
       ],
       content: content || "",
       editorProps: {
@@ -225,10 +250,11 @@
           return false;
         },
       },
-      onUpdate: ({ editor: ed }) => {
+      onUpdate: ({ editor: ed, transaction }) => {
         const html = ed.getHTML();
         internalContent = html;
-        onchange?.(html);
+        const origin = collaborationSession && transaction.getMeta(ySyncPluginKey) ? "remote" : "local";
+        onchange?.(html, origin);
         updateWordCount(ed);
         updateSelectedImage(ed);
         updateTableSelection(ed);
@@ -241,14 +267,28 @@
       },
     });
 
+    initializedCollabKey = collaborationSession?.sessionKey ?? "";
     updateWordCount(editor);
     updateSelectedImage(editor);
     updateTableSelection(editor);
     emitSelection(editor);
+  }
 
+  onMount(() => {
+    createEditor();
     return () => {
       editor?.destroy();
     };
+  });
+
+  $effect(() => {
+    const nextCollabKey = collaborationSession?.sessionKey ?? "";
+    if (!editorElement) return;
+    if (!editor) return;
+    if (nextCollabKey === initializedCollabKey) return;
+    editor.destroy();
+    editor = undefined;
+    createEditor();
   });
 
   $effect(() => {

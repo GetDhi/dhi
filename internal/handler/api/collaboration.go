@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"dhi/internal/auth"
@@ -17,6 +18,14 @@ import (
 
 	"github.com/gorilla/websocket"
 )
+
+type documentRealtimeMessage struct {
+	Type     string `json:"type"`
+	LastSeq  int64  `json:"last_seq,omitempty"`
+	ClientID uint64 `json:"client_id,omitempty"`
+	Update   []byte `json:"update,omitempty"`
+	Snapshot []byte `json:"snapshot,omitempty"`
+}
 
 type CollaborationHandler struct {
 	auth          *auth.Service
@@ -239,6 +248,192 @@ func (h *CollaborationHandler) Realtime(w http.ResponseWriter, r *http.Request) 
 		case <-done:
 			return
 		default:
+		}
+	}
+}
+
+func (h *CollaborationHandler) DocumentRealtime(w http.ResponseWriter, r *http.Request) {
+	user, access, _, ok := h.requireUserSpaceSessionAccess(w, r)
+	if !ok {
+		return
+	}
+	settings, _, err := h.collaboration.GetSettings(r.Context(), r.PathValue("space"))
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to load collaboration settings")
+		return
+	}
+	if !settings.RealtimeEnabled {
+		respond.Error(w, http.StatusForbidden, "document collaboration is disabled for this space")
+		return
+	}
+
+	entry, field, locale, ok := h.resolveDocumentSessionTarget(w, r, access, false)
+	if !ok {
+		return
+	}
+
+	writable := h.canWriteDocumentSession(r.Context(), access, entry)
+	sessionKey := collaboration.DocumentRealtimeSessionKey(entry.ID, field.Name, locale)
+	upgrader := websocket.Upgrader{CheckOrigin: sameOriginWebsocketRequest}
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+
+	_, events, unregister := h.collaboration.RegisterDocumentSession(sessionKey)
+	defer unregister()
+	var writeMu sync.Mutex
+	writeJSON := func(payload any) bool {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		return conn.WriteJSON(payload) == nil
+	}
+
+	joined := false
+	var clientID uint64
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for envelope := range events {
+			if !writeJSON(envelope) {
+				return
+			}
+		}
+	}()
+
+	for {
+		var message documentRealtimeMessage
+		if err := conn.ReadJSON(&message); err != nil {
+			if clientID != 0 {
+				h.collaboration.RemoveDocumentAwareness(context.Background(), sessionKey, clientID)
+			}
+			return
+		}
+		switch message.Type {
+		case "join", "resume":
+			if message.ClientID != 0 {
+				clientID = message.ClientID
+			}
+			checkpoint, updates, loadErr := h.collaboration.LoadDocumentRealtimeSession(r.Context(), sessionKey, message.LastSeq)
+			if loadErr != nil {
+				_ = writeJSON(collaboration.DocumentRealtimeEnvelope{
+					Type:       "status",
+					SessionKey: sessionKey,
+					Status:     "degraded",
+					Degraded:   true,
+					Reason:     "failed to load document collaboration state",
+					OccurredAt: time.Now().UTC(),
+				})
+				continue
+			}
+			joined = true
+			_ = writeJSON(collaboration.DocumentRealtimeEnvelope{
+				Type:       "joined",
+				SessionKey: sessionKey,
+				Status:     "active",
+				Writable:   writable,
+				Degraded:   false,
+				LastSeq: func() int64 {
+					if checkpoint != nil {
+						return checkpoint.LastSeq
+					}
+					return message.LastSeq
+				}(),
+				OccurredAt: time.Now().UTC(),
+			})
+			if checkpoint != nil {
+				_ = writeJSON(collaboration.DocumentRealtimeEnvelope{
+					Type:       "checkpoint",
+					SessionKey: sessionKey,
+					Checkpoint: checkpoint,
+					LastSeq:    checkpoint.LastSeq,
+					OccurredAt: checkpoint.UpdatedAt,
+				})
+			}
+			for _, awareness := range h.collaboration.ListDocumentAwareness(sessionKey) {
+				_ = writeJSON(collaboration.DocumentRealtimeEnvelope{
+					Type:       "awareness",
+					SessionKey: sessionKey,
+					Awareness:  &awareness,
+					OccurredAt: awareness.UpdatedAt,
+				})
+			}
+			if len(updates) > 0 {
+				_ = writeJSON(collaboration.DocumentRealtimeEnvelope{
+					Type:       "updates",
+					SessionKey: sessionKey,
+					Updates:    updates,
+					OccurredAt: time.Now().UTC(),
+				})
+			}
+		case "update":
+			if !joined || !writable || len(message.Update) == 0 {
+				continue
+			}
+			if _, err := h.collaboration.AppendDocumentRealtimeUpdate(r.Context(), collaboration.AppendDocumentRealtimeUpdateInput{
+				SpaceID:        access.SpaceID,
+				CollectionName: r.PathValue("collection"),
+				EntryID:        entry.ID,
+				FieldName:      field.Name,
+				Locale:         locale,
+				SessionKey:     sessionKey,
+				ClientID:       clientID,
+				Actor: collaboration.ActorSummary{
+					UserID: user.ID,
+					Name:   user.Name,
+					Email:  user.Email,
+				},
+				Update: message.Update,
+			}); err != nil {
+				_ = writeJSON(collaboration.DocumentRealtimeEnvelope{
+					Type:       "status",
+					SessionKey: sessionKey,
+					Status:     "degraded",
+					Degraded:   true,
+					Reason:     "failed to persist document collaboration update",
+					OccurredAt: time.Now().UTC(),
+				})
+			}
+		case "checkpoint":
+			if !joined || !writable || len(message.Snapshot) == 0 {
+				continue
+			}
+			if _, err := h.collaboration.SaveDocumentRealtimeCheckpoint(r.Context(), collaboration.PutDocumentRealtimeCheckpointInput{
+				SpaceID:        access.SpaceID,
+				CollectionName: r.PathValue("collection"),
+				EntryID:        entry.ID,
+				FieldName:      field.Name,
+				Locale:         locale,
+				SessionKey:     sessionKey,
+				Snapshot:       message.Snapshot,
+				LastSeq:        message.LastSeq,
+				UpdatedBy: collaboration.ActorSummary{
+					UserID: user.ID,
+					Name:   user.Name,
+					Email:  user.Email,
+				},
+			}); err != nil {
+				_ = writeJSON(collaboration.DocumentRealtimeEnvelope{
+					Type:       "status",
+					SessionKey: sessionKey,
+					Status:     "degraded",
+					Degraded:   true,
+					Reason:     "failed to persist document collaboration checkpoint",
+					OccurredAt: time.Now().UTC(),
+				})
+			}
+		case "awareness":
+			if !joined || clientID == 0 || len(message.Update) == 0 {
+				continue
+			}
+			h.collaboration.UpsertDocumentAwareness(r.Context(), sessionKey, clientID, message.Update)
+		case "", "heartbeat":
+			select {
+			case <-done:
+				return
+			default:
+			}
 		}
 	}
 }
@@ -596,6 +791,20 @@ func (h *CollaborationHandler) resolveDocumentSessionTarget(w http.ResponseWrite
 
 	respond.Error(w, http.StatusNotFound, "field not found")
 	return content.Entry{}, schema.FieldDefinition{}, "", false
+}
+
+func (h *CollaborationHandler) canWriteDocumentSession(ctx context.Context, access permissions.SpaceAccess, entry content.Entry) bool {
+	if access.ReadOnly {
+		return false
+	}
+	roleDef, err := h.permissions.ResolveRoleDefinition(ctx, access.SpaceID, access.Role)
+	if err != nil {
+		roleDef = permissions.RoleDefinition{
+			Name:         access.Role,
+			Capabilities: access.Capabilities,
+		}
+	}
+	return canMutateEntry(access, roleDef, entry.Collection, entry, entry.Status)
 }
 
 func snapshotTimestamp(snapshot collaboration.Snapshot) time.Time {
