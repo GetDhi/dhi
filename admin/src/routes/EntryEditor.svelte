@@ -161,6 +161,10 @@
   let reviewRightVersion = $state<EntryVersion | null>(null);
   let reviewLeftLabel = $state("Earlier");
   let reviewRightLabel = $state("Later");
+  let reviewCompareMode = $state<"versions" | "draft_live" | "translation" | "">("");
+  let reviewStaticCompareSnapshot = $state<EntryVersion | null>(null);
+  let reviewDraftCompareSide = $state<"left" | "right" | "">("");
+  let reviewDraftCompareLabel = $state("");
   let documentEditingMode = $state<"visual" | "source">("visual");
   let sourceDrafts = $state<Record<string, string>>({});
   let sourceErrors = $state<Record<string, string>>({});
@@ -1628,6 +1632,10 @@
       reviewRightVersion = right.version;
       reviewLeftLabel = `v${left.version}`;
       reviewRightLabel = `v${right.version}`;
+      reviewCompareMode = "versions";
+      reviewStaticCompareSnapshot = null;
+      reviewDraftCompareSide = "";
+      reviewDraftCompareLabel = "";
       if (workspacePreset !== "review") {
         applyWorkspacePreset("review");
       }
@@ -1658,6 +1666,31 @@
     };
   }
 
+  function syncLiveCompareSnapshot() {
+    if (reviewCompareMode === "" || reviewDraftCompareSide === "") return;
+    const draftSnapshot = currentDraftReviewSnapshot();
+    if (!draftSnapshot) return;
+    if (reviewCompareMode === "draft_live") {
+      if (!reviewStaticCompareSnapshot) return;
+      reviewLeftVersion = reviewDraftCompareSide === "left" ? draftSnapshot : reviewStaticCompareSnapshot;
+      reviewRightVersion = reviewDraftCompareSide === "right" ? draftSnapshot : reviewStaticCompareSnapshot;
+      reviewLeftLabel = reviewDraftCompareSide === "left" ? reviewDraftCompareLabel : `Live v${reviewStaticCompareSnapshot.version}`;
+      reviewRightLabel = reviewDraftCompareSide === "right" ? reviewDraftCompareLabel : `Live v${reviewStaticCompareSnapshot.version}`;
+      return;
+    }
+    if (reviewCompareMode === "translation") {
+      if (!reviewStaticCompareSnapshot) return;
+      reviewLeftVersion = reviewDraftCompareSide === "left" ? draftSnapshot : reviewStaticCompareSnapshot;
+      reviewRightVersion = reviewDraftCompareSide === "right" ? draftSnapshot : reviewStaticCompareSnapshot;
+      reviewLeftLabel = reviewDraftCompareSide === "left"
+        ? reviewDraftCompareLabel
+        : `${getLocaleLabel(reviewStaticCompareSnapshot.locale)} · ${translationStatusLabel(reviewStaticCompareSnapshot.status)}`;
+      reviewRightLabel = reviewDraftCompareSide === "right"
+        ? reviewDraftCompareLabel
+        : `${getLocaleLabel(reviewStaticCompareSnapshot.locale)} · ${translationStatusLabel(reviewStaticCompareSnapshot.status)}`;
+    }
+  }
+
   async function openDraftToLiveCompare(focusFieldName = "") {
     if (!app.currentSpace || isNew || !entry) return;
     const draftSnapshot = currentDraftReviewSnapshot();
@@ -1669,6 +1702,10 @@
     reviewFields = [...visibleFields];
     try {
       const res = await contentApi.getLiveVersion(app.currentSpace.slug, collectionName, entryId);
+      reviewCompareMode = "draft_live";
+      reviewStaticCompareSnapshot = res.version;
+      reviewDraftCompareSide = "right";
+      reviewDraftCompareLabel = "Current draft";
       reviewLeftVersion = res.version;
       reviewRightVersion = draftSnapshot;
       reviewLeftLabel = `Live v${res.version.version}`;
@@ -1882,10 +1919,18 @@
       );
       const targetSnapshot = entryToReviewSnapshot(res.entry);
       const compareToBaseLocale = locale === defaultLocale && currentSnapshot.locale !== defaultLocale;
+      reviewCompareMode = "translation";
+      reviewStaticCompareSnapshot = targetSnapshot;
+      reviewDraftCompareSide = compareToBaseLocale ? "right" : "left";
+      reviewDraftCompareLabel = `${getLocaleLabel(currentSnapshot.locale)} · Current draft`;
       reviewLeftVersion = compareToBaseLocale ? targetSnapshot : currentSnapshot;
       reviewRightVersion = compareToBaseLocale ? currentSnapshot : targetSnapshot;
-      reviewLeftLabel = `${getLocaleLabel(reviewLeftVersion.locale)} · ${compareToBaseLocale ? translationStatusLabel(targetSnapshot.status) : "Current draft"}`;
-      reviewRightLabel = `${getLocaleLabel(reviewRightVersion.locale)} · ${compareToBaseLocale ? "Current draft" : translationStatusLabel(targetSnapshot.status)}`;
+      reviewLeftLabel = compareToBaseLocale
+        ? `${getLocaleLabel(targetSnapshot.locale)} · ${translationStatusLabel(targetSnapshot.status)}`
+        : `${getLocaleLabel(currentSnapshot.locale)} · Current draft`;
+      reviewRightLabel = compareToBaseLocale
+        ? `${getLocaleLabel(currentSnapshot.locale)} · Current draft`
+        : `${getLocaleLabel(targetSnapshot.locale)} · ${translationStatusLabel(targetSnapshot.status)}`;
       if (workspacePreset !== "review") {
         applyWorkspacePreset("review");
       }
@@ -1905,6 +1950,12 @@
     if (!localizationActive || locale === currentLocale) return;
     await openTranslationCompare(locale);
   }
+
+  $effect(() => {
+    if (!reviewSurfaceOpen) return;
+    if (reviewCompareMode !== "draft_live" && reviewCompareMode !== "translation") return;
+    syncLiveCompareSnapshot();
+  });
 
   async function maybeOpenRequestedReviewFocus() {
     const fieldName = readRequestedReviewFieldFromUrl();
@@ -4664,7 +4715,11 @@
             <div>
               <Card.Title>Review Surface</Card.Title>
               <Card.Description>
-                Compare saved versions inside the editor workspace.
+                {reviewCompareMode === "draft_live"
+                  ? "Compare the live baseline against the current shared draft. The draft side stays in sync while you keep editing."
+                  : reviewCompareMode === "translation"
+                    ? "Compare the current shared draft against another locale without leaving the editor."
+                    : "Compare saved versions inside the editor workspace."}
               </Card.Description>
               {#if emphasizedCompareFields.length > 0}
                 <div class="mt-2 flex flex-wrap items-center gap-2">
@@ -4676,6 +4731,9 @@
                   {/if}
                   {#if focusedReviewThreadId}
                     <Badge variant="outline">Focused thread</Badge>
+                  {/if}
+                  {#if reviewCompareMode === "draft_live" || reviewCompareMode === "translation"}
+                    <Badge variant="outline">Live draft sync</Badge>
                   {/if}
                 </div>
               {/if}
