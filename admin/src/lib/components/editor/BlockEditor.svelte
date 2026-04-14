@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Editor, Extension } from "@tiptap/core";
-  import { Plugin, PluginKey } from "@tiptap/pm/state";
+  import { Editor, Extension, Node, mergeAttributes } from "@tiptap/core";
+  import type { JSONContent } from "@tiptap/core";
+  import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
   import { Decoration, DecorationSet } from "@tiptap/pm/view";
   import StarterKit from "@tiptap/starter-kit";
   import Image from "@tiptap/extension-image";
@@ -144,33 +145,217 @@
       };
     },
   });
-  const CMSTable = Table.extend({
+  const GridColumnNode = Node.create({
+    name: "gridColumn",
+    content: "block+",
+    isolating: true,
+    defining: true,
+    selectable: false,
     addAttributes() {
       return {
-        ...this.parent?.(),
-        blockType: {
+        index: {
           default: null,
-          parseHTML: (element) => element.getAttribute("data-block-type"),
+          parseHTML: (element) => element.getAttribute("data-grid-column"),
           renderHTML: (attributes) =>
-            attributes.blockType
-              ? { "data-block-type": attributes.blockType }
-              : {},
-        },
-        gridColumns: {
-          default: null,
-          parseHTML: (element) => element.getAttribute("data-grid-columns"),
-          renderHTML: (attributes) =>
-            attributes.gridColumns
-              ? { "data-grid-columns": attributes.gridColumns }
+            attributes.index !== null && attributes.index !== undefined
+              ? { "data-grid-column": String(attributes.index) }
               : {},
         },
       };
     },
+    parseHTML() {
+      return [{ tag: 'div[data-grid-column]' }];
+    },
+    renderHTML({ HTMLAttributes }) {
+      return [
+        "div",
+        mergeAttributes(
+          {
+            class: "dhi-block__grid-column",
+          },
+          HTMLAttributes,
+        ),
+        0,
+      ];
+    },
   });
+  const GridNode = Node.create({
+    name: "grid",
+    group: "block",
+    content: "gridColumn{2,4}",
+    isolating: true,
+    defining: true,
+    parseHTML() {
+      return [{ tag: 'section[data-block-type="grid"]' }];
+    },
+    renderHTML({ HTMLAttributes, node }) {
+      return [
+        "section",
+        mergeAttributes(
+          {
+            class: "dhi-block dhi-block-grid",
+            "data-block-type": "grid",
+            "data-grid-columns": String(node.childCount),
+          },
+          HTMLAttributes,
+        ),
+        0,
+      ];
+    },
+  });
+
+  function normalizeLegacyGridMarkup(html: string): string {
+    if (!html || typeof DOMParser === "undefined") return html;
+
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const legacyGrids = Array.from(doc.body.querySelectorAll('table[data-block-type="grid"]'));
+    if (!legacyGrids.length) return html;
+
+    for (const legacyGrid of legacyGrids) {
+      const section = doc.createElement("section");
+      section.className = "dhi-block dhi-block-grid";
+      section.setAttribute("data-block-type", "grid");
+
+      const cells = Array.from(
+        legacyGrid.querySelectorAll(":scope > tbody > tr > td, :scope > tr > td"),
+      );
+      const columns = cells.length >= 2 ? cells : [];
+      section.setAttribute("data-grid-columns", String(columns.length || 2));
+
+      if (!columns.length) {
+        for (let index = 0; index < 2; index += 1) {
+          const column = doc.createElement("div");
+          column.className = "dhi-block__grid-column";
+          column.setAttribute("data-grid-column", String(index));
+          column.innerHTML = "<p></p>";
+          section.append(column);
+        }
+      } else {
+        columns.forEach((cell, index) => {
+          const column = doc.createElement("div");
+          column.className = "dhi-block__grid-column";
+          column.setAttribute("data-grid-column", String(index));
+          column.innerHTML = cell.innerHTML.trim() ? cell.innerHTML : "<p></p>";
+          section.append(column);
+        });
+      }
+
+      legacyGrid.replaceWith(section);
+    }
+
+    return doc.body.innerHTML;
+  }
+
+  function emptyGridColumn(index: number, text = ""): JSONContent {
+    return {
+      type: "gridColumn",
+      attrs: { index: String(index) },
+      content: text
+        ? [{ type: "paragraph", content: [{ type: "text", text }] }]
+        : [{ type: "paragraph" }],
+    };
+  }
+
+  function normalizeGridColumn(column: JSONContent | null | undefined, index: number): JSONContent {
+    const content = Array.isArray(column?.content) && column.content.length
+      ? column.content
+      : [{ type: "paragraph" }];
+    return {
+      type: "gridColumn",
+      attrs: { index: String(index) },
+      content,
+    };
+  }
+
+  function createGridContent(columns = 2): JSONContent {
+    const count = Math.min(4, Math.max(2, columns));
+    return {
+      type: "grid",
+      content: Array.from({ length: count }, (_, index) => emptyGridColumn(index, `Column ${index + 1}`)),
+    };
+  }
+
+  type GridSelectionContext = {
+    gridNode: any;
+    gridPos: number;
+    columnIndex: number;
+  };
+
+  function getSelectedGridContext(ed: Editor): GridSelectionContext | null {
+    const resolvedFrom = ed.state.selection.$from;
+    let selectedColumnIndex = 0;
+
+    for (let depth = resolvedFrom.depth; depth > 0; depth -= 1) {
+      const node = resolvedFrom.node(depth);
+      if (node.type.name === "table") {
+        return null;
+      }
+      if (node.type.name === "gridColumn") {
+        selectedColumnIndex = resolvedFrom.index(depth - 1);
+        continue;
+      }
+      if (node.type.name === "grid") {
+        return {
+          gridNode: node,
+          gridPos: resolvedFrom.before(depth),
+          columnIndex: selectedColumnIndex,
+        };
+      }
+    }
+
+    return null;
+  }
+
+  function gridColumnFocusPos(gridPos: number, gridNode: any, columnIndex: number): number {
+    let pos = gridPos + 1;
+    for (let index = 0; index < columnIndex; index += 1) {
+      pos += gridNode.child(index).nodeSize;
+    }
+    return Math.min(pos + 1, gridPos + gridNode.nodeSize - 2);
+  }
+
+  function replaceSelectedGrid(
+    mutate: (
+      columns: JSONContent[],
+      context: GridSelectionContext,
+    ) => { columns: JSONContent[]; focusColumnIndex: number } | null,
+  ) {
+    if (!editor) return;
+    const context = getSelectedGridContext(editor);
+    if (!context) return;
+
+    const currentColumns = context.gridNode.content
+      .toArray()
+      .map((column: { toJSON: () => JSONContent }, index: number) =>
+        normalizeGridColumn(column.toJSON(), index)
+      );
+    const next = mutate(currentColumns, context);
+    if (!next) return;
+
+    const replacement = editor.state.schema.nodeFromJSON({
+      type: "grid",
+      content: next.columns.map((column, index) => normalizeGridColumn(column, index)),
+    });
+    let tr = editor.state.tr.replaceWith(
+      context.gridPos,
+      context.gridPos + context.gridNode.nodeSize,
+      replacement,
+    );
+    const focusPos = gridColumnFocusPos(
+      context.gridPos,
+      replacement,
+      Math.max(0, Math.min(next.focusColumnIndex, replacement.childCount - 1)),
+    );
+    tr = tr.setSelection(TextSelection.near(tr.doc.resolve(focusPos)));
+    editor.view.dispatch(tr.scrollIntoView());
+    editor.commands.focus();
+    updateStructuredSelection(editor);
+  }
 
   function createEditor() {
     if (!editorElement) return;
-    internalContent = content || "";
+    const normalizedContent = normalizeLegacyGridMarkup(content || "");
+    internalContent = normalizedContent;
 
     const collaborationExtensions = collaborationSession
       ? [
@@ -207,7 +392,9 @@
         Placeholder.configure({ placeholder }),
         TaskList,
         TaskItem.configure({ nested: true }),
-        CMSTable.configure({ resizable: true }),
+        GridNode,
+        GridColumnNode,
+        Table.configure({ resizable: true }),
         TableRow,
         TableCell,
         TableHeader,
@@ -215,7 +402,7 @@
         ReviewAnchorsExtension,
         ...collaborationExtensions,
       ],
-      content: content || "",
+      content: normalizedContent || "",
       editorProps: {
         attributes: {
           class:
@@ -257,12 +444,12 @@
         onchange?.(html, origin);
         updateWordCount(ed);
         updateSelectedImage(ed);
-        updateTableSelection(ed);
+        updateStructuredSelection(ed);
         emitSelection(ed);
       },
       onSelectionUpdate: ({ editor: ed }) => {
         updateSelectedImage(ed);
-        updateTableSelection(ed);
+        updateStructuredSelection(ed);
         emitSelection(ed);
       },
     });
@@ -270,7 +457,7 @@
     initializedCollabKey = collaborationSession?.sessionKey ?? "";
     updateWordCount(editor);
     updateSelectedImage(editor);
-    updateTableSelection(editor);
+    updateStructuredSelection(editor);
     emitSelection(editor);
   }
 
@@ -293,13 +480,13 @@
 
   $effect(() => {
     if (!editor) return;
-    const nextContent = content || "";
+    const nextContent = normalizeLegacyGridMarkup(content || "");
     if (nextContent === internalContent) return;
     editor.commands.setContent(nextContent, { emitUpdate: false });
     internalContent = nextContent;
     updateWordCount(editor);
     updateSelectedImage(editor);
-    updateTableSelection(editor);
+    updateStructuredSelection(editor);
     emitSelection(editor);
   });
 
@@ -390,16 +577,11 @@
     showAssetPicker = true;
   }
 
-  function updateTableSelection(ed: Editor) {
-    tableSelected = ed.isActive("table");
-    if (!tableSelected) {
-      gridSelected = false;
-      selectedGridColumns = 0;
-      return;
-    }
-    const attrs = ed.getAttributes("table");
-    gridSelected = attrs.blockType === "grid";
-    selectedGridColumns = Number(attrs.gridColumns) || 0;
+  function updateStructuredSelection(ed: Editor) {
+    const selectedGrid = getSelectedGridContext(ed);
+    gridSelected = Boolean(selectedGrid);
+    selectedGridColumns = selectedGrid?.gridNode.childCount ?? 0;
+    tableSelected = !selectedGrid && ed.isActive("table");
   }
 
   function insertAssetImage(asset: Asset) {
@@ -455,16 +637,10 @@
   function insertGrid(columns = 2) {
     if (!isBlockAllowed("grid")) return;
     if (!editor) return;
-    const count = Math.min(4, Math.max(2, columns));
-    const cells = Array.from({ length: count }, (_, index) =>
-      `<td data-grid-column="${index}"><p>Column ${index + 1}</p></td>`
-    ).join("");
     editor
       .chain()
       .focus()
-      .insertContent(
-        `<table data-block-type="grid" data-grid-columns="${count}"><tbody><tr>${cells}</tr></tbody></table><p></p>`,
-      )
+      .insertContent([createGridContent(columns), { type: "paragraph" }])
       .run();
   }
 
@@ -473,28 +649,47 @@
 
     switch (action) {
       case "addColumn":
-        if (selectedGridColumns >= 4) {
-          return;
-        }
-        editor.chain().focus().addColumnAfter().run();
-        editor.chain().focus().updateAttributes("table", {
-          blockType: "grid",
-          gridColumns: String(selectedGridColumns + 1),
-        }).run();
+        replaceSelectedGrid((columns, context) => {
+          if (columns.length >= 4) {
+            return null;
+          }
+          const insertionIndex = Math.min(columns.length, context.columnIndex + 1);
+          const nextColumns = [...columns];
+          nextColumns.splice(insertionIndex, 0, emptyGridColumn(insertionIndex));
+          return {
+            columns: nextColumns,
+            focusColumnIndex: insertionIndex,
+          };
+        });
         break;
       case "removeColumn":
-        if (selectedGridColumns <= 2) {
-          return;
-        }
-        editor.chain().focus().deleteColumn().run();
-        editor.chain().focus().updateAttributes("table", {
-          blockType: "grid",
-          gridColumns: String(selectedGridColumns - 1),
-        }).run();
+        replaceSelectedGrid((columns, context) => {
+          if (columns.length <= 2) {
+            return null;
+          }
+          const removalIndex = Math.max(0, Math.min(context.columnIndex, columns.length - 1));
+          const nextColumns = columns.filter((_, index) => index !== removalIndex);
+          return {
+            columns: nextColumns,
+            focusColumnIndex: Math.max(0, removalIndex - 1),
+          };
+        });
         break;
-      case "deleteGrid":
-        editor.chain().focus().deleteTable().run();
+      case "deleteGrid": {
+        const context = getSelectedGridContext(editor);
+        if (!context) return;
+        const paragraph = editor.state.schema.nodeFromJSON({ type: "paragraph" });
+        let tr = editor.state.tr.replaceWith(
+          context.gridPos,
+          context.gridPos + context.gridNode.nodeSize,
+          paragraph,
+        );
+        tr = tr.setSelection(TextSelection.near(tr.doc.resolve(context.gridPos + 1)));
+        editor.view.dispatch(tr.scrollIntoView());
+        editor.commands.focus();
+        updateStructuredSelection(editor);
         break;
+      }
     }
   }
 
@@ -623,7 +818,7 @@
     <EditorToolbar {editor} {allowedBlocks} oninsertimage={openImagePicker} oninsertgrid={insertGrid} />
   {/if}
 
-  {#if tableSelected}
+  {#if tableSelected || gridSelected}
     <div class="flex flex-wrap items-center gap-2 border-b bg-muted/20 px-4 py-3">
       {#if gridSelected}
         <div class="mr-2">

@@ -37,12 +37,22 @@ export function normalizeDocumentValue(value: unknown): CanonicalDocument {
 }
 
 export function documentToHtml(value: unknown): string {
-  return serializeBlocksToHtml(documentToBlocks(normalizeDocumentValue(value)));
+  return legacyBlocksToHtml(documentToBlocks(normalizeDocumentValue(value)));
 }
 
 export function editorHtmlToDocument(html: string): CanonicalDocument {
   const doc = new DOMParser().parseFromString(html || "", "text/html");
-  return blocksToDocument(parseBlocksFromRoot(doc.body));
+  return blocksToDocument(htmlToLegacyBlocksFromRoot(doc.body));
+}
+
+export function legacyBlocksToHtml(value: unknown): string {
+  if (!Array.isArray(value)) return "";
+  return value.map((rawBlock) => serializeSingleBlock(rawBlock)).join("");
+}
+
+export function htmlToLegacyBlocks(html: string): LegacyBlock[] {
+  const doc = new DOMParser().parseFromString(html || "", "text/html");
+  return htmlToLegacyBlocksFromRoot(doc.body);
 }
 
 export function documentToBlocks(document: CanonicalDocument): LegacyBlock[] {
@@ -363,11 +373,6 @@ function textFromChildren(children: CanonicalNode[], fallback = ""): string {
   return content || fallback.trim();
 }
 
-function serializeBlocksToHtml(value: unknown): string {
-  if (!Array.isArray(value)) return "";
-  return value.map((rawBlock) => serializeSingleBlock(rawBlock)).join("");
-}
-
 function serializeSingleBlock(rawBlock: unknown): string {
   if (!rawBlock || typeof rawBlock !== "object") return "";
   const block = rawBlock as LegacyBlock;
@@ -425,14 +430,14 @@ function serializeSingleBlock(rawBlock: unknown): string {
     case "grid": {
       const rawColumns = Array.isArray(data.columns) ? data.columns : [];
       const columns = rawColumns.length >= 2 ? rawColumns : [[], []];
-      const cells = columns
+      const renderedColumns = columns
         .map((column, index) => {
-          const content = serializeBlocksToHtml(column);
+          const content = legacyBlocksToHtml(column);
           const fallback = content.trim() ? content : "<p></p>";
-          return `<td data-grid-column="${index}">${fallback}</td>`;
+          return `<div class="dhi-block__grid-column" data-grid-column="${index}">${fallback}</div>`;
         })
         .join("");
-      return `<table data-block-type="grid" data-grid-columns="${columns.length}"><tbody><tr>${cells}</tr></tbody></table>`;
+      return `<section class="dhi-block dhi-block-grid" data-block-type="grid" data-grid-columns="${columns.length}">${renderedColumns}</section>`;
     }
     case "image": {
       const assetId = String(data.asset_id ?? "").trim();
@@ -457,7 +462,7 @@ function serializeSingleBlock(rawBlock: unknown): string {
   }
 }
 
-function parseBlocksFromRoot(root: ParentNode): LegacyBlock[] {
+function htmlToLegacyBlocksFromRoot(root: ParentNode): LegacyBlock[] {
   const blocks: LegacyBlock[] = [];
 
   for (const child of Array.from(root.children)) {
@@ -529,12 +534,23 @@ function parseBlocksFromRoot(root: ParentNode): LegacyBlock[] {
       continue;
     }
 
+    if (tag === "section" && child.getAttribute("data-block-type") === "grid") {
+      const columns = [...child.querySelectorAll(":scope > [data-grid-column]")];
+      blocks.push({
+        type: "grid",
+        data: {
+          columns: columns.map((column) => htmlToLegacyBlocksFromRoot(column)),
+        },
+      });
+      continue;
+    }
+
     if (tag === "table" && child.getAttribute("data-block-type") === "grid") {
       const cells = [...child.querySelectorAll(":scope > tbody > tr > td, :scope > tr > td")];
       blocks.push({
         type: "grid",
         data: {
-          columns: cells.map((cell) => parseBlocksFromRoot(cell)),
+          columns: cells.map((cell) => htmlToLegacyBlocksFromRoot(cell)),
         },
       });
       continue;
