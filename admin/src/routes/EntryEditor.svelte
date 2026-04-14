@@ -3864,17 +3864,21 @@
     return state.status === "degraded";
   }
 
+  function documentRuntimeRecoveredLocally(fieldName: string): boolean {
+    return Boolean(documentRuntimeStateForField(fieldName)?.localRecoveryRestored);
+  }
+
   function documentRuntimeStatusLabel(fieldName: string): string {
     const state = documentRuntimeStateForField(fieldName);
     switch (state?.status) {
       case "active":
-        return "CRDT live";
+        return state.localRecoveryRestored ? "CRDT live + local recovery" : "CRDT live";
       case "connecting":
         return "Connecting live draft";
       case "reconnecting":
         return "Reconnecting live draft";
       case "degraded":
-        return "Fallback draft mode";
+        return state.online ? "Fallback draft mode" : "Offline recovery mode";
       case "disabled":
         return "Session expired";
       default:
@@ -3901,15 +3905,21 @@
     if (state.reason?.trim()) return state.reason;
     switch (state.status) {
       case "active":
-        return state.writable
+        return state.localRecoveryRestored
+          ? "This field restored a local CRDT recovery snapshot and is now back on the live shared draft."
+          : state.writable
           ? "This field is connected to the live CRDT draft. Changes sync immediately with collaborators."
           : "This field is connected to the live CRDT draft in read-only mode.";
       case "connecting":
         return "Connecting this field to the live CRDT draft.";
       case "reconnecting":
-        return "Reconnecting to the live CRDT draft. Shared-draft fallback remains available while we recover.";
+        return state.localRecoveryRestored
+          ? "Reconnecting to the live CRDT draft with a locally recovered copy of the draft. Shared-draft fallback remains available while we recover."
+          : "Reconnecting to the live CRDT draft. Shared-draft fallback remains available while we recover.";
       case "degraded":
-        return "Realtime CRDT sync is unavailable right now. This field is using the persisted shared-draft fallback.";
+        return state.online
+          ? "Realtime CRDT sync is unavailable right now. This field is using the persisted shared-draft fallback."
+          : "Browser is offline. This field is relying on local CRDT recovery until connectivity returns.";
       case "disabled":
         return "Your admin session expired for live collaboration. Reauthenticate to resume CRDT editing; persisted fallback state remains available for recovery.";
       default:
@@ -5385,6 +5395,9 @@
                                 {documentRuntimeStatusLabel(field.name)}
                               </Badge>
                             {/if}
+                            {#if documentRuntimeRecoveredLocally(field.name)}
+                              <Badge variant="secondary">Local recovery restored</Badge>
+                            {/if}
                             {#if fieldAnchoredOpenThreads(field.name).length > 0}
                               <Badge variant="outline">
                                 {fieldAnchoredOpenThreads(field.name).length} anchored review thread{fieldAnchoredOpenThreads(field.name).length === 1 ? "" : "s"}
@@ -6331,6 +6344,11 @@
                               {field.recovery_recommended ? "Recovery recommended" : "Recovery available"}
                             </Badge>
                           {/if}
+                          {#if documentRuntimeRecoveredLocally(field.field_name)}
+                            <Badge variant="secondary" class="text-[10px]">
+                              Local recovery restored
+                            </Badge>
+                          {/if}
                           {#if field.last_activity_at}
                             <Badge variant="outline" class="text-[10px]">
                               Active {new Date(field.last_activity_at).toLocaleTimeString()}
@@ -6441,6 +6459,11 @@
                   {#if activeDocumentRuntimeState}
                     <Badge variant={documentRuntimeStatusTone(activePresenceDocumentField.name)}>
                       {documentRuntimeStatusLabel(activePresenceDocumentField.name)}
+                    </Badge>
+                  {/if}
+                  {#if documentRuntimeRecoveredLocally(activePresenceDocumentField.name)}
+                    <Badge variant="secondary">
+                      Local recovery restored
                     </Badge>
                   {/if}
                   {#if documentFieldBootstrap(activePresenceDocumentField.name)}

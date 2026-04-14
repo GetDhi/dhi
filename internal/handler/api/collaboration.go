@@ -34,6 +34,23 @@ const (
 	documentRealtimeSessionRevalidate = 60 * time.Second
 )
 
+func documentRealtimeResumeStatus(lastSeq int64, checkpoint *collaboration.DocumentRealtimeCheckpoint, updates []collaboration.DocumentRealtimeUpdate) (string, bool, string, int64) {
+	serverSeq := int64(0)
+	if checkpoint != nil && checkpoint.LastSeq > serverSeq {
+		serverSeq = checkpoint.LastSeq
+	}
+	if len(updates) > 0 && updates[len(updates)-1].Seq > serverSeq {
+		serverSeq = updates[len(updates)-1].Seq
+	}
+	if lastSeq > 0 && serverSeq < lastSeq {
+		if serverSeq == 0 {
+			return "degraded", true, "The CRDT runtime could not find a durable checkpoint for your last known draft state. Local recovery may be needed until a fresh checkpoint is written.", serverSeq
+		}
+		return "degraded", true, "The CRDT runtime resumed behind your last known draft sequence. Local recovery may be safer until the runtime catches up.", serverSeq
+	}
+	return "active", false, "", serverSeq
+}
+
 type CollaborationHandler struct {
 	auth          *auth.Service
 	collaboration *collaboration.Service
@@ -393,15 +410,17 @@ func (h *CollaborationHandler) DocumentRealtime(w http.ResponseWriter, r *http.R
 				continue
 			}
 			joined = true
+			resumeStatus, degraded, resumeReason, serverLastSeq := documentRealtimeResumeStatus(message.LastSeq, checkpoint, updates)
 			_ = writeJSON(collaboration.DocumentRealtimeEnvelope{
 				Type:       "joined",
 				SessionKey: sessionKey,
-				Status:     "active",
+				Status:     resumeStatus,
 				Writable:   writable,
-				Degraded:   false,
+				Degraded:   degraded,
+				Reason:     resumeReason,
 				LastSeq: func() int64 {
-					if checkpoint != nil {
-						return checkpoint.LastSeq
+					if serverLastSeq > 0 {
+						return serverLastSeq
 					}
 					return message.LastSeq
 				}(),
