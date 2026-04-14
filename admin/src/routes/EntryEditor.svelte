@@ -346,8 +346,13 @@
     if (!activePresenceDocumentField) return null;
     return documentSessionStates[activePresenceDocumentField.name] ?? null;
   });
+  let activeDocumentRuntimeState = $derived.by(() => {
+    if (!activePresenceDocumentField) return null;
+    return documentRuntimeStateForField(activePresenceDocumentField.name);
+  });
   let activeDocumentPendingState = $derived.by(() => {
     if (!activePresenceDocumentField) return null;
+    if (!documentRuntimeUsesFallback(activePresenceDocumentField.name)) return null;
     return documentSessionPendingStates[activePresenceDocumentField.name] ?? null;
   });
   let translationReadyForLive = $derived.by(() => {
@@ -791,6 +796,7 @@
     }
     const field = activePresenceDocumentField;
     if (!field) return;
+    if (!documentRuntimeUsesFallback(field.name)) return;
     const sessionKey = documentSessionForField(field);
     if (!sessionKey) return;
     const currentState = documentSessionStates[field.name];
@@ -3527,6 +3533,13 @@
     return documentCollabRuntimeState[fieldName] ?? null;
   }
 
+  function documentRuntimeUsesFallback(fieldName: string): boolean {
+    const state = documentRuntimeStateForField(fieldName);
+    if (!documentCollaboration?.crdt_enabled) return true;
+    if (!state) return true;
+    return state.status === "degraded";
+  }
+
   function documentRuntimeStatusLabel(fieldName: string): string {
     const state = documentRuntimeStateForField(fieldName);
     switch (state?.status) {
@@ -3540,6 +3553,38 @@
         return "Fallback draft mode";
       default:
         return "";
+    }
+  }
+
+  function documentRuntimeStatusTone(fieldName: string): "outline" | "secondary" | "default" {
+    const state = documentRuntimeStateForField(fieldName);
+    switch (state?.status) {
+      case "active":
+        return "default";
+      case "degraded":
+        return "secondary";
+      default:
+        return "outline";
+    }
+  }
+
+  function documentRuntimeStatusMessage(fieldName: string): string {
+    const state = documentRuntimeStateForField(fieldName);
+    if (!state) return "Live document runtime is preparing for this field.";
+    if (state.reason?.trim()) return state.reason;
+    switch (state.status) {
+      case "active":
+        return state.writable
+          ? "This field is connected to the live CRDT draft. Changes sync immediately with collaborators."
+          : "This field is connected to the live CRDT draft in read-only mode.";
+      case "connecting":
+        return "Connecting this field to the live CRDT draft.";
+      case "reconnecting":
+        return "Reconnecting to the live CRDT draft. Shared-draft fallback remains available while we recover.";
+      case "degraded":
+        return "Realtime CRDT sync is unavailable right now. This field is using the persisted shared-draft fallback.";
+      default:
+        return "Live document collaboration is currently unavailable.";
     }
   }
 
@@ -4841,6 +4886,20 @@
                   <div dir={fieldInputDirection(field)}>
                     {#if canUseSourceMode && documentEditingMode === "source"}
                       <div class="space-y-3">
+                        {#if documentRuntimeSession(field)}
+                          <div class={`rounded-md border px-3 py-3 text-xs ${documentRuntimeStateForField(field.name)?.status === "degraded" ? "border-amber-300/60 bg-amber-50 text-amber-950" : "bg-muted/20 text-muted-foreground"}`}>
+                            <div class="flex flex-wrap items-center gap-2">
+                              <p class="font-medium text-foreground">Live document runtime</p>
+                              <Badge variant={documentRuntimeStatusTone(field.name)}>
+                                {documentRuntimeStatusLabel(field.name)}
+                              </Badge>
+                              {#if documentCollaboration?.transport}
+                                <Badge variant="outline">{documentCollaboration.transport}</Badge>
+                              {/if}
+                            </div>
+                            <p class="mt-2 leading-5">{documentRuntimeStatusMessage(field.name)}</p>
+                          </div>
+                        {/if}
                         <textarea
                           id="field-{field.name}"
                           class={`min-h-[420px] w-full rounded-md border bg-background px-3 py-3 font-mono text-sm leading-6 shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${sourceErrors[field.name] ? "border-destructive focus-visible:ring-destructive" : "border-input"}`}
@@ -4949,7 +5008,7 @@
                                 <Badge variant="outline">Broadcasting</Badge>
                               {/if}
                               {#if documentRuntimeStatusLabel(field.name)}
-                                <Badge variant={documentRuntimeStateForField(field.name)?.status === "degraded" ? "secondary" : "outline"}>
+                                <Badge variant={documentRuntimeStatusTone(field.name)}>
                                   {documentRuntimeStatusLabel(field.name)}
                                 </Badge>
                               {/if}
@@ -5016,7 +5075,7 @@
                               </Button>
                             </div>
                           {/if}
-                          {#if pendingDocumentSessionStateForField(field.name)}
+                          {#if pendingDocumentSessionStateForField(field.name) && documentRuntimeUsesFallback(field.name)}
                             <div class="mt-3 rounded-md border border-dashed bg-background px-3 py-3">
                               <p class="font-medium text-foreground">A newer shared draft is available for this field.</p>
                               <p class="mt-1 text-[11px] leading-5">
@@ -5597,6 +5656,12 @@
                   <Badge variant={documentCollaboration.enabled ? "default" : "outline"}>
                     {documentCollaboration.enabled ? "Enabled" : "Unavailable"}
                   </Badge>
+                  {#if documentCollaboration.crdt_enabled}
+                    <Badge variant="default">CRDT</Badge>
+                  {/if}
+                  {#if documentCollaboration.transport}
+                    <Badge variant="outline">{documentCollaboration.transport}</Badge>
+                  {/if}
                   <Badge variant={documentCollaboration.realtime_enabled ? "secondary" : "outline"}>
                     {documentCollaboration.realtime_enabled ? "Realtime on" : "Realtime off"}
                   </Badge>
@@ -5611,6 +5676,13 @@
                   {/if}
                 </p>
                 <p class="mt-2 text-[11px] text-foreground/80">{documentCollaborationModesLabel}</p>
+                <p class="mt-2 text-[11px] leading-5 text-foreground/80">
+                  {documentCollaboration.crdt_enabled
+                    ? documentCollaboration.fallback_available
+                      ? "Eligible document fields use the live CRDT runtime first and fall back to persisted shared drafts if realtime transport degrades."
+                      : "Eligible document fields use the live CRDT runtime for shared editing."
+                    : "Document collaboration currently relies on persisted shared drafts and presence."}
+                </p>
                 <div class="mt-3 flex flex-wrap items-center gap-2">
                   <Badge variant="outline">
                     {documentCollaboration.document_fields.length} field{documentCollaboration.document_fields.length === 1 ? "" : "s"}
@@ -5723,6 +5795,11 @@
                   <p class="mt-2 text-[11px] text-foreground/80">{activeDocumentSessionCoordinationHint()}</p>
                 {/if}
                 <div class="mt-3 flex flex-wrap items-center gap-2">
+                  {#if activeDocumentRuntimeState}
+                    <Badge variant={documentRuntimeStatusTone(activePresenceDocumentField.name)}>
+                      {documentRuntimeStatusLabel(activePresenceDocumentField.name)}
+                    </Badge>
+                  {/if}
                   {#if activeDocumentSessionState}
                     <Badge variant="outline">
                       Shared draft v{activeDocumentSessionState.version}
@@ -5756,6 +5833,11 @@
                   <p class="mt-3 text-[11px] text-foreground/80">
                     {documentSessionUpdatedLabel(activeDocumentSessionState)}
                   </p>
+                  {#if activePresenceDocumentField}
+                    <p class="mt-2 text-[11px] leading-5 text-foreground/80">
+                      {documentRuntimeStatusMessage(activePresenceDocumentField.name)}
+                    </p>
+                  {/if}
                   <div class="mt-2 flex flex-wrap items-center gap-2">
                     {#if activePresenceDocumentField && documentCollaborationStateForField(activePresenceDocumentField.name)?.diverged_from_entry}
                       <Badge variant="secondary">Ahead of saved entry</Badge>
