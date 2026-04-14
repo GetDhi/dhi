@@ -208,6 +208,7 @@
   let documentCollabRuntimeState = $state<Record<string, DocumentCollabSessionSnapshot | null>>({});
   let fieldHighlightTimer: ReturnType<typeof setTimeout> | undefined;
   const documentSessionSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const documentSessionSavePromises = new Map<string, Promise<DocumentSessionState | null>>();
   const documentCollabRuntimeSessions = new Map<string, DocumentCollabSession>();
   const documentCollabRuntimeUnsubs = new Map<string, () => void>();
   let collaborationSettings = $state<SiteSettings["collaboration"]>({
@@ -1038,6 +1039,7 @@
       clearTimeout(timer);
     }
     documentSessionSaveTimers.clear();
+    documentSessionSavePromises.clear();
     destroyAllDocumentRuntimeSessions();
     if (!isNew && entryId) {
       void releaseLease();
@@ -2352,12 +2354,16 @@
     return documentSessionSyncErrors[fieldName] ?? "";
   }
 
+  function documentValueSnapshot(value: unknown): string {
+    return JSON.stringify(normalizeDocumentValue(value));
+  }
+
   function documentFieldSnapshot(fieldName: string): string {
-    return JSON.stringify(normalizeDocumentValue(formData[fieldName]));
+    return documentValueSnapshot(formData[fieldName]);
   }
 
   function entryDocumentFieldSnapshot(fieldName: string): string {
-    return JSON.stringify(normalizeDocumentValue(entry?.data?.[fieldName]));
+    return documentValueSnapshot(entry?.data?.[fieldName]);
   }
 
   function documentSessionUpdatedLabel(state: DocumentSessionState | null): string {
@@ -2502,13 +2508,23 @@
 
   function queueDocumentSessionSave(field: CollectionField, value: unknown) {
     if (!app.currentSpace || isNew || !entry || !documentCollaboration?.realtime_enabled) return;
+    const fieldName = field.name;
+    const nextSnapshot = documentValueSnapshot(value);
+    const currentState = documentSessionStates[fieldName];
+    if (documentSessionSyncedSnapshots[fieldName] === nextSnapshot && currentState) {
+      return;
+    }
     const existingTimer = documentSessionSaveTimers.get(field.name);
     if (existingTimer) {
       clearTimeout(existingTimer);
     }
     const timer = setTimeout(() => {
       documentSessionSaveTimers.delete(field.name);
-      void saveDocumentSession(field, value);
+      const promise = saveDocumentSession(field, value).finally(() => {
+        documentSessionSavePromises.delete(field.name);
+      });
+      documentSessionSavePromises.set(field.name, promise);
+      void promise;
     }, 1200);
     documentSessionSaveTimers.set(field.name, timer);
   }
@@ -2516,6 +2532,11 @@
   async function saveDocumentSession(field: CollectionField, value: unknown): Promise<DocumentSessionState | null> {
     if (!app.currentSpace || isNew || !entry || !documentCollaboration?.realtime_enabled) return null;
     const fieldName = field.name;
+    const nextSnapshot = documentValueSnapshot(value);
+    const existingState = documentSessionStates[fieldName] ?? null;
+    if (documentSessionSyncedSnapshots[fieldName] === nextSnapshot && existingState) {
+      return existingState;
+    }
     documentSessionSaving = {
       ...documentSessionSaving,
       [fieldName]: true,
@@ -2540,7 +2561,7 @@
       };
       documentSessionSyncedSnapshots = {
         ...documentSessionSyncedSnapshots,
-        [fieldName]: JSON.stringify(normalizeDocumentValue(value)),
+        [fieldName]: nextSnapshot,
       };
       if (documentSessionSyncErrors[fieldName]) {
         const nextErrors = { ...documentSessionSyncErrors };
@@ -2564,6 +2585,42 @@
         ...documentSessionSaving,
         [fieldName]: false,
       };
+    }
+  }
+
+  async function flushDocumentSessionMaterialization(
+    fieldsToFlush: CollectionField[] = documentFields.filter((field) => fieldAccessLevel(field) === "write"),
+  ): Promise<void> {
+    if (!fieldsToFlush.length) return;
+    const tasks: Promise<unknown>[] = [];
+    for (const field of fieldsToFlush) {
+      const pendingTimer = documentSessionSaveTimers.get(field.name);
+      if (pendingTimer) {
+        clearTimeout(pendingTimer);
+        documentSessionSaveTimers.delete(field.name);
+        const promise = saveDocumentSession(field, formData[field.name]).finally(() => {
+          documentSessionSavePromises.delete(field.name);
+        });
+        documentSessionSavePromises.set(field.name, promise);
+      }
+      const existing = documentSessionSavePromises.get(field.name);
+      if (existing) {
+        tasks.push(existing);
+        continue;
+      }
+      const nextSnapshot = documentFieldSnapshot(field.name);
+      const existingState = documentSessionStates[field.name] ?? null;
+      if (documentSessionSyncedSnapshots[field.name] === nextSnapshot && existingState) {
+        continue;
+      }
+      const promise = saveDocumentSession(field, formData[field.name]).finally(() => {
+        documentSessionSavePromises.delete(field.name);
+      });
+      documentSessionSavePromises.set(field.name, promise);
+      tasks.push(promise);
+    }
+    if (tasks.length > 0) {
+      await Promise.allSettled(tasks);
     }
   }
 
@@ -3245,6 +3302,7 @@
     if (!app.currentSpace || isNew || saving || autosaving || !entry || !currentLease) return;
     autosaving = true;
     try {
+      await flushDocumentSessionMaterialization();
       const res = await contentApi.patch(
         app.currentSpace.slug,
         collectionName,
@@ -3273,6 +3331,7 @@
     }
     saving = true;
     try {
+      await flushDocumentSessionMaterialization();
       const payload = {
         data: writableEntryData(formData),
         status,
@@ -4913,6 +4972,8 @@
                           <p class="text-muted-foreground">
                             {#if readOnly}
                               Inspect the canonical document JSON for this field.
+                            {:else if documentRuntimeSession(field)}
+                              Edit the canonical document JSON for the live CRDT draft. Valid JSON commits into the shared document immediately.
                             {:else}
                               Edit the canonical document JSON directly. Changes apply immediately when the JSON is valid.
                             {/if}
