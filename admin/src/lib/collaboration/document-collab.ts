@@ -104,6 +104,7 @@ export class DocumentCollabSession {
   private writable = false;
   private degraded = false;
   private reason = "";
+  private reconnectDisabled = false;
 
   constructor(options: DocumentCollabSessionOptions) {
     this.options = options;
@@ -172,6 +173,7 @@ export class DocumentCollabSession {
 
   private connect() {
     if (this.destroyed) return;
+    if (this.reconnectDisabled) return;
     this.setStatus(this.lastSeq > 0 ? "reconnecting" : "connecting", this.reason, this.degraded);
     const socket = new WebSocket(buildSocketURL(this.options));
     this.socket = socket;
@@ -190,9 +192,15 @@ export class DocumentCollabSession {
       this.handleMessage(message);
     };
 
-    socket.onclose = () => {
+    socket.onclose = (event) => {
       if (this.socket !== socket || this.destroyed) return;
       this.socket = null;
+      const expiredSession = event.code === 1008 || event.reason.toLowerCase().includes("session expired");
+      if (expiredSession || this.status === "disabled") {
+        this.reconnectDisabled = true;
+        this.setStatus("disabled", this.reason || "Your admin session expired. Reauthenticate to resume live collaboration.", true);
+        return;
+      }
       this.setStatus("reconnecting", "Realtime collaboration disconnected. Falling back until the session reconnects.", true);
       this.scheduleReconnect();
     };
@@ -222,11 +230,17 @@ export class DocumentCollabSession {
         this.emit();
         return;
       case "status":
+        if ((message.status as DocumentCollabStatus) === "disabled") {
+          this.reconnectDisabled = true;
+        }
         this.setStatus(
           ((message.status as DocumentCollabStatus) || "degraded"),
           message.reason ?? "Realtime collaboration is unavailable. Shared draft fallback is still available.",
           Boolean(message.degraded ?? true),
         );
+        if ((message.status as DocumentCollabStatus) === "disabled" && this.socket) {
+          this.socket.close(1008, "session expired");
+        }
         return;
       case "checkpoint":
         if (message.checkpoint?.snapshot) {

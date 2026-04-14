@@ -285,3 +285,37 @@ func TestSummarizeDocumentRealtimeSessions(t *testing.T) {
 		t.Fatalf("expected freshest session first, got %q", summary.Sessions[0].SessionKey)
 	}
 }
+
+func TestPruneExpiredDocumentAwareness(t *testing.T) {
+	now := time.Now().UTC()
+	service := &Service{
+		documentAwareness: map[string]map[uint64]documentAwarenessState{
+			"entry_1:body:shared": {
+				1: {
+					ClientID:  1,
+					Update:    []byte{1, 2, 3},
+					UpdatedAt: now.Add(-2 * documentAwarenessTTL),
+				},
+				2: {
+					ClientID:  2,
+					Update:    []byte{4, 5, 6},
+					UpdatedAt: now,
+				},
+			},
+		},
+		documentSubscribers: map[string]map[string]documentSubscriber{},
+	}
+
+	service.pruneExpiredDocumentAwareness(now)
+
+	sessionAwareness := service.documentAwareness["entry_1:body:shared"]
+	if len(sessionAwareness) != 1 {
+		t.Fatalf("expected 1 remaining awareness state, got %d", len(sessionAwareness))
+	}
+	if _, ok := sessionAwareness[1]; ok {
+		t.Fatal("expected expired awareness state to be removed")
+	}
+	if _, ok := sessionAwareness[2]; !ok {
+		t.Fatal("expected fresh awareness state to remain")
+	}
+}

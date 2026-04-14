@@ -14,6 +14,8 @@ import (
 
 const documentRealtimeNotifyChannel = "document_collab_events"
 
+const documentAwarenessTTL = 90 * time.Second
+
 type DocumentRealtimeEnvelope struct {
 	Type       string                      `json:"type"`
 	SessionKey string                      `json:"session_key,omitempty"`
@@ -311,7 +313,24 @@ RETURNING session_key, snapshot, last_seq, COALESCE(updated_by, ''), updated_by_
 		SessionKey: checkpoint.SessionKey,
 		Checkpoint: &checkpoint,
 	})
+	if checkpoint.LastSeq > 0 {
+		_ = s.CompactDocumentRealtimeUpdates(ctx, checkpoint.SessionKey, checkpoint.LastSeq)
+	}
 	return checkpoint, nil
+}
+
+func (s *Service) CompactDocumentRealtimeUpdates(ctx context.Context, sessionKey string, lastSeq int64) error {
+	if strings.TrimSpace(sessionKey) == "" || lastSeq <= 0 {
+		return nil
+	}
+	if _, err := s.db.ExecContext(ctx, `
+DELETE FROM document_collab_updates
+WHERE session_key = $1
+  AND id <= $2;
+`, strings.TrimSpace(sessionKey), lastSeq); err != nil {
+		return fmt.Errorf("compact document collaboration updates: %w", err)
+	}
+	return nil
 }
 
 func (s *Service) UpsertDocumentAwareness(ctx context.Context, sessionKey string, clientID uint64, update []byte) {
@@ -392,7 +411,47 @@ func (s *Service) startDocumentRealtimeListener() {
 			return
 		}
 		go s.runDocumentRealtimeListener()
+		go s.runDocumentAwarenessCleanup()
 	})
+}
+
+func (s *Service) runDocumentAwarenessCleanup() {
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for range ticker.C {
+		s.pruneExpiredDocumentAwareness(time.Now().UTC())
+	}
+}
+
+func (s *Service) pruneExpiredDocumentAwareness(now time.Time) {
+	expired := make([]documentRealtimeEvent, 0)
+	s.mu.Lock()
+	for sessionKey, items := range s.documentAwareness {
+		for clientID, state := range items {
+			if now.Sub(state.UpdatedAt) <= documentAwarenessTTL {
+				continue
+			}
+			delete(items, clientID)
+			expired = append(expired, documentRealtimeEvent{
+				Type:       "awareness",
+				SessionKey: sessionKey,
+				Awareness: &DocumentRealtimeAwareness{
+					SessionKey: sessionKey,
+					ClientID:   clientID,
+					Removed:    true,
+					UpdatedAt:  now,
+				},
+			})
+		}
+		if len(items) == 0 {
+			delete(s.documentAwareness, sessionKey)
+		}
+	}
+	s.mu.Unlock()
+
+	for _, event := range expired {
+		s.publishDocumentRealtimeEvent(context.Background(), event)
+	}
 }
 
 func (s *Service) runDocumentRealtimeListener() {

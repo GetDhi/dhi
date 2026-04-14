@@ -3841,6 +3841,8 @@
         return "Reconnecting live draft";
       case "degraded":
         return "Fallback draft mode";
+      case "disabled":
+        return "Session expired";
       default:
         return "";
     }
@@ -3852,6 +3854,7 @@
       case "active":
         return "default";
       case "degraded":
+      case "disabled":
         return "secondary";
       default:
         return "outline";
@@ -3873,6 +3876,8 @@
         return "Reconnecting to the live CRDT draft. Shared-draft fallback remains available while we recover.";
       case "degraded":
         return "Realtime CRDT sync is unavailable right now. This field is using the persisted shared-draft fallback.";
+      case "disabled":
+        return "Your admin session expired for live collaboration. Reauthenticate to resume CRDT editing; persisted fallback state remains available for recovery.";
       default:
         return "Live document collaboration is currently unavailable.";
     }

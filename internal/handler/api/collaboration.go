@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"dhi/internal/auth"
@@ -26,6 +27,12 @@ type documentRealtimeMessage struct {
 	Update   []byte `json:"update,omitempty"`
 	Snapshot []byte `json:"snapshot,omitempty"`
 }
+
+const (
+	documentRealtimeReadTimeout       = 70 * time.Second
+	documentRealtimePingInterval      = 25 * time.Second
+	documentRealtimeSessionRevalidate = 60 * time.Second
+)
 
 type CollaborationHandler struct {
 	auth          *auth.Service
@@ -280,6 +287,10 @@ func (h *CollaborationHandler) DocumentRealtime(w http.ResponseWriter, r *http.R
 		return
 	}
 	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(documentRealtimeReadTimeout))
+	conn.SetPongHandler(func(string) error {
+		return conn.SetReadDeadline(time.Now().Add(documentRealtimeReadTimeout))
+	})
 
 	_, events, unregister := h.collaboration.RegisterDocumentSession(sessionKey)
 	defer unregister()
@@ -289,9 +300,18 @@ func (h *CollaborationHandler) DocumentRealtime(w http.ResponseWriter, r *http.R
 		defer writeMu.Unlock()
 		return conn.WriteJSON(payload) == nil
 	}
+	writeClose := func(code int, text string) {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		_ = conn.WriteControl(
+			websocket.CloseMessage,
+			websocket.FormatCloseMessage(code, text),
+			time.Now().Add(3*time.Second),
+		)
+	}
 
 	joined := false
-	var clientID uint64
+	var clientID atomic.Uint64
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -301,19 +321,64 @@ func (h *CollaborationHandler) DocumentRealtime(w http.ResponseWriter, r *http.R
 			}
 		}
 	}()
+	go func() {
+		ticker := time.NewTicker(documentRealtimePingInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				writeMu.Lock()
+				err := conn.WriteControl(websocket.PingMessage, []byte("ping"), time.Now().Add(3*time.Second))
+				writeMu.Unlock()
+				if err != nil {
+					return
+				}
+			}
+		}
+	}()
+	sessionToken := h.auth.TokenFromRequest(r)
+	go func() {
+		ticker := time.NewTicker(documentRealtimeSessionRevalidate)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				if _, err := h.auth.CurrentSessionPrincipal(context.Background(), sessionToken); err != nil {
+					_ = writeJSON(collaboration.DocumentRealtimeEnvelope{
+						Type:       "status",
+						SessionKey: sessionKey,
+						Status:     "disabled",
+						Degraded:   true,
+						Reason:     "Your admin session expired. Reauthenticate to resume live collaboration.",
+						OccurredAt: time.Now().UTC(),
+					})
+					writeClose(websocket.ClosePolicyViolation, "session expired")
+					_ = conn.Close()
+					if currentClientID := clientID.Load(); currentClientID != 0 {
+						h.collaboration.RemoveDocumentAwareness(context.Background(), sessionKey, currentClientID)
+					}
+					return
+				}
+			}
+		}
+	}()
 
 	for {
 		var message documentRealtimeMessage
 		if err := conn.ReadJSON(&message); err != nil {
-			if clientID != 0 {
-				h.collaboration.RemoveDocumentAwareness(context.Background(), sessionKey, clientID)
+			if currentClientID := clientID.Load(); currentClientID != 0 {
+				h.collaboration.RemoveDocumentAwareness(context.Background(), sessionKey, currentClientID)
 			}
 			return
 		}
 		switch message.Type {
 		case "join", "resume":
 			if message.ClientID != 0 {
-				clientID = message.ClientID
+				clientID.Store(message.ClientID)
 			}
 			checkpoint, updates, loadErr := h.collaboration.LoadDocumentRealtimeSession(r.Context(), sessionKey, message.LastSeq)
 			if loadErr != nil {
@@ -378,7 +443,7 @@ func (h *CollaborationHandler) DocumentRealtime(w http.ResponseWriter, r *http.R
 				FieldName:      field.Name,
 				Locale:         locale,
 				SessionKey:     sessionKey,
-				ClientID:       clientID,
+				ClientID:       clientID.Load(),
 				Actor: collaboration.ActorSummary{
 					UserID: user.ID,
 					Name:   user.Name,
@@ -424,10 +489,10 @@ func (h *CollaborationHandler) DocumentRealtime(w http.ResponseWriter, r *http.R
 				})
 			}
 		case "awareness":
-			if !joined || clientID == 0 || len(message.Update) == 0 {
+			if !joined || clientID.Load() == 0 || len(message.Update) == 0 {
 				continue
 			}
-			h.collaboration.UpsertDocumentAwareness(r.Context(), sessionKey, clientID, message.Update)
+			h.collaboration.UpsertDocumentAwareness(r.Context(), sessionKey, clientID.Load(), message.Update)
 		case "", "heartbeat":
 			select {
 			case <-done:
