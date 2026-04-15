@@ -25,6 +25,14 @@ type Block struct {
 	Data map[string]any `json:"data"`
 }
 
+type extensionRenderSupportLevel string
+
+const (
+	extensionRenderSupportComplete    extensionRenderSupportLevel = "complete"
+	extensionRenderSupportPartial     extensionRenderSupportLevel = "partial"
+	extensionRenderSupportUnsupported extensionRenderSupportLevel = "unsupported"
+)
+
 type FieldKind string
 
 const (
@@ -154,6 +162,19 @@ var blockDefinitionByType = func() map[string]BlockDefinition {
 }()
 
 var extensionBlockDefinitions = map[string]extensionspec.BlockType{}
+
+var supportedExtensionStyleFields = map[string]map[string]struct{}{
+	"callout": {
+		"tone":  {},
+		"title": {},
+		"body":  {},
+	},
+	"button": {
+		"label":   {},
+		"url":     {},
+		"variant": {},
+	},
+}
 
 func RegisterExtensionDefinitions(definitions []extensionspec.BlockType) {
 	next := map[string]extensionspec.BlockType{}
@@ -305,18 +326,8 @@ func PlainText(blocks []Block) string {
 			}
 		default:
 			if definition, ok := extensionBlockDefinitions[block.Type]; ok {
-				switch definition.Style {
-				case "callout":
-					if title := stringValue(block.Data["title"]); title != "" {
-						parts = append(parts, title)
-					}
-					if body := stringValue(block.Data["body"]); body != "" {
-						parts = append(parts, body)
-					}
-				case "button":
-					if label := stringValue(block.Data["label"]); label != "" {
-						parts = append(parts, label)
-					}
+				if text := extensionBlockPlainText(definition, block); text != "" {
+					parts = append(parts, text)
 				}
 			}
 		}
@@ -575,6 +586,15 @@ func extensionFieldsToBlockFields(fields []extensionspec.SettingField) []BlockFi
 }
 
 func renderExtensionBlock(definition extensionspec.BlockType, block Block) string {
+	switch extensionBlockRenderSupport(definition) {
+	case extensionRenderSupportComplete:
+		// handled below
+	case extensionRenderSupportPartial:
+		return renderExtensionPlaceholder(definition, block.Type, "This extension block uses fields the current renderer cannot safely interpret yet.")
+	default:
+		return renderExtensionPlaceholder(definition, block.Type, "This extension block is preserved, but the current renderer does not support its style yet.")
+	}
+
 	switch definition.Style {
 	case "callout":
 		tone := html.EscapeString(stringValue(block.Data["tone"]))
@@ -615,8 +635,88 @@ func renderExtensionBlock(definition extensionspec.BlockType, block Block) strin
 		}
 		return `<p data-extension-block-wrapper="button"><a class="dhi-button dhi-button--` + variant + `" data-extension-block="button" data-extension-key="` + html.EscapeString(block.Type) + `" data-variant="` + variant + `" href="` + target + `">` + label + `</a></p>`
 	default:
-		return ""
+		return renderExtensionPlaceholder(definition, block.Type, "This extension block is preserved, but the current renderer does not support its style yet.")
 	}
+}
+
+func extensionBlockRenderSupport(definition extensionspec.BlockType) extensionRenderSupportLevel {
+	style := strings.TrimSpace(strings.ToLower(definition.Style))
+	allowedFields, ok := supportedExtensionStyleFields[style]
+	if !ok {
+		return extensionRenderSupportUnsupported
+	}
+	for _, field := range definition.Fields {
+		key := strings.TrimSpace(strings.ToLower(field.Key))
+		if key == "" {
+			continue
+		}
+		if _, ok := allowedFields[key]; !ok {
+			return extensionRenderSupportPartial
+		}
+	}
+	return extensionRenderSupportComplete
+}
+
+func renderExtensionPlaceholder(definition extensionspec.BlockType, blockType, description string) string {
+	label := strings.TrimSpace(definition.EditorLabel)
+	if label == "" {
+		label = strings.TrimSpace(definition.Name)
+	}
+	if label == "" {
+		label = blockType
+	}
+	level := extensionBlockRenderSupport(definition)
+	var out strings.Builder
+	out.WriteString(`<div class="dhi-extension-block-placeholder dhi-extension-block-placeholder--`)
+	out.WriteString(html.EscapeString(string(level)))
+	out.WriteString(`" data-extension-block-placeholder="true" data-extension-key="`)
+	out.WriteString(html.EscapeString(blockType))
+	out.WriteString(`" data-extension-support-level="`)
+	out.WriteString(html.EscapeString(string(level)))
+	out.WriteString(`"><p class="dhi-extension-block-placeholder__eyebrow">Extension block</p><strong class="dhi-extension-block-placeholder__title">`)
+	out.WriteString(html.EscapeString(label))
+	out.WriteString(`</strong><p class="dhi-extension-block-placeholder__description">`)
+	out.WriteString(html.EscapeString(description))
+	out.WriteString(`</p></div>`)
+	return out.String()
+}
+
+func extensionBlockPlainText(definition extensionspec.BlockType, block Block) string {
+	switch extensionBlockRenderSupport(definition) {
+	case extensionRenderSupportComplete:
+		switch definition.Style {
+		case "callout":
+			parts := []string{}
+			if title := stringValue(block.Data["title"]); title != "" {
+				parts = append(parts, title)
+			}
+			if body := stringValue(block.Data["body"]); body != "" {
+				parts = append(parts, body)
+			}
+			return strings.Join(parts, " ")
+		case "button":
+			return stringValue(block.Data["label"])
+		}
+	}
+
+	keys := make([]string, 0, len(block.Data))
+	for key := range block.Data {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys)+1)
+	if label := strings.TrimSpace(definition.EditorLabel); label != "" {
+		parts = append(parts, label)
+	} else if name := strings.TrimSpace(definition.Name); name != "" {
+		parts = append(parts, name)
+	}
+	for _, key := range keys {
+		text := strings.TrimSpace(stringValue(block.Data[key]))
+		if text != "" {
+			parts = append(parts, text)
+		}
+	}
+	return strings.TrimSpace(strings.Join(parts, " "))
 }
 
 func allowedSet(allowed []string) map[string]struct{} {

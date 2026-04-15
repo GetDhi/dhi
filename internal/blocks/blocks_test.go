@@ -263,6 +263,103 @@ func TestRenderHTMLExtensionBlocksExposeSemanticAttributes(t *testing.T) {
 	}
 }
 
+func TestRenderHTMLPreservesPartiallySupportedAndUnsupportedExtensionBlocks(t *testing.T) {
+	RegisterExtensionDefinitions([]extensionspec.BlockType{
+		{
+			Key:   "promo-callout",
+			Name:  "Promo callout",
+			Style: "callout",
+			Fields: []extensionspec.SettingField{
+				{Key: "tone", Type: "text"},
+				{Key: "title", Type: "text"},
+				{Key: "body", Type: "textarea"},
+				{Key: "cta_label", Type: "text"},
+			},
+		},
+		{
+			Key:   "hero-banner",
+			Name:  "Hero banner",
+			Style: "banner",
+			Fields: []extensionspec.SettingField{
+				{Key: "title", Type: "text"},
+			},
+		},
+	})
+	defer RegisterExtensionDefinitions(nil)
+
+	rendered, err := RenderHTML(context.Background(), []Block{
+		{
+			ID:   "blk_partial",
+			Type: "promo-callout",
+			Data: map[string]any{
+				"tone":      "info",
+				"title":     "Big launch",
+				"body":      "Something important is here.",
+				"cta_label": "Open",
+			},
+		},
+		{
+			ID:   "blk_unsupported",
+			Type: "hero-banner",
+			Data: map[string]any{
+				"title": "Launch week",
+			},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	for _, needle := range []string{
+		`data-extension-block-placeholder="true"`,
+		`data-extension-key="promo-callout"`,
+		`data-extension-support-level="partial"`,
+		`data-extension-key="hero-banner"`,
+		`data-extension-support-level="unsupported"`,
+		`Promo callout`,
+		`Hero banner`,
+	} {
+		if !strings.Contains(rendered, needle) {
+			t.Fatalf("expected rendered html to contain %q, got %s", needle, rendered)
+		}
+	}
+}
+
+func TestPlainTextPreservesExtensionContentForUnsupportedRendererPaths(t *testing.T) {
+	RegisterExtensionDefinitions([]extensionspec.BlockType{
+		{
+			Key:   "promo-callout",
+			Name:  "Promo callout",
+			Style: "callout",
+			Fields: []extensionspec.SettingField{
+				{Key: "tone", Type: "text"},
+				{Key: "title", Type: "text"},
+				{Key: "body", Type: "textarea"},
+				{Key: "cta_label", Type: "text"},
+			},
+		},
+	})
+	defer RegisterExtensionDefinitions(nil)
+
+	plain := PlainText([]Block{
+		{
+			ID:   "blk_partial",
+			Type: "promo-callout",
+			Data: map[string]any{
+				"title":     "Big launch",
+				"body":      "Something important is here.",
+				"cta_label": "Open",
+			},
+		},
+	})
+
+	for _, needle := range []string{"Promo callout", "Big launch", "Something important is here.", "Open"} {
+		if !strings.Contains(plain, needle) {
+			t.Fatalf("expected plain text to contain %q, got %q", needle, plain)
+		}
+	}
+}
+
 func TestDefinitionsExposeStableBlockContracts(t *testing.T) {
 	definitions := Definitions()
 	if len(definitions) == 0 {
