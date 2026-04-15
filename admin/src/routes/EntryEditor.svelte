@@ -104,6 +104,18 @@
     sortAnchoredOpenThreads,
     threadAppliesToCurrentLocale as threadMatchesCurrentLocale,
   } from "$lib/components/entries/entry-editor-review-utils";
+  import {
+    buildSourceDraftMaps,
+    currentDraftReviewSnapshot as buildCurrentDraftReviewSnapshot,
+    entryToReviewSnapshot as buildEntryToReviewSnapshot,
+    normalizeSourceDocument,
+    sourceDraftDirty as isSourceDraftDirty,
+    sourceDraftNeedsRecovery as isSourceDraftInRecovery,
+    sourceDraftReadyToCommit as canCommitSourceDraft,
+    sourceDraftValue as readSourceDraftValue,
+    sourceLiveDraftValue as readSourceLiveDraftValue,
+    translationStatusLabel as labelTranslationStatus,
+  } from "$lib/components/entries/entry-editor-source-utils";
   import { collaborationActivityLabel as collaboratorActivityLabel } from "$lib/collaboration/presence";
   import {
     DocumentCollabSession,
@@ -1629,15 +1641,9 @@
 
   function setDocumentEditingMode(nextMode: "visual" | "source") {
     if (nextMode === "source" && documentEditingMode !== "source") {
-      const nextDrafts = { ...sourceDrafts };
-      const nextLiveDrafts = { ...sourceLiveDrafts };
-      for (const field of documentFields) {
-        const normalized = JSON.stringify(normalizeDocumentValue(formData[field.name]), null, 2);
-        nextDrafts[field.name] = normalized;
-        nextLiveDrafts[field.name] = normalized;
-      }
-      sourceDrafts = nextDrafts;
-      sourceLiveDrafts = nextLiveDrafts;
+      const nextMaps = buildSourceDraftMaps(documentFields, formData);
+      sourceDrafts = nextMaps.drafts;
+      sourceLiveDrafts = nextMaps.liveDrafts;
       sourceErrors = {};
       sourceLiveDrift = {};
     }
@@ -1666,23 +1672,23 @@
   }
 
   function sourceLiveDraftValue(field: CollectionField): string {
-    return sourceLiveDrafts[field.name] ?? JSON.stringify(normalizeDocumentValue(formData[field.name]), null, 2);
+    return readSourceLiveDraftValue(field.name, sourceLiveDrafts, formData);
   }
 
   function sourceDraftValue(field: CollectionField): string {
-    return sourceDrafts[field.name] ?? sourceLiveDraftValue(field);
+    return readSourceDraftValue(field.name, sourceDrafts, sourceLiveDrafts, formData);
   }
 
   function sourceDraftDirty(field: CollectionField): boolean {
-    return sourceDraftValue(field) !== sourceLiveDraftValue(field);
+    return isSourceDraftDirty(field.name, sourceDrafts, sourceLiveDrafts, formData);
   }
 
   function sourceDraftReadyToCommit(field: CollectionField): boolean {
-    return fieldAccessLevel(field) === "write" && sourceDraftDirty(field) && !sourceErrors[field.name];
+    return canCommitSourceDraft(fieldAccessLevel(field) === "write", sourceDraftDirty(field), sourceErrors[field.name]);
   }
 
   function sourceDraftNeedsRecovery(field: CollectionField): boolean {
-    return Boolean(sourceLiveDrift[field.name]);
+    return isSourceDraftInRecovery(field.name, sourceLiveDrift);
   }
 
   function resetSourceDraftToLive(field: CollectionField) {
@@ -1709,7 +1715,7 @@
     try {
       const parsed = JSON.parse(raw);
       setDocumentField(field, parsed);
-      const normalized = JSON.stringify(normalizeDocumentValue(parsed), null, 2);
+      const normalized = normalizeSourceDocument(parsed);
       sourceDrafts = {
         ...sourceDrafts,
         [field.name]: normalized,
@@ -1813,22 +1819,14 @@
   }
 
   function currentDraftReviewSnapshot(): EntryVersion | null {
-    if (!entry) return null;
-    return {
-      id: `draft-${entry.id}`,
-      entry_id: entry.id,
-      version: entry.current_version,
-      translation_key: entry.translation_key,
-      data: { ...formData },
+    return buildCurrentDraftReviewSnapshot({
+      entry,
+      formData,
       status,
-      locale: currentLocale || entry.locale,
-      slug: typeof formData.slug === "string" ? formData.slug : entry.slug,
-      comment_mode: commentMode,
-      scheduled_at: serializedScheduledAt(),
-      published_at: entry.published_at,
-      created_by: entry.updated_by,
-      created_at: entry.updated_at,
-    };
+      currentLocale,
+      commentMode,
+      scheduledAt: serializedScheduledAt(),
+    });
   }
 
   function syncLiveCompareSnapshot() {
@@ -1888,36 +1886,11 @@
   }
 
   function translationStatusLabel(statusValue: string): string {
-    switch (statusValue) {
-      case "published":
-        return "Published";
-      case "scheduled":
-        return "Scheduled";
-      case "draft":
-        return "Draft";
-      case "archived":
-        return "Archived";
-      default:
-        return statusValue || "Draft";
-    }
+    return labelTranslationStatus(statusValue);
   }
 
   function entryToReviewSnapshot(source: Entry): EntryVersion {
-    return {
-      id: `translation-${source.id}`,
-      entry_id: source.id,
-      version: source.current_version,
-      translation_key: source.translation_key,
-      data: { ...source.data },
-      status: source.status,
-      locale: source.locale,
-      slug: source.slug,
-      comment_mode: source.comment_mode,
-      scheduled_at: source.scheduled_at,
-      published_at: source.published_at,
-      created_by: source.updated_by,
-      created_at: source.updated_at,
-    };
+    return buildEntryToReviewSnapshot(source);
   }
 
   function readTranslationCompareLocaleFromUrl(): string {
