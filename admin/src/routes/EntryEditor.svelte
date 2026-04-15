@@ -3140,22 +3140,26 @@
   }
 
   function documentFieldHtml(field: CollectionField): string {
-    return documentToHtml(formData[field.name], extensionBlockTypes);
+    return documentToHtml(formData[field.name], extensionBlockTypes, "read_only");
   }
 
   function fieldDocumentCompatibilityIssues(field: CollectionField) {
-    return documentExtensionCompatibilityIssues(formData[field.name], extensionBlockTypes);
+    return documentExtensionCompatibilityIssues(formData[field.name], extensionBlockTypes, "editor");
   }
 
   function fieldDocumentCompatibilitySummary(field: CollectionField): string | null {
-    return documentExtensionCompatibilitySummary(formData[field.name], extensionBlockTypes);
+    return documentExtensionCompatibilitySummary(formData[field.name], extensionBlockTypes, "editor");
+  }
+
+  function fieldDocumentSourceCompatibilitySummary(field: CollectionField): string | null {
+    return documentExtensionCompatibilitySummary(formData[field.name], extensionBlockTypes, "source_mode");
   }
 
   function localizedDocumentCompatibilitySummaryForData(data: Record<string, unknown>): string | null {
     if (!localizedRichFields.length) return null;
     const parts: string[] = [];
     for (const field of localizedRichFields) {
-      const summary = documentExtensionCompatibilitySummary(data[field.name], extensionBlockTypes);
+      const summary = documentExtensionCompatibilitySummary(data[field.name], extensionBlockTypes, "editor");
       if (summary) {
         parts.push(`${field.label || field.name}: ${summary}`);
       }
@@ -5173,14 +5177,14 @@
                             <p class="mt-2 leading-5">{documentRuntimeStatusMessage(field.name)}</p>
                           </div>
                         {/if}
-                        {#if fieldDocumentCompatibilityIssues(field).length > 0}
+                        {#if fieldDocumentSourceCompatibilitySummary(field)}
                           <div class="rounded-md border border-amber-300/60 bg-amber-50 px-3 py-3 text-xs text-amber-950">
                             <div class="flex flex-wrap items-center gap-2">
-                              <p class="font-medium">Extension compatibility</p>
-                              <Badge variant="outline">{fieldDocumentCompatibilitySummary(field)}</Badge>
+                              <p class="font-medium">Source-mode compatibility</p>
+                              <Badge variant="outline">{fieldDocumentSourceCompatibilitySummary(field)}</Badge>
                             </div>
                             <p class="mt-2 leading-5 text-amber-900/90">
-                              Unsupported or partially supported extension blocks stay read-only in the editor so their data is preserved.
+                              Partial and unsupported extension blocks stay editable through canonical JSON here, even when the visual editor keeps them read-only.
                             </p>
                           </div>
                         {/if}
@@ -5583,7 +5587,7 @@
                       {#if fieldDocumentCompatibilityIssues(field).length > 0}
                         <div class="mb-3 rounded-md border border-amber-300/60 bg-amber-50 px-3 py-3 text-xs text-amber-950">
                           <div class="flex flex-wrap items-center gap-2">
-                            <p class="font-medium">Extension compatibility</p>
+                            <p class="font-medium">Editor node compatibility</p>
                             <Badge variant="outline">{fieldDocumentCompatibilitySummary(field)}</Badge>
                           </div>
                           <p class="mt-2 leading-5 text-amber-900/90">
@@ -7505,7 +7509,7 @@
 
       {#if currentLocaleDocumentCompatibilitySummary}
         <div class="rounded-lg border border-amber-300/60 bg-amber-50 p-3 text-xs text-amber-950">
-          <p class="font-medium">Localized document compatibility</p>
+          <p class="font-medium">Localized editor compatibility</p>
           <p class="mt-1 leading-5 text-amber-900/90">
             {currentLocaleDocumentCompatibilitySummary}
           </p>
@@ -7720,7 +7724,7 @@
         </div>
         {#if currentLocaleDocumentCompatibilitySummary}
           <p class="mt-2 text-xs leading-5 text-amber-800">
-            Extension compatibility: {currentLocaleDocumentCompatibilitySummary}
+            Editor compatibility: {currentLocaleDocumentCompatibilitySummary}
           </p>
         {/if}
       </div>

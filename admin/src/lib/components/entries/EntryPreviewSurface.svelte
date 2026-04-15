@@ -88,7 +88,7 @@
   }
 
   function renderDocument(value: unknown): string {
-    return documentToHtml(normalizeDocumentValue(value), customBlocks);
+    return documentToHtml(normalizeDocumentValue(value), customBlocks, "preview");
   }
 </script>
 

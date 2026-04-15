@@ -10,7 +10,6 @@
   import type { CollectionField } from "$lib/api/spaces";
   import { documentToHtml, normalizeDocumentValue } from "$lib/editor/document-schema";
   import {
-    documentExtensionCompatibilityIssues,
     documentExtensionCompatibilitySummary,
   } from "$lib/editor/document-compatibility";
   import { Button } from "$lib/components/ui/button";
@@ -177,11 +176,11 @@
   }
 
   function renderRichValue(value: unknown): string {
-    return documentToHtml(normalizeDocumentValue(value), customBlocks);
+    return documentToHtml(normalizeDocumentValue(value), customBlocks, "diff");
   }
 
   function richCompatibilitySummary(value: unknown): string | null {
-    return documentExtensionCompatibilitySummary(value, customBlocks);
+    return documentExtensionCompatibilitySummary(value, customBlocks, "diff");
   }
 
   function orderedDiffEntries<T>(record: Record<string, T> | undefined): Array<[string, T]> {
@@ -201,7 +200,7 @@
     const parts: string[] = [];
     for (const field of fields) {
       if (field.type !== "document" && field.type !== "blocks") continue;
-      const summary = documentExtensionCompatibilitySummary(version.data?.[field.name], customBlocks);
+      const summary = documentExtensionCompatibilitySummary(version.data?.[field.name], customBlocks, "diff");
       if (summary) {
         parts.push(`${field.label || field.name}: ${summary}`);
       }
@@ -337,7 +336,7 @@
               </div>
               {#if versionCompatibilitySummary(selectedVersion)}
                 <div class="mt-3 rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
-                  <p class="font-medium">Extension compatibility</p>
+                  <p class="font-medium">Diff compatibility</p>
                   <p class="mt-1 leading-5">
                     {versionCompatibilitySummary(selectedVersion)}
                   </p>
@@ -500,7 +499,7 @@
                   <p class="mb-2 text-[11px] font-medium uppercase tracking-[0.12em] text-red-600 dark:text-red-400">Before</p>
                   {#if richCompatibilitySummary(before)}
                     <p class="mb-2 text-[11px] text-amber-700">
-                      Extension compatibility: {richCompatibilitySummary(before)}
+                      Diff compatibility: {richCompatibilitySummary(before)}
                     </p>
                   {/if}
                   <div class="editor-document rounded-md border bg-background p-3">
@@ -511,7 +510,7 @@
                   <p class="mb-2 text-[11px] font-medium uppercase tracking-[0.12em] text-green-600 dark:text-green-400">After</p>
                   {#if richCompatibilitySummary(after)}
                     <p class="mb-2 text-[11px] text-amber-700">
-                      Extension compatibility: {richCompatibilitySummary(after)}
+                      Diff compatibility: {richCompatibilitySummary(after)}
                     </p>
                   {/if}
                   <div class="editor-document rounded-md border bg-background p-3">
@@ -544,7 +543,7 @@
             {#if fieldIsRich(key)}
               {#if richCompatibilitySummary(value)}
                 <p class="mb-2 text-[11px] text-amber-700">
-                  Extension compatibility: {richCompatibilitySummary(value)}
+                  Diff compatibility: {richCompatibilitySummary(value)}
                 </p>
               {/if}
               <div class="editor-document rounded-md border bg-background p-3">
@@ -568,7 +567,7 @@
             {#if fieldIsRich(key)}
               {#if richCompatibilitySummary(value)}
                 <p class="mb-2 text-[11px] text-amber-700">
-                  Extension compatibility: {richCompatibilitySummary(value)}
+                  Diff compatibility: {richCompatibilitySummary(value)}
                 </p>
               {/if}
               <div class="editor-document rounded-md border bg-background p-3">
@@ -630,7 +629,7 @@
         </div>
         {#if versionCompatibilitySummary(restorePreview)}
           <div class="mt-3 rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
-            <p class="font-medium">Extension compatibility</p>
+            <p class="font-medium">Diff compatibility</p>
             <p class="mt-1 leading-5">
               {versionCompatibilitySummary(restorePreview)}
             </p>

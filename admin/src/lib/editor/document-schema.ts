@@ -1,6 +1,7 @@
 import type { ExtensionBlockType } from "$lib/api/extensions";
 import {
   extensionBlockSupportInfo,
+  extensionBlockSupportMode,
   parseExtensionBlockElement,
   renderExtensionBlockPlaceholderHtml,
   renderExtensionBlockHtml,
@@ -26,6 +27,8 @@ export interface LegacyBlock {
   data?: Record<string, unknown>;
 }
 
+export type DocumentRenderSurface = "editor" | "read_only" | "preview" | "diff";
+
 export function createEmptyDocument(): CanonicalDocument {
   return {
     version: 1,
@@ -44,8 +47,12 @@ export function normalizeDocumentValue(value: unknown): CanonicalDocument {
   return createEmptyDocument();
 }
 
-export function documentToHtml(value: unknown, customBlocks: ExtensionBlockType[] = []): string {
-  return legacyBlocksToHtml(documentToBlocks(normalizeDocumentValue(value)), customBlocks);
+export function documentToHtml(
+  value: unknown,
+  customBlocks: ExtensionBlockType[] = [],
+  surface: DocumentRenderSurface = "editor",
+): string {
+  return legacyBlocksToHtml(documentToBlocks(normalizeDocumentValue(value)), customBlocks, surface);
 }
 
 export function editorHtmlToDocument(html: string, customBlocks: ExtensionBlockType[] = []): CanonicalDocument {
@@ -53,9 +60,13 @@ export function editorHtmlToDocument(html: string, customBlocks: ExtensionBlockT
   return blocksToDocument(htmlToLegacyBlocksFromRoot(doc.body, customBlocks));
 }
 
-export function legacyBlocksToHtml(value: unknown, customBlocks: ExtensionBlockType[] = []): string {
+export function legacyBlocksToHtml(
+  value: unknown,
+  customBlocks: ExtensionBlockType[] = [],
+  surface: DocumentRenderSurface = "editor",
+): string {
   if (!Array.isArray(value)) return "";
-  return value.map((rawBlock) => serializeSingleBlock(rawBlock, customBlocks)).join("");
+  return value.map((rawBlock) => serializeSingleBlock(rawBlock, customBlocks, surface)).join("");
 }
 
 export function htmlToLegacyBlocks(html: string, customBlocks: ExtensionBlockType[] = []): LegacyBlock[] {
@@ -381,7 +392,11 @@ function textFromChildren(children: CanonicalNode[], fallback = ""): string {
   return content || fallback.trim();
 }
 
-function serializeSingleBlock(rawBlock: unknown, customBlocks: ExtensionBlockType[] = []): string {
+function serializeSingleBlock(
+  rawBlock: unknown,
+  customBlocks: ExtensionBlockType[] = [],
+  surface: DocumentRenderSurface = "editor",
+): string {
   if (!rawBlock || typeof rawBlock !== "object") return "";
   const block = rawBlock as LegacyBlock;
   const data = block.data ?? {};
@@ -440,7 +455,7 @@ function serializeSingleBlock(rawBlock: unknown, customBlocks: ExtensionBlockTyp
       const columns = rawColumns.length >= 2 ? rawColumns : [[], []];
       const renderedColumns = columns
         .map((column, index) => {
-          const content = legacyBlocksToHtml(column, customBlocks);
+          const content = legacyBlocksToHtml(column, customBlocks, surface);
           const fallback = content.trim() ? content : "<p></p>";
           return `<div class="dhi-block__grid-column" data-grid-column="${index}">${fallback}</div>`;
         })
@@ -455,17 +470,30 @@ function serializeSingleBlock(rawBlock: unknown, customBlocks: ExtensionBlockTyp
     }
     default: {
       const support = extensionBlockSupportInfo(block.type, customBlocks);
-      if (support.style) {
-        if (support.level === "complete") {
+      if (support.definition || support.style) {
+        const supportMode = support.definition
+          ? extensionBlockSupportMode(support.definition, documentSurfaceToSupportKey(surface))
+          : "native";
+        if (supportMode === "native") {
           return renderExtensionBlockHtml(block.type, data, customBlocks) ?? "";
         }
         return renderExtensionBlockPlaceholderHtml(block.type, data, customBlocks);
       }
-      if (support.definition) {
-        return renderExtensionBlockPlaceholderHtml(block.type, data, customBlocks);
-      }
-      return `<p>${escapeHtml(String(data.text ?? ""))}</p>`;
+      return renderExtensionBlockPlaceholderHtml(block.type, data, customBlocks);
     }
+  }
+}
+
+function documentSurfaceToSupportKey(surface: DocumentRenderSurface): "editor_node_view" | "read_only" | "public_render" | "diff" {
+  switch (surface) {
+    case "read_only":
+      return "read_only";
+    case "preview":
+      return "public_render";
+    case "diff":
+      return "diff";
+    default:
+      return "editor_node_view";
   }
 }
 

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { documentSummary, documentToHtml, normalizeDocumentValue } from "$lib/editor/document-schema";
+  import { documentExtensionCompatibilitySummary } from "$lib/editor/document-compatibility";
   import type { ExtensionBlockType } from "$lib/api/extensions";
   import type { CollectionField } from "$lib/api/spaces";
   import type { EntryVersion, ReviewThread, ReviewThreadTargetSummary } from "$lib/api/content";
@@ -246,7 +247,11 @@
   }
 
   function fieldHtml(value: unknown): string {
-    return documentToHtml(normalizeDocumentValue(value), customBlocks);
+    return documentToHtml(normalizeDocumentValue(value), customBlocks, "diff");
+  }
+
+  function fieldCompatibilitySummary(value: unknown): string | null {
+    return documentExtensionCompatibilitySummary(value, customBlocks, "diff");
   }
 
   function selectField(fieldName: string) {
@@ -759,6 +764,11 @@
                 <div class="bg-background p-4">
                   <p class="mb-3 text-xs font-medium text-muted-foreground">{leftLabel}</p>
                   {#if fieldIsRich(selectedField.field)}
+                    {#if fieldCompatibilitySummary(selectedField.leftValue)}
+                      <p class="mb-2 text-[11px] text-amber-700">
+                        Diff compatibility: {fieldCompatibilitySummary(selectedField.leftValue)}
+                      </p>
+                    {/if}
                     <div class="editor-document min-h-16 rounded-lg border bg-muted/10 p-4">
                       {@html fieldHtml(selectedField.leftValue)}
                     </div>
@@ -769,6 +779,11 @@
                 <div class="bg-background p-4">
                   <p class="mb-3 text-xs font-medium text-muted-foreground">{rightLabel}</p>
                   {#if fieldIsRich(selectedField.field)}
+                    {#if fieldCompatibilitySummary(selectedField.rightValue)}
+                      <p class="mb-2 text-[11px] text-amber-700">
+                        Diff compatibility: {fieldCompatibilitySummary(selectedField.rightValue)}
+                      </p>
+                    {/if}
                     <div class="editor-document min-h-16 rounded-lg border bg-muted/10 p-4">
                       {@html fieldHtml(selectedField.rightValue)}
                     </div>
@@ -782,6 +797,11 @@
                 <div>
                   <p class="mb-2 text-xs font-medium text-muted-foreground">{leftLabel}</p>
                   {#if fieldIsRich(selectedField.field)}
+                    {#if fieldCompatibilitySummary(selectedField.leftValue)}
+                      <p class="mb-2 text-[11px] text-amber-700">
+                        Diff compatibility: {fieldCompatibilitySummary(selectedField.leftValue)}
+                      </p>
+                    {/if}
                     <div class="editor-document min-h-16 rounded-lg border bg-muted/10 p-4">
                       {@html fieldHtml(selectedField.leftValue)}
                     </div>
@@ -792,6 +812,11 @@
                 <div>
                   <p class="mb-2 text-xs font-medium text-muted-foreground">{rightLabel}</p>
                   {#if fieldIsRich(selectedField.field)}
+                    {#if fieldCompatibilitySummary(selectedField.rightValue)}
+                      <p class="mb-2 text-[11px] text-amber-700">
+                        Diff compatibility: {fieldCompatibilitySummary(selectedField.rightValue)}
+                      </p>
+                    {/if}
                     <div class="editor-document min-h-16 rounded-lg border bg-muted/10 p-4">
                       {@html fieldHtml(selectedField.rightValue)}
                     </div>
