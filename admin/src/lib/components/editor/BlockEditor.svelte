@@ -1,21 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Editor } from "@tiptap/core";
-  import type { JSONContent } from "@tiptap/core";
-  import { TextSelection } from "@tiptap/pm/state";
-  import StarterKit from "@tiptap/starter-kit";
-  import Link from "@tiptap/extension-link";
-  import Placeholder from "@tiptap/extension-placeholder";
-  import TaskList from "@tiptap/extension-task-list";
-  import TaskItem from "@tiptap/extension-task-item";
-  import { Table } from "@tiptap/extension-table";
-  import { TableRow } from "@tiptap/extension-table-row";
-  import { TableCell } from "@tiptap/extension-table-cell";
-  import { TableHeader } from "@tiptap/extension-table-header";
-  import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
-  import Collaboration from "@tiptap/extension-collaboration";
-  import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
-  import Underline from "@tiptap/extension-underline";
   import { common, createLowlight } from "lowlight";
   import AssetPicker from "$lib/components/media/AssetPicker.svelte";
   import type { Asset } from "$lib/api/assets";
@@ -32,21 +17,23 @@
     resolveExtensionBlockType,
   } from "$lib/editor/extension-blocks";
   import {
-    CMSImage,
     createGridContent,
     emptyGridColumn,
-    ExtensionButtonNode,
-    ExtensionCalloutNode,
-    ExtensionPlaceholderNode,
-    GridColumnNode,
-    GridNode,
-    normalizeGridColumn,
     normalizeLegacyGridMarkup,
     replaceNodeWithParagraphSelection,
-    ReviewAnchorsExtension,
     reviewAnchorPluginKey,
     type ExtensionEditorNodeType,
   } from "$lib/editor/tiptap-document-extensions";
+  import {
+    applySelectionReplacementToEditor,
+    buildDocumentEditorExtensions,
+    deleteSelectedGrid,
+    focusEditorSelection,
+    getSelectedExtensionContext,
+    getSelectedGridContext,
+    readReviewTextSelection,
+    replaceGridSelection,
+  } from "$lib/editor/tiptap-document-runtime";
 
   let {
     content = "",
@@ -103,174 +90,19 @@
   let allowedBlockSet = $derived(new Set((allowedBlocks ?? []).map((item) => item.toLowerCase())));
 
   const lowlight = createLowlight(common);
-  type GridSelectionContext = {
-    gridNode: any;
-    gridPos: number;
-    columnIndex: number;
-  };
-
-  type ExtensionSelectionContext = {
-    node: any;
-    nodePos: number;
-    nodeType: "extensionCallout" | "extensionButton" | "extensionPlaceholder";
-  };
-
-  function getSelectedGridContext(ed: Editor): GridSelectionContext | null {
-    const resolvedFrom = ed.state.selection.$from;
-    let selectedColumnIndex = 0;
-
-    for (let depth = resolvedFrom.depth; depth > 0; depth -= 1) {
-      const node = resolvedFrom.node(depth);
-      if (node.type.name === "table") {
-        return null;
-      }
-      if (node.type.name === "gridColumn") {
-        selectedColumnIndex = resolvedFrom.index(depth - 1);
-        continue;
-      }
-      if (node.type.name === "grid") {
-        return {
-          gridNode: node,
-          gridPos: resolvedFrom.before(depth),
-          columnIndex: selectedColumnIndex,
-        };
-      }
-    }
-
-    return null;
-  }
-
-  function gridColumnFocusPos(gridPos: number, gridNode: any, columnIndex: number): number {
-    let pos = gridPos + 1;
-    for (let index = 0; index < columnIndex; index += 1) {
-      pos += gridNode.child(index).nodeSize;
-    }
-    return Math.min(pos + 1, gridPos + gridNode.nodeSize - 2);
-  }
-
-  function replaceSelectedGrid(
-    mutate: (
-      columns: JSONContent[],
-      context: GridSelectionContext,
-    ) => { columns: JSONContent[]; focusColumnIndex: number } | null,
-  ) {
-    if (!editor) return;
-    const context = getSelectedGridContext(editor);
-    if (!context) return;
-
-    const currentColumns = context.gridNode.content
-      .toArray()
-      .map((column: { toJSON: () => JSONContent }, index: number) =>
-        normalizeGridColumn(column.toJSON(), index)
-      );
-    const next = mutate(currentColumns, context);
-    if (!next) return;
-
-    const replacement = editor.state.schema.nodeFromJSON({
-      type: "grid",
-      content: next.columns.map((column, index) => normalizeGridColumn(column, index)),
-    });
-    let tr = editor.state.tr.replaceWith(
-      context.gridPos,
-      context.gridPos + context.gridNode.nodeSize,
-      replacement,
-    );
-    const focusPos = gridColumnFocusPos(
-      context.gridPos,
-      replacement,
-      Math.max(0, Math.min(next.focusColumnIndex, replacement.childCount - 1)),
-    );
-    tr = tr.setSelection(TextSelection.near(tr.doc.resolve(focusPos)));
-    editor.view.dispatch(tr.scrollIntoView());
-    editor.commands.focus();
-    updateStructuredSelection(editor);
-  }
-
-  function getSelectedExtensionContext(ed: Editor): ExtensionSelectionContext | null {
-    const resolvedFrom = ed.state.selection.$from;
-    const nodeAfter = resolvedFrom.nodeAfter;
-    if (
-      nodeAfter &&
-      (nodeAfter.type.name === "extensionCallout" ||
-        nodeAfter.type.name === "extensionButton" ||
-        nodeAfter.type.name === "extensionPlaceholder")
-    ) {
-      return {
-        node: nodeAfter,
-        nodePos: ed.state.selection.from,
-        nodeType: nodeAfter.type.name,
-      };
-    }
-    for (let depth = resolvedFrom.depth; depth >= 0; depth -= 1) {
-      const current = resolvedFrom.node(depth);
-      if (
-        current.type.name === "extensionCallout" ||
-        current.type.name === "extensionButton" ||
-        current.type.name === "extensionPlaceholder"
-      ) {
-        return {
-          node: current,
-          nodePos: resolvedFrom.before(depth),
-          nodeType: current.type.name,
-        };
-      }
-    }
-    return null;
-  }
 
   function createEditor() {
     if (!editorElement) return;
     const normalizedContent = normalizeLegacyGridMarkup(content || "");
     internalContent = normalizedContent;
 
-    const collaborationExtensions = collaborationSession
-      ? [
-          Collaboration.configure({
-            document: collaborationSession.doc,
-            field: "default",
-          }),
-          CollaborationCursor.configure({
-            provider: collaborationSession.yProvider,
-            user: collaborationSession.awareness.getLocalState()?.user ?? {
-              name: "Collaborator",
-              color: "#2563eb",
-            },
-          }),
-        ]
-      : [];
-
     editor = new Editor({
       element: editorElement,
-      extensions: [
-        StarterKit.configure({
-          codeBlock: false, // replaced by CodeBlockLowlight
-          undoRedo: collaborationSession ? false : undefined,
-          heading: { levels: [1, 2, 3, 4, 5, 6] },
-        }),
-        Link.configure({
-          openOnClick: false,
-          HTMLAttributes: { class: "text-primary underline underline-offset-4" },
-        }),
-        Underline,
-        CMSImage.configure({
-          HTMLAttributes: { class: "rounded-lg max-w-full" },
-        }),
-        Placeholder.configure({ placeholder }),
-        TaskList,
-        TaskItem.configure({ nested: true }),
-        GridNode,
-        GridColumnNode,
-        ExtensionCalloutNode,
-        ExtensionButtonNode,
-        ExtensionPlaceholderNode,
-        Table.configure({ resizable: true }),
-        TableRow,
-        TableCell,
-        TableHeader,
-        CodeBlockLowlight.configure({ lowlight }),
-        ReviewAnchorsExtension,
-        ...collaborationExtensions,
-      ],
+      extensions: buildDocumentEditorExtensions({
+        placeholder,
+        lowlight,
+        collaborationSession,
+      }),
       content: normalizedContent || "",
       editorProps: {
         attributes: {
@@ -362,35 +194,19 @@
   $effect(() => {
     if (!editor || !focusSelection || !focusSelection.requestKey) return;
     if (focusSelection.requestKey === appliedFocusSelectionKey) return;
-    const docSize = editor.state.doc.content.size;
-    const from = Math.max(1, Math.min(focusSelection.from, docSize));
-    const to = Math.max(from, Math.min(focusSelection.to, docSize));
     appliedFocusSelectionKey = focusSelection.requestKey;
-    editor.chain().focus().setTextSelection({ from, to }).scrollIntoView().run();
+    focusEditorSelection(editor, focusSelection);
   });
 
   $effect(() => {
     if (!editor || !applySelectionReplacement || !applySelectionReplacement.requestKey) return;
     if (applySelectionReplacement.requestKey === appliedReplacementKey) return;
     appliedReplacementKey = applySelectionReplacement.requestKey;
-
-    const docSize = editor.state.doc.content.size;
-    const from = Math.max(1, Math.min(applySelectionReplacement.from, docSize));
-    const to = Math.max(from, Math.min(applySelectionReplacement.to, docSize));
-    const currentQuote = editor.state.doc.textBetween(from, to, " ").trim();
-    const expectedQuote = applySelectionReplacement.expectedQuote?.trim() ?? "";
-    if (expectedQuote && currentQuote !== expectedQuote) {
-      onapplyresult?.({
-        requestKey: applySelectionReplacement.requestKey,
-        success: false,
-        message: "The selected text changed since the suggestion was created. Review the latest draft before applying it.",
-      });
-      return;
-    }
-    editor.chain().focus().insertContentAt({ from, to }, applySelectionReplacement.text).run();
+    const result = applySelectionReplacementToEditor(editor, applySelectionReplacement);
     onapplyresult?.({
       requestKey: applySelectionReplacement.requestKey,
-      success: true,
+      success: result.success,
+      message: result.message,
     });
   });
 
@@ -443,22 +259,7 @@
   }
 
   function emitSelection(ed: Editor) {
-    const { from, to, empty } = ed.state.selection;
-    if (empty || to <= from) {
-      onselectionchange?.(null);
-      return;
-    }
-    const quote = ed.state.doc.textBetween(from, to, " ").trim();
-    if (!quote) {
-      onselectionchange?.(null);
-      return;
-    }
-    onselectionchange?.({
-      kind: "text_selection",
-      from,
-      to,
-      quote,
-    });
+    onselectionchange?.(readReviewTextSelection(ed));
   }
 
   function openImagePicker() {
@@ -576,7 +377,7 @@
 
     switch (action) {
       case "addColumn":
-        replaceSelectedGrid((columns, context) => {
+        if (!replaceGridSelection(editor, (columns, context) => {
           if (columns.length >= 4) {
             return null;
           }
@@ -587,10 +388,11 @@
             columns: nextColumns,
             focusColumnIndex: insertionIndex,
           };
-        });
+        })) return;
+        updateStructuredSelection(editor);
         break;
       case "removeColumn":
-        replaceSelectedGrid((columns, context) => {
+        if (!replaceGridSelection(editor, (columns, context) => {
           if (columns.length <= 2) {
             return null;
           }
@@ -600,19 +402,11 @@
             columns: nextColumns,
             focusColumnIndex: Math.max(0, removalIndex - 1),
           };
-        });
+        })) return;
+        updateStructuredSelection(editor);
         break;
       case "deleteGrid": {
-        const context = getSelectedGridContext(editor);
-        if (!context) return;
-        const tr = replaceNodeWithParagraphSelection(
-          editor.state.tr,
-          context.gridPos,
-          context.gridNode.nodeSize,
-          editor.state.schema,
-        );
-        editor.view.dispatch(tr.scrollIntoView());
-        editor.commands.focus();
+        if (!deleteSelectedGrid(editor)) return;
         updateStructuredSelection(editor);
         break;
       }
