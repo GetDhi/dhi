@@ -15,8 +15,10 @@ import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
 import Underline from "@tiptap/extension-underline";
 import { TextSelection } from "@tiptap/pm/state";
 import type { DocumentCollabSession } from "$lib/collaboration/document-collab";
+import type { ExtensionBlockType } from "$lib/api/extensions";
 import {
   CMSImage,
+  createGridContent,
   ExtensionButtonNode,
   ExtensionCalloutNode,
   ExtensionPlaceholderNode,
@@ -27,6 +29,11 @@ import {
   ReviewAnchorsExtension,
   type ExtensionEditorNodeType,
 } from "./tiptap-document-extensions";
+import {
+  extensionBlockDefaults,
+  extensionBlockSupportLevel,
+  resolveExtensionBlockType,
+} from "./extension-blocks";
 
 export type GridSelectionContext = {
   gridNode: any;
@@ -45,6 +52,47 @@ export type ReviewTextSelection = {
   from: number;
   to: number;
   quote: string;
+};
+
+export type SelectedImageAttrs = {
+  src: string;
+  alt?: string;
+  assetId?: string;
+};
+
+export type SelectedExtensionBlockState = {
+  nodeType: ExtensionEditorNodeType;
+  nodePos: number;
+  attrs: Record<string, unknown>;
+  definition: ExtensionBlockType | null;
+  supportLevel?: "complete" | "partial" | "unsupported";
+};
+
+export type TableAction =
+  | "addRowBefore"
+  | "addRowAfter"
+  | "deleteRow"
+  | "addColumnBefore"
+  | "addColumnAfter"
+  | "deleteColumn"
+  | "toggleHeaderRow"
+  | "deleteTable";
+
+export type SlashCommandExecutionResult =
+  | { kind: "handled" }
+  | { kind: "open_image_picker" }
+  | { kind: "blocked" }
+  | { kind: "unhandled" };
+
+export type EditorSurfaceSnapshot = {
+  wordCount: number;
+  readingTime: string;
+  selectedImageAttrs: SelectedImageAttrs | null;
+  selectedExtensionBlock: SelectedExtensionBlockState | null;
+  tableSelected: boolean;
+  gridSelected: boolean;
+  selectedGridColumns: number;
+  reviewSelection: ReviewTextSelection | null;
 };
 
 export type FocusSelectionRequest = {
@@ -266,6 +314,296 @@ export function readReviewTextSelection(ed: Editor): ReviewTextSelection | null 
   };
 }
 
+export function computeReadingStats(ed: Editor): { wordCount: number; readingTime: string } {
+  const text = ed.state.doc.textContent;
+  const wordCount = text
+    .split(/\s+/)
+    .filter((word) => word.length > 0).length;
+  return {
+    wordCount,
+    readingTime: `${Math.max(1, Math.ceil(wordCount / 200))} min read`,
+  };
+}
+
+export function readEditorSurfaceSnapshot(
+  ed: Editor,
+  customBlocks: ExtensionBlockType[],
+): EditorSurfaceSnapshot {
+  const readingStats = computeReadingStats(ed);
+  const selectedGrid = getSelectedGridContext(ed);
+  const gridSelected = Boolean(selectedGrid);
+
+  return {
+    wordCount: readingStats.wordCount,
+    readingTime: readingStats.readingTime,
+    selectedImageAttrs: readSelectedImageAttrs(ed),
+    selectedExtensionBlock: readSelectedExtensionBlock(ed, customBlocks),
+    tableSelected: !gridSelected && ed.isActive("table"),
+    gridSelected,
+    selectedGridColumns: selectedGrid?.gridNode.childCount ?? 0,
+    reviewSelection: readReviewTextSelection(ed),
+  };
+}
+
+export function readSelectedImageAttrs(ed: Editor): SelectedImageAttrs | null {
+  if (!ed.isActive("image")) return null;
+  const attrs = ed.getAttributes("image");
+  return {
+    src: String(attrs.src ?? ""),
+    alt: typeof attrs.alt === "string" ? attrs.alt : "",
+    assetId: typeof attrs.assetId === "string" ? attrs.assetId : "",
+  };
+}
+
+export function readSelectedExtensionBlock(
+  ed: Editor,
+  customBlocks: ExtensionBlockType[],
+): SelectedExtensionBlockState | null {
+  const context = getSelectedExtensionContext(ed);
+  if (!context) return null;
+  const extensionKey = typeof context.node.attrs.extensionKey === "string"
+    ? context.node.attrs.extensionKey
+    : "";
+  const supportLevel =
+    context.nodeType === "extensionPlaceholder"
+      ? String(context.node.attrs.supportLevel || "unsupported")
+      : "complete";
+  return {
+    nodeType: context.nodeType,
+    nodePos: context.nodePos,
+    attrs: { ...context.node.attrs },
+    definition: resolveExtensionBlockType(extensionKey, customBlocks),
+    supportLevel: supportLevel as "complete" | "partial" | "unsupported",
+  };
+}
+
+export function updateSelectedExtensionNodeAttrs(
+  ed: Editor,
+  nodePos: number,
+  nodeType: ExtensionEditorNodeType,
+  attrs: Record<string, unknown>,
+) {
+  const node = ed.state.doc.nodeAt(nodePos);
+  if (!node || node.type.name !== nodeType) return false;
+  const tr = ed.state.tr.setNodeMarkup(nodePos, undefined, {
+    ...node.attrs,
+    ...attrs,
+  });
+  ed.view.dispatch(tr);
+  ed.commands.focus();
+  return true;
+}
+
+export function deleteSelectedExtensionBlock(ed: Editor, selection: SelectedExtensionBlockState) {
+  const node = ed.state.doc.nodeAt(selection.nodePos);
+  if (!node || node.type.name !== selection.nodeType) return false;
+  const tr = replaceNodeWithParagraphSelection(
+    ed.state.tr,
+    selection.nodePos,
+    node.nodeSize,
+    ed.state.schema,
+  );
+  ed.view.dispatch(tr.scrollIntoView());
+  ed.commands.focus();
+  return true;
+}
+
+export function insertAssetImageIntoEditor(
+  ed: Editor,
+  image: { src: string; alt?: string; assetId?: string },
+) {
+  ed
+    .chain()
+    .focus()
+    .insertContent({
+      type: "image",
+      attrs: {
+        src: image.src,
+        alt: image.alt ?? "",
+        assetId: image.assetId ?? "",
+      },
+    })
+    .run();
+}
+
+export function replaceSelectedImageInEditor(
+  ed: Editor,
+  image: { src: string; alt?: string; assetId?: string },
+) {
+  ed
+    .chain()
+    .focus()
+    .updateAttributes("image", {
+      src: image.src,
+      alt: image.alt ?? "",
+      assetId: image.assetId ?? "",
+    })
+    .run();
+}
+
+export function updateSelectedImageAltInEditor(ed: Editor, alt: string) {
+  ed.chain().focus().updateAttributes("image", { alt }).run();
+}
+
+export function removeSelectedImageFromEditor(ed: Editor) {
+  ed.chain().focus().deleteSelection().run();
+}
+
+export function insertTableIntoEditor(ed: Editor) {
+  ed
+    .chain()
+    .focus()
+    .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+    .run();
+}
+
+export function insertGridIntoEditor(ed: Editor, columns = 2) {
+  ed
+    .chain()
+    .focus()
+    .insertContent([createGridContent(columns), { type: "paragraph" }])
+    .run();
+}
+
+export function performTableAction(ed: Editor, action: TableAction) {
+  switch (action) {
+    case "addRowBefore":
+      ed.chain().focus().addRowBefore().run();
+      return;
+    case "addRowAfter":
+      ed.chain().focus().addRowAfter().run();
+      return;
+    case "deleteRow":
+      ed.chain().focus().deleteRow().run();
+      return;
+    case "addColumnBefore":
+      ed.chain().focus().addColumnBefore().run();
+      return;
+    case "addColumnAfter":
+      ed.chain().focus().addColumnAfter().run();
+      return;
+    case "deleteColumn":
+      ed.chain().focus().deleteColumn().run();
+      return;
+    case "toggleHeaderRow":
+      ed.chain().focus().toggleHeaderRow().run();
+      return;
+    case "deleteTable":
+      ed.chain().focus().deleteTable().run();
+      return;
+  }
+}
+
+export function insertCustomBlockIntoEditor(ed: Editor, block: ExtensionBlockType) {
+  if (extensionBlockSupportLevel(block) !== "complete") return false;
+  const defaults = extensionBlockDefaults(block);
+  switch (block.style) {
+    case "callout":
+      ed
+        .chain()
+        .focus()
+        .insertContent([
+          {
+            type: "extensionCallout",
+            attrs: {
+              extensionKey: block.key,
+              tone: String(defaults.tone ?? "info"),
+              title: String(defaults.title ?? ""),
+              body: String(defaults.body ?? ""),
+            },
+          },
+          { type: "paragraph" },
+        ])
+        .run();
+      return true;
+    case "button":
+      ed
+        .chain()
+        .focus()
+        .insertContent([
+          {
+            type: "extensionButton",
+            attrs: {
+              extensionKey: block.key,
+              label: String(defaults.label ?? "Learn more"),
+              url: String(defaults.url ?? "/"),
+              variant: String(defaults.variant ?? "primary"),
+            },
+          },
+          { type: "paragraph" },
+        ])
+        .run();
+      return true;
+    default:
+      return false;
+  }
+}
+
+export function executeSlashCommand(
+  ed: Editor,
+  command: string,
+  options: {
+    customBlocks: ExtensionBlockType[];
+    isBlockAllowed: (blockType: string) => boolean;
+  },
+): SlashCommandExecutionResult {
+  const { from } = ed.state.selection;
+  ed.chain().focus().deleteRange({ from: from - 1, to: from }).run();
+
+  const allow = (blockType: string) => options.isBlockAllowed(blockType);
+
+  switch (command) {
+    case "paragraph":
+      ed.chain().focus().setParagraph().run();
+      return { kind: "handled" };
+    case "heading1":
+      ed.chain().focus().toggleHeading({ level: 1 }).run();
+      return { kind: "handled" };
+    case "heading2":
+      ed.chain().focus().toggleHeading({ level: 2 }).run();
+      return { kind: "handled" };
+    case "heading3":
+      ed.chain().focus().toggleHeading({ level: 3 }).run();
+      return { kind: "handled" };
+    case "bulletList":
+      ed.chain().focus().toggleBulletList().run();
+      return { kind: "handled" };
+    case "orderedList":
+      ed.chain().focus().toggleOrderedList().run();
+      return { kind: "handled" };
+    case "taskList":
+      ed.chain().focus().toggleTaskList().run();
+      return { kind: "handled" };
+    case "blockquote":
+      ed.chain().focus().toggleBlockquote().run();
+      return { kind: "handled" };
+    case "codeBlock":
+      ed.chain().focus().toggleCodeBlock().run();
+      return { kind: "handled" };
+    case "horizontalRule":
+      ed.chain().focus().setHorizontalRule().run();
+      return { kind: "handled" };
+    case "image":
+      return allow("image") ? { kind: "open_image_picker" } : { kind: "blocked" };
+    case "table":
+      if (!allow("table")) return { kind: "blocked" };
+      insertTableIntoEditor(ed);
+      return { kind: "handled" };
+    case "grid":
+      if (!allow("grid")) return { kind: "blocked" };
+      insertGridIntoEditor(ed);
+      return { kind: "handled" };
+    default: {
+      const customBlock = options.customBlocks.find((block) => block.key === command);
+      if (!customBlock) return { kind: "unhandled" };
+      if (!allow(customBlock.key)) return { kind: "blocked" };
+      return insertCustomBlockIntoEditor(ed, customBlock)
+        ? { kind: "handled" }
+        : { kind: "blocked" };
+    }
+  }
+}
+
 function gridColumnFocusPos(gridPos: number, gridNode: any, columnIndex: number): number {
   let pos = gridPos + 1;
   for (let index = 0; index < columnIndex; index += 1) {
@@ -273,4 +611,3 @@ function gridColumnFocusPos(gridPos: number, gridNode: any, columnIndex: number)
   }
   return Math.min(pos + 1, gridPos + gridNode.nodeSize - 2);
 }
-

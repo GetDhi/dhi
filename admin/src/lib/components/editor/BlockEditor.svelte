@@ -11,16 +11,11 @@
   import type { DocumentCollabSession } from "$lib/collaboration/document-collab";
   import { ySyncPluginKey } from "@tiptap/y-tiptap";
   import {
-    extensionBlockDefaults,
     extensionPlaceholderDescription,
-    extensionBlockSupportLevel,
-    resolveExtensionBlockType,
   } from "$lib/editor/extension-blocks";
   import {
-    createGridContent,
     emptyGridColumn,
     normalizeLegacyGridMarkup,
-    replaceNodeWithParagraphSelection,
     reviewAnchorPluginKey,
     type ExtensionEditorNodeType,
   } from "$lib/editor/tiptap-document-extensions";
@@ -28,11 +23,20 @@
     applySelectionReplacementToEditor,
     buildDocumentEditorExtensions,
     deleteSelectedGrid,
+    deleteSelectedExtensionBlock,
     focusEditorSelection,
-    getSelectedExtensionContext,
     getSelectedGridContext,
-    readReviewTextSelection,
+    executeSlashCommand,
+    insertAssetImageIntoEditor,
+    performTableAction,
+    readEditorSurfaceSnapshot,
+    removeSelectedImageFromEditor,
+    insertGridIntoEditor,
     replaceGridSelection,
+    replaceSelectedImageInEditor,
+    type TableAction,
+    updateSelectedImageAltInEditor,
+    updateSelectedExtensionNodeAttrs,
   } from "$lib/editor/tiptap-document-runtime";
 
   let {
@@ -143,23 +147,15 @@
         internalContent = html;
         const origin = collaborationSession && transaction.getMeta(ySyncPluginKey) ? "remote" : "local";
         onchange?.(html, origin);
-        updateWordCount(ed);
-        updateSelectedImage(ed);
-        updateStructuredSelection(ed);
-        emitSelection(ed);
+        syncEditorSurfaceState(ed);
       },
       onSelectionUpdate: ({ editor: ed }) => {
-        updateSelectedImage(ed);
-        updateStructuredSelection(ed);
-        emitSelection(ed);
+        syncEditorSurfaceState(ed);
       },
     });
 
     initializedCollabKey = collaborationSession?.sessionKey ?? "";
-    updateWordCount(editor);
-    updateSelectedImage(editor);
-    updateStructuredSelection(editor);
-    emitSelection(editor);
+    syncEditorSurfaceState(editor);
   }
 
   onMount(() => {
@@ -185,10 +181,7 @@
     if (nextContent === internalContent) return;
     editor.commands.setContent(nextContent, { emitUpdate: false });
     internalContent = nextContent;
-    updateWordCount(editor);
-    updateSelectedImage(editor);
-    updateStructuredSelection(editor);
-    emitSelection(editor);
+    syncEditorSurfaceState(editor);
   });
 
   $effect(() => {
@@ -215,93 +208,43 @@
     editor.view.dispatch(editor.state.tr.setMeta(reviewAnchorPluginKey, reviewAnchors));
   });
 
-  function updateWordCount(ed: Editor) {
-    const text = ed.state.doc.textContent;
-    const words = text
-      .split(/\s+/)
-      .filter((w) => w.length > 0).length;
-    wordCount = words;
-    readingTime = `${Math.max(1, Math.ceil(words / 200))} min read`;
-  }
-
-  function updateSelectedImage(ed: Editor) {
-    if (!ed.isActive("image")) {
-      selectedImageAttrs = null;
-      return;
-    }
-    const attrs = ed.getAttributes("image");
-    selectedImageAttrs = {
-      src: String(attrs.src ?? ""),
-      alt: typeof attrs.alt === "string" ? attrs.alt : "",
-      assetId: typeof attrs.assetId === "string" ? attrs.assetId : "",
-    };
-  }
-
-  function updateSelectedExtensionBlock(ed: Editor) {
-    const context = getSelectedExtensionContext(ed);
-    if (!context) {
-      selectedExtensionBlock = null;
-      return;
-    }
-
-    const extensionKey = typeof context.node.attrs.extensionKey === "string" ? context.node.attrs.extensionKey : "";
-    const supportLevel =
-      context.nodeType === "extensionPlaceholder"
-        ? String(context.node.attrs.supportLevel || "unsupported")
-        : "complete";
-    selectedExtensionBlock = {
-      nodeType: context.nodeType,
-      nodePos: context.nodePos,
-      attrs: { ...context.node.attrs },
-      definition: resolveExtensionBlockType(extensionKey, customBlocks),
-      supportLevel: supportLevel as "complete" | "partial" | "unsupported",
-    };
-  }
-
-  function emitSelection(ed: Editor) {
-    onselectionchange?.(readReviewTextSelection(ed));
-  }
-
   function openImagePicker() {
     if (!isBlockAllowed("image")) return;
     showSlashMenu = false;
     showAssetPicker = true;
   }
 
-  function updateStructuredSelection(ed: Editor) {
-    const selectedGrid = getSelectedGridContext(ed);
-    gridSelected = Boolean(selectedGrid);
-    selectedGridColumns = selectedGrid?.gridNode.childCount ?? 0;
-    tableSelected = !selectedGrid && ed.isActive("table");
-    updateSelectedExtensionBlock(ed);
+  function syncEditorSurfaceState(ed: Editor) {
+    const snapshot = readEditorSurfaceSnapshot(ed, customBlocks);
+    wordCount = snapshot.wordCount;
+    readingTime = snapshot.readingTime;
+    selectedImageAttrs = snapshot.selectedImageAttrs;
+    selectedExtensionBlock = snapshot.selectedExtensionBlock;
+    tableSelected = snapshot.tableSelected;
+    gridSelected = snapshot.gridSelected;
+    selectedGridColumns = snapshot.selectedGridColumns;
+    onselectionchange?.(snapshot.reviewSelection);
   }
 
   function insertAssetImage(asset: Asset) {
     if (!editor) return;
     const alt = asset.alt_text?.trim() || asset.original_name;
-    editor
-      .chain()
-      .focus()
-      .insertContent({
-        type: "image",
-        attrs: {
-          src: assetUrl(asset),
-          alt,
-          assetId: asset.id,
-        },
-      })
-      .run();
+    insertAssetImageIntoEditor(editor, {
+      src: assetUrl(asset),
+      alt,
+      assetId: asset.id,
+    });
     showAssetPicker = false;
   }
 
   function replaceSelectedImage(asset: Asset) {
     if (!editor) return;
     const alt = asset.alt_text?.trim() || asset.original_name;
-    editor.chain().focus().updateAttributes("image", {
+    replaceSelectedImageInEditor(editor, {
       src: assetUrl(asset),
       alt,
       assetId: asset.id,
-    }).run();
+    });
     showAssetPicker = false;
   }
 
@@ -309,7 +252,8 @@
     selectedImageAttrs = selectedImageAttrs
       ? { ...selectedImageAttrs, alt }
       : selectedImageAttrs;
-    editor?.chain().focus().updateAttributes("image", { alt }).run();
+    if (!editor) return;
+    updateSelectedImageAltInEditor(editor, alt);
   }
 
   function updateSelectedExtensionAttr(key: string, value: string) {
@@ -323,53 +267,31 @@
       ...selectedExtensionBlock,
       attrs: nextAttrs,
     };
-    const node = editor.state.doc.nodeAt(selectedExtensionBlock.nodePos);
-    if (!node || node.type.name !== selectedExtensionBlock.nodeType) return;
-    const tr = editor.state.tr.setNodeMarkup(selectedExtensionBlock.nodePos, undefined, {
-      ...node.attrs,
-      ...nextAttrs,
-    });
-    editor.view.dispatch(tr);
-    editor.commands.focus();
+    updateSelectedExtensionNodeAttrs(
+      editor,
+      selectedExtensionBlock.nodePos,
+      selectedExtensionBlock.nodeType,
+      nextAttrs,
+    );
   }
 
   function removeSelectedExtensionBlock() {
     if (!editor || !selectedExtensionBlock) return;
-    const node = editor.state.doc.nodeAt(selectedExtensionBlock.nodePos);
-    if (!node || node.type.name !== selectedExtensionBlock.nodeType) return;
-    const tr = replaceNodeWithParagraphSelection(
-      editor.state.tr,
-      selectedExtensionBlock.nodePos,
-      node.nodeSize,
-      editor.state.schema,
-    );
-    editor.view.dispatch(tr.scrollIntoView());
-    editor.commands.focus();
+    if (!deleteSelectedExtensionBlock(editor, selectedExtensionBlock)) return;
     selectedExtensionBlock = null;
   }
 
   function removeSelectedImage() {
-    editor?.chain().focus().deleteSelection().run();
+    if (editor) {
+      removeSelectedImageFromEditor(editor);
+    }
     selectedImageAttrs = null;
-  }
-
-  function insertTable() {
-    if (!isBlockAllowed("table")) return;
-    editor
-      ?.chain()
-      .focus()
-      .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-      .run();
   }
 
   function insertGrid(columns = 2) {
     if (!isBlockAllowed("grid")) return;
     if (!editor) return;
-    editor
-      .chain()
-      .focus()
-      .insertContent([createGridContent(columns), { type: "paragraph" }])
-      .run();
+    insertGridIntoEditor(editor, columns);
   }
 
   function gridAction(action: "addColumn" | "removeColumn" | "deleteGrid") {
@@ -389,7 +311,7 @@
             focusColumnIndex: insertionIndex,
           };
         })) return;
-        updateStructuredSelection(editor);
+        syncEditorSurfaceState(editor);
         break;
       case "removeColumn":
         if (!replaceGridSelection(editor, (columns, context) => {
@@ -403,153 +325,42 @@
             focusColumnIndex: Math.max(0, removalIndex - 1),
           };
         })) return;
-        updateStructuredSelection(editor);
+        syncEditorSurfaceState(editor);
         break;
       case "deleteGrid": {
         if (!deleteSelectedGrid(editor)) return;
-        updateStructuredSelection(editor);
+        syncEditorSurfaceState(editor);
         break;
       }
     }
   }
 
-  function tableAction(action: string) {
+  function tableAction(action: TableAction) {
     if (!editor) return;
-
-    switch (action) {
-      case "addRowBefore":
-        editor.chain().focus().addRowBefore().run();
-        break;
-      case "addRowAfter":
-        editor.chain().focus().addRowAfter().run();
-        break;
-      case "deleteRow":
-        editor.chain().focus().deleteRow().run();
-        break;
-      case "addColumnBefore":
-        editor.chain().focus().addColumnBefore().run();
-        break;
-      case "addColumnAfter":
-        editor.chain().focus().addColumnAfter().run();
-        break;
-      case "deleteColumn":
-        editor.chain().focus().deleteColumn().run();
-        break;
-      case "toggleHeaderRow":
-        editor.chain().focus().toggleHeaderRow().run();
-        break;
-      case "deleteTable":
-        editor.chain().focus().deleteTable().run();
-        break;
-    }
+    performTableAction(editor, action);
   }
 
   function handleSlashCommand(command: string) {
     showSlashMenu = false;
     if (!editor) return;
-
-    // Delete the "/" character that triggered the menu
-    const { from } = editor.state.selection;
-    editor.chain().focus().deleteRange({ from: from - 1, to: from }).run();
-
-    switch (command) {
-      case "paragraph":
-        editor.chain().focus().setParagraph().run();
-        break;
-      case "heading1":
-        editor.chain().focus().toggleHeading({ level: 1 }).run();
-        break;
-      case "heading2":
-        editor.chain().focus().toggleHeading({ level: 2 }).run();
-        break;
-      case "heading3":
-        editor.chain().focus().toggleHeading({ level: 3 }).run();
-        break;
-      case "bulletList":
-        editor.chain().focus().toggleBulletList().run();
-        break;
-      case "orderedList":
-        editor.chain().focus().toggleOrderedList().run();
-        break;
-      case "taskList":
-        editor.chain().focus().toggleTaskList().run();
-        break;
-      case "blockquote":
-        editor.chain().focus().toggleBlockquote().run();
-        break;
-      case "codeBlock":
-        editor.chain().focus().toggleCodeBlock().run();
-        break;
-      case "horizontalRule":
-        editor.chain().focus().setHorizontalRule().run();
-        break;
-      case "image":
-        openImagePicker();
-        break;
-      case "table":
-        insertTable();
-        break;
-      case "grid":
-        insertGrid();
-        break;
-      default: {
-        const customBlock = customBlocks.find((block) => block.key === command);
-        if (customBlock) {
-          insertCustomBlock(customBlock);
-        }
-        break;
-      }
+    const result = executeSlashCommand(editor, command, {
+      customBlocks,
+      isBlockAllowed,
+    });
+    switch (result.kind) {
+      case "open_image_picker":
+        showAssetPicker = true;
+        return;
+      case "handled":
+      case "blocked":
+      case "unhandled":
+        return;
     }
   }
 
   function isBlockAllowed(blockType: string): boolean {
     if (!allowedBlocks || allowedBlocks.length === 0) return true;
     return allowedBlockSet.has(blockType.toLowerCase());
-  }
-
-  function insertCustomBlock(block: ExtensionBlockType) {
-    if (!editor) return;
-    if (!isBlockAllowed(block.key)) return;
-    if (extensionBlockSupportLevel(block) !== "complete") return;
-    const defaults = extensionBlockDefaults(block);
-    switch (block.style) {
-      case "callout":
-        editor
-          .chain()
-          .focus()
-          .insertContent([
-            {
-              type: "extensionCallout",
-              attrs: {
-                extensionKey: block.key,
-                tone: String(defaults.tone ?? "info"),
-                title: String(defaults.title ?? ""),
-                body: String(defaults.body ?? ""),
-              },
-            },
-            { type: "paragraph" },
-          ])
-          .run();
-        break;
-      case "button":
-        editor
-          .chain()
-          .focus()
-          .insertContent([
-            {
-              type: "extensionButton",
-              attrs: {
-                extensionKey: block.key,
-                label: String(defaults.label ?? "Learn more"),
-                url: String(defaults.url ?? "/"),
-                variant: String(defaults.variant ?? "primary"),
-              },
-            },
-            { type: "paragraph" },
-          ])
-          .run();
-        break;
-    }
   }
 </script>
 
