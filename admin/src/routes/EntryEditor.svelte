@@ -95,6 +95,7 @@
   import AssetPicker from "$lib/components/media/AssetPicker.svelte";
   import RelationPicker from "$lib/components/entries/RelationPicker.svelte";
   import VersionHistory from "$lib/components/entries/VersionHistory.svelte";
+  import EntryEditorGovernanceRail from "$lib/components/entries/EntryEditorGovernanceRail.svelte";
   import EntryEditorLeftRail from "$lib/components/entries/EntryEditorLeftRail.svelte";
   import EntryEditorLocaleSwitcher from "$lib/components/entries/EntryEditorLocaleSwitcher.svelte";
   import EntryEditorReviewSurface from "$lib/components/entries/EntryEditorReviewSurface.svelte";
@@ -4165,6 +4166,10 @@
     handleLocaleSwitcherSelection(locale);
   }
 
+  function updateScheduledAtValue(value: string) {
+    scheduledAt = value;
+  }
+
   function openLocaleCompareFromSwitcher() {
     if (compareableTranslations.length === 0) return;
     showSideBySide = true;
@@ -5436,56 +5441,37 @@
       {#if rightRailOpen && workspacePreset !== "fullscreen"}
       <!-- Sidebar -->
       <div class="space-y-4">
-        <Card.Root>
-          <Card.Header>
-            <Card.Title class="text-sm">Status</Card.Title>
-          </Card.Header>
-          <Card.Content class="space-y-3">
-            <div class="flex items-center gap-2">
-              <Badge variant={status === "published" ? "default" : "secondary"}>
-                {status}
-              </Badge>
-              <Badge variant="outline">
-                {liveState}
-              </Badge>
-              {#if previewEnabled}
-                <Badge variant="outline">
-                  {previewModeLabel}
-                </Badge>
-              {/if}
-            </div>
-            {#if entry?.published_at}
-              <p class="text-xs text-muted-foreground">
-                Live since {new Date(entry.published_at).toLocaleString()}
-              </p>
-            {:else if status !== "published"}
-              <p class="text-xs text-muted-foreground">
-                This entry is not currently live on the site.
-              </p>
-            {/if}
-            {#if !isNew}
-              <Separator />
-              <div class="flex flex-col gap-2">
-                {#each availableStatuses.filter((item) => item.value !== status && item.value !== "scheduled") as statusOption}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    class="w-full"
-                    onclick={() => changeStatus(statusOption.value)}
-                    disabled={!canEditCurrentEntry || ((statusOption.value === "published" || statusOption.value === "scheduled") && !reviewReadyForLive)}
-                  >
-                    {statusOption.label}
-                  </Button>
-                {/each}
-                {#if !reviewReadyForLive && reviewGateMessage}
-                  <p class="text-[11px] leading-5 text-muted-foreground">
-                    {reviewGateMessage}
-                  </p>
-                {/if}
-              </div>
-            {/if}
-          </Card.Content>
-        </Card.Root>
+        <EntryEditorGovernanceRail
+          {status}
+          {liveState}
+          {previewEnabled}
+          {previewModeLabel}
+          {entry}
+          {isNew}
+          {availableStatuses}
+          {canEditCurrentEntry}
+          {reviewReadyForLive}
+          {reviewGateMessage}
+          onchangestatus={changeStatus}
+          {commentMode}
+          onsetcommentmode={(nextMode) => (commentMode = nextMode)}
+          {contributionEnabled}
+          contributionModeLabel={editorPolicy.contribution_mode}
+          {contributionStatus}
+          {contributionStateVariant}
+          {contributionStateLabel}
+          {canManageCurrentContribution}
+          {contributionStateMutating}
+          {latestRejectedContributionDecision}
+          {contributionDecisionBadge}
+          {contributionDecisionTimelineLabel}
+          onopencontributiondecision={openContributionDecisionDialog}
+          {schedulerStatusLoading}
+          {runtimeStatus}
+          {scheduledAt}
+          onupdatescheduledat={updateScheduledAtValue}
+          onhandleschedule={handleSchedule}
+        />
 
         <Card.Root>
           <Card.Header>
@@ -5910,213 +5896,7 @@
           </Card.Content>
         </Card.Root>
 
-        <Card.Root>
-          <Card.Header>
-            <Card.Title class="text-sm">Comments</Card.Title>
-          </Card.Header>
-          <Card.Content class="space-y-3">
-            <div class="space-y-2">
-              <span class="text-xs font-medium text-muted-foreground">
-                Entry comment mode
-              </span>
-              <Select.Root
-                type="single"
-                value={commentMode}
-                onValueChange={(value) => {
-                  if (value) {
-                    commentMode = value as "inherit" | "disabled" | "open" | "closed";
-                  }
-                }}
-              >
-                <Select.Trigger class="w-full" disabled={!canEditCurrentEntry}>
-                  {commentMode === "inherit"
-                    ? "Inherit collection policy"
-                    : commentMode === "disabled"
-                      ? "Disabled"
-                      : commentMode === "open"
-                        ? "Force open"
-                        : "Closed"}
-                </Select.Trigger>
-                <Select.Content>
-                  <Select.Item value="inherit">Inherit collection policy</Select.Item>
-                  <Select.Item value="disabled">Disabled</Select.Item>
-                  <Select.Item value="open">Force open</Select.Item>
-                  <Select.Item value="closed">Closed</Select.Item>
-                </Select.Content>
-              </Select.Root>
-            </div>
-            <p class="text-xs text-muted-foreground">
-              Inherit follows the space and collection policy. Disabled hides comments for this entry. Force open turns the thread and form on. Closed keeps existing discussion visible but stops new comments.
-            </p>
-          </Card.Content>
-        </Card.Root>
-
         {#if !isNew && entry}
-          {#if contributionEnabled}
-            <Card.Root>
-              <Card.Header>
-                <Card.Title class="text-sm">Contribution</Card.Title>
-              </Card.Header>
-              <Card.Content class="space-y-3 text-xs text-muted-foreground">
-                <div class="flex items-center justify-between gap-3">
-                  <span>Inbox mode</span>
-                  <Badge variant="outline">{editorPolicy.contribution_mode}</Badge>
-                </div>
-                <div class="flex items-center justify-between gap-3">
-                  <span>Contribution state</span>
-                  <Badge variant={contributionStateVariant}>{contributionStateLabel}</Badge>
-                </div>
-                {#if entry.contribution_state?.submitted_at}
-                  <div class="flex justify-between gap-3">
-                    <span>Submitted</span>
-                    <span>{new Date(entry.contribution_state.submitted_at).toLocaleDateString()}</span>
-                  </div>
-                {/if}
-                {#if entry.contribution_state?.submitted_by_name}
-                  <div class="flex justify-between gap-3">
-                    <span>Contributor</span>
-                    <span class="truncate">{entry.contribution_state.submitted_by_name}</span>
-                  </div>
-                {/if}
-                {#if entry.contribution_state?.decided_at}
-                  <div class="flex justify-between gap-3">
-                    <span>Decided</span>
-                    <span>{new Date(entry.contribution_state.decided_at).toLocaleDateString()}</span>
-                  </div>
-                {/if}
-                {#if entry.contribution_state?.decision_note}
-                  <div class="rounded-md border bg-muted/40 p-3 leading-5">
-                    {entry.contribution_state.decision_note}
-                  </div>
-                {/if}
-                {#if (entry.contribution_state?.decisions?.length ?? 0) > 0}
-                  <div class="flex flex-col gap-2">
-                    <span class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                      Contribution timeline
-                    </span>
-                    <div class="flex max-h-72 flex-col gap-2 overflow-y-auto pr-1">
-                      {#each entry.contribution_state?.decisions ?? [] as decision}
-                        <div class="rounded-md border px-3 py-2 text-[11px]">
-                          <div class="flex items-start justify-between gap-3">
-                            <div class="min-w-0">
-                              <div class="flex flex-wrap items-center gap-2">
-                                <Badge variant={contributionDecisionBadge(decision.to_status)} class="text-[10px]">
-                                  {contributionDecisionTimelineLabel(decision.to_status)}
-                                </Badge>
-                                <span class="truncate font-medium text-foreground">
-                                  {decision.actor_name || decision.actor_user_id}
-                                </span>
-                              </div>
-                              {#if decision.note}
-                                <p class="mt-2 whitespace-pre-wrap leading-5 text-muted-foreground">
-                                  {decision.note}
-                                </p>
-                              {/if}
-                            </div>
-                            <div class="shrink-0 text-right text-[10px] text-muted-foreground">
-                              <p>{new Date(decision.created_at).toLocaleDateString()}</p>
-                              <p>{new Date(decision.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</p>
-                            </div>
-                          </div>
-                        </div>
-                      {/each}
-                    </div>
-                  </div>
-                {/if}
-                {#if contributionStatus !== "accepted" && latestRejectedContributionDecision}
-                  <div class="rounded-md border border-orange-500/20 bg-orange-500/5 p-2 text-[11px] leading-5 text-muted-foreground">
-                    <span class="font-medium text-foreground">Latest rejection feedback:</span>
-                    <span class="ml-1">{latestRejectedContributionDecision.note}</span>
-                  </div>
-                {/if}
-                {#if canManageCurrentContribution}
-                  <div class="flex flex-col gap-2">
-                    {#if contributionStatus !== "proposed"}
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        class="w-full"
-                        onclick={() => openContributionDecisionDialog("proposed")}
-                        disabled={contributionStateMutating}
-                      >
-                        Move back to proposed
-                      </Button>
-                    {/if}
-                    {#if contributionStatus !== "accepted"}
-                      <Button
-                        size="sm"
-                        class="w-full"
-                        onclick={() => openContributionDecisionDialog("accepted")}
-                        disabled={contributionStateMutating}
-                      >
-                        Accept contribution
-                      </Button>
-                    {/if}
-                    {#if contributionStatus === "proposed"}
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        class="w-full"
-                        onclick={() => openContributionDecisionDialog("rejected")}
-                        disabled={contributionStateMutating}
-                      >
-                        Reject contribution
-                      </Button>
-                    {/if}
-                  </div>
-                {/if}
-              </Card.Content>
-            </Card.Root>
-          {/if}
-
-          <!-- Schedule -->
-          <Card.Root>
-            <Card.Header>
-              <Card.Title class="text-sm">Schedule</Card.Title>
-            </Card.Header>
-            <Card.Content class="space-y-3">
-              {#if schedulerStatusLoading}
-                <p class="text-xs text-muted-foreground">
-                  Checking automatic publishing status...
-                </p>
-              {:else if runtimeStatus?.scheduled_publishing.enabled}
-                <div class="rounded-md border border-green-500/20 bg-green-500/5 p-2 text-xs text-muted-foreground">
-                  Automatic publishing is active. Due entries are checked every {runtimeStatus.scheduled_publishing.poll_interval}.
-                </div>
-              {:else}
-                <div class="rounded-md border border-amber-500/20 bg-amber-500/5 p-2 text-xs text-muted-foreground">
-                  Automatic publishing status could not be confirmed. Scheduled entries may need operator attention.
-                </div>
-              {/if}
-              {#if entry.scheduled_at}
-                <p class="text-xs text-muted-foreground">
-                  Scheduled for {new Date(entry.scheduled_at).toLocaleString()}
-                </p>
-              {/if}
-              <div class="flex items-center gap-2">
-                <Input
-                  type="datetime-local"
-                  bind:value={scheduledAt}
-                  class="flex-1 text-xs"
-                  disabled={!canEditCurrentEntry}
-                />
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onclick={handleSchedule}
-                  disabled={!canEditCurrentEntry || !scheduledAt || !reviewReadyForLive}
-                >
-                  <Calendar class="size-4" />
-                </Button>
-              </div>
-              {#if !reviewReadyForLive && reviewGateMessage}
-                <p class="text-[11px] leading-5 text-muted-foreground">
-                  {reviewGateMessage}
-                </p>
-              {/if}
-            </Card.Content>
-          </Card.Root>
-
           <!-- Workflow -->
           <Card.Root>
             <Card.Header>
