@@ -15,12 +15,12 @@
   } from "$lib/editor/extension-blocks";
   import {
     normalizeLegacyGridMarkup,
-    reviewAnchorPluginKey,
     type ExtensionEditorNodeType,
   } from "$lib/editor/tiptap-document-extensions";
   import {
     applySelectionReplacementToEditor,
     buildDocumentEditorExtensions,
+    buildDocumentEditorProps,
     deleteSelectedExtensionBlock,
     focusEditorSelection,
     executeSlashCommand,
@@ -28,11 +28,11 @@
     performTableAction,
     performGridAction,
     readEditorSurfaceSnapshot,
-    readReviewAnchorThreadIdFromClick,
-    readSlashMenuPosition,
     removeSelectedImageFromEditor,
     insertGridIntoEditor,
     replaceSelectedImageInEditor,
+    setReviewAnchorsOnEditor,
+    type ReviewAnchorState,
     type GridAction,
     type TableAction,
     updateSelectedImageAltInEditor,
@@ -63,7 +63,7 @@
     allowedBlocks?: string[];
     focusSelection?: { from: number; to: number; requestKey: string } | null;
     applySelectionReplacement?: { from: number; to: number; text: string; expectedQuote?: string; requestKey: string } | null;
-    reviewAnchors?: Array<{ id: string; from: number; to: number; status: "open" | "resolved"; suggestionState?: "pending" | "applied"; active?: boolean; quote?: string }>;
+    reviewAnchors?: ReviewAnchorState[];
     collaborationSession?: DocumentCollabSession | null;
   } = $props();
 
@@ -108,31 +108,14 @@
         collaborationSession,
       }),
       content: normalizedContent || "",
-      editorProps: {
-        attributes: {
-          class:
-            "editor-document max-w-none min-h-[320px] px-8 py-8 focus:outline-none",
+      editorProps: buildDocumentEditorProps({
+        getEditor: () => editor,
+        onRequestSlashMenu: (position) => {
+          slashMenuPos = position;
+          showSlashMenu = true;
         },
-        handleKeyDown: (_view, event) => {
-          if (event.key === "/" && editor && editor.state.selection.empty) {
-            const nextMenuPosition = readSlashMenuPosition(editor);
-            if (nextMenuPosition) {
-              setTimeout(() => {
-                slashMenuPos = nextMenuPosition;
-                showSlashMenu = true;
-              }, 0);
-            }
-          }
-          return false;
-        },
-        handleClick: (_view, _pos, event) => {
-          const threadId = readReviewAnchorThreadIdFromClick(event);
-          if (threadId) {
-            onreviewanchorclick?.(threadId);
-          }
-          return false;
-        },
-      },
+        onReviewAnchorClick: onreviewanchorclick,
+      }),
       onUpdate: ({ editor: ed, transaction }) => {
         const html = ed.getHTML();
         internalContent = html;
@@ -196,7 +179,7 @@
 
   $effect(() => {
     if (!editor) return;
-    editor.view.dispatch(editor.state.tr.setMeta(reviewAnchorPluginKey, reviewAnchors));
+    setReviewAnchorsOnEditor(editor, reviewAnchors);
   });
 
   function openImagePicker() {

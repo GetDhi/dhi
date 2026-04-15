@@ -27,6 +27,7 @@ import {
   GridNode,
   normalizeGridColumn,
   replaceNodeWithParagraphSelection,
+  reviewAnchorPluginKey,
   ReviewAnchorsExtension,
   type ExtensionEditorNodeType,
 } from "./tiptap-document-extensions";
@@ -103,6 +104,16 @@ export type MenuPosition = {
   y: number;
 };
 
+export type ReviewAnchorState = {
+  id: string;
+  from: number;
+  to: number;
+  status: "open" | "resolved";
+  suggestionState?: "pending" | "applied";
+  active?: boolean;
+  quote?: string;
+};
+
 export type FocusSelectionRequest = {
   from: number;
   to: number;
@@ -172,6 +183,38 @@ export function buildDocumentEditorExtensions({
     ReviewAnchorsExtension,
     ...collaborationExtensions,
   ];
+}
+
+export function buildDocumentEditorProps(options: {
+  getEditor: () => Editor | undefined;
+  onRequestSlashMenu: (position: MenuPosition) => void;
+  onReviewAnchorClick?: (threadId: string) => void;
+}) {
+  return {
+    attributes: {
+      class:
+        "editor-document max-w-none min-h-[320px] px-8 py-8 focus:outline-none",
+    },
+    handleKeyDown: (_view: unknown, event: KeyboardEvent) => {
+      if (event.key !== "/") return false;
+      const editor = options.getEditor();
+      if (!editor || !editor.state.selection.empty) return false;
+      const nextMenuPosition = readSlashMenuPosition(editor);
+      if (nextMenuPosition) {
+        setTimeout(() => {
+          options.onRequestSlashMenu(nextMenuPosition);
+        }, 0);
+      }
+      return false;
+    },
+    handleClick: (_view: unknown, _pos: number, event: MouseEvent) => {
+      const threadId = readReviewAnchorThreadIdFromClick(event);
+      if (threadId) {
+        options.onReviewAnchorClick?.(threadId);
+      }
+      return false;
+    },
+  };
 }
 
 export function getSelectedGridContext(ed: Editor): GridSelectionContext | null {
@@ -414,6 +457,10 @@ export function readReviewAnchorThreadIdFromClick(event: MouseEvent): string {
     ? event.target.closest<HTMLElement>("[data-review-anchor-id]")
     : null;
   return target?.dataset.reviewAnchorId?.trim() ?? "";
+}
+
+export function setReviewAnchorsOnEditor(ed: Editor, reviewAnchors: ReviewAnchorState[]) {
+  ed.view.dispatch(ed.state.tr.setMeta(reviewAnchorPluginKey, reviewAnchors));
 }
 
 export function readSelectedExtensionBlock(
