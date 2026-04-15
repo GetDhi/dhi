@@ -14,7 +14,6 @@
     extensionPlaceholderDescription,
   } from "$lib/editor/extension-blocks";
   import {
-    emptyGridColumn,
     normalizeLegacyGridMarkup,
     reviewAnchorPluginKey,
     type ExtensionEditorNodeType,
@@ -22,18 +21,19 @@
   import {
     applySelectionReplacementToEditor,
     buildDocumentEditorExtensions,
-    deleteSelectedGrid,
     deleteSelectedExtensionBlock,
     focusEditorSelection,
-    getSelectedGridContext,
     executeSlashCommand,
     insertAssetImageIntoEditor,
     performTableAction,
+    performGridAction,
     readEditorSurfaceSnapshot,
+    readReviewAnchorThreadIdFromClick,
+    readSlashMenuPosition,
     removeSelectedImageFromEditor,
     insertGridIntoEditor,
-    replaceGridSelection,
     replaceSelectedImageInEditor,
+    type GridAction,
     type TableAction,
     updateSelectedImageAltInEditor,
     updateSelectedExtensionNodeAttrs,
@@ -115,16 +115,10 @@
         },
         handleKeyDown: (_view, event) => {
           if (event.key === "/" && editor && editor.state.selection.empty) {
-            const { from } = editor.state.selection;
-            const textBefore = editor.state.doc.textBetween(
-              Math.max(0, from - 1),
-              from,
-            );
-            // Only show slash menu at start of line or after whitespace
-            if (from === 1 || textBefore === "" || /\s/.test(textBefore)) {
+            const nextMenuPosition = readSlashMenuPosition(editor);
+            if (nextMenuPosition) {
               setTimeout(() => {
-                const coords = editor!.view.coordsAtPos(from);
-                slashMenuPos = { x: coords.left, y: coords.bottom + 4 };
+                slashMenuPos = nextMenuPosition;
                 showSlashMenu = true;
               }, 0);
             }
@@ -132,10 +126,7 @@
           return false;
         },
         handleClick: (_view, _pos, event) => {
-          const target = event.target instanceof HTMLElement
-            ? event.target.closest<HTMLElement>("[data-review-anchor-id]")
-            : null;
-          const threadId = target?.dataset.reviewAnchorId?.trim() ?? "";
+          const threadId = readReviewAnchorThreadIdFromClick(event);
           if (threadId) {
             onreviewanchorclick?.(threadId);
           }
@@ -294,45 +285,10 @@
     insertGridIntoEditor(editor, columns);
   }
 
-  function gridAction(action: "addColumn" | "removeColumn" | "deleteGrid") {
+  function gridAction(action: GridAction) {
     if (!editor) return;
-
-    switch (action) {
-      case "addColumn":
-        if (!replaceGridSelection(editor, (columns, context) => {
-          if (columns.length >= 4) {
-            return null;
-          }
-          const insertionIndex = Math.min(columns.length, context.columnIndex + 1);
-          const nextColumns = [...columns];
-          nextColumns.splice(insertionIndex, 0, emptyGridColumn(insertionIndex));
-          return {
-            columns: nextColumns,
-            focusColumnIndex: insertionIndex,
-          };
-        })) return;
-        syncEditorSurfaceState(editor);
-        break;
-      case "removeColumn":
-        if (!replaceGridSelection(editor, (columns, context) => {
-          if (columns.length <= 2) {
-            return null;
-          }
-          const removalIndex = Math.max(0, Math.min(context.columnIndex, columns.length - 1));
-          const nextColumns = columns.filter((_, index) => index !== removalIndex);
-          return {
-            columns: nextColumns,
-            focusColumnIndex: Math.max(0, removalIndex - 1),
-          };
-        })) return;
-        syncEditorSurfaceState(editor);
-        break;
-      case "deleteGrid": {
-        if (!deleteSelectedGrid(editor)) return;
-        syncEditorSurfaceState(editor);
-        break;
-      }
-    }
+    if (!performGridAction(editor, action)) return;
+    syncEditorSurfaceState(editor);
   }
 
   function tableAction(action: TableAction) {

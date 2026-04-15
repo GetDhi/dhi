@@ -19,6 +19,7 @@ import type { ExtensionBlockType } from "$lib/api/extensions";
 import {
   CMSImage,
   createGridContent,
+  emptyGridColumn,
   ExtensionButtonNode,
   ExtensionCalloutNode,
   ExtensionPlaceholderNode,
@@ -78,6 +79,8 @@ export type TableAction =
   | "toggleHeaderRow"
   | "deleteTable";
 
+export type GridAction = "addColumn" | "removeColumn" | "deleteGrid";
+
 export type SlashCommandExecutionResult =
   | { kind: "handled" }
   | { kind: "open_image_picker" }
@@ -93,6 +96,11 @@ export type EditorSurfaceSnapshot = {
   gridSelected: boolean;
   selectedGridColumns: number;
   reviewSelection: ReviewTextSelection | null;
+};
+
+export type MenuPosition = {
+  x: number;
+  y: number;
 };
 
 export type FocusSelectionRequest = {
@@ -243,6 +251,38 @@ export function deleteSelectedGrid(ed: Editor) {
   return true;
 }
 
+export function performGridAction(ed: Editor, action: GridAction) {
+  switch (action) {
+    case "addColumn":
+      return replaceGridSelection(ed, (columns, context) => {
+        if (columns.length >= 4) {
+          return null;
+        }
+        const insertionIndex = Math.min(columns.length, context.columnIndex + 1);
+        const nextColumns = [...columns];
+        nextColumns.splice(insertionIndex, 0, emptyGridColumn(insertionIndex));
+        return {
+          columns: nextColumns,
+          focusColumnIndex: insertionIndex,
+        };
+      });
+    case "removeColumn":
+      return replaceGridSelection(ed, (columns, context) => {
+        if (columns.length <= 2) {
+          return null;
+        }
+        const removalIndex = Math.max(0, Math.min(context.columnIndex, columns.length - 1));
+        const nextColumns = columns.filter((_, index) => index !== removalIndex);
+        return {
+          columns: nextColumns,
+          focusColumnIndex: Math.max(0, removalIndex - 1),
+        };
+      });
+    case "deleteGrid":
+      return deleteSelectedGrid(ed);
+  }
+}
+
 export function getSelectedExtensionContext(ed: Editor): ExtensionSelectionContext | null {
   const resolvedFrom = ed.state.selection.$from;
   const nodeAfter = resolvedFrom.nodeAfter;
@@ -353,6 +393,27 @@ export function readSelectedImageAttrs(ed: Editor): SelectedImageAttrs | null {
     alt: typeof attrs.alt === "string" ? attrs.alt : "",
     assetId: typeof attrs.assetId === "string" ? attrs.assetId : "",
   };
+}
+
+export function readSlashMenuPosition(ed: Editor): MenuPosition | null {
+  if (!ed.state.selection.empty) return null;
+  const { from } = ed.state.selection;
+  const textBefore = ed.state.doc.textBetween(Math.max(0, from - 1), from);
+  if (!(from === 1 || textBefore === "" || /\s/.test(textBefore))) {
+    return null;
+  }
+  const coords = ed.view.coordsAtPos(from);
+  return {
+    x: coords.left,
+    y: coords.bottom + 4,
+  };
+}
+
+export function readReviewAnchorThreadIdFromClick(event: MouseEvent): string {
+  const target = event.target instanceof HTMLElement
+    ? event.target.closest<HTMLElement>("[data-review-anchor-id]")
+    : null;
+  return target?.dataset.reviewAnchorId?.trim() ?? "";
 }
 
 export function readSelectedExtensionBlock(
