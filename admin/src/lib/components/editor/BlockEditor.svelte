@@ -1,10 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import type { ExtensionBlockType } from "$lib/api/extensions";
-  import EditorToolbar from "./EditorToolbar.svelte";
-  import BlockEditorInspector from "./BlockEditorInspector.svelte";
-  import BlockEditorOverlays from "./BlockEditorOverlays.svelte";
-  import BlockEditorStatusBar from "./BlockEditorStatusBar.svelte";
+  import BlockEditorShellView from "./BlockEditorShellView.svelte";
   import type { DocumentCollabSession } from "$lib/collaboration/document-collab";
   import type {
     ReviewAnchorState,
@@ -83,45 +80,36 @@
   });
 </script>
 
-<div class="rounded-lg border bg-background">
-  {#if shell.editor}
-    <EditorToolbar editor={shell.editor} {allowedBlocks} oninsertimage={() => shell.openImagePicker()} oninsertgrid={() => shell.insertGrid()} />
-  {/if}
-
-  <BlockEditorInspector
-    tableSelected={shell.tableSelected}
-    gridSelected={shell.gridSelected}
-    selectedGridColumns={shell.selectedGridColumns}
-    ongridaction={(action) => shell.gridAction(action)}
-    ontableaction={(action) => shell.tableAction(action)}
-    selectedExtensionBlock={shell.selectedExtensionBlock}
-    onextensionattrchange={(key, value) => shell.updateSelectedExtensionAttr(key, value)}
-    onremoveextensionblock={() => shell.removeSelectedExtensionBlock()}
-    selectedImageAttrs={shell.selectedImageAttrs}
-    onimagealtchange={(alt) => shell.updateSelectedImageAlt(alt)}
-    onopenimagepicker={() => shell.openImagePicker()}
-    onremoveimage={() => shell.removeSelectedImage()}
-  />
-
-  <div bind:this={editorElement} class="relative"></div>
-
-  <BlockEditorOverlays
-    slashMenuOpen={shell.showSlashMenu}
-    slashMenuPos={shell.slashMenuPos}
-    {customBlocks}
-    {allowedBlocks}
-    onslashcommand={(command) => shell.handleSlashCommand(command)}
-    oncloseslashmenu={() => shell.closeSlashMenu()}
-    bind:assetPickerOpen={shell.showAssetPicker}
-    selectedImageAttrs={shell.selectedImageAttrs}
-    onselectasset={(asset, mode) => {
-      if (mode === "replace") {
-        shell.replaceSelectedImage(asset);
-        return;
-      }
-      shell.insertAssetImage(asset);
-    }}
-  />
-
-  <BlockEditorStatusBar wordCount={shell.wordCount} readingTime={shell.readingTime} />
-</div>
+<BlockEditorShellView
+  editor={shell.editor}
+  {allowedBlocks}
+  onopenimagepicker={() => shell.openImagePicker()}
+  oninsertgrid={() => shell.insertGrid()}
+  tableSelected={shell.tableSelected}
+  gridSelected={shell.gridSelected}
+  selectedGridColumns={shell.selectedGridColumns}
+  ongridaction={(action) => shell.gridAction(action)}
+  ontableaction={(action) => shell.tableAction(action)}
+  selectedExtensionBlock={shell.selectedExtensionBlock}
+  onextensionattrchange={(key, value) => shell.updateSelectedExtensionAttr(key, value)}
+  onremoveextensionblock={() => shell.removeSelectedExtensionBlock()}
+  selectedImageAttrs={shell.selectedImageAttrs}
+  onimagealtchange={(alt) => shell.updateSelectedImageAlt(alt)}
+  onremoveimage={() => shell.removeSelectedImage()}
+  bind:editorElement
+  slashMenuOpen={shell.showSlashMenu}
+  slashMenuPos={shell.slashMenuPos}
+  {customBlocks}
+  onslashcommand={(command) => shell.handleSlashCommand(command)}
+  oncloseslashmenu={() => shell.closeSlashMenu()}
+  bind:assetPickerOpen={shell.showAssetPicker}
+  onselectasset={(asset, mode) => {
+    if (mode === "replace") {
+      shell.replaceSelectedImage(asset);
+      return;
+    }
+    shell.insertAssetImage(asset);
+  }}
+  wordCount={shell.wordCount}
+  readingTime={shell.readingTime}
+/>
