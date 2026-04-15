@@ -100,17 +100,13 @@ func rawBlocksFromMap(value map[string]any) ([]any, error) {
 	if docType != "doc" {
 		return nil, fmt.Errorf("%w: document root type must be doc", ErrInvalid)
 	}
-	children, ok := value["children"].([]any)
+	children, ok := rawNodeMaps(value["children"])
 	if !ok {
 		return nil, fmt.Errorf("%w: document children must be arrays", ErrInvalid)
 	}
 	rawBlocks := make([]any, 0, len(children))
-	for index, child := range children {
-		rawNode, ok := child.(map[string]any)
-		if !ok {
-			return nil, fmt.Errorf("%w: child %d must be an object", ErrInvalid, index)
-		}
-		rawBlock, err := rawBlockFromNode(rawNode)
+	for _, child := range children {
+		rawBlock, err := rawBlockFromNode(child)
 		if err != nil {
 			return nil, err
 		}
@@ -363,25 +359,42 @@ func textNode(value string) Node {
 }
 
 func nodeChildren(value any) []Node {
-	rawChildren, ok := value.([]any)
+	rawChildren, ok := rawNodeMaps(value)
 	if !ok {
 		return nil
 	}
 	children := make([]Node, 0, len(rawChildren))
 	for _, rawChild := range rawChildren {
-		rawNode, ok := rawChild.(map[string]any)
-		if !ok {
-			continue
-		}
 		children = append(children, Node{
-			ID:       stringValue(rawNode["id"]),
-			Type:     stringValue(rawNode["type"]),
-			Text:     stringValue(rawNode["text"]),
-			Attrs:    mapValue(rawNode["attrs"]),
-			Children: nodeChildren(rawNode["children"]),
+			ID:       stringValue(rawChild["id"]),
+			Type:     stringValue(rawChild["type"]),
+			Text:     stringValue(rawChild["text"]),
+			Attrs:    mapValue(rawChild["attrs"]),
+			Children: nodeChildren(rawChild["children"]),
 		})
 	}
 	return children
+}
+
+func rawNodeMaps(value any) ([]map[string]any, bool) {
+	switch typed := value.(type) {
+	case []any:
+		nodes := make([]map[string]any, 0, len(typed))
+		for _, rawChild := range typed {
+			rawNode, ok := rawChild.(map[string]any)
+			if !ok {
+				return nil, false
+			}
+			nodes = append(nodes, rawNode)
+		}
+		return nodes, true
+	case []map[string]any:
+		nodes := make([]map[string]any, 0, len(typed))
+		nodes = append(nodes, typed...)
+		return nodes, true
+	default:
+		return nil, false
+	}
 }
 
 func nodeToMap(node Node) map[string]any {
