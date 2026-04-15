@@ -95,6 +95,7 @@
   import AssetPicker from "$lib/components/media/AssetPicker.svelte";
   import RelationPicker from "$lib/components/entries/RelationPicker.svelte";
   import VersionHistory from "$lib/components/entries/VersionHistory.svelte";
+  import EntryEditorLeftRail from "$lib/components/entries/EntryEditorLeftRail.svelte";
   import EntryEditorLocaleSwitcher from "$lib/components/entries/EntryEditorLocaleSwitcher.svelte";
   import EntryEditorReviewSurface from "$lib/components/entries/EntryEditorReviewSurface.svelte";
   import EntryEditorShellHeader from "$lib/components/entries/EntryEditorShellHeader.svelte";
@@ -4159,6 +4160,11 @@
     promptCreateTranslation(locale);
   }
 
+  function handleLeftRailLocaleSelection(locale: string) {
+    if (locale === currentLocale) return;
+    handleLocaleSwitcherSelection(locale);
+  }
+
   function openLocaleCompareFromSwitcher() {
     if (compareableTranslations.length === 0) return;
     showSideBySide = true;
@@ -4429,79 +4435,19 @@
 
     <div class={`grid items-start gap-6 ${editorGridClass}`}>
       {#if leftRailOpen && workspacePreset !== "fullscreen"}
-        <div class="flex min-h-0 flex-col gap-4">
-          <Card.Root>
-            <Card.Header>
-              <Card.Title class="text-sm">Workspace</Card.Title>
-              <Card.Description>
-                {availableWorkspacePresets.find((preset) => preset.value === workspacePreset)?.description}
-              </Card.Description>
-            </Card.Header>
-            <Card.Content class="flex flex-col gap-3">
-              <div class="rounded-lg border bg-muted/30 p-3">
-                <p class="text-xs font-medium text-muted-foreground">Document summary</p>
-                <p class="mt-2 text-sm leading-6">{editorSummary}</p>
-              </div>
-              <div class="rounded-lg border bg-muted/20 p-3">
-                <p class="text-xs font-medium text-muted-foreground">Current locale</p>
-                <p class="mt-2 text-sm font-medium">{getLocaleLabel(currentLocale || defaultLocale)}</p>
-                {#if collectionLocalized}
-                  <p class="mt-1 text-xs text-muted-foreground">
-                    {localizationActive ? "Localized fields follow the active locale." : "Localization is configured but not fully active for editing."}
-                  </p>
-                {/if}
-              </div>
-            </Card.Content>
-          </Card.Root>
-
-          {#if editorOutline.length > 0}
-            <Card.Root>
-              <Card.Header>
-                <Card.Title class="text-sm">Outline</Card.Title>
-              </Card.Header>
-              <Card.Content class="flex flex-col gap-2">
-                {#each editorOutline as heading}
-                  <button
-                    class="rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-accent"
-                    style={`padding-inline-start: ${Math.max(0.75, heading.level * 0.75)}rem;`}
-                  >
-                    {heading.text}
-                  </button>
-                {/each}
-              </Card.Content>
-            </Card.Root>
-          {/if}
-
-          {#if localizationActive}
-            <Card.Root>
-              <Card.Header>
-                <Card.Title class="text-sm">Translations</Card.Title>
-              </Card.Header>
-              <Card.Content class="flex flex-col gap-2">
-                {#each availableLocales as locale}
-                  {@const translation = translations.find((item) => item.locale === locale.code)}
-                  <button
-                    class={`flex items-center justify-between rounded-md border px-3 py-2 text-left text-sm transition-colors hover:bg-accent ${locale.code === currentLocale ? "border-primary bg-primary/5" : ""}`}
-                    onclick={() => {
-                      if (locale.code === currentLocale) return;
-                      if (translation) {
-                        navigate(`/content/${collectionName}/${translation.entry_id}`);
-                      } else {
-                        translateTargetLocale = locale.code;
-                        showTranslateDialog = true;
-                      }
-                    }}
-                  >
-                    <span>{locale.label}</span>
-                    <span class="text-xs text-muted-foreground">
-                      {locale.code === currentLocale ? "Current" : translation ? translation.status : "Missing"}
-                    </span>
-                  </button>
-                {/each}
-              </Card.Content>
-            </Card.Root>
-          {/if}
-        </div>
+        <EntryEditorLeftRail
+          workspacePreset={workspacePreset}
+          availableWorkspacePresets={availableWorkspacePresets}
+          editorSummary={editorSummary}
+          currentLocaleLabel={getLocaleLabel(currentLocale || defaultLocale)}
+          collectionLocalized={collectionLocalized}
+          localizationActive={localizationActive}
+          editorOutline={editorOutline}
+          availableLocales={availableLocales}
+          translations={translations}
+          currentLocale={currentLocale}
+          onselectlocale={handleLeftRailLocaleSelection}
+        />
       {/if}
 
       <!-- Main fields -->
