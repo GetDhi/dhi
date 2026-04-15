@@ -59,6 +59,31 @@
   } from "$lib/editor/document-compatibility";
   import EntryEditorDialogs from "$lib/components/entries/EntryEditorDialogs.svelte";
   import EntryEditorShellLayout from "$lib/components/entries/EntryEditorShellLayout.svelte";
+  import {
+    activeAnchoredReviewThread as readActiveAnchoredReviewThread,
+    activeAnchoredReviewThreadIndex as readActiveAnchoredReviewThreadIndex,
+    fieldAnchoredOpenThreadCount as countAnchoredOpenThreads,
+    fieldAnchoredThreadLabel as describeAnchoredThread,
+    fieldAppliedSuggestionCount as countAppliedSuggestions,
+    fieldOpenThreadCount as countOpenThreads,
+    fieldPendingSuggestionCount as countPendingSuggestions,
+    fieldResolvedThreadCount as countResolvedThreads,
+    fieldReviewAnchors as buildFieldReviewAnchors,
+    fieldReviewThreads as filterFieldReviewThreads,
+    generalOpenThreadCount as countGeneralOpenThreads,
+    primaryReviewBlocker as readPrimaryReviewBlocker,
+    reviewBlockerSummary as summarizeReviewBlockers,
+    reviewTargetAnchorLabel as describeReviewTargetAnchor,
+    reviewTargetAnchorQuote as readReviewTargetAnchorQuote,
+    reviewTargetFieldLabel as labelReviewTargetField,
+    reviewTargetLocaleLabel as labelReviewTargetLocale,
+    reviewTargetMatchesCurrentLocale as reviewTargetInCurrentLocale,
+    reviewTargetScopeLabel as labelReviewTargetScope,
+    reviewTargetSuggestionLabel as describeReviewTargetSuggestions,
+    reviewTargetSummaryFromTargets as summarizeReviewTargets,
+    sortAnchoredOpenThreads,
+    threadAppliesToCurrentLocale as threadMatchesCurrentLocale,
+  } from "$lib/components/entries/entry-editor-review-utils";
   import { collaborationActivityLabel as collaboratorActivityLabel } from "$lib/collaboration/presence";
   import {
     DocumentCollabSession,
@@ -3879,81 +3904,52 @@
   }
 
   function threadAppliesToCurrentLocale(thread: ReviewThread, field: CollectionField | null): boolean {
-    if (!field?.localized) return true;
-    const locale = thread.locale?.trim();
-    if (!locale) return true;
-    return locale === currentLocale;
+    return threadMatchesCurrentLocale(thread, field, currentLocale);
   }
 
   function fieldReviewThreads(fieldName: string): ReviewThread[] {
     const field = fieldDefinition(fieldName);
-    return (reviewThreadsByField.get(fieldName) ?? []).filter((thread) => threadAppliesToCurrentLocale(thread, field));
+    return filterFieldReviewThreads(reviewThreadsByField, fieldName, field, currentLocale);
   }
 
   function reviewTargetFieldLabel(fieldName: string): string {
-    return fieldDefinition(fieldName)?.label || fieldName;
+    return labelReviewTargetField(fieldName, fieldDefinition);
   }
 
   function reviewTargetScopeLabel(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]): string {
-    if (target.field_name?.trim()) {
-      return reviewTargetFieldLabel(target.field_name);
-    }
-    return "Entry feedback";
+    return labelReviewTargetScope(target, fieldDefinition);
   }
 
   function reviewTargetMatchesCurrentLocale(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]): boolean {
-    const locale = target.locale?.trim();
-    if (!locale) return true;
-    return locale === currentLocale;
+    return reviewTargetInCurrentLocale(target, currentLocale);
   }
 
   function reviewTargetLocaleLabel(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]): string {
-    const locale = target.locale?.trim();
-    if (!locale) return "Shared";
-    return getLocaleLabel(locale);
+    return labelReviewTargetLocale(target, getLocaleLabel);
   }
 
   function reviewBlockerSummary(): string {
-    const labels = openReviewTargets
-      .slice(0, 2)
-      .map((target) => reviewTargetScopeLabel(target));
-    const remaining = openReviewTargets.length - labels.length;
-    return remaining > 0 ? `${labels.join(", ")} +${remaining} more` : labels.join(", ");
+    return summarizeReviewBlockers(openReviewTargets, fieldDefinition);
   }
 
   function primaryReviewBlocker() {
-    return openReviewTargets.find((target) => reviewTargetMatchesCurrentLocale(target)) ?? openReviewTargets[0] ?? null;
+    return readPrimaryReviewBlocker(openReviewTargets, currentLocale);
   }
 
   function reviewTargetAnchorLabel(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]): string | null {
-    if (!target.anchored_count) return null;
-    return target.anchored_count === 1 ? "1 anchored blocker" : `${target.anchored_count} anchored blockers`;
+    return describeReviewTargetAnchor(target);
   }
 
   function reviewTargetSuggestionLabel(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]): string | null {
-    const labels: string[] = [];
-    if (target.suggested_count) {
-      labels.push(target.suggested_count === 1 ? "1 pending suggestion" : `${target.suggested_count} pending suggestions`);
-    }
-    if (target.applied_suggestion_count) {
-      labels.push(target.applied_suggestion_count === 1 ? "1 applied suggestion" : `${target.applied_suggestion_count} applied suggestions`);
-    }
-    return labels.length > 0 ? labels.join(" · ") : null;
+    return describeReviewTargetSuggestions(target);
   }
 
   function reviewTargetAnchorQuote(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]): string {
-    return target.anchor_quote?.trim() ?? "";
+    return readReviewTargetAnchorQuote(target);
   }
 
   function reviewTargetSummaryFromTargets(targets: ReviewThreadTargetSummary[] | undefined): string {
-    const labels = (targets ?? [])
-      .slice(0, 2)
-      .map((target) => {
-        const labels = [reviewTargetAnchorLabel(target), reviewTargetSuggestionLabel(target)].filter(Boolean);
-        return labels.length > 0 ? `${reviewTargetScopeLabel(target)} · ${labels.join(" · ")}` : reviewTargetScopeLabel(target);
-      });
-    const remaining = Math.max((targets ?? []).length - labels.length, 0);
-    return remaining > 0 ? `${labels.join(", ")} +${remaining} more` : labels.join(", ");
+    return summarizeReviewTargets(targets, fieldDefinition);
   }
 
   function focusReviewTarget(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]) {
@@ -3990,69 +3986,35 @@
   }
 
   function fieldOpenThreadCount(fieldName: string): number {
-    return fieldReviewThreads(fieldName).filter((thread) => thread.status === "open").length;
+    return countOpenThreads(fieldReviewThreads(fieldName));
   }
 
   function fieldAnchoredOpenThreads(fieldName: string): ReviewThread[] {
-    return fieldReviewThreads(fieldName)
-      .filter((thread) => thread.status === "open" && Boolean(thread.anchor))
-      .sort((left, right) => {
-        const suggestionDiff = Number(Boolean(right.suggested_text?.trim())) - Number(Boolean(left.suggested_text?.trim()));
-        if (suggestionDiff !== 0) return suggestionDiff;
-        const appliedDiff = Number(Boolean(left.suggestion_applied_at)) - Number(Boolean(right.suggestion_applied_at));
-        if (appliedDiff !== 0) return appliedDiff;
-        return new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime();
-      });
+    return sortAnchoredOpenThreads(fieldReviewThreads(fieldName));
   }
 
   function fieldAnchoredOpenThreadCount(fieldName: string): number {
-    return fieldAnchoredOpenThreads(fieldName).length;
+    return countAnchoredOpenThreads(fieldReviewThreads(fieldName));
   }
 
   function fieldPendingSuggestionCount(fieldName: string): number {
-    return fieldAnchoredOpenThreads(fieldName).filter((thread) => Boolean(thread.suggested_text?.trim()) && !thread.suggestion_applied_at).length;
+    return countPendingSuggestions(fieldReviewThreads(fieldName));
   }
 
   function fieldAppliedSuggestionCount(fieldName: string): number {
-    return fieldAnchoredOpenThreads(fieldName).filter((thread) => Boolean(thread.suggested_text?.trim()) && Boolean(thread.suggestion_applied_at)).length;
+    return countAppliedSuggestions(fieldReviewThreads(fieldName));
   }
 
   function fieldReviewAnchors(fieldName: string) {
-    return fieldAnchoredOpenThreads(fieldName)
-      .filter((thread) => thread.anchor)
-      .map((thread) => ({
-        id: thread.id,
-        from: thread.anchor!.from,
-        to: thread.anchor!.to,
-        status: thread.status as "open" | "resolved",
-        suggestionState: (thread.suggested_text?.trim()
-          ? (thread.suggestion_applied_at ? "applied" : "pending")
-          : undefined) as "pending" | "applied" | undefined,
-        active: Boolean(
-          documentReviewFocus[fieldName]
-          && documentReviewFocus[fieldName]?.from === thread.anchor!.from
-          && documentReviewFocus[fieldName]?.to === thread.anchor!.to,
-        ),
-        quote: thread.anchor?.quote,
-      }));
+    return buildFieldReviewAnchors(fieldReviewThreads(fieldName), documentReviewFocus[fieldName] ?? null);
   }
 
   function activeAnchoredReviewThread(fieldName: string): ReviewThread | null {
-    const threads = fieldAnchoredOpenThreads(fieldName);
-    if (threads.length === 0) return null;
-    const focus = documentReviewFocus[fieldName];
-    if (!focus) return threads[0];
-    return threads.find((thread) =>
-      thread.anchor
-      && thread.anchor.from === focus.from
-      && thread.anchor.to === focus.to,
-    ) ?? threads[0];
+    return readActiveAnchoredReviewThread(fieldReviewThreads(fieldName), documentReviewFocus[fieldName] ?? null);
   }
 
   function activeAnchoredReviewThreadIndex(fieldName: string): number {
-    const activeThread = activeAnchoredReviewThread(fieldName);
-    if (!activeThread) return -1;
-    return fieldAnchoredOpenThreads(fieldName).findIndex((thread) => thread.id === activeThread.id);
+    return readActiveAnchoredReviewThreadIndex(fieldReviewThreads(fieldName), documentReviewFocus[fieldName] ?? null);
   }
 
   function moveFieldReviewAnchor(fieldName: string, offset: -1 | 1) {
@@ -4066,10 +4028,7 @@
   }
 
   function fieldAnchoredThreadLabel(thread: ReviewThread): string {
-    if (thread.suggested_text?.trim()) {
-      return thread.suggestion_applied_at ? "Applied suggestion" : "Pending suggestion";
-    }
-    return "Comment";
+    return describeAnchoredThread(thread);
   }
 
   function nextAnchoredReviewThread(fieldName: string): ReviewThread | null {
@@ -4077,11 +4036,11 @@
   }
 
   function fieldResolvedThreadCount(fieldName: string): number {
-    return fieldReviewThreads(fieldName).filter((thread) => thread.status === "resolved").length;
+    return countResolvedThreads(fieldReviewThreads(fieldName));
   }
 
   function generalOpenThreadCount(): number {
-    return (reviewThreadsByField.get("") ?? []).filter((thread) => thread.status === "open" && !thread.locale?.trim()).length;
+    return countGeneralOpenThreads(reviewThreadsByField);
   }
 
   function openFieldReview(fieldName: string) {
