@@ -1,5 +1,6 @@
 <script lang="ts">
   import { documentSummary, documentToHtml, normalizeDocumentValue } from "$lib/editor/document-schema";
+  import type { ExtensionBlockType } from "$lib/api/extensions";
   import type { CollectionField } from "$lib/api/spaces";
   import type { EntryVersion, ReviewThread, ReviewThreadTargetSummary } from "$lib/api/content";
   import type { PresenceUser } from "$lib/api/collaboration";
@@ -27,6 +28,7 @@
     reviewThreads = [],
     emphasizedFieldNames = [],
     emphasizedTargets = [],
+    customBlocks = [],
     onselectfield,
     onopenfield,
     onreviewfield,
@@ -49,6 +51,7 @@
     reviewThreads?: ReviewThread[];
     emphasizedFieldNames?: string[];
     emphasizedTargets?: ReviewThreadTargetSummary[];
+    customBlocks?: ExtensionBlockType[];
     onselectfield?: ((fieldName: string) => void) | undefined;
     onopenfield?: ((fieldName: string) => void) | undefined;
     onreviewfield?: ((fieldName: string) => void) | undefined;
@@ -243,7 +246,7 @@
   }
 
   function fieldHtml(value: unknown): string {
-    return documentToHtml(normalizeDocumentValue(value));
+    return documentToHtml(normalizeDocumentValue(value), customBlocks);
   }
 
   function selectField(fieldName: string) {

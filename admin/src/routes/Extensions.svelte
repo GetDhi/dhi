@@ -4,6 +4,7 @@
   import {
     extensionsApi,
     type Extension,
+    type ExtensionBlockType,
     type ExtensionSettingField,
   } from "$lib/api/extensions";
   import { Button } from "$lib/components/ui/button";
@@ -34,7 +35,14 @@
     BellRing,
     MessageSquare,
     MousePointerClick,
+    ShieldCheck,
+    TriangleAlert,
+    CircleOff,
   } from "@lucide/svelte";
+  import {
+    extensionBlockSupportLabel,
+    extensionBlockSupportLevel,
+  } from "$lib/editor/extension-blocks";
 
   let activeTab = $state("marketplace");
   let searchQuery = $state("");
@@ -89,6 +97,15 @@
 
   let installedExtensions = $derived(extensions.filter((item) => item.installed));
   let canManage = $derived(Boolean(app.currentSpace?.capabilities?.manage_site));
+  let editorCompatibleBlockCount = $derived(
+    extensions.flatMap((item) => item.block_types ?? []).filter((block) => extensionBlockSupportLevel(block) === "complete").length,
+  );
+  let partiallyCompatibleBlockCount = $derived(
+    extensions.flatMap((item) => item.block_types ?? []).filter((block) => extensionBlockSupportLevel(block) === "partial").length,
+  );
+  let unsupportedBlockCount = $derived(
+    extensions.flatMap((item) => item.block_types ?? []).filter((block) => extensionBlockSupportLevel(block) === "unsupported").length,
+  );
 
   $effect(() => {
     if (app.currentSpace?.slug) {
@@ -126,6 +143,30 @@
       parts.push(`${extension.action_types.length} action${extension.action_types.length === 1 ? "" : "s"}`);
     }
     return parts;
+  }
+
+  function editorCompatibilitySummary(extension: Extension): string | null {
+    const blocks = extension.block_types ?? [];
+    if (!blocks.length) return null;
+    const complete = blocks.filter((block) => extensionBlockSupportLevel(block) === "complete").length;
+    const partial = blocks.filter((block) => extensionBlockSupportLevel(block) === "partial").length;
+    const unsupported = blocks.filter((block) => extensionBlockSupportLevel(block) === "unsupported").length;
+    const parts: string[] = [];
+    if (complete) parts.push(`${complete} complete`);
+    if (partial) parts.push(`${partial} partial`);
+    if (unsupported) parts.push(`${unsupported} unsupported`);
+    return parts.length ? `Editor compatibility: ${parts.join(" • ")}` : null;
+  }
+
+  function supportBadgeVariant(block: ExtensionBlockType): "default" | "secondary" | "destructive" | "outline" {
+    switch (extensionBlockSupportLevel(block)) {
+      case "complete":
+        return "default";
+      case "partial":
+        return "secondary";
+      default:
+        return "destructive";
+    }
   }
 
   function openExtensionSettings(extension: Extension) {
@@ -246,6 +287,48 @@
     </p>
   </div>
 
+  <div class="grid gap-4 sm:grid-cols-3">
+    <Card.Root>
+      <Card.Content class="flex items-center gap-3 pt-6">
+        <div class="flex size-10 items-center justify-center rounded-lg bg-primary/10">
+          <ShieldCheck class="size-5 text-primary" />
+        </div>
+        <div>
+          <p class="text-sm font-medium">Editor-complete blocks</p>
+          <p class="text-xs text-muted-foreground">
+            {editorCompatibleBlockCount} block{editorCompatibleBlockCount === 1 ? "" : "s"} fully supported across editor surfaces
+          </p>
+        </div>
+      </Card.Content>
+    </Card.Root>
+    <Card.Root>
+      <Card.Content class="flex items-center gap-3 pt-6">
+        <div class="flex size-10 items-center justify-center rounded-lg bg-amber-500/10">
+          <TriangleAlert class="size-5 text-amber-600" />
+        </div>
+        <div>
+          <p class="text-sm font-medium">Partial support</p>
+          <p class="text-xs text-muted-foreground">
+            {partiallyCompatibleBlockCount} block{partiallyCompatibleBlockCount === 1 ? "" : "s"} need stronger editor adapters
+          </p>
+        </div>
+      </Card.Content>
+    </Card.Root>
+    <Card.Root>
+      <Card.Content class="flex items-center gap-3 pt-6">
+        <div class="flex size-10 items-center justify-center rounded-lg bg-destructive/10">
+          <CircleOff class="size-5 text-destructive" />
+        </div>
+        <div>
+          <p class="text-sm font-medium">Unsupported</p>
+          <p class="text-xs text-muted-foreground">
+            {unsupportedBlockCount} block{unsupportedBlockCount === 1 ? "" : "s"} are visible in manifests but not editor-safe yet
+          </p>
+        </div>
+      </Card.Content>
+    </Card.Root>
+  </div>
+
   <Tabs.Root bind:value={activeTab}>
     <Tabs.List>
       <Tabs.Trigger value="marketplace">
@@ -334,6 +417,20 @@
                   {/each}
                   <span class="ml-auto font-mono">v{extension.version}</span>
                 </div>
+                {#if editorCompatibilitySummary(extension)}
+                  <p class="mt-3 text-xs text-muted-foreground">
+                    {editorCompatibilitySummary(extension)}
+                  </p>
+                {/if}
+                {#if extension.block_types?.length}
+                  <div class="mt-3 flex flex-wrap gap-2">
+                    {#each extension.block_types as block (block.key)}
+                      <Badge variant={supportBadgeVariant(block)} class="text-[10px]">
+                        {block.editor_label || block.name}: {extensionBlockSupportLabel(extensionBlockSupportLevel(block))}
+                      </Badge>
+                    {/each}
+                  </div>
+                {/if}
               </Card.Content>
               <div class="border-t px-6 py-3">
                 {#if extension.installed}
@@ -402,6 +499,20 @@
                     <p class="text-xs text-muted-foreground">
                       {contributionSummary(extension).join(" • ")}
                     </p>
+                    {#if editorCompatibilitySummary(extension)}
+                      <p class="mt-1 text-xs text-muted-foreground">
+                        {editorCompatibilitySummary(extension)}
+                      </p>
+                    {/if}
+                    {#if extension.block_types?.length}
+                      <div class="mt-2 flex flex-wrap gap-2">
+                        {#each extension.block_types as block (block.key)}
+                          <Badge variant={supportBadgeVariant(block)} class="text-[10px]">
+                            {block.editor_label || block.name}: {extensionBlockSupportLabel(extensionBlockSupportLevel(block))}
+                          </Badge>
+                        {/each}
+                      </div>
+                    {/if}
                   </div>
                 </div>
                 <div class="flex items-center gap-3">

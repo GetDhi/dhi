@@ -65,6 +65,7 @@
     legacyBlocksToHtml,
     normalizeDocumentValue,
   } from "$lib/editor/document-schema";
+  import { extensionBlockSupportInfo } from "$lib/editor/extension-blocks";
   import {
     ArrowLeft,
     Save,
@@ -3135,7 +3136,47 @@
   }
 
   function documentFieldHtml(field: CollectionField): string {
-    return documentToHtml(formData[field.name]);
+    return documentToHtml(formData[field.name], extensionBlockTypes);
+  }
+
+  function documentExtensionCompatibilityIssues(field: CollectionField): Array<{
+    type: string;
+    level: "partial" | "unsupported";
+    count: number;
+    label: string;
+  }> {
+    const counts = new Map<string, { level: "partial" | "unsupported"; count: number; label: string }>();
+    for (const block of documentToBlocks(normalizeDocumentValue(formData[field.name]))) {
+      const support = extensionBlockSupportInfo(block.type, extensionBlockTypes);
+      if (support.level !== "partial" && support.level !== "unsupported") continue;
+      const existing = counts.get(block.type);
+      if (existing) {
+        existing.count += 1;
+        continue;
+      }
+      counts.set(block.type, {
+        level: support.level,
+        count: 1,
+        label: support.definition?.editor_label || support.definition?.name || block.type,
+      });
+    }
+    return Array.from(counts.entries()).map(([type, info]) => ({
+      type,
+      level: info.level,
+      count: info.count,
+      label: info.label,
+    }));
+  }
+
+  function documentExtensionCompatibilitySummary(field: CollectionField): string | null {
+    const issues = documentExtensionCompatibilityIssues(field);
+    if (!issues.length) return null;
+    const partialCount = issues.filter((item) => item.level === "partial").reduce((sum, item) => sum + item.count, 0);
+    const unsupportedCount = issues.filter((item) => item.level === "unsupported").reduce((sum, item) => sum + item.count, 0);
+    const parts: string[] = [];
+    if (partialCount) parts.push(`${partialCount} partial`);
+    if (unsupportedCount) parts.push(`${unsupportedCount} unsupported`);
+    return parts.length ? parts.join(" • ") : null;
   }
 
   function extensionFieldDefinition(fieldType: string): ExtensionFieldType | undefined {
@@ -3179,11 +3220,11 @@
   function blockFieldToHtml(value: unknown): string {
     if (typeof value === "string") return value;
     if (!Array.isArray(value)) return "";
-    return legacyBlocksToHtml(value);
+    return legacyBlocksToHtml(value, extensionBlockTypes);
   }
 
   function htmlToBlockField(html: string): Array<Record<string, unknown>> {
-    return htmlToLegacyBlocks(html) as unknown as Array<Record<string, unknown>>;
+    return htmlToLegacyBlocks(html, extensionBlockTypes) as unknown as Array<Record<string, unknown>>;
   }
 
   function generateSlug(source: string): string {
@@ -4825,6 +4866,7 @@
               fields={reviewFields.length > 0 ? reviewFields : visibleFields}
               leftVersion={reviewLeftVersion}
               rightVersion={reviewRightVersion}
+              customBlocks={extensionBlockTypes}
               layout={reviewLayout}
               leftLabel={reviewLeftLabel}
               rightLabel={reviewRightLabel}
@@ -5141,6 +5183,17 @@
                               {/if}
                             </div>
                             <p class="mt-2 leading-5">{documentRuntimeStatusMessage(field.name)}</p>
+                          </div>
+                        {/if}
+                        {#if documentExtensionCompatibilityIssues(field).length > 0}
+                          <div class="rounded-md border border-amber-300/60 bg-amber-50 px-3 py-3 text-xs text-amber-950">
+                            <div class="flex flex-wrap items-center gap-2">
+                              <p class="font-medium">Extension compatibility</p>
+                              <Badge variant="outline">{documentExtensionCompatibilitySummary(field)}</Badge>
+                            </div>
+                            <p class="mt-2 leading-5 text-amber-900/90">
+                              Unsupported or partially supported extension blocks stay read-only in the editor so their data is preserved.
+                            </p>
                           </div>
                         {/if}
                         <textarea
@@ -5539,6 +5592,17 @@
                           {/if}
                         </div>
                       {/if}
+                      {#if documentExtensionCompatibilityIssues(field).length > 0}
+                        <div class="mb-3 rounded-md border border-amber-300/60 bg-amber-50 px-3 py-3 text-xs text-amber-950">
+                          <div class="flex flex-wrap items-center gap-2">
+                            <p class="font-medium">Extension compatibility</p>
+                            <Badge variant="outline">{documentExtensionCompatibilitySummary(field)}</Badge>
+                          </div>
+                          <p class="mt-2 leading-5 text-amber-900/90">
+                            This field contains extension blocks the editor keeps read-only until their full editing contract is implemented.
+                          </p>
+                        </div>
+                      {/if}
                       {#if documentReviewSelections[field.name]?.anchor}
                         <div class="mb-3 flex items-center justify-between gap-3 rounded-md border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
                           <div>
@@ -5862,6 +5926,7 @@
             <EntryPreviewSurface
               fields={visibleFields}
               data={formData}
+              customBlocks={extensionBlockTypes}
               status={status}
               slug={typeof formData.slug === "string" ? formData.slug : entry?.slug || ""}
               locale={currentLocale || entry?.locale || defaultLocale}
@@ -5878,6 +5943,7 @@
           <EntryPreviewSurface
             fields={visibleFields}
             data={formData}
+            customBlocks={extensionBlockTypes}
             status={status}
             slug={typeof formData.slug === "string" ? formData.slug : entry?.slug || ""}
             locale={currentLocale || entry?.locale || defaultLocale}

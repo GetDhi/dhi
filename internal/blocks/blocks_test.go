@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"dhi/internal/extensionspec"
 )
 
 func TestValidateValueAcceptsAllowedBlocks(t *testing.T) {
@@ -210,6 +212,54 @@ func TestRenderHTMLAndPlainTextForGrid(t *testing.T) {
 	plain := PlainText(blocks)
 	if !strings.Contains(plain, "Overview") || !strings.Contains(plain, "Structured content") {
 		t.Fatalf("unexpected plain text: %q", plain)
+	}
+}
+
+func TestRenderHTMLExtensionBlocksExposeSemanticAttributes(t *testing.T) {
+	RegisterExtensionDefinitions([]extensionspec.BlockType{
+		{Key: "callout", Name: "Callout", Style: "callout"},
+		{Key: "button", Name: "Button", Style: "button"},
+	})
+	defer RegisterExtensionDefinitions(nil)
+
+	blocks := []Block{
+		{
+			ID:   "blk_callout",
+			Type: "callout",
+			Data: map[string]any{
+				"tone":  "warning",
+				"title": "Heads up",
+				"body":  "Review this carefully.",
+			},
+		},
+		{
+			ID:   "blk_button",
+			Type: "button",
+			Data: map[string]any{
+				"label":   "Open docs",
+				"url":     "/docs",
+				"variant": "secondary",
+			},
+		},
+	}
+
+	rendered, err := RenderHTML(context.Background(), blocks, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	for _, needle := range []string{
+		`data-extension-block="callout"`,
+		`data-extension-key="callout"`,
+		`data-tone="warning"`,
+		`data-extension-block-wrapper="button"`,
+		`data-extension-block="button"`,
+		`data-extension-key="button"`,
+		`data-variant="secondary"`,
+	} {
+		if !strings.Contains(rendered, needle) {
+			t.Fatalf("expected rendered html to contain %q, got %s", needle, rendered)
+		}
 	}
 }
 

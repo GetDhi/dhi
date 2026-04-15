@@ -1,5 +1,6 @@
 <script lang="ts">
   import { documentToHtml, normalizeDocumentValue } from "$lib/editor/document-schema";
+  import type { ExtensionBlockType } from "$lib/api/extensions";
   import type { CollectionField } from "$lib/api/spaces";
   import { Badge } from "$lib/components/ui/badge";
 
@@ -12,6 +13,7 @@
     defaultLocale = "",
     liveState = "Draft only",
     collectionLabel = "Entry",
+    customBlocks = [],
   }: {
     fields: CollectionField[];
     data: Record<string, unknown>;
@@ -21,6 +23,7 @@
     defaultLocale?: string;
     liveState?: string;
     collectionLabel?: string;
+    customBlocks?: ExtensionBlockType[];
   } = $props();
 
   const PREVIEW_META_FIELDS = new Set([
@@ -85,7 +88,7 @@
   }
 
   function renderDocument(value: unknown): string {
-    return documentToHtml(normalizeDocumentValue(value));
+    return documentToHtml(normalizeDocumentValue(value), customBlocks);
   }
 </script>
 

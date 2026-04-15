@@ -1,3 +1,11 @@
+import type { ExtensionBlockType } from "$lib/api/extensions";
+import {
+  extensionBlockSupportInfo,
+  parseExtensionBlockElement,
+  renderExtensionBlockPlaceholderHtml,
+  renderExtensionBlockHtml,
+} from "./extension-blocks";
+
 export interface CanonicalDocument {
   version: number;
   type: "doc";
@@ -36,23 +44,23 @@ export function normalizeDocumentValue(value: unknown): CanonicalDocument {
   return createEmptyDocument();
 }
 
-export function documentToHtml(value: unknown): string {
-  return legacyBlocksToHtml(documentToBlocks(normalizeDocumentValue(value)));
+export function documentToHtml(value: unknown, customBlocks: ExtensionBlockType[] = []): string {
+  return legacyBlocksToHtml(documentToBlocks(normalizeDocumentValue(value)), customBlocks);
 }
 
-export function editorHtmlToDocument(html: string): CanonicalDocument {
+export function editorHtmlToDocument(html: string, customBlocks: ExtensionBlockType[] = []): CanonicalDocument {
   const doc = new DOMParser().parseFromString(html || "", "text/html");
-  return blocksToDocument(htmlToLegacyBlocksFromRoot(doc.body));
+  return blocksToDocument(htmlToLegacyBlocksFromRoot(doc.body, customBlocks));
 }
 
-export function legacyBlocksToHtml(value: unknown): string {
+export function legacyBlocksToHtml(value: unknown, customBlocks: ExtensionBlockType[] = []): string {
   if (!Array.isArray(value)) return "";
-  return value.map((rawBlock) => serializeSingleBlock(rawBlock)).join("");
+  return value.map((rawBlock) => serializeSingleBlock(rawBlock, customBlocks)).join("");
 }
 
-export function htmlToLegacyBlocks(html: string): LegacyBlock[] {
+export function htmlToLegacyBlocks(html: string, customBlocks: ExtensionBlockType[] = []): LegacyBlock[] {
   const doc = new DOMParser().parseFromString(html || "", "text/html");
-  return htmlToLegacyBlocksFromRoot(doc.body);
+  return htmlToLegacyBlocksFromRoot(doc.body, customBlocks);
 }
 
 export function documentToBlocks(document: CanonicalDocument): LegacyBlock[] {
@@ -373,7 +381,7 @@ function textFromChildren(children: CanonicalNode[], fallback = ""): string {
   return content || fallback.trim();
 }
 
-function serializeSingleBlock(rawBlock: unknown): string {
+function serializeSingleBlock(rawBlock: unknown, customBlocks: ExtensionBlockType[] = []): string {
   if (!rawBlock || typeof rawBlock !== "object") return "";
   const block = rawBlock as LegacyBlock;
   const data = block.data ?? {};
@@ -432,7 +440,7 @@ function serializeSingleBlock(rawBlock: unknown): string {
       const columns = rawColumns.length >= 2 ? rawColumns : [[], []];
       const renderedColumns = columns
         .map((column, index) => {
-          const content = legacyBlocksToHtml(column);
+          const content = legacyBlocksToHtml(column, customBlocks);
           const fallback = content.trim() ? content : "<p></p>";
           return `<div class="dhi-block__grid-column" data-grid-column="${index}">${fallback}</div>`;
         })
@@ -445,24 +453,23 @@ function serializeSingleBlock(rawBlock: unknown): string {
       const image = `<img src="/uploads/${escapeHtml(assetId)}" data-asset-id="${escapeHtml(assetId)}" alt="${escapeHtml(String(data.alt ?? ""))}">`;
       return `<figure>${image}${caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ""}</figure>`;
     }
-    case "callout": {
-      const tone = escapeHtml(String(data.tone ?? "info"));
-      const title = escapeHtml(String(data.title ?? ""));
-      const body = escapeHtml(String(data.body ?? ""));
-      return `<aside data-extension-block="callout" data-tone="${tone}">${title ? `<strong>${title}</strong>` : ""}<p>${body}</p></aside>`;
-    }
-    case "button": {
-      const label = escapeHtml(String(data.label ?? "Learn more"));
-      const target = escapeHtml(String(data.url ?? "/"));
-      const variant = escapeHtml(String(data.variant ?? "primary"));
-      return `<p><a data-extension-block="button" data-variant="${variant}" href="${target}">${label}</a></p>`;
-    }
-    default:
+    default: {
+      const support = extensionBlockSupportInfo(block.type, customBlocks);
+      if (support.style) {
+        if (support.level === "complete") {
+          return renderExtensionBlockHtml(block.type, data, customBlocks) ?? "";
+        }
+        return renderExtensionBlockPlaceholderHtml(block.type, data, customBlocks);
+      }
+      if (support.definition) {
+        return renderExtensionBlockPlaceholderHtml(block.type, data, customBlocks);
+      }
       return `<p>${escapeHtml(String(data.text ?? ""))}</p>`;
+    }
   }
 }
 
-function htmlToLegacyBlocksFromRoot(root: ParentNode): LegacyBlock[] {
+function htmlToLegacyBlocksFromRoot(root: ParentNode, customBlocks: ExtensionBlockType[] = []): LegacyBlock[] {
   const blocks: LegacyBlock[] = [];
 
   for (const child of Array.from(root.children)) {
@@ -539,7 +546,7 @@ function htmlToLegacyBlocksFromRoot(root: ParentNode): LegacyBlock[] {
       blocks.push({
         type: "grid",
         data: {
-          columns: columns.map((column) => htmlToLegacyBlocksFromRoot(column)),
+          columns: columns.map((column) => htmlToLegacyBlocksFromRoot(column, customBlocks)),
         },
       });
       continue;
@@ -550,7 +557,7 @@ function htmlToLegacyBlocksFromRoot(root: ParentNode): LegacyBlock[] {
       blocks.push({
         type: "grid",
         data: {
-          columns: cells.map((cell) => htmlToLegacyBlocksFromRoot(cell)),
+          columns: cells.map((cell) => htmlToLegacyBlocksFromRoot(cell, customBlocks)),
         },
       });
       continue;
@@ -590,31 +597,13 @@ function htmlToLegacyBlocksFromRoot(root: ParentNode): LegacyBlock[] {
       continue;
     }
 
-    if (tag === "aside" && child.getAttribute("data-extension-block") === "callout") {
+    const extensionBlock = parseExtensionBlockElement(child);
+    if (extensionBlock) {
       blocks.push({
-        type: "callout",
-        data: {
-          tone: child.getAttribute("data-tone") ?? "info",
-          title: child.querySelector("strong")?.textContent?.trim() ?? "",
-          body: child.querySelector("p")?.textContent?.trim() ?? child.textContent?.trim() ?? "",
-        },
+        type: extensionBlock.type,
+        data: extensionBlock.data,
       });
       continue;
-    }
-
-    if (tag === "p") {
-      const action = child.querySelector('a[data-extension-block="button"]');
-      if (action) {
-        blocks.push({
-          type: "button",
-          data: {
-            label: action.textContent?.trim() ?? "",
-            url: action.getAttribute("href") ?? "",
-            variant: action.getAttribute("data-variant") ?? "primary",
-          },
-        });
-        continue;
-      }
     }
 
     const text = child.textContent?.trim() ?? "";

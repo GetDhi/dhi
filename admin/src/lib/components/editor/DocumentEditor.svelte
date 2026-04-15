@@ -39,7 +39,7 @@
   } = $props();
 
   let normalizedValue = $derived(normalizeDocumentValue(value));
-  let editorHtml = $derived(documentToHtml(normalizedValue));
+  let editorHtml = $derived(documentToHtml(normalizedValue, customBlocks));
 </script>
 
 <BlockEditor
@@ -51,7 +51,7 @@
   {applySelectionReplacement}
   {reviewAnchors}
   {collaborationSession}
-  onchange={(html, origin) => onchange?.(editorHtmlToDocument(html), origin)}
+  onchange={(html, origin) => onchange?.(editorHtmlToDocument(html, customBlocks), origin)}
   onselectionchange={onselectionchange}
   onapplyresult={onapplyresult}
   onreviewanchorclick={onreviewanchorclick}

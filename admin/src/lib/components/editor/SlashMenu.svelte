@@ -18,6 +18,7 @@
     MousePointerClick,
   } from "@lucide/svelte";
   import type { ExtensionBlockType } from "$lib/api/extensions";
+  import { extensionBlockSupportLevel } from "$lib/editor/extension-blocks";
 
   let {
     x,
@@ -122,12 +123,14 @@
 
   let commands = $derived([
     ...coreCommands,
-    ...customBlocks.map((block) => ({
-      id: block.key,
-      label: block.editor_label || block.name,
-      description: block.description,
-      icon: block.style === "button" ? MousePointerClick : MessageSquare,
-    })),
+    ...customBlocks
+      .filter((block) => extensionBlockSupportLevel(block) === "complete")
+      .map((block) => ({
+        id: block.key,
+        label: block.editor_label || block.name,
+        description: block.description,
+        icon: block.style === "button" ? MousePointerClick : MessageSquare,
+      })),
   ]);
 
   let filtered = $derived(

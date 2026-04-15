@@ -27,6 +27,12 @@
   import SlashMenu from "./SlashMenu.svelte";
   import type { DocumentCollabSession } from "$lib/collaboration/document-collab";
   import { ySyncPluginKey } from "@tiptap/y-tiptap";
+  import {
+    extensionBlockDefaults,
+    extensionPlaceholderDescription,
+    extensionBlockSupportLevel,
+    resolveExtensionBlockType,
+  } from "$lib/editor/extension-blocks";
 
   let {
     content = "",
@@ -62,6 +68,13 @@
   let readingTime = $state("0 min");
   let showAssetPicker = $state(false);
   let selectedImageAttrs = $state<{ src: string; alt?: string; assetId?: string } | null>(null);
+  let selectedExtensionBlock = $state<{
+    nodeType: "extensionCallout" | "extensionButton" | "extensionPlaceholder";
+    nodePos: number;
+    attrs: Record<string, unknown>;
+    definition: ExtensionBlockType | null;
+    supportLevel?: "complete" | "partial" | "unsupported";
+  } | null>(null);
   let tableSelected = $state(false);
   let gridSelected = $state(false);
   let selectedGridColumns = $state(0);
@@ -203,6 +216,174 @@
       ];
     },
   });
+  const ExtensionCalloutNode = Node.create({
+    name: "extensionCallout",
+    group: "block",
+    atom: true,
+    selectable: true,
+    draggable: true,
+    addAttributes() {
+      return {
+        extensionKey: {
+          default: "callout",
+          parseHTML: (element) => element.getAttribute("data-extension-key") || "callout",
+          renderHTML: (attributes) =>
+            attributes.extensionKey ? { "data-extension-key": String(attributes.extensionKey) } : {},
+        },
+        tone: {
+          default: "info",
+          parseHTML: (element) => element.getAttribute("data-tone") || "info",
+          renderHTML: (attributes) => ({ "data-tone": String(attributes.tone || "info") }),
+        },
+        title: {
+          default: "",
+          parseHTML: (element) => element.querySelector("strong")?.textContent?.trim() ?? "",
+        },
+        body: {
+          default: "",
+          parseHTML: (element) => element.querySelector("p")?.textContent?.trim() ?? element.textContent?.trim() ?? "",
+        },
+      };
+    },
+    parseHTML() {
+      return [{ tag: 'aside[data-extension-block="callout"]' }];
+    },
+    renderHTML({ HTMLAttributes, node }) {
+      const title = String(node.attrs.title ?? "").trim();
+      const body = String(node.attrs.body ?? "").trim();
+      const content: Array<unknown> = [];
+      if (title) {
+        content.push(["strong", { class: "dhi-callout__title" }, title]);
+      }
+      content.push(["p", { class: "dhi-callout__body" }, body]);
+      return [
+        "aside",
+        mergeAttributes(
+          {
+            class: `dhi-callout dhi-callout--${String(node.attrs.tone || "info")}`,
+            "data-extension-block": "callout",
+          },
+          HTMLAttributes,
+        ),
+        ...content,
+      ];
+    },
+  });
+  const ExtensionButtonNode = Node.create({
+    name: "extensionButton",
+    group: "block",
+    atom: true,
+    selectable: true,
+    draggable: true,
+    addAttributes() {
+      return {
+        extensionKey: {
+          default: "button",
+          parseHTML: (element) =>
+            element.querySelector("a[data-extension-block='button']")?.getAttribute("data-extension-key") || "button",
+          renderHTML: (attributes) =>
+            attributes.extensionKey ? { "data-extension-key": String(attributes.extensionKey) } : {},
+        },
+        label: {
+          default: "Learn more",
+          parseHTML: (element) =>
+            element.querySelector("a[data-extension-block='button']")?.textContent?.trim() ?? "Learn more",
+        },
+        url: {
+          default: "/",
+          parseHTML: (element) =>
+            element.querySelector("a[data-extension-block='button']")?.getAttribute("href") ?? "/",
+        },
+        variant: {
+          default: "primary",
+          parseHTML: (element) =>
+            element.querySelector("a[data-extension-block='button']")?.getAttribute("data-variant") ?? "primary",
+        },
+      };
+    },
+    parseHTML() {
+      return [{ tag: 'p[data-extension-block-wrapper="button"]' }];
+    },
+    renderHTML({ HTMLAttributes, node }) {
+      return [
+        "p",
+        { "data-extension-block-wrapper": "button" },
+        [
+          "a",
+          mergeAttributes(
+            {
+              class: `dhi-button dhi-button--${String(node.attrs.variant || "primary")}`,
+              "data-extension-block": "button",
+              href: String(node.attrs.url || "/"),
+            },
+            HTMLAttributes,
+          ),
+          String(node.attrs.label || "Learn more"),
+        ],
+      ];
+    },
+  });
+  const ExtensionPlaceholderNode = Node.create({
+    name: "extensionPlaceholder",
+    group: "block",
+    atom: true,
+    selectable: true,
+    draggable: true,
+    addAttributes() {
+      return {
+        extensionKey: {
+          default: "extension",
+          parseHTML: (element) => element.getAttribute("data-extension-key") || "extension",
+          renderHTML: (attributes) =>
+            attributes.extensionKey ? { "data-extension-key": String(attributes.extensionKey) } : {},
+        },
+        supportLevel: {
+          default: "unsupported",
+          parseHTML: (element) => element.getAttribute("data-extension-support-level") || "unsupported",
+          renderHTML: (attributes) => ({ "data-extension-support-level": String(attributes.supportLevel || "unsupported") }),
+        },
+        label: {
+          default: "Extension block",
+          parseHTML: (element) => element.getAttribute("data-extension-label") || "Extension block",
+          renderHTML: (attributes) => ({ "data-extension-label": String(attributes.label || "Extension block") }),
+        },
+        description: {
+          default: "",
+          parseHTML: (element) => element.getAttribute("data-extension-description") || "",
+          renderHTML: (attributes) =>
+            attributes.description ? { "data-extension-description": String(attributes.description) } : {},
+        },
+        dataPayload: {
+          default: encodeURIComponent("{}"),
+          parseHTML: (element) => element.getAttribute("data-extension-data") || encodeURIComponent("{}"),
+          renderHTML: (attributes) => ({ "data-extension-data": String(attributes.dataPayload || encodeURIComponent("{}")) }),
+        },
+      };
+    },
+    parseHTML() {
+      return [{ tag: 'div[data-extension-block-placeholder="true"]' }];
+    },
+    renderHTML({ HTMLAttributes, node }) {
+      const title = String(node.attrs.label || "Extension block");
+      const supportLevel = String(node.attrs.supportLevel || "unsupported");
+      const description = String(
+        node.attrs.description || extensionPlaceholderDescription(supportLevel as "complete" | "partial" | "unsupported"),
+      );
+      return [
+        "div",
+        mergeAttributes(
+          {
+            class: `dhi-extension-block-placeholder dhi-extension-block-placeholder--${supportLevel}`,
+            "data-extension-block-placeholder": "true",
+          },
+          HTMLAttributes,
+        ),
+        ["p", { class: "dhi-extension-block-placeholder__eyebrow" }, "Extension block"],
+        ["strong", { class: "dhi-extension-block-placeholder__title" }, title],
+        ["p", { class: "dhi-extension-block-placeholder__description" }, description],
+      ];
+    },
+  });
 
   function normalizeLegacyGridMarkup(html: string): string {
     if (!html || typeof DOMParser === "undefined") return html;
@@ -281,6 +462,12 @@
     columnIndex: number;
   };
 
+  type ExtensionSelectionContext = {
+    node: any;
+    nodePos: number;
+    nodeType: "extensionCallout" | "extensionButton" | "extensionPlaceholder";
+  };
+
   function getSelectedGridContext(ed: Editor): GridSelectionContext | null {
     const resolvedFrom = ed.state.selection.$from;
     let selectedColumnIndex = 0;
@@ -352,6 +539,38 @@
     updateStructuredSelection(editor);
   }
 
+  function getSelectedExtensionContext(ed: Editor): ExtensionSelectionContext | null {
+    const resolvedFrom = ed.state.selection.$from;
+    const nodeAfter = resolvedFrom.nodeAfter;
+    if (
+      nodeAfter &&
+      (nodeAfter.type.name === "extensionCallout" ||
+        nodeAfter.type.name === "extensionButton" ||
+        nodeAfter.type.name === "extensionPlaceholder")
+    ) {
+      return {
+        node: nodeAfter,
+        nodePos: ed.state.selection.from,
+        nodeType: nodeAfter.type.name,
+      };
+    }
+    for (let depth = resolvedFrom.depth; depth >= 0; depth -= 1) {
+      const current = resolvedFrom.node(depth);
+      if (
+        current.type.name === "extensionCallout" ||
+        current.type.name === "extensionButton" ||
+        current.type.name === "extensionPlaceholder"
+      ) {
+        return {
+          node: current,
+          nodePos: resolvedFrom.before(depth),
+          nodeType: current.type.name,
+        };
+      }
+    }
+    return null;
+  }
+
   function createEditor() {
     if (!editorElement) return;
     const normalizedContent = normalizeLegacyGridMarkup(content || "");
@@ -394,6 +613,9 @@
         TaskItem.configure({ nested: true }),
         GridNode,
         GridColumnNode,
+        ExtensionCalloutNode,
+        ExtensionButtonNode,
+        ExtensionPlaceholderNode,
         Table.configure({ resizable: true }),
         TableRow,
         TableCell,
@@ -552,6 +774,27 @@
     };
   }
 
+  function updateSelectedExtensionBlock(ed: Editor) {
+    const context = getSelectedExtensionContext(ed);
+    if (!context) {
+      selectedExtensionBlock = null;
+      return;
+    }
+
+    const extensionKey = typeof context.node.attrs.extensionKey === "string" ? context.node.attrs.extensionKey : "";
+    const supportLevel =
+      context.nodeType === "extensionPlaceholder"
+        ? String(context.node.attrs.supportLevel || "unsupported")
+        : "complete";
+    selectedExtensionBlock = {
+      nodeType: context.nodeType,
+      nodePos: context.nodePos,
+      attrs: { ...context.node.attrs },
+      definition: resolveExtensionBlockType(extensionKey, customBlocks),
+      supportLevel: supportLevel as "complete" | "partial" | "unsupported",
+    };
+  }
+
   function emitSelection(ed: Editor) {
     const { from, to, empty } = ed.state.selection;
     if (empty || to <= from) {
@@ -582,6 +825,7 @@
     gridSelected = Boolean(selectedGrid);
     selectedGridColumns = selectedGrid?.gridNode.childCount ?? 0;
     tableSelected = !selectedGrid && ed.isActive("table");
+    updateSelectedExtensionBlock(ed);
   }
 
   function insertAssetImage(asset: Asset) {
@@ -618,6 +862,43 @@
       ? { ...selectedImageAttrs, alt }
       : selectedImageAttrs;
     editor?.chain().focus().updateAttributes("image", { alt }).run();
+  }
+
+  function updateSelectedExtensionAttr(key: string, value: string) {
+    if (!editor || !selectedExtensionBlock) return;
+    if (selectedExtensionBlock.nodeType === "extensionPlaceholder") return;
+    const nextAttrs = {
+      ...selectedExtensionBlock.attrs,
+      [key]: value,
+    };
+    selectedExtensionBlock = {
+      ...selectedExtensionBlock,
+      attrs: nextAttrs,
+    };
+    const node = editor.state.doc.nodeAt(selectedExtensionBlock.nodePos);
+    if (!node || node.type.name !== selectedExtensionBlock.nodeType) return;
+    const tr = editor.state.tr.setNodeMarkup(selectedExtensionBlock.nodePos, undefined, {
+      ...node.attrs,
+      ...nextAttrs,
+    });
+    editor.view.dispatch(tr);
+    editor.commands.focus();
+  }
+
+  function removeSelectedExtensionBlock() {
+    if (!editor || !selectedExtensionBlock) return;
+    const node = editor.state.doc.nodeAt(selectedExtensionBlock.nodePos);
+    if (!node || node.type.name !== selectedExtensionBlock.nodeType) return;
+    const paragraph = editor.state.schema.nodeFromJSON({ type: "paragraph" });
+    let tr = editor.state.tr.replaceWith(
+      selectedExtensionBlock.nodePos,
+      selectedExtensionBlock.nodePos + node.nodeSize,
+      paragraph,
+    );
+    tr = tr.setSelection(TextSelection.near(tr.doc.resolve(selectedExtensionBlock.nodePos + 1)));
+    editor.view.dispatch(tr.scrollIntoView());
+    editor.commands.focus();
+    selectedExtensionBlock = null;
   }
 
   function removeSelectedImage() {
@@ -790,23 +1071,43 @@
   function insertCustomBlock(block: ExtensionBlockType) {
     if (!editor) return;
     if (!isBlockAllowed(block.key)) return;
+    if (extensionBlockSupportLevel(block) !== "complete") return;
+    const defaults = extensionBlockDefaults(block);
     switch (block.style) {
       case "callout":
         editor
           .chain()
           .focus()
-          .insertContent(
-            `<aside data-extension-block="callout" data-tone="info"><strong>${block.editor_label || block.name}</strong><p>${block.editor_prompt || "Add supporting detail"}</p></aside><p></p>`,
-          )
+          .insertContent([
+            {
+              type: "extensionCallout",
+              attrs: {
+                extensionKey: block.key,
+                tone: String(defaults.tone ?? "info"),
+                title: String(defaults.title ?? ""),
+                body: String(defaults.body ?? ""),
+              },
+            },
+            { type: "paragraph" },
+          ])
           .run();
         break;
       case "button":
         editor
           .chain()
           .focus()
-          .insertContent(
-            `<p><a data-extension-block="button" data-variant="primary" href="/">${block.editor_prompt || "Learn more"}</a></p><p></p>`,
-          )
+          .insertContent([
+            {
+              type: "extensionButton",
+              attrs: {
+                extensionKey: block.key,
+                label: String(defaults.label ?? "Learn more"),
+                url: String(defaults.url ?? "/"),
+                variant: String(defaults.variant ?? "primary"),
+              },
+            },
+            { type: "paragraph" },
+          ])
           .run();
         break;
     }
@@ -897,6 +1198,112 @@
         >
           Remove table
         </button>
+      {/if}
+    </div>
+  {/if}
+
+  {#if selectedExtensionBlock}
+    <div class="flex flex-col gap-3 border-b bg-muted/20 px-4 py-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p class="text-xs font-medium text-muted-foreground">Extension block</p>
+          <p class="text-xs text-muted-foreground">
+            {selectedExtensionBlock.definition?.editor_label || selectedExtensionBlock.definition?.name || selectedExtensionBlock.attrs.label || selectedExtensionBlock.attrs.extensionKey || "Custom block"}
+          </p>
+        </div>
+        <button
+          class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium text-destructive hover:bg-destructive/10"
+          onclick={removeSelectedExtensionBlock}
+        >
+          Remove block
+        </button>
+      </div>
+
+      {#if selectedExtensionBlock.nodeType === "extensionPlaceholder"}
+        <div class="rounded-lg border border-amber-300/60 bg-amber-50/80 px-4 py-3 text-sm text-amber-950">
+          <p class="font-medium">
+            {selectedExtensionBlock.supportLevel === "partial" ? "Read-only partial support" : "Read-only unsupported block"}
+          </p>
+          <p class="mt-1 text-xs leading-5 text-amber-900/85">
+            {selectedExtensionBlock.attrs.description || extensionPlaceholderDescription(selectedExtensionBlock.supportLevel ?? "unsupported")}
+          </p>
+          <dl class="mt-3 grid gap-2 text-xs text-amber-950/90 md:grid-cols-2">
+            <div>
+              <dt class="font-medium uppercase tracking-[0.14em] text-amber-900/80">Block key</dt>
+              <dd class="mt-1 break-all">{String(selectedExtensionBlock.attrs.extensionKey ?? "extension")}</dd>
+            </div>
+            <div>
+              <dt class="font-medium uppercase tracking-[0.14em] text-amber-900/80">Editor status</dt>
+              <dd class="mt-1">
+                {selectedExtensionBlock.supportLevel === "partial" ? "Partial support" : "Unsupported"}
+              </dd>
+            </div>
+          </dl>
+        </div>
+      {:else if selectedExtensionBlock.nodeType === "extensionCallout"}
+        <div class="grid gap-3 md:grid-cols-[minmax(0,180px)_minmax(0,1fr)]">
+          <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+            Tone
+            <select
+              class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+              value={String(selectedExtensionBlock.attrs.tone ?? "info")}
+              onchange={(event) => updateSelectedExtensionAttr("tone", event.currentTarget.value)}
+            >
+              <option value="info">Info</option>
+              <option value="success">Success</option>
+              <option value="warning">Warning</option>
+              <option value="danger">Danger</option>
+            </select>
+          </label>
+          <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+            Title
+            <input
+              class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+              value={String(selectedExtensionBlock.attrs.title ?? "")}
+              oninput={(event) => updateSelectedExtensionAttr("title", event.currentTarget.value)}
+            />
+          </label>
+        </div>
+        <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+          Body
+          <textarea
+            rows="3"
+            class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+            value={String(selectedExtensionBlock.attrs.body ?? "")}
+            oninput={(event) => updateSelectedExtensionAttr("body", event.currentTarget.value)}
+          ></textarea>
+        </label>
+      {:else if selectedExtensionBlock.nodeType === "extensionButton"}
+        <div class="grid gap-3 md:grid-cols-2">
+          <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+            Label
+            <input
+              class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+              value={String(selectedExtensionBlock.attrs.label ?? "")}
+              oninput={(event) => updateSelectedExtensionAttr("label", event.currentTarget.value)}
+            />
+          </label>
+          <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+            URL
+            <input
+              class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+              value={String(selectedExtensionBlock.attrs.url ?? "/")}
+              oninput={(event) => updateSelectedExtensionAttr("url", event.currentTarget.value)}
+            />
+          </label>
+        </div>
+        <label class="grid gap-1 text-xs font-medium text-muted-foreground md:max-w-[220px]">
+          Variant
+          <select
+            class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+            value={String(selectedExtensionBlock.attrs.variant ?? "primary")}
+            onchange={(event) => updateSelectedExtensionAttr("variant", event.currentTarget.value)}
+          >
+            <option value="primary">Primary</option>
+            <option value="secondary">Secondary</option>
+            <option value="ghost">Ghost</option>
+          </select>
+        </label>
       {/if}
     </div>
   {/if}

@@ -586,6 +586,10 @@ func renderExtensionBlock(definition extensionspec.BlockType, block Block) strin
 		var out strings.Builder
 		out.WriteString(`<aside class="dhi-callout dhi-callout--`)
 		out.WriteString(tone)
+		out.WriteString(`" data-extension-block="callout" data-extension-key="`)
+		out.WriteString(html.EscapeString(block.Type))
+		out.WriteString(`" data-tone="`)
+		out.WriteString(tone)
 		out.WriteString(`">`)
 		if title != "" {
 			out.WriteString(`<strong class="dhi-callout__title">`)
@@ -609,7 +613,7 @@ func renderExtensionBlock(definition extensionspec.BlockType, block Block) strin
 		if label == "" {
 			label = "Open"
 		}
-		return `<p><a class="dhi-button dhi-button--` + variant + `" href="` + target + `">` + label + `</a></p>`
+		return `<p data-extension-block-wrapper="button"><a class="dhi-button dhi-button--` + variant + `" data-extension-block="button" data-extension-key="` + html.EscapeString(block.Type) + `" data-variant="` + variant + `" href="` + target + `">` + label + `</a></p>`
 	default:
 		return ""
 	}
