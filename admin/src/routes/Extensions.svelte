@@ -42,6 +42,8 @@
   import {
     extensionBlockSupportLabel,
     extensionBlockSupportLevel,
+    extensionBlockSupportMode,
+    extensionBlockSupportModeLabel,
   } from "$lib/editor/extension-blocks";
 
   let activeTab = $state("marketplace");
@@ -167,6 +169,51 @@
       default:
         return "destructive";
     }
+  }
+
+  const SUPPORT_SURFACES = [
+    { key: "editor_node_view", label: "Editor node" },
+    { key: "inspector_config", label: "Inspector" },
+    { key: "read_only", label: "Read-only" },
+    { key: "public_render", label: "Public render" },
+    { key: "diff", label: "Diff" },
+    { key: "plain_text", label: "Plain text" },
+    { key: "source_mode", label: "Source mode" },
+  ] as const;
+
+  function supportModeBadgeVariant(mode: ReturnType<typeof extensionBlockSupportMode>): "default" | "secondary" | "destructive" | "outline" {
+    switch (mode) {
+      case "native":
+        return "default";
+      case "fallback":
+      case "summary":
+      case "raw_json":
+        return "secondary";
+      default:
+        return "outline";
+    }
+  }
+
+  function extensionBlockAuditSummary(extension: Extension): string | null {
+    const blocks = extension.block_types ?? [];
+    if (!blocks.length) return null;
+    let needsFallback = 0;
+    let missing = 0;
+    for (const block of blocks) {
+      for (const surface of SUPPORT_SURFACES) {
+        const mode = extensionBlockSupportMode(block, surface.key);
+        if (mode === "native") continue;
+        if (mode === "none") {
+          missing += 1;
+        } else {
+          needsFallback += 1;
+        }
+      }
+    }
+    const parts: string[] = [];
+    if (needsFallback) parts.push(`${needsFallback} fallback surface${needsFallback === 1 ? "" : "s"}`);
+    if (missing) parts.push(`${missing} missing surface${missing === 1 ? "" : "s"}`);
+    return parts.length ? `Support audit: ${parts.join(" • ")}` : "Support audit: all declared surfaces are native";
   }
 
   function openExtensionSettings(extension: Extension) {
@@ -422,6 +469,11 @@
                     {editorCompatibilitySummary(extension)}
                   </p>
                 {/if}
+                {#if extensionBlockAuditSummary(extension)}
+                  <p class="mt-1 text-xs text-muted-foreground">
+                    {extensionBlockAuditSummary(extension)}
+                  </p>
+                {/if}
                 {#if extension.block_types?.length}
                   <div class="mt-3 flex flex-wrap gap-2">
                     {#each extension.block_types as block (block.key)}
@@ -502,6 +554,11 @@
                     {#if editorCompatibilitySummary(extension)}
                       <p class="mt-1 text-xs text-muted-foreground">
                         {editorCompatibilitySummary(extension)}
+                      </p>
+                    {/if}
+                    {#if extensionBlockAuditSummary(extension)}
+                      <p class="mt-1 text-xs text-muted-foreground">
+                        {extensionBlockAuditSummary(extension)}
                       </p>
                     {/if}
                     {#if extension.block_types?.length}
@@ -647,6 +704,38 @@
             </div>
           </Card.Content>
         </Card.Root>
+
+        {#if settingsTarget.block_types?.length}
+          <Card.Root>
+            <Card.Content class="space-y-4 pt-4">
+              <div>
+                <p class="text-sm font-medium">Extension block audit</p>
+                <p class="mt-1 text-xs text-muted-foreground">
+                  {extensionBlockAuditSummary(settingsTarget)}
+                </p>
+              </div>
+              <div class="space-y-3">
+                {#each settingsTarget.block_types as block (block.key)}
+                  <div class="rounded-lg border p-3">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <p class="text-sm font-medium">{block.editor_label || block.name}</p>
+                      <Badge variant={supportBadgeVariant(block)} class="text-[10px]">
+                        {extensionBlockSupportLabel(extensionBlockSupportLevel(block))}
+                      </Badge>
+                    </div>
+                    <div class="mt-3 flex flex-wrap gap-2">
+                      {#each SUPPORT_SURFACES as surface}
+                        <Badge variant={supportModeBadgeVariant(extensionBlockSupportMode(block, surface.key))} class="text-[10px]">
+                          {surface.label}: {extensionBlockSupportModeLabel(extensionBlockSupportMode(block, surface.key))}
+                        </Badge>
+                      {/each}
+                    </div>
+                  </div>
+                {/each}
+              </div>
+            </Card.Content>
+          </Card.Root>
+        {/if}
 
         <Dialog.Footer>
           <Button variant="outline" type="button" onclick={() => (showSettingsDialog = false)}>Cancel</Button>

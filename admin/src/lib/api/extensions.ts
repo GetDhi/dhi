@@ -32,6 +32,19 @@ export interface ExtensionBlockType {
   editor_label?: string;
   editor_prompt?: string;
   fields?: ExtensionSettingField[];
+  support?: ExtensionBlockSupport;
+}
+
+export interface ExtensionBlockSupport {
+  level: "complete" | "partial" | "unsupported";
+  canonical_schema: "native" | "fallback" | "summary" | "raw_json" | "none";
+  editor_node_view: "native" | "fallback" | "summary" | "raw_json" | "none";
+  inspector_config: "native" | "fallback" | "summary" | "raw_json" | "none";
+  read_only: "native" | "fallback" | "summary" | "raw_json" | "none";
+  public_render: "native" | "fallback" | "summary" | "raw_json" | "none";
+  diff: "native" | "fallback" | "summary" | "raw_json" | "none";
+  plain_text: "native" | "fallback" | "summary" | "raw_json" | "none";
+  source_mode: "native" | "fallback" | "summary" | "raw_json" | "none";
 }
 
 export interface ExtensionActionType {

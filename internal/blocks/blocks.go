@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"dhi/internal/extensionspec"
+	"dhi/internal/extensionsupport"
 )
 
 var (
@@ -162,19 +163,6 @@ var blockDefinitionByType = func() map[string]BlockDefinition {
 }()
 
 var extensionBlockDefinitions = map[string]extensionspec.BlockType{}
-
-var supportedExtensionStyleFields = map[string]map[string]struct{}{
-	"callout": {
-		"tone":  {},
-		"title": {},
-		"body":  {},
-	},
-	"button": {
-		"label":   {},
-		"url":     {},
-		"variant": {},
-	},
-}
 
 func RegisterExtensionDefinitions(definitions []extensionspec.BlockType) {
 	next := map[string]extensionspec.BlockType{}
@@ -640,21 +628,14 @@ func renderExtensionBlock(definition extensionspec.BlockType, block Block) strin
 }
 
 func extensionBlockRenderSupport(definition extensionspec.BlockType) extensionRenderSupportLevel {
-	style := strings.TrimSpace(strings.ToLower(definition.Style))
-	allowedFields, ok := supportedExtensionStyleFields[style]
-	if !ok {
+	switch extensionsupport.BlockLevel(definition) {
+	case extensionsupport.SupportLevelComplete:
+		return extensionRenderSupportComplete
+	case extensionsupport.SupportLevelPartial:
+		return extensionRenderSupportPartial
+	default:
 		return extensionRenderSupportUnsupported
 	}
-	for _, field := range definition.Fields {
-		key := strings.TrimSpace(strings.ToLower(field.Key))
-		if key == "" {
-			continue
-		}
-		if _, ok := allowedFields[key]; !ok {
-			return extensionRenderSupportPartial
-		}
-	}
-	return extensionRenderSupportComplete
 }
 
 func renderExtensionPlaceholder(definition extensionspec.BlockType, blockType, description string) string {

@@ -39,6 +39,19 @@ type BlockType struct {
 	Fields       []SettingField `json:"fields,omitempty"`
 	EditorLabel  string         `json:"editor_label,omitempty"`
 	EditorPrompt string         `json:"editor_prompt,omitempty"`
+	Support      *BlockSupport  `json:"support,omitempty"`
+}
+
+type BlockSupport struct {
+	Level           string `json:"level"`
+	CanonicalSchema string `json:"canonical_schema"`
+	EditorNodeView  string `json:"editor_node_view"`
+	InspectorConfig string `json:"inspector_config"`
+	ReadOnly        string `json:"read_only"`
+	PublicRender    string `json:"public_render"`
+	Diff            string `json:"diff"`
+	PlainText       string `json:"plain_text"`
+	SourceMode      string `json:"source_mode"`
 }
 
 type ActionType struct {

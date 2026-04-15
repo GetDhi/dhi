@@ -1,7 +1,12 @@
-import type { ExtensionBlockType, ExtensionSettingField } from "$lib/api/extensions";
+import type {
+  ExtensionBlockSupport,
+  ExtensionBlockType,
+  ExtensionSettingField,
+} from "$lib/api/extensions";
 
 export type SupportedExtensionBlockStyle = "callout" | "button";
 export type ExtensionBlockSupportLevel = "complete" | "partial" | "unsupported";
+export type ExtensionBlockSupportMode = "native" | "fallback" | "summary" | "raw_json" | "none";
 
 const SUPPORTED_STYLE_FIELDS: Record<SupportedExtensionBlockStyle, Set<string>> = {
   callout: new Set(["tone", "title", "body"]),
@@ -29,6 +34,9 @@ export function isSupportedExtensionBlockStyle(style: string): style is Supporte
 }
 
 export function extensionBlockSupportLevel(block: ExtensionBlockType): ExtensionBlockSupportLevel {
+  if (block.support?.level) {
+    return block.support.level;
+  }
   if (!isSupportedExtensionBlockStyle(block.style)) {
     return "unsupported";
   }
@@ -38,6 +46,37 @@ export function extensionBlockSupportLevel(block: ExtensionBlockType): Extension
     return "complete";
   }
   return "partial";
+}
+
+export function extensionBlockSupportMode(
+  block: ExtensionBlockType,
+  surface: keyof ExtensionBlockSupport,
+): ExtensionBlockSupportMode {
+  const support = block.support;
+  if (support && surface in support && surface !== "level") {
+    return support[surface] as ExtensionBlockSupportMode;
+  }
+  const level = extensionBlockSupportLevel(block);
+  if (surface === "canonical_schema") return "native";
+  if (surface === "plain_text") return level === "complete" ? "native" : "summary";
+  if (surface === "source_mode") return level === "complete" ? "native" : "raw_json";
+  if (surface === "inspector_config") return level === "complete" ? "native" : "none";
+  return level === "complete" ? "native" : "fallback";
+}
+
+export function extensionBlockSupportModeLabel(mode: ExtensionBlockSupportMode): string {
+  switch (mode) {
+    case "native":
+      return "Native";
+    case "fallback":
+      return "Fallback";
+    case "summary":
+      return "Summary";
+    case "raw_json":
+      return "Raw JSON";
+    default:
+      return "None";
+  }
 }
 
 export function extensionBlockDisplayName(

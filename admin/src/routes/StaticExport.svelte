@@ -5,6 +5,8 @@
   import {
     extensionBlockSupportLabel,
     extensionBlockSupportLevel,
+    extensionBlockSupportMode,
+    extensionBlockSupportModeLabel,
   } from "$lib/editor/extension-blocks";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -222,6 +224,18 @@
   let unsupportedExportBlockCount = $derived(
     extensionBlocks.filter((block) => extensionBlockSupportLevel(block) === "unsupported").length,
   );
+  let nativePublicRenderCount = $derived(
+    extensionBlocks.filter((block) => extensionBlockSupportMode(block, "public_render") === "native").length,
+  );
+  let fallbackPublicRenderCount = $derived(
+    extensionBlocks.filter((block) => extensionBlockSupportMode(block, "public_render") === "fallback").length,
+  );
+  let nativeDiffCount = $derived(
+    extensionBlocks.filter((block) => extensionBlockSupportMode(block, "diff") === "native").length,
+  );
+  let fallbackDiffCount = $derived(
+    extensionBlocks.filter((block) => extensionBlockSupportMode(block, "diff") === "fallback").length,
+  );
 
   $effect(() => {
     if (app.currentSpace?.slug) {
@@ -388,6 +402,16 @@
                   <Badge variant="secondary">{partialExportBlockCount} partial</Badge>
                   <Badge variant="outline">{unsupportedExportBlockCount} unsupported</Badge>
                 </div>
+                <div class="flex flex-wrap gap-2 text-[10px]">
+                  <Badge variant="outline">Public render: {nativePublicRenderCount} native</Badge>
+                  {#if fallbackPublicRenderCount > 0}
+                    <Badge variant="secondary">Public render: {fallbackPublicRenderCount} fallback</Badge>
+                  {/if}
+                  <Badge variant="outline">Diff: {nativeDiffCount} native</Badge>
+                  {#if fallbackDiffCount > 0}
+                    <Badge variant="secondary">Diff: {fallbackDiffCount} fallback</Badge>
+                  {/if}
+                </div>
                 <p class="text-xs leading-5 text-muted-foreground">
                   Export preserves partial and unsupported extension blocks as explicit placeholders instead of dropping them, so generated output stays honest about unsupported content contracts.
                 </p>
@@ -404,6 +428,8 @@
                       {#each extensionBlocks.filter((block) => extensionBlockSupportLevel(block) !== "complete") as block}
                         <Badge variant={extensionBlockSupportLevel(block) === "partial" ? "secondary" : "outline"} class="text-[10px]">
                           {block.editor_label || block.name}: {extensionBlockSupportLabel(extensionBlockSupportLevel(block))}
+                          {" "}· render {extensionBlockSupportModeLabel(extensionBlockSupportMode(block, "public_render")).toLowerCase()}
+                          {" "}· diff {extensionBlockSupportModeLabel(extensionBlockSupportMode(block, "diff")).toLowerCase()}
                         </Badge>
                       {/each}
                     </div>

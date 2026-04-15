@@ -18,6 +18,7 @@ import (
 	"dhi/internal/automation"
 	"dhi/internal/blocks"
 	"dhi/internal/extensionspec"
+	"dhi/internal/extensionsupport"
 	"dhi/internal/schema"
 )
 
@@ -129,7 +130,7 @@ func (s *Service) List(ctx context.Context, spaceSlug string) ([]Installed, erro
 			SettingsFields: cloneSettingsFields(manifest.SettingsFields),
 			Settings:       cloneMap(manifest.DefaultSettings),
 			FieldTypes:     append([]extensionspec.FieldType(nil), manifest.FieldTypes...),
-			BlockTypes:     append([]extensionspec.BlockType(nil), manifest.BlockTypes...),
+			BlockTypes:     cloneBlockTypes(manifest.BlockTypes),
 			ActionTypes:    append([]extensionspec.ActionType(nil), manifest.ActionTypes...),
 		}
 		if state, ok := installed[manifest.Key]; ok {
@@ -736,5 +737,21 @@ func cloneSettingsFields(input []extensionspec.SettingField) []extensionspec.Set
 	}
 	out := make([]extensionspec.SettingField, len(input))
 	copy(out, input)
+	return out
+}
+
+func cloneBlockTypes(input []extensionspec.BlockType) []extensionspec.BlockType {
+	if len(input) == 0 {
+		return nil
+	}
+	out := make([]extensionspec.BlockType, len(input))
+	for i, item := range input {
+		next := item
+		fields := cloneSettingsFields(item.Fields)
+		next.Fields = fields
+		support := extensionsupport.BlockSupport(item)
+		next.Support = &support
+		out[i] = next
+	}
 	return out
 }
