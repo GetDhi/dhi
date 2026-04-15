@@ -51,6 +51,7 @@
   import { Switch } from "$lib/components/ui/switch";
   import * as Select from "$lib/components/ui/select";
   import * as Card from "$lib/components/ui/card";
+  import * as Avatar from "$lib/components/ui/avatar";
   import * as Dialog from "$lib/components/ui/dialog";
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import * as AlertDialog from "$lib/components/ui/alert-dialog";
@@ -94,10 +95,11 @@
   } from "@lucide/svelte";
   import AssetPicker from "$lib/components/media/AssetPicker.svelte";
   import RelationPicker from "$lib/components/entries/RelationPicker.svelte";
-  import VersionHistory from "$lib/components/entries/VersionHistory.svelte";
   import EntryEditorGovernanceRail from "$lib/components/entries/EntryEditorGovernanceRail.svelte";
   import EntryEditorLeftRail from "$lib/components/entries/EntryEditorLeftRail.svelte";
+  import EntryEditorCollaborationRail from "$lib/components/entries/EntryEditorCollaborationRail.svelte";
   import EntryEditorLocaleSwitcher from "$lib/components/entries/EntryEditorLocaleSwitcher.svelte";
+  import EntryEditorLocalizationRail from "$lib/components/entries/EntryEditorLocalizationRail.svelte";
   import EntryEditorReviewSurface from "$lib/components/entries/EntryEditorReviewSurface.svelte";
   import EntryEditorShellHeader from "$lib/components/entries/EntryEditorShellHeader.svelte";
   import EntryEditorWorkflowRail from "$lib/components/entries/EntryEditorWorkflowRail.svelte";
@@ -108,7 +110,6 @@
     type DocumentCollabSessionSnapshot,
   } from "$lib/collaboration/document-collab";
   import { Copy, Calendar, Users, Lock, Eye } from "@lucide/svelte";
-  import * as Avatar from "$lib/components/ui/avatar";
   import type { EntryVersion } from "$lib/api/content";
 
   let {
@@ -330,7 +331,12 @@
       .filter((l) => l.code !== defaultLocale)
       .filter((l) => !translations.some((t) => t.locale === l.code)),
   );
-  let translationCompletionPolicy = $derived(editorPolicy.translation_completion_policy ?? "optional");
+  let translationCompletionPolicy = $derived<"optional" | "require_all_locales_present" | "require_all_locales_live">(
+    editorPolicy.translation_completion_policy === "require_all_locales_present" ||
+      editorPolicy.translation_completion_policy === "require_all_locales_live"
+      ? editorPolicy.translation_completion_policy
+      : "optional",
+  );
   let publishedTranslationCount = $derived.by(() => {
     let count = entry?.status === "published" ? 1 : 0;
     count += translations.filter((translation) => translation.status === "published").length;
@@ -5489,428 +5495,65 @@
           onhandleschedule={handleSchedule}
         />
 
-        <Card.Root>
-          <Card.Header>
-            <Card.Title class="text-sm">Live Collaboration</Card.Title>
-          </Card.Header>
-          <Card.Content class="space-y-3 text-xs text-muted-foreground">
-            {#if documentCollaboration}
-              <div class="rounded-md border bg-muted/20 px-3 py-3">
-                <div class="flex flex-wrap items-center gap-2">
-                  <p class="font-medium text-foreground">Document collaboration</p>
-                  <Badge variant={documentCollaboration.enabled ? "default" : "outline"}>
-                    {documentCollaboration.enabled ? "Enabled" : "Unavailable"}
-                  </Badge>
-                  {#if documentCollaboration.crdt_enabled}
-                    <Badge variant="default">CRDT</Badge>
-                  {/if}
-                  {#if documentCollaboration.transport}
-                    <Badge variant="outline">{documentCollaboration.transport}</Badge>
-                  {/if}
-                  <Badge variant={documentCollaboration.realtime_enabled ? "secondary" : "outline"}>
-                    {documentCollaboration.realtime_enabled ? "Realtime on" : "Realtime off"}
-                  </Badge>
-                  <Badge variant={documentCollaboration.presence_enabled ? "secondary" : "outline"}>
-                    {documentCollaboration.presence_enabled ? "Presence on" : "Presence off"}
-                  </Badge>
-                </div>
-                <p class="mt-2 leading-5">
-                  {documentCollaboration.document_fields.length} document field{documentCollaboration.document_fields.length === 1 ? "" : "s"} ready for shared editing.
-                  {#if documentCollaboration.active_session_count > 0}
-                    {" "}{documentCollaboration.active_session_count} live session{documentCollaboration.active_session_count === 1 ? "" : "s"} currently observed.
-                  {/if}
-                </p>
-                <p class="mt-2 text-[11px] text-foreground/80">{documentCollaborationModesLabel}</p>
-                <p class="mt-2 text-[11px] leading-5 text-foreground/80">
-                  {documentCollaboration.crdt_enabled
-                    ? documentCollaboration.fallback_available
-                      ? "Eligible document fields use the live CRDT runtime first and fall back to persisted shared drafts if realtime transport degrades."
-                      : "Eligible document fields use the live CRDT runtime for shared editing."
-                    : "Document collaboration currently relies on persisted shared drafts and presence."}
-                </p>
-                <div class="mt-3 flex flex-wrap items-center gap-2">
-                  <Badge variant="outline">
-                    {documentCollaboration.document_fields.length} field{documentCollaboration.document_fields.length === 1 ? "" : "s"}
-                  </Badge>
-                  <Badge variant="outline">
-                    {documentCollaboration.active_session_count} active session{documentCollaboration.active_session_count === 1 ? "" : "s"}
-                  </Badge>
-                  {#if documentCollaboration.persisted_state_count > 0}
-                    <Badge variant="outline">
-                      {documentCollaboration.persisted_state_count} shared draft{documentCollaboration.persisted_state_count === 1 ? "" : "s"}
-                    </Badge>
-                  {/if}
-                  {#if documentCollaboration.diverged_field_count > 0}
-                    <Badge variant="secondary">
-                      {documentCollaboration.diverged_field_count} ahead of saved entry
-                    </Badge>
-                  {/if}
-                  {#if documentCollaboration.shared_session_count > 0}
-                    <Badge variant="outline">
-                      {documentCollaboration.shared_session_count} shared session{documentCollaboration.shared_session_count === 1 ? "" : "s"}
-                    </Badge>
-                  {/if}
-                  {#if documentCollaboration.healthy_field_count > 0}
-                    <Badge variant="default">
-                      {documentCollaboration.healthy_field_count} healthy
-                    </Badge>
-                  {/if}
-                  {#if documentCollaboration.pending_field_count > 0}
-                    <Badge variant="outline">
-                      {documentCollaboration.pending_field_count} pending checkpoint
-                    </Badge>
-                  {/if}
-                  {#if documentCollaboration.stale_field_count > 0}
-                    <Badge variant="secondary">
-                      {documentCollaboration.stale_field_count} stale
-                    </Badge>
-                  {/if}
-                  {#if documentCollaboration.degraded_field_count > 0}
-                    <Badge variant="secondary">
-                      {documentCollaboration.degraded_field_count} degraded
-                    </Badge>
-                  {/if}
-                </div>
-                {#if documentCollaboration.document_fields.length > 0}
-                  <div class="mt-3 space-y-2">
-                    <p class="font-medium text-foreground">CRDT field health</p>
-                    {#each documentCollaboration.document_fields.slice(0, 4) as field}
-                      <div class="rounded-md border bg-background px-3 py-2">
-                        <div class="flex flex-wrap items-center justify-between gap-2">
-                          <p class="font-medium text-foreground">
-                            {fieldDefinition(field.field_name)?.label ?? field.field_name}
-                            {#if field.locale?.trim()}
-                              · {getLocaleLabel(field.locale)}
-                            {:else if !field.localizable}
-                              · Shared
-                            {/if}
-                          </p>
-                          <div class="flex flex-wrap items-center gap-2">
-                            <Badge variant={documentCollabFieldHealthTone(field.field_name)}>
-                              {documentCollabFieldHealthLabel(field.field_name)}
-                            </Badge>
-                            {#if field.has_active_session}
-                              <Badge variant="outline">
-                                {field.participant_count ?? 0} active
-                              </Badge>
-                            {/if}
-                          </div>
-                        </div>
-                        {#if field.health_message}
-                          <p class="mt-1 text-[11px] text-muted-foreground">{field.health_message}</p>
-                        {/if}
-                        <div class="mt-2 flex flex-wrap items-center gap-2">
-                          {#if field.checkpoint_updated_at}
-                            <Badge variant="outline" class="text-[10px]">
-                              Checkpoint {field.checkpoint_last_seq ?? 0}
-                            </Badge>
-                          {/if}
-                          {#if field.persisted_state_updated_at}
-                            <Badge variant="outline" class="text-[10px]">
-                              Shared draft v{field.persisted_state_version ?? 0}
-                            </Badge>
-                          {/if}
-                          {#if field.recovery_available}
-                            <Badge variant={field.recovery_recommended ? "secondary" : "outline"} class="text-[10px]">
-                              {field.recovery_recommended ? "Recovery recommended" : "Recovery available"}
-                            </Badge>
-                          {/if}
-                          {#if documentRuntimeRecoveredLocally(field.field_name)}
-                            <Badge variant="secondary" class="text-[10px]">
-                              Local recovery restored
-                            </Badge>
-                          {/if}
-                          {#if field.last_activity_at}
-                            <Badge variant="outline" class="text-[10px]">
-                              Active {new Date(field.last_activity_at).toLocaleTimeString()}
-                            </Badge>
-                          {/if}
-                        </div>
-                        {#if field.recovery_message}
-                          <p class="mt-2 text-[11px] text-muted-foreground">{field.recovery_message}</p>
-                        {/if}
-                      </div>
-                    {/each}
-                    {#if documentCollaboration.document_fields.length > 4}
-                      <p class="text-[11px]">
-                        +{documentCollaboration.document_fields.length - 4} more document field{documentCollaboration.document_fields.length - 4 === 1 ? "" : "s"} with CRDT health details.
-                      </p>
-                    {/if}
-                  </div>
-                {/if}
-                {#if documentCollaborationSessions.length > 0}
-                  <div class="mt-3 space-y-2">
-                    {#each documentCollaborationSessions.slice(0, 4) as session}
-                      <div class="rounded-md border bg-background px-3 py-2">
-                        <div class="flex flex-wrap items-center justify-between gap-2">
-                          <p class="font-medium text-foreground">{documentCollabSessionScopeLabel(session)}</p>
-                          <Badge variant="outline">
-                            {session.participant_count} active
-                          </Badge>
-                        </div>
-                        <p class="mt-1 text-[11px]">
-                          {documentCollabSessionActivityLabel(session)}
-                          {#if session.workspace?.trim()}
-                            {" "}· {session.workspace}
-                          {/if}
-                        </p>
-                      </div>
-                    {/each}
-                    {#if documentCollaborationSessions.length > 4}
-                      <p class="text-[11px]">
-                        +{documentCollaborationSessions.length - 4} more live document session{documentCollaborationSessions.length - 4 === 1 ? "" : "s"} on this entry.
-                      </p>
-                    {/if}
-                  </div>
-                {/if}
-                {#if documentCollaborationFieldStates.length > 0}
-                  <div class="mt-3 space-y-2">
-                    <p class="font-medium text-foreground">Shared draft states</p>
-                    {#each documentCollaborationFieldStates.slice(0, 4) as state}
-                      <button
-                        type="button"
-                        class="w-full rounded-md border bg-background px-3 py-2 text-left transition-colors hover:bg-muted/40"
-                        onclick={() => openDocumentCollabFieldState(state.field_name)}
-                      >
-                        <div class="flex flex-wrap items-center justify-between gap-2">
-                          <p class="font-medium text-foreground">{documentCollabFieldStateScopeLabel(state)}</p>
-                          <div class="flex flex-wrap items-center gap-2">
-                            <Badge variant="outline">v{state.version}</Badge>
-                            {#if state.diverged_from_entry}
-                              <Badge variant="secondary">Ahead of saved</Badge>
-                            {/if}
-                          </div>
-                        </div>
-                        <p class="mt-1 text-[11px] text-muted-foreground">
-                          {documentCollabFieldStateLabel(state)} · {new Date(state.updated_at).toLocaleString()}
-                        </p>
-                      </button>
-                    {/each}
-                    {#if documentCollaborationFieldStates.length > 4}
-                      <p class="text-[11px]">
-                        +{documentCollaborationFieldStates.length - 4} more shared draft state{documentCollaborationFieldStates.length - 4 === 1 ? "" : "s"} on this entry.
-                      </p>
-                    {/if}
-                  </div>
-                {/if}
-              </div>
-            {/if}
-            <div class="flex items-center justify-between gap-3">
-              <span>Entry presence</span>
-              <Badge variant="outline">
-                {entryCollaborators.length + 1} active
-              </Badge>
-            </div>
-            {#if activePresenceDocumentField}
-              <div class="rounded-md border bg-muted/20 px-3 py-3">
-                <div class="flex flex-wrap items-center gap-2">
-                  <p class="font-medium text-foreground">Current document session</p>
-                  <Badge variant="secondary">{activePresenceDocumentField.label}</Badge>
-                  <Badge variant="outline">
-                    {documentFieldLocale(activePresenceDocumentField)
-                      ? getLocaleLabel(documentFieldLocale(activePresenceDocumentField))
-                      : "Shared"}
-                  </Badge>
-                </div>
-                <p class="mt-2 leading-5">
-                  {#if activeDocumentSessionCollaborators().length === 0}
-                    You’re alone in this document session right now.
-                  {:else}
-                    {activeDocumentSessionCollaborators()[0].name}
-                    {#if activeDocumentSessionCollaborators().length > 1}
-                      {" "}and {activeDocumentSessionCollaborators().length - 1} other collaborator{activeDocumentSessionCollaborators().length - 1 === 1 ? "" : "s"}
-                    {/if}
-                    {" "}are here with you.
-                  {/if}
-                </p>
-                {#if activeDocumentSessionCoordinationHint()}
-                  <p class="mt-2 text-[11px] text-foreground/80">{activeDocumentSessionCoordinationHint()}</p>
-                {/if}
-                <div class="mt-3 flex flex-wrap items-center gap-2">
-                  {#if activeDocumentRuntimeState}
-                    <Badge variant={documentRuntimeStatusTone(activePresenceDocumentField.name)}>
-                      {documentRuntimeStatusLabel(activePresenceDocumentField.name)}
-                    </Badge>
-                  {/if}
-                  {#if documentRuntimeRecoveredLocally(activePresenceDocumentField.name)}
-                    <Badge variant="secondary">
-                      Local recovery restored
-                    </Badge>
-                  {/if}
-                  {#if documentFieldBootstrap(activePresenceDocumentField.name)}
-                    <Badge variant={documentCollabFieldHealthTone(activePresenceDocumentField.name)}>
-                      {documentCollabFieldHealthLabel(activePresenceDocumentField.name)}
-                    </Badge>
-                  {/if}
-                  {#if activeDocumentSessionState}
-                    <Badge variant="outline">
-                      Shared draft v{activeDocumentSessionState.version}
-                    </Badge>
-                  {/if}
-                  {#if activeDocumentPendingState}
-                    <Badge variant="secondary">Remote update waiting</Badge>
-                  {/if}
-                  {#if documentCollabSessionsForField(activePresenceDocumentField.name).length > 0}
-                    <Badge variant="outline">
-                      {documentCollabSessionsForField(activePresenceDocumentField.name).length} live session{documentCollabSessionsForField(activePresenceDocumentField.name).length === 1 ? "" : "s"}
-                    </Badge>
-                  {/if}
-                  {#if collaboratorCountByActivity(activeDocumentSessionCollaborators(), "review_thread") + collaboratorCountByActivity(activeDocumentSessionCollaborators(), "review_field") > 0}
-                    <Badge variant="secondary">
-                      {collaboratorCountByActivity(activeDocumentSessionCollaborators(), "review_thread") + collaboratorCountByActivity(activeDocumentSessionCollaborators(), "review_field")} reviewing
-                    </Badge>
-                  {/if}
-                  {#if collaboratorCountByActivity(activeDocumentSessionCollaborators(), "compare_field") > 0}
-                    <Badge variant="outline">
-                      {collaboratorCountByActivity(activeDocumentSessionCollaborators(), "compare_field")} comparing
-                    </Badge>
-                  {/if}
-                  {#if collaboratorCountByActivity(activeDocumentSessionCollaborators(), "source_field") > 0}
-                    <Badge variant="outline">
-                      {collaboratorCountByActivity(activeDocumentSessionCollaborators(), "source_field")} in source
-                    </Badge>
-                  {/if}
-                  {#if documentFieldBootstrap(activePresenceDocumentField.name)?.checkpoint_updated_at}
-                    <Badge variant="outline">
-                      Checkpoint {documentFieldBootstrap(activePresenceDocumentField.name)?.checkpoint_last_seq ?? 0}
-                    </Badge>
-                  {/if}
-                  {#if documentFieldRecoveryAvailable(activePresenceDocumentField.name)}
-                    <Badge variant={documentFieldRecoveryRecommended(activePresenceDocumentField.name) ? "secondary" : "outline"}>
-                      {documentFieldRecoveryRecommended(activePresenceDocumentField.name) ? "Recovery recommended" : "Recovery available"}
-                    </Badge>
-                  {/if}
-                </div>
-                {#if documentFieldBootstrap(activePresenceDocumentField.name)?.health_message}
-                  <p class="mt-2 text-[11px] text-foreground/80">
-                    {documentFieldBootstrap(activePresenceDocumentField.name)?.health_message}
-                  </p>
-                {/if}
-                {#if documentFieldRecoveryMessage(activePresenceDocumentField.name)}
-                  <p class="mt-2 text-[11px] text-foreground/80">
-                    {documentFieldRecoveryMessage(activePresenceDocumentField.name)}
-                  </p>
-                {/if}
-                {#if activeDocumentSessionState}
-                  <p class="mt-3 text-[11px] text-foreground/80">
-                    {documentSessionUpdatedLabel(activeDocumentSessionState)}
-                  </p>
-                  {#if activePresenceDocumentField}
-                    <p class="mt-2 text-[11px] leading-5 text-foreground/80">
-                      {documentRuntimeStatusMessage(activePresenceDocumentField.name)}
-                    </p>
-                  {/if}
-                  <div class="mt-2 flex flex-wrap items-center gap-2">
-                    {#if activePresenceDocumentField && documentCollaborationStateForField(activePresenceDocumentField.name)?.diverged_from_entry}
-                      <Badge variant="secondary">Ahead of saved entry</Badge>
-                    {/if}
-                    {#if activePresenceDocumentField && documentSessionHasUnsyncedLocalChanges(activePresenceDocumentField.name)}
-                      <Badge variant="outline">Local draft differs</Badge>
-                    {/if}
-                    {#if activePresenceDocumentField}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        class="h-7 px-2 text-xs"
-                        onclick={() => requestSharedDraftReset(activePresenceDocumentField!)}
-                        disabled={!canEditCurrentEntry || documentSessionSyncing(activePresenceDocumentField.name)}
-                      >
-                        Reset to saved entry
-                      </Button>
-                      {#if documentFieldRecoveryAvailable(activePresenceDocumentField.name) && documentRuntimeUsesFallback(activePresenceDocumentField.name)}
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          class="h-7 px-2 text-xs"
-                          onclick={() => void inspectPersistedSharedDraft(activePresenceDocumentField!)}
-                          disabled={documentSessionLoadingField(activePresenceDocumentField.name)}
-                        >
-                          Inspect persisted draft
-                        </Button>
-                      {/if}
-                    {/if}
-                  </div>
-                {/if}
-                {#if activePresenceDocumentField && documentFieldRecoveryAvailable(activePresenceDocumentField.name) && !activeDocumentPendingState}
-                  <div class="mt-3 rounded-md border border-dashed bg-background px-3 py-3">
-                    <p class="font-medium text-foreground">
-                      {documentFieldRecoveryRecommended(activePresenceDocumentField.name) ? "Persisted shared draft recovery is recommended here." : "Persisted shared draft recovery is available here."}
-                    </p>
-                    <p class="mt-1 text-[11px] leading-5 text-muted-foreground">
-                      {documentFieldRecoveryMessage(activePresenceDocumentField.name)}
-                    </p>
-                    <div class="mt-3 flex flex-wrap items-center gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onclick={() => void inspectPersistedSharedDraft(activePresenceDocumentField!)}
-                        disabled={documentSessionLoadingField(activePresenceDocumentField.name)}
-                      >
-                        {#if documentSessionLoadingField(activePresenceDocumentField.name)}
-                          <Loader2 class="mr-2 size-3.5 animate-spin" />
-                        {/if}
-                        Check persisted draft
-                      </Button>
-                      {#if hasLiveBaseline}
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onclick={() => void openDraftToLiveCompare(activePresenceDocumentField!.name)}
-                          disabled={liveCompareLoading}
-                        >
-                          Compare to live
-                        </Button>
-                      {/if}
-                    </div>
-                  </div>
-                {/if}
-                {#if activeDocumentPendingState && activePresenceDocumentField}
-                  <div class="mt-3 rounded-md border border-dashed bg-background px-3 py-3">
-                    <p class="font-medium text-foreground">A newer shared draft is waiting for this session.</p>
-                    <div class="mt-3 flex flex-wrap items-center gap-2">
-                      <Button size="sm" variant="outline" onclick={() => acceptRemoteDocumentSession(activePresenceDocumentField!)}>
-                        Load shared draft
-                      </Button>
-                      <Button size="sm" variant="ghost" onclick={() => dismissRemoteDocumentSession(activePresenceDocumentField!.name)}>
-                        Keep local draft
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onclick={() => requestSharedDraftReset(activePresenceDocumentField!)}
-                        disabled={!canEditCurrentEntry || documentSessionSyncing(activePresenceDocumentField.name)}
-                      >
-                        Reset to saved entry
-                      </Button>
-                    </div>
-                  </div>
-                {/if}
-              </div>
-            {/if}
-            {#if entryCollaborators.length === 0}
-              <p>You’re the only active editor on this entry right now.</p>
-            {:else}
-              <div class="space-y-2">
-                {#each entryCollaborators.slice(0, 4) as collaborator}
-                  <div class="flex items-center gap-2 rounded-md border bg-background px-3 py-2">
-                    <Avatar.Root class="size-6">
-                      <Avatar.Fallback class="text-[10px]">{collaboratorInitials(collaborator)}</Avatar.Fallback>
-                    </Avatar.Root>
-                    <div class="min-w-0 flex-1">
-                      <p class="truncate font-medium text-foreground">{collaborator.name}</p>
-                      <p class="truncate text-[11px]">
-                        {collaboratorActivityLabel(collaborator)} · {collaboratorScopeLabel(collaborator) || collaborator.location_label}
-                      </p>
-                    </div>
-                  </div>
-                {/each}
-                {#if entryCollaborators.length > 4}
-                  <p>+{entryCollaborators.length - 4} more active collaborator{entryCollaborators.length - 4 === 1 ? "" : "s"} on this entry.</p>
-                {/if}
-              </div>
-            {/if}
-          </Card.Content>
-        </Card.Root>
+        <EntryEditorCollaborationRail
+          {documentCollaboration}
+          {documentCollaborationModesLabel}
+          {documentCollaborationSessions}
+          {documentCollaborationFieldStates}
+          fieldlabel={(fieldName) => fieldDefinition(fieldName)?.label ?? fieldName}
+          localelabel={getLocaleLabel}
+          fieldhealthtone={documentCollabFieldHealthTone}
+          fieldhealthlabel={documentCollabFieldHealthLabel}
+          runtimeRecoveredLocally={documentRuntimeRecoveredLocally}
+          sessionScopeLabel={documentCollabSessionScopeLabel}
+          sessionActivityLabel={documentCollabSessionActivityLabel}
+          fieldStateScopeLabel={documentCollabFieldStateScopeLabel}
+          fieldStateLabel={documentCollabFieldStateLabel}
+          onopenfieldstate={openDocumentCollabFieldState}
+          {entryCollaborators}
+          {collaboratorInitials}
+          collaboratorActivityLabel={collaboratorActivityLabel}
+          collaboratorScopeLabel={collaboratorScopeLabel}
+          {activePresenceDocumentField}
+          activeDocumentScopeLabel={activePresenceDocumentField
+            ? (documentFieldLocale(activePresenceDocumentField)
+              ? getLocaleLabel(documentFieldLocale(activePresenceDocumentField))
+              : "Shared")
+            : "Shared"}
+          activeDocumentSessionCollaborators={activeDocumentSessionCollaborators()}
+          activeDocumentSessionCoordinationHint={activeDocumentSessionCoordinationHint()}
+          activeDocumentRuntimeTone={activePresenceDocumentField ? documentRuntimeStatusTone(activePresenceDocumentField.name) : "outline"}
+          activeDocumentRuntimeLabel={activePresenceDocumentField ? documentRuntimeStatusLabel(activePresenceDocumentField.name) : ""}
+          activeDocumentRuntimeMessage={activePresenceDocumentField ? documentRuntimeStatusMessage(activePresenceDocumentField.name) : ""}
+          {activeDocumentSessionState}
+          {activeDocumentPendingState}
+          activeDocumentFieldHealthTone={activePresenceDocumentField ? documentCollabFieldHealthTone(activePresenceDocumentField.name) : "outline"}
+          activeDocumentFieldHealthLabel={activePresenceDocumentField ? documentCollabFieldHealthLabel(activePresenceDocumentField.name) : ""}
+          activeDocumentFieldHealthMessage={activePresenceDocumentField ? (documentFieldBootstrap(activePresenceDocumentField.name)?.health_message ?? "") : ""}
+          activeDocumentFieldCheckpointSeq={activePresenceDocumentField ? (documentFieldBootstrap(activePresenceDocumentField.name)?.checkpoint_last_seq ?? 0) : 0}
+          activeDocumentFieldHasCheckpoint={Boolean(activePresenceDocumentField && documentFieldBootstrap(activePresenceDocumentField.name)?.checkpoint_updated_at)}
+          activeDocumentFieldRecoveryAvailable={Boolean(activePresenceDocumentField && documentFieldRecoveryAvailable(activePresenceDocumentField.name))}
+          activeDocumentFieldRecoveryRecommended={Boolean(activePresenceDocumentField && documentFieldRecoveryRecommended(activePresenceDocumentField.name))}
+          activeDocumentFieldRecoveryMessage={activePresenceDocumentField ? documentFieldRecoveryMessage(activePresenceDocumentField.name) : ""}
+          activeDocumentFieldAheadOfSaved={Boolean(activePresenceDocumentField && documentCollaborationStateForField(activePresenceDocumentField.name)?.diverged_from_entry)}
+          activeDocumentFieldLocalDraftDiffers={Boolean(activePresenceDocumentField && documentSessionHasUnsyncedLocalChanges(activePresenceDocumentField.name))}
+          activeDocumentFieldUsesFallback={Boolean(activePresenceDocumentField && documentRuntimeUsesFallback(activePresenceDocumentField.name))}
+          activeDocumentFieldSessionCount={activePresenceDocumentField ? documentCollabSessionsForField(activePresenceDocumentField.name).length : 0}
+          activeReviewerCount={collaboratorCountByActivity(activeDocumentSessionCollaborators(), "review_thread") + collaboratorCountByActivity(activeDocumentSessionCollaborators(), "review_field")}
+          activeCompareCount={collaboratorCountByActivity(activeDocumentSessionCollaborators(), "compare_field")}
+          activeSourceCount={collaboratorCountByActivity(activeDocumentSessionCollaborators(), "source_field")}
+          activeDocumentSessionUpdatedLabel={activeDocumentSessionState ? documentSessionUpdatedLabel(activeDocumentSessionState) : ""}
+          activeDocumentSessionLoading={Boolean(activePresenceDocumentField && documentSessionLoadingField(activePresenceDocumentField.name))}
+          activeDocumentSessionSyncing={Boolean(activePresenceDocumentField && documentSessionSyncing(activePresenceDocumentField.name))}
+          {canEditCurrentEntry}
+          {hasLiveBaseline}
+          {liveCompareLoading}
+          onrequestshareddraftreset={() => activePresenceDocumentField && requestSharedDraftReset(activePresenceDocumentField)}
+          oninspectpersisteddraft={() => activePresenceDocumentField && void inspectPersistedSharedDraft(activePresenceDocumentField)}
+          oncomparetolive={() => activePresenceDocumentField && void openDraftToLiveCompare(activePresenceDocumentField.name)}
+          onacceptremotedraft={() => activePresenceDocumentField && acceptRemoteDocumentSession(activePresenceDocumentField)}
+          ondismissremotedraft={() => activePresenceDocumentField && dismissRemoteDocumentSession(activePresenceDocumentField.name)}
+        />
 
         {#if !isNew && entry}
           <EntryEditorWorkflowRail
@@ -5987,185 +5630,38 @@
             clearfieldreviewfocus={clearFieldReviewFocus}
           />
 
-          <!-- Translation status -->
-          {#if localizationActive}
-            <Card.Root>
-              <Card.Header>
-                <Card.Title class="flex items-center gap-2 text-sm">
-                  <Languages class="size-4" />
-                  Translations
-                </Card.Title>
-              </Card.Header>
-              <Card.Content class="space-y-2">
-                <div class="flex items-center gap-2 text-xs text-muted-foreground">
-                  <span>Current:</span>
-                  <Badge variant="outline">{getLocaleLabel(currentLocale)}</Badge>
-                </div>
-                <div class="rounded-md border bg-muted/30 p-3">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <Badge variant={missingLocales.length === 0 && nonLiveTranslationCount === 0 ? "default" : "outline"}>
-                      {translationProgressLabel}
-                    </Badge>
-                    {#if missingLocales.length > 0}
-                      <Badge variant="outline">{missingLocales.length} missing</Badge>
-                    {/if}
-                    {#if nonLiveTranslationCount > 0}
-                      <Badge variant="secondary">{nonLiveTranslationCount} not live</Badge>
-                    {/if}
-                    {#if translationCompletionPolicy !== "optional"}
-                      <Badge variant={translationReadyForLive ? "default" : "outline"}>
-                        {translationCompletionPolicy === "require_all_locales_live" ? "Live gate" : "Coverage gate"}
-                      </Badge>
-                    {/if}
-                  </div>
-                  <p class="mt-2 text-[11px] leading-5 text-muted-foreground">
-                    {translationHealthMessage}
-                  </p>
-                </div>
-                <div class="rounded-md border bg-muted/20 p-3 text-[11px] leading-5 text-muted-foreground">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <span class="font-medium text-foreground">Field scope</span>
-                    <Badge variant="default">{localizedFields.length} localized</Badge>
-                    <Badge variant="secondary">{sharedFields.length} shared</Badge>
-                  </div>
-                  <p class="mt-2">
-                    Shared fields always follow the {getLocaleLabel(defaultLocale)} locale. Translation compare focuses on localized fields so reviewers can spot real language drift quickly.
-                  </p>
-                </div>
-                {#if currentLocale !== defaultLocale && baseLocaleTranslation}
-                  <div class="rounded-md border bg-muted/20 p-3 text-[11px] leading-5 text-muted-foreground">
-                    <div class="flex flex-wrap items-center gap-2">
-                      <span class="font-medium text-foreground">Base locale</span>
-                      <Badge variant="outline">{getLocaleLabel(defaultLocale)}</Badge>
-                      <Badge variant={baseLocaleTranslation.status === "published" || baseLocaleTranslation.status === "scheduled" ? "default" : "secondary"}>
-                        {translationStatusLabel(baseLocaleTranslation.status)}
-                      </Badge>
-                    </div>
-                    <p class="mt-2">
-                      Open or compare against the base locale before requesting review or sending this translation live.
-                    </p>
-                    <div class="mt-3 grid gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        class="w-full text-xs"
-                        onclick={() => void openTranslationCompare(defaultLocale)}
-                        disabled={loadingSideBySide}
-                      >
-                        <Columns2 class="mr-1 size-3" />
-                        Compare with base locale
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        class="w-full text-xs"
-                        onclick={() => navigate(`/content/${collectionName}/${baseLocaleTranslation.entry_id}`)}
-                      >
-                        <Globe class="mr-1 size-3" />
-                        Open base locale
-                      </Button>
-                    </div>
-                  </div>
-                {/if}
-                <Separator />
-                <div class="space-y-1.5">
-                  {#each availableLocales.filter((l) => l.code !== currentLocale) as locale}
-                    {@const tStatus = getTranslationStatus(locale.code)}
-                    {@const translation = translations.find((t) => t.locale === locale.code)}
-                    <div class="flex items-center justify-between text-xs">
-                      <span class="flex items-center gap-1.5">
-                        {locale.label}
-                        <code class="text-[10px] text-muted-foreground">{locale.code}</code>
-                      </span>
-                      {#if tStatus === "translated"}
-                        <Badge variant="default" class="text-[9px]">
-                          <Check class="mr-0.5 size-2.5" />
-                          Live
-                        </Badge>
-                      {:else if tStatus === "draft"}
-                        <button
-                          class="cursor-pointer"
-                          onclick={() => {
-                            if (translation) navigate(`/content/${collectionName}/${translation.entry_id}`);
-                          }}
-                        >
-                          <Badge variant="secondary" class="text-[9px]">Draft</Badge>
-                        </button>
-                      {:else}
-                        <button
-                          class="cursor-pointer"
-                          onclick={() => {
-                            promptCreateTranslation(locale.code);
-                          }}
-                        >
-                          <Badge variant="outline" class="text-[9px] text-orange-500">
-                            <AlertCircle class="mr-0.5 size-2.5" />
-                            Missing
-                          </Badge>
-                        </button>
-                      {/if}
-                    </div>
-                  {/each}
-                </div>
-                {#if missingLocales.length > 0}
-                  <Separator />
-                  <div class="grid gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      class="w-full text-xs"
-                      onclick={() => promptCreateTranslation(firstMissingTranslationLocale || missingLocales[0]?.code || "")}
-                    >
-                      <Plus class="mr-1 size-3" />
-                      {firstMissingTranslationLocale ? `Create ${firstMissingTranslationLocale} translation` : "Create translation"}
-                    </Button>
-                    {#if firstDraftTranslation}
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        class="w-full text-xs"
-                        onclick={() => navigate(`/content/${collectionName}/${firstDraftTranslation.entry_id}`)}
-                      >
-                        <Languages class="mr-1 size-3" />
-                        Open draft translation
-                      </Button>
-                    {/if}
-                  </div>
-                {:else if firstDraftTranslation}
-                  <Separator />
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    class="w-full text-xs"
-                    onclick={() => navigate(`/content/${collectionName}/${firstDraftTranslation.entry_id}`)}
-                  >
-                    <Languages class="mr-1 size-3" />
-                    Open draft translation
-                  </Button>
-                {/if}
-                {#if compareableTranslations.length > 0}
-                  <Separator />
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    class="w-full text-xs"
-                    onclick={() => {
-                      showSideBySide = true;
-                      sideBySideLocale = baseLocaleTranslation?.locale && baseLocaleTranslation.locale !== currentLocale
-                        ? baseLocaleTranslation.locale
-                        : compareableTranslations[0]?.locale ?? "";
-                    }}
-                  >
-                    <Columns2 class="mr-1 size-3" />
-                    Compare with another locale
-                  </Button>
-                {/if}
-              </Card.Content>
-            </Card.Root>
-          {/if}
-
-          <!-- Version history -->
-          <VersionHistory
+          <EntryEditorLocalizationRail
+            {localizationActive}
+            {currentLocale}
+            {defaultLocale}
+            {getLocaleLabel}
+            {translationProgressLabel}
+            {missingLocales}
+            {nonLiveTranslationCount}
+            {translationCompletionPolicy}
+            {translationReadyForLive}
+            {translationHealthMessage}
+            localizedFieldsCount={localizedFields.length}
+            sharedFieldsCount={sharedFields.length}
+            {baseLocaleTranslation}
+            {translationStatusLabel}
+            {loadingSideBySide}
+            onopentranslationcompare={() => void openTranslationCompare(defaultLocale)}
+            onopenbaselocale={() => navigate(`/content/${collectionName}/${baseLocaleTranslation!.entry_id}`)}
+            {availableLocales}
+            {compareableTranslations}
+            {translations}
+            {getTranslationStatus}
+            {firstMissingTranslationLocale}
+            {firstDraftTranslation}
+            onpromptcreatetranslation={promptCreateTranslation}
+            onopendrafttranslation={(translationEntryId) => navigate(`/content/${collectionName}/${translationEntryId}`)}
+            onopencomparepicker={() => {
+              showSideBySide = true;
+              sideBySideLocale = baseLocaleTranslation?.locale && baseLocaleTranslation.locale !== currentLocale
+                ? baseLocaleTranslation.locale
+                : compareableTranslations[0]?.locale ?? "";
+            }}
             {collectionName}
             {entryId}
             currentVersion={entry.current_version}
