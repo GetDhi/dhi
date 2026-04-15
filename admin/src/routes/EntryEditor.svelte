@@ -99,6 +99,15 @@
   } from "$lib/components/entries/entry-editor-field-utils";
   import EntryEditorShellLayout from "$lib/components/entries/EntryEditorShellLayout.svelte";
   import {
+    clearEntryEditorCollaborationRequest,
+    clearEntryEditorReviewRequest,
+    clearEntryEditorTranslationCompareRequest,
+    maybeApplyRequestedCollaborationFocus,
+    maybeApplyRequestedReviewFocus,
+    readEntryEditorLocationRequests,
+    reviewThreadFilterHintForTarget,
+  } from "$lib/components/entries/entry-editor-navigation-utils";
+  import {
     activeAnchoredReviewThread as readActiveAnchoredReviewThread,
     activeAnchoredReviewThreadIndex as readActiveAnchoredReviewThreadIndex,
     fieldAnchoredOpenThreadCount as countAnchoredOpenThreads,
@@ -1148,8 +1157,9 @@
       availableLocales = settings.localization?.locales ?? [];
       defaultLocale = settings.localization?.default_locale ?? "en";
       collaborationSettings = settings.collaboration ?? collaborationSettings;
-      if (!localizationActive && readTranslationCompareLocaleFromUrl()) {
-        clearTranslationCompareLocaleFromUrl();
+      const locationRequests = readEntryEditorLocationRequests();
+      if (!localizationActive && locationRequests.translationCompareLocale) {
+        clearEntryEditorTranslationCompareRequest();
       }
 
       if (!isNew) {
@@ -1193,10 +1203,10 @@
           } catch {
             translations = entry.translations ?? [];
           }
-          await maybeOpenRequestedTranslationCompare();
+          await maybeOpenRequestedTranslationCompare(locationRequests.translationCompareLocale);
         }
-        await maybeOpenRequestedCollaborationFocus();
-        await maybeOpenRequestedReviewFocus();
+        await maybeOpenRequestedCollaborationFocus(locationRequests.collaboration);
+        await maybeOpenRequestedReviewFocus(locationRequests.review);
       } else {
         // Initialize defaults from schema
         formData = {};
@@ -1912,153 +1922,6 @@
     return buildEntryToReviewSnapshot(source);
   }
 
-  function readTranslationCompareLocaleFromUrl(): string {
-    if (typeof window === "undefined") return "";
-    return (new URLSearchParams(window.location.search).get("compare_locale") ?? "").trim().toLowerCase();
-  }
-
-  function readRequestedReviewFieldFromUrl(): string {
-    if (typeof window === "undefined") return "";
-    return (new URLSearchParams(window.location.search).get("review_field") ?? "").trim();
-  }
-
-  function readRequestedCollaborationFieldFromUrl(): string {
-    if (typeof window === "undefined") return "";
-    return (new URLSearchParams(window.location.search).get("collab_field") ?? "").trim();
-  }
-
-  function readRequestedCollaborationLocaleFromUrl(): string {
-    if (typeof window === "undefined") return "";
-    return (new URLSearchParams(window.location.search).get("collab_locale") ?? "").trim().toLowerCase();
-  }
-
-  function readRequestedCollaborationOpenFromUrl(): boolean {
-    if (typeof window === "undefined") return false;
-    const value = (new URLSearchParams(window.location.search).get("collab_open") ?? "").trim().toLowerCase();
-    return value === "1" || value === "true" || value === "yes";
-  }
-
-  function readRequestedCollaborationInspectPersistedDraftFromUrl(): boolean {
-    if (typeof window === "undefined") return false;
-    const value = (new URLSearchParams(window.location.search).get("inspect_shared_draft") ?? "").trim().toLowerCase();
-    return value === "1" || value === "true" || value === "yes";
-  }
-
-  function readRequestedCollaborationModeFromUrl(): "write" | "source" | "review" | "compare" | "" {
-    if (typeof window === "undefined") return "";
-    const value = (new URLSearchParams(window.location.search).get("collab_mode") ?? "").trim().toLowerCase();
-    if (value === "write" || value === "source" || value === "review" || value === "compare") {
-      return value;
-    }
-    return "";
-  }
-
-  function readRequestedReviewThreadFromUrl(): string {
-    if (typeof window === "undefined") return "";
-    return (new URLSearchParams(window.location.search).get("review_thread") ?? "").trim();
-  }
-
-  function readRequestedReviewFilterFromUrl(): "all" | "pending_suggestions" | "applied_suggestions" | "comments" {
-    if (typeof window === "undefined") return "all";
-    const value = (new URLSearchParams(window.location.search).get("review_filter") ?? "").trim().toLowerCase();
-    if (value === "pending_suggestions" || value === "applied_suggestions" || value === "comments") {
-      return value;
-    }
-    return "all";
-  }
-
-  function readRequestedReviewOpenFromUrl(): boolean {
-    if (typeof window === "undefined") return false;
-    const value = (new URLSearchParams(window.location.search).get("open_review") ?? "").trim().toLowerCase();
-    return value === "1" || value === "true" || value === "yes";
-  }
-
-  function readRequestedReviewCompareFromUrl(): boolean {
-    if (typeof window === "undefined") return false;
-    const value = (new URLSearchParams(window.location.search).get("review_compare") ?? "").trim().toLowerCase();
-    return value === "live";
-  }
-
-  function readRequestedCompareFieldFromUrl(): string {
-    if (typeof window === "undefined") return "";
-    return (new URLSearchParams(window.location.search).get("compare_field") ?? "").trim();
-  }
-
-  function readRequestedReviewAnchorFromUrl(): { from: number; to: number } | null {
-    if (typeof window === "undefined") return null;
-    const params = new URLSearchParams(window.location.search);
-    const from = Number(params.get("review_anchor_from") ?? "");
-    const to = Number(params.get("review_anchor_to") ?? "");
-    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to <= from) return null;
-    return { from, to };
-  }
-
-  function clearTranslationCompareLocaleFromUrl() {
-    if (typeof window === "undefined") return;
-    const url = new URL(window.location.href);
-    url.searchParams.delete("compare_locale");
-    window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
-  }
-
-  function clearRequestedReviewParamsFromUrl() {
-    if (typeof window === "undefined") return;
-    const url = new URL(window.location.href);
-    url.searchParams.delete("review_field");
-    url.searchParams.delete("review_thread");
-    url.searchParams.delete("review_filter");
-    url.searchParams.delete("open_review");
-    url.searchParams.delete("review_compare");
-    url.searchParams.delete("compare_field");
-    url.searchParams.delete("review_anchor_from");
-    url.searchParams.delete("review_anchor_to");
-    window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
-  }
-
-  function clearRequestedCollaborationParamsFromUrl() {
-    if (typeof window === "undefined") return;
-    const url = new URL(window.location.href);
-    url.searchParams.delete("collab_field");
-    url.searchParams.delete("collab_locale");
-    url.searchParams.delete("collab_open");
-    url.searchParams.delete("collab_mode");
-    url.searchParams.delete("inspect_shared_draft");
-    window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
-  }
-
-  async function maybeOpenRequestedCollaborationFocus() {
-    const fieldName = readRequestedCollaborationFieldFromUrl();
-    const requestedLocale = readRequestedCollaborationLocaleFromUrl();
-    const shouldOpen = readRequestedCollaborationOpenFromUrl();
-    const shouldInspectPersistedDraft = readRequestedCollaborationInspectPersistedDraftFromUrl();
-    const mode = readRequestedCollaborationModeFromUrl();
-    if (!fieldName && !shouldOpen && !shouldInspectPersistedDraft && !mode) return;
-    clearRequestedCollaborationParamsFromUrl();
-    const field = visibleFields.find((item) => item.name === fieldName);
-    if (!field) return;
-    const activeLocaleCode = (currentLocale || entry?.locale || "").trim().toLowerCase();
-    if (requestedLocale && field.localized && requestedLocale !== activeLocaleCode) {
-      return;
-    }
-    touchDocumentPresenceField(field.name);
-    if (mode === "source") {
-      if (documentEditingMode !== "source") {
-        setDocumentEditingMode("source");
-      }
-      focusComparedField(field.name);
-    } else {
-      if (documentEditingMode !== "visual") {
-        setDocumentEditingMode("visual");
-      }
-      focusComparedField(field.name, mode === "review" ? "review" : "focus");
-    }
-    if (shouldOpen && workspacePreset === "fullscreen") {
-      applyWorkspacePreset(mode === "review" || mode === "compare" ? "review" : "collaborate");
-    }
-    if (shouldInspectPersistedDraft) {
-      await inspectPersistedSharedDraft(field);
-    }
-  }
-
   async function openTranslationCompare(locale: string) {
     if (!app.currentSpace || !entry || !localizationActive) return;
     if (!locale || locale === currentLocale) return;
@@ -2111,10 +1974,9 @@
     }
   }
 
-  async function maybeOpenRequestedTranslationCompare() {
-    const locale = readTranslationCompareLocaleFromUrl();
+  async function maybeOpenRequestedTranslationCompare(locale: string) {
     if (!locale) return;
-    clearTranslationCompareLocaleFromUrl();
+    clearEntryEditorTranslationCompareRequest();
     if (!localizationActive || locale === currentLocale) return;
     await openTranslationCompare(locale);
   }
@@ -2125,59 +1987,55 @@
     syncLiveCompareSnapshot();
   });
 
-  async function maybeOpenRequestedReviewFocus() {
-    const fieldName = readRequestedReviewFieldFromUrl();
-    const threadId = readRequestedReviewThreadFromUrl();
-    const reviewFilter = readRequestedReviewFilterFromUrl();
-    const openReview = readRequestedReviewOpenFromUrl();
-    const openCompare = readRequestedReviewCompareFromUrl();
-    const compareFieldName = readRequestedCompareFieldFromUrl();
-    const reviewAnchor = readRequestedReviewAnchorFromUrl();
-    if (!fieldName && !threadId && !openReview && !openCompare && !compareFieldName && !reviewAnchor) return;
-    clearRequestedReviewParamsFromUrl();
-    if (openCompare && hasLiveBaseline) {
-      await openDraftToLiveCompare(compareFieldName || fieldName);
-    }
-    if (fieldName) {
-      const field = visibleFields.find((item) => item.name === fieldName);
-      if (field) {
-        focusComparedField(fieldName, "review");
-        reviewThreadFilterHint = reviewFilter;
-        if (reviewAnchor) {
-          if (documentEditingMode !== "visual") {
-            setDocumentEditingMode("visual");
-          }
-          documentReviewFocus = {
-            ...documentReviewFocus,
-            [fieldName]: {
-              from: reviewAnchor.from,
-              to: reviewAnchor.to,
-              requestKey: `url:${fieldName}:${reviewAnchor.from}:${reviewAnchor.to}`,
-            },
-          };
-        }
-        if (threadId) {
-          focusedReviewThreadId = threadId;
-          rightRailOpen = true;
-        }
-        return;
-      }
-    }
-    if (threadId && !isNew) {
-      focusedReviewThreadId = threadId;
-      reviewThreadFilterHint = reviewFilter;
-      rightRailOpen = true;
-      if (workspacePreset === "fullscreen") {
-        applyWorkspacePreset("collaborate");
-      }
-    }
-    if (openReview && !isNew) {
-      reviewThreadFilterHint = reviewFilter;
-      rightRailOpen = true;
-      if (workspacePreset === "fullscreen") {
-        applyWorkspacePreset("collaborate");
-      }
-    }
+  async function maybeOpenRequestedCollaborationFocus(request = readEntryEditorLocationRequests().collaboration) {
+    await maybeApplyRequestedCollaborationFocus({
+      request,
+      resolveField: (fieldName) => visibleFields.find((item) => item.name === fieldName) ?? null,
+      activeLocaleCode: (currentLocale || entry?.locale || "").trim().toLowerCase(),
+      documentEditingMode,
+      workspacePreset,
+      clearRequest: clearEntryEditorCollaborationRequest,
+      touchDocumentPresenceField,
+      setDocumentEditingMode,
+      focusComparedField,
+      applyWorkspacePreset,
+      inspectPersistedSharedDraft,
+    });
+  }
+
+  async function maybeOpenRequestedReviewFocus(request = readEntryEditorLocationRequests().review) {
+    await maybeApplyRequestedReviewFocus({
+      request,
+      hasLiveBaseline,
+      isNew,
+      workspacePreset,
+      clearRequest: clearEntryEditorReviewRequest,
+      resolveField: (fieldName) => visibleFields.find((item) => item.name === fieldName) ?? null,
+      openDraftToLiveCompare,
+      focusComparedField,
+      documentEditingMode,
+      setDocumentEditingMode,
+      setDocumentReviewFocus: (fieldName, anchor) => {
+        documentReviewFocus = {
+          ...documentReviewFocus,
+          [fieldName]: {
+            from: anchor.from,
+            to: anchor.to,
+            requestKey: `url:${fieldName}:${anchor.from}:${anchor.to}`,
+          },
+        };
+      },
+      setFocusedReviewThreadId: (threadId) => {
+        focusedReviewThreadId = threadId;
+      },
+      setReviewThreadFilterHint: (filter) => {
+        reviewThreadFilterHint = filter;
+      },
+      setRightRailOpen: (open) => {
+        rightRailOpen = open;
+      },
+      applyWorkspacePreset,
+    });
   }
 
   async function updateEntryReviewState(nextStatus: EntryReviewState["status"]) {
@@ -3822,11 +3680,7 @@
   }
 
   function focusReviewTarget(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]) {
-    const nextFilter = (target.suggested_count ?? 0) > 0
-      ? "pending_suggestions"
-      : (target.applied_suggestion_count ?? 0) > 0
-        ? "applied_suggestions"
-        : "comments";
+    const nextFilter = reviewThreadFilterHintForTarget(target);
     reviewThreadFilterHint = nextFilter;
     if (target.field_name?.trim()) {
       focusComparedField(target.field_name, "review");
