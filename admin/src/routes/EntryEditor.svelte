@@ -96,6 +96,7 @@
   import RelationPicker from "$lib/components/entries/RelationPicker.svelte";
   import VersionHistory from "$lib/components/entries/VersionHistory.svelte";
   import EntryCompareSurface from "$lib/components/entries/EntryCompareSurface.svelte";
+  import EntryEditorShellHeader from "$lib/components/entries/EntryEditorShellHeader.svelte";
   import EntryPreviewSurface from "$lib/components/entries/EntryPreviewSurface.svelte";
   import ReviewThreadsPanel from "$lib/components/entries/ReviewThreadsPanel.svelte";
   import { collaborationActivityLabel as collaboratorActivityLabel } from "$lib/collaboration/presence";
@@ -4259,436 +4260,94 @@
     </div>
   {/if}
 
-  <div class="rounded-xl border bg-card/80 p-4 shadow-sm backdrop-blur-sm">
-    <div class="flex flex-wrap items-start gap-4">
-      <div class="flex min-w-0 flex-1 items-start gap-3">
-        <Button
-          variant="ghost"
-          size="sm"
-          class="mt-0.5"
-          onclick={() => navigate(`/content/${collectionName}`)}
-        >
-          <ArrowLeft class="size-4" />
-        </Button>
-        <div class="min-w-0 flex-1">
-          <div class="flex flex-wrap items-center gap-2">
-            <Badge variant="outline">{collection?.label ?? collectionName}</Badge>
-            {#if !isNew && entry}
-              <Badge variant="secondary">v{entry.current_version}</Badge>
-            {/if}
-            <Badge variant="outline">{liveState}</Badge>
-            {#if !isNew && reviewState}
-              <Badge variant={reviewStateVariant}>{reviewStateLabel}</Badge>
-            {/if}
-          </div>
-          <h1 class="mt-2 text-2xl font-semibold tracking-tight">
-            {#if loading}
-              Loading...
-            {:else if isNew}
-              New {collection?.label ?? collectionName} entry
-            {:else if entryTitle()}
-              {entryTitle()}
-            {:else}
-              Untitled entry
-            {/if}
-          </h1>
-          <p class="mt-2 max-w-3xl text-sm text-muted-foreground">
-            {editorSummary}
-          </p>
-        </div>
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={() => (leftRailOpen = !leftRailOpen)}
-        >
-          {#if leftRailOpen}
-            <PanelLeftClose class="mr-2 size-4" />
-            Hide Left Rail
-          {:else}
-            <PanelLeft class="mr-2 size-4" />
-            Show Left Rail
-          {/if}
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={() => (rightRailOpen = !rightRailOpen)}
-        >
-          {#if rightRailOpen}
-            <PanelRightClose class="mr-2 size-4" />
-            Hide Inspector
-          {:else}
-            <PanelRightClose class="mr-2 size-4 rotate-180" />
-            Show Inspector
-          {/if}
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={() => applyWorkspacePreset(workspacePreset === "fullscreen" ? "write" : "fullscreen")}
-        >
-          {#if workspacePreset === "fullscreen"}
-            <Minimize2 class="mr-2 size-4" />
-            Exit Fullscreen
-          {:else}
-            <Maximize2 class="mr-2 size-4" />
-            Fullscreen
-          {/if}
-        </Button>
-      </div>
-    </div>
-
-    <div class="mt-4 flex flex-wrap items-center gap-2">
-      {#each availableWorkspacePresets as preset}
-        <Button
-          variant={workspacePreset === preset.value ? "default" : "outline"}
-          size="sm"
-          onclick={() => applyWorkspacePreset(preset.value)}
-        >
-          {#if preset.value === "write"}
-            <PencilLine class="mr-2 size-4" />
-          {:else if preset.value === "collaborate"}
-            <Users class="mr-2 size-4" />
-          {:else if preset.value === "structured"}
-            <Columns2 class="mr-2 size-4" />
-          {:else if preset.value === "review"}
-            <Copy class="mr-2 size-4" />
-          {:else}
-            <Maximize2 class="mr-2 size-4" />
-          {/if}
-          {preset.label}
-        </Button>
-      {/each}
-      {#if canUseSourceMode}
-        <Separator orientation="vertical" class="hidden h-8 md:block" />
-        <Button
-          variant={documentEditingMode === "visual" ? "default" : "outline"}
-          size="sm"
-          onclick={() => setDocumentEditingMode("visual")}
-        >
-          Visual
-        </Button>
-      <Button
-        variant={documentEditingMode === "source" ? "default" : "outline"}
-        size="sm"
-        onclick={() => setDocumentEditingMode("source")}
-      >
-        Source
-      </Button>
-      {#if documentEditingMode === "source"}
-        <div class="flex flex-wrap items-center gap-2 rounded-md border bg-muted/20 px-3 py-2 text-xs">
-          <p class="font-medium text-foreground">Source workspace</p>
-          {#if readySourceFields().length > 0}
-            <Badge variant="outline">{readySourceFields().length} ready to commit</Badge>
-          {/if}
-          {#if invalidSourceFields().length > 0}
-            <Badge variant="secondary">{invalidSourceFields().length} invalid</Badge>
-          {/if}
-          {#if driftedSourceFields().length > 0}
-            <Badge variant="outline">{driftedSourceFields().length} drifted from live</Badge>
-          {/if}
-          <div class="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onclick={commitReadySourceDrafts}
-              disabled={readySourceFields().length === 0}
-            >
-              <Save class="mr-2 size-3.5" />
-              Commit ready JSON
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onclick={resetAllSourceDraftsToLive}
-              disabled={readySourceFields().length === 0 && invalidSourceFields().length === 0 && driftedSourceFields().length === 0}
-            >
-              <X class="mr-2 size-3.5" />
-              Reset to live draft
-            </Button>
-          </div>
-        </div>
-      {/if}
-    {/if}
-      {#if previewEnabled}
-        <Separator orientation="vertical" class="hidden h-8 md:block" />
-        <Button
-          variant={previewOpen ? "default" : "outline"}
-          size="sm"
-          onclick={() => (previewOpen = !previewOpen)}
-        >
-          <Eye class="mr-2 size-4" />
-          {previewOpen ? `Hide ${previewModeLabel}` : `Show ${previewModeLabel}`}
-        </Button>
-      {/if}
-      {#if reviewLeftVersion && reviewRightVersion}
-        <Separator orientation="vertical" class="hidden h-8 md:block" />
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={() => (reviewSurfaceOpen = !reviewSurfaceOpen)}
-        >
-          <Columns2 class="mr-2 size-4" />
-          {reviewSurfaceOpen ? "Hide Review" : "Show Review"}
-        </Button>
-      {/if}
-      {#if hasLiveBaseline && !isNew}
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={() => void openDraftToLiveCompare()}
-          disabled={liveCompareLoading}
-        >
-          {#if liveCompareLoading}
-            <Loader2 class="mr-2 size-4 animate-spin" />
-          {:else}
-            <Copy class="mr-2 size-4" />
-          {/if}
-          Compare Draft to Live
-        </Button>
-      {/if}
-    </div>
-
-    {#if documentEditingMode === "source" && (readySourceFields().length > 0 || invalidSourceFields().length > 0 || driftedSourceFields().length > 0)}
-      <div class="mt-4 rounded-md border bg-muted/20 px-4 py-3">
-        <div class="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div class="flex flex-wrap items-center gap-2">
-              <p class="text-sm font-medium text-foreground">Source recovery</p>
-              {#if readySourceFields().length > 0}
-                <Badge variant="outline">{readySourceFields().length} ready</Badge>
-              {/if}
-              {#if invalidSourceFields().length > 0}
-                <Badge variant="secondary">{invalidSourceFields().length} invalid</Badge>
-              {/if}
-              {#if driftedSourceFields().length > 0}
-                <Badge variant="outline">{driftedSourceFields().length} drifted</Badge>
-              {/if}
-            </div>
-            <p class="mt-1 text-xs leading-5 text-muted-foreground">
-              Local source buffers stay separate from the live CRDT draft until you commit them. Review and compare continue to follow the live draft.
-            </p>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onclick={commitReadySourceDrafts}
-              disabled={readySourceFields().length === 0}
-            >
-              <Save class="mr-2 size-3.5" />
-              Commit ready JSON
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onclick={resetAllSourceDraftsToLive}
-              disabled={readySourceFields().length === 0 && invalidSourceFields().length === 0 && driftedSourceFields().length === 0}
-            >
-              <X class="mr-2 size-3.5" />
-              Reset to live draft
-            </Button>
-          </div>
-        </div>
-      </div>
-    {/if}
-
-    <div class="mt-4 flex flex-wrap items-center gap-2">
-      {#if currentLease}
-        <Badge variant="outline" class="gap-1.5 border-emerald-300 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400">
-          <Lock class="size-3" />
-          You are editing
-        </Badge>
-      {/if}
-      {#if leaseBlockedBy}
-        <Badge variant="outline" class="gap-1.5 border-amber-300 bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400">
-          <Lock class="size-3" />
-          {leaseBlockedBy.user_name} is editing
-        </Badge>
-      {/if}
-      {#if !leaseBlockedBy && softWarningBy}
-        <Badge variant="outline" class="gap-1.5 border-sky-300 bg-sky-50 text-sky-700 dark:bg-sky-950/30 dark:text-sky-400">
-          <Users class="size-3" />
-          {softWarningBy.name} is also editing
-        </Badge>
-      {/if}
-      {#if autosaving}
-        <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Loader2 class="size-3 animate-spin" />
-          Saving...
-        </span>
-      {:else if !isNew && lastSavedData && lastSavedData !== editorSnapshot(formData, status, commentMode, scheduledAt || null, currentLocale)}
-        <span class="text-xs text-muted-foreground">Unsaved changes</span>
-      {/if}
-      {#if contributionEnabled && contributionStatus}
-        <Badge variant={contributionStateVariant} class="gap-1.5">
-          <Sparkles class="size-3" />
-          {contributionStateLabel}
-        </Badge>
-      {/if}
-      {#if !isNew}
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger>
-            <Button variant="outline" size="sm">
-              <MoreHorizontal class="size-4" />
-            </Button>
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end">
-            <DropdownMenu.Item
-              onclick={handleDuplicate}
-              disabled={duplicating || !canCreateEntries}
-            >
-              <Copy class="size-4" />
-              <span>{duplicating ? "Duplicating..." : "Duplicate"}</span>
-            </DropdownMenu.Item>
-            <DropdownMenu.Separator />
-            <DropdownMenu.Item
-              class="text-destructive"
-              disabled={!canDeleteCurrentEntry}
-              onclick={() => (showDeleteDialog = true)}
-            >
-              <Trash2 class="size-4" />
-              <span>Delete entry</span>
-            </DropdownMenu.Item>
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
-      {/if}
-      <Button onclick={handleSave} disabled={!canEditCurrentEntry || saving || !!leaseBlockedBy || !!staleConflict}>
-        {#if saving}
-          <Loader2 class="mr-2 size-4 animate-spin" />
-          Saving...
-        {:else}
-          <Save class="mr-2 size-4" />
-          {isNew ? (canCreateEntries ? "Create" : "Submit contribution") : contributionEnabled && !canManageContributions ? "Save contribution" : "Save"}
-        {/if}
-      </Button>
-    </div>
-
-    {#if reviewState?.status === "changes_requested" || openReviewTargets.length > 0 || hasLiveBaseline}
-      <div class="mt-4 rounded-lg border bg-muted/20 p-4">
-        <div class="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-          <div class="min-w-0">
-            <div class="flex flex-wrap items-center gap-2">
-              <Badge variant="secondary">Review recovery</Badge>
-              {#if reviewState?.status === "changes_requested"}
-                <Badge variant="outline">Changes requested</Badge>
-              {/if}
-              {#if openReviewTargets.length > 0}
-                <Badge variant="outline">
-                  {openReviewThreadCount} blocker{openReviewThreadCount === 1 ? "" : "s"}
-                </Badge>
-              {/if}
-              {#if suggestionBlockerCount > 0}
-                <Badge variant="outline">
-                  {suggestionBlockerCount} suggestion{suggestionBlockerCount === 1 ? "" : "s"}
-                </Badge>
-              {/if}
-              {#if appliedSuggestionBlockerCount > 0}
-                <Badge variant="outline">
-                  {appliedSuggestionBlockerCount} applied suggestion{appliedSuggestionBlockerCount === 1 ? "" : "s"}
-                </Badge>
-              {/if}
-            </div>
-            <p class="mt-2 text-sm font-medium">
-              Work through feedback without leaving the main editor shell.
-            </p>
-            <p class="mt-1 text-sm leading-6 text-muted-foreground">
-              {reviewRecoverySummaryLabel()}
-            </p>
-            {#if reviewState?.status === "changes_requested" && latestChangesRequestedDecision?.note}
-              <p class="mt-2 line-clamp-2 text-sm text-muted-foreground">
-                <span class="font-medium text-foreground">Latest requested changes:</span>
-                <span class="ml-1">{latestChangesRequestedDecision.note}</span>
-              </p>
-            {/if}
-          </div>
-          <div class="flex flex-wrap gap-2">
-            {#if primaryReviewBlocker()}
-              <Button
-                variant="outline"
-                size="sm"
-                onclick={() => focusReviewTarget(primaryReviewBlocker()!)}
-              >
-                <AlertCircle class="mr-2 size-3.5" />
-                Open next blocker
-              </Button>
-            {:else if openReviewThreadCount > 0}
-              <Button
-                variant="outline"
-                size="sm"
-                onclick={() => focusReviewTarget({ count: openReviewThreadCount })}
-              >
-                <AlertCircle class="mr-2 size-3.5" />
-                Open review blockers
-              </Button>
-            {/if}
-            {#if nextApplicableSuggestionThread}
-              {#if canResolveReviewThreads}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onclick={() => applyAndResolveReviewSuggestion(nextApplicableSuggestionThread)}
-                >
-                  <Check class="mr-2 size-3.5" />
-                  Apply + resolve
-                </Button>
-              {/if}
-              <Button
-                variant="outline"
-                size="sm"
-                onclick={applyNextReviewSuggestion}
-              >
-                <Sparkles class="mr-2 size-3.5" />
-                Apply next suggestion
-              </Button>
-            {/if}
-            {#if hasLiveBaseline}
-              {#if primaryReviewBlocker()?.field_name}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onclick={() => void openDraftToLiveCompare(primaryReviewBlocker()!.field_name!)}
-                  disabled={liveCompareLoading}
-                >
-                  {#if liveCompareLoading}
-                    <Loader2 class="mr-2 size-3.5 animate-spin" />
-                  {:else}
-                    <Columns2 class="mr-2 size-3.5" />
-                  {/if}
-                  Compare blocker to live
-                </Button>
-              {/if}
-              <Button
-                variant="outline"
-                size="sm"
-                onclick={() => void openDraftToLiveCompare()}
-                disabled={liveCompareLoading}
-              >
-                {#if liveCompareLoading}
-                  <Loader2 class="mr-2 size-3.5 animate-spin" />
-                {:else}
-                  <Copy class="mr-2 size-3.5" />
-                {/if}
-                Compare draft to live
-              </Button>
-            {/if}
-            {#if canReviewEntries && reviewState?.status === "changes_requested" && openReviewThreadCount === 0}
-              <Button
-                size="sm"
-                onclick={() => openReviewDecisionDialog("in_review")}
-                disabled={reviewStateMutating || (reviewAssignmentRequired && ((reviewState?.assignees?.length ?? 0) === 0 || approvalCapableReviewerCount < requiredApprovalCount))}
-              >
-                <Check class="mr-2 size-3.5" />
-                Request review again
-              </Button>
-            {/if}
-          </div>
-        </div>
-      </div>
-    {/if}
-  </div>
+  <EntryEditorShellHeader
+    collectionLabel={collection?.label ?? collectionName}
+    {collectionName}
+    showVersionBadge={Boolean(!isNew && entry)}
+    currentVersion={entry?.current_version ?? 0}
+    {liveState}
+    showReviewStateBadge={Boolean(!isNew && reviewState)}
+    {reviewStateVariant}
+    {reviewStateLabel}
+    {loading}
+    {isNew}
+    entryTitle={entryTitle()}
+    {editorSummary}
+    {leftRailOpen}
+    {rightRailOpen}
+    {workspacePreset}
+    availableWorkspacePresets={availableWorkspacePresets}
+    onback={() => navigate(`/content/${collectionName}`)}
+    ontoggleleftrail={() => (leftRailOpen = !leftRailOpen)}
+    ontogglerightrail={() => (rightRailOpen = !rightRailOpen)}
+    ontogglefullscreen={() => applyWorkspacePreset(workspacePreset === "fullscreen" ? "write" : "fullscreen")}
+    onapplyworkspacepreset={(preset) => applyWorkspacePreset(preset as WorkspacePreset)}
+    {canUseSourceMode}
+    {documentEditingMode}
+    onsetdocumenteditingmode={(mode) => setDocumentEditingMode(mode)}
+    readySourceCount={readySourceFields().length}
+    invalidSourceCount={invalidSourceFields().length}
+    driftedSourceCount={driftedSourceFields().length}
+    oncommitreadysource={commitReadySourceDrafts}
+    onresetsource={resetAllSourceDraftsToLive}
+    {previewEnabled}
+    {previewOpen}
+    {previewModeLabel}
+    ontogglepreview={() => (previewOpen = !previewOpen)}
+    reviewToggleVisible={Boolean(reviewLeftVersion && reviewRightVersion)}
+    {reviewSurfaceOpen}
+    ontogglereviewsurface={() => (reviewSurfaceOpen = !reviewSurfaceOpen)}
+    hasLiveBaseline={Boolean(hasLiveBaseline && !isNew)}
+    {liveCompareLoading}
+    oncomparedrafttolive={() => void openDraftToLiveCompare()}
+    leaseOwned={Boolean(currentLease)}
+    leaseBlockedByName={leaseBlockedBy?.user_name ?? ""}
+    softWarningByName={softWarningBy?.name ?? ""}
+    {autosaving}
+    hasUnsavedChanges={Boolean(!isNew && lastSavedData && lastSavedData !== editorSnapshot(formData, status, commentMode, scheduledAt || null, currentLocale))}
+    showContributionBadge={Boolean(contributionEnabled && contributionStatus)}
+    contributionStateVariant={contributionStateVariant}
+    contributionStateLabel={contributionStateLabel}
+    showEntryActions={Boolean(!isNew)}
+    {duplicating}
+    {canCreateEntries}
+    {canDeleteCurrentEntry}
+    onduplicate={handleDuplicate}
+    onshowdelete={() => (showDeleteDialog = true)}
+    {saving}
+    saveDisabled={!canEditCurrentEntry || saving || !!leaseBlockedBy || !!staleConflict}
+    saveLabel={isNew ? (canCreateEntries ? "Create" : "Submit contribution") : contributionEnabled && !canManageContributions ? "Save contribution" : "Save"}
+    onsave={handleSave}
+    showReviewRecovery={Boolean(reviewState?.status === "changes_requested" || openReviewTargets.length > 0 || hasLiveBaseline)}
+    reviewChangesRequested={reviewState?.status === "changes_requested"}
+    {openReviewThreadCount}
+    {suggestionBlockerCount}
+    appliedSuggestionBlockerCount={appliedSuggestionBlockerCount}
+    reviewRecoverySummary={reviewRecoverySummaryLabel()}
+    latestChangesRequestedNote={reviewState?.status === "changes_requested" ? (latestChangesRequestedDecision?.note ?? "") : ""}
+    showOpenPrimaryBlocker={Boolean(primaryReviewBlocker())}
+    onopenprimaryblocker={() => focusReviewTarget(primaryReviewBlocker()!)}
+    showOpenReviewBlockers={Boolean(!primaryReviewBlocker() && openReviewThreadCount > 0)}
+    onopenreviewblockers={() => focusReviewTarget({ count: openReviewThreadCount })}
+    showApplyAndResolveSuggestion={Boolean(nextApplicableSuggestionThread && canResolveReviewThreads)}
+    onapplyandresolve={() => {
+      if (nextApplicableSuggestionThread) {
+        applyAndResolveReviewSuggestion(nextApplicableSuggestionThread);
+      }
+    }}
+    showApplyNextSuggestion={Boolean(nextApplicableSuggestionThread)}
+    onapplynextsuggestion={applyNextReviewSuggestion}
+    showCompareBlockerToLive={Boolean(hasLiveBaseline && primaryReviewBlocker()?.field_name)}
+    oncompareblockertolive={() => {
+      const blocker = primaryReviewBlocker();
+      if (blocker?.field_name) {
+        void openDraftToLiveCompare(blocker.field_name);
+      }
+    }}
+    showRequestReviewAgain={Boolean(canReviewEntries && reviewState?.status === "changes_requested" && openReviewThreadCount === 0)}
+    requestReviewAgainDisabled={reviewStateMutating || (reviewAssignmentRequired && ((reviewState?.assignees?.length ?? 0) === 0 || approvalCapableReviewerCount < requiredApprovalCount))}
+    onrequestreviewagain={() => openReviewDecisionDialog("in_review")}
+  />
 
   <!-- Locale switcher tab bar -->
   {#if !loading && !isNew && localizationActive}
