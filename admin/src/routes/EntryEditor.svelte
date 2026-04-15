@@ -58,6 +58,26 @@
     documentExtensionCompatibilitySummary,
   } from "$lib/editor/document-compatibility";
   import EntryEditorDialogs from "$lib/components/entries/EntryEditorDialogs.svelte";
+  import {
+    collaborationUserColor as readCollaborationUserColor,
+    documentCollabFieldHealthLabel as labelDocumentCollabHealth,
+    documentCollabFieldHealthTone as toneDocumentCollabHealth,
+    documentCollabFieldStateLabel as labelDocumentCollabFieldState,
+    documentCollabFieldStateScopeLabel as labelDocumentCollabFieldStateScope,
+    documentCollabSessionActivityLabel as labelDocumentCollabSessionActivity,
+    documentCollabSessionScopeLabel as labelDocumentCollabSessionScope,
+    documentCollabSessionsForField as selectDocumentCollabSessionsForField,
+    documentFieldRecoveryAvailable as hasDocumentFieldRecoveryAvailable,
+    documentFieldRecoveryMessage as readDocumentFieldRecoveryMessage,
+    documentFieldRecoveryRecommended as hasDocumentFieldRecoveryRecommended,
+    documentRuntimeRecoveredLocally as hasDocumentRuntimeRecoveredLocally,
+    documentRuntimeStatusLabel as labelDocumentRuntimeStatus,
+    documentRuntimeStatusMessage as describeDocumentRuntimeStatus,
+    documentRuntimeStatusTone as toneDocumentRuntimeStatus,
+    documentRuntimeUsesFallback as doesDocumentRuntimeUseFallback,
+    documentSessionHasUnsyncedLocalChanges as hasUnsyncedDocumentSessionChanges,
+    documentSessionUpdatedLabel as labelDocumentSessionUpdated,
+  } from "$lib/components/entries/entry-editor-collab-utils";
   import EntryEditorShellLayout from "$lib/components/entries/EntryEditorShellLayout.svelte";
   import {
     activeAnchoredReviewThread as readActiveAnchoredReviewThread,
@@ -2611,9 +2631,7 @@
   }
 
   function documentSessionUpdatedLabel(state: DocumentSessionState | null): string {
-    if (!state) return "";
-    const who = state.updated_by_name?.trim() || "another collaborator";
-    return `Shared draft v${state.version} updated by ${who} on ${new Date(state.updated_at).toLocaleString()}`;
+    return labelDocumentSessionUpdated(state);
   }
 
   function documentCollaborationStateForField(fieldName: string): (typeof documentCollaborationFieldStates)[number] | null {
@@ -2621,9 +2639,10 @@
   }
 
   function documentSessionHasUnsyncedLocalChanges(fieldName: string): boolean {
-    const base = documentSessionSyncedSnapshots[fieldName];
-    if (!base) return false;
-    return documentFieldSnapshot(fieldName) !== base;
+    return hasUnsyncedDocumentSessionChanges(
+      documentSessionSyncedSnapshots[fieldName],
+      documentFieldSnapshot(fieldName),
+    );
   }
 
   function syncDocumentCollaborationFieldState(field: CollectionField, state: DocumentSessionState | null) {
@@ -3506,12 +3525,7 @@
   }
 
   function collaborationUserColor(seed: string): string {
-    const palette = ["#2563eb", "#059669", "#dc2626", "#7c3aed", "#ea580c", "#0891b2", "#4f46e5", "#db2777"];
-    let hash = 0;
-    for (let index = 0; index < seed.length; index += 1) {
-      hash = ((hash << 5) - hash + seed.charCodeAt(index)) | 0;
-    }
-    return palette[Math.abs(hash) % palette.length] ?? palette[0];
+    return readCollaborationUserColor(seed);
   }
 
   function documentFieldBootstrap(fieldName: string) {
@@ -3519,44 +3533,23 @@
   }
 
   function documentCollabFieldHealthTone(fieldName: string): "outline" | "secondary" | "default" {
-    switch (documentFieldBootstrap(fieldName)?.health_status) {
-      case "healthy":
-        return "default";
-      case "stale":
-      case "degraded":
-        return "secondary";
-      default:
-        return "outline";
-    }
+    return toneDocumentCollabHealth(documentFieldBootstrap(fieldName)?.health_status);
   }
 
   function documentCollabFieldHealthLabel(fieldName: string): string {
-    switch (documentFieldBootstrap(fieldName)?.health_status) {
-      case "healthy":
-        return "Healthy";
-      case "pending":
-        return "Pending checkpoint";
-      case "stale":
-        return "Stale checkpoint";
-      case "degraded":
-        return "Degraded";
-      case "disabled":
-        return "Disabled";
-      default:
-        return "Idle";
-    }
+    return labelDocumentCollabHealth(documentFieldBootstrap(fieldName)?.health_status);
   }
 
   function documentFieldRecoveryAvailable(fieldName: string): boolean {
-    return Boolean(documentFieldBootstrap(fieldName)?.recovery_available);
+    return hasDocumentFieldRecoveryAvailable(documentFieldBootstrap(fieldName));
   }
 
   function documentFieldRecoveryRecommended(fieldName: string): boolean {
-    return Boolean(documentFieldBootstrap(fieldName)?.recovery_recommended);
+    return hasDocumentFieldRecoveryRecommended(documentFieldBootstrap(fieldName));
   }
 
   function documentFieldRecoveryMessage(fieldName: string): string {
-    return documentFieldBootstrap(fieldName)?.recovery_message?.trim() ?? "";
+    return readDocumentFieldRecoveryMessage(documentFieldBootstrap(fieldName));
   }
 
   async function inspectPersistedSharedDraft(field: CollectionField) {
@@ -3573,52 +3566,25 @@
   function documentCollabSessionsForField(fieldName: string) {
     const field = fieldDefinition(fieldName);
     const locale = field ? documentFieldLocale(field) : "";
-    return documentCollaborationSessions
-      .filter((session) => session.field_name === fieldName && (session.locale ?? "") === (locale || ""))
-      .sort((left, right) => new Date(right.last_seen).getTime() - new Date(left.last_seen).getTime());
+    return selectDocumentCollabSessionsForField(documentCollaborationSessions, fieldName, locale);
   }
 
   function documentCollabSessionScopeLabel(session: (typeof documentCollaborationSessions)[number]): string {
-    const labels: string[] = [];
     const field = fieldDefinition(session.field_name);
-    labels.push(field?.label ?? session.field_name);
-    if (session.locale?.trim()) {
-      labels.push(getLocaleLabel(session.locale));
-    } else if (session.shared) {
-      labels.push("Shared");
-    }
-    return labels.join(" · ");
+    return labelDocumentCollabSessionScope(session, field?.label ?? session.field_name, getLocaleLabel);
   }
 
   function documentCollabSessionActivityLabel(session: (typeof documentCollaborationSessions)[number]): string {
-    switch ((session.activity_kind ?? "").trim()) {
-      case "review_thread":
-        return "Reviewing thread";
-      case "review_field":
-        return "Reviewing field";
-      case "compare_field":
-        return "Comparing";
-      case "source_field":
-        return "Editing source";
-      default:
-        return "Writing";
-    }
+    return labelDocumentCollabSessionActivity(session.activity_kind);
   }
 
   function documentCollabFieldStateScopeLabel(state: (typeof documentCollaborationFieldStates)[number]): string {
     const field = fieldDefinition(state.field_name);
-    const labels = [field?.label ?? state.field_name];
-    if (state.locale?.trim()) {
-      labels.push(getLocaleLabel(state.locale));
-    } else if (state.shared) {
-      labels.push("Shared");
-    }
-    return labels.join(" · ");
+    return labelDocumentCollabFieldStateScope(state, field?.label ?? state.field_name, getLocaleLabel);
   }
 
   function documentCollabFieldStateLabel(state: (typeof documentCollaborationFieldStates)[number]): string {
-    const actor = state.updated_by_name?.trim() || "another collaborator";
-    return `Shared draft v${state.version} · ${actor}`;
+    return labelDocumentCollabFieldState(state);
   }
 
   function openDocumentCollabFieldState(fieldName: string) {
@@ -3643,73 +3609,26 @@
   }
 
   function documentRuntimeUsesFallback(fieldName: string): boolean {
-    const state = documentRuntimeStateForField(fieldName);
-    if (!documentCollaboration?.crdt_enabled) return true;
-    if (!state) return true;
-    return state.status === "degraded";
+    return doesDocumentRuntimeUseFallback(
+      documentRuntimeStateForField(fieldName),
+      Boolean(documentCollaboration?.crdt_enabled),
+    );
   }
 
   function documentRuntimeRecoveredLocally(fieldName: string): boolean {
-    return Boolean(documentRuntimeStateForField(fieldName)?.localRecoveryRestored);
+    return hasDocumentRuntimeRecoveredLocally(documentRuntimeStateForField(fieldName));
   }
 
   function documentRuntimeStatusLabel(fieldName: string): string {
-    const state = documentRuntimeStateForField(fieldName);
-    switch (state?.status) {
-      case "active":
-        return state.localRecoveryRestored ? "CRDT live + local recovery" : "CRDT live";
-      case "connecting":
-        return "Connecting live draft";
-      case "reconnecting":
-        return "Reconnecting live draft";
-      case "degraded":
-        return state.online ? "Fallback draft mode" : "Offline recovery mode";
-      case "disabled":
-        return "Session expired";
-      default:
-        return "";
-    }
+    return labelDocumentRuntimeStatus(documentRuntimeStateForField(fieldName));
   }
 
   function documentRuntimeStatusTone(fieldName: string): "outline" | "secondary" | "default" {
-    const state = documentRuntimeStateForField(fieldName);
-    switch (state?.status) {
-      case "active":
-        return "default";
-      case "degraded":
-      case "disabled":
-        return "secondary";
-      default:
-        return "outline";
-    }
+    return toneDocumentRuntimeStatus(documentRuntimeStateForField(fieldName));
   }
 
   function documentRuntimeStatusMessage(fieldName: string): string {
-    const state = documentRuntimeStateForField(fieldName);
-    if (!state) return "Live document runtime is preparing for this field.";
-    if (state.reason?.trim()) return state.reason;
-    switch (state.status) {
-      case "active":
-        return state.localRecoveryRestored
-          ? "This field restored a local CRDT recovery snapshot and is now back on the live shared draft."
-          : state.writable
-          ? "This field is connected to the live CRDT draft. Changes sync immediately with collaborators."
-          : "This field is connected to the live CRDT draft in read-only mode.";
-      case "connecting":
-        return "Connecting this field to the live CRDT draft.";
-      case "reconnecting":
-        return state.localRecoveryRestored
-          ? "Reconnecting to the live CRDT draft with a locally recovered copy of the draft. Shared-draft fallback remains available while we recover."
-          : "Reconnecting to the live CRDT draft. Shared-draft fallback remains available while we recover.";
-      case "degraded":
-        return state.online
-          ? "Realtime CRDT sync is unavailable right now. This field is using the persisted shared-draft fallback."
-          : "Browser is offline. This field is relying on local CRDT recovery until connectivity returns.";
-      case "disabled":
-        return "Your admin session expired for live collaboration. Reauthenticate to resume CRDT editing; persisted fallback state remains available for recovery.";
-      default:
-        return "Live document collaboration is currently unavailable.";
-    }
+    return describeDocumentRuntimeStatus(documentRuntimeStateForField(fieldName));
   }
 
   function destroyDocumentRuntimeSession(fieldName: string) {
