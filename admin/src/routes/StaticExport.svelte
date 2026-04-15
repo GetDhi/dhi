@@ -1,6 +1,11 @@
 <script lang="ts">
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
+  import { extensionsApi, type ExtensionBlockType } from "$lib/api/extensions";
+  import {
+    extensionBlockSupportLabel,
+    extensionBlockSupportLevel,
+  } from "$lib/editor/extension-blocks";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
@@ -33,6 +38,8 @@
   } from "@lucide/svelte";
 
   let activeTab = $state("export");
+  let extensionBlocks = $state<ExtensionBlockType[]>([]);
+  let extensionSummaryLoading = $state(false);
 
   // --- Export Configuration ---
   let outputFormat = $state("html");
@@ -205,6 +212,36 @@
       month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit",
     });
   }
+
+  let completeExportBlockCount = $derived(
+    extensionBlocks.filter((block) => extensionBlockSupportLevel(block) === "complete").length,
+  );
+  let partialExportBlockCount = $derived(
+    extensionBlocks.filter((block) => extensionBlockSupportLevel(block) === "partial").length,
+  );
+  let unsupportedExportBlockCount = $derived(
+    extensionBlocks.filter((block) => extensionBlockSupportLevel(block) === "unsupported").length,
+  );
+
+  $effect(() => {
+    if (app.currentSpace?.slug) {
+      void loadExtensionSummary();
+    }
+  });
+
+  async function loadExtensionSummary() {
+    extensionSummaryLoading = true;
+    try {
+      const res = await extensionsApi.list(app.currentSpace!.slug);
+      extensionBlocks = (res.extensions ?? [])
+        .filter((extension) => extension.installed && extension.enabled)
+        .flatMap((extension) => extension.block_types ?? []);
+    } catch {
+      extensionBlocks = [];
+    } finally {
+      extensionSummaryLoading = false;
+    }
+  }
 </script>
 
 <div class="space-y-6">
@@ -328,6 +365,51 @@
                   Add
                 </Button>
               </div>
+            </Card.Content>
+          </Card.Root>
+
+          <Card.Root>
+            <Card.Header>
+              <Card.Title class="text-sm">Content Compatibility</Card.Title>
+            </Card.Header>
+            <Card.Content class="space-y-3">
+              {#if extensionSummaryLoading}
+                <div class="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Loader2 class="size-4 animate-spin" />
+                  Checking enabled extension blocks…
+                </div>
+              {:else if extensionBlocks.length === 0}
+                <p class="text-sm text-muted-foreground">
+                  No enabled extension blocks detected for this space.
+                </p>
+              {:else}
+                <div class="flex flex-wrap gap-2">
+                  <Badge variant="default">{completeExportBlockCount} complete</Badge>
+                  <Badge variant="secondary">{partialExportBlockCount} partial</Badge>
+                  <Badge variant="outline">{unsupportedExportBlockCount} unsupported</Badge>
+                </div>
+                <p class="text-xs leading-5 text-muted-foreground">
+                  Export preserves partial and unsupported extension blocks as explicit placeholders instead of dropping them, so generated output stays honest about unsupported content contracts.
+                </p>
+                {#if partialExportBlockCount > 0 || unsupportedExportBlockCount > 0}
+                  <div class="rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-3 text-xs text-amber-950">
+                    <p class="font-medium">Review before shipping</p>
+                    <p class="mt-1 leading-5 text-amber-900/85">
+                      {partialExportBlockCount > 0 ? `${partialExportBlockCount} partial block type${partialExportBlockCount === 1 ? "" : "s"}` : ""}
+                      {partialExportBlockCount > 0 && unsupportedExportBlockCount > 0 ? " and " : ""}
+                      {unsupportedExportBlockCount > 0 ? `${unsupportedExportBlockCount} unsupported block type${unsupportedExportBlockCount === 1 ? "" : "s"}` : ""}
+                      {" "}will export in preserved placeholder form.
+                    </p>
+                    <div class="mt-2 flex flex-wrap gap-2">
+                      {#each extensionBlocks.filter((block) => extensionBlockSupportLevel(block) !== "complete") as block}
+                        <Badge variant={extensionBlockSupportLevel(block) === "partial" ? "secondary" : "outline"} class="text-[10px]">
+                          {block.editor_label || block.name}: {extensionBlockSupportLabel(extensionBlockSupportLevel(block))}
+                        </Badge>
+                      {/each}
+                    </div>
+                  </div>
+                {/if}
+              {/if}
             </Card.Content>
           </Card.Root>
         </div>

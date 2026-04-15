@@ -5,6 +5,8 @@
   import { navigate } from "$lib/router";
   import { toast } from "$lib/stores/toast.svelte";
   import { ApiError } from "$lib/api/client";
+  import type { ExtensionBlockType } from "$lib/api/extensions";
+  import { extensionsApi } from "$lib/api/extensions";
   import {
     contentApi,
     type Entry,
@@ -28,6 +30,7 @@
     canUpdateCollectionEntries,
   } from "$lib/access";
   import { spacesApi, type Collection, type CollectionField, type SiteSettings } from "$lib/api/spaces";
+  import { documentExtensionCompatibilitySummary } from "$lib/editor/document-compatibility";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
@@ -102,6 +105,7 @@
     | "fully_translated";
 
   let collection = $state<Collection | null>(null);
+  let extensionBlockTypes = $state<ExtensionBlockType[]>([]);
   let entries: Entry[] = $state([]);
   let total = $state(0);
   let loading = $state(true);
@@ -230,6 +234,11 @@
   let canOverrideLocks = $derived(Boolean(app.currentSpace?.capabilities?.override_locks));
   let canSendLive = $derived(canPublishEntries || canScheduleEntries);
   let canManageReviewAssignments = $derived(canReviewEntries || canApproveEntries);
+  let localizedRichFields = $derived(
+    (collection?.schema?.fields ?? []).filter((field) =>
+      (field.type === "document" || field.type === "blocks") && field.localized,
+    ),
+  );
   let contributionMode = $derived(collection?.settings?.editor?.contribution_mode ?? "closed");
   let contributionEnabled = $derived(contributionMode !== "closed");
   let canStartContribution = $derived(contributionEnabled && canSubmitContributions);
@@ -684,11 +693,15 @@
 
   async function loadCollection() {
     try {
-      const [colRes, spaceRes] = await Promise.all([
+      const [colRes, spaceRes, extRes] = await Promise.all([
         spacesApi.getCollection(app.currentSpace!.slug, collectionName),
         spacesApi.get(app.currentSpace!.slug),
+        extensionsApi.list(app.currentSpace!.slug).catch(() => ({ extensions: [] })),
       ]);
       collection = colRes.collection;
+      extensionBlockTypes = (extRes.extensions ?? [])
+        .filter((item) => item.installed && item.enabled)
+        .flatMap((item) => item.block_types ?? []);
 
       const settings = (spaceRes.space.site ?? {}) as Partial<SiteSettings>;
       localizationEnabled = settings.localization?.enabled ?? false;
@@ -1829,6 +1842,18 @@
 
   function firstMissingLocale(entry: Entry): string | null {
     return entry.missing_locales?.[0] ?? null;
+  }
+
+  function localizedDocumentCompatibilitySummary(entry: Entry): string | null {
+    if (!localizedRichFields.length) return null;
+    const parts: string[] = [];
+    for (const field of localizedRichFields) {
+      const summary = documentExtensionCompatibilitySummary(entry.data?.[field.name], extensionBlockTypes);
+      if (summary) {
+        parts.push(`${field.label || field.name}: ${summary}`);
+      }
+    }
+    return parts.length ? parts.join(" • ") : null;
   }
 
   function firstDraftTranslation(entry: Entry): { entry_id: string; locale: string } | null {
@@ -4309,6 +4334,11 @@
                       </Badge>
                       <span class="text-[10px] text-muted-foreground">{translationHealthSummary(entry)}</span>
                     </div>
+                    {#if localizedDocumentCompatibilitySummary(entry)}
+                      <p class="text-[10px] leading-5 text-amber-700">
+                        Extension compatibility: {localizedDocumentCompatibilitySummary(entry)}
+                      </p>
+                    {/if}
                   </div>
                 </Table.Cell>
               {/if}
@@ -4548,6 +4578,9 @@
                 {translationCoverageLabel(entry)}
               </Badge>
               <p class="mt-1 text-[10px] text-muted-foreground">{translationHealthSummary(entry)}</p>
+              {#if localizedDocumentCompatibilitySummary(entry)}
+                <p class="mt-1 text-[10px] leading-5 text-amber-700">{localizedDocumentCompatibilitySummary(entry)}</p>
+              {/if}
             </div>
           {/if}
           <div class="flex items-center gap-1">
@@ -4737,6 +4770,9 @@
                     {translationCoverageLabel(entry)}
                   </Badge>
                   <p class="mt-1 text-[10px] text-muted-foreground">{translationHealthSummary(entry)}</p>
+                  {#if localizedDocumentCompatibilitySummary(entry)}
+                    <p class="mt-1 max-w-[240px] text-[10px] leading-5 text-amber-700">{localizedDocumentCompatibilitySummary(entry)}</p>
+                  {/if}
                 </div>
               {/if}
               <span class="flex items-center gap-1 text-xs text-muted-foreground">
@@ -4979,6 +5015,11 @@
                       <p class="mt-2 truncate text-[10px] text-muted-foreground">
                         {translationHealthSummary(entry)}
                       </p>
+                      {#if localizedDocumentCompatibilitySummary(entry)}
+                        <p class="mt-2 truncate text-[10px] text-amber-700">
+                          {localizedDocumentCompatibilitySummary(entry)}
+                        </p>
+                      {/if}
                     {/if}
                     {#if reviewThreadTargetSummary(entry)}
                       <p class="mt-2 truncate text-[10px] text-muted-foreground">

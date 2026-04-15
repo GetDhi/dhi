@@ -394,6 +394,7 @@
     }
     return `${drafts} locale${drafts === 1 ? "" : "s"} still need publishing or scheduling.`;
   });
+  let localizedRichFields = $derived(visibleFields.filter((field) => (field.type === "document" || field.type === "blocks") && field.localized));
   let shellStorageKey = $derived(
     app.currentSpace?.slug && collectionName
       ? `dhi:editor-shell:${app.currentSpace.slug}:${collectionName}`
@@ -3149,6 +3150,22 @@
   function fieldDocumentCompatibilitySummary(field: CollectionField): string | null {
     return documentExtensionCompatibilitySummary(formData[field.name], extensionBlockTypes);
   }
+
+  function localizedDocumentCompatibilitySummaryForData(data: Record<string, unknown>): string | null {
+    if (!localizedRichFields.length) return null;
+    const parts: string[] = [];
+    for (const field of localizedRichFields) {
+      const summary = documentExtensionCompatibilitySummary(data[field.name], extensionBlockTypes);
+      if (summary) {
+        parts.push(`${field.label || field.name}: ${summary}`);
+      }
+    }
+    return parts.length ? parts.join(" • ") : null;
+  }
+
+  let currentLocaleDocumentCompatibilitySummary = $derived(
+    localizedDocumentCompatibilitySummaryForData(formData),
+  );
 
   function extensionFieldDefinition(fieldType: string): ExtensionFieldType | undefined {
     return extensionFieldTypes.find((item) => item.key === fieldType);
@@ -7485,6 +7502,18 @@
           </p>
         </div>
       {/if}
+
+      {#if currentLocaleDocumentCompatibilitySummary}
+        <div class="rounded-lg border border-amber-300/60 bg-amber-50 p-3 text-xs text-amber-950">
+          <p class="font-medium">Localized document compatibility</p>
+          <p class="mt-1 leading-5 text-amber-900/90">
+            {currentLocaleDocumentCompatibilitySummary}
+          </p>
+          <p class="mt-2 leading-5 text-amber-900/80">
+            Any partial or unsupported extension blocks will be preserved in the new translation and remain read-only until their editor contract is complete.
+          </p>
+        </div>
+      {/if}
     </div>
     <Dialog.Footer>
       <Button
@@ -7689,6 +7718,11 @@
           <Badge variant="default">{getLocaleLabel(currentLocale)}</Badge>
           <Badge variant="outline">{localizedFields.length} localized fields</Badge>
         </div>
+        {#if currentLocaleDocumentCompatibilitySummary}
+          <p class="mt-2 text-xs leading-5 text-amber-800">
+            Extension compatibility: {currentLocaleDocumentCompatibilitySummary}
+          </p>
+        {/if}
       </div>
 
       <div class="space-y-2">
