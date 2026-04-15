@@ -47,14 +47,11 @@
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
-  import { Checkbox } from "$lib/components/ui/checkbox";
   import { Switch } from "$lib/components/ui/switch";
   import * as Select from "$lib/components/ui/select";
   import * as Card from "$lib/components/ui/card";
   import * as Avatar from "$lib/components/ui/avatar";
-  import * as Dialog from "$lib/components/ui/dialog";
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
-  import * as AlertDialog from "$lib/components/ui/alert-dialog";
   import { Separator } from "$lib/components/ui/separator";
   import DocumentEditor from "$lib/components/editor/DocumentEditor.svelte";
   import {
@@ -93,11 +90,11 @@
     PencilLine,
     PanelLeft,
   } from "@lucide/svelte";
-  import AssetPicker from "$lib/components/media/AssetPicker.svelte";
-  import RelationPicker from "$lib/components/entries/RelationPicker.svelte";
+  import EntryEditorAlerts from "$lib/components/entries/EntryEditorAlerts.svelte";
   import EntryEditorGovernanceRail from "$lib/components/entries/EntryEditorGovernanceRail.svelte";
   import EntryEditorLeftRail from "$lib/components/entries/EntryEditorLeftRail.svelte";
   import EntryEditorCollaborationRail from "$lib/components/entries/EntryEditorCollaborationRail.svelte";
+  import EntryEditorDialogs from "$lib/components/entries/EntryEditorDialogs.svelte";
   import EntryEditorLocaleSwitcher from "$lib/components/entries/EntryEditorLocaleSwitcher.svelte";
   import EntryEditorLocalizationRail from "$lib/components/entries/EntryEditorLocalizationRail.svelte";
   import EntryEditorReviewSurface from "$lib/components/entries/EntryEditorReviewSurface.svelte";
@@ -2261,6 +2258,12 @@
     showReviewDecisionDialog = true;
   }
 
+  function closeReviewDecisionDialog() {
+    showReviewDecisionDialog = false;
+    pendingReviewDecision = null;
+    reviewDecisionNote = "";
+  }
+
   function reviewDecisionLabel(status: EntryReviewState["status"] | null): string {
     switch (status) {
       case "in_review":
@@ -2299,6 +2302,12 @@
     pendingContributionDecision = nextStatus;
     contributionDecisionNote = "";
     showContributionDecisionDialog = true;
+  }
+
+  function closeContributionDecisionDialog() {
+    showContributionDecisionDialog = false;
+    pendingContributionDecision = null;
+    contributionDecisionNote = "";
   }
 
   function contributionDecisionLabel(status: EntryContributionState["status"] | null): string {
@@ -2488,6 +2497,29 @@
   function openReviewerDialog() {
     selectedReviewerIds = (reviewState?.assignees ?? []).map((assignee) => assignee.user_id);
     showReviewerDialog = true;
+  }
+
+  function closeSharedDraftResetDialog() {
+    showSharedDraftResetDialog = false;
+    sharedDraftResetTargetField = null;
+  }
+
+  function handleAssetPickerSelection(assetId: string) {
+    setField(assetPickerField, assetId);
+    assetPickerOpen = false;
+  }
+
+  function handleRelationPickerSelection(ids: string[]) {
+    const field = relationPickerFieldDefinition;
+    if (!field) return;
+    setField(relationPickerField, relationAllowsMultiple(field) ? ids : (ids[0] ?? ""));
+  }
+
+  function openTranslationComparePicker() {
+    showSideBySide = true;
+    sideBySideLocale = baseLocaleTranslation?.locale && baseLocaleTranslation.locale !== currentLocale
+      ? baseLocaleTranslation.locale
+      : compareableTranslations[0]?.locale ?? "";
   }
 
   function toggleReviewerSelection(userId: string, checked: boolean) {
@@ -3218,6 +3250,10 @@
     }
     return [];
   }
+
+  let relationPickerFieldDefinition = $derived(fields.find((item) => item.name === relationPickerField) ?? null);
+  let relationPickerSelected = $derived(relationPickerFieldDefinition ? relationValues(relationPickerFieldDefinition) : []);
+  let relationPickerIsMultiple = $derived(relationPickerFieldDefinition ? relationAllowsMultiple(relationPickerFieldDefinition) : false);
 
   function blockFieldToHtml(value: unknown): string {
     if (typeof value === "string") return value;
@@ -4250,71 +4286,14 @@
 </script>
 
 <div class={`mx-auto flex w-full flex-col gap-6 px-4 pb-8 pt-4 ${shellContainerClass}`}>
-  <!-- Editing conflict banner -->
-  {#if leaseBlockedBy}
-    <div class="flex items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 dark:border-amber-700 dark:bg-amber-950/30">
-      <Avatar.Root class="size-7">
-        <Avatar.Fallback class="text-xs">{leaseBlockedBy.user_name.split(" ").map((n) => n[0]).join("")}</Avatar.Fallback>
-      </Avatar.Root>
-      <div class="flex-1">
-        <p class="text-sm font-medium text-amber-800 dark:text-amber-300">
-          {leaseBlockedBy.user_name} is currently editing this entry
-        </p>
-        <p class="text-xs text-amber-600 dark:text-amber-400">
-          Started editing {new Date(leaseBlockedBy.acquired_at).toLocaleTimeString()}. Your changes may conflict.
-        </p>
-      </div>
-      {#if canOverrideLocks}
-        <Button
-          variant="outline"
-          size="sm"
-          class="border-amber-400 text-amber-700 hover:bg-amber-100 dark:text-amber-300"
-          onclick={() => (showTakeoverConfirm = true)}
-        >
-          <Lock class="mr-1.5 size-3" />
-          Take over
-        </Button>
-      {:else}
-        <div class="text-right">
-          <p class="text-xs font-medium text-amber-800 dark:text-amber-300">Locked for active editing</p>
-          <p class="text-[11px] text-amber-600 dark:text-amber-400">
-            Ask a lock manager to override this session if needed.
-          </p>
-        </div>
-      {/if}
-    </div>
-  {/if}
-
-  {#if !leaseBlockedBy && softWarningBy}
-    <div class="flex items-center gap-3 rounded-lg border border-sky-300 bg-sky-50 px-4 py-3 dark:border-sky-700 dark:bg-sky-950/30">
-      <Avatar.Root class="size-7">
-        <Avatar.Fallback class="text-xs">{softWarningBy.name.split(" ").map((n) => n[0]).join("")}</Avatar.Fallback>
-      </Avatar.Root>
-      <div class="flex-1">
-        <p class="text-sm font-medium text-sky-800 dark:text-sky-300">
-          {softWarningBy.name} is also editing this entry
-        </p>
-        <p class="text-xs text-sky-600 dark:text-sky-400">
-          Soft warning mode allows concurrent editing. Save conflicts will still be blocked if the server version changes.
-        </p>
-      </div>
-    </div>
-  {/if}
-
-  {#if staleConflict}
-    <div class="flex items-center gap-3 rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3">
-      <AlertCircle class="size-4 text-destructive" />
-      <div class="flex-1">
-        <p class="text-sm font-medium">This entry changed on the server</p>
-        <p class="text-xs text-muted-foreground">
-          A newer version is available. Reload this entry before saving again.
-        </p>
-      </div>
-      <Button variant="outline" size="sm" onclick={reloadFromServer}>
-        Reload
-      </Button>
-    </div>
-  {/if}
+  <EntryEditorAlerts
+    {leaseBlockedBy}
+    {softWarningBy}
+    {staleConflict}
+    {canOverrideLocks}
+    onshowtakeoverconfirm={() => (showTakeoverConfirm = true)}
+    onreload={reloadFromServer}
+  />
 
   <EntryEditorShellHeader
     collectionLabel={collection?.label ?? collectionName}
@@ -5656,12 +5635,7 @@
             {firstDraftTranslation}
             onpromptcreatetranslation={promptCreateTranslation}
             onopendrafttranslation={(translationEntryId) => navigate(`/content/${collectionName}/${translationEntryId}`)}
-            onopencomparepicker={() => {
-              showSideBySide = true;
-              sideBySideLocale = baseLocaleTranslation?.locale && baseLocaleTranslation.locale !== currentLocale
-                ? baseLocaleTranslation.locale
-                : compareableTranslations[0]?.locale ?? "";
-            }}
+            onopencomparepicker={openTranslationComparePicker}
             {collectionName}
             {entryId}
             currentVersion={entry.current_version}
@@ -5677,472 +5651,68 @@
   {/if}
 </div>
 
-<!-- Delete dialog -->
-<AlertDialog.Root bind:open={showDeleteDialog}>
-  <AlertDialog.Content>
-    <AlertDialog.Header>
-      <AlertDialog.Title>Delete entry</AlertDialog.Title>
-      <AlertDialog.Description>
-        This action cannot be undone. The entry will be permanently deleted.
-      </AlertDialog.Description>
-    </AlertDialog.Header>
-    <AlertDialog.Footer>
-      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action
-        variant="destructive"
-        onclick={handleDelete}
-        disabled={deleting}
-      >
-        {deleting ? "Deleting..." : "Delete"}
-      </AlertDialog.Action>
-    </AlertDialog.Footer>
-  </AlertDialog.Content>
-</AlertDialog.Root>
-
-<AlertDialog.Root bind:open={showSharedDraftResetDialog}>
-  <AlertDialog.Content>
-    <AlertDialog.Header>
-      <AlertDialog.Title>Reset shared draft</AlertDialog.Title>
-      <AlertDialog.Description>
-        {#if sharedDraftResetTargetField}
-          This will replace the current collaborative draft for <span class="font-medium text-foreground">{sharedDraftResetTargetField.label}</span> with the last saved entry content and update your local field to match.
-        {:else}
-          This will replace the current collaborative draft with the last saved entry content.
-        {/if}
-      </AlertDialog.Description>
-    </AlertDialog.Header>
-    <AlertDialog.Footer>
-      <AlertDialog.Cancel
-        onclick={() => {
-          showSharedDraftResetDialog = false;
-          sharedDraftResetTargetField = null;
-        }}
-      >
-        Cancel
-      </AlertDialog.Cancel>
-      <AlertDialog.Action
-        variant="destructive"
-        onclick={confirmSharedDraftReset}
-        disabled={sharedDraftResetSubmitting}
-      >
-        {sharedDraftResetSubmitting ? "Resetting..." : "Reset shared draft"}
-      </AlertDialog.Action>
-    </AlertDialog.Footer>
-  </AlertDialog.Content>
-</AlertDialog.Root>
-
-<!-- Asset picker -->
-<AssetPicker
-  bind:open={assetPickerOpen}
-  onselect={(asset) => {
-    setField(assetPickerField, asset.id);
-    assetPickerOpen = false;
-  }}
+<EntryEditorDialogs
+  bind:showDeleteDialog
+  {deleting}
+  ondelete={handleDelete}
+  bind:showSharedDraftResetDialog
+  sharedDraftResetTargetLabel={sharedDraftResetTargetField?.label ?? ""}
+  {sharedDraftResetSubmitting}
+  oncloseshareddraftreset={closeSharedDraftResetDialog}
+  onconfirmshareddraftreset={() => void confirmSharedDraftReset()}
+  bind:assetPickerOpen
+  onselectasset={handleAssetPickerSelection}
+  bind:relationPickerOpen
+  {relationPickerTarget}
+  relationPickerSelected={relationPickerSelected}
+  relationPickerMultiple={relationPickerIsMultiple}
+  onchangerelation={handleRelationPickerSelection}
+  bind:showTranslateDialog
+  bind:translateTargetLocale
+  bind:translateCopySource
+  {missingLocales}
+  {getLocaleLabel}
+  rtlLocales={RTL_LOCALES}
+  currentLocaleDocumentCompatibilitySummary={currentLocaleDocumentCompatibilitySummary ?? ""}
+  {creatingTranslation}
+  oncreatetranslation={() => void createTranslation()}
+  bind:showContributionDecisionDialog
+  {pendingContributionDecision}
+  bind:contributionDecisionNote
+  {contributionDecisionLabel}
+  {contributionDecisionDescription}
+  {contributionDecisionNoteRequired}
+  {contributionStateMutating}
+  onclosecontributiondecision={closeContributionDecisionDialog}
+  onsubmitcontributiondecision={() => pendingContributionDecision && void updateEntryContributionState(pendingContributionDecision)}
+  bind:showReviewDecisionDialog
+  {pendingReviewDecision}
+  bind:reviewDecisionNote
+  {reviewDecisionLabel}
+  {reviewDecisionDescription}
+  {reviewDecisionNoteRequired}
+  {reviewStateMutating}
+  onclosereviewdecision={closeReviewDecisionDialog}
+  onsubmitreviewdecision={() => pendingReviewDecision && void updateEntryReviewState(pendingReviewDecision)}
+  bind:showReviewerDialog
+  {reviewParticipantsLoading}
+  {reviewParticipants}
+  {selectedReviewerIds}
+  ontogglereviewerselection={toggleReviewerSelection}
+  {reviewAssigneesMutating}
+  onsavereviewers={() => void saveReviewAssignees()}
+  bind:showSideBySide
+  {currentLocale}
+  localizedFieldsCount={localizedFields.length}
+  {localizationActive}
+  currentLocaleCompareCompatibilitySummary={currentLocaleDocumentCompatibilitySummary ?? ""}
+  bind:sideBySideLocale
+  {compareableTranslations}
+  {translationStatusLabel}
+  {loadingSideBySide}
+  onopentranslationcompare={() => void openTranslationCompare(sideBySideLocale)}
+  bind:showTakeoverConfirm
+  takeoverUserName={leaseBlockedBy?.user_name ?? ""}
+  {canOverrideLocks}
+  ontakeoverediting={() => void takeoverEditing()}
 />
-
-<!-- Relation picker -->
-{#if relationPickerTarget}
-  <RelationPicker
-    bind:open={relationPickerOpen}
-    targetCollection={relationPickerTarget}
-    selected={(() => {
-      const field = fields.find((item) => item.name === relationPickerField);
-      if (!field) return [];
-      return relationValues(field);
-    })()}
-    multiple={(() => {
-      const field = fields.find((item) => item.name === relationPickerField);
-      return field ? relationAllowsMultiple(field) : false;
-    })()}
-    onchange={(ids) => {
-      const field = fields.find((item) => item.name === relationPickerField);
-      if (!field) return;
-      setField(relationPickerField, relationAllowsMultiple(field) ? ids : (ids[0] ?? ""));
-    }}
-  />
-{/if}
-
-<!-- Create Translation dialog -->
-<Dialog.Root bind:open={showTranslateDialog}>
-  <Dialog.Content class="sm:max-w-md">
-    <Dialog.Header>
-      <Dialog.Title>Create translation</Dialog.Title>
-      <Dialog.Description>
-        Create a new translation for this entry
-      </Dialog.Description>
-    </Dialog.Header>
-    <div class="space-y-4">
-      <div class="space-y-2">
-        <label for="translate-locale" class="text-sm font-medium">
-          Target language
-        </label>
-        <Select.Root
-          type="single"
-          value={translateTargetLocale}
-          onValueChange={(v) => {
-            if (v) translateTargetLocale = v;
-          }}
-        >
-          <Select.Trigger class="w-full">
-            {translateTargetLocale
-              ? getLocaleLabel(translateTargetLocale)
-              : "Select language"}
-          </Select.Trigger>
-          <Select.Content>
-            {#each missingLocales as locale}
-              <Select.Item value={locale.code}>
-                {locale.label}
-                <span class="ml-1 text-muted-foreground">({locale.code})</span>
-              </Select.Item>
-            {/each}
-          </Select.Content>
-        </Select.Root>
-      </div>
-
-      <label class="flex items-center justify-between">
-        <div>
-          <p class="text-sm font-medium">Copy source content</p>
-          <p class="text-xs text-muted-foreground">
-            Pre-fill the translation with the current entry's content
-          </p>
-        </div>
-        <Switch
-          checked={translateCopySource}
-          onCheckedChange={(v) => (translateCopySource = v)}
-        />
-      </label>
-
-      {#if translateTargetLocale && RTL_LOCALES.has(translateTargetLocale)}
-        <div class="rounded-lg border border-orange-200 bg-orange-50 p-3 dark:border-orange-900 dark:bg-orange-950/30">
-          <p class="text-xs text-orange-700 dark:text-orange-300">
-            <Languages class="mb-0.5 mr-1 inline size-3" />
-            {getLocaleLabel(translateTargetLocale)} uses right-to-left (RTL) text direction.
-            The editor will adapt accordingly.
-          </p>
-        </div>
-      {/if}
-
-      {#if currentLocaleDocumentCompatibilitySummary}
-        <div class="rounded-lg border border-amber-300/60 bg-amber-50 p-3 text-xs text-amber-950">
-          <p class="font-medium">Localized editor compatibility</p>
-          <p class="mt-1 leading-5 text-amber-900/90">
-            {currentLocaleDocumentCompatibilitySummary}
-          </p>
-          <p class="mt-2 leading-5 text-amber-900/80">
-            Any partial or unsupported extension blocks will be preserved in the new translation and remain read-only until their editor contract is complete.
-          </p>
-        </div>
-      {/if}
-    </div>
-    <Dialog.Footer>
-      <Button
-        variant="outline"
-        onclick={() => (showTranslateDialog = false)}
-      >
-        Cancel
-      </Button>
-      <Button
-        onclick={createTranslation}
-        disabled={!translateTargetLocale || creatingTranslation}
-      >
-        {#if creatingTranslation}
-          <Loader2 class="mr-2 size-4 animate-spin" />
-          Creating...
-        {:else}
-          <Globe class="mr-2 size-4" />
-          Create translation
-        {/if}
-      </Button>
-    </Dialog.Footer>
-  </Dialog.Content>
-</Dialog.Root>
-
-<Dialog.Root bind:open={showContributionDecisionDialog}>
-  <Dialog.Content class="sm:max-w-lg">
-    <Dialog.Header>
-      <Dialog.Title>{contributionDecisionLabel(pendingContributionDecision)}</Dialog.Title>
-      <Dialog.Description>
-        {contributionDecisionDescription(pendingContributionDecision)}
-      </Dialog.Description>
-    </Dialog.Header>
-    <div class="space-y-3">
-      <label class="space-y-2">
-        <span class="text-sm font-medium">Contribution note</span>
-        <textarea
-          class="min-h-28 w-full rounded-md border bg-background px-3 py-2 text-sm outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          bind:value={contributionDecisionNote}
-          maxlength="2000"
-          placeholder="Add context for this contribution decision"
-        ></textarea>
-      </label>
-      <p class="text-xs text-muted-foreground">
-        {contributionDecisionNote.trim().length}/2000 characters
-      </p>
-      {#if contributionDecisionNoteRequired(pendingContributionDecision)}
-        <p class="text-xs text-orange-600 dark:text-orange-400">
-          A contribution note is required when rejecting a contribution.
-        </p>
-      {/if}
-    </div>
-    <Dialog.Footer>
-      <Button
-        variant="outline"
-        onclick={() => {
-          showContributionDecisionDialog = false;
-          pendingContributionDecision = null;
-          contributionDecisionNote = "";
-        }}
-        disabled={contributionStateMutating}
-      >
-        Cancel
-      </Button>
-      <Button
-        onclick={() => pendingContributionDecision && void updateEntryContributionState(pendingContributionDecision)}
-        disabled={contributionStateMutating || !pendingContributionDecision || (contributionDecisionNoteRequired(pendingContributionDecision) && !contributionDecisionNote.trim())}
-      >
-        {#if contributionStateMutating}
-          <Loader2 class="mr-2 size-4 animate-spin" />
-        {/if}
-        {contributionDecisionLabel(pendingContributionDecision)}
-      </Button>
-    </Dialog.Footer>
-  </Dialog.Content>
-</Dialog.Root>
-
-<Dialog.Root bind:open={showReviewDecisionDialog}>
-  <Dialog.Content class="sm:max-w-lg">
-    <Dialog.Header>
-      <Dialog.Title>{reviewDecisionLabel(pendingReviewDecision)}</Dialog.Title>
-      <Dialog.Description>
-        {reviewDecisionDescription(pendingReviewDecision)}
-      </Dialog.Description>
-    </Dialog.Header>
-    <div class="space-y-3">
-      <label class="space-y-2">
-        <span class="text-sm font-medium">Review note</span>
-        <textarea
-          class="min-h-28 w-full rounded-md border bg-background px-3 py-2 text-sm outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          bind:value={reviewDecisionNote}
-          maxlength="2000"
-          placeholder="Add context for this review decision"
-        ></textarea>
-      </label>
-      <p class="text-xs text-muted-foreground">
-        {reviewDecisionNote.trim().length}/2000 characters
-      </p>
-      {#if reviewDecisionNoteRequired(pendingReviewDecision)}
-        <p class="text-xs text-orange-600 dark:text-orange-400">
-          A review note is required when requesting changes.
-        </p>
-      {/if}
-    </div>
-    <Dialog.Footer>
-      <Button
-        variant="outline"
-        onclick={() => {
-          showReviewDecisionDialog = false;
-          pendingReviewDecision = null;
-          reviewDecisionNote = "";
-        }}
-        disabled={reviewStateMutating}
-      >
-        Cancel
-      </Button>
-      <Button
-        onclick={() => pendingReviewDecision && void updateEntryReviewState(pendingReviewDecision)}
-        disabled={reviewStateMutating || !pendingReviewDecision || (reviewDecisionNoteRequired(pendingReviewDecision) && !reviewDecisionNote.trim())}
-      >
-        {#if reviewStateMutating}
-          <Loader2 class="mr-2 size-4 animate-spin" />
-        {/if}
-        {reviewDecisionLabel(pendingReviewDecision)}
-      </Button>
-    </Dialog.Footer>
-  </Dialog.Content>
-</Dialog.Root>
-
-<Dialog.Root bind:open={showReviewerDialog}>
-  <Dialog.Content class="sm:max-w-lg">
-    <Dialog.Header>
-      <Dialog.Title>Reviewers</Dialog.Title>
-      <Dialog.Description>
-        Assign people who should own review for this entry.
-      </Dialog.Description>
-    </Dialog.Header>
-    <div class="max-h-[55vh] space-y-3 overflow-y-auto">
-      {#if reviewParticipantsLoading}
-        <div class="flex items-center justify-center py-8">
-          <Loader2 class="size-4 animate-spin text-muted-foreground" />
-        </div>
-      {:else if reviewParticipants.length === 0}
-        <div class="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-          No eligible reviewers are available for this collection yet.
-        </div>
-      {:else}
-        {#each reviewParticipants as reviewer}
-          <label class="flex items-start gap-3 rounded-lg border p-3">
-            <Checkbox
-              checked={selectedReviewerIds.includes(reviewer.user_id)}
-              onCheckedChange={(checked) => toggleReviewerSelection(reviewer.user_id, Boolean(checked))}
-            />
-            <div class="min-w-0 flex-1">
-              <div class="flex flex-wrap items-center gap-2">
-                <p class="truncate text-sm font-medium">
-                  {reviewer.name || reviewer.email || reviewer.user_id}
-                </p>
-                {#if reviewer.is_current}
-                  <Badge variant="secondary">You</Badge>
-                {/if}
-                {#if reviewer.can_approve}
-                  <Badge variant="default">Can approve</Badge>
-                {:else if reviewer.can_review}
-                  <Badge variant="outline">Can review</Badge>
-                {/if}
-              </div>
-              <p class="text-xs text-muted-foreground">
-                {reviewer.email} • {reviewer.role}
-              </p>
-            </div>
-          </label>
-        {/each}
-      {/if}
-    </div>
-    <Dialog.Footer>
-      <Button variant="outline" onclick={() => (showReviewerDialog = false)} disabled={reviewAssigneesMutating}>
-        Cancel
-      </Button>
-      <Button onclick={() => void saveReviewAssignees()} disabled={reviewAssigneesMutating || reviewParticipantsLoading}>
-        {#if reviewAssigneesMutating}
-          <Loader2 class="mr-2 size-4 animate-spin" />
-        {/if}
-        Save reviewers
-      </Button>
-    </Dialog.Footer>
-  </Dialog.Content>
-</Dialog.Root>
-
-<!-- Translation comparison picker -->
-<Dialog.Root bind:open={showSideBySide}>
-  <Dialog.Content class="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-2xl">
-    <Dialog.Header>
-      <Dialog.Title>Compare translations</Dialog.Title>
-      <Dialog.Description>
-        Choose another locale to compare against the current draft. The compare surface will focus on localized fields.
-      </Dialog.Description>
-    </Dialog.Header>
-    <div class="space-y-4">
-      <div class="rounded-lg border bg-muted/30 p-3 text-sm">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="font-medium">Current draft</span>
-          <Badge variant="default">{getLocaleLabel(currentLocale)}</Badge>
-          <Badge variant="outline">{localizedFields.length} localized fields</Badge>
-        </div>
-        {#if currentLocaleDocumentCompatibilitySummary}
-          <p class="mt-2 text-xs leading-5 text-amber-800">
-            Editor compatibility: {currentLocaleDocumentCompatibilitySummary}
-          </p>
-        {/if}
-      </div>
-
-      <div class="space-y-2">
-        <span class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Compare against</span>
-        <div>
-          <Select.Root
-            type="single"
-            value={sideBySideLocale}
-            onValueChange={(v) => {
-              if (v) {
-                sideBySideLocale = v;
-              }
-            }}
-          >
-            <Select.Trigger class="w-full">
-              {sideBySideLocale ? getLocaleLabel(sideBySideLocale) : "Select locale"}
-            </Select.Trigger>
-            <Select.Content>
-              {#each compareableTranslations as t}
-                <Select.Item value={t.locale}>
-                  {getLocaleLabel(t.locale)}
-                  <span class="ml-1 text-muted-foreground">({t.locale})</span>
-                </Select.Item>
-              {/each}
-            </Select.Content>
-          </Select.Root>
-        </div>
-      </div>
-
-      {#if !localizationActive}
-        <p class="py-8 text-center text-sm text-muted-foreground">
-          Localization is not active for this collection right now. Re-enable it at the space and collection levels to compare translations here.
-        </p>
-      {:else if localizedFields.length === 0}
-        <p class="py-8 text-center text-sm text-muted-foreground">
-          No localizable fields defined. Mark fields as "Localizable" in the schema builder.
-        </p>
-      {:else if compareableTranslations.length === 0}
-        <p class="py-8 text-center text-sm text-muted-foreground">
-          There are no other translations available yet for comparison.
-        </p>
-      {:else}
-        <div class="space-y-2">
-          {#each compareableTranslations as translation}
-            <button
-              type="button"
-              class={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left transition-colors hover:bg-muted/30 ${sideBySideLocale === translation.locale ? "border-primary bg-primary/5" : ""}`}
-              onclick={() => {
-                sideBySideLocale = translation.locale;
-              }}
-            >
-              <span class="flex items-center gap-2">
-                <span class="font-medium">{getLocaleLabel(translation.locale)}</span>
-                <code class="text-[10px] text-muted-foreground">{translation.locale}</code>
-              </span>
-              <Badge variant={translation.status === "published" || translation.status === "scheduled" ? "default" : "secondary"}>
-                {translationStatusLabel(translation.status)}
-              </Badge>
-            </button>
-          {/each}
-        </div>
-      {/if}
-    </div>
-    <Dialog.Footer>
-      <Button variant="outline" onclick={() => (showSideBySide = false)}>
-        Close
-      </Button>
-      {#if sideBySideLocale}
-        {@const translation = compareableTranslations.find((t) => t.locale === sideBySideLocale)}
-        {#if translation}
-          <Button
-            onclick={() => void openTranslationCompare(sideBySideLocale)}
-            disabled={loadingSideBySide}
-          >
-            {#if loadingSideBySide}
-              <Loader2 class="mr-2 size-3 animate-spin" />
-            {:else}
-              <Columns2 class="mr-2 size-3" />
-            {/if}
-            Compare with {getLocaleLabel(sideBySideLocale)}
-          </Button>
-        {/if}
-      {/if}
-    </Dialog.Footer>
-  </Dialog.Content>
-</Dialog.Root>
-
-<!-- Takeover Confirmation Dialog -->
-<AlertDialog.Root bind:open={showTakeoverConfirm}>
-  <AlertDialog.Content>
-    <AlertDialog.Header>
-      <AlertDialog.Title>Take over editing?</AlertDialog.Title>
-      <AlertDialog.Description>
-        {leaseBlockedBy?.user_name ?? "Another user"} is currently editing this entry. Taking over will lock them out and they may lose unsaved changes.
-      </AlertDialog.Description>
-    </AlertDialog.Header>
-    <AlertDialog.Footer>
-      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action onclick={takeoverEditing} disabled={!canOverrideLocks}>
-        Take over
-      </AlertDialog.Action>
-    </AlertDialog.Footer>
-  </AlertDialog.Content>
-</AlertDialog.Root>
