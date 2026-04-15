@@ -95,7 +95,8 @@
   import AssetPicker from "$lib/components/media/AssetPicker.svelte";
   import RelationPicker from "$lib/components/entries/RelationPicker.svelte";
   import VersionHistory from "$lib/components/entries/VersionHistory.svelte";
-  import EntryCompareSurface from "$lib/components/entries/EntryCompareSurface.svelte";
+  import EntryEditorLocaleSwitcher from "$lib/components/entries/EntryEditorLocaleSwitcher.svelte";
+  import EntryEditorReviewSurface from "$lib/components/entries/EntryEditorReviewSurface.svelte";
   import EntryEditorShellHeader from "$lib/components/entries/EntryEditorShellHeader.svelte";
   import EntryPreviewSurface from "$lib/components/entries/EntryPreviewSurface.svelte";
   import ReviewThreadsPanel from "$lib/components/entries/ReviewThreadsPanel.svelte";
@@ -4149,6 +4150,28 @@
     return t.status === "published" || t.status === "scheduled" ? "translated" : "draft";
   }
 
+  function handleLocaleSwitcherSelection(locale: string) {
+    const translation = translations.find((item) => item.locale === locale);
+    if (translation) {
+      navigate(`/content/${collectionName}/${translation.entry_id}`);
+      return;
+    }
+    promptCreateTranslation(locale);
+  }
+
+  function openLocaleCompareFromSwitcher() {
+    if (compareableTranslations.length === 0) return;
+    showSideBySide = true;
+    sideBySideLocale = baseLocaleTranslation?.locale && baseLocaleTranslation.locale !== currentLocale
+      ? baseLocaleTranslation.locale
+      : compareableTranslations[0]?.locale ?? "";
+  }
+
+  function handleReviewSurfaceThreadOpen(threadId: string) {
+    focusedReviewThreadId = threadId;
+    openFocusedReviewThread();
+  }
+
   async function loadSideBySideEntry(locale: string) {
     sideBySideLocale = locale;
   }
@@ -4351,79 +4374,18 @@
 
   <!-- Locale switcher tab bar -->
   {#if !loading && !isNew && localizationActive}
-    <div class="flex items-center gap-2 overflow-x-auto rounded-lg border bg-muted/30 p-1">
-      <Globe class="ml-2 size-4 shrink-0 text-muted-foreground" />
-      {#each availableLocales as locale}
-        {#if locale.code === currentLocale}
-          <div class="flex items-center gap-1.5 rounded-md bg-background px-3 py-1.5 text-sm font-medium shadow-sm">
-            <span>{locale.label}</span>
-            <code class="text-[10px] text-muted-foreground">{locale.code}</code>
-            {#if locale.code === defaultLocale}
-              <Badge variant="default" class="ml-1 text-[9px]">Default</Badge>
-            {/if}
-            {#if RTL_LOCALES.has(locale.code)}
-              <Badge variant="outline" class="text-[9px]">RTL</Badge>
-            {/if}
-          </div>
-        {:else}
-          {@const tStatus = getTranslationStatus(locale.code)}
-          {@const translation = translations.find((t) => t.locale === locale.code)}
-          <button
-            class="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
-            onclick={() => {
-              if (translation) {
-                navigate(`/content/${collectionName}/${translation.entry_id}`);
-              } else {
-                translateTargetLocale = locale.code;
-                showTranslateDialog = true;
-              }
-            }}
-          >
-            <span>{locale.label}</span>
-            <code class="text-[10px]">{locale.code}</code>
-            {#if tStatus === "translated"}
-              <Check class="size-3 text-green-500" />
-            {:else if tStatus === "draft"}
-              <Badge variant="secondary" class="text-[9px]">draft</Badge>
-            {:else}
-              <AlertCircle class="size-3 text-orange-400" />
-            {/if}
-          </button>
-        {/if}
-      {/each}
-      <div class="ml-auto flex shrink-0 items-center gap-1">
-        {#if compareableTranslations.length > 0}
-          <Button
-            variant="ghost"
-            size="sm"
-            class="h-7 text-xs"
-            onclick={() => {
-              const translated = compareableTranslations;
-              if (translated.length > 0) {
-                showSideBySide = true;
-                sideBySideLocale = baseLocaleTranslation?.locale && baseLocaleTranslation.locale !== currentLocale
-                  ? baseLocaleTranslation.locale
-                  : translated[0].locale;
-              }
-            }}
-          >
-            <Columns2 class="mr-1 size-3" />
-            Compare
-          </Button>
-        {/if}
-        {#if missingLocales.length > 0}
-          <Button
-            variant="ghost"
-            size="sm"
-            class="h-7 text-xs"
-            onclick={() => (showTranslateDialog = true)}
-          >
-            <Plus class="mr-1 size-3" />
-            Translate
-          </Button>
-        {/if}
-      </div>
-    </div>
+    <EntryEditorLocaleSwitcher
+      availableLocales={availableLocales}
+      currentLocale={currentLocale}
+      defaultLocale={defaultLocale}
+      rtlLocales={RTL_LOCALES}
+      getTranslationStatus={getTranslationStatus}
+      onselectlocale={handleLocaleSwitcherSelection}
+      showCompareAction={compareableTranslations.length > 0}
+      oncompare={openLocaleCompareFromSwitcher}
+      showTranslateAction={missingLocales.length > 0}
+      ontranslate={() => (showTranslateDialog = true)}
+    />
   {/if}
 
   {#if loading}
@@ -4432,117 +4394,37 @@
     </div>
   {:else}
     {#if reviewSurfaceOpen}
-      <Card.Root>
-        <Card.Header>
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <Card.Title>Review Surface</Card.Title>
-              <Card.Description>
-                {reviewCompareMode === "draft_live"
-                  ? "Compare the live baseline against the current shared draft. The draft side stays in sync while you keep editing."
-                  : reviewCompareMode === "translation"
-                    ? "Compare the current shared draft against another locale without leaving the editor."
-                    : "Compare saved versions inside the editor workspace."}
-              </Card.Description>
-              {#if emphasizedCompareFields.length > 0}
-                <div class="mt-2 flex flex-wrap items-center gap-2">
-                  <Badge variant="secondary">
-                    {emphasizedCompareFields.length} blocking field{emphasizedCompareFields.length === 1 ? "" : "s"}
-                  </Badge>
-                  {#if compareFocusedField && emphasizedCompareFields.includes(compareFocusedField)}
-                    <Badge variant="outline">Focused blocker</Badge>
-                  {/if}
-                  {#if focusedReviewThreadId}
-                    <Badge variant="outline">Focused thread</Badge>
-                  {/if}
-                  {#if reviewCompareMode === "draft_live" || reviewCompareMode === "translation"}
-                    <Badge variant="outline">Live draft sync</Badge>
-                  {/if}
-                </div>
-              {/if}
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-              {#if emphasizedCompareFields.length > 0}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onclick={() => focusFirstCompareBlocker("focus")}
-                >
-                  <AlertCircle class="mr-2 size-3.5" />
-                  Focus first blocker
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onclick={openFocusedCompareReview}
-                >
-                  <Copy class="mr-2 size-3.5" />
-                  Open blocker review
-                </Button>
-              {/if}
-              {#if focusedReviewThreadId}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onclick={openFocusedReviewThread}
-                >
-                  <MessageSquareText class="mr-2 size-3.5" />
-                  Open focused thread
-                </Button>
-              {/if}
-              <Button
-                variant={reviewLayout === "side-by-side" ? "default" : "outline"}
-                size="sm"
-                onclick={() => (reviewLayout = "side-by-side")}
-              >
-                Side by Side
-              </Button>
-              <Button
-                variant={reviewLayout === "stacked" ? "default" : "outline"}
-                size="sm"
-                onclick={() => (reviewLayout = "stacked")}
-              >
-                Stacked
-              </Button>
-            </div>
-          </div>
-        </Card.Header>
-        <Card.Content>
-          {#if reviewLoading || !reviewLeftVersion || !reviewRightVersion}
-            <div class="flex items-center justify-center py-12">
-              <Loader2 class="size-5 animate-spin text-muted-foreground" />
-            </div>
-          {:else}
-            <EntryCompareSurface
-              fields={reviewFields.length > 0 ? reviewFields : visibleFields}
-              leftVersion={reviewLeftVersion}
-              rightVersion={reviewRightVersion}
-              customBlocks={extensionBlockTypes}
-              layout={reviewLayout}
-              leftLabel={reviewLeftLabel}
-              rightLabel={reviewRightLabel}
-              selectedFieldName={compareFocusedField}
-              focusedThreadId={focusedReviewThreadId}
-              selectedFieldCollaborators={compareFieldCollaborators()}
-              focusedThreadCollaborators={focusedReviewThreadCollaborators()}
-              reviewThreads={reviewThreads}
-              emphasizedFieldNames={emphasizedCompareFields}
-              emphasizedTargets={openReviewTargets}
-              onselectfield={(fieldName) => (compareFocusedField = fieldName)}
-              onopenfield={(fieldName) => focusComparedField(fieldName, "focus")}
-              onreviewfield={(fieldName) => focusComparedField(fieldName, "review")}
-              onapplynextsuggestion={(fieldName) => applyNextSuggestionForField(fieldName)}
-              onapplynextsuggestionandresolve={(fieldName) => applyNextSuggestionForField(fieldName, true)}
-              onapplythreadsuggestion={(threadId) => applyReviewSuggestionById(threadId)}
-              onapplythreadsuggestionandresolve={(threadId) => applyReviewSuggestionById(threadId, true)}
-              onopenthread={(threadId) => {
-                focusedReviewThreadId = threadId;
-                openFocusedReviewThread();
-              }}
-            />
-          {/if}
-        </Card.Content>
-      </Card.Root>
+      <EntryEditorReviewSurface
+        reviewCompareMode={reviewCompareMode}
+        emphasizedFieldNames={emphasizedCompareFields}
+        selectedFieldName={compareFocusedField}
+        focusedThreadId={focusedReviewThreadId}
+        reviewLayout={reviewLayout}
+        reviewLoading={reviewLoading}
+        leftVersion={reviewLeftVersion}
+        rightVersion={reviewRightVersion}
+        compareFields={reviewFields}
+        fallbackFields={visibleFields}
+        customBlocks={extensionBlockTypes}
+        leftLabel={reviewLeftLabel}
+        rightLabel={reviewRightLabel}
+        selectedFieldCollaborators={compareFieldCollaborators()}
+        focusedThreadCollaborators={focusedReviewThreadCollaborators()}
+        reviewThreads={reviewThreads}
+        emphasizedTargets={openReviewTargets}
+        onfocusfirstblocker={() => focusFirstCompareBlocker("focus")}
+        onopenblockerreview={openFocusedCompareReview}
+        onopenfocusedthread={openFocusedReviewThread}
+        onsetlayout={(layout) => (reviewLayout = layout)}
+        onselectfield={(fieldName) => (compareFocusedField = fieldName)}
+        onopenfield={(fieldName) => focusComparedField(fieldName, "focus")}
+        onreviewfield={(fieldName) => focusComparedField(fieldName, "review")}
+        onapplynextsuggestion={(fieldName) => applyNextSuggestionForField(fieldName)}
+        onapplynextsuggestionandresolve={(fieldName) => applyNextSuggestionForField(fieldName, true)}
+        onapplythreadsuggestion={(threadId) => applyReviewSuggestionById(threadId)}
+        onapplythreadsuggestionandresolve={(threadId) => applyReviewSuggestionById(threadId, true)}
+        onopenthread={handleReviewSurfaceThreadOpen}
+      />
     {/if}
 
     <div class={`grid items-start gap-6 ${editorGridClass}`}>
