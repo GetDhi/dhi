@@ -1,11 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Editor, Extension, Node, mergeAttributes } from "@tiptap/core";
+  import { Editor } from "@tiptap/core";
   import type { JSONContent } from "@tiptap/core";
-  import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
-  import { Decoration, DecorationSet } from "@tiptap/pm/view";
+  import { TextSelection } from "@tiptap/pm/state";
   import StarterKit from "@tiptap/starter-kit";
-  import Image from "@tiptap/extension-image";
   import Link from "@tiptap/extension-link";
   import Placeholder from "@tiptap/extension-placeholder";
   import TaskList from "@tiptap/extension-task-list";
@@ -33,6 +31,22 @@
     extensionBlockSupportLevel,
     resolveExtensionBlockType,
   } from "$lib/editor/extension-blocks";
+  import {
+    CMSImage,
+    createGridContent,
+    emptyGridColumn,
+    ExtensionButtonNode,
+    ExtensionCalloutNode,
+    ExtensionPlaceholderNode,
+    GridColumnNode,
+    GridNode,
+    normalizeGridColumn,
+    normalizeLegacyGridMarkup,
+    replaceNodeWithParagraphSelection,
+    ReviewAnchorsExtension,
+    reviewAnchorPluginKey,
+    type ExtensionEditorNodeType,
+  } from "$lib/editor/tiptap-document-extensions";
 
   let {
     content = "",
@@ -69,7 +83,7 @@
   let showAssetPicker = $state(false);
   let selectedImageAttrs = $state<{ src: string; alt?: string; assetId?: string } | null>(null);
   let selectedExtensionBlock = $state<{
-    nodeType: "extensionCallout" | "extensionButton" | "extensionPlaceholder";
+    nodeType: ExtensionEditorNodeType;
     nodePos: number;
     attrs: Record<string, unknown>;
     definition: ExtensionBlockType | null;
@@ -88,374 +102,7 @@
   let initializedCollabKey = $state("");
   let allowedBlockSet = $derived(new Set((allowedBlocks ?? []).map((item) => item.toLowerCase())));
 
-  type ReviewAnchorDecoration = {
-    id: string;
-    from: number;
-    to: number;
-    status: "open" | "resolved";
-    suggestionState?: "pending" | "applied";
-    active?: boolean;
-    quote?: string;
-  };
-
-  const reviewAnchorPluginKey = new PluginKey<ReviewAnchorDecoration[]>("review-anchors");
-  const ReviewAnchorsExtension = Extension.create({
-    name: "reviewAnchors",
-    addProseMirrorPlugins() {
-      return [
-        new Plugin({
-          key: reviewAnchorPluginKey,
-          state: {
-            init: (): ReviewAnchorDecoration[] => [],
-            apply(tr, value) {
-              const next = tr.getMeta(reviewAnchorPluginKey);
-              return Array.isArray(next) ? (next as ReviewAnchorDecoration[]) : value;
-            },
-          },
-          props: {
-            decorations(state) {
-              const anchors = reviewAnchorPluginKey.getState(state) ?? [];
-              if (!anchors.length) return null;
-              const maxPos = state.doc.content.size;
-              const decorations = anchors.flatMap((anchor) => {
-                const from = Math.max(1, Math.min(anchor.from, maxPos));
-                const to = Math.max(from, Math.min(anchor.to, maxPos));
-                if (to <= from) return [];
-                const classes = ["editor-review-anchor"];
-                if (anchor.suggestionState === "pending") classes.push("editor-review-anchor-pending");
-                if (anchor.suggestionState === "applied") classes.push("editor-review-anchor-applied");
-                if (anchor.active) classes.push("editor-review-anchor-active");
-                return [
-                  Decoration.inline(from, to, {
-                    class: classes.join(" "),
-                    "data-review-anchor-id": anchor.id,
-                    "data-review-anchor-state": anchor.suggestionState ?? "comment",
-                    ...(anchor.quote?.trim() ? { title: anchor.quote.trim() } : {}),
-                  }),
-                ];
-              });
-              return decorations.length ? DecorationSet.create(state.doc, decorations) : null;
-            },
-          },
-        }),
-      ];
-    },
-  });
-
   const lowlight = createLowlight(common);
-  const CMSImage = Image.extend({
-    addAttributes() {
-      return {
-        ...this.parent?.(),
-        assetId: {
-          default: null,
-          parseHTML: (element) => element.getAttribute("data-asset-id"),
-          renderHTML: (attributes) =>
-            attributes.assetId
-              ? { "data-asset-id": attributes.assetId }
-              : {},
-        },
-      };
-    },
-  });
-  const GridColumnNode = Node.create({
-    name: "gridColumn",
-    content: "block+",
-    isolating: true,
-    defining: true,
-    selectable: false,
-    addAttributes() {
-      return {
-        index: {
-          default: null,
-          parseHTML: (element) => element.getAttribute("data-grid-column"),
-          renderHTML: (attributes) =>
-            attributes.index !== null && attributes.index !== undefined
-              ? { "data-grid-column": String(attributes.index) }
-              : {},
-        },
-      };
-    },
-    parseHTML() {
-      return [{ tag: 'div[data-grid-column]' }];
-    },
-    renderHTML({ HTMLAttributes }) {
-      return [
-        "div",
-        mergeAttributes(
-          {
-            class: "dhi-block__grid-column",
-          },
-          HTMLAttributes,
-        ),
-        0,
-      ];
-    },
-  });
-  const GridNode = Node.create({
-    name: "grid",
-    group: "block",
-    content: "gridColumn{2,4}",
-    isolating: true,
-    defining: true,
-    parseHTML() {
-      return [{ tag: 'section[data-block-type="grid"]' }];
-    },
-    renderHTML({ HTMLAttributes, node }) {
-      return [
-        "section",
-        mergeAttributes(
-          {
-            class: "dhi-block dhi-block-grid",
-            "data-block-type": "grid",
-            "data-grid-columns": String(node.childCount),
-          },
-          HTMLAttributes,
-        ),
-        0,
-      ];
-    },
-  });
-  const ExtensionCalloutNode = Node.create({
-    name: "extensionCallout",
-    group: "block",
-    atom: true,
-    selectable: true,
-    draggable: true,
-    addAttributes() {
-      return {
-        extensionKey: {
-          default: "callout",
-          parseHTML: (element) => element.getAttribute("data-extension-key") || "callout",
-          renderHTML: (attributes) =>
-            attributes.extensionKey ? { "data-extension-key": String(attributes.extensionKey) } : {},
-        },
-        tone: {
-          default: "info",
-          parseHTML: (element) => element.getAttribute("data-tone") || "info",
-          renderHTML: (attributes) => ({ "data-tone": String(attributes.tone || "info") }),
-        },
-        title: {
-          default: "",
-          parseHTML: (element) => element.querySelector("strong")?.textContent?.trim() ?? "",
-        },
-        body: {
-          default: "",
-          parseHTML: (element) => element.querySelector("p")?.textContent?.trim() ?? element.textContent?.trim() ?? "",
-        },
-      };
-    },
-    parseHTML() {
-      return [{ tag: 'aside[data-extension-block="callout"]' }];
-    },
-    renderHTML({ HTMLAttributes, node }) {
-      const title = String(node.attrs.title ?? "").trim();
-      const body = String(node.attrs.body ?? "").trim();
-      const content: Array<unknown> = [];
-      if (title) {
-        content.push(["strong", { class: "dhi-callout__title" }, title]);
-      }
-      content.push(["p", { class: "dhi-callout__body" }, body]);
-      return [
-        "aside",
-        mergeAttributes(
-          {
-            class: `dhi-callout dhi-callout--${String(node.attrs.tone || "info")}`,
-            "data-extension-block": "callout",
-          },
-          HTMLAttributes,
-        ),
-        ...content,
-      ];
-    },
-  });
-  const ExtensionButtonNode = Node.create({
-    name: "extensionButton",
-    group: "block",
-    atom: true,
-    selectable: true,
-    draggable: true,
-    addAttributes() {
-      return {
-        extensionKey: {
-          default: "button",
-          parseHTML: (element) =>
-            element.querySelector("a[data-extension-block='button']")?.getAttribute("data-extension-key") || "button",
-          renderHTML: (attributes) =>
-            attributes.extensionKey ? { "data-extension-key": String(attributes.extensionKey) } : {},
-        },
-        label: {
-          default: "Learn more",
-          parseHTML: (element) =>
-            element.querySelector("a[data-extension-block='button']")?.textContent?.trim() ?? "Learn more",
-        },
-        url: {
-          default: "/",
-          parseHTML: (element) =>
-            element.querySelector("a[data-extension-block='button']")?.getAttribute("href") ?? "/",
-        },
-        variant: {
-          default: "primary",
-          parseHTML: (element) =>
-            element.querySelector("a[data-extension-block='button']")?.getAttribute("data-variant") ?? "primary",
-        },
-      };
-    },
-    parseHTML() {
-      return [{ tag: 'p[data-extension-block-wrapper="button"]' }];
-    },
-    renderHTML({ HTMLAttributes, node }) {
-      return [
-        "p",
-        { "data-extension-block-wrapper": "button" },
-        [
-          "a",
-          mergeAttributes(
-            {
-              class: `dhi-button dhi-button--${String(node.attrs.variant || "primary")}`,
-              "data-extension-block": "button",
-              href: String(node.attrs.url || "/"),
-            },
-            HTMLAttributes,
-          ),
-          String(node.attrs.label || "Learn more"),
-        ],
-      ];
-    },
-  });
-  const ExtensionPlaceholderNode = Node.create({
-    name: "extensionPlaceholder",
-    group: "block",
-    atom: true,
-    selectable: true,
-    draggable: true,
-    addAttributes() {
-      return {
-        extensionKey: {
-          default: "extension",
-          parseHTML: (element) => element.getAttribute("data-extension-key") || "extension",
-          renderHTML: (attributes) =>
-            attributes.extensionKey ? { "data-extension-key": String(attributes.extensionKey) } : {},
-        },
-        supportLevel: {
-          default: "unsupported",
-          parseHTML: (element) => element.getAttribute("data-extension-support-level") || "unsupported",
-          renderHTML: (attributes) => ({ "data-extension-support-level": String(attributes.supportLevel || "unsupported") }),
-        },
-        label: {
-          default: "Extension block",
-          parseHTML: (element) => element.getAttribute("data-extension-label") || "Extension block",
-          renderHTML: (attributes) => ({ "data-extension-label": String(attributes.label || "Extension block") }),
-        },
-        description: {
-          default: "",
-          parseHTML: (element) => element.getAttribute("data-extension-description") || "",
-          renderHTML: (attributes) =>
-            attributes.description ? { "data-extension-description": String(attributes.description) } : {},
-        },
-        dataPayload: {
-          default: encodeURIComponent("{}"),
-          parseHTML: (element) => element.getAttribute("data-extension-data") || encodeURIComponent("{}"),
-          renderHTML: (attributes) => ({ "data-extension-data": String(attributes.dataPayload || encodeURIComponent("{}")) }),
-        },
-      };
-    },
-    parseHTML() {
-      return [{ tag: 'div[data-extension-block-placeholder="true"]' }];
-    },
-    renderHTML({ HTMLAttributes, node }) {
-      const title = String(node.attrs.label || "Extension block");
-      const supportLevel = String(node.attrs.supportLevel || "unsupported");
-      const description = String(
-        node.attrs.description || extensionPlaceholderDescription(supportLevel as "complete" | "partial" | "unsupported"),
-      );
-      return [
-        "div",
-        mergeAttributes(
-          {
-            class: `dhi-extension-block-placeholder dhi-extension-block-placeholder--${supportLevel}`,
-            "data-extension-block-placeholder": "true",
-          },
-          HTMLAttributes,
-        ),
-        ["p", { class: "dhi-extension-block-placeholder__eyebrow" }, "Extension block"],
-        ["strong", { class: "dhi-extension-block-placeholder__title" }, title],
-        ["p", { class: "dhi-extension-block-placeholder__description" }, description],
-      ];
-    },
-  });
-
-  function normalizeLegacyGridMarkup(html: string): string {
-    if (!html || typeof DOMParser === "undefined") return html;
-
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    const legacyGrids = Array.from(doc.body.querySelectorAll('table[data-block-type="grid"]'));
-    if (!legacyGrids.length) return html;
-
-    for (const legacyGrid of legacyGrids) {
-      const section = doc.createElement("section");
-      section.className = "dhi-block dhi-block-grid";
-      section.setAttribute("data-block-type", "grid");
-
-      const cells = Array.from(
-        legacyGrid.querySelectorAll(":scope > tbody > tr > td, :scope > tr > td"),
-      );
-      const columns = cells.length >= 2 ? cells : [];
-      section.setAttribute("data-grid-columns", String(columns.length || 2));
-
-      if (!columns.length) {
-        for (let index = 0; index < 2; index += 1) {
-          const column = doc.createElement("div");
-          column.className = "dhi-block__grid-column";
-          column.setAttribute("data-grid-column", String(index));
-          column.innerHTML = "<p></p>";
-          section.append(column);
-        }
-      } else {
-        columns.forEach((cell, index) => {
-          const column = doc.createElement("div");
-          column.className = "dhi-block__grid-column";
-          column.setAttribute("data-grid-column", String(index));
-          column.innerHTML = cell.innerHTML.trim() ? cell.innerHTML : "<p></p>";
-          section.append(column);
-        });
-      }
-
-      legacyGrid.replaceWith(section);
-    }
-
-    return doc.body.innerHTML;
-  }
-
-  function emptyGridColumn(index: number, text = ""): JSONContent {
-    return {
-      type: "gridColumn",
-      attrs: { index: String(index) },
-      content: text
-        ? [{ type: "paragraph", content: [{ type: "text", text }] }]
-        : [{ type: "paragraph" }],
-    };
-  }
-
-  function normalizeGridColumn(column: JSONContent | null | undefined, index: number): JSONContent {
-    const content = Array.isArray(column?.content) && column.content.length
-      ? column.content
-      : [{ type: "paragraph" }];
-    return {
-      type: "gridColumn",
-      attrs: { index: String(index) },
-      content,
-    };
-  }
-
-  function createGridContent(columns = 2): JSONContent {
-    const count = Math.min(4, Math.max(2, columns));
-    return {
-      type: "grid",
-      content: Array.from({ length: count }, (_, index) => emptyGridColumn(index, `Column ${index + 1}`)),
-    };
-  }
-
   type GridSelectionContext = {
     gridNode: any;
     gridPos: number;
@@ -889,13 +536,12 @@
     if (!editor || !selectedExtensionBlock) return;
     const node = editor.state.doc.nodeAt(selectedExtensionBlock.nodePos);
     if (!node || node.type.name !== selectedExtensionBlock.nodeType) return;
-    const paragraph = editor.state.schema.nodeFromJSON({ type: "paragraph" });
-    let tr = editor.state.tr.replaceWith(
+    const tr = replaceNodeWithParagraphSelection(
+      editor.state.tr,
       selectedExtensionBlock.nodePos,
-      selectedExtensionBlock.nodePos + node.nodeSize,
-      paragraph,
+      node.nodeSize,
+      editor.state.schema,
     );
-    tr = tr.setSelection(TextSelection.near(tr.doc.resolve(selectedExtensionBlock.nodePos + 1)));
     editor.view.dispatch(tr.scrollIntoView());
     editor.commands.focus();
     selectedExtensionBlock = null;
@@ -959,13 +605,12 @@
       case "deleteGrid": {
         const context = getSelectedGridContext(editor);
         if (!context) return;
-        const paragraph = editor.state.schema.nodeFromJSON({ type: "paragraph" });
-        let tr = editor.state.tr.replaceWith(
+        const tr = replaceNodeWithParagraphSelection(
+          editor.state.tr,
           context.gridPos,
-          context.gridPos + context.gridNode.nodeSize,
-          paragraph,
+          context.gridNode.nodeSize,
+          editor.state.schema,
         );
-        tr = tr.setSelection(TextSelection.near(tr.doc.resolve(context.gridPos + 1)));
         editor.view.dispatch(tr.scrollIntoView());
         editor.commands.focus();
         updateStructuredSelection(editor);
