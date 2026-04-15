@@ -78,6 +78,25 @@
     documentSessionHasUnsyncedLocalChanges as hasUnsyncedDocumentSessionChanges,
     documentSessionUpdatedLabel as labelDocumentSessionUpdated,
   } from "$lib/components/entries/entry-editor-collab-utils";
+  import {
+    fieldAccessLabel as labelFieldAccess,
+    fieldAccessLevel as readFieldAccessLevel,
+    fieldAccessVariant as toneFieldAccess,
+    fieldDefinition as findFieldDefinition,
+    fieldInputDirection as readFieldInputDirection,
+    fieldJsonValue as readFieldJsonValue,
+    fieldReadOnly as isFieldReadOnly,
+    fieldScopeLabel as labelFieldScope,
+    fieldScopeVariant as toneFieldScope,
+    getLocaleLabel as labelLocale,
+    isSystemRole as readIsSystemRole,
+    localeDirection as readLocaleDirection,
+    relationAllowsMultiple as doesRelationAllowMultiple,
+    relationValues as readRelationValues,
+    roleMatches as doesRoleMatch,
+    scopedFieldAccess as readScopedFieldAccess,
+    writableEntryData as pickWritableEntryData,
+  } from "$lib/components/entries/entry-editor-field-utils";
   import EntryEditorShellLayout from "$lib/components/entries/EntryEditorShellLayout.svelte";
   import {
     activeAnchoredReviewThread as readActiveAnchoredReviewThread,
@@ -3090,69 +3109,39 @@
   }
 
   function roleMatches(allowedRoles: string[] | undefined): boolean {
-    if (!allowedRoles || allowedRoles.length === 0) return true;
-    if (!currentRoleName) return true;
-    return allowedRoles.some((role) => role.trim().toLowerCase() === currentRoleName);
+    return doesRoleMatch(allowedRoles, currentRoleName);
   }
 
   function isSystemRole(role: string): boolean {
-    return ["owner", "admin", "editor", "author", "viewer"].includes(role);
+    return readIsSystemRole(role);
   }
 
   function scopedFieldAccess(fieldName: string): FieldAccessLevel {
-    const scoped = currentCollectionScope?.field_access?.[fieldName];
-    if (scoped === "hidden" || scoped === "read" || scoped === "write") {
-      return scoped;
-    }
-    return "write";
+    return readScopedFieldAccess(fieldName, currentCollectionScope);
   }
 
   function fieldAccessLevel(field: CollectionField): FieldAccessLevel {
-    const scopeLevel = scopedFieldAccess(field.name);
-    if (scopeLevel === "hidden") {
-      return "hidden";
-    }
-    if (!roleMatches(field.read_roles)) {
-      return "hidden";
-    }
-    if (scopeLevel === "read") {
-      return "read";
-    }
-    if (!roleMatches(field.write_roles)) {
-      return "read";
-    }
-    return "write";
+    return readFieldAccessLevel(field, currentRoleName, currentCollectionScope);
   }
 
   function fieldReadOnly(field: CollectionField): boolean {
-    return fieldAccessLevel(field) !== "write";
+    return isFieldReadOnly(field, currentRoleName, currentCollectionScope);
   }
 
   function fieldAccessLabel(field: CollectionField): string | null {
-    const access = fieldAccessLevel(field);
-    return access === "read" ? "Read only" : null;
+    return labelFieldAccess(field, currentRoleName, currentCollectionScope);
   }
 
   function fieldAccessVariant(field: CollectionField): "outline" | "secondary" {
-    return fieldAccessLevel(field) === "read" ? "outline" : "secondary";
+    return toneFieldAccess(field, currentRoleName, currentCollectionScope);
   }
 
   function writableEntryData(data: Record<string, unknown>): Record<string, unknown> {
-    const next: Record<string, unknown> = {};
-    for (const field of writableFields) {
-      if (field.name in data) {
-        next[field.name] = data[field.name];
-      }
-    }
-    return next;
+    return pickWritableEntryData(data, writableFields);
   }
 
   function fieldJsonValue(field: CollectionField): string {
-    const value = formData[field.name];
-    if (typeof value === "string") {
-      return value;
-    }
-    return JSON.stringify(value ?? null, null, 2);
+    return readFieldJsonValue(field.name, formData);
   }
 
   function documentFieldHtml(field: CollectionField): string {
@@ -3211,18 +3200,11 @@
   }
 
   function relationAllowsMultiple(field: CollectionField): boolean {
-    return field.cardinality === "one_to_many" || field.cardinality === "many_to_many";
+    return doesRelationAllowMultiple(field);
   }
 
   function relationValues(field: CollectionField): string[] {
-    const value = formData[field.name];
-    if (Array.isArray(value)) {
-      return value.map(String).filter(Boolean);
-    }
-    if (typeof value === "string" && value.trim() !== "") {
-      return [value];
-    }
-    return [];
+    return readRelationValues(field.name, formData);
   }
 
   let relationPickerFieldDefinition = $derived(fields.find((item) => item.name === relationPickerField) ?? null);
@@ -3464,32 +3446,27 @@
   }
 
   function getLocaleLabel(code: string): string {
-    return availableLocales.find((l) => l.code === code)?.label ?? code;
+    return labelLocale(code, availableLocales);
   }
 
   function localeDirection(code: string): "ltr" | "rtl" {
-    return availableLocales.find((l) => l.code === code)?.direction ?? (RTL_LOCALES.has(code) ? "rtl" : "ltr");
+    return readLocaleDirection(code, availableLocales, RTL_LOCALES);
   }
 
   function fieldInputDirection(field: CollectionField): "ltr" | "rtl" {
-    if (field.localized && localizationActive) {
-      return localeDirection(currentLocale || defaultLocale);
-    }
-    return "ltr";
+    return readFieldInputDirection(field, localizationActive, currentLocale, defaultLocale, availableLocales, RTL_LOCALES);
   }
 
   function fieldScopeLabel(field: CollectionField): string {
-    if (!collectionLocalized) return "Shared";
-    return field.localized ? "Localized" : "Shared";
+    return labelFieldScope(field, collectionLocalized);
   }
 
   function fieldScopeVariant(field: CollectionField): "default" | "secondary" | "outline" {
-    if (!collectionLocalized) return "outline";
-    return field.localized ? "default" : "secondary";
+    return toneFieldScope(field, collectionLocalized);
   }
 
   function fieldDefinition(fieldName: string): CollectionField | null {
-    return visibleFields.find((field) => field.name === fieldName) ?? null;
+    return findFieldDefinition(fieldName, visibleFields);
   }
 
   function documentFieldLocale(field: CollectionField): string {
