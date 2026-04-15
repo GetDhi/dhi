@@ -65,7 +65,10 @@
     legacyBlocksToHtml,
     normalizeDocumentValue,
   } from "$lib/editor/document-schema";
-  import { extensionBlockSupportInfo } from "$lib/editor/extension-blocks";
+  import {
+    documentExtensionCompatibilityIssues,
+    documentExtensionCompatibilitySummary,
+  } from "$lib/editor/document-compatibility";
   import {
     ArrowLeft,
     Save,
@@ -3139,44 +3142,12 @@
     return documentToHtml(formData[field.name], extensionBlockTypes);
   }
 
-  function documentExtensionCompatibilityIssues(field: CollectionField): Array<{
-    type: string;
-    level: "partial" | "unsupported";
-    count: number;
-    label: string;
-  }> {
-    const counts = new Map<string, { level: "partial" | "unsupported"; count: number; label: string }>();
-    for (const block of documentToBlocks(normalizeDocumentValue(formData[field.name]))) {
-      const support = extensionBlockSupportInfo(block.type, extensionBlockTypes);
-      if (support.level !== "partial" && support.level !== "unsupported") continue;
-      const existing = counts.get(block.type);
-      if (existing) {
-        existing.count += 1;
-        continue;
-      }
-      counts.set(block.type, {
-        level: support.level,
-        count: 1,
-        label: support.definition?.editor_label || support.definition?.name || block.type,
-      });
-    }
-    return Array.from(counts.entries()).map(([type, info]) => ({
-      type,
-      level: info.level,
-      count: info.count,
-      label: info.label,
-    }));
+  function fieldDocumentCompatibilityIssues(field: CollectionField) {
+    return documentExtensionCompatibilityIssues(formData[field.name], extensionBlockTypes);
   }
 
-  function documentExtensionCompatibilitySummary(field: CollectionField): string | null {
-    const issues = documentExtensionCompatibilityIssues(field);
-    if (!issues.length) return null;
-    const partialCount = issues.filter((item) => item.level === "partial").reduce((sum, item) => sum + item.count, 0);
-    const unsupportedCount = issues.filter((item) => item.level === "unsupported").reduce((sum, item) => sum + item.count, 0);
-    const parts: string[] = [];
-    if (partialCount) parts.push(`${partialCount} partial`);
-    if (unsupportedCount) parts.push(`${unsupportedCount} unsupported`);
-    return parts.length ? parts.join(" • ") : null;
+  function fieldDocumentCompatibilitySummary(field: CollectionField): string | null {
+    return documentExtensionCompatibilitySummary(formData[field.name], extensionBlockTypes);
   }
 
   function extensionFieldDefinition(fieldType: string): ExtensionFieldType | undefined {
@@ -5185,11 +5156,11 @@
                             <p class="mt-2 leading-5">{documentRuntimeStatusMessage(field.name)}</p>
                           </div>
                         {/if}
-                        {#if documentExtensionCompatibilityIssues(field).length > 0}
+                        {#if fieldDocumentCompatibilityIssues(field).length > 0}
                           <div class="rounded-md border border-amber-300/60 bg-amber-50 px-3 py-3 text-xs text-amber-950">
                             <div class="flex flex-wrap items-center gap-2">
                               <p class="font-medium">Extension compatibility</p>
-                              <Badge variant="outline">{documentExtensionCompatibilitySummary(field)}</Badge>
+                              <Badge variant="outline">{fieldDocumentCompatibilitySummary(field)}</Badge>
                             </div>
                             <p class="mt-2 leading-5 text-amber-900/90">
                               Unsupported or partially supported extension blocks stay read-only in the editor so their data is preserved.
@@ -5592,11 +5563,11 @@
                           {/if}
                         </div>
                       {/if}
-                      {#if documentExtensionCompatibilityIssues(field).length > 0}
+                      {#if fieldDocumentCompatibilityIssues(field).length > 0}
                         <div class="mb-3 rounded-md border border-amber-300/60 bg-amber-50 px-3 py-3 text-xs text-amber-950">
                           <div class="flex flex-wrap items-center gap-2">
                             <p class="font-medium">Extension compatibility</p>
-                            <Badge variant="outline">{documentExtensionCompatibilitySummary(field)}</Badge>
+                            <Badge variant="outline">{fieldDocumentCompatibilitySummary(field)}</Badge>
                           </div>
                           <p class="mt-2 leading-5 text-amber-900/90">
                             This field contains extension blocks the editor keeps read-only until their full editing contract is implemented.
@@ -7358,6 +7329,8 @@
             {collectionName}
             {entryId}
             currentVersion={entry.current_version}
+            fields={visibleFields}
+            customBlocks={extensionBlockTypes}
             onrestored={() => void reloadFromServer()}
             oncompare={({ leftVersion, rightVersion }) => void openVersionCompare(leftVersion, rightVersion)}
           />

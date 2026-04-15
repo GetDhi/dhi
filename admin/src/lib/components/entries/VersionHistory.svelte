@@ -6,6 +6,13 @@
     type EntryVersion,
     type EntryDiff,
   } from "$lib/api/content";
+  import type { ExtensionBlockType } from "$lib/api/extensions";
+  import type { CollectionField } from "$lib/api/spaces";
+  import { documentToHtml, normalizeDocumentValue } from "$lib/editor/document-schema";
+  import {
+    documentExtensionCompatibilityIssues,
+    documentExtensionCompatibilitySummary,
+  } from "$lib/editor/document-compatibility";
   import { Button } from "$lib/components/ui/button";
   import * as Card from "$lib/components/ui/card";
   import * as Dialog from "$lib/components/ui/dialog";
@@ -23,12 +30,16 @@
     collectionName,
     entryId,
     currentVersion,
+    fields = [],
+    customBlocks = [],
     onrestored,
     oncompare,
   }: {
     collectionName: string;
     entryId: string;
     currentVersion: number;
+    fields?: CollectionField[];
+    customBlocks?: ExtensionBlockType[];
     onrestored?: () => void;
     oncompare?: (params: { leftVersion: number; rightVersion: number }) => void;
   } = $props();
@@ -50,6 +61,7 @@
   let restoreVersion = $state(0);
   let restoring = $state(false);
   let restorePreview = $state<EntryVersion | null>(null);
+  let fieldMap = $derived(new Map(fields.map((field) => [field.name, field])));
 
   async function loadVersions() {
     if (!app.currentSpace) return;
@@ -149,6 +161,52 @@
   function formatMaybeDate(value: string | null | undefined): string {
     if (!value) return "—";
     return formatDate(value);
+  }
+
+  function fieldDefinition(name: string): CollectionField | undefined {
+    return fieldMap.get(name);
+  }
+
+  function fieldLabel(name: string): string {
+    return fieldDefinition(name)?.label || name;
+  }
+
+  function fieldIsRich(name: string): boolean {
+    const field = fieldDefinition(name);
+    return field?.type === "document" || field?.type === "blocks";
+  }
+
+  function renderRichValue(value: unknown): string {
+    return documentToHtml(normalizeDocumentValue(value), customBlocks);
+  }
+
+  function richCompatibilitySummary(value: unknown): string | null {
+    return documentExtensionCompatibilitySummary(value, customBlocks);
+  }
+
+  function orderedDiffEntries<T>(record: Record<string, T> | undefined): Array<[string, T]> {
+    const source = record ?? {};
+    const entries = Object.entries(source);
+    const visible = entries.filter(([key]) => fieldMap.has(key));
+    visible.sort((a, b) => fields.findIndex((field) => field.name === a[0]) - fields.findIndex((field) => field.name === b[0]));
+    return visible;
+  }
+
+  function hiddenDiffCount(record: Record<string, unknown> | undefined): number {
+    return Object.keys(record ?? {}).filter((key) => !fieldMap.has(key)).length;
+  }
+
+  function versionCompatibilitySummary(version: EntryVersion | null): string | null {
+    if (!version) return null;
+    const parts: string[] = [];
+    for (const field of fields) {
+      if (field.type !== "document" && field.type !== "blocks") continue;
+      const summary = documentExtensionCompatibilitySummary(version.data?.[field.name], customBlocks);
+      if (summary) {
+        parts.push(`${field.label || field.name}: ${summary}`);
+      }
+    }
+    return parts.length ? parts.join(" • ") : null;
   }
 
   let canRestoreVersions = $derived(Boolean(app.currentSpace?.capabilities?.restore_versions));
@@ -277,6 +335,14 @@
                   <span>{Object.keys(selectedVersion.data ?? {}).length}</span>
                 </div>
               </div>
+              {#if versionCompatibilitySummary(selectedVersion)}
+                <div class="mt-3 rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
+                  <p class="font-medium">Extension compatibility</p>
+                  <p class="mt-1 leading-5">
+                    {versionCompatibilitySummary(selectedVersion)}
+                  </p>
+                </div>
+              {/if}
               {#if selectedVersion.version < currentVersion}
                 <div class="mt-4 flex flex-col gap-2">
                   <Button
@@ -418,38 +484,107 @@
             </div>
           </div>
         {/if}
-        {#each Object.entries(diff.modified ?? {}) as [key, [before, after]]}
+        {#each orderedDiffEntries(diff.modified) as [key, [before, after]]}
           <div class="rounded-md border p-3">
-            <p class="mb-1 text-xs font-medium text-muted-foreground">
-              {key}
-            </p>
-            <div class="space-y-1 text-sm">
-              <div class="rounded bg-red-500/10 p-2 text-red-600 dark:text-red-400">
-                <pre class="whitespace-pre-wrap font-mono text-xs">{formatDiffValue(before)}</pre>
-              </div>
-              <div class="rounded bg-green-500/10 p-2 text-green-600 dark:text-green-400">
-                <pre class="whitespace-pre-wrap font-mono text-xs">{formatDiffValue(after)}</pre>
-              </div>
+            <div class="mb-2 flex flex-wrap items-center gap-2">
+              <p class="text-xs font-medium text-muted-foreground">
+                {fieldLabel(key)}
+              </p>
+              {#if fieldIsRich(key)}
+                <Badge variant="outline">Rich field</Badge>
+              {/if}
             </div>
+            {#if fieldIsRich(key)}
+              <div class="grid gap-3 lg:grid-cols-2">
+                <div class="rounded border border-red-500/20 bg-red-500/5 p-3">
+                  <p class="mb-2 text-[11px] font-medium uppercase tracking-[0.12em] text-red-600 dark:text-red-400">Before</p>
+                  {#if richCompatibilitySummary(before)}
+                    <p class="mb-2 text-[11px] text-amber-700">
+                      Extension compatibility: {richCompatibilitySummary(before)}
+                    </p>
+                  {/if}
+                  <div class="editor-document rounded-md border bg-background p-3">
+                    {@html renderRichValue(before)}
+                  </div>
+                </div>
+                <div class="rounded border border-green-500/20 bg-green-500/5 p-3">
+                  <p class="mb-2 text-[11px] font-medium uppercase tracking-[0.12em] text-green-600 dark:text-green-400">After</p>
+                  {#if richCompatibilitySummary(after)}
+                    <p class="mb-2 text-[11px] text-amber-700">
+                      Extension compatibility: {richCompatibilitySummary(after)}
+                    </p>
+                  {/if}
+                  <div class="editor-document rounded-md border bg-background p-3">
+                    {@html renderRichValue(after)}
+                  </div>
+                </div>
+              </div>
+            {:else}
+              <div class="space-y-1 text-sm">
+                <div class="rounded bg-red-500/10 p-2 text-red-600 dark:text-red-400">
+                  <pre class="whitespace-pre-wrap font-mono text-xs">{formatDiffValue(before)}</pre>
+                </div>
+                <div class="rounded bg-green-500/10 p-2 text-green-600 dark:text-green-400">
+                  <pre class="whitespace-pre-wrap font-mono text-xs">{formatDiffValue(after)}</pre>
+                </div>
+              </div>
+            {/if}
           </div>
         {/each}
-        {#each Object.entries(diff.added ?? {}) as [key, value]}
+        {#if hiddenDiffCount(diff.modified) > 0}
+          <div class="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
+            {hiddenDiffCount(diff.modified)} changed field{hiddenDiffCount(diff.modified) === 1 ? "" : "s"} not visible in the current schema are omitted from this diff view.
+          </div>
+        {/if}
+        {#each orderedDiffEntries(diff.added) as [key, value]}
           <div class="rounded-md border border-green-500/20 p-3">
             <p class="mb-1 text-xs font-medium text-green-600 dark:text-green-400">
-              + {key}
+              + {fieldLabel(key)}
             </p>
-            <pre class="whitespace-pre-wrap font-mono text-xs">{formatDiffValue(value)}</pre>
+            {#if fieldIsRich(key)}
+              {#if richCompatibilitySummary(value)}
+                <p class="mb-2 text-[11px] text-amber-700">
+                  Extension compatibility: {richCompatibilitySummary(value)}
+                </p>
+              {/if}
+              <div class="editor-document rounded-md border bg-background p-3">
+                {@html renderRichValue(value)}
+              </div>
+            {:else}
+              <pre class="whitespace-pre-wrap font-mono text-xs">{formatDiffValue(value)}</pre>
+            {/if}
           </div>
         {/each}
-        {#each Object.entries(diff.removed ?? {}) as [key, value]}
+        {#if hiddenDiffCount(diff.added) > 0}
+          <div class="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
+            {hiddenDiffCount(diff.added)} added field{hiddenDiffCount(diff.added) === 1 ? "" : "s"} not visible in the current schema are omitted from this diff view.
+          </div>
+        {/if}
+        {#each orderedDiffEntries(diff.removed) as [key, value]}
           <div class="rounded-md border border-red-500/20 p-3">
             <p class="mb-1 text-xs font-medium text-red-600 dark:text-red-400">
-              - {key}
+              - {fieldLabel(key)}
             </p>
-            <pre class="whitespace-pre-wrap font-mono text-xs line-through">{formatDiffValue(value)}</pre>
+            {#if fieldIsRich(key)}
+              {#if richCompatibilitySummary(value)}
+                <p class="mb-2 text-[11px] text-amber-700">
+                  Extension compatibility: {richCompatibilitySummary(value)}
+                </p>
+              {/if}
+              <div class="editor-document rounded-md border bg-background p-3">
+                {@html renderRichValue(value)}
+              </div>
+            {:else}
+              <pre class="whitespace-pre-wrap font-mono text-xs line-through">{formatDiffValue(value)}</pre>
+            {/if}
           </div>
         {/each}
-        {#if !diff.status && !diff.slug && !diff.locale && !diff.comment_mode && !diff.scheduled_at && !diff.published_at && Object.keys(diff.modified ?? {}).length === 0 && Object.keys(diff.added ?? {}).length === 0 && Object.keys(diff.removed ?? {}).length === 0}
+        {#if hiddenDiffCount(diff.removed) > 0}
+          <div class="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
+            {hiddenDiffCount(diff.removed)} removed field{hiddenDiffCount(diff.removed) === 1 ? "" : "s"} not visible in the current schema are omitted from this diff view.
+          </div>
+        {/if}
+        {#if !diff.status && !diff.slug && !diff.locale && !diff.comment_mode && !diff.scheduled_at && !diff.published_at && orderedDiffEntries(diff.modified).length === 0 && orderedDiffEntries(diff.added).length === 0 && orderedDiffEntries(diff.removed).length === 0}
           <p class="py-4 text-center text-sm text-muted-foreground">
             No differences found
           </p>
@@ -493,6 +628,14 @@
             <span>{restorePreview.published_at ? formatDate(restorePreview.published_at) : "—"}</span>
           </div>
         </div>
+        {#if versionCompatibilitySummary(restorePreview)}
+          <div class="mt-3 rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
+            <p class="font-medium">Extension compatibility</p>
+            <p class="mt-1 leading-5">
+              {versionCompatibilitySummary(restorePreview)}
+            </p>
+          </div>
+        {/if}
       </div>
     {/if}
     <AlertDialog.Footer>
