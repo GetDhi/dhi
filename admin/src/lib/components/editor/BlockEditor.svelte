@@ -7,7 +7,8 @@
   import type { ExtensionBlockType } from "$lib/api/extensions";
   import EditorToolbar from "./EditorToolbar.svelte";
   import BlockEditorInspector from "./BlockEditorInspector.svelte";
-  import SlashMenu from "./SlashMenu.svelte";
+  import BlockEditorOverlays from "./BlockEditorOverlays.svelte";
+  import BlockEditorStatusBar from "./BlockEditorStatusBar.svelte";
   import type { DocumentCollabSession } from "$lib/collaboration/document-collab";
   import {
     applySelectionReplacementToEditor,
@@ -300,34 +301,23 @@
 
   <div bind:this={editorElement} class="relative"></div>
 
-  {#if showSlashMenu}
-    <SlashMenu
-      x={slashMenuPos.x}
-      y={slashMenuPos.y}
-      {customBlocks}
-      {allowedBlocks}
-      onselect={handleSlashCommand}
-      onclose={() => (showSlashMenu = false)}
-    />
-  {/if}
+  <BlockEditorOverlays
+    slashMenuOpen={showSlashMenu}
+    {slashMenuPos}
+    {customBlocks}
+    {allowedBlocks}
+    onslashcommand={handleSlashCommand}
+    oncloseslashmenu={() => (showSlashMenu = false)}
+    bind:assetPickerOpen={showAssetPicker}
+    {selectedImageAttrs}
+    onselectasset={(asset, mode) => {
+      if (mode === "replace") {
+        replaceSelectedImage(asset);
+        return;
+      }
+      insertAssetImage(asset);
+    }}
+  />
 
-  <!-- Footer -->
-  <div
-    class="flex items-center justify-between border-t px-4 py-2 text-xs text-muted-foreground"
-  >
-    <span>{wordCount} words</span>
-    <span>{readingTime}</span>
-  </div>
+  <BlockEditorStatusBar {wordCount} {readingTime} />
 </div>
-
-<AssetPicker
-  bind:open={showAssetPicker}
-  filter="image"
-  onselect={(asset) => {
-    if (selectedImageAttrs) {
-      replaceSelectedImage(asset);
-      return;
-    }
-    insertAssetImage(asset);
-  }}
-/>
