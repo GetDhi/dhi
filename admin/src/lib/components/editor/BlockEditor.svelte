@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Editor } from "@tiptap/core";
-  import { common, createLowlight } from "lowlight";
+  import type { Editor } from "@tiptap/core";
   import AssetPicker from "$lib/components/media/AssetPicker.svelte";
   import type { Asset } from "$lib/api/assets";
   import { assetUrl } from "$lib/api/assets";
@@ -9,18 +8,13 @@
   import EditorToolbar from "./EditorToolbar.svelte";
   import SlashMenu from "./SlashMenu.svelte";
   import type { DocumentCollabSession } from "$lib/collaboration/document-collab";
-  import { ySyncPluginKey } from "@tiptap/y-tiptap";
   import {
     extensionPlaceholderDescription,
   } from "$lib/editor/extension-blocks";
   import {
-    normalizeLegacyGridMarkup,
-    type ExtensionEditorNodeType,
-  } from "$lib/editor/tiptap-document-extensions";
-  import {
     applySelectionReplacementToEditor,
-    buildDocumentEditorExtensions,
-    buildDocumentEditorProps,
+    createDocumentEditor,
+    syncDocumentEditorContent,
     deleteSelectedExtensionBlock,
     focusEditorSelection,
     executeSlashCommand,
@@ -32,6 +26,7 @@
     insertGridIntoEditor,
     replaceSelectedImageInEditor,
     setReviewAnchorsOnEditor,
+    type SelectedExtensionBlockState,
     type ReviewAnchorState,
     type GridAction,
     type TableAction,
@@ -73,13 +68,7 @@
   let readingTime = $state("0 min");
   let showAssetPicker = $state(false);
   let selectedImageAttrs = $state<{ src: string; alt?: string; assetId?: string } | null>(null);
-  let selectedExtensionBlock = $state<{
-    nodeType: ExtensionEditorNodeType;
-    nodePos: number;
-    attrs: Record<string, unknown>;
-    definition: ExtensionBlockType | null;
-    supportLevel?: "complete" | "partial" | "unsupported";
-  } | null>(null);
+  let selectedExtensionBlock = $state<SelectedExtensionBlockState | null>(null);
   let tableSelected = $state(false);
   let gridSelected = $state(false);
   let selectedGridColumns = $state(0);
@@ -93,43 +82,32 @@
   let initializedCollabKey = $state("");
   let allowedBlockSet = $derived(new Set((allowedBlocks ?? []).map((item) => item.toLowerCase())));
 
-  const lowlight = createLowlight(common);
-
   function createEditor() {
     if (!editorElement) return;
-    const normalizedContent = normalizeLegacyGridMarkup(content || "");
-    internalContent = normalizedContent;
-
-    editor = new Editor({
+    const next = createDocumentEditor({
       element: editorElement,
-      extensions: buildDocumentEditorExtensions({
-        placeholder,
-        lowlight,
-        collaborationSession,
-      }),
-      content: normalizedContent || "",
-      editorProps: buildDocumentEditorProps({
-        getEditor: () => editor,
-        onRequestSlashMenu: (position) => {
-          slashMenuPos = position;
-          showSlashMenu = true;
-        },
-        onReviewAnchorClick: onreviewanchorclick,
-      }),
-      onUpdate: ({ editor: ed, transaction }) => {
-        const html = ed.getHTML();
+      content,
+      placeholder,
+      collaborationSession,
+      onRequestSlashMenu: (position) => {
+        slashMenuPos = position;
+        showSlashMenu = true;
+      },
+      onReviewAnchorClick: onreviewanchorclick,
+      onUpdate: ({ editor: ed, html, origin }) => {
         internalContent = html;
-        const origin = collaborationSession && transaction.getMeta(ySyncPluginKey) ? "remote" : "local";
         onchange?.(html, origin);
         syncEditorSurfaceState(ed);
       },
-      onSelectionUpdate: ({ editor: ed }) => {
+      onSelectionUpdate: (ed) => {
         syncEditorSurfaceState(ed);
       },
     });
 
+    editor = next.editor;
+    internalContent = next.normalizedContent;
     initializedCollabKey = collaborationSession?.sessionKey ?? "";
-    syncEditorSurfaceState(editor);
+    syncEditorSurfaceState(next.editor);
   }
 
   onMount(() => {
@@ -151,10 +129,9 @@
 
   $effect(() => {
     if (!editor) return;
-    const nextContent = normalizeLegacyGridMarkup(content || "");
-    if (nextContent === internalContent) return;
-    editor.commands.setContent(nextContent, { emitUpdate: false });
-    internalContent = nextContent;
+    const nextContent = syncDocumentEditorContent(editor, content || "", internalContent);
+    if (!nextContent.changed) return;
+    internalContent = nextContent.normalizedContent;
     syncEditorSurfaceState(editor);
   });
 

@@ -1,5 +1,4 @@
-import type { Editor } from "@tiptap/core";
-import type { JSONContent } from "@tiptap/core";
+import { Editor, type JSONContent } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import Link from "@tiptap/extension-link";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -14,6 +13,8 @@ import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
 import Underline from "@tiptap/extension-underline";
 import { TextSelection } from "@tiptap/pm/state";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
+import { common, createLowlight } from "lowlight";
 import type { DocumentCollabSession } from "$lib/collaboration/document-collab";
 import type { ExtensionBlockType } from "$lib/api/extensions";
 import {
@@ -25,6 +26,7 @@ import {
   ExtensionPlaceholderNode,
   GridColumnNode,
   GridNode,
+  normalizeLegacyGridMarkup,
   normalizeGridColumn,
   replaceNodeWithParagraphSelection,
   reviewAnchorPluginKey,
@@ -127,6 +129,83 @@ export type SelectionReplacementRequest = {
   expectedQuote?: string;
   requestKey: string;
 };
+
+export type DocumentEditorUpdateOrigin = "local" | "remote";
+
+export type CreateDocumentEditorOptions = {
+  element: HTMLElement;
+  content: string;
+  placeholder: string;
+  collaborationSession?: DocumentCollabSession | null;
+  onRequestSlashMenu: (position: MenuPosition) => void;
+  onReviewAnchorClick?: (threadId: string) => void;
+  onUpdate: (payload: {
+    editor: Editor;
+    html: string;
+    origin: DocumentEditorUpdateOrigin;
+  }) => void;
+  onSelectionUpdate: (editor: Editor) => void;
+};
+
+export function normalizeDocumentEditorContent(content: string) {
+  return normalizeLegacyGridMarkup(content || "");
+}
+
+export function createDocumentEditor(options: CreateDocumentEditorOptions) {
+  const lowlight = createLowlight(common);
+  const normalizedContent = normalizeDocumentEditorContent(options.content);
+  let editor: Editor;
+
+  editor = new Editor({
+    element: options.element,
+    extensions: buildDocumentEditorExtensions({
+      placeholder: options.placeholder,
+      lowlight,
+      collaborationSession: options.collaborationSession,
+    }),
+    content: normalizedContent || "",
+    editorProps: buildDocumentEditorProps({
+      getEditor: () => editor,
+      onRequestSlashMenu: options.onRequestSlashMenu,
+      onReviewAnchorClick: options.onReviewAnchorClick,
+    }),
+    onUpdate: ({ editor: ed, transaction }) => {
+      const html = ed.getHTML();
+      const origin =
+        options.collaborationSession && transaction.getMeta(ySyncPluginKey)
+          ? "remote"
+          : "local";
+      options.onUpdate({ editor: ed, html, origin });
+    },
+    onSelectionUpdate: ({ editor: ed }) => {
+      options.onSelectionUpdate(ed);
+    },
+  });
+
+  return {
+    editor,
+    normalizedContent,
+  };
+}
+
+export function syncDocumentEditorContent(
+  editor: Editor,
+  content: string,
+  currentContent?: string,
+) {
+  const normalizedContent = normalizeDocumentEditorContent(content);
+  if (normalizedContent === (currentContent ?? "")) {
+    return {
+      changed: false,
+      normalizedContent,
+    };
+  }
+  editor.commands.setContent(normalizedContent, { emitUpdate: false });
+  return {
+    changed: true,
+    normalizedContent,
+  };
+}
 
 export function buildDocumentEditorExtensions({
   placeholder,
