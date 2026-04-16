@@ -36,6 +36,10 @@
     canapplysuggestion,
     onapplysuggestion,
     onapplyandresolve,
+    onresolvereviewthread,
+    onreopenreviewthread,
+    onrejectreviewsuggestion,
+    onmarksuggestionpending,
     onthreadschange,
     onthreadsloaded,
     reviewStateLoading = false,
@@ -108,6 +112,10 @@
     canapplysuggestion?: (thread: ReviewThread) => boolean;
     onapplysuggestion?: (thread: ReviewThread) => void;
     onapplyandresolve?: (thread: ReviewThread) => void;
+    onresolvereviewthread?: (threadId: string) => void;
+    onreopenreviewthread?: (threadId: string) => void;
+    onrejectreviewsuggestion?: (threadId: string) => void;
+    onmarksuggestionpending?: (threadId: string) => void;
     onthreadschange?: () => void;
     onthreadsloaded?: (threads: ReviewThread[]) => void;
     reviewStateLoading?: boolean;
@@ -687,6 +695,10 @@
   canapplysuggestion={canapplysuggestion}
   onapplysuggestion={(thread) => onapplysuggestion?.(thread)}
   onapplyandresolve={(thread) => onapplyandresolve?.(thread)}
+  onresolvereviewthread={(threadId) => onresolvereviewthread?.(threadId)}
+  onreopenreviewthread={(threadId) => onreopenreviewthread?.(threadId)}
+  onrejectreviewsuggestion={(threadId) => onrejectreviewsuggestion?.(threadId)}
+  onmarksuggestionpending={(threadId) => onmarksuggestionpending?.(threadId)}
   onthreadschange={() => onthreadschange?.()}
   onthreadsloaded={(threads) => onthreadsloaded?.(threads)}
 />

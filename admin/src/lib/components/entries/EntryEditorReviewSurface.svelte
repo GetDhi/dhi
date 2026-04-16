@@ -38,6 +38,9 @@
     onapplynextsuggestionandresolve,
     onapplythreadsuggestion,
     onapplythreadsuggestionandresolve,
+    onrejectthreadsuggestion,
+    onresolvereviewthread,
+    onmarksuggestionpending,
     onopenthread,
   }: {
     reviewCompareMode?: "" | "versions" | "draft_live" | "translation";
@@ -68,6 +71,9 @@
     onapplynextsuggestionandresolve?: (fieldName: string) => void;
     onapplythreadsuggestion?: (threadId: string) => void;
     onapplythreadsuggestionandresolve?: (threadId: string) => void;
+    onrejectthreadsuggestion?: (threadId: string) => void;
+    onresolvereviewthread?: (threadId: string) => void;
+    onmarksuggestionpending?: (threadId: string) => void;
     onopenthread?: (threadId: string) => void;
   } = $props();
 
@@ -186,6 +192,9 @@
         onapplynextsuggestionandresolve={(event) => onapplynextsuggestionandresolve?.(event)}
         onapplythreadsuggestion={(event) => onapplythreadsuggestion?.(event)}
         onapplythreadsuggestionandresolve={(event) => onapplythreadsuggestionandresolve?.(event)}
+        onrejectthreadsuggestion={(event) => onrejectthreadsuggestion?.(event)}
+        onresolvereviewthread={(event) => onresolvereviewthread?.(event)}
+        onmarksuggestionpending={(event) => onmarksuggestionpending?.(event)}
         onopenthread={(event) => onopenthread?.(event)}
       />
     {/if}

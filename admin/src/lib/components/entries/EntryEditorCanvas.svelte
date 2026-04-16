@@ -147,6 +147,9 @@
     canApplyReviewSuggestion,
     applyReviewSuggestion,
     applyAndResolveReviewSuggestion,
+    resolveReviewThread,
+    rejectReviewSuggestion,
+    markSuggestionPending,
     focusReviewThread,
     fieldDocumentCompatibilityIssues,
     fieldDocumentCompatibilitySummary,
@@ -268,6 +271,9 @@
     canApplyReviewSuggestion?: (thread: ReviewThread) => boolean;
     applyReviewSuggestion?: (thread: ReviewThread) => void;
     applyAndResolveReviewSuggestion?: (thread: ReviewThread) => void;
+    resolveReviewThread?: (threadId: string) => void;
+    rejectReviewSuggestion?: (threadId: string) => void;
+    markSuggestionPending?: (threadId: string) => void;
     focusReviewThread?: (thread: ReviewThread) => void;
     fieldDocumentCompatibilityIssues?: (field: CollectionField) => DocumentCompatibilityIssue[];
     fieldDocumentCompatibilitySummary?: (field: CollectionField) => string | null;
@@ -287,6 +293,19 @@
 
   function issueLabels(issues: DocumentCompatibilityIssue[] | undefined): string[] {
     return (issues ?? []).map((issue) => documentCompatibilityIssueLabel(issue));
+  }
+
+  function trackedThreadTone(thread: ReviewThread | null | undefined): "default" | "secondary" | "outline" {
+    if (!thread?.suggested_text?.trim()) return "outline";
+    return thread.suggestion_applied_at ? "secondary" : "default";
+  }
+
+  function reviewActionLabel(thread: ReviewThread | null | undefined): string {
+    if (!thread) return "Review thread";
+    if (thread.suggested_text?.trim()) {
+      return thread.suggestion_applied_at ? "Applied suggestion" : "Pending suggestion";
+    }
+    return "Comment thread";
   }
 </script>
 
@@ -860,17 +879,38 @@
                         <Badge variant="outline">
                           Anchor {(activeAnchoredReviewThreadIndex?.(field.name) ?? 0) + 1} of {fieldAnchoredOpenThreadCount?.(field.name) ?? 0}
                         </Badge>
+                        <Badge variant={trackedThreadTone(nextAnchoredReviewThread?.(field.name))}>
+                          {reviewActionLabel(nextAnchoredReviewThread?.(field.name))}
+                        </Badge>
                         <Badge variant="outline">
                           {fieldAnchoredThreadLabel?.(nextAnchoredReviewThread?.(field.name)!)}
                         </Badge>
                         {#if nextAnchoredReviewThread?.(field.name)?.suggested_text?.trim() && !nextAnchoredReviewThread?.(field.name)?.suggestion_applied_at && canApplyReviewSuggestion?.(nextAnchoredReviewThread?.(field.name)!)}
+                          {#if canResolveReviewThreads}
+                            <Button size="sm" variant="default" onclick={() => applyAndResolveReviewSuggestion?.(nextAnchoredReviewThread?.(field.name)!)}>
+                              Accept suggestion
+                            </Button>
+                          {/if}
                           <Button size="sm" variant="outline" onclick={() => applyReviewSuggestion?.(nextAnchoredReviewThread?.(field.name)!)}>
-                            Apply next suggestion
+                            Apply only
                           </Button>
-                        {/if}
-                        {#if nextAnchoredReviewThread?.(field.name)?.suggested_text?.trim() && !nextAnchoredReviewThread?.(field.name)?.suggestion_applied_at && canResolveReviewThreads && canApplyReviewSuggestion?.(nextAnchoredReviewThread?.(field.name)!)}
-                          <Button size="sm" variant="outline" onclick={() => applyAndResolveReviewSuggestion?.(nextAnchoredReviewThread?.(field.name)!)}>
-                            Apply + resolve
+                          {#if canResolveReviewThreads}
+                            <Button size="sm" variant="outline" onclick={() => rejectReviewSuggestion?.(nextAnchoredReviewThread?.(field.name)!.id)}>
+                              Reject suggestion
+                            </Button>
+                          {/if}
+                        {:else if nextAnchoredReviewThread?.(field.name)?.suggested_text?.trim() && nextAnchoredReviewThread?.(field.name)?.suggestion_applied_at}
+                          {#if canResolveReviewThreads}
+                            <Button size="sm" variant="default" onclick={() => resolveReviewThread?.(nextAnchoredReviewThread?.(field.name)!.id)}>
+                              Resolve applied suggestion
+                            </Button>
+                          {/if}
+                          <Button size="sm" variant="outline" onclick={() => markSuggestionPending?.(nextAnchoredReviewThread?.(field.name)!.id)}>
+                            Mark pending
+                          </Button>
+                        {:else if canResolveReviewThreads}
+                          <Button size="sm" variant="default" onclick={() => resolveReviewThread?.(nextAnchoredReviewThread?.(field.name)!.id)}>
+                            Resolve comment
                           </Button>
                         {/if}
                         <Button size="sm" variant="outline" onclick={() => openFieldReview?.(field.name)}>
@@ -885,14 +925,25 @@
                       {#if nextAnchoredReviewThread?.(field.name)?.suggested_text?.trim()}
                         <div class="mt-3 rounded-md border border-dashed bg-background px-3 py-3 text-xs text-muted-foreground">
                           <div class="flex flex-wrap items-center gap-2">
-                            <p class="font-medium text-foreground">Suggested replacement</p>
-                            <Badge variant={nextAnchoredReviewThread?.(field.name)?.suggestion_applied_at ? "secondary" : "outline"}>
-                              {fieldAnchoredThreadLabel?.(nextAnchoredReviewThread?.(field.name)!)}
+                            <p class="font-medium text-foreground">Tracked change</p>
+                            <Badge variant={trackedThreadTone(nextAnchoredReviewThread?.(field.name))}>
+                              {reviewActionLabel(nextAnchoredReviewThread?.(field.name))}
                             </Badge>
                           </div>
-                          <p class="mt-2 whitespace-pre-wrap text-sm text-foreground">
-                            {nextAnchoredReviewThread?.(field.name)?.suggested_text}
-                          </p>
+                          <div class="mt-2 grid gap-2 md:grid-cols-2">
+                            <div class="rounded-md border bg-muted/20 px-3 py-2">
+                              <p class="text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Original</p>
+                              <p class="mt-1 whitespace-pre-wrap text-sm text-foreground">
+                                {nextAnchoredReviewThread?.(field.name)?.anchor?.quote || "No quote available"}
+                              </p>
+                            </div>
+                            <div class="rounded-md border bg-background px-3 py-2">
+                              <p class="text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Suggested</p>
+                              <p class="mt-1 whitespace-pre-wrap text-sm text-foreground">
+                                {nextAnchoredReviewThread?.(field.name)?.suggested_text}
+                              </p>
+                            </div>
+                          </div>
                           {#if nextAnchoredReviewThread?.(field.name)?.suggestion_applied_at}
                             <p class="mt-2 text-[11px] text-muted-foreground">
                               This suggestion is already applied in the current draft but still belongs to an open review thread.
@@ -904,23 +955,82 @@
                     {#if (fieldAnchoredOpenThreads?.(field.name) ?? []).length > 1}
                       <div class="mt-3 grid gap-2">
                         {#each (fieldAnchoredOpenThreads?.(field.name) ?? []).slice(0, 3) as thread}
-                          <button
-                            type="button"
+                          <div
                             class={`rounded-md border px-3 py-2 text-left transition-colors ${nextAnchoredReviewThread?.(field.name)?.id === thread.id ? "border-primary/40 bg-primary/5" : "bg-background hover:bg-muted/40"}`}
-                            onclick={() => focusReviewThread?.(thread)}
                           >
-                            <div class="flex flex-wrap items-center gap-2">
-                              <p class="font-medium text-foreground">{fieldAnchoredThreadLabel?.(thread)}</p>
-                              {#if thread.suggested_text?.trim() && thread.suggestion_applied_at}
-                                <Badge variant="outline">Applied</Badge>
-                              {/if}
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                              <div class="flex flex-wrap items-center gap-2">
+                                <p class="font-medium text-foreground">{fieldAnchoredThreadLabel?.(thread)}</p>
+                                <Badge variant={trackedThreadTone(thread)}>{reviewActionLabel(thread)}</Badge>
+                                {#if thread.suggested_text?.trim() && thread.suggestion_applied_at}
+                                  <Badge variant="outline">Applied</Badge>
+                                {/if}
+                              </div>
+                              <div class="flex flex-wrap items-center gap-2">
+                                {#if thread.suggested_text?.trim() && !thread.suggestion_applied_at && canApplyReviewSuggestion?.(thread)}
+                                  {#if canResolveReviewThreads}
+                                    <span class="text-[11px] text-muted-foreground">Accept or reject inline</span>
+                                  {:else}
+                                    <span class="text-[11px] text-muted-foreground">Apply inline</span>
+                                  {/if}
+                                {/if}
+                              </div>
                             </div>
                             {#if thread.anchor?.quote}
                               <p class="mt-1 line-clamp-2 whitespace-pre-wrap text-[11px] leading-5 text-muted-foreground">
                                 "{thread.anchor.quote}"
                               </p>
                             {/if}
-                          </button>
+                            {#if thread.suggested_text?.trim()}
+                              <div class="mt-2 grid gap-2 md:grid-cols-2">
+                                <div class="rounded-md border bg-muted/20 px-2 py-2">
+                                  <p class="text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Original</p>
+                                  <p class="mt-1 line-clamp-2 whitespace-pre-wrap text-[11px] text-foreground">
+                                    {thread.anchor?.quote || "No quote available"}
+                                  </p>
+                                </div>
+                                <div class="rounded-md border bg-background px-2 py-2">
+                                  <p class="text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Suggested</p>
+                                  <p class="mt-1 line-clamp-2 whitespace-pre-wrap text-[11px] text-foreground">
+                                    {thread.suggested_text}
+                                  </p>
+                                </div>
+                              </div>
+                            {/if}
+                            <div class="mt-2 flex flex-wrap items-center gap-2">
+                              <Button size="sm" variant="outline" onclick={() => focusReviewThread?.(thread)}>
+                                Open
+                              </Button>
+                              {#if thread.suggested_text?.trim() && !thread.suggestion_applied_at && canApplyReviewSuggestion?.(thread)}
+                                {#if canResolveReviewThreads}
+                                  <Button size="sm" variant="default" onclick={() => applyAndResolveReviewSuggestion?.(thread)}>
+                                    Accept
+                                  </Button>
+                                {/if}
+                                <Button size="sm" variant="outline" onclick={() => applyReviewSuggestion?.(thread)}>
+                                  Apply
+                                </Button>
+                                {#if canResolveReviewThreads}
+                                  <Button size="sm" variant="outline" onclick={() => rejectReviewSuggestion?.(thread.id)}>
+                                    Reject
+                                  </Button>
+                                {/if}
+                              {:else if thread.suggested_text?.trim() && thread.suggestion_applied_at}
+                                {#if canResolveReviewThreads}
+                                  <Button size="sm" variant="default" onclick={() => resolveReviewThread?.(thread.id)}>
+                                    Resolve
+                                  </Button>
+                                {/if}
+                                <Button size="sm" variant="outline" onclick={() => markSuggestionPending?.(thread.id)}>
+                                  Mark pending
+                                </Button>
+                              {:else if canResolveReviewThreads}
+                                <Button size="sm" variant="default" onclick={() => resolveReviewThread?.(thread.id)}>
+                                  Resolve
+                                </Button>
+                              {/if}
+                            </div>
+                          </div>
                         {/each}
                         {#if (fieldAnchoredOpenThreads?.(field.name) ?? []).length > 3}
                           <p class="text-[11px] text-muted-foreground">

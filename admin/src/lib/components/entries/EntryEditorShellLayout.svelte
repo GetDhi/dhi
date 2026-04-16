@@ -154,6 +154,9 @@
         onapplynextsuggestionandresolve={props.onapplynextsuggestionandresolveforfield}
         onapplythreadsuggestion={props.onapplythreadsuggestion}
         onapplythreadsuggestionandresolve={props.onapplythreadsuggestionandresolve}
+        onrejectthreadsuggestion={props.onrejectreviewsuggestion}
+        onresolvereviewthread={props.onresolvereviewthread}
+        onmarksuggestionpending={props.onmarksuggestionpending}
         onopenthread={props.onopenthread}
       />
     {/if}
@@ -281,6 +284,9 @@
         canApplyReviewSuggestion={props.canApplyReviewSuggestion}
         applyReviewSuggestion={props.applyReviewSuggestion}
         applyAndResolveReviewSuggestion={props.applyAndResolveReviewSuggestion}
+        resolveReviewThread={props.onresolvereviewthread}
+        rejectReviewSuggestion={props.onrejectreviewsuggestion}
+        markSuggestionPending={props.onmarksuggestionpending}
         focusReviewThread={props.focusReviewThread}
         fieldDocumentCompatibilityIssues={props.fieldDocumentCompatibilityIssues}
         fieldDocumentCompatibilitySummary={props.fieldDocumentCompatibilitySummary}
@@ -410,6 +416,10 @@
               canapplysuggestion={props.canapplysuggestion}
               onapplysuggestion={props.onapplysuggestion}
               onapplyandresolve={props.onapplyandresolveworkflow}
+              onresolvereviewthread={props.onresolvereviewthread}
+              onreopenreviewthread={props.onreopenreviewthread}
+              onrejectreviewsuggestion={props.onrejectreviewsuggestion}
+              onmarksuggestionpending={props.onmarksuggestionpending}
               onthreadschange={props.onthreadschange}
               onthreadsloaded={props.onthreadsloaded}
               reviewStateLoading={props.reviewStateLoading}

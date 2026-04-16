@@ -413,6 +413,79 @@ export function createEntryEditorInteractionController(options: InteractionContr
     }
   }
 
+  async function updateReviewThread(threadId: string, payload: Partial<Pick<ReviewThread, "status">> & { suggestion_applied?: boolean }, messages: {
+    success: string;
+    fallback: string;
+  }) {
+    const spaceSlug = options.getSpaceSlug();
+    const entryId = options.getEntryId();
+    if (!spaceSlug || !entryId) return;
+    try {
+      const res = await contentApi.updateReviewThread(
+        spaceSlug,
+        options.getCollectionName(),
+        entryId,
+        threadId,
+        payload,
+      );
+      options.setReviewThreads(
+        options.getReviewThreads().map((thread) => (thread.id === threadId ? res.thread : thread)),
+      );
+      options.setReviewThreadReloadNonce((value) => value + 1);
+      if (!options.getIsNew() && entryId) {
+        void options.reloadReviewState(entryId);
+      }
+      toast.success(messages.success);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : messages.fallback);
+      options.setReviewThreadReloadNonce((value) => value + 1);
+    }
+  }
+
+  async function resolveReviewThread(threadId: string) {
+    await updateReviewThread(
+      threadId,
+      { status: "resolved" },
+      {
+        success: "Review thread resolved.",
+        fallback: "Failed to resolve review thread.",
+      },
+    );
+  }
+
+  async function reopenReviewThread(threadId: string) {
+    await updateReviewThread(
+      threadId,
+      { status: "open" },
+      {
+        success: "Review thread reopened.",
+        fallback: "Failed to reopen review thread.",
+      },
+    );
+  }
+
+  async function rejectReviewSuggestion(threadId: string) {
+    await updateReviewThread(
+      threadId,
+      { status: "resolved" },
+      {
+        success: "Suggestion rejected and thread resolved.",
+        fallback: "Failed to reject suggestion.",
+      },
+    );
+  }
+
+  async function markSuggestionPending(threadId: string) {
+    await updateReviewThread(
+      threadId,
+      { suggestion_applied: false },
+      {
+        success: "Suggestion moved back to pending.",
+        fallback: "Failed to move suggestion back to pending.",
+      },
+    );
+  }
+
   function handleSuggestionApplyResult(fieldName: string, result: { requestKey: string; success: boolean; message?: string }) {
     const pendingApplication = options.getDocumentSuggestionApplications()[fieldName] ?? null;
     options.setDocumentSuggestionApplications({
@@ -885,6 +958,10 @@ export function createEntryEditorInteractionController(options: InteractionContr
     applyAndResolveReviewSuggestion,
     handleDocumentReviewAnchorClick,
     persistAppliedSuggestion,
+    resolveReviewThread,
+    reopenReviewThread,
+    rejectReviewSuggestion,
+    markSuggestionPending,
     handleSuggestionApplyResult,
     setDocumentEditingMode,
     updateSourceDraft,

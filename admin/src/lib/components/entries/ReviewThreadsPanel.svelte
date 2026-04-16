@@ -45,6 +45,10 @@
     canapplysuggestion,
     onapplysuggestion,
     onapplyandresolve,
+    onresolvereviewthread,
+    onreopenreviewthread,
+    onrejectreviewsuggestion,
+    onmarksuggestionpending,
     onthreadschange,
     onthreadsloaded,
   }: {
@@ -67,6 +71,10 @@
     canapplysuggestion?: (thread: ReviewThread) => boolean;
     onapplysuggestion?: (thread: ReviewThread) => void;
     onapplyandresolve?: (thread: ReviewThread) => void;
+    onresolvereviewthread?: (threadId: string) => void;
+    onreopenreviewthread?: (threadId: string) => void;
+    onrejectreviewsuggestion?: (threadId: string) => void;
+    onmarksuggestionpending?: (threadId: string) => void;
     onthreadschange?: () => void;
     onthreadsloaded?: (threads: ReviewThread[]) => void;
   } = $props();
@@ -81,6 +89,7 @@
   let createFieldName = $state("");
   let localeVisibility = $state<"current" | "all">("current");
   let threadFilter = $state<"all" | "pending_suggestions" | "applied_suggestions" | "comments">("all");
+  let taskMode = $state<"next_action" | "suggestions" | "decision_queue" | "comments">("next_action");
   let replyDrafts = $state<Record<string, string>>({});
 
   let requestKey = $derived(app.currentSpace?.slug && entryId ? `${app.currentSpace.slug}:${collectionName}:${entryId}` : "");
@@ -135,6 +144,30 @@
     localeScopedThreads.filter((thread) => Boolean(thread.suggested_text?.trim()) && Boolean(thread.suggestion_applied_at)).length,
   );
   let commentOnlyThreadCount = $derived(localeScopedThreads.filter((thread) => !thread.suggested_text?.trim()).length);
+  let nextActionModeSummary = $derived.by(() => {
+    if (pendingSuggestionThreadCount > 0) {
+      return {
+        label: "Pending suggestions first",
+        description: `${pendingSuggestionThreadCount} pending suggestion${pendingSuggestionThreadCount === 1 ? "" : "s"} can be accepted, applied, or rejected inline.`,
+      };
+    }
+    if (appliedSuggestionThreadCount > 0) {
+      return {
+        label: "Applied suggestions need decisions",
+        description: `${appliedSuggestionThreadCount} applied suggestion${appliedSuggestionThreadCount === 1 ? "" : "s"} are already in the draft and can now be resolved or moved back to pending.`,
+      };
+    }
+    if (commentOnlyThreadCount > 0) {
+      return {
+        label: "Comment review queue",
+        description: `${commentOnlyThreadCount} comment thread${commentOnlyThreadCount === 1 ? "" : "s"} still need reviewer attention.`,
+      };
+    }
+    return {
+      label: "Review queue is clear",
+      description: "No active reviewer tasks are waiting in this scope right now.",
+    };
+  });
   let activeCollaborationBreakdown = $derived.by(() =>
     collaborationActivityCounts(
       focusedThreadCollaborators.length > 0
@@ -204,6 +237,29 @@
       threadFilter = normalizedPreferredThreadFilter;
     }
   });
+
+  function applyTaskMode(nextMode: "next_action" | "suggestions" | "decision_queue" | "comments") {
+    taskMode = nextMode;
+    if (nextMode === "suggestions") {
+      threadFilter = pendingSuggestionThreadCount > 0 ? "pending_suggestions" : appliedSuggestionThreadCount > 0 ? "applied_suggestions" : "all";
+      return;
+    }
+    if (nextMode === "decision_queue") {
+      threadFilter = appliedSuggestionThreadCount > 0 ? "applied_suggestions" : commentOnlyThreadCount > 0 ? "comments" : "all";
+      return;
+    }
+    if (nextMode === "comments") {
+      threadFilter = commentOnlyThreadCount > 0 ? "comments" : "all";
+      return;
+    }
+    threadFilter = pendingSuggestionThreadCount > 0
+      ? "pending_suggestions"
+      : appliedSuggestionThreadCount > 0
+        ? "applied_suggestions"
+        : commentOnlyThreadCount > 0
+          ? "comments"
+          : "all";
+  }
 
   $effect(() => {
     if (!normalizedFocusedThreadId) return;
@@ -581,6 +637,35 @@
       {/if}
 
       {#if suggestionThreadCount > 0 || commentOnlyThreadCount > 0}
+        <div class="rounded-lg border bg-muted/20 px-3 py-3">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Reviewer task mode</p>
+              <p class="mt-1 text-sm font-medium text-foreground">{nextActionModeSummary.label}</p>
+              <p class="mt-1 text-xs leading-5 text-muted-foreground">{nextActionModeSummary.description}</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant={taskMode === "next_action" ? "default" : "outline"} onclick={() => applyTaskMode("next_action")}>
+                Next action
+              </Button>
+              {#if suggestionThreadCount > 0}
+                <Button size="sm" variant={taskMode === "suggestions" ? "default" : "outline"} onclick={() => applyTaskMode("suggestions")}>
+                  Suggestions
+                </Button>
+              {/if}
+              {#if appliedSuggestionThreadCount > 0 || commentOnlyThreadCount > 0}
+                <Button size="sm" variant={taskMode === "decision_queue" ? "default" : "outline"} onclick={() => applyTaskMode("decision_queue")}>
+                  Needs decision
+                </Button>
+              {/if}
+              {#if commentOnlyThreadCount > 0}
+                <Button size="sm" variant={taskMode === "comments" ? "default" : "outline"} onclick={() => applyTaskMode("comments")}>
+                  Comments
+                </Button>
+              {/if}
+            </div>
+          </div>
+        </div>
         <div class="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
@@ -691,11 +776,11 @@
                   {#if thread.anchor && thread.field_name && thread.suggested_text && thread.status === "open" && !thread.suggestion_applied_at && canapplysuggestion?.(thread)}
                     {#if canResolve}
                       <Button
-                        variant="outline"
+                        variant="default"
                         size="sm"
                         onclick={() => onapplyandresolve?.(thread) ?? onapplysuggestion?.(thread)}
                       >
-                        Apply + resolve
+                        Accept suggestion
                       </Button>
                     {/if}
                     <Button
@@ -703,13 +788,32 @@
                       size="sm"
                       onclick={() => onapplysuggestion?.(thread)}
                     >
-                      Apply suggestion
+                      Apply only
                     </Button>
+                    {#if canResolve}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onclick={() => onrejectreviewsuggestion?.(thread.id) ?? void updateThreadStatus(thread.id, "resolved")}
+                      >
+                        Reject suggestion
+                      </Button>
+                    {/if}
                   {:else if thread.suggested_text && thread.suggestion_applied_at && canResetSuggestion(thread)}
+                    {#if canResolve}
+                      <Button
+                        variant="default"
+                        size="sm"
+                        onclick={() => onresolvereviewthread?.(thread.id) ?? void updateThreadStatus(thread.id, "resolved")}
+                        disabled={updatingThreadId === thread.id}
+                      >
+                        Resolve applied suggestion
+                      </Button>
+                    {/if}
                     <Button
                       variant="outline"
                       size="sm"
-                      onclick={() => void updateSuggestionApplied(thread.id, false)}
+                      onclick={() => onmarksuggestionpending?.(thread.id) ?? void updateSuggestionApplied(thread.id, false)}
                       disabled={updatingThreadId === thread.id}
                     >
                       {#if updatingThreadId === thread.id}
@@ -732,7 +836,10 @@
                   <Button
                     variant="outline"
                     size="sm"
-                    onclick={() => void updateThreadStatus(thread.id, thread.status === "open" ? "resolved" : "open")}
+                    onclick={() =>
+                      thread.status === "open"
+                        ? (onresolvereviewthread?.(thread.id) ?? void updateThreadStatus(thread.id, "resolved"))
+                        : (onreopenreviewthread?.(thread.id) ?? void updateThreadStatus(thread.id, "open"))}
                     disabled={!canResolve || updatingThreadId === thread.id}
                   >
                     {#if updatingThreadId === thread.id}

@@ -41,6 +41,9 @@
     onapplynextsuggestionandresolve,
     onapplythreadsuggestion,
     onapplythreadsuggestionandresolve,
+    onrejectthreadsuggestion,
+    onresolvereviewthread,
+    onmarksuggestionpending,
   }: {
     fields: CollectionField[];
     leftVersion: EntryVersion;
@@ -64,6 +67,9 @@
     onapplynextsuggestionandresolve?: ((fieldName: string) => void) | undefined;
     onapplythreadsuggestion?: ((threadId: string) => void) | undefined;
     onapplythreadsuggestionandresolve?: ((threadId: string) => void) | undefined;
+    onrejectthreadsuggestion?: ((threadId: string) => void) | undefined;
+    onresolvereviewthread?: ((threadId: string) => void) | undefined;
+    onmarksuggestionpending?: ((threadId: string) => void) | undefined;
   } = $props();
 
   let fieldQuery = $state("");
@@ -351,6 +357,16 @@
     onapplythreadsuggestion?.(focusedThread.id);
   }
 
+  function rejectFocusedThreadSuggestion() {
+    if (!focusedThread?.id) return;
+    onrejectthreadsuggestion?.(focusedThread.id);
+  }
+
+  function resolveFocusedThread() {
+    if (!focusedThread?.id) return;
+    onresolvereviewthread?.(focusedThread.id);
+  }
+
   function selectedSuggestionStatus(thread: ReviewThread | null): string | null {
     if (!thread?.suggested_text?.trim()) return null;
     return thread.suggestion_applied_at ? "Applied suggestion" : "Pending suggestion";
@@ -413,19 +429,30 @@
             </div>
             {#if focusedTarget.anchor_quote}
               <div class="mt-3 rounded-lg border border-dashed bg-background/70 px-3 py-2 text-sm text-muted-foreground">
-                <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Quoted blocker</p>
+                <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Original quoted text</p>
                 <p class="mt-2 whitespace-pre-wrap text-foreground">"{focusedTarget.anchor_quote}"</p>
               </div>
             {/if}
             {#if focusedThread?.suggested_text?.trim()}
               <div class="mt-3 rounded-lg border border-dashed bg-background/70 px-3 py-2 text-sm text-muted-foreground">
                 <div class="flex flex-wrap items-center gap-2">
-                  <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Suggested replacement</p>
+                  <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Tracked change</p>
                   <Badge variant={focusedThread.suggestion_applied_at ? "secondary" : "outline"} class="text-[10px]">
                     {selectedSuggestionStatus(focusedThread)}
                   </Badge>
                 </div>
-                <p class="mt-2 whitespace-pre-wrap text-foreground">{focusedThread.suggested_text}</p>
+                <div class="mt-2 grid gap-2 md:grid-cols-2">
+                  <div class="rounded-md border bg-muted/20 px-3 py-2">
+                    <p class="text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Original</p>
+                    <p class="mt-1 whitespace-pre-wrap text-foreground">
+                      {focusedThread.anchor?.quote || focusedTarget.anchor_quote || "No quote available"}
+                    </p>
+                  </div>
+                  <div class="rounded-md border bg-background px-3 py-2">
+                    <p class="text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Suggested</p>
+                    <p class="mt-1 whitespace-pre-wrap text-foreground">{focusedThread.suggested_text}</p>
+                  </div>
+                </div>
               </div>
             {/if}
             {#if focusedThreadCollaborators.length > 0}
@@ -458,17 +485,37 @@
               {/if}
               {#if focusedThread?.suggested_text?.trim() && !focusedThread.suggestion_applied_at}
                 {#if onapplythreadsuggestionandresolve}
-                  <Button variant="outline" size="sm" onclick={() => applyFocusedThreadSuggestion(true)}>
+                  <Button variant="default" size="sm" onclick={() => applyFocusedThreadSuggestion(true)}>
                     <Check class="size-3.5" />
-                    Apply + resolve
+                    Accept suggestion
                   </Button>
                 {/if}
                 {#if onapplythreadsuggestion}
                   <Button variant="outline" size="sm" onclick={() => applyFocusedThreadSuggestion(false)}>
                     <Sparkles class="size-3.5" />
-                    Apply focused suggestion
+                    Apply only
                   </Button>
                 {/if}
+                {#if onrejectthreadsuggestion}
+                  <Button variant="outline" size="sm" onclick={rejectFocusedThreadSuggestion}>
+                    Reject suggestion
+                  </Button>
+                {/if}
+              {:else if focusedThread?.suggested_text?.trim() && focusedThread.suggestion_applied_at}
+                {#if onresolvereviewthread}
+                  <Button variant="default" size="sm" onclick={resolveFocusedThread}>
+                    Resolve applied suggestion
+                  </Button>
+                {/if}
+                {#if onmarksuggestionpending}
+                  <Button variant="outline" size="sm" onclick={() => focusedThread?.id && onmarksuggestionpending?.(focusedThread.id)}>
+                    Mark pending
+                  </Button>
+                {/if}
+              {:else if focusedThread?.id && onresolvereviewthread}
+                <Button variant="default" size="sm" onclick={resolveFocusedThread}>
+                  Resolve comment
+                </Button>
               {/if}
               {#if hasPendingSuggestion(focusedTarget)}
                 {#if onapplynextsuggestionandresolve}
@@ -645,19 +692,25 @@
                   {#if selectedFieldSuggestionThread?.suggested_text?.trim()}
                     <div class="max-w-2xl rounded-lg border border-dashed bg-background/70 px-3 py-2 text-sm text-muted-foreground">
                       <div class="flex flex-wrap items-center gap-2">
-                        <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Suggestion preview</p>
+                        <p class="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Tracked change preview</p>
                         <Badge
                           variant={selectedFieldSuggestionThread.suggestion_applied_at ? "secondary" : "outline"}
                           class="text-[10px]">
                           {selectedSuggestionStatus(selectedFieldSuggestionThread)}
                         </Badge>
                       </div>
-                      {#if selectedFieldSuggestionThread.anchor?.quote}
-                        <p class="mt-2 whitespace-pre-wrap text-foreground">
-                          "{selectedFieldSuggestionThread.anchor.quote}"
-                        </p>
-                      {/if}
-                      <p class="mt-2 whitespace-pre-wrap text-foreground">{selectedFieldSuggestionThread.suggested_text}</p>
+                      <div class="mt-2 grid gap-2 md:grid-cols-2">
+                        <div class="rounded-md border bg-muted/20 px-3 py-2">
+                          <p class="text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Original</p>
+                          <p class="mt-1 whitespace-pre-wrap text-foreground">
+                            {selectedFieldSuggestionThread.anchor?.quote || "No quote available"}
+                          </p>
+                        </div>
+                        <div class="rounded-md border bg-background px-3 py-2">
+                          <p class="text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Suggested</p>
+                          <p class="mt-1 whitespace-pre-wrap text-foreground">{selectedFieldSuggestionThread.suggested_text}</p>
+                        </div>
+                      </div>
                     </div>
                   {/if}
                   {#if selectedFieldCollaborators.length > 0}
@@ -716,15 +769,31 @@
                   {#if hasPendingSuggestion(emphasizedTargetByField.get(selectedField.field.name))}
                     {#if selectedFieldSuggestionThread?.id && !selectedFieldSuggestionThread.suggestion_applied_at}
                       {#if onapplythreadsuggestionandresolve}
-                        <Button variant="outline" size="sm" onclick={() => onapplythreadsuggestionandresolve?.(selectedFieldSuggestionThread.id)}>
+                        <Button variant="default" size="sm" onclick={() => onapplythreadsuggestionandresolve?.(selectedFieldSuggestionThread.id)}>
                           <Check class="size-3.5" />
-                          Apply + resolve preview
+                          Accept preview suggestion
                         </Button>
                       {/if}
                       {#if onapplythreadsuggestion}
                         <Button variant="outline" size="sm" onclick={() => onapplythreadsuggestion?.(selectedFieldSuggestionThread.id)}>
                           <Sparkles class="size-3.5" />
-                          Apply preview suggestion
+                          Apply only
+                        </Button>
+                      {/if}
+                      {#if onrejectthreadsuggestion}
+                        <Button variant="outline" size="sm" onclick={() => onrejectthreadsuggestion?.(selectedFieldSuggestionThread.id)}>
+                          Reject suggestion
+                        </Button>
+                      {/if}
+                    {:else if selectedFieldSuggestionThread?.id && selectedFieldSuggestionThread.suggestion_applied_at}
+                      {#if onresolvereviewthread}
+                        <Button variant="default" size="sm" onclick={() => onresolvereviewthread?.(selectedFieldSuggestionThread.id)}>
+                          Resolve applied suggestion
+                        </Button>
+                      {/if}
+                      {#if onmarksuggestionpending}
+                        <Button variant="outline" size="sm" onclick={() => onmarksuggestionpending?.(selectedFieldSuggestionThread.id)}>
+                          Mark pending
                         </Button>
                       {/if}
                     {/if}
