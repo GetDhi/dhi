@@ -100,6 +100,14 @@ import { createEntryEditorController } from "$lib/components/entries/entry-edito
 import { createEntryEditorShellController } from "$lib/components/entries/entry-editor-shell-controller";
 import { createEntryEditorInteractionController } from "$lib/components/entries/entry-editor-interaction-controller";
 import { createEntryEditorPageController } from "$lib/components/entries/entry-editor-page-controller";
+import {
+  buildAvailableStatuses,
+  buildPermissionViewModel,
+  buildReviewThreadViewModel,
+  buildTranslationViewModel,
+  buildWorkflowViewModel,
+  buildWorkspaceViewModel,
+} from "$lib/components/entries/entry-editor-view-model-utils";
   import { collaborationActivityLabel as collaboratorActivityLabel } from "$lib/collaboration/presence";
   import {
     DocumentCollabSession,
@@ -269,9 +277,6 @@ import { createEntryEditorPageController } from "$lib/components/entries/entry-e
     translation_completion_policy: "optional",
     node_whitelist: [],
   });
-  let availableWorkspacePresets = $derived(
-    WORKSPACE_PRESETS.filter((preset) => editorPolicy.allowed_workspaces.includes(preset.value)),
-  );
   let effectiveEntryLockingMode = $derived(
     (editorPolicy.locking_policy ?? "inherit") === "inherit"
       ? collaborationSettings.entry_locking_mode
@@ -291,63 +296,32 @@ import { createEntryEditorPageController } from "$lib/components/entries/entry-e
   let editorOutline = $derived(primaryDocumentField ? documentOutline(formData[primaryDocumentField.name]) : []);
   let editorSummary = $derived(primaryDocumentField ? documentSummary(formData[primaryDocumentField.name]) : "No document content yet");
   let collectionLocalized = $derived(collection?.schema?.localized ?? false);
-  let localizationActive = $derived(
-    localizationEnabled && collectionLocalized && availableLocales.length > 1,
-  );
-  let localizedFields = $derived(visibleFields.filter((f) => f.localized));
-  let sharedFields = $derived(visibleFields.filter((f) => !f.localized));
-  let compareableTranslations = $derived(
-    translations.filter((translation) => translation.locale !== currentLocale),
-  );
-  let baseLocaleTranslation = $derived.by(() => {
-    if (!entry) return null;
-    if ((currentLocale || entry.locale) === defaultLocale) {
-      return {
-        entry_id: entry.id,
-        locale: defaultLocale,
-        status: status,
-        slug: entry.slug,
-      } satisfies TranslationInfo;
-    }
-    return translations.find((translation) => translation.locale === defaultLocale) ?? null;
-  });
-  let availableStatuses = $derived([
-    { value: "draft", label: "Draft" },
-    { value: "scheduled", label: "Scheduled" },
-    { value: "published", label: "Published" },
-    { value: "archived", label: "Archived" },
-    ...((collection?.settings?.additional_statuses ?? []).map((item) => ({
-      value: item.value,
-      label: item.label,
-    }))),
-  ]);
-  let missingLocales = $derived(
-    availableLocales
-      .filter((l) => l.code !== defaultLocale)
-      .filter((l) => !translations.some((t) => t.locale === l.code)),
-  );
-  let translationCompletionPolicy = $derived<"optional" | "require_all_locales_present" | "require_all_locales_live">(
-    editorPolicy.translation_completion_policy === "require_all_locales_present" ||
-      editorPolicy.translation_completion_policy === "require_all_locales_live"
-      ? editorPolicy.translation_completion_policy
-      : "optional",
-  );
-  let publishedTranslationCount = $derived.by(() => {
-    let count = entry?.status === "published" ? 1 : 0;
-    count += translations.filter((translation) => translation.status === "published").length;
-    return count;
-  });
-  let nonLiveTranslationCount = $derived.by(() => {
-    let count = entry && entry.status !== "published" && entry.status !== "scheduled" ? 1 : 0;
-    count += translations.filter((translation) => translation.status !== "published" && translation.status !== "scheduled").length;
-    return count;
-  });
-  let translationTargetCount = $derived(localizationActive ? availableLocales.length : 1);
-  let firstDraftTranslation = $derived.by(() =>
-    translations.find((translation) => translation.status !== "published" && translation.status !== "scheduled") ?? null,
-  );
-  let firstMissingTranslationLocale = $derived(missingLocales[0]?.code ?? "");
-  let translationProgressLabel = $derived(`${publishedTranslationCount}/${translationTargetCount} published`);
+  let translationView = $derived.by(() => buildTranslationViewModel({
+    localizationEnabled,
+    collectionLocalized,
+    availableLocales,
+    visibleFields,
+    entry,
+    status,
+    translations,
+    currentLocale,
+    defaultLocale,
+    editorPolicy,
+  }));
+  let localizationActive = $derived(translationView.localizationActive);
+  let localizedFields = $derived(translationView.localizedFields);
+  let sharedFields = $derived(translationView.sharedFields);
+  let compareableTranslations = $derived(translationView.compareableTranslations);
+  let baseLocaleTranslation = $derived(translationView.baseLocaleTranslation);
+  let availableStatuses = $derived(buildAvailableStatuses(collection));
+  let missingLocales = $derived(translationView.missingLocales);
+  let translationCompletionPolicy = $derived(translationView.translationCompletionPolicy);
+  let publishedTranslationCount = $derived(translationView.publishedTranslationCount);
+  let nonLiveTranslationCount = $derived(translationView.nonLiveTranslationCount);
+  let translationTargetCount = $derived(translationView.translationTargetCount);
+  let firstDraftTranslation = $derived(translationView.firstDraftTranslation);
+  let firstMissingTranslationLocale = $derived(translationView.firstMissingTranslationLocale);
+  let translationProgressLabel = $derived(translationView.translationProgressLabel);
   let entryCollaborators = $derived.by(() => {
     if (isNew || !entry) return [] as PresenceUser[];
     return collaboration.usersForEntry(collectionName, entry.id, auth.user?.id);
@@ -373,157 +347,37 @@ import { createEntryEditorPageController } from "$lib/components/entries/entry-e
     if (!documentRuntimeUsesFallback(activePresenceDocumentField.name)) return null;
     return documentSessionPendingStates[activePresenceDocumentField.name] ?? null;
   });
-  let translationReadyForLive = $derived.by(() => {
-    if (!localizationActive) return true;
-    switch (translationCompletionPolicy) {
-      case "require_all_locales_present":
-        return missingLocales.length === 0;
-      case "require_all_locales_live":
-        return missingLocales.length === 0 && nonLiveTranslationCount === 0;
-      default:
-        return true;
-    }
-  });
-  let translationHealthMessage = $derived.by(() => {
-    if (!localizationActive) return "";
-    const missing = missingLocales.length;
-    const drafts = nonLiveTranslationCount;
-    if (missing === 0 && drafts === 0) {
-      return "Every configured locale is already live or scheduled.";
-    }
-    if (missing > 0 && drafts > 0) {
-      return `${missing} locale${missing === 1 ? "" : "s"} missing and ${drafts} locale${drafts === 1 ? "" : "s"} still not live.`;
-    }
-    if (missing > 0) {
-      return `${missing} locale${missing === 1 ? "" : "s"} still need translation coverage.`;
-    }
-    return `${drafts} locale${drafts === 1 ? "" : "s"} still need publishing or scheduling.`;
-  });
-  let localizedRichFields = $derived(visibleFields.filter((field) => (field.type === "document" || field.type === "blocks") && field.localized));
-  let shellStorageKey = $derived(
-    app.currentSpace?.slug && collectionName
-      ? `dhi:editor-shell:${app.currentSpace.slug}:${collectionName}`
-      : "",
-  );
-  let shellContainerClass = $derived(
-    workspacePreset === "write"
-      ? "max-w-[1720px]"
-      : workspacePreset === "fullscreen"
-        ? "max-w-[1880px]"
-        : "max-w-[1800px]",
-  );
-  let canUseSourceMode = $derived(editorPolicy.source_modes.includes("source"));
-  let previewEnabled = $derived(editorPolicy.preview_mode !== "none");
-  let splitPreviewOpen = $derived(previewEnabled && previewOpen && editorPolicy.preview_mode === "split");
-  let inlinePreviewOpen = $derived(previewEnabled && previewOpen && editorPolicy.preview_mode === "inline");
-  let canvasWidthClass = $derived(
-    splitPreviewOpen
-      ? "w-full max-w-none"
-      : workspacePreset === "write"
-      ? "mx-auto w-full max-w-4xl"
-      : workspacePreset === "structured"
-        ? "w-full max-w-6xl"
-        : "w-full max-w-5xl",
-  );
-  let previewModeLabel = $derived(
-    editorPolicy.preview_mode === "split"
-      ? "Split preview"
-      : editorPolicy.preview_mode === "inline"
-        ? "Inline preview"
-        : "Preview disabled",
-  );
-  let editorGridClass = $derived.by(() => {
-    if (workspacePreset === "fullscreen") {
-      return splitPreviewOpen
-        ? "lg:grid-cols-[minmax(0,1fr)_minmax(360px,0.78fr)]"
-        : "lg:grid-cols-[minmax(0,1fr)]";
-    }
-    if (leftRailOpen && splitPreviewOpen && rightRailOpen) {
-      return "lg:grid-cols-[260px_minmax(0,1fr)_minmax(360px,0.78fr)_320px]";
-    }
-    if (leftRailOpen && splitPreviewOpen) {
-      return "lg:grid-cols-[260px_minmax(0,1fr)_minmax(360px,0.78fr)]";
-    }
-    if (splitPreviewOpen && rightRailOpen) {
-      return "lg:grid-cols-[minmax(0,1fr)_minmax(360px,0.78fr)_320px]";
-    }
-    if (splitPreviewOpen) {
-      return "lg:grid-cols-[minmax(0,1fr)_minmax(360px,0.78fr)]";
-    }
-    if (leftRailOpen && rightRailOpen) {
-      return "lg:grid-cols-[260px_minmax(0,1fr)_320px]";
-    }
-    if (leftRailOpen || rightRailOpen) {
-      return "lg:grid-cols-[260px_minmax(0,1fr)]";
-    }
-    return "lg:grid-cols-[minmax(0,1fr)]";
-  });
+  let translationReadyForLive = $derived(translationView.translationReadyForLive);
+  let translationHealthMessage = $derived(translationView.translationHealthMessage);
+  let localizedRichFields = $derived(translationView.localizedRichFields);
+  let workspaceView = $derived.by(() => buildWorkspaceViewModel({
+    spaceSlug: app.currentSpace?.slug ?? "",
+    collectionName,
+    workspacePreset,
+    leftRailOpen,
+    rightRailOpen,
+    previewOpen,
+    editorPolicy,
+    workspacePresets: WORKSPACE_PRESETS as unknown as { value: WorkspacePreset; label: string; description: string }[],
+  }));
+  let availableWorkspacePresets = $derived(workspaceView.availableWorkspacePresets);
+  let shellStorageKey = $derived(workspaceView.shellStorageKey);
+  let shellContainerClass = $derived(workspaceView.shellContainerClass);
+  let canUseSourceMode = $derived(workspaceView.canUseSourceMode);
+  let previewEnabled = $derived(workspaceView.previewEnabled);
+  let splitPreviewOpen = $derived(workspaceView.splitPreviewOpen);
+  let inlinePreviewOpen = $derived(workspaceView.inlinePreviewOpen);
+  let canvasWidthClass = $derived(workspaceView.canvasWidthClass);
+  let previewModeLabel = $derived(workspaceView.previewModeLabel);
+  let editorGridClass = $derived(workspaceView.editorGridClass);
   let canReviewEntries = $derived(Boolean(app.currentSpace?.capabilities?.review_entries));
   let canResolveReviewThreads = $derived(Boolean(app.currentSpace?.capabilities?.resolve_reviews));
   let canApproveEntries = $derived(Boolean(app.currentSpace?.capabilities?.approve_entries));
   let canOverrideLocks = $derived(Boolean(app.currentSpace?.capabilities?.override_locks));
   let canSubmitContributions = $derived(Boolean(app.currentSpace?.capabilities?.submit_contributions));
   let canManageContributions = $derived(Boolean(app.currentSpace?.capabilities?.manage_contributions));
-  let canCreateEntries = $derived(
-    canCreateCollectionEntries(app.currentSpace?.capabilities, collectionName, app.currentSpace?.current_role_scopes),
-  );
-  let canUpdateEntries = $derived(
-    canUpdateCollectionEntries(app.currentSpace?.capabilities, collectionName, app.currentSpace?.current_role_scopes),
-  );
-  let canDeleteEntries = $derived(
-    canDeleteCollectionEntries(app.currentSpace?.capabilities, collectionName, app.currentSpace?.current_role_scopes),
-  );
-  let currentUserOwnsEntry = $derived(Boolean(auth.user?.id) && entry?.created_by === auth.user?.id);
   let contributionEnabled = $derived(editorPolicy.contribution_mode !== "closed");
   let contributionStatus = $derived<EntryContributionState["status"] | null>(entry?.contribution_state?.status ?? (contributionEnabled && !isNew ? "accepted" : null));
-  let canStartContribution = $derived(contributionEnabled && canSubmitContributions);
-  let canManageCurrentContribution = $derived(Boolean(entry?.contribution_state) && contributionEnabled && canManageContributions);
-  let reviewPolicyRequired = $derived(editorPolicy.review_policy === "required");
-  let reviewAssignmentRequired = $derived(editorPolicy.review_assignment_policy === "required");
-  let canEditCurrentEntry = $derived.by(() => {
-    if (isNew) {
-      return canCreateEntries || canStartContribution;
-    }
-    if (!canUpdateEntries) {
-      return Boolean(entry) &&
-        Boolean(auth.user?.id) &&
-        canSubmitContributions &&
-        entry?.created_by === auth.user?.id &&
-        (contributionStatus === "proposed" || contributionStatus === "rejected");
-    }
-    if (!isSystemRole(currentRoleName)) {
-      return true;
-    }
-    if (currentRoleName === "owner" || currentRoleName === "admin" || currentRoleName === "editor") {
-      return true;
-    }
-    return currentRoleName === "author" && currentUserOwnsEntry;
-  });
-  let canDeleteCurrentEntry = $derived.by(() => {
-    if (isNew || !entry || !canDeleteEntries) {
-      return false;
-    }
-    if (!isSystemRole(currentRoleName)) {
-      return true;
-    }
-    if (currentRoleName === "owner" || currentRoleName === "admin" || currentRoleName === "editor") {
-      return true;
-    }
-    return currentRoleName === "author" && currentUserOwnsEntry;
-  });
-  let selfApprovalBlocked = $derived(
-    editorPolicy.self_approval_policy === "disallow" &&
-    Boolean(entry) &&
-    Boolean(auth.user?.id) &&
-    entry?.updated_by === auth.user?.id,
-  );
-  let currentUserAssignedReviewer = $derived(
-    Boolean(auth.user?.id) &&
-    (reviewState?.assignees ?? []).some((assignee) => assignee.user_id === auth.user?.id),
-  );
-  let approvalCapableReviewerCount = $derived(
-    (reviewState?.assignees ?? []).filter((assignee) => assignee.can_approve).length,
-  );
   let openReviewThreadCount = $derived(reviewState?.open_thread_count ?? 0);
   let openReviewTargets = $derived(reviewState?.open_thread_targets ?? []);
   function documentSessionMaps() {
@@ -744,85 +598,35 @@ import { createEntryEditorPageController } from "$lib/components/entries/entry-e
     getTranslationStatus,
     collaborationFieldLabel,
   } = boundWorkspaceUtils;
-  let requiredApprovalCount = $derived(reviewState?.required_approvals ?? editorPolicy.required_approvals ?? 1);
-  let approvalCount = $derived(reviewState?.approval_count ?? 0);
-  let currentUserApprovedReview = $derived(Boolean(reviewState?.current_user_approved));
-  let remainingApprovals = $derived(Math.max(requiredApprovalCount - approvalCount, 0));
-  let approvalProgressLabel = $derived(`${approvalCount} / ${requiredApprovalCount}`);
-  let reviewReadyForLive = $derived(
-    (!reviewPolicyRequired || (reviewState?.status === "approved" && openReviewThreadCount === 0)) &&
-    (!contributionEnabled || contributionStatus === "accepted") &&
-    translationReadyForLive,
-  );
-  let reviewGateMessage = $derived.by(() => {
-    if (contributionEnabled && contributionStatus && contributionStatus !== "accepted") {
-      return contributionStatus === "rejected"
-        ? "Live publishing stays locked until this rejected contribution is reworked and accepted."
-        : "Live publishing stays locked until this contribution is accepted into the editorial workflow.";
-    }
-    if (translationCompletionPolicy === "require_all_locales_present" && missingLocales.length > 0) {
-      return missingLocales.length === 1
-        ? "Live publishing stays locked until the remaining locale is created."
-        : `Live publishing stays locked until ${missingLocales.length} missing locales are created.`;
-    }
-    if (translationCompletionPolicy === "require_all_locales_live") {
-      if (missingLocales.length > 0) {
-        return missingLocales.length === 1
-          ? "Live publishing stays locked until the remaining locale is created."
-          : `Live publishing stays locked until ${missingLocales.length} missing locales are created.`;
-      }
-      if (nonLiveTranslationCount > 0) {
-        return nonLiveTranslationCount === 1
-          ? "Live publishing stays locked until the remaining locale is published or scheduled."
-          : `Live publishing stays locked until ${nonLiveTranslationCount} locales are published or scheduled.`;
-      }
-    }
-    if (!reviewPolicyRequired) return "";
-    if (reviewState?.status === "in_review" && remainingApprovals > 0) {
-      return remainingApprovals === 1
-        ? "Live publishing stays locked until one more approval is recorded."
-        : `Live publishing stays locked until ${remainingApprovals} more approvals are recorded.`;
-    }
-    if (reviewState?.status !== "approved") {
-      return "Live publishing stays locked until an approver marks this draft as approved.";
-    }
-    if (openReviewThreadCount > 0) {
-      const summary = reviewBlockerSummary();
-      if (summary) {
-        return openReviewThreadCount === 1
-          ? `Live publishing stays locked until the remaining open review thread is resolved in ${summary}.`
-          : `Live publishing stays locked until ${openReviewThreadCount} open review threads are resolved across ${summary}.`;
-      }
-      return openReviewThreadCount === 1
-        ? "Live publishing stays locked until the remaining open review thread is resolved."
-        : `Live publishing stays locked until ${openReviewThreadCount} open review threads are resolved.`;
-    }
-    return "";
-  });
-  let contributionStateLabel = $derived.by(() => {
-    switch (contributionStatus) {
-      case "proposed":
-        return "Proposed";
-      case "rejected":
-        return "Rejected";
-      case "accepted":
-        return contributionEnabled ? "Accepted" : "Closed";
-      default:
-        return "Closed";
-    }
-  });
-  let contributionStateVariant = $derived.by((): "default" | "secondary" | "destructive" | "outline" => {
-    switch (contributionStatus) {
-      case "accepted":
-        return "default";
-      case "rejected":
-        return "destructive";
-      case "proposed":
-        return "outline";
-      default:
-        return "secondary";
-    }
-  });
+  let permissionView = $derived.by(() => buildPermissionViewModel({
+    capabilities: app.currentSpace?.capabilities,
+    collectionName,
+    currentRoleScopes: app.currentSpace?.current_role_scopes,
+    currentRoleName,
+    entry,
+    isNew,
+    currentUserId: auth.user?.id ?? "",
+    contributionEnabled,
+    contributionStatus,
+    canSubmitContributions,
+    canManageContributions,
+    editorPolicy,
+    reviewState,
+    isSystemRole,
+  }));
+  let canCreateEntries = $derived(permissionView.canCreateEntries);
+  let canUpdateEntries = $derived(permissionView.canUpdateEntries);
+  let canDeleteEntries = $derived(permissionView.canDeleteEntries);
+  let currentUserOwnsEntry = $derived(permissionView.currentUserOwnsEntry);
+  let canStartContribution = $derived(permissionView.canStartContribution);
+  let canManageCurrentContribution = $derived(permissionView.canManageCurrentContribution);
+  let reviewPolicyRequired = $derived(permissionView.reviewPolicyRequired);
+  let reviewAssignmentRequired = $derived(permissionView.reviewAssignmentRequired);
+  let canEditCurrentEntry = $derived(permissionView.canEditCurrentEntry);
+  let canDeleteCurrentEntry = $derived(permissionView.canDeleteCurrentEntry);
+  let selfApprovalBlocked = $derived(permissionView.selfApprovalBlocked);
+  let currentUserAssignedReviewer = $derived(permissionView.currentUserAssignedReviewer);
+  let approvalCapableReviewerCount = $derived(permissionView.approvalCapableReviewerCount);
   let reviewThreadsByField = $derived.by(() => {
     const grouped = new Map<string, ReviewThread[]>();
     for (const thread of reviewThreads) {
@@ -858,30 +662,52 @@ import { createEntryEditorPageController } from "$lib/components/entries/entry-e
       return (left.label || left.name).localeCompare(right.label || right.name);
     }),
   );
-  let reviewStateLabel = $derived.by(() => {
-    switch (reviewState?.status) {
-      case "in_review":
-        return "In review";
-      case "approved":
-        return "Approved";
-      case "changes_requested":
-        return "Changes requested";
-      default:
-        return "Drafting";
-    }
-  });
-  let reviewStateVariant = $derived.by((): "default" | "secondary" | "outline" => {
-    switch (reviewState?.status) {
-      case "approved":
-        return "default";
-      case "in_review":
-        return "outline";
-      case "changes_requested":
-        return "secondary";
-      default:
-        return "secondary";
-    }
-  });
+  let requiredApprovalCount = $derived(reviewState?.required_approvals ?? editorPolicy.required_approvals ?? 1);
+  let latestChangesRequestedDecision = $derived.by(() =>
+    (reviewState?.decisions ?? []).find(
+      (decision) => decision.to_status === "changes_requested" && Boolean(decision.note?.trim()),
+    ) ?? null,
+  );
+  let reviewThreadView = $derived.by(() => buildReviewThreadViewModel({
+    reviewState,
+    reviewThreads,
+    visibleFields,
+    currentLocale,
+    latestChangesRequestedDecision,
+    entry,
+  }));
+  let latestRejectedContributionDecision = $derived(reviewThreadView.latestRejectedContributionDecision);
+  let openSuggestionThreads = $derived(reviewThreadView.openSuggestionThreads);
+  let suggestionBlockerCount = $derived(reviewThreadView.suggestionBlockerCount);
+  let appliedSuggestionBlockerCount = $derived(reviewThreadView.appliedSuggestionBlockerCount);
+  let emphasizedCompareFields = $derived(reviewThreadView.emphasizedCompareFields);
+  let workflowView = $derived.by(() => buildWorkflowViewModel({
+    entry,
+    status,
+    contributionEnabled,
+    contributionStatus,
+    reviewState,
+    editorPolicy,
+    requiredApprovalCount,
+    openReviewThreadCount,
+    translationReadyForLive,
+    translationCompletionPolicy,
+    missingLocales,
+    nonLiveTranslationCount,
+    reviewBlockerSummary,
+  }));
+  let approvalCount = $derived(workflowView.approvalCount);
+  let currentUserApprovedReview = $derived(workflowView.currentUserApprovedReview);
+  let remainingApprovals = $derived(workflowView.remainingApprovals);
+  let approvalProgressLabel = $derived(workflowView.approvalProgressLabel);
+  let reviewReadyForLive = $derived(workflowView.reviewReadyForLive);
+  let reviewGateMessage = $derived(workflowView.reviewGateMessage);
+  let contributionStateLabel = $derived(workflowView.contributionStateLabel);
+  let contributionStateVariant = $derived(workflowView.contributionStateVariant);
+  let reviewStateLabel = $derived(workflowView.reviewStateLabel);
+  let reviewStateVariant = $derived(workflowView.reviewStateVariant);
+  let liveState = $derived(workflowView.liveState);
+  let hasLiveBaseline = $derived(workflowView.hasLiveBaseline);
 
   function entryLeaseFromEditingState(target: Entry | null): EntryLease | null {
     return buildEntryLeaseFromEditingState(target, collectionName);
@@ -1901,29 +1727,6 @@ import { createEntryEditorPageController } from "$lib/components/entries/entry-e
     syncReviewSurfaceCompare();
   });
 
-  let latestChangesRequestedDecision = $derived.by(() =>
-    (reviewState?.decisions ?? []).find(
-      (decision) => decision.to_status === "changes_requested" && Boolean(decision.note?.trim()),
-    ) ?? null,
-  );
-  let latestRejectedContributionDecision = $derived.by(() =>
-    (entry?.contribution_state?.decisions ?? []).find(
-      (decision) => decision.to_status === "rejected" && Boolean(decision.note?.trim()),
-    ) ?? null,
-  );
-  let openSuggestionThreads = $derived.by(() =>
-    reviewThreads.filter((thread) =>
-      thread.status === "open"
-      && Boolean(thread.suggested_text?.trim())
-      && canApplyReviewSuggestion(thread),
-    ),
-  );
-  let suggestionBlockerCount = $derived(
-    openReviewTargets.reduce((count, target) => count + (target.suggested_count ?? 0), 0),
-  );
-  let appliedSuggestionBlockerCount = $derived(
-    openReviewTargets.reduce((count, target) => count + (target.applied_suggestion_count ?? 0), 0),
-  );
   let nextApplicableSuggestionThread = $derived.by(() => {
     if (openSuggestionThreads.length === 0) return null;
     return openSuggestionThreads.find((thread) => {
@@ -1932,15 +1735,6 @@ import { createEntryEditorPageController } from "$lib/components/entries/entry-e
       return threadAppliesToCurrentLocale(thread, field);
     }) ?? openSuggestionThreads[0];
   });
-  let emphasizedCompareFields = $derived.by(() =>
-    Array.from(
-      new Set(
-        openReviewTargets
-          .map((target) => target.field_name?.trim() ?? "")
-          .filter(Boolean),
-      ),
-    ),
-  );
 
   let currentLocaleDocumentCompatibilitySummary = $derived(
     localizedDocumentCompatibilitySummaryForData(formData),
@@ -1999,14 +1793,6 @@ import { createEntryEditorPageController } from "$lib/components/entries/entry-e
     syncCompareFieldVisibility();
   });
 
-  let liveState = $derived.by(() => {
-    if (!entry) return status === "published" ? "Live" : "Draft only";
-    if (entry.status === "published") return "Live";
-    if (entry.status === "scheduled") return "Scheduled";
-    if (entry.published_at) return "Changes not live";
-    return "Draft only";
-  });
-  let hasLiveBaseline = $derived(Boolean(entry?.published_at || entry?.status === "published"));
 </script>
 
 <EntryEditorShellLayout
