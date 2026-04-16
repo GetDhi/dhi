@@ -2,15 +2,12 @@
   import { untrack } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { navigate } from "$lib/router";
-  import { contentApi, type ListEntriesParams } from "$lib/api/content";
-  import { collaborationApi, type CollaborationSnapshot } from "$lib/api/collaboration";
-  import { extensionsApi, type Extension } from "$lib/api/extensions";
+  import { launchReadinessApi, type LaunchQueueSummary, type LaunchReadinessSummary } from "$lib/api/launch-readiness";
   import * as Card from "$lib/components/ui/card";
   import * as Table from "$lib/components/ui/table";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
   import { Separator } from "$lib/components/ui/separator";
-  import { auditExtensionBlocks } from "$lib/editor/extension-support-audit";
   import {
     BUILTIN_DOCUMENT_NODE_DEFINITIONS,
     BUILTIN_DOCUMENT_NODE_SURFACES,
@@ -30,31 +27,6 @@
     Wrench,
   } from "@lucide/svelte";
 
-  type LaunchQueueKey =
-    | "blocked_threads"
-    | "pending_suggestions"
-    | "overdue_review"
-    | "escalated_review"
-    | "stale_triage"
-    | "escalated_triage"
-    | "recovery_recommended";
-
-  interface QueueCollectionSummary {
-    name: string;
-    label: string;
-    total: number;
-    href: string;
-  }
-
-  interface QueueStat {
-    id: LaunchQueueKey;
-    label: string;
-    description: string;
-    total: number;
-    affectedCollections: QueueCollectionSummary[];
-    erroredCollections: string[];
-  }
-
   interface AcceptanceRow {
     area: string;
     coverage: string;
@@ -72,77 +44,20 @@
     href: string;
   }
 
-  interface QueueSpec {
-    id: LaunchQueueKey;
-    label: string;
-    description: string;
-    params: ListEntriesParams;
-  }
-
-  const queueSpecs: QueueSpec[] = [
-    {
-      id: "blocked_threads",
-      label: "Blocked by open review threads",
-      description: "Entries that still have unresolved review blockers.",
-      params: { review_queue: "blocked_by_open_threads", page: 1, limit: 1 },
-    },
-    {
-      id: "pending_suggestions",
-      label: "Pending suggestions",
-      description: "Entries where suggestion decisions still need reviewer or author action.",
-      params: { review_queue: "pending_suggestions", page: 1, limit: 1 },
-    },
-    {
-      id: "overdue_review",
-      label: "Overdue review",
-      description: "Entries that are past their review SLA but not yet escalated.",
-      params: { review_queue: "overdue_review", page: 1, limit: 1 },
-    },
-    {
-      id: "escalated_review",
-      label: "Escalated review",
-      description: "Entries that have crossed the review escalation threshold.",
-      params: { review_queue: "escalated_review", page: 1, limit: 1 },
-    },
-    {
-      id: "stale_triage",
-      label: "Stale contribution triage",
-      description: "Contribution submissions waiting too long for a decision.",
-      params: { contribution_queue: "stale_triage", page: 1, limit: 1 },
-    },
-    {
-      id: "escalated_triage",
-      label: "Escalated contribution triage",
-      description: "Contribution inbox items that have crossed the escalation threshold.",
-      params: { contribution_queue: "escalated_triage", page: 1, limit: 1 },
-    },
-    {
-      id: "recovery_recommended",
-      label: "Recovery recommended",
-      description: "Document sessions where persisted recovery should be reviewed before launch.",
-      params: { editing_queue: "recovery_recommended", page: 1, limit: 1 },
-    },
-  ];
-
   let loading = $state(false);
   let refreshNonce = $state(0);
   let requestKey = $state("");
   let error = $state("");
-  let queueStats = $state<QueueStat[]>([]);
-  let collaborationSnapshot = $state<CollaborationSnapshot | null>(null);
-  let extensions = $state<Extension[]>([]);
+  let summary = $state<LaunchReadinessSummary | null>(null);
 
   const capabilities = $derived(app.currentSpace?.capabilities);
   const currentSpaceSlug = $derived(app.currentSpace?.slug ?? "");
-  const collectionCount = $derived(app.collections.length);
 
   $effect(() => {
-    const nextKey = `${currentSpaceSlug}:${collectionCount}:${refreshNonce}`;
+    const nextKey = `${currentSpaceSlug}:${refreshNonce}`;
     if (!currentSpaceSlug) {
       requestKey = "";
-      queueStats = [];
-      collaborationSnapshot = null;
-      extensions = [];
+      summary = null;
       error = "";
       loading = false;
       return;
@@ -158,15 +73,9 @@
     loading = true;
     error = "";
     try {
-      const [queueResults, snapshotResult, extensionsResult] = await Promise.all([
-        loadQueueStats(spaceSlug),
-        collaborationApi.snapshot(spaceSlug),
-        extensionsApi.list(spaceSlug),
-      ]);
+      const response = await launchReadinessApi.summary(spaceSlug);
       if (requestKey !== targetKey) return;
-      queueStats = queueResults;
-      collaborationSnapshot = snapshotResult.snapshot;
-      extensions = extensionsResult.extensions ?? [];
+      summary = response.summary;
     } catch (loadError) {
       if (requestKey !== targetKey) return;
       error = loadError instanceof Error ? loadError.message : "Failed to load launch-readiness data.";
@@ -177,94 +86,9 @@
     }
   }
 
-  async function loadQueueStats(spaceSlug: string): Promise<QueueStat[]> {
-    const collections = app.collections.slice();
-    if (collections.length === 0) {
-      return queueSpecs.map((spec) => ({
-        id: spec.id,
-        label: spec.label,
-        description: spec.description,
-        total: 0,
-        affectedCollections: [],
-        erroredCollections: [],
-      }));
-    }
-
-    return Promise.all(
-      queueSpecs.map(async (spec) => {
-        const collectionResults = await Promise.all(
-          collections.map(async (collection) => {
-            try {
-              const response = await contentApi.list(spaceSlug, collection.name, spec.params);
-              return {
-                label: collection.label || collection.name,
-                name: collection.name,
-                total: response.total ?? 0,
-                errored: false,
-              };
-            } catch {
-              return {
-                label: collection.label || collection.name,
-                name: collection.name,
-                total: 0,
-                errored: true,
-              };
-            }
-          }),
-        );
-
-        const affectedCollections = collectionResults
-          .filter((result) => result.total > 0)
-          .sort((left, right) => right.total - left.total)
-          .map((result) => ({
-            name: result.name,
-            label: result.label,
-            total: result.total,
-            href: queueHref(spec.id, result.name),
-          }));
-
-        return {
-          id: spec.id,
-          label: spec.label,
-          description: spec.description,
-          total: affectedCollections.reduce((sum, result) => sum + result.total, 0),
-          affectedCollections,
-          erroredCollections: collectionResults
-            .filter((result) => result.errored)
-            .map((result) => result.label),
-        };
-      }),
-    );
+  function statById(id: string): LaunchQueueSummary | undefined {
+    return summary?.queues.find((stat) => stat.id === id);
   }
-
-  function queueHref(id: LaunchQueueKey, collectionName: string): string {
-    switch (id) {
-      case "blocked_threads":
-        return `/content/${collectionName}?review_queue=blocked_by_open_threads`;
-      case "pending_suggestions":
-        return `/content/${collectionName}?review_queue=pending_suggestions`;
-      case "overdue_review":
-        return `/content/${collectionName}?review_queue=overdue_review`;
-      case "escalated_review":
-        return `/content/${collectionName}?review_queue=escalated_review`;
-      case "stale_triage":
-        return `/content/${collectionName}?contribution_queue=stale_triage`;
-      case "escalated_triage":
-        return `/content/${collectionName}?contribution_queue=escalated_triage`;
-      case "recovery_recommended":
-        return `/content/${collectionName}?editing_queue=recovery_recommended`;
-    }
-  }
-
-  function statById(id: LaunchQueueKey): QueueStat | undefined {
-    return queueStats.find((stat) => stat.id === id);
-  }
-
-  const extensionBlockTypes = $derived.by(() =>
-    extensions.flatMap((extension) => extension.block_types ?? []),
-  );
-
-  const extensionAudit = $derived.by(() => auditExtensionBlocks(extensionBlockTypes));
 
   const readinessSignals = $derived.by(() => {
     const blockedThreads = statById("blocked_threads")?.total ?? 0;
@@ -274,22 +98,22 @@
     const staleTriage = statById("stale_triage")?.total ?? 0;
     const escalatedTriage = statById("escalated_triage")?.total ?? 0;
     const recoveryRecommended = statById("recovery_recommended")?.total ?? 0;
-    const degradedRealtime = collaborationSnapshot?.document_realtime.degraded_count ?? 0;
-    const staleRealtime = collaborationSnapshot?.document_realtime.stale_count ?? 0;
+    const degradedRealtime = summary?.collaboration.document_realtime.degraded_count ?? 0;
+    const staleRealtime = summary?.collaboration.document_realtime.stale_count ?? 0;
 
     const blockers =
       escalatedReview +
       escalatedTriage +
       recoveryRecommended +
       degradedRealtime +
-      extensionAudit.unsupported;
+      (summary?.extensions.unsupported ?? 0);
     const warnings =
       blockedThreads +
       pendingSuggestions +
       overdueReview +
       staleTriage +
       staleRealtime +
-      extensionAudit.partial;
+      (summary?.extensions.partial ?? 0);
 
     if (blockers > 0) {
       return {
@@ -320,8 +144,8 @@
     const staleTriage = statById("stale_triage")?.total ?? 0;
     const escalatedTriage = statById("escalated_triage")?.total ?? 0;
     const recoveryRecommended = statById("recovery_recommended")?.total ?? 0;
-    const realtime = collaborationSnapshot?.document_realtime;
-    const realtimeEnabled = collaborationSnapshot?.settings.realtime_enabled ?? false;
+    const realtime = summary?.collaboration.document_realtime;
+    const realtimeEnabled = summary?.collaboration.settings.realtime_enabled ?? false;
 
     return [
       {
@@ -334,16 +158,16 @@
       },
       {
         area: "Extension blocks",
-        coverage: `${extensionAudit.complete}/${extensionAudit.total || 0} complete • ${extensionAudit.partial} partial • ${extensionAudit.unsupported} unsupported`,
+        coverage: `${summary?.extensions.complete ?? 0}/${summary?.extensions.total || 0} complete • ${summary?.extensions.partial ?? 0} partial • ${summary?.extensions.unsupported ?? 0} unsupported`,
         launchStatus:
-          extensionAudit.unsupported > 0
+          (summary?.extensions.unsupported ?? 0) > 0
             ? "blocked"
-            : extensionAudit.partial > 0
+            : (summary?.extensions.partial ?? 0) > 0
               ? "attention"
               : "supported",
         signal:
-          extensionAudit.total > 0
-            ? `${extensionAudit.fallbackSurfaceCount} fallback surfaces • ${extensionAudit.missingSurfaceCount} missing surfaces`
+          (summary?.extensions.total ?? 0) > 0
+            ? `${summary?.extensions.fallback_surface_count ?? 0} fallback surfaces • ${summary?.extensions.missing_surface_count ?? 0} missing surfaces`
             : "No extension block types installed in this space",
         actionLabel: "Extensions",
         actionHref: "/extensions",
@@ -497,8 +321,8 @@
       </div>
       <h1 class="mt-3 text-2xl font-semibold tracking-tight">Launch Readiness</h1>
       <p class="mt-2 max-w-3xl text-sm text-muted-foreground">
-        This page turns the final checklist into an operator surface. We are pulling live workflow, collaboration,
-        export, and compatibility signals from the actual editor platform instead of checking boxes by hand.
+        This page turns the final checklist into an operator surface. We are pulling a server-backed summary of live
+        workflow, collaboration, export, and compatibility signals from the editor platform instead of checking boxes by hand.
       </p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
@@ -567,10 +391,10 @@
             Collaboration runtime
           </div>
           <p class="mt-2 text-2xl font-semibold">
-            {collaborationSnapshot?.document_realtime.active_count ?? 0}
+            {summary?.collaboration.document_realtime.active_count ?? 0}
           </p>
           <p class="mt-1 text-xs text-muted-foreground">
-            active document session{(collaborationSnapshot?.document_realtime.active_count ?? 0) === 1 ? "" : "s"} • {(collaborationSnapshot?.document_realtime.degraded_count ?? 0)} degraded
+            active document session{(summary?.collaboration.document_realtime.active_count ?? 0) === 1 ? "" : "s"} • {(summary?.collaboration.document_realtime.degraded_count ?? 0)} degraded
           </p>
         </div>
         <div class="rounded-lg border bg-background/80 p-4">
@@ -676,8 +500,8 @@
               Performance pass
             </div>
             <p class="mt-2 text-sm text-muted-foreground">
-              Build output is now split more intentionally across editor, UI, and icon vendors to reduce heavy admin pages
-              ballooning into one shared chunk during launch review, while keeping the collaboration/runtime boundary simple and stable.
+              Launch readiness now loads from one aggregated admin summary instead of fanning out across every collection in the browser,
+              and build output is split more intentionally across editor, code, UI, and icon vendors to keep the heaviest authoring code off lighter admin routes.
             </p>
           </div>
           <div class="rounded-lg border bg-muted/20 p-4">
@@ -702,7 +526,7 @@
           </Card.Description>
         </Card.Header>
         <Card.Content class="space-y-4">
-          {#each queueStats as stat}
+          {#each summary?.queues ?? [] as stat}
             <div class="rounded-lg border p-4">
               <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                 <div class="space-y-1">
@@ -711,24 +535,24 @@
                     <Badge variant={stat.total > 0 ? "secondary" : "outline"}>
                       {stat.total}
                     </Badge>
-                    {#if stat.erroredCollections.length > 0}
+                    {#if stat.errored_collections.length > 0}
                       <Badge variant="outline">
-                        {stat.erroredCollections.length} unavailable
+                        {stat.errored_collections.length} unavailable
                       </Badge>
                     {/if}
                   </div>
                   <p class="text-sm text-muted-foreground">{stat.description}</p>
                 </div>
-                {#if stat.affectedCollections[0]}
-                  <Button variant="outline" size="sm" onclick={() => navigate(stat.affectedCollections[0].href)}>
-                    Open {stat.affectedCollections[0].label}
+                {#if stat.affected_collections[0]}
+                  <Button variant="outline" size="sm" onclick={() => navigate(stat.affected_collections[0].href)}>
+                    Open {stat.affected_collections[0].label}
                   </Button>
                 {/if}
               </div>
 
-              {#if stat.affectedCollections.length > 0}
+              {#if stat.affected_collections.length > 0}
                 <div class="mt-3 flex flex-wrap gap-2">
-                  {#each stat.affectedCollections.slice(0, 6) as collection}
+                  {#each stat.affected_collections.slice(0, 6) as collection}
                     <button
                       type="button"
                       class="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs text-muted-foreground transition hover:border-primary hover:text-foreground"
@@ -762,18 +586,18 @@
               <div>
                 <p class="font-medium">Extension surfaces</p>
                 <p class="mt-1 text-sm text-muted-foreground">
-                  {extensionAudit.total > 0
-                    ? `${extensionAudit.complete} complete • ${extensionAudit.partial} partial • ${extensionAudit.unsupported} unsupported`
+                  {(summary?.extensions.total ?? 0) > 0
+                    ? `${summary?.extensions.complete ?? 0} complete • ${summary?.extensions.partial ?? 0} partial • ${summary?.extensions.unsupported ?? 0} unsupported`
                     : "No extension block types installed"}
                 </p>
               </div>
-              <Badge variant={extensionAudit.unsupported > 0 ? "destructive" : extensionAudit.partial > 0 ? "secondary" : "default"}>
-                {extensionAudit.total || 0} block type{(extensionAudit.total || 0) === 1 ? "" : "s"}
+              <Badge variant={(summary?.extensions.unsupported ?? 0) > 0 ? "destructive" : (summary?.extensions.partial ?? 0) > 0 ? "secondary" : "default"}>
+                {summary?.extensions.total || 0} block type{(summary?.extensions.total || 0) === 1 ? "" : "s"}
               </Badge>
             </div>
             <p class="mt-3 text-xs text-muted-foreground">
-              {extensionAudit.total > 0
-                ? `${extensionAudit.fallbackSurfaceCount} fallback surfaces and ${extensionAudit.missingSurfaceCount} missing surfaces remain in the extension matrix.`
+              {(summary?.extensions.total ?? 0) > 0
+                ? `${summary?.extensions.fallback_surface_count ?? 0} fallback surfaces and ${summary?.extensions.missing_surface_count ?? 0} missing surfaces remain in the extension matrix.`
                 : "Built-in document nodes are carrying the current content model without extension block additions."}
             </p>
           </div>
@@ -783,25 +607,25 @@
               <div>
                 <p class="font-medium">Realtime collaboration</p>
                 <p class="mt-1 text-sm text-muted-foreground">
-                  {collaborationSnapshot?.settings.realtime_enabled
+                  {summary?.collaboration.settings.realtime_enabled
                     ? "CRDT sessions are enabled in collaboration settings."
                     : "Realtime collaboration is disabled for this space."}
                 </p>
               </div>
               <Badge
                 variant={
-                  !collaborationSnapshot?.settings.realtime_enabled || (collaborationSnapshot?.document_realtime.degraded_count ?? 0) > 0
+                  !summary?.collaboration.settings.realtime_enabled || (summary?.collaboration.document_realtime.degraded_count ?? 0) > 0
                     ? "destructive"
-                    : (collaborationSnapshot?.document_realtime.stale_count ?? 0) > 0
+                    : (summary?.collaboration.document_realtime.stale_count ?? 0) > 0
                       ? "secondary"
                       : "default"
                 }
               >
-                {(collaborationSnapshot?.document_realtime.active_count ?? 0)} active
+                {(summary?.collaboration.document_realtime.active_count ?? 0)} active
               </Badge>
             </div>
             <p class="mt-3 text-xs text-muted-foreground">
-              {(collaborationSnapshot?.document_realtime.healthy_count ?? 0)} healthy • {(collaborationSnapshot?.document_realtime.pending_count ?? 0)} pending • {(collaborationSnapshot?.document_realtime.stale_count ?? 0)} stale • {(collaborationSnapshot?.document_realtime.degraded_count ?? 0)} degraded
+              {(summary?.collaboration.document_realtime.healthy_count ?? 0)} healthy • {(summary?.collaboration.document_realtime.pending_count ?? 0)} pending • {(summary?.collaboration.document_realtime.stale_count ?? 0)} stale • {(summary?.collaboration.document_realtime.degraded_count ?? 0)} degraded
             </p>
           </div>
         </Card.Content>

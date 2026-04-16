@@ -25,9 +25,15 @@ export default defineConfig({
           }
 
           if (
+            normalized.includes("/lowlight/") ||
+            normalized.includes("/highlight.js/")
+          ) {
+            return "code-vendor";
+          }
+
+          if (
             normalized.includes("/@tiptap/") ||
-            normalized.includes("/prosemirror") ||
-            normalized.includes("/lowlight")
+            normalized.includes("/prosemirror")
           ) {
             return "editor-vendor";
           }
