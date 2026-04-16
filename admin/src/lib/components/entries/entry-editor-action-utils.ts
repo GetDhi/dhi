@@ -74,18 +74,22 @@ export async function updateEntryContributionStateAction(options: {
   entryId: string;
   nextStatus: EntryContributionState["status"];
   note?: string;
-}): Promise<{ contributionState: NonNullable<Entry["contribution_state"]>; message: string }> {
+  mergeFields?: string[];
+}): Promise<{ entry?: Entry; contributionState: NonNullable<Entry["contribution_state"]>; message: string }> {
   const res = await contentApi.updateContributionState(
     options.spaceSlug,
     options.collectionName,
     options.entryId,
-    { status: options.nextStatus, note: options.note?.trim() || undefined },
+    { status: options.nextStatus, note: options.note?.trim() || undefined, merge_fields: options.mergeFields },
   );
   return {
+    entry: res.entry,
     contributionState: res.contribution_state,
     message:
       options.nextStatus === "accepted"
-        ? "Contribution accepted"
+        ? options.mergeFields?.length
+          ? `Contribution partially merged (${options.mergeFields.length} field${options.mergeFields.length === 1 ? "" : "s"})`
+          : "Contribution accepted"
         : options.nextStatus === "rejected"
           ? "Contribution rejected"
           : "Contribution moved back to proposed",

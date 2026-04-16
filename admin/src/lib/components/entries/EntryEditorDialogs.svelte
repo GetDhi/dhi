@@ -10,6 +10,7 @@
   import RelationPicker from "$lib/components/entries/RelationPicker.svelte";
   import { Columns2, Globe, Languages, Loader2 } from "@lucide/svelte";
   import { documentCompatibilitySurfaceTitle } from "$lib/editor/document-compatibility";
+  import type { ContributionMergeCandidate } from "$lib/components/entries/entry-editor-governance-utils";
   import type {
     EntryContributionState,
     EntryReviewState,
@@ -63,6 +64,13 @@
     contributionDecisionLabel,
     contributionDecisionDescription,
     contributionDecisionNoteRequired,
+    contributionMergeMode = "full",
+    oncontributionmergemodechange,
+    contributionMergeCandidates = [],
+    contributionMergeSelectedFields = [],
+    ontogglecontributionmergefield,
+    contributionMergeLoading = false,
+    contributionMergeBaselineLabel = "",
     contributionStateMutating = false,
     onclosecontributiondecision,
     onsubmitcontributiondecision,
@@ -142,6 +150,13 @@
     contributionDecisionLabel?: (status: EntryContributionState["status"] | null) => string;
     contributionDecisionDescription?: (status: EntryContributionState["status"] | null) => string;
     contributionDecisionNoteRequired?: (status: EntryContributionState["status"] | null) => boolean;
+    contributionMergeMode?: "full" | "partial";
+    oncontributionmergemodechange?: (mode: "full" | "partial") => void;
+    contributionMergeCandidates?: ContributionMergeCandidate[];
+    contributionMergeSelectedFields?: string[];
+    ontogglecontributionmergefield?: (fieldName: string, checked: boolean) => void;
+    contributionMergeLoading?: boolean;
+    contributionMergeBaselineLabel?: string;
     contributionStateMutating?: boolean;
     onclosecontributiondecision?: () => void;
     onsubmitcontributiondecision?: () => void;
@@ -339,6 +354,76 @@
       </Dialog.Description>
     </Dialog.Header>
     <div class="space-y-3">
+      {#if pendingContributionDecision === "accepted"}
+        <div class="space-y-3 rounded-md border bg-muted/30 p-3">
+          <div class="space-y-1">
+            <p class="text-sm font-medium">Merge strategy</p>
+            <p class="text-xs text-muted-foreground">
+              Accept the whole contribution, or merge only the changed fields from the current draft onto {contributionMergeBaselineLabel || "the baseline"}.
+            </p>
+          </div>
+          <div class="grid gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              class={`rounded-md border px-3 py-2 text-left text-sm transition-colors ${contributionMergeMode === "full" ? "border-primary bg-primary/5" : "hover:bg-muted/60"}`}
+              onclick={() => oncontributionmergemodechange?.("full")}
+              disabled={contributionStateMutating || contributionMergeLoading}
+            >
+              <p class="font-medium">Full merge</p>
+              <p class="mt-1 text-xs text-muted-foreground">
+                Keep the current draft as-is and accept the whole contribution.
+              </p>
+            </button>
+            <button
+              type="button"
+              class={`rounded-md border px-3 py-2 text-left text-sm transition-colors ${contributionMergeMode === "partial" ? "border-primary bg-primary/5" : "hover:bg-muted/60"}`}
+              onclick={() => oncontributionmergemodechange?.("partial")}
+              disabled={contributionStateMutating || contributionMergeLoading || contributionMergeCandidates.length === 0}
+            >
+              <p class="font-medium">Partial merge</p>
+              <p class="mt-1 text-xs text-muted-foreground">
+                Merge only selected fields from this draft onto {contributionMergeBaselineLabel || "the baseline"}.
+              </p>
+            </button>
+          </div>
+          {#if contributionMergeMode === "partial"}
+            <div class="space-y-2 rounded-md border bg-background p-3">
+              <div class="flex items-center justify-between gap-3">
+                <div>
+                  <p class="text-sm font-medium">Changed fields</p>
+                  <p class="text-xs text-muted-foreground">
+                    Select the fields we should keep from the contribution draft.
+                  </p>
+                </div>
+                {#if contributionMergeLoading}
+                  <Loader2 class="size-4 animate-spin text-muted-foreground" />
+                {/if}
+              </div>
+              {#if contributionMergeCandidates.length === 0}
+                <p class="text-xs text-muted-foreground">
+                  No changed visible fields were found for a partial merge, so this decision will fall back to a full merge.
+                </p>
+              {:else}
+                <div class="grid gap-2">
+                  {#each contributionMergeCandidates as candidate}
+                    <label class="flex items-center gap-3 rounded-md border px-3 py-2 text-sm">
+                      <Checkbox
+                        checked={contributionMergeSelectedFields.includes(candidate.fieldName)}
+                        onCheckedChange={(checked) => ontogglecontributionmergefield?.(candidate.fieldName, Boolean(checked))}
+                        disabled={contributionStateMutating || contributionMergeLoading}
+                      />
+                      <div class="min-w-0">
+                        <p class="font-medium">{candidate.label}</p>
+                        <p class="text-xs text-muted-foreground">{candidate.fieldName}</p>
+                      </div>
+                    </label>
+                  {/each}
+                </div>
+              {/if}
+            </div>
+          {/if}
+        </div>
+      {/if}
       <label class="space-y-2">
         <span class="text-sm font-medium">Contribution note</span>
         <textarea
@@ -364,7 +449,10 @@
       </Button>
       <Button
         onclick={() => onsubmitcontributiondecision?.()}
-        disabled={contributionStateMutating || !pendingContributionDecision || (contributionDecisionNoteRequired?.(pendingContributionDecision) && !contributionDecisionNote.trim())}
+        disabled={contributionStateMutating
+          || !pendingContributionDecision
+          || (contributionDecisionNoteRequired?.(pendingContributionDecision) && !contributionDecisionNote.trim())
+          || (pendingContributionDecision === "accepted" && contributionMergeMode === "partial" && contributionMergeCandidates.length > 0 && contributionMergeSelectedFields.length === 0)}
       >
         {#if contributionStateMutating}
           <Loader2 class="mr-2 size-4 animate-spin" />

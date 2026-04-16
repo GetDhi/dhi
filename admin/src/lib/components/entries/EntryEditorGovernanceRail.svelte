@@ -8,6 +8,13 @@
   import { Calendar, Loader2 } from "@lucide/svelte";
   import type { Entry, EntryContributionState } from "$lib/api/content";
   import type { RuntimeStatus } from "$lib/api/system";
+  import {
+    contributionMergeBaselineLabel,
+    contributionMergeSummaryLabel,
+    workflowAgingLabel,
+    workflowAgingTone,
+    workflowGovernanceHeadline,
+  } from "$lib/components/entries/entry-editor-governance-utils";
 
   type EntryStatusOption = {
     value: string;
@@ -77,6 +84,12 @@
   } = $props();
 
   let contributionTimeline = $derived(entry?.contribution_state?.decisions ?? []);
+  let workflowGovernance = $derived(entry?.workflow_governance ?? null);
+  let latestContributionMerge = $derived(
+    entry?.contribution_state?.merge
+      ?? contributionTimeline.find((decision) => decision.merge)?.merge
+      ?? null,
+  );
 </script>
 
 <Card.Root>
@@ -186,6 +199,24 @@
           <span>Contribution state</span>
           <Badge variant={contributionStateVariant}>{contributionStateLabel}</Badge>
         </div>
+        {#if contributionStatus === "accepted" && latestContributionMerge}
+          <div class="flex items-center justify-between gap-3">
+            <span>Merge decision</span>
+            <Badge variant="outline">{contributionMergeSummaryLabel(latestContributionMerge)}</Badge>
+          </div>
+          <div class="flex justify-between gap-3">
+            <span>Baseline</span>
+            <span>{contributionMergeBaselineLabel(latestContributionMerge)}</span>
+          </div>
+          {#if latestContributionMerge.field_names?.length}
+            <div class="rounded-md border bg-muted/30 p-3 leading-5">
+              <p class="font-medium text-foreground">Merged fields</p>
+              <p class="mt-1">
+                {latestContributionMerge.field_names.join(", ")}
+              </p>
+            </div>
+          {/if}
+        {/if}
         {#if entry.contribution_state?.submitted_at}
           <div class="flex justify-between gap-3">
             <span>Submitted</span>
@@ -223,10 +254,23 @@
                         <Badge variant={contributionDecisionBadge?.(decision.to_status) ?? "outline"} class="text-[10px]">
                           {contributionDecisionTimelineLabel?.(decision.to_status) ?? decision.to_status}
                         </Badge>
+                        {#if decision.merge}
+                          <Badge variant="outline" class="text-[10px]">
+                            {contributionMergeSummaryLabel(decision.merge)}
+                          </Badge>
+                        {/if}
                         <span class="truncate font-medium text-foreground">
                           {decision.actor_name || decision.actor_user_id}
                         </span>
                       </div>
+                      {#if decision.merge}
+                        <p class="mt-2 leading-5 text-muted-foreground">
+                          {contributionMergeBaselineLabel(decision.merge)}
+                          {#if decision.merge.field_names?.length}
+                            · {decision.merge.field_names.join(", ")}
+                          {/if}
+                        </p>
+                      {/if}
                       {#if decision.note}
                         <p class="mt-2 whitespace-pre-wrap leading-5 text-muted-foreground">
                           {decision.note}
@@ -288,6 +332,63 @@
       </Card.Content>
     </Card.Root>
   {/if}
+
+  <Card.Root>
+    <Card.Header>
+      <Card.Title class="text-sm">Governance</Card.Title>
+    </Card.Header>
+    <Card.Content class="space-y-3 text-xs text-muted-foreground">
+      <div class="flex items-center justify-between gap-3">
+        <span>Workflow health</span>
+        <Badge variant={workflowAgingTone(workflowGovernance?.review_aging ?? workflowGovernance?.contribution_aging ?? null)}>
+          {workflowGovernanceHeadline(workflowGovernance)}
+        </Badge>
+      </div>
+      {#if workflowGovernance?.review_aging}
+        <div class="rounded-md border bg-muted/30 p-3">
+          <div class="flex items-center justify-between gap-3">
+            <span class="font-medium text-foreground">Review timer</span>
+            <Badge variant={workflowAgingTone(workflowGovernance.review_aging)}>
+              {workflowAgingLabel(workflowGovernance.review_aging)}
+            </Badge>
+          </div>
+          <p class="mt-2 leading-5">{workflowGovernance.review_aging.message}</p>
+          {#if workflowGovernance.review_aging.started_at}
+            <p class="mt-2">Started {new Date(workflowGovernance.review_aging.started_at).toLocaleString()}</p>
+          {/if}
+          {#if workflowGovernance.review_aging.due_at}
+            <p>Target {new Date(workflowGovernance.review_aging.due_at).toLocaleString()}</p>
+          {/if}
+          {#if workflowGovernance.review_aging.escalates_at}
+            <p>Escalates {new Date(workflowGovernance.review_aging.escalates_at).toLocaleString()}</p>
+          {/if}
+        </div>
+      {/if}
+      {#if workflowGovernance?.contribution_aging}
+        <div class="rounded-md border bg-muted/30 p-3">
+          <div class="flex items-center justify-between gap-3">
+            <span class="font-medium text-foreground">Contribution triage</span>
+            <Badge variant={workflowAgingTone(workflowGovernance.contribution_aging)}>
+              {workflowAgingLabel(workflowGovernance.contribution_aging)}
+            </Badge>
+          </div>
+          <p class="mt-2 leading-5">{workflowGovernance.contribution_aging.message}</p>
+          {#if workflowGovernance.contribution_aging.started_at}
+            <p class="mt-2">Started {new Date(workflowGovernance.contribution_aging.started_at).toLocaleString()}</p>
+          {/if}
+          {#if workflowGovernance.contribution_aging.due_at}
+            <p>Target {new Date(workflowGovernance.contribution_aging.due_at).toLocaleString()}</p>
+          {/if}
+          {#if workflowGovernance.contribution_aging.escalates_at}
+            <p>Escalates {new Date(workflowGovernance.contribution_aging.escalates_at).toLocaleString()}</p>
+          {/if}
+        </div>
+      {/if}
+      {#if !workflowGovernance?.review_aging && !workflowGovernance?.contribution_aging}
+        <p>No active review or contribution timers are currently running for this entry.</p>
+      {/if}
+    </Card.Content>
+  </Card.Root>
 
   <Card.Root>
     <Card.Header>

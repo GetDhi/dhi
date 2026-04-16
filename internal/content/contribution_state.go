@@ -18,6 +18,7 @@ type EntryContributionState struct {
 	SpaceID         string                 `json:"space_id"`
 	CollectionID    string                 `json:"collection_id"`
 	Status          string                 `json:"status"`
+	Merge           *ContributionMergeSummary `json:"merge,omitempty"`
 	Decisions       []ContributionDecision `json:"decisions,omitempty"`
 	SubmittedBy     string                 `json:"submitted_by,omitempty"`
 	SubmittedByName string                 `json:"submitted_by_name,omitempty"`
@@ -30,8 +31,9 @@ type EntryContributionState struct {
 }
 
 type UpdateEntryContributionStateInput struct {
-	Status string `json:"status"`
-	Note   string `json:"note,omitempty"`
+	Status     string   `json:"status"`
+	Note       string   `json:"note,omitempty"`
+	MergeFields []string `json:"merge_fields,omitempty"`
 }
 
 type ContributionStateConflictError struct {
@@ -168,6 +170,7 @@ func (s *Service) attachContributionStates(ctx context.Context, collection schem
 
 	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
 SELECT s.entry_id, s.space_id, s.collection_id, s.status,
+       s.merge_json,
        COALESCE(s.submitted_by, ''), COALESCE(submitter.name, ''), s.submitted_at,
        COALESCE(s.decided_by, ''), COALESCE(decider.name, ''), s.decided_at,
        COALESCE(s.decision_note, ''), s.updated_at
@@ -189,6 +192,7 @@ WHERE s.entry_id IN (%s);
 			&state.SpaceID,
 			&state.CollectionID,
 			&state.Status,
+			&sqlJSON{dest: &state.Merge},
 			&state.SubmittedBy,
 			&state.SubmittedByName,
 			&state.SubmittedAt,
@@ -273,50 +277,78 @@ func (s *Service) RequireAcceptedContributionState(ctx context.Context, userID, 
 	return &ContributionStateConflictError{CurrentStatus: state.Status}
 }
 
-func (s *Service) UpdateEntryContributionState(ctx context.Context, userID, spaceSlug, collectionName, entryID string, input UpdateEntryContributionStateInput, role string) (*EntryContributionState, error) {
+func (s *Service) UpdateEntryContributionState(ctx context.Context, userID, spaceSlug, collectionName, entryID string, input UpdateEntryContributionStateInput, role string) (Entry, error) {
 	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
 	if err != nil {
-		return nil, err
+		return Entry{}, err
 	}
 	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
 	if !contributionManagementAllowed(cc.Collection, roleDef) {
-		return nil, ErrForbidden
+		return Entry{}, ErrForbidden
 	}
 	entry, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID, "")
 	if err != nil {
-		return nil, err
+		return Entry{}, err
 	}
 	status, err := normalizeContributionStateStatus(input.Status)
 	if err != nil {
-		return nil, err
+		return Entry{}, err
 	}
 	note := strings.TrimSpace(input.Note)
 	if status == "rejected" && note == "" {
-		return nil, &MissingContributionDecisionNoteError{}
+		return Entry{}, &MissingContributionDecisionNoteError{}
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, fmt.Errorf("begin contribution state transaction: %w", err)
+		return Entry{}, fmt.Errorf("begin contribution state transaction: %w", err)
 	}
 	defer tx.Rollback()
 
-	if err := upsertEntryContributionStateTx(ctx, tx, entry, status, userID, note); err != nil {
-		return nil, err
+	if status == "accepted" && len(input.MergeFields) > 0 {
+		updatedEntry, relations, mergeSummary, mergeErr := s.applyContributionPartialMergeTx(ctx, tx, cc, roleDef, entry, userID, input.MergeFields)
+		if mergeErr != nil {
+			return Entry{}, mergeErr
+		}
+		if err := s.updateEntryTx(ctx, tx, cc.Collection, roleDef, entry, updatedEntry, relations, versioningMode(cc.Collection), &contributionStateUpdate{
+			Status:  status,
+			ActorID: userID,
+			Note:    note,
+			Merge:   mergeSummary,
+		}); err != nil {
+			return Entry{}, err
+		}
+	} else {
+		mergeSummary := (*ContributionMergeSummary)(nil)
+		if status == "accepted" {
+			mergeSummary = &ContributionMergeSummary{Mode: "full"}
+		}
+		if err := upsertEntryContributionStateTx(ctx, tx, entry, contributionStateUpdate{
+			Status:  status,
+			ActorID: userID,
+			Note:    note,
+			Merge:   mergeSummary,
+		}); err != nil {
+			return Entry{}, err
+		}
 	}
 
 	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit contribution state transaction: %w", err)
+		return Entry{}, fmt.Errorf("commit contribution state transaction: %w", err)
 	}
-	return s.GetEntryContributionState(ctx, userID, spaceSlug, collectionName, entryID, role)
+	updatedEntry, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID, role)
+	if err != nil {
+		return Entry{}, err
+	}
+	return updatedEntry, nil
 }
 
-func upsertEntryContributionStateTx(ctx context.Context, tx *sql.Tx, entry Entry, status, actorID, note string) error {
-	status, err := normalizeContributionStateStatus(status)
+func upsertEntryContributionStateTx(ctx context.Context, tx *sql.Tx, entry Entry, update contributionStateUpdate) error {
+	status, err := normalizeContributionStateStatus(update.Status)
 	if err != nil {
 		return err
 	}
-	decisionNote, err := normalizeContributionDecisionNote(note)
+	decisionNote, err := normalizeContributionDecisionNote(update.Note)
 	if err != nil {
 		return err
 	}
@@ -344,12 +376,11 @@ WHERE entry_id = $1;
 	submittedAt := currentSubmittedAt
 	decidedBy := ""
 	var decidedAt *time.Time
-	decisionNote = ""
-
 	switch status {
 	case "proposed":
-		submittedBy = actorID
+		submittedBy = update.ActorID
 		submittedAt = &now
+		decisionNote = ""
 	case "accepted", "rejected":
 		if strings.TrimSpace(submittedBy) == "" {
 			submittedBy = entry.CreatedBy
@@ -357,24 +388,25 @@ WHERE entry_id = $1;
 		if submittedAt == nil {
 			submittedAt = &entry.CreatedAt
 		}
-		decidedBy = actorID
+		decidedBy = update.ActorID
 		decidedAt = &now
 	}
 
 	_, err = tx.ExecContext(ctx, `
 INSERT INTO entry_contribution_states (
-  entry_id, space_id, collection_id, status, submitted_by, submitted_at, decided_by, decided_at, decision_note, updated_at
+  entry_id, space_id, collection_id, status, merge_json, submitted_by, submitted_at, decided_by, decided_at, decision_note, updated_at
 )
-VALUES ($1, $2, $3, $4, NULLIF($5, ''), $6, NULLIF($7, ''), $8, NULLIF($9, ''), $10)
+VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), $7, NULLIF($8, ''), $9, NULLIF($10, ''), $11)
 ON CONFLICT (entry_id) DO UPDATE SET
   status = EXCLUDED.status,
+  merge_json = EXCLUDED.merge_json,
   submitted_by = EXCLUDED.submitted_by,
   submitted_at = EXCLUDED.submitted_at,
   decided_by = EXCLUDED.decided_by,
   decided_at = EXCLUDED.decided_at,
   decision_note = EXCLUDED.decision_note,
   updated_at = EXCLUDED.updated_at;
-`, entry.ID, entry.SpaceID, entry.CollectionID, status, submittedBy, submittedAt, decidedBy, decidedAt, decisionNote, now)
+`, entry.ID, entry.SpaceID, entry.CollectionID, status, marshalNullableJSON(update.Merge), submittedBy, submittedAt, decidedBy, decidedAt, decisionNote, now)
 	if err != nil {
 		return fmt.Errorf("upsert contribution state: %w", err)
 	}
@@ -383,9 +415,10 @@ ON CONFLICT (entry_id) DO UPDATE SET
 			EntryID:      entry.ID,
 			SpaceID:      entry.SpaceID,
 			CollectionID: entry.CollectionID,
-			ActorUserID:  actorID,
+			ActorUserID:  update.ActorID,
 			FromStatus:   currentStatus,
 			ToStatus:     status,
+			Merge:        update.Merge,
 			Note:         decisionNote,
 			CreatedAt:    now,
 		}); err != nil {
@@ -399,7 +432,7 @@ func ensureEntryContributionStateTx(ctx context.Context, tx *sql.Tx, collection 
 	if contributionMode(collection) == "closed" || role.Capabilities.ManageContributions {
 		return nil
 	}
-	return upsertEntryContributionStateTx(ctx, tx, entry, "proposed", entry.CreatedBy, "")
+	return upsertEntryContributionStateTx(ctx, tx, entry, contributionStateUpdate{Status: "proposed", ActorID: entry.CreatedBy})
 }
 
 func resetEntryContributionStateForContentChangeTx(ctx context.Context, tx *sql.Tx, collection schema.Collection, previous, entry Entry, role permissions.RoleDefinition) error {
@@ -409,5 +442,5 @@ func resetEntryContributionStateForContentChangeTx(ctx context.Context, tx *sql.
 	if !contributionStateResetsForEntryChange(previous, entry) {
 		return nil
 	}
-	return upsertEntryContributionStateTx(ctx, tx, entry, "proposed", entry.UpdatedBy, "")
+	return upsertEntryContributionStateTx(ctx, tx, entry, contributionStateUpdate{Status: "proposed", ActorID: entry.UpdatedBy})
 }

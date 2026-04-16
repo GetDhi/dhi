@@ -81,3 +81,19 @@ func TestNormalizeContributionDecisionNoteTooLong(t *testing.T) {
 		t.Fatalf("expected ErrInvalid for oversized note, got %v", err)
 	}
 }
+
+func TestNormalizeContributionMergeFields(t *testing.T) {
+	fields, err := normalizeContributionMergeFields([]string{"title", "body", "summary"}, []string{" body ", "title", "body"})
+	if err != nil {
+		t.Fatalf("normalize merge fields: %v", err)
+	}
+	if got, want := strings.Join(fields, ","), "body,title"; got != want {
+		t.Fatalf("got %q want %q", got, want)
+	}
+}
+
+func TestNormalizeContributionMergeFieldsRejectsUnknown(t *testing.T) {
+	if _, err := normalizeContributionMergeFields([]string{"title"}, []string{"body"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("expected ErrInvalid for unknown merge field, got %v", err)
+	}
+}

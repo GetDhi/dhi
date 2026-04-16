@@ -64,6 +64,7 @@ type Entry struct {
 	PublishedAt       *time.Time              `json:"published_at,omitempty"`
 	ContributionState *EntryContributionState `json:"contribution_state,omitempty"`
 	ReviewState       *EntryReviewState       `json:"review_state,omitempty"`
+	WorkflowGovernance *EntryWorkflowGovernance `json:"workflow_governance,omitempty"`
 	EditingState      *EntryEditingState      `json:"editing_state,omitempty"`
 	DocumentCollab    *EntryDocumentCollab    `json:"document_collaboration,omitempty"`
 	CreatedAt         time.Time               `json:"created_at"`
@@ -206,6 +207,30 @@ type TranslationInfo struct {
 	Locale  string `json:"locale"`
 	Status  string `json:"status"`
 	Slug    string `json:"slug,omitempty"`
+}
+
+type ContributionMergeSummary struct {
+	Mode            string   `json:"mode,omitempty"`
+	FieldNames      []string `json:"field_names,omitempty"`
+	BaselineKind    string   `json:"baseline_kind,omitempty"`
+	BaselineVersion int      `json:"baseline_version,omitempty"`
+}
+
+type WorkflowAgingSummary struct {
+	Kind        string     `json:"kind"`
+	Status      string     `json:"status"`
+	AgeHours    int        `json:"age_hours"`
+	StartedAt   *time.Time `json:"started_at,omitempty"`
+	DueAt       *time.Time `json:"due_at,omitempty"`
+	EscalatesAt *time.Time `json:"escalates_at,omitempty"`
+	Message     string     `json:"message,omitempty"`
+}
+
+type EntryWorkflowGovernance struct {
+	HighestStatus   string               `json:"highest_status"`
+	NeedsAttention  bool                 `json:"needs_attention"`
+	ReviewAging     *WorkflowAgingSummary `json:"review_aging,omitempty"`
+	ContributionAging *WorkflowAgingSummary `json:"contribution_aging,omitempty"`
 }
 
 type CreateTranslationInput struct {
@@ -804,6 +829,12 @@ WHERE rt.entry_id = entries.id AND rt.status = 'open'
 			}
 			applyTranslationCompletionPolicyFilter(cc.Collection, localizationConfig(cc.Space), &conditions, &args)
 			conditions = append(conditions, `status NOT IN ('published', 'scheduled')`)
+		case "overdue_review", "escalated_review":
+			if !roleDef.Capabilities.ReviewEntries && !roleDef.Capabilities.ApproveEntries && !s.collectionActionAllowed(roleDef, cc.Collection.Name, "update") {
+				conditions = append(conditions, "1 = 0")
+				break
+			}
+			applyWorkflowGovernanceReviewQueueFilter(cc.Collection, reviewQueue, &conditions, &args)
 		}
 	}
 	if contributionQueue := strings.TrimSpace(strings.ToLower(query.Get("contribution_queue"))); contributionQueue != "" && contributionQueue != "all" && contributionMode(cc.Collection) != "closed" {
@@ -837,6 +868,12 @@ WHERE ecs.entry_id = entries.id AND ecs.submitted_by = $%d
 SELECT 1 FROM entry_contribution_states ecs
 WHERE ecs.entry_id = entries.id AND ecs.submitted_by = $%d
 )`, len(args)))
+		case "stale_triage", "escalated_triage":
+			if !roleDef.Capabilities.ManageContributions {
+				conditions = append(conditions, "1 = 0")
+				break
+			}
+			applyWorkflowGovernanceContributionQueueFilter(cc.Collection, contributionQueue, &conditions, &args)
 		}
 	}
 	if editingQueue := strings.TrimSpace(strings.ToLower(query.Get("editing_queue"))); editingQueue != "" && editingQueue != "all" {
@@ -2307,7 +2344,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), $9, $10, $11, $12, $13, $14,
 		return err
 	}
 	if strings.TrimSpace(contributionState) != "" {
-		if err := upsertEntryContributionStateTx(ctx, tx, entry, contributionState, entry.CreatedBy, ""); err != nil {
+		if err := upsertEntryContributionStateTx(ctx, tx, entry, contributionStateUpdate{Status: contributionState, ActorID: entry.CreatedBy}); err != nil {
 			return err
 		}
 	} else if err := ensureEntryContributionStateTx(ctx, tx, collection, entry, role); err != nil {
@@ -2326,6 +2363,24 @@ func (s *Service) updateEntry(ctx context.Context, collection schema.Collection,
 		return fmt.Errorf("begin update entry transaction: %w", err)
 	}
 	defer tx.Rollback()
+
+	var contributionUpdate *contributionStateUpdate
+	if strings.TrimSpace(contributionState) != "" {
+		contributionUpdate = &contributionStateUpdate{
+			Status:  contributionState,
+			ActorID: entry.UpdatedBy,
+		}
+	}
+	if err := s.updateEntryTx(ctx, tx, collection, role, previous, entry, relations, mode, contributionUpdate); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit update entry transaction: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) updateEntryTx(ctx context.Context, tx *sql.Tx, collection schema.Collection, role permissions.RoleDefinition, previous, entry Entry, relations []relationWrite, mode string, contributionUpdate *contributionStateUpdate) error {
 
 	dataJSON, err := json.Marshal(entry.Data)
 	if err != nil {
@@ -2354,16 +2409,12 @@ WHERE id = $1;
 	if err := resetEntryReviewStateForContentChangeTx(ctx, tx, previous, entry); err != nil {
 		return err
 	}
-	if strings.TrimSpace(contributionState) != "" {
-		if err := upsertEntryContributionStateTx(ctx, tx, entry, contributionState, entry.UpdatedBy, ""); err != nil {
+	if contributionUpdate != nil && strings.TrimSpace(contributionUpdate.Status) != "" {
+		if err := upsertEntryContributionStateTx(ctx, tx, entry, *contributionUpdate); err != nil {
 			return err
 		}
 	} else if err := resetEntryContributionStateForContentChangeTx(ctx, tx, collection, previous, entry, role); err != nil {
 		return err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit update entry transaction: %w", err)
 	}
 	return nil
 }
@@ -2532,9 +2583,22 @@ type sqlJSON struct {
 	dest any
 }
 
+func marshalNullableJSON(value any) any {
+	if value == nil {
+		return nil
+	}
+	bytes, err := json.Marshal(value)
+	if err != nil {
+		return nil
+	}
+	return bytes
+}
+
 func (s *sqlJSON) Scan(src any) error {
 	var bytes []byte
 	switch value := src.(type) {
+	case nil:
+		return nil
 	case []byte:
 		bytes = value
 	case string:

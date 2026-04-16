@@ -809,16 +809,17 @@ func (h *ContentHandler) UpdateEntryContributionState(w http.ResponseWriter, r *
 		return
 	}
 
-	state, err := h.content.UpdateEntryContributionState(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), input, access.Role)
+	entry, err := h.content.UpdateEntryContributionState(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), input, access.Role)
 	if err != nil {
 		h.respondContentMutationError(w, r, access, r.PathValue("entry"), err)
 		return
 	}
-	respond.JSON(w, http.StatusOK, map[string]any{"contribution_state": state})
+	respond.JSON(w, http.StatusOK, map[string]any{"entry": entry, "contribution_state": entry.ContributionState})
 	h.logAudit(access.SpaceID, access.UserID, "entry.contribution_state_updated", "entry", r.PathValue("entry"), map[string]any{
 		"collection":         r.PathValue("collection"),
-		"contribution_state": state.Status,
+		"contribution_state": entry.ContributionState.Status,
 		"contribution_note":  strings.TrimSpace(input.Note),
+		"merge_fields":       input.MergeFields,
 	})
 }
 

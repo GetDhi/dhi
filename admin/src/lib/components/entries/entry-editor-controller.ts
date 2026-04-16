@@ -315,7 +315,7 @@ export function createEntryEditorController(options: EntryEditorControllerOption
     }
   }
 
-  async function updateEntryContributionState(nextStatus: EntryContributionState["status"]) {
+  async function updateEntryContributionState(nextStatus: EntryContributionState["status"], mergeFields?: string[]) {
     const spaceSlug = options.getSpaceSlug();
     const entry = options.getEntry();
     if (!spaceSlug || options.getIsNew() || !entry) return;
@@ -327,8 +327,9 @@ export function createEntryEditorController(options: EntryEditorControllerOption
         entryId: entry.id,
         nextStatus,
         note: options.getPendingContributionDecisionNote(),
+        mergeFields,
       });
-      options.setEntry({
+      options.setEntry(result.entry ?? {
         ...entry,
         contribution_state: result.contributionState,
       });

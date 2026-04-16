@@ -17,6 +17,7 @@ type ContributionDecision struct {
 	ActorName    string    `json:"actor_name,omitempty"`
 	FromStatus   string    `json:"from_status,omitempty"`
 	ToStatus     string    `json:"to_status"`
+	Merge        *ContributionMergeSummary `json:"merge,omitempty"`
 	Note         string    `json:"note,omitempty"`
 	CreatedAt    time.Time `json:"created_at"`
 }
@@ -46,11 +47,12 @@ INSERT INTO entry_contribution_decisions (
   actor_user_id,
   from_status,
   to_status,
+  merge_json,
   note,
   created_at
 )
-VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), $7, NULLIF($8, ''), $9);
-`, decision.ID, decision.EntryID, decision.SpaceID, decision.CollectionID, decision.ActorUserID, decision.FromStatus, decision.ToStatus, decision.Note, decision.CreatedAt)
+VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), $7, $8, NULLIF($9, ''), $10);
+`, decision.ID, decision.EntryID, decision.SpaceID, decision.CollectionID, decision.ActorUserID, decision.FromStatus, decision.ToStatus, marshalNullableJSON(decision.Merge), decision.Note, decision.CreatedAt)
 	if err != nil {
 		return fmt.Errorf("insert contribution decision: %w", err)
 	}
@@ -92,6 +94,7 @@ SELECT d.id,
        COALESCE(u.name, ''),
        COALESCE(d.from_status, ''),
        d.to_status,
+       d.merge_json,
        COALESCE(d.note, ''),
        d.created_at
 FROM entry_contribution_decisions d
@@ -116,6 +119,7 @@ ORDER BY d.created_at DESC;
 			&item.ActorName,
 			&item.FromStatus,
 			&item.ToStatus,
+			&sqlJSON{dest: &item.Merge},
 			&item.Note,
 			&item.CreatedAt,
 		); err != nil {

@@ -31,6 +31,12 @@
   } from "$lib/access";
   import { spacesApi, type Collection, type CollectionField, type SiteSettings } from "$lib/api/spaces";
   import { documentExtensionCompatibilitySummary } from "$lib/editor/document-compatibility";
+  import {
+    contributionMergeSummaryLabel,
+    workflowAgingLabel,
+    workflowAgingTone,
+    workflowGovernanceHeadline,
+  } from "$lib/components/entries/entry-editor-governance-utils";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
@@ -85,12 +91,16 @@
     | "pending_suggestions"
     | "applied_suggestions"
     | "needs_my_changes"
-    | "ready_to_publish";
+    | "ready_to_publish"
+    | "overdue_review"
+    | "escalated_review";
   type ContributionQueueFilter =
     | "all"
     | "needs_triage"
     | "submitted_by_me"
-    | "rejected_for_me";
+    | "rejected_for_me"
+    | "stale_triage"
+    | "escalated_triage";
   type EditingQueueFilter =
     | "all"
     | "active"
@@ -134,12 +144,16 @@
     applied_suggestions: 0,
     needs_my_changes: 0,
     ready_to_publish: 0,
+    overdue_review: 0,
+    escalated_review: 0,
   });
   let contributionQueueSummaryLoading = $state(false);
   let contributionQueueSummary = $state<Record<Exclude<ContributionQueueFilter, "all">, number>>({
     needs_triage: 0,
     submitted_by_me: 0,
     rejected_for_me: 0,
+    stale_triage: 0,
+    escalated_triage: 0,
   });
   let editingQueueSummaryLoading = $state(false);
   let editingQueueSummary = $state<Record<Exclude<EditingQueueFilter, "all">, number>>({
@@ -309,6 +323,8 @@
     ];
     if (contributionEnabled && canManageContributions) {
       options.push({ value: "needs_triage", label: "Needs triage" });
+      options.push({ value: "stale_triage", label: "Stale triage" });
+      options.push({ value: "escalated_triage", label: "Escalated triage" });
     }
     if (contributionEnabled && (canSubmitContributions || canManageContributions)) {
       options.push({ value: "submitted_by_me", label: "Submitted by me" });
@@ -353,6 +369,8 @@
       options.push({ value: "blocked_by_open_threads", label: "Blocked by open threads" });
       options.push({ value: "pending_suggestions", label: "Pending suggestions" });
       options.push({ value: "applied_suggestions", label: "Applied suggestions" });
+      options.push({ value: "overdue_review", label: "Overdue review" });
+      options.push({ value: "escalated_review", label: "Escalated review" });
     }
     if (canUpdateEntries) {
       options.push({ value: "needs_my_changes", label: "Needs your changes" });
@@ -429,6 +447,22 @@
         tone: "outline",
         icon: Sparkles,
       });
+      cards.push({
+        key: "overdue_review",
+        label: "Overdue review",
+        description: "Reviews or requested changes that have slipped past the workflow target",
+        count: reviewQueueSummary.overdue_review,
+        tone: "secondary",
+        icon: AlertCircle,
+      });
+      cards.push({
+        key: "escalated_review",
+        label: "Escalated review",
+        description: "Reviews that have aged past the escalation window and need active follow-up",
+        count: reviewQueueSummary.escalated_review,
+        tone: "outline",
+        icon: AlertCircle,
+      });
     }
     if (canUpdateEntries) {
       cards.push({
@@ -503,6 +537,24 @@
         tone: "outline",
         icon: AlertCircle,
       });
+      if (canManageContributions) {
+        cards.push({
+          key: "stale_triage",
+          label: "Stale triage",
+          description: "Proposals that are drifting past the triage target",
+          count: contributionQueueSummary.stale_triage,
+          tone: "secondary",
+          icon: AlertCircle,
+        });
+        cards.push({
+          key: "escalated_triage",
+          label: "Escalated triage",
+          description: "Proposals that have crossed the escalation window and need a decision now",
+          count: contributionQueueSummary.escalated_triage,
+          tone: "outline",
+          icon: AlertCircle,
+        });
+      }
     }
     return cards;
   });
@@ -771,7 +823,7 @@
         queues.push("needs_my_approval", "awaiting_other_approvals");
       }
       if (canReviewEntries) {
-        queues.push("requested_by_me", "blocked_by_open_threads", "pending_suggestions", "applied_suggestions");
+        queues.push("requested_by_me", "blocked_by_open_threads", "pending_suggestions", "applied_suggestions", "overdue_review", "escalated_review");
       }
       if (canUpdateEntries) {
         queues.push("needs_my_changes");
@@ -796,6 +848,8 @@
         applied_suggestions: 0,
         needs_my_changes: 0,
         ready_to_publish: 0,
+        overdue_review: 0,
+        escalated_review: 0,
       };
       for (const [queue, summaryTotal] of responses) {
         nextSummary[queue] = summaryTotal;
@@ -818,7 +872,7 @@
       }
       const queues: Array<Exclude<ContributionQueueFilter, "all">> = [];
       if (canManageContributions) {
-        queues.push("needs_triage");
+        queues.push("needs_triage", "stale_triage", "escalated_triage");
       }
       if (canSubmitContributions || canManageContributions) {
         queues.push("submitted_by_me", "rejected_for_me");
@@ -835,6 +889,8 @@
         needs_triage: 0,
         submitted_by_me: 0,
         rejected_for_me: 0,
+        stale_triage: 0,
+        escalated_triage: 0,
       };
       for (const [queue, summaryTotal] of responses) {
         nextSummary[queue] = summaryTotal;
@@ -1044,7 +1100,8 @@
     const latestDecision = entry.contribution_state?.decisions?.[0] ?? null;
     if (latestDecision) {
       const actor = latestDecision.actor_name?.trim() || "Contributor manager";
-      const detail = latestDecision.note?.trim() || contributionDecisionActionLabel(latestDecision.to_status);
+      const mergeDetail = latestDecision.merge ? contributionMergeSummaryLabel(latestDecision.merge) : "";
+      const detail = latestDecision.note?.trim() || [contributionDecisionActionLabel(latestDecision.to_status), mergeDetail].filter(Boolean).join(" · ");
       return `${actor}: ${detail}`;
     }
     const state = entry.contribution_state;
@@ -1092,6 +1149,25 @@
       default:
         return "secondary";
     }
+  }
+
+  function workflowGovernanceLabel(entry: Entry): string | null {
+    if (!entry.workflow_governance || entry.workflow_governance.highest_status === "idle") return null;
+    return workflowGovernanceHeadline(entry.workflow_governance);
+  }
+
+  function workflowGovernanceVariant(entry: Entry): "default" | "secondary" | "destructive" | "outline" {
+    return workflowAgingTone(entry.workflow_governance?.review_aging ?? entry.workflow_governance?.contribution_aging ?? null);
+  }
+
+  function workflowGovernanceDetail(entry: Entry): string | null {
+    if (entry.workflow_governance?.review_aging) {
+      return `Review: ${workflowAgingLabel(entry.workflow_governance.review_aging)}`;
+    }
+    if (entry.workflow_governance?.contribution_aging) {
+      return `Contribution: ${workflowAgingLabel(entry.workflow_governance.contribution_aging)}`;
+    }
+    return null;
   }
 
   function reviewStateOptionLabel(value: EntryReviewState["status"]): string {
@@ -3284,6 +3360,18 @@
               : "Ready to publish"}
         </Badge>
       {/if}
+      {#if currentReviewQueue === "overdue_review"}
+        <Badge variant="secondary" class="gap-1">
+          <AlertCircle class="size-3" />
+          Overdue review
+        </Badge>
+      {/if}
+      {#if currentReviewQueue === "escalated_review"}
+        <Badge variant="secondary" class="gap-1">
+          <AlertCircle class="size-3" />
+          Escalated review
+        </Badge>
+      {/if}
       {#if currentContributionState !== "all"}
         <Badge variant="secondary" class="gap-1">
           <Sparkles class="size-3" />
@@ -3306,6 +3394,18 @@
         <Badge variant="secondary" class="gap-1">
           <AlertCircle class="size-3" />
           Rejected for me
+        </Badge>
+      {/if}
+      {#if currentContributionQueue === "stale_triage"}
+        <Badge variant="secondary" class="gap-1">
+          <AlertCircle class="size-3" />
+          Stale triage
+        </Badge>
+      {/if}
+      {#if currentContributionQueue === "escalated_triage"}
+        <Badge variant="secondary" class="gap-1">
+          <AlertCircle class="size-3" />
+          Escalated triage
         </Badge>
       {/if}
       {#if Object.keys(fieldFilters).length > 0}
@@ -4209,6 +4309,11 @@
                       {approvalProgress(entry)}
                     </Badge>
                   {/if}
+                  {#if workflowGovernanceLabel(entry)}
+                    <Badge variant={workflowGovernanceVariant(entry)} class="text-[10px]">
+                      {workflowGovernanceLabel(entry)}
+                    </Badge>
+                  {/if}
                   {#if reviewAssigneeSummary(entry)}
                     <Badge variant="outline" class="text-[10px]">
                       {reviewAssigneeSummary(entry)}
@@ -4605,6 +4710,11 @@
                 {approvalProgress(entry)}
               </Badge>
             {/if}
+            {#if workflowGovernanceLabel(entry)}
+              <Badge variant={workflowGovernanceVariant(entry)} class="text-[10px]">
+                {workflowGovernanceLabel(entry)}
+              </Badge>
+            {/if}
             {#if reviewAssigneeSummary(entry)}
               <Badge variant="outline" class="text-[10px]">
                 {reviewAssigneeSummary(entry)}
@@ -4729,6 +4839,11 @@
               {#if approvalProgress(entry)}
                 <Badge variant="outline" class="text-[10px]">
                   {approvalProgress(entry)}
+                </Badge>
+              {/if}
+              {#if workflowGovernanceLabel(entry)}
+                <Badge variant={workflowGovernanceVariant(entry)} class="text-[10px]">
+                  {workflowGovernanceLabel(entry)}
                 </Badge>
               {/if}
               {#if reviewAssigneeSummary(entry)}
@@ -4950,6 +5065,11 @@
                         {#if approvalProgress(entry)}
                           <Badge variant="outline" class="text-[9px]">
                             {approvalProgress(entry)}
+                          </Badge>
+                        {/if}
+                        {#if workflowGovernanceLabel(entry)}
+                          <Badge variant={workflowGovernanceVariant(entry)} class="text-[9px]">
+                            {workflowGovernanceLabel(entry)}
                           </Badge>
                         {/if}
                         {#if reviewAssigneeSummary(entry)}

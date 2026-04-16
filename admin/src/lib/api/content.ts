@@ -26,6 +26,7 @@ export interface Entry {
   published_at: string | null;
   contribution_state?: EntryContributionState;
   review_state?: EntryReviewState;
+  workflow_governance?: EntryWorkflowGovernance;
   editing_state?: EntryEditingState;
   document_collaboration?: EntryDocumentCollaboration;
   created_at: string;
@@ -114,8 +115,8 @@ export interface ListEntriesParams {
   contribution_state?: EntryContributionState["status"] | "all";
   review_state?: EntryReviewState["status"] | "all";
   review_assignee?: string;
-  review_queue?: "all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals" | "blocked_by_open_threads" | "pending_suggestions" | "applied_suggestions" | "needs_my_changes" | "ready_to_publish";
-  contribution_queue?: "all" | "needs_triage" | "submitted_by_me" | "rejected_for_me";
+  review_queue?: "all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals" | "blocked_by_open_threads" | "pending_suggestions" | "applied_suggestions" | "needs_my_changes" | "ready_to_publish" | "overdue_review" | "escalated_review";
+  contribution_queue?: "all" | "needs_triage" | "submitted_by_me" | "rejected_for_me" | "stale_triage" | "escalated_triage";
   editing_queue?: "all" | "active" | "editing_by_me" | "locked_by_others" | "shared_drafts" | "recovery_recommended";
   translation_queue?: "all" | "missing_locales" | "unpublished_translations" | "fully_translated";
   sort?: string;
@@ -225,6 +226,7 @@ export interface EntryContributionState {
   space_id: string;
   collection_id: string;
   status: "proposed" | "accepted" | "rejected";
+  merge?: ContributionMergeSummary;
   decisions?: ContributionDecision[];
   submitted_by?: string;
   submitted_by_name?: string;
@@ -245,8 +247,33 @@ export interface ContributionDecision {
   actor_name?: string;
   from_status?: string;
   to_status: EntryContributionState["status"];
+  merge?: ContributionMergeSummary;
   note?: string;
   created_at: string;
+}
+
+export interface ContributionMergeSummary {
+  mode?: "full" | "partial";
+  field_names?: string[];
+  baseline_kind?: "live" | "previous_version" | "empty" | string;
+  baseline_version?: number;
+}
+
+export interface WorkflowAgingSummary {
+  kind: "review" | "contribution";
+  status: "on_track" | "due_soon" | "overdue" | "escalated";
+  age_hours: number;
+  started_at?: string;
+  due_at?: string;
+  escalates_at?: string;
+  message?: string;
+}
+
+export interface EntryWorkflowGovernance {
+  highest_status: "idle" | "on_track" | "due_soon" | "overdue" | "escalated";
+  needs_attention: boolean;
+  review_aging?: WorkflowAgingSummary;
+  contribution_aging?: WorkflowAgingSummary;
 }
 
 export interface ReviewParticipant {
@@ -476,9 +503,9 @@ export const contentApi = {
     space: string,
     collection: string,
     entryId: string,
-    data: { status: EntryContributionState["status"]; note?: string },
+    data: { status: EntryContributionState["status"]; note?: string; merge_fields?: string[] },
   ) =>
-    api.patch<{ contribution_state: EntryContributionState }>(
+    api.patch<{ entry?: Entry; contribution_state: EntryContributionState }>(
       `/spaces/${space}/content/${collection}/${entryId}/contribution-state`,
       data,
     ),

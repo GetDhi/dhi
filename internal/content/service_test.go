@@ -344,6 +344,40 @@ func TestApplyEditingQueueFilter(t *testing.T) {
 	}
 }
 
+func TestApplyWorkflowGovernanceReviewQueueFilter(t *testing.T) {
+	conditions := []string{"space_id = $1"}
+	args := []any{"space_1"}
+	collection := schema.Collection{
+		Settings: schema.CollectionSettings{
+			Editor: schema.CollectionEditorSettings{WorkflowProfile: "strict"},
+		},
+	}
+	applyWorkflowGovernanceReviewQueueFilter(collection, "overdue_review", &conditions, &args)
+	if len(args) != 3 {
+		t.Fatalf("expected 3 args after overdue review filter, got %#v", args)
+	}
+	if !strings.Contains(conditions[len(conditions)-1], "requested_at") {
+		t.Fatalf("expected governance condition to reference review timestamps, got %q", conditions[len(conditions)-1])
+	}
+}
+
+func TestApplyWorkflowGovernanceContributionQueueFilter(t *testing.T) {
+	conditions := []string{"space_id = $1"}
+	args := []any{"space_1"}
+	collection := schema.Collection{
+		Settings: schema.CollectionSettings{
+			Editor: schema.CollectionEditorSettings{WorkflowProfile: "strict"},
+		},
+	}
+	applyWorkflowGovernanceContributionQueueFilter(collection, "escalated_triage", &conditions, &args)
+	if len(args) != 2 {
+		t.Fatalf("expected 2 args after escalated triage filter, got %#v", args)
+	}
+	if !strings.Contains(conditions[len(conditions)-1], "entry_contribution_states") {
+		t.Fatalf("expected governance condition to reference contribution states, got %q", conditions[len(conditions)-1])
+	}
+}
+
 func TestApplyTranslationQueueFilter(t *testing.T) {
 	config := schema.LocalizationConfig{
 		Enabled:       true,

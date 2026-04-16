@@ -79,10 +79,14 @@
     resolveLoadedDocumentSession,
     sharedDraftResetValue,
   } from "$lib/components/entries/entry-editor-persistence-utils";
+import {
+  buildSavedEntryEditorState,
+  entryLeaseFromEditingState as buildEntryLeaseFromEditingState,
+} from "$lib/components/entries/entry-editor-entry-state-utils";
   import {
-    buildSavedEntryEditorState,
-    entryLeaseFromEditingState as buildEntryLeaseFromEditingState,
-  } from "$lib/components/entries/entry-editor-entry-state-utils";
+    buildContributionMergeCandidates,
+    contributionMergeBaselineLabel as formatContributionMergeBaselineLabel,
+  } from "$lib/components/entries/entry-editor-governance-utils";
   import { createEntryEditorBoundCollabUtils } from "$lib/components/entries/entry-editor-bound-collab-utils";
   import { createEntryEditorBoundReviewUtils } from "$lib/components/entries/entry-editor-bound-review-utils";
   import { createEntryEditorBoundWorkspaceUtils } from "$lib/components/entries/entry-editor-bound-workspace-utils";
@@ -209,6 +213,11 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
   let showSharedDraftResetDialog = $state(false);
   let pendingContributionDecision = $state<EntryContributionState["status"] | null>(null);
   let contributionDecisionNote = $state("");
+  let contributionMergeMode = $state<"full" | "partial">("full");
+  let contributionMergeCandidates = $state<Array<{ fieldName: string; label: string; changed: boolean }>>([]);
+  let contributionMergeSelectedFields = $state<string[]>([]);
+  let contributionMergeLoading = $state(false);
+  let contributionMergeBaselineLabel = $state("");
   let pendingReviewDecision = $state<EntryReviewState["status"] | null>(null);
   let reviewDecisionNote = $state("");
   let selectedReviewerIds = $state<string[]>([]);
@@ -1085,6 +1094,9 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
     },
     setShowContributionDecisionDialog: (open) => {
       showContributionDecisionDialog = open;
+      if (!open) {
+        resetContributionMergeDialogState();
+      }
     },
     setPendingContributionDecision: (value) => {
       pendingContributionDecision = value;
@@ -1199,6 +1211,55 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
     createTranslation,
     handleSchedule,
   } = entryEditorController;
+
+  function resetContributionMergeDialogState() {
+    contributionMergeMode = "full";
+    contributionMergeCandidates = [];
+    contributionMergeSelectedFields = [];
+    contributionMergeLoading = false;
+    contributionMergeBaselineLabel = "";
+  }
+
+  async function prepareContributionMergeDialog(status: EntryContributionState["status"]) {
+    resetContributionMergeDialogState();
+    if (status !== "accepted" || !app.currentSpace?.slug || !entry || isNew) {
+      return;
+    }
+    contributionMergeLoading = true;
+    try {
+      let baselineData: Record<string, unknown> = {};
+      let baselineLabel = "Empty baseline";
+      try {
+        const live = await contentApi.getLiveVersion(app.currentSpace.slug, collectionName, entry.id);
+        if (live.version.version < entry.current_version) {
+          baselineData = live.version.data;
+          baselineLabel = formatContributionMergeBaselineLabel({
+            baseline_kind: "live",
+            baseline_version: live.version.version,
+          });
+        }
+      } catch {
+        // Keep looking for a previous saved version.
+      }
+      if (baselineLabel === "Empty baseline" && entry.current_version > 1) {
+        try {
+          const previous = await contentApi.getVersion(app.currentSpace.slug, collectionName, entry.id, entry.current_version - 1);
+          baselineData = previous.version.data;
+          baselineLabel = formatContributionMergeBaselineLabel({
+            baseline_kind: "previous_version",
+            baseline_version: previous.version.version,
+          });
+        } catch {
+          // Keep the empty baseline when no earlier version is available.
+        }
+      }
+      contributionMergeCandidates = buildContributionMergeCandidates(visibleFields, entry.data, baselineData);
+      contributionMergeSelectedFields = contributionMergeCandidates.map((candidate) => candidate.fieldName);
+      contributionMergeBaselineLabel = baselineLabel;
+    } finally {
+      contributionMergeLoading = false;
+    }
+  }
   const entryEditorInteractionController = createEntryEditorInteractionController({
     getSpaceSlug: () => app.currentSpace?.slug ?? "",
     getCollectionName: () => collectionName,
@@ -1363,6 +1424,9 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
     },
     setShowContributionDecisionDialog: (open) => {
       showContributionDecisionDialog = open;
+      if (!open) {
+        resetContributionMergeDialogState();
+      }
     },
     setShowSharedDraftResetDialog: (open) => {
       showSharedDraftResetDialog = open;
@@ -1489,6 +1553,16 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
     handleReviewSurfaceThreadOpen,
     handleVersionCompareSelection,
   } = entryEditorInteractionController;
+
+  function openContributionDecision(status: EntryContributionState["status"]) {
+    openContributionDecisionDialog(status);
+    void prepareContributionMergeDialog(status);
+  }
+
+  function closeContributionDecisionDialogWithReset() {
+    closeContributionDecisionDialog();
+    resetContributionMergeDialogState();
+  }
   entryEditorPageController = createEntryEditorPageController({
     getSpaceSlug: () => app.currentSpace?.slug ?? "",
     getCollectionName: () => collectionName,
@@ -1980,7 +2054,7 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
     onchangestatus: changeStatus,
     onsetcommentmode: handleCommentModeChange,
     contributionModeLabel: editorPolicy.contribution_mode,
-    onopencontributiondecision: openContributionDecisionDialog,
+    onopencontributiondecision: openContributionDecision,
     schedulerStatusLoading,
     runtimeStatus,
     onupdatescheduledat: updateScheduledAtValue,
@@ -2100,6 +2174,9 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
     showContributionDecisionDialog,
     onshowcontributiondecisiondialogchange: (open: boolean) => {
       showContributionDecisionDialog = open;
+      if (!open) {
+        resetContributionMergeDialogState();
+      }
     },
     pendingContributionDecision,
     contributionDecisionNote,
@@ -2109,8 +2186,24 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
     contributionDecisionLabel,
     contributionDecisionDescription,
     contributionDecisionNoteRequired,
-    onclosecontributiondecision: closeContributionDecisionDialog,
-    onsubmitcontributiondecision: () => pendingContributionDecision && void updateEntryContributionState(pendingContributionDecision),
+    contributionMergeMode,
+    oncontributionmergemodechange: (mode: "full" | "partial") => {
+      contributionMergeMode = mode;
+    },
+    contributionMergeCandidates,
+    contributionMergeSelectedFields,
+    ontogglecontributionmergefield: (fieldName: string, checked: boolean) => {
+      contributionMergeSelectedFields = toggleSelectedId(contributionMergeSelectedFields, fieldName, checked);
+    },
+    contributionMergeLoading,
+    contributionMergeBaselineLabel,
+    onclosecontributiondecision: closeContributionDecisionDialogWithReset,
+    onsubmitcontributiondecision: () => pendingContributionDecision && void updateEntryContributionState(
+      pendingContributionDecision,
+      pendingContributionDecision === "accepted" && contributionMergeMode === "partial"
+        ? contributionMergeSelectedFields
+        : undefined,
+    ),
     showReviewDecisionDialog,
     onshowreviewdecisiondialogchange: (open: boolean) => {
       showReviewDecisionDialog = open;
