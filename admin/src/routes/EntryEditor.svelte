@@ -166,6 +166,24 @@
     serializeScheduledAtValue,
     sharedDraftResetValue,
   } from "$lib/components/entries/entry-editor-persistence-utils";
+  import {
+    clearDocumentSessionError,
+    documentSessionHasUnsyncedLocalChanges as hasUnsyncedLocalDocumentSessionChanges,
+    documentSessionLoadingField as readDocumentSessionLoadingField,
+    documentSessionStateForField as readDocumentSessionStateForField,
+    documentSessionSyncError as readDocumentSessionSyncError,
+    documentSessionSyncing as readDocumentSessionSyncing,
+    emptyDocumentSessionStateMaps,
+    pendingDocumentSessionStateForField as readPendingDocumentSessionStateForField,
+    withAppliedDocumentSessionState,
+    withDismissedPendingDocumentSessionState,
+    withDocumentSessionError,
+    withDocumentSessionLoading,
+    withDocumentSessionLoadToken,
+    withDocumentSessionSaving,
+    withMissingDocumentSessionState,
+    withPendingDocumentSessionState,
+  } from "$lib/components/entries/entry-editor-document-session-utils";
   import { collaborationActivityLabel as collaboratorActivityLabel } from "$lib/collaboration/presence";
   import {
     DocumentCollabSession,
@@ -592,6 +610,27 @@
   );
   let openReviewThreadCount = $derived(reviewState?.open_thread_count ?? 0);
   let openReviewTargets = $derived(reviewState?.open_thread_targets ?? []);
+  function documentSessionMaps() {
+    return {
+      states: documentSessionStates,
+      pendingStates: documentSessionPendingStates,
+      loading: documentSessionLoading,
+      saving: documentSessionSaving,
+      syncErrors: documentSessionSyncErrors,
+      syncedSnapshots: documentSessionSyncedSnapshots,
+      loadTokens: documentSessionLoadTokens,
+    };
+  }
+
+  function applyDocumentSessionMaps(next: ReturnType<typeof documentSessionMaps>) {
+    documentSessionStates = next.states;
+    documentSessionPendingStates = next.pendingStates;
+    documentSessionLoading = next.loading;
+    documentSessionSaving = next.saving;
+    documentSessionSyncErrors = next.syncErrors;
+    documentSessionSyncedSnapshots = next.syncedSnapshots;
+    documentSessionLoadTokens = next.loadTokens;
+  }
   const boundFieldUtils = createEntryEditorBoundFieldUtils({
     getFields: () => fields,
     getVisibleFields: () => visibleFields,
@@ -928,7 +967,10 @@
 
   $effect(() => {
     if (!entry || isNew || !documentCollaboration?.realtime_enabled) {
-      documentSessionLoadTokens = {};
+      applyDocumentSessionMaps({
+        ...documentSessionMaps(),
+        loadTokens: {},
+      });
       return;
     }
     const field = activePresenceDocumentField;
@@ -943,10 +985,7 @@
     if (!needsInitialLoad && !needsRemoteRefresh) return;
     const token = needsRemoteRefresh ? `${sessionKey}:${remoteNotice?.version ?? 0}` : `${sessionKey}:initial`;
     if (documentSessionLoadTokens[field.name] === token) return;
-    documentSessionLoadTokens = {
-      ...documentSessionLoadTokens,
-      [field.name]: token,
-    };
+    applyDocumentSessionMaps(withDocumentSessionLoadToken(documentSessionMaps(), field.name, token));
     untrack(() => {
       void loadDocumentSession(field);
     });
@@ -1250,13 +1289,7 @@
         currentLocale = entryRes.entry.locale || defaultLocale;
         syncWorkflowStateFromEntry(entryRes.entry);
         syncLeaseStateFromEntry(entryRes.entry);
-        documentSessionStates = {};
-        documentSessionPendingStates = {};
-        documentSessionLoading = {};
-        documentSessionSaving = {};
-        documentSessionSyncErrors = {};
-        documentSessionSyncedSnapshots = {};
-        documentSessionLoadTokens = {};
+        applyDocumentSessionMaps(emptyDocumentSessionStateMaps());
         lastSavedData = editorSnapshot(
           formData,
           status,
@@ -1303,13 +1336,7 @@
         reviewState = null;
         currentLease = null;
         leaseBlockedBy = null;
-        documentSessionStates = {};
-        documentSessionPendingStates = {};
-        documentSessionLoading = {};
-        documentSessionSaving = {};
-        documentSessionSyncErrors = {};
-        documentSessionSyncedSnapshots = {};
-        documentSessionLoadTokens = {};
+        applyDocumentSessionMaps(emptyDocumentSessionStateMaps());
         lastSavedData = editorSnapshot(
           formData,
           status,
@@ -2386,23 +2413,23 @@
   }
 
   function documentSessionStateForField(fieldName: string): DocumentSessionState | null {
-    return documentSessionStates[fieldName] ?? null;
+    return readDocumentSessionStateForField(documentSessionMaps(), fieldName);
   }
 
   function pendingDocumentSessionStateForField(fieldName: string): DocumentSessionState | null {
-    return documentSessionPendingStates[fieldName] ?? null;
+    return readPendingDocumentSessionStateForField(documentSessionMaps(), fieldName);
   }
 
   function documentSessionSyncing(fieldName: string): boolean {
-    return Boolean(documentSessionSaving[fieldName]);
+    return readDocumentSessionSyncing(documentSessionMaps(), fieldName);
   }
 
   function documentSessionLoadingField(fieldName: string): boolean {
-    return Boolean(documentSessionLoading[fieldName]);
+    return readDocumentSessionLoadingField(documentSessionMaps(), fieldName);
   }
 
   function documentSessionSyncError(fieldName: string): string {
-    return documentSessionSyncErrors[fieldName] ?? "";
+    return readDocumentSessionSyncError(documentSessionMaps(), fieldName);
   }
 
   function documentFieldSnapshot(fieldName: string): string {
@@ -2422,33 +2449,19 @@
   }
 
   function documentSessionHasUnsyncedLocalChanges(fieldName: string): boolean {
-    return hasUnsyncedDocumentSessionChanges(
-      documentSessionSyncedSnapshots[fieldName],
-      documentFieldSnapshot(fieldName),
-    );
+    return hasUnsyncedLocalDocumentSessionChanges(documentSessionMaps(), fieldName, documentFieldSnapshot(fieldName));
   }
 
   function applyDocumentSessionState(field: CollectionField, state: DocumentSessionState) {
     const stored = documentStoredValue(field, state.document);
     formData = { ...formData, [field.name]: stored };
     syncSourceDraft(field.name, stored);
-    documentSessionStates = {
-      ...documentSessionStates,
-      [field.name]: state,
-    };
-    documentSessionPendingStates = {
-      ...documentSessionPendingStates,
-      [field.name]: null,
-    };
-    documentSessionSyncedSnapshots = {
-      ...documentSessionSyncedSnapshots,
-      [field.name]: documentValueSnapshot(stored),
-    };
-    if (documentSessionSyncErrors[field.name]) {
-      const nextErrors = { ...documentSessionSyncErrors };
-      delete nextErrors[field.name];
-      documentSessionSyncErrors = nextErrors;
-    }
+    applyDocumentSessionMaps(
+      clearDocumentSessionError(
+        withAppliedDocumentSessionState(documentSessionMaps(), field.name, state, documentValueSnapshot(stored)),
+        field.name,
+      ),
+    );
     entry = mergeDocumentCollaborationFieldState({
       entry,
       field,
@@ -2466,10 +2479,7 @@
   async function loadDocumentSession(field: CollectionField) {
     if (!app.currentSpace || isNew || !entry || !documentCollaboration?.realtime_enabled) return;
     const fieldName = field.name;
-    documentSessionLoading = {
-      ...documentSessionLoading,
-      [fieldName]: true,
-    };
+    applyDocumentSessionMaps(withDocumentSessionLoading(documentSessionMaps(), fieldName, true));
     try {
       const res = await collaborationApi.getDocumentSession(
         app.currentSpace.slug,
@@ -2480,14 +2490,7 @@
       );
       const state = res.state;
       if (!state) {
-        documentSessionStates = {
-          ...documentSessionStates,
-          [fieldName]: null,
-        };
-        documentSessionPendingStates = {
-          ...documentSessionPendingStates,
-          [fieldName]: null,
-        };
+        applyDocumentSessionMaps(withMissingDocumentSessionState(documentSessionMaps(), fieldName));
         return;
       }
       const currentSnapshot = documentFieldSnapshot(fieldName);
@@ -2504,25 +2507,18 @@
       if (resolution === "apply") {
         applyDocumentSessionState(field, state);
       } else {
-        documentSessionStates = {
-          ...documentSessionStates,
-          [fieldName]: state,
-        };
-        documentSessionPendingStates = {
-          ...documentSessionPendingStates,
-          [fieldName]: state,
-        };
+        applyDocumentSessionMaps(withPendingDocumentSessionState(documentSessionMaps(), fieldName, state));
       }
     } catch (err) {
-      documentSessionSyncErrors = {
-        ...documentSessionSyncErrors,
-        [fieldName]: err instanceof Error ? err.message : "Failed to load shared draft state.",
-      };
+      applyDocumentSessionMaps(
+        withDocumentSessionError(
+          documentSessionMaps(),
+          fieldName,
+          err instanceof Error ? err.message : "Failed to load shared draft state.",
+        ),
+      );
     } finally {
-      documentSessionLoading = {
-        ...documentSessionLoading,
-        [fieldName]: false,
-      };
+      applyDocumentSessionMaps(withDocumentSessionLoading(documentSessionMaps(), fieldName, false));
     }
   }
 
@@ -2557,10 +2553,7 @@
     if (documentSessionSyncedSnapshots[fieldName] === nextSnapshot && existingState) {
       return existingState;
     }
-    documentSessionSaving = {
-      ...documentSessionSaving,
-      [fieldName]: true,
-    };
+    applyDocumentSessionMaps(withDocumentSessionSaving(documentSessionMaps(), fieldName, true));
     try {
       const res = await collaborationApi.saveDocumentSession(
         app.currentSpace.slug,
@@ -2571,23 +2564,16 @@
         documentFieldLocale(field) || undefined,
       );
       const state = res.state;
-      documentSessionStates = {
-        ...documentSessionStates,
-        [fieldName]: state,
-      };
-      documentSessionPendingStates = {
-        ...documentSessionPendingStates,
-        [fieldName]: null,
-      };
-      documentSessionSyncedSnapshots = {
-        ...documentSessionSyncedSnapshots,
-        [fieldName]: nextSnapshot,
-      };
-      if (documentSessionSyncErrors[fieldName]) {
-        const nextErrors = { ...documentSessionSyncErrors };
-        delete nextErrors[fieldName];
-        documentSessionSyncErrors = nextErrors;
-      }
+      applyDocumentSessionMaps(
+        withDocumentSessionLoadToken(
+          clearDocumentSessionError(
+            withAppliedDocumentSessionState(documentSessionMaps(), fieldName, state, nextSnapshot),
+            fieldName,
+          ),
+          fieldName,
+          `${state.key}:${state.version}`,
+        ),
+      );
       entry = mergeDocumentCollaborationFieldState({
         entry,
         field,
@@ -2595,22 +2581,18 @@
         state,
         entryDocumentSnapshot: entryDocumentFieldSnapshot(field.name),
       });
-      documentSessionLoadTokens = {
-        ...documentSessionLoadTokens,
-        [fieldName]: `${state.key}:${state.version}`,
-      };
       return state;
     } catch (err) {
-      documentSessionSyncErrors = {
-        ...documentSessionSyncErrors,
-        [fieldName]: err instanceof Error ? err.message : "Failed to sync shared draft state.",
-      };
+      applyDocumentSessionMaps(
+        withDocumentSessionError(
+          documentSessionMaps(),
+          fieldName,
+          err instanceof Error ? err.message : "Failed to sync shared draft state.",
+        ),
+      );
       return null;
     } finally {
-      documentSessionSaving = {
-        ...documentSessionSaving,
-        [fieldName]: false,
-      };
+      applyDocumentSessionMaps(withDocumentSessionSaving(documentSessionMaps(), fieldName, false));
     }
   }
 
@@ -2661,10 +2643,7 @@
         [field.name]: savedValue,
       };
       syncSourceDraft(field.name, savedValue);
-      documentSessionPendingStates = {
-        ...documentSessionPendingStates,
-        [field.name]: null,
-      };
+      applyDocumentSessionMaps(withDismissedPendingDocumentSessionState(documentSessionMaps(), field.name));
       const savedState = await saveDocumentSession(field, savedValue);
       if (!savedState) {
         throw new Error("Failed to reset shared draft");
@@ -2686,16 +2665,7 @@
   }
 
   function dismissRemoteDocumentSession(fieldName: string) {
-    const pending = pendingDocumentSessionStateForField(fieldName);
-    if (!pending) return;
-    documentSessionStates = {
-      ...documentSessionStates,
-      [fieldName]: pending,
-    };
-    documentSessionPendingStates = {
-      ...documentSessionPendingStates,
-      [fieldName]: null,
-    };
+    applyDocumentSessionMaps(withDismissedPendingDocumentSessionState(documentSessionMaps(), fieldName));
   }
 
   function handleSaveError(err: unknown, fallback = "Save failed") {
