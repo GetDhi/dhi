@@ -6,14 +6,13 @@ import {
   canDeleteCollectionEntries,
   canUpdateCollectionEntries,
 } from "$lib/access";
-
-type WorkspacePreset = "write" | "review" | "collaborate" | "structured" | "fullscreen";
-
-type WorkspaceOption = {
-  value: WorkspacePreset;
-  label: string;
-  description: string;
-};
+import {
+  buildEntryEditorCanvasWidthClass,
+  buildEntryEditorGridClass,
+  getEntryEditorWorkspaceDefinition,
+  resolveEntryEditorWorkspacePolicy,
+  type EntryEditorWorkspacePreset,
+} from "$lib/components/entries/entry-editor-workspace-presets";
 
 type EditorPolicy = {
   workflow_profile?: string;
@@ -129,62 +128,46 @@ export function buildTranslationViewModel(params: {
 export function buildWorkspaceViewModel(params: {
   spaceSlug: string;
   collectionName: string;
-  workspacePreset: WorkspacePreset;
+  workspacePreset: EntryEditorWorkspacePreset;
   leftRailOpen: boolean;
   rightRailOpen: boolean;
   previewOpen: boolean;
   editorPolicy: EditorPolicy;
-  workspacePresets: WorkspaceOption[];
 }) {
-  const availableWorkspacePresets = params.workspacePresets.filter((preset) =>
-    (params.editorPolicy.allowed_workspaces ?? []).includes(preset.value),
-  );
+  const { availableWorkspacePresets, defaultWorkspacePreset } = resolveEntryEditorWorkspacePolicy(params.editorPolicy);
+  const normalizedWorkspacePreset = availableWorkspacePresets.some((preset) => preset.value === params.workspacePreset)
+    ? params.workspacePreset
+    : defaultWorkspacePreset;
   const shellStorageKey = params.spaceSlug && params.collectionName
     ? `dhi:editor-shell:${params.spaceSlug}:${params.collectionName}`
     : "";
-  const shellContainerClass = params.workspacePreset === "write"
-    ? "max-w-[1720px]"
-    : params.workspacePreset === "fullscreen"
-      ? "max-w-[1880px]"
-      : "max-w-[1800px]";
+  const currentWorkspacePreset = getEntryEditorWorkspaceDefinition(normalizedWorkspacePreset);
+  const shellContainerClass = currentWorkspacePreset.shellContainerClass;
   const canUseSourceMode = (params.editorPolicy.source_modes ?? []).includes("source");
   const previewEnabled = params.editorPolicy.preview_mode !== "none";
   const splitPreviewOpen = previewEnabled && params.previewOpen && params.editorPolicy.preview_mode === "split";
   const inlinePreviewOpen = previewEnabled && params.previewOpen && params.editorPolicy.preview_mode === "inline";
-  const canvasWidthClass = splitPreviewOpen
-    ? "w-full max-w-none"
-    : params.workspacePreset === "write"
-      ? "mx-auto w-full max-w-4xl"
-      : params.workspacePreset === "structured"
-        ? "w-full max-w-6xl"
-        : "w-full max-w-5xl";
+  const canvasWidthClass = buildEntryEditorCanvasWidthClass({
+    preset: normalizedWorkspacePreset,
+    splitPreviewOpen,
+  });
   const previewModeLabel = params.editorPolicy.preview_mode === "split"
     ? "Split preview"
     : params.editorPolicy.preview_mode === "inline"
       ? "Inline preview"
       : "Preview disabled";
-
-  let editorGridClass = "lg:grid-cols-[minmax(0,1fr)]";
-  if (params.workspacePreset === "fullscreen") {
-    editorGridClass = splitPreviewOpen
-      ? "lg:grid-cols-[minmax(0,1fr)_minmax(360px,0.78fr)]"
-      : "lg:grid-cols-[minmax(0,1fr)]";
-  } else if (params.leftRailOpen && splitPreviewOpen && params.rightRailOpen) {
-    editorGridClass = "lg:grid-cols-[260px_minmax(0,1fr)_minmax(360px,0.78fr)_320px]";
-  } else if (params.leftRailOpen && splitPreviewOpen) {
-    editorGridClass = "lg:grid-cols-[260px_minmax(0,1fr)_minmax(360px,0.78fr)]";
-  } else if (splitPreviewOpen && params.rightRailOpen) {
-    editorGridClass = "lg:grid-cols-[minmax(0,1fr)_minmax(360px,0.78fr)_320px]";
-  } else if (splitPreviewOpen) {
-    editorGridClass = "lg:grid-cols-[minmax(0,1fr)_minmax(360px,0.78fr)]";
-  } else if (params.leftRailOpen && params.rightRailOpen) {
-    editorGridClass = "lg:grid-cols-[260px_minmax(0,1fr)_320px]";
-  } else if (params.leftRailOpen || params.rightRailOpen) {
-    editorGridClass = "lg:grid-cols-[260px_minmax(0,1fr)]";
-  }
+  const editorGridClass = buildEntryEditorGridClass({
+    preset: normalizedWorkspacePreset,
+    splitPreviewOpen,
+    leftRailOpen: params.leftRailOpen,
+    rightRailOpen: params.rightRailOpen,
+  });
 
   return {
     availableWorkspacePresets,
+    defaultWorkspacePreset,
+    workspacePreset: normalizedWorkspacePreset,
+    workspacePresetFocus: currentWorkspacePreset.focus,
     shellStorageKey,
     shellContainerClass,
     canUseSourceMode,

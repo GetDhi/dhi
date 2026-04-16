@@ -11,9 +11,14 @@ import {
   buildNewEntryEditorState,
 } from "$lib/components/entries/entry-editor-entry-state-utils";
 import { clearEntryEditorTranslationCompareRequest, readEntryEditorLocationRequests } from "$lib/components/entries/entry-editor-navigation-utils";
+import {
+  buildEntryEditorWorkspaceChromeState,
+  normalizeEntryEditorWorkspacePreset,
+  type EntryEditorDocumentEditingMode,
+  type EntryEditorReviewLayout,
+  type EntryEditorWorkspacePreset,
+} from "$lib/components/entries/entry-editor-workspace-presets";
 import type { DocumentCollabSession, DocumentCollabSessionSnapshot } from "$lib/collaboration/document-collab";
-
-type WorkspacePreset = "write" | "review" | "collaborate" | "structured" | "fullscreen";
 type CommentMode = "inherit" | "disabled" | "open" | "closed";
 
 type LoadedEditorState = {
@@ -100,9 +105,9 @@ type ShellControllerOptions = {
   maybeOpenRequestedTranslationCompare: (locale: string) => Promise<void>;
   maybeOpenRequestedCollaborationFocus: (request?: ReturnType<typeof readEntryEditorLocationRequests>["collaboration"]) => Promise<void>;
   maybeOpenRequestedReviewFocus: (request?: ReturnType<typeof readEntryEditorLocationRequests>["review"]) => Promise<void>;
-  setWorkspacePreset: (preset: WorkspacePreset) => void;
-  getEditorDefaultWorkspace: () => WorkspacePreset;
-  availableWorkspacePresetValues: () => WorkspacePreset[];
+  setWorkspacePreset: (preset: EntryEditorWorkspacePreset) => void;
+  getEditorDefaultWorkspace: () => EntryEditorWorkspacePreset;
+  availableWorkspacePresetValues: () => EntryEditorWorkspacePreset[];
   getCurrentLease: () => EntryLease | null;
   getLeaseRenewTimer: () => ReturnType<typeof setInterval> | undefined;
   setLeaseRenewTimer: (timer: ReturnType<typeof setInterval> | undefined) => void;
@@ -135,11 +140,13 @@ type ShellControllerOptions = {
   setRightRailOpen: (open: boolean) => void;
   getPreviewOpen: () => boolean;
   setPreviewOpen: (open: boolean) => void;
-  getReviewLayout: () => "side-by-side" | "stacked";
-  setReviewLayout: (layout: "side-by-side" | "stacked") => void;
-  getWorkspacePreset: () => WorkspacePreset;
-  getDocumentEditingMode: () => "visual" | "source";
-  setDocumentEditingMode: (mode: "visual" | "source") => void;
+  getReviewSurfaceOpen: () => boolean;
+  setReviewSurfaceOpen: (open: boolean) => void;
+  getReviewLayout: () => EntryEditorReviewLayout;
+  setReviewLayout: (layout: EntryEditorReviewLayout) => void;
+  getWorkspacePreset: () => EntryEditorWorkspacePreset;
+  getDocumentEditingMode: () => EntryEditorDocumentEditingMode;
+  setDocumentEditingMode: (mode: EntryEditorDocumentEditingMode) => void;
   getCanUseSourceMode: () => boolean;
   getPreviewEnabled: () => boolean;
   getPreviewMode: () => string;
@@ -165,27 +172,22 @@ type ShellControllerOptions = {
 };
 
 export function createEntryEditorShellController(options: ShellControllerOptions) {
-  function applyWorkspacePreset(nextPreset: WorkspacePreset) {
-    if (!options.availableWorkspacePresetValues().includes(nextPreset)) {
-      nextPreset = options.getEditorDefaultWorkspace() || "write";
-    }
-    switch (nextPreset) {
-      case "write":
-        options.setLeftRailOpen(false);
-        options.setRightRailOpen(true);
-        break;
-      case "collaborate":
-      case "review":
-      case "structured":
-        options.setLeftRailOpen(true);
-        options.setRightRailOpen(true);
-        break;
-      case "fullscreen":
-        options.setLeftRailOpen(false);
-        options.setRightRailOpen(false);
-        break;
-    }
-    options.setWorkspacePreset(nextPreset);
+  function applyWorkspacePreset(nextPreset: EntryEditorWorkspacePreset) {
+    const normalizedPreset = normalizeEntryEditorWorkspacePreset(nextPreset, options.getEditorDefaultWorkspace());
+    const allowedPresets = options.availableWorkspacePresetValues();
+    const resolvedPreset = allowedPresets.includes(normalizedPreset)
+      ? normalizedPreset
+      : options.getEditorDefaultWorkspace();
+    const chromeState = buildEntryEditorWorkspaceChromeState({
+      preset: resolvedPreset,
+      previewEnabled: options.getPreviewEnabled(),
+    });
+    options.setWorkspacePreset(chromeState.preset);
+    options.setLeftRailOpen(chromeState.leftRailOpen);
+    options.setRightRailOpen(chromeState.rightRailOpen);
+    options.setPreviewOpen(chromeState.previewOpen);
+    options.setReviewSurfaceOpen(chromeState.reviewSurfaceOpen);
+    options.setReviewLayout(chromeState.reviewLayout);
   }
 
   async function loadRuntimeStatus(requestedSpace: string) {
@@ -621,18 +623,26 @@ export function createEntryEditorShellController(options: ShellControllerOptions
     }
     try {
       const parsed = JSON.parse(raw) as Partial<{
-        workspacePreset: WorkspacePreset;
+        schemaVersion: number;
+        workspacePreset: EntryEditorWorkspacePreset;
         leftRailOpen: boolean;
         rightRailOpen: boolean;
         previewOpen: boolean;
-        reviewLayout: "side-by-side" | "stacked";
+        reviewSurfaceOpen: boolean;
+        reviewLayout: EntryEditorReviewLayout;
+        documentEditingMode: EntryEditorDocumentEditingMode;
       }>;
-      applyWorkspacePreset((parsed.workspacePreset ?? options.getEditorDefaultWorkspace()) as WorkspacePreset);
+      applyWorkspacePreset(parsed.workspacePreset ?? options.getEditorDefaultWorkspace());
       if (typeof parsed.leftRailOpen === "boolean") options.setLeftRailOpen(parsed.leftRailOpen);
       if (typeof parsed.rightRailOpen === "boolean") options.setRightRailOpen(parsed.rightRailOpen);
       if (typeof parsed.previewOpen === "boolean") options.setPreviewOpen(parsed.previewOpen);
+      if (typeof parsed.reviewSurfaceOpen === "boolean") options.setReviewSurfaceOpen(parsed.reviewSurfaceOpen);
       if (parsed.reviewLayout === "side-by-side" || parsed.reviewLayout === "stacked") {
         options.setReviewLayout(parsed.reviewLayout);
+      }
+      if ((parsed.documentEditingMode === "visual" || parsed.documentEditingMode === "source") &&
+        (parsed.documentEditingMode !== "source" || options.getCanUseSourceMode())) {
+        options.setDocumentEditingMode(parsed.documentEditingMode);
       }
     } catch {
       applyWorkspacePreset(options.getEditorDefaultWorkspace());
@@ -646,11 +656,14 @@ export function createEntryEditorShellController(options: ShellControllerOptions
     storage.setItem(
       shellStorageKey,
       JSON.stringify({
+        schemaVersion: 2,
         workspacePreset: options.getWorkspacePreset(),
         leftRailOpen: options.getLeftRailOpen(),
         rightRailOpen: options.getRightRailOpen(),
         previewOpen: options.getPreviewOpen(),
+        reviewSurfaceOpen: options.getReviewSurfaceOpen(),
         reviewLayout: options.getReviewLayout(),
+        documentEditingMode: options.getDocumentEditingMode(),
       }),
     );
   }

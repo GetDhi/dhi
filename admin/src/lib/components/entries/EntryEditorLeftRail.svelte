@@ -6,6 +6,7 @@
     value: string;
     label: string;
     description?: string;
+    focus?: string;
   };
 
   type OutlineHeading = {
@@ -49,6 +50,9 @@
   let workspaceDescription = $derived(
     availableWorkspacePresets.find((preset) => preset.value === workspacePreset)?.description ?? "",
   );
+  let workspaceFocus = $derived(
+    availableWorkspacePresets.find((preset) => preset.value === workspacePreset)?.focus ?? "",
+  );
 </script>
 
 <div class="flex min-h-0 flex-col gap-4">
@@ -62,6 +66,12 @@
         <p class="text-xs font-medium text-muted-foreground">Document summary</p>
         <p class="mt-2 text-sm leading-6">{editorSummary}</p>
       </div>
+      {#if workspaceFocus}
+        <div class="rounded-lg border bg-muted/20 p-3">
+          <p class="text-xs font-medium text-muted-foreground">Preset focus</p>
+          <p class="mt-2 text-sm font-medium">{workspaceFocus}</p>
+        </div>
+      {/if}
       <div class="rounded-lg border bg-muted/20 p-3">
         <p class="text-xs font-medium text-muted-foreground">Current locale</p>
         <p class="mt-2 text-sm font-medium">{currentLocaleLabel}</p>
