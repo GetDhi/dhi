@@ -42,15 +42,6 @@
   import { createEntryEditorBoundFieldUtils } from "$lib/components/entries/entry-editor-bound-field-utils";
   import EntryEditorShellLayout from "$lib/components/entries/EntryEditorShellLayout.svelte";
   import {
-    clearEntryEditorCollaborationRequest,
-    clearEntryEditorReviewRequest,
-    clearEntryEditorTranslationCompareRequest,
-    maybeApplyRequestedCollaborationFocus,
-    maybeApplyRequestedReviewFocus,
-    readEntryEditorLocationRequests,
-    reviewThreadFilterHintForTarget,
-  } from "$lib/components/entries/entry-editor-navigation-utils";
-  import {
     firstVisibleBlockingCompareField as readFirstVisibleBlockingCompareField,
     preferredCompareField as resolvePreferredCompareField,
     reviewDecisionBadge,
@@ -108,6 +99,7 @@ import {
 import { createEntryEditorController } from "$lib/components/entries/entry-editor-controller";
 import { createEntryEditorShellController } from "$lib/components/entries/entry-editor-shell-controller";
 import { createEntryEditorInteractionController } from "$lib/components/entries/entry-editor-interaction-controller";
+import { createEntryEditorPageController } from "$lib/components/entries/entry-editor-page-controller";
   import { collaborationActivityLabel as collaboratorActivityLabel } from "$lib/collaboration/presence";
   import {
     DocumentCollabSession,
@@ -917,6 +909,8 @@ import { createEntryEditorInteractionController } from "$lib/components/entries/
     leaseBlockedBy = null;
   }
 
+  let entryEditorPageController!: ReturnType<typeof createEntryEditorPageController>;
+
   const entryEditorShellController = createEntryEditorShellController({
     getSpaceSlug: () => app.currentSpace?.slug ?? "",
     getCollectionName: () => collectionName,
@@ -1033,8 +1027,10 @@ import { createEntryEditorInteractionController } from "$lib/components/entries/
     syncLeaseStateFromEntry,
     maybeOpenRequestedTranslationCompare: (locale) =>
       entryEditorInteractionController.maybeOpenRequestedTranslationCompare(locale, openTranslationCompare),
-    maybeOpenRequestedCollaborationFocus,
-    maybeOpenRequestedReviewFocus,
+    maybeOpenRequestedCollaborationFocus: (request) =>
+      entryEditorPageController.syncRequestedCollaborationFocus(request),
+    maybeOpenRequestedReviewFocus: (request) =>
+      entryEditorPageController.syncRequestedReviewFocus(request),
     setWorkspacePreset: (preset) => {
       workspacePreset = preset;
     },
@@ -1517,7 +1513,7 @@ import { createEntryEditorInteractionController } from "$lib/components/entries/
     openVersionCompare,
     openDraftToLiveCompare,
     openTranslationCompare,
-    reloadReviewState,
+    reloadReviewState: (targetEntryId) => entryEditorPageController.reloadReviewStateWithStatus(targetEntryId),
     getCanReviewEntries: () => canReviewEntries,
     getCanResolveReviewThreads: () => canResolveReviewThreads,
     getCanEditCurrentEntry: () => canEditCurrentEntry,
@@ -1663,6 +1659,192 @@ import { createEntryEditorInteractionController } from "$lib/components/entries/
     handleReviewSurfaceThreadOpen,
     handleVersionCompareSelection,
   } = entryEditorInteractionController;
+  entryEditorPageController = createEntryEditorPageController({
+    getSpaceSlug: () => app.currentSpace?.slug ?? "",
+    getCollectionName: () => collectionName,
+    getEntryId: () => entryId,
+    getIsNew: () => isNew,
+    getLoading: () => loading,
+    getEntry: () => entry,
+    getCurrentLocale: () => currentLocale,
+    getDefaultLocale: () => defaultLocale,
+    getVisibleFields: () => visibleFields,
+    getCompareableTranslations: () => compareableTranslations,
+    getCanReviewEntries: () => canReviewEntries,
+    getCanApproveEntries: () => canApproveEntries,
+    getEffectiveEntryLockingMode: () => effectiveEntryLockingMode,
+    getWorkspacePreset: () => workspacePreset,
+    getCurrentLease: () => currentLease,
+    getLeaseBlockedBy: () => leaseBlockedBy,
+    getReviewSurfaceOpen: () => reviewSurfaceOpen,
+    getReviewCompareMode: () => reviewCompareMode,
+    getSelectedReviewField: () => selectedReviewField,
+    getCompareFocusedField: () => compareFocusedField,
+    getHighlightedField: () => highlightedField,
+    getActiveDocumentPresenceField: () => activeDocumentPresenceField,
+    getDocumentFields: () => documentFields,
+    getShellStorageKey: () => shellStorageKey,
+    getCollectionLoaded: () => Boolean(collection),
+    getCurrentLocaleDocumentCompatibilitySummary: () => currentLocaleDocumentCompatibilitySummary ?? "",
+    getCollectionLocalized: () => collectionLocalized,
+    getHasLiveBaseline: () => hasLiveBaseline,
+    getReviewThreads: () => reviewThreads,
+    getReviewThreadId: () => focusedReviewThreadId,
+    getOpenSuggestionThreadsCount: () => openSuggestionThreads.length,
+    getLeaseBootstrapKey: () => leaseBootstrapKey,
+    getLoadRequestedKey: () => loadRequestedKey,
+    getRuntimeRequestedSpace: () => runtimeRequestedSpace,
+    getReviewerDirectoryKey: () => reviewerDirectoryKey,
+    setReviewerDirectoryKey: (value) => {
+      reviewerDirectoryKey = value;
+    },
+    setReviewParticipants: (participants) => {
+      reviewParticipants = participants as ReviewParticipant[];
+    },
+    setReviewParticipantsLoading: (value) => {
+      reviewParticipantsLoading = value;
+    },
+    setLoadRequestedKey: (value) => {
+      loadRequestedKey = value;
+    },
+    setRuntimeRequestedSpace: (value) => {
+      runtimeRequestedSpace = value;
+    },
+    setLeaseBootstrapKey: (value) => {
+      leaseBootstrapKey = value;
+    },
+    setCurrentLease: (lease) => {
+      currentLease = lease;
+    },
+    setLeaseBlockedBy: (lease) => {
+      leaseBlockedBy = lease;
+    },
+    setSelectedReviewField: (value) => {
+      selectedReviewField = value;
+    },
+    setCompareFocusedField: (value) => {
+      compareFocusedField = value;
+    },
+    setHighlightedField: (value) => {
+      highlightedField = value;
+    },
+    setActiveDocumentPresenceField: (value) => {
+      activeDocumentPresenceField = value;
+    },
+    setReviewStateLoading: (value) => {
+      reviewStateLoading = value;
+    },
+    setReviewThreads: (threads) => {
+      reviewThreads = threads;
+    },
+    setShowSideBySide: (value) => {
+      showSideBySide = value;
+    },
+    setSideBySideLocale: (value) => {
+      sideBySideLocale = value;
+    },
+    setScheduledAt: (value) => {
+      scheduledAt = value;
+    },
+    setReviewLayout: (value) => {
+      reviewLayout = value;
+    },
+    setCommentMode: (value) => {
+      commentMode = value;
+    },
+    setRelationPickerField: (value) => {
+      relationPickerField = value;
+    },
+    setRelationPickerTarget: (value) => {
+      relationPickerTarget = value;
+    },
+    setRelationPickerOpen: (value) => {
+      relationPickerOpen = value;
+    },
+    setAssetPickerField: (value) => {
+      assetPickerField = value;
+    },
+    setAssetPickerOpen: (value) => {
+      assetPickerOpen = value;
+    },
+    setFocusedReviewThreadId: (value) => {
+      focusedReviewThreadId = value;
+    },
+    setRightRailOpen: (value) => {
+      rightRailOpen = value;
+    },
+    setDocumentReviewFocus: (updater) => {
+      documentReviewFocus = updater(documentReviewFocus);
+    },
+    setReviewThreadFilterHint: (value) => {
+      reviewThreadFilterHint = value;
+    },
+    resolveField: (fieldName) => visibleFields.find((item) => item.name === fieldName) ?? null,
+    syncLiveCompareSnapshot,
+    loadReviewParticipants,
+    load,
+    loadRuntimeStatus,
+    inspectLease,
+    startLeaseRenewal,
+    stopLeaseRenewal,
+    syncActivePresenceField,
+    maybeQueueFallbackDocumentSessionLoad,
+    syncDocumentRuntimeSessions,
+    syncCollaborationLocation,
+    syncLeaseFromCollaboration,
+    syncSoftWarning,
+    loadWorkspacePrefs,
+    enforceWorkspaceAvailability,
+    enforceVisualModeWhenSourceDisabled,
+    maybeOpenPreviewByPolicy,
+    persistWorkspacePrefs,
+    openTranslationCompare,
+    openDraftToLiveCompare,
+    focusComparedField,
+    setDocumentEditingMode,
+    applyWorkspacePreset,
+    inspectPersistedSharedDraft,
+    openFocusedReviewThread,
+    applyNextSuggestionForField,
+    applyReviewSuggestionById,
+    documentSessionUpdatedLabel: (state) => documentSessionUpdatedLabel(state ?? null),
+    reloadReviewState: (targetEntryId) => entryEditorPageController.reloadReviewStateWithStatus(targetEntryId),
+    getCollaborationLeases: () => collaboration.leases,
+  });
+  const {
+    syncRequestedReviewFocus,
+    syncRequestedCollaborationFocus,
+    syncReviewSurfaceCompare,
+    syncReviewerDirectoryRequest,
+    syncLoadRequest,
+    syncRuntimeRequest,
+    syncLeaseBootstrap,
+    syncLeaseRenewal,
+    syncPresenceAndSessions,
+    syncLeaseFromCollaboration: syncPageLeaseFromCollaboration,
+    syncWorkspaceChrome,
+    reloadReviewStateWithStatus,
+    syncSelectedReviewFieldVisibility,
+    syncCompareFieldVisibility,
+    updateScheduledAtValue,
+    handleWorkspacePresetChange,
+    handleDocumentEditingModeChange,
+    handleReviewLayoutChange,
+    handleCompareFieldSelection,
+    handleCompareFieldOpen,
+    handleCompareFieldReview,
+    handleCompareFieldApplyNextSuggestion,
+    handleCompareFieldApplyNextSuggestionAndResolve,
+    handleCompareThreadSuggestion,
+    handleCompareThreadSuggestionAndResolve,
+    handleDocumentSessionUpdatedLabel,
+    handleOpenRelationPicker,
+    handleOpenAssetPicker,
+    handleCommentModeChange,
+    handleReviewThreadsLoaded,
+    handleOpenDraftTranslation,
+    loadSideBySideEntry,
+  } = entryEditorPageController;
 
   $effect(() => {
     shellStorageKey;
@@ -1670,117 +1852,34 @@ import { createEntryEditorInteractionController } from "$lib/components/entries/
   });
 
   $effect(() => {
-    const spaceSlug = app.currentSpace?.slug ?? "";
-    if (!spaceSlug || !collectionName || (!canReviewEntries && !canApproveEntries)) {
-      reviewerDirectoryKey = "";
-      reviewParticipants = [];
-      return;
-    }
-    const nextKey = `${spaceSlug}:${collectionName}`;
-    if (reviewerDirectoryKey === nextKey) return;
-    reviewerDirectoryKey = nextKey;
-    untrack(() => {
-      reviewParticipantsLoading = true;
-      void loadReviewParticipants().then((participants) => {
-        reviewParticipants = participants;
-      }).finally(() => {
-        reviewParticipantsLoading = false;
-      });
-    });
+    untrack(syncReviewerDirectoryRequest);
   });
 
   $effect(() => {
-    const spaceSlug = app.currentSpace?.slug ?? "";
-    if (!spaceSlug || !collectionName) {
-      loadRequestedKey = "";
-      return;
-    }
-    const nextKey = `${spaceSlug}:${collectionName}:${entryId}`;
-    if (loadRequestedKey === nextKey) return;
-    loadRequestedKey = nextKey;
-    untrack(() => {
-      void load(nextKey);
-    });
+    untrack(syncLoadRequest);
   });
 
   $effect(() => {
-    const spaceSlug = app.currentSpace?.slug ?? "";
-    if (!spaceSlug) {
-      runtimeRequestedSpace = "";
-      return;
-    }
-    if (runtimeRequestedSpace === spaceSlug) return;
-    runtimeRequestedSpace = spaceSlug;
-    untrack(() => {
-      void loadRuntimeStatus(spaceSlug);
-    });
+    untrack(syncRuntimeRequest);
   });
 
   $effect(() => {
-    const spaceSlug = app.currentSpace?.slug ?? "";
-    if (!spaceSlug || isNew || !entryId || loading || !entry) {
-      leaseBootstrapKey = "";
-      return;
-    }
-    if (effectiveEntryLockingMode === "soft_warning") {
-      leaseBootstrapKey = `${spaceSlug}:${collectionName}:${entryId}:soft_warning`;
-      currentLease = null;
-      leaseBlockedBy = null;
-      return;
-    }
-    const nextKey = `${spaceSlug}:${collectionName}:${entryId}`;
-    if (leaseBootstrapKey === nextKey) return;
-    leaseBootstrapKey = nextKey;
-    untrack(() => {
-      void inspectLease();
-    });
+    untrack(syncLeaseBootstrap);
   });
 
   $effect(() => {
-    if (!currentLease || !currentLease.is_current || effectiveEntryLockingMode === "soft_warning") {
-      stopLeaseRenewal();
-      return;
-    }
-    startLeaseRenewal();
+    syncLeaseRenewal();
     return () => {
       stopLeaseRenewal();
     };
   });
 
   $effect(() => {
-    activeDocumentPresenceField = syncActivePresenceField(activeDocumentPresenceField);
+    untrack(syncPresenceAndSessions);
   });
 
   $effect(() => {
-    untrack(() => {
-      maybeQueueFallbackDocumentSessionLoad();
-    });
-  });
-
-  $effect(() => {
-    untrack(() => {
-      syncDocumentRuntimeSessions();
-    });
-  });
-
-  $effect(() => {
-    untrack(() => {
-      syncCollaborationLocation();
-    });
-  });
-
-  $effect(() => {
-    const lease = collaboration.leases.find((item) => item.entry_id === entryId);
-    if (!lease) {
-      if (leaseBlockedBy?.entry_id === entryId) {
-        leaseBlockedBy = null;
-      }
-      return;
-    }
-    const nextLeaseState = syncLeaseFromCollaboration(lease);
-    currentLease = nextLeaseState.currentLease;
-    leaseBlockedBy = nextLeaseState.leaseBlockedBy;
-    leaseBootstrapKey = nextLeaseState.leaseBootstrapKey;
+    syncPageLeaseFromCollaboration();
   });
 
   $effect(() => {
@@ -1788,24 +1887,7 @@ import { createEntryEditorInteractionController } from "$lib/components/entries/
   });
 
   $effect(() => {
-    if (!collection) return;
-    loadWorkspacePrefs();
-  });
-
-  $effect(() => {
-    enforceWorkspaceAvailability();
-  });
-
-  $effect(() => {
-    enforceVisualModeWhenSourceDisabled();
-  });
-
-  $effect(() => {
-    maybeOpenPreviewByPolicy();
-  });
-
-  $effect(() => {
-    persistWorkspacePrefs();
+    untrack(syncWorkspaceChrome);
   });
 
   onDestroy(() => {
@@ -1816,61 +1898,8 @@ import { createEntryEditorInteractionController } from "$lib/components/entries/
   });
 
   $effect(() => {
-    if (!reviewSurfaceOpen) return;
-    if (reviewCompareMode !== "draft_live" && reviewCompareMode !== "translation") return;
-    syncLiveCompareSnapshot();
+    syncReviewSurfaceCompare();
   });
-
-  async function maybeOpenRequestedCollaborationFocus(request = readEntryEditorLocationRequests().collaboration) {
-    await maybeApplyRequestedCollaborationFocus({
-      request,
-      resolveField: (fieldName) => visibleFields.find((item) => item.name === fieldName) ?? null,
-      activeLocaleCode: (currentLocale || entry?.locale || "").trim().toLowerCase(),
-      documentEditingMode,
-      workspacePreset,
-      clearRequest: clearEntryEditorCollaborationRequest,
-      touchDocumentPresenceField,
-      setDocumentEditingMode,
-      focusComparedField,
-      applyWorkspacePreset,
-      inspectPersistedSharedDraft,
-    });
-  }
-
-  async function maybeOpenRequestedReviewFocus(request = readEntryEditorLocationRequests().review) {
-    await maybeApplyRequestedReviewFocus({
-      request,
-      hasLiveBaseline,
-      isNew,
-      workspacePreset,
-      clearRequest: clearEntryEditorReviewRequest,
-      resolveField: (fieldName) => visibleFields.find((item) => item.name === fieldName) ?? null,
-      openDraftToLiveCompare,
-      focusComparedField,
-      documentEditingMode,
-      setDocumentEditingMode,
-      setDocumentReviewFocus: (fieldName, anchor) => {
-        documentReviewFocus = {
-          ...documentReviewFocus,
-          [fieldName]: {
-            from: anchor.from,
-            to: anchor.to,
-            requestKey: `url:${fieldName}:${anchor.from}:${anchor.to}`,
-          },
-        };
-      },
-      setFocusedReviewThreadId: (threadId) => {
-        focusedReviewThreadId = threadId;
-      },
-      setReviewThreadFilterHint: (filter) => {
-        reviewThreadFilterHint = filter;
-      },
-      setRightRailOpen: (open) => {
-        rightRailOpen = open;
-      },
-      applyWorkspacePreset,
-    });
-  }
 
   let latestChangesRequestedDecision = $derived.by(() =>
     (reviewState?.decisions ?? []).find(
@@ -1912,15 +1941,6 @@ import { createEntryEditorInteractionController } from "$lib/components/entries/
       ),
     ),
   );
-
-  async function reloadReviewState(targetEntryId: string) {
-    reviewStateLoading = true;
-    try {
-      await loadReviewState(targetEntryId);
-    } finally {
-      reviewStateLoading = false;
-    }
-  }
 
   let currentLocaleDocumentCompatibilitySummary = $derived(
     localizedDocumentCompatibilitySummaryForData(formData),
@@ -1972,95 +1992,12 @@ import { createEntryEditorInteractionController } from "$lib/components/entries/
   });
 
   $effect(() => {
-    if (!selectedReviewField) return;
-    if (!visibleFields.some((field) => field.name === selectedReviewField)) {
-      selectedReviewField = "";
-    }
+    syncSelectedReviewFieldVisibility();
   });
 
   $effect(() => {
-    if (compareFocusedField && !visibleFields.some((field) => field.name === compareFocusedField)) {
-      compareFocusedField = "";
-    }
-    if (highlightedField && !visibleFields.some((field) => field.name === highlightedField)) {
-      highlightedField = "";
-    }
+    syncCompareFieldVisibility();
   });
-
-  function updateScheduledAtValue(value: string) {
-    scheduledAt = value;
-  }
-
-  function handleWorkspacePresetChange(preset: WorkspacePreset) {
-    applyWorkspacePreset(preset);
-  }
-
-  function handleDocumentEditingModeChange(mode: "visual" | "source") {
-    setDocumentEditingMode(mode);
-  }
-
-  function handleReviewLayoutChange(layout: "side-by-side" | "stacked") {
-    reviewLayout = layout;
-  }
-
-  function handleCompareFieldSelection(fieldName: string) {
-    compareFocusedField = fieldName;
-  }
-
-  function handleCompareFieldOpen(fieldName: string) {
-    focusComparedField(fieldName, "focus");
-  }
-
-  function handleCompareFieldReview(fieldName: string) {
-    focusComparedField(fieldName, "review");
-  }
-
-  function handleCompareFieldApplyNextSuggestion(fieldName: string) {
-    applyNextSuggestionForField(fieldName);
-  }
-
-  function handleCompareFieldApplyNextSuggestionAndResolve(fieldName: string) {
-    applyNextSuggestionForField(fieldName, true);
-  }
-
-  function handleCompareThreadSuggestion(threadId: string) {
-    applyReviewSuggestionById(threadId);
-  }
-
-  function handleCompareThreadSuggestionAndResolve(threadId: string) {
-    applyReviewSuggestionById(threadId, true);
-  }
-
-  function handleDocumentSessionUpdatedLabel(state: DocumentSessionState | null | undefined): string {
-    return documentSessionUpdatedLabel(state ?? null);
-  }
-
-  function handleOpenRelationPicker(field: CollectionField) {
-    relationPickerField = field.name;
-    relationPickerTarget = field.target ?? "";
-    relationPickerOpen = true;
-  }
-
-  function handleOpenAssetPicker(field: CollectionField) {
-    assetPickerField = field.name;
-    assetPickerOpen = true;
-  }
-
-  function handleCommentModeChange(nextMode: "inherit" | "disabled" | "open" | "closed") {
-    commentMode = nextMode;
-  }
-
-  function handleReviewThreadsLoaded(threads: ReviewThread[]) {
-    reviewThreads = threads;
-  }
-
-  function handleOpenDraftTranslation(translationEntryId: string) {
-    navigate(`/content/${collectionName}/${translationEntryId}`);
-  }
-
-  async function loadSideBySideEntry(locale: string) {
-    sideBySideLocale = locale;
-  }
 
   let liveState = $derived.by(() => {
     if (!entry) return status === "published" ? "Live" : "Draft only";
