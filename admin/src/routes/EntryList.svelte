@@ -1848,7 +1848,7 @@
     if (!localizedRichFields.length) return null;
     const parts: string[] = [];
     for (const field of localizedRichFields) {
-      const summary = documentExtensionCompatibilitySummary(entry.data?.[field.name], extensionBlockTypes);
+      const summary = documentExtensionCompatibilitySummary(entry.data?.[field.name], extensionBlockTypes, "localization");
       if (summary) {
         parts.push(`${field.label || field.name}: ${summary}`);
       }

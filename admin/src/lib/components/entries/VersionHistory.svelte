@@ -179,8 +179,8 @@
     return documentToHtml(normalizeDocumentValue(value), customBlocks, "diff");
   }
 
-  function richCompatibilitySummary(value: unknown): string | null {
-    return documentExtensionCompatibilitySummary(value, customBlocks, "review");
+  function diffCompatibilitySummary(value: unknown): string | null {
+    return documentExtensionCompatibilitySummary(value, customBlocks, "diff");
   }
 
   function orderedDiffEntries<T>(record: Record<string, T> | undefined): Array<[string, T]> {
@@ -336,7 +336,7 @@
               </div>
               {#if versionCompatibilitySummary(selectedVersion)}
                 <div class="mt-3 rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
-                  <p class="font-medium">Review compatibility</p>
+                  <p class="font-medium">Restore compatibility</p>
                   <p class="mt-1 leading-5">
                     {versionCompatibilitySummary(selectedVersion)}
                   </p>
@@ -497,9 +497,9 @@
               <div class="grid gap-3 lg:grid-cols-2">
                 <div class="rounded border border-red-500/20 bg-red-500/5 p-3">
                   <p class="mb-2 text-[11px] font-medium uppercase tracking-[0.12em] text-red-600 dark:text-red-400">Before</p>
-                  {#if richCompatibilitySummary(before)}
+                  {#if diffCompatibilitySummary(before)}
                     <p class="mb-2 text-[11px] text-amber-700">
-                      Review compatibility: {richCompatibilitySummary(before)}
+                      Diff compatibility: {diffCompatibilitySummary(before)}
                     </p>
                   {/if}
                   <div class="editor-document rounded-md border bg-background p-3">
@@ -508,9 +508,9 @@
                 </div>
                 <div class="rounded border border-green-500/20 bg-green-500/5 p-3">
                   <p class="mb-2 text-[11px] font-medium uppercase tracking-[0.12em] text-green-600 dark:text-green-400">After</p>
-                  {#if richCompatibilitySummary(after)}
+                  {#if diffCompatibilitySummary(after)}
                     <p class="mb-2 text-[11px] text-amber-700">
-                      Review compatibility: {richCompatibilitySummary(after)}
+                      Diff compatibility: {diffCompatibilitySummary(after)}
                     </p>
                   {/if}
                   <div class="editor-document rounded-md border bg-background p-3">
@@ -541,9 +541,9 @@
               + {fieldLabel(key)}
             </p>
             {#if fieldIsRich(key)}
-              {#if richCompatibilitySummary(value)}
+              {#if diffCompatibilitySummary(value)}
                 <p class="mb-2 text-[11px] text-amber-700">
-                  Review compatibility: {richCompatibilitySummary(value)}
+                  Diff compatibility: {diffCompatibilitySummary(value)}
                 </p>
               {/if}
               <div class="editor-document rounded-md border bg-background p-3">
@@ -565,9 +565,9 @@
               - {fieldLabel(key)}
             </p>
             {#if fieldIsRich(key)}
-              {#if richCompatibilitySummary(value)}
+              {#if diffCompatibilitySummary(value)}
                 <p class="mb-2 text-[11px] text-amber-700">
-                  Review compatibility: {richCompatibilitySummary(value)}
+                  Diff compatibility: {diffCompatibilitySummary(value)}
                 </p>
               {/if}
               <div class="editor-document rounded-md border bg-background p-3">

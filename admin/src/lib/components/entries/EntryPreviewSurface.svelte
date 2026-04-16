@@ -1,5 +1,6 @@
 <script lang="ts">
   import { documentToHtml, normalizeDocumentValue } from "$lib/editor/document-schema";
+  import { documentExtensionCompatibilitySummary } from "$lib/editor/document-compatibility";
   import type { ExtensionBlockType } from "$lib/api/extensions";
   import type { CollectionField } from "$lib/api/spaces";
   import { Badge } from "$lib/components/ui/badge";
@@ -90,6 +91,10 @@
   function renderDocument(value: unknown): string {
     return documentToHtml(normalizeDocumentValue(value), customBlocks, "preview");
   }
+
+  function previewCompatibilitySummary(value: unknown): string | null {
+    return documentExtensionCompatibilitySummary(value, customBlocks, "preview");
+  }
 </script>
 
 <div class="flex h-full min-h-[420px] flex-col overflow-hidden rounded-xl border bg-card">
@@ -134,6 +139,11 @@
               {primaryDocumentField.label || primaryDocumentField.name}
             </p>
           {/if}
+          {#if previewCompatibilitySummary(data[primaryDocumentField.name])}
+            <p class="text-xs text-amber-700">
+              Preview compatibility: {previewCompatibilitySummary(data[primaryDocumentField.name])}
+            </p>
+          {/if}
           <div class="editor-document rounded-xl border bg-background px-5 py-6">
             {@html renderDocument(data[primaryDocumentField.name])}
           </div>
@@ -144,6 +154,11 @@
             <p class="text-xs font-medium uppercase tracking-[0.2em] text-muted-foreground">
               {field.label || field.name}
             </p>
+            {#if previewCompatibilitySummary(data[field.name])}
+              <p class="text-xs text-amber-700">
+                Preview compatibility: {previewCompatibilitySummary(data[field.name])}
+              </p>
+            {/if}
             <div class="editor-document rounded-xl border bg-background px-5 py-6">
               {@html renderDocument(data[field.name])}
             </div>
