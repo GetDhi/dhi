@@ -107,6 +107,7 @@ import {
 } from "$lib/components/entries/entry-editor-action-utils";
 import { createEntryEditorController } from "$lib/components/entries/entry-editor-controller";
 import { createEntryEditorShellController } from "$lib/components/entries/entry-editor-shell-controller";
+import { createEntryEditorInteractionController } from "$lib/components/entries/entry-editor-interaction-controller";
   import { collaborationActivityLabel as collaboratorActivityLabel } from "$lib/collaboration/presence";
   import {
     DocumentCollabSession,
@@ -1030,7 +1031,8 @@ import { createEntryEditorShellController } from "$lib/components/entries/entry-
     formatDateTimeLocal,
     editorSnapshot,
     syncLeaseStateFromEntry,
-    maybeOpenRequestedTranslationCompare,
+    maybeOpenRequestedTranslationCompare: (locale) =>
+      entryEditorInteractionController.maybeOpenRequestedTranslationCompare(locale, openTranslationCompare),
     maybeOpenRequestedCollaborationFocus,
     maybeOpenRequestedReviewFocus,
     setWorkspacePreset: (preset) => {
@@ -1089,7 +1091,24 @@ import { createEntryEditorShellController } from "$lib/components/entries/entry-
     getLocalStorage: () => (typeof localStorage === "undefined" ? null : localStorage),
     getDocumentSessionSaveTimers: () => documentSessionSaveTimers,
     getDocumentSessionSavePromises: () => documentSessionSavePromises,
-    destroyAllDocumentRuntimeSessions,
+    destroyAllDocumentRuntimeSessions: () => {
+      for (const fieldName of [...documentCollabRuntimeSessions.keys()]) {
+        const unsubscribe = documentCollabRuntimeUnsubs.get(fieldName);
+        if (unsubscribe) {
+          unsubscribe();
+          documentCollabRuntimeUnsubs.delete(fieldName);
+        }
+        const session = documentCollabRuntimeSessions.get(fieldName);
+        if (session) {
+          session.destroy();
+          documentCollabRuntimeSessions.delete(fieldName);
+        }
+        documentCollabRuntimeState = {
+          ...documentCollabRuntimeState,
+          [fieldName]: null,
+        };
+      }
+    },
     getDocumentRuntimeUsesFallback: (fieldName) => documentRuntimeUsesFallback(fieldName),
     getDocumentRuntimeSessions: () => documentCollabRuntimeSessions,
     getDocumentRuntimeUnsubs: () => documentCollabRuntimeUnsubs,
@@ -1201,7 +1220,8 @@ import { createEntryEditorShellController } from "$lib/components/entries/entry-
       reviewRightLabel = nextState.reviewRightLabel;
     },
     currentDraftReviewSnapshot,
-    preferredCompareField,
+    preferredCompareField: (focusFieldName = "") =>
+      entryEditorInteractionController.preferredCompareField(focusFieldName),
     entryToReviewSnapshot,
     translationStatusLabel,
     getLocaleLabel,
@@ -1269,12 +1289,14 @@ import { createEntryEditorShellController } from "$lib/components/entries/entry-
     documentFieldLocale,
     getDocumentCollaborationRealtimeEnabled: () => Boolean(documentCollaboration?.realtime_enabled),
     getDocumentSessionStates: () => documentSessionStates,
-    applyDocumentSessionState,
+    applyDocumentSessionState: (field, state) =>
+      entryEditorInteractionController.applyDocumentSessionState(field as CollectionField, state),
     getFormData: () => formData,
     setFormData: (data) => {
       formData = data;
     },
-    syncSourceDraft,
+    syncSourceDraft: (fieldName, value) =>
+      entryEditorInteractionController.syncSourceDraft(fieldName, value),
     getDocumentFields: () => documentFields,
     getFieldAccessLevel: fieldAccessLevel,
     getDocumentSessionSaveTimers: () => documentSessionSaveTimers,
@@ -1291,7 +1313,7 @@ import { createEntryEditorShellController } from "$lib/components/entries/entry-
     },
     pendingDocumentSessionStateForField,
     documentSessionStateForField,
-    onReloadFromServer: reloadFromServer,
+    onReloadFromServer: () => entryEditorInteractionController.reloadFromServer(),
     setSaving: (value) => {
       saving = value;
     },
@@ -1301,8 +1323,8 @@ import { createEntryEditorShellController } from "$lib/components/entries/entry-
     },
     getAutosaving: () => autosaving,
     getCurrentLease: () => currentLease,
-    applySavedEntry,
-    onSaveError: handleSaveError,
+    applySavedEntry: (saved) => entryEditorInteractionController.applySavedEntry(saved),
+    onSaveError: (err, fallback) => entryEditorInteractionController.handleSaveError(err, fallback),
     writableEntryData,
     getStatus: () => status,
     getCommentMode: () => commentMode,
@@ -1355,6 +1377,292 @@ import { createEntryEditorShellController } from "$lib/components/entries/entry-
     createTranslation,
     handleSchedule,
   } = entryEditorController;
+  const entryEditorInteractionController = createEntryEditorInteractionController({
+    getSpaceSlug: () => app.currentSpace?.slug ?? "",
+    getCollectionName: () => collectionName,
+    getEntryId: () => entryId,
+    getIsNew: () => isNew,
+    getEntry: () => entry,
+    setEntry: (nextEntry) => {
+      entry = nextEntry;
+    },
+    getCurrentLocale: () => currentLocale,
+    getDefaultLocale: () => defaultLocale,
+    getVisibleFields: () => visibleFields,
+    getDocumentFields: () => documentFields,
+    getDocumentEditingMode: () => documentEditingMode,
+    setDocumentEditingModeState: (mode) => {
+      documentEditingMode = mode;
+    },
+    getFieldAccessLevel: fieldAccessLevel,
+    getFormData: () => formData,
+    setFormData: (data) => {
+      formData = data;
+    },
+    setField,
+    queueDocumentSessionSave,
+    getSourceDraftState: () => ({
+      drafts: sourceDrafts,
+      liveDrafts: sourceLiveDrafts,
+      errors: sourceErrors,
+      liveDrift: sourceLiveDrift,
+    }),
+    setSourceDraftState: (state) => {
+      sourceDrafts = state.drafts;
+      sourceLiveDrafts = state.liveDrafts;
+      sourceErrors = state.errors;
+      sourceLiveDrift = state.liveDrift;
+    },
+    sourceLiveDraftValue,
+    sourceDraftValue,
+    sourceDraftDirty,
+    sourceDraftNeedsRecovery,
+    readySourceFields,
+    writableSourceFields,
+    currentDraftReviewSnapshot,
+    getReviewThreads: () => reviewThreads,
+    setReviewThreads: (threads) => {
+      reviewThreads = threads;
+    },
+    getOpenSuggestionThreads: () => openSuggestionThreads,
+    getNextApplicableSuggestionThread: () => nextApplicableSuggestionThread,
+    getSelectedReviewField: () => selectedReviewField,
+    setSelectedReviewField: (fieldName) => {
+      selectedReviewField = fieldName;
+    },
+    getFocusedReviewThreadId: () => focusedReviewThreadId,
+    setFocusedReviewThreadId: (threadId) => {
+      focusedReviewThreadId = threadId;
+    },
+    getReviewThreadFilterHint: () => reviewThreadFilterHint,
+    setReviewThreadFilterHint: (filter) => {
+      reviewThreadFilterHint = filter;
+    },
+    getCompareFocusedField: () => compareFocusedField,
+    setCompareFocusedField: (fieldName) => {
+      compareFocusedField = fieldName;
+    },
+    getHighlightedField: () => highlightedField,
+    setHighlightedField: (fieldName) => {
+      highlightedField = fieldName;
+    },
+    getFieldHighlightTimer: () => fieldHighlightTimer,
+    setFieldHighlightTimer: (timer) => {
+      fieldHighlightTimer = timer;
+    },
+    getDocumentReviewFocus: () => documentReviewFocus,
+    setDocumentReviewFocus: (next) => {
+      documentReviewFocus = next;
+    },
+    getDocumentReviewSelections: () => documentReviewSelections,
+    setDocumentReviewSelections: (next) => {
+      documentReviewSelections = next;
+    },
+    getDocumentSuggestionApplications: () => documentSuggestionApplications,
+    setDocumentSuggestionApplications: (next) => {
+      documentSuggestionApplications = next;
+    },
+    touchDocumentPresenceField: (fieldName) => {
+      activeDocumentPresenceField = fieldName;
+    },
+    applyWorkspacePreset,
+    getWorkspacePreset: () => workspacePreset,
+    setRightRailOpen: (open) => {
+      rightRailOpen = open;
+    },
+    getEmphasizedCompareFields: () => emphasizedCompareFields,
+    getRelationPickerFieldDefinition: () => relationPickerFieldDefinition,
+    getRelationPickerField: () => relationPickerField,
+    relationAllowsMultiple,
+    setRelationPickerOpen: (open) => {
+      relationPickerOpen = open;
+    },
+    setRelationPickerField: (fieldName) => {
+      relationPickerField = fieldName;
+    },
+    setRelationPickerTarget: (target) => {
+      relationPickerTarget = target;
+    },
+    setAssetPickerOpen: (open) => {
+      assetPickerOpen = open;
+    },
+    getAssetPickerField: () => assetPickerField,
+    setAssetPickerField: (fieldName) => {
+      assetPickerField = fieldName;
+    },
+    setCommentMode: (mode) => {
+      commentMode = mode;
+    },
+    setScheduledAt: (value) => {
+      scheduledAt = value;
+    },
+    setShowTranslateDialog: (open) => {
+      showTranslateDialog = open;
+    },
+    setTranslateTargetLocale: (locale) => {
+      translateTargetLocale = locale;
+    },
+    getBaseLocaleTranslation: () => baseLocaleTranslation,
+    getCompareableTranslations: () => compareableTranslations,
+    getCurrentLocaleValue: () => currentLocale,
+    setShowSideBySide: (open) => {
+      showSideBySide = open;
+    },
+    setSideBySideLocale: (locale) => {
+      sideBySideLocale = locale;
+    },
+    setReviewLayout: (layout) => {
+      reviewLayout = layout;
+    },
+    openVersionCompare,
+    openDraftToLiveCompare,
+    openTranslationCompare,
+    reloadReviewState,
+    getCanReviewEntries: () => canReviewEntries,
+    getCanResolveReviewThreads: () => canResolveReviewThreads,
+    getCanEditCurrentEntry: () => canEditCurrentEntry,
+    getCanUseSourceMode: () => canUseSourceMode,
+    getCanApproveEntries: () => canApproveEntries,
+    getReviewState: () => reviewState,
+    setReviewDecisionNote: (note) => {
+      reviewDecisionNote = note;
+    },
+    setPendingReviewDecision: (status) => {
+      pendingReviewDecision = status;
+    },
+    setShowReviewDecisionDialog: (open) => {
+      showReviewDecisionDialog = open;
+    },
+    setContributionDecisionNote: (note) => {
+      contributionDecisionNote = note;
+    },
+    setPendingContributionDecision: (status) => {
+      pendingContributionDecision = status;
+    },
+    setShowContributionDecisionDialog: (open) => {
+      showContributionDecisionDialog = open;
+    },
+    setShowSharedDraftResetDialog: (open) => {
+      showSharedDraftResetDialog = open;
+    },
+    setSharedDraftResetTargetField: (field) => {
+      sharedDraftResetTargetField = field;
+    },
+    getLatestChangesRequestedDecisionNote: () => latestChangesRequestedDecision?.note ?? "",
+    getOpenReviewTargets: () => openReviewTargets,
+    fieldDefinition,
+    getHasLiveBaseline: () => hasLiveBaseline,
+    getAppliedSuggestionBlockerCount: () => appliedSuggestionBlockerCount,
+    getSelectedReviewerIds: () => selectedReviewerIds,
+    setSelectedReviewerIds: (ids) => {
+      selectedReviewerIds = ids;
+    },
+    setShowReviewerDialog: (open) => {
+      showReviewerDialog = open;
+    },
+    getReviewStateAssignees: () => reviewState?.assignees ?? [],
+    buildSavedEntryState: (saved) => buildSavedEntryEditorState({
+      entry: saved,
+      currentLocale,
+      formatDateTimeLocal,
+      editorSnapshot,
+    }),
+    syncLeaseStateFromEntry,
+    setLastSavedData: (snapshot) => {
+      lastSavedData = snapshot;
+    },
+    setStaleConflict: (conflict) => {
+      staleConflict = conflict;
+    },
+    documentSessionMaps,
+    applyDocumentSessionMaps,
+    documentFieldLocale,
+    entryDocumentFieldSnapshot,
+    pendingDocumentSessionStateForField,
+    documentSessionStateForField,
+    mergeDocumentCollaborationFieldStateEntry: ({ entry, field, locale, state, entryDocumentSnapshot }) =>
+      mergeDocumentCollaborationFieldState({ entry, field, locale, state, entryDocumentSnapshot }),
+    setReviewStateFromConflict: (state) => {
+      reviewState = state;
+    },
+    setLeaseBlockedBy: (lease) => {
+      leaseBlockedBy = lease;
+    },
+    setCurrentLease: (lease) => {
+      currentLease = lease;
+    },
+    setReviewThreadReloadNonce: (updater) => {
+      reviewThreadReloadNonce = updater(reviewThreadReloadNonce);
+    },
+    reviewTargetSummaryFromTargets,
+    loadEntryForReload: load,
+    inspectLeaseForReload: inspectLease,
+    setLoadRequestedKey: (key) => {
+      loadRequestedKey = key;
+    },
+  });
+  const {
+    syncSourceDraft,
+    setDocumentField,
+    updateDocumentReviewSelection,
+    clearDocumentReviewSelection,
+    clearFieldReviewFocus,
+    openFieldReview,
+    focusComparedField,
+    focusReviewThread,
+    canApplyReviewSuggestion,
+    applyReviewSuggestion,
+    reviewThreadById,
+    nextApplicableSuggestionThreadForField,
+    applyReviewSuggestionById,
+    applyNextSuggestionForField,
+    applyNextReviewSuggestion,
+    applyAndResolveReviewSuggestion,
+    handleDocumentReviewAnchorClick,
+    handleSuggestionApplyResult,
+    setDocumentEditingMode,
+    updateSourceDraft,
+    resetSourceDraftToLive,
+    commitSourceDraft,
+    commitReadySourceDrafts,
+    resetAllSourceDraftsToLive,
+    maybeOpenRequestedTranslationCompare,
+    openReviewDecisionDialog,
+    closeReviewDecisionDialog,
+    openContributionDecisionDialog,
+    closeContributionDecisionDialog,
+    firstVisibleBlockingCompareField,
+    preferredCompareField,
+    focusFirstCompareBlocker,
+    openFocusedCompareReview,
+    openFocusedReviewThread,
+    reviewRecoverySummaryLabel,
+    openReviewerDialog,
+    closeSharedDraftResetDialog,
+    handleAssetPickerSelection,
+    handleRelationPickerSelection,
+    openTranslationComparePicker,
+    toggleReviewerSelection,
+    applySavedEntry,
+    applyDocumentSessionState,
+    requestSharedDraftReset,
+    acceptRemoteDocumentSession,
+    dismissRemoteDocumentSession,
+    handleSaveError,
+    reloadFromServer,
+    promptCreateTranslation,
+    openDocumentCollabFieldState,
+    touchDocumentPresenceField,
+    focusReviewTarget,
+    moveFieldReviewAnchor,
+    handleLocaleSwitcherSelection,
+    handleLeftRailLocaleSelection,
+    clearActiveReviewSelection,
+    handleReviewThreadsChanged,
+    openLocaleCompareFromSwitcher,
+    handleReviewSurfaceThreadOpen,
+    handleVersionCompareSelection,
+  } = entryEditorInteractionController;
 
   $effect(() => {
     shellStorageKey;
@@ -1507,303 +1815,6 @@ import { createEntryEditorShellController } from "$lib/components/entries/entry-
     cleanupOnDestroy();
   });
 
-  function syncSourceDraft(fieldName: string, value: unknown) {
-    const nextState = syncSourceDraftState({
-      fieldName,
-      value,
-      documentEditingMode,
-      state: {
-        sourceDrafts,
-        sourceLiveDrafts,
-        sourceErrors,
-        sourceLiveDrift,
-      },
-    });
-    sourceDrafts = nextState.sourceDrafts;
-    sourceLiveDrafts = nextState.sourceLiveDrafts;
-    sourceErrors = nextState.sourceErrors;
-    sourceLiveDrift = nextState.sourceLiveDrift;
-  }
-
-  function setDocumentField(field: CollectionField, value: unknown, options?: { skipSharedDraftSave?: boolean }) {
-    if (fieldAccessLevel(field) !== "write") return;
-    const stored = documentStoredValue(field, value);
-    setField(field.name, stored);
-    if (!options?.skipSharedDraftSave) {
-      queueDocumentSessionSave(field, stored);
-    }
-  }
-
-  function updateDocumentReviewSelection(field: CollectionField, anchor: ReviewThreadAnchor | null) {
-    touchDocumentPresenceField(field.name);
-    const locale = field.localized ? currentLocale || defaultLocale : "";
-    documentReviewSelections = {
-      ...documentReviewSelections,
-      [field.name]: anchor ? { field_name: field.name, locale: locale || undefined, anchor } : null,
-    };
-  }
-
-  function clearDocumentReviewSelection(fieldName: string) {
-    documentReviewSelections = {
-      ...documentReviewSelections,
-      [fieldName]: null,
-    };
-  }
-
-  function focusReviewThread(thread: ReviewThread) {
-    focusedReviewThreadId = thread.id;
-    const nextFilter = reviewThreadFilterForThread(thread);
-    reviewThreadFilterHint = nextFilter;
-    if (!thread.field_name) {
-      clearFieldReviewFocus();
-      reviewThreadFilterHint = nextFilter;
-      focusedReviewThreadId = thread.id;
-      rightRailOpen = true;
-      return;
-    }
-    focusComparedField(thread.field_name, "review");
-    touchDocumentPresenceField(thread.field_name);
-    reviewThreadFilterHint = nextFilter;
-    if (thread.anchor) {
-      if (documentEditingMode !== "visual") {
-        setDocumentEditingMode("visual");
-      }
-      documentReviewFocus = {
-        ...documentReviewFocus,
-        [thread.field_name]: {
-          from: thread.anchor.from,
-          to: thread.anchor.to,
-          requestKey: `${thread.id}:${thread.updated_at}`,
-        },
-      };
-    }
-  }
-
-  function canApplyReviewSuggestion(thread: ReviewThread): boolean {
-    return isReviewSuggestionApplicable({
-      thread,
-      field: visibleFields.find((item) => item.name === thread.field_name) ?? null,
-      fieldAccessLevel,
-      isDocumentField,
-      currentLocale,
-    });
-  }
-
-  function applyReviewSuggestion(thread: ReviewThread, resolveAfterApply = false) {
-    if (!thread.field_name) return;
-    if (!canApplyReviewSuggestion(thread)) {
-      toast.error("You cannot apply this suggestion in the current editing context.");
-      return;
-    }
-    focusReviewThread(thread);
-    if (documentEditingMode !== "visual") {
-      setDocumentEditingMode("visual");
-    }
-    const nextApplication = buildReviewSuggestionApplication(thread, resolveAfterApply);
-    if (!nextApplication) return;
-    documentSuggestionApplications = {
-      ...documentSuggestionApplications,
-      [thread.field_name]: nextApplication,
-    };
-  }
-
-  function nextApplicableSuggestionThreadForField(fieldName: string): ReviewThread | null {
-    return selectNextApplicableSuggestionThreadForField(openSuggestionThreads, fieldName);
-  }
-
-  function reviewThreadById(threadId: string): ReviewThread | null {
-    return findReviewThreadById(reviewThreads, threadId);
-  }
-
-  function applyReviewSuggestionById(threadId: string, resolveAfterApply = false) {
-    const thread = reviewThreadById(threadId);
-    if (!thread) {
-      toast.error("The selected review thread could not be found.");
-      return;
-    }
-    applyReviewSuggestion(thread, resolveAfterApply);
-  }
-
-  function applyNextSuggestionForField(fieldName: string, resolveAfterApply = false) {
-    const thread = nextApplicableSuggestionThreadForField(fieldName);
-    if (!thread) {
-      toast.error("No applicable open suggestions are available for this field.");
-      return;
-    }
-    applyReviewSuggestion(thread, resolveAfterApply);
-  }
-
-  function applyNextReviewSuggestion() {
-    if (!nextApplicableSuggestionThread) {
-      toast.error("No applicable open suggestions are available in this editor context.");
-      return;
-    }
-    applyReviewSuggestion(nextApplicableSuggestionThread);
-  }
-
-  function applyAndResolveReviewSuggestion(thread: ReviewThread) {
-    applyReviewSuggestion(thread, true);
-  }
-
-  function handleDocumentReviewAnchorClick(fieldName: string, threadId: string) {
-    touchDocumentPresenceField(fieldName);
-    const thread = reviewThreadById(threadId);
-    if (thread?.field_name === fieldName) {
-      focusReviewThread(thread);
-      return;
-    }
-    openFieldReview(fieldName);
-  }
-
-  function handleSuggestionApplyResult(fieldName: string, result: { requestKey: string; success: boolean; message?: string }) {
-    const pendingApplication = documentSuggestionApplications[fieldName] ?? null;
-    documentSuggestionApplications = {
-      ...documentSuggestionApplications,
-      [fieldName]: null,
-    };
-    if (!result.success) {
-      toast.error(result.message ?? "Failed to apply suggestion.");
-      return;
-    }
-    if (!app.currentSpace || !entryId || !pendingApplication?.threadId) {
-      toast.success("Suggestion applied to the draft. Save when you’re ready.");
-      return;
-    }
-    void persistAppliedSuggestion(pendingApplication.threadId, Boolean(pendingApplication.resolveAfterApply));
-  }
-
-  async function persistAppliedSuggestion(threadId: string, resolveAfterApply = false) {
-    if (!app.currentSpace || !entryId) return;
-    try {
-      const res = await contentApi.updateReviewThread(
-        app.currentSpace.slug,
-        collectionName,
-        entryId,
-        threadId,
-        {
-          suggestion_applied: true,
-          ...(resolveAfterApply ? { status: "resolved" as const } : {}),
-        },
-      );
-      reviewThreads = reviewThreads.map((thread) => (thread.id === threadId ? res.thread : thread));
-      reviewThreadReloadNonce += 1;
-      if (!isNew && entryId) {
-        void reloadReviewState(entryId);
-      }
-      toast.success(resolveAfterApply ? "Suggestion applied and thread resolved. Save when you’re ready." : "Suggestion applied to the draft. Save when you’re ready.");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Suggestion was applied locally, but review state could not be updated.");
-      reviewThreadReloadNonce += 1;
-    }
-  }
-
-  function setDocumentEditingMode(nextMode: "visual" | "source") {
-    if (nextMode === "source" && documentEditingMode !== "source") {
-      const nextMaps = buildSourceDraftMaps(documentFields, formData);
-      sourceDrafts = nextMaps.drafts;
-      sourceLiveDrafts = nextMaps.liveDrafts;
-      sourceErrors = {};
-      sourceLiveDrift = {};
-    }
-    documentEditingMode = nextMode;
-  }
-
-  function updateSourceDraft(field: CollectionField, raw: string) {
-    const nextState = updateSourceDraftState({
-      fieldName: field.name,
-      raw,
-      state: {
-        sourceDrafts,
-        sourceLiveDrafts,
-        sourceErrors,
-        sourceLiveDrift,
-      },
-    });
-    sourceDrafts = nextState.sourceDrafts;
-    sourceErrors = nextState.sourceErrors;
-  }
-
-  function resetSourceDraftToLive(field: CollectionField) {
-    const nextState = resetSourceDraftState({
-      fieldName: field.name,
-      nextDraft: sourceLiveDraftValue(field),
-      state: {
-        sourceDrafts,
-        sourceLiveDrafts,
-        sourceErrors,
-        sourceLiveDrift,
-      },
-    });
-    sourceDrafts = nextState.sourceDrafts;
-    sourceErrors = nextState.sourceErrors;
-    sourceLiveDrift = nextState.sourceLiveDrift;
-  }
-
-  function commitSourceDraft(field: CollectionField, options?: { silent?: boolean }) {
-    if (fieldAccessLevel(field) !== "write") return;
-    const raw = sourceDraftValue(field);
-    try {
-      const parsed = JSON.parse(raw);
-      setDocumentField(field, parsed);
-      const nextState = commitSourceDraftState({
-        fieldName: field.name,
-        parsed,
-        state: {
-          sourceDrafts,
-          sourceLiveDrafts,
-          sourceErrors,
-          sourceLiveDrift,
-        },
-      });
-      sourceDrafts = nextState.sourceDrafts;
-      sourceLiveDrafts = nextState.sourceLiveDrafts;
-      sourceErrors = nextState.sourceErrors;
-      sourceLiveDrift = nextState.sourceLiveDrift;
-      if (!options?.silent) {
-        toast.success(`Committed ${field.label} source changes to the live draft.`);
-      }
-    } catch (err) {
-      sourceErrors = {
-        ...sourceErrors,
-        [field.name]: err instanceof Error ? err.message : "Invalid JSON",
-      };
-      if (!options?.silent) {
-        toast.error(`Fix the JSON in ${field.label} before committing it to the live draft.`);
-      }
-    }
-  }
-
-  function commitReadySourceDrafts() {
-    const fields = readySourceFields();
-    if (fields.length === 0) {
-      toast.error("No valid source changes are ready to commit.");
-      return;
-    }
-    for (const field of fields) {
-      commitSourceDraft(field, { silent: true });
-    }
-    toast.success(`Committed ${fields.length} source document ${fields.length === 1 ? "field" : "fields"} to the live draft.`);
-  }
-
-  function resetAllSourceDraftsToLive() {
-    const fields = writableSourceFields().filter((field) => sourceDraftDirty(field) || Boolean(sourceErrors[field.name]) || sourceDraftNeedsRecovery(field));
-    if (fields.length === 0) {
-      toast.success("Source workspace is already aligned with the live draft.");
-      return;
-    }
-    for (const field of fields) {
-      resetSourceDraftToLive(field);
-    }
-    toast.success("Reset local source edits back to the current live draft.");
-  }
-
-  async function maybeOpenRequestedTranslationCompare(locale: string) {
-    if (!locale) return;
-    clearEntryEditorTranslationCompareRequest();
-    if (!localizationActive || locale === currentLocale) return;
-    await openTranslationCompare(locale);
-  }
-
   $effect(() => {
     if (!reviewSurfaceOpen) return;
     if (reviewCompareMode !== "draft_live" && reviewCompareMode !== "translation") return;
@@ -1861,30 +1872,6 @@ import { createEntryEditorShellController } from "$lib/components/entries/entry-
     });
   }
 
-  function openReviewDecisionDialog(nextStatus: EntryReviewState["status"]) {
-    pendingReviewDecision = nextStatus;
-    reviewDecisionNote = "";
-    showReviewDecisionDialog = true;
-  }
-
-  function closeReviewDecisionDialog() {
-    showReviewDecisionDialog = false;
-    pendingReviewDecision = null;
-    reviewDecisionNote = "";
-  }
-
-  function openContributionDecisionDialog(nextStatus: EntryContributionState["status"]) {
-    pendingContributionDecision = nextStatus;
-    contributionDecisionNote = "";
-    showContributionDecisionDialog = true;
-  }
-
-  function closeContributionDecisionDialog() {
-    showContributionDecisionDialog = false;
-    pendingContributionDecision = null;
-    contributionDecisionNote = "";
-  }
-
   let latestChangesRequestedDecision = $derived.by(() =>
     (reviewState?.decisions ?? []).find(
       (decision) => decision.to_status === "changes_requested" && Boolean(decision.note?.trim()),
@@ -1926,57 +1913,6 @@ import { createEntryEditorShellController } from "$lib/components/entries/entry-
     ),
   );
 
-  function firstVisibleBlockingCompareField(): string {
-    return readFirstVisibleBlockingCompareField(emphasizedCompareFields, visibleFields);
-  }
-
-  function preferredCompareField(focusFieldName = ""): string {
-    return resolvePreferredCompareField({
-      focusFieldName,
-      compareFocusedField,
-      selectedReviewField,
-      emphasizedCompareFields,
-      visibleFields,
-    });
-  }
-
-  function focusFirstCompareBlocker(mode: "focus" | "review" = "focus") {
-    const fieldName = firstVisibleBlockingCompareField();
-    if (!fieldName) return;
-    focusComparedField(fieldName, mode);
-  }
-
-  function openFocusedCompareReview() {
-    if (compareFocusedField && emphasizedCompareFields.includes(compareFocusedField)) {
-      focusComparedField(compareFocusedField, "review");
-      return;
-    }
-    focusFirstCompareBlocker("review");
-  }
-
-  function openFocusedReviewThread() {
-    const focusedThread = focusedReviewThreadId
-      ? reviewThreads.find((thread) => thread.id === focusedReviewThreadId)
-      : null;
-    if (!focusedThread) {
-      openFocusedCompareReview();
-      return;
-    }
-    focusReviewThread(focusedThread);
-  }
-
-  function reviewRecoverySummaryLabel(): string {
-    return describeReviewRecoverySummary({
-      openReviewTargets,
-      fieldDefinition,
-      latestChangesRequestedNote: reviewState?.status === "changes_requested"
-        ? (latestChangesRequestedDecision?.note ?? "Work through the requested changes and send the draft back for review when it is ready.")
-        : "",
-      hasLiveBaseline,
-      appliedSuggestionBlockerCount,
-    });
-  }
-
   async function reloadReviewState(targetEntryId: string) {
     reviewStateLoading = true;
     try {
@@ -1984,142 +1920,6 @@ import { createEntryEditorShellController } from "$lib/components/entries/entry-
     } finally {
       reviewStateLoading = false;
     }
-  }
-
-  function openReviewerDialog() {
-    selectedReviewerIds = (reviewState?.assignees ?? []).map((assignee) => assignee.user_id);
-    showReviewerDialog = true;
-  }
-
-  function closeSharedDraftResetDialog() {
-    showSharedDraftResetDialog = false;
-    sharedDraftResetTargetField = null;
-  }
-
-  function handleAssetPickerSelection(assetId: string) {
-    setField(assetPickerField, assetId);
-    assetPickerOpen = false;
-  }
-
-  function handleRelationPickerSelection(ids: string[]) {
-    const field = relationPickerFieldDefinition;
-    if (!field) return;
-    setField(relationPickerField, relationAllowsMultiple(field) ? ids : (ids[0] ?? ""));
-  }
-
-  function openTranslationComparePicker() {
-    showSideBySide = true;
-    sideBySideLocale = openTranslationComparePickerLocale(baseLocaleTranslation, currentLocale, compareableTranslations);
-  }
-
-  function toggleReviewerSelection(userId: string, checked: boolean) {
-    selectedReviewerIds = toggleSelectedId(selectedReviewerIds, userId, checked);
-  }
-
-  function applySavedEntry(saved: Entry) {
-    entry = saved;
-    const savedState = buildSavedEntryEditorState({
-      entry: saved,
-      currentLocale,
-      formatDateTimeLocal,
-      editorSnapshot,
-    });
-    formData = savedState.formData;
-    status = savedState.status;
-    commentMode = savedState.commentMode;
-    currentLocale = savedState.currentLocale;
-    scheduledAt = savedState.scheduledAt;
-    reviewState = savedState.reviewState;
-    syncLeaseStateFromEntry(saved);
-    lastSavedData = savedState.lastSavedData;
-    staleConflict = null;
-    sourceDrafts = {};
-    sourceLiveDrafts = {};
-    sourceErrors = {};
-    sourceLiveDrift = {};
-  }
-
-  function applyDocumentSessionState(field: CollectionField, state: DocumentSessionState) {
-    const stored = documentStoredValue(field, state.document);
-    formData = { ...formData, [field.name]: stored };
-    syncSourceDraft(field.name, stored);
-    applyDocumentSessionMaps(
-      clearDocumentSessionError(
-        withAppliedDocumentSessionState(documentSessionMaps(), field.name, state, documentValueSnapshot(stored)),
-        field.name,
-      ),
-    );
-    entry = mergeDocumentCollaborationFieldState({
-      entry,
-      field,
-      locale: documentFieldLocale(field) || "",
-      state,
-      entryDocumentSnapshot: entryDocumentFieldSnapshot(field.name),
-    });
-  }
-
-  function requestSharedDraftReset(field: CollectionField) {
-    sharedDraftResetTargetField = field;
-    showSharedDraftResetDialog = true;
-  }
-
-  function acceptRemoteDocumentSession(field: CollectionField) {
-    const pending = pendingDocumentSessionStateForField(field.name);
-    if (!pending) return;
-    applyDocumentSessionState(field, pending);
-  }
-
-  function dismissRemoteDocumentSession(fieldName: string) {
-    applyDocumentSessionMaps(withDismissedPendingDocumentSessionState(documentSessionMaps(), fieldName));
-  }
-
-  function handleSaveError(err: unknown, fallback = "Save failed") {
-    if (err instanceof ApiError && err.status === 409 && (err.data as { code?: string }).code === "stale_version") {
-      staleConflict = ((err.data as { conflict?: SaveConflictError }).conflict ?? null);
-    }
-    if (handleEntrySaveConflict({
-      err,
-      reviewState,
-      workspacePreset,
-      reviewTargetSummaryFromTargets,
-      applyWorkspacePreset,
-      focusComparedField,
-      setReviewState: (state) => {
-        reviewState = state;
-      },
-      setLeaseBlockedBy: (lease) => {
-        leaseBlockedBy = lease;
-      },
-      setCurrentLease: (lease) => {
-        currentLease = lease;
-      },
-      setRightRailOpen: (open) => {
-        rightRailOpen = open;
-      },
-      setFocusedReviewThreadId: (threadId) => {
-        focusedReviewThreadId = threadId;
-      },
-      setReviewThreadFilterHint: (filter) => {
-        reviewThreadFilterHint = filter;
-      },
-      toastError: (message) => {
-        toast.error(message);
-      },
-    })) {
-      return;
-    }
-    toast.error(err instanceof Error ? err.message : fallback);
-  }
-
-  async function reloadFromServer() {
-    staleConflict = null;
-    const requestKey = app.currentSpace?.slug && collectionName
-      ? `${app.currentSpace.slug}:${collectionName}:${entryId}`
-      : "";
-    if (!requestKey) return;
-    loadRequestedKey = requestKey;
-    await load(requestKey);
-    await inspectLease();
   }
 
   let currentLocaleDocumentCompatibilitySummary = $derived(
@@ -2171,129 +1971,6 @@ import { createEntryEditorShellController } from "$lib/components/entries/entry-
     return () => clearTimeout(autosaveTimer);
   });
 
-  function promptCreateTranslation(locale: string) {
-    translateTargetLocale = locale;
-    showTranslateDialog = true;
-  }
-
-  function openDocumentCollabFieldState(fieldName: string) {
-    focusComparedField(fieldName, "focus");
-    rightRailOpen = true;
-  }
-
-  function destroyDocumentRuntimeSession(fieldName: string) {
-    const unsubscribe = documentCollabRuntimeUnsubs.get(fieldName);
-    if (unsubscribe) {
-      unsubscribe();
-      documentCollabRuntimeUnsubs.delete(fieldName);
-    }
-    const session = documentCollabRuntimeSessions.get(fieldName);
-    if (session) {
-      session.destroy();
-      documentCollabRuntimeSessions.delete(fieldName);
-    }
-    documentCollabRuntimeState = {
-      ...documentCollabRuntimeState,
-      [fieldName]: null,
-    };
-  }
-
-  function destroyAllDocumentRuntimeSessions() {
-    for (const fieldName of [...documentCollabRuntimeSessions.keys()]) {
-      destroyDocumentRuntimeSession(fieldName);
-    }
-  }
-
-  function touchDocumentPresenceField(fieldName: string) {
-    if (!documentFields.some((field) => field.name === fieldName)) return;
-    activeDocumentPresenceField = fieldName;
-  }
-
-
-  function focusReviewTarget(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]) {
-    const nextFilter = reviewThreadFilterHintForTarget(target);
-    reviewThreadFilterHint = nextFilter;
-    if (target.field_name?.trim()) {
-      focusComparedField(target.field_name, "review");
-      reviewThreadFilterHint = nextFilter;
-      if (target.anchor_from && target.anchor_to) {
-        if (documentEditingMode !== "visual") {
-          setDocumentEditingMode("visual");
-        }
-        documentReviewFocus = {
-          ...documentReviewFocus,
-          [target.field_name]: {
-            from: target.anchor_from,
-            to: target.anchor_to,
-            requestKey: `blocker:${target.field_name}:${target.anchor_from}:${target.anchor_to}:${target.locale ?? ""}`,
-          },
-        };
-      }
-      return;
-    }
-    selectedReviewField = "";
-    reviewThreadFilterHint = nextFilter;
-    rightRailOpen = true;
-    if (workspacePreset === "fullscreen") {
-      applyWorkspacePreset("collaborate");
-    }
-  }
-
-  function moveFieldReviewAnchor(fieldName: string, offset: -1 | 1) {
-    const threads = fieldAnchoredOpenThreads(fieldName);
-    if (threads.length === 0) return;
-    const currentIndex = activeAnchoredReviewThreadIndex(fieldName);
-    const nextIndex = currentIndex < 0
-      ? 0
-      : (currentIndex + offset + threads.length) % threads.length;
-    focusReviewThread(threads[nextIndex]);
-  }
-
-  function openFieldReview(fieldName: string) {
-    touchDocumentPresenceField(fieldName);
-    selectedReviewField = fieldName;
-    focusedReviewThreadId = "";
-    reviewThreadFilterHint = "all";
-    compareFocusedField = fieldName;
-    rightRailOpen = true;
-    if (workspacePreset === "fullscreen") {
-      applyWorkspacePreset("collaborate");
-    }
-  }
-
-  function highlightField(fieldName: string) {
-    highlightedField = fieldName;
-    if (fieldHighlightTimer) {
-      clearTimeout(fieldHighlightTimer);
-    }
-    fieldHighlightTimer = setTimeout(() => {
-      if (highlightedField === fieldName) {
-        highlightedField = "";
-      }
-    }, 2200);
-  }
-
-  function focusComparedField(fieldName: string, mode: "focus" | "review" = "focus") {
-    touchDocumentPresenceField(fieldName);
-    compareFocusedField = fieldName;
-    highlightField(fieldName);
-    if (mode === "review") {
-      openFieldReview(fieldName);
-    }
-    requestAnimationFrame(() => {
-      document.getElementById(`field-section-${fieldName}`)?.scrollIntoView({
-        behavior: "smooth",
-        block: "center",
-      });
-    });
-  }
-
-  function clearFieldReviewFocus() {
-    selectedReviewField = "";
-    focusedReviewThreadId = "";
-    reviewThreadFilterHint = "all";
-  }
-
   $effect(() => {
     if (!selectedReviewField) return;
     if (!visibleFields.some((field) => field.name === selectedReviewField)) {
@@ -2310,51 +1987,8 @@ import { createEntryEditorShellController } from "$lib/components/entries/entry-
     }
   });
 
-  function handleLocaleSwitcherSelection(locale: string) {
-    const translation = translations.find((item) => item.locale === locale);
-    if (translation) {
-      navigate(`/content/${collectionName}/${translation.entry_id}`);
-      return;
-    }
-    promptCreateTranslation(locale);
-  }
-
-  function handleLeftRailLocaleSelection(locale: string) {
-    if (locale === currentLocale) return;
-    handleLocaleSwitcherSelection(locale);
-  }
-
   function updateScheduledAtValue(value: string) {
     scheduledAt = value;
-  }
-
-  function clearActiveReviewSelection() {
-    if (selectedReviewField) {
-      clearDocumentReviewSelection(selectedReviewField);
-    }
-  }
-
-  function handleReviewThreadsChanged() {
-    if (!isNew && entryId) {
-      void reloadReviewState(entryId);
-    }
-  }
-
-  function handleReviewThreadsLoaded(threads: ReviewThread[]) {
-    reviewThreads = threads;
-  }
-
-  function openLocaleCompareFromSwitcher() {
-    if (compareableTranslations.length === 0) return;
-    showSideBySide = true;
-    sideBySideLocale = baseLocaleTranslation?.locale && baseLocaleTranslation.locale !== currentLocale
-      ? baseLocaleTranslation.locale
-      : compareableTranslations[0]?.locale ?? "";
-  }
-
-  function handleReviewSurfaceThreadOpen(threadId: string) {
-    focusedReviewThreadId = threadId;
-    openFocusedReviewThread();
   }
 
   function handleWorkspacePresetChange(preset: WorkspacePreset) {
@@ -2416,18 +2050,12 @@ import { createEntryEditorShellController } from "$lib/components/entries/entry-
     commentMode = nextMode;
   }
 
-  function handleOpenDraftTranslation(translationEntryId: string) {
-    navigate(`/content/${collectionName}/${translationEntryId}`);
+  function handleReviewThreadsLoaded(threads: ReviewThread[]) {
+    reviewThreads = threads;
   }
 
-  function handleVersionCompareSelection({
-    leftVersion,
-    rightVersion,
-  }: {
-    leftVersion: number;
-    rightVersion: number;
-  }) {
-    void openVersionCompare(leftVersion, rightVersion);
+  function handleOpenDraftTranslation(translationEntryId: string) {
+    navigate(`/content/${collectionName}/${translationEntryId}`);
   }
 
   async function loadSideBySideEntry(locale: string) {
