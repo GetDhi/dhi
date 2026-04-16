@@ -426,10 +426,32 @@
     transform: translateY(-0.01rem);
   }
 
-  @media (max-width: 900px) {
+  @media (max-width: 1100px) {
+    .editor-document {
+      font-size: 0.95rem;
+      line-height: 1.75;
+    }
+
+    .editor-document h1 {
+      font-size: 1.7rem;
+    }
+
+    .editor-document h2 {
+      font-size: 1.45rem;
+    }
+
+    .editor-document h3 {
+      font-size: 1.2rem;
+    }
+
     .editor-document [data-block-type="grid"],
     .editor-document .dhi-block-grid {
       grid-template-columns: 1fr !important;
+    }
+
+    .editor-document [data-grid-column],
+    .editor-document .dhi-block__grid-column {
+      padding: 0.8rem 0.9rem;
     }
   }
 }

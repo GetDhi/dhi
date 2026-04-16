@@ -167,7 +167,11 @@ export function buildEntryEditorWorkspaceChromeState(params: {
 export function buildEntryEditorCanvasWidthClass(params: {
   preset: EntryEditorWorkspacePreset;
   splitPreviewOpen: boolean;
+  compactMode: boolean;
 }) {
+  if (params.compactMode) {
+    return "w-full max-w-none";
+  }
   if (params.splitPreviewOpen) {
     return "w-full max-w-none";
   }
@@ -179,7 +183,11 @@ export function buildEntryEditorGridClass(params: {
   splitPreviewOpen: boolean;
   leftRailOpen: boolean;
   rightRailOpen: boolean;
+  compactMode: boolean;
 }) {
+  if (params.compactMode) {
+    return "grid-cols-1";
+  }
   if (params.preset === "fullscreen") {
     return params.splitPreviewOpen
       ? "lg:grid-cols-[minmax(0,1fr)_minmax(360px,0.78fr)]"

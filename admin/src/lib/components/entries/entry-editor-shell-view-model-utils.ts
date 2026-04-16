@@ -13,6 +13,7 @@ export function buildEntryEditorShellViewModel(options: any) {
 
   const shellLayoutProps = {
     shellContainerClass: options.shellContainerClass,
+    compactMode: options.compactMode,
     leaseBlockedBy: options.leaseBlockedBy,
     softWarningBy: options.softWarningBy,
     staleConflict: options.staleConflict,
@@ -33,6 +34,8 @@ export function buildEntryEditorShellViewModel(options: any) {
     editorSummary: options.editorSummary,
     leftRailOpen: options.leftRailOpen,
     rightRailOpen: options.rightRailOpen,
+    onsetleftrailopen: options.onsetleftrailopen,
+    onsetrightrailopen: options.onsetrightrailopen,
     workspacePreset: options.workspacePreset,
     availableWorkspacePresets: options.availableWorkspacePresets,
     onback: options.onback,
@@ -130,7 +133,7 @@ export function buildEntryEditorShellViewModel(options: any) {
     emphasizedFieldNames: options.emphasizedCompareFields,
     selectedFieldName: options.compareFocusedField,
     focusedThreadId: options.focusedReviewThreadId,
-    reviewLayout: options.reviewLayout,
+    reviewLayout: options.compactMode ? "stacked" : options.reviewLayout,
     reviewLoading: options.reviewLoading,
     leftVersion: options.reviewLeftVersion,
     rightVersion: options.reviewRightVersion,

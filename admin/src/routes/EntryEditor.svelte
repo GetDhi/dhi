@@ -41,6 +41,7 @@
   import EntryEditorDialogs from "$lib/components/entries/EntryEditorDialogs.svelte";
   import { createEntryEditorBoundFieldUtils } from "$lib/components/entries/entry-editor-bound-field-utils";
   import EntryEditorShellLayout from "$lib/components/entries/EntryEditorShellLayout.svelte";
+  import { IsMobile } from "$lib/hooks/is-mobile.svelte";
   import {
     firstVisibleBlockingCompareField as readFirstVisibleBlockingCompareField,
     preferredCompareField as resolvePreferredCompareField,
@@ -256,6 +257,9 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
   let workspacePreset = $state<EntryEditorWorkspacePreset>("write");
   let leftRailOpen = $state(true);
   let rightRailOpen = $state(true);
+  const compactShellViewport = new IsMobile(1100);
+  let compactMode = $derived(compactShellViewport.current);
+  let compactModePrimed = $state(false);
   let previewOpen = $state(true);
   let workspacePrefsLoaded = $state(false);
 
@@ -359,6 +363,7 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
     leftRailOpen,
     rightRailOpen,
     previewOpen,
+    compactMode,
     editorPolicy,
   }));
   let availableWorkspacePresets = $derived(workspaceView.availableWorkspacePresets);
@@ -372,6 +377,31 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
   let canvasWidthClass = $derived(workspaceView.canvasWidthClass);
   let previewModeLabel = $derived(workspaceView.previewModeLabel);
   let editorGridClass = $derived(workspaceView.editorGridClass);
+
+  function setLeftRailOpen(next: boolean) {
+    leftRailOpen = next;
+    if (next && compactMode) {
+      rightRailOpen = false;
+    }
+  }
+
+  function setRightRailOpen(next: boolean) {
+    rightRailOpen = next;
+    if (next && compactMode) {
+      leftRailOpen = false;
+    }
+  }
+
+  $effect(() => {
+    if (!compactMode) {
+      compactModePrimed = false;
+      return;
+    }
+    if (compactModePrimed) return;
+    compactModePrimed = true;
+    leftRailOpen = false;
+    rightRailOpen = false;
+  });
   let canReviewEntries = $derived(Boolean(app.currentSpace?.capabilities?.review_entries));
   let canResolveReviewThreads = $derived(Boolean(app.currentSpace?.capabilities?.resolve_reviews));
   let canApproveEntries = $derived(Boolean(app.currentSpace?.capabilities?.approve_entries));
@@ -892,13 +922,9 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
       workspacePrefsLoaded = loaded;
     },
     getLeftRailOpen: () => leftRailOpen,
-    setLeftRailOpen: (open) => {
-      leftRailOpen = open;
-    },
+    setLeftRailOpen,
     getRightRailOpen: () => rightRailOpen,
-    setRightRailOpen: (open) => {
-      rightRailOpen = open;
-    },
+    setRightRailOpen,
     getPreviewOpen: () => previewOpen,
     setPreviewOpen: (open) => {
       previewOpen = open;
@@ -1350,9 +1376,7 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
     },
     applyWorkspacePreset,
     getWorkspacePreset: () => workspacePreset,
-    setRightRailOpen: (open) => {
-      rightRailOpen = open;
-    },
+    setRightRailOpen,
     getEmphasizedCompareFields: () => emphasizedCompareFields,
     getRelationPickerFieldDefinition: () => relationPickerFieldDefinition,
     getRelationPickerField: () => relationPickerField,
@@ -1674,9 +1698,7 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
     setFocusedReviewThreadId: (value) => {
       focusedReviewThreadId = value;
     },
-    setRightRailOpen: (value) => {
-      rightRailOpen = value;
-    },
+    setRightRailOpen,
     setDocumentReviewFocus: (updater) => {
       documentReviewFocus = updater(documentReviewFocus);
     },
@@ -1921,6 +1943,7 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
     formPreviewSlug: typeof formData.slug === "string" ? formData.slug : entry?.slug || "",
     previewLocale: currentLocale || entry?.locale || defaultLocale,
     editorSummary,
+    compactMode,
     editorOutline,
     workspacePreset,
     availableWorkspacePresets,
@@ -2249,8 +2272,10 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
     onreload: reloadFromServer,
     entryTitle: entryTitle(),
     onback: () => navigate(`/content/${collectionName}`),
-    ontoggleleftrail: () => (leftRailOpen = !leftRailOpen),
-    ontogglerightrail: () => (rightRailOpen = !rightRailOpen),
+    onsetleftrailopen: setLeftRailOpen,
+    onsetrightrailopen: setRightRailOpen,
+    ontoggleleftrail: () => setLeftRailOpen(!leftRailOpen),
+    ontogglerightrail: () => setRightRailOpen(!rightRailOpen),
     ontogglefullscreen: () => applyWorkspacePreset(workspacePreset === "fullscreen" ? "write" : "fullscreen"),
     onapplyworkspacepreset: handleWorkspacePresetChange,
     readySourceCount: readySourceFields().length,

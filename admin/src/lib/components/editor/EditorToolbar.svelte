@@ -108,11 +108,12 @@
   }
 </script>
 
-<div
-  class="flex flex-wrap items-center gap-0.5 border-b px-2 py-1.5"
-  role="toolbar"
-  aria-label="Editor formatting"
->
+<div class="overflow-x-auto border-b">
+  <div
+    class="flex min-w-max items-center gap-0.5 px-2 py-1.5"
+    role="toolbar"
+    aria-label="Editor formatting"
+  >
   {#each ["undo", "redo"] as action (action)}
     {@const toolbarAction = action as BlockEditorToolbarAction}
     {@const Icon = iconFor(toolbarAction)}
@@ -206,4 +207,5 @@
       </Button>
     {/each}
   {/if}
+  </div>
 </div>

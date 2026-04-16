@@ -132,6 +132,7 @@ export function buildWorkspaceViewModel(params: {
   leftRailOpen: boolean;
   rightRailOpen: boolean;
   previewOpen: boolean;
+  compactMode: boolean;
   editorPolicy: EditorPolicy;
 }) {
   const { availableWorkspacePresets, defaultWorkspacePreset } = resolveEntryEditorWorkspacePolicy(params.editorPolicy);
@@ -150,6 +151,7 @@ export function buildWorkspaceViewModel(params: {
   const canvasWidthClass = buildEntryEditorCanvasWidthClass({
     preset: normalizedWorkspacePreset,
     splitPreviewOpen,
+    compactMode: params.compactMode,
   });
   const previewModeLabel = params.editorPolicy.preview_mode === "split"
     ? "Split preview"
@@ -161,6 +163,7 @@ export function buildWorkspaceViewModel(params: {
     splitPreviewOpen,
     leftRailOpen: params.leftRailOpen,
     rightRailOpen: params.rightRailOpen,
+    compactMode: params.compactMode,
   });
 
   return {
@@ -168,6 +171,7 @@ export function buildWorkspaceViewModel(params: {
     defaultWorkspacePreset,
     workspacePreset: normalizedWorkspacePreset,
     workspacePresetFocus: currentWorkspacePreset.focus,
+    compactMode: params.compactMode,
     shellStorageKey,
     shellContainerClass,
     canUseSourceMode,

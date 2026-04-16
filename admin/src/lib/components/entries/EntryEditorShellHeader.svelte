@@ -44,6 +44,7 @@
     isNew = false,
     entryTitle = "",
     editorSummary = "",
+    compactMode = false,
     leftRailOpen = false,
     rightRailOpen = false,
     workspacePreset = "write",
@@ -122,6 +123,7 @@
     isNew?: boolean;
     entryTitle?: string;
     editorSummary?: string;
+    compactMode?: boolean;
     leftRailOpen?: boolean;
     rightRailOpen?: boolean;
     workspacePreset?: string;
@@ -204,10 +206,13 @@
   let showSourceRecovery = $derived(
     documentEditingMode === "source" && (readySourceCount > 0 || invalidSourceCount > 0 || driftedSourceCount > 0),
   );
+  let activeWorkspaceLabel = $derived(
+    availableWorkspacePresets.find((preset) => preset.value === workspacePreset)?.label ?? "Workspace",
+  );
 </script>
 
-<div class="rounded-xl border bg-card/80 p-4 shadow-sm backdrop-blur-sm">
-  <div class="flex flex-wrap items-start gap-4">
+<div class={`rounded-xl border bg-card/80 shadow-sm backdrop-blur-sm ${compactMode ? "p-3" : "p-4"}`}>
+  <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
     <div class="flex min-w-0 flex-1 items-start gap-3">
       <Button variant="ghost" size="sm" class="mt-0.5" onclick={() => onback?.()}>
         <ArrowLeft class="size-4" />
@@ -223,7 +228,7 @@
             <Badge variant={reviewStateVariant}>{reviewStateLabel}</Badge>
           {/if}
         </div>
-        <h1 class="mt-2 text-2xl font-semibold tracking-tight">{displayTitle}</h1>
+        <h1 class={`mt-2 font-semibold tracking-tight ${compactMode ? "text-xl leading-tight" : "text-2xl"}`}>{displayTitle}</h1>
         <p class="mt-2 max-w-3xl text-sm text-muted-foreground">{editorSummary}</p>
       </div>
     </div>
@@ -231,54 +236,83 @@
       <Button variant="outline" size="sm" onclick={() => ontoggleleftrail?.()}>
         {#if leftRailOpen}
           <PanelLeftClose class="mr-2 size-4" />
-          Hide Left Rail
+          {compactMode ? "Close outline" : "Hide Left Rail"}
         {:else}
           <PanelLeft class="mr-2 size-4" />
-          Show Left Rail
+          {compactMode ? "Outline" : "Show Left Rail"}
         {/if}
       </Button>
       <Button variant="outline" size="sm" onclick={() => ontogglerightrail?.()}>
         {#if rightRailOpen}
           <PanelRightClose class="mr-2 size-4" />
-          Hide Inspector
+          {compactMode ? "Close tools" : "Hide Inspector"}
         {:else}
           <PanelRightClose class="mr-2 size-4 rotate-180" />
-          Show Inspector
+          {compactMode ? "Tools" : "Show Inspector"}
         {/if}
       </Button>
       <Button variant="outline" size="sm" onclick={() => ontogglefullscreen?.()}>
         {#if workspacePreset === "fullscreen"}
           <Minimize2 class="mr-2 size-4" />
-          Exit Fullscreen
+          {compactMode ? "Exit immersive" : "Exit Fullscreen"}
         {:else}
           <Maximize2 class="mr-2 size-4" />
-          Fullscreen
+          {compactMode ? "Immersive" : "Fullscreen"}
         {/if}
       </Button>
     </div>
   </div>
 
   <div class="mt-4 flex flex-wrap items-center gap-2">
-    {#each availableWorkspacePresets as preset}
-      <Button
-        variant={workspacePreset === preset.value ? "default" : "outline"}
-        size="sm"
-        onclick={() => onapplyworkspacepreset?.(preset.value)}
-      >
-        {#if preset.value === "write"}
-          <PencilLine class="mr-2 size-4" />
-        {:else if preset.value === "collaborate"}
-          <Users class="mr-2 size-4" />
-        {:else if preset.value === "structured"}
-          <Columns2 class="mr-2 size-4" />
-        {:else if preset.value === "review"}
-          <Copy class="mr-2 size-4" />
-        {:else}
-          <Maximize2 class="mr-2 size-4" />
-        {/if}
-        {preset.label}
-      </Button>
-    {/each}
+    {#if compactMode}
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger>
+          <Button variant="outline" size="sm">
+            <Columns2 class="mr-2 size-4" />
+            {activeWorkspaceLabel}
+          </Button>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content align="start">
+          {#each availableWorkspacePresets as preset}
+            <DropdownMenu.Item onclick={() => onapplyworkspacepreset?.(preset.value)}>
+              {#if preset.value === "write"}
+                <PencilLine class="size-4" />
+              {:else if preset.value === "collaborate"}
+                <Users class="size-4" />
+              {:else if preset.value === "structured"}
+                <Columns2 class="size-4" />
+              {:else if preset.value === "review"}
+                <Copy class="size-4" />
+              {:else}
+                <Maximize2 class="size-4" />
+              {/if}
+              <span>{preset.label}</span>
+            </DropdownMenu.Item>
+          {/each}
+        </DropdownMenu.Content>
+      </DropdownMenu.Root>
+    {:else}
+      {#each availableWorkspacePresets as preset}
+        <Button
+          variant={workspacePreset === preset.value ? "default" : "outline"}
+          size="sm"
+          onclick={() => onapplyworkspacepreset?.(preset.value)}
+        >
+          {#if preset.value === "write"}
+            <PencilLine class="mr-2 size-4" />
+          {:else if preset.value === "collaborate"}
+            <Users class="mr-2 size-4" />
+          {:else if preset.value === "structured"}
+            <Columns2 class="mr-2 size-4" />
+          {:else if preset.value === "review"}
+            <Copy class="mr-2 size-4" />
+          {:else}
+            <Maximize2 class="mr-2 size-4" />
+          {/if}
+          {preset.label}
+        </Button>
+      {/each}
+    {/if}
     {#if canUseSourceMode}
       <Separator orientation="vertical" class="hidden h-8 md:block" />
       <Button
@@ -329,14 +363,14 @@
       <Separator orientation="vertical" class="hidden h-8 md:block" />
       <Button variant={previewOpen ? "default" : "outline"} size="sm" onclick={() => ontogglepreview?.()}>
         <Eye class="mr-2 size-4" />
-        {previewOpen ? `Hide ${previewModeLabel}` : `Show ${previewModeLabel}`}
+        {compactMode ? previewModeLabel : previewOpen ? `Hide ${previewModeLabel}` : `Show ${previewModeLabel}`}
       </Button>
     {/if}
     {#if reviewToggleVisible}
       <Separator orientation="vertical" class="hidden h-8 md:block" />
       <Button variant="outline" size="sm" onclick={() => ontogglereviewsurface?.()}>
         <Columns2 class="mr-2 size-4" />
-        {reviewSurfaceOpen ? "Hide Review" : "Show Review"}
+        {compactMode ? "Review" : reviewSurfaceOpen ? "Hide Review" : "Show Review"}
       </Button>
     {/if}
     {#if hasLiveBaseline}

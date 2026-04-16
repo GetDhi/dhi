@@ -14,6 +14,7 @@
     emphasizedFieldNames = [],
     selectedFieldName = "",
     focusedThreadId = "",
+    compactMode = false,
     reviewLayout = "side-by-side",
     reviewLoading = false,
     leftVersion = null,
@@ -47,6 +48,7 @@
     emphasizedFieldNames?: string[];
     selectedFieldName?: string;
     focusedThreadId?: string;
+    compactMode?: boolean;
     reviewLayout?: "side-by-side" | "stacked";
     reviewLoading?: boolean;
     leftVersion?: EntryVersion | null;
@@ -93,6 +95,7 @@
   let focusedFieldIsBlocker = $derived(
     Boolean(selectedFieldName && emphasizedFieldNames.includes(selectedFieldName)),
   );
+  let effectiveLayout = $derived(compactMode ? "stacked" : reviewLayout);
 </script>
 
 <Card.Root>
@@ -114,6 +117,9 @@
             {/if}
             {#if showLiveDraftSyncBadge}
               <Badge variant="outline">Live draft sync</Badge>
+            {/if}
+            {#if compactMode}
+              <Badge variant="outline">Compact stacked layout</Badge>
             {/if}
           </div>
         {/if}
@@ -147,20 +153,24 @@
             Open focused thread
           </Button>
         {/if}
-        <Button
-          variant={reviewLayout === "side-by-side" ? "default" : "outline"}
-          size="sm"
-          onclick={() => onsetlayout?.("side-by-side")}
-        >
-          Side by Side
-        </Button>
-        <Button
-          variant={reviewLayout === "stacked" ? "default" : "outline"}
-          size="sm"
-          onclick={() => onsetlayout?.("stacked")}
-        >
-          Stacked
-        </Button>
+        {#if compactMode}
+          <Badge variant="outline">Stacked compare on smaller screens</Badge>
+        {:else}
+          <Button
+            variant={reviewLayout === "side-by-side" ? "default" : "outline"}
+            size="sm"
+            onclick={() => onsetlayout?.("side-by-side")}
+          >
+            Side by Side
+          </Button>
+          <Button
+            variant={reviewLayout === "stacked" ? "default" : "outline"}
+            size="sm"
+            onclick={() => onsetlayout?.("stacked")}
+          >
+            Stacked
+          </Button>
+        {/if}
       </div>
     </div>
   </Card.Header>
@@ -175,7 +185,7 @@
         leftVersion={leftVersion}
         rightVersion={rightVersion}
         customBlocks={customBlocks}
-        layout={reviewLayout}
+        layout={effectiveLayout}
         leftLabel={leftLabel}
         rightLabel={rightLabel}
         selectedFieldName={selectedFieldName}
