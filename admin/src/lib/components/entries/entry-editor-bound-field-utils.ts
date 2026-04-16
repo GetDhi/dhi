@@ -100,16 +100,42 @@ export function createEntryEditorBoundFieldUtils(options: BoundFieldOptions) {
     return documentToHtml(options.getFormData()[field.name], options.getExtensionBlockTypes(), "read_only");
   }
 
+  function fieldDocumentCompatibilityIssuesForSurface(
+    field: CollectionField,
+    surface: Parameters<typeof documentExtensionCompatibilityIssues>[2],
+  ) {
+    return documentExtensionCompatibilityIssues(options.getFormData()[field.name], options.getExtensionBlockTypes(), surface);
+  }
+
+  function fieldDocumentCompatibilitySummaryForSurface(
+    field: CollectionField,
+    surface: Parameters<typeof documentExtensionCompatibilitySummary>[2],
+  ): string | null {
+    return documentExtensionCompatibilitySummary(options.getFormData()[field.name], options.getExtensionBlockTypes(), surface);
+  }
+
   function fieldDocumentCompatibilityIssues(field: CollectionField) {
-    return documentExtensionCompatibilityIssues(options.getFormData()[field.name], options.getExtensionBlockTypes(), "editor");
+    return fieldDocumentCompatibilityIssuesForSurface(field, "editor");
   }
 
   function fieldDocumentCompatibilitySummary(field: CollectionField): string | null {
-    return documentExtensionCompatibilitySummary(options.getFormData()[field.name], options.getExtensionBlockTypes(), "editor");
+    return fieldDocumentCompatibilitySummaryForSurface(field, "editor");
   }
 
   function fieldDocumentSourceCompatibilitySummary(field: CollectionField): string | null {
-    return documentExtensionCompatibilitySummary(options.getFormData()[field.name], options.getExtensionBlockTypes(), "source_mode");
+    return fieldDocumentCompatibilitySummaryForSurface(field, "source_mode");
+  }
+
+  function fieldDocumentSourceCompatibilityIssues(field: CollectionField) {
+    return fieldDocumentCompatibilityIssuesForSurface(field, "source_mode");
+  }
+
+  function fieldDocumentReadOnlyCompatibilitySummary(field: CollectionField): string | null {
+    return fieldDocumentCompatibilitySummaryForSurface(field, "read_only");
+  }
+
+  function fieldDocumentReadOnlyCompatibilityIssues(field: CollectionField) {
+    return fieldDocumentCompatibilityIssuesForSurface(field, "read_only");
   }
 
   function localizedDocumentCompatibilitySummaryForData(data: Record<string, unknown>): string | null {
@@ -225,6 +251,9 @@ export function createEntryEditorBoundFieldUtils(options: BoundFieldOptions) {
     fieldDocumentCompatibilityIssues,
     fieldDocumentCompatibilitySummary,
     fieldDocumentSourceCompatibilitySummary,
+    fieldDocumentSourceCompatibilityIssues,
+    fieldDocumentReadOnlyCompatibilitySummary,
+    fieldDocumentReadOnlyCompatibilityIssues,
     localizedDocumentCompatibilitySummaryForData,
     extensionFieldDefinition,
     customFieldInputKind,

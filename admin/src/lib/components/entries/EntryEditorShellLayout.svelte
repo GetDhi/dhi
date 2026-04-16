@@ -235,6 +235,7 @@
         documentRuntimeStateForField={props.documentRuntimeStateForField}
         documentRuntimeStatusMessage={props.documentRuntimeStatusMessage}
         fieldDocumentSourceCompatibilitySummary={props.fieldDocumentSourceCompatibilitySummary}
+        fieldDocumentSourceCompatibilityIssues={props.fieldDocumentSourceCompatibilityIssues}
         sourceDraftValue={props.sourceDraftValue}
         updateSourceDraft={props.updateSourceDraft}
         touchDocumentPresenceField={props.touchDocumentPresenceField}
@@ -283,6 +284,8 @@
         focusReviewThread={props.focusReviewThread}
         fieldDocumentCompatibilityIssues={props.fieldDocumentCompatibilityIssues}
         fieldDocumentCompatibilitySummary={props.fieldDocumentCompatibilitySummary}
+        fieldDocumentReadOnlyCompatibilitySummary={props.fieldDocumentReadOnlyCompatibilitySummary}
+        fieldDocumentReadOnlyCompatibilityIssues={props.fieldDocumentReadOnlyCompatibilityIssues}
         fieldJsonValue={props.fieldJsonValue}
         relationValues={props.relationValues}
         relationAllowsMultiple={props.relationAllowsMultiple}

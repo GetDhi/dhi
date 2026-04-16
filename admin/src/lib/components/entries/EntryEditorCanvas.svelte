@@ -15,6 +15,17 @@
   import EntryPreviewSurface from "$lib/components/entries/EntryPreviewSurface.svelte";
   import { Copy, GripVertical, Loader2, MessageSquareText, Plus, Save, X } from "@lucide/svelte";
   import { normalizeDocumentValue } from "$lib/editor/document-schema";
+  import {
+    allowedBuiltinDocumentNodeDefinitions,
+    builtinDocumentNodeLabel,
+    builtinDocumentNodeSurfaceSummary,
+    nonBuiltinAllowedNodeKeys,
+  } from "$lib/editor/document-node-support";
+  import {
+    documentCompatibilityIssueLabel,
+    documentCompatibilitySurfaceTitle,
+    type DocumentCompatibilityIssue,
+  } from "$lib/editor/document-compatibility";
 
   type BadgeVariant = "default" | "secondary" | "outline";
   type Direction = "ltr" | "rtl";
@@ -90,6 +101,7 @@
     documentRuntimeStateForField,
     documentRuntimeStatusMessage,
     fieldDocumentSourceCompatibilitySummary,
+    fieldDocumentSourceCompatibilityIssues,
     sourceDraftValue,
     updateSourceDraft,
     touchDocumentPresenceField,
@@ -138,6 +150,8 @@
     focusReviewThread,
     fieldDocumentCompatibilityIssues,
     fieldDocumentCompatibilitySummary,
+    fieldDocumentReadOnlyCompatibilitySummary,
+    fieldDocumentReadOnlyCompatibilityIssues,
     fieldJsonValue,
     relationValues,
     relationAllowsMultiple,
@@ -208,6 +222,7 @@
     documentRuntimeStateForField?: (fieldName: string) => DocumentCollabSessionSnapshot | null;
     documentRuntimeStatusMessage?: (fieldName: string) => string;
     fieldDocumentSourceCompatibilitySummary?: (field: CollectionField) => string | null;
+    fieldDocumentSourceCompatibilityIssues?: (field: CollectionField) => DocumentCompatibilityIssue[];
     sourceDraftValue?: (field: CollectionField) => string;
     updateSourceDraft?: (field: CollectionField, value: string) => void;
     touchDocumentPresenceField?: (fieldName: string) => void;
@@ -254,8 +269,10 @@
     applyReviewSuggestion?: (thread: ReviewThread) => void;
     applyAndResolveReviewSuggestion?: (thread: ReviewThread) => void;
     focusReviewThread?: (thread: ReviewThread) => void;
-    fieldDocumentCompatibilityIssues?: (field: CollectionField) => unknown[];
+    fieldDocumentCompatibilityIssues?: (field: CollectionField) => DocumentCompatibilityIssue[];
     fieldDocumentCompatibilitySummary?: (field: CollectionField) => string | null;
+    fieldDocumentReadOnlyCompatibilitySummary?: (field: CollectionField) => string | null;
+    fieldDocumentReadOnlyCompatibilityIssues?: (field: CollectionField) => DocumentCompatibilityIssue[];
     fieldJsonValue?: (field: CollectionField) => string;
     relationValues?: (field: CollectionField) => string[];
     relationAllowsMultiple?: (field: CollectionField) => boolean;
@@ -267,6 +284,10 @@
     customFieldConfigFields?: (field: CollectionField) => ExtensionSettingField[];
     onOpenSchemaBuilder?: () => void;
   } = $props();
+
+  function issueLabels(issues: DocumentCompatibilityIssue[] | undefined): string[] {
+    return (issues ?? []).map((issue) => documentCompatibilityIssueLabel(issue));
+  }
 </script>
 
 <div class="min-w-0">
@@ -285,6 +306,9 @@
 
       {#each visibleFields as field}
         {@const readOnly = fieldReadOnly?.(field) ?? false}
+        {@const allowedNodes = editorAllowedBlocks?.(field) ?? undefined}
+        {@const allowedBuiltinNodes = allowedBuiltinDocumentNodeDefinitions(allowedNodes)}
+        {@const allowedCustomNodes = nonBuiltinAllowedNodeKeys(allowedNodes)}
         <div
           id={`field-section-${field.name}`}
           class={`scroll-mt-28 space-y-2 rounded-xl border border-transparent p-3 transition-colors ${compareFocusedField === field.name || highlightedField === field.name ? "border-primary/50 bg-primary/5 ring-1 ring-primary/20" : ""}`}
@@ -347,6 +371,31 @@
             <p class="text-xs text-muted-foreground">
               Your role can review this field but cannot edit it.
             </p>
+          {/if}
+          {#if isDocumentField?.(field) && allowedNodes && allowedNodes.length > 0}
+            <div class="rounded-md border bg-muted/20 px-3 py-3 text-xs text-muted-foreground">
+              <div class="flex flex-wrap items-center gap-2">
+                <p class="font-medium text-foreground">Allowed nodes</p>
+                <Badge variant="outline">
+                  {allowedNodes.length} allowed
+                </Badge>
+              </div>
+              <p class="mt-2 leading-5">
+                Built-in nodes in this field are {builtinDocumentNodeSurfaceSummary().toLowerCase()}. Extension nodes still follow their own declared surface contracts.
+              </p>
+              <div class="mt-2 flex flex-wrap gap-2">
+                {#each allowedBuiltinNodes as node}
+                  <Badge variant="outline" class="text-[10px]">
+                    {node.label}
+                  </Badge>
+                {/each}
+                {#each allowedCustomNodes as nodeKey}
+                  <Badge variant="secondary" class="text-[10px]">
+                    {builtinDocumentNodeLabel(nodeKey)}
+                  </Badge>
+                {/each}
+              </div>
+            </div>
           {/if}
 
           {#if field.type === "text" || field.type === "email" || field.type === "url" || field.type === "slug"}
@@ -478,12 +527,19 @@
                   {#if fieldDocumentSourceCompatibilitySummary?.(field)}
                     <div class="rounded-md border border-amber-300/60 bg-amber-50 px-3 py-3 text-xs text-amber-950">
                       <div class="flex flex-wrap items-center gap-2">
-                        <p class="font-medium">Source-mode compatibility</p>
+                        <p class="font-medium">{documentCompatibilitySurfaceTitle("source_mode")}</p>
                         <Badge variant="outline">{fieldDocumentSourceCompatibilitySummary?.(field)}</Badge>
                       </div>
                       <p class="mt-2 leading-5 text-amber-900/90">
                         Partial and unsupported extension blocks stay editable through canonical JSON here, even when the visual editor keeps them read-only.
                       </p>
+                      {#if issueLabels(fieldDocumentSourceCompatibilityIssues?.(field)).length > 0}
+                        <div class="mt-2 flex flex-wrap gap-2">
+                          {#each issueLabels(fieldDocumentSourceCompatibilityIssues?.(field)) as label}
+                            <Badge variant="outline" class="text-[10px]">{label}</Badge>
+                          {/each}
+                        </div>
+                      {/if}
                     </div>
                   {/if}
                   <textarea
@@ -544,8 +600,28 @@
                   {/if}
                 </div>
               {:else if readOnly}
-                <div class="editor-document min-h-[320px] rounded-xl border bg-background px-6 py-6">
-                  {@html documentFieldHtml?.(field) ?? ""}
+                <div class="space-y-3">
+                  {#if fieldDocumentReadOnlyCompatibilitySummary?.(field)}
+                    <div class="rounded-md border border-amber-300/60 bg-amber-50 px-3 py-3 text-xs text-amber-950">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <p class="font-medium">{documentCompatibilitySurfaceTitle("read_only")}</p>
+                        <Badge variant="outline">{fieldDocumentReadOnlyCompatibilitySummary?.(field)}</Badge>
+                      </div>
+                      <p class="mt-2 leading-5 text-amber-900/90">
+                        This field is being shown in preserved read-only form. Unsupported extension contracts stay visible here instead of being flattened or silently dropped.
+                      </p>
+                      {#if issueLabels(fieldDocumentReadOnlyCompatibilityIssues?.(field)).length > 0}
+                        <div class="mt-2 flex flex-wrap gap-2">
+                          {#each issueLabels(fieldDocumentReadOnlyCompatibilityIssues?.(field)) as label}
+                            <Badge variant="outline" class="text-[10px]">{label}</Badge>
+                          {/each}
+                        </div>
+                      {/if}
+                    </div>
+                  {/if}
+                  <div class="editor-document min-h-[320px] rounded-xl border bg-background px-6 py-6">
+                    {@html documentFieldHtml?.(field) ?? ""}
+                  </div>
                 </div>
               {:else}
                 {#if (documentFieldCollaborators?.(field.name) ?? []).length > 0 || documentFieldIsActiveSession?.(field.name)}
@@ -858,12 +934,19 @@
                 {#if (fieldDocumentCompatibilityIssues?.(field) ?? []).length > 0}
                   <div class="mb-3 rounded-md border border-amber-300/60 bg-amber-50 px-3 py-3 text-xs text-amber-950">
                     <div class="flex flex-wrap items-center gap-2">
-                      <p class="font-medium">Editor node compatibility</p>
+                      <p class="font-medium">{documentCompatibilitySurfaceTitle("editor")}</p>
                       <Badge variant="outline">{fieldDocumentCompatibilitySummary?.(field)}</Badge>
                     </div>
                     <p class="mt-2 leading-5 text-amber-900/90">
                       This field contains extension blocks the editor keeps read-only until their full editing contract is implemented.
                     </p>
+                    {#if issueLabels(fieldDocumentCompatibilityIssues?.(field)).length > 0}
+                      <div class="mt-2 flex flex-wrap gap-2">
+                        {#each issueLabels(fieldDocumentCompatibilityIssues?.(field)) as label}
+                          <Badge variant="outline" class="text-[10px]">{label}</Badge>
+                        {/each}
+                      </div>
+                    {/if}
                   </div>
                 {/if}
                 {#if documentReviewSelections[field.name]?.anchor}

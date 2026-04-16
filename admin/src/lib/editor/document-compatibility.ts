@@ -27,6 +27,37 @@ export interface DocumentCompatibilityIssue {
   mode: ExtensionBlockSupportMode;
 }
 
+export function documentCompatibilitySurfaceTitle(
+  surface: DocumentCompatibilitySurface,
+): string {
+  switch (surface) {
+    case "read_only":
+      return "Read-only compatibility";
+    case "preview":
+      return "Preview compatibility";
+    case "diff":
+      return "Diff compatibility";
+    case "review":
+      return "Review compatibility";
+    case "restore":
+      return "Restore compatibility";
+    case "export":
+      return "Export compatibility";
+    case "localization":
+      return "Localization compatibility";
+    case "source_mode":
+      return "Source-mode compatibility";
+    default:
+      return "Editor node compatibility";
+  }
+}
+
+export function documentCompatibilityIssueLabel(
+  issue: DocumentCompatibilityIssue,
+): string {
+  return `${issue.label}: ${extensionBlockSupportModeLabel(issue.mode)}${issue.count > 1 ? ` (${issue.count})` : ""}`;
+}
+
 export function documentExtensionCompatibilityIssues(
   value: unknown,
   customBlocks: ExtensionBlockType[] = [],

@@ -9,6 +9,7 @@
   import AssetPicker from "$lib/components/media/AssetPicker.svelte";
   import RelationPicker from "$lib/components/entries/RelationPicker.svelte";
   import { Columns2, Globe, Languages, Loader2 } from "@lucide/svelte";
+  import { documentCompatibilitySurfaceTitle } from "$lib/editor/document-compatibility";
   import type {
     EntryContributionState,
     EntryReviewState,
@@ -302,7 +303,7 @@
 
       {#if currentLocaleDocumentCompatibilitySummary}
         <div class="rounded-lg border border-amber-300/60 bg-amber-50 p-3 text-xs text-amber-950">
-          <p class="font-medium">Localization compatibility</p>
+          <p class="font-medium">{documentCompatibilitySurfaceTitle("localization")}</p>
           <p class="mt-1 leading-5 text-amber-900/90">
             {currentLocaleDocumentCompatibilitySummary}
           </p>
@@ -496,7 +497,7 @@
         </div>
         {#if currentLocaleCompareCompatibilitySummary}
           <p class="mt-2 text-xs leading-5 text-amber-800">
-            Localization compatibility: {currentLocaleCompareCompatibilitySummary}
+            {documentCompatibilitySurfaceTitle("localization")}: {currentLocaleCompareCompatibilitySummary}
           </p>
         {/if}
       </div>

@@ -10,6 +10,7 @@
   import type { CollectionField } from "$lib/api/spaces";
   import { documentToHtml, normalizeDocumentValue } from "$lib/editor/document-schema";
   import {
+    documentCompatibilitySurfaceTitle,
     documentExtensionCompatibilitySummary,
   } from "$lib/editor/document-compatibility";
   import { Button } from "$lib/components/ui/button";
@@ -336,7 +337,7 @@
               </div>
               {#if versionCompatibilitySummary(selectedVersion)}
                 <div class="mt-3 rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
-                  <p class="font-medium">Restore compatibility</p>
+                  <p class="font-medium">{documentCompatibilitySurfaceTitle("restore")}</p>
                   <p class="mt-1 leading-5">
                     {versionCompatibilitySummary(selectedVersion)}
                   </p>
@@ -499,7 +500,7 @@
                   <p class="mb-2 text-[11px] font-medium uppercase tracking-[0.12em] text-red-600 dark:text-red-400">Before</p>
                   {#if diffCompatibilitySummary(before)}
                     <p class="mb-2 text-[11px] text-amber-700">
-                      Diff compatibility: {diffCompatibilitySummary(before)}
+                      {documentCompatibilitySurfaceTitle("diff")}: {diffCompatibilitySummary(before)}
                     </p>
                   {/if}
                   <div class="editor-document rounded-md border bg-background p-3">
@@ -510,7 +511,7 @@
                   <p class="mb-2 text-[11px] font-medium uppercase tracking-[0.12em] text-green-600 dark:text-green-400">After</p>
                   {#if diffCompatibilitySummary(after)}
                     <p class="mb-2 text-[11px] text-amber-700">
-                      Diff compatibility: {diffCompatibilitySummary(after)}
+                      {documentCompatibilitySurfaceTitle("diff")}: {diffCompatibilitySummary(after)}
                     </p>
                   {/if}
                   <div class="editor-document rounded-md border bg-background p-3">
@@ -543,7 +544,7 @@
             {#if fieldIsRich(key)}
               {#if diffCompatibilitySummary(value)}
                 <p class="mb-2 text-[11px] text-amber-700">
-                  Diff compatibility: {diffCompatibilitySummary(value)}
+                  {documentCompatibilitySurfaceTitle("diff")}: {diffCompatibilitySummary(value)}
                 </p>
               {/if}
               <div class="editor-document rounded-md border bg-background p-3">
@@ -567,7 +568,7 @@
             {#if fieldIsRich(key)}
               {#if diffCompatibilitySummary(value)}
                 <p class="mb-2 text-[11px] text-amber-700">
-                  Diff compatibility: {diffCompatibilitySummary(value)}
+                  {documentCompatibilitySurfaceTitle("diff")}: {diffCompatibilitySummary(value)}
                 </p>
               {/if}
               <div class="editor-document rounded-md border bg-background p-3">
@@ -629,7 +630,7 @@
         </div>
         {#if versionCompatibilitySummary(restorePreview)}
           <div class="mt-3 rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
-            <p class="font-medium">Restore compatibility</p>
+            <p class="font-medium">{documentCompatibilitySurfaceTitle("restore")}</p>
             <p class="mt-1 leading-5">
               {versionCompatibilitySummary(restorePreview)}
             </p>

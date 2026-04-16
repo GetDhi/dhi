@@ -39,7 +39,7 @@
   } = $props();
 
   let normalizedValue = $derived(normalizeDocumentValue(value));
-  let editorHtml = $derived(documentToHtml(normalizedValue, customBlocks));
+  let editorHtml = $derived(documentToHtml(normalizedValue, customBlocks, "editor"));
 </script>
 
 <BlockEditor

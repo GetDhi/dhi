@@ -1,6 +1,9 @@
 <script lang="ts">
   import { documentSummary, documentToHtml, normalizeDocumentValue } from "$lib/editor/document-schema";
-  import { documentExtensionCompatibilitySummary } from "$lib/editor/document-compatibility";
+  import {
+    documentCompatibilitySurfaceTitle,
+    documentExtensionCompatibilitySummary,
+  } from "$lib/editor/document-compatibility";
   import type { ExtensionBlockType } from "$lib/api/extensions";
   import type { CollectionField } from "$lib/api/spaces";
   import type { EntryVersion, ReviewThread, ReviewThreadTargetSummary } from "$lib/api/content";
@@ -766,7 +769,7 @@
                   {#if fieldIsRich(selectedField.field)}
                     {#if fieldCompatibilitySummary(selectedField.leftValue)}
                       <p class="mb-2 text-[11px] text-amber-700">
-                        Review compatibility: {fieldCompatibilitySummary(selectedField.leftValue)}
+                        {documentCompatibilitySurfaceTitle("review")}: {fieldCompatibilitySummary(selectedField.leftValue)}
                       </p>
                     {/if}
                     <div class="editor-document min-h-16 rounded-lg border bg-muted/10 p-4">
@@ -781,7 +784,7 @@
                   {#if fieldIsRich(selectedField.field)}
                     {#if fieldCompatibilitySummary(selectedField.rightValue)}
                       <p class="mb-2 text-[11px] text-amber-700">
-                        Review compatibility: {fieldCompatibilitySummary(selectedField.rightValue)}
+                        {documentCompatibilitySurfaceTitle("review")}: {fieldCompatibilitySummary(selectedField.rightValue)}
                       </p>
                     {/if}
                     <div class="editor-document min-h-16 rounded-lg border bg-muted/10 p-4">
@@ -799,7 +802,7 @@
                   {#if fieldIsRich(selectedField.field)}
                     {#if fieldCompatibilitySummary(selectedField.leftValue)}
                       <p class="mb-2 text-[11px] text-amber-700">
-                        Review compatibility: {fieldCompatibilitySummary(selectedField.leftValue)}
+                        {documentCompatibilitySurfaceTitle("review")}: {fieldCompatibilitySummary(selectedField.leftValue)}
                       </p>
                     {/if}
                     <div class="editor-document min-h-16 rounded-lg border bg-muted/10 p-4">
@@ -814,7 +817,7 @@
                   {#if fieldIsRich(selectedField.field)}
                     {#if fieldCompatibilitySummary(selectedField.rightValue)}
                       <p class="mb-2 text-[11px] text-amber-700">
-                        Review compatibility: {fieldCompatibilitySummary(selectedField.rightValue)}
+                        {documentCompatibilitySurfaceTitle("review")}: {fieldCompatibilitySummary(selectedField.rightValue)}
                       </p>
                     {/if}
                     <div class="editor-document min-h-16 rounded-lg border bg-muted/10 p-4">

@@ -1,6 +1,9 @@
 <script lang="ts">
   import { documentToHtml, normalizeDocumentValue } from "$lib/editor/document-schema";
-  import { documentExtensionCompatibilitySummary } from "$lib/editor/document-compatibility";
+  import {
+    documentCompatibilitySurfaceTitle,
+    documentExtensionCompatibilitySummary,
+  } from "$lib/editor/document-compatibility";
   import type { ExtensionBlockType } from "$lib/api/extensions";
   import type { CollectionField } from "$lib/api/spaces";
   import { Badge } from "$lib/components/ui/badge";
@@ -141,7 +144,7 @@
           {/if}
           {#if previewCompatibilitySummary(data[primaryDocumentField.name])}
             <p class="text-xs text-amber-700">
-              Preview compatibility: {previewCompatibilitySummary(data[primaryDocumentField.name])}
+              {documentCompatibilitySurfaceTitle("preview")}: {previewCompatibilitySummary(data[primaryDocumentField.name])}
             </p>
           {/if}
           <div class="editor-document rounded-xl border bg-background px-5 py-6">
@@ -156,7 +159,7 @@
             </p>
             {#if previewCompatibilitySummary(data[field.name])}
               <p class="text-xs text-amber-700">
-                Preview compatibility: {previewCompatibilitySummary(data[field.name])}
+                {documentCompatibilitySurfaceTitle("preview")}: {previewCompatibilitySummary(data[field.name])}
               </p>
             {/if}
             <div class="editor-document rounded-xl border bg-background px-5 py-6">

@@ -3,6 +3,10 @@
   import { toast } from "$lib/stores/toast.svelte";
   import { extensionsApi, type ExtensionBlockType } from "$lib/api/extensions";
   import {
+    BUILTIN_DOCUMENT_NODE_DEFINITIONS,
+    builtinDocumentNodeSurfaceSummary,
+  } from "$lib/editor/document-node-support";
+  import {
     extensionBlockSupportLabel,
     extensionBlockSupportLevel,
     extensionBlockSupportMode,
@@ -385,15 +389,29 @@
               <Card.Title class="text-sm">Content Compatibility</Card.Title>
             </Card.Header>
             <Card.Content class="space-y-3">
+              <div class="rounded-lg border bg-muted/20 px-3 py-3 text-xs text-muted-foreground">
+                <div class="flex flex-wrap items-center gap-2">
+                  <p class="font-medium text-foreground">Built-in document nodes</p>
+                  <Badge variant="default">{BUILTIN_DOCUMENT_NODE_DEFINITIONS.length} native</Badge>
+                </div>
+                <p class="mt-2 leading-5">
+                  {builtinDocumentNodeSurfaceSummary()}.
+                </p>
+                <div class="mt-2 flex flex-wrap gap-2">
+                  {#each BUILTIN_DOCUMENT_NODE_DEFINITIONS as node}
+                    <Badge variant="outline" class="text-[10px]">{node.label}</Badge>
+                  {/each}
+                </div>
+              </div>
               {#if extensionSummaryLoading}
                 <div class="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 class="size-4 animate-spin" />
                   Checking enabled extension blocks…
                 </div>
               {:else if extensionBlocks.length === 0}
-                <p class="text-sm text-muted-foreground">
-                  No enabled extension blocks detected for this space.
-                </p>
+                <div class="rounded-lg border border-dashed px-3 py-3 text-sm text-muted-foreground">
+                  No enabled extension blocks detected for this space. Static export will rely only on the built-in document node contract above.
+                </div>
               {:else}
                 <div class="flex flex-wrap gap-2">
                   <Badge variant="default">{extensionAudit.complete} complete</Badge>

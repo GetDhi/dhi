@@ -28,6 +28,13 @@
   import { Separator } from "$lib/components/ui/separator";
   import * as AlertDialog from "$lib/components/ui/alert-dialog";
   import {
+    BUILTIN_DOCUMENT_NODE_DEFINITIONS,
+    builtinDocumentNodeSurfaceSummary,
+    builtinDocumentNodeLabel,
+    isBuiltinDocumentNodeType,
+    nonBuiltinAllowedNodeKeys,
+  } from "$lib/editor/document-node-support";
+  import {
     ArrowLeft,
     Plus,
     GripVertical,
@@ -726,6 +733,26 @@
       .filter(Boolean)
       .filter((item, index, list) => list.indexOf(item) === index);
   }
+
+  let selectedBuiltinWhitelist = $derived(
+    BUILTIN_DOCUMENT_NODE_DEFINITIONS.filter((node) => (editorSettings.node_whitelist ?? []).includes(node.key)),
+  );
+  let customWhitelistEntries = $derived(
+    nonBuiltinAllowedNodeKeys(editorSettings.node_whitelist ?? []),
+  );
+
+  function toggleBuiltinWhitelistNode(nodeKey: string) {
+    const current = editorSettings.node_whitelist ?? [];
+    const next = current.includes(nodeKey)
+      ? current.filter((value) => value !== nodeKey)
+      : [...current, nodeKey];
+    updateEditorSetting("node_whitelist", next);
+  }
+
+  function clearBuiltinWhitelist() {
+    const next = (editorSettings.node_whitelist ?? []).filter((value) => !isBuiltinDocumentNodeType(value));
+    updateEditorSetting("node_whitelist", next);
+  }
 </script>
 
 <div class="space-y-6">
@@ -1359,6 +1386,44 @@
                 )}
               placeholder="heading, paragraph, quote, code, image"
             />
+            <p class="text-xs text-muted-foreground">
+              Built-in canonical nodes are {builtinDocumentNodeSurfaceSummary().toLowerCase()}. Use the chips below for the supported set, and keep custom extension node keys in the input when needed.
+            </p>
+            <div class="flex flex-wrap gap-2">
+              {#each BUILTIN_DOCUMENT_NODE_DEFINITIONS as node}
+                <button
+                  type="button"
+                  class={`rounded-full border px-3 py-1.5 text-xs transition-colors ${selectedBuiltinWhitelist.some((item) => item.key === node.key) ? "border-primary bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/80"}`}
+                  onclick={() => toggleBuiltinWhitelistNode(node.key)}
+                >
+                  {node.label}
+                </button>
+              {/each}
+            </div>
+            {#if selectedBuiltinWhitelist.length > 0 || customWhitelistEntries.length > 0}
+              <div class="space-y-2 rounded-md border bg-muted/20 px-3 py-3">
+                <div class="flex flex-wrap items-center gap-2">
+                  <p class="text-xs font-medium text-foreground">Current whitelist</p>
+                  {#if selectedBuiltinWhitelist.length > 0}
+                    <Button type="button" variant="ghost" size="sm" class="h-6 px-2 text-[11px]" onclick={clearBuiltinWhitelist}>
+                      Clear built-ins
+                    </Button>
+                  {/if}
+                </div>
+                <div class="flex flex-wrap gap-2">
+                  {#each selectedBuiltinWhitelist as node}
+                    <Badge variant="default" class="text-[10px]">
+                      {node.label}
+                    </Badge>
+                  {/each}
+                  {#each customWhitelistEntries as nodeKey}
+                    <Badge variant="outline" class="text-[10px]">
+                      {builtinDocumentNodeLabel(nodeKey)}
+                    </Badge>
+                  {/each}
+                </div>
+              </div>
+            {/if}
           </div>
         </div>
 
