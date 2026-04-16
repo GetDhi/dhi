@@ -26,10 +26,34 @@ export interface LaunchExtensionSummary {
   missing_surface_count: number;
 }
 
+export interface LaunchReadinessMeta {
+  generated_at: string;
+  source: string;
+  cache_state: "hit" | "miss";
+  cache_ttl_seconds: number;
+  collection_count: number;
+  queue_query_count: number;
+}
+
+export interface LaunchReadinessCheck {
+  id: string;
+  label: string;
+  category: string;
+  status: "supported" | "attention" | "blocked";
+  summary: string;
+  evidence: string[];
+  action_label?: string;
+  action_href?: string;
+}
+
 export interface LaunchReadinessSummary {
+  meta: LaunchReadinessMeta;
   queues: LaunchQueueSummary[];
   collaboration: CollaborationSnapshot;
   extensions: LaunchExtensionSummary;
+  acceptance: LaunchReadinessCheck[];
+  accessibility: LaunchReadinessCheck;
+  performance: LaunchReadinessCheck;
 }
 
 export const launchReadinessApi = {

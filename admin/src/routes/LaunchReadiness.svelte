@@ -2,7 +2,11 @@
   import { untrack } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { navigate } from "$lib/router";
-  import { launchReadinessApi, type LaunchQueueSummary, type LaunchReadinessSummary } from "$lib/api/launch-readiness";
+  import {
+    launchReadinessApi,
+    type LaunchQueueSummary,
+    type LaunchReadinessSummary,
+  } from "$lib/api/launch-readiness";
   import * as Card from "$lib/components/ui/card";
   import * as Table from "$lib/components/ui/table";
   import { Badge } from "$lib/components/ui/badge";
@@ -11,7 +15,6 @@
   import {
     BUILTIN_DOCUMENT_NODE_DEFINITIONS,
     BUILTIN_DOCUMENT_NODE_SURFACES,
-    builtinDocumentNodeSurfaceSummary,
   } from "$lib/editor/document-node-support";
   import {
     ArrowRight,
@@ -26,15 +29,6 @@
     Workflow,
     Wrench,
   } from "@lucide/svelte";
-
-  interface AcceptanceRow {
-    area: string;
-    coverage: string;
-    launchStatus: "supported" | "attention" | "blocked";
-    signal: string;
-    actionLabel?: string;
-    actionHref?: string;
-  }
 
   interface CapabilityAuditRow {
     label: string;
@@ -91,132 +85,31 @@
   }
 
   const readinessSignals = $derived.by(() => {
-    const blockedThreads = statById("blocked_threads")?.total ?? 0;
-    const pendingSuggestions = statById("pending_suggestions")?.total ?? 0;
-    const overdueReview = statById("overdue_review")?.total ?? 0;
-    const escalatedReview = statById("escalated_review")?.total ?? 0;
-    const staleTriage = statById("stale_triage")?.total ?? 0;
-    const escalatedTriage = statById("escalated_triage")?.total ?? 0;
-    const recoveryRecommended = statById("recovery_recommended")?.total ?? 0;
-    const degradedRealtime = summary?.collaboration.document_realtime.degraded_count ?? 0;
-    const staleRealtime = summary?.collaboration.document_realtime.stale_count ?? 0;
-
-    const blockers =
-      escalatedReview +
-      escalatedTriage +
-      recoveryRecommended +
-      degradedRealtime +
-      (summary?.extensions.unsupported ?? 0);
-    const warnings =
-      blockedThreads +
-      pendingSuggestions +
-      overdueReview +
-      staleTriage +
-      staleRealtime +
-      (summary?.extensions.partial ?? 0);
+    const blockers = summary?.acceptance.filter((item) => item.status === "blocked").length ?? 0;
+    const warnings = summary?.acceptance.filter((item) => item.status === "attention").length ?? 0;
 
     if (blockers > 0) {
       return {
         tone: "destructive" as const,
         label: "Launch at risk",
-        summary: `${blockers} blocking launch signal${blockers === 1 ? "" : "s"} still need attention before we call this ready.`,
+        summary: `${blockers} acceptance area${blockers === 1 ? "" : "s"} are currently blocking launch, based on the server-side launch audit.`,
       };
     }
     if (warnings > 0) {
       return {
         tone: "secondary" as const,
         label: "Launch needs attention",
-        summary: `${warnings} readiness warning${warnings === 1 ? "" : "s"} remain, but nothing is currently hard-blocking launch.`,
+        summary: `${warnings} acceptance area${warnings === 1 ? "" : "s"} still need attention, but none are currently marked as hard blockers.`,
       };
     }
     return {
       tone: "default" as const,
       label: "Launch ready",
-      summary: "The supported editor, workflow, collaboration, and export surfaces are currently clear of blocking launch signals.",
+      summary: "The supported editor, workflow, collaboration, accessibility, and delivery checks are currently clear of blocking launch signals.",
     };
   });
 
-  const acceptanceRows = $derived.by<AcceptanceRow[]>(() => {
-    const blockedThreads = statById("blocked_threads")?.total ?? 0;
-    const pendingSuggestions = statById("pending_suggestions")?.total ?? 0;
-    const overdueReview = statById("overdue_review")?.total ?? 0;
-    const escalatedReview = statById("escalated_review")?.total ?? 0;
-    const staleTriage = statById("stale_triage")?.total ?? 0;
-    const escalatedTriage = statById("escalated_triage")?.total ?? 0;
-    const recoveryRecommended = statById("recovery_recommended")?.total ?? 0;
-    const realtime = summary?.collaboration.document_realtime;
-    const realtimeEnabled = summary?.collaboration.settings.realtime_enabled ?? false;
-
-    return [
-      {
-        area: "Built-in document nodes",
-        coverage: `${BUILTIN_DOCUMENT_NODE_DEFINITIONS.length} native node types across ${BUILTIN_DOCUMENT_NODE_SURFACES.length} surfaces`,
-        launchStatus: "supported",
-        signal: builtinDocumentNodeSurfaceSummary(),
-        actionLabel: "Collections",
-        actionHref: "/settings/collections",
-      },
-      {
-        area: "Extension blocks",
-        coverage: `${summary?.extensions.complete ?? 0}/${summary?.extensions.total || 0} complete • ${summary?.extensions.partial ?? 0} partial • ${summary?.extensions.unsupported ?? 0} unsupported`,
-        launchStatus:
-          (summary?.extensions.unsupported ?? 0) > 0
-            ? "blocked"
-            : (summary?.extensions.partial ?? 0) > 0
-              ? "attention"
-              : "supported",
-        signal:
-          (summary?.extensions.total ?? 0) > 0
-            ? `${summary?.extensions.fallback_surface_count ?? 0} fallback surfaces • ${summary?.extensions.missing_surface_count ?? 0} missing surfaces`
-            : "No extension block types installed in this space",
-        actionLabel: "Extensions",
-        actionHref: "/extensions",
-      },
-      {
-        area: "Workflow and governance",
-        coverage: "Approval gates, partial contribution merge, overdue triage, and escalation reporting are active",
-        launchStatus:
-          escalatedReview + escalatedTriage > 0
-            ? "blocked"
-            : overdueReview + staleTriage > 0
-              ? "attention"
-              : "supported",
-        signal: `${overdueReview + escalatedReview} review SLA risk • ${staleTriage + escalatedTriage} contribution SLA risk`,
-      },
-      {
-        area: "Review and suggestions",
-        coverage: "Canvas, compare, and rail actions are live on the same review thread model",
-        launchStatus:
-          blockedThreads > 0
-            ? "attention"
-            : pendingSuggestions > 0
-              ? "attention"
-              : "supported",
-        signal: `${blockedThreads} blocker${blockedThreads === 1 ? "" : "s"} • ${pendingSuggestions} pending suggestion${pendingSuggestions === 1 ? "" : "s"}`,
-      },
-      {
-        area: "Collaboration runtime",
-        coverage: "CRDT sessions, persisted fallback, recovery inspection, and operator health reporting",
-        launchStatus:
-          !realtimeEnabled || (realtime?.degraded_count ?? 0) > 0
-            ? "blocked"
-            : (realtime?.stale_count ?? 0) > 0 || (realtime?.pending_count ?? 0) > 0 || recoveryRecommended > 0
-              ? "attention"
-              : "supported",
-        signal: realtimeEnabled
-          ? `${realtime?.active_count ?? 0} active session${(realtime?.active_count ?? 0) === 1 ? "" : "s"} • ${realtime?.degraded_count ?? 0} degraded • ${realtime?.stale_count ?? 0} stale`
-          : "Realtime collaboration disabled in site settings",
-        actionLabel: "Collaboration",
-        actionHref: "/collaboration",
-      },
-      {
-        area: "Compact authoring shell",
-        coverage: "Light authoring, compact review, and sheet-based rails are active on smaller screens",
-        launchStatus: "supported",
-        signal: "Mobile rails, compact toolbar behavior, and stacked review layouts are in place",
-      },
-    ];
-  });
+  const acceptanceRows = $derived(summary?.acceptance ?? []);
 
   const capabilityAudit = $derived.by<CapabilityAuditRow[]>(() => [
     {
@@ -321,8 +214,9 @@
       </div>
       <h1 class="mt-3 text-2xl font-semibold tracking-tight">Launch Readiness</h1>
       <p class="mt-2 max-w-3xl text-sm text-muted-foreground">
-        This page turns the final checklist into an operator surface. We are pulling a server-backed summary of live
-        workflow, collaboration, export, and compatibility signals from the editor platform instead of checking boxes by hand.
+        This page turns the final launch gate into an operator surface. We are pulling a cached server-backed summary of
+        workflow, collaboration, accessibility, performance, and compatibility evidence from the editor platform instead
+        of checking boxes by hand.
       </p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
@@ -400,11 +294,11 @@
         <div class="rounded-lg border bg-background/80 p-4">
           <div class="flex items-center gap-2 text-sm font-medium">
             <ShieldAlert class="size-4 text-muted-foreground" />
-            Role gaps
+            Server audit
           </div>
-          <p class="mt-2 text-2xl font-semibold">{blockedCapabilities.length}</p>
+          <p class="mt-2 text-2xl font-semibold">{summary?.meta.queue_query_count ?? 0}</p>
           <p class="mt-1 text-xs text-muted-foreground">
-            launch operations blocked for the current role in this space
+            queue scans condensed behind one cached admin summary across {summary?.meta.collection_count ?? 0} collection{(summary?.meta.collection_count ?? 0) === 1 ? "" : "s"}
           </p>
         </div>
       </Card.Content>
@@ -427,7 +321,7 @@
         <Card.Header>
           <Card.Title>Acceptance matrix</Card.Title>
           <Card.Description>
-            Supported editor and governance areas, plus the live signals we would use to decide whether this space is safe to ship.
+            Server-defined launch checks with explicit evidence, so the matrix comes from the platform contract instead of route-local heuristics.
           </Card.Description>
         </Card.Header>
         <Card.Content>
@@ -435,8 +329,8 @@
             <Table.Header>
               <Table.Row>
                 <Table.Head>Area</Table.Head>
-                <Table.Head>Coverage</Table.Head>
-                <Table.Head>Current signal</Table.Head>
+                <Table.Head>Summary</Table.Head>
+                <Table.Head>Evidence</Table.Head>
                 <Table.Head class="w-[160px]">Launch status</Table.Head>
               </Table.Row>
             </Table.Header>
@@ -445,28 +339,35 @@
                 <Table.Row>
                   <Table.Cell class="align-top">
                     <div class="space-y-1">
-                      <p class="font-medium">{row.area}</p>
-                      {#if row.actionHref}
+                      <p class="font-medium">{row.label}</p>
+                      <p class="text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                        {row.category}
+                      </p>
+                      {#if row.action_href}
                         <button
                           type="button"
                           class="inline-flex items-center gap-1 text-xs text-primary hover:underline"
-                          onclick={() => navigate(row.actionHref!)}
+                          onclick={() => navigate(row.action_href!)}
                         >
-                          {row.actionLabel}
+                          {row.action_label}
                           <ArrowRight class="size-3.5" />
                         </button>
                       {/if}
                     </div>
                   </Table.Cell>
                   <Table.Cell class="align-top text-sm text-muted-foreground">
-                    {row.coverage}
+                    {row.summary}
                   </Table.Cell>
                   <Table.Cell class="align-top text-sm text-muted-foreground">
-                    {row.signal}
+                    <ul class="space-y-1">
+                      {#each row.evidence as item}
+                        <li>{item}</li>
+                      {/each}
+                    </ul>
                   </Table.Cell>
                   <Table.Cell class="align-top">
-                    <Badge variant={toneVariant(row.launchStatus)}>
-                      {row.launchStatus === "supported" ? "Supported" : row.launchStatus === "attention" ? "Attention" : "Blocked"}
+                    <Badge variant={toneVariant(row.status)}>
+                      {row.status === "supported" ? "Supported" : row.status === "attention" ? "Attention" : "Blocked"}
                     </Badge>
                   </Table.Cell>
                 </Table.Row>
@@ -480,29 +381,33 @@
         <Card.Header>
           <Card.Title>Accessibility and performance outcomes</Card.Title>
           <Card.Description>
-            The launch bundle now includes concrete shell and build improvements, not only reporting.
+            These checks are part of the server-backed launch summary, not just narrative copy on the route.
           </Card.Description>
         </Card.Header>
         <Card.Content class="space-y-4">
           <div class="rounded-lg border bg-muted/20 p-4">
             <div class="flex items-center gap-2 font-medium">
               <ShieldCheck class="size-4 text-muted-foreground" />
-              Accessibility pass
+              {summary?.accessibility.label ?? "Accessibility validation"}
             </div>
-            <p class="mt-2 text-sm text-muted-foreground">
-              The editor shell now exposes named landmarks for the main canvas and rails, plus a polite live-status region for save, lease,
-              and contribution state changes so screen-reader users can track editing health without hunting for it.
-            </p>
+            <p class="mt-2 text-sm text-muted-foreground">{summary?.accessibility.summary}</p>
+            <ul class="mt-3 space-y-1 text-xs text-muted-foreground">
+              {#each summary?.accessibility.evidence ?? [] as item}
+                <li>{item}</li>
+              {/each}
+            </ul>
           </div>
           <div class="rounded-lg border bg-muted/20 p-4">
             <div class="flex items-center gap-2 font-medium">
               <Gauge class="size-4 text-muted-foreground" />
-              Performance pass
+              {summary?.performance.label ?? "Performance validation"}
             </div>
-            <p class="mt-2 text-sm text-muted-foreground">
-              Launch readiness now loads from one aggregated admin summary instead of fanning out across every collection in the browser,
-              and build output is split more intentionally across editor, code, UI, and icon vendors to keep the heaviest authoring code off lighter admin routes.
-            </p>
+            <p class="mt-2 text-sm text-muted-foreground">{summary?.performance.summary}</p>
+            <ul class="mt-3 space-y-1 text-xs text-muted-foreground">
+              {#each summary?.performance.evidence ?? [] as item}
+                <li>{item}</li>
+              {/each}
+            </ul>
           </div>
           <div class="rounded-lg border bg-muted/20 p-4">
             <div class="flex items-center gap-2 font-medium">
@@ -510,7 +415,7 @@
               Final launch audit
             </div>
             <p class="mt-2 text-sm text-muted-foreground">
-              This route now acts as the operational launch cockpit for content, workflow, collaboration, and export readiness in one place.
+              Generated {summary?.meta.generated_at ? new Date(summary.meta.generated_at).toLocaleString() : "just now"} from a {summary?.meta.source === "server_aggregate" ? "server aggregate" : "launch summary"} with a {summary?.meta.cache_state === "hit" ? "warm" : "fresh"} cache.
             </p>
           </div>
         </Card.Content>
@@ -708,7 +613,7 @@
 
     <div class="flex flex-col gap-2 text-sm text-muted-foreground md:flex-row md:items-center md:justify-between">
       <p>
-        Launch readiness is now grounded in supported-node coverage, live queue pressure, CRDT runtime health, and role capability gaps.
+        Launch readiness is now grounded in explicit acceptance checks, live queue pressure, CRDT runtime health, accessibility evidence, performance evidence, and role capability gaps.
       </p>
       <Button variant="outline" size="sm" onclick={() => navigate("/settings")}>
         Review space settings
