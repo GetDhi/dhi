@@ -1,22 +1,23 @@
 <script lang="ts">
-  import type { Editor } from "@tiptap/core";
   import type { ExtensionBlockType } from "$lib/api/extensions";
   import type {
-    GridAction,
-    SelectedExtensionBlockState,
-    SelectedImageAttrs,
-    TableAction,
-  } from "$lib/editor/tiptap-document-runtime";
+    BlockEditorGridAction,
+    BlockEditorSelectedExtensionBlock,
+    BlockEditorSelectedImage,
+    BlockEditorSlashCommandId,
+    BlockEditorTableAction,
+    BlockEditorToolbarAction,
+    BlockEditorToolbarState,
+  } from "$lib/editor/document-editor-contract";
   import EditorToolbar from "./EditorToolbar.svelte";
   import BlockEditorInspector from "./BlockEditorInspector.svelte";
   import BlockEditorOverlays from "./BlockEditorOverlays.svelte";
   import BlockEditorStatusBar from "./BlockEditorStatusBar.svelte";
 
   let {
-    editor,
+    toolbarState,
+    ontoolbaraction,
     allowedBlocks = undefined,
-    onopenimagepicker,
-    oninsertgrid,
     tableSelected = false,
     gridSelected = false,
     selectedGridColumns = 0,
@@ -39,38 +40,35 @@
     wordCount = 0,
     readingTime = "0 min",
   }: {
-    editor: Editor | undefined;
     allowedBlocks?: string[] | undefined;
-    onopenimagepicker?: () => void;
-    oninsertgrid?: () => void;
     tableSelected?: boolean;
     gridSelected?: boolean;
     selectedGridColumns?: number;
-    ongridaction?: (action: GridAction) => void;
-    ontableaction?: (action: TableAction) => void;
-    selectedExtensionBlock?: SelectedExtensionBlockState | null;
+    ongridaction?: (action: BlockEditorGridAction) => void;
+    ontableaction?: (action: BlockEditorTableAction) => void;
+    selectedExtensionBlock?: BlockEditorSelectedExtensionBlock | null;
     onextensionattrchange?: (key: string, value: string) => void;
     onremoveextensionblock?: () => void;
-    selectedImageAttrs?: SelectedImageAttrs | null;
+    selectedImageAttrs?: BlockEditorSelectedImage | null;
     onimagealtchange?: (alt: string) => void;
     onremoveimage?: () => void;
     editorElement?: HTMLDivElement | undefined;
     slashMenuOpen?: boolean;
     slashMenuPos?: { x: number; y: number };
     customBlocks?: ExtensionBlockType[];
-    onslashcommand?: (command: string) => void;
+    onslashcommand?: (command: BlockEditorSlashCommandId) => void;
     oncloseslashmenu?: () => void;
     assetPickerOpen?: boolean;
     onselectasset?: (asset: import("$lib/api/assets").Asset, mode: "replace" | "insert") => void;
     wordCount?: number;
     readingTime?: string;
+    toolbarState: BlockEditorToolbarState;
+    ontoolbaraction?: (action: BlockEditorToolbarAction) => void;
   } = $props();
 </script>
 
 <div class="rounded-lg border bg-background">
-  {#if editor}
-    <EditorToolbar {editor} {allowedBlocks} oninsertimage={() => onopenimagepicker?.()} oninsertgrid={() => oninsertgrid?.()} />
-  {/if}
+  <EditorToolbar state={toolbarState} onaction={(action) => ontoolbaraction?.(action)} />
 
   <BlockEditorInspector
     {tableSelected}
@@ -83,7 +81,7 @@
     onextensionattrchange={(key, value) => onextensionattrchange?.(key, value)}
     onremoveextensionblock={() => onremoveextensionblock?.()}
     onimagealtchange={(alt) => onimagealtchange?.(alt)}
-    onopenimagepicker={() => onopenimagepicker?.()}
+    onopenimagepicker={() => ontoolbaraction?.("insertImage")}
     onremoveimage={() => onremoveimage?.()}
   />
 

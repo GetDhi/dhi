@@ -18,6 +18,16 @@ import { common, createLowlight } from "lowlight";
 import type { DocumentCollabSession } from "$lib/collaboration/document-collab";
 import type { ExtensionBlockType } from "$lib/api/extensions";
 import {
+  isBlockEditorCommandAllowed,
+  type BlockEditorGridAction,
+  type BlockEditorSelectedExtensionBlock,
+  type BlockEditorSelectedImage,
+  type BlockEditorSlashCommandId,
+  type BlockEditorTableAction,
+  type BlockEditorToolbarAction,
+  type BlockEditorToolbarState,
+} from "./document-editor-contract";
+import {
   CMSImage,
   createGridContent,
   emptyGridColumn,
@@ -58,13 +68,7 @@ export type ReviewTextSelection = {
   quote: string;
 };
 
-export type SelectedImageAttrs = {
-  src: string;
-  alt?: string;
-  assetId?: string;
-};
-
-export type SelectedExtensionBlockState = {
+export type SelectedExtensionBlockHandle = {
   nodeType: ExtensionEditorNodeType;
   nodePos: number;
   attrs: Record<string, unknown>;
@@ -72,33 +76,28 @@ export type SelectedExtensionBlockState = {
   supportLevel?: "complete" | "partial" | "unsupported";
 };
 
-export type TableAction =
-  | "addRowBefore"
-  | "addRowAfter"
-  | "deleteRow"
-  | "addColumnBefore"
-  | "addColumnAfter"
-  | "deleteColumn"
-  | "toggleHeaderRow"
-  | "deleteTable";
-
-export type GridAction = "addColumn" | "removeColumn" | "deleteGrid";
-
 export type SlashCommandExecutionResult =
   | { kind: "handled" }
   | { kind: "open_image_picker" }
   | { kind: "blocked" }
   | { kind: "unhandled" };
 
+export type ToolbarActionExecutionResult =
+  | { kind: "handled" }
+  | { kind: "open_image_picker" }
+  | { kind: "blocked" };
+
 export type EditorSurfaceSnapshot = {
   wordCount: number;
   readingTime: string;
-  selectedImageAttrs: SelectedImageAttrs | null;
-  selectedExtensionBlock: SelectedExtensionBlockState | null;
+  selectedImage: BlockEditorSelectedImage | null;
+  selectedExtensionBlock: BlockEditorSelectedExtensionBlock | null;
+  selectedExtensionHandle: SelectedExtensionBlockHandle | null;
   tableSelected: boolean;
   gridSelected: boolean;
   selectedGridColumns: number;
   reviewSelection: ReviewTextSelection | null;
+  toolbarState: BlockEditorToolbarState;
 };
 
 export type MenuPosition = {
@@ -373,7 +372,7 @@ export function deleteSelectedGrid(ed: Editor) {
   return true;
 }
 
-export function performGridAction(ed: Editor, action: GridAction) {
+export function performGridAction(ed: Editor, action: BlockEditorGridAction) {
   switch (action) {
     case "addColumn":
       return replaceGridSelection(ed, (columns, context) => {
@@ -490,24 +489,28 @@ export function computeReadingStats(ed: Editor): { wordCount: number; readingTim
 export function readEditorSurfaceSnapshot(
   ed: Editor,
   customBlocks: ExtensionBlockType[],
+  allowedBlocks?: string[],
 ): EditorSurfaceSnapshot {
   const readingStats = computeReadingStats(ed);
   const selectedGrid = getSelectedGridContext(ed);
   const gridSelected = Boolean(selectedGrid);
+  const selectedExtensionHandle = readSelectedExtensionHandle(ed, customBlocks);
 
   return {
     wordCount: readingStats.wordCount,
     readingTime: readingStats.readingTime,
-    selectedImageAttrs: readSelectedImageAttrs(ed),
-    selectedExtensionBlock: readSelectedExtensionBlock(ed, customBlocks),
+    selectedImage: readSelectedImage(ed),
+    selectedExtensionBlock: buildSelectedExtensionBlock(selectedExtensionHandle),
+    selectedExtensionHandle,
     tableSelected: !gridSelected && ed.isActive("table"),
     gridSelected,
     selectedGridColumns: selectedGrid?.gridNode.childCount ?? 0,
     reviewSelection: readReviewTextSelection(ed),
+    toolbarState: readEditorToolbarState(ed, allowedBlocks),
   };
 }
 
-export function readSelectedImageAttrs(ed: Editor): SelectedImageAttrs | null {
+export function readSelectedImage(ed: Editor): BlockEditorSelectedImage | null {
   if (!ed.isActive("image")) return null;
   const attrs = ed.getAttributes("image");
   return {
@@ -542,10 +545,10 @@ export function setReviewAnchorsOnEditor(ed: Editor, reviewAnchors: ReviewAnchor
   ed.view.dispatch(ed.state.tr.setMeta(reviewAnchorPluginKey, reviewAnchors));
 }
 
-export function readSelectedExtensionBlock(
+export function readSelectedExtensionHandle(
   ed: Editor,
   customBlocks: ExtensionBlockType[],
-): SelectedExtensionBlockState | null {
+): SelectedExtensionBlockHandle | null {
   const context = getSelectedExtensionContext(ed);
   if (!context) return null;
   const extensionKey = typeof context.node.attrs.extensionKey === "string"
@@ -561,6 +564,28 @@ export function readSelectedExtensionBlock(
     attrs: { ...context.node.attrs },
     definition: resolveExtensionBlockType(extensionKey, customBlocks),
     supportLevel: supportLevel as "complete" | "partial" | "unsupported",
+  };
+}
+
+export function buildSelectedExtensionBlock(
+  handle: SelectedExtensionBlockHandle | null,
+): BlockEditorSelectedExtensionBlock | null {
+  if (!handle) return null;
+  return {
+    kind:
+      handle.nodeType === "extensionCallout"
+        ? "callout"
+        : handle.nodeType === "extensionButton"
+          ? "button"
+          : "placeholder",
+    attrs: { ...handle.attrs },
+    displayLabel:
+      handle.definition?.editor_label ||
+      handle.definition?.name ||
+      String(handle.attrs.label || handle.attrs.extensionKey || "Custom block"),
+    extensionKey:
+      typeof handle.attrs.extensionKey === "string" ? handle.attrs.extensionKey : undefined,
+    supportLevel: handle.supportLevel,
   };
 }
 
@@ -581,7 +606,135 @@ export function updateSelectedExtensionNodeAttrs(
   return true;
 }
 
-export function deleteSelectedExtensionBlock(ed: Editor, selection: SelectedExtensionBlockState) {
+export function readEditorToolbarState(
+  ed: Editor,
+  allowedBlocks?: string[],
+): BlockEditorToolbarState {
+  return {
+    active: {
+      bold: ed.isActive("bold"),
+      italic: ed.isActive("italic"),
+      underline: ed.isActive("underline"),
+      strike: ed.isActive("strike"),
+      inlineCode: ed.isActive("code"),
+      toggleLink: ed.isActive("link"),
+      heading1: ed.isActive("heading", { level: 1 }),
+      heading2: ed.isActive("heading", { level: 2 }),
+      heading3: ed.isActive("heading", { level: 3 }),
+      bulletList: ed.isActive("bulletList"),
+      orderedList: ed.isActive("orderedList"),
+      taskList: ed.isActive("taskList"),
+      blockquote: ed.isActive("blockquote"),
+      codeBlock: ed.isActive("codeBlock"),
+    },
+    visible: {
+      heading1: isBlockEditorCommandAllowed("heading1", allowedBlocks),
+      heading2: isBlockEditorCommandAllowed("heading2", allowedBlocks),
+      heading3: isBlockEditorCommandAllowed("heading3", allowedBlocks),
+      bulletList: isBlockEditorCommandAllowed("bulletList", allowedBlocks),
+      orderedList: isBlockEditorCommandAllowed("orderedList", allowedBlocks),
+      taskList: isBlockEditorCommandAllowed("taskList", allowedBlocks),
+      blockquote: isBlockEditorCommandAllowed("blockquote", allowedBlocks),
+      codeBlock: isBlockEditorCommandAllowed("codeBlock", allowedBlocks),
+      divider: isBlockEditorCommandAllowed("divider", allowedBlocks),
+      insertImage: isBlockEditorCommandAllowed("insertImage", allowedBlocks),
+      insertTable: isBlockEditorCommandAllowed("insertTable", allowedBlocks),
+      insertGrid: isBlockEditorCommandAllowed("insertGrid", allowedBlocks),
+    },
+    disabled: {
+      undo: !ed.can().undo(),
+      redo: !ed.can().redo(),
+    },
+  };
+}
+
+export function executeToolbarAction(
+  ed: Editor,
+  action: BlockEditorToolbarAction,
+  options: {
+    allowedBlocks?: string[];
+    requestLinkValue?: (currentHref: string) => string | null | undefined;
+  } = {},
+): ToolbarActionExecutionResult {
+  if (!isBlockEditorCommandAllowed(action, options.allowedBlocks)) {
+    return { kind: "blocked" };
+  }
+  switch (action) {
+    case "undo":
+      ed.chain().focus().undo().run();
+      return { kind: "handled" };
+    case "redo":
+      ed.chain().focus().redo().run();
+      return { kind: "handled" };
+    case "bold":
+      ed.chain().focus().toggleBold().run();
+      return { kind: "handled" };
+    case "italic":
+      ed.chain().focus().toggleItalic().run();
+      return { kind: "handled" };
+    case "underline":
+      ed.chain().focus().toggleUnderline().run();
+      return { kind: "handled" };
+    case "strike":
+      ed.chain().focus().toggleStrike().run();
+      return { kind: "handled" };
+    case "inlineCode":
+      ed.chain().focus().toggleCode().run();
+      return { kind: "handled" };
+    case "toggleLink":
+      if (ed.isActive("link")) {
+        ed.chain().focus().unsetLink().run();
+        return { kind: "handled" };
+      }
+      {
+        const currentHref = String(ed.getAttributes("link").href ?? "");
+        const nextHref = options.requestLinkValue?.(currentHref)?.trim() ?? "";
+        if (!nextHref) return { kind: "blocked" };
+        ed.chain().focus().setLink({ href: nextHref }).run();
+        return { kind: "handled" };
+      }
+    case "heading1":
+      ed.chain().focus().toggleHeading({ level: 1 }).run();
+      return { kind: "handled" };
+    case "heading2":
+      ed.chain().focus().toggleHeading({ level: 2 }).run();
+      return { kind: "handled" };
+    case "heading3":
+      ed.chain().focus().toggleHeading({ level: 3 }).run();
+      return { kind: "handled" };
+    case "bulletList":
+      ed.chain().focus().toggleBulletList().run();
+      return { kind: "handled" };
+    case "orderedList":
+      ed.chain().focus().toggleOrderedList().run();
+      return { kind: "handled" };
+    case "taskList":
+      ed.chain().focus().toggleTaskList().run();
+      return { kind: "handled" };
+    case "blockquote":
+      ed.chain().focus().toggleBlockquote().run();
+      return { kind: "handled" };
+    case "codeBlock":
+      ed.chain().focus().toggleCodeBlock().run();
+      return { kind: "handled" };
+    case "divider":
+      ed.chain().focus().setHorizontalRule().run();
+      return { kind: "handled" };
+    case "insertImage":
+      return { kind: "open_image_picker" };
+    case "insertTable":
+      insertTableIntoEditor(ed);
+      return { kind: "handled" };
+    case "insertGrid":
+      insertGridIntoEditor(ed);
+      return { kind: "handled" };
+  }
+}
+
+export function deleteSelectedExtensionBlock(
+  ed: Editor,
+  selection: SelectedExtensionBlockHandle,
+) {
   const node = ed.state.doc.nodeAt(selection.nodePos);
   if (!node || node.type.name !== selection.nodeType) return false;
   const tr = replaceNodeWithParagraphSelection(
@@ -652,7 +805,7 @@ export function insertGridIntoEditor(ed: Editor, columns = 2) {
     .run();
 }
 
-export function performTableAction(ed: Editor, action: TableAction) {
+export function performTableAction(ed: Editor, action: BlockEditorTableAction) {
   switch (action) {
     case "addRowBefore":
       ed.chain().focus().addRowBefore().run();
@@ -728,16 +881,16 @@ export function insertCustomBlockIntoEditor(ed: Editor, block: ExtensionBlockTyp
 
 export function executeSlashCommand(
   ed: Editor,
-  command: string,
+  command: BlockEditorSlashCommandId,
   options: {
     customBlocks: ExtensionBlockType[];
-    isBlockAllowed: (blockType: string) => boolean;
+    allowedBlocks?: string[];
   },
 ): SlashCommandExecutionResult {
   const { from } = ed.state.selection;
   ed.chain().focus().deleteRange({ from: from - 1, to: from }).run();
-
-  const allow = (blockType: string) => options.isBlockAllowed(blockType);
+  const allowCommand = (commandId: BlockEditorSlashCommandId) =>
+    isBlockEditorCommandAllowed(commandId, options.allowedBlocks);
 
   switch (command) {
     case "paragraph":
@@ -771,19 +924,19 @@ export function executeSlashCommand(
       ed.chain().focus().setHorizontalRule().run();
       return { kind: "handled" };
     case "image":
-      return allow("image") ? { kind: "open_image_picker" } : { kind: "blocked" };
+      return allowCommand("image") ? { kind: "open_image_picker" } : { kind: "blocked" };
     case "table":
-      if (!allow("table")) return { kind: "blocked" };
+      if (!allowCommand("table")) return { kind: "blocked" };
       insertTableIntoEditor(ed);
       return { kind: "handled" };
     case "grid":
-      if (!allow("grid")) return { kind: "blocked" };
+      if (!allowCommand("grid")) return { kind: "blocked" };
       insertGridIntoEditor(ed);
       return { kind: "handled" };
     default: {
       const customBlock = options.customBlocks.find((block) => block.key === command);
       if (!customBlock) return { kind: "unhandled" };
-      if (!allow(customBlock.key)) return { kind: "blocked" };
+      if (!allowCommand(customBlock.key)) return { kind: "blocked" };
       return insertCustomBlockIntoEditor(ed, customBlock)
         ? { kind: "handled" }
         : { kind: "blocked" };

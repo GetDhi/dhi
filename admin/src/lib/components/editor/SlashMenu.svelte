@@ -18,7 +18,12 @@
     MousePointerClick,
   } from "@lucide/svelte";
   import type { ExtensionBlockType } from "$lib/api/extensions";
-  import { extensionBlockSupportLevel } from "$lib/editor/extension-blocks";
+  import {
+    buildBlockEditorCommandDefinitions,
+    isBlockEditorCommandAllowed,
+    type BlockEditorCommandDefinition,
+    type BlockEditorSlashCommandId,
+  } from "$lib/editor/document-editor-contract";
 
   let {
     x,
@@ -32,7 +37,7 @@
     y: number;
     customBlocks?: ExtensionBlockType[];
     allowedBlocks?: string[];
-    onselect: (command: string) => void;
+    onselect: (command: BlockEditorSlashCommandId) => void;
     onclose: () => void;
   } = $props();
 
@@ -40,148 +45,74 @@
   let filter = $state("");
   let selectedIndex = $state(0);
 
-  const coreCommands = [
-    {
-      id: "paragraph",
-      label: "Paragraph",
-      description: "Plain text block",
-      icon: Pilcrow,
-    },
-    {
-      id: "heading1",
-      label: "Heading 1",
-      description: "Large section heading",
-      icon: Heading1,
-    },
-    {
-      id: "heading2",
-      label: "Heading 2",
-      description: "Medium section heading",
-      icon: Heading2,
-    },
-    {
-      id: "heading3",
-      label: "Heading 3",
-      description: "Small section heading",
-      icon: Heading3,
-    },
-    {
-      id: "bulletList",
-      label: "Bullet List",
-      description: "Unordered list",
-      icon: List,
-    },
-    {
-      id: "orderedList",
-      label: "Numbered List",
-      description: "Ordered list",
-      icon: ListOrdered,
-    },
-    {
-      id: "taskList",
-      label: "Task List",
-      description: "Checklist with checkboxes",
-      icon: ListChecks,
-    },
-    {
-      id: "blockquote",
-      label: "Quote",
-      description: "Blockquote",
-      icon: Quote,
-    },
-    {
-      id: "codeBlock",
-      label: "Code Block",
-      description: "Syntax highlighted code",
-      icon: CodeSquare,
-    },
-    {
-      id: "horizontalRule",
-      label: "Divider",
-      description: "Horizontal rule",
-      icon: Minus,
-    },
-    {
-      id: "image",
-      label: "Image",
-      description: "Embed an image",
-      icon: ImagePlus,
-    },
-    {
-      id: "table",
-      label: "Table",
-      description: "Insert a table",
-      icon: Table,
-    },
-    {
-      id: "grid",
-      label: "Grid",
-      description: "Responsive multi-column layout",
-      icon: Columns2,
-    },
-  ];
+  const commandIcons = {
+    paragraph: Pilcrow,
+    heading1: Heading1,
+    heading2: Heading2,
+    heading3: Heading3,
+    bulletList: List,
+    orderedList: ListOrdered,
+    taskList: ListChecks,
+    blockquote: Quote,
+    codeBlock: CodeSquare,
+    horizontalRule: Minus,
+    image: ImagePlus,
+    table: Table,
+    grid: Columns2,
+    callout: MessageSquare,
+    button: MousePointerClick,
+  } satisfies Record<BlockEditorCommandDefinition["icon"], typeof Pilcrow>;
 
-  let commands = $derived([
-    ...coreCommands,
-    ...customBlocks
-      .filter((block) => extensionBlockSupportLevel(block) === "complete")
-      .map((block) => ({
-        id: block.key,
-        label: block.editor_label || block.name,
-        description: block.description,
-        icon: block.style === "button" ? MousePointerClick : MessageSquare,
-      })),
-  ]);
-
+  let commands = $derived(buildBlockEditorCommandDefinitions(customBlocks));
   let filtered = $derived(
     filter
       ? commands.filter(
-          (c) =>
-            c.label.toLowerCase().includes(filter.toLowerCase()) ||
-            c.description.toLowerCase().includes(filter.toLowerCase()),
+          (command) =>
+            command.label.toLowerCase().includes(filter.toLowerCase()) ||
+            command.description.toLowerCase().includes(filter.toLowerCase()),
         )
       : commands,
   );
   let visibleCommands = $derived(
-    !allowedBlocks || allowedBlocks.length === 0
-      ? filtered
-      : filtered.filter((command) => allowedBlocks.includes(commandToBlockType(command.id))),
+    filtered.filter((command) => isBlockEditorCommandAllowed(command.id, allowedBlocks)),
   );
 
-  // Reset selection when filtered list changes
+  function iconFor(command: BlockEditorCommandDefinition) {
+    return commandIcons[command.icon];
+  }
+
   $effect(() => {
     void filtered;
     selectedIndex = 0;
   });
 
   onMount(() => {
-    function handleKeydown(e: KeyboardEvent) {
-      if (e.key === "Escape") {
+    function handleKeydown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
         onclose();
         return;
       }
-      if (e.key === "ArrowDown") {
+      if (event.key === "ArrowDown") {
         if (visibleCommands.length === 0) return;
-        e.preventDefault();
+        event.preventDefault();
         selectedIndex = (selectedIndex + 1) % visibleCommands.length;
         return;
       }
-      if (e.key === "ArrowUp") {
+      if (event.key === "ArrowUp") {
         if (visibleCommands.length === 0) return;
-        e.preventDefault();
+        event.preventDefault();
         selectedIndex =
           (selectedIndex - 1 + visibleCommands.length) % visibleCommands.length;
         return;
       }
-      if (e.key === "Enter") {
-        e.preventDefault();
+      if (event.key === "Enter") {
+        event.preventDefault();
         if (visibleCommands[selectedIndex]) {
           onselect(visibleCommands[selectedIndex].id);
         }
         return;
       }
-      // Capture typing for filter (ignore special keys)
-      if (e.key === "Backspace") {
+      if (event.key === "Backspace") {
         if (filter.length === 0) {
           onclose();
         } else {
@@ -189,13 +120,13 @@
         }
         return;
       }
-      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
-        filter += e.key;
+      if (event.key.length === 1 && !event.ctrlKey && !event.metaKey) {
+        filter += event.key;
       }
     }
 
-    function handleClick(e: MouseEvent) {
-      if (menuRef && !menuRef.contains(e.target as Node)) {
+    function handleClick(event: MouseEvent) {
+      if (menuRef && !menuRef.contains(event.target as Node)) {
         onclose();
       }
     }
@@ -207,27 +138,6 @@
       document.removeEventListener("mousedown", handleClick);
     };
   });
-
-  function commandToBlockType(command: string): string {
-    switch (command) {
-      case "heading1":
-      case "heading2":
-      case "heading3":
-        return "heading";
-      case "bulletList":
-      case "orderedList":
-      case "taskList":
-        return "list";
-      case "blockquote":
-        return "quote";
-      case "codeBlock":
-        return "code";
-      case "horizontalRule":
-        return "divider";
-      default:
-        return command;
-    }
-  }
 </script>
 
 <div
@@ -247,27 +157,22 @@
       No matching blocks
     </div>
   {:else}
-    {#each visibleCommands as command, i (command.id)}
+    {#each visibleCommands as command, index (command.id)}
+      {@const Icon = iconFor(command)}
       <button
-        class="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm transition-colors {i ===
+        class="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm transition-colors {index ===
         selectedIndex
           ? 'bg-accent text-accent-foreground'
           : 'hover:bg-accent/50'}"
         role="option"
-        aria-selected={i === selectedIndex}
+        aria-selected={index === selectedIndex}
         onclick={() => onselect(command.id)}
-        onmouseenter={() => (selectedIndex = i)}
+        onmouseenter={() => (selectedIndex = index)}
       >
-        <div
-          class="flex size-8 shrink-0 items-center justify-center rounded border bg-background"
-        >
-          <command.icon class="size-4" />
-        </div>
+        <Icon class="size-4 shrink-0" />
         <div class="min-w-0">
-          <p class="font-medium">{command.label}</p>
-          <p class="truncate text-xs text-muted-foreground">
-            {command.description}
-          </p>
+          <div class="font-medium">{command.label}</div>
+          <div class="truncate text-xs text-muted-foreground">{command.description}</div>
         </div>
       </button>
     {/each}

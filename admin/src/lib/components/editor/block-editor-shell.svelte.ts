@@ -3,9 +3,19 @@ import type { Asset } from "$lib/api/assets";
 import { assetUrl } from "$lib/api/assets";
 import type { ExtensionBlockType } from "$lib/api/extensions";
 import type { DocumentCollabSession } from "$lib/collaboration/document-collab";
+import type {
+  BlockEditorGridAction,
+  BlockEditorSelectedExtensionBlock,
+  BlockEditorSelectedImage,
+  BlockEditorSlashCommandId,
+  BlockEditorTableAction,
+  BlockEditorToolbarAction,
+  BlockEditorToolbarState,
+} from "$lib/editor/document-editor-contract";
 import {
   applySelectionReplacementToEditor,
   createDocumentEditor,
+  executeToolbarAction,
   syncDocumentEditorContent,
   deleteSelectedExtensionBlock,
   focusEditorSelection,
@@ -19,12 +29,9 @@ import {
   setReviewAnchorsOnEditor,
   insertAssetImageIntoEditor,
   type FocusSelectionRequest,
-  type GridAction,
   type ReviewAnchorState,
-  type SelectedExtensionBlockState,
-  type SelectedImageAttrs,
+  type SelectedExtensionBlockHandle,
   type SelectionReplacementRequest,
-  type TableAction,
   updateSelectedExtensionNodeAttrs,
   updateSelectedImageAltInEditor,
 } from "$lib/editor/tiptap-document-runtime";
@@ -49,9 +56,11 @@ type State = {
   editorElement: HTMLDivElement | undefined;
   wordCount: number;
   readingTime: string;
+  toolbarState: BlockEditorToolbarState;
   showAssetPicker: boolean;
-  selectedImageAttrs: SelectedImageAttrs | null;
-  selectedExtensionBlock: SelectedExtensionBlockState | null;
+  selectedImage: BlockEditorSelectedImage | null;
+  selectedExtensionBlock: BlockEditorSelectedExtensionBlock | null;
+  selectedExtensionHandle: SelectedExtensionBlockHandle | null;
   tableSelected: boolean;
   gridSelected: boolean;
   selectedGridColumns: number;
@@ -69,9 +78,11 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     editorElement: undefined,
     wordCount: 0,
     readingTime: "0 min",
+    toolbarState: { active: {}, visible: {}, disabled: {} },
     showAssetPicker: false,
-    selectedImageAttrs: null,
+    selectedImage: null,
     selectedExtensionBlock: null,
+    selectedExtensionHandle: null,
     tableSelected: false,
     gridSelected: false,
     selectedGridColumns: 0,
@@ -90,11 +101,17 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
   }
 
   function syncEditorSurfaceState(ed: Editor) {
-    const snapshot = readEditorSurfaceSnapshot(ed, options.getCustomBlocks());
+    const snapshot = readEditorSurfaceSnapshot(
+      ed,
+      options.getCustomBlocks(),
+      options.getAllowedBlocks(),
+    );
     state.wordCount = snapshot.wordCount;
     state.readingTime = snapshot.readingTime;
-    state.selectedImageAttrs = snapshot.selectedImageAttrs;
+    state.toolbarState = snapshot.toolbarState;
+    state.selectedImage = snapshot.selectedImage;
     state.selectedExtensionBlock = snapshot.selectedExtensionBlock;
+    state.selectedExtensionHandle = snapshot.selectedExtensionHandle;
     state.tableSelected = snapshot.tableSelected;
     state.gridSelected = snapshot.gridSelected;
     state.selectedGridColumns = snapshot.selectedGridColumns;
@@ -139,14 +156,17 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     get readingTime() {
       return state.readingTime;
     },
+    get toolbarState() {
+      return state.toolbarState;
+    },
     get showAssetPicker() {
       return state.showAssetPicker;
     },
     set showAssetPicker(value: boolean) {
       state.showAssetPicker = value;
     },
-    get selectedImageAttrs() {
-      return state.selectedImageAttrs;
+    get selectedImage() {
+      return state.selectedImage;
     },
     get selectedExtensionBlock() {
       return state.selectedExtensionBlock;
@@ -243,15 +263,15 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       state.showAssetPicker = false;
     },
     updateSelectedImageAlt(alt: string) {
-      state.selectedImageAttrs = state.selectedImageAttrs
-        ? { ...state.selectedImageAttrs, alt }
-        : state.selectedImageAttrs;
+      state.selectedImage = state.selectedImage
+        ? { ...state.selectedImage, alt }
+        : state.selectedImage;
       if (!state.editor) return;
       updateSelectedImageAltInEditor(state.editor, alt);
     },
     updateSelectedExtensionAttr(key: string, value: string) {
-      if (!state.editor || !state.selectedExtensionBlock) return;
-      if (state.selectedExtensionBlock.nodeType === "extensionPlaceholder") return;
+      if (!state.editor || !state.selectedExtensionBlock || !state.selectedExtensionHandle) return;
+      if (state.selectedExtensionBlock.kind === "placeholder") return;
       const nextAttrs = {
         ...state.selectedExtensionBlock.attrs,
         [key]: value,
@@ -260,44 +280,61 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
         ...state.selectedExtensionBlock,
         attrs: nextAttrs,
       };
+      state.selectedExtensionHandle = {
+        ...state.selectedExtensionHandle,
+        attrs: nextAttrs,
+      };
       updateSelectedExtensionNodeAttrs(
         state.editor,
-        state.selectedExtensionBlock.nodePos,
-        state.selectedExtensionBlock.nodeType,
+        state.selectedExtensionHandle.nodePos,
+        state.selectedExtensionHandle.nodeType,
         nextAttrs,
       );
     },
     removeSelectedExtensionBlock() {
-      if (!state.editor || !state.selectedExtensionBlock) return;
-      if (!deleteSelectedExtensionBlock(state.editor, state.selectedExtensionBlock)) return;
+      if (!state.editor || !state.selectedExtensionHandle) return;
+      if (!deleteSelectedExtensionBlock(state.editor, state.selectedExtensionHandle)) return;
       state.selectedExtensionBlock = null;
+      state.selectedExtensionHandle = null;
     },
     removeSelectedImage() {
       if (state.editor) {
         removeSelectedImageFromEditor(state.editor);
       }
-      state.selectedImageAttrs = null;
+      state.selectedImage = null;
     },
     insertGrid(columns = 2) {
       if (!isBlockAllowed("grid")) return;
       if (!state.editor) return;
       insertGridIntoEditor(state.editor, columns);
     },
-    gridAction(action: GridAction) {
+    gridAction(action: BlockEditorGridAction) {
       if (!state.editor) return;
       if (!performGridAction(state.editor, action)) return;
       syncEditorSurfaceState(state.editor);
     },
-    tableAction(action: TableAction) {
+    tableAction(action: BlockEditorTableAction) {
       if (!state.editor) return;
       performTableAction(state.editor, action);
+      syncEditorSurfaceState(state.editor);
     },
-    handleSlashCommand(command: string) {
+    handleToolbarAction(action: BlockEditorToolbarAction) {
+      if (!state.editor) return;
+      const result = executeToolbarAction(state.editor, action, {
+        allowedBlocks: options.getAllowedBlocks(),
+        requestLinkValue: () => prompt("URL:"),
+      });
+      if (result.kind === "open_image_picker") {
+        state.showAssetPicker = true;
+      }
+      syncEditorSurfaceState(state.editor);
+    },
+    handleSlashCommand(command: BlockEditorSlashCommandId) {
       state.showSlashMenu = false;
       if (!state.editor) return;
       const result = executeSlashCommand(state.editor, command, {
         customBlocks: options.getCustomBlocks(),
-        isBlockAllowed,
+        allowedBlocks: options.getAllowedBlocks(),
       });
       switch (result.kind) {
         case "open_image_picker":

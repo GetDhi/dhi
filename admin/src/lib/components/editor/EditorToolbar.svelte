@@ -1,7 +1,14 @@
 <script lang="ts">
-  import type { Editor } from "@tiptap/core";
   import { Button } from "$lib/components/ui/button";
   import { Separator } from "$lib/components/ui/separator";
+  import {
+    BLOCK_EDITOR_BLOCK_ACTIONS,
+    BLOCK_EDITOR_FORMAT_ACTIONS,
+    BLOCK_EDITOR_HEADING_ACTIONS,
+    BLOCK_EDITOR_INSERT_ACTIONS,
+    type BlockEditorToolbarAction,
+    type BlockEditorToolbarState,
+  } from "$lib/editor/document-editor-contract";
   import {
     Bold,
     Italic,
@@ -27,202 +34,77 @@
   } from "@lucide/svelte";
 
   let {
-    editor,
-    oninsertimage,
-    oninsertgrid,
-    allowedBlocks = undefined,
+    state,
+    onaction,
   }: {
-    editor: Editor;
-    oninsertimage?: () => void;
-    oninsertgrid?: () => void;
-    allowedBlocks?: string[];
+    state: BlockEditorToolbarState;
+    onaction?: (action: BlockEditorToolbarAction) => void;
   } = $props();
 
-  // Force re-render on editor state changes
-  let version = $state(0);
-  $effect(() => {
-    const handler = () => version++;
-    editor.on("selectionUpdate", handler);
-    editor.on("transaction", handler);
-    return () => {
-      editor.off("selectionUpdate", handler);
-      editor.off("transaction", handler);
-    };
-  });
+  const actionIcons = {
+    undo: Undo2,
+    redo: Redo2,
+    bold: Bold,
+    italic: Italic,
+    underline: Underline,
+    strike: Strikethrough,
+    inlineCode: Code,
+    toggleLink: Link,
+    heading1: Heading1,
+    heading2: Heading2,
+    heading3: Heading3,
+    bulletList: List,
+    orderedList: ListOrdered,
+    taskList: ListChecks,
+    blockquote: Quote,
+    codeBlock: CodeSquare,
+    divider: Minus,
+    insertImage: ImagePlus,
+    insertTable: Table,
+    insertGrid: Columns2,
+  } satisfies Record<BlockEditorToolbarAction, typeof Bold>;
 
-  function toggleLink() {
-    if (editor.isActive("link")) {
-      editor.chain().focus().unsetLink().run();
-    } else {
-      const url = prompt("URL:");
-      if (url) {
-        editor.chain().focus().setLink({ href: url }).run();
-      }
-    }
+  const actionLabels = {
+    undo: "Undo",
+    redo: "Redo",
+    bold: "Bold",
+    italic: "Italic",
+    underline: "Underline",
+    strike: "Strikethrough",
+    inlineCode: "Inline code",
+    toggleLink: "Add link",
+    heading1: "Heading 1",
+    heading2: "Heading 2",
+    heading3: "Heading 3",
+    bulletList: "Bullet list",
+    orderedList: "Ordered list",
+    taskList: "Task list",
+    blockquote: "Blockquote",
+    codeBlock: "Code block",
+    divider: "Divider",
+    insertImage: "Insert image",
+    insertTable: "Insert table",
+    insertGrid: "Insert grid",
+  } satisfies Record<BlockEditorToolbarAction, string>;
+
+  function isVisible(action: BlockEditorToolbarAction): boolean {
+    return state.visible[action] ?? true;
   }
 
-  function insertImage() {
-    if (oninsertimage) {
-      oninsertimage();
-      return;
-    }
-    const url = prompt("Image URL:");
-    if (url) {
-      editor.chain().focus().setImage({ src: url }).run();
-    }
+  function isActive(action: BlockEditorToolbarAction): boolean {
+    return state.active[action] ?? false;
   }
 
-  function insertTable() {
-    editor
-      .chain()
-      .focus()
-      .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-      .run();
+  function isDisabled(action: BlockEditorToolbarAction): boolean {
+    return state.disabled[action] ?? false;
   }
 
-  function insertGrid() {
-    oninsertgrid?.();
-  }
+  let visibleHeadingActions = $derived(BLOCK_EDITOR_HEADING_ACTIONS.filter(isVisible));
+  let visibleBlockActions = $derived(BLOCK_EDITOR_BLOCK_ACTIONS.filter(isVisible));
+  let visibleInsertActions = $derived(BLOCK_EDITOR_INSERT_ACTIONS.filter(isVisible));
 
-  // Ensure version is accessed so toolbar reactively updates
-  function isActive(name: string, attrs?: Record<string, unknown>): boolean {
-    void version;
-    return editor.isActive(name, attrs);
-  }
-
-  function canUndo(): boolean {
-    void version;
-    return editor.can().undo();
-  }
-
-  function canRedo(): boolean {
-    void version;
-    return editor.can().redo();
-  }
-
-  interface ToolbarItem {
-    icon: typeof Bold;
-    label: string;
-    action: () => void;
-    active?: () => boolean;
-    disabled?: () => boolean;
-  }
-
-  const formatItems: ToolbarItem[] = [
-    {
-      icon: Bold,
-      label: "Bold",
-      action: () => editor.chain().focus().toggleBold().run(),
-      active: () => isActive("bold"),
-    },
-    {
-      icon: Italic,
-      label: "Italic",
-      action: () => editor.chain().focus().toggleItalic().run(),
-      active: () => isActive("italic"),
-    },
-    {
-      icon: Underline,
-      label: "Underline",
-      action: () => editor.chain().focus().toggleUnderline().run(),
-      active: () => isActive("underline"),
-    },
-    {
-      icon: Strikethrough,
-      label: "Strikethrough",
-      action: () => editor.chain().focus().toggleStrike().run(),
-      active: () => isActive("strike"),
-    },
-    {
-      icon: Code,
-      label: "Inline code",
-      action: () => editor.chain().focus().toggleCode().run(),
-      active: () => isActive("code"),
-    },
-  ];
-
-  const headingItems: ToolbarItem[] = [
-    {
-      icon: Heading1,
-      label: "Heading 1",
-      action: () => editor.chain().focus().toggleHeading({ level: 1 }).run(),
-      active: () => isActive("heading", { level: 1 }),
-    },
-    {
-      icon: Heading2,
-      label: "Heading 2",
-      action: () => editor.chain().focus().toggleHeading({ level: 2 }).run(),
-      active: () => isActive("heading", { level: 2 }),
-    },
-    {
-      icon: Heading3,
-      label: "Heading 3",
-      action: () => editor.chain().focus().toggleHeading({ level: 3 }).run(),
-      active: () => isActive("heading", { level: 3 }),
-    },
-  ];
-
-  const blockItems: ToolbarItem[] = [
-    {
-      icon: List,
-      label: "Bullet list",
-      action: () => editor.chain().focus().toggleBulletList().run(),
-      active: () => isActive("bulletList"),
-    },
-    {
-      icon: ListOrdered,
-      label: "Ordered list",
-      action: () => editor.chain().focus().toggleOrderedList().run(),
-      active: () => isActive("orderedList"),
-    },
-    {
-      icon: ListChecks,
-      label: "Task list",
-      action: () => editor.chain().focus().toggleTaskList().run(),
-      active: () => isActive("taskList"),
-    },
-    {
-      icon: Quote,
-      label: "Blockquote",
-      action: () => editor.chain().focus().toggleBlockquote().run(),
-      active: () => isActive("blockquote"),
-    },
-    {
-      icon: CodeSquare,
-      label: "Code block",
-      action: () => editor.chain().focus().toggleCodeBlock().run(),
-      active: () => isActive("codeBlock"),
-    },
-    {
-      icon: Minus,
-      label: "Divider",
-      action: () => editor.chain().focus().setHorizontalRule().run(),
-    },
-  ];
-
-  let visibleHeadingItems = $derived(isBlockAllowed("heading") ? headingItems : []);
-  let visibleBlockItems = $derived(
-    blockItems.filter((item) => {
-      switch (item.label) {
-        case "Bullet list":
-        case "Ordered list":
-        case "Task list":
-          return isBlockAllowed("list");
-        case "Blockquote":
-          return isBlockAllowed("quote");
-        case "Code block":
-          return isBlockAllowed("code");
-        case "Divider":
-          return isBlockAllowed("divider");
-        default:
-          return true;
-      }
-    }),
-  );
-
-  function isBlockAllowed(blockType: string): boolean {
-    if (!allowedBlocks || allowedBlocks.length === 0) return true;
-    return allowedBlocks.includes(blockType);
+  function iconFor(action: BlockEditorToolbarAction) {
+    return actionIcons[action];
   }
 </script>
 
@@ -231,71 +113,63 @@
   role="toolbar"
   aria-label="Editor formatting"
 >
-  <!-- Undo / Redo -->
-  <Button
-    variant="ghost"
-    size="sm"
-    class="size-8 p-0"
-    onclick={() => editor.chain().focus().undo().run()}
-    disabled={!canUndo()}
-    aria-label="Undo"
-  >
-    <Undo2 class="size-4" />
-  </Button>
-  <Button
-    variant="ghost"
-    size="sm"
-    class="size-8 p-0"
-    onclick={() => editor.chain().focus().redo().run()}
-    disabled={!canRedo()}
-    aria-label="Redo"
-  >
-    <Redo2 class="size-4" />
-  </Button>
-
-  {#if visibleBlockItems.length > 0}
-    <Separator orientation="vertical" class="mx-1 h-6" />
-  {/if}
-
-  <!-- Headings -->
-  {#each visibleHeadingItems as item}
+  {#each ["undo", "redo"] as action (action)}
+    {@const toolbarAction = action as BlockEditorToolbarAction}
+    {@const Icon = iconFor(toolbarAction)}
     <Button
       variant="ghost"
       size="sm"
-      class="size-8 p-0 {item.active?.() ? 'bg-muted' : ''}"
-      onclick={item.action}
-      aria-label={item.label}
+      class="size-8 p-0"
+      onclick={() => onaction?.(toolbarAction)}
+      disabled={isDisabled(toolbarAction)}
+      aria-label={actionLabels[toolbarAction]}
     >
-      <item.icon class="size-4" />
+      <Icon class="size-4" />
     </Button>
   {/each}
 
-  {#if visibleHeadingItems.length > 0}
+  {#if visibleBlockActions.length > 0}
     <Separator orientation="vertical" class="mx-1 h-6" />
   {/if}
 
-  <!-- Inline formatting -->
-  {#each formatItems as item}
+  {#each visibleHeadingActions as action (action)}
+    {@const Icon = iconFor(action)}
     <Button
       variant="ghost"
       size="sm"
-      class="size-8 p-0 {item.active?.() ? 'bg-muted' : ''}"
-      onclick={item.action}
-      aria-label={item.label}
+      class="size-8 p-0 {isActive(action) ? 'bg-muted' : ''}"
+      onclick={() => onaction?.(action)}
+      aria-label={actionLabels[action]}
     >
-      <item.icon class="size-4" />
+      <Icon class="size-4" />
     </Button>
   {/each}
 
-  <!-- Link -->
+  {#if visibleHeadingActions.length > 0}
+    <Separator orientation="vertical" class="mx-1 h-6" />
+  {/if}
+
+  {#each BLOCK_EDITOR_FORMAT_ACTIONS as action (action)}
+    {@const Icon = iconFor(action)}
+    <Button
+      variant="ghost"
+      size="sm"
+      class="size-8 p-0 {isActive(action) ? 'bg-muted' : ''}"
+      onclick={() => onaction?.(action)}
+      aria-label={actionLabels[action]}
+    >
+      <Icon class="size-4" />
+    </Button>
+  {/each}
+
   <Button
     variant="ghost"
     size="sm"
-    class="size-8 p-0 {isActive('link') ? 'bg-muted' : ''}"
-    onclick={toggleLink}
-    aria-label={isActive("link") ? "Remove link" : "Add link"}
+    class="size-8 p-0 {isActive('toggleLink') ? 'bg-muted' : ''}"
+    onclick={() => onaction?.("toggleLink")}
+    aria-label={isActive("toggleLink") ? "Remove link" : actionLabels.toggleLink}
   >
-    {#if isActive("link")}
+    {#if isActive("toggleLink")}
       <Unlink class="size-4" />
     {:else}
       <Link class="size-4" />
@@ -304,54 +178,32 @@
 
   <Separator orientation="vertical" class="mx-1 h-6" />
 
-  <!-- Block types -->
-  {#each visibleBlockItems as item}
+  {#each visibleBlockActions as action (action)}
+    {@const Icon = iconFor(action)}
     <Button
       variant="ghost"
       size="sm"
-      class="size-8 p-0 {item.active?.() ? 'bg-muted' : ''}"
-      onclick={item.action}
-      aria-label={item.label}
+      class="size-8 p-0 {isActive(action) ? 'bg-muted' : ''}"
+      onclick={() => onaction?.(action)}
+      aria-label={actionLabels[action]}
     >
-      <item.icon class="size-4" />
+      <Icon class="size-4" />
     </Button>
   {/each}
 
-  <!-- Insert -->
-  {#if isBlockAllowed("image") || isBlockAllowed("table") || isBlockAllowed("grid")}
+  {#if visibleInsertActions.length > 0}
     <Separator orientation="vertical" class="mx-1 h-6" />
-    {#if isBlockAllowed("image")}
+    {#each visibleInsertActions as action (action)}
+      {@const Icon = iconFor(action)}
       <Button
         variant="ghost"
         size="sm"
         class="size-8 p-0"
-        onclick={insertImage}
-        aria-label="Insert image"
+        onclick={() => onaction?.(action)}
+        aria-label={actionLabels[action]}
       >
-        <ImagePlus class="size-4" />
+        <Icon class="size-4" />
       </Button>
-    {/if}
-    {#if isBlockAllowed("table")}
-      <Button
-        variant="ghost"
-        size="sm"
-        class="size-8 p-0"
-        onclick={insertTable}
-        aria-label="Insert table"
-      >
-        <Table class="size-4" />
-      </Button>
-    {/if}
-    {#if isBlockAllowed("grid")}
-      <Button
-        variant="ghost"
-        size="sm"
-        class="size-8 p-0"
-        onclick={insertGrid}
-        aria-label="Insert grid"
-      >
-        <Columns2 class="size-4" />
-      </Button>
-    {/if}
+    {/each}
   {/if}
 </div>

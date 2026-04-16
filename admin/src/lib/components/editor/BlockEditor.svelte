@@ -81,10 +81,9 @@
 </script>
 
 <BlockEditorShellView
-  editor={shell.editor}
+  toolbarState={shell.toolbarState}
+  ontoolbaraction={(action) => shell.handleToolbarAction(action)}
   {allowedBlocks}
-  onopenimagepicker={() => shell.openImagePicker()}
-  oninsertgrid={() => shell.insertGrid()}
   tableSelected={shell.tableSelected}
   gridSelected={shell.gridSelected}
   selectedGridColumns={shell.selectedGridColumns}
@@ -93,7 +92,7 @@
   selectedExtensionBlock={shell.selectedExtensionBlock}
   onextensionattrchange={(key, value) => shell.updateSelectedExtensionAttr(key, value)}
   onremoveextensionblock={() => shell.removeSelectedExtensionBlock()}
-  selectedImageAttrs={shell.selectedImageAttrs}
+  selectedImageAttrs={shell.selectedImage}
   onimagealtchange={(alt) => shell.updateSelectedImageAlt(alt)}
   onremoveimage={() => shell.removeSelectedImage()}
   bind:editorElement

@@ -3,7 +3,10 @@
   import SlashMenu from "./SlashMenu.svelte";
   import type { Asset } from "$lib/api/assets";
   import type { ExtensionBlockType } from "$lib/api/extensions";
-  import type { SelectedImageAttrs } from "$lib/editor/tiptap-document-runtime";
+  import type {
+    BlockEditorSelectedImage,
+    BlockEditorSlashCommandId,
+  } from "$lib/editor/document-editor-contract";
 
   let {
     slashMenuOpen = false,
@@ -20,10 +23,10 @@
     slashMenuPos?: { x: number; y: number };
     customBlocks?: ExtensionBlockType[];
     allowedBlocks?: string[] | undefined;
-    onslashcommand?: (command: string) => void;
+    onslashcommand?: (command: BlockEditorSlashCommandId) => void;
     oncloseslashmenu?: () => void;
     assetPickerOpen?: boolean;
-    selectedImageAttrs?: SelectedImageAttrs | null;
+    selectedImageAttrs?: BlockEditorSelectedImage | null;
     onselectasset?: (asset: Asset, mode: "replace" | "insert") => void;
   } = $props();
 </script>

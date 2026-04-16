@@ -3,11 +3,11 @@
     extensionPlaceholderDescription,
   } from "$lib/editor/extension-blocks";
   import type {
-    GridAction,
-    SelectedExtensionBlockState,
-    SelectedImageAttrs,
-    TableAction,
-  } from "$lib/editor/tiptap-document-runtime";
+    BlockEditorGridAction,
+    BlockEditorSelectedExtensionBlock,
+    BlockEditorSelectedImage,
+    BlockEditorTableAction,
+  } from "$lib/editor/document-editor-contract";
 
   let {
     tableSelected = false,
@@ -26,12 +26,12 @@
     tableSelected?: boolean;
     gridSelected?: boolean;
     selectedGridColumns?: number;
-    ongridaction?: (action: GridAction) => void;
-    ontableaction?: (action: TableAction) => void;
-    selectedExtensionBlock?: SelectedExtensionBlockState | null;
+    ongridaction?: (action: BlockEditorGridAction) => void;
+    ontableaction?: (action: BlockEditorTableAction) => void;
+    selectedExtensionBlock?: BlockEditorSelectedExtensionBlock | null;
     onextensionattrchange?: (key: string, value: string) => void;
     onremoveextensionblock?: () => void;
-    selectedImageAttrs?: SelectedImageAttrs | null;
+    selectedImageAttrs?: BlockEditorSelectedImage | null;
     onimagealtchange?: (alt: string) => void;
     onopenimagepicker?: () => void;
     onremoveimage?: () => void;
@@ -127,7 +127,7 @@
       <div>
         <p class="text-xs font-medium text-muted-foreground">Extension block</p>
         <p class="text-xs text-muted-foreground">
-          {selectedExtensionBlock.definition?.editor_label || selectedExtensionBlock.definition?.name || selectedExtensionBlock.attrs.label || selectedExtensionBlock.attrs.extensionKey || "Custom block"}
+          {selectedExtensionBlock.displayLabel}
         </p>
       </div>
       <button
@@ -138,7 +138,7 @@
       </button>
     </div>
 
-    {#if selectedExtensionBlock.nodeType === "extensionPlaceholder"}
+    {#if selectedExtensionBlock.kind === "placeholder"}
       <div class="rounded-lg border border-amber-300/60 bg-amber-50/80 px-4 py-3 text-sm text-amber-950">
         <p class="font-medium">
           {selectedExtensionBlock.supportLevel === "partial" ? "Read-only partial support" : "Read-only unsupported block"}
@@ -149,7 +149,7 @@
         <dl class="mt-3 grid gap-2 text-xs text-amber-950/90 md:grid-cols-2">
           <div>
             <dt class="font-medium uppercase tracking-[0.14em] text-amber-900/80">Block key</dt>
-            <dd class="mt-1 break-all">{String(selectedExtensionBlock.attrs.extensionKey ?? "extension")}</dd>
+            <dd class="mt-1 break-all">{String(selectedExtensionBlock.extensionKey ?? "extension")}</dd>
           </div>
           <div>
             <dt class="font-medium uppercase tracking-[0.14em] text-amber-900/80">Editor status</dt>
@@ -159,7 +159,7 @@
           </div>
         </dl>
       </div>
-    {:else if selectedExtensionBlock.nodeType === "extensionCallout"}
+    {:else if selectedExtensionBlock.kind === "callout"}
       <div class="grid gap-3 md:grid-cols-[minmax(0,180px)_minmax(0,1fr)]">
         <label class="grid gap-1 text-xs font-medium text-muted-foreground">
           Tone
@@ -192,7 +192,7 @@
           oninput={(event) => onextensionattrchange?.("body", event.currentTarget.value)}
         ></textarea>
       </label>
-    {:else if selectedExtensionBlock.nodeType === "extensionButton"}
+    {:else if selectedExtensionBlock.kind === "button"}
       <div class="grid gap-3 md:grid-cols-2">
         <label class="grid gap-1 text-xs font-medium text-muted-foreground">
           Label
