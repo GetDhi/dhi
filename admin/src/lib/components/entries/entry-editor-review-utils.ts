@@ -1,5 +1,5 @@
 import type { CollectionField } from "$lib/api/spaces";
-import type { EntryReviewState, ReviewThread, ReviewThreadTargetSummary } from "$lib/api/content";
+import type { EntryContributionState, EntryReviewState, ReviewThread, ReviewThreadTargetSummary } from "$lib/api/content";
 
 export type ReviewTarget = NonNullable<EntryReviewState["open_thread_targets"]>[number];
 
@@ -207,4 +207,171 @@ export function reviewTargetSummaryFromTargets(
     });
   const remaining = Math.max((targets ?? []).length - labels.length, 0);
   return remaining > 0 ? `${labels.join(", ")} +${remaining} more` : labels.join(", ");
+}
+
+export function reviewDecisionLabel(status: EntryReviewState["status"] | null): string {
+  switch (status) {
+    case "in_review":
+      return "Request review";
+    case "approved":
+      return "Approve";
+    case "changes_requested":
+      return "Request changes";
+    case "drafting":
+      return "Move to drafting";
+    default:
+      return "Update review state";
+  }
+}
+
+export function reviewDecisionDescription(status: EntryReviewState["status"] | null): string {
+  switch (status) {
+    case "in_review":
+      return "Add optional context for reviewers before moving this draft into review.";
+    case "approved":
+      return "Record an optional approval note to explain what changed or what was validated.";
+    case "changes_requested":
+      return "Leave a clear review note so the author knows what needs to change next. This note is required.";
+    case "drafting":
+      return "Add optional context about why this entry is moving back to drafting.";
+    default:
+      return "Add an optional note for the review timeline.";
+  }
+}
+
+export function reviewDecisionNoteRequired(status: EntryReviewState["status"] | null): boolean {
+  return status === "changes_requested";
+}
+
+export function reviewDecisionBadge(status: EntryReviewState["status"]): "default" | "secondary" | "outline" {
+  switch (status) {
+    case "approved":
+      return "default";
+    case "in_review":
+      return "outline";
+    case "changes_requested":
+      return "secondary";
+    default:
+      return "secondary";
+  }
+}
+
+export function reviewDecisionTimelineLabel(status: EntryReviewState["status"]): string {
+  switch (status) {
+    case "in_review":
+      return "Review requested";
+    case "approved":
+      return "Approved";
+    case "changes_requested":
+      return "Changes requested";
+    default:
+      return "Moved to drafting";
+  }
+}
+
+export function contributionDecisionLabel(status: EntryContributionState["status"] | null): string {
+  switch (status) {
+    case "accepted":
+      return "Accept contribution";
+    case "rejected":
+      return "Reject contribution";
+    case "proposed":
+      return "Move back to proposed";
+    default:
+      return "Update contribution";
+  }
+}
+
+export function contributionDecisionDescription(status: EntryContributionState["status"] | null): string {
+  switch (status) {
+    case "accepted":
+      return "Accept this contribution so it can continue through the normal editorial workflow.";
+    case "rejected":
+      return "Leave a clear note explaining what needs to change before this contribution can be accepted.";
+    case "proposed":
+      return "Move this contribution back into the inbox for another pass.";
+    default:
+      return "Update the contribution inbox state.";
+  }
+}
+
+export function contributionDecisionNoteRequired(status: EntryContributionState["status"] | null): boolean {
+  return status === "rejected";
+}
+
+export function contributionDecisionBadge(status: EntryContributionState["status"]): "default" | "secondary" | "destructive" | "outline" {
+  switch (status) {
+    case "accepted":
+      return "default";
+    case "rejected":
+      return "destructive";
+    case "proposed":
+      return "outline";
+    default:
+      return "secondary";
+  }
+}
+
+export function contributionDecisionTimelineLabel(status: EntryContributionState["status"]): string {
+  switch (status) {
+    case "accepted":
+      return "Accepted";
+    case "rejected":
+      return "Rejected";
+    default:
+      return "Moved to proposed";
+  }
+}
+
+export function firstVisibleBlockingCompareField(
+  emphasizedCompareFields: string[],
+  visibleFields: CollectionField[],
+): string {
+  return emphasizedCompareFields.find((fieldName) => visibleFields.some((field) => field.name === fieldName)) ?? "";
+}
+
+export function preferredCompareField(options: {
+  focusFieldName?: string;
+  compareFocusedField: string;
+  selectedReviewField: string;
+  emphasizedCompareFields: string[];
+  visibleFields: CollectionField[];
+}): string {
+  const focusFieldName = options.focusFieldName ?? "";
+  if (focusFieldName && options.visibleFields.some((field) => field.name === focusFieldName)) {
+    return focusFieldName;
+  }
+  if (options.compareFocusedField && options.visibleFields.some((field) => field.name === options.compareFocusedField)) {
+    return options.compareFocusedField;
+  }
+  if (options.selectedReviewField && options.visibleFields.some((field) => field.name === options.selectedReviewField)) {
+    return options.selectedReviewField;
+  }
+  return firstVisibleBlockingCompareField(options.emphasizedCompareFields, options.visibleFields);
+}
+
+export function reviewRecoverySummaryLabel(options: {
+  openReviewTargets: ReviewTarget[];
+  fieldDefinition: (fieldName: string) => CollectionField | null;
+  latestChangesRequestedNote: string;
+  hasLiveBaseline: boolean;
+  appliedSuggestionBlockerCount: number;
+}): string {
+  if (options.openReviewTargets.length > 0) {
+    const summary = reviewBlockerSummary(options.openReviewTargets, options.fieldDefinition);
+    const blockerMessage = summary
+      ? `Resolve feedback in ${summary} before the next approval or live step.`
+      : "Resolve the remaining review blockers before the next approval or live step.";
+    if (options.appliedSuggestionBlockerCount > 0) {
+      return `${blockerMessage} ${options.appliedSuggestionBlockerCount} suggestion${options.appliedSuggestionBlockerCount === 1 ? " is" : "s are"} already applied in the draft.`;
+    }
+    return blockerMessage;
+  }
+  if (options.latestChangesRequestedNote.trim()) {
+    return options.latestChangesRequestedNote.trim();
+  }
+  if (options.hasLiveBaseline) {
+    return "Compare the working draft against the live baseline before requesting review or sending it live.";
+  }
+  return "Continue the next review step for this draft.";
 }

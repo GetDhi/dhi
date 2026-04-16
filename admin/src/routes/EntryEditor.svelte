@@ -128,9 +128,17 @@
     fieldResolvedThreadCount as countResolvedThreads,
     fieldReviewAnchors as buildFieldReviewAnchors,
     fieldReviewThreads as filterFieldReviewThreads,
+    firstVisibleBlockingCompareField as readFirstVisibleBlockingCompareField,
     generalOpenThreadCount as countGeneralOpenThreads,
     primaryReviewBlocker as readPrimaryReviewBlocker,
+    preferredCompareField as resolvePreferredCompareField,
     reviewBlockerSummary as summarizeReviewBlockers,
+    reviewDecisionBadge,
+    reviewDecisionDescription,
+    reviewDecisionLabel,
+    reviewDecisionNoteRequired,
+    reviewDecisionTimelineLabel,
+    reviewRecoverySummaryLabel as describeReviewRecoverySummary,
     reviewTargetAnchorLabel as describeReviewTargetAnchor,
     reviewTargetAnchorQuote as readReviewTargetAnchorQuote,
     reviewTargetFieldLabel as labelReviewTargetField,
@@ -141,6 +149,11 @@
     reviewTargetSummaryFromTargets as summarizeReviewTargets,
     sortAnchoredOpenThreads,
     threadAppliesToCurrentLocale as threadMatchesCurrentLocale,
+    contributionDecisionBadge,
+    contributionDecisionDescription,
+    contributionDecisionLabel,
+    contributionDecisionNoteRequired,
+    contributionDecisionTimelineLabel,
   } from "$lib/components/entries/entry-editor-review-utils";
   import {
     buildSourceDraftMaps,
@@ -2157,40 +2170,6 @@
     reviewDecisionNote = "";
   }
 
-  function reviewDecisionLabel(status: EntryReviewState["status"] | null): string {
-    switch (status) {
-      case "in_review":
-        return "Request review";
-      case "approved":
-        return "Approve";
-      case "changes_requested":
-        return "Request changes";
-      case "drafting":
-        return "Move to drafting";
-      default:
-        return "Update review state";
-    }
-  }
-
-  function reviewDecisionDescription(status: EntryReviewState["status"] | null): string {
-    switch (status) {
-      case "in_review":
-        return "Add optional context for reviewers before moving this draft into review.";
-      case "approved":
-        return "Record an optional approval note to explain what changed or what was validated.";
-      case "changes_requested":
-        return "Leave a clear review note so the author knows what needs to change next. This note is required.";
-      case "drafting":
-        return "Add optional context about why this entry is moving back to drafting.";
-      default:
-        return "Add an optional note for the review timeline.";
-    }
-  }
-
-  function reviewDecisionNoteRequired(status: EntryReviewState["status"] | null): boolean {
-    return status === "changes_requested";
-  }
-
   function openContributionDecisionDialog(nextStatus: EntryContributionState["status"]) {
     pendingContributionDecision = nextStatus;
     contributionDecisionNote = "";
@@ -2201,86 +2180,6 @@
     showContributionDecisionDialog = false;
     pendingContributionDecision = null;
     contributionDecisionNote = "";
-  }
-
-  function contributionDecisionLabel(status: EntryContributionState["status"] | null): string {
-    switch (status) {
-      case "accepted":
-        return "Accept contribution";
-      case "rejected":
-        return "Reject contribution";
-      case "proposed":
-        return "Move back to proposed";
-      default:
-        return "Update contribution";
-    }
-  }
-
-  function contributionDecisionDescription(status: EntryContributionState["status"] | null): string {
-    switch (status) {
-      case "accepted":
-        return "Accept this contribution so it can continue through the normal editorial workflow.";
-      case "rejected":
-        return "Leave a clear note explaining what needs to change before this contribution can be accepted.";
-      case "proposed":
-        return "Move this contribution back into the inbox for another pass.";
-      default:
-        return "Update the contribution inbox state.";
-    }
-  }
-
-  function contributionDecisionNoteRequired(status: EntryContributionState["status"] | null): boolean {
-    return status === "rejected";
-  }
-
-  function contributionDecisionBadge(status: EntryContributionState["status"]): "default" | "secondary" | "destructive" | "outline" {
-    switch (status) {
-      case "accepted":
-        return "default";
-      case "rejected":
-        return "destructive";
-      case "proposed":
-        return "outline";
-      default:
-        return "secondary";
-    }
-  }
-
-  function contributionDecisionTimelineLabel(status: EntryContributionState["status"]): string {
-    switch (status) {
-      case "accepted":
-        return "Accepted";
-      case "rejected":
-        return "Rejected";
-      default:
-        return "Moved to proposed";
-    }
-  }
-
-  function reviewDecisionBadge(status: EntryReviewState["status"]): "default" | "secondary" | "outline" {
-    switch (status) {
-      case "approved":
-        return "default";
-      case "in_review":
-        return "outline";
-      case "changes_requested":
-        return "secondary";
-      default:
-        return "secondary";
-    }
-  }
-
-  function reviewDecisionTimelineLabel(status: EntryReviewState["status"]): string {
-    switch (status) {
-      case "in_review":
-        return "Review requested";
-      case "approved":
-        return "Approved";
-      case "changes_requested":
-        return "Changes requested";
-      default:
-        return "Moved to drafting";
-    }
   }
 
   let latestChangesRequestedDecision = $derived.by(() =>
@@ -2325,20 +2224,17 @@
   );
 
   function firstVisibleBlockingCompareField(): string {
-    return emphasizedCompareFields.find((fieldName) => visibleFields.some((field) => field.name === fieldName)) ?? "";
+    return readFirstVisibleBlockingCompareField(emphasizedCompareFields, visibleFields);
   }
 
   function preferredCompareField(focusFieldName = ""): string {
-    if (focusFieldName && visibleFields.some((field) => field.name === focusFieldName)) {
-      return focusFieldName;
-    }
-    if (compareFocusedField && visibleFields.some((field) => field.name === compareFocusedField)) {
-      return compareFocusedField;
-    }
-    if (selectedReviewField && visibleFields.some((field) => field.name === selectedReviewField)) {
-      return selectedReviewField;
-    }
-    return firstVisibleBlockingCompareField();
+    return resolvePreferredCompareField({
+      focusFieldName,
+      compareFocusedField,
+      selectedReviewField,
+      emphasizedCompareFields,
+      visibleFields,
+    });
   }
 
   function focusFirstCompareBlocker(mode: "focus" | "review" = "focus") {
@@ -2367,24 +2263,15 @@
   }
 
   function reviewRecoverySummaryLabel(): string {
-    if (openReviewTargets.length > 0) {
-      const summary = reviewBlockerSummary();
-      const blockerMessage = summary
-        ? `Resolve feedback in ${summary} before the next approval or live step.`
-        : "Resolve the remaining review blockers before the next approval or live step.";
-      if (appliedSuggestionBlockerCount > 0) {
-        return `${blockerMessage} ${appliedSuggestionBlockerCount} suggestion${appliedSuggestionBlockerCount === 1 ? " is" : "s are"} already applied in the draft.`;
-      }
-      return blockerMessage;
-    }
-    if (reviewState?.status === "changes_requested") {
-      return latestChangesRequestedDecision?.note?.trim()
-        ?? "Work through the requested changes and send the draft back for review when it is ready.";
-    }
-    if (hasLiveBaseline) {
-      return "Compare the working draft against the live baseline before requesting review or sending it live.";
-    }
-    return "Continue the next review step for this draft.";
+    return describeReviewRecoverySummary({
+      openReviewTargets,
+      fieldDefinition,
+      latestChangesRequestedNote: reviewState?.status === "changes_requested"
+        ? (latestChangesRequestedDecision?.note ?? "Work through the requested changes and send the draft back for review when it is ready.")
+        : "",
+      hasLiveBaseline,
+      appliedSuggestionBlockerCount,
+    });
   }
 
   function openReviewerDialog() {
