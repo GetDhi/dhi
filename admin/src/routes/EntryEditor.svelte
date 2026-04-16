@@ -167,6 +167,13 @@
     sharedDraftResetValue,
   } from "$lib/components/entries/entry-editor-persistence-utils";
   import {
+    buildLoadedEntryEditorState,
+    buildNewEntryEditorState,
+    buildSavedEntryEditorState,
+    entryLeaseFromEditingState as buildEntryLeaseFromEditingState,
+    inferEntryTitle,
+  } from "$lib/components/entries/entry-editor-entry-state-utils";
+  import {
     clearDocumentSessionError,
     documentSessionHasUnsyncedLocalChanges as hasUnsyncedLocalDocumentSessionChanges,
     documentSessionLoadingField as readDocumentSessionLoadingField,
@@ -822,33 +829,8 @@
     }
   });
 
-  function inferredEntryTitle(target: Entry): string {
-    const title = target.data?.title;
-    if (typeof title === "string" && title.trim()) return title.trim();
-    const name = target.data?.name;
-    if (typeof name === "string" && name.trim()) return name.trim();
-    return target.slug || target.id;
-  }
-
   function entryLeaseFromEditingState(target: Entry | null): EntryLease | null {
-    const editingState = target?.editing_state;
-    if (!target || !editingState?.active) return null;
-    const fallbackTime = new Date().toISOString();
-    return {
-      space_id: target.space_id,
-      collection_name: collectionName,
-      entry_id: target.id,
-      entry_title: inferredEntryTitle(target),
-      slug: target.slug,
-      user_id: editingState.user_id ?? "",
-      user_name: editingState.user_name ?? "Another editor",
-      user_email: editingState.user_email ?? "",
-      session_id: "",
-      acquired_at: editingState.acquired_at ?? fallbackTime,
-      renewed_at: editingState.renewed_at ?? editingState.acquired_at ?? fallbackTime,
-      expires_at: editingState.expires_at ?? editingState.renewed_at ?? editingState.acquired_at ?? fallbackTime,
-      is_current: editingState.current_user,
-    };
+    return buildEntryLeaseFromEditingState(target, collectionName);
   }
 
   function syncLeaseStateFromEntry(target: Entry | null) {
@@ -871,10 +853,6 @@
       return;
     }
     leaseBlockedBy = null;
-  }
-
-  function syncWorkflowStateFromEntry(target: Entry | null) {
-    reviewState = target?.review_state ?? null;
   }
 
   $effect(() => {
@@ -1282,21 +1260,21 @@
           entryId,
         );
         entry = entryRes.entry;
-        formData = { ...entryRes.entry.data };
-        status = entryRes.entry.status;
-        commentMode = entryRes.entry.comment_mode ?? "inherit";
-        scheduledAt = formatDateTimeLocal(entryRes.entry.scheduled_at);
-        currentLocale = entryRes.entry.locale || defaultLocale;
-        syncWorkflowStateFromEntry(entryRes.entry);
+        const loadedState = buildLoadedEntryEditorState({
+          entry: entryRes.entry,
+          defaultLocale,
+          formatDateTimeLocal,
+          editorSnapshot,
+        });
+        formData = loadedState.formData;
+        status = loadedState.status;
+        commentMode = loadedState.commentMode;
+        scheduledAt = loadedState.scheduledAt;
+        currentLocale = loadedState.currentLocale;
+        reviewState = loadedState.reviewState;
         syncLeaseStateFromEntry(entryRes.entry);
         applyDocumentSessionMaps(emptyDocumentSessionStateMaps());
-        lastSavedData = editorSnapshot(
-          formData,
-          status,
-          commentMode,
-          entryRes.entry.scheduled_at,
-          currentLocale,
-        );
+        lastSavedData = loadedState.lastSavedData;
 
         // Load translations for this entry
         if (localizationActive) {
@@ -1315,35 +1293,22 @@
         await maybeOpenRequestedCollaborationFocus(locationRequests.collaboration);
         await maybeOpenRequestedReviewFocus(locationRequests.review);
       } else {
-        // Initialize defaults from schema
-        formData = {};
-        for (const field of colRes.collection.schema?.fields ?? []) {
-          if (field.default !== undefined) {
-            formData[field.name] = field.default;
-          } else if (field.type === "boolean") {
-            formData[field.name] = false;
-          } else if (field.type === "blocks") {
-            formData[field.name] = [];
-          } else {
-            formData[field.name] = "";
-          }
-        }
-        status = "draft";
-        commentMode = "inherit";
-        scheduledAt = "";
-        currentLocale = defaultLocale;
+        const newState = buildNewEntryEditorState({
+          collection: colRes.collection,
+          defaultLocale,
+          editorSnapshot,
+        });
+        formData = newState.formData;
+        status = newState.status;
+        commentMode = newState.commentMode;
+        scheduledAt = newState.scheduledAt;
+        currentLocale = newState.currentLocale;
         entry = null;
-        reviewState = null;
+        reviewState = newState.reviewState;
         currentLease = null;
         leaseBlockedBy = null;
         applyDocumentSessionMaps(emptyDocumentSessionStateMaps());
-        lastSavedData = editorSnapshot(
-          formData,
-          status,
-          commentMode,
-          "",
-          currentLocale,
-        );
+        lastSavedData = newState.lastSavedData;
       }
       sourceDrafts = {};
       sourceLiveDrafts = {};
@@ -1503,12 +1468,7 @@
   }
 
   function entryTitle(): string {
-    if (!entry) return "";
-    const title = entry.data?.title;
-    if (typeof title === "string" && title.trim()) return title.trim();
-    const name = entry.data?.name;
-    if (typeof name === "string" && name.trim()) return name.trim();
-    return "";
+    return entry ? inferEntryTitle(entry) : "";
   }
 
   function applyWorkspacePreset(nextPreset: WorkspacePreset) {
@@ -2391,20 +2351,20 @@
 
   function applySavedEntry(saved: Entry) {
     entry = saved;
-    formData = { ...saved.data };
-    status = saved.status;
-    commentMode = saved.comment_mode ?? "inherit";
-    currentLocale = saved.locale || currentLocale;
-    scheduledAt = formatDateTimeLocal(saved.scheduled_at);
-    syncWorkflowStateFromEntry(saved);
+    const savedState = buildSavedEntryEditorState({
+      entry: saved,
+      currentLocale,
+      formatDateTimeLocal,
+      editorSnapshot,
+    });
+    formData = savedState.formData;
+    status = savedState.status;
+    commentMode = savedState.commentMode;
+    currentLocale = savedState.currentLocale;
+    scheduledAt = savedState.scheduledAt;
+    reviewState = savedState.reviewState;
     syncLeaseStateFromEntry(saved);
-    lastSavedData = editorSnapshot(
-      saved.data,
-      saved.status,
-      saved.comment_mode ?? "inherit",
-      saved.scheduled_at,
-      saved.locale,
-    );
+    lastSavedData = savedState.lastSavedData;
     staleConflict = null;
     sourceDrafts = {};
     sourceLiveDrafts = {};
