@@ -60,6 +60,10 @@
   import EntryEditorDialogs from "$lib/components/entries/EntryEditorDialogs.svelte";
   import {
     collaborationUserColor as readCollaborationUserColor,
+    collaboratorCountByActivity as countCollaboratorsByActivity,
+    collaboratorInitials as readCollaboratorInitials,
+    collaboratorScopeLabel as readCollaboratorScopeLabel,
+    documentCollabFieldBootstrap as readDocumentCollabFieldBootstrap,
     documentCollabFieldHealthLabel as labelDocumentCollabHealth,
     documentCollabFieldHealthTone as toneDocumentCollabHealth,
     documentCollabFieldStateLabel as labelDocumentCollabFieldState,
@@ -67,16 +71,22 @@
     documentCollabSessionActivityLabel as labelDocumentCollabSessionActivity,
     documentCollabSessionScopeLabel as labelDocumentCollabSessionScope,
     documentCollabSessionsForField as selectDocumentCollabSessionsForField,
+    documentCoordinationHint as describeDocumentCoordinationHint,
+    documentFieldCollaborators as selectDocumentFieldCollaborators,
     documentFieldRecoveryAvailable as hasDocumentFieldRecoveryAvailable,
     documentFieldRecoveryMessage as readDocumentFieldRecoveryMessage,
     documentFieldRecoveryRecommended as hasDocumentFieldRecoveryRecommended,
+    documentRuntimeStateForField as readDocumentRuntimeStateForField,
     documentRuntimeRecoveredLocally as hasDocumentRuntimeRecoveredLocally,
     documentRuntimeStatusLabel as labelDocumentRuntimeStatus,
     documentRuntimeStatusMessage as describeDocumentRuntimeStatus,
     documentRuntimeStatusTone as toneDocumentRuntimeStatus,
     documentRuntimeUsesFallback as doesDocumentRuntimeUseFallback,
+    documentSessionKeyForField,
     documentSessionHasUnsyncedLocalChanges as hasUnsyncedDocumentSessionChanges,
     documentSessionUpdatedLabel as labelDocumentSessionUpdated,
+    entryEditorPresenceActivity,
+    sessionCollaborators,
   } from "$lib/components/entries/entry-editor-collab-utils";
   import {
     fieldAccessLabel as labelFieldAccess,
@@ -3218,7 +3228,7 @@
   }
 
   function documentFieldBootstrap(fieldName: string) {
-    return entry?.document_collaboration?.document_fields?.find((item) => item.field_name === fieldName) ?? null;
+    return readDocumentCollabFieldBootstrap(entry?.document_collaboration, fieldName);
   }
 
   function documentCollabFieldHealthTone(fieldName: string): "outline" | "secondary" | "default" {
@@ -3283,10 +3293,12 @@
 
   function documentSessionForField(field: CollectionField | null): string {
     if (!field || !entry?.id) return "";
-    const bootstrap = documentFieldBootstrap(field.name);
-    if (bootstrap) return bootstrap.session_key;
-    const locale = documentFieldLocale(field);
-    return `${entry.id}:${field.name}:${locale || "shared"}`;
+    return documentSessionKeyForField({
+      entryId: entry.id,
+      fieldName: field.name,
+      locale: documentFieldLocale(field),
+      bootstrap: documentFieldBootstrap(field.name),
+    });
   }
 
   function documentRuntimeSession(field: CollectionField): DocumentCollabSession | null {
@@ -3294,7 +3306,7 @@
   }
 
   function documentRuntimeStateForField(fieldName: string): DocumentCollabSessionSnapshot | null {
-    return documentCollabRuntimeState[fieldName] ?? null;
+    return readDocumentRuntimeStateForField(documentCollabRuntimeState, fieldName);
   }
 
   function documentRuntimeUsesFallback(fieldName: string): boolean {
@@ -3351,21 +3363,21 @@
   function documentFieldCollaborators(fieldName: string): PresenceUser[] {
     const field = fieldDefinition(fieldName);
     if (!field || !entry?.id) return [];
-    const sessions = collaboration.sessionsForField(
-      collectionName,
-      entry.id,
+    const locale = documentFieldLocale(field);
+    return selectDocumentFieldCollaborators({
       fieldName,
-      documentFieldLocale(field) || undefined,
-    );
-    if (sessions.length > 0) {
-      return sessions
-        .flatMap((session) => session.users)
-        .filter((user, index, items) => user.id !== auth.user?.id && items.findIndex((candidate) => candidate.id === user.id) === index)
-        .sort((left, right) => new Date(right.last_seen).getTime() - new Date(left.last_seen).getTime());
-    }
-    return entryCollaborators.filter((user) =>
-      user.field_name === fieldName && (user.locale?.trim() ?? "") === documentFieldLocale(field),
-    );
+      field,
+      entryId: entry.id,
+      locale,
+      currentUserId: auth.user?.id,
+      sessions: collaboration.sessionsForField(
+        collectionName,
+        entry.id,
+        fieldName,
+        locale || undefined,
+      ),
+      entryCollaborators,
+    });
   }
 
   function documentFieldIsActiveSession(fieldName: string): boolean {
@@ -3387,10 +3399,7 @@
     if (!entry?.id) return [];
     const threadSessions = collaboration.sessionsForThread(collectionName, entry.id, focusedReviewThreadId);
     if (threadSessions.length > 0) {
-      return threadSessions
-        .flatMap((session) => session.users)
-        .filter((user, index, items) => user.id !== auth.user?.id && items.findIndex((candidate) => candidate.id === user.id) === index)
-        .sort((left, right) => new Date(right.last_seen).getTime() - new Date(left.last_seen).getTime());
+      return sessionCollaborators(threadSessions, auth.user?.id);
     }
     const thread = reviewThreadById(focusedReviewThreadId);
     if (!thread?.field_name) return [];
@@ -3403,112 +3412,39 @@
   }
 
   function collaboratorInitials(user: PresenceUser): string {
-    return user.name.split(" ").map((part) => part[0] ?? "").join("").slice(0, 2).toUpperCase();
+    return readCollaboratorInitials(user);
   }
 
   function collaboratorScopeLabel(user: PresenceUser): string {
-    const labels: string[] = [];
-    if (user.field_name?.trim()) {
-      labels.push(fieldDefinition(user.field_name)?.label ?? user.field_name);
-    }
-    if (user.locale?.trim()) {
-      labels.push(getLocaleLabel(user.locale));
-    } else if (user.document_session?.trim()) {
-      labels.push("Shared");
-    }
-    return labels.join(" · ");
+    return readCollaboratorScopeLabel({
+      user,
+      fieldLabelForName: (fieldName) => fieldDefinition(fieldName)?.label ?? fieldName,
+      getLocaleLabel,
+    });
   }
 
   function collaboratorCountByActivity(users: PresenceUser[], activityKind: string): number {
-    return users.filter((user) => (user.activity_kind ?? "").trim() === activityKind).length;
+    return countCollaboratorsByActivity(users, activityKind);
   }
 
   function documentFieldCoordinationHint(fieldName: string): string | null {
-    const collaborators = documentFieldCollaborators(fieldName);
-    const reviewing = collaboratorCountByActivity(collaborators, "review_thread") + collaboratorCountByActivity(collaborators, "review_field");
-    const comparing = collaboratorCountByActivity(collaborators, "compare_field");
-    const sourceEditing = collaboratorCountByActivity(collaborators, "source_field");
-    if (reviewing > 0) {
-      return reviewing === 1
-        ? "Someone is actively reviewing this document field right now."
-        : `${reviewing} collaborators are actively reviewing this document field right now.`;
-    }
-    if (comparing > 0) {
-      return comparing === 1
-        ? "Someone is comparing draft changes for this field right now."
-        : `${comparing} collaborators are comparing draft changes for this field right now.`;
-    }
-    if (sourceEditing > 0) {
-      return sourceEditing === 1
-        ? "Someone is editing this field in source mode right now."
-        : `${sourceEditing} collaborators are editing this field in source mode right now.`;
-    }
-    return null;
+    return describeDocumentCoordinationHint(documentFieldCollaborators(fieldName), "field");
   }
 
   function activeDocumentSessionCoordinationHint(): string | null {
-    const collaborators = activeDocumentSessionCollaborators();
-    const reviewing = collaboratorCountByActivity(collaborators, "review_thread") + collaboratorCountByActivity(collaborators, "review_field");
-    const comparing = collaboratorCountByActivity(collaborators, "compare_field");
-    const sourceEditing = collaboratorCountByActivity(collaborators, "source_field");
-    if (reviewing > 0) {
-      return reviewing === 1
-        ? "A collaborator is reviewing feedback in this same document session."
-        : `${reviewing} collaborators are reviewing feedback in this same document session.`;
-    }
-    if (comparing > 0) {
-      return comparing === 1
-        ? "A collaborator is comparing changes on this document session."
-        : `${comparing} collaborators are comparing changes on this document session.`;
-    }
-    if (sourceEditing > 0) {
-      return sourceEditing === 1
-        ? "A collaborator is editing this document in source mode."
-        : `${sourceEditing} collaborators are editing this document in source mode.`;
-    }
-    return null;
+    return describeDocumentCoordinationHint(activeDocumentSessionCollaborators(), "session");
   }
 
   function currentPresenceActivity() {
-    const activeDocumentField = activePresenceDocumentField;
-    if (reviewSurfaceOpen && focusedReviewThreadId && activeDocumentField) {
-      return {
-        workspace: "review",
-        activityKind: "review_thread",
-        threadId: focusedReviewThreadId,
-        fieldLabel: activeDocumentField.label,
-      };
-    }
-    if (reviewSurfaceOpen && compareFocusedField && activeDocumentField?.name === compareFocusedField) {
-      return {
-        workspace: "review",
-        activityKind: "compare_field",
-        threadId: "",
-        fieldLabel: activeDocumentField.label,
-      };
-    }
-    if (selectedReviewField && activeDocumentField?.name === selectedReviewField) {
-      return {
-        workspace: workspacePreset,
-        activityKind: "review_field",
-        threadId: "",
-        fieldLabel: activeDocumentField.label,
-      };
-    }
-    if (activeDocumentField) {
-      return {
-        workspace: workspacePreset,
-        activityKind: documentEditingMode === "source" ? "source_field" : "write_field",
-        threadId: "",
-        fieldLabel: activeDocumentField.label,
-      };
-    }
-    return {
-      workspace: workspacePreset,
-      activityKind: "entry",
-      threadId: "",
-      fieldLabel: "",
-    };
+    return entryEditorPresenceActivity({
+      reviewSurfaceOpen,
+      focusedReviewThreadId,
+      compareFocusedField,
+      selectedReviewField,
+      workspacePreset,
+      documentEditingMode,
+      activeDocumentField: activePresenceDocumentField,
+    });
   }
 
   function threadAppliesToCurrentLocale(thread: ReviewThread, field: CollectionField | null): boolean {

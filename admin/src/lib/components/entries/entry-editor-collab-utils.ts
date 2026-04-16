@@ -1,5 +1,6 @@
-import type { DocumentSessionState } from "$lib/api/collaboration";
+import type { DocumentSession, DocumentSessionState, PresenceUser } from "$lib/api/collaboration";
 import type { Entry } from "$lib/api/content";
+import type { CollectionField } from "$lib/api/spaces";
 import type { DocumentCollabSessionSnapshot } from "$lib/collaboration/document-collab";
 
 type EntryDocumentCollaboration = NonNullable<Entry["document_collaboration"]>;
@@ -76,6 +77,13 @@ export function documentFieldRecoveryMessage(bootstrap: DocumentCollabBootstrapF
   return bootstrap?.recovery_message?.trim() ?? "";
 }
 
+export function documentCollabFieldBootstrap(
+  documentCollaboration: Entry["document_collaboration"] | null | undefined,
+  fieldName: string,
+): DocumentCollabBootstrapField | null {
+  return documentCollaboration?.document_fields?.find((item) => item.field_name === fieldName) ?? null;
+}
+
 export function documentCollabSessionsForField(
   sessions: DocumentCollabFieldSession[],
   fieldName: string,
@@ -132,6 +140,23 @@ export function documentCollabFieldStateScopeLabel(
 export function documentCollabFieldStateLabel(state: DocumentCollabFieldState): string {
   const actor = state.updated_by_name?.trim() || "another collaborator";
   return `Shared draft v${state.version} · ${actor}`;
+}
+
+export function documentSessionKeyForField(options: {
+  entryId: string;
+  fieldName: string;
+  locale: string;
+  bootstrap: DocumentCollabBootstrapField | null;
+}): string {
+  if (options.bootstrap?.session_key?.trim()) return options.bootstrap.session_key;
+  return `${options.entryId}:${options.fieldName}:${options.locale || "shared"}`;
+}
+
+export function documentRuntimeStateForField(
+  states: Record<string, DocumentCollabSessionSnapshot | null>,
+  fieldName: string,
+): DocumentCollabSessionSnapshot | null {
+  return states[fieldName] ?? null;
 }
 
 export function documentRuntimeUsesFallback(
@@ -203,4 +228,159 @@ export function documentRuntimeStatusMessage(snapshot: DocumentCollabSessionSnap
     default:
       return "Live document collaboration is currently unavailable.";
   }
+}
+
+export function dedupeCollaborators(users: PresenceUser[], excludeUserId?: string): PresenceUser[] {
+  const items = new Map<string, PresenceUser>();
+  for (const user of users) {
+    if (user.id === excludeUserId) continue;
+    const existing = items.get(user.id);
+    if (!existing || new Date(user.last_seen).getTime() > new Date(existing.last_seen).getTime()) {
+      items.set(user.id, user);
+    }
+  }
+  return [...items.values()].sort((left, right) => new Date(right.last_seen).getTime() - new Date(left.last_seen).getTime());
+}
+
+export function documentFieldCollaborators(options: {
+  fieldName: string;
+  field: CollectionField | null;
+  entryId: string;
+  locale: string;
+  currentUserId?: string;
+  sessions: DocumentSession[];
+  entryCollaborators: PresenceUser[];
+}): PresenceUser[] {
+  if (!options.field || !options.entryId) return [];
+  if (options.sessions.length > 0) {
+    return dedupeCollaborators(
+      options.sessions.flatMap((session) => session.users),
+      options.currentUserId,
+    );
+  }
+  return dedupeCollaborators(
+    options.entryCollaborators.filter((user) =>
+      user.field_name === options.fieldName && (user.locale?.trim() ?? "") === options.locale,
+    ),
+    options.currentUserId,
+  );
+}
+
+export function sessionCollaborators(
+  sessions: DocumentSession[],
+  excludeUserId?: string,
+): PresenceUser[] {
+  return dedupeCollaborators(
+    sessions.flatMap((session) => session.users),
+    excludeUserId,
+  );
+}
+
+export function collaboratorInitials(user: PresenceUser): string {
+  return user.name.split(" ").map((part) => part[0] ?? "").join("").slice(0, 2).toUpperCase();
+}
+
+export function collaboratorScopeLabel(options: {
+  user: PresenceUser;
+  fieldLabelForName: (fieldName: string) => string;
+  getLocaleLabel: (code: string) => string;
+}): string {
+  const labels: string[] = [];
+  if (options.user.field_name?.trim()) {
+    labels.push(options.fieldLabelForName(options.user.field_name));
+  }
+  if (options.user.locale?.trim()) {
+    labels.push(options.getLocaleLabel(options.user.locale));
+  } else if (options.user.document_session?.trim()) {
+    labels.push("Shared");
+  }
+  return labels.join(" · ");
+}
+
+export function collaboratorCountByActivity(users: PresenceUser[], activityKind: string): number {
+  return users.filter((user) => (user.activity_kind ?? "").trim() === activityKind).length;
+}
+
+export function documentCoordinationHint(users: PresenceUser[], mode: "field" | "session"): string | null {
+  const reviewing = collaboratorCountByActivity(users, "review_thread") + collaboratorCountByActivity(users, "review_field");
+  const comparing = collaboratorCountByActivity(users, "compare_field");
+  const sourceEditing = collaboratorCountByActivity(users, "source_field");
+  if (reviewing > 0) {
+    return mode === "session"
+      ? reviewing === 1
+        ? "A collaborator is reviewing feedback in this same document session."
+        : `${reviewing} collaborators are reviewing feedback in this same document session.`
+      : reviewing === 1
+        ? "Someone is actively reviewing this document field right now."
+        : `${reviewing} collaborators are actively reviewing this document field right now.`;
+  }
+  if (comparing > 0) {
+    return mode === "session"
+      ? comparing === 1
+        ? "A collaborator is comparing changes on this document session."
+        : `${comparing} collaborators are comparing changes on this document session.`
+      : comparing === 1
+        ? "Someone is comparing draft changes for this field right now."
+        : `${comparing} collaborators are comparing draft changes for this field right now.`;
+  }
+  if (sourceEditing > 0) {
+    return mode === "session"
+      ? sourceEditing === 1
+        ? "A collaborator is editing this document in source mode."
+        : `${sourceEditing} collaborators are editing this document in source mode.`
+      : sourceEditing === 1
+        ? "Someone is editing this field in source mode right now."
+        : `${sourceEditing} collaborators are editing this field in source mode right now.`;
+  }
+  return null;
+}
+
+export function entryEditorPresenceActivity(options: {
+  reviewSurfaceOpen: boolean;
+  focusedReviewThreadId: string;
+  compareFocusedField: string;
+  selectedReviewField: string;
+  workspacePreset: string;
+  documentEditingMode: "visual" | "source";
+  activeDocumentField: CollectionField | null;
+}) {
+  const activeDocumentField = options.activeDocumentField;
+  if (options.reviewSurfaceOpen && options.focusedReviewThreadId && activeDocumentField) {
+    return {
+      workspace: "review",
+      activityKind: "review_thread",
+      threadId: options.focusedReviewThreadId,
+      fieldLabel: activeDocumentField.label,
+    };
+  }
+  if (options.reviewSurfaceOpen && options.compareFocusedField && activeDocumentField?.name === options.compareFocusedField) {
+    return {
+      workspace: "review",
+      activityKind: "compare_field",
+      threadId: "",
+      fieldLabel: activeDocumentField.label,
+    };
+  }
+  if (options.selectedReviewField && activeDocumentField?.name === options.selectedReviewField) {
+    return {
+      workspace: options.workspacePreset,
+      activityKind: "review_field",
+      threadId: "",
+      fieldLabel: activeDocumentField.label,
+    };
+  }
+  if (activeDocumentField) {
+    return {
+      workspace: options.workspacePreset,
+      activityKind: options.documentEditingMode === "source" ? "source_field" : "write_field",
+      threadId: "",
+      fieldLabel: activeDocumentField.label,
+    };
+  }
+  return {
+    workspace: options.workspacePreset,
+    activityKind: "entry",
+    threadId: "",
+    fieldLabel: "",
+  };
 }
