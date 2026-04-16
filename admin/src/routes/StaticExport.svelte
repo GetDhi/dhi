@@ -8,6 +8,14 @@
     extensionBlockSupportMode,
     extensionBlockSupportModeLabel,
   } from "$lib/editor/extension-blocks";
+  import {
+    auditExtensionBlocks,
+    extensionLevelSummary,
+    extensionSupportLevelBadgeVariant,
+    extensionSurfaceAuditSummary,
+    extensionSurfaceModeCount,
+    extensionSurfaceSummary,
+  } from "$lib/editor/extension-support-audit";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
@@ -215,26 +223,16 @@
     });
   }
 
-  let completeExportBlockCount = $derived(
-    extensionBlocks.filter((block) => extensionBlockSupportLevel(block) === "complete").length,
-  );
-  let partialExportBlockCount = $derived(
-    extensionBlocks.filter((block) => extensionBlockSupportLevel(block) === "partial").length,
-  );
-  let unsupportedExportBlockCount = $derived(
-    extensionBlocks.filter((block) => extensionBlockSupportLevel(block) === "unsupported").length,
-  );
-  let nativePublicRenderCount = $derived(
-    extensionBlocks.filter((block) => extensionBlockSupportMode(block, "export") === "native").length,
-  );
-  let fallbackPublicRenderCount = $derived(
-    extensionBlocks.filter((block) => extensionBlockSupportMode(block, "export") === "fallback").length,
-  );
-  let nativeRestoreCount = $derived(
-    extensionBlocks.filter((block) => extensionBlockSupportMode(block, "restore") === "native").length,
-  );
-  let fallbackRestoreCount = $derived(
-    extensionBlocks.filter((block) => extensionBlockSupportMode(block, "restore") === "fallback").length,
+  let extensionAudit = $derived(auditExtensionBlocks(extensionBlocks));
+  let exportAuditSummary = $derived(extensionSurfaceSummary(extensionAudit, "export", "Export render"));
+  let restoreAuditSummary = $derived(extensionSurfaceSummary(extensionAudit, "restore"));
+  let exportFallbackCount = $derived(extensionSurfaceModeCount(extensionAudit, "export", "fallback"));
+  let restoreFallbackCount = $derived(extensionSurfaceModeCount(extensionAudit, "restore", "fallback"));
+  let exportMissingCount = $derived(extensionSurfaceModeCount(extensionAudit, "export", "none"));
+  let restoreMissingCount = $derived(extensionSurfaceModeCount(extensionAudit, "restore", "none"));
+  let nonNativeExportBlocks = $derived(
+    extensionBlocks.filter((block) =>
+      extensionBlockSupportMode(block, "export") !== "native" || extensionBlockSupportMode(block, "restore") !== "native"),
   );
 
   $effect(() => {
@@ -398,35 +396,57 @@
                 </p>
               {:else}
                 <div class="flex flex-wrap gap-2">
-                  <Badge variant="default">{completeExportBlockCount} complete</Badge>
-                  <Badge variant="secondary">{partialExportBlockCount} partial</Badge>
-                  <Badge variant="outline">{unsupportedExportBlockCount} unsupported</Badge>
+                  <Badge variant="default">{extensionAudit.complete} complete</Badge>
+                  <Badge variant="secondary">{extensionAudit.partial} partial</Badge>
+                  <Badge variant="outline">{extensionAudit.unsupported} unsupported</Badge>
                 </div>
+                {#if extensionLevelSummary(extensionAudit)}
+                  <p class="text-xs text-muted-foreground">
+                    {extensionLevelSummary(extensionAudit)}
+                  </p>
+                {/if}
+                {#if extensionSurfaceAuditSummary(extensionAudit)}
+                  <p class="text-xs text-muted-foreground">
+                    {extensionSurfaceAuditSummary(extensionAudit)}
+                  </p>
+                {/if}
                 <div class="flex flex-wrap gap-2 text-[10px]">
-                  <Badge variant="outline">Export render: {nativePublicRenderCount} native</Badge>
-                  {#if fallbackPublicRenderCount > 0}
-                    <Badge variant="secondary">Export render: {fallbackPublicRenderCount} fallback</Badge>
+                  {#if exportAuditSummary}
+                    <Badge variant="outline">{exportAuditSummary}</Badge>
                   {/if}
-                  <Badge variant="outline">Restore: {nativeRestoreCount} native</Badge>
-                  {#if fallbackRestoreCount > 0}
-                    <Badge variant="secondary">Restore: {fallbackRestoreCount} fallback</Badge>
+                  {#if restoreAuditSummary}
+                    <Badge variant="outline">{restoreAuditSummary}</Badge>
                   {/if}
                 </div>
                 <p class="text-xs leading-5 text-muted-foreground">
                   Export preserves partial and unsupported extension blocks as explicit placeholders instead of dropping them, so generated output stays honest about unsupported content contracts.
                 </p>
-                {#if partialExportBlockCount > 0 || unsupportedExportBlockCount > 0}
+                {#if extensionAudit.partial > 0 || extensionAudit.unsupported > 0}
                   <div class="rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-3 text-xs text-amber-950">
                     <p class="font-medium">Review before shipping</p>
                     <p class="mt-1 leading-5 text-amber-900/85">
-                      {partialExportBlockCount > 0 ? `${partialExportBlockCount} partial block type${partialExportBlockCount === 1 ? "" : "s"}` : ""}
-                      {partialExportBlockCount > 0 && unsupportedExportBlockCount > 0 ? " and " : ""}
-                      {unsupportedExportBlockCount > 0 ? `${unsupportedExportBlockCount} unsupported block type${unsupportedExportBlockCount === 1 ? "" : "s"}` : ""}
-                      {" "}will export in preserved placeholder form.
+                      {extensionAudit.partial > 0 ? `${extensionAudit.partial} partial block type${extensionAudit.partial === 1 ? "" : "s"}` : ""}
+                      {extensionAudit.partial > 0 && extensionAudit.unsupported > 0 ? " and " : ""}
+                      {extensionAudit.unsupported > 0 ? `${extensionAudit.unsupported} unsupported block type${extensionAudit.unsupported === 1 ? "" : "s"}` : ""}
+                      {" "}will export in preserved placeholder form, with
+                      {" "}{exportFallbackCount} export fallback surface{exportFallbackCount === 1 ? "" : "s"}
+                      {#if exportMissingCount > 0}
+                        {" "}and {exportMissingCount} missing export surface{exportMissingCount === 1 ? "" : "s"}
+                      {/if}
+                      .
                     </p>
+                    {#if restoreFallbackCount > 0 || restoreMissingCount > 0}
+                      <p class="mt-1 leading-5 text-amber-900/85">
+                        Restore parity still depends on {restoreFallbackCount} fallback restore surface{restoreFallbackCount === 1 ? "" : "s"}
+                        {#if restoreMissingCount > 0}
+                          {" "}and {restoreMissingCount} missing restore surface{restoreMissingCount === 1 ? "" : "s"}
+                        {/if}
+                        .
+                      </p>
+                    {/if}
                     <div class="mt-2 flex flex-wrap gap-2">
-                      {#each extensionBlocks.filter((block) => extensionBlockSupportLevel(block) !== "complete") as block}
-                        <Badge variant={extensionBlockSupportLevel(block) === "partial" ? "secondary" : "outline"} class="text-[10px]">
+                      {#each nonNativeExportBlocks as block}
+                        <Badge variant={extensionSupportLevelBadgeVariant(extensionBlockSupportLevel(block))} class="text-[10px]">
                           {block.editor_label || block.name}: {extensionBlockSupportLabel(extensionBlockSupportLevel(block))}
                           {" "}· export {extensionBlockSupportModeLabel(extensionBlockSupportMode(block, "export")).toLowerCase()}
                           {" "}· restore {extensionBlockSupportModeLabel(extensionBlockSupportMode(block, "restore")).toLowerCase()}

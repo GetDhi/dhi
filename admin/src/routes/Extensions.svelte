@@ -45,6 +45,15 @@
     extensionBlockSupportMode,
     extensionBlockSupportModeLabel,
   } from "$lib/editor/extension-blocks";
+  import {
+    auditExtension,
+    auditExtensionBlocks,
+    extensionLevelSummary,
+    extensionSupportLevelBadgeVariant,
+    extensionSupportModeBadgeVariant,
+    extensionSurfaceAuditSummary,
+    groupedSupportSurfaces,
+  } from "$lib/editor/extension-support-audit";
 
   let activeTab = $state("marketplace");
   let searchQuery = $state("");
@@ -99,15 +108,11 @@
 
   let installedExtensions = $derived(extensions.filter((item) => item.installed));
   let canManage = $derived(Boolean(app.currentSpace?.capabilities?.manage_site));
-  let editorCompatibleBlockCount = $derived(
-    extensions.flatMap((item) => item.block_types ?? []).filter((block) => extensionBlockSupportLevel(block) === "complete").length,
+  let allBlockAudit = $derived(auditExtensionBlocks(extensions.flatMap((item) => item.block_types ?? [])));
+  let extensionAuditByKey = $derived.by(() =>
+    new Map(extensions.map((item) => [item.key, auditExtension(item)])),
   );
-  let partiallyCompatibleBlockCount = $derived(
-    extensions.flatMap((item) => item.block_types ?? []).filter((block) => extensionBlockSupportLevel(block) === "partial").length,
-  );
-  let unsupportedBlockCount = $derived(
-    extensions.flatMap((item) => item.block_types ?? []).filter((block) => extensionBlockSupportLevel(block) === "unsupported").length,
-  );
+  let supportSurfaceGroups = groupedSupportSurfaces();
 
   $effect(() => {
     if (app.currentSpace?.slug) {
@@ -147,77 +152,16 @@
     return parts;
   }
 
+  function blockAudit(extension: Extension) {
+    return extensionAuditByKey.get(extension.key) ?? auditExtension(extension);
+  }
+
   function editorCompatibilitySummary(extension: Extension): string | null {
-    const blocks = extension.block_types ?? [];
-    if (!blocks.length) return null;
-    const complete = blocks.filter((block) => extensionBlockSupportLevel(block) === "complete").length;
-    const partial = blocks.filter((block) => extensionBlockSupportLevel(block) === "partial").length;
-    const unsupported = blocks.filter((block) => extensionBlockSupportLevel(block) === "unsupported").length;
-    const parts: string[] = [];
-    if (complete) parts.push(`${complete} complete`);
-    if (partial) parts.push(`${partial} partial`);
-    if (unsupported) parts.push(`${unsupported} unsupported`);
-    return parts.length ? `Editor compatibility: ${parts.join(" • ")}` : null;
-  }
-
-  function supportBadgeVariant(block: ExtensionBlockType): "default" | "secondary" | "destructive" | "outline" {
-    switch (extensionBlockSupportLevel(block)) {
-      case "complete":
-        return "default";
-      case "partial":
-        return "secondary";
-      default:
-        return "destructive";
-    }
-  }
-
-  const SUPPORT_SURFACES = [
-    { key: "editor_node_view", label: "Editor node" },
-    { key: "inspector_config", label: "Inspector" },
-    { key: "read_only", label: "Read-only" },
-    { key: "public_render", label: "Public render" },
-    { key: "diff", label: "Diff" },
-    { key: "review", label: "Review" },
-    { key: "restore", label: "Restore" },
-    { key: "export", label: "Export" },
-    { key: "localization", label: "Localization" },
-    { key: "plain_text", label: "Plain text" },
-    { key: "source_mode", label: "Source mode" },
-  ] as const;
-
-  function supportModeBadgeVariant(mode: ReturnType<typeof extensionBlockSupportMode>): "default" | "secondary" | "destructive" | "outline" {
-    switch (mode) {
-      case "native":
-        return "default";
-      case "fallback":
-      case "summary":
-      case "raw_json":
-        return "secondary";
-      default:
-        return "outline";
-    }
+    return extensionLevelSummary(blockAudit(extension));
   }
 
   function extensionBlockAuditSummary(extension: Extension): string | null {
-    const blocks = extension.block_types ?? [];
-    if (!blocks.length) return null;
-    let needsFallback = 0;
-    let missing = 0;
-    for (const block of blocks) {
-      for (const surface of SUPPORT_SURFACES) {
-        const mode = extensionBlockSupportMode(block, surface.key);
-        if (mode === "native") continue;
-        if (mode === "none") {
-          missing += 1;
-        } else {
-          needsFallback += 1;
-        }
-      }
-    }
-    const parts: string[] = [];
-    if (needsFallback) parts.push(`${needsFallback} fallback surface${needsFallback === 1 ? "" : "s"}`);
-    if (missing) parts.push(`${missing} missing surface${missing === 1 ? "" : "s"}`);
-    return parts.length ? `Support audit: ${parts.join(" • ")}` : "Support audit: all declared surfaces are native";
+    return extensionSurfaceAuditSummary(blockAudit(extension));
   }
 
   function openExtensionSettings(extension: Extension) {
@@ -347,7 +291,7 @@
         <div>
           <p class="text-sm font-medium">Editor-complete blocks</p>
           <p class="text-xs text-muted-foreground">
-            {editorCompatibleBlockCount} block{editorCompatibleBlockCount === 1 ? "" : "s"} fully supported across editor surfaces
+            {allBlockAudit.complete} block{allBlockAudit.complete === 1 ? "" : "s"} fully supported across editor surfaces
           </p>
         </div>
       </Card.Content>
@@ -360,7 +304,7 @@
         <div>
           <p class="text-sm font-medium">Partial support</p>
           <p class="text-xs text-muted-foreground">
-            {partiallyCompatibleBlockCount} block{partiallyCompatibleBlockCount === 1 ? "" : "s"} need stronger editor adapters
+            {allBlockAudit.partial} block{allBlockAudit.partial === 1 ? "" : "s"} need stronger editor adapters
           </p>
         </div>
       </Card.Content>
@@ -373,7 +317,7 @@
         <div>
           <p class="text-sm font-medium">Unsupported</p>
           <p class="text-xs text-muted-foreground">
-            {unsupportedBlockCount} block{unsupportedBlockCount === 1 ? "" : "s"} are visible in manifests but not editor-safe yet
+            {allBlockAudit.unsupported} block{allBlockAudit.unsupported === 1 ? "" : "s"} are visible in manifests but not editor-safe yet
           </p>
         </div>
       </Card.Content>
@@ -481,7 +425,7 @@
                 {#if extension.block_types?.length}
                   <div class="mt-3 flex flex-wrap gap-2">
                     {#each extension.block_types as block (block.key)}
-                      <Badge variant={supportBadgeVariant(block)} class="text-[10px]">
+                      <Badge variant={extensionSupportLevelBadgeVariant(extensionBlockSupportLevel(block))} class="text-[10px]">
                         {block.editor_label || block.name}: {extensionBlockSupportLabel(extensionBlockSupportLevel(block))}
                       </Badge>
                     {/each}
@@ -568,7 +512,7 @@
                     {#if extension.block_types?.length}
                       <div class="mt-2 flex flex-wrap gap-2">
                         {#each extension.block_types as block (block.key)}
-                          <Badge variant={supportBadgeVariant(block)} class="text-[10px]">
+                          <Badge variant={extensionSupportLevelBadgeVariant(extensionBlockSupportLevel(block))} class="text-[10px]">
                             {block.editor_label || block.name}: {extensionBlockSupportLabel(extensionBlockSupportLevel(block))}
                           </Badge>
                         {/each}
@@ -723,15 +667,24 @@
                   <div class="rounded-lg border p-3">
                     <div class="flex flex-wrap items-center gap-2">
                       <p class="text-sm font-medium">{block.editor_label || block.name}</p>
-                      <Badge variant={supportBadgeVariant(block)} class="text-[10px]">
+                      <Badge variant={extensionSupportLevelBadgeVariant(extensionBlockSupportLevel(block))} class="text-[10px]">
                         {extensionBlockSupportLabel(extensionBlockSupportLevel(block))}
                       </Badge>
                     </div>
-                    <div class="mt-3 flex flex-wrap gap-2">
-                      {#each SUPPORT_SURFACES as surface}
-                        <Badge variant={supportModeBadgeVariant(extensionBlockSupportMode(block, surface.key))} class="text-[10px]">
-                          {surface.label}: {extensionBlockSupportModeLabel(extensionBlockSupportMode(block, surface.key))}
-                        </Badge>
+                    <div class="mt-3 space-y-3">
+                      {#each supportSurfaceGroups as group}
+                        <div class="space-y-2">
+                          <p class="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
+                            {group.label}
+                          </p>
+                          <div class="flex flex-wrap gap-2">
+                            {#each group.surfaces as surface}
+                              <Badge variant={extensionSupportModeBadgeVariant(extensionBlockSupportMode(block, surface.key))} class="text-[10px]">
+                                {surface.label}: {extensionBlockSupportModeLabel(extensionBlockSupportMode(block, surface.key))}
+                              </Badge>
+                            {/each}
+                          </div>
+                        </div>
                       {/each}
                     </div>
                   </div>
