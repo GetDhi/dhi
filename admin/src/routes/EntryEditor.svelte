@@ -191,6 +191,19 @@
     withMissingDocumentSessionState,
     withPendingDocumentSessionState,
   } from "$lib/components/entries/entry-editor-document-session-utils";
+  import {
+    changeStatusAction,
+    createTranslationAction,
+    deleteEntryAction,
+    duplicateEntryAction,
+    openTranslationComparePickerLocale,
+    saveEntryAction,
+    saveReviewAssigneesAction,
+    scheduleEntryAction,
+    toggleSelectedId,
+    updateEntryContributionStateAction,
+    updateEntryReviewStateAction,
+  } from "$lib/components/entries/entry-editor-action-utils";
   import { collaborationActivityLabel as collaboratorActivityLabel } from "$lib/collaboration/presence";
   import {
     DocumentCollabSession,
@@ -2092,25 +2105,16 @@
     if (!app.currentSpace || isNew || !entry) return;
     reviewStateMutating = true;
     try {
-      const res = await contentApi.updateReviewState(
-        app.currentSpace.slug,
+      const result = await updateEntryReviewStateAction({
+        spaceSlug: app.currentSpace.slug,
         collectionName,
-        entry.id,
-        { status: nextStatus, note: reviewDecisionNote.trim() || undefined },
-      );
-      reviewState = res.review_state;
-      toast.success(
-        nextStatus === "in_review"
-          ? "Review requested"
-          : nextStatus === "approved"
-            ? res.review_state.status === "approved"
-              ? "Entry approved"
-              : `Approval recorded (${res.review_state.approval_count}/${res.review_state.required_approvals})`
-            : nextStatus === "changes_requested"
-              ? "Changes requested"
-              : "Review state reset",
-      );
-      if (nextStatus === "in_review" && workspacePreset !== "review") {
+        entryId: entry.id,
+        nextStatus,
+        note: reviewDecisionNote,
+      });
+      reviewState = result.reviewState;
+      toast.success(result.message);
+      if (result.shouldSwitchToReview && workspacePreset !== "review") {
         applyWorkspacePreset("review");
       }
       showReviewDecisionDialog = false;
@@ -2127,23 +2131,18 @@
     if (!app.currentSpace || isNew || !entry) return;
     contributionStateMutating = true;
     try {
-      const res = await contentApi.updateContributionState(
-        app.currentSpace.slug,
+      const result = await updateEntryContributionStateAction({
+        spaceSlug: app.currentSpace.slug,
         collectionName,
-        entry.id,
-        { status: nextStatus, note: contributionDecisionNote.trim() || undefined },
-      );
+        entryId: entry.id,
+        nextStatus,
+        note: contributionDecisionNote,
+      });
       entry = {
         ...entry,
-        contribution_state: res.contribution_state,
+        contribution_state: result.contributionState,
       };
-      toast.success(
-        nextStatus === "accepted"
-          ? "Contribution accepted"
-          : nextStatus === "rejected"
-            ? "Contribution rejected"
-            : "Contribution moved back to proposed",
-      );
+      toast.success(result.message);
       showContributionDecisionDialog = false;
       pendingContributionDecision = null;
       contributionDecisionNote = "";
@@ -2293,52 +2292,29 @@
 
   function openTranslationComparePicker() {
     showSideBySide = true;
-    sideBySideLocale = baseLocaleTranslation?.locale && baseLocaleTranslation.locale !== currentLocale
-      ? baseLocaleTranslation.locale
-      : compareableTranslations[0]?.locale ?? "";
+    sideBySideLocale = openTranslationComparePickerLocale(baseLocaleTranslation, currentLocale, compareableTranslations);
   }
 
   function toggleReviewerSelection(userId: string, checked: boolean) {
-    const next = new Set(selectedReviewerIds);
-    if (checked) {
-      next.add(userId);
-    } else {
-      next.delete(userId);
-    }
-    selectedReviewerIds = Array.from(next);
+    selectedReviewerIds = toggleSelectedId(selectedReviewerIds, userId, checked);
   }
 
   async function saveReviewAssignees() {
     if (!app.currentSpace || isNew || !entry) return;
     reviewAssigneesMutating = true;
     try {
-      const res = await contentApi.updateReviewAssignees(
-        app.currentSpace.slug,
+      const result = await saveReviewAssigneesAction({
+        spaceSlug: app.currentSpace.slug,
         collectionName,
-        entry.id,
-        { user_ids: selectedReviewerIds },
-      );
-      const previousStatus = reviewState?.status;
-      reviewState = res.review_state ?? {
-        ...(reviewState ?? {
-          entry_id: entry.id,
-          space_id: entry.space_id,
-          collection_id: entry.collection_id,
-          status: "drafting",
-          open_thread_count: 0,
-          approval_count: 0,
-          required_approvals: requiredApprovalCount,
-          current_user_approved: false,
-          approvals: [],
-          decisions: [],
-          assignees: [],
-          updated_at: new Date().toISOString(),
-        }),
-        assignees: res.assignees ?? [],
-      };
-      if (previousStatus === "approved" && reviewState.status !== "approved") {
+        entry,
+        selectedReviewerIds,
+        reviewState,
+        requiredApprovalCount,
+      });
+      reviewState = result.reviewState;
+      if (result.notice === "reopened") {
         toast.info("Reviewers updated. Approval was reopened because the assigned approvers changed.");
-      } else if (reviewState) {
+      } else {
         toast.success("Reviewers updated");
       }
       showReviewerDialog = false;
@@ -2766,22 +2742,19 @@
         comment_mode: commentMode,
         scheduled_at: serializedScheduledAt(),
       };
-      if (isNew) {
-        const res = await contentApi.create(
-          app.currentSpace.slug,
-          collectionName,
-          payload,
-        );
+      const result = await saveEntryAction({
+        spaceSlug: app.currentSpace.slug,
+        collectionName,
+        isNew,
+        entryId,
+        payload,
+        expectedVersion: entry?.current_version,
+      });
+      if (result.created) {
         toast.success("Entry created");
-        navigate(`/content/${collectionName}/${res.entry.id}`);
+        navigate(`/content/${collectionName}/${result.entry.id}`);
       } else {
-        const res = await contentApi.update(
-          app.currentSpace.slug,
-          collectionName,
-          entryId,
-          { ...payload, expected_version: entry?.current_version },
-        );
-        applySavedEntry(res.entry);
+        applySavedEntry(result.entry);
         toast.success("Entry saved");
       }
       lastSavedData = editorSnapshot(
@@ -2806,11 +2779,11 @@
     }
     deleting = true;
     try {
-      await contentApi.delete(
-        app.currentSpace.slug,
+      await deleteEntryAction({
+        spaceSlug: app.currentSpace.slug,
         collectionName,
-        entry.id,
-      );
+        entryId: entry.id,
+      });
       toast.success("Entry deleted");
       navigate(`/content/${collectionName}`);
     } catch {
@@ -2831,18 +2804,16 @@
       return;
     }
     try {
-      const res = await contentApi.patch(
-        app.currentSpace.slug,
+      const savedEntry = await changeStatusAction({
+        spaceSlug: app.currentSpace.slug,
         collectionName,
         entryId,
-        {
-          status: newStatus,
-          comment_mode: commentMode,
-          scheduled_at: newStatus === "scheduled" ? serializedScheduledAt() : null,
-          expected_version: entry.current_version,
-        },
-      );
-      applySavedEntry(res.entry);
+        newStatus,
+        commentMode,
+        scheduledAt: serializedScheduledAt(),
+        expectedVersion: entry.current_version,
+      });
+      applySavedEntry(savedEntry);
       toast.success(`Status changed to ${newStatus}`);
     } catch (err) {
       handleSaveError(err, "Failed to change status");
@@ -2857,13 +2828,14 @@
     }
     duplicating = true;
     try {
-      const res = await contentApi.create(
-        app.currentSpace.slug,
+      const duplicatedEntry = await duplicateEntryAction({
+        spaceSlug: app.currentSpace.slug,
         collectionName,
-        { data: writableEntryData(formData), status: "draft", comment_mode: commentMode, scheduled_at: null },
-      );
+        data: writableEntryData(formData),
+        commentMode,
+      });
       toast.success("Entry duplicated");
-      navigate(`/content/${collectionName}/${res.entry.id}`);
+      navigate(`/content/${collectionName}/${duplicatedEntry.id}`);
     } catch {
       toast.error("Failed to duplicate entry");
     } finally {
@@ -2875,20 +2847,17 @@
     if (!app.currentSpace || !entry || !translateTargetLocale) return;
     creatingTranslation = true;
     try {
-      const res = await contentApi.createTranslation(
-        app.currentSpace.slug,
+      const translatedEntry = await createTranslationAction({
+        spaceSlug: app.currentSpace.slug,
         collectionName,
-        {
-          source_entry_id: entry.id,
-          locale: translateTargetLocale,
-          status: "draft",
-        },
-      );
+        sourceEntryId: entry.id,
+        locale: translateTargetLocale,
+      });
       toast.success(`Translation created for ${translateTargetLocale}`);
       showTranslateDialog = false;
       translateTargetLocale = "";
       // Navigate to the new translation entry
-      navigate(`/content/${collectionName}/${res.entry.id}`);
+      navigate(`/content/${collectionName}/${translatedEntry.id}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to create translation");
     } finally {
@@ -3472,14 +3441,14 @@
       return;
     }
     try {
-      const res = await contentApi.schedule(
-        app.currentSpace.slug,
+      const savedEntry = await scheduleEntryAction({
+        spaceSlug: app.currentSpace.slug,
         collectionName,
         entryId,
-        normalizedScheduledAt,
-        entry.current_version,
-      );
-      applySavedEntry(res.entry);
+        scheduledAt: normalizedScheduledAt,
+        expectedVersion: entry.current_version,
+      });
+      applySavedEntry(savedEntry);
       toast.success("Entry scheduled for publishing");
     } catch (err) {
       handleSaveError(err, "Failed to schedule entry");
