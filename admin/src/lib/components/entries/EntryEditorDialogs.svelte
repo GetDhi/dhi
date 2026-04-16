@@ -23,88 +23,110 @@
   };
 
   let {
-    showDeleteDialog = $bindable(false),
+    showDeleteDialog = false,
+    onshowdeletedialogchange,
     deleting = false,
     ondelete,
-    showSharedDraftResetDialog = $bindable(false),
+    showSharedDraftResetDialog = false,
+    onshowshareddraftresetdialogchange,
     sharedDraftResetTargetLabel = "",
     sharedDraftResetSubmitting = false,
     oncloseshareddraftreset,
     onconfirmshareddraftreset,
-    assetPickerOpen = $bindable(false),
+    assetPickerOpen = false,
+    onassetpickeropenchange,
     onselectasset,
-    relationPickerOpen = $bindable(false),
+    relationPickerOpen = false,
+    onrelationpickeropenchange,
     relationPickerTarget = "",
     relationPickerSelected = [],
     relationPickerMultiple = false,
     onchangerelation,
-    showTranslateDialog = $bindable(false),
-    translateTargetLocale = $bindable(""),
-    translateCopySource = $bindable(true),
+    showTranslateDialog = false,
+    onshowtranslatedialogchange,
+    translateTargetLocale = "",
+    ontranslatetargetlocalechange,
+    translateCopySource = true,
+    ontranslatecopysourcechange,
     missingLocales = [],
     getLocaleLabel,
     rtlLocales,
     currentLocaleDocumentCompatibilitySummary = "",
     creatingTranslation = false,
     oncreatetranslation,
-    showContributionDecisionDialog = $bindable(false),
+    showContributionDecisionDialog = false,
+    onshowcontributiondecisiondialogchange,
     pendingContributionDecision = null,
-    contributionDecisionNote = $bindable(""),
+    contributionDecisionNote = "",
+    oncontributiondecisionnotechange,
     contributionDecisionLabel,
     contributionDecisionDescription,
     contributionDecisionNoteRequired,
     contributionStateMutating = false,
     onclosecontributiondecision,
     onsubmitcontributiondecision,
-    showReviewDecisionDialog = $bindable(false),
+    showReviewDecisionDialog = false,
+    onshowreviewdecisiondialogchange,
     pendingReviewDecision = null,
-    reviewDecisionNote = $bindable(""),
+    reviewDecisionNote = "",
+    onreviewdecisionnotechange,
     reviewDecisionLabel,
     reviewDecisionDescription,
     reviewDecisionNoteRequired,
     reviewStateMutating = false,
     onclosereviewdecision,
     onsubmitreviewdecision,
-    showReviewerDialog = $bindable(false),
+    showReviewerDialog = false,
+    onshowreviewerdialogchange,
     reviewParticipantsLoading = false,
     reviewParticipants = [],
     selectedReviewerIds = [],
     ontogglereviewerselection,
     reviewAssigneesMutating = false,
     onsavereviewers,
-    showSideBySide = $bindable(false),
+    showSideBySide = false,
+    onshowsidebysidechange,
     currentLocale = "",
     localizedFieldsCount = 0,
     localizationActive = false,
     currentLocaleCompareCompatibilitySummary = "",
-    sideBySideLocale = $bindable(""),
+    sideBySideLocale = "",
+    onsidebysidelocalechange,
     compareableTranslations = [],
     translationStatusLabel,
     loadingSideBySide = false,
     onopentranslationcompare,
-    showTakeoverConfirm = $bindable(false),
+    showTakeoverConfirm = false,
+    onshowtakeoverconfirmchange,
     takeoverUserName = "",
     canOverrideLocks = false,
     ontakeoverediting,
   }: {
     showDeleteDialog?: boolean;
+    onshowdeletedialogchange?: (open: boolean) => void;
     deleting?: boolean;
     ondelete?: () => void;
     showSharedDraftResetDialog?: boolean;
+    onshowshareddraftresetdialogchange?: (open: boolean) => void;
     sharedDraftResetTargetLabel?: string;
     sharedDraftResetSubmitting?: boolean;
     oncloseshareddraftreset?: () => void;
     onconfirmshareddraftreset?: () => void;
     assetPickerOpen?: boolean;
+    onassetpickeropenchange?: (open: boolean) => void;
     onselectasset?: (assetId: string) => void;
     relationPickerOpen?: boolean;
+    onrelationpickeropenchange?: (open: boolean) => void;
     relationPickerTarget?: string;
     relationPickerSelected?: string[];
     relationPickerMultiple?: boolean;
     onchangerelation?: (ids: string[]) => void;
     showTranslateDialog?: boolean;
+    onshowtranslatedialogchange?: (open: boolean) => void;
     translateTargetLocale?: string;
+    ontranslatetargetlocalechange?: (locale: string) => void;
     translateCopySource?: boolean;
+    ontranslatecopysourcechange?: (value: boolean) => void;
     missingLocales?: LocaleOption[];
     getLocaleLabel?: (code: string) => string;
     rtlLocales?: Set<string>;
@@ -112,8 +134,10 @@
     creatingTranslation?: boolean;
     oncreatetranslation?: () => void;
     showContributionDecisionDialog?: boolean;
+    onshowcontributiondecisiondialogchange?: (open: boolean) => void;
     pendingContributionDecision?: EntryContributionState["status"] | null;
     contributionDecisionNote?: string;
+    oncontributiondecisionnotechange?: (note: string) => void;
     contributionDecisionLabel?: (status: EntryContributionState["status"] | null) => string;
     contributionDecisionDescription?: (status: EntryContributionState["status"] | null) => string;
     contributionDecisionNoteRequired?: (status: EntryContributionState["status"] | null) => boolean;
@@ -121,8 +145,10 @@
     onclosecontributiondecision?: () => void;
     onsubmitcontributiondecision?: () => void;
     showReviewDecisionDialog?: boolean;
+    onshowreviewdecisiondialogchange?: (open: boolean) => void;
     pendingReviewDecision?: EntryReviewState["status"] | null;
     reviewDecisionNote?: string;
+    onreviewdecisionnotechange?: (note: string) => void;
     reviewDecisionLabel?: (status: EntryReviewState["status"] | null) => string;
     reviewDecisionDescription?: (status: EntryReviewState["status"] | null) => string;
     reviewDecisionNoteRequired?: (status: EntryReviewState["status"] | null) => boolean;
@@ -130,6 +156,7 @@
     onclosereviewdecision?: () => void;
     onsubmitreviewdecision?: () => void;
     showReviewerDialog?: boolean;
+    onshowreviewerdialogchange?: (open: boolean) => void;
     reviewParticipantsLoading?: boolean;
     reviewParticipants?: ReviewParticipant[];
     selectedReviewerIds?: string[];
@@ -137,23 +164,26 @@
     reviewAssigneesMutating?: boolean;
     onsavereviewers?: () => void;
     showSideBySide?: boolean;
+    onshowsidebysidechange?: (open: boolean) => void;
     currentLocale?: string;
     localizedFieldsCount?: number;
     localizationActive?: boolean;
     currentLocaleCompareCompatibilitySummary?: string;
     sideBySideLocale?: string;
+    onsidebysidelocalechange?: (locale: string) => void;
     compareableTranslations?: TranslationInfo[];
     translationStatusLabel?: (statusValue: string) => string;
     loadingSideBySide?: boolean;
     onopentranslationcompare?: () => void;
     showTakeoverConfirm?: boolean;
+    onshowtakeoverconfirmchange?: (open: boolean) => void;
     takeoverUserName?: string;
     canOverrideLocks?: boolean;
     ontakeoverediting?: () => void;
   } = $props();
 </script>
 
-<AlertDialog.Root bind:open={showDeleteDialog}>
+<AlertDialog.Root open={showDeleteDialog} onOpenChange={(open) => onshowdeletedialogchange?.(open)}>
   <AlertDialog.Content>
     <AlertDialog.Header>
       <AlertDialog.Title>Delete entry</AlertDialog.Title>
@@ -170,7 +200,7 @@
   </AlertDialog.Content>
 </AlertDialog.Root>
 
-<AlertDialog.Root bind:open={showSharedDraftResetDialog}>
+<AlertDialog.Root open={showSharedDraftResetDialog} onOpenChange={(open) => onshowshareddraftresetdialogchange?.(open)}>
   <AlertDialog.Content>
     <AlertDialog.Header>
       <AlertDialog.Title>Reset shared draft</AlertDialog.Title>
@@ -198,13 +228,15 @@
 </AlertDialog.Root>
 
 <AssetPicker
-  bind:open={assetPickerOpen}
+  open={assetPickerOpen}
+  onopenchange={(open) => onassetpickeropenchange?.(open)}
   onselect={(asset) => onselectasset?.(asset.id)}
 />
 
 {#if relationPickerTarget}
   <RelationPicker
-    bind:open={relationPickerOpen}
+    open={relationPickerOpen}
+    onopenchange={(open) => onrelationpickeropenchange?.(open)}
     targetCollection={relationPickerTarget}
     selected={relationPickerSelected}
     multiple={relationPickerMultiple}
@@ -212,7 +244,7 @@
   />
 {/if}
 
-<Dialog.Root bind:open={showTranslateDialog}>
+<Dialog.Root open={showTranslateDialog} onOpenChange={(open) => onshowtranslatedialogchange?.(open)}>
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
       <Dialog.Title>Create translation</Dialog.Title>
@@ -230,7 +262,7 @@
           value={translateTargetLocale}
           onValueChange={(value) => {
             if (value) {
-              translateTargetLocale = value;
+              ontranslatetargetlocalechange?.(value);
             }
           }}
         >
@@ -255,7 +287,7 @@
             Pre-fill the translation with the current entry's content
           </p>
         </div>
-        <Switch checked={translateCopySource} onCheckedChange={(value) => (translateCopySource = Boolean(value))} />
+        <Switch checked={translateCopySource} onCheckedChange={(value) => ontranslatecopysourcechange?.(Boolean(value))} />
       </label>
 
       {#if translateTargetLocale && rtlLocales?.has(translateTargetLocale)}
@@ -281,7 +313,7 @@
       {/if}
     </div>
     <Dialog.Footer>
-      <Button variant="outline" onclick={() => (showTranslateDialog = false)}>
+      <Button variant="outline" onclick={() => onshowtranslatedialogchange?.(false)}>
         Cancel
       </Button>
       <Button onclick={() => oncreatetranslation?.()} disabled={!translateTargetLocale || creatingTranslation}>
@@ -297,7 +329,7 @@
   </Dialog.Content>
 </Dialog.Root>
 
-<Dialog.Root bind:open={showContributionDecisionDialog}>
+<Dialog.Root open={showContributionDecisionDialog} onOpenChange={(open) => onshowcontributiondecisiondialogchange?.(open)}>
   <Dialog.Content class="sm:max-w-lg">
     <Dialog.Header>
       <Dialog.Title>{contributionDecisionLabel?.(pendingContributionDecision) ?? "Contribution decision"}</Dialog.Title>
@@ -310,7 +342,8 @@
         <span class="text-sm font-medium">Contribution note</span>
         <textarea
           class="min-h-28 w-full rounded-md border bg-background px-3 py-2 text-sm outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          bind:value={contributionDecisionNote}
+          value={contributionDecisionNote}
+          oninput={(event) => oncontributiondecisionnotechange?.(event.currentTarget.value)}
           maxlength="2000"
           placeholder="Add context for this contribution decision"
         ></textarea>
@@ -341,7 +374,7 @@
   </Dialog.Content>
 </Dialog.Root>
 
-<Dialog.Root bind:open={showReviewDecisionDialog}>
+<Dialog.Root open={showReviewDecisionDialog} onOpenChange={(open) => onshowreviewdecisiondialogchange?.(open)}>
   <Dialog.Content class="sm:max-w-lg">
     <Dialog.Header>
       <Dialog.Title>{reviewDecisionLabel?.(pendingReviewDecision) ?? "Review decision"}</Dialog.Title>
@@ -354,7 +387,8 @@
         <span class="text-sm font-medium">Review note</span>
         <textarea
           class="min-h-28 w-full rounded-md border bg-background px-3 py-2 text-sm outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          bind:value={reviewDecisionNote}
+          value={reviewDecisionNote}
+          oninput={(event) => onreviewdecisionnotechange?.(event.currentTarget.value)}
           maxlength="2000"
           placeholder="Add context for this review decision"
         ></textarea>
@@ -385,7 +419,7 @@
   </Dialog.Content>
 </Dialog.Root>
 
-<Dialog.Root bind:open={showReviewerDialog}>
+<Dialog.Root open={showReviewerDialog} onOpenChange={(open) => onshowreviewerdialogchange?.(open)}>
   <Dialog.Content class="sm:max-w-lg">
     <Dialog.Header>
       <Dialog.Title>Reviewers</Dialog.Title>
@@ -432,7 +466,7 @@
       {/if}
     </div>
     <Dialog.Footer>
-      <Button variant="outline" onclick={() => (showReviewerDialog = false)} disabled={reviewAssigneesMutating}>
+      <Button variant="outline" onclick={() => onshowreviewerdialogchange?.(false)} disabled={reviewAssigneesMutating}>
         Cancel
       </Button>
       <Button onclick={() => onsavereviewers?.()} disabled={reviewAssigneesMutating || reviewParticipantsLoading}>
@@ -445,7 +479,7 @@
   </Dialog.Content>
 </Dialog.Root>
 
-<Dialog.Root bind:open={showSideBySide}>
+<Dialog.Root open={showSideBySide} onOpenChange={(open) => onshowsidebysidechange?.(open)}>
   <Dialog.Content class="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-2xl">
     <Dialog.Header>
       <Dialog.Title>Compare translations</Dialog.Title>
@@ -475,7 +509,7 @@
             value={sideBySideLocale}
             onValueChange={(value) => {
               if (value) {
-                sideBySideLocale = value;
+                onsidebysidelocalechange?.(value);
               }
             }}
           >
@@ -513,7 +547,7 @@
               type="button"
               class={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left transition-colors hover:bg-muted/30 ${sideBySideLocale === translation.locale ? "border-primary bg-primary/5" : ""}`}
               onclick={() => {
-                sideBySideLocale = translation.locale;
+                onsidebysidelocalechange?.(translation.locale);
               }}
             >
               <span class="flex items-center gap-2">
@@ -529,7 +563,7 @@
       {/if}
     </div>
     <Dialog.Footer>
-      <Button variant="outline" onclick={() => (showSideBySide = false)}>
+      <Button variant="outline" onclick={() => onshowsidebysidechange?.(false)}>
         Close
       </Button>
       {#if sideBySideLocale}
@@ -549,7 +583,7 @@
   </Dialog.Content>
 </Dialog.Root>
 
-<AlertDialog.Root bind:open={showTakeoverConfirm}>
+<AlertDialog.Root open={showTakeoverConfirm} onOpenChange={(open) => onshowtakeoverconfirmchange?.(open)}>
   <AlertDialog.Content>
     <AlertDialog.Header>
       <AlertDialog.Title>Take over editing?</AlertDialog.Title>

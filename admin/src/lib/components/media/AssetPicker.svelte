@@ -22,11 +22,13 @@
   } from "@lucide/svelte";
 
   let {
-    open = $bindable(false),
+    open = false,
+    onopenchange,
     onselect,
     filter: filterType,
   }: {
-    open: boolean;
+    open?: boolean;
+    onopenchange?: (open: boolean) => void;
     onselect: (asset: Asset) => void;
     filter?: "image" | "video" | "audio" | "document";
   } = $props();
@@ -123,14 +125,14 @@
     const asset = assets.find((a) => a.id === selectedId);
     if (asset) {
       onselect(asset);
-      open = false;
+      onopenchange?.(false);
       selectedId = "";
       searchQuery = "";
     }
   }
 </script>
 
-<Dialog.Root bind:open>
+<Dialog.Root open={open} onOpenChange={(nextOpen) => onopenchange?.(nextOpen)}>
   <Dialog.Content class="sm:max-w-2xl">
     <Dialog.Header>
       <Dialog.Title>Select asset</Dialog.Title>
@@ -225,7 +227,7 @@
     </div>
 
     <Dialog.Footer>
-      <Button variant="outline" onclick={() => (open = false)}>
+      <Button variant="outline" onclick={() => onopenchange?.(false)}>
         Cancel
       </Button>
       <Button onclick={confirmSelection} disabled={!selectedId}>

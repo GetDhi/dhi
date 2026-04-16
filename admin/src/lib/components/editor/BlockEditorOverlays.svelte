@@ -40,7 +40,8 @@
 {/if}
 
 <AssetPicker
-  bind:open={assetPickerOpen}
+  open={assetPickerOpen}
+  onopenchange={(open) => (assetPickerOpen = open)}
   filter="image"
   onselect={(asset) => {
     onselectasset?.(asset, selectedImageAttrs ? "replace" : "insert");

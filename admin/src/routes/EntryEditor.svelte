@@ -2205,51 +2205,111 @@ import {
     oncompareversions: handleVersionCompareSelection,
   }));
   let dialogProps = $derived.by(() => ({
+    showDeleteDialog,
+    onshowdeletedialogchange: (open: boolean) => {
+      showDeleteDialog = open;
+    },
     deleting,
     ondelete: handleDelete,
+    showSharedDraftResetDialog,
+    onshowshareddraftresetdialogchange: (open: boolean) => {
+      showSharedDraftResetDialog = open;
+    },
     sharedDraftResetTargetLabel: sharedDraftResetTargetField?.label ?? "",
     sharedDraftResetSubmitting,
     oncloseshareddraftreset: closeSharedDraftResetDialog,
     onconfirmshareddraftreset: () => void confirmSharedDraftReset(),
+    assetPickerOpen,
+    onassetpickeropenchange: (open: boolean) => {
+      assetPickerOpen = open;
+    },
     onselectasset: handleAssetPickerSelection,
+    relationPickerOpen,
+    onrelationpickeropenchange: (open: boolean) => {
+      relationPickerOpen = open;
+    },
     relationPickerTarget,
     relationPickerSelected,
     relationPickerMultiple: relationPickerIsMultiple,
     onchangerelation: handleRelationPickerSelection,
+    showTranslateDialog,
+    onshowtranslatedialogchange: (open: boolean) => {
+      showTranslateDialog = open;
+    },
+    translateTargetLocale,
+    ontranslatetargetlocalechange: (locale: string) => {
+      translateTargetLocale = locale;
+    },
+    translateCopySource,
+    ontranslatecopysourcechange: (value: boolean) => {
+      translateCopySource = value;
+    },
     missingLocales,
     getLocaleLabel,
     rtlLocales: RTL_LOCALES,
     currentLocaleDocumentCompatibilitySummary: currentLocaleDocumentCompatibilitySummary ?? "",
     creatingTranslation,
     oncreatetranslation: () => void createTranslation(),
+    showContributionDecisionDialog,
+    onshowcontributiondecisiondialogchange: (open: boolean) => {
+      showContributionDecisionDialog = open;
+    },
     pendingContributionDecision,
+    contributionDecisionNote,
+    oncontributiondecisionnotechange: (note: string) => {
+      contributionDecisionNote = note;
+    },
     contributionDecisionLabel,
     contributionDecisionDescription,
     contributionDecisionNoteRequired,
     contributionStateMutating,
     onclosecontributiondecision: closeContributionDecisionDialog,
     onsubmitcontributiondecision: () => pendingContributionDecision && void updateEntryContributionState(pendingContributionDecision),
+    showReviewDecisionDialog,
+    onshowreviewdecisiondialogchange: (open: boolean) => {
+      showReviewDecisionDialog = open;
+    },
     pendingReviewDecision,
+    reviewDecisionNote,
+    onreviewdecisionnotechange: (note: string) => {
+      reviewDecisionNote = note;
+    },
     reviewDecisionLabel,
     reviewDecisionDescription,
     reviewDecisionNoteRequired,
     reviewStateMutating,
     onclosereviewdecision: closeReviewDecisionDialog,
     onsubmitreviewdecision: () => pendingReviewDecision && void updateEntryReviewState(pendingReviewDecision),
+    showReviewerDialog,
+    onshowreviewerdialogchange: (open: boolean) => {
+      showReviewerDialog = open;
+    },
     reviewParticipantsLoading,
     reviewParticipants,
     selectedReviewerIds,
     ontogglereviewerselection: toggleReviewerSelection,
     reviewAssigneesMutating,
     onsavereviewers: () => void saveReviewAssignees(),
+    showSideBySide,
+    onshowsidebysidechange: (open: boolean) => {
+      showSideBySide = open;
+    },
     currentLocale,
     localizedFieldsCount: localizedFields.length,
     localizationActive,
     currentLocaleCompareCompatibilitySummary: currentLocaleDocumentCompatibilitySummary ?? "",
+    sideBySideLocale,
+    onsidebysidelocalechange: (locale: string) => {
+      sideBySideLocale = locale;
+    },
     compareableTranslations,
     translationStatusLabel,
     loadingSideBySide,
     onopentranslationcompare: () => void openTranslationCompare(sideBySideLocale),
+    showTakeoverConfirm,
+    onshowtakeoverconfirmchange: (open: boolean) => {
+      showTakeoverConfirm = open;
+    },
     takeoverUserName: leaseBlockedBy?.user_name ?? "",
     canOverrideLocks,
     ontakeoverediting: () => void takeoverEditing(),
@@ -2308,21 +2368,4 @@ import {
 
 <EntryEditorShellLayout {...shellLayoutProps} />
 
-<EntryEditorDialogs
-  {...dialogProps}
-  bind:showDeleteDialog
-  bind:showSharedDraftResetDialog
-  bind:assetPickerOpen
-  bind:relationPickerOpen
-  bind:showTranslateDialog
-  bind:translateTargetLocale
-  bind:translateCopySource
-  bind:showContributionDecisionDialog
-  bind:contributionDecisionNote
-  bind:showReviewDecisionDialog
-  bind:reviewDecisionNote
-  bind:showReviewerDialog
-  bind:showSideBySide
-  bind:sideBySideLocale
-  bind:showTakeoverConfirm
-/>
+<EntryEditorDialogs {...dialogProps} />

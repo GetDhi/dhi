@@ -10,13 +10,15 @@
   import { Search, Plus, X, Loader2, Check, GripVertical } from "@lucide/svelte";
 
   let {
-    open = $bindable(false),
+    open = false,
+    onopenchange,
     targetCollection,
     selected = [],
     onchange,
     multiple = false,
   }: {
-    open: boolean;
+    open?: boolean;
+    onopenchange?: (open: boolean) => void;
     targetCollection: string;
     selected: string[];
     onchange: (ids: string[]) => void;
@@ -106,7 +108,7 @@
 
   function confirm() {
     onchange([...pickedIds]);
-    open = false;
+    onopenchange?.(false);
   }
 
   async function createInlineEntry() {
@@ -135,7 +137,7 @@
   }
 </script>
 
-<Dialog.Root bind:open>
+<Dialog.Root open={open} onOpenChange={(nextOpen) => onopenchange?.(nextOpen)}>
   <Dialog.Content class="sm:max-w-lg">
     <Dialog.Header>
       <Dialog.Title>
@@ -259,7 +261,7 @@
         Create new
       </Button>
       <div class="flex-1"></div>
-      <Button variant="outline" onclick={() => (open = false)}>
+      <Button variant="outline" onclick={() => onopenchange?.(false)}>
         Cancel
       </Button>
       <Button onclick={confirm} disabled={pickedIds.size === 0}>
