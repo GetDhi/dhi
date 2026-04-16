@@ -50,36 +50,6 @@
     normalizeDocumentValue,
   } from "$lib/editor/document-schema";
   import EntryEditorDialogs from "$lib/components/entries/EntryEditorDialogs.svelte";
-  import {
-    collaborationUserColor as readCollaborationUserColor,
-    collaboratorCountByActivity as countCollaboratorsByActivity,
-    collaboratorInitials as readCollaboratorInitials,
-    collaboratorScopeLabel as readCollaboratorScopeLabel,
-    documentCollabFieldBootstrap as readDocumentCollabFieldBootstrap,
-    documentCollabFieldHealthLabel as labelDocumentCollabHealth,
-    documentCollabFieldHealthTone as toneDocumentCollabHealth,
-    documentCollabFieldStateLabel as labelDocumentCollabFieldState,
-    documentCollabFieldStateScopeLabel as labelDocumentCollabFieldStateScope,
-    documentCollabSessionActivityLabel as labelDocumentCollabSessionActivity,
-    documentCollabSessionScopeLabel as labelDocumentCollabSessionScope,
-    documentCollabSessionsForField as selectDocumentCollabSessionsForField,
-    documentCoordinationHint as describeDocumentCoordinationHint,
-    documentFieldCollaborators as selectDocumentFieldCollaborators,
-    documentFieldRecoveryAvailable as hasDocumentFieldRecoveryAvailable,
-    documentFieldRecoveryMessage as readDocumentFieldRecoveryMessage,
-    documentFieldRecoveryRecommended as hasDocumentFieldRecoveryRecommended,
-    documentRuntimeStateForField as readDocumentRuntimeStateForField,
-    documentRuntimeRecoveredLocally as hasDocumentRuntimeRecoveredLocally,
-    documentRuntimeStatusLabel as labelDocumentRuntimeStatus,
-    documentRuntimeStatusMessage as describeDocumentRuntimeStatus,
-    documentRuntimeStatusTone as toneDocumentRuntimeStatus,
-    documentRuntimeUsesFallback as doesDocumentRuntimeUseFallback,
-    documentSessionKeyForField,
-    documentSessionHasUnsyncedLocalChanges as hasUnsyncedDocumentSessionChanges,
-    documentSessionUpdatedLabel as labelDocumentSessionUpdated,
-    entryEditorPresenceActivity,
-    sessionCollaborators,
-  } from "$lib/components/entries/entry-editor-collab-utils";
   import { createEntryEditorBoundFieldUtils } from "$lib/components/entries/entry-editor-bound-field-utils";
   import EntryEditorShellLayout from "$lib/components/entries/EntryEditorShellLayout.svelte";
   import {
@@ -92,37 +62,14 @@
     reviewThreadFilterHintForTarget,
   } from "$lib/components/entries/entry-editor-navigation-utils";
   import {
-    activeAnchoredReviewThread as readActiveAnchoredReviewThread,
-    activeAnchoredReviewThreadIndex as readActiveAnchoredReviewThreadIndex,
-    fieldAnchoredOpenThreadCount as countAnchoredOpenThreads,
-    fieldAnchoredThreadLabel as describeAnchoredThread,
-    fieldAppliedSuggestionCount as countAppliedSuggestions,
-    fieldOpenThreadCount as countOpenThreads,
-    fieldPendingSuggestionCount as countPendingSuggestions,
-    fieldResolvedThreadCount as countResolvedThreads,
-    fieldReviewAnchors as buildFieldReviewAnchors,
-    fieldReviewThreads as filterFieldReviewThreads,
     firstVisibleBlockingCompareField as readFirstVisibleBlockingCompareField,
-    generalOpenThreadCount as countGeneralOpenThreads,
-    primaryReviewBlocker as readPrimaryReviewBlocker,
     preferredCompareField as resolvePreferredCompareField,
-    reviewBlockerSummary as summarizeReviewBlockers,
     reviewDecisionBadge,
     reviewDecisionDescription,
     reviewDecisionLabel,
     reviewDecisionNoteRequired,
     reviewDecisionTimelineLabel,
     reviewRecoverySummaryLabel as describeReviewRecoverySummary,
-    reviewTargetAnchorLabel as describeReviewTargetAnchor,
-    reviewTargetAnchorQuote as readReviewTargetAnchorQuote,
-    reviewTargetFieldLabel as labelReviewTargetField,
-    reviewTargetLocaleLabel as labelReviewTargetLocale,
-    reviewTargetMatchesCurrentLocale as reviewTargetInCurrentLocale,
-    reviewTargetScopeLabel as labelReviewTargetScope,
-    reviewTargetSuggestionLabel as describeReviewTargetSuggestions,
-    reviewTargetSummaryFromTargets as summarizeReviewTargets,
-    sortAnchoredOpenThreads,
-    threadAppliesToCurrentLocale as threadMatchesCurrentLocale,
     contributionDecisionBadge,
     contributionDecisionDescription,
     contributionDecisionLabel,
@@ -146,24 +93,14 @@
   } from "$lib/components/entries/entry-editor-interaction-utils";
   import {
     buildSourceDraftMaps,
-    currentDraftReviewSnapshot as buildCurrentDraftReviewSnapshot,
-    entryToReviewSnapshot as buildEntryToReviewSnapshot,
-    sourceDraftDirty as isSourceDraftDirty,
-    sourceDraftNeedsRecovery as isSourceDraftInRecovery,
-    sourceDraftReadyToCommit as canCommitSourceDraft,
-    sourceDraftValue as readSourceDraftValue,
-    sourceLiveDraftValue as readSourceLiveDraftValue,
-    translationStatusLabel as labelTranslationStatus,
   } from "$lib/components/entries/entry-editor-source-utils";
   import {
-    buildEditorSnapshot,
     documentStoredValue,
     documentValueSnapshot,
     formatDateTimeLocalValue as formatDateTimeLocal,
     handleEntrySaveConflict,
     mergeDocumentCollaborationFieldState,
     resolveLoadedDocumentSession,
-    serializeScheduledAtValue,
     sharedDraftResetValue,
   } from "$lib/components/entries/entry-editor-persistence-utils";
   import {
@@ -171,17 +108,13 @@
     buildNewEntryEditorState,
     buildSavedEntryEditorState,
     entryLeaseFromEditingState as buildEntryLeaseFromEditingState,
-    inferEntryTitle,
   } from "$lib/components/entries/entry-editor-entry-state-utils";
+  import { createEntryEditorBoundCollabUtils } from "$lib/components/entries/entry-editor-bound-collab-utils";
+  import { createEntryEditorBoundReviewUtils } from "$lib/components/entries/entry-editor-bound-review-utils";
+  import { createEntryEditorBoundWorkspaceUtils } from "$lib/components/entries/entry-editor-bound-workspace-utils";
   import {
     clearDocumentSessionError,
-    documentSessionHasUnsyncedLocalChanges as hasUnsyncedLocalDocumentSessionChanges,
-    documentSessionLoadingField as readDocumentSessionLoadingField,
-    documentSessionStateForField as readDocumentSessionStateForField,
-    documentSessionSyncError as readDocumentSessionSyncError,
-    documentSessionSyncing as readDocumentSessionSyncing,
     emptyDocumentSessionStateMaps,
-    pendingDocumentSessionStateForField as readPendingDocumentSessionStateForField,
     withAppliedDocumentSessionState,
     withDismissedPendingDocumentSessionState,
     withDocumentSessionError,
@@ -703,6 +636,151 @@
     fieldDefinition,
     documentFieldLocale,
   } = boundFieldUtils;
+  const boundReviewUtils = createEntryEditorBoundReviewUtils({
+    getReviewThreadsByField: () => reviewThreadsByField,
+    getReviewThreads: () => reviewThreads,
+    getVisibleFields: () => visibleFields,
+    getOpenReviewTargets: () => openReviewTargets,
+    getCurrentLocale: () => currentLocale,
+    getDocumentReviewFocus: (fieldName) => documentReviewFocus[fieldName] ?? null,
+    fieldDefinition,
+  });
+  const {
+    threadAppliesToCurrentLocale,
+    fieldReviewThreads,
+    reviewTargetFieldLabel,
+    reviewTargetScopeLabel,
+    reviewTargetMatchesCurrentLocale,
+    reviewTargetLocaleLabel,
+    reviewBlockerSummary,
+    primaryReviewBlocker,
+    reviewTargetAnchorLabel,
+    reviewTargetSuggestionLabel,
+    reviewTargetAnchorQuote,
+    reviewTargetSummaryFromTargets,
+    fieldOpenThreadCount,
+    fieldAnchoredOpenThreads,
+    fieldAnchoredOpenThreadCount,
+    fieldPendingSuggestionCount,
+    fieldAppliedSuggestionCount,
+    fieldReviewAnchors,
+    activeAnchoredReviewThread,
+    activeAnchoredReviewThreadIndex,
+    fieldAnchoredThreadLabel,
+    nextAnchoredReviewThread,
+    fieldResolvedThreadCount,
+    generalOpenThreadCount,
+  } = boundReviewUtils;
+  const boundCollabUtils = createEntryEditorBoundCollabUtils({
+    getCollectionName: () => collectionName,
+    getEntry: () => entry,
+    getCurrentUserId: () => auth.user?.id,
+    fieldDefinition,
+    documentFieldLocale,
+    getGetLocaleLabel: () => getLocaleLabel,
+    getDocumentCollaboration: () => documentCollaboration,
+    getDocumentCollaborationSessions: () => documentCollaborationSessions,
+    getDocumentCollaborationFieldStates: () => documentCollaborationFieldStates,
+    getDocumentRuntimeStateMap: () => documentCollabRuntimeState,
+    getRuntimeSessionMap: () => documentCollabRuntimeSessions,
+    getEntryCollaborators: () => entryCollaborators,
+    getActivePresenceDocumentField: () => activePresenceDocumentField,
+    getSelectedReviewField: () => selectedReviewField,
+    getFocusedReviewThreadId: () => focusedReviewThreadId,
+    getCompareFocusedField: () => compareFocusedField,
+    getReviewSurfaceOpen: () => reviewSurfaceOpen,
+    getWorkspacePreset: () => workspacePreset,
+    getDocumentEditingMode: () => documentEditingMode,
+    getReviewThreadById: (threadId) => reviewThreadById(threadId),
+    sessionsForField: (nextCollectionName, nextEntryId, fieldName, locale) =>
+      collaboration.sessionsForField(nextCollectionName, nextEntryId, fieldName, locale),
+    sessionsForThread: (nextCollectionName, nextEntryId, threadId) =>
+      collaboration.sessionsForThread(nextCollectionName, nextEntryId, threadId),
+  });
+  const {
+    collaborationUserColor,
+    documentFieldBootstrap,
+    documentCollabFieldHealthTone,
+    documentCollabFieldHealthLabel,
+    documentFieldRecoveryAvailable,
+    documentFieldRecoveryRecommended,
+    documentFieldRecoveryMessage,
+    documentCollaborationStateForField,
+    documentCollabSessionsForField,
+    documentCollabSessionScopeLabel,
+    documentCollabSessionActivityLabel,
+    documentCollabFieldStateScopeLabel,
+    documentCollabFieldStateLabel,
+    documentSessionForField,
+    documentRuntimeSession,
+    documentRuntimeStateForField,
+    documentRuntimeUsesFallback,
+    documentRuntimeRecoveredLocally,
+    documentRuntimeStatusLabel,
+    documentRuntimeStatusTone,
+    documentRuntimeStatusMessage,
+    documentFieldCollaborators,
+    documentFieldIsActiveSession,
+    activeDocumentSessionCollaborators,
+    selectedReviewFieldCollaborators,
+    focusedReviewThreadCollaborators,
+    compareFieldCollaborators,
+    collaboratorInitials,
+    collaboratorScopeLabel,
+    collaboratorCountByActivity,
+    documentFieldCoordinationHint,
+    activeDocumentSessionCoordinationHint,
+    currentPresenceActivity,
+  } = boundCollabUtils;
+  const boundWorkspaceUtils = createEntryEditorBoundWorkspaceUtils({
+    getEntry: () => entry,
+    getDocumentFields: () => documentFields,
+    getEditorPolicyNodeWhitelist: () => editorPolicy.node_whitelist,
+    getFormData: () => formData,
+    getStatus: () => status,
+    getCommentMode: () => commentMode,
+    getScheduledAt: () => scheduledAt,
+    getCurrentLocale: () => currentLocale,
+    getTranslations: () => translations,
+    writableEntryData,
+    fieldAccessLevel,
+    getSourceDrafts: () => sourceDrafts,
+    getSourceLiveDrafts: () => sourceLiveDrafts,
+    getSourceErrors: () => sourceErrors,
+    getSourceLiveDrift: () => sourceLiveDrift,
+    getDocumentSessionMaps: () => documentSessionMaps(),
+    fieldDefinition,
+  });
+  const {
+    entryTitle,
+    isDocumentField,
+    editorAllowedBlocks,
+    sourceLiveDraftValue,
+    sourceDraftValue,
+    sourceDraftDirty,
+    sourceDraftReadyToCommit,
+    sourceDraftNeedsRecovery,
+    writableSourceFields,
+    readySourceFields,
+    invalidSourceFields,
+    driftedSourceFields,
+    serializedScheduledAt,
+    currentDraftReviewSnapshot,
+    translationStatusLabel,
+    entryToReviewSnapshot,
+    editorSnapshot,
+    documentSessionStateForField,
+    pendingDocumentSessionStateForField,
+    documentSessionSyncing,
+    documentSessionLoadingField,
+    documentSessionSyncError,
+    documentFieldSnapshot,
+    entryDocumentFieldSnapshot,
+    documentSessionUpdatedLabel,
+    documentSessionHasUnsyncedLocalChanges,
+    getTranslationStatus,
+    collaborationFieldLabel,
+  } = boundWorkspaceUtils;
   let requiredApprovalCount = $derived(reviewState?.required_approvals ?? editorPolicy.required_approvals ?? 1);
   let approvalCount = $derived(reviewState?.approval_count ?? 0);
   let currentUserApprovedReview = $derived(Boolean(reviewState?.current_user_approved));
@@ -1480,10 +1558,6 @@
     }
   }
 
-  function entryTitle(): string {
-    return entry ? inferEntryTitle(entry) : "";
-  }
-
   function applyWorkspacePreset(nextPreset: WorkspacePreset) {
     if (!availableWorkspacePresets.some((preset) => preset.value === nextPreset)) {
       nextPreset = (editorPolicy.default_workspace as WorkspacePreset) || "write";
@@ -1508,20 +1582,6 @@
         rightRailOpen = false;
         break;
     }
-  }
-
-  function isDocumentField(field: CollectionField): boolean {
-    return field.type === "document" || field.type === "blocks";
-  }
-
-  function editorAllowedBlocks(field: CollectionField): string[] | undefined {
-    if (Array.isArray(field.allowed_blocks) && field.allowed_blocks.length > 0) {
-      return field.allowed_blocks;
-    }
-    if (Array.isArray(editorPolicy.node_whitelist) && editorPolicy.node_whitelist.length > 0) {
-      return editorPolicy.node_whitelist;
-    }
-    return undefined;
   }
 
   function syncSourceDraft(fieldName: string, value: unknown) {
@@ -1740,26 +1800,6 @@
     sourceErrors = nextState.sourceErrors;
   }
 
-  function sourceLiveDraftValue(field: CollectionField): string {
-    return readSourceLiveDraftValue(field.name, sourceLiveDrafts, formData);
-  }
-
-  function sourceDraftValue(field: CollectionField): string {
-    return readSourceDraftValue(field.name, sourceDrafts, sourceLiveDrafts, formData);
-  }
-
-  function sourceDraftDirty(field: CollectionField): boolean {
-    return isSourceDraftDirty(field.name, sourceDrafts, sourceLiveDrafts, formData);
-  }
-
-  function sourceDraftReadyToCommit(field: CollectionField): boolean {
-    return canCommitSourceDraft(fieldAccessLevel(field) === "write", sourceDraftDirty(field), sourceErrors[field.name]);
-  }
-
-  function sourceDraftNeedsRecovery(field: CollectionField): boolean {
-    return isSourceDraftInRecovery(field.name, sourceLiveDrift);
-  }
-
   function resetSourceDraftToLive(field: CollectionField) {
     const nextState = resetSourceDraftState({
       fieldName: field.name,
@@ -1808,22 +1848,6 @@
         toast.error(`Fix the JSON in ${field.label} before committing it to the live draft.`);
       }
     }
-  }
-
-  function writableSourceFields(): CollectionField[] {
-    return documentFields.filter((field) => fieldAccessLevel(field) === "write");
-  }
-
-  function readySourceFields(): CollectionField[] {
-    return writableSourceFields().filter((field) => sourceDraftReadyToCommit(field));
-  }
-
-  function invalidSourceFields(): CollectionField[] {
-    return writableSourceFields().filter((field) => Boolean(sourceErrors[field.name]));
-  }
-
-  function driftedSourceFields(): CollectionField[] {
-    return writableSourceFields().filter((field) => sourceDraftNeedsRecovery(field));
   }
 
   function commitReadySourceDrafts() {
@@ -1886,17 +1910,6 @@
     }
   }
 
-  function currentDraftReviewSnapshot(): EntryVersion | null {
-    return buildCurrentDraftReviewSnapshot({
-      entry,
-      formData,
-      status,
-      currentLocale,
-      commentMode,
-      scheduledAt: serializedScheduledAt(),
-    });
-  }
-
   function syncLiveCompareSnapshot() {
     const nextCompareState = syncLiveCompareState({
       reviewCompareMode,
@@ -1949,35 +1962,6 @@
       liveCompareLoading = false;
       reviewLoading = false;
     }
-  }
-
-  function translationStatusLabel(statusValue: string): string {
-    return labelTranslationStatus(statusValue);
-  }
-
-  function entryToReviewSnapshot(source: Entry): EntryVersion {
-    return buildEntryToReviewSnapshot(source);
-  }
-
-  function editorSnapshot(
-    data: Record<string, unknown>,
-    entryStatus: string,
-    entryCommentMode: "inherit" | "disabled" | "open" | "closed",
-    entryScheduledAt: string | null | undefined,
-    entryLocale: string,
-  ) {
-    return buildEditorSnapshot({
-      data,
-      status: entryStatus,
-      commentMode: entryCommentMode,
-      scheduledAt: entryScheduledAt,
-      locale: entryLocale,
-      writableEntryData,
-    });
-  }
-
-  function serializedScheduledAt(): string | null {
-    return serializeScheduledAtValue(scheduledAt);
   }
 
   async function openTranslationCompare(locale: string) {
@@ -2346,46 +2330,6 @@
     sourceLiveDrafts = {};
     sourceErrors = {};
     sourceLiveDrift = {};
-  }
-
-  function documentSessionStateForField(fieldName: string): DocumentSessionState | null {
-    return readDocumentSessionStateForField(documentSessionMaps(), fieldName);
-  }
-
-  function pendingDocumentSessionStateForField(fieldName: string): DocumentSessionState | null {
-    return readPendingDocumentSessionStateForField(documentSessionMaps(), fieldName);
-  }
-
-  function documentSessionSyncing(fieldName: string): boolean {
-    return readDocumentSessionSyncing(documentSessionMaps(), fieldName);
-  }
-
-  function documentSessionLoadingField(fieldName: string): boolean {
-    return readDocumentSessionLoadingField(documentSessionMaps(), fieldName);
-  }
-
-  function documentSessionSyncError(fieldName: string): string {
-    return readDocumentSessionSyncError(documentSessionMaps(), fieldName);
-  }
-
-  function documentFieldSnapshot(fieldName: string): string {
-    return documentValueSnapshot(formData[fieldName]);
-  }
-
-  function entryDocumentFieldSnapshot(fieldName: string): string {
-    return documentValueSnapshot(entry?.data?.[fieldName]);
-  }
-
-  function documentSessionUpdatedLabel(state: DocumentSessionState | null): string {
-    return labelDocumentSessionUpdated(state);
-  }
-
-  function documentCollaborationStateForField(fieldName: string): (typeof documentCollaborationFieldStates)[number] | null {
-    return documentCollaborationFieldStates.find((state) => state.field_name === fieldName) ?? null;
-  }
-
-  function documentSessionHasUnsyncedLocalChanges(fieldName: string): boolean {
-    return hasUnsyncedLocalDocumentSessionChanges(documentSessionMaps(), fieldName, documentFieldSnapshot(fieldName));
   }
 
   function applyDocumentSessionState(field: CollectionField, state: DocumentSessionState) {
@@ -2870,34 +2814,6 @@
     showTranslateDialog = true;
   }
 
-  function collaborationUserColor(seed: string): string {
-    return readCollaborationUserColor(seed);
-  }
-
-  function documentFieldBootstrap(fieldName: string) {
-    return readDocumentCollabFieldBootstrap(entry?.document_collaboration, fieldName);
-  }
-
-  function documentCollabFieldHealthTone(fieldName: string): "outline" | "secondary" | "default" {
-    return toneDocumentCollabHealth(documentFieldBootstrap(fieldName)?.health_status);
-  }
-
-  function documentCollabFieldHealthLabel(fieldName: string): string {
-    return labelDocumentCollabHealth(documentFieldBootstrap(fieldName)?.health_status);
-  }
-
-  function documentFieldRecoveryAvailable(fieldName: string): boolean {
-    return hasDocumentFieldRecoveryAvailable(documentFieldBootstrap(fieldName));
-  }
-
-  function documentFieldRecoveryRecommended(fieldName: string): boolean {
-    return hasDocumentFieldRecoveryRecommended(documentFieldBootstrap(fieldName));
-  }
-
-  function documentFieldRecoveryMessage(fieldName: string): string {
-    return readDocumentFieldRecoveryMessage(documentFieldBootstrap(fieldName));
-  }
-
   async function inspectPersistedSharedDraft(field: CollectionField) {
     await loadDocumentSession(field);
     const pending = pendingDocumentSessionStateForField(field.name);
@@ -2909,74 +2825,9 @@
     toast.error(`No persisted shared draft state is available for ${field.label}.`);
   }
 
-  function documentCollabSessionsForField(fieldName: string) {
-    const field = fieldDefinition(fieldName);
-    const locale = field ? documentFieldLocale(field) : "";
-    return selectDocumentCollabSessionsForField(documentCollaborationSessions, fieldName, locale);
-  }
-
-  function documentCollabSessionScopeLabel(session: (typeof documentCollaborationSessions)[number]): string {
-    const field = fieldDefinition(session.field_name);
-    return labelDocumentCollabSessionScope(session, field?.label ?? session.field_name, getLocaleLabel);
-  }
-
-  function documentCollabSessionActivityLabel(session: (typeof documentCollaborationSessions)[number]): string {
-    return labelDocumentCollabSessionActivity(session.activity_kind);
-  }
-
-  function documentCollabFieldStateScopeLabel(state: (typeof documentCollaborationFieldStates)[number]): string {
-    const field = fieldDefinition(state.field_name);
-    return labelDocumentCollabFieldStateScope(state, field?.label ?? state.field_name, getLocaleLabel);
-  }
-
-  function documentCollabFieldStateLabel(state: (typeof documentCollaborationFieldStates)[number]): string {
-    return labelDocumentCollabFieldState(state);
-  }
-
   function openDocumentCollabFieldState(fieldName: string) {
     focusComparedField(fieldName, "focus");
     rightRailOpen = true;
-  }
-
-  function documentSessionForField(field: CollectionField | null): string {
-    if (!field || !entry?.id) return "";
-    return documentSessionKeyForField({
-      entryId: entry.id,
-      fieldName: field.name,
-      locale: documentFieldLocale(field),
-      bootstrap: documentFieldBootstrap(field.name),
-    });
-  }
-
-  function documentRuntimeSession(field: CollectionField): DocumentCollabSession | null {
-    return documentCollabRuntimeSessions.get(field.name) ?? null;
-  }
-
-  function documentRuntimeStateForField(fieldName: string): DocumentCollabSessionSnapshot | null {
-    return readDocumentRuntimeStateForField(documentCollabRuntimeState, fieldName);
-  }
-
-  function documentRuntimeUsesFallback(fieldName: string): boolean {
-    return doesDocumentRuntimeUseFallback(
-      documentRuntimeStateForField(fieldName),
-      Boolean(documentCollaboration?.crdt_enabled),
-    );
-  }
-
-  function documentRuntimeRecoveredLocally(fieldName: string): boolean {
-    return hasDocumentRuntimeRecoveredLocally(documentRuntimeStateForField(fieldName));
-  }
-
-  function documentRuntimeStatusLabel(fieldName: string): string {
-    return labelDocumentRuntimeStatus(documentRuntimeStateForField(fieldName));
-  }
-
-  function documentRuntimeStatusTone(fieldName: string): "outline" | "secondary" | "default" {
-    return toneDocumentRuntimeStatus(documentRuntimeStateForField(fieldName));
-  }
-
-  function documentRuntimeStatusMessage(fieldName: string): string {
-    return describeDocumentRuntimeStatus(documentRuntimeStateForField(fieldName));
   }
 
   function destroyDocumentRuntimeSession(fieldName: string) {
@@ -3007,141 +2858,6 @@
     activeDocumentPresenceField = fieldName;
   }
 
-  function documentFieldCollaborators(fieldName: string): PresenceUser[] {
-    const field = fieldDefinition(fieldName);
-    if (!field || !entry?.id) return [];
-    const locale = documentFieldLocale(field);
-    return selectDocumentFieldCollaborators({
-      fieldName,
-      field,
-      entryId: entry.id,
-      locale,
-      currentUserId: auth.user?.id,
-      sessions: collaboration.sessionsForField(
-        collectionName,
-        entry.id,
-        fieldName,
-        locale || undefined,
-      ),
-      entryCollaborators,
-    });
-  }
-
-  function documentFieldIsActiveSession(fieldName: string): boolean {
-    return activePresenceDocumentField?.name === fieldName;
-  }
-
-  function activeDocumentSessionCollaborators(): PresenceUser[] {
-    if (!activePresenceDocumentField) return [];
-    return documentFieldCollaborators(activePresenceDocumentField.name);
-  }
-
-  function selectedReviewFieldCollaborators(): PresenceUser[] {
-    if (!selectedReviewField) return [];
-    return documentFieldCollaborators(selectedReviewField);
-  }
-
-  function focusedReviewThreadCollaborators(): PresenceUser[] {
-    if (!focusedReviewThreadId) return [];
-    if (!entry?.id) return [];
-    const threadSessions = collaboration.sessionsForThread(collectionName, entry.id, focusedReviewThreadId);
-    if (threadSessions.length > 0) {
-      return sessionCollaborators(threadSessions, auth.user?.id);
-    }
-    const thread = reviewThreadById(focusedReviewThreadId);
-    if (!thread?.field_name) return [];
-    return documentFieldCollaborators(thread.field_name);
-  }
-
-  function compareFieldCollaborators(): PresenceUser[] {
-    if (!compareFocusedField) return [];
-    return documentFieldCollaborators(compareFocusedField);
-  }
-
-  function collaboratorInitials(user: PresenceUser): string {
-    return readCollaboratorInitials(user);
-  }
-
-  function collaboratorScopeLabel(user: PresenceUser): string {
-    return readCollaboratorScopeLabel({
-      user,
-      fieldLabelForName: (fieldName) => fieldDefinition(fieldName)?.label ?? fieldName,
-      getLocaleLabel,
-    });
-  }
-
-  function collaboratorCountByActivity(users: PresenceUser[], activityKind: string): number {
-    return countCollaboratorsByActivity(users, activityKind);
-  }
-
-  function documentFieldCoordinationHint(fieldName: string): string | null {
-    return describeDocumentCoordinationHint(documentFieldCollaborators(fieldName), "field");
-  }
-
-  function activeDocumentSessionCoordinationHint(): string | null {
-    return describeDocumentCoordinationHint(activeDocumentSessionCollaborators(), "session");
-  }
-
-  function currentPresenceActivity() {
-    return entryEditorPresenceActivity({
-      reviewSurfaceOpen,
-      focusedReviewThreadId,
-      compareFocusedField,
-      selectedReviewField,
-      workspacePreset,
-      documentEditingMode,
-      activeDocumentField: activePresenceDocumentField,
-    });
-  }
-
-  function threadAppliesToCurrentLocale(thread: ReviewThread, field: CollectionField | null): boolean {
-    return threadMatchesCurrentLocale(thread, field, currentLocale);
-  }
-
-  function fieldReviewThreads(fieldName: string): ReviewThread[] {
-    const field = fieldDefinition(fieldName);
-    return filterFieldReviewThreads(reviewThreadsByField, fieldName, field, currentLocale);
-  }
-
-  function reviewTargetFieldLabel(fieldName: string): string {
-    return labelReviewTargetField(fieldName, fieldDefinition);
-  }
-
-  function reviewTargetScopeLabel(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]): string {
-    return labelReviewTargetScope(target, fieldDefinition);
-  }
-
-  function reviewTargetMatchesCurrentLocale(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]): boolean {
-    return reviewTargetInCurrentLocale(target, currentLocale);
-  }
-
-  function reviewTargetLocaleLabel(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]): string {
-    return labelReviewTargetLocale(target, getLocaleLabel);
-  }
-
-  function reviewBlockerSummary(): string {
-    return summarizeReviewBlockers(openReviewTargets, fieldDefinition);
-  }
-
-  function primaryReviewBlocker() {
-    return readPrimaryReviewBlocker(openReviewTargets, currentLocale);
-  }
-
-  function reviewTargetAnchorLabel(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]): string | null {
-    return describeReviewTargetAnchor(target);
-  }
-
-  function reviewTargetSuggestionLabel(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]): string | null {
-    return describeReviewTargetSuggestions(target);
-  }
-
-  function reviewTargetAnchorQuote(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]): string {
-    return readReviewTargetAnchorQuote(target);
-  }
-
-  function reviewTargetSummaryFromTargets(targets: ReviewThreadTargetSummary[] | undefined): string {
-    return summarizeReviewTargets(targets, fieldDefinition);
-  }
 
   function focusReviewTarget(target: NonNullable<EntryReviewState["open_thread_targets"]>[number]) {
     const nextFilter = reviewThreadFilterHintForTarget(target);
@@ -3172,38 +2888,6 @@
     }
   }
 
-  function fieldOpenThreadCount(fieldName: string): number {
-    return countOpenThreads(fieldReviewThreads(fieldName));
-  }
-
-  function fieldAnchoredOpenThreads(fieldName: string): ReviewThread[] {
-    return sortAnchoredOpenThreads(fieldReviewThreads(fieldName));
-  }
-
-  function fieldAnchoredOpenThreadCount(fieldName: string): number {
-    return countAnchoredOpenThreads(fieldReviewThreads(fieldName));
-  }
-
-  function fieldPendingSuggestionCount(fieldName: string): number {
-    return countPendingSuggestions(fieldReviewThreads(fieldName));
-  }
-
-  function fieldAppliedSuggestionCount(fieldName: string): number {
-    return countAppliedSuggestions(fieldReviewThreads(fieldName));
-  }
-
-  function fieldReviewAnchors(fieldName: string) {
-    return buildFieldReviewAnchors(fieldReviewThreads(fieldName), documentReviewFocus[fieldName] ?? null);
-  }
-
-  function activeAnchoredReviewThread(fieldName: string): ReviewThread | null {
-    return readActiveAnchoredReviewThread(fieldReviewThreads(fieldName), documentReviewFocus[fieldName] ?? null);
-  }
-
-  function activeAnchoredReviewThreadIndex(fieldName: string): number {
-    return readActiveAnchoredReviewThreadIndex(fieldReviewThreads(fieldName), documentReviewFocus[fieldName] ?? null);
-  }
-
   function moveFieldReviewAnchor(fieldName: string, offset: -1 | 1) {
     const threads = fieldAnchoredOpenThreads(fieldName);
     if (threads.length === 0) return;
@@ -3212,22 +2896,6 @@
       ? 0
       : (currentIndex + offset + threads.length) % threads.length;
     focusReviewThread(threads[nextIndex]);
-  }
-
-  function fieldAnchoredThreadLabel(thread: ReviewThread): string {
-    return describeAnchoredThread(thread);
-  }
-
-  function nextAnchoredReviewThread(fieldName: string): ReviewThread | null {
-    return activeAnchoredReviewThread(fieldName);
-  }
-
-  function fieldResolvedThreadCount(fieldName: string): number {
-    return countResolvedThreads(fieldReviewThreads(fieldName));
-  }
-
-  function generalOpenThreadCount(): number {
-    return countGeneralOpenThreads(reviewThreadsByField);
   }
 
   function openFieldReview(fieldName: string) {
@@ -3290,12 +2958,6 @@
       highlightedField = "";
     }
   });
-
-  function getTranslationStatus(locale: string): "translated" | "draft" | "missing" {
-    const t = translations.find((t) => t.locale === locale);
-    if (!t) return "missing";
-    return t.status === "published" || t.status === "scheduled" ? "translated" : "draft";
-  }
 
   function handleLocaleSwitcherSelection(locale: string) {
     const translation = translations.find((item) => item.locale === locale);
@@ -3401,10 +3063,6 @@
 
   function handleCommentModeChange(nextMode: "inherit" | "disabled" | "open" | "closed") {
     commentMode = nextMode;
-  }
-
-  function collaborationFieldLabel(fieldName: string): string {
-    return fieldDefinition(fieldName)?.label ?? fieldName;
   }
 
   function handleOpenDraftTranslation(translationEntryId: string) {
