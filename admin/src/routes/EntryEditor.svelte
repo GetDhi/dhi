@@ -144,6 +144,17 @@
     sourceLiveDraftValue as readSourceLiveDraftValue,
     translationStatusLabel as labelTranslationStatus,
   } from "$lib/components/entries/entry-editor-source-utils";
+  import {
+    buildEditorSnapshot,
+    documentStoredValue,
+    documentValueSnapshot,
+    formatDateTimeLocalValue as formatDateTimeLocal,
+    handleEntrySaveConflict,
+    mergeDocumentCollaborationFieldState,
+    resolveLoadedDocumentSession,
+    serializeScheduledAtValue,
+    sharedDraftResetValue,
+  } from "$lib/components/entries/entry-editor-persistence-utils";
   import { collaborationActivityLabel as collaboratorActivityLabel } from "$lib/collaboration/presence";
   import {
     DocumentCollabSession,
@@ -1488,8 +1499,7 @@
 
   function setDocumentField(field: CollectionField, value: unknown, options?: { skipSharedDraftSave?: boolean }) {
     if (fieldAccessLevel(field) !== "write") return;
-    const normalized = normalizeDocumentValue(value);
-    const stored = field.type === "blocks" ? documentToBlocks(normalized) : normalized;
+    const stored = documentStoredValue(field, value);
     setField(field.name, stored);
     if (!options?.skipSharedDraftSave) {
       queueDocumentSessionSave(field, stored);
@@ -1920,6 +1930,27 @@
 
   function entryToReviewSnapshot(source: Entry): EntryVersion {
     return buildEntryToReviewSnapshot(source);
+  }
+
+  function editorSnapshot(
+    data: Record<string, unknown>,
+    entryStatus: string,
+    entryCommentMode: "inherit" | "disabled" | "open" | "closed",
+    entryScheduledAt: string | null | undefined,
+    entryLocale: string,
+  ) {
+    return buildEditorSnapshot({
+      data,
+      status: entryStatus,
+      commentMode: entryCommentMode,
+      scheduledAt: entryScheduledAt,
+      locale: entryLocale,
+      writableEntryData,
+    });
+  }
+
+  function serializedScheduledAt(): string | null {
+    return serializeScheduledAtValue(scheduledAt);
   }
 
   async function openTranslationCompare(locale: string) {
@@ -2468,10 +2499,6 @@
     return documentSessionSyncErrors[fieldName] ?? "";
   }
 
-  function documentValueSnapshot(value: unknown): string {
-    return JSON.stringify(normalizeDocumentValue(value));
-  }
-
   function documentFieldSnapshot(fieldName: string): string {
     return documentValueSnapshot(formData[fieldName]);
   }
@@ -2495,40 +2522,8 @@
     );
   }
 
-  function syncDocumentCollaborationFieldState(field: CollectionField, state: DocumentSessionState | null) {
-    if (!entry?.document_collaboration) return;
-    const locale = documentFieldLocale(field) || "";
-    const currentStates = entry.document_collaboration.field_states ?? [];
-    const nextStates = currentStates.filter((item) => item.field_name !== field.name || (item.locale ?? "") !== locale);
-    if (state) {
-      const normalizedSnapshot = JSON.stringify(normalizeDocumentValue(state.document));
-      nextStates.unshift({
-        key: state.key,
-        field_name: field.name,
-        locale,
-        shared: !locale,
-        version: state.version,
-        updated_by: state.updated_by,
-        updated_by_name: state.updated_by_name,
-        updated_at: state.updated_at,
-        diverged_from_entry: normalizedSnapshot !== entryDocumentFieldSnapshot(field.name),
-      });
-    }
-    nextStates.sort((left, right) => new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime());
-    entry = {
-      ...entry,
-      document_collaboration: {
-        ...entry.document_collaboration,
-        field_states: nextStates,
-        persisted_state_count: nextStates.length,
-        diverged_field_count: nextStates.filter((item) => item.diverged_from_entry).length,
-      },
-    };
-  }
-
   function applyDocumentSessionState(field: CollectionField, state: DocumentSessionState) {
-    const normalized = normalizeDocumentValue(state.document);
-    const stored = field.type === "blocks" ? documentToBlocks(normalized) : normalized;
+    const stored = documentStoredValue(field, state.document);
     formData = { ...formData, [field.name]: stored };
     syncSourceDraft(field.name, stored);
     documentSessionStates = {
@@ -2541,14 +2536,20 @@
     };
     documentSessionSyncedSnapshots = {
       ...documentSessionSyncedSnapshots,
-      [field.name]: JSON.stringify(normalizeDocumentValue(stored)),
+      [field.name]: documentValueSnapshot(stored),
     };
     if (documentSessionSyncErrors[field.name]) {
       const nextErrors = { ...documentSessionSyncErrors };
       delete nextErrors[field.name];
       documentSessionSyncErrors = nextErrors;
     }
-    syncDocumentCollaborationFieldState(field, state);
+    entry = mergeDocumentCollaborationFieldState({
+      entry,
+      field,
+      locale: documentFieldLocale(field) || "",
+      state,
+      entryDocumentSnapshot: entryDocumentFieldSnapshot(field.name),
+    });
   }
 
   function requestSharedDraftReset(field: CollectionField) {
@@ -2586,17 +2587,17 @@
       const currentSnapshot = documentFieldSnapshot(fieldName);
       const entrySnapshot = entryDocumentFieldSnapshot(fieldName);
       const previousSyncedSnapshot = documentSessionSyncedSnapshots[fieldName] ?? entrySnapshot;
-      const nextSnapshot = JSON.stringify(normalizeDocumentValue(state.document));
-      const currentState = documentSessionStates[fieldName];
-      const isNewer = !currentState || state.version > currentState.version || state.updated_at !== currentState.updated_at;
-      const canApplyDirectly =
-        currentSnapshot === nextSnapshot ||
-        currentSnapshot === entrySnapshot ||
-        currentSnapshot === previousSyncedSnapshot;
+      const resolution = resolveLoadedDocumentSession({
+        state,
+        currentState: documentSessionStates[fieldName] ?? null,
+        currentSnapshot,
+        entrySnapshot,
+        previousSyncedSnapshot,
+      });
 
-      if (canApplyDirectly) {
+      if (resolution === "apply") {
         applyDocumentSessionState(field, state);
-      } else if (isNewer && currentSnapshot !== nextSnapshot) {
+      } else {
         documentSessionStates = {
           ...documentSessionStates,
           [fieldName]: state,
@@ -2681,7 +2682,13 @@
         delete nextErrors[fieldName];
         documentSessionSyncErrors = nextErrors;
       }
-      syncDocumentCollaborationFieldState(field, state);
+      entry = mergeDocumentCollaborationFieldState({
+        entry,
+        field,
+        locale: documentFieldLocale(field) || "",
+        state,
+        entryDocumentSnapshot: entryDocumentFieldSnapshot(field.name),
+      });
       documentSessionLoadTokens = {
         ...documentSessionLoadTokens,
         [fieldName]: `${state.key}:${state.version}`,
@@ -2740,10 +2747,7 @@
   async function confirmSharedDraftReset() {
     const field = sharedDraftResetTargetField;
     if (!field || !entry || !documentCollaboration?.realtime_enabled) return;
-    const fallbackValue = field.type === "blocks"
-      ? documentToBlocks(normalizeDocumentValue(undefined))
-      : normalizeDocumentValue(undefined);
-    const savedValue = typeof entry.data?.[field.name] === "undefined" ? fallbackValue : entry.data[field.name];
+    const savedValue = sharedDraftResetValue(field, entry.data?.[field.name]);
     sharedDraftResetSubmitting = true;
     try {
       formData = {
@@ -2788,163 +2792,40 @@
     };
   }
 
-  function editorSnapshot(
-    data: Record<string, unknown>,
-    entryStatus: string,
-    entryCommentMode: "inherit" | "disabled" | "open" | "closed",
-    entryScheduledAt: string | null | undefined,
-    entryLocale: string,
-  ) {
-    let normalizedScheduledAt: string | null = null;
-    if (entryScheduledAt) {
-      const parsed = new Date(entryScheduledAt);
-      if (!Number.isNaN(parsed.getTime())) {
-        normalizedScheduledAt = parsed.toISOString();
-      }
-    }
-    return JSON.stringify({
-      data: writableEntryData(data),
-      status: entryStatus,
-      comment_mode: entryCommentMode,
-      scheduled_at: normalizedScheduledAt,
-      locale: entryLocale,
-    });
-  }
-
-  function formatDateTimeLocal(value: string | null | undefined): string {
-    if (!value) return "";
-    const parsed = new Date(value);
-    if (Number.isNaN(parsed.getTime())) return "";
-    const local = new Date(parsed.getTime() - parsed.getTimezoneOffset() * 60_000);
-    return local.toISOString().slice(0, 16);
-  }
-
-  function serializedScheduledAt(): string | null {
-    if (!scheduledAt) return null;
-    const parsed = new Date(scheduledAt);
-    if (Number.isNaN(parsed.getTime())) return null;
-    return parsed.toISOString();
-  }
-
   function handleSaveError(err: unknown, fallback = "Save failed") {
-    if (err instanceof ApiError && err.status === 409) {
-      const data = err.data as {
-        code?: string;
-        conflict?: SaveConflictError & {
-          lease?: EntryLease;
-          review_state?: EntryReviewState["status"];
-          open_thread_count?: number;
-          open_thread_targets?: ReviewThreadTargetSummary[];
-          policy?: string;
-          missing_locales?: string[];
-          non_live_locales?: string[];
-        };
-      };
-      if (data.code === "stale_version" && data.conflict) {
-        staleConflict = data.conflict;
-        if (data.conflict.lease) {
-          leaseBlockedBy = data.conflict.lease;
-        }
-        toast.error("This entry changed on the server. Reload before saving again.");
-        return;
-      }
-      if (data.code === "lease_conflict") {
-        leaseBlockedBy = data.conflict?.lease ?? null;
-        currentLease = null;
-        toast.error("Another user is actively editing this entry.");
-        return;
-      }
-      if (data.code === "review_required") {
-        if (reviewState && data.conflict?.review_state) {
-          reviewState = {
-            ...reviewState,
-            status: data.conflict.review_state,
-          };
-        }
-        toast.error("This collection requires an approved review before content can go live.");
-        return;
-      }
-      if (data.code === "translation_completion_required") {
-        const missing = data.conflict?.missing_locales?.length ?? 0;
-        const nonLive = data.conflict?.non_live_locales?.length ?? 0;
-        if (missing > 0 && nonLive > 0) {
-          toast.error(
-            `This collection requires complete locale coverage before going live: ${missing} missing and ${nonLive} not yet live.`,
-          );
-          return;
-        }
-        if (missing > 0) {
-          toast.error(
-            missing === 1
-              ? "This collection requires the remaining locale to be created before going live."
-              : `This collection requires ${missing} missing locales to be created before going live.`,
-          );
-          return;
-        }
-        if (nonLive > 0) {
-          toast.error(
-            nonLive === 1
-              ? "This collection requires the remaining locale to be published or scheduled before going live."
-              : `This collection requires ${nonLive} locales to be published or scheduled before going live.`,
-          );
-          return;
-        }
-        toast.error("This collection requires complete locale coverage before content can go live.");
-        return;
-      }
-      if (data.code === "review_assignees_required") {
-        toast.error("Assign at least one reviewer before moving this entry into review.");
-        return;
-      }
-      if (data.code === "review_approvers_required") {
-        toast.error("Assign enough approval-capable reviewers before moving this entry into review.");
-        return;
-      }
-      if (data.code === "review_assignment_required") {
-        toast.error("Only assigned reviewers can approve or request changes for this entry.");
-        return;
-      }
-      if (data.code === "open_review_threads") {
-        if (reviewState && typeof data.conflict?.open_thread_count === "number") {
-          reviewState = {
-            ...reviewState,
-            open_thread_count: data.conflict.open_thread_count,
-            open_thread_targets: data.conflict.open_thread_targets ?? reviewState.open_thread_targets,
-          };
-        }
-        const blocker = (data.conflict?.open_thread_targets ?? []).find((target) => target.field_name?.trim());
-        rightRailOpen = true;
-        if (workspacePreset === "fullscreen") {
-          applyWorkspacePreset("collaborate");
-        }
-        if (blocker?.field_name) {
-          focusComparedField(blocker.field_name, "review");
-        }
-        if (blocker?.thread_id) {
-          focusedReviewThreadId = blocker.thread_id;
-        }
-        if ((blocker?.suggested_count ?? 0) > 0) {
-          reviewThreadFilterHint = "pending_suggestions";
-        } else if ((blocker?.applied_suggestion_count ?? 0) > 0) {
-          reviewThreadFilterHint = "applied_suggestions";
-        } else {
-          reviewThreadFilterHint = "comments";
-        }
-        const count = data.conflict?.open_thread_count ?? 0;
-        const summary = reviewTargetSummaryFromTargets(data.conflict?.open_thread_targets);
-        toast.error(
-          summary
-            ? count === 1
-              ? `Resolve the remaining open review thread in ${summary} before approving or sending this entry live.`
-              : `Resolve ${count} open review threads across ${summary} before approving or sending this entry live.`
-            : count === 1
-              ? "Resolve the remaining open review thread before approving or sending this entry live."
-              : count > 1
-                ? `Resolve ${count} open review threads before approving or sending this entry live.`
-                : "Resolve all open review threads before approving or sending this entry live.",
-        );
-        return;
-      }
+    if (err instanceof ApiError && err.status === 409 && (err.data as { code?: string }).code === "stale_version") {
+      staleConflict = ((err.data as { conflict?: SaveConflictError }).conflict ?? null);
+    }
+    if (handleEntrySaveConflict({
+      err,
+      reviewState,
+      workspacePreset,
+      reviewTargetSummaryFromTargets,
+      applyWorkspacePreset,
+      focusComparedField,
+      setReviewState: (state) => {
+        reviewState = state;
+      },
+      setLeaseBlockedBy: (lease) => {
+        leaseBlockedBy = lease;
+      },
+      setCurrentLease: (lease) => {
+        currentLease = lease;
+      },
+      setRightRailOpen: (open) => {
+        rightRailOpen = open;
+      },
+      setFocusedReviewThreadId: (threadId) => {
+        focusedReviewThreadId = threadId;
+      },
+      setReviewThreadFilterHint: (filter) => {
+        reviewThreadFilterHint = filter;
+      },
+      toastError: (message) => {
+        toast.error(message);
+      },
+    })) {
+      return;
     }
     toast.error(err instanceof Error ? err.message : fallback);
   }
