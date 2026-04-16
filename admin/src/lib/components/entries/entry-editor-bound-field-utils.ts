@@ -117,7 +117,7 @@ export function createEntryEditorBoundFieldUtils(options: BoundFieldOptions) {
     if (!localizedRichFields.length) return null;
     const parts: string[] = [];
     for (const field of localizedRichFields) {
-      const summary = documentExtensionCompatibilitySummary(data[field.name], options.getExtensionBlockTypes(), "editor");
+      const summary = documentExtensionCompatibilitySummary(data[field.name], options.getExtensionBlockTypes(), "localization");
       if (summary) {
         parts.push(`${field.label || field.name}: ${summary}`);
       }

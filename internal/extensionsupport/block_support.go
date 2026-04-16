@@ -65,6 +65,10 @@ func BlockSupport(definition extensionspec.BlockType) extensionspec.BlockSupport
 		ReadOnly:        string(SupportModeFallback),
 		PublicRender:    string(SupportModeFallback),
 		Diff:            string(SupportModeFallback),
+		Review:          string(SupportModeFallback),
+		Restore:         string(SupportModeFallback),
+		Export:          string(SupportModeFallback),
+		Localization:    string(SupportModeFallback),
 		PlainText:       string(SupportModeSummary),
 		SourceMode:      string(SupportModeRawJSON),
 	}
@@ -74,6 +78,10 @@ func BlockSupport(definition extensionspec.BlockType) extensionspec.BlockSupport
 		support.ReadOnly = string(SupportModeNative)
 		support.PublicRender = string(SupportModeNative)
 		support.Diff = string(SupportModeNative)
+		support.Review = string(SupportModeNative)
+		support.Restore = string(SupportModeNative)
+		support.Export = string(SupportModeNative)
+		support.Localization = string(SupportModeNative)
 		support.PlainText = string(SupportModeNative)
 		support.SourceMode = string(SupportModeNative)
 	}

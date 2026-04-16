@@ -27,7 +27,15 @@ export interface LegacyBlock {
   data?: Record<string, unknown>;
 }
 
-export type DocumentRenderSurface = "editor" | "read_only" | "preview" | "diff";
+export type DocumentRenderSurface =
+  | "editor"
+  | "read_only"
+  | "preview"
+  | "diff"
+  | "review"
+  | "restore"
+  | "export"
+  | "localization";
 
 export function createEmptyDocument(): CanonicalDocument {
   return {
@@ -484,7 +492,9 @@ function serializeSingleBlock(
   }
 }
 
-function documentSurfaceToSupportKey(surface: DocumentRenderSurface): "editor_node_view" | "read_only" | "public_render" | "diff" {
+function documentSurfaceToSupportKey(
+  surface: DocumentRenderSurface,
+): "editor_node_view" | "read_only" | "public_render" | "diff" | "review" | "restore" | "export" | "localization" {
   switch (surface) {
     case "read_only":
       return "read_only";
@@ -492,6 +502,14 @@ function documentSurfaceToSupportKey(surface: DocumentRenderSurface): "editor_no
       return "public_render";
     case "diff":
       return "diff";
+    case "review":
+      return "review";
+    case "restore":
+      return "restore";
+    case "export":
+      return "export";
+    case "localization":
+      return "localization";
     default:
       return "editor_node_view";
   }

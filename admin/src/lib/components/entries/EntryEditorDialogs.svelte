@@ -302,7 +302,7 @@
 
       {#if currentLocaleDocumentCompatibilitySummary}
         <div class="rounded-lg border border-amber-300/60 bg-amber-50 p-3 text-xs text-amber-950">
-          <p class="font-medium">Localized editor compatibility</p>
+          <p class="font-medium">Localization compatibility</p>
           <p class="mt-1 leading-5 text-amber-900/90">
             {currentLocaleDocumentCompatibilitySummary}
           </p>
@@ -496,7 +496,7 @@
         </div>
         {#if currentLocaleCompareCompatibilitySummary}
           <p class="mt-2 text-xs leading-5 text-amber-800">
-            Editor compatibility: {currentLocaleCompareCompatibilitySummary}
+            Localization compatibility: {currentLocaleCompareCompatibilitySummary}
           </p>
         {/if}
       </div>

@@ -7,6 +7,7 @@ import type {
 export type SupportedExtensionBlockStyle = "callout" | "button";
 export type ExtensionBlockSupportLevel = "complete" | "partial" | "unsupported";
 export type ExtensionBlockSupportMode = "native" | "fallback" | "summary" | "raw_json" | "none";
+export type ExtensionBlockSupportSurface = keyof ExtensionBlockSupport;
 
 const SUPPORTED_STYLE_FIELDS: Record<SupportedExtensionBlockStyle, Set<string>> = {
   callout: new Set(["tone", "title", "body"]),
@@ -50,7 +51,7 @@ export function extensionBlockSupportLevel(block: ExtensionBlockType): Extension
 
 export function extensionBlockSupportMode(
   block: ExtensionBlockType,
-  surface: keyof ExtensionBlockSupport,
+  surface: ExtensionBlockSupportSurface,
 ): ExtensionBlockSupportMode {
   const support = block.support;
   if (support && surface in support && surface !== "level") {

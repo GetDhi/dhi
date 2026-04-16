@@ -8,7 +8,16 @@ import {
   type ExtensionBlockSupportMode,
 } from "./extension-blocks";
 
-export type DocumentCompatibilitySurface = "editor" | "read_only" | "preview" | "diff" | "source_mode";
+export type DocumentCompatibilitySurface =
+  | "editor"
+  | "read_only"
+  | "preview"
+  | "diff"
+  | "review"
+  | "restore"
+  | "export"
+  | "localization"
+  | "source_mode";
 
 export interface DocumentCompatibilityIssue {
   type: string;
@@ -71,7 +80,7 @@ export function documentExtensionCompatibilitySummary(
 
 function compatibilitySurfaceToSupportKey(
   surface: DocumentCompatibilitySurface,
-): "editor_node_view" | "read_only" | "public_render" | "diff" | "source_mode" {
+): "editor_node_view" | "read_only" | "public_render" | "diff" | "review" | "restore" | "export" | "localization" | "source_mode" {
   switch (surface) {
     case "read_only":
       return "read_only";
@@ -79,6 +88,14 @@ function compatibilitySurfaceToSupportKey(
       return "public_render";
     case "diff":
       return "diff";
+    case "review":
+      return "review";
+    case "restore":
+      return "restore";
+    case "export":
+      return "export";
+    case "localization":
+      return "localization";
     case "source_mode":
       return "source_mode";
     default:

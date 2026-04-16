@@ -177,6 +177,10 @@
     { key: "read_only", label: "Read-only" },
     { key: "public_render", label: "Public render" },
     { key: "diff", label: "Diff" },
+    { key: "review", label: "Review" },
+    { key: "restore", label: "Restore" },
+    { key: "export", label: "Export" },
+    { key: "localization", label: "Localization" },
     { key: "plain_text", label: "Plain text" },
     { key: "source_mode", label: "Source mode" },
   ] as const;

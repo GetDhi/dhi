@@ -225,16 +225,16 @@
     extensionBlocks.filter((block) => extensionBlockSupportLevel(block) === "unsupported").length,
   );
   let nativePublicRenderCount = $derived(
-    extensionBlocks.filter((block) => extensionBlockSupportMode(block, "public_render") === "native").length,
+    extensionBlocks.filter((block) => extensionBlockSupportMode(block, "export") === "native").length,
   );
   let fallbackPublicRenderCount = $derived(
-    extensionBlocks.filter((block) => extensionBlockSupportMode(block, "public_render") === "fallback").length,
+    extensionBlocks.filter((block) => extensionBlockSupportMode(block, "export") === "fallback").length,
   );
-  let nativeDiffCount = $derived(
-    extensionBlocks.filter((block) => extensionBlockSupportMode(block, "diff") === "native").length,
+  let nativeRestoreCount = $derived(
+    extensionBlocks.filter((block) => extensionBlockSupportMode(block, "restore") === "native").length,
   );
-  let fallbackDiffCount = $derived(
-    extensionBlocks.filter((block) => extensionBlockSupportMode(block, "diff") === "fallback").length,
+  let fallbackRestoreCount = $derived(
+    extensionBlocks.filter((block) => extensionBlockSupportMode(block, "restore") === "fallback").length,
   );
 
   $effect(() => {
@@ -403,13 +403,13 @@
                   <Badge variant="outline">{unsupportedExportBlockCount} unsupported</Badge>
                 </div>
                 <div class="flex flex-wrap gap-2 text-[10px]">
-                  <Badge variant="outline">Public render: {nativePublicRenderCount} native</Badge>
+                  <Badge variant="outline">Export render: {nativePublicRenderCount} native</Badge>
                   {#if fallbackPublicRenderCount > 0}
-                    <Badge variant="secondary">Public render: {fallbackPublicRenderCount} fallback</Badge>
+                    <Badge variant="secondary">Export render: {fallbackPublicRenderCount} fallback</Badge>
                   {/if}
-                  <Badge variant="outline">Diff: {nativeDiffCount} native</Badge>
-                  {#if fallbackDiffCount > 0}
-                    <Badge variant="secondary">Diff: {fallbackDiffCount} fallback</Badge>
+                  <Badge variant="outline">Restore: {nativeRestoreCount} native</Badge>
+                  {#if fallbackRestoreCount > 0}
+                    <Badge variant="secondary">Restore: {fallbackRestoreCount} fallback</Badge>
                   {/if}
                 </div>
                 <p class="text-xs leading-5 text-muted-foreground">
@@ -428,8 +428,8 @@
                       {#each extensionBlocks.filter((block) => extensionBlockSupportLevel(block) !== "complete") as block}
                         <Badge variant={extensionBlockSupportLevel(block) === "partial" ? "secondary" : "outline"} class="text-[10px]">
                           {block.editor_label || block.name}: {extensionBlockSupportLabel(extensionBlockSupportLevel(block))}
-                          {" "}· render {extensionBlockSupportModeLabel(extensionBlockSupportMode(block, "public_render")).toLowerCase()}
-                          {" "}· diff {extensionBlockSupportModeLabel(extensionBlockSupportMode(block, "diff")).toLowerCase()}
+                          {" "}· export {extensionBlockSupportModeLabel(extensionBlockSupportMode(block, "export")).toLowerCase()}
+                          {" "}· restore {extensionBlockSupportModeLabel(extensionBlockSupportMode(block, "restore")).toLowerCase()}
                         </Badge>
                       {/each}
                     </div>
