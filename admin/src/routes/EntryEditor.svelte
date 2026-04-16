@@ -124,19 +124,20 @@
     withMissingDocumentSessionState,
     withPendingDocumentSessionState,
   } from "$lib/components/entries/entry-editor-document-session-utils";
-  import {
-    changeStatusAction,
-    createTranslationAction,
-    deleteEntryAction,
+import {
+  changeStatusAction,
+  createTranslationAction,
+  deleteEntryAction,
     duplicateEntryAction,
     openTranslationComparePickerLocale,
     saveEntryAction,
     saveReviewAssigneesAction,
     scheduleEntryAction,
-    toggleSelectedId,
-    updateEntryContributionStateAction,
-    updateEntryReviewStateAction,
-  } from "$lib/components/entries/entry-editor-action-utils";
+  toggleSelectedId,
+  updateEntryContributionStateAction,
+  updateEntryReviewStateAction,
+} from "$lib/components/entries/entry-editor-action-utils";
+import { createEntryEditorController } from "$lib/components/entries/entry-editor-controller";
   import { collaborationActivityLabel as collaboratorActivityLabel } from "$lib/collaboration/presence";
   import {
     DocumentCollabSession,
@@ -945,6 +946,207 @@
     }
     leaseBlockedBy = null;
   }
+
+  const entryEditorController = createEntryEditorController({
+    getSpaceSlug: () => app.currentSpace?.slug ?? "",
+    getCollectionName: () => collectionName,
+    getEntryId: () => entryId,
+    getIsNew: () => isNew,
+    getEntry: () => entry,
+    setEntry: (nextEntry) => {
+      entry = nextEntry;
+    },
+    getCurrentLocale: () => currentLocale,
+    getDefaultLocale: () => defaultLocale,
+    getLocalizationActive: () => localizationActive,
+    getCompareableTranslations: () => compareableTranslations,
+    getLocalizedFields: () => localizedFields,
+    getVisibleFields: () => visibleFields,
+    getWorkspacePreset: () => workspacePreset,
+    applyWorkspacePreset,
+    getReviewSurfaceOpen: () => reviewSurfaceOpen,
+    setReviewSurfaceOpen: (open) => {
+      reviewSurfaceOpen = open;
+    },
+    setReviewLoading: (nextLoading) => {
+      reviewLoading = nextLoading;
+    },
+    setLiveCompareLoading: (nextLoading) => {
+      liveCompareLoading = nextLoading;
+    },
+    setLoadingSideBySide: (nextLoading) => {
+      loadingSideBySide = nextLoading;
+    },
+    setShowSideBySide: (open) => {
+      showSideBySide = open;
+    },
+    applyCompareState: (nextState) => {
+      compareFocusedField = nextState.compareFocusedField;
+      reviewFields = nextState.reviewFields;
+      reviewCompareMode = nextState.reviewCompareMode;
+      reviewStaticCompareSnapshot = nextState.reviewStaticCompareSnapshot;
+      reviewDraftCompareSide = nextState.reviewDraftCompareSide;
+      reviewDraftCompareLabel = nextState.reviewDraftCompareLabel;
+      reviewLeftVersion = nextState.reviewLeftVersion;
+      reviewRightVersion = nextState.reviewRightVersion;
+      reviewLeftLabel = nextState.reviewLeftLabel;
+      reviewRightLabel = nextState.reviewRightLabel;
+    },
+    currentDraftReviewSnapshot,
+    preferredCompareField,
+    entryToReviewSnapshot,
+    translationStatusLabel,
+    getLocaleLabel,
+    setCompareFocusedField: (fieldName) => {
+      compareFocusedField = fieldName;
+    },
+    getReviewStaticCompareSnapshot: () => reviewStaticCompareSnapshot,
+    getReviewDraftCompareSide: () => reviewDraftCompareSide,
+    getReviewDraftCompareLabel: () => reviewDraftCompareLabel,
+    getReviewCompareMode: () => reviewCompareMode,
+    syncCompareState: (nextState) => {
+      if (!nextState) return;
+      reviewLeftVersion = nextState.reviewLeftVersion;
+      reviewRightVersion = nextState.reviewRightVersion;
+      reviewLeftLabel = nextState.reviewLeftLabel;
+      reviewRightLabel = nextState.reviewRightLabel;
+    },
+    getPendingReviewDecisionNote: () => reviewDecisionNote,
+    getPendingContributionDecisionNote: () => contributionDecisionNote,
+    setReviewState: (nextState) => {
+      reviewState = nextState;
+    },
+    getReviewState: () => reviewState,
+    setReviewStateMutating: (value) => {
+      reviewStateMutating = value;
+    },
+    setContributionStateMutating: (value) => {
+      contributionStateMutating = value;
+    },
+    getRequiredApprovalCount: () => requiredApprovalCount,
+    setShowReviewDecisionDialog: (open) => {
+      showReviewDecisionDialog = open;
+    },
+    setPendingReviewDecision: (value) => {
+      pendingReviewDecision = value;
+    },
+    setReviewDecisionNote: (value) => {
+      reviewDecisionNote = value;
+    },
+    setShowContributionDecisionDialog: (open) => {
+      showContributionDecisionDialog = open;
+    },
+    setPendingContributionDecision: (value) => {
+      pendingContributionDecision = value;
+    },
+    setContributionDecisionNote: (value) => {
+      contributionDecisionNote = value;
+    },
+    getReviewParticipantsSelectedIds: () => selectedReviewerIds,
+    getCanReviewEntries: () => canReviewEntries,
+    getCanApproveEntries: () => canApproveEntries,
+    getCanManageContributions: () => canManageContributions,
+    getReviewStateAssigneesCount: () => reviewState?.assignees?.length ?? 0,
+    getReviewAssigneesMutating: () => reviewAssigneesMutating,
+    setReviewAssigneesMutating: (value) => {
+      reviewAssigneesMutating = value;
+    },
+    setShowReviewerDialog: (open) => {
+      showReviewerDialog = open;
+    },
+    documentSessionMaps,
+    applyDocumentSessionMaps,
+    documentFieldSnapshot,
+    entryDocumentFieldSnapshot,
+    documentFieldLocale,
+    getDocumentCollaborationRealtimeEnabled: () => Boolean(documentCollaboration?.realtime_enabled),
+    getDocumentSessionStates: () => documentSessionStates,
+    applyDocumentSessionState,
+    getFormData: () => formData,
+    setFormData: (data) => {
+      formData = data;
+    },
+    syncSourceDraft,
+    getDocumentFields: () => documentFields,
+    getFieldAccessLevel: fieldAccessLevel,
+    getDocumentSessionSaveTimers: () => documentSessionSaveTimers,
+    getDocumentSessionSavePromises: () => documentSessionSavePromises,
+    setSharedDraftResetSubmitting: (value) => {
+      sharedDraftResetSubmitting = value;
+    },
+    getSharedDraftResetTargetField: () => sharedDraftResetTargetField,
+    setShowSharedDraftResetDialog: (open) => {
+      showSharedDraftResetDialog = open;
+    },
+    setSharedDraftResetTargetField: (field) => {
+      sharedDraftResetTargetField = field;
+    },
+    pendingDocumentSessionStateForField,
+    documentSessionStateForField,
+    onReloadFromServer: reloadFromServer,
+    setSaving: (value) => {
+      saving = value;
+    },
+    getSaving: () => saving,
+    setAutosaving: (value) => {
+      autosaving = value;
+    },
+    getAutosaving: () => autosaving,
+    getCurrentLease: () => currentLease,
+    applySavedEntry,
+    onSaveError: handleSaveError,
+    writableEntryData,
+    getStatus: () => status,
+    getCommentMode: () => commentMode,
+    serializedScheduledAt,
+    getCanEditCurrentEntry: () => canEditCurrentEntry,
+    getCanDeleteCurrentEntry: () => canDeleteCurrentEntry,
+    getCanCreateEntries: () => canCreateEntries,
+    setDeleting: (value) => {
+      deleting = value;
+    },
+    setDuplicating: (value) => {
+      duplicating = value;
+    },
+    getReviewReadyForLive: () => reviewReadyForLive,
+    getTranslateTargetLocale: () => translateTargetLocale,
+    setCreatingTranslation: (value) => {
+      creatingTranslation = value;
+    },
+    setShowTranslateDialog: (open) => {
+      showTranslateDialog = open;
+    },
+    setTranslateTargetLocale: (locale) => {
+      translateTargetLocale = locale;
+    },
+    setLastSavedData: (snapshot) => {
+      lastSavedData = snapshot;
+    },
+    editorSnapshot,
+    getScheduledAtRaw: () => scheduledAt,
+    getCurrentLocaleForSnapshot: () => currentLocale,
+  });
+  const {
+    openVersionCompare,
+    openDraftToLiveCompare,
+    syncLiveCompareSnapshot,
+    openTranslationCompare,
+    updateEntryReviewState,
+    updateEntryContributionState,
+    saveReviewAssignees,
+    loadDocumentSession,
+    queueDocumentSessionSave,
+    flushDocumentSessionMaterialization,
+    confirmSharedDraftReset,
+    inspectPersistedSharedDraft,
+    autoSave,
+    handleSave,
+    handleDelete,
+    changeStatus,
+    handleDuplicate,
+    createTranslation,
+    handleSchedule,
+  } = entryEditorController;
 
   $effect(() => {
     shellStorageKey;
@@ -1874,153 +2076,6 @@
     toast.success("Reset local source edits back to the current live draft.");
   }
 
-  async function openVersionCompare(leftVersion: number, rightVersion: number) {
-    if (!app.currentSpace) return;
-    reviewLoading = true;
-    reviewSurfaceOpen = true;
-    try {
-      const [left, right] = await Promise.all([
-        contentApi.getVersion(app.currentSpace.slug, collectionName, entryId, leftVersion),
-        contentApi.getVersion(app.currentSpace.slug, collectionName, entryId, rightVersion),
-      ]);
-      const nextCompareState = buildVersionCompareState({
-        leftVersion: left.version,
-        rightVersion: right.version,
-        visibleFields,
-        focusedFieldName: preferredCompareField(),
-      });
-      compareFocusedField = nextCompareState.compareFocusedField;
-      reviewFields = nextCompareState.reviewFields;
-      reviewLeftVersion = nextCompareState.reviewLeftVersion;
-      reviewRightVersion = nextCompareState.reviewRightVersion;
-      reviewLeftLabel = nextCompareState.reviewLeftLabel;
-      reviewRightLabel = nextCompareState.reviewRightLabel;
-      reviewCompareMode = nextCompareState.reviewCompareMode;
-      reviewStaticCompareSnapshot = nextCompareState.reviewStaticCompareSnapshot;
-      reviewDraftCompareSide = nextCompareState.reviewDraftCompareSide;
-      reviewDraftCompareLabel = nextCompareState.reviewDraftCompareLabel;
-      if (workspacePreset !== "review") {
-        applyWorkspacePreset("review");
-      }
-    } catch {
-      toast.error("Failed to load versions for review");
-      reviewSurfaceOpen = false;
-    } finally {
-      reviewLoading = false;
-    }
-  }
-
-  function syncLiveCompareSnapshot() {
-    const nextCompareState = syncLiveCompareState({
-      reviewCompareMode,
-      reviewDraftCompareSide,
-      reviewDraftCompareLabel,
-      reviewStaticCompareSnapshot,
-      draftSnapshot: currentDraftReviewSnapshot(),
-      getLocaleLabel,
-      translationStatusLabel,
-    });
-    if (!nextCompareState) return;
-    reviewLeftVersion = nextCompareState.reviewLeftVersion;
-    reviewRightVersion = nextCompareState.reviewRightVersion;
-    reviewLeftLabel = nextCompareState.reviewLeftLabel;
-    reviewRightLabel = nextCompareState.reviewRightLabel;
-  }
-
-  async function openDraftToLiveCompare(focusFieldName = "") {
-    if (!app.currentSpace || isNew || !entry) return;
-    const draftSnapshot = currentDraftReviewSnapshot();
-    if (!draftSnapshot) return;
-    liveCompareLoading = true;
-    reviewLoading = true;
-    reviewSurfaceOpen = true;
-    try {
-      const res = await contentApi.getLiveVersion(app.currentSpace.slug, collectionName, entryId);
-      const nextCompareState = buildDraftLiveCompareState({
-        liveVersion: res.version,
-        draftSnapshot,
-        visibleFields,
-        focusedFieldName: preferredCompareField(focusFieldName),
-      });
-      compareFocusedField = nextCompareState.compareFocusedField;
-      reviewFields = nextCompareState.reviewFields;
-      reviewCompareMode = nextCompareState.reviewCompareMode;
-      reviewStaticCompareSnapshot = nextCompareState.reviewStaticCompareSnapshot;
-      reviewDraftCompareSide = nextCompareState.reviewDraftCompareSide;
-      reviewDraftCompareLabel = nextCompareState.reviewDraftCompareLabel;
-      reviewLeftVersion = nextCompareState.reviewLeftVersion;
-      reviewRightVersion = nextCompareState.reviewRightVersion;
-      reviewLeftLabel = nextCompareState.reviewLeftLabel;
-      reviewRightLabel = nextCompareState.reviewRightLabel;
-      if (workspacePreset !== "review") {
-        applyWorkspacePreset("review");
-      }
-    } catch {
-      toast.error("Failed to load the live baseline for comparison");
-      reviewSurfaceOpen = false;
-    } finally {
-      liveCompareLoading = false;
-      reviewLoading = false;
-    }
-  }
-
-  async function openTranslationCompare(locale: string) {
-    if (!app.currentSpace || !entry || !localizationActive) return;
-    if (!locale || locale === currentLocale) return;
-
-    const currentSnapshot = currentDraftReviewSnapshot();
-    if (!currentSnapshot) return;
-
-    const targetTranslation = compareableTranslations.find((translation) => translation.locale === locale);
-    if (!targetTranslation) {
-      toast.error(`No ${getLocaleLabel(locale)} translation is available to compare yet.`);
-      return;
-    }
-
-    loadingSideBySide = true;
-    reviewLoading = true;
-    reviewSurfaceOpen = true;
-    showSideBySide = false;
-
-    try {
-      const res = await contentApi.get(
-        app.currentSpace.slug,
-        collectionName,
-        targetTranslation.entry_id,
-      );
-      const targetSnapshot = entryToReviewSnapshot(res.entry);
-      const nextCompareState = buildTranslationCompareState({
-        currentSnapshot,
-        targetSnapshot,
-        currentLocaleLabel: getLocaleLabel(currentSnapshot.locale),
-        targetLocaleLabel: getLocaleLabel(targetSnapshot.locale),
-        targetStatusLabel: translationStatusLabel(targetSnapshot.status),
-        visibleFields: localizedFields,
-        focusedFieldName: preferredCompareField(),
-        defaultLocale,
-      });
-      compareFocusedField = nextCompareState.compareFocusedField;
-      reviewFields = nextCompareState.reviewFields;
-      reviewCompareMode = nextCompareState.reviewCompareMode;
-      reviewStaticCompareSnapshot = nextCompareState.reviewStaticCompareSnapshot;
-      reviewDraftCompareSide = nextCompareState.reviewDraftCompareSide;
-      reviewDraftCompareLabel = nextCompareState.reviewDraftCompareLabel;
-      reviewLeftVersion = nextCompareState.reviewLeftVersion;
-      reviewRightVersion = nextCompareState.reviewRightVersion;
-      reviewLeftLabel = nextCompareState.reviewLeftLabel;
-      reviewRightLabel = nextCompareState.reviewRightLabel;
-      if (workspacePreset !== "review") {
-        applyWorkspacePreset("review");
-      }
-    } catch {
-      toast.error("Failed to load the selected translation for comparison");
-      reviewSurfaceOpen = false;
-    } finally {
-      loadingSideBySide = false;
-      reviewLoading = false;
-    }
-  }
-
   async function maybeOpenRequestedTranslationCompare(locale: string) {
     if (!locale) return;
     clearEntryEditorTranslationCompareRequest();
@@ -2083,58 +2138,6 @@
       },
       applyWorkspacePreset,
     });
-  }
-
-  async function updateEntryReviewState(nextStatus: EntryReviewState["status"]) {
-    if (!app.currentSpace || isNew || !entry) return;
-    reviewStateMutating = true;
-    try {
-      const result = await updateEntryReviewStateAction({
-        spaceSlug: app.currentSpace.slug,
-        collectionName,
-        entryId: entry.id,
-        nextStatus,
-        note: reviewDecisionNote,
-      });
-      reviewState = result.reviewState;
-      toast.success(result.message);
-      if (result.shouldSwitchToReview && workspacePreset !== "review") {
-        applyWorkspacePreset("review");
-      }
-      showReviewDecisionDialog = false;
-      pendingReviewDecision = null;
-      reviewDecisionNote = "";
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update review state");
-    } finally {
-      reviewStateMutating = false;
-    }
-  }
-
-  async function updateEntryContributionState(nextStatus: EntryContributionState["status"]) {
-    if (!app.currentSpace || isNew || !entry) return;
-    contributionStateMutating = true;
-    try {
-      const result = await updateEntryContributionStateAction({
-        spaceSlug: app.currentSpace.slug,
-        collectionName,
-        entryId: entry.id,
-        nextStatus,
-        note: contributionDecisionNote,
-      });
-      entry = {
-        ...entry,
-        contribution_state: result.contributionState,
-      };
-      toast.success(result.message);
-      showContributionDecisionDialog = false;
-      pendingContributionDecision = null;
-      contributionDecisionNote = "";
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update contribution state");
-    } finally {
-      contributionStateMutating = false;
-    }
   }
 
   function openReviewDecisionDialog(nextStatus: EntryReviewState["status"]) {
@@ -2283,32 +2286,6 @@
     selectedReviewerIds = toggleSelectedId(selectedReviewerIds, userId, checked);
   }
 
-  async function saveReviewAssignees() {
-    if (!app.currentSpace || isNew || !entry) return;
-    reviewAssigneesMutating = true;
-    try {
-      const result = await saveReviewAssigneesAction({
-        spaceSlug: app.currentSpace.slug,
-        collectionName,
-        entry,
-        selectedReviewerIds,
-        reviewState,
-        requiredApprovalCount,
-      });
-      reviewState = result.reviewState;
-      if (result.notice === "reopened") {
-        toast.info("Reviewers updated. Approval was reopened because the assigned approvers changed.");
-      } else {
-        toast.success("Reviewers updated");
-      }
-      showReviewerDialog = false;
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update reviewers");
-    } finally {
-      reviewAssigneesMutating = false;
-    }
-  }
-
   function applySavedEntry(saved: Entry) {
     entry = saved;
     const savedState = buildSavedEntryEditorState({
@@ -2354,188 +2331,6 @@
   function requestSharedDraftReset(field: CollectionField) {
     sharedDraftResetTargetField = field;
     showSharedDraftResetDialog = true;
-  }
-
-  async function loadDocumentSession(field: CollectionField) {
-    if (!app.currentSpace || isNew || !entry || !documentCollaboration?.realtime_enabled) return;
-    const fieldName = field.name;
-    applyDocumentSessionMaps(withDocumentSessionLoading(documentSessionMaps(), fieldName, true));
-    try {
-      const res = await collaborationApi.getDocumentSession(
-        app.currentSpace.slug,
-        collectionName,
-        entry.id,
-        fieldName,
-        documentFieldLocale(field) || undefined,
-      );
-      const state = res.state;
-      if (!state) {
-        applyDocumentSessionMaps(withMissingDocumentSessionState(documentSessionMaps(), fieldName));
-        return;
-      }
-      const currentSnapshot = documentFieldSnapshot(fieldName);
-      const entrySnapshot = entryDocumentFieldSnapshot(fieldName);
-      const previousSyncedSnapshot = documentSessionSyncedSnapshots[fieldName] ?? entrySnapshot;
-      const resolution = resolveLoadedDocumentSession({
-        state,
-        currentState: documentSessionStates[fieldName] ?? null,
-        currentSnapshot,
-        entrySnapshot,
-        previousSyncedSnapshot,
-      });
-
-      if (resolution === "apply") {
-        applyDocumentSessionState(field, state);
-      } else {
-        applyDocumentSessionMaps(withPendingDocumentSessionState(documentSessionMaps(), fieldName, state));
-      }
-    } catch (err) {
-      applyDocumentSessionMaps(
-        withDocumentSessionError(
-          documentSessionMaps(),
-          fieldName,
-          err instanceof Error ? err.message : "Failed to load shared draft state.",
-        ),
-      );
-    } finally {
-      applyDocumentSessionMaps(withDocumentSessionLoading(documentSessionMaps(), fieldName, false));
-    }
-  }
-
-  function queueDocumentSessionSave(field: CollectionField, value: unknown) {
-    if (!app.currentSpace || isNew || !entry || !documentCollaboration?.realtime_enabled) return;
-    const fieldName = field.name;
-    const nextSnapshot = documentValueSnapshot(value);
-    const currentState = documentSessionStates[fieldName];
-    if (documentSessionSyncedSnapshots[fieldName] === nextSnapshot && currentState) {
-      return;
-    }
-    const existingTimer = documentSessionSaveTimers.get(field.name);
-    if (existingTimer) {
-      clearTimeout(existingTimer);
-    }
-    const timer = setTimeout(() => {
-      documentSessionSaveTimers.delete(field.name);
-      const promise = saveDocumentSession(field, value).finally(() => {
-        documentSessionSavePromises.delete(field.name);
-      });
-      documentSessionSavePromises.set(field.name, promise);
-      void promise;
-    }, 1200);
-    documentSessionSaveTimers.set(field.name, timer);
-  }
-
-  async function saveDocumentSession(field: CollectionField, value: unknown): Promise<DocumentSessionState | null> {
-    if (!app.currentSpace || isNew || !entry || !documentCollaboration?.realtime_enabled) return null;
-    const fieldName = field.name;
-    const nextSnapshot = documentValueSnapshot(value);
-    const existingState = documentSessionStates[fieldName] ?? null;
-    if (documentSessionSyncedSnapshots[fieldName] === nextSnapshot && existingState) {
-      return existingState;
-    }
-    applyDocumentSessionMaps(withDocumentSessionSaving(documentSessionMaps(), fieldName, true));
-    try {
-      const res = await collaborationApi.saveDocumentSession(
-        app.currentSpace.slug,
-        collectionName,
-        entry.id,
-        fieldName,
-        value,
-        documentFieldLocale(field) || undefined,
-      );
-      const state = res.state;
-      applyDocumentSessionMaps(
-        withDocumentSessionLoadToken(
-          clearDocumentSessionError(
-            withAppliedDocumentSessionState(documentSessionMaps(), fieldName, state, nextSnapshot),
-            fieldName,
-          ),
-          fieldName,
-          `${state.key}:${state.version}`,
-        ),
-      );
-      entry = mergeDocumentCollaborationFieldState({
-        entry,
-        field,
-        locale: documentFieldLocale(field) || "",
-        state,
-        entryDocumentSnapshot: entryDocumentFieldSnapshot(field.name),
-      });
-      return state;
-    } catch (err) {
-      applyDocumentSessionMaps(
-        withDocumentSessionError(
-          documentSessionMaps(),
-          fieldName,
-          err instanceof Error ? err.message : "Failed to sync shared draft state.",
-        ),
-      );
-      return null;
-    } finally {
-      applyDocumentSessionMaps(withDocumentSessionSaving(documentSessionMaps(), fieldName, false));
-    }
-  }
-
-  async function flushDocumentSessionMaterialization(
-    fieldsToFlush: CollectionField[] = documentFields.filter((field) => fieldAccessLevel(field) === "write"),
-  ): Promise<void> {
-    if (!fieldsToFlush.length) return;
-    const tasks: Promise<unknown>[] = [];
-    for (const field of fieldsToFlush) {
-      const pendingTimer = documentSessionSaveTimers.get(field.name);
-      if (pendingTimer) {
-        clearTimeout(pendingTimer);
-        documentSessionSaveTimers.delete(field.name);
-        const promise = saveDocumentSession(field, formData[field.name]).finally(() => {
-          documentSessionSavePromises.delete(field.name);
-        });
-        documentSessionSavePromises.set(field.name, promise);
-      }
-      const existing = documentSessionSavePromises.get(field.name);
-      if (existing) {
-        tasks.push(existing);
-        continue;
-      }
-      const nextSnapshot = documentFieldSnapshot(field.name);
-      const existingState = documentSessionStates[field.name] ?? null;
-      if (documentSessionSyncedSnapshots[field.name] === nextSnapshot && existingState) {
-        continue;
-      }
-      const promise = saveDocumentSession(field, formData[field.name]).finally(() => {
-        documentSessionSavePromises.delete(field.name);
-      });
-      documentSessionSavePromises.set(field.name, promise);
-      tasks.push(promise);
-    }
-    if (tasks.length > 0) {
-      await Promise.allSettled(tasks);
-    }
-  }
-
-  async function confirmSharedDraftReset() {
-    const field = sharedDraftResetTargetField;
-    if (!field || !entry || !documentCollaboration?.realtime_enabled) return;
-    const savedValue = sharedDraftResetValue(field, entry.data?.[field.name]);
-    sharedDraftResetSubmitting = true;
-    try {
-      formData = {
-        ...formData,
-        [field.name]: savedValue,
-      };
-      syncSourceDraft(field.name, savedValue);
-      applyDocumentSessionMaps(withDismissedPendingDocumentSessionState(documentSessionMaps(), field.name));
-      const savedState = await saveDocumentSession(field, savedValue);
-      if (!savedState) {
-        throw new Error("Failed to reset shared draft");
-      }
-      toast.success(`Reset shared draft for ${field.label} to the saved entry`);
-      showSharedDraftResetDialog = false;
-      sharedDraftResetTargetField = null;
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to reset shared draft");
-    } finally {
-      sharedDraftResetSubmitting = false;
-    }
   }
 
   function acceptRemoteDocumentSession(field: CollectionField) {
@@ -2646,183 +2441,9 @@
     return () => clearTimeout(autosaveTimer);
   });
 
-  async function autoSave(dataSnapshot: string) {
-    if (!app.currentSpace || isNew || saving || autosaving || !entry || !currentLease) return;
-    autosaving = true;
-    try {
-      await flushDocumentSessionMaterialization();
-      const res = await contentApi.patch(
-        app.currentSpace.slug,
-        collectionName,
-        entryId,
-        {
-          data: JSON.parse(dataSnapshot).data,
-          status: JSON.parse(dataSnapshot).status,
-          comment_mode: JSON.parse(dataSnapshot).comment_mode,
-          scheduled_at: JSON.parse(dataSnapshot).scheduled_at,
-          expected_version: entry.current_version,
-        },
-      );
-      applySavedEntry(res.entry);
-    } catch (err) {
-      handleSaveError(err, "Autosave failed");
-    } finally {
-      autosaving = false;
-    }
-  }
-
-  async function handleSave() {
-    if (!app.currentSpace) return;
-    if (!canEditCurrentEntry) {
-      toast.error("Your role cannot save changes for this entry.");
-      return;
-    }
-    saving = true;
-    try {
-      await flushDocumentSessionMaterialization();
-      const payload = {
-        data: writableEntryData(formData),
-        status,
-        comment_mode: commentMode,
-        scheduled_at: serializedScheduledAt(),
-      };
-      const result = await saveEntryAction({
-        spaceSlug: app.currentSpace.slug,
-        collectionName,
-        isNew,
-        entryId,
-        payload,
-        expectedVersion: entry?.current_version,
-      });
-      if (result.created) {
-        toast.success("Entry created");
-        navigate(`/content/${collectionName}/${result.entry.id}`);
-      } else {
-        applySavedEntry(result.entry);
-        toast.success("Entry saved");
-      }
-      lastSavedData = editorSnapshot(
-        formData,
-        status,
-        commentMode,
-        scheduledAt || null,
-        currentLocale,
-      );
-    } catch (err) {
-      handleSaveError(err);
-    } finally {
-      saving = false;
-    }
-  }
-
-  async function handleDelete() {
-    if (!app.currentSpace || !entry) return;
-    if (!canDeleteCurrentEntry) {
-      toast.error("Your role cannot delete this entry.");
-      return;
-    }
-    deleting = true;
-    try {
-      await deleteEntryAction({
-        spaceSlug: app.currentSpace.slug,
-        collectionName,
-        entryId: entry.id,
-      });
-      toast.success("Entry deleted");
-      navigate(`/content/${collectionName}`);
-    } catch {
-      toast.error("Failed to delete");
-    } finally {
-      deleting = false;
-    }
-  }
-
-  async function changeStatus(newStatus: string) {
-    if (!app.currentSpace || isNew || !entry) return;
-    if (!canEditCurrentEntry) {
-      toast.error("Your role cannot update this entry.");
-      return;
-    }
-    if ((newStatus === "published" || newStatus === "scheduled") && !reviewReadyForLive) {
-      toast.error("This collection requires an approved review before content can go live.");
-      return;
-    }
-    try {
-      const savedEntry = await changeStatusAction({
-        spaceSlug: app.currentSpace.slug,
-        collectionName,
-        entryId,
-        newStatus,
-        commentMode,
-        scheduledAt: serializedScheduledAt(),
-        expectedVersion: entry.current_version,
-      });
-      applySavedEntry(savedEntry);
-      toast.success(`Status changed to ${newStatus}`);
-    } catch (err) {
-      handleSaveError(err, "Failed to change status");
-    }
-  }
-
-  async function handleDuplicate() {
-    if (!app.currentSpace || !entry) return;
-    if (!canCreateEntries) {
-      toast.error("Your role cannot create entries in this collection.");
-      return;
-    }
-    duplicating = true;
-    try {
-      const duplicatedEntry = await duplicateEntryAction({
-        spaceSlug: app.currentSpace.slug,
-        collectionName,
-        data: writableEntryData(formData),
-        commentMode,
-      });
-      toast.success("Entry duplicated");
-      navigate(`/content/${collectionName}/${duplicatedEntry.id}`);
-    } catch {
-      toast.error("Failed to duplicate entry");
-    } finally {
-      duplicating = false;
-    }
-  }
-
-  async function createTranslation() {
-    if (!app.currentSpace || !entry || !translateTargetLocale) return;
-    creatingTranslation = true;
-    try {
-      const translatedEntry = await createTranslationAction({
-        spaceSlug: app.currentSpace.slug,
-        collectionName,
-        sourceEntryId: entry.id,
-        locale: translateTargetLocale,
-      });
-      toast.success(`Translation created for ${translateTargetLocale}`);
-      showTranslateDialog = false;
-      translateTargetLocale = "";
-      // Navigate to the new translation entry
-      navigate(`/content/${collectionName}/${translatedEntry.id}`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to create translation");
-    } finally {
-      creatingTranslation = false;
-    }
-  }
-
   function promptCreateTranslation(locale: string) {
     translateTargetLocale = locale;
     showTranslateDialog = true;
-  }
-
-  async function inspectPersistedSharedDraft(field: CollectionField) {
-    await loadDocumentSession(field);
-    const pending = pendingDocumentSessionStateForField(field.name);
-    const current = documentSessionStateForField(field.name);
-    if (pending || current) {
-      toast.success(`Loaded persisted shared draft state for ${field.label}.`);
-      return;
-    }
-    toast.error(`No persisted shared draft state is available for ${field.label}.`);
   }
 
   function openDocumentCollabFieldState(fieldName: string) {
@@ -3081,36 +2702,6 @@
 
   async function loadSideBySideEntry(locale: string) {
     sideBySideLocale = locale;
-  }
-
-  async function handleSchedule() {
-    if (!app.currentSpace || isNew || !scheduledAt || !entry) return;
-    if (!canEditCurrentEntry) {
-      toast.error("Your role cannot update this entry.");
-      return;
-    }
-    if (!reviewReadyForLive) {
-      toast.error("This collection requires an approved review before content can be scheduled.");
-      return;
-    }
-    const normalizedScheduledAt = serializedScheduledAt();
-    if (!normalizedScheduledAt) {
-      toast.error("Choose a valid schedule time first");
-      return;
-    }
-    try {
-      const savedEntry = await scheduleEntryAction({
-        spaceSlug: app.currentSpace.slug,
-        collectionName,
-        entryId,
-        scheduledAt: normalizedScheduledAt,
-        expectedVersion: entry.current_version,
-      });
-      applySavedEntry(savedEntry);
-      toast.success("Entry scheduled for publishing");
-    } catch (err) {
-      handleSaveError(err, "Failed to schedule entry");
-    }
   }
 
   let liveState = $derived.by(() => {
