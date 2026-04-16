@@ -10,7 +10,6 @@
     extensionsApi,
     type ExtensionBlockType,
     type ExtensionFieldType,
-    type ExtensionSettingField,
   } from "$lib/api/extensions";
   import {
     canCreateCollectionEntries,
@@ -47,16 +46,9 @@
   import {
     documentOutline,
     documentSummary,
-    documentToHtml,
     documentToBlocks,
-    htmlToLegacyBlocks,
-    legacyBlocksToHtml,
     normalizeDocumentValue,
   } from "$lib/editor/document-schema";
-  import {
-    documentExtensionCompatibilityIssues,
-    documentExtensionCompatibilitySummary,
-  } from "$lib/editor/document-compatibility";
   import EntryEditorDialogs from "$lib/components/entries/EntryEditorDialogs.svelte";
   import {
     collaborationUserColor as readCollaborationUserColor,
@@ -88,25 +80,7 @@
     entryEditorPresenceActivity,
     sessionCollaborators,
   } from "$lib/components/entries/entry-editor-collab-utils";
-  import {
-    fieldAccessLabel as labelFieldAccess,
-    fieldAccessLevel as readFieldAccessLevel,
-    fieldAccessVariant as toneFieldAccess,
-    fieldDefinition as findFieldDefinition,
-    fieldInputDirection as readFieldInputDirection,
-    fieldJsonValue as readFieldJsonValue,
-    fieldReadOnly as isFieldReadOnly,
-    fieldScopeLabel as labelFieldScope,
-    fieldScopeVariant as toneFieldScope,
-    getLocaleLabel as labelLocale,
-    isSystemRole as readIsSystemRole,
-    localeDirection as readLocaleDirection,
-    relationAllowsMultiple as doesRelationAllowMultiple,
-    relationValues as readRelationValues,
-    roleMatches as doesRoleMatch,
-    scopedFieldAccess as readScopedFieldAccess,
-    writableEntryData as pickWritableEntryData,
-  } from "$lib/components/entries/entry-editor-field-utils";
+  import { createEntryEditorBoundFieldUtils } from "$lib/components/entries/entry-editor-bound-field-utils";
   import EntryEditorShellLayout from "$lib/components/entries/EntryEditorShellLayout.svelte";
   import {
     clearEntryEditorCollaborationRequest,
@@ -618,6 +592,58 @@
   );
   let openReviewThreadCount = $derived(reviewState?.open_thread_count ?? 0);
   let openReviewTargets = $derived(reviewState?.open_thread_targets ?? []);
+  const boundFieldUtils = createEntryEditorBoundFieldUtils({
+    getFields: () => fields,
+    getVisibleFields: () => visibleFields,
+    getWritableFields: () => writableFields,
+    getFormData: () => formData,
+    setFormData: (data) => {
+      formData = data;
+    },
+    getCurrentRoleName: () => currentRoleName,
+    getCurrentCollectionScope: () => currentCollectionScope,
+    getExtensionBlockTypes: () => extensionBlockTypes,
+    getExtensionFieldTypes: () => extensionFieldTypes,
+    getLocalizedRichFields: () => localizedRichFields,
+    getAvailableLocales: () => availableLocales,
+    getCurrentLocale: () => currentLocale,
+    getDefaultLocale: () => defaultLocale,
+    getCollectionLocalized: () => collectionLocalized,
+    getLocalizationActive: () => localizationActive,
+    getEntryLocale: () => entry?.locale ?? "",
+    rtlLocales: RTL_LOCALES,
+  });
+  const {
+    roleMatches,
+    isSystemRole,
+    scopedFieldAccess,
+    fieldAccessLevel,
+    fieldReadOnly,
+    fieldAccessLabel,
+    fieldAccessVariant,
+    writableEntryData,
+    setField,
+    fieldJsonValue,
+    documentFieldHtml,
+    fieldDocumentCompatibilityIssues,
+    fieldDocumentCompatibilitySummary,
+    fieldDocumentSourceCompatibilitySummary,
+    localizedDocumentCompatibilitySummaryForData,
+    customFieldInputKind,
+    customFieldPlaceholder,
+    customFieldNumberLimit,
+    customFieldConfigFields,
+    relationAllowsMultiple,
+    relationValues,
+    generateSlug,
+    getLocaleLabel,
+    localeDirection,
+    fieldInputDirection,
+    fieldScopeLabel,
+    fieldScopeVariant,
+    fieldDefinition,
+    documentFieldLocale,
+  } = boundFieldUtils;
   let requiredApprovalCount = $derived(reviewState?.required_approvals ?? editorPolicy.required_approvals ?? 1);
   let approvalCount = $derived(reviewState?.approval_count ?? 0);
   let currentUserApprovedReview = $derived(Boolean(reviewState?.current_user_approved));
@@ -2721,132 +2747,13 @@
     await inspectLease();
   }
 
-  function setField(name: string, value: unknown) {
-    const field = fields.find((item) => item.name === name);
-    if (field && fieldAccessLevel(field) !== "write") return;
-    formData = { ...formData, [name]: value };
-  }
-
-  function roleMatches(allowedRoles: string[] | undefined): boolean {
-    return doesRoleMatch(allowedRoles, currentRoleName);
-  }
-
-  function isSystemRole(role: string): boolean {
-    return readIsSystemRole(role);
-  }
-
-  function scopedFieldAccess(fieldName: string): FieldAccessLevel {
-    return readScopedFieldAccess(fieldName, currentCollectionScope);
-  }
-
-  function fieldAccessLevel(field: CollectionField): FieldAccessLevel {
-    return readFieldAccessLevel(field, currentRoleName, currentCollectionScope);
-  }
-
-  function fieldReadOnly(field: CollectionField): boolean {
-    return isFieldReadOnly(field, currentRoleName, currentCollectionScope);
-  }
-
-  function fieldAccessLabel(field: CollectionField): string | null {
-    return labelFieldAccess(field, currentRoleName, currentCollectionScope);
-  }
-
-  function fieldAccessVariant(field: CollectionField): "outline" | "secondary" {
-    return toneFieldAccess(field, currentRoleName, currentCollectionScope);
-  }
-
-  function writableEntryData(data: Record<string, unknown>): Record<string, unknown> {
-    return pickWritableEntryData(data, writableFields);
-  }
-
-  function fieldJsonValue(field: CollectionField): string {
-    return readFieldJsonValue(field.name, formData);
-  }
-
-  function documentFieldHtml(field: CollectionField): string {
-    return documentToHtml(formData[field.name], extensionBlockTypes, "read_only");
-  }
-
-  function fieldDocumentCompatibilityIssues(field: CollectionField) {
-    return documentExtensionCompatibilityIssues(formData[field.name], extensionBlockTypes, "editor");
-  }
-
-  function fieldDocumentCompatibilitySummary(field: CollectionField): string | null {
-    return documentExtensionCompatibilitySummary(formData[field.name], extensionBlockTypes, "editor");
-  }
-
-  function fieldDocumentSourceCompatibilitySummary(field: CollectionField): string | null {
-    return documentExtensionCompatibilitySummary(formData[field.name], extensionBlockTypes, "source_mode");
-  }
-
-  function localizedDocumentCompatibilitySummaryForData(data: Record<string, unknown>): string | null {
-    if (!localizedRichFields.length) return null;
-    const parts: string[] = [];
-    for (const field of localizedRichFields) {
-      const summary = documentExtensionCompatibilitySummary(data[field.name], extensionBlockTypes, "editor");
-      if (summary) {
-        parts.push(`${field.label || field.name}: ${summary}`);
-      }
-    }
-    return parts.length ? parts.join(" • ") : null;
-  }
-
   let currentLocaleDocumentCompatibilitySummary = $derived(
     localizedDocumentCompatibilitySummaryForData(formData),
   );
 
-  function extensionFieldDefinition(fieldType: string): ExtensionFieldType | undefined {
-    return extensionFieldTypes.find((item) => item.key === fieldType);
-  }
-
-  function customFieldInputKind(field: CollectionField): string | null {
-    const definition = extensionFieldDefinition(field.type);
-    if (!definition) return null;
-    return definition.admin_ui || definition.base_type;
-  }
-
-  function customFieldPlaceholder(field: CollectionField): string {
-    return extensionFieldDefinition(field.type)?.placeholder || field.label;
-  }
-
-  function customFieldNumberLimit(field: CollectionField): number {
-    const raw = field.config?.max;
-    return typeof raw === "number" && raw > 0 ? raw : 5;
-  }
-
-  function customFieldConfigFields(field: CollectionField): ExtensionSettingField[] {
-    return extensionFieldDefinition(field.type)?.config_fields ?? [];
-  }
-
-  function relationAllowsMultiple(field: CollectionField): boolean {
-    return doesRelationAllowMultiple(field);
-  }
-
-  function relationValues(field: CollectionField): string[] {
-    return readRelationValues(field.name, formData);
-  }
-
   let relationPickerFieldDefinition = $derived(fields.find((item) => item.name === relationPickerField) ?? null);
   let relationPickerSelected = $derived(relationPickerFieldDefinition ? relationValues(relationPickerFieldDefinition) : []);
   let relationPickerIsMultiple = $derived(relationPickerFieldDefinition ? relationAllowsMultiple(relationPickerFieldDefinition) : false);
-
-  function blockFieldToHtml(value: unknown): string {
-    if (typeof value === "string") return value;
-    if (!Array.isArray(value)) return "";
-    return legacyBlocksToHtml(value, extensionBlockTypes);
-  }
-
-  function htmlToBlockField(html: string): Array<Record<string, unknown>> {
-    return htmlToLegacyBlocks(html, extensionBlockTypes) as unknown as Array<Record<string, unknown>>;
-  }
-
-  function generateSlug(source: string): string {
-    return source
-      .toLowerCase()
-      .trim()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "");
-  }
 
   // Auto-fill slug fields when title changes
   $effect(() => {
@@ -3062,35 +2969,6 @@
   function promptCreateTranslation(locale: string) {
     translateTargetLocale = locale;
     showTranslateDialog = true;
-  }
-
-  function getLocaleLabel(code: string): string {
-    return labelLocale(code, availableLocales);
-  }
-
-  function localeDirection(code: string): "ltr" | "rtl" {
-    return readLocaleDirection(code, availableLocales, RTL_LOCALES);
-  }
-
-  function fieldInputDirection(field: CollectionField): "ltr" | "rtl" {
-    return readFieldInputDirection(field, localizationActive, currentLocale, defaultLocale, availableLocales, RTL_LOCALES);
-  }
-
-  function fieldScopeLabel(field: CollectionField): string {
-    return labelFieldScope(field, collectionLocalized);
-  }
-
-  function fieldScopeVariant(field: CollectionField): "default" | "secondary" | "outline" {
-    return toneFieldScope(field, collectionLocalized);
-  }
-
-  function fieldDefinition(fieldName: string): CollectionField | null {
-    return findFieldDefinition(fieldName, visibleFields);
-  }
-
-  function documentFieldLocale(field: CollectionField): string {
-    if (!field.localized) return "";
-    return (currentLocale || entry?.locale || defaultLocale).trim();
   }
 
   function collaborationUserColor(seed: string): string {
