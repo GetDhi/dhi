@@ -34,6 +34,7 @@
     Inbox,
     UsersRound,
     Building2,
+    Rocket,
   } from "@lucide/svelte";
 
   let currentPath = $state(getPath());
@@ -91,6 +92,7 @@
   ];
 
   const developerNavItems = [
+    { path: "/launch-readiness", label: "Launch Readiness", icon: Rocket },
     { path: "/extensions", label: "Extensions", icon: Puzzle },
     { path: "/dev-tools", label: "Dev Tools", icon: Code },
     { path: "/export", label: "Static Export", icon: Download },

@@ -153,6 +153,7 @@
   function routeLabel(path: string): string {
     if (path === "/") return "Dashboard";
     if (path === "/media") return "Media Library";
+    if (path === "/launch-readiness") return "Launch readiness";
     if (path === "/members") return "Members";
     if (path === "/comments") return "Comments";
     if (path === "/forms") return "Forms";
@@ -251,6 +252,9 @@
     }
     if (currentPath === "/analytics") {
       return { key: currentPath, loader: () => import("./routes/Analytics.svelte"), props: {} };
+    }
+    if (currentPath === "/launch-readiness") {
+      return { key: currentPath, loader: () => import("./routes/LaunchReadiness.svelte"), props: {} };
     }
     if (currentPath === "/forms") {
       return { key: currentPath, loader: () => import("./routes/Forms.svelte"), props: {} };

@@ -68,6 +68,7 @@ export function canAccessPath(
     path === "/" ||
     path === "/profile" ||
     path === "/analytics" ||
+    path === "/launch-readiness" ||
     path === "/forms" ||
     path === "/collaboration" ||
     path === "/extensions" ||

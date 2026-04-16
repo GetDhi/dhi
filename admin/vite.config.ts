@@ -32,6 +32,17 @@ export default defineConfig({
             return "editor-vendor";
           }
 
+          if (
+            normalized.includes("/bits-ui/") ||
+            normalized.includes("/@floating-ui/") ||
+            normalized.includes("/clsx/") ||
+            normalized.includes("/tailwind-merge/") ||
+            normalized.includes("/tailwind-variants/") ||
+            normalized.includes("/@internationalized/date/")
+          ) {
+            return "ui-vendor";
+          }
+
           if (normalized.includes("/@lucide/svelte/")) {
             return "vendor-lucide";
           }

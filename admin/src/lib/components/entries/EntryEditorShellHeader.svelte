@@ -209,16 +209,28 @@
   let activeWorkspaceLabel = $derived(
     availableWorkspacePresets.find((preset) => preset.value === workspacePreset)?.label ?? "Workspace",
   );
+  let liveStatusMessage = $derived.by(() => {
+    if (saving) return `${saveLabel} in progress.`;
+    if (autosaving) return "Autosaving changes.";
+    if (hasUnsavedChanges) return "There are unsaved changes.";
+    if (leaseBlockedByName) return `${leaseBlockedByName} is editing this entry.`;
+    if (softWarningByName) return `${softWarningByName} is also editing this entry.`;
+    if (showContributionBadge && contributionStateLabel) {
+      return `Contribution state is ${contributionStateLabel}.`;
+    }
+    return `Editing ${displayTitle}.`;
+  });
 </script>
 
 <div class={`rounded-xl border bg-card/80 shadow-sm backdrop-blur-sm ${compactMode ? "p-3" : "p-4"}`}>
+  <p class="sr-only" role="status" aria-live="polite" aria-atomic="true">{liveStatusMessage}</p>
   <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
     <div class="flex min-w-0 flex-1 items-start gap-3">
       <Button variant="ghost" size="sm" class="mt-0.5" onclick={() => onback?.()}>
         <ArrowLeft class="size-4" />
       </Button>
       <div class="min-w-0 flex-1">
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2" aria-label="Entry status summary">
           <Badge variant="outline">{collectionLabel || collectionName}</Badge>
           {#if showVersionBadge}
             <Badge variant="secondary">v{currentVersion}</Badge>
@@ -232,8 +244,14 @@
         <p class="mt-2 max-w-3xl text-sm text-muted-foreground">{editorSummary}</p>
       </div>
     </div>
-    <div class="flex flex-wrap items-center gap-2">
-      <Button variant="outline" size="sm" onclick={() => ontoggleleftrail?.()}>
+    <div class="flex flex-wrap items-center gap-2" aria-label="Editor shell controls">
+      <Button
+        variant="outline"
+        size="sm"
+        onclick={() => ontoggleleftrail?.()}
+        aria-controls="entry-editor-left-rail"
+        aria-expanded={leftRailOpen}
+      >
         {#if leftRailOpen}
           <PanelLeftClose class="mr-2 size-4" />
           {compactMode ? "Close outline" : "Hide Left Rail"}
@@ -242,7 +260,13 @@
           {compactMode ? "Outline" : "Show Left Rail"}
         {/if}
       </Button>
-      <Button variant="outline" size="sm" onclick={() => ontogglerightrail?.()}>
+      <Button
+        variant="outline"
+        size="sm"
+        onclick={() => ontogglerightrail?.()}
+        aria-controls="entry-editor-right-rail"
+        aria-expanded={rightRailOpen}
+      >
         {#if rightRailOpen}
           <PanelRightClose class="mr-2 size-4" />
           {compactMode ? "Close tools" : "Hide Inspector"}
@@ -368,7 +392,13 @@
     {/if}
     {#if reviewToggleVisible}
       <Separator orientation="vertical" class="hidden h-8 md:block" />
-      <Button variant="outline" size="sm" onclick={() => ontogglereviewsurface?.()}>
+      <Button
+        variant="outline"
+        size="sm"
+        onclick={() => ontogglereviewsurface?.()}
+        aria-controls="entry-editor-review-surface"
+        aria-expanded={reviewSurfaceOpen}
+      >
         <Columns2 class="mr-2 size-4" />
         {compactMode ? "Review" : reviewSurfaceOpen ? "Hide Review" : "Show Review"}
       </Button>
