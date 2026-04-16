@@ -156,10 +156,24 @@
     contributionDecisionTimelineLabel,
   } from "$lib/components/entries/entry-editor-review-utils";
   import {
+    buildDraftLiveCompareState,
+    buildReviewSuggestionApplication,
+    buildTranslationCompareState,
+    buildVersionCompareState,
+    canApplyReviewSuggestion as isReviewSuggestionApplicable,
+    commitSourceDraftState,
+    nextApplicableSuggestionThreadForField as selectNextApplicableSuggestionThreadForField,
+    resetSourceDraftState,
+    reviewThreadById as findReviewThreadById,
+    reviewThreadFilterForThread,
+    syncLiveCompareState,
+    syncSourceDraftState,
+    updateSourceDraftState,
+  } from "$lib/components/entries/entry-editor-interaction-utils";
+  import {
     buildSourceDraftMaps,
     currentDraftReviewSnapshot as buildCurrentDraftReviewSnapshot,
     entryToReviewSnapshot as buildEntryToReviewSnapshot,
-    normalizeSourceDocument,
     sourceDraftDirty as isSourceDraftDirty,
     sourceDraftNeedsRecovery as isSourceDraftInRecovery,
     sourceDraftReadyToCommit as canCommitSourceDraft,
@@ -1485,39 +1499,21 @@
   }
 
   function syncSourceDraft(fieldName: string, value: unknown) {
-    const nextDraft = JSON.stringify(normalizeDocumentValue(value), null, 2);
-    const previousLiveDraft = sourceLiveDrafts[fieldName];
-    const currentLocalDraft = sourceDrafts[fieldName];
-    const preserveLocalSourceDraft =
-      documentEditingMode === "source"
-      && typeof currentLocalDraft === "string"
-      && typeof previousLiveDraft === "string"
-      && currentLocalDraft !== previousLiveDraft;
-    sourceLiveDrafts = {
-      ...sourceLiveDrafts,
-      [fieldName]: nextDraft,
-    };
-    if (preserveLocalSourceDraft) {
-      sourceLiveDrift = {
-        ...sourceLiveDrift,
-        [fieldName]: currentLocalDraft !== nextDraft,
-      };
-      return;
-    }
-    sourceDrafts = {
-      ...sourceDrafts,
-      [fieldName]: nextDraft,
-    };
-    if (sourceLiveDrift[fieldName]) {
-      const nextDrift = { ...sourceLiveDrift };
-      delete nextDrift[fieldName];
-      sourceLiveDrift = nextDrift;
-    }
-    if (sourceErrors[fieldName]) {
-      const nextErrors = { ...sourceErrors };
-      delete nextErrors[fieldName];
-      sourceErrors = nextErrors;
-    }
+    const nextState = syncSourceDraftState({
+      fieldName,
+      value,
+      documentEditingMode,
+      state: {
+        sourceDrafts,
+        sourceLiveDrafts,
+        sourceErrors,
+        sourceLiveDrift,
+      },
+    });
+    sourceDrafts = nextState.sourceDrafts;
+    sourceLiveDrafts = nextState.sourceLiveDrafts;
+    sourceErrors = nextState.sourceErrors;
+    sourceLiveDrift = nextState.sourceLiveDrift;
   }
 
   function setDocumentField(field: CollectionField, value: unknown, options?: { skipSharedDraftSave?: boolean }) {
@@ -1547,9 +1543,7 @@
 
   function focusReviewThread(thread: ReviewThread) {
     focusedReviewThreadId = thread.id;
-    const nextFilter = thread.suggested_text?.trim()
-      ? (thread.suggestion_applied_at ? "applied_suggestions" : "pending_suggestions")
-      : "comments";
+    const nextFilter = reviewThreadFilterForThread(thread);
     reviewThreadFilterHint = nextFilter;
     if (!thread.field_name) {
       clearFieldReviewFocus();
@@ -1577,18 +1571,17 @@
   }
 
   function canApplyReviewSuggestion(thread: ReviewThread): boolean {
-    if (!thread.field_name || !thread.anchor || !thread.suggested_text?.trim() || thread.status !== "open" || Boolean(thread.suggestion_applied_at)) return false;
-    const field = visibleFields.find((item) => item.name === thread.field_name);
-    if (!field || fieldAccessLevel(field) !== "write" || !isDocumentField(field)) return false;
-    if (field.localized) {
-      const locale = thread.locale?.trim();
-      if (locale && locale !== currentLocale) return false;
-    }
-    return true;
+    return isReviewSuggestionApplicable({
+      thread,
+      field: visibleFields.find((item) => item.name === thread.field_name) ?? null,
+      fieldAccessLevel,
+      isDocumentField,
+      currentLocale,
+    });
   }
 
   function applyReviewSuggestion(thread: ReviewThread, resolveAfterApply = false) {
-    if (!thread.field_name || !thread.anchor || !thread.suggested_text?.trim()) return;
+    if (!thread.field_name) return;
     if (!canApplyReviewSuggestion(thread)) {
       toast.error("You cannot apply this suggestion in the current editing context.");
       return;
@@ -1597,26 +1590,20 @@
     if (documentEditingMode !== "visual") {
       setDocumentEditingMode("visual");
     }
+    const nextApplication = buildReviewSuggestionApplication(thread, resolveAfterApply);
+    if (!nextApplication) return;
     documentSuggestionApplications = {
       ...documentSuggestionApplications,
-      [thread.field_name]: {
-        threadId: thread.id,
-        resolveAfterApply,
-        from: thread.anchor.from,
-        to: thread.anchor.to,
-        text: thread.suggested_text,
-        expectedQuote: thread.anchor.quote,
-        requestKey: `${thread.id}:${thread.updated_at}:suggestion`,
-      },
+      [thread.field_name]: nextApplication,
     };
   }
 
   function nextApplicableSuggestionThreadForField(fieldName: string): ReviewThread | null {
-    return openSuggestionThreads.find((thread) => thread.field_name === fieldName) ?? null;
+    return selectNextApplicableSuggestionThreadForField(openSuggestionThreads, fieldName);
   }
 
   function reviewThreadById(threadId: string): ReviewThread | null {
-    return reviewThreads.find((thread) => thread.id === threadId) ?? null;
+    return findReviewThreadById(reviewThreads, threadId);
   }
 
   function applyReviewSuggestionById(threadId: string, resolveAfterApply = false) {
@@ -1713,24 +1700,18 @@
   }
 
   function updateSourceDraft(field: CollectionField, raw: string) {
-    const fieldName = field.name;
-    sourceDrafts = {
-      ...sourceDrafts,
-      [fieldName]: raw,
-    };
-    try {
-      JSON.parse(raw);
-      if (sourceErrors[fieldName]) {
-        const nextErrors = { ...sourceErrors };
-        delete nextErrors[fieldName];
-        sourceErrors = nextErrors;
-      }
-    } catch (err) {
-      sourceErrors = {
-        ...sourceErrors,
-        [fieldName]: err instanceof Error ? err.message : "Invalid JSON",
-      };
-    }
+    const nextState = updateSourceDraftState({
+      fieldName: field.name,
+      raw,
+      state: {
+        sourceDrafts,
+        sourceLiveDrafts,
+        sourceErrors,
+        sourceLiveDrift,
+      },
+    });
+    sourceDrafts = nextState.sourceDrafts;
+    sourceErrors = nextState.sourceErrors;
   }
 
   function sourceLiveDraftValue(field: CollectionField): string {
@@ -1754,21 +1735,19 @@
   }
 
   function resetSourceDraftToLive(field: CollectionField) {
-    const nextDraft = sourceLiveDraftValue(field);
-    sourceDrafts = {
-      ...sourceDrafts,
-      [field.name]: nextDraft,
-    };
-    if (sourceErrors[field.name]) {
-      const nextErrors = { ...sourceErrors };
-      delete nextErrors[field.name];
-      sourceErrors = nextErrors;
-    }
-    if (sourceLiveDrift[field.name]) {
-      const nextDrift = { ...sourceLiveDrift };
-      delete nextDrift[field.name];
-      sourceLiveDrift = nextDrift;
-    }
+    const nextState = resetSourceDraftState({
+      fieldName: field.name,
+      nextDraft: sourceLiveDraftValue(field),
+      state: {
+        sourceDrafts,
+        sourceLiveDrafts,
+        sourceErrors,
+        sourceLiveDrift,
+      },
+    });
+    sourceDrafts = nextState.sourceDrafts;
+    sourceErrors = nextState.sourceErrors;
+    sourceLiveDrift = nextState.sourceLiveDrift;
   }
 
   function commitSourceDraft(field: CollectionField, options?: { silent?: boolean }) {
@@ -1777,25 +1756,20 @@
     try {
       const parsed = JSON.parse(raw);
       setDocumentField(field, parsed);
-      const normalized = normalizeSourceDocument(parsed);
-      sourceDrafts = {
-        ...sourceDrafts,
-        [field.name]: normalized,
-      };
-      sourceLiveDrafts = {
-        ...sourceLiveDrafts,
-        [field.name]: normalized,
-      };
-      if (sourceErrors[field.name]) {
-        const nextErrors = { ...sourceErrors };
-        delete nextErrors[field.name];
-        sourceErrors = nextErrors;
-      }
-      if (sourceLiveDrift[field.name]) {
-        const nextDrift = { ...sourceLiveDrift };
-        delete nextDrift[field.name];
-        sourceLiveDrift = nextDrift;
-      }
+      const nextState = commitSourceDraftState({
+        fieldName: field.name,
+        parsed,
+        state: {
+          sourceDrafts,
+          sourceLiveDrafts,
+          sourceErrors,
+          sourceLiveDrift,
+        },
+      });
+      sourceDrafts = nextState.sourceDrafts;
+      sourceLiveDrafts = nextState.sourceLiveDrafts;
+      sourceErrors = nextState.sourceErrors;
+      sourceLiveDrift = nextState.sourceLiveDrift;
       if (!options?.silent) {
         toast.success(`Committed ${field.label} source changes to the live draft.`);
       }
@@ -1854,21 +1828,27 @@
     if (!app.currentSpace) return;
     reviewLoading = true;
     reviewSurfaceOpen = true;
-    compareFocusedField = preferredCompareField();
-    reviewFields = [...visibleFields];
     try {
       const [left, right] = await Promise.all([
         contentApi.getVersion(app.currentSpace.slug, collectionName, entryId, leftVersion),
         contentApi.getVersion(app.currentSpace.slug, collectionName, entryId, rightVersion),
       ]);
-      reviewLeftVersion = left.version;
-      reviewRightVersion = right.version;
-      reviewLeftLabel = `v${left.version}`;
-      reviewRightLabel = `v${right.version}`;
-      reviewCompareMode = "versions";
-      reviewStaticCompareSnapshot = null;
-      reviewDraftCompareSide = "";
-      reviewDraftCompareLabel = "";
+      const nextCompareState = buildVersionCompareState({
+        leftVersion: left.version,
+        rightVersion: right.version,
+        visibleFields,
+        focusedFieldName: preferredCompareField(),
+      });
+      compareFocusedField = nextCompareState.compareFocusedField;
+      reviewFields = nextCompareState.reviewFields;
+      reviewLeftVersion = nextCompareState.reviewLeftVersion;
+      reviewRightVersion = nextCompareState.reviewRightVersion;
+      reviewLeftLabel = nextCompareState.reviewLeftLabel;
+      reviewRightLabel = nextCompareState.reviewRightLabel;
+      reviewCompareMode = nextCompareState.reviewCompareMode;
+      reviewStaticCompareSnapshot = nextCompareState.reviewStaticCompareSnapshot;
+      reviewDraftCompareSide = nextCompareState.reviewDraftCompareSide;
+      reviewDraftCompareLabel = nextCompareState.reviewDraftCompareLabel;
       if (workspacePreset !== "review") {
         applyWorkspacePreset("review");
       }
@@ -1892,28 +1872,20 @@
   }
 
   function syncLiveCompareSnapshot() {
-    if (reviewCompareMode === "" || reviewDraftCompareSide === "") return;
-    const draftSnapshot = currentDraftReviewSnapshot();
-    if (!draftSnapshot) return;
-    if (reviewCompareMode === "draft_live") {
-      if (!reviewStaticCompareSnapshot) return;
-      reviewLeftVersion = reviewDraftCompareSide === "left" ? draftSnapshot : reviewStaticCompareSnapshot;
-      reviewRightVersion = reviewDraftCompareSide === "right" ? draftSnapshot : reviewStaticCompareSnapshot;
-      reviewLeftLabel = reviewDraftCompareSide === "left" ? reviewDraftCompareLabel : `Live v${reviewStaticCompareSnapshot.version}`;
-      reviewRightLabel = reviewDraftCompareSide === "right" ? reviewDraftCompareLabel : `Live v${reviewStaticCompareSnapshot.version}`;
-      return;
-    }
-    if (reviewCompareMode === "translation") {
-      if (!reviewStaticCompareSnapshot) return;
-      reviewLeftVersion = reviewDraftCompareSide === "left" ? draftSnapshot : reviewStaticCompareSnapshot;
-      reviewRightVersion = reviewDraftCompareSide === "right" ? draftSnapshot : reviewStaticCompareSnapshot;
-      reviewLeftLabel = reviewDraftCompareSide === "left"
-        ? reviewDraftCompareLabel
-        : `${getLocaleLabel(reviewStaticCompareSnapshot.locale)} · ${translationStatusLabel(reviewStaticCompareSnapshot.status)}`;
-      reviewRightLabel = reviewDraftCompareSide === "right"
-        ? reviewDraftCompareLabel
-        : `${getLocaleLabel(reviewStaticCompareSnapshot.locale)} · ${translationStatusLabel(reviewStaticCompareSnapshot.status)}`;
-    }
+    const nextCompareState = syncLiveCompareState({
+      reviewCompareMode,
+      reviewDraftCompareSide,
+      reviewDraftCompareLabel,
+      reviewStaticCompareSnapshot,
+      draftSnapshot: currentDraftReviewSnapshot(),
+      getLocaleLabel,
+      translationStatusLabel,
+    });
+    if (!nextCompareState) return;
+    reviewLeftVersion = nextCompareState.reviewLeftVersion;
+    reviewRightVersion = nextCompareState.reviewRightVersion;
+    reviewLeftLabel = nextCompareState.reviewLeftLabel;
+    reviewRightLabel = nextCompareState.reviewRightLabel;
   }
 
   async function openDraftToLiveCompare(focusFieldName = "") {
@@ -1923,18 +1895,24 @@
     liveCompareLoading = true;
     reviewLoading = true;
     reviewSurfaceOpen = true;
-    compareFocusedField = preferredCompareField(focusFieldName);
-    reviewFields = [...visibleFields];
     try {
       const res = await contentApi.getLiveVersion(app.currentSpace.slug, collectionName, entryId);
-      reviewCompareMode = "draft_live";
-      reviewStaticCompareSnapshot = res.version;
-      reviewDraftCompareSide = "right";
-      reviewDraftCompareLabel = "Current draft";
-      reviewLeftVersion = res.version;
-      reviewRightVersion = draftSnapshot;
-      reviewLeftLabel = `Live v${res.version.version}`;
-      reviewRightLabel = "Current draft";
+      const nextCompareState = buildDraftLiveCompareState({
+        liveVersion: res.version,
+        draftSnapshot,
+        visibleFields,
+        focusedFieldName: preferredCompareField(focusFieldName),
+      });
+      compareFocusedField = nextCompareState.compareFocusedField;
+      reviewFields = nextCompareState.reviewFields;
+      reviewCompareMode = nextCompareState.reviewCompareMode;
+      reviewStaticCompareSnapshot = nextCompareState.reviewStaticCompareSnapshot;
+      reviewDraftCompareSide = nextCompareState.reviewDraftCompareSide;
+      reviewDraftCompareLabel = nextCompareState.reviewDraftCompareLabel;
+      reviewLeftVersion = nextCompareState.reviewLeftVersion;
+      reviewRightVersion = nextCompareState.reviewRightVersion;
+      reviewLeftLabel = nextCompareState.reviewLeftLabel;
+      reviewRightLabel = nextCompareState.reviewRightLabel;
       if (workspacePreset !== "review") {
         applyWorkspacePreset("review");
       }
@@ -1992,9 +1970,7 @@
     loadingSideBySide = true;
     reviewLoading = true;
     reviewSurfaceOpen = true;
-    compareFocusedField = preferredCompareField();
     showSideBySide = false;
-    reviewFields = [...localizedFields];
 
     try {
       const res = await contentApi.get(
@@ -2003,19 +1979,26 @@
         targetTranslation.entry_id,
       );
       const targetSnapshot = entryToReviewSnapshot(res.entry);
-      const compareToBaseLocale = locale === defaultLocale && currentSnapshot.locale !== defaultLocale;
-      reviewCompareMode = "translation";
-      reviewStaticCompareSnapshot = targetSnapshot;
-      reviewDraftCompareSide = compareToBaseLocale ? "right" : "left";
-      reviewDraftCompareLabel = `${getLocaleLabel(currentSnapshot.locale)} · Current draft`;
-      reviewLeftVersion = compareToBaseLocale ? targetSnapshot : currentSnapshot;
-      reviewRightVersion = compareToBaseLocale ? currentSnapshot : targetSnapshot;
-      reviewLeftLabel = compareToBaseLocale
-        ? `${getLocaleLabel(targetSnapshot.locale)} · ${translationStatusLabel(targetSnapshot.status)}`
-        : `${getLocaleLabel(currentSnapshot.locale)} · Current draft`;
-      reviewRightLabel = compareToBaseLocale
-        ? `${getLocaleLabel(currentSnapshot.locale)} · Current draft`
-        : `${getLocaleLabel(targetSnapshot.locale)} · ${translationStatusLabel(targetSnapshot.status)}`;
+      const nextCompareState = buildTranslationCompareState({
+        currentSnapshot,
+        targetSnapshot,
+        currentLocaleLabel: getLocaleLabel(currentSnapshot.locale),
+        targetLocaleLabel: getLocaleLabel(targetSnapshot.locale),
+        targetStatusLabel: translationStatusLabel(targetSnapshot.status),
+        visibleFields: localizedFields,
+        focusedFieldName: preferredCompareField(),
+        defaultLocale,
+      });
+      compareFocusedField = nextCompareState.compareFocusedField;
+      reviewFields = nextCompareState.reviewFields;
+      reviewCompareMode = nextCompareState.reviewCompareMode;
+      reviewStaticCompareSnapshot = nextCompareState.reviewStaticCompareSnapshot;
+      reviewDraftCompareSide = nextCompareState.reviewDraftCompareSide;
+      reviewDraftCompareLabel = nextCompareState.reviewDraftCompareLabel;
+      reviewLeftVersion = nextCompareState.reviewLeftVersion;
+      reviewRightVersion = nextCompareState.reviewRightVersion;
+      reviewLeftLabel = nextCompareState.reviewLeftLabel;
+      reviewRightLabel = nextCompareState.reviewRightLabel;
       if (workspacePreset !== "review") {
         applyWorkspacePreset("review");
       }
