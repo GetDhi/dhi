@@ -1743,6 +1743,517 @@ import {
   let relationPickerFieldDefinition = $derived(fields.find((item) => item.name === relationPickerField) ?? null);
   let relationPickerSelected = $derived(relationPickerFieldDefinition ? relationValues(relationPickerFieldDefinition) : []);
   let relationPickerIsMultiple = $derived(relationPickerFieldDefinition ? relationAllowsMultiple(relationPickerFieldDefinition) : false);
+  let hasUnsavedChanges = $derived(
+    Boolean(
+      !isNew &&
+        lastSavedData &&
+        lastSavedData !== editorSnapshot(formData, status, commentMode, scheduledAt || null, currentLocale),
+    ),
+  );
+  let activeDocumentScopeLabel = $derived(
+    activePresenceDocumentField
+      ? (documentFieldLocale(activePresenceDocumentField)
+        ? getLocaleLabel(documentFieldLocale(activePresenceDocumentField))
+        : "Shared")
+      : "Shared",
+  );
+  let activeDocumentCollaborators = $derived(activeDocumentSessionCollaborators());
+  let activeDocumentRuntimeTone = $derived(
+    activePresenceDocumentField ? documentRuntimeStatusTone(activePresenceDocumentField.name) : "outline",
+  );
+  let activeDocumentRuntimeLabel = $derived(
+    activePresenceDocumentField ? documentRuntimeStatusLabel(activePresenceDocumentField.name) : "",
+  );
+  let activeDocumentRuntimeMessage = $derived(
+    activePresenceDocumentField ? documentRuntimeStatusMessage(activePresenceDocumentField.name) : "",
+  );
+  let activeDocumentFieldHealthTone = $derived(
+    activePresenceDocumentField ? documentCollabFieldHealthTone(activePresenceDocumentField.name) : "outline",
+  );
+  let activeDocumentFieldHealthLabel = $derived(
+    activePresenceDocumentField ? documentCollabFieldHealthLabel(activePresenceDocumentField.name) : "",
+  );
+  let activeDocumentFieldHealthMessage = $derived(
+    activePresenceDocumentField ? (documentFieldBootstrap(activePresenceDocumentField.name)?.health_message ?? "") : "",
+  );
+  let activeDocumentFieldCheckpointSeq = $derived(
+    activePresenceDocumentField ? (documentFieldBootstrap(activePresenceDocumentField.name)?.checkpoint_last_seq ?? 0) : 0,
+  );
+  let activeDocumentFieldHasCheckpoint = $derived(
+    Boolean(activePresenceDocumentField && documentFieldBootstrap(activePresenceDocumentField.name)?.checkpoint_updated_at),
+  );
+  let activeDocumentFieldRecoveryAvailable = $derived(
+    Boolean(activePresenceDocumentField && documentFieldRecoveryAvailable(activePresenceDocumentField.name)),
+  );
+  let activeDocumentFieldRecoveryRecommended = $derived(
+    Boolean(activePresenceDocumentField && documentFieldRecoveryRecommended(activePresenceDocumentField.name)),
+  );
+  let activeDocumentFieldRecoveryMessage = $derived(
+    activePresenceDocumentField ? documentFieldRecoveryMessage(activePresenceDocumentField.name) : "",
+  );
+  let activeDocumentFieldAheadOfSaved = $derived(
+    Boolean(activePresenceDocumentField && documentCollaborationStateForField(activePresenceDocumentField.name)?.diverged_from_entry),
+  );
+  let activeDocumentFieldLocalDraftDiffers = $derived(
+    Boolean(activePresenceDocumentField && documentSessionHasUnsyncedLocalChanges(activePresenceDocumentField.name)),
+  );
+  let activeDocumentFieldUsesFallback = $derived(
+    Boolean(activePresenceDocumentField && documentRuntimeUsesFallback(activePresenceDocumentField.name)),
+  );
+  let activeDocumentFieldSessionCount = $derived(
+    activePresenceDocumentField ? documentCollabSessionsForField(activePresenceDocumentField.name).length : 0,
+  );
+  let activeReviewerCount = $derived(
+    collaboratorCountByActivity(activeDocumentCollaborators, "review_thread") +
+      collaboratorCountByActivity(activeDocumentCollaborators, "review_field"),
+  );
+  let activeCompareCount = $derived(collaboratorCountByActivity(activeDocumentCollaborators, "compare_field"));
+  let activeSourceCount = $derived(collaboratorCountByActivity(activeDocumentCollaborators, "source_field"));
+  let activeDocumentSessionUpdatedLabel = $derived(
+    activeDocumentSessionState ? documentSessionUpdatedLabel(activeDocumentSessionState) : "",
+  );
+  let activeDocumentSessionLoading = $derived(
+    Boolean(activePresenceDocumentField && documentSessionLoadingField(activePresenceDocumentField.name)),
+  );
+  let activeDocumentSessionSyncing = $derived(
+    Boolean(activePresenceDocumentField && documentSessionSyncing(activePresenceDocumentField.name)),
+  );
+  let shellLayoutProps = $derived.by(() => ({
+    shellContainerClass,
+    leaseBlockedBy,
+    softWarningBy,
+    staleConflict,
+    canOverrideLocks,
+    onshowtakeoverconfirm: () => (showTakeoverConfirm = true),
+    onreload: reloadFromServer,
+    collectionLabel: collection?.label ?? collectionName,
+    collectionName,
+    showVersionBadge: Boolean(!isNew && entry),
+    currentVersion: entry?.current_version ?? 0,
+    liveState,
+    showReviewStateBadge: Boolean(!isNew && reviewState),
+    reviewStateVariant,
+    reviewStateLabel,
+    loading,
+    isNew,
+    entryTitle: entryTitle(),
+    editorSummary,
+    leftRailOpen,
+    rightRailOpen,
+    workspacePreset,
+    availableWorkspacePresets,
+    onback: () => navigate(`/content/${collectionName}`),
+    ontoggleleftrail: () => (leftRailOpen = !leftRailOpen),
+    ontogglerightrail: () => (rightRailOpen = !rightRailOpen),
+    ontogglefullscreen: () => applyWorkspacePreset(workspacePreset === "fullscreen" ? "write" : "fullscreen"),
+    onapplyworkspacepreset: handleWorkspacePresetChange,
+    canUseSourceMode,
+    documentEditingMode,
+    onsetdocumenteditingmode: handleDocumentEditingModeChange,
+    readySourceCount: readySourceFields().length,
+    invalidSourceCount: invalidSourceFields().length,
+    driftedSourceCount: driftedSourceFields().length,
+    oncommitreadysource: commitReadySourceDrafts,
+    onresetsource: resetAllSourceDraftsToLive,
+    previewEnabled,
+    previewOpen,
+    previewModeLabel,
+    ontogglepreview: () => (previewOpen = !previewOpen),
+    reviewToggleVisible: Boolean(reviewLeftVersion && reviewRightVersion),
+    reviewSurfaceOpen,
+    ontogglereviewsurface: () => (reviewSurfaceOpen = !reviewSurfaceOpen),
+    hasLiveBaseline: Boolean(hasLiveBaseline && !isNew),
+    liveCompareLoading,
+    oncomparedrafttolive: () => void openDraftToLiveCompare(),
+    leaseOwned: Boolean(currentLease),
+    leaseBlockedByName: leaseBlockedBy?.user_name ?? "",
+    softWarningByName: softWarningBy?.name ?? "",
+    autosaving,
+    hasUnsavedChanges,
+    showContributionBadge: Boolean(contributionEnabled && contributionStatus),
+    contributionStateVariant,
+    contributionStateLabel,
+    showEntryActions: Boolean(!isNew),
+    duplicating,
+    canCreateEntries,
+    canDeleteCurrentEntry,
+    onduplicate: handleDuplicate,
+    onshowdelete: () => (showDeleteDialog = true),
+    saving,
+    saveDisabled: !canEditCurrentEntry || saving || !!leaseBlockedBy || !!staleConflict,
+    saveLabel: isNew
+      ? (canCreateEntries ? "Create" : "Submit contribution")
+      : contributionEnabled && !canManageContributions
+        ? "Save contribution"
+        : "Save",
+    onsave: handleSave,
+    showReviewRecovery: Boolean(reviewState?.status === "changes_requested" || openReviewTargets.length > 0 || hasLiveBaseline),
+    reviewChangesRequested: reviewState?.status === "changes_requested",
+    openReviewThreadCount,
+    suggestionBlockerCount,
+    appliedSuggestionBlockerCount,
+    reviewRecoverySummary: reviewRecoverySummaryLabel(),
+    latestChangesRequestedNote: reviewState?.status === "changes_requested" ? (latestChangesRequestedDecision?.note ?? "") : "",
+    showOpenPrimaryBlocker: Boolean(primaryReviewBlocker()),
+    onopenprimaryblocker: () => focusReviewTarget(primaryReviewBlocker()!),
+    showOpenReviewBlockers: Boolean(!primaryReviewBlocker() && openReviewThreadCount > 0),
+    onopenreviewblockers: () => focusReviewTarget({ count: openReviewThreadCount }),
+    showApplyAndResolveSuggestion: Boolean(nextApplicableSuggestionThread && canResolveReviewThreads),
+    onapplyandresolve: () => {
+      if (nextApplicableSuggestionThread) {
+        applyAndResolveReviewSuggestion(nextApplicableSuggestionThread);
+      }
+    },
+    showApplyNextSuggestion: Boolean(nextApplicableSuggestionThread),
+    onapplynextsuggestion: applyNextReviewSuggestion,
+    showCompareBlockerToLive: Boolean(hasLiveBaseline && primaryReviewBlocker()?.field_name),
+    oncompareblockertolive: () => {
+      const blocker = primaryReviewBlocker();
+      if (blocker?.field_name) {
+        void openDraftToLiveCompare(blocker.field_name);
+      }
+    },
+    showRequestReviewAgain: Boolean(canReviewEntries && reviewState?.status === "changes_requested" && openReviewThreadCount === 0),
+    requestReviewAgainDisabled: reviewStateMutating || (reviewAssignmentRequired && ((reviewState?.assignees?.length ?? 0) === 0 || approvalCapableReviewerCount < requiredApprovalCount)),
+    onrequestreviewagain: () => openReviewDecisionDialog("in_review"),
+    localizationActive,
+    availableLocales,
+    currentLocale,
+    defaultLocale,
+    rtlLocales: RTL_LOCALES,
+    getTranslationStatus,
+    onselectlocale: handleLocaleSwitcherSelection,
+    showCompareAction: compareableTranslations.length > 0,
+    oncompare: openLocaleCompareFromSwitcher,
+    showTranslateAction: missingLocales.length > 0,
+    ontranslate: () => (showTranslateDialog = true),
+    reviewCompareMode,
+    emphasizedFieldNames: emphasizedCompareFields,
+    selectedFieldName: compareFocusedField,
+    focusedThreadId: focusedReviewThreadId,
+    reviewLayout,
+    reviewLoading,
+    leftVersion: reviewLeftVersion,
+    rightVersion: reviewRightVersion,
+    compareFields: reviewFields,
+    fallbackFields: visibleFields,
+    customBlocks: extensionBlockTypes,
+    leftLabel: reviewLeftLabel,
+    rightLabel: reviewRightLabel,
+    selectedFieldCollaborators: compareFieldCollaborators(),
+    focusedThreadCollaborators: focusedReviewThreadCollaborators(),
+    reviewThreads,
+    emphasizedTargets: openReviewTargets,
+    onfocusfirstblocker: () => focusFirstCompareBlocker("focus"),
+    onopenblockerreview: openFocusedCompareReview,
+    onopenfocusedthread: openFocusedReviewThread,
+    onsetlayout: handleReviewLayoutChange,
+    onselectfield: handleCompareFieldSelection,
+    onopenfield: handleCompareFieldOpen,
+    onreviewfield: handleCompareFieldReview,
+    onapplynextsuggestionforfield: handleCompareFieldApplyNextSuggestion,
+    onapplynextsuggestionandresolveforfield: handleCompareFieldApplyNextSuggestionAndResolve,
+    onapplythreadsuggestion: handleCompareThreadSuggestion,
+    onapplythreadsuggestionandresolve: handleCompareThreadSuggestionAndResolve,
+    onopenthread: handleReviewSurfaceThreadOpen,
+    editorGridClass,
+    currentLocaleLabel: getLocaleLabel(currentLocale || defaultLocale),
+    collectionLocalized,
+    editorOutline,
+    translations,
+    onselectleftlocale: handleLeftRailLocaleSelection,
+    visibleFields,
+    totalSchemaFieldCount: fields.length,
+    formData,
+    status,
+    previewSlug: typeof formData.slug === "string" ? formData.slug : entry?.slug || "",
+    previewLocale: currentLocale || entry?.locale || defaultLocale,
+    compareFocusedField,
+    highlightedField,
+    selectedReviewField,
+    canReviewEntries,
+    canApproveEntries,
+    inlinePreviewOpen,
+    splitPreviewOpen,
+    canEditCurrentEntry,
+    canResolveReviewThreads,
+    sourceErrors,
+    documentReviewFocus,
+    documentSuggestionApplications,
+    documentReviewSelections,
+    fieldReadOnly,
+    fieldScopeVariant,
+    fieldScopeLabel,
+    fieldAccessLabel,
+    fieldAccessVariant,
+    fieldOpenThreadCount,
+    fieldResolvedThreadCount,
+    openFieldReview,
+    fieldInputDirection,
+    setField,
+    isDocumentField,
+    sourceDraftReadyToCommit,
+    sourceDraftNeedsRecovery,
+    sourceDraftDirty,
+    commitSourceDraft,
+    resetSourceDraftToLive,
+    openDraftToLiveCompare,
+    documentRuntimeSession,
+    documentRuntimeStatusTone,
+    documentRuntimeStatusLabel,
+    documentRuntimeRecoveredLocally,
+    fieldAnchoredOpenThreads,
+    documentTransport: documentCollaboration?.transport ?? "",
+    documentRuntimeStateForField,
+    documentRuntimeStatusMessage,
+    fieldDocumentSourceCompatibilitySummary,
+    sourceDraftValue,
+    updateSourceDraft,
+    touchDocumentPresenceField,
+    setDocumentField,
+    syncSourceDraft,
+    updateDocumentReviewSelection,
+    handleSuggestionApplyResult,
+    handleDocumentReviewAnchorClick,
+    editorAllowedBlocks,
+    fieldReviewAnchors,
+    documentFieldHtml,
+    documentFieldCollaborators,
+    documentFieldIsActiveSession,
+    documentFieldLocale,
+    documentFieldCoordinationHint,
+    documentSessionStateForField,
+    documentSessionLoadingField,
+    documentSessionSyncing,
+    documentSessionHasUnsyncedLocalChanges,
+    pendingDocumentSessionStateForField,
+    collaboratorCountByActivity,
+    collaboratorInitials,
+    collaboratorScopeLabel,
+    collaboratorActivityLabel,
+    documentSessionUpdatedLabel: handleDocumentSessionUpdatedLabel,
+    documentCollaborationStateForField,
+    documentFieldRecoveryAvailable,
+    documentFieldRecoveryRecommended,
+    requestSharedDraftReset,
+    documentRuntimeUsesFallback,
+    inspectPersistedSharedDraft,
+    documentFieldRecoveryMessage,
+    acceptRemoteDocumentSession,
+    dismissRemoteDocumentSession,
+    documentSessionSyncError,
+    fieldAnchoredOpenThreadCount,
+    fieldPendingSuggestionCount,
+    fieldAppliedSuggestionCount,
+    nextAnchoredReviewThread,
+    moveFieldReviewAnchor,
+    activeAnchoredReviewThreadIndex,
+    fieldAnchoredThreadLabel,
+    canApplyReviewSuggestion,
+    applyReviewSuggestion,
+    applyAndResolveReviewSuggestion,
+    focusReviewThread,
+    fieldDocumentCompatibilityIssues,
+    fieldDocumentCompatibilitySummary,
+    fieldJsonValue,
+    relationValues,
+    relationAllowsMultiple,
+    openRelationPicker: handleOpenRelationPicker,
+    openAssetPicker: handleOpenAssetPicker,
+    customFieldInputKind,
+    customFieldPlaceholder,
+    customFieldNumberLimit,
+    customFieldConfigFields,
+    onOpenSchemaBuilder: () => navigate(`/settings/collections/${collectionName}`),
+    entry,
+    availableStatuses,
+    reviewReadyForLive,
+    reviewGateMessage,
+    onchangestatus: changeStatus,
+    commentMode,
+    onsetcommentmode: handleCommentModeChange,
+    contributionEnabled,
+    contributionModeLabel: editorPolicy.contribution_mode,
+    contributionStatus,
+    canManageCurrentContribution,
+    contributionStateMutating,
+    latestRejectedContributionDecision,
+    contributionDecisionBadge,
+    contributionDecisionTimelineLabel,
+    onopencontributiondecision: openContributionDecisionDialog,
+    schedulerStatusLoading,
+    runtimeStatus,
+    scheduledAt,
+    onupdatescheduledat: updateScheduledAtValue,
+    onhandleschedule: handleSchedule,
+    documentCollaboration,
+    documentCollaborationModesLabel,
+    documentCollaborationSessions,
+    documentCollaborationFieldStates,
+    fieldlabel: collaborationFieldLabel,
+    localelabel: getLocaleLabel,
+    fieldhealthtone: documentCollabFieldHealthTone,
+    fieldhealthlabel: documentCollabFieldHealthLabel,
+    runtimeRecoveredLocally: documentRuntimeRecoveredLocally,
+    sessionScopeLabel: documentCollabSessionScopeLabel,
+    sessionActivityLabel: documentCollabSessionActivityLabel,
+    fieldStateScopeLabel: documentCollabFieldStateScopeLabel,
+    fieldStateLabel: documentCollabFieldStateLabel,
+    onopenfieldstate: openDocumentCollabFieldState,
+    entryCollaborators,
+    activePresenceDocumentField,
+    activeDocumentScopeLabel,
+    activeDocumentSessionCollaborators: activeDocumentCollaborators,
+    activeDocumentSessionCoordinationHint: activeDocumentSessionCoordinationHint(),
+    activeDocumentRuntimeTone,
+    activeDocumentRuntimeLabel,
+    activeDocumentRuntimeMessage,
+    activeDocumentSessionState,
+    activeDocumentPendingState,
+    activeDocumentFieldHealthTone,
+    activeDocumentFieldHealthLabel,
+    activeDocumentFieldHealthMessage,
+    activeDocumentFieldCheckpointSeq,
+    activeDocumentFieldHasCheckpoint,
+    activeDocumentFieldRecoveryAvailable,
+    activeDocumentFieldRecoveryRecommended,
+    activeDocumentFieldRecoveryMessage,
+    activeDocumentFieldAheadOfSaved,
+    activeDocumentFieldLocalDraftDiffers,
+    activeDocumentFieldUsesFallback,
+    activeDocumentFieldSessionCount,
+    activeReviewerCount,
+    activeCompareCount,
+    activeSourceCount,
+    activeDocumentSessionUpdatedLabel,
+    activeDocumentSessionLoading,
+    activeDocumentSessionSyncing,
+    onrequestshareddraftreset: () => activePresenceDocumentField && requestSharedDraftReset(activePresenceDocumentField),
+    oninspectpersisteddraft: () => activePresenceDocumentField && void inspectPersistedSharedDraft(activePresenceDocumentField),
+    oncomparetolive: () => activePresenceDocumentField && void openDraftToLiveCompare(activePresenceDocumentField.name),
+    onacceptremotedraft: () => activePresenceDocumentField && acceptRemoteDocumentSession(activePresenceDocumentField),
+    ondismissremotedraft: () => activePresenceDocumentField && dismissRemoteDocumentSession(activePresenceDocumentField.name),
+    entryId,
+    reviewThreadReloadNonce,
+    reviewPolicy: editorPolicy.review_policy,
+    focusedFieldName: selectedReviewField,
+    preferredThreadFilter: reviewThreadFilterHint,
+    selectionAnchor: activeReviewSelection,
+    onclearselectionanchor: clearActiveReviewSelection,
+    onthreadfocus: focusReviewThread,
+    canapplysuggestion: canApplyReviewSuggestion,
+    onapplysuggestion: applyReviewSuggestion,
+    onapplyandresolveworkflow: applyAndResolveReviewSuggestion,
+    onthreadschange: handleReviewThreadsChanged,
+    onthreadsloaded: handleReviewThreadsLoaded,
+    reviewStateLoading,
+    workflowProfile: editorPolicy.workflow_profile,
+    effectiveEntryLockingMode,
+    reviewPolicyRequired,
+    selfApprovalDisallowed: editorPolicy.self_approval_policy === "disallow",
+    reviewAssignmentRequired,
+    translationCompletionPolicy,
+    reviewState,
+    approvalCapableReviewerCount,
+    approvalProgressLabel,
+    reviewParticipantsLoading,
+    reviewAssigneesMutating,
+    reviewStateMutating,
+    requiredApprovalCount,
+    remainingApprovals,
+    openreviewerdialog: openReviewerDialog,
+    openreviewdecisiondialog: openReviewDecisionDialog,
+    latestChangesRequestedDecision,
+    openReviewTargets,
+    reviewTargetMatchesCurrentLocale,
+    reviewTargetScopeLabel,
+    reviewTargetLocaleLabel,
+    reviewTargetAnchorLabel,
+    reviewTargetSuggestionLabel,
+    reviewTargetAnchorQuote,
+    focusreviewtarget: focusReviewTarget,
+    selfApprovalBlocked,
+    currentUserAssignedReviewer,
+    currentUserApprovedReview,
+    primaryReviewBlocker: primaryReviewBlocker(),
+    nextApplicableSuggestionThread,
+    onapplynextreviewsuggestion: applyNextReviewSuggestion,
+    onopendrafttolivecompare: () => void openDraftToLiveCompare(),
+    reviewFocusFields,
+    generalOpenThreadCount: generalOpenThreadCount(),
+    openfieldreview: openFieldReview,
+    clearfieldreviewfocus: clearFieldReviewFocus,
+    translationProgressLabel,
+    missingLocales,
+    nonLiveTranslationCount,
+    translationReadyForLive,
+    translationHealthMessage,
+    localizedFieldsCount: localizedFields.length,
+    sharedFieldsCount: sharedFields.length,
+    baseLocaleTranslation,
+    translationStatusLabel,
+    loadingSideBySide,
+    onopentranslationcompare: () => void openTranslationCompare(defaultLocale),
+    onopenbaselocale: () => navigate(`/content/${collectionName}/${baseLocaleTranslation!.entry_id}`),
+    compareableTranslations,
+    firstMissingTranslationLocale,
+    firstDraftTranslation,
+    onpromptcreatetranslation: promptCreateTranslation,
+    onopendrafttranslation: handleOpenDraftTranslation,
+    onopencomparepicker: openTranslationComparePicker,
+    onrestored: () => void reloadFromServer(),
+    oncompareversions: handleVersionCompareSelection,
+  }));
+  let dialogProps = $derived.by(() => ({
+    deleting,
+    ondelete: handleDelete,
+    sharedDraftResetTargetLabel: sharedDraftResetTargetField?.label ?? "",
+    sharedDraftResetSubmitting,
+    oncloseshareddraftreset: closeSharedDraftResetDialog,
+    onconfirmshareddraftreset: () => void confirmSharedDraftReset(),
+    onselectasset: handleAssetPickerSelection,
+    relationPickerTarget,
+    relationPickerSelected,
+    relationPickerMultiple: relationPickerIsMultiple,
+    onchangerelation: handleRelationPickerSelection,
+    missingLocales,
+    getLocaleLabel,
+    rtlLocales: RTL_LOCALES,
+    currentLocaleDocumentCompatibilitySummary: currentLocaleDocumentCompatibilitySummary ?? "",
+    creatingTranslation,
+    oncreatetranslation: () => void createTranslation(),
+    pendingContributionDecision,
+    contributionDecisionLabel,
+    contributionDecisionDescription,
+    contributionDecisionNoteRequired,
+    contributionStateMutating,
+    onclosecontributiondecision: closeContributionDecisionDialog,
+    onsubmitcontributiondecision: () => pendingContributionDecision && void updateEntryContributionState(pendingContributionDecision),
+    pendingReviewDecision,
+    reviewDecisionLabel,
+    reviewDecisionDescription,
+    reviewDecisionNoteRequired,
+    reviewStateMutating,
+    onclosereviewdecision: closeReviewDecisionDialog,
+    onsubmitreviewdecision: () => pendingReviewDecision && void updateEntryReviewState(pendingReviewDecision),
+    reviewParticipantsLoading,
+    reviewParticipants,
+    selectedReviewerIds,
+    ontogglereviewerselection: toggleReviewerSelection,
+    reviewAssigneesMutating,
+    onsavereviewers: () => void saveReviewAssignees(),
+    currentLocale,
+    localizedFieldsCount: localizedFields.length,
+    localizationActive,
+    currentLocaleCompareCompatibilitySummary: currentLocaleDocumentCompatibilitySummary ?? "",
+    compareableTranslations,
+    translationStatusLabel,
+    loadingSideBySide,
+    onopentranslationcompare: () => void openTranslationCompare(sideBySideLocale),
+    takeoverUserName: leaseBlockedBy?.user_name ?? "",
+    canOverrideLocks,
+    ontakeoverediting: () => void takeoverEditing(),
+  }));
 
   // Auto-fill slug fields when title changes
   $effect(() => {
@@ -1795,455 +2306,23 @@ import {
 
 </script>
 
-<EntryEditorShellLayout
-  shellContainerClass={shellContainerClass}
-  {leaseBlockedBy}
-  {softWarningBy}
-  {staleConflict}
-  {canOverrideLocks}
-  onshowtakeoverconfirm={() => (showTakeoverConfirm = true)}
-  onreload={reloadFromServer}
-  collectionLabel={collection?.label ?? collectionName}
-  {collectionName}
-  showVersionBadge={Boolean(!isNew && entry)}
-  currentVersion={entry?.current_version ?? 0}
-  {liveState}
-  showReviewStateBadge={Boolean(!isNew && reviewState)}
-  {reviewStateVariant}
-  {reviewStateLabel}
-  {loading}
-  {isNew}
-  entryTitle={entryTitle()}
-  {editorSummary}
-  {leftRailOpen}
-  {rightRailOpen}
-  {workspacePreset}
-  availableWorkspacePresets={availableWorkspacePresets}
-  onback={() => navigate(`/content/${collectionName}`)}
-  ontoggleleftrail={() => (leftRailOpen = !leftRailOpen)}
-  ontogglerightrail={() => (rightRailOpen = !rightRailOpen)}
-  ontogglefullscreen={() => applyWorkspacePreset(workspacePreset === "fullscreen" ? "write" : "fullscreen")}
-  onapplyworkspacepreset={handleWorkspacePresetChange}
-  {canUseSourceMode}
-  {documentEditingMode}
-  onsetdocumenteditingmode={handleDocumentEditingModeChange}
-  readySourceCount={readySourceFields().length}
-  invalidSourceCount={invalidSourceFields().length}
-  driftedSourceCount={driftedSourceFields().length}
-  oncommitreadysource={commitReadySourceDrafts}
-  onresetsource={resetAllSourceDraftsToLive}
-  {previewEnabled}
-  {previewOpen}
-  {previewModeLabel}
-  ontogglepreview={() => (previewOpen = !previewOpen)}
-  reviewToggleVisible={Boolean(reviewLeftVersion && reviewRightVersion)}
-  {reviewSurfaceOpen}
-  ontogglereviewsurface={() => (reviewSurfaceOpen = !reviewSurfaceOpen)}
-  hasLiveBaseline={Boolean(hasLiveBaseline && !isNew)}
-  {liveCompareLoading}
-  oncomparedrafttolive={() => void openDraftToLiveCompare()}
-  leaseOwned={Boolean(currentLease)}
-  leaseBlockedByName={leaseBlockedBy?.user_name ?? ""}
-  softWarningByName={softWarningBy?.name ?? ""}
-  {autosaving}
-  hasUnsavedChanges={Boolean(!isNew && lastSavedData && lastSavedData !== editorSnapshot(formData, status, commentMode, scheduledAt || null, currentLocale))}
-  showContributionBadge={Boolean(contributionEnabled && contributionStatus)}
-  contributionStateVariant={contributionStateVariant}
-  contributionStateLabel={contributionStateLabel}
-  showEntryActions={Boolean(!isNew)}
-  {duplicating}
-  {canCreateEntries}
-  {canDeleteCurrentEntry}
-  onduplicate={handleDuplicate}
-  onshowdelete={() => (showDeleteDialog = true)}
-  {saving}
-  saveDisabled={!canEditCurrentEntry || saving || !!leaseBlockedBy || !!staleConflict}
-  saveLabel={isNew ? (canCreateEntries ? "Create" : "Submit contribution") : contributionEnabled && !canManageContributions ? "Save contribution" : "Save"}
-  onsave={handleSave}
-  showReviewRecovery={Boolean(reviewState?.status === "changes_requested" || openReviewTargets.length > 0 || hasLiveBaseline)}
-  reviewChangesRequested={reviewState?.status === "changes_requested"}
-  {openReviewThreadCount}
-  {suggestionBlockerCount}
-  appliedSuggestionBlockerCount={appliedSuggestionBlockerCount}
-  reviewRecoverySummary={reviewRecoverySummaryLabel()}
-  latestChangesRequestedNote={reviewState?.status === "changes_requested" ? (latestChangesRequestedDecision?.note ?? "") : ""}
-  showOpenPrimaryBlocker={Boolean(primaryReviewBlocker())}
-  onopenprimaryblocker={() => focusReviewTarget(primaryReviewBlocker()!)}
-  showOpenReviewBlockers={Boolean(!primaryReviewBlocker() && openReviewThreadCount > 0)}
-  onopenreviewblockers={() => focusReviewTarget({ count: openReviewThreadCount })}
-  showApplyAndResolveSuggestion={Boolean(nextApplicableSuggestionThread && canResolveReviewThreads)}
-  onapplyandresolve={() => {
-    if (nextApplicableSuggestionThread) {
-      applyAndResolveReviewSuggestion(nextApplicableSuggestionThread);
-    }
-  }}
-  showApplyNextSuggestion={Boolean(nextApplicableSuggestionThread)}
-  onapplynextsuggestion={applyNextReviewSuggestion}
-  showCompareBlockerToLive={Boolean(hasLiveBaseline && primaryReviewBlocker()?.field_name)}
-  oncompareblockertolive={() => {
-    const blocker = primaryReviewBlocker();
-    if (blocker?.field_name) {
-      void openDraftToLiveCompare(blocker.field_name);
-    }
-  }}
-  showRequestReviewAgain={Boolean(canReviewEntries && reviewState?.status === "changes_requested" && openReviewThreadCount === 0)}
-  requestReviewAgainDisabled={reviewStateMutating || (reviewAssignmentRequired && ((reviewState?.assignees?.length ?? 0) === 0 || approvalCapableReviewerCount < requiredApprovalCount))}
-  onrequestreviewagain={() => openReviewDecisionDialog("in_review")}
-  {localizationActive}
-  {availableLocales}
-  {currentLocale}
-  {defaultLocale}
-  rtlLocales={RTL_LOCALES}
-  {getTranslationStatus}
-  onselectlocale={handleLocaleSwitcherSelection}
-  showCompareAction={compareableTranslations.length > 0}
-  oncompare={openLocaleCompareFromSwitcher}
-  showTranslateAction={missingLocales.length > 0}
-  ontranslate={() => (showTranslateDialog = true)}
-  {reviewCompareMode}
-  emphasizedFieldNames={emphasizedCompareFields}
-  selectedFieldName={compareFocusedField}
-  focusedThreadId={focusedReviewThreadId}
-  {reviewLayout}
-  {reviewLoading}
-  leftVersion={reviewLeftVersion}
-  rightVersion={reviewRightVersion}
-  compareFields={reviewFields}
-  fallbackFields={visibleFields}
-  customBlocks={extensionBlockTypes}
-  leftLabel={reviewLeftLabel}
-  rightLabel={reviewRightLabel}
-  selectedFieldCollaborators={compareFieldCollaborators()}
-  focusedThreadCollaborators={focusedReviewThreadCollaborators()}
-  {reviewThreads}
-  emphasizedTargets={openReviewTargets}
-  onfocusfirstblocker={() => focusFirstCompareBlocker("focus")}
-  onopenblockerreview={openFocusedCompareReview}
-  onopenfocusedthread={openFocusedReviewThread}
-  onsetlayout={handleReviewLayoutChange}
-  onselectfield={handleCompareFieldSelection}
-  onopenfield={handleCompareFieldOpen}
-  onreviewfield={handleCompareFieldReview}
-  onapplynextsuggestionforfield={handleCompareFieldApplyNextSuggestion}
-  onapplynextsuggestionandresolveforfield={handleCompareFieldApplyNextSuggestionAndResolve}
-  onapplythreadsuggestion={handleCompareThreadSuggestion}
-  onapplythreadsuggestionandresolve={handleCompareThreadSuggestionAndResolve}
-  onopenthread={handleReviewSurfaceThreadOpen}
-  editorGridClass={editorGridClass}
-  currentLocaleLabel={getLocaleLabel(currentLocale || defaultLocale)}
-  {collectionLocalized}
-  editorOutline={editorOutline}
-  {translations}
-  onselectleftlocale={handleLeftRailLocaleSelection}
-  {visibleFields}
-  totalSchemaFieldCount={fields.length}
-  {formData}
-  {status}
-  previewSlug={typeof formData.slug === "string" ? formData.slug : entry?.slug || ""}
-  previewLocale={currentLocale || entry?.locale || defaultLocale}
-  {compareFocusedField}
-  {highlightedField}
-  {selectedReviewField}
-  {canReviewEntries}
-  {canApproveEntries}
-  {inlinePreviewOpen}
-  {splitPreviewOpen}
-  {canEditCurrentEntry}
-  {canResolveReviewThreads}
-  {sourceErrors}
-  {documentReviewFocus}
-  {documentSuggestionApplications}
-  {documentReviewSelections}
-  {fieldReadOnly}
-  {fieldScopeVariant}
-  {fieldScopeLabel}
-  {fieldAccessLabel}
-  {fieldAccessVariant}
-  {fieldOpenThreadCount}
-  {fieldResolvedThreadCount}
-  {openFieldReview}
-  {fieldInputDirection}
-  {setField}
-  {isDocumentField}
-  {sourceDraftReadyToCommit}
-  {sourceDraftNeedsRecovery}
-  {sourceDraftDirty}
-  {commitSourceDraft}
-  {resetSourceDraftToLive}
-  {openDraftToLiveCompare}
-  {documentRuntimeSession}
-  {documentRuntimeStatusTone}
-  {documentRuntimeStatusLabel}
-  {documentRuntimeRecoveredLocally}
-  {fieldAnchoredOpenThreads}
-  documentTransport={documentCollaboration?.transport ?? ""}
-  {documentRuntimeStateForField}
-  {documentRuntimeStatusMessage}
-  {fieldDocumentSourceCompatibilitySummary}
-  {sourceDraftValue}
-  {updateSourceDraft}
-  {touchDocumentPresenceField}
-  {setDocumentField}
-  {syncSourceDraft}
-  {updateDocumentReviewSelection}
-  {handleSuggestionApplyResult}
-  {handleDocumentReviewAnchorClick}
-  {editorAllowedBlocks}
-  {fieldReviewAnchors}
-  {documentFieldHtml}
-  {documentFieldCollaborators}
-  {documentFieldIsActiveSession}
-  {documentFieldLocale}
-  {documentFieldCoordinationHint}
-  {documentSessionStateForField}
-  {documentSessionLoadingField}
-  {documentSessionSyncing}
-  {documentSessionHasUnsyncedLocalChanges}
-  {pendingDocumentSessionStateForField}
-  {collaboratorCountByActivity}
-  {collaboratorInitials}
-  {collaboratorScopeLabel}
-  collaboratorActivityLabel={collaboratorActivityLabel}
-  documentSessionUpdatedLabel={handleDocumentSessionUpdatedLabel}
-  {documentCollaborationStateForField}
-  {documentFieldRecoveryAvailable}
-  {documentFieldRecoveryRecommended}
-  {requestSharedDraftReset}
-  {documentRuntimeUsesFallback}
-  {inspectPersistedSharedDraft}
-  {documentFieldRecoveryMessage}
-  {acceptRemoteDocumentSession}
-  {dismissRemoteDocumentSession}
-  {documentSessionSyncError}
-  {fieldAnchoredOpenThreadCount}
-  {fieldPendingSuggestionCount}
-  {fieldAppliedSuggestionCount}
-  {nextAnchoredReviewThread}
-  {moveFieldReviewAnchor}
-  {activeAnchoredReviewThreadIndex}
-  {fieldAnchoredThreadLabel}
-  {canApplyReviewSuggestion}
-  {applyReviewSuggestion}
-  {applyAndResolveReviewSuggestion}
-  {focusReviewThread}
-  {fieldDocumentCompatibilityIssues}
-  {fieldDocumentCompatibilitySummary}
-  {fieldJsonValue}
-  {relationValues}
-  {relationAllowsMultiple}
-  openRelationPicker={handleOpenRelationPicker}
-  openAssetPicker={handleOpenAssetPicker}
-  {customFieldInputKind}
-  {customFieldPlaceholder}
-  {customFieldNumberLimit}
-  {customFieldConfigFields}
-  onOpenSchemaBuilder={() => navigate(`/settings/collections/${collectionName}`)}
-  {entry}
-  {availableStatuses}
-  {reviewReadyForLive}
-  {reviewGateMessage}
-  onchangestatus={changeStatus}
-  {commentMode}
-  onsetcommentmode={handleCommentModeChange}
-  {contributionEnabled}
-  contributionModeLabel={editorPolicy.contribution_mode}
-  {contributionStatus}
-  {canManageCurrentContribution}
-  {contributionStateMutating}
-  {latestRejectedContributionDecision}
-  {contributionDecisionBadge}
-  {contributionDecisionTimelineLabel}
-  onopencontributiondecision={openContributionDecisionDialog}
-  {schedulerStatusLoading}
-  {runtimeStatus}
-  {scheduledAt}
-  onupdatescheduledat={updateScheduledAtValue}
-  onhandleschedule={handleSchedule}
-  {documentCollaboration}
-  {documentCollaborationModesLabel}
-  {documentCollaborationSessions}
-  {documentCollaborationFieldStates}
-  fieldlabel={collaborationFieldLabel}
-  localelabel={getLocaleLabel}
-  fieldhealthtone={documentCollabFieldHealthTone}
-  fieldhealthlabel={documentCollabFieldHealthLabel}
-  runtimeRecoveredLocally={documentRuntimeRecoveredLocally}
-  sessionScopeLabel={documentCollabSessionScopeLabel}
-  sessionActivityLabel={documentCollabSessionActivityLabel}
-  fieldStateScopeLabel={documentCollabFieldStateScopeLabel}
-  fieldStateLabel={documentCollabFieldStateLabel}
-  onopenfieldstate={openDocumentCollabFieldState}
-  {entryCollaborators}
-  {activePresenceDocumentField}
-  activeDocumentScopeLabel={activePresenceDocumentField
-    ? (documentFieldLocale(activePresenceDocumentField)
-      ? getLocaleLabel(documentFieldLocale(activePresenceDocumentField))
-      : "Shared")
-    : "Shared"}
-  activeDocumentSessionCollaborators={activeDocumentSessionCollaborators()}
-  activeDocumentSessionCoordinationHint={activeDocumentSessionCoordinationHint()}
-  activeDocumentRuntimeTone={activePresenceDocumentField ? documentRuntimeStatusTone(activePresenceDocumentField.name) : "outline"}
-  activeDocumentRuntimeLabel={activePresenceDocumentField ? documentRuntimeStatusLabel(activePresenceDocumentField.name) : ""}
-  activeDocumentRuntimeMessage={activePresenceDocumentField ? documentRuntimeStatusMessage(activePresenceDocumentField.name) : ""}
-  {activeDocumentSessionState}
-  {activeDocumentPendingState}
-  activeDocumentFieldHealthTone={activePresenceDocumentField ? documentCollabFieldHealthTone(activePresenceDocumentField.name) : "outline"}
-  activeDocumentFieldHealthLabel={activePresenceDocumentField ? documentCollabFieldHealthLabel(activePresenceDocumentField.name) : ""}
-  activeDocumentFieldHealthMessage={activePresenceDocumentField ? (documentFieldBootstrap(activePresenceDocumentField.name)?.health_message ?? "") : ""}
-  activeDocumentFieldCheckpointSeq={activePresenceDocumentField ? (documentFieldBootstrap(activePresenceDocumentField.name)?.checkpoint_last_seq ?? 0) : 0}
-  activeDocumentFieldHasCheckpoint={Boolean(activePresenceDocumentField && documentFieldBootstrap(activePresenceDocumentField.name)?.checkpoint_updated_at)}
-  activeDocumentFieldRecoveryAvailable={Boolean(activePresenceDocumentField && documentFieldRecoveryAvailable(activePresenceDocumentField.name))}
-  activeDocumentFieldRecoveryRecommended={Boolean(activePresenceDocumentField && documentFieldRecoveryRecommended(activePresenceDocumentField.name))}
-  activeDocumentFieldRecoveryMessage={activePresenceDocumentField ? documentFieldRecoveryMessage(activePresenceDocumentField.name) : ""}
-  activeDocumentFieldAheadOfSaved={Boolean(activePresenceDocumentField && documentCollaborationStateForField(activePresenceDocumentField.name)?.diverged_from_entry)}
-  activeDocumentFieldLocalDraftDiffers={Boolean(activePresenceDocumentField && documentSessionHasUnsyncedLocalChanges(activePresenceDocumentField.name))}
-  activeDocumentFieldUsesFallback={Boolean(activePresenceDocumentField && documentRuntimeUsesFallback(activePresenceDocumentField.name))}
-  activeDocumentFieldSessionCount={activePresenceDocumentField ? documentCollabSessionsForField(activePresenceDocumentField.name).length : 0}
-  activeReviewerCount={collaboratorCountByActivity(activeDocumentSessionCollaborators(), "review_thread") + collaboratorCountByActivity(activeDocumentSessionCollaborators(), "review_field")}
-  activeCompareCount={collaboratorCountByActivity(activeDocumentSessionCollaborators(), "compare_field")}
-  activeSourceCount={collaboratorCountByActivity(activeDocumentSessionCollaborators(), "source_field")}
-  activeDocumentSessionUpdatedLabel={activeDocumentSessionState ? documentSessionUpdatedLabel(activeDocumentSessionState) : ""}
-  activeDocumentSessionLoading={Boolean(activePresenceDocumentField && documentSessionLoadingField(activePresenceDocumentField.name))}
-  activeDocumentSessionSyncing={Boolean(activePresenceDocumentField && documentSessionSyncing(activePresenceDocumentField.name))}
-  onrequestshareddraftreset={() => activePresenceDocumentField && requestSharedDraftReset(activePresenceDocumentField)}
-  oninspectpersisteddraft={() => activePresenceDocumentField && void inspectPersistedSharedDraft(activePresenceDocumentField)}
-  oncomparetolive={() => activePresenceDocumentField && void openDraftToLiveCompare(activePresenceDocumentField.name)}
-  onacceptremotedraft={() => activePresenceDocumentField && acceptRemoteDocumentSession(activePresenceDocumentField)}
-  ondismissremotedraft={() => activePresenceDocumentField && dismissRemoteDocumentSession(activePresenceDocumentField.name)}
-  {entryId}
-  reviewThreadReloadNonce={reviewThreadReloadNonce}
-  reviewPolicy={editorPolicy.review_policy}
-  focusedFieldName={selectedReviewField}
-  preferredThreadFilter={reviewThreadFilterHint}
-  selectionAnchor={activeReviewSelection}
-  onclearselectionanchor={clearActiveReviewSelection}
-  onthreadfocus={focusReviewThread}
-  canapplysuggestion={canApplyReviewSuggestion}
-  onapplysuggestion={applyReviewSuggestion}
-  onapplyandresolveworkflow={applyAndResolveReviewSuggestion}
-  onthreadschange={handleReviewThreadsChanged}
-  onthreadsloaded={handleReviewThreadsLoaded}
-  {reviewStateLoading}
-  workflowProfile={editorPolicy.workflow_profile}
-  {effectiveEntryLockingMode}
-  {reviewPolicyRequired}
-  selfApprovalDisallowed={editorPolicy.self_approval_policy === "disallow"}
-  {reviewAssignmentRequired}
-  {translationCompletionPolicy}
-  {reviewState}
-  {approvalCapableReviewerCount}
-  {approvalProgressLabel}
-  {reviewParticipantsLoading}
-  {reviewAssigneesMutating}
-  {reviewStateMutating}
-  {requiredApprovalCount}
-  {remainingApprovals}
-  openreviewerdialog={openReviewerDialog}
-  openreviewdecisiondialog={openReviewDecisionDialog}
-  {latestChangesRequestedDecision}
-  {openReviewTargets}
-  {reviewTargetMatchesCurrentLocale}
-  {reviewTargetScopeLabel}
-  {reviewTargetLocaleLabel}
-  {reviewTargetAnchorLabel}
-  {reviewTargetSuggestionLabel}
-  {reviewTargetAnchorQuote}
-  focusreviewtarget={focusReviewTarget}
-  {selfApprovalBlocked}
-  {currentUserAssignedReviewer}
-  {currentUserApprovedReview}
-  primaryReviewBlocker={primaryReviewBlocker()}
-  {nextApplicableSuggestionThread}
-  onapplynextreviewsuggestion={applyNextReviewSuggestion}
-  onopendrafttolivecompare={() => void openDraftToLiveCompare()}
-  {reviewFocusFields}
-  generalOpenThreadCount={generalOpenThreadCount()}
-  openfieldreview={openFieldReview}
-  clearfieldreviewfocus={clearFieldReviewFocus}
-  {translationProgressLabel}
-  {missingLocales}
-  {nonLiveTranslationCount}
-  {translationReadyForLive}
-  {translationHealthMessage}
-  localizedFieldsCount={localizedFields.length}
-  sharedFieldsCount={sharedFields.length}
-  {baseLocaleTranslation}
-  {translationStatusLabel}
-  {loadingSideBySide}
-  onopentranslationcompare={() => void openTranslationCompare(defaultLocale)}
-  onopenbaselocale={() => navigate(`/content/${collectionName}/${baseLocaleTranslation!.entry_id}`)}
-  {compareableTranslations}
-  {firstMissingTranslationLocale}
-  {firstDraftTranslation}
-  onpromptcreatetranslation={promptCreateTranslation}
-  onopendrafttranslation={handleOpenDraftTranslation}
-  onopencomparepicker={openTranslationComparePicker}
-  onrestored={() => void reloadFromServer()}
-  oncompareversions={handleVersionCompareSelection}
-/>
+<EntryEditorShellLayout {...shellLayoutProps} />
 
 <EntryEditorDialogs
+  {...dialogProps}
   bind:showDeleteDialog
-  {deleting}
-  ondelete={handleDelete}
   bind:showSharedDraftResetDialog
-  sharedDraftResetTargetLabel={sharedDraftResetTargetField?.label ?? ""}
-  {sharedDraftResetSubmitting}
-  oncloseshareddraftreset={closeSharedDraftResetDialog}
-  onconfirmshareddraftreset={() => void confirmSharedDraftReset()}
   bind:assetPickerOpen
-  onselectasset={handleAssetPickerSelection}
   bind:relationPickerOpen
-  {relationPickerTarget}
-  relationPickerSelected={relationPickerSelected}
-  relationPickerMultiple={relationPickerIsMultiple}
-  onchangerelation={handleRelationPickerSelection}
   bind:showTranslateDialog
   bind:translateTargetLocale
   bind:translateCopySource
-  {missingLocales}
-  {getLocaleLabel}
-  rtlLocales={RTL_LOCALES}
-  currentLocaleDocumentCompatibilitySummary={currentLocaleDocumentCompatibilitySummary ?? ""}
-  {creatingTranslation}
-  oncreatetranslation={() => void createTranslation()}
   bind:showContributionDecisionDialog
-  {pendingContributionDecision}
   bind:contributionDecisionNote
-  {contributionDecisionLabel}
-  {contributionDecisionDescription}
-  {contributionDecisionNoteRequired}
-  {contributionStateMutating}
-  onclosecontributiondecision={closeContributionDecisionDialog}
-  onsubmitcontributiondecision={() => pendingContributionDecision && void updateEntryContributionState(pendingContributionDecision)}
   bind:showReviewDecisionDialog
-  {pendingReviewDecision}
   bind:reviewDecisionNote
-  {reviewDecisionLabel}
-  {reviewDecisionDescription}
-  {reviewDecisionNoteRequired}
-  {reviewStateMutating}
-  onclosereviewdecision={closeReviewDecisionDialog}
-  onsubmitreviewdecision={() => pendingReviewDecision && void updateEntryReviewState(pendingReviewDecision)}
   bind:showReviewerDialog
-  {reviewParticipantsLoading}
-  {reviewParticipants}
-  {selectedReviewerIds}
-  ontogglereviewerselection={toggleReviewerSelection}
-  {reviewAssigneesMutating}
-  onsavereviewers={() => void saveReviewAssignees()}
   bind:showSideBySide
-  {currentLocale}
-  localizedFieldsCount={localizedFields.length}
-  {localizationActive}
-  currentLocaleCompareCompatibilitySummary={currentLocaleDocumentCompatibilitySummary ?? ""}
   bind:sideBySideLocale
-  {compareableTranslations}
-  {translationStatusLabel}
-  {loadingSideBySide}
-  onopentranslationcompare={() => void openTranslationCompare(sideBySideLocale)}
   bind:showTakeoverConfirm
-  takeoverUserName={leaseBlockedBy?.user_name ?? ""}
-  {canOverrideLocks}
-  ontakeoverediting={() => void takeoverEditing()}
 />
