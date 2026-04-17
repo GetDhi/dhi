@@ -115,6 +115,12 @@
 }
 
 @layer base {
+  html,
+  body,
+  #app {
+    min-height: 100%;
+  }
+
   * {
     @apply border-border;
   }
@@ -131,6 +137,7 @@
       "Noto Sans", Helvetica, Arial, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
   }
 
   @media (prefers-reduced-motion: reduce) {

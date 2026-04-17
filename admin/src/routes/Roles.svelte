@@ -551,7 +551,7 @@
               No collections in this space yet.
             </p>
           {:else}
-            <div class="rounded-lg border">
+            <div class="overflow-x-auto rounded-lg border">
               <table class="w-full text-sm">
                 <thead>
                   <tr class="border-b bg-muted/50">
@@ -679,7 +679,7 @@
                   </button>
 
                   {#if isExpanded && fields.length > 0}
-                    <div class="border-t">
+                    <div class="overflow-x-auto border-t">
                       <table class="w-full text-sm">
                         <thead>
                           <tr class="border-b bg-muted/30">

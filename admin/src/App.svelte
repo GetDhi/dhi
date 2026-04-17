@@ -385,7 +385,7 @@
     <AppSidebar />
     <Sidebar.SidebarInset>
       <Topbar onOpenSearch={() => (commandPaletteOpen = true)} />
-      <main class="flex-1 p-6">
+      <main class="min-w-0 flex-1 overflow-x-auto p-6">
         {#if !routeAllowed}
           {#key currentPath}
             <div class="mx-auto max-w-xl rounded-xl border bg-card p-8 text-center shadow-sm">
