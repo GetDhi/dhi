@@ -46,9 +46,7 @@
   import { documentExtensionCompatibilitySummary } from "$lib/editor/document-compatibility";
   import {
     contributionMergeSummaryLabel,
-    workflowAgingLabel,
     workflowAgingTone,
-    workflowGovernanceHeadline,
   } from "$lib/components/entries/entry-editor-governance-utils";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -2348,7 +2346,6 @@
       "status",
       "live",
       "contribution",
-      "review",
       "translations",
       "activity",
       "language",
@@ -2487,23 +2484,8 @@
     return parts.length > 0 ? parts.join(" · ") : null;
   }
 
-  function workflowGovernanceLabel(entry: Entry): string | null {
-    if (!entry.workflow_governance || entry.workflow_governance.highest_status === "idle") return null;
-    return workflowGovernanceHeadline(entry.workflow_governance);
-  }
-
   function workflowGovernanceVariant(entry: Entry): "default" | "secondary" | "destructive" | "outline" {
     return workflowAgingTone(entry.workflow_governance?.review_aging ?? entry.workflow_governance?.contribution_aging ?? null);
-  }
-
-  function workflowGovernanceDetail(entry: Entry): string | null {
-    if (entry.workflow_governance?.review_aging) {
-      return `Review: ${workflowAgingLabel(entry.workflow_governance.review_aging)}`;
-    }
-    if (entry.workflow_governance?.contribution_aging) {
-      return `Contribution: ${workflowAgingLabel(entry.workflow_governance.contribution_aging)}`;
-    }
-    return null;
   }
 
   function reviewStateOptionLabel(value: EntryReviewState["status"]): string {
@@ -2925,15 +2907,6 @@
     return entryHasLiveBaseline(entry) && Boolean(firstOpenReviewField(entry));
   }
 
-  function reviewRecoveryActionLabel(entry: Entry): string | null {
-    if ((firstOpenReviewTarget(entry)?.suggested_count ?? 0) > 0) return "Open next suggestion";
-    if ((firstOpenReviewTarget(entry)?.applied_suggestion_count ?? 0) > 0) return "Resolve applied suggestion";
-    if (canResumeRequestedChanges(entry)) return "Resume requested changes";
-    if (canOpenReviewBlockers(entry)) return "Open review blockers";
-    if (entryHasLiveBaseline(entry)) return "Compare draft to live";
-    return null;
-  }
-
   function blockedCompareLabel(entry: Entry): string | null {
     const fieldName = firstOpenReviewField(entry);
     if (!fieldName || !entryHasLiveBaseline(entry)) return null;
@@ -2947,28 +2920,6 @@
     if ((target?.suggested_count ?? 0) > 0) return "pending_suggestions";
     if ((target?.applied_suggestion_count ?? 0) > 0) return "applied_suggestions";
     return "";
-  }
-
-  function openPrimaryReviewRecovery(entry: Entry) {
-    if ((firstOpenReviewTarget(entry)?.suggested_count ?? 0) > 0) {
-      openBlockedReview(entry);
-      return;
-    }
-    if ((firstOpenReviewTarget(entry)?.applied_suggestion_count ?? 0) > 0) {
-      openBlockedReview(entry);
-      return;
-    }
-    if (canResumeRequestedChanges(entry)) {
-      resumeRequestedChanges(entry);
-      return;
-    }
-    if (canOpenReviewBlockers(entry)) {
-      openBlockedReview(entry);
-      return;
-    }
-    if (entryHasLiveBaseline(entry)) {
-      openDraftLiveCompare(entry);
-    }
   }
 
   function firstOpenReviewField(entry: Entry): string | null {
@@ -3382,6 +3333,8 @@
       if (fieldKey === "status" && resolvedKanbanGroupField === "status") continue;
       if (fieldKey === "review" && resolvedKanbanGroupField === "review_state") continue;
       if (fieldKey === "contribution" && resolvedKanbanGroupField === "contribution_state") continue;
+      if (fieldKey === "review") continue;
+      if (fieldKey === "status" && resolvedKanbanGroupField === "review_state") continue;
       const value = columnTextValue(entry, fieldKey);
       if (!value || !shouldShowKanbanFieldAsBadge(fieldKey)) continue;
       if (fieldKey === "live" && resolvedKanbanGroupField === "status" && (value === "Scheduled" || value === "Archived")) {
@@ -3396,11 +3349,25 @@
     return signals;
   }
 
+  function kanbanStatusLine(entry: Entry): string | null {
+    if (resolvedKanbanGroupField !== "review_state") return null;
+    if (!resolvedKanbanVisibleFields.includes("status")) return null;
+    return columnTextLine(entry, "status");
+  }
+
+  function kanbanReviewLine(entry: Entry): string | null {
+    if (resolvedKanbanGroupField === "review_state") return null;
+    if (!resolvedKanbanVisibleFields.includes("review")) return null;
+    return columnTextLine(entry, "review");
+  }
+
   function kanbanSupportingDetail(entry: Entry): string | null {
     for (const fieldKey of resolvedKanbanVisibleFields) {
       if (fieldKey === "status" && resolvedKanbanGroupField === "status") continue;
       if (fieldKey === "review" && resolvedKanbanGroupField === "review_state") continue;
       if (fieldKey === "contribution" && resolvedKanbanGroupField === "contribution_state") continue;
+      if (fieldKey === "review") continue;
+      if (fieldKey === "status" && resolvedKanbanGroupField === "review_state") continue;
       if (shouldShowKanbanFieldAsBadge(fieldKey)) continue;
       const line = columnTextLine(entry, fieldKey);
       if (line) return line;
@@ -5996,33 +5963,6 @@
                             {reviewColumnDetail(entry)}
                           </p>
                         {/if}
-                        {#if workflowGovernanceLabel(entry)}
-                          <p class="max-w-[240px] truncate text-[11px] text-muted-foreground">
-                            {workflowGovernanceLabel(entry)}
-                          </p>
-                        {/if}
-                        {#if reviewRecoveryActionLabel(entry)}
-                          <div class="pt-1">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              class="h-7 px-2 text-xs"
-                              onclick={(event) => {
-                                event.stopPropagation();
-                                openPrimaryReviewRecovery(entry);
-                              }}
-                            >
-                              {#if canResumeRequestedChanges(entry)}
-                                <Pencil class="mr-1.5 size-3.5" />
-                              {:else if canOpenReviewBlockers(entry)}
-                                <AlertCircle class="mr-1.5 size-3.5" />
-                              {:else}
-                                <Columns3 class="mr-1.5 size-3.5" />
-                              {/if}
-                              {reviewRecoveryActionLabel(entry)}
-                            </Button>
-                          </div>
-                        {/if}
                       </div>
                     {:else if column.key === "language"}
                       <div class="space-y-1">
@@ -6488,6 +6428,18 @@
                           </Badge>
                         {/each}
                       </div>
+                    {/if}
+
+                    {#if kanbanStatusLine(entry)}
+                      <p class="mt-3 text-[11px] text-muted-foreground">
+                        {kanbanStatusLine(entry)}
+                      </p>
+                    {/if}
+
+                    {#if kanbanReviewLine(entry)}
+                      <p class="mt-3 text-[11px] text-muted-foreground">
+                        {kanbanReviewLine(entry)}
+                      </p>
                     {/if}
 
                     {#if kanbanSupportingDetail(entry)}
