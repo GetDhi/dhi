@@ -16,6 +16,7 @@ export interface AnalyticsTimeseriesPoint {
 export interface AnalyticsTopContentItem {
   entry_id?: string;
   collection?: string;
+  collection_label?: string;
   title: string;
   path: string;
   views: number;

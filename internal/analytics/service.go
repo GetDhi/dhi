@@ -50,12 +50,13 @@ type TimeseriesPoint struct {
 }
 
 type TopContentItem struct {
-	EntryID      string `json:"entry_id,omitempty"`
-	Collection   string `json:"collection,omitempty"`
-	Title        string `json:"title"`
-	Path         string `json:"path"`
-	Views        int    `json:"views"`
-	VisitorCount int    `json:"visitor_count"`
+	EntryID         string `json:"entry_id,omitempty"`
+	Collection      string `json:"collection,omitempty"`
+	CollectionLabel string `json:"collection_label,omitempty"`
+	Title           string `json:"title"`
+	Path            string `json:"path"`
+	Views           int    `json:"views"`
+	VisitorCount    int    `json:"visitor_count"`
 }
 
 type BreakdownItem struct {
@@ -229,7 +230,8 @@ func (s *Service) topContentBetween(ctx context.Context, spaceID string, from, t
 	rows, err := s.db.QueryContext(ctx, `
 SELECT
 	COALESCE(e.id, '') AS entry_id,
-	COALESCE(c.label, c.name, '') AS collection_name,
+	COALESCE(c.name, '') AS collection_name,
+	COALESCE(c.label, c.name, '') AS collection_label,
 	COALESCE(e.data->>'title', e.data->>'name', e.data->>'headline', e.slug, apv.path) AS title,
 	apv.path,
 	COUNT(*) AS views,
@@ -238,7 +240,7 @@ FROM analytics_page_views apv
 LEFT JOIN entries e ON e.id = apv.entry_id
 LEFT JOIN collections c ON c.id = e.collection_id
 WHERE apv.space_id = $1 AND apv.viewed_at >= $2 AND apv.viewed_at < $3
-GROUP BY e.id, c.label, c.name, title, apv.path
+GROUP BY e.id, c.name, c.label, title, apv.path
 ORDER BY views DESC, visitors DESC, apv.path ASC
 LIMIT 8;
 `, spaceID, from, to)
@@ -250,7 +252,7 @@ LIMIT 8;
 	items := []TopContentItem{}
 	for rows.Next() {
 		var item TopContentItem
-		if err := rows.Scan(&item.EntryID, &item.Collection, &item.Title, &item.Path, &item.Views, &item.VisitorCount); err != nil {
+		if err := rows.Scan(&item.EntryID, &item.Collection, &item.CollectionLabel, &item.Title, &item.Path, &item.Views, &item.VisitorCount); err != nil {
 			return nil, fmt.Errorf("scan analytics top content: %w", err)
 		}
 		items = append(items, item)

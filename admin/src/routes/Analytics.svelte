@@ -204,7 +204,7 @@
                     <p class="truncate font-medium">{item.title}</p>
                     <div class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                       {#if item.collection}
-                        <span>{item.collection}</span>
+                        <span>{item.collection_label || item.collection}</span>
                       {/if}
                       <span>{item.path}</span>
                     </div>
