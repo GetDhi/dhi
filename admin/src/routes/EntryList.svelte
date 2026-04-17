@@ -251,6 +251,10 @@
   let showReviewerDialog = $state(false);
   let pendingReviewerEntries = $state<Entry[]>([]);
   let selectedReviewerIds = $state<string[]>([]);
+  let showCreateTranslationDialog = $state(false);
+  let pendingTranslationEntry = $state<Entry | null>(null);
+  let pendingTranslationLocale = $state("");
+  let creatingTranslation = $state(false);
   let showViewConfig = $state(false);
   let savingCollectionViewConfig = $state(false);
   let viewSettingsTab = $state("personal");
@@ -3250,8 +3254,25 @@
     return `Based on ${sessionLocaleLabel(baseLocale)}`;
   }
 
+  function missingLocales(entry: Entry): string[] {
+    return entry.missing_locales ?? [];
+  }
+
   function firstMissingLocale(entry: Entry): string | null {
-    return entry.missing_locales?.[0] ?? null;
+    return missingLocales(entry)[0] ?? null;
+  }
+
+  function missingLocaleCount(entry: Entry): number {
+    return missingLocales(entry).length;
+  }
+
+  function localeActionLabel(entry: Entry): string | null {
+    const missing = missingLocales(entry);
+    if (missing.length === 0) return null;
+    if (missing.length === 1) {
+      return `Create ${sessionLocaleLabel(missing[0])} translation`;
+    }
+    return "Create translation…";
   }
 
   function localizedDocumentCompatibilitySummary(entry: Entry): string | null {
@@ -3395,21 +3416,56 @@
     navigate(`/content/${collectionName}/${entry.id}?compare_locale=${baseTranslation.locale}`);
   }
 
-  async function createNextTranslation(entry: Entry) {
+  async function createTranslationForLocale(entry: Entry, locale: string) {
     if (!app.currentSpace || !canCreateEntries) return;
-    const locale = firstMissingLocale(entry);
-    if (!locale) return;
+    if (!locale.trim()) return;
     try {
+      creatingTranslation = true;
       const res = await contentApi.createTranslation(app.currentSpace.slug, collectionName, {
         source_entry_id: entry.id,
         locale,
         status: "draft",
       });
-      toast.success(`Created ${locale} translation`);
+      toast.success(`Created ${sessionLocaleLabel(locale)} translation`);
+      showCreateTranslationDialog = false;
+      pendingTranslationEntry = null;
+      pendingTranslationLocale = "";
       navigate(`/content/${collectionName}/${res.entry.id}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to create translation");
+    } finally {
+      creatingTranslation = false;
     }
+  }
+
+  async function createNextTranslation(entry: Entry) {
+    const locale = firstMissingLocale(entry);
+    if (!locale) return;
+    await createTranslationForLocale(entry, locale);
+  }
+
+  function openCreateTranslationDialog(entry: Entry) {
+    const missing = missingLocales(entry);
+    if (!canCreateEntries || missing.length === 0) return;
+    if (missing.length === 1) {
+      void createTranslationForLocale(entry, missing[0]);
+      return;
+    }
+    pendingTranslationEntry = entry;
+    pendingTranslationLocale = missing[0] ?? "";
+    showCreateTranslationDialog = true;
+  }
+
+  function closeCreateTranslationDialog() {
+    if (creatingTranslation) return;
+    showCreateTranslationDialog = false;
+    pendingTranslationEntry = null;
+    pendingTranslationLocale = "";
+  }
+
+  async function confirmCreateTranslation() {
+    if (!pendingTranslationEntry || !pendingTranslationLocale) return;
+    await createTranslationForLocale(pendingTranslationEntry, pendingTranslationLocale);
   }
 
   function canQuickPublish(entry: Entry): boolean {
@@ -6104,9 +6160,9 @@
                         </DropdownMenu.Item>
                       {/if}
                       {#if canCreateEntries && firstMissingLocale(entry)}
-                        <DropdownMenu.Item onclick={() => void createNextTranslation(entry)}>
+                        <DropdownMenu.Item onclick={() => openCreateTranslationDialog(entry)}>
                           <Plus class="size-4" />
-                          <span>Create {firstMissingLocale(entry)} translation</span>
+                          <span>{localeActionLabel(entry)}</span>
                         </DropdownMenu.Item>
                       {/if}
                     {/if}
@@ -6861,6 +6917,62 @@
           <Loader2 class="mr-2 size-4 animate-spin" />
         {/if}
         {contributionDecisionActionLabel(pendingContributionStatus)}
+      </Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root bind:open={showCreateTranslationDialog}>
+  <Dialog.Content class="sm:max-w-lg">
+    <Dialog.Header>
+      <Dialog.Title>Create translation</Dialog.Title>
+      <Dialog.Description>
+        Choose which missing locale to create for this entry.
+      </Dialog.Description>
+    </Dialog.Header>
+    <div class="space-y-4">
+      {#if pendingTranslationEntry}
+        <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+          <p class="font-medium text-foreground">{getEntryTitle(pendingTranslationEntry)}</p>
+          <p class="text-xs text-muted-foreground">
+            {pendingTranslationEntry.slug || pendingTranslationEntry.id}
+          </p>
+        </div>
+      {/if}
+
+      <div class="space-y-2">
+        <span class="text-sm font-medium">Locale</span>
+        <Select.Root
+          type="single"
+          value={pendingTranslationLocale}
+          onValueChange={(value) => {
+            if (!value) return;
+            pendingTranslationLocale = value;
+          }}
+        >
+          <Select.Trigger>
+            {pendingTranslationLocale ? sessionLocaleLabel(pendingTranslationLocale) : "Select a locale"}
+          </Select.Trigger>
+          <Select.Content>
+            {#each (pendingTranslationEntry ? missingLocales(pendingTranslationEntry) : []) as locale}
+              <Select.Item value={locale}>
+                {sessionLocaleLabel(locale)}
+                <span class="ml-1 text-muted-foreground">({locale})</span>
+              </Select.Item>
+            {/each}
+          </Select.Content>
+        </Select.Root>
+      </div>
+    </div>
+    <Dialog.Footer>
+      <Button variant="outline" onclick={closeCreateTranslationDialog} disabled={creatingTranslation}>
+        Cancel
+      </Button>
+      <Button onclick={() => void confirmCreateTranslation()} disabled={creatingTranslation || !pendingTranslationLocale}>
+        {#if creatingTranslation}
+          <Loader2 class="mr-2 size-4 animate-spin" />
+        {/if}
+        Create translation
       </Button>
     </Dialog.Footer>
   </Dialog.Content>
