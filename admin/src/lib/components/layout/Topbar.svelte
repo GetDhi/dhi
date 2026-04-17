@@ -167,7 +167,7 @@
 </script>
 
 <header
-  class="flex h-14 shrink-0 items-center gap-2 border-b px-4"
+  class="admin-topbar flex shrink-0 items-center gap-2 px-4"
 >
   <Sidebar.SidebarTrigger />
   <Separator orientation="vertical" class="mr-2 h-5" />

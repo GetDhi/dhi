@@ -147,18 +147,18 @@
 </script>
 
 <div class="space-y-6">
-  <div class="flex items-center gap-4">
+  <div class="flex flex-wrap items-start gap-3 sm:gap-4">
     <Button variant="ghost" size="sm" onclick={() => navigate("/members")}>
       <ArrowLeft class="size-4" />
     </Button>
-    <div class="flex-1">
+    <div class="min-w-0 flex-1">
       <h1 class="text-2xl font-semibold tracking-tight">API Keys</h1>
       <p class="text-sm text-muted-foreground">
         Manage programmatic access to this space
       </p>
     </div>
     {#if canManageApiKeys}
-      <Button onclick={() => (showCreate = true)}>
+      <Button class="sm:ml-auto" onclick={() => (showCreate = true)}>
         <Plus class="mr-2 size-4" />
         New key
       </Button>

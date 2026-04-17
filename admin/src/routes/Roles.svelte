@@ -555,17 +555,17 @@
               <table class="w-full text-sm">
                 <thead>
                   <tr class="border-b bg-muted/50">
-                    <th class="px-4 py-2 text-left font-medium">Collection</th>
-                    <th class="w-16 px-3 py-2 text-center font-medium">
+                    <th class="sticky top-0 z-10 bg-muted/95 px-4 py-2 text-left font-medium backdrop-blur">Collection</th>
+                    <th class="sticky top-0 z-10 w-16 bg-muted/95 px-3 py-2 text-center font-medium backdrop-blur">
                       Create
                     </th>
-                    <th class="w-16 px-3 py-2 text-center font-medium">
+                    <th class="sticky top-0 z-10 w-16 bg-muted/95 px-3 py-2 text-center font-medium backdrop-blur">
                       Read
                     </th>
-                    <th class="w-16 px-3 py-2 text-center font-medium">
+                    <th class="sticky top-0 z-10 w-16 bg-muted/95 px-3 py-2 text-center font-medium backdrop-blur">
                       Update
                     </th>
-                    <th class="w-16 px-3 py-2 text-center font-medium">
+                    <th class="sticky top-0 z-10 w-16 bg-muted/95 px-3 py-2 text-center font-medium backdrop-blur">
                       Delete
                     </th>
                   </tr>
@@ -683,13 +683,13 @@
                       <table class="w-full text-sm">
                         <thead>
                           <tr class="border-b bg-muted/30">
-                            <th class="px-4 py-2 text-left font-medium">
+                            <th class="sticky top-0 z-10 bg-muted/95 px-4 py-2 text-left font-medium backdrop-blur">
                               Field
                             </th>
-                            <th class="px-4 py-2 text-left font-medium">
+                            <th class="sticky top-0 z-10 bg-muted/95 px-4 py-2 text-left font-medium backdrop-blur">
                               Type
                             </th>
-                            <th class="w-32 px-4 py-2 text-left font-medium">
+                            <th class="sticky top-0 z-10 w-32 bg-muted/95 px-4 py-2 text-left font-medium backdrop-blur">
                               Access
                             </th>
                           </tr>

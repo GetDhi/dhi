@@ -475,7 +475,7 @@
   </div>
 
   <Tabs.Root bind:value={activeTab}>
-    <Tabs.List>
+    <Tabs.List class="admin-sticky-bar">
       <Tabs.Trigger value="sessions">Active Sessions</Tabs.Trigger>
       <Tabs.Trigger value="oauth">OAuth Providers</Tabs.Trigger>
       <Tabs.Trigger value="2fa">Two-Factor Auth</Tabs.Trigger>

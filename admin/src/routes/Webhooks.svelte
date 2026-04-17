@@ -251,17 +251,17 @@
 </script>
 
 <div class="space-y-6">
-  <div class="flex items-center gap-4">
+  <div class="flex flex-wrap items-start gap-3 sm:gap-4">
     <Button variant="ghost" size="sm" onclick={() => navigate("/automation")}>
       <ArrowLeft class="size-4" />
     </Button>
-    <div class="flex-1">
+    <div class="min-w-0 flex-1">
       <h1 class="text-2xl font-semibold tracking-tight">Webhooks</h1>
       <p class="text-sm text-muted-foreground">
         Manage delivery endpoints, retry policy, and delivery history
       </p>
     </div>
-    <Button onclick={openCreate}>
+    <Button class="sm:ml-auto" onclick={openCreate}>
       <Plus class="mr-2 size-4" />
       New webhook
     </Button>

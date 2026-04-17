@@ -383,9 +383,11 @@
   <!-- Authenticated shell -->
   <Sidebar.SidebarProvider>
     <AppSidebar />
-    <Sidebar.SidebarInset>
+    <Sidebar.SidebarInset
+      style="--admin-shell-offset: var(--admin-topbar-height); --admin-sticky-offset: calc(var(--admin-shell-offset) + var(--admin-sticky-gap));"
+    >
       <Topbar onOpenSearch={() => (commandPaletteOpen = true)} />
-      <main class="min-w-0 flex-1 overflow-x-auto p-6">
+      <main class="min-w-0 flex-1 px-4 py-4 sm:px-6 sm:py-6">
         {#if !routeAllowed}
           {#key currentPath}
             <div class="mx-auto max-w-xl rounded-xl border bg-card p-8 text-center shadow-sm">

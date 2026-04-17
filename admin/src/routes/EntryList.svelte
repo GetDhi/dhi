@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { auth } from "$lib/stores/auth.svelte";
   import { collaboration } from "$lib/stores/collaboration.svelte";
@@ -287,6 +288,52 @@
   );
 
   let visibleFields = $derived(schemaFields.slice(0, 4));
+  let entryTableScroller = $state<HTMLDivElement | null>(null);
+  let entryTableElement = $state<HTMLTableElement | null>(null);
+  let entryTableMeasureHeaderRow = $state<HTMLTableRowElement | null>(null);
+  let entryTableColumnWidths = $state<number[]>([]);
+  let entryTableScrollLeft = $state(0);
+  let entryTableStatusColumnIndex = $derived(visibleFields.length + 1);
+  let entryTableViewsColumnIndex = $derived(visibleFields.length + 2);
+  let entryTableTranslationsColumnIndex = $derived(localizationActive ? visibleFields.length + 3 : -1);
+  let entryTableUpdatedColumnIndex = $derived(visibleFields.length + (localizationActive ? 4 : 3));
+  let entryTableActionsColumnIndex = $derived(visibleFields.length + (localizationActive ? 5 : 4));
+
+  $effect(() => {
+    if (viewMode !== "table") return;
+    visibleFields.length;
+    localizationActive;
+    entries.length;
+
+    const table = entryTableElement;
+    const measureRow = entryTableMeasureHeaderRow;
+    if (!table || !measureRow) return;
+
+    let cancelled = false;
+
+    const syncWidths = () => {
+      if (cancelled) return;
+      entryTableColumnWidths = Array.from(measureRow.querySelectorAll("th")).map((cell) =>
+        Math.ceil(cell.getBoundingClientRect().width),
+      );
+    };
+
+    void tick().then(syncWidths);
+
+    if (typeof ResizeObserver === "undefined") {
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const observer = new ResizeObserver(() => syncWidths());
+    observer.observe(table);
+
+    return () => {
+      cancelled = true;
+      observer.disconnect();
+    };
+  });
 
   let collectionStatuses = $derived([
     { value: "all", label: "All" },
@@ -1032,6 +1079,16 @@
     } else {
       selectedIds = new Set(entries.map((e) => e.id));
     }
+  }
+
+  function syncEntryTableScroll(event: Event) {
+    entryTableScrollLeft = (event.currentTarget as HTMLDivElement).scrollLeft;
+  }
+
+  function entryTableColumnStyle(index: number) {
+    const width = entryTableColumnWidths[index];
+    if (!width) return undefined;
+    return `width: ${width}px; min-width: ${width}px; max-width: ${width}px;`;
   }
 
   function getEntryTitle(entry: Entry): string {
@@ -3958,7 +4015,7 @@
   <!-- Bulk actions bar -->
   {#if selectedCount > 0}
     <div
-      class="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/50 px-4 py-2"
+      class="admin-sticky-offset sticky z-30 flex flex-wrap items-center gap-3 rounded-lg border bg-background/95 px-4 py-2 shadow-sm backdrop-blur"
     >
       <span class="text-sm font-medium">
         {selectedCount} selected
@@ -4233,206 +4290,283 @@
     </div>
   {:else if viewMode === "table"}
     <!-- Table view -->
-    <div class="rounded-lg border">
-      <Table.Root>
-        <Table.Header>
-          <Table.Row>
-            <Table.Head class="w-10">
-              <input
-                type="checkbox"
-                checked={selectedIds.size === entries.length &&
-                  entries.length > 0}
-                onchange={toggleSelectAll}
-                class="rounded"
-              />
-            </Table.Head>
-            {#each visibleFields as field}
-              <Table.Head>
-                <button
-                  class="flex items-center gap-1 hover:text-foreground"
-                  onclick={() => toggleSort(field.name)}
-                >
-                  {field.label || field.name}
-                  <ArrowUpDown class="size-3" />
-                </button>
-              </Table.Head>
-            {/each}
-            <Table.Head>Status</Table.Head>
-            <Table.Head class="w-16 text-right">Views</Table.Head>
-            {#if localizationActive}
-              <Table.Head>Translations</Table.Head>
-            {/if}
-            <Table.Head>Updated</Table.Head>
-            <Table.Head class="w-10"></Table.Head>
-          </Table.Row>
-        </Table.Header>
-        <Table.Body>
-          {#each entries as entry (entry.id)}
-            <Table.Row
-              class="cursor-pointer"
-              onclick={() =>
-                navigate(`/content/${collectionName}/${entry.id}`)}
-            >
-              <Table.Cell onclick={(e) => e.stopPropagation()}>
+    <div class="rounded-lg border bg-card">
+      <div class="admin-sticky-offset sticky z-20 mb-[-2.75rem] overflow-hidden rounded-t-[inherit] bg-card/95 backdrop-blur">
+        <table
+          class="w-max min-w-full border-collapse caption-bottom text-sm"
+          style={`transform: translateX(-${entryTableScrollLeft}px);`}
+        >
+          <thead>
+            <tr>
+              <th
+                class="text-foreground h-11 w-10 whitespace-nowrap border-b bg-card/95 px-3 py-3 text-left align-middle font-medium"
+                style={entryTableColumnStyle(0)}
+              >
                 <input
                   type="checkbox"
-                  checked={selectedIds.has(entry.id)}
-                  onchange={() => toggleSelect(entry.id)}
+                  checked={selectedIds.size === entries.length &&
+                    entries.length > 0}
+                  onchange={toggleSelectAll}
                   class="rounded"
                 />
-              </Table.Cell>
-              {#each visibleFields as field}
-                <Table.Cell class="max-w-[200px] truncate">
-                  {getFieldValue(entry, field.name)}
-                </Table.Cell>
+              </th>
+              {#each visibleFields as field, index}
+                <th
+                  class="text-foreground h-11 whitespace-nowrap border-b bg-card/95 px-3 py-3 text-left align-middle font-medium"
+                  style={entryTableColumnStyle(index + 1)}
+                >
+                  <button
+                    class="flex items-center gap-1 hover:text-foreground"
+                    onclick={() => toggleSort(field.name)}
+                  >
+                    {field.label || field.name}
+                    <ArrowUpDown class="size-3" />
+                  </button>
+                </th>
               {/each}
-              <Table.Cell>
-                <div class="flex flex-wrap items-center gap-1">
-                  <Badge variant={statusVariant(entry.status)}>
-                    {entry.status}
-                  </Badge>
-                  {#if contributionStateLabel(entry)}
-                    <Badge variant={contributionStateVariant(resolvedContributionState(entry))} class="text-[10px]">
-                      {contributionStateLabel(entry)}
-                    </Badge>
-                  {/if}
-                  <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[10px]">
-                    {reviewStateLabel(entry)}
-                  </Badge>
-                  {#if (entry.review_state?.open_thread_count ?? 0) > 0}
-                    <Badge variant="secondary" class="text-[10px]">
-                      {entry.review_state?.open_thread_count} open thread{entry.review_state?.open_thread_count === 1 ? "" : "s"}
-                    </Badge>
-                  {/if}
-                  {#if approvalProgress(entry)}
-                    <Badge variant="outline" class="text-[10px]">
-                      {approvalProgress(entry)}
-                    </Badge>
-                  {/if}
-                  {#if workflowGovernanceLabel(entry)}
-                    <Badge variant={workflowGovernanceVariant(entry)} class="text-[10px]">
-                      {workflowGovernanceLabel(entry)}
-                    </Badge>
-                  {/if}
-                  {#if reviewAssigneeSummary(entry)}
-                    <Badge variant="outline" class="text-[10px]">
-                      {reviewAssigneeSummary(entry)}
-                    </Badge>
-                  {/if}
-                  {#if leaseStatusLabel(entry)}
-                    <Badge variant={entryMutationBlockedByLease(entry) ? "outline" : "secondary"} class="text-[10px]">
-                      {leaseStatusLabel(entry)}
-                    </Badge>
-                  {/if}
-                  {#if entryDocumentSessionLabel(entry)}
-                    <Badge variant="outline" class="text-[10px]">
-                      {entryDocumentSessionLabel(entry)}
-                    </Badge>
-                  {/if}
-                  {#if sharedDraftBadgeLabel(entry)}
-                    <Badge variant={entry.document_collaboration?.diverged_field_count ? "default" : "outline"} class="text-[10px]">
-                      {sharedDraftBadgeLabel(entry)}
-                    </Badge>
-                  {/if}
-                  {#if recoveryBadgeLabel(entry)}
-                    <Badge variant={recoveryCandidateFields(entry, true).length > 0 ? "secondary" : "outline"} class="text-[10px]">
-                      {recoveryBadgeLabel(entry)}
-                    </Badge>
-                  {/if}
-                  <Badge variant="outline" class="text-[10px]">
-                    {liveStateLabel(entry)}
-                  </Badge>
-                  <Badge variant={liveReadinessVariant(entry)} class="text-[10px]">
-                    {liveReadinessLabel(entry)}
-                  </Badge>
-                </div>
-                {#if latestReviewDecisionSummary(entry)}
-                  <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
-                    {latestReviewDecisionSummary(entry)}
-                  </p>
-                {:else if contributionDecisionSummary(entry)}
-                  <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
-                    {contributionDecisionSummary(entry)}
-                  </p>
-                {:else if !isReadyToPublish(entry)}
-                  <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
-                    {liveReadinessLabel(entry)}
-                  </p>
-                {:else if leaseStatusHint(entry)}
-                  <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
-                    {leaseStatusHint(entry)}
-                  </p>
-                {:else if entryDocumentSessionHint(entry)}
-                  <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
-                    {entryDocumentSessionHint(entry)}
-                  </p>
-                {:else if recoveryHint(entry)}
-                  <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
-                    {recoveryHint(entry)}
-                  </p>
-                {:else if sharedDraftHint(entry)}
-                  <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
-                    {sharedDraftHint(entry)}
-                  </p>
-                {/if}
-                {#if reviewThreadTargetSummary(entry)}
-                  <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
-                    Review blockers: {reviewThreadTargetSummary(entry)}
-                  </p>
-                {/if}
-                {#if blockedCompareLabel(entry)}
-                  <p class="mt-1 max-w-[320px] truncate text-[11px] font-medium text-foreground/80">
-                    {blockedCompareLabel(entry)}
-                  </p>
-                {/if}
-                {#if reviewRecoveryActionLabel(entry)}
-                  <div class="mt-2">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      class="h-7 px-2 text-xs"
-                      onclick={(event) => {
-                        event.stopPropagation();
-                        openPrimaryReviewRecovery(entry);
-                      }}
-                    >
-                      {#if canResumeRequestedChanges(entry)}
-                        <Pencil class="mr-1.5 size-3.5" />
-                      {:else if canOpenReviewBlockers(entry)}
-                        <AlertCircle class="mr-1.5 size-3.5" />
-                      {:else}
-                        <Columns3 class="mr-1.5 size-3.5" />
-                      {/if}
-                      {reviewRecoveryActionLabel(entry)}
-                    </Button>
-                  </div>
-                {/if}
-              </Table.Cell>
-              <Table.Cell class="text-right">
-                <span class="flex items-center justify-end gap-1 text-xs text-muted-foreground">
-                  <Eye class="size-3" />
-                  {formatViewCount(getViewCount(entry))}
-                </span>
-              </Table.Cell>
+              <th
+                class="text-foreground h-11 whitespace-nowrap border-b bg-card/95 px-3 py-3 text-left align-middle font-medium"
+                style={entryTableColumnStyle(entryTableStatusColumnIndex)}
+              >
+                Status
+              </th>
+              <th
+                class="text-foreground h-11 w-16 whitespace-nowrap border-b bg-card/95 px-3 py-3 text-right align-middle font-medium"
+                style={entryTableColumnStyle(entryTableViewsColumnIndex)}
+              >
+                Views
+              </th>
               {#if localizationActive}
+                <th
+                  class="text-foreground h-11 whitespace-nowrap border-b bg-card/95 px-3 py-3 text-left align-middle font-medium"
+                  style={entryTableColumnStyle(entryTableTranslationsColumnIndex)}
+                >
+                  Translations
+                </th>
+              {/if}
+              <th
+                class="text-foreground h-11 whitespace-nowrap border-b bg-card/95 px-3 py-3 text-left align-middle font-medium"
+                style={entryTableColumnStyle(entryTableUpdatedColumnIndex)}
+              >
+                Updated
+              </th>
+              <th
+                class="text-foreground h-11 w-10 whitespace-nowrap border-b bg-card/95 px-3 py-3 text-left align-middle font-medium"
+                style={entryTableColumnStyle(entryTableActionsColumnIndex)}
+              ></th>
+            </tr>
+          </thead>
+        </table>
+      </div>
+      <div
+        bind:this={entryTableScroller}
+        class="overflow-x-auto rounded-[inherit] bg-card"
+        onscroll={syncEntryTableScroll}
+      >
+        <Table.Root bind:ref={entryTableElement}>
+          <thead class="pointer-events-none select-none opacity-0" aria-hidden="true">
+            <tr bind:this={entryTableMeasureHeaderRow}>
+              <th class="h-11 w-10 whitespace-nowrap px-3 py-3 text-left align-middle font-medium">
+                <input
+                  type="checkbox"
+                  checked={selectedIds.size === entries.length &&
+                    entries.length > 0}
+                  onchange={toggleSelectAll}
+                  class="rounded"
+                />
+              </th>
+              {#each visibleFields as field}
+                <th class="h-11 whitespace-nowrap px-3 py-3 text-left align-middle font-medium">
+                  <button class="flex items-center gap-1">
+                    {field.label || field.name}
+                    <ArrowUpDown class="size-3" />
+                  </button>
+                </th>
+              {/each}
+              <th class="h-11 whitespace-nowrap px-3 py-3 text-left align-middle font-medium">
+                Status
+              </th>
+              <th class="h-11 w-16 whitespace-nowrap px-3 py-3 text-right align-middle font-medium">
+                Views
+              </th>
+              {#if localizationActive}
+                <th class="h-11 whitespace-nowrap px-3 py-3 text-left align-middle font-medium">
+                  Translations
+                </th>
+              {/if}
+              <th class="h-11 whitespace-nowrap px-3 py-3 text-left align-middle font-medium">
+                Updated
+              </th>
+              <th class="h-11 w-10 whitespace-nowrap px-3 py-3 text-left align-middle font-medium"></th>
+            </tr>
+          </thead>
+          <Table.Body>
+            {#each entries as entry (entry.id)}
+              <Table.Row
+                class="cursor-pointer"
+                onclick={() =>
+                  navigate(`/content/${collectionName}/${entry.id}`)}
+              >
+                <Table.Cell onclick={(e) => e.stopPropagation()}>
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.has(entry.id)}
+                    onchange={() => toggleSelect(entry.id)}
+                    class="rounded"
+                  />
+                </Table.Cell>
+                {#each visibleFields as field}
+                  <Table.Cell class="max-w-[200px] truncate">
+                    {getFieldValue(entry, field.name)}
+                  </Table.Cell>
+                {/each}
                 <Table.Cell>
-                  {@const visibleTranslations = entry.translations ?? []}
-                  <div class="space-y-1">
-                    <div class="flex items-center gap-1">
-                      {#each visibleTranslations.slice(0, 3) as t}
-                        <Badge
-                          variant={t.status === "published" ? "default" : "secondary"}
-                          class="text-[9px]"
-                        >
-                          {t.locale}
-                        </Badge>
-                      {/each}
-                      {#if visibleTranslations.length > 3}
-                        <span class="text-[10px] text-muted-foreground">
-                          +{visibleTranslations.length - 3}
-                        </span>
-                      {/if}
+                  <div class="flex flex-wrap items-center gap-1">
+                    <Badge variant={statusVariant(entry.status)}>
+                      {entry.status}
+                    </Badge>
+                    {#if contributionStateLabel(entry)}
+                      <Badge variant={contributionStateVariant(resolvedContributionState(entry))} class="text-[10px]">
+                        {contributionStateLabel(entry)}
+                      </Badge>
+                    {/if}
+                    <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[10px]">
+                      {reviewStateLabel(entry)}
+                    </Badge>
+                    {#if (entry.review_state?.open_thread_count ?? 0) > 0}
+                      <Badge variant="secondary" class="text-[10px]">
+                        {entry.review_state?.open_thread_count} open thread{entry.review_state?.open_thread_count === 1 ? "" : "s"}
+                      </Badge>
+                    {/if}
+                    {#if approvalProgress(entry)}
+                      <Badge variant="outline" class="text-[10px]">
+                        {approvalProgress(entry)}
+                      </Badge>
+                    {/if}
+                    {#if workflowGovernanceLabel(entry)}
+                      <Badge variant={workflowGovernanceVariant(entry)} class="text-[10px]">
+                        {workflowGovernanceLabel(entry)}
+                      </Badge>
+                    {/if}
+                    {#if reviewAssigneeSummary(entry)}
+                      <Badge variant="outline" class="text-[10px]">
+                        {reviewAssigneeSummary(entry)}
+                      </Badge>
+                    {/if}
+                    {#if leaseStatusLabel(entry)}
+                      <Badge variant={entryMutationBlockedByLease(entry) ? "outline" : "secondary"} class="text-[10px]">
+                        {leaseStatusLabel(entry)}
+                      </Badge>
+                    {/if}
+                    {#if entryDocumentSessionLabel(entry)}
+                      <Badge variant="outline" class="text-[10px]">
+                        {entryDocumentSessionLabel(entry)}
+                      </Badge>
+                    {/if}
+                    {#if sharedDraftBadgeLabel(entry)}
+                      <Badge variant={entry.document_collaboration?.diverged_field_count ? "default" : "outline"} class="text-[10px]">
+                        {sharedDraftBadgeLabel(entry)}
+                      </Badge>
+                    {/if}
+                    {#if recoveryBadgeLabel(entry)}
+                      <Badge variant={recoveryCandidateFields(entry, true).length > 0 ? "secondary" : "outline"} class="text-[10px]">
+                        {recoveryBadgeLabel(entry)}
+                      </Badge>
+                    {/if}
+                    <Badge variant="outline" class="text-[10px]">
+                      {liveStateLabel(entry)}
+                    </Badge>
+                    <Badge variant={liveReadinessVariant(entry)} class="text-[10px]">
+                      {liveReadinessLabel(entry)}
+                    </Badge>
+                  </div>
+                  {#if latestReviewDecisionSummary(entry)}
+                    <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
+                      {latestReviewDecisionSummary(entry)}
+                    </p>
+                  {:else if contributionDecisionSummary(entry)}
+                    <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
+                      {contributionDecisionSummary(entry)}
+                    </p>
+                  {:else if !isReadyToPublish(entry)}
+                    <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
+                      {liveReadinessLabel(entry)}
+                    </p>
+                  {:else if leaseStatusHint(entry)}
+                    <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
+                      {leaseStatusHint(entry)}
+                    </p>
+                  {:else if entryDocumentSessionHint(entry)}
+                    <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
+                      {entryDocumentSessionHint(entry)}
+                    </p>
+                  {:else if recoveryHint(entry)}
+                    <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
+                      {recoveryHint(entry)}
+                    </p>
+                  {:else if sharedDraftHint(entry)}
+                    <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
+                      {sharedDraftHint(entry)}
+                    </p>
+                  {/if}
+                  {#if reviewThreadTargetSummary(entry)}
+                    <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
+                      Review blockers: {reviewThreadTargetSummary(entry)}
+                    </p>
+                  {/if}
+                  {#if blockedCompareLabel(entry)}
+                    <p class="mt-1 max-w-[320px] truncate text-[11px] font-medium text-foreground/80">
+                      {blockedCompareLabel(entry)}
+                    </p>
+                  {/if}
+                  {#if reviewRecoveryActionLabel(entry)}
+                    <div class="mt-2">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        class="h-7 px-2 text-xs"
+                        onclick={(event) => {
+                          event.stopPropagation();
+                          openPrimaryReviewRecovery(entry);
+                        }}
+                      >
+                        {#if canResumeRequestedChanges(entry)}
+                          <Pencil class="mr-1.5 size-3.5" />
+                        {:else if canOpenReviewBlockers(entry)}
+                          <AlertCircle class="mr-1.5 size-3.5" />
+                        {:else}
+                          <Columns3 class="mr-1.5 size-3.5" />
+                        {/if}
+                        {reviewRecoveryActionLabel(entry)}
+                      </Button>
                     </div>
+                  {/if}
+                </Table.Cell>
+                <Table.Cell class="text-right">
+                  <span class="flex items-center justify-end gap-1 text-xs text-muted-foreground">
+                    <Eye class="size-3" />
+                    {formatViewCount(getViewCount(entry))}
+                  </span>
+                </Table.Cell>
+                {#if localizationActive}
+                  <Table.Cell>
+                    {@const visibleTranslations = entry.translations ?? []}
+                    <div class="space-y-1">
+                      <div class="flex items-center gap-1">
+                        {#each visibleTranslations.slice(0, 3) as t}
+                          <Badge
+                            variant={t.status === "published" ? "default" : "secondary"}
+                            class="text-[9px]"
+                          >
+                            {t.locale}
+                          </Badge>
+                        {/each}
+                        {#if visibleTranslations.length > 3}
+                          <span class="text-[10px] text-muted-foreground">
+                            +{visibleTranslations.length - 3}
+                          </span>
+                        {/if}
+                      </div>
                     <div class="flex flex-wrap items-center gap-1">
                       <Badge variant={translationHealthVariant(entry)} class="text-[9px]">
                         {translationCoverageLabel(entry)}
@@ -4639,6 +4773,7 @@
           {/each}
         </Table.Body>
       </Table.Root>
+      </div>
       {#if loading}
         <div class="flex items-center justify-center border-t bg-background/80 px-4 py-3 text-sm text-muted-foreground">
           <Loader2 class="mr-2 size-4 animate-spin" />

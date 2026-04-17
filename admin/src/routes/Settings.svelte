@@ -761,7 +761,7 @@
     </div>
   {:else}
     <Tabs.Root value={activeTab} onValueChange={(v) => (activeTab = v)}>
-      <Tabs.List>
+      <Tabs.List class="admin-sticky-bar">
         <Tabs.Trigger value="general">General</Tabs.Trigger>
         <Tabs.Trigger value="appearance">Appearance</Tabs.Trigger>
         <Tabs.Trigger value="domains">Domains</Tabs.Trigger>

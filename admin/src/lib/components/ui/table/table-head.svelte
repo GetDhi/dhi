@@ -10,6 +10,14 @@
 	}: WithElementRef<HTMLThAttributes> = $props();
 </script>
 
-<th bind:this={ref} data-slot="table-head" class={cn("text-foreground h-10 px-2 text-left align-middle font-medium whitespace-nowrap [&:has([role=checkbox])]:pr-0", className)} {...restProps}>
+<th
+	bind:this={ref}
+	data-slot="table-head"
+	class={cn(
+		"text-foreground admin-shell-offset sticky z-20 h-11 whitespace-nowrap border-b bg-card/95 px-3 py-3 text-left align-middle font-medium backdrop-blur [&:has([role=checkbox])]:pr-0",
+		className
+	)}
+	{...restProps}
+>
 	{@render children?.()}
 </th>

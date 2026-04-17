@@ -151,7 +151,7 @@
 </script>
 
 <div class="space-y-6">
-  <div class="flex items-center justify-between">
+  <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
     <div>
       <h1 class="text-2xl font-semibold tracking-tight">Subscribers</h1>
       <p class="text-sm text-muted-foreground">
@@ -159,7 +159,7 @@
         {app.currentSpace?.name ?? "your space"}
       </p>
     </div>
-    <div class="flex gap-2">
+    <div class="flex flex-wrap gap-2">
       <Button variant="outline" size="sm" onclick={handleImportClick}>
         <Upload class="mr-2 size-4" />
         Import CSV
@@ -231,7 +231,7 @@
     </div>
 
     <!-- Filters -->
-    <div class="flex items-center gap-4">
+    <div class="admin-sticky-surface flex flex-col gap-3 px-3 py-3 sm:px-4 lg:flex-row lg:items-center">
       <Tabs.Root
         value={statusFilter}
         onValueChange={(v) => (statusFilter = v)}
@@ -248,7 +248,7 @@
           <Tabs.Trigger value="unsubscribed">Unsubscribed</Tabs.Trigger>
         </Tabs.List>
       </Tabs.Root>
-      <div class="relative w-64">
+      <div class="relative w-full lg:w-64">
         <Search
           class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
         />

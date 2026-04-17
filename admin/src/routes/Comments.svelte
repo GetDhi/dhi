@@ -312,7 +312,7 @@
     </Card.Root>
   {:else}
     <div class="space-y-4">
-      <div class="flex items-center gap-4">
+      <div class="admin-sticky-surface flex flex-col gap-3 px-3 py-3 sm:px-4 lg:flex-row lg:items-center lg:gap-4">
         <Tabs.Root
           value={activeTab}
           onValueChange={(v) => (activeTab = v)}
@@ -332,7 +332,7 @@
             <Tabs.Trigger value="all">All</Tabs.Trigger>
           </Tabs.List>
         </Tabs.Root>
-        <div class="relative w-64">
+        <div class="relative w-full lg:w-64">
           <Search
             class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
           />

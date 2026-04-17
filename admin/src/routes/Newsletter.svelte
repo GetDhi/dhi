@@ -258,7 +258,7 @@
   </div>
 
   <Tabs.Root value={activeView} onValueChange={(v) => (activeView = v)}>
-    <Tabs.List>
+    <Tabs.List class="admin-sticky-bar">
       <Tabs.Trigger value="compose">
         <Plus class="mr-1.5 size-4" />
         Compose

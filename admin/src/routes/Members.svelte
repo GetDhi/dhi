@@ -238,14 +238,14 @@
 </script>
 
 <div class="space-y-6">
-  <div class="flex items-center justify-between">
+  <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
     <div>
       <h1 class="text-2xl font-semibold tracking-tight">Members</h1>
       <p class="text-sm text-muted-foreground">
         Manage team access for {app.currentSpace?.name ?? "your space"}
       </p>
     </div>
-    <div class="flex gap-2">
+    <div class="flex flex-wrap gap-2">
       {#if canManageRoles}
         <Button variant="outline" onclick={() => navigate("/members/roles")}>
           <Shield class="mr-2 size-4" />

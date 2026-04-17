@@ -620,7 +620,7 @@ ${options}
   </div>
 
   <Tabs.Root bind:value={activeTab}>
-    <Tabs.List>
+    <Tabs.List class="admin-sticky-bar">
       <Tabs.Trigger value="forms">Form Endpoints</Tabs.Trigger>
       <Tabs.Trigger value="submissions">
         Submissions

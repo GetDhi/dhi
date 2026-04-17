@@ -77,6 +77,8 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+  --admin-topbar-height: 3.5rem;
+  --admin-sticky-gap: 0.75rem;
 }
 
 .dark {
@@ -162,6 +164,29 @@
 }
 
 @layer components {
+  .admin-topbar {
+    @apply sticky top-0 z-40 border-b bg-background/95 backdrop-blur;
+    height: var(--admin-topbar-height);
+  }
+
+  .admin-sticky-offset {
+    top: var(--admin-sticky-offset, 0.75rem);
+  }
+
+  .admin-shell-offset {
+    top: var(--admin-shell-offset, 0px);
+  }
+
+  .admin-sticky-bar {
+    @apply sticky z-30;
+    top: var(--admin-sticky-offset, 0.75rem);
+  }
+
+  .admin-sticky-surface {
+    @apply sticky z-30 rounded-xl border bg-background/95 shadow-sm backdrop-blur;
+    top: var(--admin-sticky-offset, 0.75rem);
+  }
+
   .editor-document {
     color: var(--foreground);
     font-size: 1rem;

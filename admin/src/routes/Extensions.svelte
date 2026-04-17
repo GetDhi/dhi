@@ -325,7 +325,7 @@
   </div>
 
   <Tabs.Root bind:value={activeTab}>
-    <Tabs.List>
+    <Tabs.List class="admin-sticky-bar">
       <Tabs.Trigger value="marketplace">
         <Package class="mr-1.5 size-4" />
         Marketplace
