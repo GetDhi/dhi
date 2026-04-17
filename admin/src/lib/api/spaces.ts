@@ -35,6 +35,7 @@ export interface CollectionSettings {
     mode: "none" | "snapshot_latest" | "timeline" | "timeline_plus_live";
   };
   editor: CollectionEditorSettings;
+  list_view: CollectionListViewSettings;
   form: {
     managed: boolean;
     enabled: boolean;
@@ -50,6 +51,62 @@ export interface CollectionSettings {
     };
   };
   comments: CollectionCommentSettings;
+}
+
+export interface CollectionListViewSettings {
+  general?: CollectionViewGeneralSettings;
+  table?: CollectionTableViewSettings;
+  list?: CollectionLayoutViewSettings;
+  grid?: CollectionLayoutViewSettings;
+  kanban?: CollectionKanbanViewSettings;
+  calendar?: CollectionCalendarViewSettings;
+  primary_field?: string;
+  visible_columns?: string[];
+  default_view?: "table" | "list" | "grid" | "kanban" | "calendar";
+  enabled_views?: Array<"table" | "list" | "grid" | "kanban" | "calendar">;
+}
+
+export interface CollectionViewGeneralSettings {
+  primary_field?: string;
+  default_view?: "table" | "list" | "grid" | "kanban" | "calendar";
+  enabled_views?: Array<"table" | "list" | "grid" | "kanban" | "calendar">;
+}
+
+export interface CollectionTableViewSettings {
+  visible_columns?: string[];
+}
+
+export interface CollectionLayoutViewSettings {
+  secondary_field?: string;
+  visible_fields?: string[];
+}
+
+export interface CollectionKanbanViewSettings {
+  secondary_field?: string;
+  visible_fields?: string[];
+  group_by?: string;
+  date_field?: string;
+}
+
+export interface CollectionCalendarViewSettings {
+  date_field?: string;
+}
+
+export interface UserCollectionViewPreference {
+  general?: UserCollectionViewGeneralPreference;
+  table?: CollectionTableViewSettings;
+  list?: CollectionLayoutViewSettings;
+  grid?: CollectionLayoutViewSettings;
+  kanban?: CollectionKanbanViewSettings;
+  calendar?: CollectionCalendarViewSettings;
+  visible_columns?: string[];
+  preferred_view?: "table" | "list" | "grid" | "kanban" | "calendar" | "";
+  updated_at?: string;
+}
+
+export interface UserCollectionViewGeneralPreference {
+  primary_field?: string;
+  preferred_view?: "table" | "list" | "grid" | "kanban" | "calendar" | "";
 }
 
 export interface CollectionEditorSettings {
@@ -300,6 +357,34 @@ export const spacesApi = {
       `/spaces/${spaceSlug}/collections/${name}`,
       data,
     ),
+
+  updateCollectionListView: (
+    spaceSlug: string,
+    name: string,
+    data: CollectionListViewSettings,
+  ) =>
+    api.put<{ list_view: CollectionListViewSettings; collection: Collection }>(
+      `/spaces/${spaceSlug}/collections/${name}/list-view`,
+      data,
+    ),
+
+  getCollectionViewPreference: (spaceSlug: string, name: string) =>
+    api.get<{ preference: UserCollectionViewPreference }>(
+      `/spaces/${spaceSlug}/collections/${name}/view-preference`,
+    ),
+
+  updateCollectionViewPreference: (
+    spaceSlug: string,
+    name: string,
+    data: UserCollectionViewPreference,
+  ) =>
+    api.put<{ preference: UserCollectionViewPreference }>(
+      `/spaces/${spaceSlug}/collections/${name}/view-preference`,
+      data,
+    ),
+
+  clearCollectionViewPreference: (spaceSlug: string, name: string) =>
+    api.delete<void>(`/spaces/${spaceSlug}/collections/${name}/view-preference`),
 
   deleteCollection: (spaceSlug: string, name: string) =>
     api.delete<void>(`/spaces/${spaceSlug}/collections/${name}`),

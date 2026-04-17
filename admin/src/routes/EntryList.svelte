@@ -30,7 +30,18 @@
     canDeleteCollectionEntries,
     canUpdateCollectionEntries,
   } from "$lib/access";
-  import { spacesApi, type Collection, type CollectionField, type SiteSettings } from "$lib/api/spaces";
+  import {
+    spacesApi,
+    type Collection,
+    type CollectionField,
+    type CollectionCalendarViewSettings,
+    type CollectionKanbanViewSettings,
+    type CollectionLayoutViewSettings,
+    type CollectionListViewSettings,
+    type CollectionTableViewSettings,
+    type SiteSettings,
+    type UserCollectionViewPreference,
+  } from "$lib/api/spaces";
   import { documentExtensionCompatibilitySummary } from "$lib/editor/document-compatibility";
   import {
     contributionMergeSummaryLabel,
@@ -80,6 +91,7 @@
   } from "@lucide/svelte";
   import * as Dialog from "$lib/components/ui/dialog";
   import * as Switch from "$lib/components/ui/switch";
+  import * as Tabs from "$lib/components/ui/tabs";
 
   let { collectionName = "" }: { collectionName: string } = $props();
 
@@ -115,9 +127,43 @@
     | "missing_locales"
     | "unpublished_translations"
     | "fully_translated";
+  type MetaColumnKey =
+    | "id"
+    | "slug"
+    | "status"
+    | "created"
+    | "scheduled"
+    | "published"
+    | "live"
+    | "contribution"
+    | "review"
+    | "language"
+    | "translations"
+    | "activity"
+    | "views"
+    | "updated";
+  type TableColumnKey = "title" | `field:${string}` | MetaColumnKey;
+  type TableColumnKind = "title" | "field" | "meta";
+  type LayoutSettingsTab = "general" | "table" | "list" | "grid" | "kanban" | "calendar";
+  type DateFieldKey = "created" | "updated" | "scheduled" | "published" | `field:${string}`;
+  type KanbanGroupKey = "status" | "review_state" | "contribution_state" | `field:${string}`;
+  type TableColumnDefinition = {
+    key: TableColumnKey;
+    label: string;
+    kind: TableColumnKind;
+    description?: string;
+    field?: CollectionField;
+    available: boolean;
+    defaultVisible: boolean;
+    alwaysVisible?: boolean;
+  };
+  const ALL_VIEW_MODES: ViewMode[] = ["table", "list", "grid", "kanban", "calendar"];
 
   let collection = $state<Collection | null>(null);
   let extensionBlockTypes = $state<ExtensionBlockType[]>([]);
+  let userViewPreference = $state<UserCollectionViewPreference | null>(null);
+  let hasUserViewOverride = $state(false);
+  let loadingViewPreference = $state(false);
   let entries: Entry[] = $state([]);
   let total = $state(0);
   let loading = $state(true);
@@ -206,6 +252,11 @@
   let showReviewerDialog = $state(false);
   let pendingReviewerEntries = $state<Entry[]>([]);
   let selectedReviewerIds = $state<string[]>([]);
+  let showViewConfig = $state(false);
+  let savingCollectionViewConfig = $state(false);
+  let viewSettingsTab = $state("personal");
+  let personalLayoutTab = $state<LayoutSettingsTab>("general");
+  let collectionLayoutTab = $state<LayoutSettingsTab>("general");
 
   // Localization
   let localizationEnabled = $state(false);
@@ -246,6 +297,7 @@
   let canDeleteEntries = $derived(
     canDeleteCollectionEntries(app.currentSpace?.capabilities, collectionName, app.currentSpace?.current_role_scopes),
   );
+  let canManageCollectionDefaults = $derived(Boolean(app.currentSpace?.capabilities?.manage_collections));
   let canPublishEntries = $derived(Boolean(app.currentSpace?.capabilities?.publish_entries));
   let canScheduleEntries = $derived(Boolean(app.currentSpace?.capabilities?.schedule_entries));
   let canOverrideLocks = $derived(Boolean(app.currentSpace?.capabilities?.override_locks));
@@ -268,6 +320,8 @@
     collection?.settings?.editor?.translation_completion_policy ?? "optional",
   );
   let currentRoleName = $derived((app.currentSpace?.role ?? "").trim().toLowerCase());
+  let collectionHasAdditionalStatuses = $derived((collection?.settings?.additional_statuses?.length ?? 0) > 0);
+  let formManagedCollection = $derived(Boolean(collection?.settings?.form?.managed));
 
   let schemaFields = $derived<CollectionField[]>(
     collection?.schema?.fields ?? [],
@@ -283,28 +337,210 @@
     ),
   );
 
-  let titleField = $derived(
-    schemaFields.find(
-      (f) => f.name === "title" || f.name === "name",
-    )?.name ?? schemaFields[0]?.name,
+  let metaColumnDefinitions = $derived<TableColumnDefinition[]>([
+    {
+      key: "id",
+      label: "ID",
+      kind: "meta",
+      description: "The entry ID",
+      available: true,
+      defaultVisible: false,
+    },
+    {
+      key: "slug",
+      label: "Slug",
+      kind: "meta",
+      description: "The entry slug",
+      available: true,
+      defaultVisible: false,
+    },
+    {
+      key: "status",
+      label: "Status",
+      kind: "meta",
+      description: "The saved status for this entry",
+      available: true,
+      defaultVisible: true,
+    },
+    {
+      key: "created",
+      label: "Created",
+      kind: "meta",
+      description: "When this entry was created",
+      available: true,
+      defaultVisible: false,
+    },
+    {
+      key: "scheduled",
+      label: "Scheduled",
+      kind: "meta",
+      description: "When this entry is scheduled to go live",
+      available: true,
+      defaultVisible: false,
+    },
+    {
+      key: "published",
+      label: "Published",
+      kind: "meta",
+      description: "When this entry most recently went live",
+      available: true,
+      defaultVisible: false,
+    },
+    {
+      key: "live",
+      label: "Live",
+      kind: "meta",
+      description: "Whether this entry is live, scheduled, or still offline",
+      available: canSendLive && !formManagedCollection,
+      defaultVisible: false,
+    },
+    {
+      key: "contribution",
+      label: "Contribution",
+      kind: "meta",
+      description: "Contribution inbox state for community-submitted changes",
+      available: contributionEnabled,
+      defaultVisible: false,
+    },
+    {
+      key: "review",
+      label: "Review",
+      kind: "meta",
+      description: "Editorial review progress and blockers",
+      available: canReviewEntries || canApproveEntries || reviewPolicyRequired,
+      defaultVisible: false,
+    },
+    {
+      key: "language",
+      label: "Language",
+      kind: "meta",
+      description: "The locale for this entry",
+      available: localizationActive,
+      defaultVisible: false,
+    },
+    {
+      key: "translations",
+      label: "Translations",
+      kind: "meta",
+      description: "How many locales are live and whether any are missing",
+      available: localizationActive,
+      defaultVisible: false,
+    },
+    {
+      key: "activity",
+      label: "Activity",
+      kind: "meta",
+      description: "Who is editing now or whether shared drafts need attention",
+      available: true,
+      defaultVisible: false,
+    },
+    {
+      key: "views",
+      label: "Views",
+      kind: "meta",
+      description: "Estimated page views for this entry",
+      available: true,
+      defaultVisible: false,
+    },
+    {
+      key: "updated",
+      label: "Updated",
+      kind: "meta",
+      description: "When this entry was last updated",
+      available: true,
+      defaultVisible: true,
+    },
+  ]);
+  let automaticPrimaryField = $derived(resolveAutomaticPrimaryField(schemaFields));
+  let normalizedCollectionViewSettings = $derived(
+    normalizeCollectionViewSettingsLocal(collection?.settings?.list_view, schemaFields, metaColumnDefinitions),
   );
-
-  let visibleFields = $derived(schemaFields.slice(0, 4));
+  let normalizedUserViewPreference = $derived(
+    normalizeUserViewPreferenceLocal(userViewPreference, schemaFields, metaColumnDefinitions),
+  );
+  let resolvedPrimaryField = $derived(
+    resolveConfiguredPrimaryField(
+      normalizedUserViewPreference.general.primary_field
+        || normalizedCollectionViewSettings.general.primary_field,
+      schemaFields,
+    ) ?? automaticPrimaryField,
+  );
+  let automaticPrimaryFieldLabel = $derived(
+    automaticPrimaryField
+      ? (fieldDefinition(automaticPrimaryField)?.label || humanizeFieldName(automaticPrimaryField))
+      : "Entry",
+  );
+  let titleColumnLabel = $derived(
+    resolvedPrimaryField
+      ? (fieldDefinition(resolvedPrimaryField)?.label || humanizeFieldName(resolvedPrimaryField))
+      : "Entry",
+  );
+  let secondaryPreviewField = $derived(resolveSecondaryPreviewField(schemaFields, resolvedPrimaryField));
+  let allTableColumnDefinitions = $derived(
+    buildTableColumnDefinitions(resolvedPrimaryField, titleColumnLabel, schemaFields, metaColumnDefinitions),
+  );
+  let configurableViewFields = $derived(
+    allTableColumnDefinitions.filter((definition) => definition.key !== "title"),
+  );
+  let collectionViewDraft = $state<CollectionListViewSettings>(defaultCollectionListViewSettings());
+  let collectionDefaultTableColumnDefinitions = $derived(
+    buildTableColumnDefinitions(
+      resolveConfiguredPrimaryField(collectionViewDraft.general?.primary_field ?? "", schemaFields) ?? automaticPrimaryField,
+      resolveConfiguredPrimaryField(collectionViewDraft.general?.primary_field ?? "", schemaFields)
+        ? (fieldDefinition(resolveConfiguredPrimaryField(collectionViewDraft.general?.primary_field ?? "", schemaFields)!)?.label
+          || humanizeFieldName(resolveConfiguredPrimaryField(collectionViewDraft.general?.primary_field ?? "", schemaFields)!))
+        : automaticPrimaryFieldLabel,
+      schemaFields,
+      metaColumnDefinitions,
+    ),
+  );
+  let enabledViewModes = $derived(resolveEnabledViewModes(normalizedCollectionViewSettings.general.enabled_views));
+  let visibleTableColumnKeys = $derived(
+    resolveVisibleTableColumnKeys(normalizedCollectionViewSettings, normalizedUserViewPreference, allTableColumnDefinitions),
+  );
+  let visibleTableColumns = $derived.by(() => {
+    const selectedSet = new Set(visibleTableColumnKeys);
+    return allTableColumnDefinitions.filter((definition) =>
+      definition.alwaysVisible || selectedSet.has(definition.key),
+    );
+  });
+  let resolvedListSecondaryField = $derived(
+    resolveSecondaryFieldForView("list", normalizedCollectionViewSettings, normalizedUserViewPreference, schemaFields, resolvedPrimaryField),
+  );
+  let resolvedListVisibleFields = $derived(
+    resolveViewVisibleFields("list", normalizedCollectionViewSettings, normalizedUserViewPreference, allTableColumnDefinitions),
+  );
+  let resolvedGridSecondaryField = $derived(
+    resolveSecondaryFieldForView("grid", normalizedCollectionViewSettings, normalizedUserViewPreference, schemaFields, resolvedPrimaryField),
+  );
+  let resolvedGridVisibleFields = $derived(
+    resolveViewVisibleFields("grid", normalizedCollectionViewSettings, normalizedUserViewPreference, allTableColumnDefinitions),
+  );
+  let resolvedKanbanSecondaryField = $derived(
+    resolveSecondaryFieldForView("kanban", normalizedCollectionViewSettings, normalizedUserViewPreference, schemaFields, resolvedPrimaryField),
+  );
+  let resolvedKanbanVisibleFields = $derived(
+    resolveViewVisibleFields("kanban", normalizedCollectionViewSettings, normalizedUserViewPreference, allTableColumnDefinitions),
+  );
+  let resolvedKanbanGroupField = $derived(
+    resolveKanbanGroupField(normalizedCollectionViewSettings, normalizedUserViewPreference, schemaFields),
+  );
+  let resolvedKanbanDateField = $derived(
+    resolveCalendarOrKanbanDateField("kanban", normalizedCollectionViewSettings, normalizedUserViewPreference, schemaFields),
+  );
+  let resolvedCalendarDateField = $derived(
+    resolveCalendarOrKanbanDateField("calendar", normalizedCollectionViewSettings, normalizedUserViewPreference, schemaFields),
+  );
   let entryTableScroller = $state<HTMLDivElement | null>(null);
   let entryTableElement = $state<HTMLTableElement | null>(null);
   let entryTableMeasureHeaderRow = $state<HTMLTableRowElement | null>(null);
   let entryTableColumnWidths = $state<number[]>([]);
   let entryTableScrollLeft = $state(0);
-  let entryTableStatusColumnIndex = $derived(visibleFields.length + 1);
-  let entryTableViewsColumnIndex = $derived(visibleFields.length + 2);
-  let entryTableTranslationsColumnIndex = $derived(localizationActive ? visibleFields.length + 3 : -1);
-  let entryTableUpdatedColumnIndex = $derived(visibleFields.length + (localizationActive ? 4 : 3));
-  let entryTableActionsColumnIndex = $derived(visibleFields.length + (localizationActive ? 5 : 4));
+  let entryTableActionsColumnIndex = $derived(visibleTableColumns.length + 1);
 
   $effect(() => {
     if (viewMode !== "table") return;
-    visibleFields.length;
-    localizationActive;
+    visibleTableColumns.length;
     entries.length;
 
     const table = entryTableElement;
@@ -744,6 +980,766 @@
   let rangeStart = $derived(total === 0 ? 0 : (page - 1) * limit + 1);
   let rangeEnd = $derived(Math.min(total, page * limit));
 
+  const VIEW_MODE_LABELS: Record<ViewMode, string> = {
+    table: "Table",
+    list: "List",
+    grid: "Grid",
+    kanban: "Kanban",
+    calendar: "Calendar",
+  };
+
+  function humanizeFieldName(fieldName: string): string {
+    return fieldName
+      .replace(/[_-]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/\b\w/g, (match) => match.toUpperCase());
+  }
+
+  function resolveConfiguredPrimaryField(
+    configured: string,
+    fields: CollectionField[],
+  ): string | null {
+    if (!configured.trim()) return null;
+    return fields.find((field) => field.name === configured)?.name ?? null;
+  }
+
+  function resolveAutomaticPrimaryField(fields: CollectionField[]): string {
+    if (fields.length === 0) return "";
+
+    const priorityNames = ["title", "name", "headline", "subject", "label"];
+    for (const candidate of priorityNames) {
+      const match = fields.find((field) => field.name === candidate);
+      if (match) return match.name;
+    }
+
+    const priorityTypes = new Set(["text", "textarea", "slug", "select", "email", "url", "date"]);
+    const preferred = fields.find((field) => priorityTypes.has(field.type));
+    if (preferred) return preferred.name;
+
+    const fallback = fields.find((field) =>
+      field.type !== "document" &&
+      field.type !== "blocks" &&
+      field.type !== "relation" &&
+      field.type !== "image" &&
+      field.type !== "file"
+    );
+    return fallback?.name ?? fields[0]?.name ?? "";
+  }
+
+  function resolveSecondaryPreviewField(fields: CollectionField[], currentPrimaryField: string): string {
+    const candidates = fields.filter((field) => field.name !== currentPrimaryField);
+    if (candidates.length === 0) return "";
+
+    const priorityNames = ["summary", "subtitle", "excerpt", "description", "category"];
+    for (const candidate of priorityNames) {
+      const match = candidates.find((field) => field.name === candidate);
+      if (match) return match.name;
+    }
+
+    const priorityTypes = new Set(["text", "textarea", "slug", "select", "date"]);
+    const preferred = candidates.find((field) => priorityTypes.has(field.type));
+    return preferred?.name ?? candidates[0]?.name ?? "";
+  }
+
+  function buildTableColumnDefinitions(
+    currentPrimaryField: string,
+    primaryLabel: string,
+    fields: CollectionField[],
+    metaDefinitions: TableColumnDefinition[],
+  ): TableColumnDefinition[] {
+    const primaryColumn: TableColumnDefinition = {
+      key: "title",
+      label: primaryLabel || "Entry",
+      kind: "title",
+      description: "Primary field shown for each entry",
+      available: true,
+      defaultVisible: true,
+      alwaysVisible: true,
+    };
+
+    const fieldColumns: TableColumnDefinition[] = fields
+      .filter((field) => field.name !== currentPrimaryField)
+      .map((field) => ({
+        key: `field:${field.name}`,
+        label: field.label || humanizeFieldName(field.name),
+        kind: "field",
+        description: `Field from this collection`,
+        field,
+        available: true,
+        defaultVisible: false,
+      }));
+
+    return [
+      primaryColumn,
+      ...fieldColumns,
+      ...metaDefinitions.filter((definition) => definition.available),
+    ];
+  }
+
+  function defaultCollectionListViewSettings(): CollectionListViewSettings {
+    return {
+      general: {
+        primary_field: "",
+        default_view: "table",
+        enabled_views: [...ALL_VIEW_MODES],
+      },
+      table: {
+        visible_columns: [],
+      },
+      list: {
+        secondary_field: "",
+        visible_fields: ["status", "updated"],
+      },
+      grid: {
+        secondary_field: "",
+        visible_fields: ["status", "updated"],
+      },
+      kanban: {
+        secondary_field: "",
+        visible_fields: ["status", "activity"],
+        group_by: "status",
+        date_field: "updated",
+      },
+      calendar: {
+        date_field: "created",
+      },
+    };
+  }
+
+  function defaultUserViewPreference(): UserCollectionViewPreference {
+    return {
+      general: {
+        primary_field: "",
+        preferred_view: "",
+      },
+      table: {},
+      list: {},
+      grid: {},
+      kanban: {},
+      calendar: {},
+    };
+  }
+
+  function cloneViewPreference<T>(value: T): T {
+    return JSON.parse(JSON.stringify(value)) as T;
+  }
+
+  function resolveEnabledViewModes(modes: ViewMode[]): ViewMode[] {
+    const unique = Array.from(new Set(modes.filter((mode) => ALL_VIEW_MODES.includes(mode))));
+    return unique.length > 0 ? unique : ["table"];
+  }
+
+  function defaultVisibleTableColumnKeys(definitions: TableColumnDefinition[]): TableColumnKey[] {
+    return definitions
+      .filter((definition) => definition.alwaysVisible || definition.defaultVisible)
+      .map((definition) => definition.key);
+  }
+
+  function normalizeVisibleTableColumnKeys(
+    keys: TableColumnKey[],
+    definitions: TableColumnDefinition[],
+  ): TableColumnKey[] {
+    const allowed = new Set(definitions.map((definition) => definition.key));
+    const seen = new Set<TableColumnKey>();
+    const normalized = definitions
+      .filter((definition) => definition.alwaysVisible || (allowed.has(definition.key) && keys.includes(definition.key)))
+      .map((definition) => definition.key)
+      .filter((key) => {
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    if (!normalized.includes("title")) {
+      normalized.unshift("title");
+    }
+    return normalized;
+  }
+
+  function normalizeViewFieldKeys(
+    keys: TableColumnKey[],
+    definitions: TableColumnDefinition[],
+  ): TableColumnKey[] {
+    const allowed = new Set(definitions.map((definition) => definition.key));
+    const seen = new Set<TableColumnKey>();
+    return definitions
+      .filter((definition) =>
+        definition.key !== "title" &&
+        allowed.has(definition.key) &&
+        keys.includes(definition.key) &&
+        !seen.has(definition.key)
+      )
+      .map((definition) => {
+        seen.add(definition.key);
+        return definition.key;
+      });
+  }
+
+  function defaultVisibleViewFieldKeys(view: "list" | "grid" | "kanban"): TableColumnKey[] {
+    const defaults = defaultCollectionListViewSettings();
+    if (view === "list") return (defaults.list?.visible_fields ?? []) as TableColumnKey[];
+    if (view === "grid") return (defaults.grid?.visible_fields ?? []) as TableColumnKey[];
+    return (defaults.kanban?.visible_fields ?? []) as TableColumnKey[];
+  }
+
+  function hasConfiguredFieldSelection(value: string[] | undefined | null): value is string[] {
+    return Array.isArray(value);
+  }
+
+  function normalizeSecondaryField(fieldName: string, fields: CollectionField[]): string {
+    return resolveConfiguredPrimaryField(fieldName, fields) ?? "";
+  }
+
+  function normalizeDateFieldKey(fieldKey: string, fields: CollectionField[]): DateFieldKey | "" {
+    const value = fieldKey.trim();
+    if (!value) return "";
+    if (value === "created" || value === "updated" || value === "scheduled" || value === "published") {
+      return value;
+    }
+    if (value.startsWith("field:")) {
+      const name = normalizeSecondaryField(value.slice(6), fields);
+      const field = fields.find((item) => item.name === name);
+      if (field?.type === "date") {
+        return `field:${name}`;
+      }
+    }
+    return "";
+  }
+
+  function normalizeKanbanGroupField(fieldKey: string, fields: CollectionField[]): KanbanGroupKey {
+    const value = fieldKey.trim();
+    if (value === "review_state" || value === "contribution_state") return value;
+    if (value.startsWith("field:")) {
+      const name = normalizeSecondaryField(value.slice(6), fields);
+      const field = fields.find((item) => item.name === name);
+      if (field?.type === "select") {
+        return `field:${name}`;
+      }
+    }
+    return "status";
+  }
+
+  function availableDateFieldKeys(fields: CollectionField[]): DateFieldKey[] {
+    return [
+      "created",
+      "updated",
+      "scheduled",
+      "published",
+      ...fields
+        .filter((field) => field.type === "date")
+        .map((field) => `field:${field.name}` as DateFieldKey),
+    ];
+  }
+
+  function dateFieldFallback(fields: CollectionField[]): DateFieldKey {
+    return availableDateFieldKeys(fields)[0] ?? "created";
+  }
+
+  function normalizeCollectionViewSettingsLocal(
+    input: CollectionListViewSettings | null | undefined,
+    fields: CollectionField[],
+    metaDefinitions: TableColumnDefinition[],
+  ): CollectionListViewSettings {
+    const defaults = defaultCollectionListViewSettings();
+    const settings = cloneViewPreference(input ?? defaults);
+    const general = {
+      ...defaults.general,
+      ...settings.general,
+      primary_field: settings.general?.primary_field ?? settings.primary_field ?? "",
+      default_view: settings.general?.default_view ?? settings.default_view ?? defaults.general?.default_view,
+      enabled_views: settings.general?.enabled_views?.length
+        ? settings.general.enabled_views
+        : (settings.enabled_views ?? defaults.general?.enabled_views),
+    };
+    const normalizedPrimaryField = normalizeSecondaryField(general.primary_field ?? "", fields);
+    const primaryForDefinitions = normalizedPrimaryField || resolveAutomaticPrimaryField(fields);
+    const primaryLabel = primaryForDefinitions
+      ? (fields.find((field) => field.name === primaryForDefinitions)?.label || humanizeFieldName(primaryForDefinitions))
+      : "Entry";
+    const definitions = buildTableColumnDefinitions(primaryForDefinitions, primaryLabel, fields, metaDefinitions);
+    const normalizedEnabledViews = resolveEnabledViewModes((general.enabled_views ?? []) as ViewMode[]);
+    const normalizedDefaultView = normalizedEnabledViews.includes((general.default_view as ViewMode) ?? "table")
+      ? (general.default_view as ViewMode)
+      : (normalizedEnabledViews[0] ?? "table");
+
+    const normalizedTableColumns = Array.isArray(settings.table?.visible_columns)
+      ? normalizeVisibleTableColumnKeys(settings.table.visible_columns as TableColumnKey[], definitions)
+      : Array.isArray(settings.visible_columns)
+        ? normalizeVisibleTableColumnKeys(settings.visible_columns as TableColumnKey[], definitions)
+        : defaultVisibleTableColumnKeys(definitions);
+    const normalizedListVisibleFields = hasConfiguredFieldSelection(settings.list?.visible_fields)
+      ? normalizeViewFieldKeys(settings.list.visible_fields as TableColumnKey[], definitions)
+      : normalizeViewFieldKeys(defaults.list?.visible_fields as TableColumnKey[], definitions);
+    const normalizedGridVisibleFields = hasConfiguredFieldSelection(settings.grid?.visible_fields)
+      ? normalizeViewFieldKeys(settings.grid.visible_fields as TableColumnKey[], definitions)
+      : normalizeViewFieldKeys(defaults.grid?.visible_fields as TableColumnKey[], definitions);
+    const normalizedKanbanVisibleFields = hasConfiguredFieldSelection(settings.kanban?.visible_fields)
+      ? normalizeViewFieldKeys(settings.kanban.visible_fields as TableColumnKey[], definitions)
+      : normalizeViewFieldKeys(defaults.kanban?.visible_fields as TableColumnKey[], definitions);
+
+    return {
+      general: {
+        primary_field: normalizedPrimaryField,
+        default_view: normalizedDefaultView,
+        enabled_views: normalizedEnabledViews,
+      },
+      table: {
+        visible_columns: normalizedTableColumns as string[],
+      },
+      list: {
+        secondary_field: normalizeSecondaryField(settings.list?.secondary_field ?? "", fields),
+        visible_fields: normalizedListVisibleFields as string[],
+      },
+      grid: {
+        secondary_field: normalizeSecondaryField(settings.grid?.secondary_field ?? "", fields),
+        visible_fields: normalizedGridVisibleFields as string[],
+      },
+      kanban: {
+        secondary_field: normalizeSecondaryField(settings.kanban?.secondary_field ?? "", fields),
+        visible_fields: normalizedKanbanVisibleFields as string[],
+        group_by: normalizeKanbanGroupField(settings.kanban?.group_by ?? defaults.kanban?.group_by ?? "status", fields),
+        date_field: normalizeDateFieldKey(settings.kanban?.date_field ?? "", fields)
+          || (defaults.kanban?.date_field as DateFieldKey),
+      },
+      calendar: {
+        date_field: normalizeDateFieldKey(settings.calendar?.date_field ?? "", fields) || dateFieldFallback(fields),
+      },
+    }
+  }
+
+  function normalizeUserViewPreferenceLocal(
+    input: UserCollectionViewPreference | null | undefined,
+    fields: CollectionField[],
+    metaDefinitions: TableColumnDefinition[],
+  ): UserCollectionViewPreference {
+    const defaults = defaultUserViewPreference();
+    const settings = cloneViewPreference(input ?? defaults);
+    const general = {
+      ...defaults.general,
+      ...settings.general,
+      primary_field: settings.general?.primary_field ?? "",
+      preferred_view: settings.general?.preferred_view ?? settings.preferred_view ?? "",
+    };
+    const normalizedPrimaryField = normalizeSecondaryField(general.primary_field ?? "", fields);
+    const primaryForDefinitions = normalizedPrimaryField || resolveAutomaticPrimaryField(fields);
+    const primaryLabel = primaryForDefinitions
+      ? (fields.find((field) => field.name === primaryForDefinitions)?.label || humanizeFieldName(primaryForDefinitions))
+      : "Entry";
+    const definitions = buildTableColumnDefinitions(primaryForDefinitions, primaryLabel, fields, metaDefinitions);
+    const preferredView = ALL_VIEW_MODES.includes(general.preferred_view as ViewMode)
+      ? general.preferred_view as ViewMode
+      : "";
+
+    const normalizedTableColumns = Array.isArray(settings.table?.visible_columns)
+      ? normalizeVisibleTableColumnKeys(settings.table.visible_columns as TableColumnKey[], definitions)
+      : Array.isArray(settings.visible_columns)
+        ? normalizeVisibleTableColumnKeys(settings.visible_columns as TableColumnKey[], definitions)
+        : undefined;
+    const normalizedListVisibleFields = hasConfiguredFieldSelection(settings.list?.visible_fields)
+      ? normalizeViewFieldKeys(settings.list.visible_fields as TableColumnKey[], definitions)
+      : undefined;
+    const normalizedGridVisibleFields = hasConfiguredFieldSelection(settings.grid?.visible_fields)
+      ? normalizeViewFieldKeys(settings.grid.visible_fields as TableColumnKey[], definitions)
+      : undefined;
+    const normalizedKanbanVisibleFields = hasConfiguredFieldSelection(settings.kanban?.visible_fields)
+      ? normalizeViewFieldKeys(settings.kanban.visible_fields as TableColumnKey[], definitions)
+      : undefined;
+
+    return {
+      ...settings,
+      general: {
+        primary_field: normalizedPrimaryField,
+        preferred_view: preferredView,
+      },
+      table: {
+        ...(normalizedTableColumns !== undefined
+          ? { visible_columns: normalizedTableColumns as string[] }
+          : {}),
+      },
+      list: {
+        secondary_field: normalizeSecondaryField(settings.list?.secondary_field ?? "", fields),
+        ...(normalizedListVisibleFields !== undefined
+          ? { visible_fields: normalizedListVisibleFields as string[] }
+          : {}),
+      },
+      grid: {
+        secondary_field: normalizeSecondaryField(settings.grid?.secondary_field ?? "", fields),
+        ...(normalizedGridVisibleFields !== undefined
+          ? { visible_fields: normalizedGridVisibleFields as string[] }
+          : {}),
+      },
+      kanban: {
+        secondary_field: normalizeSecondaryField(settings.kanban?.secondary_field ?? "", fields),
+        ...(normalizedKanbanVisibleFields !== undefined
+          ? { visible_fields: normalizedKanbanVisibleFields as string[] }
+          : {}),
+        group_by: settings.kanban?.group_by ? normalizeKanbanGroupField(settings.kanban.group_by, fields) : "",
+        date_field: normalizeDateFieldKey(settings.kanban?.date_field ?? "", fields),
+      },
+      calendar: {
+        date_field: normalizeDateFieldKey(settings.calendar?.date_field ?? "", fields),
+      },
+      ...(normalizedTableColumns !== undefined
+        ? { visible_columns: normalizedTableColumns as string[] }
+        : {}),
+      preferred_view: preferredView,
+    };
+  }
+
+  function resolveVisibleTableColumnKeys(
+    collectionSettings: CollectionListViewSettings,
+    userSettings: UserCollectionViewPreference,
+    definitions: TableColumnDefinition[],
+  ): TableColumnKey[] {
+    const userColumns = (userSettings.table?.visible_columns ?? []) as TableColumnKey[];
+    if (userColumns.length > 0) {
+      return normalizeVisibleTableColumnKeys(userColumns, definitions);
+    }
+    const collectionColumns = (collectionSettings.table?.visible_columns ?? []) as TableColumnKey[];
+    if (collectionColumns.length > 0) {
+      return normalizeVisibleTableColumnKeys(collectionColumns, definitions);
+    }
+    return defaultVisibleTableColumnKeys(definitions);
+  }
+
+  function resolveSecondaryFieldForView(
+    view: "list" | "grid" | "kanban",
+    collectionSettings: CollectionListViewSettings,
+    userSettings: UserCollectionViewPreference,
+    fields: CollectionField[],
+    currentPrimaryField: string,
+  ): string {
+    const userField =
+      view === "list" ? userSettings.list?.secondary_field
+      : view === "grid" ? userSettings.grid?.secondary_field
+      : userSettings.kanban?.secondary_field;
+    const collectionField =
+      view === "list" ? collectionSettings.list?.secondary_field
+      : view === "grid" ? collectionSettings.grid?.secondary_field
+      : collectionSettings.kanban?.secondary_field;
+    return normalizeSecondaryField(userField ?? "", fields)
+      || normalizeSecondaryField(collectionField ?? "", fields)
+      || resolveSecondaryPreviewField(fields, currentPrimaryField);
+  }
+
+  function resolveViewVisibleFields(
+    view: "list" | "grid" | "kanban",
+    collectionSettings: CollectionListViewSettings,
+    userSettings: UserCollectionViewPreference,
+    definitions: TableColumnDefinition[],
+  ): TableColumnKey[] {
+    const userFields =
+      view === "list" ? userSettings.list?.visible_fields
+      : view === "grid" ? userSettings.grid?.visible_fields
+      : userSettings.kanban?.visible_fields;
+    if (hasConfiguredFieldSelection(userFields)) {
+      return normalizeViewFieldKeys(userFields as TableColumnKey[], definitions);
+    }
+    const collectionFields =
+      view === "list" ? collectionSettings.list?.visible_fields
+      : view === "grid" ? collectionSettings.grid?.visible_fields
+      : collectionSettings.kanban?.visible_fields;
+    if (hasConfiguredFieldSelection(collectionFields)) {
+      return normalizeViewFieldKeys(collectionFields as TableColumnKey[], definitions);
+    }
+    return normalizeViewFieldKeys(defaultVisibleViewFieldKeys(view), definitions);
+  }
+
+  function availableLayoutTabs(mode: "personal" | "collection"): LayoutSettingsTab[] {
+    const viewTabs = mode === "personal"
+      ? enabledViewModes
+      : resolveEnabledViewModes((collectionViewDraft.general?.enabled_views ?? [...ALL_VIEW_MODES]) as ViewMode[]);
+    return ["general", ...viewTabs] as LayoutSettingsTab[];
+  }
+
+  function layoutSettingsTabLabel(tab: LayoutSettingsTab): string {
+    return tab === "general" ? "General" : VIEW_MODE_LABELS[tab];
+  }
+
+  function resolveKanbanGroupField(
+    collectionSettings: CollectionListViewSettings,
+    userSettings: UserCollectionViewPreference,
+    fields: CollectionField[],
+  ): KanbanGroupKey {
+    return normalizeKanbanGroupField(
+      userSettings.kanban?.group_by
+        || collectionSettings.kanban?.group_by
+        || "status",
+      fields,
+    );
+  }
+
+  function resolveCalendarOrKanbanDateField(
+    view: "kanban" | "calendar",
+    collectionSettings: CollectionListViewSettings,
+    userSettings: UserCollectionViewPreference,
+    fields: CollectionField[],
+  ): DateFieldKey {
+    const userField = view === "kanban" ? userSettings.kanban?.date_field : userSettings.calendar?.date_field;
+    const collectionField = view === "kanban" ? collectionSettings.kanban?.date_field : collectionSettings.calendar?.date_field;
+    return normalizeDateFieldKey(userField ?? "", fields)
+      || normalizeDateFieldKey(collectionField ?? "", fields)
+      || dateFieldFallback(fields);
+  }
+
+  async function persistUserViewPreference(nextPreference: UserCollectionViewPreference) {
+    if (!app.currentSpace || !collection) return;
+    try {
+      const normalized = normalizeUserViewPreferenceLocal(nextPreference, schemaFields, metaColumnDefinitions);
+      const res = await spacesApi.updateCollectionViewPreference(app.currentSpace.slug, collection.name, normalized);
+      userViewPreference = res.preference ?? null;
+      hasUserViewOverride = true;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save your view preferences");
+    }
+  }
+
+  async function updateUserViewPreference(mutator: (draft: UserCollectionViewPreference) => void) {
+    const draft = cloneViewPreference(normalizedUserViewPreference);
+    mutator(draft);
+    await persistUserViewPreference(draft);
+  }
+
+  async function loadUserViewPreference() {
+    if (!app.currentSpace || !collection) return;
+    loadingViewPreference = true;
+    try {
+      const res = await spacesApi.getCollectionViewPreference(app.currentSpace.slug, collection.name);
+      userViewPreference = res.preference ?? null;
+      hasUserViewOverride = Boolean(res.preference?.updated_at);
+      const preferredView = (res.preference?.general?.preferred_view ?? res.preference?.preferred_view ?? "") as ViewMode | "";
+      viewMode = preferredView && enabledViewModes.includes(preferredView)
+        ? preferredView
+        : ((normalizedCollectionViewSettings.general.default_view as ViewMode) ?? "table");
+    } catch {
+      userViewPreference = null;
+      hasUserViewOverride = false;
+      viewMode = (normalizedCollectionViewSettings.general.default_view as ViewMode) ?? "table";
+    } finally {
+      loadingViewPreference = false;
+    }
+  }
+
+  function initializeCollectionViewDrafts(nextCollection: Collection) {
+    collectionViewDraft = normalizeCollectionViewSettingsLocal(
+      nextCollection.settings?.list_view,
+      nextCollection.schema?.fields ?? [],
+      metaColumnDefinitions,
+    );
+  }
+
+  async function resetUserViewPreference() {
+    if (!app.currentSpace || !collection) return;
+    try {
+      await spacesApi.clearCollectionViewPreference(app.currentSpace.slug, collection.name);
+      userViewPreference = null;
+      hasUserViewOverride = false;
+      viewMode = (normalizedCollectionViewSettings.general.default_view as ViewMode) ?? "table";
+      toast.success("Your view was reset");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to reset your view");
+    }
+  }
+
+  function closeViewConfig() {
+    if (collection) {
+      initializeCollectionViewDrafts(collection);
+    }
+    viewSettingsTab = "personal";
+    personalLayoutTab = "general";
+    collectionLayoutTab = "general";
+    showViewConfig = false;
+  }
+
+  function updateCollectionDraft(mutator: (draft: CollectionListViewSettings) => void) {
+    const draft = cloneViewPreference(collectionViewDraft);
+    mutator(draft);
+    collectionViewDraft = normalizeCollectionViewSettingsLocal(draft, schemaFields, metaColumnDefinitions);
+  }
+
+  function toggleCollectionDefaultColumn(columnKey: TableColumnKey, checked: boolean) {
+    const current = new Set((collectionViewDraft.table?.visible_columns ?? []) as TableColumnKey[]);
+    if (checked) current.add(columnKey);
+    else current.delete(columnKey);
+    updateCollectionDraft((draft) => {
+      draft.table = {
+        ...(draft.table ?? {}),
+        visible_columns: normalizeVisibleTableColumnKeys(Array.from(current), collectionDefaultTableColumnDefinitions),
+      };
+    });
+  }
+
+  function toggleCollectionVisibleFields(view: "list" | "grid" | "kanban", columnKey: TableColumnKey, checked: boolean) {
+    const source =
+      view === "list" ? (collectionViewDraft.list?.visible_fields ?? []) as TableColumnKey[]
+      : view === "grid" ? (collectionViewDraft.grid?.visible_fields ?? []) as TableColumnKey[]
+      : (collectionViewDraft.kanban?.visible_fields ?? []) as TableColumnKey[];
+    const current = new Set(source);
+    if (checked) current.add(columnKey);
+    else current.delete(columnKey);
+    const normalized = normalizeViewFieldKeys(Array.from(current), collectionDefaultTableColumnDefinitions);
+    updateCollectionDraft((draft) => {
+      if (view === "list") draft.list = { ...(draft.list ?? {}), visible_fields: normalized };
+      else if (view === "grid") draft.grid = { ...(draft.grid ?? {}), visible_fields: normalized };
+      else draft.kanban = { ...(draft.kanban ?? {}), visible_fields: normalized };
+    });
+  }
+
+  function setCollectionPrimaryField(nextField: string) {
+    updateCollectionDraft((draft) => {
+      draft.general = { ...(draft.general ?? {}), primary_field: nextField };
+    });
+  }
+
+  function setCollectionDefaultView(nextView: ViewMode) {
+    updateCollectionDraft((draft) => {
+      draft.general = { ...(draft.general ?? {}), default_view: nextView };
+    });
+  }
+
+  function toggleCollectionEnabledView(mode: ViewMode, checked: boolean) {
+    const current = new Set((collectionViewDraft.general?.enabled_views ?? [...ALL_VIEW_MODES]) as ViewMode[]);
+    if (checked) current.add(mode);
+    else current.delete(mode);
+    const normalized = resolveEnabledViewModes(Array.from(current));
+    updateCollectionDraft((draft) => {
+      draft.general = {
+        ...(draft.general ?? {}),
+        enabled_views: normalized,
+        default_view: normalized.includes((draft.general?.default_view as ViewMode) ?? "table")
+          ? draft.general?.default_view
+          : (normalized[0] ?? "table"),
+      };
+    });
+  }
+
+  function setCollectionSecondaryField(view: "list" | "grid" | "kanban", nextField: string) {
+    updateCollectionDraft((draft) => {
+      if (view === "list") draft.list = { ...(draft.list ?? {}), secondary_field: nextField };
+      else if (view === "grid") draft.grid = { ...(draft.grid ?? {}), secondary_field: nextField };
+      else draft.kanban = { ...(draft.kanban ?? {}), secondary_field: nextField };
+    });
+  }
+
+  function setCollectionKanbanGroupField(nextField: KanbanGroupKey) {
+    updateCollectionDraft((draft) => {
+      draft.kanban = { ...(draft.kanban ?? {}), group_by: nextField };
+    });
+  }
+
+  function setCollectionDateField(view: "kanban" | "calendar", nextField: DateFieldKey) {
+    updateCollectionDraft((draft) => {
+      if (view === "kanban") draft.kanban = { ...(draft.kanban ?? {}), date_field: nextField };
+      else draft.calendar = { ...(draft.calendar ?? {}), date_field: nextField };
+    });
+  }
+
+  function setViewMode(nextView: ViewMode, persist = true) {
+    if (!enabledViewModes.includes(nextView) || viewMode === nextView) return;
+    viewMode = nextView;
+    if (persist) {
+      void updateUserViewPreference((draft) => {
+        draft.general = { ...(draft.general ?? {}), preferred_view: nextView };
+      });
+    }
+  }
+
+  function toggleTableColumn(columnKey: TableColumnKey, checked: boolean) {
+    const current = new Set(visibleTableColumnKeys);
+    if (checked) current.add(columnKey);
+    else current.delete(columnKey);
+    void updateUserViewPreference((draft) => {
+      draft.table = {
+        ...(draft.table ?? {}),
+        visible_columns: normalizeVisibleTableColumnKeys(Array.from(current), allTableColumnDefinitions),
+      };
+    });
+  }
+
+  function updateUserVisibleFields(
+    view: "list" | "grid" | "kanban",
+    columnKey: TableColumnKey,
+    checked: boolean,
+  ) {
+    const current =
+      view === "list" ? new Set(resolvedListVisibleFields)
+      : view === "grid" ? new Set(resolvedGridVisibleFields)
+      : new Set(resolvedKanbanVisibleFields);
+    if (checked) current.add(columnKey);
+    else current.delete(columnKey);
+    const normalized = normalizeViewFieldKeys(Array.from(current), allTableColumnDefinitions);
+    void updateUserViewPreference((draft) => {
+      if (view === "list") {
+        draft.list = { ...(draft.list ?? {}), visible_fields: normalized };
+      } else if (view === "grid") {
+        draft.grid = { ...(draft.grid ?? {}), visible_fields: normalized };
+      } else {
+        draft.kanban = { ...(draft.kanban ?? {}), visible_fields: normalized };
+      }
+    });
+  }
+
+  function setUserSecondaryField(view: "list" | "grid" | "kanban", nextField: string) {
+    void updateUserViewPreference((draft) => {
+      if (view === "list") {
+        draft.list = { ...(draft.list ?? {}), secondary_field: nextField };
+      } else if (view === "grid") {
+        draft.grid = { ...(draft.grid ?? {}), secondary_field: nextField };
+      } else {
+        draft.kanban = { ...(draft.kanban ?? {}), secondary_field: nextField };
+      }
+    });
+  }
+
+  function setUserPrimaryField(nextField: string) {
+    void updateUserViewPreference((draft) => {
+      draft.general = { ...(draft.general ?? {}), primary_field: nextField };
+    });
+  }
+
+  function setUserKanbanGroupField(nextField: KanbanGroupKey) {
+    void updateUserViewPreference((draft) => {
+      draft.kanban = { ...(draft.kanban ?? {}), group_by: nextField };
+    });
+  }
+
+  function setUserKanbanDateField(nextField: DateFieldKey) {
+    void updateUserViewPreference((draft) => {
+      draft.kanban = { ...(draft.kanban ?? {}), date_field: nextField };
+    });
+  }
+
+  function setUserCalendarDateField(nextField: DateFieldKey) {
+    void updateUserViewPreference((draft) => {
+      draft.calendar = { ...(draft.calendar ?? {}), date_field: nextField };
+    });
+  }
+
+  function resetCollectionViewDefaults() {
+    collectionViewDraft = defaultCollectionListViewSettings();
+  }
+
+  async function saveCollectionViewSettings() {
+    if (!app.currentSpace || !collection || !canManageCollectionDefaults) return;
+    savingCollectionViewConfig = true;
+    try {
+      const normalized = normalizeCollectionViewSettingsLocal(collectionViewDraft, schemaFields, metaColumnDefinitions);
+      const res = await spacesApi.updateCollectionListView(app.currentSpace.slug, collection.name, normalized);
+      collection = res.collection;
+      await tick();
+      initializeCollectionViewDrafts(res.collection);
+      viewMode = enabledViewModes.includes(viewMode)
+        ? viewMode
+        : ((normalizedCollectionViewSettings.general.default_view as ViewMode) ?? "table");
+      showViewConfig = false;
+      toast.success("Collection view defaults saved");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save collection defaults");
+    } finally {
+      savingCollectionViewConfig = false;
+    }
+  }
+
   $effect(() => {
     if (app.currentSpace && collectionName) {
       loadCollection();
@@ -792,6 +1788,23 @@
     }
   });
 
+  $effect(() => {
+    if (!enabledViewModes.includes(viewMode)) {
+      viewMode = enabledViewModes[0] ?? "table";
+    }
+  });
+
+  $effect(() => {
+    const personalTabs = availableLayoutTabs("personal");
+    if (!personalTabs.includes(personalLayoutTab)) {
+      personalLayoutTab = "general";
+    }
+    const collectionTabs = availableLayoutTabs("collection");
+    if (!collectionTabs.includes(collectionLayoutTab)) {
+      collectionLayoutTab = "general";
+    }
+  });
+
   async function loadCollection() {
     try {
       const [colRes, spaceRes, extRes] = await Promise.all([
@@ -809,6 +1822,9 @@
       availableLocales = settings.localization?.locales ?? [];
       defaultLocale = settings.localization?.default_locale ?? "en";
       activeLocale = defaultLocale;
+      await tick();
+      initializeCollectionViewDrafts(colRes.collection);
+      await loadUserViewPreference();
     } catch {
       toast.error("Failed to load collection");
     }
@@ -1094,8 +2110,11 @@
   }
 
   function getEntryTitle(entry: Entry): string {
-    if (titleField && entry.data[titleField]) {
-      return String(entry.data[titleField]);
+    if (resolvedPrimaryField) {
+      const value = entry.data[resolvedPrimaryField];
+      if (value !== null && value !== undefined && String(value).trim()) {
+        return String(value);
+      }
     }
     return entry.slug || entry.id.slice(0, 8);
   }
@@ -1108,12 +2127,160 @@
     return String(val).slice(0, 80);
   }
 
+  function sortFieldForColumn(column: TableColumnDefinition): string {
+    if (column.kind === "title") {
+      return resolvedPrimaryField || "";
+    }
+    if (column.kind === "field") {
+      return column.field?.name ?? "";
+    }
+    switch (column.key) {
+      case "id":
+        return "id";
+      case "slug":
+        return "slug";
+      case "status":
+        return "status";
+      case "created":
+        return "created_at";
+      case "scheduled":
+        return "scheduled_at";
+      case "published":
+        return "published_at";
+      case "updated":
+        return "updated_at";
+      default:
+        return "";
+    }
+  }
+
+  function systemColumnValue(entry: Entry, columnKey: MetaColumnKey): string {
+    switch (columnKey) {
+      case "id":
+        return entry.id;
+      case "slug":
+        return entry.slug || "—";
+      case "created":
+        return entry.created_at ? formatDate(entry.created_at) : "—";
+      case "scheduled":
+        return entry.scheduled_at ? formatDate(entry.scheduled_at) : "—";
+      case "published":
+        return entry.published_at ? formatDate(entry.published_at) : "—";
+      default:
+        return "—";
+    }
+  }
+
+  function columnDefinitionByKey(columnKey: TableColumnKey): TableColumnDefinition | null {
+    return allTableColumnDefinitions.find((definition) => definition.key === columnKey) ?? null;
+  }
+
+  function dateFieldLabel(fieldKey: DateFieldKey): string {
+    return dateFields.find((field) => field.name === fieldKey)?.label ?? fieldKey;
+  }
+
+  function dateFieldValue(entry: Entry, fieldKey: DateFieldKey): string | null {
+    const rawValue =
+      fieldKey === "created" ? entry.created_at
+      : fieldKey === "updated" ? entry.updated_at
+      : fieldKey === "scheduled" ? entry.scheduled_at
+      : fieldKey === "published" ? entry.published_at
+      : entry.data[fieldKey.slice(6)];
+    if (!rawValue) return null;
+    return formatDate(String(rawValue));
+  }
+
+  function columnTextValue(entry: Entry, columnKey: TableColumnKey): string | null {
+    if (columnKey === "title") {
+      return getEntryTitle(entry);
+    }
+    if (columnKey.startsWith("field:")) {
+      const value = getFieldValue(entry, columnKey.slice(6));
+      return value === "—" ? null : value;
+    }
+    switch (columnKey) {
+      case "id":
+      case "slug":
+      case "created":
+      case "scheduled":
+      case "published":
+        return systemColumnValue(entry, columnKey);
+      case "status":
+        return collectionStatusLabel(entry.status);
+      case "live":
+        return liveStateDetail(entry) ?? liveStateLabel(entry);
+      case "contribution":
+        return contributionStateLabel(entry) ?? null;
+      case "review": {
+        const detail = reviewColumnDetail(entry);
+        return detail ? `${reviewStateLabel(entry)} · ${detail}` : reviewStateLabel(entry);
+      }
+      case "language":
+        return sessionLocaleLabel(entry.locale);
+      case "translations":
+        return localizationActive ? `${translationCoverageLabel(entry)} · ${translationHealthSummary(entry)}` : null;
+      case "activity":
+        return activityLabel(entry);
+      case "views":
+        return formatViewCount(getViewCount(entry));
+      case "updated":
+        return formatDate(entry.updated_at);
+      default:
+        return null;
+    }
+  }
+
+  function columnTextLine(entry: Entry, columnKey: TableColumnKey): string | null {
+    const value = columnTextValue(entry, columnKey);
+    if (!value) return null;
+    const label = columnDefinitionByKey(columnKey)?.label ?? humanizeFieldName(String(columnKey));
+    return `${label}: ${value}`;
+  }
+
+  function columnBadgeVariant(entry: Entry, columnKey: TableColumnKey): "default" | "secondary" | "destructive" | "outline" {
+    if (columnKey.startsWith("field:")) return "outline";
+    switch (columnKey) {
+      case "status":
+        return statusVariant(entry.status);
+      case "live":
+        return liveStateVariant(entry);
+      case "contribution":
+        return contributionStateVariant(resolvedContributionState(entry));
+      case "review":
+        return reviewStateVariant(resolvedReviewState(entry));
+      case "translations":
+        return translationHealthVariant(entry);
+      case "activity":
+        return entryMutationBlockedByLease(entry) ? "outline" : "secondary";
+      default:
+        return "outline";
+    }
+  }
+
+  function shouldShowKanbanFieldAsBadge(columnKey: TableColumnKey): boolean {
+    return [
+      "status",
+      "live",
+      "contribution",
+      "review",
+      "translations",
+      "activity",
+      "language",
+    ].includes(columnKey);
+  }
+
+  function collectionStatusLabel(status: string): string {
+    return collectionStatuses.find((item) => item.value === status)?.label ?? status;
+  }
+
   function statusVariant(
     status: string,
   ): "default" | "secondary" | "destructive" | "outline" {
     switch (status) {
       case "published":
         return "default";
+      case "scheduled":
+        return "outline";
       case "draft":
         return "secondary";
       case "archived":
@@ -1121,6 +2288,11 @@
       default:
         return "secondary";
     }
+  }
+
+  function titleColumnSecondary(entry: Entry): string {
+    if (entry.slug?.trim()) return entry.slug;
+    return entry.id.slice(0, 8);
   }
 
   function resolvedContributionState(entry: Entry): EntryContributionState["status"] | null {
@@ -1153,6 +2325,10 @@
       default:
         return "secondary";
     }
+  }
+
+  function contributionColumnDetail(entry: Entry): string | null {
+    return contributionDecisionSummary(entry);
   }
 
   function contributionDecisionSummary(entry: Entry): string | null {
@@ -1208,6 +2384,21 @@
       default:
         return "secondary";
     }
+  }
+
+  function reviewColumnDetail(entry: Entry): string | null {
+    const parts: string[] = [];
+    const approvals = approvalProgress(entry);
+    if (approvals) {
+      parts.push(`${approvals} approvals`);
+    }
+    const openThreads = entry.review_state?.open_thread_count ?? 0;
+    if (openThreads > 0) {
+      parts.push(openThreads === 1 ? "1 thread open" : `${openThreads} threads open`);
+    } else if (reviewAssigneeSummary(entry)) {
+      parts.push(reviewAssigneeSummary(entry)!);
+    }
+    return parts.length > 0 ? parts.join(" · ") : null;
   }
 
   function workflowGovernanceLabel(entry: Entry): string | null {
@@ -1534,6 +2725,20 @@
     return null;
   }
 
+  function activityLabel(entry: Entry): string | null {
+    return leaseStatusLabel(entry)
+      ?? entryDocumentSessionLabel(entry)
+      ?? sharedDraftBadgeLabel(entry)
+      ?? recoveryBadgeLabel(entry);
+  }
+
+  function activityDetail(entry: Entry): string | null {
+    return leaseStatusHint(entry)
+      ?? entryDocumentSessionHint(entry)
+      ?? sharedDraftHint(entry)
+      ?? recoveryHint(entry);
+  }
+
   function canManageContribution(entry: Entry): boolean {
     return contributionEnabled && canManageContributions && Boolean(entry.contribution_state);
   }
@@ -1821,8 +3026,32 @@
   function liveStateLabel(entry: Entry): string {
     if (entry.status === "published") return "Live";
     if (entry.status === "scheduled") return "Scheduled";
-    if (entry.published_at) return "Changes not live";
-    return "Draft only";
+    if (entry.status === "archived") return "Archived";
+    if (entry.published_at) return "Has changes";
+    return "Not live";
+  }
+
+  function liveStateDetail(entry: Entry): string | null {
+    if (entry.status === "scheduled" && entry.scheduled_at) {
+      return `Scheduled ${formatDate(entry.scheduled_at)}`;
+    }
+    if (entry.status === "published" && entry.published_at) {
+      return `Published ${formatDate(entry.published_at)}`;
+    }
+    if (entry.status === "archived" && entry.published_at) {
+      return "Removed from the live site";
+    }
+    if (entry.published_at) {
+      return "Published version exists";
+    }
+    return null;
+  }
+
+  function liveStateVariant(entry: Entry): "default" | "secondary" | "outline" {
+    if (entry.status === "published") return "default";
+    if (entry.status === "scheduled") return "outline";
+    if (entry.status === "archived" || entry.published_at) return "outline";
+    return "secondary";
   }
 
   function contributionReadyForLive(entry: Entry): boolean {
@@ -1867,6 +3096,7 @@
   function liveReadinessLabel(entry: Entry): string {
     if (entry.status === "published") return "Already live";
     if (entry.status === "scheduled") return "Already scheduled";
+    if (entry.status === "archived") return "Archived";
     if (contributionEnabled && resolvedContributionState(entry) === "rejected") {
       return "Rejected contribution";
     }
@@ -1895,7 +3125,7 @@
       }
     }
     if (!reviewPolicyRequired) {
-      return "Draft only";
+      return "Ready when you are";
     }
     if (resolvedReviewState(entry) === "in_review" && (entry.review_state?.approval_count ?? 0) < (entry.review_state?.required_approvals ?? requiredApprovals)) {
       const remaining = Math.max((entry.review_state?.required_approvals ?? requiredApprovals) - (entry.review_state?.approval_count ?? 0), 0);
@@ -1912,7 +3142,7 @@
       }
       return openThreads === 1 ? "Resolve 1 open thread" : `Resolve ${openThreads} open threads`;
     }
-    return "Draft only";
+    return "Ready when you are";
   }
 
   function liveReadinessVariant(entry: Entry): "default" | "secondary" | "destructive" | "outline" {
@@ -1931,8 +3161,8 @@
   }
 
   function publishedTranslationCount(entry: Entry): number {
-    let count = entry.status === "published" ? 1 : 0;
-    count += (entry.translations ?? []).filter((translation) => translation.status === "published").length;
+    let count = entry.status === "published" || entry.status === "scheduled" ? 1 : 0;
+    count += (entry.translations ?? []).filter((translation) => translation.status === "published" || translation.status === "scheduled").length;
     return count;
   }
 
@@ -1949,7 +3179,7 @@
   function translationCoverageLabel(entry: Entry): string {
     const published = publishedTranslationCount(entry);
     const total = translationCoverageTarget();
-    return `${published}/${total} published`;
+    return `${published}/${total} live`;
   }
 
   function translationHealthSummary(entry: Entry): string {
@@ -1975,6 +3205,14 @@
     return "secondary";
   }
 
+  function languageColumnDetail(entry: Entry): string | null {
+    const baseLocale = entry.default_locale || defaultLocale;
+    if (entry.locale === baseLocale) {
+      return "Default language";
+    }
+    return `Based on ${sessionLocaleLabel(baseLocale)}`;
+  }
+
   function firstMissingLocale(entry: Entry): string | null {
     return entry.missing_locales?.[0] ?? null;
   }
@@ -1993,6 +3231,95 @@
 
   function firstDraftTranslation(entry: Entry): { entry_id: string; locale: string } | null {
     return (entry.translations ?? []).find((translation) => translation.status !== "published" && translation.status !== "scheduled") ?? null;
+  }
+
+  type KanbanSignal = {
+    label: string;
+    variant: "default" | "secondary" | "destructive" | "outline";
+  };
+
+  function hasMeaningfulValue(value: string | null): value is string {
+    return Boolean(value && value !== "—" && value.trim());
+  }
+
+  function kanbanSecondaryText(entry: Entry): string | null {
+    if (resolvedKanbanSecondaryField) {
+      const value = getFieldValue(entry, resolvedKanbanSecondaryField);
+      if (hasMeaningfulValue(value)) {
+        return value;
+      }
+    }
+    if (entry.slug?.trim()) return entry.slug;
+    return null;
+  }
+
+  function kanbanReviewSignal(entry: Entry): KanbanSignal | null {
+    const openThreads = entry.review_state?.open_thread_count ?? 0;
+    if (openThreads > 0) {
+      return {
+        label: openThreads === 1 ? "1 thread" : `${openThreads} threads`,
+        variant: "outline",
+      };
+    }
+    const approvals = approvalProgress(entry);
+    if (resolvedReviewState(entry) === "in_review" && approvals) {
+      return {
+        label: approvals,
+        variant: "outline",
+      };
+    }
+    if (resolvedReviewState(entry) !== "approved") {
+      return {
+        label: reviewStateLabel(entry),
+        variant: reviewStateVariant(resolvedReviewState(entry)),
+      };
+    }
+    return null;
+  }
+
+  function kanbanLiveSignal(entry: Entry): KanbanSignal | null {
+    if (entry.status === "scheduled") {
+      return { label: "Scheduled", variant: "outline" };
+    }
+    if (entry.status === "archived") {
+      return { label: "Archived", variant: "outline" };
+    }
+    if (entry.published_at && entry.status !== "published") {
+      return { label: "Has changes", variant: "outline" };
+    }
+    return null;
+  }
+
+  function kanbanBadgeSignals(entry: Entry): KanbanSignal[] {
+    const signals: KanbanSignal[] = [];
+    for (const fieldKey of resolvedKanbanVisibleFields) {
+      if (fieldKey === "status" && resolvedKanbanGroupField === "status") continue;
+      if (fieldKey === "review" && resolvedKanbanGroupField === "review_state") continue;
+      if (fieldKey === "contribution" && resolvedKanbanGroupField === "contribution_state") continue;
+      const value = columnTextValue(entry, fieldKey);
+      if (!value || !shouldShowKanbanFieldAsBadge(fieldKey)) continue;
+      if (fieldKey === "live" && resolvedKanbanGroupField === "status" && (value === "Scheduled" || value === "Archived")) {
+        continue;
+      }
+      signals.push({
+        label: value,
+        variant: columnBadgeVariant(entry, fieldKey),
+      });
+      if (signals.length >= 2) break;
+    }
+    return signals;
+  }
+
+  function kanbanSupportingDetail(entry: Entry): string | null {
+    for (const fieldKey of resolvedKanbanVisibleFields) {
+      if (fieldKey === "status" && resolvedKanbanGroupField === "status") continue;
+      if (fieldKey === "review" && resolvedKanbanGroupField === "review_state") continue;
+      if (fieldKey === "contribution" && resolvedKanbanGroupField === "contribution_state") continue;
+      if (shouldShowKanbanFieldAsBadge(fieldKey)) continue;
+      const line = columnTextLine(entry, fieldKey);
+      if (line) return line;
+    }
+    return null;
   }
 
   function baseLocaleTranslation(entry: Entry): { entry_id: string; locale: string; status: string } | null {
@@ -2533,25 +3860,24 @@
   }
 
   // --- Kanban View ---
-  let kanbanGroupField = $state("status");
-
   let kanbanGroupOptions = $derived.by(() => {
-    if (kanbanGroupField === "status") {
+    if (resolvedKanbanGroupField === "status") {
       return collectionStatuses
         .filter((status) => status.value !== "all")
         .map((status) => status.value);
     }
-    if (kanbanGroupField === "review_state") {
+    if (resolvedKanbanGroupField === "review_state") {
       return REVIEW_STATE_OPTIONS
         .filter((state) => state.value !== "all")
         .map((state) => state.value);
     }
-    if (kanbanGroupField === "contribution_state") {
+    if (resolvedKanbanGroupField === "contribution_state") {
       return CONTRIBUTION_STATE_OPTIONS
         .filter((state) => state.value !== "all")
         .map((state) => state.value);
     }
-    const field = schemaFields.find((f) => f.name === kanbanGroupField);
+    const fieldName = resolvedKanbanGroupField.startsWith("field:") ? resolvedKanbanGroupField.slice(6) : "";
+    const field = schemaFields.find((f) => f.name === fieldName);
     if (field?.type === "select" && Array.isArray(field.options)) {
       return field.options.map(String);
     }
@@ -2563,7 +3889,9 @@
       { name: "status", label: "Status" },
       ...(canReviewEntries || canApproveEntries ? [{ name: "review_state", label: "Review state" }] : []),
       ...(contributionEnabled ? [{ name: "contribution_state", label: "Contribution state" }] : []),
-      ...schemaFields.filter((f) => f.type === "select" && Array.isArray(f.options)).map((f) => ({ name: f.name, label: f.label || f.name })),
+      ...schemaFields
+        .filter((f) => f.type === "select" && Array.isArray(f.options))
+        .map((f) => ({ name: `field:${f.name}`, label: f.label || f.name })),
     ],
   );
 
@@ -2574,13 +3902,13 @@
     }
     for (const entry of entries) {
       const val =
-        kanbanGroupField === "status"
+        resolvedKanbanGroupField === "status"
           ? entry.status
-          : kanbanGroupField === "review_state"
+          : resolvedKanbanGroupField === "review_state"
             ? resolvedReviewState(entry)
-            : kanbanGroupField === "contribution_state"
+            : resolvedKanbanGroupField === "contribution_state"
               ? (resolvedContributionState(entry) ?? "accepted")
-            : String(entry.data[kanbanGroupField] ?? "");
+            : String(entry.data[resolvedKanbanGroupField.slice(6)] ?? "");
       if (cols[val]) {
         cols[val].push(entry);
       } else {
@@ -2610,7 +3938,7 @@
     dragOverColumn = null;
 
     // Update entry status/field
-    if (kanbanGroupField === "status") {
+    if (resolvedKanbanGroupField === "status") {
       const nextStatus = column as Entry["status"];
       if (entry.status === nextStatus) return;
       if (entryMutationBlockedByLease(entry)) {
@@ -2625,16 +3953,17 @@
       } catch {
         toast.error("Failed to update entry");
       }
-    } else if (kanbanGroupField === "review_state") {
+    } else if (resolvedKanbanGroupField === "review_state") {
       if (!canApplyReviewStateTransition(column as EntryReviewState["status"], entry)) return;
       if (resolvedReviewState(entry) === column) return;
       openReviewDecisionDialog(entry, column as EntryReviewState["status"]);
-    } else if (kanbanGroupField === "contribution_state") {
+    } else if (resolvedKanbanGroupField === "contribution_state") {
       if (!canApplyContributionStateTransition(column as EntryContributionState["status"], entry)) return;
       if (resolvedContributionState(entry) === column) return;
       openContributionDecisionDialog(entry, column as EntryContributionState["status"]);
     } else {
-      const currentVal = String(entry.data[kanbanGroupField] ?? "");
+      const fieldName = resolvedKanbanGroupField.slice(6);
+      const currentVal = String(entry.data[fieldName] ?? "");
       if (currentVal === column) return;
       if (entryMutationBlockedByLease(entry)) {
         toast.error(leaseStatusHint(entry) ?? "Another editor currently holds the editing lock.");
@@ -2642,7 +3971,7 @@
       }
       try {
         await contentApi.patch(app.currentSpace.slug, collectionName, entry.id, {
-          data: { ...entry.data, [kanbanGroupField]: column },
+          data: { ...entry.data, [fieldName]: column },
         });
         toast.success(`Moved to ${column}`);
         await loadEntries();
@@ -2890,22 +4219,14 @@
   let calendarMonth = $derived(calendarDate.getMonth());
   let calendarYear = $derived(calendarDate.getFullYear());
 
-  let calendarDateField = $state("");
-
-  // Auto-select a date field
-  $effect(() => {
-    if (!calendarDateField && schemaFields.length > 0) {
-      const dateField = schemaFields.find((f) => f.type === "date");
-      calendarDateField = dateField?.name ?? "created_at";
-    }
-  });
-
   let dateFields = $derived([
-    { name: "created_at", label: "Created" },
-    { name: "updated_at", label: "Updated" },
+    { name: "created", label: "Created" },
+    { name: "updated", label: "Updated" },
+    { name: "scheduled", label: "Scheduled" },
+    { name: "published", label: "Published" },
     ...schemaFields
       .filter((f) => f.type === "date")
-      .map((f) => ({ name: f.name, label: f.label || f.name })),
+      .map((f) => ({ name: `field:${f.name}`, label: f.label || f.name })),
   ]);
 
   let calendarDays = $derived.by(() => {
@@ -2931,9 +4252,12 @@
     // Current month
     for (let d = 1; d <= totalDays; d++) {
       const dayEntries = entries.filter((e) => {
-        const dateVal = calendarDateField === "created_at" || calendarDateField === "updated_at"
-          ? e[calendarDateField as keyof Entry]
-          : e.data[calendarDateField];
+        const dateVal =
+          resolvedCalendarDateField === "created" ? e.created_at
+          : resolvedCalendarDateField === "updated" ? e.updated_at
+          : resolvedCalendarDateField === "scheduled" ? e.scheduled_at
+          : resolvedCalendarDateField === "published" ? e.published_at
+          : e.data[resolvedCalendarDateField.slice(6)];
         if (!dateVal) return false;
         const entryDate = new Date(String(dateVal));
         return entryDate.getDate() === d && entryDate.getMonth() === calendarMonth && entryDate.getFullYear() === calendarYear;
@@ -2969,18 +4293,6 @@
   let today = $derived.by(() => {
     const now = new Date();
     return { date: now.getDate(), month: now.getMonth(), year: now.getFullYear() };
-  });
-
-  // --- View persistence ---
-  $effect(() => {
-    const saved = localStorage.getItem(`dhi-view-${collectionName}`);
-    if (saved && ["table", "list", "grid", "kanban", "calendar"].includes(saved)) {
-      viewMode = saved as ViewMode;
-    }
-  });
-
-  $effect(() => {
-    localStorage.setItem(`dhi-view-${collectionName}`, viewMode);
   });
 
   // --- Saved filter presets ---
@@ -3058,7 +4370,8 @@
     fieldFilters = { ...preset.fieldFilters };
     sortField = preset.sortField;
     sortOrder = preset.sortOrder;
-    viewMode = preset.viewMode ?? "table";
+    const nextView = preset.viewMode ?? collectionDefaultViewMode();
+    viewMode = enabledViewModes.includes(nextView) ? nextView : (enabledViewModes[0] ?? "table");
     page = 1;
     loadEntries();
     toast.info(`Applied preset: ${preset.name}`);
@@ -3069,53 +4382,6 @@
     savedPresets = nextPresets;
     localStorage.setItem(`dhi-presets-${collectionName}`, JSON.stringify(nextPresets));
   }
-
-  // --- View configuration per collection ---
-  interface ViewConfig {
-    defaultView: ViewMode;
-    enabledViews: Record<ViewMode, boolean>;
-  }
-
-  let showViewConfig = $state(false);
-  let viewConfig = $state<ViewConfig>({
-    defaultView: "table",
-    enabledViews: { table: true, list: true, grid: true, kanban: true, calendar: true },
-  });
-
-  // Load view config from localStorage
-  $effect(() => {
-    const stored = localStorage.getItem(`dhi-viewconfig-${collectionName}`);
-    if (stored) {
-      try {
-        viewConfig = JSON.parse(stored);
-      } catch { /* ignore */ }
-    }
-  });
-
-  function saveViewConfig() {
-    localStorage.setItem(`dhi-viewconfig-${collectionName}`, JSON.stringify(viewConfig));
-    // If current view is disabled, switch to default
-    if (!viewConfig.enabledViews[viewMode]) {
-      viewMode = viewConfig.defaultView;
-    }
-    showViewConfig = false;
-    toast.success("View settings saved");
-  }
-
-  let enabledViewModes = $derived(
-    (["table", "list", "grid", "kanban", "calendar"] as ViewMode[]).filter(
-      (v) => viewConfig.enabledViews[v],
-    ),
-  );
-
-  const VIEW_MODE_LABELS: Record<ViewMode, string> = {
-    table: "Table",
-    list: "List",
-    grid: "Grid",
-    kanban: "Kanban",
-    calendar: "Calendar",
-  };
-
   type ActiveFilterChip = {
     key:
       | "search"
@@ -3456,56 +4722,56 @@
       <div class="flex flex-wrap items-center gap-2">
         <div class="flex items-center gap-1">
           <div class="flex rounded-lg border p-1">
-            {#if viewConfig.enabledViews.table}
+            {#if enabledViewModes.includes("table")}
               <button
                 class="rounded-md p-1.5 transition-colors {viewMode === 'table'
                   ? 'bg-muted'
                   : 'text-muted-foreground hover:text-foreground'}"
-                onclick={() => (viewMode = "table")}
+                onclick={() => setViewMode("table")}
                 aria-label="Table view"
               >
                 <Table2 class="size-4" />
               </button>
             {/if}
-            {#if viewConfig.enabledViews.list}
+            {#if enabledViewModes.includes("list")}
               <button
                 class="rounded-md p-1.5 transition-colors {viewMode === 'list'
                   ? 'bg-muted'
                   : 'text-muted-foreground hover:text-foreground'}"
-                onclick={() => (viewMode = "list")}
+                onclick={() => setViewMode("list")}
                 aria-label="List view"
               >
                 <List class="size-4" />
               </button>
             {/if}
-            {#if viewConfig.enabledViews.grid}
+            {#if enabledViewModes.includes("grid")}
               <button
                 class="rounded-md p-1.5 transition-colors {viewMode === 'grid'
                   ? 'bg-muted'
                   : 'text-muted-foreground hover:text-foreground'}"
-                onclick={() => (viewMode = "grid")}
+                onclick={() => setViewMode("grid")}
                 aria-label="Grid view"
               >
                 <LayoutGrid class="size-4" />
               </button>
             {/if}
-            {#if viewConfig.enabledViews.kanban}
+            {#if enabledViewModes.includes("kanban")}
               <button
                 class="rounded-md p-1.5 transition-colors {viewMode === 'kanban'
                   ? 'bg-muted'
                   : 'text-muted-foreground hover:text-foreground'}"
-                onclick={() => (viewMode = "kanban")}
+                onclick={() => setViewMode("kanban")}
                 aria-label="Kanban view"
               >
                 <Columns3 class="size-4" />
               </button>
             {/if}
-            {#if viewConfig.enabledViews.calendar}
+            {#if enabledViewModes.includes("calendar")}
               <button
                 class="rounded-md p-1.5 transition-colors {viewMode === 'calendar'
                   ? 'bg-muted'
                   : 'text-muted-foreground hover:text-foreground'}"
-                onclick={() => (viewMode = "calendar")}
+                onclick={() => setViewMode("calendar")}
                 aria-label="Calendar view"
               >
                 <Calendar class="size-4" />
@@ -4506,46 +5772,24 @@
                   class="rounded"
                 />
               </th>
-              {#each visibleFields as field, index}
+              {#each visibleTableColumns as column, index}
                 <th
                   class="text-foreground h-11 whitespace-nowrap border-b bg-card/95 px-3 py-3 text-left align-middle font-medium"
                   style={entryTableColumnStyle(index + 1)}
                 >
-                  <button
-                    class="flex items-center gap-1 hover:text-foreground"
-                    onclick={() => toggleSort(field.name)}
-                  >
-                    {field.label || field.name}
-                    <ArrowUpDown class="size-3" />
-                  </button>
+                  {#if sortFieldForColumn(column)}
+                    <button
+                      class="flex items-center gap-1 hover:text-foreground"
+                      onclick={() => toggleSort(sortFieldForColumn(column))}
+                    >
+                      {column.label}
+                      <ArrowUpDown class="size-3" />
+                    </button>
+                  {:else}
+                    {column.label}
+                  {/if}
                 </th>
               {/each}
-              <th
-                class="text-foreground h-11 whitespace-nowrap border-b bg-card/95 px-3 py-3 text-left align-middle font-medium"
-                style={entryTableColumnStyle(entryTableStatusColumnIndex)}
-              >
-                Status
-              </th>
-              <th
-                class="text-foreground h-11 w-16 whitespace-nowrap border-b bg-card/95 px-3 py-3 text-right align-middle font-medium"
-                style={entryTableColumnStyle(entryTableViewsColumnIndex)}
-              >
-                Views
-              </th>
-              {#if localizationActive}
-                <th
-                  class="text-foreground h-11 whitespace-nowrap border-b bg-card/95 px-3 py-3 text-left align-middle font-medium"
-                  style={entryTableColumnStyle(entryTableTranslationsColumnIndex)}
-                >
-                  Translations
-                </th>
-              {/if}
-              <th
-                class="text-foreground h-11 whitespace-nowrap border-b bg-card/95 px-3 py-3 text-left align-middle font-medium"
-                style={entryTableColumnStyle(entryTableUpdatedColumnIndex)}
-              >
-                Updated
-              </th>
               <th
                 class="text-foreground h-11 w-10 whitespace-nowrap border-b bg-card/95 px-3 py-3 text-left align-middle font-medium"
                 style={entryTableColumnStyle(entryTableActionsColumnIndex)}
@@ -4571,28 +5815,18 @@
                   class="rounded"
                 />
               </th>
-              {#each visibleFields as field}
+              {#each visibleTableColumns as column}
                 <th class="h-11 whitespace-nowrap px-3 py-3 text-left align-middle font-medium">
-                  <button class="flex items-center gap-1">
-                    {field.label || field.name}
-                    <ArrowUpDown class="size-3" />
-                  </button>
+                  {#if sortFieldForColumn(column)}
+                    <button class="flex items-center gap-1">
+                      {column.label}
+                      <ArrowUpDown class="size-3" />
+                    </button>
+                  {:else}
+                    {column.label}
+                  {/if}
                 </th>
               {/each}
-              <th class="h-11 whitespace-nowrap px-3 py-3 text-left align-middle font-medium">
-                Status
-              </th>
-              <th class="h-11 w-16 whitespace-nowrap px-3 py-3 text-right align-middle font-medium">
-                Views
-              </th>
-              {#if localizationActive}
-                <th class="h-11 whitespace-nowrap px-3 py-3 text-left align-middle font-medium">
-                  Translations
-                </th>
-              {/if}
-              <th class="h-11 whitespace-nowrap px-3 py-3 text-left align-middle font-medium">
-                Updated
-              </th>
               <th class="h-11 w-10 whitespace-nowrap px-3 py-3 text-left align-middle font-medium"></th>
             </tr>
           </thead>
@@ -4611,176 +5845,158 @@
                     class="rounded"
                   />
                 </Table.Cell>
-                {#each visibleFields as field}
-                  <Table.Cell class="max-w-[200px] truncate">
-                    {getFieldValue(entry, field.name)}
-                  </Table.Cell>
-                {/each}
-                <Table.Cell>
-                  <div class="flex flex-wrap items-center gap-1">
-                    <Badge variant={statusVariant(entry.status)}>
-                      {entry.status}
-                    </Badge>
-                    {#if contributionStateLabel(entry)}
-                      <Badge variant={contributionStateVariant(resolvedContributionState(entry))} class="text-[10px]">
-                        {contributionStateLabel(entry)}
+                {#each visibleTableColumns as column}
+                  <Table.Cell class={column.kind === "field" ? "max-w-[220px] truncate" : ""}>
+                    {#if column.key === "title"}
+                      <div class="min-w-[220px]">
+                        <p class="truncate font-medium text-foreground">{getEntryTitle(entry)}</p>
+                        <p class="truncate text-[11px] text-muted-foreground">{titleColumnSecondary(entry)}</p>
+                      </div>
+                    {:else if column.kind === "field"}
+                      {getFieldValue(entry, column.field!.name)}
+                    {:else if column.key === "id"}
+                      <span class="font-mono text-xs text-muted-foreground">{systemColumnValue(entry, "id")}</span>
+                    {:else if column.key === "slug"}
+                      <span class="text-muted-foreground">{systemColumnValue(entry, "slug")}</span>
+                    {:else if column.key === "status"}
+                      <Badge variant={statusVariant(entry.status)}>
+                        {collectionStatusLabel(entry.status)}
                       </Badge>
-                    {/if}
-                    <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[10px]">
-                      {reviewStateLabel(entry)}
-                    </Badge>
-                    {#if (entry.review_state?.open_thread_count ?? 0) > 0}
-                      <Badge variant="secondary" class="text-[10px]">
-                        {entry.review_state?.open_thread_count} open thread{entry.review_state?.open_thread_count === 1 ? "" : "s"}
-                      </Badge>
-                    {/if}
-                    {#if approvalProgress(entry)}
-                      <Badge variant="outline" class="text-[10px]">
-                        {approvalProgress(entry)}
-                      </Badge>
-                    {/if}
-                    {#if workflowGovernanceLabel(entry)}
-                      <Badge variant={workflowGovernanceVariant(entry)} class="text-[10px]">
-                        {workflowGovernanceLabel(entry)}
-                      </Badge>
-                    {/if}
-                    {#if reviewAssigneeSummary(entry)}
-                      <Badge variant="outline" class="text-[10px]">
-                        {reviewAssigneeSummary(entry)}
-                      </Badge>
-                    {/if}
-                    {#if leaseStatusLabel(entry)}
-                      <Badge variant={entryMutationBlockedByLease(entry) ? "outline" : "secondary"} class="text-[10px]">
-                        {leaseStatusLabel(entry)}
-                      </Badge>
-                    {/if}
-                    {#if entryDocumentSessionLabel(entry)}
-                      <Badge variant="outline" class="text-[10px]">
-                        {entryDocumentSessionLabel(entry)}
-                      </Badge>
-                    {/if}
-                    {#if sharedDraftBadgeLabel(entry)}
-                      <Badge variant={entry.document_collaboration?.diverged_field_count ? "default" : "outline"} class="text-[10px]">
-                        {sharedDraftBadgeLabel(entry)}
-                      </Badge>
-                    {/if}
-                    {#if recoveryBadgeLabel(entry)}
-                      <Badge variant={recoveryCandidateFields(entry, true).length > 0 ? "secondary" : "outline"} class="text-[10px]">
-                        {recoveryBadgeLabel(entry)}
-                      </Badge>
-                    {/if}
-                    <Badge variant="outline" class="text-[10px]">
-                      {liveStateLabel(entry)}
-                    </Badge>
-                    <Badge variant={liveReadinessVariant(entry)} class="text-[10px]">
-                      {liveReadinessLabel(entry)}
-                    </Badge>
-                  </div>
-                  {#if latestReviewDecisionSummary(entry)}
-                    <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
-                      {latestReviewDecisionSummary(entry)}
-                    </p>
-                  {:else if contributionDecisionSummary(entry)}
-                    <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
-                      {contributionDecisionSummary(entry)}
-                    </p>
-                  {:else if !isReadyToPublish(entry)}
-                    <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
-                      {liveReadinessLabel(entry)}
-                    </p>
-                  {:else if leaseStatusHint(entry)}
-                    <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
-                      {leaseStatusHint(entry)}
-                    </p>
-                  {:else if entryDocumentSessionHint(entry)}
-                    <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
-                      {entryDocumentSessionHint(entry)}
-                    </p>
-                  {:else if recoveryHint(entry)}
-                    <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
-                      {recoveryHint(entry)}
-                    </p>
-                  {:else if sharedDraftHint(entry)}
-                    <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
-                      {sharedDraftHint(entry)}
-                    </p>
-                  {/if}
-                  {#if reviewThreadTargetSummary(entry)}
-                    <p class="mt-1 max-w-[320px] truncate text-[11px] text-muted-foreground">
-                      Review blockers: {reviewThreadTargetSummary(entry)}
-                    </p>
-                  {/if}
-                  {#if blockedCompareLabel(entry)}
-                    <p class="mt-1 max-w-[320px] truncate text-[11px] font-medium text-foreground/80">
-                      {blockedCompareLabel(entry)}
-                    </p>
-                  {/if}
-                  {#if reviewRecoveryActionLabel(entry)}
-                    <div class="mt-2">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        class="h-7 px-2 text-xs"
-                        onclick={(event) => {
-                          event.stopPropagation();
-                          openPrimaryReviewRecovery(entry);
-                        }}
-                      >
-                        {#if canResumeRequestedChanges(entry)}
-                          <Pencil class="mr-1.5 size-3.5" />
-                        {:else if canOpenReviewBlockers(entry)}
-                          <AlertCircle class="mr-1.5 size-3.5" />
-                        {:else}
-                          <Columns3 class="mr-1.5 size-3.5" />
-                        {/if}
-                        {reviewRecoveryActionLabel(entry)}
-                      </Button>
-                    </div>
-                  {/if}
-                </Table.Cell>
-                <Table.Cell class="text-right">
-                  <span class="flex items-center justify-end gap-1 text-xs text-muted-foreground">
-                    <Eye class="size-3" />
-                    {formatViewCount(getViewCount(entry))}
-                  </span>
-                </Table.Cell>
-                {#if localizationActive}
-                  <Table.Cell>
-                    {@const visibleTranslations = entry.translations ?? []}
-                    <div class="space-y-1">
-                      <div class="flex items-center gap-1">
-                        {#each visibleTranslations.slice(0, 3) as t}
-                          <Badge
-                            variant={t.status === "published" ? "default" : "secondary"}
-                            class="text-[9px]"
-                          >
-                            {t.locale}
-                          </Badge>
-                        {/each}
-                        {#if visibleTranslations.length > 3}
-                          <span class="text-[10px] text-muted-foreground">
-                            +{visibleTranslations.length - 3}
-                          </span>
+                    {:else if column.key === "created"}
+                      <span class="text-muted-foreground">{systemColumnValue(entry, "created")}</span>
+                    {:else if column.key === "scheduled"}
+                      <span class="text-muted-foreground">{systemColumnValue(entry, "scheduled")}</span>
+                    {:else if column.key === "published"}
+                      <span class="text-muted-foreground">{systemColumnValue(entry, "published")}</span>
+                    {:else if column.key === "live"}
+                      <div class="space-y-1">
+                        <Badge variant={liveStateVariant(entry)} class="text-[10px]">
+                          {liveStateLabel(entry)}
+                        </Badge>
+                        {#if liveReadinessLabel(entry) !== "Already live" && liveReadinessLabel(entry) !== "Already scheduled" && liveReadinessLabel(entry) !== "Archived"}
+                          <p class="max-w-[240px] truncate text-[11px] text-muted-foreground">
+                            {liveReadinessLabel(entry)}
+                          </p>
+                        {:else if liveStateDetail(entry)}
+                          <p class="max-w-[240px] truncate text-[11px] text-muted-foreground">
+                            {liveStateDetail(entry)}
+                          </p>
                         {/if}
                       </div>
-                    <div class="flex flex-wrap items-center gap-1">
-                      <Badge variant={translationHealthVariant(entry)} class="text-[9px]">
-                        {translationCoverageLabel(entry)}
-                      </Badge>
-                      <span class="text-[10px] text-muted-foreground">{translationHealthSummary(entry)}</span>
-                    </div>
-                    {#if localizedDocumentCompatibilitySummary(entry)}
-                      <p class="text-[10px] leading-5 text-amber-700">
-                        Extension compatibility: {localizedDocumentCompatibilitySummary(entry)}
-                      </p>
+                    {:else if column.key === "contribution"}
+                      {#if contributionStateLabel(entry)}
+                        <div class="space-y-1">
+                          <Badge variant={contributionStateVariant(resolvedContributionState(entry))} class="text-[10px]">
+                            {contributionStateLabel(entry)}
+                          </Badge>
+                          {#if contributionColumnDetail(entry)}
+                            <p class="max-w-[240px] truncate text-[11px] text-muted-foreground">
+                              {contributionColumnDetail(entry)}
+                            </p>
+                          {/if}
+                        </div>
+                      {:else}
+                        <span class="text-sm text-muted-foreground">—</span>
+                      {/if}
+                    {:else if column.key === "review"}
+                      <div class="space-y-1">
+                        <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[10px]">
+                          {reviewStateLabel(entry)}
+                        </Badge>
+                        {#if reviewColumnDetail(entry)}
+                          <p class="max-w-[240px] truncate text-[11px] text-muted-foreground">
+                            {reviewColumnDetail(entry)}
+                          </p>
+                        {/if}
+                        {#if workflowGovernanceLabel(entry)}
+                          <p class="max-w-[240px] truncate text-[11px] text-muted-foreground">
+                            {workflowGovernanceLabel(entry)}
+                          </p>
+                        {/if}
+                        {#if reviewRecoveryActionLabel(entry)}
+                          <div class="pt-1">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              class="h-7 px-2 text-xs"
+                              onclick={(event) => {
+                                event.stopPropagation();
+                                openPrimaryReviewRecovery(entry);
+                              }}
+                            >
+                              {#if canResumeRequestedChanges(entry)}
+                                <Pencil class="mr-1.5 size-3.5" />
+                              {:else if canOpenReviewBlockers(entry)}
+                                <AlertCircle class="mr-1.5 size-3.5" />
+                              {:else}
+                                <Columns3 class="mr-1.5 size-3.5" />
+                              {/if}
+                              {reviewRecoveryActionLabel(entry)}
+                            </Button>
+                          </div>
+                        {/if}
+                      </div>
+                    {:else if column.key === "language"}
+                      <div class="space-y-1">
+                        <Badge variant="outline" class="text-[10px]">
+                          {entry.locale.toUpperCase()}
+                        </Badge>
+                        <p class="max-w-[180px] truncate text-[11px] text-muted-foreground">
+                          {sessionLocaleLabel(entry.locale)}
+                        </p>
+                        {#if languageColumnDetail(entry)}
+                          <p class="max-w-[180px] truncate text-[11px] text-muted-foreground">
+                            {languageColumnDetail(entry)}
+                          </p>
+                        {/if}
+                      </div>
+                    {:else if column.key === "translations"}
+                      <div class="space-y-1">
+                        <Badge variant={translationHealthVariant(entry)} class="text-[10px]">
+                          {translationCoverageLabel(entry)}
+                        </Badge>
+                        <div class="flex items-center gap-1">
+                          <p class="max-w-[220px] truncate text-[11px] text-muted-foreground">
+                            {translationHealthSummary(entry)}
+                          </p>
+                          {#if localizedDocumentCompatibilitySummary(entry)}
+                            <span
+                              class="inline-flex items-center text-amber-700"
+                              title={`Extension compatibility: ${localizedDocumentCompatibilitySummary(entry)}`}
+                            >
+                              <AlertCircle class="size-3.5" />
+                            </span>
+                          {/if}
+                        </div>
+                      </div>
+                    {:else if column.key === "activity"}
+                      {#if activityLabel(entry)}
+                        <div class="space-y-1">
+                          <Badge variant={entryMutationBlockedByLease(entry) ? "outline" : "secondary"} class="text-[10px]">
+                            {activityLabel(entry)}
+                          </Badge>
+                          {#if activityDetail(entry)}
+                            <p class="max-w-[240px] truncate text-[11px] text-muted-foreground">
+                              {activityDetail(entry)}
+                            </p>
+                          {/if}
+                        </div>
+                      {:else}
+                        <span class="text-sm text-muted-foreground">—</span>
+                      {/if}
+                    {:else if column.key === "views"}
+                      <span class="flex items-center gap-1 text-xs text-muted-foreground">
+                        <Eye class="size-3" />
+                        {formatViewCount(getViewCount(entry))}
+                      </span>
+                    {:else if column.key === "updated"}
+                      <span class="text-muted-foreground">
+                        {formatDate(entry.updated_at)}
+                      </span>
                     {/if}
-                  </div>
-                </Table.Cell>
-              {/if}
-              <Table.Cell class="text-muted-foreground">
-                {formatDate(entry.updated_at)}
-              </Table.Cell>
-              <Table.Cell onclick={(e) => e.stopPropagation()}>
+                  </Table.Cell>
+                {/each}
+                <Table.Cell onclick={(e) => e.stopPropagation()}>
                 <DropdownMenu.Root>
                   <DropdownMenu.Trigger>
                     <Button variant="ghost" size="sm" class="size-8 p-0">
@@ -4982,146 +6198,35 @@
     <div class="space-y-2">
       {#each entries as entry (entry.id)}
         <button
-          class="flex w-full items-center gap-4 rounded-lg border px-4 py-3 text-left transition-colors hover:bg-muted/50"
+          class="flex w-full items-start gap-4 rounded-lg border px-4 py-3 text-left transition-colors hover:bg-muted/50"
           onclick={() =>
             navigate(`/content/${collectionName}/${entry.id}`)}
         >
           <div class="min-w-0 flex-1">
             <p class="font-medium">{getEntryTitle(entry)}</p>
-            <p class="truncate text-sm text-muted-foreground">
-              {entry.slug || "No slug"} · Updated {formatDate(entry.updated_at)}
-            </p>
-          </div>
-          <span class="flex items-center gap-1 text-xs text-muted-foreground">
-            <Eye class="size-3" />
-            {formatViewCount(getViewCount(entry))}
-          </span>
-          {#if localizationActive && entry.translations && entry.translations.length > 0}
-            <div class="flex items-center gap-1">
-              {#each entry.translations.slice(0, 3) as t}
-                <Badge
-                  variant={t.status === "published" ? "default" : "secondary"}
-                  class="text-[9px]"
-                >
-                  {t.locale}
-                </Badge>
+            {#if resolvedListSecondaryField}
+              {#if columnTextValue(entry, `field:${resolvedListSecondaryField}`)}
+                <p class="mt-1 truncate text-sm text-muted-foreground">
+                  {columnTextValue(entry, `field:${resolvedListSecondaryField}`)}
+                </p>
+              {/if}
+            {/if}
+            <div class="mt-2 space-y-1 text-xs text-muted-foreground">
+              {#each resolvedListVisibleFields as fieldKey}
+                {#if columnTextLine(entry, fieldKey)}
+                  <p class="truncate">{columnTextLine(entry, fieldKey)}</p>
+                {/if}
               {/each}
-            </div>
-          {/if}
-          {#if localizationActive}
-            <div class="min-w-[120px] text-right">
-              <Badge variant={translationHealthVariant(entry)} class="text-[9px]">
-                {translationCoverageLabel(entry)}
-              </Badge>
-              <p class="mt-1 text-[10px] text-muted-foreground">{translationHealthSummary(entry)}</p>
               {#if localizedDocumentCompatibilitySummary(entry)}
-                <p class="mt-1 text-[10px] leading-5 text-amber-700">{localizedDocumentCompatibilitySummary(entry)}</p>
+                <div class="flex items-center gap-1">
+                  <span>Compatibility warning</span>
+                  <span title={`Extension compatibility: ${localizedDocumentCompatibilitySummary(entry)}`}>
+                    <AlertCircle class="size-3.5 text-amber-700" />
+                  </span>
+                </div>
               {/if}
             </div>
-          {/if}
-          <div class="flex items-center gap-1">
-            <Badge variant={statusVariant(entry.status)}>
-              {entry.status}
-            </Badge>
-            {#if contributionStateLabel(entry)}
-              <Badge variant={contributionStateVariant(resolvedContributionState(entry))} class="text-[10px]">
-                {contributionStateLabel(entry)}
-              </Badge>
-            {/if}
-            <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[10px]">
-              {reviewStateLabel(entry)}
-            </Badge>
-            {#if (entry.review_state?.open_thread_count ?? 0) > 0}
-              <Badge variant="secondary" class="text-[10px]">
-                {entry.review_state?.open_thread_count} open thread{entry.review_state?.open_thread_count === 1 ? "" : "s"}
-              </Badge>
-            {/if}
-            {#if approvalProgress(entry)}
-              <Badge variant="outline" class="text-[10px]">
-                {approvalProgress(entry)}
-              </Badge>
-            {/if}
-            {#if workflowGovernanceLabel(entry)}
-              <Badge variant={workflowGovernanceVariant(entry)} class="text-[10px]">
-                {workflowGovernanceLabel(entry)}
-              </Badge>
-            {/if}
-            {#if reviewAssigneeSummary(entry)}
-              <Badge variant="outline" class="text-[10px]">
-                {reviewAssigneeSummary(entry)}
-              </Badge>
-            {/if}
-            {#if leaseStatusLabel(entry)}
-              <Badge variant={entryMutationBlockedByLease(entry) ? "outline" : "secondary"} class="text-[10px]">
-                {leaseStatusLabel(entry)}
-              </Badge>
-            {/if}
-            {#if entryDocumentSessionLabel(entry)}
-              <Badge variant="outline" class="text-[10px]">
-                {entryDocumentSessionLabel(entry)}
-              </Badge>
-            {/if}
-            {#if sharedDraftBadgeLabel(entry)}
-              <Badge variant={entry.document_collaboration?.diverged_field_count ? "default" : "outline"} class="text-[10px]">
-                {sharedDraftBadgeLabel(entry)}
-              </Badge>
-            {/if}
-            {#if recoveryBadgeLabel(entry)}
-              <Badge variant={recoveryCandidateFields(entry, true).length > 0 ? "secondary" : "outline"} class="text-[10px]">
-                {recoveryBadgeLabel(entry)}
-              </Badge>
-            {/if}
-            <Badge variant="outline" class="text-[10px]">
-              {liveStateLabel(entry)}
-            </Badge>
-            <Badge variant={liveReadinessVariant(entry)} class="text-[10px]">
-              {liveReadinessLabel(entry)}
-            </Badge>
           </div>
-          {#if latestReviewDecisionSummary(entry)}
-            <p class="max-w-[240px] truncate text-xs text-muted-foreground">
-              {latestReviewDecisionSummary(entry)}
-            </p>
-          {:else if contributionDecisionSummary(entry)}
-            <p class="max-w-[240px] truncate text-xs text-muted-foreground">
-              {contributionDecisionSummary(entry)}
-            </p>
-          {:else if !isReadyToPublish(entry)}
-            <p class="max-w-[240px] truncate text-xs text-muted-foreground">
-              {liveReadinessLabel(entry)}
-            </p>
-          {:else if leaseStatusHint(entry)}
-            <p class="max-w-[240px] truncate text-xs text-muted-foreground">
-              {leaseStatusHint(entry)}
-            </p>
-          {:else if entryDocumentSessionHint(entry)}
-            <p class="max-w-[240px] truncate text-xs text-muted-foreground">
-              {entryDocumentSessionHint(entry)}
-            </p>
-          {:else if recoveryHint(entry)}
-            <p class="max-w-[240px] truncate text-xs text-muted-foreground">
-              {recoveryHint(entry)}
-            </p>
-          {:else if sharedDraftHint(entry)}
-            <p class="max-w-[240px] truncate text-xs text-muted-foreground">
-              {sharedDraftHint(entry)}
-            </p>
-          {/if}
-          {#if reviewThreadTargetSummary(entry)}
-            <p class="max-w-[240px] truncate text-xs text-muted-foreground">
-              Review blockers: {reviewThreadTargetSummary(entry)}
-            </p>
-          {/if}
-          {#if blockedCompareLabel(entry)}
-            <p class="max-w-[240px] truncate text-xs font-medium text-foreground/80">
-              {blockedCompareLabel(entry)}
-            </p>
-          {/if}
-          {#if reviewRecoveryActionLabel(entry)}
-            <p class="max-w-[240px] truncate text-xs font-medium text-foreground/80">
-              Next: {reviewRecoveryActionLabel(entry)}
-            </p>
-          {/if}
         </button>
       {/each}
       {#if loading}
@@ -5141,139 +6246,30 @@
             navigate(`/content/${collectionName}/${entry.id}`)}
         >
           <p class="mb-2 font-medium">{getEntryTitle(entry)}</p>
-          <div class="space-y-1">
-            {#each visibleFields.slice(0, 2) as field}
-              <p class="truncate text-xs text-muted-foreground">
-                <span class="font-medium">{field.label}:</span>
-                {getFieldValue(entry, field.name)}
+          {#if resolvedGridSecondaryField}
+            {#if columnTextValue(entry, `field:${resolvedGridSecondaryField}`)}
+              <p class="mb-2 truncate text-sm text-muted-foreground">
+                {columnTextValue(entry, `field:${resolvedGridSecondaryField}`)}
               </p>
+            {/if}
+          {/if}
+          <div class="space-y-1">
+            {#each resolvedGridVisibleFields as fieldKey}
+              {#if columnTextLine(entry, fieldKey)}
+                <p class="truncate text-xs text-muted-foreground">
+                  {columnTextLine(entry, fieldKey)}
+                </p>
+              {/if}
             {/each}
+            {#if localizedDocumentCompatibilitySummary(entry)}
+              <div class="flex items-center gap-1 text-xs text-muted-foreground">
+                <span>Compatibility warning</span>
+                <span title={`Extension compatibility: ${localizedDocumentCompatibilitySummary(entry)}`}>
+                  <AlertCircle class="size-3.5 text-amber-700" />
+                </span>
+              </div>
+            {/if}
           </div>
-          <div class="mt-3 flex items-center justify-between">
-            <div class="flex items-center gap-1">
-              <Badge variant={statusVariant(entry.status)}>
-                {entry.status}
-              </Badge>
-              {#if contributionStateLabel(entry)}
-                <Badge variant={contributionStateVariant(resolvedContributionState(entry))} class="text-[10px]">
-                  {contributionStateLabel(entry)}
-                </Badge>
-              {/if}
-              <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[10px]">
-                {reviewStateLabel(entry)}
-              </Badge>
-              {#if (entry.review_state?.open_thread_count ?? 0) > 0}
-                <Badge variant="secondary" class="text-[10px]">
-                  {entry.review_state?.open_thread_count} open thread{entry.review_state?.open_thread_count === 1 ? "" : "s"}
-                </Badge>
-              {/if}
-              {#if approvalProgress(entry)}
-                <Badge variant="outline" class="text-[10px]">
-                  {approvalProgress(entry)}
-                </Badge>
-              {/if}
-              {#if workflowGovernanceLabel(entry)}
-                <Badge variant={workflowGovernanceVariant(entry)} class="text-[10px]">
-                  {workflowGovernanceLabel(entry)}
-                </Badge>
-              {/if}
-              {#if reviewAssigneeSummary(entry)}
-                <Badge variant="outline" class="text-[10px]">
-                  {reviewAssigneeSummary(entry)}
-                </Badge>
-              {/if}
-              {#if leaseStatusLabel(entry)}
-                <Badge variant={entryMutationBlockedByLease(entry) ? "outline" : "secondary"} class="text-[10px]">
-                  {leaseStatusLabel(entry)}
-                </Badge>
-              {/if}
-              {#if entryDocumentSessionLabel(entry)}
-                <Badge variant="outline" class="text-[10px]">
-                  {entryDocumentSessionLabel(entry)}
-                </Badge>
-              {/if}
-              {#if sharedDraftBadgeLabel(entry)}
-                <Badge variant={entry.document_collaboration?.diverged_field_count ? "default" : "outline"} class="text-[10px]">
-                  {sharedDraftBadgeLabel(entry)}
-                </Badge>
-              {/if}
-              {#if recoveryBadgeLabel(entry)}
-                <Badge variant={recoveryCandidateFields(entry, true).length > 0 ? "secondary" : "outline"} class="text-[10px]">
-                  {recoveryBadgeLabel(entry)}
-                </Badge>
-              {/if}
-              <Badge variant="outline" class="text-[10px]">
-                {liveStateLabel(entry)}
-              </Badge>
-              <Badge variant={liveReadinessVariant(entry)} class="text-[10px]">
-                {liveReadinessLabel(entry)}
-              </Badge>
-            </div>
-            <div class="flex items-center gap-3">
-              {#if localizationActive}
-                <div class="text-right">
-                  <Badge variant={translationHealthVariant(entry)} class="text-[9px]">
-                    {translationCoverageLabel(entry)}
-                  </Badge>
-                  <p class="mt-1 text-[10px] text-muted-foreground">{translationHealthSummary(entry)}</p>
-                  {#if localizedDocumentCompatibilitySummary(entry)}
-                    <p class="mt-1 max-w-[240px] text-[10px] leading-5 text-amber-700">{localizedDocumentCompatibilitySummary(entry)}</p>
-                  {/if}
-                </div>
-              {/if}
-              <span class="flex items-center gap-1 text-xs text-muted-foreground">
-                <Eye class="size-3" />
-                {formatViewCount(getViewCount(entry))}
-              </span>
-              <span class="text-xs text-muted-foreground">
-                {formatDate(entry.updated_at)}
-              </span>
-            </div>
-          </div>
-          {#if latestReviewDecisionSummary(entry)}
-            <p class="mt-2 truncate text-xs text-muted-foreground">
-              {latestReviewDecisionSummary(entry)}
-            </p>
-          {:else if contributionDecisionSummary(entry)}
-            <p class="mt-2 truncate text-xs text-muted-foreground">
-              {contributionDecisionSummary(entry)}
-            </p>
-          {:else if !isReadyToPublish(entry)}
-            <p class="mt-2 truncate text-xs text-muted-foreground">
-              {liveReadinessLabel(entry)}
-            </p>
-          {:else if leaseStatusHint(entry)}
-            <p class="mt-2 truncate text-xs text-muted-foreground">
-              {leaseStatusHint(entry)}
-            </p>
-          {:else if entryDocumentSessionHint(entry)}
-            <p class="mt-2 truncate text-xs text-muted-foreground">
-              {entryDocumentSessionHint(entry)}
-            </p>
-          {:else if recoveryHint(entry)}
-            <p class="mt-2 truncate text-xs text-muted-foreground">
-              {recoveryHint(entry)}
-            </p>
-          {:else if sharedDraftHint(entry)}
-            <p class="mt-2 truncate text-xs text-muted-foreground">
-              {sharedDraftHint(entry)}
-            </p>
-          {/if}
-          {#if reviewThreadTargetSummary(entry)}
-            <p class="mt-2 truncate text-xs text-muted-foreground">
-              Review blockers: {reviewThreadTargetSummary(entry)}
-            </p>
-          {/if}
-          {#if blockedCompareLabel(entry)}
-            <p class="mt-2 truncate text-xs font-medium text-foreground/80">
-              {blockedCompareLabel(entry)}
-            </p>
-          {/if}
-          {#if reviewRecoveryActionLabel(entry)}
-            <p class="mt-2 truncate text-xs font-medium text-foreground/80">
-              Next: {reviewRecoveryActionLabel(entry)}
-            </p>
-          {/if}
         </button>
       {/each}
     </div>
@@ -5284,9 +6280,9 @@
         {#if kanbanGroupableFields.length > 1}
         <div class="flex items-center gap-2">
           <span class="text-xs text-muted-foreground">Group by:</span>
-          <Select.Root type="single" value={kanbanGroupField} onValueChange={(v) => { if (v) kanbanGroupField = v; }}>
+          <Select.Root type="single" value={resolvedKanbanGroupField} onValueChange={(v) => { if (v) setUserKanbanGroupField(v as KanbanGroupKey); }}>
             <Select.Trigger class="h-7 w-32 text-xs">
-              {kanbanGroupableFields.find((f) => f.name === kanbanGroupField)?.label ?? kanbanGroupField}
+              {kanbanGroupableFields.find((f) => f.name === resolvedKanbanGroupField)?.label ?? resolvedKanbanGroupField}
             </Select.Trigger>
             <Select.Content>
               {#each kanbanGroupableFields as field}
@@ -5318,9 +6314,9 @@
               <div class="flex items-center gap-2">
                 <Badge
                   variant={
-                    kanbanGroupField === "review_state" && column !== "_other"
+                    resolvedKanbanGroupField === "review_state" && column !== "_other"
                       ? reviewStateVariant(column as EntryReviewState["status"])
-                      : kanbanGroupField === "contribution_state" && column !== "_other"
+                      : resolvedKanbanGroupField === "contribution_state" && column !== "_other"
                         ? contributionStateVariant(column as EntryContributionState["status"])
                       : column === "published"
                         ? "default"
@@ -5332,11 +6328,13 @@
                 >
                   {column === "_other"
                     ? "Other"
-                    : kanbanGroupField === "review_state"
+                    : resolvedKanbanGroupField === "review_state"
                       ? reviewStateOptionLabel(column as EntryReviewState["status"])
-                      : kanbanGroupField === "contribution_state"
+                      : resolvedKanbanGroupField === "contribution_state"
                         ? CONTRIBUTION_STATE_OPTIONS.find((state) => state.value === column)?.label ?? column
-                      : column}
+                        : resolvedKanbanGroupField.startsWith("field:")
+                          ? column
+                          : collectionStatusLabel(column)}
                 </Badge>
                 <span class="text-xs text-muted-foreground">{columnEntries.length}</span>
               </div>
@@ -5366,125 +6364,47 @@
                     class="w-full text-left"
                     onclick={() => navigate(`/content/${collectionName}/${entry.id}`)}
                   >
-                    <p class="text-sm font-medium">{getEntryTitle(entry)}</p>
-                    {#if visibleFields[1]}
-                      <p class="mt-1 truncate text-xs text-muted-foreground">
-                        {getFieldValue(entry, visibleFields[1].name)}
-                      </p>
-                    {/if}
-                    <div class="mt-2 flex items-center justify-between text-[10px] text-muted-foreground">
-                      <span>{formatDate(entry.updated_at)}</span>
-                      <div class="flex items-center gap-1">
-                        {#if kanbanGroupField !== "status"}
-                          <Badge variant={statusVariant(entry.status)} class="text-[9px]">{entry.status}</Badge>
-                        {/if}
-                        {#if kanbanGroupField !== "contribution_state" && contributionStateLabel(entry)}
-                          <Badge variant={contributionStateVariant(resolvedContributionState(entry))} class="text-[9px]">
-                            {contributionStateLabel(entry)}
-                          </Badge>
-                        {/if}
-                        {#if kanbanGroupField !== "review_state"}
-                          <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[9px]">
-                            {reviewStateLabel(entry)}
-                          </Badge>
-                        {/if}
-                        {#if (entry.review_state?.open_thread_count ?? 0) > 0}
-                          <Badge variant="secondary" class="text-[9px]">
-                            {entry.review_state?.open_thread_count} thread{entry.review_state?.open_thread_count === 1 ? "" : "s"}
-                          </Badge>
-                        {/if}
-                        {#if approvalProgress(entry)}
-                          <Badge variant="outline" class="text-[9px]">
-                            {approvalProgress(entry)}
-                          </Badge>
-                        {/if}
-                        {#if workflowGovernanceLabel(entry)}
-                          <Badge variant={workflowGovernanceVariant(entry)} class="text-[9px]">
-                            {workflowGovernanceLabel(entry)}
-                          </Badge>
-                        {/if}
-                        {#if reviewAssigneeSummary(entry)}
-                          <Badge variant="outline" class="text-[9px]">
-                            {reviewAssigneeSummary(entry)}
-                          </Badge>
-                        {/if}
-                        {#if leaseStatusLabel(entry)}
-                          <Badge variant={entryMutationBlockedByLease(entry) ? "outline" : "secondary"} class="text-[9px]">
-                            {leaseStatusLabel(entry)}
-                          </Badge>
-                        {/if}
-                        {#if entryDocumentSessionLabel(entry)}
-                          <Badge variant="outline" class="text-[9px]">
-                            {entryDocumentSessionLabel(entry)}
-                          </Badge>
-                        {/if}
-                        {#if sharedDraftBadgeLabel(entry)}
-                          <Badge variant={entry.document_collaboration?.diverged_field_count ? "default" : "outline"} class="text-[9px]">
-                            {sharedDraftBadgeLabel(entry)}
-                          </Badge>
-                        {/if}
-                        {#if recoveryBadgeLabel(entry)}
-                          <Badge variant={recoveryCandidateFields(entry, true).length > 0 ? "secondary" : "outline"} class="text-[9px]">
-                            {recoveryBadgeLabel(entry)}
-                          </Badge>
-                        {/if}
-                        <Badge variant={liveReadinessVariant(entry)} class="text-[9px]">
-                          {liveReadinessLabel(entry)}
-                        </Badge>
-                        {#if localizationActive}
-                          <Badge variant={translationHealthVariant(entry)} class="text-[9px]">
-                            {translationCoverageLabel(entry)}
-                          </Badge>
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="min-w-0 flex-1">
+                        <p class="break-words text-sm font-medium leading-5">{getEntryTitle(entry)}</p>
+                        {#if kanbanSecondaryText(entry)}
+                          <p class="mt-1 truncate text-xs text-muted-foreground">
+                            {kanbanSecondaryText(entry)}
+                          </p>
                         {/if}
                       </div>
-                    </div>
-                    {#if latestReviewDecisionSummary(entry)}
-                      <p class="mt-2 truncate text-[10px] text-muted-foreground">
-                        {latestReviewDecisionSummary(entry)}
-                      </p>
-                    {:else if contributionDecisionSummary(entry)}
-                      <p class="mt-2 truncate text-[10px] text-muted-foreground">
-                        {contributionDecisionSummary(entry)}
-                      </p>
-                    {:else if leaseStatusHint(entry)}
-                      <p class="mt-2 truncate text-[10px] text-muted-foreground">
-                        {leaseStatusHint(entry)}
-                      </p>
-                    {:else if entryDocumentSessionHint(entry)}
-                      <p class="mt-2 truncate text-[10px] text-muted-foreground">
-                        {entryDocumentSessionHint(entry)}
-                      </p>
-                    {:else if recoveryHint(entry)}
-                      <p class="mt-2 truncate text-[10px] text-muted-foreground">
-                        {recoveryHint(entry)}
-                      </p>
-                    {:else if sharedDraftHint(entry)}
-                      <p class="mt-2 truncate text-[10px] text-muted-foreground">
-                        {sharedDraftHint(entry)}
-                      </p>
-                    {:else if localizationActive}
-                      <p class="mt-2 truncate text-[10px] text-muted-foreground">
-                        {translationHealthSummary(entry)}
-                      </p>
                       {#if localizedDocumentCompatibilitySummary(entry)}
-                        <p class="mt-2 truncate text-[10px] text-amber-700">
-                          {localizedDocumentCompatibilitySummary(entry)}
-                        </p>
+                        <span
+                          class="shrink-0 text-amber-700"
+                          title={`Extension compatibility: ${localizedDocumentCompatibilitySummary(entry)}`}
+                        >
+                          <AlertCircle class="size-3.5" />
+                        </span>
                       {/if}
+                    </div>
+
+                    <div class="mt-3 flex items-center gap-2 text-[10px] text-muted-foreground">
+                      {#if dateFieldValue(entry, resolvedKanbanDateField)}
+                        <span>{dateFieldLabel(resolvedKanbanDateField)} {dateFieldValue(entry, resolvedKanbanDateField)}</span>
+                      {/if}
+                      {#if localizationActive}
+                        <span>• {entry.locale.toUpperCase()}</span>
+                      {/if}
+                    </div>
+
+                    {#if kanbanBadgeSignals(entry).length > 0}
+                      <div class="mt-3 flex flex-wrap gap-1.5">
+                        {#each kanbanBadgeSignals(entry) as signal}
+                          <Badge variant={signal.variant} class="text-[9px]">
+                            {signal.label}
+                          </Badge>
+                        {/each}
+                      </div>
                     {/if}
-                    {#if reviewThreadTargetSummary(entry)}
-                      <p class="mt-2 truncate text-[10px] text-muted-foreground">
-                        Review blockers: {reviewThreadTargetSummary(entry)}
-                      </p>
-                    {/if}
-                    {#if blockedCompareLabel(entry)}
-                      <p class="mt-2 truncate text-[10px] font-medium text-foreground/80">
-                        {blockedCompareLabel(entry)}
-                      </p>
-                    {/if}
-                    {#if reviewRecoveryActionLabel(entry)}
-                      <p class="mt-2 truncate text-[10px] font-medium text-foreground/80">
-                        Next: {reviewRecoveryActionLabel(entry)}
+
+                    {#if kanbanSupportingDetail(entry)}
+                      <p class="mt-3 text-[11px] text-muted-foreground">
+                        {kanbanSupportingDetail(entry)}
                       </p>
                     {/if}
                   </button>
@@ -5516,9 +6436,9 @@
         </div>
         <div class="flex items-center gap-2">
           <span class="text-xs text-muted-foreground">Date field:</span>
-          <Select.Root type="single" value={calendarDateField} onValueChange={(v) => { if (v) calendarDateField = v; }}>
+          <Select.Root type="single" value={resolvedCalendarDateField} onValueChange={(v) => { if (v) setUserCalendarDateField(v as DateFieldKey); }}>
             <Select.Trigger class="h-7 w-32 text-xs">
-              {dateFields.find((f) => f.name === calendarDateField)?.label ?? calendarDateField}
+              {dateFieldLabel(resolvedCalendarDateField)}
             </Select.Trigger>
             <Select.Content>
               {#each dateFields as field}
@@ -5624,7 +6544,7 @@
 </div>
 
 <Dialog.Root bind:open={showReviewDecisionDialog}>
-  <Dialog.Content class="sm:max-w-lg">
+  <Dialog.Content class="sm:max-w-3xl">
     <Dialog.Header>
       <Dialog.Title>{reviewDecisionActionLabel(pendingReviewStatus)}</Dialog.Title>
       <Dialog.Description>
@@ -5930,65 +6850,390 @@
 
 <!-- View Configuration Dialog -->
 <Dialog.Root bind:open={showViewConfig}>
-  <Dialog.Content class="sm:max-w-md">
+  <Dialog.Content class="sm:max-w-lg">
     <Dialog.Header>
       <Dialog.Title>View Settings</Dialog.Title>
       <Dialog.Description>
-        Configure available views and the default view for this collection.
+        {#if canManageCollectionDefaults}
+          Configure your own layout or the collection defaults.
+        {:else}
+          Configure how each view works for you in this collection.
+        {/if}
       </Dialog.Description>
     </Dialog.Header>
 
-    <div class="space-y-4">
-      <!-- Default view -->
-      <div class="space-y-2">
-        <span class="text-sm font-medium">Default view</span>
-        <Select.Root type="single" value={viewConfig.defaultView} onValueChange={(v) => { if (v) viewConfig.defaultView = v as ViewMode; }}>
-          <Select.Trigger>
-            {VIEW_MODE_LABELS[viewConfig.defaultView]}
-          </Select.Trigger>
-          <Select.Content>
-            {#each (["table", "list", "grid", "kanban", "calendar"] as ViewMode[]) as mode}
-              <Select.Item value={mode} disabled={!viewConfig.enabledViews[mode]}>
-                {VIEW_MODE_LABELS[mode]}
-              </Select.Item>
-            {/each}
-          </Select.Content>
-        </Select.Root>
-      </div>
+    {#snippet generalSettings(mode: "personal" | "collection")}
+      <div class="space-y-4">
+        <div class="flex items-center justify-between gap-3">
+          <div>
+            <p class="text-sm font-medium">{mode === "personal" ? "General" : "Collection general"}</p>
+            <p class="text-xs text-muted-foreground">
+              Choose the main field, default view, and the views available in this collection.
+            </p>
+          </div>
+          {#if mode === "personal"}
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-xs"
+              onclick={resetUserViewPreference}
+              disabled={!hasUserViewOverride || loadingViewPreference}
+            >
+              {loadingViewPreference ? "Loading..." : "Reset my view"}
+            </Button>
+          {:else}
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-xs"
+              onclick={resetCollectionViewDefaults}
+              disabled={savingCollectionViewConfig}
+            >
+              Reset to system
+            </Button>
+          {/if}
+        </div>
 
-      <!-- Available views -->
+        <div class="space-y-2">
+          <span class="text-sm font-medium">Primary field</span>
+          <Select.Root
+            type="single"
+            value={(mode === "personal"
+              ? normalizedUserViewPreference.general?.primary_field
+              : collectionViewDraft.general?.primary_field) || "__auto__"}
+            onValueChange={(value) => {
+              if (!value) return;
+              if (mode === "personal") {
+                setUserPrimaryField(value === "__auto__" ? "" : value);
+              } else {
+                setCollectionPrimaryField(value === "__auto__" ? "" : value);
+              }
+            }}
+          >
+            <Select.Trigger>
+              {#if mode === "personal"}
+                {normalizedUserViewPreference.general?.primary_field
+                  ? (fieldDefinition(normalizedUserViewPreference.general.primary_field)?.label || humanizeFieldName(normalizedUserViewPreference.general.primary_field))
+                  : `Automatic (${automaticPrimaryFieldLabel})`}
+              {:else}
+                {collectionViewDraft.general?.primary_field
+                  ? (fieldDefinition(collectionViewDraft.general.primary_field)?.label || humanizeFieldName(collectionViewDraft.general.primary_field))
+                  : `Automatic (${automaticPrimaryFieldLabel})`}
+              {/if}
+            </Select.Trigger>
+            <Select.Content>
+              <Select.Item value="__auto__">Automatic ({automaticPrimaryFieldLabel})</Select.Item>
+              {#each schemaFields as field}
+                <Select.Item value={field.name}>{field.label || humanizeFieldName(field.name)}</Select.Item>
+              {/each}
+            </Select.Content>
+          </Select.Root>
+        </div>
+
+        <div class="space-y-2">
+          <span class="text-sm font-medium">{mode === "personal" ? "Preferred view" : "Default view"}</span>
+          <Select.Root
+            type="single"
+            value={(mode === "personal"
+              ? (normalizedUserViewPreference.general?.preferred_view || viewMode)
+              : (collectionViewDraft.general?.default_view || "table")) as string}
+            onValueChange={(value) => {
+              if (!value) return;
+              if (mode === "personal") {
+                setViewMode(value as ViewMode);
+              } else {
+                setCollectionDefaultView(value as ViewMode);
+              }
+            }}
+          >
+            <Select.Trigger>
+              {VIEW_MODE_LABELS[(mode === "personal"
+                ? ((normalizedUserViewPreference.general?.preferred_view || viewMode) as ViewMode)
+                : ((collectionViewDraft.general?.default_view || "table") as ViewMode))]}
+            </Select.Trigger>
+            <Select.Content>
+              {#each (mode === "personal"
+                ? enabledViewModes
+                : ((collectionViewDraft.general?.enabled_views ?? [...ALL_VIEW_MODES]) as ViewMode[])) as modeOption}
+                <Select.Item value={modeOption}>{VIEW_MODE_LABELS[modeOption]}</Select.Item>
+              {/each}
+            </Select.Content>
+          </Select.Root>
+        </div>
+
+        {#if mode === "collection"}
+          <div class="space-y-3">
+            <span class="text-sm font-medium">Available views</span>
+            {#each ALL_VIEW_MODES as modeOption}
+              <div class="flex items-center justify-between">
+                <label for="collection-view-{modeOption}" class="text-sm">{VIEW_MODE_LABELS[modeOption]}</label>
+                <Switch.Root
+                  id="collection-view-{modeOption}"
+                  checked={(collectionViewDraft.general?.enabled_views ?? [...ALL_VIEW_MODES]).includes(modeOption)}
+                  onCheckedChange={(checked) => toggleCollectionEnabledView(modeOption, checked)}
+                  disabled={(collectionViewDraft.general?.default_view ?? "table") === modeOption && (collectionViewDraft.general?.enabled_views ?? [...ALL_VIEW_MODES]).length === 1}
+                />
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {/snippet}
+
+    {#snippet tableSettings(mode: "personal" | "collection")}
       <div class="space-y-3">
-        <span class="text-sm font-medium">Available views</span>
-        {#each (["table", "list", "grid", "kanban", "calendar"] as ViewMode[]) as mode}
-          <div class="flex items-center justify-between">
-            <label for="vc-{mode}" class="text-sm">{VIEW_MODE_LABELS[mode]}</label>
+        <div>
+          <p class="text-sm font-medium">Table columns</p>
+          <p class="text-xs text-muted-foreground">Choose every column available to the table view.</p>
+        </div>
+        {#each (mode === "personal" ? allTableColumnDefinitions : collectionDefaultTableColumnDefinitions) as column}
+          <div class="flex items-start justify-between gap-3">
+            <div class="space-y-1">
+              <p class="text-sm font-medium">{column.label}</p>
+              {#if column.description}
+                <p class="text-xs text-muted-foreground">{column.description}</p>
+              {/if}
+            </div>
             <Switch.Root
-              id="vc-{mode}"
-              checked={viewConfig.enabledViews[mode]}
-              onCheckedChange={(checked) => {
-                viewConfig.enabledViews[mode] = checked;
-                // Ensure at least one view is enabled
-                const anyEnabled = Object.values(viewConfig.enabledViews).some(Boolean);
-                if (!anyEnabled) viewConfig.enabledViews[mode] = true;
-                // If disabling the default view, pick a new default
-                if (!viewConfig.enabledViews[viewConfig.defaultView]) {
-                  const first = (["table", "list", "grid", "kanban", "calendar"] as ViewMode[]).find((v) => viewConfig.enabledViews[v]);
-                  if (first) viewConfig.defaultView = first;
-                }
-              }}
-              disabled={viewConfig.defaultView === mode}
+              checked={(mode === "personal"
+                ? visibleTableColumnKeys.some((item) => item === column.key)
+                : (collectionViewDraft.table?.visible_columns ?? []).some((item) => item === column.key))}
+              onCheckedChange={(checked) =>
+                mode === "personal"
+                  ? toggleTableColumn(column.key, checked)
+                  : toggleCollectionDefaultColumn(column.key, checked)}
+              disabled={column.alwaysVisible}
             />
           </div>
         {/each}
-        <p class="text-xs text-muted-foreground">
-          The default view cannot be disabled.
-        </p>
       </div>
-    </div>
+    {/snippet}
+
+    {#snippet layoutSettings(view: "list" | "grid" | "kanban", mode: "personal" | "collection")}
+      <div class="space-y-4">
+        <div>
+          <p class="text-sm font-medium">{VIEW_MODE_LABELS[view]} layout</p>
+          <p class="text-xs text-muted-foreground">
+            Choose the secondary field and which entry details appear in this view.
+          </p>
+        </div>
+
+        <div class="space-y-2">
+          <span class="text-sm font-medium">Secondary field</span>
+          <Select.Root
+            type="single"
+            value={(mode === "personal"
+              ? (view === "list" ? normalizedUserViewPreference.list?.secondary_field : view === "grid" ? normalizedUserViewPreference.grid?.secondary_field : normalizedUserViewPreference.kanban?.secondary_field)
+              : (view === "list" ? collectionViewDraft.list?.secondary_field : view === "grid" ? collectionViewDraft.grid?.secondary_field : collectionViewDraft.kanban?.secondary_field)) || "__auto__"}
+            onValueChange={(value) => {
+              if (!value) return;
+              if (mode === "personal") {
+                setUserSecondaryField(view, value === "__auto__" ? "" : value);
+              } else {
+                setCollectionSecondaryField(view, value === "__auto__" ? "" : value);
+              }
+            }}
+          >
+            <Select.Trigger>
+              {#if mode === "personal"}
+                {(view === "list" ? normalizedUserViewPreference.list?.secondary_field : view === "grid" ? normalizedUserViewPreference.grid?.secondary_field : normalizedUserViewPreference.kanban?.secondary_field)
+                  ? (fieldDefinition((view === "list" ? normalizedUserViewPreference.list?.secondary_field : view === "grid" ? normalizedUserViewPreference.grid?.secondary_field : normalizedUserViewPreference.kanban?.secondary_field)!)?.label
+                    || humanizeFieldName((view === "list" ? normalizedUserViewPreference.list?.secondary_field : view === "grid" ? normalizedUserViewPreference.grid?.secondary_field : normalizedUserViewPreference.kanban?.secondary_field)!))
+                  : `Automatic (${fieldDefinition(resolveSecondaryFieldForView(view, normalizedCollectionViewSettings, normalizedUserViewPreference, schemaFields, resolvedPrimaryField))?.label || humanizeFieldName(resolveSecondaryFieldForView(view, normalizedCollectionViewSettings, normalizedUserViewPreference, schemaFields, resolvedPrimaryField))})`}
+              {:else}
+                {(view === "list" ? collectionViewDraft.list?.secondary_field : view === "grid" ? collectionViewDraft.grid?.secondary_field : collectionViewDraft.kanban?.secondary_field)
+                  ? (fieldDefinition((view === "list" ? collectionViewDraft.list?.secondary_field : view === "grid" ? collectionViewDraft.grid?.secondary_field : collectionViewDraft.kanban?.secondary_field)!)?.label
+                    || humanizeFieldName((view === "list" ? collectionViewDraft.list?.secondary_field : view === "grid" ? collectionViewDraft.grid?.secondary_field : collectionViewDraft.kanban?.secondary_field)!))
+                  : `Automatic (${fieldDefinition(resolveSecondaryPreviewField(schemaFields, resolveConfiguredPrimaryField(collectionViewDraft.general?.primary_field ?? "", schemaFields) ?? automaticPrimaryField))?.label || humanizeFieldName(resolveSecondaryPreviewField(schemaFields, resolveConfiguredPrimaryField(collectionViewDraft.general?.primary_field ?? "", schemaFields) ?? automaticPrimaryField))})`}
+              {/if}
+            </Select.Trigger>
+            <Select.Content>
+              <Select.Item value="__auto__">Automatic</Select.Item>
+              {#each schemaFields as field}
+                <Select.Item value={field.name}>{field.label || humanizeFieldName(field.name)}</Select.Item>
+              {/each}
+            </Select.Content>
+          </Select.Root>
+        </div>
+
+        <div class="space-y-3">
+          <span class="text-sm font-medium">Visible details</span>
+          {#each configurableViewFields as column}
+            <div class="flex items-start justify-between gap-3">
+              <div class="space-y-1">
+              <p class="text-sm font-medium">{column.label}</p>
+              {#if column.description}
+                <p class="text-xs text-muted-foreground">{column.description}</p>
+              {/if}
+              </div>
+              <Switch.Root
+                checked={(mode === "personal"
+                  ? (view === "list"
+                    ? resolvedListVisibleFields.some((item) => item === column.key)
+                    : view === "grid"
+                      ? resolvedGridVisibleFields.some((item) => item === column.key)
+                      : resolvedKanbanVisibleFields.some((item) => item === column.key))
+                  : (view === "list"
+                    ? (collectionViewDraft.list?.visible_fields ?? []).some((item) => item === column.key)
+                    : view === "grid"
+                      ? (collectionViewDraft.grid?.visible_fields ?? []).some((item) => item === column.key)
+                      : (collectionViewDraft.kanban?.visible_fields ?? []).some((item) => item === column.key)))}
+                onCheckedChange={(checked) =>
+                  mode === "personal"
+                    ? updateUserVisibleFields(view, column.key, checked)
+                    : toggleCollectionVisibleFields(view, column.key, checked)}
+              />
+            </div>
+          {/each}
+        </div>
+
+        {#if view === "kanban"}
+          <div class="space-y-2">
+            <span class="text-sm font-medium">Group by</span>
+            <Select.Root
+              type="single"
+              value={mode === "personal" ? resolvedKanbanGroupField : (collectionViewDraft.kanban?.group_by || "status")}
+              onValueChange={(value) => {
+                if (!value) return;
+                if (mode === "personal") setUserKanbanGroupField(value as KanbanGroupKey);
+                else setCollectionKanbanGroupField(value as KanbanGroupKey);
+              }}
+            >
+              <Select.Trigger>
+                {kanbanGroupableFields.find((field) => field.name === (mode === "personal" ? resolvedKanbanGroupField : (collectionViewDraft.kanban?.group_by || "status")))?.label
+                  ?? (mode === "personal" ? resolvedKanbanGroupField : (collectionViewDraft.kanban?.group_by || "status"))}
+              </Select.Trigger>
+              <Select.Content>
+                {#each kanbanGroupableFields as field}
+                  <Select.Item value={field.name}>{field.label}</Select.Item>
+                {/each}
+              </Select.Content>
+            </Select.Root>
+          </div>
+
+          <div class="space-y-2">
+            <span class="text-sm font-medium">Date field</span>
+            <Select.Root
+              type="single"
+              value={mode === "personal" ? resolvedKanbanDateField : ((collectionViewDraft.kanban?.date_field || dateFieldFallback(schemaFields)) as string)}
+              onValueChange={(value) => {
+                if (!value) return;
+                if (mode === "personal") setUserKanbanDateField(value as DateFieldKey);
+                else setCollectionDateField("kanban", value as DateFieldKey);
+              }}
+            >
+              <Select.Trigger>{dateFieldLabel((mode === "personal" ? resolvedKanbanDateField : ((collectionViewDraft.kanban?.date_field || dateFieldFallback(schemaFields)) as DateFieldKey)))}</Select.Trigger>
+              <Select.Content>
+                {#each dateFields as field}
+                  <Select.Item value={field.name}>{field.label}</Select.Item>
+                {/each}
+              </Select.Content>
+            </Select.Root>
+          </div>
+        {/if}
+      </div>
+    {/snippet}
+
+    {#snippet calendarSettings(mode: "personal" | "collection")}
+      <div class="space-y-4">
+        <div>
+          <p class="text-sm font-medium">Calendar layout</p>
+          <p class="text-xs text-muted-foreground">Choose which date field places entries on the calendar.</p>
+        </div>
+        <div class="space-y-2">
+          <span class="text-sm font-medium">Date field</span>
+          <Select.Root
+            type="single"
+            value={mode === "personal" ? resolvedCalendarDateField : ((collectionViewDraft.calendar?.date_field || dateFieldFallback(schemaFields)) as string)}
+            onValueChange={(value) => {
+              if (!value) return;
+              if (mode === "personal") setUserCalendarDateField(value as DateFieldKey);
+              else setCollectionDateField("calendar", value as DateFieldKey);
+            }}
+          >
+            <Select.Trigger>{dateFieldLabel((mode === "personal" ? resolvedCalendarDateField : ((collectionViewDraft.calendar?.date_field || dateFieldFallback(schemaFields)) as DateFieldKey)))}</Select.Trigger>
+            <Select.Content>
+              {#each dateFields as field}
+                <Select.Item value={field.name}>{field.label}</Select.Item>
+              {/each}
+            </Select.Content>
+          </Select.Root>
+        </div>
+      </div>
+    {/snippet}
+
+    {#snippet perViewTabs(mode: "personal" | "collection")}
+      {@const tabs = availableLayoutTabs(mode)}
+      <Tabs.Root value={mode === "personal" ? personalLayoutTab : collectionLayoutTab} onValueChange={(value) => {
+        if (mode === "personal") personalLayoutTab = value as LayoutSettingsTab;
+        else collectionLayoutTab = value as LayoutSettingsTab;
+      }}>
+        <Tabs.List class="flex flex-wrap gap-1">
+          {#each tabs as tab}
+            <Tabs.Trigger value={tab}>{layoutSettingsTabLabel(tab)}</Tabs.Trigger>
+          {/each}
+        </Tabs.List>
+        {#if tabs.includes("general")}
+          <Tabs.Content value="general" class="mt-4">
+            {@render generalSettings(mode)}
+          </Tabs.Content>
+        {/if}
+        {#if tabs.includes("table")}
+          <Tabs.Content value="table" class="mt-4">
+            {@render tableSettings(mode)}
+          </Tabs.Content>
+        {/if}
+        {#if tabs.includes("list")}
+          <Tabs.Content value="list" class="mt-4">
+            {@render layoutSettings("list", mode)}
+          </Tabs.Content>
+        {/if}
+        {#if tabs.includes("grid")}
+          <Tabs.Content value="grid" class="mt-4">
+            {@render layoutSettings("grid", mode)}
+          </Tabs.Content>
+        {/if}
+        {#if tabs.includes("kanban")}
+          <Tabs.Content value="kanban" class="mt-4">
+            {@render layoutSettings("kanban", mode)}
+          </Tabs.Content>
+        {/if}
+        {#if tabs.includes("calendar")}
+          <Tabs.Content value="calendar" class="mt-4">
+            {@render calendarSettings(mode)}
+          </Tabs.Content>
+        {/if}
+      </Tabs.Root>
+    {/snippet}
+
+    {#if canManageCollectionDefaults}
+      <Tabs.Root value={viewSettingsTab} onValueChange={(value) => (viewSettingsTab = value)}>
+        <Tabs.List class="grid w-full grid-cols-2">
+          <Tabs.Trigger value="personal">My view</Tabs.Trigger>
+          <Tabs.Trigger value="collection">Collection defaults</Tabs.Trigger>
+        </Tabs.List>
+        <Tabs.Content value="personal" class="mt-4">
+          {@render perViewTabs("personal")}
+        </Tabs.Content>
+        <Tabs.Content value="collection" class="mt-4">
+          {@render perViewTabs("collection")}
+        </Tabs.Content>
+      </Tabs.Root>
+    {:else}
+      <div class="mt-1">
+        {@render perViewTabs("personal")}
+      </div>
+    {/if}
 
     <Dialog.Footer>
-      <Button variant="outline" onclick={() => (showViewConfig = false)}>Cancel</Button>
-      <Button onclick={saveViewConfig}>Save</Button>
+      <Button variant="outline" onclick={closeViewConfig}>
+        {canManageCollectionDefaults ? "Cancel" : "Close"}
+      </Button>
+      {#if canManageCollectionDefaults}
+        <Button onclick={saveCollectionViewSettings} disabled={savingCollectionViewConfig}>
+          {savingCollectionViewConfig ? "Saving..." : "Save collection defaults"}
+        </Button>
+      {/if}
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

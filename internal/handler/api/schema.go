@@ -385,6 +385,116 @@ func (h *SchemaHandler) UpdateCollection(w http.ResponseWriter, r *http.Request)
 	h.emitEvent(access.SpaceID, "collection.updated", automation.EventPayload("collection", collection.ID, map[string]any{"collection": collection}))
 }
 
+func (h *SchemaHandler) UpdateCollectionListView(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !access.Capabilities.ManageCollections || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "collection access denied")
+		return
+	}
+
+	var input schema.CollectionListViewSettings
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	collection, err := h.schema.UpdateCollectionListViewSettings(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), input)
+	if err != nil {
+		respond.Error(w, statusForSchemaError(err), err.Error())
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"list_view":  collection.Settings.ListView,
+		"collection": collection,
+	})
+}
+
+func (h *SchemaHandler) GetCollectionViewPreference(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "collection access denied")
+		return
+	}
+
+	preference, err := h.schema.GetCollectionViewPreference(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"))
+	if err != nil {
+		respond.Error(w, statusForSchemaError(err), err.Error())
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"preference": preference,
+	})
+}
+
+func (h *SchemaHandler) UpdateCollectionViewPreference(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "collection access denied")
+		return
+	}
+
+	var input schema.UpdateUserCollectionViewPreferenceInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	preference, err := h.schema.UpdateCollectionViewPreference(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), input)
+	if err != nil {
+		respond.Error(w, statusForSchemaError(err), err.Error())
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{
+		"preference": preference,
+	})
+}
+
+func (h *SchemaHandler) DeleteCollectionViewPreference(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "collection access denied")
+		return
+	}
+
+	if err := h.schema.DeleteCollectionViewPreference(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection")); err != nil {
+		respond.Error(w, statusForSchemaError(err), err.Error())
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *SchemaHandler) DeleteCollection(w http.ResponseWriter, r *http.Request) {
 	actor, ok := requireActor(w, r, h.auth, h.permissions)
 	if !ok {

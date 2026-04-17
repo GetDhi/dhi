@@ -118,11 +118,52 @@ type CollectionSchema struct {
 }
 
 type CollectionSettings struct {
-	AdditionalStatuses []CollectionStatus        `json:"additional_statuses,omitempty"`
-	Versioning         CollectionVersioningRules `json:"versioning"`
-	Editor             CollectionEditorSettings  `json:"editor"`
-	Form               CollectionFormSettings    `json:"form"`
-	Comments           CollectionCommentSettings `json:"comments"`
+	AdditionalStatuses []CollectionStatus         `json:"additional_statuses,omitempty"`
+	Versioning         CollectionVersioningRules  `json:"versioning"`
+	Editor             CollectionEditorSettings   `json:"editor"`
+	ListView           CollectionListViewSettings `json:"list_view"`
+	Form               CollectionFormSettings     `json:"form"`
+	Comments           CollectionCommentSettings  `json:"comments"`
+}
+
+type CollectionViewGeneralSettings struct {
+	PrimaryField string   `json:"primary_field,omitempty"`
+	DefaultView  string   `json:"default_view,omitempty"`
+	EnabledViews []string `json:"enabled_views,omitempty"`
+}
+
+type CollectionTableViewSettings struct {
+	VisibleColumns []string `json:"visible_columns"`
+}
+
+type CollectionLayoutViewSettings struct {
+	SecondaryField string   `json:"secondary_field,omitempty"`
+	VisibleFields  []string `json:"visible_fields"`
+}
+
+type CollectionKanbanViewSettings struct {
+	SecondaryField string   `json:"secondary_field,omitempty"`
+	VisibleFields  []string `json:"visible_fields"`
+	GroupBy        string   `json:"group_by,omitempty"`
+	DateField      string   `json:"date_field,omitempty"`
+}
+
+type CollectionCalendarViewSettings struct {
+	DateField string `json:"date_field,omitempty"`
+}
+
+type CollectionListViewSettings struct {
+	General  CollectionViewGeneralSettings  `json:"general,omitempty"`
+	Table    CollectionTableViewSettings    `json:"table,omitempty"`
+	List     CollectionLayoutViewSettings   `json:"list,omitempty"`
+	Grid     CollectionLayoutViewSettings   `json:"grid,omitempty"`
+	Kanban   CollectionKanbanViewSettings   `json:"kanban,omitempty"`
+	Calendar CollectionCalendarViewSettings `json:"calendar,omitempty"`
+
+	PrimaryField   string   `json:"primary_field,omitempty"`
+	VisibleColumns []string `json:"visible_columns,omitempty"`
+	DefaultView    string   `json:"default_view,omitempty"`
+	EnabledViews   []string `json:"enabled_views,omitempty"`
 }
 
 type CommentPolicy struct {
@@ -267,4 +308,34 @@ type UpdateCollectionInput struct {
 	Label    string             `json:"label"`
 	Schema   CollectionSchema   `json:"schema"`
 	Settings CollectionSettings `json:"settings"`
+}
+
+type UserCollectionViewGeneralPreference struct {
+	PrimaryField  string `json:"primary_field,omitempty"`
+	PreferredView string `json:"preferred_view,omitempty"`
+}
+
+type UserCollectionViewPreference struct {
+	UserID         string                              `json:"-"`
+	CollectionID   string                              `json:"-"`
+	General        UserCollectionViewGeneralPreference `json:"general,omitempty"`
+	Table          CollectionTableViewSettings         `json:"table,omitempty"`
+	List           CollectionLayoutViewSettings        `json:"list,omitempty"`
+	Grid           CollectionLayoutViewSettings        `json:"grid,omitempty"`
+	Kanban         CollectionKanbanViewSettings        `json:"kanban,omitempty"`
+	Calendar       CollectionCalendarViewSettings      `json:"calendar,omitempty"`
+	VisibleColumns []string                            `json:"visible_columns,omitempty"`
+	PreferredView  string                              `json:"preferred_view,omitempty"`
+	UpdatedAt      time.Time                           `json:"updated_at"`
+}
+
+type UpdateUserCollectionViewPreferenceInput struct {
+	General        UserCollectionViewGeneralPreference `json:"general,omitempty"`
+	Table          CollectionTableViewSettings         `json:"table,omitempty"`
+	List           CollectionLayoutViewSettings        `json:"list,omitempty"`
+	Grid           CollectionLayoutViewSettings        `json:"grid,omitempty"`
+	Kanban         CollectionKanbanViewSettings        `json:"kanban,omitempty"`
+	Calendar       CollectionCalendarViewSettings      `json:"calendar,omitempty"`
+	VisibleColumns []string                            `json:"visible_columns,omitempty"`
+	PreferredView  string                              `json:"preferred_view,omitempty"`
 }

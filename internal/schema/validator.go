@@ -25,6 +25,7 @@ var (
 	supportedFieldTypes   = map[string]struct{}{"text": {}, "textarea": {}, "number": {}, "date": {}, "datetime": {}, "boolean": {}, "email": {}, "url": {}, "slug": {}, "select": {}, "multiselect": {}, "json": {}, "relation": {}, "asset": {}, "blocks": {}, "document": {}}
 	supportedCardinality  = map[string]struct{}{"one_to_one": {}, "one_to_many": {}, "many_to_one": {}, "many_to_many": {}}
 	reservedStatuses      = map[string]struct{}{"draft": {}, "scheduled": {}, "published": {}, "archived": {}}
+	validCollectionViews  = map[string]struct{}{"table": {}, "list": {}, "grid": {}, "kanban": {}, "calendar": {}}
 	errUnsupportedField   = errors.New("unsupported field type")
 	errInvalidIdentifier  = errors.New("invalid identifier")
 	errDuplicateFieldName = errors.New("duplicate field name")
@@ -153,6 +154,26 @@ func DefaultCollectionSettings() CollectionSettings {
 			Mode: "timeline_plus_live",
 		},
 		Editor: defaultCollectionEditorSettingsForProfile("editorial"),
+		ListView: CollectionListViewSettings{
+			General: CollectionViewGeneralSettings{
+				DefaultView:  "table",
+				EnabledViews: []string{"table", "list", "grid", "kanban", "calendar"},
+			},
+			List: CollectionLayoutViewSettings{
+				VisibleFields: []string{"status", "updated"},
+			},
+			Grid: CollectionLayoutViewSettings{
+				VisibleFields: []string{"status", "updated"},
+			},
+			Kanban: CollectionKanbanViewSettings{
+				VisibleFields: []string{"status", "activity"},
+				GroupBy:       "status",
+				DateField:     "updated",
+			},
+			Calendar: CollectionCalendarViewSettings{
+				DateField: "created",
+			},
+		},
 		Form: CollectionFormSettings{
 			SuccessMessage: "Thank you for your submission.",
 			Captcha: CollectionFormCaptchaConfig{
@@ -270,6 +291,7 @@ func ValidateCollectionInputWithExtensions(input CreateCollectionInput, availabl
 	if err != nil {
 		return CreateCollectionInput{}, err
 	}
+	settings.ListView = normalizeCollectionListViewSettings(settings.ListView, schema)
 
 	return CreateCollectionInput{
 		Name:     name,
@@ -636,8 +658,240 @@ func ValidateCollectionSettings(input CollectionSettings) (CollectionSettings, e
 	if settings.Form.Managed {
 		settings.AdditionalStatuses = mergeFormStatuses(settings.AdditionalStatuses)
 	}
+	settings.ListView = normalizeCollectionListViewSettings(input.ListView, CollectionSchema{})
 
 	return settings, nil
+}
+
+func normalizeCollectionListViewSettings(input CollectionListViewSettings, schema CollectionSchema) CollectionListViewSettings {
+	settings := DefaultCollectionSettings().ListView
+	fieldNames := map[string]struct{}{}
+	fieldTypes := map[string]string{}
+	for _, field := range schema.Fields {
+		fieldNames[field.Name] = struct{}{}
+		fieldTypes[field.Name] = field.Type
+	}
+
+	general := input.General
+	if general.PrimaryField == "" {
+		general.PrimaryField = input.PrimaryField
+	}
+	if general.DefaultView == "" {
+		general.DefaultView = input.DefaultView
+	}
+	if len(general.EnabledViews) == 0 {
+		general.EnabledViews = input.EnabledViews
+	}
+
+	if candidate := normalizeIdentifier(general.PrimaryField); candidate != "" {
+		if len(fieldNames) == 0 {
+			settings.General.PrimaryField = candidate
+		} else if _, ok := fieldNames[candidate]; ok {
+			settings.General.PrimaryField = candidate
+		}
+	}
+
+	seenViews := map[string]struct{}{}
+	views := make([]string, 0, len(general.EnabledViews))
+	for _, raw := range general.EnabledViews {
+		view := strings.TrimSpace(strings.ToLower(raw))
+		if _, ok := validCollectionViews[view]; !ok {
+			continue
+		}
+		if _, exists := seenViews[view]; exists {
+			continue
+		}
+		seenViews[view] = struct{}{}
+		views = append(views, view)
+	}
+	if len(views) == 0 {
+		views = append([]string(nil), settings.General.EnabledViews...)
+	}
+	settings.General.EnabledViews = views
+
+	if candidate := strings.TrimSpace(strings.ToLower(general.DefaultView)); candidate != "" {
+		if _, ok := validCollectionViews[candidate]; ok {
+			settings.General.DefaultView = candidate
+		}
+	}
+	if !sliceContains(settings.General.EnabledViews, settings.General.DefaultView) {
+		settings.General.DefaultView = settings.General.EnabledViews[0]
+	}
+
+	table := input.Table
+	if table.VisibleColumns == nil && input.VisibleColumns != nil {
+		table.VisibleColumns = input.VisibleColumns
+	}
+	if table.VisibleColumns != nil {
+		columns := normalizeListViewColumnKeys(table.VisibleColumns, fieldNames)
+		settings.Table.VisibleColumns = columns
+	}
+
+	settings.List = normalizeLayoutViewSettings(input.List, fieldNames, settings.List)
+	settings.Grid = normalizeLayoutViewSettings(input.Grid, fieldNames, settings.Grid)
+	settings.Kanban = normalizeKanbanViewSettings(input.Kanban, fieldNames, fieldTypes, settings.Kanban)
+	settings.Calendar = normalizeCalendarViewSettings(input.Calendar, fieldNames, fieldTypes, settings.Calendar)
+
+	return settings
+}
+
+func normalizeLayoutViewSettings(
+	input CollectionLayoutViewSettings,
+	fieldNames map[string]struct{},
+	defaults CollectionLayoutViewSettings,
+) CollectionLayoutViewSettings {
+	settings := defaults
+	if candidate := normalizeIdentifier(input.SecondaryField); candidate != "" {
+		if len(fieldNames) == 0 {
+			settings.SecondaryField = candidate
+		} else if _, ok := fieldNames[candidate]; ok {
+			settings.SecondaryField = candidate
+		}
+	}
+	if input.VisibleFields != nil {
+		settings.VisibleFields = normalizeListViewColumnKeys(input.VisibleFields, fieldNames)
+	}
+	return settings
+}
+
+func normalizeKanbanViewSettings(
+	input CollectionKanbanViewSettings,
+	fieldNames map[string]struct{},
+	fieldTypes map[string]string,
+	defaults CollectionKanbanViewSettings,
+) CollectionKanbanViewSettings {
+	settings := defaults
+	if candidate := normalizeIdentifier(input.SecondaryField); candidate != "" {
+		if len(fieldNames) == 0 {
+			settings.SecondaryField = candidate
+		} else if _, ok := fieldNames[candidate]; ok {
+			settings.SecondaryField = candidate
+		}
+	}
+	if input.VisibleFields != nil {
+		settings.VisibleFields = normalizeListViewColumnKeys(input.VisibleFields, fieldNames)
+	}
+	if candidate := normalizeKanbanGroupKey(input.GroupBy, fieldNames, fieldTypes); candidate != "" {
+		settings.GroupBy = candidate
+	}
+	if candidate := normalizeDateViewFieldKey(input.DateField, fieldNames, fieldTypes); candidate != "" {
+		settings.DateField = candidate
+	}
+	return settings
+}
+
+func normalizeCalendarViewSettings(
+	input CollectionCalendarViewSettings,
+	fieldNames map[string]struct{},
+	fieldTypes map[string]string,
+	defaults CollectionCalendarViewSettings,
+) CollectionCalendarViewSettings {
+	settings := defaults
+	if candidate := normalizeDateViewFieldKey(input.DateField, fieldNames, fieldTypes); candidate != "" {
+		settings.DateField = candidate
+	}
+	return settings
+}
+
+func normalizeListViewColumnKeys(values []string, fieldNames map[string]struct{}) []string {
+	if values == nil {
+		return nil
+	}
+	seen := map[string]struct{}{}
+	columns := make([]string, 0, len(values))
+	for _, raw := range values {
+		column := normalizeListViewColumnKey(raw, fieldNames)
+		if column == "" {
+			continue
+		}
+		if _, exists := seen[column]; exists {
+			continue
+		}
+		seen[column] = struct{}{}
+		columns = append(columns, column)
+	}
+	return columns
+}
+
+func normalizeListViewColumnKey(value string, fieldNames map[string]struct{}) string {
+	column := strings.TrimSpace(strings.ToLower(value))
+	if column == "" {
+		return ""
+	}
+	switch column {
+	case "title", "id", "slug", "status", "created", "scheduled", "published", "live", "contribution", "review", "language", "translations", "activity", "views", "updated":
+		return column
+	}
+	if strings.HasPrefix(column, "field:") {
+		name := normalizeIdentifier(strings.TrimPrefix(column, "field:"))
+		if name == "" {
+			return ""
+		}
+		if len(fieldNames) == 0 {
+			return "field:" + name
+		}
+		if _, ok := fieldNames[name]; ok {
+			return "field:" + name
+		}
+	}
+	return ""
+}
+
+func normalizeDateViewFieldKey(value string, fieldNames map[string]struct{}, fieldTypes map[string]string) string {
+	field := strings.TrimSpace(strings.ToLower(value))
+	if field == "" {
+		return ""
+	}
+	switch field {
+	case "created", "updated", "scheduled", "published":
+		return field
+	}
+	if strings.HasPrefix(field, "field:") {
+		name := normalizeIdentifier(strings.TrimPrefix(field, "field:"))
+		if name == "" {
+			return ""
+		}
+		if len(fieldNames) == 0 {
+			return "field:" + name
+		}
+		if _, ok := fieldNames[name]; ok && strings.TrimSpace(strings.ToLower(fieldTypes[name])) == "date" {
+			return "field:" + name
+		}
+	}
+	return ""
+}
+
+func normalizeKanbanGroupKey(value string, fieldNames map[string]struct{}, fieldTypes map[string]string) string {
+	groupBy := strings.TrimSpace(strings.ToLower(value))
+	if groupBy == "" {
+		return ""
+	}
+	switch groupBy {
+	case "status", "review_state", "contribution_state":
+		return groupBy
+	}
+	if strings.HasPrefix(groupBy, "field:") {
+		name := normalizeIdentifier(strings.TrimPrefix(groupBy, "field:"))
+		if name == "" {
+			return ""
+		}
+		if len(fieldNames) == 0 {
+			return "field:" + name
+		}
+		if _, ok := fieldNames[name]; ok && strings.TrimSpace(strings.ToLower(fieldTypes[name])) == "select" {
+			return "field:" + name
+		}
+	}
+	return ""
+}
+
+func sliceContains(values []string, target string) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+	return false
 }
 
 func validateCollectionEditorSettings(input CollectionEditorSettings) (CollectionEditorSettings, error) {

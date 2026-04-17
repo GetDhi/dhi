@@ -1,0 +1,2 @@
+DROP INDEX IF EXISTS user_collection_view_preferences_collection_idx;
+DROP TABLE IF EXISTS user_collection_view_preferences;

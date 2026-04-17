@@ -455,6 +455,125 @@ WHERE id = $1;
 	return existing, nil
 }
 
+func (s *Service) UpdateCollectionListViewSettings(ctx context.Context, userID, spaceSlug, collectionName string, input CollectionListViewSettings) (Collection, error) {
+	existing, err := s.GetCollection(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return Collection{}, err
+	}
+
+	existing.Settings.ListView = normalizeCollectionListViewSettings(input, existing.Schema)
+	settingsJSON, err := json.Marshal(existing.Settings)
+	if err != nil {
+		return Collection{}, fmt.Errorf("marshal collection settings: %w", err)
+	}
+
+	now := time.Now().UTC()
+	if _, err := s.db.ExecContext(ctx, `
+UPDATE collections
+SET settings = $2, updated_at = $3
+WHERE id = $1;
+`, existing.ID, settingsJSON, now); err != nil {
+		return Collection{}, fmt.Errorf("update collection list view settings: %w", err)
+	}
+
+	existing.UpdatedAt = now
+	return existing, nil
+}
+
+func (s *Service) GetCollectionViewPreference(ctx context.Context, userID, spaceSlug, collectionName string) (UserCollectionViewPreference, error) {
+	collection, err := s.GetCollection(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return UserCollectionViewPreference{}, err
+	}
+
+	row := s.db.QueryRowContext(ctx, `
+SELECT settings, visible_columns, preferred_view, updated_at
+FROM user_collection_view_preferences
+WHERE user_id = $1 AND collection_id = $2;
+`, userID, collection.ID)
+
+	var settingsJSON []byte
+	var columnsJSON []byte
+	var preference UserCollectionViewPreference
+	preference.UserID = userID
+	preference.CollectionID = collection.ID
+	err = row.Scan(&settingsJSON, &columnsJSON, &preference.PreferredView, &preference.UpdatedAt)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return preference, nil
+		}
+		return UserCollectionViewPreference{}, fmt.Errorf("load collection view preference: %w", err)
+	}
+	if len(settingsJSON) > 0 {
+		if err := json.Unmarshal(settingsJSON, &preference); err != nil {
+			return UserCollectionViewPreference{}, fmt.Errorf("decode collection view preference settings: %w", err)
+		}
+	}
+	if len(columnsJSON) > 0 {
+		if err := json.Unmarshal(columnsJSON, &preference.VisibleColumns); err != nil {
+			return UserCollectionViewPreference{}, fmt.Errorf("decode collection view preference columns: %w", err)
+		}
+	}
+	preference = normalizeUserCollectionViewPreference(preference, collection.Schema)
+	return preference, nil
+}
+
+func (s *Service) UpdateCollectionViewPreference(ctx context.Context, userID, spaceSlug, collectionName string, input UpdateUserCollectionViewPreferenceInput) (UserCollectionViewPreference, error) {
+	collection, err := s.GetCollection(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return UserCollectionViewPreference{}, err
+	}
+
+	preference := normalizeUserCollectionViewPreference(UserCollectionViewPreference{
+		UserID:         userID,
+		CollectionID:   collection.ID,
+		General:        input.General,
+		Table:          input.Table,
+		List:           input.List,
+		Grid:           input.Grid,
+		Kanban:         input.Kanban,
+		Calendar:       input.Calendar,
+		VisibleColumns: input.VisibleColumns,
+		PreferredView:  input.PreferredView,
+	}, collection.Schema)
+	settingsJSON, err := json.Marshal(preference)
+	if err != nil {
+		return UserCollectionViewPreference{}, fmt.Errorf("marshal collection view preference settings: %w", err)
+	}
+	columnsJSON, err := json.Marshal(preference.VisibleColumns)
+	if err != nil {
+		return UserCollectionViewPreference{}, fmt.Errorf("marshal collection view preference columns: %w", err)
+	}
+
+	now := time.Now().UTC()
+	if _, err := s.db.ExecContext(ctx, `
+INSERT INTO user_collection_view_preferences (user_id, collection_id, settings, visible_columns, preferred_view, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (user_id, collection_id)
+DO UPDATE SET settings = EXCLUDED.settings, visible_columns = EXCLUDED.visible_columns, preferred_view = EXCLUDED.preferred_view, updated_at = EXCLUDED.updated_at;
+`, userID, collection.ID, settingsJSON, columnsJSON, preference.PreferredView, now); err != nil {
+		return UserCollectionViewPreference{}, fmt.Errorf("save collection view preference: %w", err)
+	}
+
+	preference.UpdatedAt = now
+	return preference, nil
+}
+
+func (s *Service) DeleteCollectionViewPreference(ctx context.Context, userID, spaceSlug, collectionName string) error {
+	collection, err := s.GetCollection(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return err
+	}
+
+	if _, err := s.db.ExecContext(ctx, `
+DELETE FROM user_collection_view_preferences
+WHERE user_id = $1 AND collection_id = $2;
+`, userID, collection.ID); err != nil {
+		return fmt.Errorf("delete collection view preference: %w", err)
+	}
+	return nil
+}
+
 func (s *Service) DeleteCollection(ctx context.Context, userID, spaceSlug, collectionName string) error {
 	space, err := s.GetSpace(ctx, userID, spaceSlug)
 	if err != nil {
@@ -613,6 +732,7 @@ func scanCollection(row scanner) (Collection, error) {
 	}
 	if len(settingsJSON) == 0 {
 		collection.Settings = DefaultCollectionSettings()
+		collection.Settings.ListView = normalizeCollectionListViewSettings(collection.Settings.ListView, collection.Schema)
 		return collection, nil
 	}
 	if err := json.Unmarshal(settingsJSON, &collection.Settings); err != nil {
@@ -622,9 +742,62 @@ func scanCollection(row scanner) (Collection, error) {
 	if err != nil {
 		return Collection{}, fmt.Errorf("normalize collection settings: %w", err)
 	}
+	validatedSettings.ListView = normalizeCollectionListViewSettings(validatedSettings.ListView, collection.Schema)
 	collection.Settings = validatedSettings
 
 	return collection, nil
+}
+
+func normalizeUserCollectionViewPreference(input UserCollectionViewPreference, schema CollectionSchema) UserCollectionViewPreference {
+	fieldNames := map[string]struct{}{}
+	fieldTypes := map[string]string{}
+	for _, field := range schema.Fields {
+		fieldNames[field.Name] = struct{}{}
+		fieldTypes[field.Name] = field.Type
+	}
+
+	if input.General.PrimaryField == "" && input.PreferredView == "" && len(input.VisibleColumns) > 0 {
+		input.Table.VisibleColumns = input.VisibleColumns
+	}
+	if input.Table.VisibleColumns == nil && input.VisibleColumns != nil {
+		input.Table.VisibleColumns = input.VisibleColumns
+	}
+	if input.General.PreferredView == "" {
+		input.General.PreferredView = input.PreferredView
+	}
+
+	if candidate := normalizeIdentifier(input.General.PrimaryField); candidate != "" {
+		if len(fieldNames) == 0 {
+			input.General.PrimaryField = candidate
+		} else if _, ok := fieldNames[candidate]; ok {
+			input.General.PrimaryField = candidate
+		} else {
+			input.General.PrimaryField = ""
+		}
+	} else {
+		input.General.PrimaryField = ""
+	}
+
+	input.Table.VisibleColumns = normalizeListViewColumnKeys(input.Table.VisibleColumns, fieldNames)
+	input.List = normalizeLayoutViewSettings(input.List, fieldNames, CollectionLayoutViewSettings{})
+	input.Grid = normalizeLayoutViewSettings(input.Grid, fieldNames, CollectionLayoutViewSettings{})
+	input.Kanban = normalizeKanbanViewSettings(input.Kanban, fieldNames, fieldTypes, CollectionKanbanViewSettings{})
+	input.Calendar = normalizeCalendarViewSettings(input.Calendar, fieldNames, fieldTypes, CollectionCalendarViewSettings{})
+
+	view := strings.TrimSpace(strings.ToLower(input.General.PreferredView))
+	if _, ok := validCollectionViews[view]; ok {
+		input.General.PreferredView = view
+	} else {
+		input.General.PreferredView = ""
+	}
+	if input.Table.VisibleColumns != nil {
+		input.VisibleColumns = append([]string(nil), input.Table.VisibleColumns...)
+	} else {
+		input.VisibleColumns = nil
+	}
+	input.PreferredView = input.General.PreferredView
+
+	return input
 }
 
 func normalizeSpaceLoadError(err error, operation string) error {

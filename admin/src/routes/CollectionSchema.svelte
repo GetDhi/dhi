@@ -529,6 +529,33 @@
             mode: versioningMode,
           },
           editor: editorSettings,
+          list_view: collection.settings?.list_view ?? {
+            general: {
+              primary_field: "",
+              default_view: "table",
+              enabled_views: ["table", "list", "grid", "kanban", "calendar"],
+            },
+            table: {
+              visible_columns: [],
+            },
+            list: {
+              secondary_field: "",
+              visible_fields: ["status", "updated"],
+            },
+            grid: {
+              secondary_field: "",
+              visible_fields: ["status", "updated"],
+            },
+            kanban: {
+              secondary_field: "",
+              visible_fields: ["status", "activity"],
+              group_by: "status",
+              date_field: "updated",
+            },
+            calendar: {
+              date_field: "created",
+            },
+          },
           comments: commentSettings,
           form: collection.settings?.form ?? {
             managed: false,
