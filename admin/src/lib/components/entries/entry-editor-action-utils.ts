@@ -92,7 +92,7 @@ export async function updateEntryContributionStateAction(options: {
           : "Contribution accepted"
         : options.nextStatus === "rejected"
           ? "Contribution rejected"
-          : "Contribution moved back to proposed",
+          : "Contribution reopened",
   };
 }
 

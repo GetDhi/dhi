@@ -303,7 +303,7 @@
                 onclick={() => onopencontributiondecision?.("proposed")}
                 disabled={contributionStateMutating}
               >
-                Move back to proposed
+                Reopen contribution
               </Button>
             {/if}
             {#if contributionStatus !== "accepted"}

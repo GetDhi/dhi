@@ -276,7 +276,7 @@ export function contributionDecisionLabel(status: EntryContributionState["status
     case "rejected":
       return "Reject contribution";
     case "proposed":
-      return "Move back to proposed";
+      return "Reopen contribution";
     default:
       return "Update contribution";
   }
@@ -289,7 +289,7 @@ export function contributionDecisionDescription(status: EntryContributionState["
     case "rejected":
       return "Leave a clear note explaining what needs to change before this contribution can be accepted.";
     case "proposed":
-      return "Move this contribution back into the inbox for another pass.";
+      return "Reopen this contribution so it returns to the inbox for another pass.";
     default:
       return "Update the contribution inbox state.";
   }
@@ -319,7 +319,7 @@ export function contributionDecisionTimelineLabel(status: EntryContributionState
     case "rejected":
       return "Rejected";
     default:
-      return "Moved to proposed";
+      return "Reopened";
   }
 }
 

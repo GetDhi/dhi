@@ -4176,7 +4176,7 @@
       case "rejected":
         return "Reject contribution";
       case "proposed":
-        return "Move back to proposed";
+        return "Reopen contribution";
       default:
         return "Update contribution";
     }
@@ -4189,7 +4189,7 @@
       case "rejected":
         return "Explain why this contribution is being rejected. This note is required.";
       case "proposed":
-        return "Move this contribution back into the inbox for another pass.";
+        return "Reopen this contribution so it returns to the inbox for another pass.";
       default:
         return "Update the contribution inbox state.";
     }
@@ -4248,7 +4248,9 @@
         toast.success(
           nextStatus === "accepted"
             ? successCount === 1 ? "Contribution accepted" : `Accepted ${successCount} contributions`
-            : successCount === 1 ? "Contribution rejected" : `Rejected ${successCount} contributions`,
+            : nextStatus === "rejected"
+              ? successCount === 1 ? "Contribution rejected" : `Rejected ${successCount} contributions`
+              : successCount === 1 ? "Contribution reopened" : `Reopened ${successCount} contributions`,
         );
         if (pendingContributionEntries.length > 1) {
           selectedIds = new Set();
@@ -6177,7 +6179,7 @@
                       {#if canApplyContributionStateTransition("proposed", entry)}
                         <DropdownMenu.Item onclick={() => openContributionDecisionDialog(entry, "proposed")}>
                           <RefreshCw class="size-4" />
-                          <span>Move to proposed</span>
+                          <span>Reopen contribution</span>
                         </DropdownMenu.Item>
                       {/if}
                       {#if canAcceptContribution(entry)}
