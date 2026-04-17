@@ -45,6 +45,7 @@
   import * as Select from "$lib/components/ui/select";
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import * as AlertDialog from "$lib/components/ui/alert-dialog";
+  import * as Sheet from "$lib/components/ui/sheet";
   import {
     Plus,
     Search,
@@ -178,7 +179,8 @@
 
   // Field filters
   let fieldFilters = $state<Record<string, string>>({});
-  let showFieldFilters = $state(false);
+  let showFiltersPanel = $state(false);
+  let showWorkflowInsights = $state(false);
 
   // Bulk selection
   let selectedIds: Set<string> = $state(new Set());
@@ -3114,6 +3116,242 @@
     calendar: "Calendar",
   };
 
+  type ActiveFilterChip = {
+    key:
+      | "search"
+      | "status"
+      | "contribution_state"
+      | "review_state"
+      | "review_assignee"
+      | "review_queue"
+      | "contribution_queue"
+      | "editing_queue"
+      | "translation_queue"
+      | "field_filters"
+      | "locale";
+    label: string;
+    icon: typeof Search;
+  };
+
+  type WorkflowHighlight = {
+    key: string;
+    label: string;
+    helper: string;
+    count: number;
+    tone: "default" | "secondary" | "outline";
+    icon: typeof Check;
+    onSelect: () => void;
+  };
+
+  let activeFieldFilterCount = $derived(Object.keys(fieldFilters).length);
+  let advancedFilterCount = $derived(
+    Number(currentContributionState !== "all") +
+    Number(currentReviewState !== "all") +
+    Number(currentReviewAssignee !== "all") +
+    Number(currentReviewQueue !== "all") +
+    Number(currentContributionQueue !== "all") +
+    Number(currentEditingQueue !== "all") +
+    Number(currentTranslationQueue !== "all") +
+    activeFieldFilterCount +
+    Number(localizationActive && activeLocale !== defaultLocale),
+  );
+  let activeFilterChips = $derived.by(() => {
+    const chips: ActiveFilterChip[] = [];
+    if (searchQuery.trim()) {
+      chips.push({ key: "search", label: `Search: ${searchQuery.trim()}`, icon: Search });
+    }
+    if (currentStatus !== "all") {
+      chips.push({
+        key: "status",
+        label: collectionStatuses.find((status) => status.value === currentStatus)?.label ?? currentStatus,
+        icon: FileText,
+      });
+    }
+    if (currentContributionState !== "all") {
+      chips.push({
+        key: "contribution_state",
+        label: CONTRIBUTION_STATE_OPTIONS.find((option) => option.value === currentContributionState)?.label ?? currentContributionState,
+        icon: Sparkles,
+      });
+    }
+    if (currentReviewState !== "all") {
+      chips.push({
+        key: "review_state",
+        label: REVIEW_STATE_OPTIONS.find((option) => option.value === currentReviewState)?.label ?? currentReviewState,
+        icon: Check,
+      });
+    }
+    if (currentReviewAssignee !== "all") {
+      chips.push({ key: "review_assignee", label: "Assigned to me", icon: Bookmark });
+    }
+    if (currentReviewQueue !== "all") {
+      chips.push({
+        key: "review_queue",
+        label: reviewQueueOptions.find((option) => option.value === currentReviewQueue)?.label ?? currentReviewQueue,
+        icon: AlertCircle,
+      });
+    }
+    if (currentContributionQueue !== "all") {
+      chips.push({
+        key: "contribution_queue",
+        label: contributionQueueOptions.find((option) => option.value === currentContributionQueue)?.label ?? currentContributionQueue,
+        icon: Sparkles,
+      });
+    }
+    if (currentEditingQueue !== "all") {
+      chips.push({
+        key: "editing_queue",
+        label: editingQueueOptions.find((option) => option.value === currentEditingQueue)?.label ?? currentEditingQueue,
+        icon: Lock,
+      });
+    }
+    if (currentTranslationQueue !== "all") {
+      chips.push({
+        key: "translation_queue",
+        label: translationQueueOptions.find((option) => option.value === currentTranslationQueue)?.label ?? currentTranslationQueue,
+        icon: Globe,
+      });
+    }
+    if (activeFieldFilterCount > 0) {
+      chips.push({
+        key: "field_filters",
+        label: `${activeFieldFilterCount} field ${activeFieldFilterCount === 1 ? "filter" : "filters"}`,
+        icon: Filter,
+      });
+    }
+    if (localizationActive && activeLocale !== defaultLocale) {
+      chips.push({
+        key: "locale",
+        label: availableLocales.find((locale) => locale.code === activeLocale)?.label ?? activeLocale,
+        icon: Languages,
+      });
+    }
+    return chips;
+  });
+  let workflowHighlights = $derived.by(() => {
+    const highlights: WorkflowHighlight[] = [];
+    if (canApproveEntries && reviewQueueSummary.needs_my_approval > 0) {
+      highlights.push({
+        key: "needs_my_approval",
+        label: "Needs your approval",
+        helper: "Reviews currently waiting on you",
+        count: reviewQueueSummary.needs_my_approval,
+        tone: "default",
+        icon: Check,
+        onSelect: () => applyReviewQueue("needs_my_approval"),
+      });
+    }
+    if (canUpdateEntries && reviewQueueSummary.needs_my_changes > 0) {
+      highlights.push({
+        key: "needs_my_changes",
+        label: "Needs your changes",
+        helper: "Drafts returned for another pass",
+        count: reviewQueueSummary.needs_my_changes,
+        tone: "secondary",
+        icon: Pencil,
+        onSelect: () => applyReviewQueue("needs_my_changes"),
+      });
+    }
+    if (canManageContributions && contributionQueueSummary.needs_triage > 0) {
+      highlights.push({
+        key: "needs_triage",
+        label: "Needs triage",
+        helper: "Incoming contributions awaiting a decision",
+        count: contributionQueueSummary.needs_triage,
+        tone: "default",
+        icon: Sparkles,
+        onSelect: () => applyContributionQueue("needs_triage"),
+      });
+    }
+    if (reviewQueueSummary.overdue_review > 0) {
+      highlights.push({
+        key: "overdue_review",
+        label: "Overdue review",
+        helper: "Items slipping past the workflow target",
+        count: reviewQueueSummary.overdue_review,
+        tone: "secondary",
+        icon: AlertCircle,
+        onSelect: () => applyReviewQueue("overdue_review"),
+      });
+    }
+    if (reviewQueueSummary.escalated_review > 0) {
+      highlights.push({
+        key: "escalated_review",
+        label: "Escalated review",
+        helper: "Needs active follow-up now",
+        count: reviewQueueSummary.escalated_review,
+        tone: "outline",
+        icon: AlertCircle,
+        onSelect: () => applyReviewQueue("escalated_review"),
+      });
+    }
+    if (highlights.length === 0 && canSendLive && reviewQueueSummary.ready_to_publish > 0) {
+      highlights.push({
+        key: "ready_to_publish",
+        label: canPublishEntries && canScheduleEntries
+          ? "Ready for live"
+          : canScheduleEntries && !canPublishEntries
+            ? "Ready to schedule"
+            : "Ready to publish",
+        helper: "Approved work that can move forward now",
+        count: reviewQueueSummary.ready_to_publish,
+        tone: "default",
+        icon: Rocket,
+        onSelect: () => applyReviewQueue("ready_to_publish"),
+      });
+    }
+    return highlights.slice(0, 4);
+  });
+  let workflowInsightsCount = $derived(
+    reviewQueueCards.filter((card) => card.count > 0).length +
+    contributionQueueCards.filter((card) => card.count > 0).length +
+    collaborationCards.filter((card) => card.count > 0).length +
+    documentSessionCards.filter((card) => card.count > 0).length +
+    translationQueueCards.filter((card) => card.count > 0).length,
+  );
+
+  function clearActiveFilter(key: ActiveFilterChip["key"]) {
+    switch (key) {
+      case "search":
+        searchQuery = "";
+        break;
+      case "status":
+        currentStatus = "all";
+        break;
+      case "contribution_state":
+        currentContributionState = "all";
+        break;
+      case "review_state":
+        currentReviewState = "all";
+        break;
+      case "review_assignee":
+        currentReviewAssignee = "all";
+        break;
+      case "review_queue":
+        currentReviewQueue = "all";
+        break;
+      case "contribution_queue":
+        currentContributionQueue = "all";
+        break;
+      case "editing_queue":
+        currentEditingQueue = "all";
+        break;
+      case "translation_queue":
+        currentTranslationQueue = "all";
+        break;
+      case "field_filters":
+        fieldFilters = {};
+        break;
+      case "locale":
+        if (localizationActive) {
+          activeLocale = defaultLocale;
+        }
+        break;
+    }
+    page = 1;
+    loadEntries();
+  }
+
   function resetAllFilters() {
     searchQuery = "";
     currentStatus = "all";
@@ -3154,113 +3392,272 @@
     {/if}
   </div>
 
-  {#if reviewQueueCards.length > 0}
-    <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-      {#each reviewQueueCards as card}
-        <button
-          class="rounded-lg border bg-background p-4 text-left transition-colors hover:bg-muted/40 {currentReviewQueue === card.key ? 'border-primary bg-primary/5' : ''}"
-          onclick={() => applyReviewQueue(card.key)}
-        >
-          <div class="flex items-start justify-between gap-3">
-            <div>
-              <p class="text-sm font-medium">{card.label}</p>
-              <p class="mt-1 text-xs leading-5 text-muted-foreground">{card.description}</p>
-            </div>
-            <Badge variant={card.tone}>
-              <card.icon class="mr-1 size-3" />
-              {reviewQueueSummaryLoading ? "…" : card.count}
-            </Badge>
-          </div>
-        </button>
-      {/each}
+  {#if workflowHighlights.length > 0}
+    <div class="rounded-xl border bg-muted/20 px-4 py-4">
+      <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div class="min-w-0">
+          <p class="text-sm font-semibold">Start with what needs attention</p>
+          <p class="mt-1 text-sm text-muted-foreground">
+            Keep the entries front and center, with only the hottest workflow queues surfaced up top.
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          {#each workflowHighlights as item}
+            <button
+              class="inline-flex items-center gap-2 rounded-full border bg-background px-3 py-2 text-sm font-medium transition-colors hover:bg-muted/50"
+              title={item.helper}
+              onclick={item.onSelect}
+            >
+              <item.icon class="size-3.5" />
+              <span>{item.label}</span>
+              <Badge variant={item.tone}>{item.count}</Badge>
+            </button>
+          {/each}
+        </div>
+      </div>
     </div>
   {/if}
 
-  {#if contributionQueueCards.length > 0}
-    <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-      {#each contributionQueueCards as card}
-        <button
-          class="rounded-lg border bg-background p-4 text-left transition-colors hover:bg-muted/40 {currentContributionQueue === card.key ? 'border-primary bg-primary/5' : ''}"
-          onclick={() => applyContributionQueue(card.key)}
-        >
-          <div class="flex items-start justify-between gap-3">
-            <div>
-              <p class="text-sm font-medium">{card.label}</p>
-              <p class="mt-1 text-xs leading-5 text-muted-foreground">{card.description}</p>
-            </div>
-            <Badge variant={card.tone}>
-              <card.icon class="mr-1 size-3" />
-              {contributionQueueSummaryLoading ? "…" : card.count}
-            </Badge>
-          </div>
-        </button>
-      {/each}
-    </div>
-  {/if}
+  <div class="rounded-xl border bg-background px-3 py-3">
+    <div class="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+      <div class="flex min-w-0 flex-1 flex-col gap-3 lg:flex-row lg:items-center">
+        <div class="relative w-full lg:max-w-sm">
+          <Search
+            class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            placeholder="Search entries..."
+            class="pl-9"
+            value={searchQuery}
+            oninput={(e) => handleSearch(e.currentTarget.value)}
+          />
+        </div>
 
-  {#if collaborationCards.length > 0}
-    <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-      {#each collaborationCards as card}
-        <button
-          class="rounded-lg border bg-background p-4 text-left transition-colors hover:bg-muted/40 {currentEditingQueue === card.key ? 'border-primary bg-primary/5' : ''}"
-          onclick={() => applyEditingQueue(card.key)}
-        >
-          <div class="flex items-start justify-between gap-3">
-            <div>
-              <p class="text-sm font-medium">{card.label}</p>
-              <p class="mt-1 text-xs leading-5 text-muted-foreground">{card.description}</p>
-            </div>
-            <Badge variant={card.tone}>
-              <card.icon class="mr-1 size-3" />
-              {editingQueueSummaryLoading ? "…" : card.count}
-            </Badge>
+        <div class="min-w-0 overflow-x-auto">
+          <div class="flex w-max rounded-lg border p-1">
+            {#each STATUS_OPTIONS as opt}
+              <button
+                class="rounded-md px-3 py-1 text-sm transition-colors {currentStatus ===
+                opt.value
+                  ? 'bg-primary text-primary-foreground'
+                  : 'text-muted-foreground hover:text-foreground'}"
+                onclick={() => {
+                  currentStatus = opt.value;
+                  page = 1;
+                }}
+              >
+                {opt.label}
+              </button>
+            {/each}
           </div>
-        </button>
-      {/each}
-    </div>
-  {/if}
+        </div>
+      </div>
 
-  {#if documentSessionCards.some((card) => card.count > 0)}
-    <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
-      {#each documentSessionCards as card}
-        <button
-          class="rounded-lg border bg-background p-4 text-left transition-colors hover:bg-muted/40"
-          onclick={() =>
-            navigate(
-              `/collaboration?session_collection=${encodeURIComponent(collectionName)}${card.filter !== "all" ? `&session_filter=${encodeURIComponent(card.filter)}` : ""}`,
-            )}
-        >
-          <div class="flex items-start justify-between gap-3">
-            <div>
-              <p class="text-sm font-medium">{card.label}</p>
-              <p class="mt-1 text-xs leading-5 text-muted-foreground">{card.description}</p>
-            </div>
-            <Badge variant="outline">{card.count}</Badge>
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="flex items-center gap-1">
+          <div class="flex rounded-lg border p-1">
+            {#if viewConfig.enabledViews.table}
+              <button
+                class="rounded-md p-1.5 transition-colors {viewMode === 'table'
+                  ? 'bg-muted'
+                  : 'text-muted-foreground hover:text-foreground'}"
+                onclick={() => (viewMode = "table")}
+                aria-label="Table view"
+              >
+                <Table2 class="size-4" />
+              </button>
+            {/if}
+            {#if viewConfig.enabledViews.list}
+              <button
+                class="rounded-md p-1.5 transition-colors {viewMode === 'list'
+                  ? 'bg-muted'
+                  : 'text-muted-foreground hover:text-foreground'}"
+                onclick={() => (viewMode = "list")}
+                aria-label="List view"
+              >
+                <List class="size-4" />
+              </button>
+            {/if}
+            {#if viewConfig.enabledViews.grid}
+              <button
+                class="rounded-md p-1.5 transition-colors {viewMode === 'grid'
+                  ? 'bg-muted'
+                  : 'text-muted-foreground hover:text-foreground'}"
+                onclick={() => (viewMode = "grid")}
+                aria-label="Grid view"
+              >
+                <LayoutGrid class="size-4" />
+              </button>
+            {/if}
+            {#if viewConfig.enabledViews.kanban}
+              <button
+                class="rounded-md p-1.5 transition-colors {viewMode === 'kanban'
+                  ? 'bg-muted'
+                  : 'text-muted-foreground hover:text-foreground'}"
+                onclick={() => (viewMode = "kanban")}
+                aria-label="Kanban view"
+              >
+                <Columns3 class="size-4" />
+              </button>
+            {/if}
+            {#if viewConfig.enabledViews.calendar}
+              <button
+                class="rounded-md p-1.5 transition-colors {viewMode === 'calendar'
+                  ? 'bg-muted'
+                  : 'text-muted-foreground hover:text-foreground'}"
+                onclick={() => (viewMode = "calendar")}
+                aria-label="Calendar view"
+              >
+                <Calendar class="size-4" />
+              </button>
+            {/if}
           </div>
-        </button>
-      {/each}
-    </div>
-  {/if}
+          <button
+            class="rounded-md p-1.5 text-muted-foreground hover:text-foreground"
+            onclick={() => (showViewConfig = true)}
+            aria-label="View settings"
+          >
+            <Settings class="size-4" />
+          </button>
+        </div>
 
-  {#if translationQueueCards.length > 0}
-    <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-      {#each translationQueueCards as card}
-        <button
-          class="rounded-lg border bg-background p-4 text-left transition-colors hover:bg-muted/40 {currentTranslationQueue === card.key ? 'border-primary bg-primary/5' : ''}"
-          onclick={() => applyTranslationQueue(card.key)}
+        <Button
+          variant={advancedFilterCount > 0 ? "default" : "outline"}
+          size="sm"
+          onclick={() => (showFiltersPanel = true)}
         >
-          <div class="flex items-start justify-between gap-3">
-            <div>
-              <p class="text-sm font-medium">{card.label}</p>
-              <p class="mt-1 text-xs leading-5 text-muted-foreground">{card.description}</p>
-            </div>
-            <Badge variant={card.tone}>
-              <card.icon class="mr-1 size-3" />
-              {translationQueueSummaryLoading ? "…" : card.count}
+          <Filter class="mr-1.5 size-3.5" />
+          Filters
+          {#if advancedFilterCount > 0}
+            <Badge variant="secondary" class="ml-1.5 text-[10px]">
+              {advancedFilterCount}
             </Badge>
-          </div>
+          {/if}
+        </Button>
+
+        {#if savedPresets.length > 0 || hasActiveFilters}
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger>
+              <Button variant="outline" size="sm">
+                <Bookmark class="mr-1.5 size-3.5" />
+                Presets
+              </Button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content align="end">
+              {#each savedPresets as preset}
+                <DropdownMenu.Item onclick={() => applyPreset(preset)}>
+                  <span class="flex-1">{preset.name}</span>
+                  <button
+                    class="ml-2 text-muted-foreground hover:text-destructive"
+                    onclick={(e) => { e.stopPropagation(); deletePreset(preset.name); }}
+                  >
+                    <X class="size-3" />
+                  </button>
+                </DropdownMenu.Item>
+              {/each}
+              {#if savedPresets.length > 0}
+                <DropdownMenu.Separator />
+              {/if}
+              {#if showSavePreset}
+                <div class="flex items-center gap-1 px-2 py-1">
+                  <Input
+                    placeholder="Preset name"
+                    bind:value={presetName}
+                    class="h-7 text-xs"
+                    autofocus
+                    onkeydown={(e) => { if (e.key === "Enter") savePreset(); }}
+                  />
+                  <Button size="sm" class="h-7 px-2" onclick={savePreset}>
+                    <Save class="size-3" />
+                  </Button>
+                </div>
+              {:else}
+                <DropdownMenu.Item onclick={() => (showSavePreset = true)}>
+                  <Plus class="size-4" />
+                  <span>Save current view</span>
+                </DropdownMenu.Item>
+              {/if}
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
+        {/if}
+      </div>
+    </div>
+  </div>
+
+  <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/15 px-4 py-3">
+    <div class="flex flex-wrap items-center gap-2 text-sm">
+      <span class="font-medium">
+        Showing {rangeStart}-{rangeEnd} of {total}
+      </span>
+      <span class="text-muted-foreground">
+        in {statusLabel}
+      </span>
+      {#if loading}
+        <Badge variant="secondary" class="gap-1">
+          <Loader2 class="size-3 animate-spin" />
+          Refreshing
+        </Badge>
+      {/if}
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <Button
+        variant={showWorkflowInsights ? "default" : "outline"}
+        size="sm"
+        onclick={() => (showWorkflowInsights = !showWorkflowInsights)}
+      >
+        <Columns3 class="mr-1.5 size-3.5" />
+        {showWorkflowInsights ? "Hide insights" : "Workflow insights"}
+        {#if workflowInsightsCount > 0}
+          <Badge variant="secondary" class="ml-1.5 text-[10px]">
+            {workflowInsightsCount}
+          </Badge>
+        {/if}
+      </Button>
+      <span class="text-xs text-muted-foreground">Per page</span>
+      <Select.Root
+        type="single"
+        value={String(limit)}
+        onValueChange={(value) => {
+          if (value) {
+            limit = Number(value);
+            page = 1;
+          }
+        }}
+      >
+        <Select.Trigger class="h-8 w-20 text-xs">
+          {limit}
+        </Select.Trigger>
+        <Select.Content>
+          {#each [20, 40, 80] as size}
+            <Select.Item value={String(size)}>{size}</Select.Item>
+          {/each}
+        </Select.Content>
+      </Select.Root>
+      <Button variant="outline" size="sm" onclick={loadEntries} disabled={loading}>
+        <RefreshCw class="mr-1.5 size-3.5" />
+        Refresh
+      </Button>
+    </div>
+  </div>
+
+  {#if activeFilterChips.length > 0}
+    <div class="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/10 px-3 py-3">
+      <span class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        Active filters
+      </span>
+      {#each activeFilterChips as chip}
+        <button
+          class="inline-flex items-center gap-1.5 rounded-full border bg-background px-2.5 py-1 text-xs font-medium transition-colors hover:bg-muted/40"
+          onclick={() => clearActiveFilter(chip.key)}
+        >
+          <chip.icon class="size-3" />
+          <span>{chip.label}</span>
+          <X class="size-3 text-muted-foreground" />
         </button>
       {/each}
+      <Button variant="ghost" size="sm" class="h-7 px-2 text-xs" onclick={resetAllFilters}>
+        Reset all
+      </Button>
     </div>
   {/if}
 
@@ -3345,672 +3742,471 @@
     </div>
   {/if}
 
-  <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/20 px-4 py-3">
-    <div class="flex flex-wrap items-center gap-2 text-sm">
-      <span class="font-medium">
-        Showing {rangeStart}-{rangeEnd} of {total}
-      </span>
-      <span class="text-muted-foreground">
-        in {statusLabel}
-      </span>
-      {#if searchQuery.trim()}
-        <Badge variant="secondary" class="gap-1">
-          <Search class="size-3" />
-          {searchQuery}
-        </Badge>
-      {/if}
-      {#if currentReviewAssignee === "me"}
-        <Badge variant="secondary" class="gap-1">
-          <Bookmark class="size-3" />
-          Assigned to me
-        </Badge>
-      {/if}
-      {#if currentReviewQueue === "needs_my_approval"}
-        <Badge variant="secondary" class="gap-1">
-          <Check class="size-3" />
-          Needs your approval
-        </Badge>
-      {/if}
-      {#if currentReviewQueue === "requested_by_me"}
-        <Badge variant="secondary" class="gap-1">
-          <Bookmark class="size-3" />
-          Requested by me
-        </Badge>
-      {/if}
-      {#if currentReviewQueue === "awaiting_other_approvals"}
-        <Badge variant="secondary" class="gap-1">
-          <Loader2 class="size-3" />
-          Awaiting others
-        </Badge>
-      {/if}
-      {#if currentReviewQueue === "blocked_by_open_threads"}
-        <Badge variant="secondary" class="gap-1">
-          <AlertCircle class="size-3" />
-          Blocked by open threads
-        </Badge>
-      {/if}
-      {#if currentReviewQueue === "pending_suggestions"}
-        <Badge variant="secondary" class="gap-1">
-          <Sparkles class="size-3" />
-          Pending suggestions
-        </Badge>
-      {/if}
-      {#if currentReviewQueue === "applied_suggestions"}
-        <Badge variant="secondary" class="gap-1">
-          <Sparkles class="size-3" />
-          Applied suggestions
-        </Badge>
-      {/if}
-      {#if currentReviewQueue === "needs_my_changes"}
-        <Badge variant="secondary" class="gap-1">
-          <Pencil class="size-3" />
-          Needs your changes
-        </Badge>
-      {/if}
-      {#if currentReviewQueue === "ready_to_publish"}
-        <Badge variant="secondary" class="gap-1">
-          <Rocket class="size-3" />
-          {canPublishEntries && canScheduleEntries
-            ? "Ready for live"
-            : canScheduleEntries && !canPublishEntries
-              ? "Ready to schedule"
-              : "Ready to publish"}
-        </Badge>
-      {/if}
-      {#if currentReviewQueue === "overdue_review"}
-        <Badge variant="secondary" class="gap-1">
-          <AlertCircle class="size-3" />
-          Overdue review
-        </Badge>
-      {/if}
-      {#if currentReviewQueue === "escalated_review"}
-        <Badge variant="secondary" class="gap-1">
-          <AlertCircle class="size-3" />
-          Escalated review
-        </Badge>
-      {/if}
-      {#if currentContributionState !== "all"}
-        <Badge variant="secondary" class="gap-1">
-          <Sparkles class="size-3" />
-          {CONTRIBUTION_STATE_OPTIONS.find((option) => option.value === currentContributionState)?.label ?? currentContributionState}
-        </Badge>
-      {/if}
-      {#if currentContributionQueue === "needs_triage"}
-        <Badge variant="secondary" class="gap-1">
-          <Sparkles class="size-3" />
-          Needs triage
-        </Badge>
-      {/if}
-      {#if currentContributionQueue === "submitted_by_me"}
-        <Badge variant="secondary" class="gap-1">
-          <Bookmark class="size-3" />
-          Submitted by me
-        </Badge>
-      {/if}
-      {#if currentContributionQueue === "rejected_for_me"}
-        <Badge variant="secondary" class="gap-1">
-          <AlertCircle class="size-3" />
-          Rejected for me
-        </Badge>
-      {/if}
-      {#if currentContributionQueue === "stale_triage"}
-        <Badge variant="secondary" class="gap-1">
-          <AlertCircle class="size-3" />
-          Stale triage
-        </Badge>
-      {/if}
-      {#if currentContributionQueue === "escalated_triage"}
-        <Badge variant="secondary" class="gap-1">
-          <AlertCircle class="size-3" />
-          Escalated triage
-        </Badge>
-      {/if}
-      {#if Object.keys(fieldFilters).length > 0}
-        <Badge variant="secondary" class="gap-1">
-          <Filter class="size-3" />
-          {Object.keys(fieldFilters).length} field {Object.keys(fieldFilters).length === 1 ? "filter" : "filters"}
-        </Badge>
-      {/if}
-      {#if localizationActive && activeLocale !== defaultLocale}
-        <Badge variant="secondary" class="gap-1">
-          <Globe class="size-3" />
-          {availableLocales.find((locale) => locale.code === activeLocale)?.label ?? activeLocale}
-        </Badge>
-      {/if}
-      {#if editingQueueSummary.active > 0}
-        <Badge variant="secondary" class="gap-1">
-          <Lock class="size-3" />
-          {editingQueueSummary.active} active edit{editingQueueSummary.active === 1 ? "" : "s"}
-        </Badge>
-      {/if}
-      {#if editingQueueSummary.recovery_recommended > 0}
-        <Badge variant="secondary" class="gap-1">
-          <RefreshCw class="size-3" />
-          {editingQueueSummary.recovery_recommended} recovery candidate{editingQueueSummary.recovery_recommended === 1 ? "" : "s"}
-        </Badge>
-      {/if}
-      {#if currentEditingQueue === "active"}
-        <Badge variant="secondary" class="gap-1">
-          <Pencil class="size-3" />
-          Active edits
-        </Badge>
-      {/if}
-      {#if currentEditingQueue === "editing_by_me"}
-        <Badge variant="secondary" class="gap-1">
-          <Bookmark class="size-3" />
-          Editing by me
-        </Badge>
-      {/if}
-      {#if currentEditingQueue === "locked_by_others"}
-        <Badge variant="secondary" class="gap-1">
-          <Lock class="size-3" />
-          Locked by others
-        </Badge>
-      {/if}
-      {#if currentEditingQueue === "shared_drafts"}
-        <Badge variant="secondary" class="gap-1">
-          <Sparkles class="size-3" />
-          Shared drafts
-        </Badge>
-      {/if}
-      {#if currentEditingQueue === "recovery_recommended"}
-        <Badge variant="secondary" class="gap-1">
-          <RefreshCw class="size-3" />
-          Recovery candidates
-        </Badge>
-      {/if}
-      {#if currentTranslationQueue === "missing_locales"}
-        <Badge variant="secondary" class="gap-1">
-          <Languages class="size-3" />
-          Missing locales
-        </Badge>
-      {/if}
-      {#if currentTranslationQueue === "unpublished_translations"}
-        <Badge variant="secondary" class="gap-1">
-          <Globe class="size-3" />
-          Unpublished translations
-        </Badge>
-      {/if}
-      {#if currentTranslationQueue === "fully_translated"}
-        <Badge variant="secondary" class="gap-1">
-          <Check class="size-3" />
-          Fully translated
-        </Badge>
-      {/if}
-    </div>
-    <div class="flex items-center gap-2">
-      <span class="text-xs text-muted-foreground">Per page</span>
-      <Select.Root
-        type="single"
-        value={String(limit)}
-        onValueChange={(value) => {
-          if (value) {
-            limit = Number(value);
-            page = 1;
-          }
-        }}
-      >
-        <Select.Trigger class="h-8 w-20 text-xs">
-          {limit}
-        </Select.Trigger>
-        <Select.Content>
-          {#each [20, 40, 80] as size}
-            <Select.Item value={String(size)}>{size}</Select.Item>
-          {/each}
-        </Select.Content>
-      </Select.Root>
-      <Button variant="outline" size="sm" onclick={loadEntries} disabled={loading}>
-        <RefreshCw class="mr-1.5 size-3.5" />
-        Refresh
-      </Button>
-      {#if hasActiveFilters}
-        <Button variant="ghost" size="sm" onclick={resetAllFilters}>
-          <X class="mr-1.5 size-3.5" />
-          Reset all
-        </Button>
-      {/if}
-    </div>
-  </div>
-
-  <!-- Toolbar -->
-  <div class="flex flex-wrap items-center gap-3">
-    <!-- Search -->
-    <div class="relative flex-1 sm:max-w-xs">
-      <Search
-        class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-      />
-      <Input
-        placeholder="Search entries..."
-        class="pl-9"
-        value={searchQuery}
-        oninput={(e) => handleSearch(e.currentTarget.value)}
-      />
-    </div>
-
-    <!-- Status tabs -->
-    <div class="flex rounded-lg border p-1">
-      {#each STATUS_OPTIONS as opt}
-        <button
-          class="rounded-md px-3 py-1 text-sm transition-colors {currentStatus ===
-          opt.value
-            ? 'bg-primary text-primary-foreground'
-            : 'text-muted-foreground hover:text-foreground'}"
-          onclick={() => {
-            currentStatus = opt.value;
-            page = 1;
-          }}
-        >
-          {opt.label}
-        </button>
-    {/each}
-  </div>
-
-  <Select.Root
-    type="single"
-    value={currentContributionState}
-    onValueChange={(value) => {
-      if (value) {
-        currentContributionState = value as "all" | EntryContributionState["status"];
-        page = 1;
-        loadEntries();
-      }
-    }}
-  >
-    <Select.Trigger class="h-9 w-[185px]">
-      {CONTRIBUTION_STATE_OPTIONS.find((option) => option.value === currentContributionState)?.label ?? "All contributions"}
-    </Select.Trigger>
-    <Select.Content>
-      {#each CONTRIBUTION_STATE_OPTIONS as option}
-        <Select.Item value={option.value}>{option.label}</Select.Item>
-      {/each}
-    </Select.Content>
-  </Select.Root>
-
-  <Select.Root
-    type="single"
-    value={currentReviewState}
-    onValueChange={(value) => {
-      if (value) {
-        currentReviewState = value as "all" | EntryReviewState["status"];
-        page = 1;
-        loadEntries();
-      }
-    }}
-  >
-    <Select.Trigger class="h-9 w-[170px]">
-      {REVIEW_STATE_OPTIONS.find((option) => option.value === currentReviewState)?.label ?? "All reviews"}
-    </Select.Trigger>
-    <Select.Content>
-      {#each REVIEW_STATE_OPTIONS as option}
-        <Select.Item value={option.value}>{option.label}</Select.Item>
-      {/each}
-    </Select.Content>
-  </Select.Root>
-
-  <Select.Root
-    type="single"
-    value={currentReviewAssignee}
-    onValueChange={(value) => {
-      if (value) {
-        currentReviewAssignee = value as "all" | "me";
-        page = 1;
-        loadEntries();
-      }
-    }}
-  >
-    <Select.Trigger class="h-9 w-[170px]">
-      {REVIEW_ASSIGNEE_OPTIONS.find((option) => option.value === currentReviewAssignee)?.label ?? "All reviewers"}
-    </Select.Trigger>
-    <Select.Content>
-      {#each REVIEW_ASSIGNEE_OPTIONS as option}
-        <Select.Item value={option.value}>{option.label}</Select.Item>
-      {/each}
-    </Select.Content>
-  </Select.Root>
-
-  {#if reviewQueueOptions.length > 1}
-    <Select.Root
-      type="single"
-      value={currentReviewQueue}
-      onValueChange={(value) => {
-        if (value) {
-          currentReviewQueue = value as ReviewQueueFilter;
-          page = 1;
-          loadEntries();
-        }
-      }}
-    >
-      <Select.Trigger class="h-9 w-[190px]">
-        {reviewQueueOptions.find((option) => option.value === currentReviewQueue)?.label ?? "All queues"}
-      </Select.Trigger>
-      <Select.Content>
-        {#each reviewQueueOptions as option}
-          <Select.Item value={option.value}>{option.label}</Select.Item>
-        {/each}
-      </Select.Content>
-    </Select.Root>
-  {/if}
-
-  {#if contributionQueueOptions.length > 1}
-    <Select.Root
-      type="single"
-      value={currentContributionQueue}
-      onValueChange={(value) => {
-        if (value) {
-          currentContributionQueue = value as ContributionQueueFilter;
-          page = 1;
-          loadEntries();
-        }
-      }}
-    >
-      <Select.Trigger class="h-9 w-[205px]">
-        {contributionQueueOptions.find((option) => option.value === currentContributionQueue)?.label ?? "All contribution queues"}
-      </Select.Trigger>
-      <Select.Content>
-        {#each contributionQueueOptions as option}
-          <Select.Item value={option.value}>{option.label}</Select.Item>
-        {/each}
-      </Select.Content>
-    </Select.Root>
-  {/if}
-
-  {#if editingQueueOptions.length > 1}
-    <Select.Root
-      type="single"
-      value={currentEditingQueue}
-      onValueChange={(value) => {
-        if (value) {
-          currentEditingQueue = value as EditingQueueFilter;
-          page = 1;
-          loadEntries();
-        }
-      }}
-    >
-      <Select.Trigger class="h-9 w-[190px]">
-        {editingQueueOptions.find((option) => option.value === currentEditingQueue)?.label ?? "All editing states"}
-      </Select.Trigger>
-      <Select.Content>
-        {#each editingQueueOptions as option}
-          <Select.Item value={option.value}>{option.label}</Select.Item>
-        {/each}
-      </Select.Content>
-    </Select.Root>
-  {/if}
-
-  {#if translationQueueOptions.length > 1}
-    <Select.Root
-      type="single"
-      value={currentTranslationQueue}
-      onValueChange={(value) => {
-        if (value) {
-          currentTranslationQueue = value as TranslationQueueFilter;
-          page = 1;
-          loadEntries();
-        }
-      }}
-    >
-      <Select.Trigger class="h-9 w-[205px]">
-        {translationQueueOptions.find((option) => option.value === currentTranslationQueue)?.label ?? "All translation states"}
-      </Select.Trigger>
-      <Select.Content>
-        {#each translationQueueOptions as option}
-          <Select.Item value={option.value}>{option.label}</Select.Item>
-        {/each}
-      </Select.Content>
-    </Select.Root>
-  {/if}
-
-  <!-- Field filters toggle -->
-  {#if filterableFields.length > 0}
-      <Button
-        variant={showFieldFilters ? "default" : "outline"}
-        size="sm"
-        onclick={() => (showFieldFilters = !showFieldFilters)}
-      >
-        <Filter class="mr-1.5 size-3.5" />
-        Filters
-        {#if Object.keys(fieldFilters).length > 0}
-          <Badge variant="secondary" class="ml-1.5 text-[10px]">
-            {Object.keys(fieldFilters).length}
-          </Badge>
-        {/if}
-      </Button>
-    {/if}
-
-    <!-- Locale filter -->
-    {#if localizationActive}
-      <Select.Root
-        type="single"
-        value={activeLocale}
-        onValueChange={(v) => {
-          if (v) {
-            activeLocale = v;
-            page = 1;
-            loadEntries();
-          }
-        }}
-      >
-        <Select.Trigger class="w-[140px]">
-          <Globe class="mr-1.5 size-3.5" />
-          {availableLocales.find((l) => l.code === activeLocale)?.label ?? activeLocale}
-        </Select.Trigger>
-        <Select.Content>
-          {#each availableLocales as locale}
-            <Select.Item value={locale.code}>
-              {locale.label}
-              <span class="ml-1 text-muted-foreground">({locale.code})</span>
-            </Select.Item>
-          {/each}
-        </Select.Content>
-      </Select.Root>
-    {/if}
-
-    <!-- View switcher -->
-    <div class="flex items-center gap-1">
-      <div class="flex rounded-lg border p-1">
-        {#if viewConfig.enabledViews.table}
-          <button
-            class="rounded-md p-1.5 transition-colors {viewMode === 'table'
-              ? 'bg-muted'
-              : 'text-muted-foreground hover:text-foreground'}"
-            onclick={() => (viewMode = "table")}
-            aria-label="Table view"
-          >
-            <Table2 class="size-4" />
-          </button>
-        {/if}
-        {#if viewConfig.enabledViews.list}
-          <button
-            class="rounded-md p-1.5 transition-colors {viewMode === 'list'
-              ? 'bg-muted'
-              : 'text-muted-foreground hover:text-foreground'}"
-            onclick={() => (viewMode = "list")}
-            aria-label="List view"
-          >
-            <List class="size-4" />
-          </button>
-        {/if}
-        {#if viewConfig.enabledViews.grid}
-          <button
-            class="rounded-md p-1.5 transition-colors {viewMode === 'grid'
-              ? 'bg-muted'
-              : 'text-muted-foreground hover:text-foreground'}"
-            onclick={() => (viewMode = "grid")}
-            aria-label="Grid view"
-          >
-            <LayoutGrid class="size-4" />
-          </button>
-        {/if}
-        {#if viewConfig.enabledViews.kanban}
-          <button
-            class="rounded-md p-1.5 transition-colors {viewMode === 'kanban'
-              ? 'bg-muted'
-              : 'text-muted-foreground hover:text-foreground'}"
-            onclick={() => (viewMode = "kanban")}
-            aria-label="Kanban view"
-          >
-            <Columns3 class="size-4" />
-          </button>
-        {/if}
-        {#if viewConfig.enabledViews.calendar}
-          <button
-            class="rounded-md p-1.5 transition-colors {viewMode === 'calendar'
-              ? 'bg-muted'
-              : 'text-muted-foreground hover:text-foreground'}"
-            onclick={() => (viewMode = "calendar")}
-            aria-label="Calendar view"
-          >
-            <Calendar class="size-4" />
-          </button>
+  {#if showWorkflowInsights}
+    <div class="space-y-5 rounded-xl border bg-muted/10 p-4">
+      <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p class="text-sm font-semibold">Workflow insights</p>
+          <p class="text-sm text-muted-foreground">
+            Review queues, collaboration signals, and translation health live here instead of taking over the first screen.
+          </p>
+        </div>
+        {#if workflowInsightsCount === 0}
+          <Badge variant="outline">No active signals right now</Badge>
         {/if}
       </div>
-      <button
-        class="rounded-md p-1.5 text-muted-foreground hover:text-foreground"
-        onclick={() => (showViewConfig = true)}
-        aria-label="View settings"
-      >
-        <Settings class="size-4" />
-      </button>
-    </div>
 
-    <!-- Saved filter presets -->
-    {#if savedPresets.length > 0 || hasActiveFilters}
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger>
-          <Button variant="outline" size="sm">
-            <Bookmark class="mr-1.5 size-3.5" />
-            Presets
-          </Button>
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="end">
-          {#each savedPresets as preset}
-            <DropdownMenu.Item onclick={() => applyPreset(preset)}>
-              <span class="flex-1">{preset.name}</span>
+      {#if reviewQueueCards.some((card) => card.count > 0 || currentReviewQueue === card.key)}
+        <div class="space-y-3">
+          <div>
+            <p class="text-sm font-medium">Review queues</p>
+            <p class="text-sm text-muted-foreground">Approvals, blockers, and review recovery shortcuts.</p>
+          </div>
+          <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+            {#each reviewQueueCards.filter((card) => card.count > 0 || currentReviewQueue === card.key) as card}
               <button
-                class="ml-2 text-muted-foreground hover:text-destructive"
-                onclick={(e) => { e.stopPropagation(); deletePreset(preset.name); }}
+                class="rounded-lg border bg-background p-4 text-left transition-colors hover:bg-muted/40 {currentReviewQueue === card.key ? 'border-primary bg-primary/5' : ''}"
+                onclick={() => applyReviewQueue(card.key)}
               >
-                <X class="size-3" />
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <p class="text-sm font-medium">{card.label}</p>
+                    <p class="mt-1 text-xs leading-5 text-muted-foreground">{card.description}</p>
+                  </div>
+                  <Badge variant={card.tone}>
+                    <card.icon class="mr-1 size-3" />
+                    {reviewQueueSummaryLoading ? "…" : card.count}
+                  </Badge>
+                </div>
               </button>
-            </DropdownMenu.Item>
-          {/each}
-          {#if savedPresets.length > 0}
-            <DropdownMenu.Separator />
-          {/if}
-          {#if showSavePreset}
-            <div class="flex items-center gap-1 px-2 py-1">
-              <Input
-                placeholder="Preset name"
-                bind:value={presetName}
-                class="h-7 text-xs"
-                autofocus
-                onkeydown={(e) => { if (e.key === "Enter") savePreset(); }}
-              />
-              <Button size="sm" class="h-7 px-2" onclick={savePreset}>
-                <Save class="size-3" />
-              </Button>
-            </div>
-          {:else}
-            <DropdownMenu.Item onclick={() => (showSavePreset = true)}>
-              <Plus class="size-4" />
-              <span>Save current view</span>
-            </DropdownMenu.Item>
-          {/if}
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>
-    {/if}
-  </div>
+            {/each}
+          </div>
+        </div>
+      {/if}
 
-  <!-- Field filter bar -->
-  {#if showFieldFilters && filterableFields.length > 0}
-    <div class="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/30 px-4 py-3">
-      {#each filterableFields as field}
-        {#if field.type === "text"}
-          <div class="flex items-center gap-1.5">
-            <span class="text-xs font-medium text-muted-foreground">{field.label || field.name}:</span>
-            <Input
-              class="h-7 w-36 text-xs"
-              placeholder="Exact match"
-              value={fieldFilters[field.name] ?? ""}
-              oninput={(event) =>
-                updateFieldFilter(
-                  field.name,
-                  (event.currentTarget as HTMLInputElement).value,
-                )}
-            />
+      {#if contributionQueueCards.some((card) => card.count > 0 || currentContributionQueue === card.key)}
+        <div class="space-y-3">
+          <div>
+            <p class="text-sm font-medium">Contribution queues</p>
+            <p class="text-sm text-muted-foreground">Incoming proposals and triage backlog.</p>
           </div>
-        {:else if field.type === "number"}
-          <div class="flex items-center gap-1.5">
-            <span class="text-xs font-medium text-muted-foreground">{field.label || field.name}:</span>
-            <Input
-              class="h-7 w-28 text-xs"
-              type="number"
-              placeholder="Exact value"
-              value={fieldFilters[field.name] ?? ""}
-              oninput={(event) =>
-                updateFieldFilter(
-                  field.name,
-                  (event.currentTarget as HTMLInputElement).value,
-                )}
-            />
+          <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {#each contributionQueueCards.filter((card) => card.count > 0 || currentContributionQueue === card.key) as card}
+              <button
+                class="rounded-lg border bg-background p-4 text-left transition-colors hover:bg-muted/40 {currentContributionQueue === card.key ? 'border-primary bg-primary/5' : ''}"
+                onclick={() => applyContributionQueue(card.key)}
+              >
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <p class="text-sm font-medium">{card.label}</p>
+                    <p class="mt-1 text-xs leading-5 text-muted-foreground">{card.description}</p>
+                  </div>
+                  <Badge variant={card.tone}>
+                    <card.icon class="mr-1 size-3" />
+                    {contributionQueueSummaryLoading ? "…" : card.count}
+                  </Badge>
+                </div>
+              </button>
+            {/each}
           </div>
-        {:else if field.type === "date"}
-          <div class="flex items-center gap-1.5">
-            <span class="text-xs font-medium text-muted-foreground">{field.label || field.name}:</span>
-            <Input
-              class="h-7 w-36 text-xs"
-              type="date"
-              value={fieldFilters[field.name] ?? ""}
-              oninput={(event) =>
-                updateFieldFilter(
-                  field.name,
-                  (event.currentTarget as HTMLInputElement).value,
-                )}
-            />
+        </div>
+      {/if}
+
+      {#if collaborationCards.some((card) => card.count > 0 || currentEditingQueue === card.key)}
+        <div class="space-y-3">
+          <div>
+            <p class="text-sm font-medium">Editing and collaboration</p>
+            <p class="text-sm text-muted-foreground">Shared drafts, active leases, and recovery signals.</p>
           </div>
-        {:else if field.type === "boolean"}
-          <div class="flex items-center gap-1.5">
-            <span class="text-xs font-medium text-muted-foreground">{field.label || field.name}:</span>
+          <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {#each collaborationCards.filter((card) => card.count > 0 || currentEditingQueue === card.key) as card}
+              <button
+                class="rounded-lg border bg-background p-4 text-left transition-colors hover:bg-muted/40 {currentEditingQueue === card.key ? 'border-primary bg-primary/5' : ''}"
+                onclick={() => applyEditingQueue(card.key)}
+              >
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <p class="text-sm font-medium">{card.label}</p>
+                    <p class="mt-1 text-xs leading-5 text-muted-foreground">{card.description}</p>
+                  </div>
+                  <Badge variant={card.tone}>
+                    <card.icon class="mr-1 size-3" />
+                    {editingQueueSummaryLoading ? "…" : card.count}
+                  </Badge>
+                </div>
+              </button>
+            {/each}
+          </div>
+        </div>
+      {/if}
+
+      {#if documentSessionCards.some((card) => card.count > 0)}
+        <div class="space-y-3">
+          <div>
+            <p class="text-sm font-medium">Live document sessions</p>
+            <p class="text-sm text-muted-foreground">Jump into active collaboration when it matters.</p>
+          </div>
+          <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
+            {#each documentSessionCards.filter((card) => card.count > 0) as card}
+              <button
+                class="rounded-lg border bg-background p-4 text-left transition-colors hover:bg-muted/40"
+                onclick={() =>
+                  navigate(
+                    `/collaboration?session_collection=${encodeURIComponent(collectionName)}${card.filter !== "all" ? `&session_filter=${encodeURIComponent(card.filter)}` : ""}`,
+                  )}
+              >
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <p class="text-sm font-medium">{card.label}</p>
+                    <p class="mt-1 text-xs leading-5 text-muted-foreground">{card.description}</p>
+                  </div>
+                  <Badge variant="outline">{card.count}</Badge>
+                </div>
+              </button>
+            {/each}
+          </div>
+        </div>
+      {/if}
+
+      {#if translationQueueCards.some((card) => card.count > 0 || currentTranslationQueue === card.key)}
+        <div class="space-y-3">
+          <div>
+            <p class="text-sm font-medium">Translation coverage</p>
+            <p class="text-sm text-muted-foreground">Locale progress and publishing readiness.</p>
+          </div>
+          <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {#each translationQueueCards.filter((card) => card.count > 0 || currentTranslationQueue === card.key) as card}
+              <button
+                class="rounded-lg border bg-background p-4 text-left transition-colors hover:bg-muted/40 {currentTranslationQueue === card.key ? 'border-primary bg-primary/5' : ''}"
+                onclick={() => applyTranslationQueue(card.key)}
+              >
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <p class="text-sm font-medium">{card.label}</p>
+                    <p class="mt-1 text-xs leading-5 text-muted-foreground">{card.description}</p>
+                  </div>
+                  <Badge variant={card.tone}>
+                    <card.icon class="mr-1 size-3" />
+                    {translationQueueSummaryLoading ? "…" : card.count}
+                  </Badge>
+                </div>
+              </button>
+            {/each}
+          </div>
+        </div>
+      {/if}
+    </div>
+  {/if}
+
+  <Sheet.Root open={showFiltersPanel} onOpenChange={(open) => (showFiltersPanel = open)}>
+    <Sheet.Content side="right" class="w-full max-w-[96vw] p-0 sm:max-w-2xl">
+      <Sheet.Header class="border-b px-5 py-4 text-left">
+        <Sheet.Title>Filters</Sheet.Title>
+        <Sheet.Description>
+          Advanced workflow, review, localization, and field-level filters live here so the entry list can stay the main event.
+        </Sheet.Description>
+      </Sheet.Header>
+
+      <div class="space-y-6 px-5 py-5">
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div class="space-y-2">
+            <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Contribution state</p>
             <Select.Root
               type="single"
-              value={fieldFilters[field.name] ?? ""}
-              onValueChange={(v) => {
-                if (v === "__all__") {
-                  updateFieldFilter(field.name, "");
-                } else if (v) {
-                  updateFieldFilter(field.name, v);
+              value={currentContributionState}
+              onValueChange={(value) => {
+                if (value) {
+                  currentContributionState = value as "all" | EntryContributionState["status"];
+                  page = 1;
+                  loadEntries();
                 }
               }}
             >
-              <Select.Trigger class="h-7 w-20 text-xs">
-                {fieldFilters[field.name] === "true" ? "Yes" : fieldFilters[field.name] === "false" ? "No" : "All"}
+              <Select.Trigger class="h-10 w-full">
+                {CONTRIBUTION_STATE_OPTIONS.find((option) => option.value === currentContributionState)?.label ?? "All contributions"}
               </Select.Trigger>
               <Select.Content>
-                <Select.Item value="__all__">All</Select.Item>
-                <Select.Item value="true">Yes</Select.Item>
-                <Select.Item value="false">No</Select.Item>
+                {#each CONTRIBUTION_STATE_OPTIONS as option}
+                  <Select.Item value={option.value}>{option.label}</Select.Item>
+                {/each}
               </Select.Content>
             </Select.Root>
           </div>
+
+          <div class="space-y-2">
+            <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Review state</p>
+            <Select.Root
+              type="single"
+              value={currentReviewState}
+              onValueChange={(value) => {
+                if (value) {
+                  currentReviewState = value as "all" | EntryReviewState["status"];
+                  page = 1;
+                  loadEntries();
+                }
+              }}
+            >
+              <Select.Trigger class="h-10 w-full">
+                {REVIEW_STATE_OPTIONS.find((option) => option.value === currentReviewState)?.label ?? "All reviews"}
+              </Select.Trigger>
+              <Select.Content>
+                {#each REVIEW_STATE_OPTIONS as option}
+                  <Select.Item value={option.value}>{option.label}</Select.Item>
+                {/each}
+              </Select.Content>
+            </Select.Root>
+          </div>
+
+          <div class="space-y-2">
+            <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Review assignee</p>
+            <Select.Root
+              type="single"
+              value={currentReviewAssignee}
+              onValueChange={(value) => {
+                if (value) {
+                  currentReviewAssignee = value as "all" | "me";
+                  page = 1;
+                  loadEntries();
+                }
+              }}
+            >
+              <Select.Trigger class="h-10 w-full">
+                {REVIEW_ASSIGNEE_OPTIONS.find((option) => option.value === currentReviewAssignee)?.label ?? "All reviewers"}
+              </Select.Trigger>
+              <Select.Content>
+                {#each REVIEW_ASSIGNEE_OPTIONS as option}
+                  <Select.Item value={option.value}>{option.label}</Select.Item>
+                {/each}
+              </Select.Content>
+            </Select.Root>
+          </div>
+
+          {#if reviewQueueOptions.length > 1}
+            <div class="space-y-2">
+              <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Review queue</p>
+              <Select.Root
+                type="single"
+                value={currentReviewQueue}
+                onValueChange={(value) => {
+                  if (value) {
+                    currentReviewQueue = value as ReviewQueueFilter;
+                    page = 1;
+                    loadEntries();
+                  }
+                }}
+              >
+                <Select.Trigger class="h-10 w-full">
+                  {reviewQueueOptions.find((option) => option.value === currentReviewQueue)?.label ?? "All queues"}
+                </Select.Trigger>
+                <Select.Content>
+                  {#each reviewQueueOptions as option}
+                    <Select.Item value={option.value}>{option.label}</Select.Item>
+                  {/each}
+                </Select.Content>
+              </Select.Root>
+            </div>
+          {/if}
+
+          {#if contributionQueueOptions.length > 1}
+            <div class="space-y-2">
+              <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Contribution queue</p>
+              <Select.Root
+                type="single"
+                value={currentContributionQueue}
+                onValueChange={(value) => {
+                  if (value) {
+                    currentContributionQueue = value as ContributionQueueFilter;
+                    page = 1;
+                    loadEntries();
+                  }
+                }}
+              >
+                <Select.Trigger class="h-10 w-full">
+                  {contributionQueueOptions.find((option) => option.value === currentContributionQueue)?.label ?? "All contribution queues"}
+                </Select.Trigger>
+                <Select.Content>
+                  {#each contributionQueueOptions as option}
+                    <Select.Item value={option.value}>{option.label}</Select.Item>
+                  {/each}
+                </Select.Content>
+              </Select.Root>
+            </div>
+          {/if}
+
+          {#if editingQueueOptions.length > 1}
+            <div class="space-y-2">
+              <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Editing queue</p>
+              <Select.Root
+                type="single"
+                value={currentEditingQueue}
+                onValueChange={(value) => {
+                  if (value) {
+                    currentEditingQueue = value as EditingQueueFilter;
+                    page = 1;
+                    loadEntries();
+                  }
+                }}
+              >
+                <Select.Trigger class="h-10 w-full">
+                  {editingQueueOptions.find((option) => option.value === currentEditingQueue)?.label ?? "All editing states"}
+                </Select.Trigger>
+                <Select.Content>
+                  {#each editingQueueOptions as option}
+                    <Select.Item value={option.value}>{option.label}</Select.Item>
+                  {/each}
+                </Select.Content>
+              </Select.Root>
+            </div>
+          {/if}
+
+          {#if translationQueueOptions.length > 1}
+            <div class="space-y-2">
+              <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Translation queue</p>
+              <Select.Root
+                type="single"
+                value={currentTranslationQueue}
+                onValueChange={(value) => {
+                  if (value) {
+                    currentTranslationQueue = value as TranslationQueueFilter;
+                    page = 1;
+                    loadEntries();
+                  }
+                }}
+              >
+                <Select.Trigger class="h-10 w-full">
+                  {translationQueueOptions.find((option) => option.value === currentTranslationQueue)?.label ?? "All translation states"}
+                </Select.Trigger>
+                <Select.Content>
+                  {#each translationQueueOptions as option}
+                    <Select.Item value={option.value}>{option.label}</Select.Item>
+                  {/each}
+                </Select.Content>
+              </Select.Root>
+            </div>
+          {/if}
+
+          {#if localizationActive}
+            <div class="space-y-2">
+              <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Locale</p>
+              <Select.Root
+                type="single"
+                value={activeLocale}
+                onValueChange={(v) => {
+                  if (v) {
+                    activeLocale = v;
+                    page = 1;
+                    loadEntries();
+                  }
+                }}
+              >
+                <Select.Trigger class="h-10 w-full">
+                  {availableLocales.find((locale) => locale.code === activeLocale)?.label ?? activeLocale}
+                </Select.Trigger>
+                <Select.Content>
+                  {#each availableLocales as locale}
+                    <Select.Item value={locale.code}>
+                      {locale.label}
+                      <span class="ml-1 text-muted-foreground">({locale.code})</span>
+                    </Select.Item>
+                  {/each}
+                </Select.Content>
+              </Select.Root>
+            </div>
+          {/if}
+        </div>
+
+        {#if filterableFields.length > 0}
+          <div class="space-y-3">
+            <div>
+              <p class="text-sm font-medium">Field filters</p>
+              <p class="text-sm text-muted-foreground">
+                Narrow the list by exact values for common fields without adding extra clutter to the main toolbar.
+              </p>
+            </div>
+            <div class="grid gap-3 sm:grid-cols-2">
+              {#each filterableFields as field}
+                <div class="space-y-2 rounded-lg border bg-background p-3">
+                  <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    {field.label || field.name}
+                  </p>
+                  {#if field.type === "text"}
+                    <Input
+                      class="h-10"
+                      placeholder="Exact match"
+                      value={fieldFilters[field.name] ?? ""}
+                      oninput={(event) =>
+                        updateFieldFilter(
+                          field.name,
+                          (event.currentTarget as HTMLInputElement).value,
+                        )}
+                    />
+                  {:else if field.type === "number"}
+                    <Input
+                      class="h-10"
+                      type="number"
+                      placeholder="Exact value"
+                      value={fieldFilters[field.name] ?? ""}
+                      oninput={(event) =>
+                        updateFieldFilter(
+                          field.name,
+                          (event.currentTarget as HTMLInputElement).value,
+                        )}
+                    />
+                  {:else if field.type === "date"}
+                    <Input
+                      class="h-10"
+                      type="date"
+                      value={fieldFilters[field.name] ?? ""}
+                      oninput={(event) =>
+                        updateFieldFilter(
+                          field.name,
+                          (event.currentTarget as HTMLInputElement).value,
+                        )}
+                    />
+                  {:else if field.type === "boolean"}
+                    <Select.Root
+                      type="single"
+                      value={fieldFilters[field.name] ?? ""}
+                      onValueChange={(v) => {
+                        if (v === "__all__") {
+                          updateFieldFilter(field.name, "");
+                        } else if (v) {
+                          updateFieldFilter(field.name, v);
+                        }
+                      }}
+                    >
+                      <Select.Trigger class="h-10 w-full">
+                        {fieldFilters[field.name] === "true" ? "Yes" : fieldFilters[field.name] === "false" ? "No" : "All"}
+                      </Select.Trigger>
+                      <Select.Content>
+                        <Select.Item value="__all__">All</Select.Item>
+                        <Select.Item value="true">Yes</Select.Item>
+                        <Select.Item value="false">No</Select.Item>
+                      </Select.Content>
+                    </Select.Root>
+                  {/if}
+                </div>
+              {/each}
+            </div>
+          </div>
         {/if}
-      {/each}
-      {#if Object.keys(fieldFilters).length > 0}
-        <Button
-          variant="ghost"
-          size="sm"
-          class="h-7 text-xs"
-          onclick={() => {
-            fieldFilters = {};
-            page = 1;
-            loadEntries();
-          }}
-        >
-          <X class="mr-1 size-3" />
-          Clear filters
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-3 border-t px-5 py-4">
+        <div class="flex flex-wrap items-center gap-2">
+          {#if hasActiveFilters}
+            <Button variant="ghost" size="sm" onclick={resetAllFilters}>
+              <X class="mr-1.5 size-3.5" />
+              Reset all
+            </Button>
+          {/if}
+        </div>
+        <Button variant="outline" size="sm" onclick={() => (showFiltersPanel = false)}>
+          Done
         </Button>
-      {/if}
-    </div>
-  {/if}
+      </div>
+    </Sheet.Content>
+  </Sheet.Root>
 
   <!-- Bulk actions bar -->
   {#if selectedCount > 0}
