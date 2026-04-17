@@ -188,7 +188,25 @@
 
     <!-- Dynamic collections from current space -->
     <Sidebar.SidebarGroup data-tour="sidebar-collections">
-      <Sidebar.SidebarGroupLabel>Collections</Sidebar.SidebarGroupLabel>
+      <Sidebar.SidebarGroupLabel>
+        {#snippet child({ props })}
+          {#if can("/settings/collections")}
+            <button
+              {...props}
+              type="button"
+              class={`${String(props.class ?? "")} w-full cursor-pointer justify-between hover:text-sidebar-foreground`}
+              onclick={() => go("/settings/collections")}
+            >
+              <span>Collections</span>
+              <ChevronRight class="ml-auto size-3.5 opacity-50" />
+            </button>
+          {:else}
+            <div {...props}>
+              <span>Collections</span>
+            </div>
+          {/if}
+        {/snippet}
+      </Sidebar.SidebarGroupLabel>
       <Sidebar.SidebarMenu>
         {#if app.collectionsLoading}
           {#each [1, 2, 3] as _}

@@ -31,6 +31,7 @@
 
   const capabilities = $derived(app.currentSpace?.capabilities);
   const canReadAdmin = $derived(!!capabilities?.read_admin);
+  const canManageCollections = $derived(!!capabilities?.manage_collections);
   const canManageMembers = $derived(!!capabilities?.manage_members);
   const canManageDomains = $derived(!!capabilities?.manage_domains);
 
@@ -208,50 +209,71 @@
   {:else}
     <!-- Stats cards -->
     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      <Card.Root>
-        <Card.Header class="flex flex-row items-center justify-between pb-2">
-          <Card.Title class="text-sm font-medium">Collections</Card.Title>
-          <FileText class="size-4 text-muted-foreground" />
-        </Card.Header>
-        <Card.Content>
-          <div class="text-2xl font-bold">{collectionCount}</div>
-          <p class="text-xs text-muted-foreground">Content types defined</p>
-        </Card.Content>
-      </Card.Root>
+      <button
+        type="button"
+        class="w-full text-left disabled:cursor-default"
+        onclick={() => navigate("/settings/collections")}
+        disabled={!canManageCollections}
+      >
+        <Card.Root class={canManageCollections ? "transition-colors hover:bg-muted/40" : ""}>
+          <Card.Header class="flex flex-row items-center justify-between pb-2">
+            <Card.Title class="text-sm font-medium">Collections</Card.Title>
+            <FileText class="size-4 text-muted-foreground" />
+          </Card.Header>
+          <Card.Content>
+            <div class="text-2xl font-bold">{collectionCount}</div>
+            <p class="text-xs text-muted-foreground">Content types defined</p>
+          </Card.Content>
+        </Card.Root>
+      </button>
 
-      <Card.Root>
-        <Card.Header class="flex flex-row items-center justify-between pb-2">
-          <Card.Title class="text-sm font-medium">Media</Card.Title>
-          <Image class="size-4 text-muted-foreground" />
-        </Card.Header>
-        <Card.Content>
-          {#if metricsLoading && canReadAdmin && mediaCount === null}
-            <Loader2 class="size-4 animate-spin text-muted-foreground" />
-          {:else}
-            <div class="text-2xl font-bold">{mediaCount ?? "—"}</div>
-          {/if}
-          <p class="text-xs text-muted-foreground">
-            {canReadAdmin ? "Files uploaded" : "No media access"}
-          </p>
-        </Card.Content>
-      </Card.Root>
+      <button
+        type="button"
+        class="w-full text-left disabled:cursor-default"
+        onclick={() => navigate("/media")}
+        disabled={!canReadAdmin}
+      >
+        <Card.Root class={canReadAdmin ? "transition-colors hover:bg-muted/40" : ""}>
+          <Card.Header class="flex flex-row items-center justify-between pb-2">
+            <Card.Title class="text-sm font-medium">Media</Card.Title>
+            <Image class="size-4 text-muted-foreground" />
+          </Card.Header>
+          <Card.Content>
+            {#if metricsLoading && canReadAdmin && mediaCount === null}
+              <Loader2 class="size-4 animate-spin text-muted-foreground" />
+            {:else}
+              <div class="text-2xl font-bold">{mediaCount ?? "—"}</div>
+            {/if}
+            <p class="text-xs text-muted-foreground">
+              {canReadAdmin ? "Files uploaded" : "No media access"}
+            </p>
+          </Card.Content>
+        </Card.Root>
+      </button>
 
-      <Card.Root>
-        <Card.Header class="flex flex-row items-center justify-between pb-2">
-          <Card.Title class="text-sm font-medium">Members</Card.Title>
-          <Users class="size-4 text-muted-foreground" />
-        </Card.Header>
-        <Card.Content>
-          {#if metricsLoading && canManageMembers && memberCount === null}
-            <Loader2 class="size-4 animate-spin text-muted-foreground" />
-          {:else}
-            <div class="text-2xl font-bold">{memberCount ?? "—"}</div>
-          {/if}
-          <p class="text-xs text-muted-foreground">
-            {canManageMembers ? "Team members" : "No member access"}
-          </p>
-        </Card.Content>
-      </Card.Root>
+      <button
+        type="button"
+        class="w-full text-left disabled:cursor-default"
+        onclick={() => navigate("/members")}
+        disabled={!canManageMembers}
+      >
+        <Card.Root class={canManageMembers ? "transition-colors hover:bg-muted/40" : ""}>
+          <Card.Header class="flex flex-row items-center justify-between pb-2">
+            <Card.Title class="text-sm font-medium">Members</Card.Title>
+            <Users class="size-4 text-muted-foreground" />
+          </Card.Header>
+          <Card.Content>
+            {#if metricsLoading && canManageMembers && memberCount === null}
+              <Loader2 class="size-4 animate-spin text-muted-foreground" />
+            {:else}
+              <div class="text-2xl font-bold">{memberCount ?? "—"}</div>
+            {/if}
+            <p class="text-xs text-muted-foreground">
+              {canManageMembers ? "Team members" : "No member access"}
+            </p>
+          </Card.Content>
+        </Card.Root>
+      </button>
     </div>
 
     <!-- Collections quick access -->

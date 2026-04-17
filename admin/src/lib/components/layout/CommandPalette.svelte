@@ -149,6 +149,16 @@
       category: "Navigation",
     },
     {
+      id: "collections",
+      label: "Manage Collections",
+      description: "Configure content types and schemas",
+      icon: Settings,
+      path: "/settings/collections",
+      action: () => go("/settings/collections"),
+      category: "Navigation",
+      keywords: "collections collection content types schema manage",
+    },
+    {
       id: "settings",
       label: "Settings",
       description: "Space configuration",
@@ -267,14 +277,30 @@
     },
     {
       id: "new-collection",
-      label: "Create New Collection",
-      description: "Define a new content type",
+      label: "New Collection",
+      description: "Open collections and create a new content type",
       icon: Plus,
       path: "/settings/collections",
       action: () => go("/settings/collections"),
       category: "Actions",
+      keywords: "create collection new content type schema",
     },
   ].filter((command) => canAccessPath(capabilities, command.path)));
+
+  let collectionSettingsCommands = $derived<CommandItem[]>(
+    app.collections
+      .filter((collection) => canAccessPath(capabilities, `/settings/collections/${collection.name}`))
+      .map((collection) => ({
+        id: `collection-settings-${collection.name}`,
+        label: `Manage ${collection.label || collection.name}`,
+        description: `Collection settings · ${collection.name}`,
+        icon: Settings,
+        path: `/settings/collections/${collection.name}`,
+        action: () => go(`/settings/collections/${collection.name}`),
+        category: "Collections",
+        keywords: `${collection.name} ${collection.label || collection.name} schema settings manage`,
+      })),
+  );
 
   let collectionCommands = $derived<CommandItem[]>(
     app.collections
@@ -312,6 +338,7 @@
 
   let localCommands = $derived([
     ...staticCommands,
+    ...collectionSettingsCommands,
     ...collectionCommands,
     ...newEntryCommands,
   ]);

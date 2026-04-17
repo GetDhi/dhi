@@ -121,6 +121,21 @@
       creating = false;
     }
   }
+
+  function openCollectionSettings(name: string) {
+    navigate(`/settings/collections/${name}`);
+  }
+
+  function openCollectionEntries(name: string) {
+    navigate(`/content/${name}`);
+  }
+
+  function handleCollectionCardKeydown(event: KeyboardEvent, name: string) {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      openCollectionSettings(name);
+    }
+  }
 </script>
 
 <div class="space-y-6" data-tour="collections">
@@ -166,7 +181,13 @@
   {:else}
     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {#each app.collections as collection}
-        <Card.Root class="group relative transition-colors hover:bg-muted/50">
+        <Card.Root
+          class="group relative cursor-pointer transition-colors hover:bg-muted/50"
+          role="button"
+          tabindex={0}
+          onclick={() => openCollectionSettings(collection.name)}
+          onkeydown={(event) => handleCollectionCardKeydown(event, collection.name)}
+        >
           <Card.Content class="py-6">
             <div class="flex items-start justify-between">
               <div class="flex items-center gap-3">
@@ -186,14 +207,21 @@
                 <Button
                   variant="ghost"
                   size="sm"
-                  onclick={() =>
-                    navigate(`/settings/collections/${collection.name}`)}
+                  onclick={(event) => {
+                    event.stopPropagation();
+                    openCollectionSettings(collection.name);
+                  }}
                 >
                   <Settings class="size-4" />
                 </Button>
                 <DropdownMenu.Root>
                   <DropdownMenu.Trigger>
-                    <Button variant="ghost" size="sm" class="size-8 p-0">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      class="size-8 p-0"
+                      onclick={(event) => event.stopPropagation()}
+                    >
                       <MoreHorizontal class="size-4" />
                     </Button>
                   </DropdownMenu.Trigger>
@@ -224,7 +252,10 @@
               <span>{collection.schema?.fields?.length ?? 0} fields</span>
               <button
                 class="flex items-center gap-1 text-primary hover:underline"
-                onclick={() => navigate(`/content/${collection.name}`)}
+                onclick={(event) => {
+                  event.stopPropagation();
+                  openCollectionEntries(collection.name);
+                }}
               >
                 View entries
                 <ArrowRight class="size-3" />
