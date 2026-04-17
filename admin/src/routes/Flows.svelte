@@ -57,6 +57,7 @@
   let runsLoading = $state(false);
   let runDetail = $state<FlowRun | null>(null);
   let showRunDetail = $state(false);
+  let canViewAuditLog = $derived(!!app.currentSpace?.capabilities?.view_audit_logs);
 
   $effect(() => {
     if (app.currentSpace) {
@@ -279,6 +280,23 @@
       <Plus class="mr-2 size-4" />
       New flow
     </Button>
+  </div>
+
+  <div class="flex flex-wrap gap-2">
+    <Button variant="outline" size="sm" onclick={() => navigate("/automation")}>
+      Overview
+    </Button>
+    <Button variant="outline" size="sm" onclick={() => navigate("/automation/webhooks")}>
+      Webhooks
+    </Button>
+    <Button variant="default" size="sm" disabled>
+      Flows
+    </Button>
+    {#if canViewAuditLog}
+      <Button variant="outline" size="sm" onclick={() => navigate("/automation/audit-log")}>
+        Audit Log
+      </Button>
+    {/if}
   </div>
 
   <div class="grid gap-4 lg:grid-cols-3">

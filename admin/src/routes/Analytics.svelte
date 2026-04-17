@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app } from "$lib/stores/app.svelte";
   import { analyticsApi, type AnalyticsOverview } from "$lib/api/analytics";
+  import { navigate } from "$lib/router";
   import { Skeleton } from "$lib/components/ui/skeleton";
   import * as Card from "$lib/components/ui/card";
   import * as Select from "$lib/components/ui/select";
@@ -50,6 +51,15 @@
 
   function formatChange(value: number) {
     return `${value > 0 ? "+" : ""}${formatNumber(value)}`;
+  }
+
+  function canOpenTopContentItem(item: AnalyticsOverview["top_content"][number]) {
+    return Boolean(item.collection && item.entry_id);
+  }
+
+  function openTopContentItem(item: AnalyticsOverview["top_content"][number]) {
+    if (!item.collection || !item.entry_id) return;
+    navigate(`/content/${item.collection}/${item.entry_id}`);
   }
 </script>
 
@@ -183,7 +193,12 @@
                 <span class="w-20 text-right">Visitors</span>
               </div>
               {#each overview.top_content as item, index}
-                <div class="flex items-center gap-4 rounded-md py-2 text-sm">
+                <button
+                  type="button"
+                  class="flex w-full items-center gap-4 rounded-md py-2 text-left text-sm transition-colors hover:bg-muted/40 disabled:cursor-default disabled:hover:bg-transparent"
+                  onclick={() => openTopContentItem(item)}
+                  disabled={!canOpenTopContentItem(item)}
+                >
                   <span class="w-6 text-center text-xs text-muted-foreground">{index + 1}</span>
                   <div class="min-w-0 flex-1">
                     <p class="truncate font-medium">{item.title}</p>
@@ -196,7 +211,7 @@
                   </div>
                   <span class="w-20 text-right font-mono text-xs">{formatNumber(item.views)}</span>
                   <span class="w-20 text-right font-mono text-xs">{formatNumber(item.visitor_count)}</span>
-                </div>
+                </button>
               {/each}
             </div>
           {/if}

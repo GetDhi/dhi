@@ -38,6 +38,7 @@
     required_roles: [],
     updated_at: "",
   });
+  let apiKeyCount = $state<number | null>(null);
   let savingMFAPolicy = $state(false);
   let updatingMFAOverride = $state<string | null>(null);
 
@@ -91,6 +92,15 @@
         );
       } else {
         roles = [];
+      }
+      if (app.currentSpace.capabilities?.manage_api_keys) {
+        tasks.push(
+          permissionsApi.listApiKeys(app.currentSpace.slug).then((keysRes) => {
+            apiKeyCount = keysRes.api_keys?.length ?? 0;
+          }),
+        );
+      } else {
+        apiKeyCount = null;
       }
       await Promise.all(tasks);
     } catch {
@@ -265,6 +275,78 @@
         </Button>
       {/if}
     </div>
+  </div>
+
+  <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <button type="button" class="w-full text-left" onclick={() => navigate("/members")}>
+      <Card.Root class="border-primary/30 bg-primary/5 transition-colors hover:bg-primary/10">
+        <Card.Content class="py-5">
+          <div class="flex items-start justify-between gap-3">
+            <div class="space-y-1">
+              <p class="text-sm font-medium">Members</p>
+              <p class="text-xs text-muted-foreground">
+                Team directory and access assignments
+              </p>
+            </div>
+            <Users class="size-4 text-primary" />
+          </div>
+          <div class="mt-4 text-2xl font-semibold">
+            {loading ? "—" : members.length}
+          </div>
+          <p class="mt-1 text-xs text-muted-foreground">
+            {canManageMembers ? "Manage people in this space" : "Current section"}
+          </p>
+        </Card.Content>
+      </Card.Root>
+    </button>
+
+    {#if canManageRoles}
+      <button type="button" class="w-full text-left" onclick={() => navigate("/members/roles")}>
+        <Card.Root class="transition-colors hover:bg-muted/40">
+          <Card.Content class="py-5">
+            <div class="flex items-start justify-between gap-3">
+              <div class="space-y-1">
+                <p class="text-sm font-medium">Roles</p>
+                <p class="text-xs text-muted-foreground">
+                  Permissions, scopes, and access profiles
+                </p>
+              </div>
+              <Shield class="size-4 text-muted-foreground" />
+            </div>
+            <div class="mt-4 text-2xl font-semibold">
+              {loading ? "—" : roles.length}
+            </div>
+            <p class="mt-1 text-xs text-muted-foreground">
+              Open role management
+            </p>
+          </Card.Content>
+        </Card.Root>
+      </button>
+    {/if}
+
+    {#if canManageApiKeys}
+      <button type="button" class="w-full text-left" onclick={() => navigate("/members/api-keys")}>
+        <Card.Root class="transition-colors hover:bg-muted/40">
+          <Card.Content class="py-5">
+            <div class="flex items-start justify-between gap-3">
+              <div class="space-y-1">
+                <p class="text-sm font-medium">API Keys</p>
+                <p class="text-xs text-muted-foreground">
+                  Programmatic access and automation credentials
+                </p>
+              </div>
+              <Key class="size-4 text-muted-foreground" />
+            </div>
+            <div class="mt-4 text-2xl font-semibold">
+              {loading || apiKeyCount === null ? "—" : apiKeyCount}
+            </div>
+            <p class="mt-1 text-xs text-muted-foreground">
+              Open API key management
+            </p>
+          </Card.Content>
+        </Card.Root>
+      </button>
+    {/if}
   </div>
 
   {#if loading}

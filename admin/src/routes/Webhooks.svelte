@@ -61,6 +61,7 @@
   let deleteTarget = $state<Webhook | null>(null);
   let showDeleteDialog = $state(false);
   let deleting = $state(false);
+  let canViewAuditLog = $derived(!!app.currentSpace?.capabilities?.view_audit_logs);
 
   $effect(() => {
     if (app.currentSpace) {
@@ -265,6 +266,23 @@
       <Plus class="mr-2 size-4" />
       New webhook
     </Button>
+  </div>
+
+  <div class="flex flex-wrap gap-2">
+    <Button variant="outline" size="sm" onclick={() => navigate("/automation")}>
+      Overview
+    </Button>
+    <Button variant="default" size="sm" disabled>
+      Webhooks
+    </Button>
+    <Button variant="outline" size="sm" onclick={() => navigate("/automation/flows")}>
+      Flows
+    </Button>
+    {#if canViewAuditLog}
+      <Button variant="outline" size="sm" onclick={() => navigate("/automation/audit-log")}>
+        Audit Log
+      </Button>
+    {/if}
   </div>
 
   {#if loading}

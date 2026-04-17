@@ -30,6 +30,7 @@
   // Detail
   let detailTarget = $state<AuditLog | null>(null);
   let showDetail = $state(false);
+  let canManageAutomation = $derived(!!app.currentSpace?.capabilities?.manage_automation);
 
   $effect(() => {
     if (app.currentSpace) loadLogs();
@@ -126,6 +127,23 @@
         Track all actions performed in this space
       </p>
     </div>
+  </div>
+
+  <div class="flex flex-wrap gap-2">
+    <Button variant="outline" size="sm" onclick={() => navigate("/automation")}>
+      Overview
+    </Button>
+    {#if canManageAutomation}
+      <Button variant="outline" size="sm" onclick={() => navigate("/automation/webhooks")}>
+        Webhooks
+      </Button>
+      <Button variant="outline" size="sm" onclick={() => navigate("/automation/flows")}>
+        Flows
+      </Button>
+    {/if}
+    <Button variant="default" size="sm" disabled>
+      Audit Log
+    </Button>
   </div>
 
   {#if loading}

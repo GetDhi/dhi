@@ -344,6 +344,7 @@
   );
 
   const canManageRoles = $derived(!!app.currentSpace?.capabilities?.manage_roles);
+  const canManageApiKeys = $derived(!!app.currentSpace?.capabilities?.manage_api_keys);
 </script>
 
 <div class="space-y-6">
@@ -361,6 +362,20 @@
       <Button onclick={openCreate}>
         <Plus class="mr-2 size-4" />
         New role
+      </Button>
+    {/if}
+  </div>
+
+  <div class="flex flex-wrap gap-2">
+    <Button variant="outline" size="sm" onclick={() => navigate("/members")}>
+      Members
+    </Button>
+    <Button variant="default" size="sm" disabled>
+      Roles
+    </Button>
+    {#if canManageApiKeys}
+      <Button variant="outline" size="sm" onclick={() => navigate("/members/api-keys")}>
+        API Keys
       </Button>
     {/if}
   </div>
