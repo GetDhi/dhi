@@ -44,33 +44,42 @@ type ExtensionProvider interface {
 }
 
 type Entry struct {
-	ID                string                  `json:"id"`
-	SpaceID           string                  `json:"space_id"`
-	CollectionID      string                  `json:"collection_id"`
-	Collection        string                  `json:"collection"`
-	TranslationKey    string                  `json:"translation_key"`
-	Data              map[string]any          `json:"data"`
-	Status            string                  `json:"status"`
-	Locale            string                  `json:"locale"`
-	DefaultLocale     string                  `json:"default_locale,omitempty"`
-	Translations      []TranslationInfo       `json:"translations,omitempty"`
-	MissingLocales    []string                `json:"missing_locales,omitempty"`
-	Slug              string                  `json:"slug,omitempty"`
-	CreatedBy         string                  `json:"created_by"`
-	UpdatedBy         string                  `json:"updated_by"`
-	CurrentVersion    int                     `json:"current_version"`
-	CommentMode       string                  `json:"comment_mode"`
-	ScheduledAt       *time.Time              `json:"scheduled_at,omitempty"`
-	PublishedAt       *time.Time              `json:"published_at,omitempty"`
-	ContributionState *EntryContributionState `json:"contribution_state,omitempty"`
-	ReviewState       *EntryReviewState       `json:"review_state,omitempty"`
-	WorkflowGovernance *EntryWorkflowGovernance `json:"workflow_governance,omitempty"`
-	EditingState      *EntryEditingState      `json:"editing_state,omitempty"`
-	DocumentCollab    *EntryDocumentCollab    `json:"document_collaboration,omitempty"`
-	CreatedAt         time.Time               `json:"created_at"`
-	UpdatedAt         time.Time               `json:"updated_at"`
-	Rendered          map[string]string       `json:"rendered,omitempty"`
-	PlainText         map[string]string       `json:"plain_text,omitempty"`
+	ID                 string                            `json:"id"`
+	SpaceID            string                            `json:"space_id"`
+	CollectionID       string                            `json:"collection_id"`
+	Collection         string                            `json:"collection"`
+	TranslationKey     string                            `json:"translation_key"`
+	Data               map[string]any                    `json:"data"`
+	Status             string                            `json:"status"`
+	Locale             string                            `json:"locale"`
+	DefaultLocale      string                            `json:"default_locale,omitempty"`
+	Translations       []TranslationInfo                 `json:"translations,omitempty"`
+	MissingLocales     []string                          `json:"missing_locales,omitempty"`
+	Slug               string                            `json:"slug,omitempty"`
+	CreatedBy          string                            `json:"created_by"`
+	UpdatedBy          string                            `json:"updated_by"`
+	CurrentVersion     int                               `json:"current_version"`
+	CommentMode        string                            `json:"comment_mode"`
+	ScheduledAt        *time.Time                        `json:"scheduled_at,omitempty"`
+	PublishedAt        *time.Time                        `json:"published_at,omitempty"`
+	ContributionState  *EntryContributionState           `json:"contribution_state,omitempty"`
+	ReviewState        *EntryReviewState                 `json:"review_state,omitempty"`
+	WorkflowGovernance *EntryWorkflowGovernance          `json:"workflow_governance,omitempty"`
+	EditingState       *EntryEditingState                `json:"editing_state,omitempty"`
+	DocumentCollab     *EntryDocumentCollab              `json:"document_collaboration,omitempty"`
+	CreatedAt          time.Time                         `json:"created_at"`
+	UpdatedAt          time.Time                         `json:"updated_at"`
+	Rendered           map[string]string                 `json:"rendered,omitempty"`
+	PlainText          map[string]string                 `json:"plain_text,omitempty"`
+	RelationDisplay    map[string][]EntryRelationDisplay `json:"relation_display,omitempty"`
+}
+
+type EntryRelationDisplay struct {
+	EntryID string `json:"entry_id"`
+	Label   string `json:"label"`
+	Slug    string `json:"slug,omitempty"`
+	Status  string `json:"status,omitempty"`
+	Missing bool   `json:"missing,omitempty"`
 }
 
 type EntryDocumentCollab struct {
@@ -227,9 +236,9 @@ type WorkflowAgingSummary struct {
 }
 
 type EntryWorkflowGovernance struct {
-	HighestStatus   string               `json:"highest_status"`
-	NeedsAttention  bool                 `json:"needs_attention"`
-	ReviewAging     *WorkflowAgingSummary `json:"review_aging,omitempty"`
+	HighestStatus     string                `json:"highest_status"`
+	NeedsAttention    bool                  `json:"needs_attention"`
+	ReviewAging       *WorkflowAgingSummary `json:"review_aging,omitempty"`
 	ContributionAging *WorkflowAgingSummary `json:"contribution_aging,omitempty"`
 }
 
@@ -968,6 +977,9 @@ LIMIT $%d OFFSET $%d;
 		return ListResult{}, fmt.Errorf("iterate entries: %w", err)
 	}
 	if err := s.attachEntryStateBundle(ctx, userID, cc.Collection, entries); err != nil {
+		return ListResult{}, err
+	}
+	if err := s.attachEntryRelationDisplay(ctx, cc.Space.ID, cc.Collection, entries); err != nil {
 		return ListResult{}, err
 	}
 
@@ -1993,6 +2005,7 @@ func (s *Service) filterEntryForRole(cc CollectionContext, entry Entry, role per
 	filteredData := map[string]any{}
 	filteredRendered := map[string]string{}
 	filteredPlainText := map[string]string{}
+	filteredRelationDisplay := map[string][]EntryRelationDisplay{}
 
 	for _, field := range cc.Collection.Schema.Fields {
 		if !fieldAllowsRead(field, cc.Collection.Name, role) {
@@ -2013,6 +2026,11 @@ func (s *Service) filterEntryForRole(cc CollectionContext, entry Entry, role per
 				filteredPlainText[field.Name] = value
 			}
 		}
+		if entry.RelationDisplay != nil {
+			if value, ok := entry.RelationDisplay[field.Name]; ok {
+				filteredRelationDisplay[field.Name] = value
+			}
+		}
 	}
 
 	entry.Data = filteredData
@@ -2026,7 +2044,294 @@ func (s *Service) filterEntryForRole(cc CollectionContext, entry Entry, role per
 	} else {
 		entry.PlainText = nil
 	}
+	if len(filteredRelationDisplay) > 0 {
+		entry.RelationDisplay = filteredRelationDisplay
+	} else {
+		entry.RelationDisplay = nil
+	}
 	return entry
+}
+
+func (s *Service) attachEntryRelationDisplay(ctx context.Context, spaceID string, collection schema.Collection, entries []Entry) error {
+	if len(entries) == 0 {
+		return nil
+	}
+
+	relationFields := map[string]schema.FieldDefinition{}
+	targetCollections := map[string]struct{}{}
+	for _, field := range collection.Schema.Fields {
+		if field.Type != "relation" {
+			continue
+		}
+		relationFields[field.Name] = field
+		if target := strings.TrimSpace(field.Target); target != "" {
+			targetCollections[target] = struct{}{}
+		}
+	}
+	if len(relationFields) == 0 {
+		return nil
+	}
+
+	targetSchemas, err := s.loadRelationTargetSchemas(ctx, spaceID, targetCollections)
+	if err != nil {
+		return fmt.Errorf("load relation target schemas: %w", err)
+	}
+
+	entryIndex := make(map[string]int, len(entries))
+	entryIDs := make([]string, 0, len(entries))
+	for i := range entries {
+		entryIndex[entries[i].ID] = i
+		entryIDs = append(entryIDs, entries[i].ID)
+	}
+
+	fieldNames := make([]string, 0, len(relationFields))
+	for fieldName := range relationFields {
+		fieldNames = append(fieldNames, fieldName)
+	}
+	sort.Strings(fieldNames)
+
+	args := make([]any, 0, len(entryIDs)+len(fieldNames))
+	entryPlaceholders := make([]string, 0, len(entryIDs))
+	for _, entryID := range entryIDs {
+		args = append(args, entryID)
+		entryPlaceholders = append(entryPlaceholders, fmt.Sprintf("$%d", len(args)))
+	}
+	fieldPlaceholders := make([]string, 0, len(fieldNames))
+	for _, fieldName := range fieldNames {
+		args = append(args, fieldName)
+		fieldPlaceholders = append(fieldPlaceholders, fmt.Sprintf("$%d", len(args)))
+	}
+
+	query := fmt.Sprintf(`
+SELECT
+  r.source_entry_id,
+  r.field_name,
+  r.target_entry_id,
+  t.id,
+  COALESCE(t.slug, ''),
+  COALESCE(t.status, ''),
+  t.data
+FROM relations r
+LEFT JOIN entries t ON t.id = r.target_entry_id
+WHERE r.source_entry_id IN (%s)
+  AND r.field_name IN (%s)
+ORDER BY r.source_entry_id, r.field_name, r.sort_order, r.id;
+`, strings.Join(entryPlaceholders, ", "), strings.Join(fieldPlaceholders, ", "))
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return fmt.Errorf("list relation display rows: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var sourceEntryID string
+		var fieldName string
+		var targetRefID string
+		var targetID sql.NullString
+		var targetSlug string
+		var targetStatus string
+		var dataJSON []byte
+		if err := rows.Scan(
+			&sourceEntryID,
+			&fieldName,
+			&targetRefID,
+			&targetID,
+			&targetSlug,
+			&targetStatus,
+			&dataJSON,
+		); err != nil {
+			return fmt.Errorf("scan relation display row: %w", err)
+		}
+
+		entryPos, ok := entryIndex[sourceEntryID]
+		if !ok {
+			continue
+		}
+		if entries[entryPos].RelationDisplay == nil {
+			entries[entryPos].RelationDisplay = map[string][]EntryRelationDisplay{}
+		}
+
+		field := relationFields[fieldName]
+		display := EntryRelationDisplay{
+			EntryID: targetRefID,
+			Label:   "Missing entry",
+			Missing: true,
+		}
+		if targetID.Valid {
+			targetData := map[string]any{}
+			if len(dataJSON) > 0 {
+				if err := json.Unmarshal(dataJSON, &targetData); err != nil {
+					return fmt.Errorf("decode related entry data: %w", err)
+				}
+			}
+			display = EntryRelationDisplay{
+				EntryID: targetID.String,
+				Label: relationTargetLabel(
+					targetData,
+					targetSlug,
+					targetID.String,
+					targetSchemas[strings.TrimSpace(field.Target)],
+				),
+				Slug:   targetSlug,
+				Status: targetStatus,
+			}
+		}
+
+		entries[entryPos].RelationDisplay[fieldName] = append(entries[entryPos].RelationDisplay[fieldName], display)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate relation display rows: %w", err)
+	}
+
+	return nil
+}
+
+func (s *Service) loadRelationTargetSchemas(ctx context.Context, spaceID string, names map[string]struct{}) (map[string]schema.CollectionSchema, error) {
+	if len(names) == 0 {
+		return map[string]schema.CollectionSchema{}, nil
+	}
+
+	sortedNames := make([]string, 0, len(names))
+	for name := range names {
+		if strings.TrimSpace(name) != "" {
+			sortedNames = append(sortedNames, name)
+		}
+	}
+	sort.Strings(sortedNames)
+	if len(sortedNames) == 0 {
+		return map[string]schema.CollectionSchema{}, nil
+	}
+
+	args := make([]any, 0, len(sortedNames)+1)
+	args = append(args, spaceID)
+	placeholders := make([]string, 0, len(sortedNames))
+	for _, name := range sortedNames {
+		args = append(args, name)
+		placeholders = append(placeholders, fmt.Sprintf("$%d", len(args)))
+	}
+
+	query := fmt.Sprintf(`
+SELECT name, schema
+FROM collections
+WHERE space_id = $1
+  AND name IN (%s);
+`, strings.Join(placeholders, ", "))
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query relation target collections: %w", err)
+	}
+	defer rows.Close()
+
+	result := make(map[string]schema.CollectionSchema, len(sortedNames))
+	for rows.Next() {
+		var name string
+		var schemaJSON []byte
+		if err := rows.Scan(&name, &schemaJSON); err != nil {
+			return nil, fmt.Errorf("scan relation target collection: %w", err)
+		}
+		var collectionSchema schema.CollectionSchema
+		if err := json.Unmarshal(schemaJSON, &collectionSchema); err != nil {
+			return nil, fmt.Errorf("decode relation target schema: %w", err)
+		}
+		result[name] = collectionSchema
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate relation target collections: %w", err)
+	}
+	return result, nil
+}
+
+func relationTargetLabel(data map[string]any, slug, entryID string, schemaDef schema.CollectionSchema) string {
+	fieldName := automaticDisplayFieldName(schemaDef)
+	if fieldName != "" {
+		if value := relationTargetValue(data[fieldName]); value != "" {
+			return value
+		}
+	}
+	if strings.TrimSpace(slug) != "" {
+		return strings.TrimSpace(slug)
+	}
+	if strings.TrimSpace(entryID) != "" {
+		if len(entryID) > 8 {
+			return entryID[:8]
+		}
+		return entryID
+	}
+	return "Related entry"
+}
+
+func automaticDisplayFieldName(schemaDef schema.CollectionSchema) string {
+	if len(schemaDef.Fields) == 0 {
+		return ""
+	}
+
+	priorityNames := []string{"title", "name", "headline", "subject", "label"}
+	for _, candidate := range priorityNames {
+		for _, field := range schemaDef.Fields {
+			if field.Name == candidate {
+				return field.Name
+			}
+		}
+	}
+
+	priorityTypes := map[string]struct{}{
+		"text":     {},
+		"textarea": {},
+		"slug":     {},
+		"select":   {},
+		"email":    {},
+		"url":      {},
+		"date":     {},
+	}
+	for _, field := range schemaDef.Fields {
+		if _, ok := priorityTypes[field.Type]; ok {
+			return field.Name
+		}
+	}
+
+	for _, field := range schemaDef.Fields {
+		switch field.Type {
+		case "document", "blocks", "relation", "asset":
+			continue
+		default:
+			return field.Name
+		}
+	}
+
+	return schemaDef.Fields[0].Name
+}
+
+func relationTargetValue(value any) string {
+	switch typed := value.(type) {
+	case string:
+		return strings.TrimSpace(typed)
+	case fmt.Stringer:
+		return strings.TrimSpace(typed.String())
+	case []string:
+		return strings.TrimSpace(strings.Join(typed, ", "))
+	case []any:
+		parts := make([]string, 0, len(typed))
+		for _, item := range typed {
+			text := relationTargetValue(item)
+			if text != "" {
+				parts = append(parts, text)
+			}
+		}
+		return strings.TrimSpace(strings.Join(parts, ", "))
+	case bool:
+		if typed {
+			return "Yes"
+		}
+		return "No"
+	default:
+		text := strings.TrimSpace(fmt.Sprint(value))
+		if text == "<nil>" {
+			return ""
+		}
+		return text
+	}
 }
 
 func filterVersionDataForRole(cc CollectionContext, data map[string]any, role permissions.RoleDefinition) map[string]any {

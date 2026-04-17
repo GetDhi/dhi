@@ -338,4 +338,5 @@ type UpdateUserCollectionViewPreferenceInput struct {
 	Calendar       CollectionCalendarViewSettings      `json:"calendar,omitempty"`
 	VisibleColumns []string                            `json:"visible_columns,omitempty"`
 	PreferredView  string                              `json:"preferred_view,omitempty"`
+	UpdatedAt      time.Time                           `json:"updated_at,omitempty"`
 }

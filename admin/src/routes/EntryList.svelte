@@ -13,6 +13,7 @@
     type Entry,
     type EntryContributionState,
     type EntryEditingState,
+    type EntryRelationDisplayItem,
     type EntryReviewState,
     type ListEntriesParams,
     type ReviewParticipant,
@@ -1125,6 +1126,21 @@
     return JSON.parse(JSON.stringify(value)) as T;
   }
 
+  function viewPreferenceInput(value: UserCollectionViewPreference): UserCollectionViewPreference {
+    return {
+      general: value.general ? { ...value.general } : undefined,
+      table: value.table ? { ...value.table, visible_columns: value.table.visible_columns ? [...value.table.visible_columns] : undefined } : undefined,
+      list: value.list ? { ...value.list, visible_fields: value.list.visible_fields ? [...value.list.visible_fields] : undefined } : undefined,
+      grid: value.grid ? { ...value.grid, visible_fields: value.grid.visible_fields ? [...value.grid.visible_fields] : undefined } : undefined,
+      kanban: value.kanban
+        ? { ...value.kanban, visible_fields: value.kanban.visible_fields ? [...value.kanban.visible_fields] : undefined }
+        : undefined,
+      calendar: value.calendar ? { ...value.calendar } : undefined,
+      visible_columns: value.visible_columns ? [...value.visible_columns] : undefined,
+      preferred_view: value.preferred_view,
+    };
+  }
+
   function resolveEnabledViewModes(modes: ViewMode[]): ViewMode[] {
     const unique = Array.from(new Set(modes.filter((mode) => ALL_VIEW_MODES.includes(mode))));
     return unique.length > 0 ? unique : ["table"];
@@ -1486,7 +1502,11 @@
     if (!app.currentSpace || !collection) return;
     try {
       const normalized = normalizeUserViewPreferenceLocal(nextPreference, schemaFields, metaColumnDefinitions);
-      const res = await spacesApi.updateCollectionViewPreference(app.currentSpace.slug, collection.name, normalized);
+      const res = await spacesApi.updateCollectionViewPreference(
+        app.currentSpace.slug,
+        collection.name,
+        viewPreferenceInput(normalized),
+      );
       userViewPreference = res.preference ?? null;
       hasUserViewOverride = true;
     } catch (err) {
@@ -2111,15 +2131,81 @@
 
   function getEntryTitle(entry: Entry): string {
     if (resolvedPrimaryField) {
-      const value = entry.data[resolvedPrimaryField];
-      if (value !== null && value !== undefined && String(value).trim()) {
-        return String(value);
+      const value = getFieldValue(entry, resolvedPrimaryField);
+      if (value !== "—" && value.trim()) {
+        return value;
       }
     }
     return entry.slug || entry.id.slice(0, 8);
   }
 
+  function truncateDisplayText(value: string, maxLength: number): string {
+    const normalized = value.trim();
+    if (normalized.length <= maxLength) return normalized;
+    if (maxLength <= 3) return normalized.slice(0, maxLength);
+    return `${normalized.slice(0, maxLength - 3)}...`;
+  }
+
+  function rawRelationIDs(value: unknown): string[] {
+    if (Array.isArray(value)) {
+      return value
+        .map((item) => String(item).trim())
+        .filter(Boolean);
+    }
+    if (typeof value === "string" && value.trim()) {
+      return [value.trim()];
+    }
+    return [];
+  }
+
+  function relationDisplayItems(entry: Entry, fieldName: string): EntryRelationDisplayItem[] {
+    const hydrated = entry.relation_display?.[fieldName];
+    if (hydrated?.length) return hydrated;
+    return rawRelationIDs(entry.data[fieldName]).map((entryId) => ({
+      entry_id: entryId,
+      label: entryId,
+    }));
+  }
+
+  function relationDisplayTitle(entry: Entry, fieldName: string): string | null {
+    const items = relationDisplayItems(entry, fieldName);
+    if (items.length === 0) return null;
+    return items
+      .map((item) => item.label?.trim() || item.slug?.trim() || item.entry_id)
+      .filter(Boolean)
+      .join(", ");
+  }
+
+  function relationDisplaySummary(entry: Entry, fieldName: string): string {
+    const items = relationDisplayItems(entry, fieldName);
+    if (items.length === 0) return "—";
+
+    const visibleCount = items.length > 1 ? Math.min(items.length, 2) : 1;
+    const perItemLimit = visibleCount > 1 ? 18 : 40;
+    const labels = items
+      .slice(0, visibleCount)
+      .map((item) => truncateDisplayText(item.label?.trim() || item.slug?.trim() || item.entry_id, perItemLimit))
+      .filter(Boolean);
+    const overflow = items.length - visibleCount;
+    return overflow > 0 ? `${labels.join(", ")} +${overflow}` : labels.join(", ");
+  }
+
+  function fieldDisplayTitle(entry: Entry, fieldName: string): string | null {
+    const field = fieldDefinition(fieldName);
+    if (field?.type === "relation") {
+      return relationDisplayTitle(entry, fieldName);
+    }
+    const value = entry.data[fieldName];
+    if (value === null || value === undefined) return null;
+    if (typeof value === "object") return JSON.stringify(value);
+    return String(value);
+  }
+
   function getFieldValue(entry: Entry, fieldName: string): string {
+    const field = fieldDefinition(fieldName);
+    if (field?.type === "relation") {
+      return relationDisplaySummary(entry, fieldName);
+    }
     const val = entry.data[fieldName];
     if (val === null || val === undefined) return "—";
     if (typeof val === "boolean") return val ? "Yes" : "No";
@@ -5853,7 +5939,9 @@
                         <p class="truncate text-[11px] text-muted-foreground">{titleColumnSecondary(entry)}</p>
                       </div>
                     {:else if column.kind === "field"}
-                      {getFieldValue(entry, column.field!.name)}
+                      <span class="block truncate" title={fieldDisplayTitle(entry, column.field!.name) ?? undefined}>
+                        {getFieldValue(entry, column.field!.name)}
+                      </span>
                     {:else if column.key === "id"}
                       <span class="font-mono text-xs text-muted-foreground">{systemColumnValue(entry, "id")}</span>
                     {:else if column.key === "slug"}

@@ -7,6 +7,14 @@ export interface TranslationInfo {
   slug?: string;
 }
 
+export interface EntryRelationDisplayItem {
+  entry_id: string;
+  label: string;
+  slug?: string;
+  status?: string;
+  missing?: boolean;
+}
+
 export interface Entry {
   id: string;
   space_id: string;
@@ -33,6 +41,7 @@ export interface Entry {
   updated_at: string;
   translations?: TranslationInfo[];
   missing_locales?: string[];
+  relation_display?: Record<string, EntryRelationDisplayItem[]>;
 }
 
 export interface EntryDocumentCollabField {
