@@ -142,16 +142,16 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	postSettings.Editor = schema.CollectionEditorSettings{
 		WorkflowProfile:             "strict",
 		DefaultWorkspace:            "write",
-		AllowedWorkspaces:           []string{"write", "collaborate", "structured", "review", "community", "fullscreen"},
+		AllowedWorkspaces:           []string{"write", "collaborate", "structured", "review", "fullscreen"},
 		SourceModes:                 []string{"visual", "source"},
 		PreviewMode:                 "split",
 		LockingPolicy:               "hard_lock",
 		ReviewPolicy:                "required",
-		SelfApprovalPolicy:          "never",
+		SelfApprovalPolicy:          "disallow",
 		ReviewAssignmentPolicy:      "required",
 		RequiredApprovals:           2,
 		ContributionMode:            "inbox",
-		TranslationCompletionPolicy: "locale_optional",
+		TranslationCompletionPolicy: "optional",
 		NodeWhitelist:               append([]string(nil), seedEditorialAllowedNodes...),
 	}
 	postSettings.Comments = schema.CollectionCommentSettings{
@@ -203,11 +203,11 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		PreviewMode:                 "split",
 		LockingPolicy:               "lease_takeover",
 		ReviewPolicy:                "optional",
-		SelfApprovalPolicy:          "allowed",
+		SelfApprovalPolicy:          "allow",
 		ReviewAssignmentPolicy:      "optional",
 		RequiredApprovals:           1,
 		ContributionMode:            "closed",
-		TranslationCompletionPolicy: "locale_optional",
+		TranslationCompletionPolicy: "optional",
 		NodeWhitelist:               append([]string(nil), seedEditorialAllowedNodes...),
 	}
 	pageSettings.Comments = schema.CollectionCommentSettings{

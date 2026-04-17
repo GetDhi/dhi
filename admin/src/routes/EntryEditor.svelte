@@ -1778,18 +1778,32 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
   });
 
   $effect(() => {
+    app.currentSpace?.slug;
+    collectionName;
+    canReviewEntries;
+    canApproveEntries;
     untrack(syncReviewerDirectoryRequest);
   });
 
   $effect(() => {
+    app.currentSpace?.slug;
+    collectionName;
+    entryId;
     untrack(syncLoadRequest);
   });
 
   $effect(() => {
+    app.currentSpace?.slug;
     untrack(syncRuntimeRequest);
   });
 
   $effect(() => {
+    app.currentSpace?.slug;
+    isNew;
+    entryId;
+    loading;
+    entry?.id;
+    effectiveEntryLockingMode;
     untrack(syncLeaseBootstrap);
   });
 
@@ -1801,6 +1815,18 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
   });
 
   $effect(() => {
+    app.currentSpace?.slug;
+    entry?.id;
+    currentLocale;
+    activeDocumentPresenceField;
+    workspacePreset;
+    documentEditingMode;
+    reviewSurfaceOpen;
+    selectedReviewField;
+    compareFocusedField;
+    focusedReviewThreadId;
+    reviewCompareMode;
+    documentFields.map((field) => `${field.name}:${field.localized ? "localized" : "shared"}`).join("|");
     untrack(syncPresenceAndSessions);
   });
 
@@ -1813,6 +1839,13 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
   });
 
   $effect(() => {
+    shellStorageKey;
+    collection?.id;
+    workspacePreset;
+    canUseSourceMode;
+    previewEnabled;
+    editorPolicy.preview_mode;
+    compactMode;
     untrack(syncWorkspaceChrome);
   });
 
@@ -1869,6 +1902,7 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
     translationHealthMessage,
     translationStatusLabel,
     getTranslationStatus,
+    getLocaleLabel,
     localizedFieldsCount: localizedFields.length,
     sharedFieldsCount: sharedFields.length,
     nonLiveTranslationCount,

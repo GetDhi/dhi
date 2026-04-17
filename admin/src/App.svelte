@@ -387,24 +387,30 @@
       <Topbar onOpenSearch={() => (commandPaletteOpen = true)} />
       <main class="flex-1 p-6">
         {#if !routeAllowed}
-          <div class="mx-auto max-w-xl rounded-xl border bg-card p-8 text-center shadow-sm">
-            <h1 class="text-2xl font-semibold tracking-tight">Access denied</h1>
-            <p class="mt-2 text-sm text-muted-foreground">
-              Your current role does not have permission to open this section.
-              Ask a space owner or admin to adjust your access if you need it.
-            </p>
-          </div>
-        {:else if routeTarget}
-          {#if routeLoadError}
+          {#key currentPath}
             <div class="mx-auto max-w-xl rounded-xl border bg-card p-8 text-center shadow-sm">
-              <h1 class="text-2xl font-semibold tracking-tight">Page failed to load</h1>
+              <h1 class="text-2xl font-semibold tracking-tight">Access denied</h1>
               <p class="mt-2 text-sm text-muted-foreground">
-                {routeLoadError}
+                Your current role does not have permission to open this section.
+                Ask a space owner or admin to adjust your access if you need it.
               </p>
             </div>
+          {/key}
+        {:else if routeTarget}
+          {#if routeLoadError}
+            {#key currentPath}
+              <div class="mx-auto max-w-xl rounded-xl border bg-card p-8 text-center shadow-sm">
+                <h1 class="text-2xl font-semibold tracking-tight">Page failed to load</h1>
+                <p class="mt-2 text-sm text-muted-foreground">
+                  {routeLoadError}
+                </p>
+              </div>
+            {/key}
           {:else if activeRouteComponent}
             {@const ActiveRoute = activeRouteComponent}
-            <ActiveRoute {...activeRouteProps} />
+            {#key activeRouteKey}
+              <ActiveRoute {...activeRouteProps} />
+            {/key}
           {:else}
             <div class="grid min-h-[40vh] place-items-center">
               <div
