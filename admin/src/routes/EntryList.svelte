@@ -2,6 +2,7 @@
   import { tick } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { auth } from "$lib/stores/auth.svelte";
+  import { authApi } from "$lib/api/auth";
   import { collaboration } from "$lib/stores/collaboration.svelte";
   import { navigate } from "$lib/router";
   import { toast } from "$lib/stores/toast.svelte";
@@ -165,6 +166,7 @@
   let userViewPreference = $state<UserCollectionViewPreference | null>(null);
   let hasUserViewOverride = $state(false);
   let loadingViewPreference = $state(false);
+  let savingGlobalTableDensity = $state(false);
   let entries: Entry[] = $state([]);
   let total = $state(0);
   let loading = $state(true);
@@ -515,9 +517,10 @@
     const unpinnedColumns = visibleTableColumns.filter((column) => !pinned.has(column.key));
     return [...pinnedColumns, ...unpinnedColumns];
   });
-  let resolvedTableDensity = $derived(
-    resolveTableDensity(normalizedCollectionViewSettings, normalizedUserViewPreference),
+  let globalTableDensity = $derived(
+    normalizeTableDensity(auth.user?.preferences?.admin?.table_density) || "default",
   );
+  let resolvedTableDensity = $derived(resolveTableDensity(normalizedUserViewPreference, globalTableDensity));
   let resolvedPinnedTableColumnKeys = $derived(
     resolvePinnedTableColumnKeys(
       normalizedCollectionViewSettings,
@@ -1629,11 +1632,11 @@
   }
 
   function resolveTableDensity(
-    collectionSettings: CollectionListViewSettings,
     userSettings: UserCollectionViewPreference,
+    globalDensity: TableDensity,
   ): TableDensity {
     return normalizeTableDensity(userSettings.table?.density)
-      || normalizeTableDensity(collectionSettings.table?.density)
+      || globalDensity
       || "default";
   }
 
@@ -1843,6 +1846,64 @@
     return normalizeTableDensity(collectionViewDraft.table?.density) || "default";
   }
 
+  function currentPersonalTableDensityOverride(): TableDensity | "" {
+    return normalizeTableDensity(normalizedUserViewPreference.table?.density);
+  }
+
+  async function setGlobalTableDensity(density: TableDensity) {
+    if (!auth.user || savingGlobalTableDensity) return;
+    const previousUser = { ...auth.user, preferences: auth.user.preferences ? { ...auth.user.preferences, admin: { ...(auth.user.preferences.admin ?? {}) } } : undefined };
+    auth.setUser({
+      ...auth.user,
+      preferences: {
+        ...(auth.user.preferences ?? {}),
+        admin: {
+          ...(auth.user.preferences?.admin ?? {}),
+          table_density: density,
+        },
+      },
+    });
+    savingGlobalTableDensity = true;
+    try {
+      const { user } = await authApi.updateProfile({
+        preferences: {
+          admin: {
+            table_density: density,
+          },
+        },
+      });
+      auth.setUser(user);
+    } catch (err) {
+      auth.setUser(previousUser);
+      toast.error(err instanceof Error ? err.message : "Failed to save admin table density");
+    } finally {
+      savingGlobalTableDensity = false;
+    }
+  }
+
+  function setPersonalTableDensityOverride(density: TableDensity | "") {
+    void updateUserViewPreference((draft) => {
+      const nextTable = { ...(draft.table ?? {}) };
+      if (density) nextTable.density = density;
+      else delete nextTable.density;
+      draft.table = nextTable;
+    });
+  }
+
+  function currentTableColumnWidthForMode(mode: "personal" | "collection", column: TableColumnDefinition): number {
+    if (mode === "personal") {
+      return activeTableColumnWidthMap[column.key] ?? tableColumnBaseWidth(column);
+    }
+    return (collectionViewDraft.table?.column_widths?.[column.key] ?? tableColumnBaseWidth(column));
+  }
+
+  function hasExplicitTableColumnWidthForMode(mode: "personal" | "collection", columnKey: TableColumnKey): boolean {
+    if (mode === "personal") {
+      return typeof normalizedUserViewPreference.table?.column_widths?.[columnKey] === "number";
+    }
+    return typeof collectionViewDraft.table?.column_widths?.[columnKey] === "number";
+  }
+
   function beginTableSettingsDrag(mode: "personal" | "collection", columnKey: TableColumnKey, event: DragEvent) {
     draggingTableSettingsColumn = { mode, columnKey };
     tableSettingsOrderPreview = {
@@ -1967,9 +2028,7 @@
 
   function setTableDensity(mode: "personal" | "collection", density: TableDensity) {
     if (mode === "personal") {
-      void updateUserViewPreference((draft) => {
-        draft.table = { ...(draft.table ?? {}), density };
-      });
+      setPersonalTableDensityOverride(density);
       return;
     }
     updateCollectionDraft((draft) => {
@@ -1977,10 +2036,69 @@
     });
   }
 
+  function setTableColumnWidth(mode: "personal" | "collection", columnKey: TableColumnKey, rawValue: string) {
+    const parsed = Math.round(Number(rawValue));
+    if (!Number.isFinite(parsed)) return;
+    const width = Math.min(720, Math.max(96, parsed));
+    if (mode === "personal") {
+      tableColumnWidthDrafts = { ...tableColumnWidthDrafts, [columnKey]: width };
+      void updateUserViewPreference((draft) => {
+        draft.table = {
+          ...(draft.table ?? {}),
+          column_widths: {
+            ...(draft.table?.column_widths ?? {}),
+            [columnKey]: width,
+          },
+        };
+      });
+      return;
+    }
+    updateCollectionDraft((draft) => {
+      draft.table = {
+        ...(draft.table ?? {}),
+        column_widths: {
+          ...(draft.table?.column_widths ?? {}),
+          [columnKey]: width,
+        },
+      };
+    });
+  }
+
+  function clearTableColumnWidth(mode: "personal" | "collection", columnKey: TableColumnKey) {
+    if (mode === "personal") {
+      const nextDrafts = { ...tableColumnWidthDrafts };
+      delete nextDrafts[columnKey];
+      tableColumnWidthDrafts = nextDrafts;
+      void updateUserViewPreference((draft) => {
+        const nextWidths = { ...(draft.table?.column_widths ?? {}) };
+        delete nextWidths[columnKey];
+        draft.table = {
+          ...(draft.table ?? {}),
+          column_widths: nextWidths,
+        };
+      });
+      return;
+    }
+    updateCollectionDraft((draft) => {
+      const nextWidths = { ...(draft.table?.column_widths ?? {}) };
+      delete nextWidths[columnKey];
+      draft.table = {
+        ...(draft.table ?? {}),
+        column_widths: nextWidths,
+      };
+    });
+  }
+
   function resetUserTableColumnWidths() {
     tableColumnWidthDrafts = {};
     entryTableColumnWidths = [];
     void updateUserViewPreference((draft) => {
+      draft.table = { ...(draft.table ?? {}), column_widths: {} };
+    });
+  }
+
+  function resetCollectionTableColumnWidths() {
+    updateCollectionDraft((draft) => {
       draft.table = { ...(draft.table ?? {}), column_widths: {} };
     });
   }
@@ -7718,45 +7836,88 @@
       <div class="space-y-4">
         <div class="flex items-center justify-between gap-3">
           <div>
-          <p class="text-sm font-medium">Table columns</p>
-            <p class="text-xs text-muted-foreground">Choose columns, reorder the visible ones, pin what should stay in view, and adjust density.</p>
+            <p class="text-sm font-medium">Table columns</p>
+            <p class="text-xs text-muted-foreground">
+              Choose columns, reorder the visible ones, pin what should stay in view, and tune widths where needed.
+            </p>
           </div>
-          {#if mode === "personal"}
-            <Button
-              variant="ghost"
-              size="sm"
-              class="h-7 px-2 text-xs"
-              onclick={resetUserTableColumnWidths}
-            >
-              Reset widths
-            </Button>
-          {/if}
+          <Button
+            variant="ghost"
+            size="sm"
+            class="h-7 px-2 text-xs"
+            onclick={mode === "personal" ? resetUserTableColumnWidths : resetCollectionTableColumnWidths}
+          >
+            Reset widths
+          </Button>
         </div>
 
-        <div class="space-y-2">
-          <span class="text-sm font-medium">Density</span>
-          <Select.Root
-            type="single"
-            value={currentTableDensityForMode(mode)}
-            onValueChange={(value) => {
-              if (!value || (value !== "compact" && value !== "default" && value !== "comfortable")) return;
-              setTableDensity(mode, value);
-            }}
-          >
-            <Select.Trigger>
-              {currentTableDensityForMode(mode) === "compact"
-                ? "Compact"
-                : currentTableDensityForMode(mode) === "comfortable"
-                  ? "Comfortable"
-                  : "Default"}
-            </Select.Trigger>
-            <Select.Content>
-              <Select.Item value="compact">Compact</Select.Item>
-              <Select.Item value="default">Default</Select.Item>
-              <Select.Item value="comfortable">Comfortable</Select.Item>
-            </Select.Content>
-          </Select.Root>
-        </div>
+        {#if mode === "personal"}
+          <div class="space-y-4 rounded-md border p-3">
+            <div class="space-y-2">
+              <span class="text-sm font-medium">Admin table density</span>
+              <p class="text-xs text-muted-foreground">Used for entry tables unless this collection has its own personal override.</p>
+              <Select.Root
+                type="single"
+                value={globalTableDensity}
+                onValueChange={(value) => {
+                  if (!value || (value !== "compact" && value !== "default" && value !== "comfortable")) return;
+                  setGlobalTableDensity(value);
+                }}
+              >
+                <Select.Trigger>
+                  {globalTableDensity === "compact"
+                    ? "Compact"
+                    : globalTableDensity === "comfortable"
+                      ? "Comfortable"
+                      : "Default"}
+                </Select.Trigger>
+                <Select.Content>
+                  <Select.Item value="compact">Compact</Select.Item>
+                  <Select.Item value="default">Default</Select.Item>
+                  <Select.Item value="comfortable">Comfortable</Select.Item>
+                </Select.Content>
+              </Select.Root>
+            </div>
+
+            <div class="space-y-2">
+              <span class="text-sm font-medium">This collection</span>
+              <p class="text-xs text-muted-foreground">Override the global density only for this collection if you want a different scan rhythm here.</p>
+              <Select.Root
+                type="single"
+                value={currentPersonalTableDensityOverride() || "__global__"}
+                onValueChange={(value) => {
+                  if (!value) return;
+                  if (value === "__global__") {
+                    setPersonalTableDensityOverride("");
+                    return;
+                  }
+                  if (value !== "compact" && value !== "default" && value !== "comfortable") return;
+                  setPersonalTableDensityOverride(value);
+                }}
+              >
+                <Select.Trigger>
+                  {currentPersonalTableDensityOverride() === "compact"
+                    ? "Compact"
+                    : currentPersonalTableDensityOverride() === "comfortable"
+                      ? "Comfortable"
+                      : currentPersonalTableDensityOverride() === "default"
+                        ? "Default"
+                        : `Use global (${globalTableDensity === "compact"
+                          ? "Compact"
+                          : globalTableDensity === "comfortable"
+                            ? "Comfortable"
+                            : "Default"})`}
+                </Select.Trigger>
+                <Select.Content>
+                  <Select.Item value="__global__">Use global</Select.Item>
+                  <Select.Item value="compact">Compact</Select.Item>
+                  <Select.Item value="default">Default</Select.Item>
+                  <Select.Item value="comfortable">Comfortable</Select.Item>
+                </Select.Content>
+              </Select.Root>
+            </div>
+          </div>
+        {/if}
 
         {#each tableSettingsColumnsForMode(mode) as column}
           {@const isVisible = (mode === "personal"
@@ -7805,6 +7966,30 @@
                   </div>
                   {#if column.description}
                     <p class="text-xs text-muted-foreground">{column.description}</p>
+                  {/if}
+                  {#if isVisible}
+                    <div class="flex items-center gap-2 pt-1">
+                      <span class="shrink-0 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Width</span>
+                      <Input
+                        type="number"
+                        min="96"
+                        max="720"
+                        step="8"
+                        class="h-8 w-24"
+                        value={String(currentTableColumnWidthForMode(mode, column))}
+                        onchange={(event) => setTableColumnWidth(mode, column.key, (event.currentTarget as HTMLInputElement).value)}
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        class="h-8 px-2 text-xs"
+                        disabled={!hasExplicitTableColumnWidthForMode(mode, column.key)}
+                        onclick={() => clearTableColumnWidth(mode, column.key)}
+                      >
+                        Auto
+                      </Button>
+                    </div>
                   {/if}
                 </div>
               </div>

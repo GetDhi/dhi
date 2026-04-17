@@ -99,6 +99,8 @@
   let themeCommentsSuccessApproved = $state("Comment posted. Refresh the page if it does not appear immediately.");
   let navItems = $state<NavigationItem[]>([]);
   let savingAppearance = $state(false);
+  let adminTableDensity = $state<"compact" | "default" | "comfortable">("default");
+  let savingAdminPreferences = $state(false);
 
   const LIVE_THEME_OPTIONS = [
     {
@@ -270,6 +272,11 @@
       themeCommentsSuccessApproved =
         (settings.theme?.settings?.comments_success_approved as string) ??
         "Comment posted. Refresh the page if it does not appear immediately.";
+      adminTableDensity =
+        auth.user?.preferences?.admin?.table_density === "compact"
+          || auth.user?.preferences?.admin?.table_density === "comfortable"
+          ? auth.user.preferences.admin.table_density
+          : "default";
       logoUrl = settings.logo_url ?? "";
       smtpFromName = settings.email?.from_name ?? settings.site_name ?? space.name;
       smtpFrom = settings.email?.from_email ?? "";
@@ -410,6 +417,27 @@
       );
     } finally {
       savingAppearance = false;
+    }
+  }
+
+  async function saveAdminPreferences() {
+    savingAdminPreferences = true;
+    try {
+      const { user } = await authApi.updateProfile({
+        preferences: {
+          admin: {
+            table_density: adminTableDensity,
+          },
+        },
+      });
+      auth.setUser(user);
+      toast.success("Admin preferences saved");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to save admin preferences",
+      );
+    } finally {
+      savingAdminPreferences = false;
     }
   }
 
@@ -1077,6 +1105,55 @@
                 </div>
               </div>
             </Card.Content>
+          </Card.Root>
+
+          <Card.Root>
+            <Card.Header>
+              <Card.Title>Admin Preferences</Card.Title>
+              <Card.Description>
+                Personal operator preferences for how entry tables feel inside the admin.
+              </Card.Description>
+            </Card.Header>
+            <Card.Content class="space-y-4">
+              <div class="space-y-2">
+                <span class="text-sm font-medium">Entry table density</span>
+                <p class="text-xs text-muted-foreground">
+                  Sets your default scan density for entry tables across the admin. Individual collections can still override it for you if needed.
+                </p>
+                <Select.Root
+                  type="single"
+                  value={adminTableDensity}
+                  onValueChange={(value) => {
+                    if (value === "compact" || value === "default" || value === "comfortable") {
+                      adminTableDensity = value;
+                    }
+                  }}
+                >
+                  <Select.Trigger>
+                    {adminTableDensity === "compact"
+                      ? "Compact"
+                      : adminTableDensity === "comfortable"
+                        ? "Comfortable"
+                        : "Default"}
+                  </Select.Trigger>
+                  <Select.Content>
+                    <Select.Item value="compact">Compact</Select.Item>
+                    <Select.Item value="default">Default</Select.Item>
+                    <Select.Item value="comfortable">Comfortable</Select.Item>
+                  </Select.Content>
+                </Select.Root>
+              </div>
+            </Card.Content>
+            <div class="flex justify-end px-6 pb-6">
+              <Button onclick={saveAdminPreferences} disabled={savingAdminPreferences}>
+                {#if savingAdminPreferences}
+                  <Loader2 class="mr-2 size-4 animate-spin" />
+                {:else}
+                  <Save class="mr-2 size-4" />
+                {/if}
+                Save admin preferences
+              </Button>
+            </div>
           </Card.Root>
 
           <Card.Root>

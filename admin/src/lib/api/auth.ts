@@ -10,8 +10,15 @@ export interface User {
   email_verified: boolean;
   mfa_enabled: boolean;
   mfa_enforced?: boolean;
+  preferences?: UserPreferences;
   created_at: string;
   last_login?: string;
+}
+
+export interface UserPreferences {
+  admin?: {
+    table_density?: "compact" | "default" | "comfortable";
+  };
 }
 
 export interface Organization {
@@ -219,7 +226,7 @@ export const authApi = {
   revokeOtherSessions: () =>
     api.post<{ status: string; revoked: number }>("/auth/sessions/revoke-others"),
 
-  updateProfile: (data: Partial<{ name: string; email: string }>) =>
+  updateProfile: (data: Partial<{ name: string; email: string; preferences: UserPreferences }>) =>
     api.patch<{ user: User }>("/auth/profile", data),
 
   forgotPassword: (email: string, organizationSlug: string) =>

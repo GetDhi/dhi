@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -37,11 +38,20 @@ type User struct {
 	Name          string              `json:"name"`
 	IsOwner       bool                `json:"is_owner"`
 	Organization  OrganizationSummary `json:"organization"`
+	Preferences   UserPreferences     `json:"preferences,omitempty"`
 	EmailVerified bool                `json:"email_verified"`
 	MFAEnabled    bool                `json:"mfa_enabled"`
 	MFAEnforced   bool                `json:"mfa_enforced"`
 	CreatedAt     time.Time           `json:"created_at"`
 	LastLoginAt   *time.Time          `json:"last_login_at,omitempty"`
+}
+
+type UserPreferences struct {
+	Admin UserAdminPreferences `json:"admin,omitempty"`
+}
+
+type UserAdminPreferences struct {
+	TableDensity string `json:"table_density,omitempty"`
 }
 
 type SetupInput struct {
@@ -62,6 +72,7 @@ type UpdateProfileInput struct {
 	Name            string `json:"name"`
 	CurrentPassword string `json:"current_password"`
 	NewPassword     string `json:"new_password"`
+	Preferences     *UserPreferences `json:"preferences,omitempty"`
 }
 
 type SessionInfo struct {
@@ -89,6 +100,15 @@ func NewService(db *sql.DB, cfg config.AuthConfig, appEnv, appKey string) *Servi
 
 func (s *Service) IsDevelopment() bool {
 	return strings.EqualFold(s.appEnv, "development")
+}
+
+func normalizeUserPreferences(input UserPreferences) UserPreferences {
+	var output UserPreferences
+	switch strings.TrimSpace(input.Admin.TableDensity) {
+	case "compact", "default", "comfortable":
+		output.Admin.TableDensity = input.Admin.TableDensity
+	}
+	return output
 }
 
 func (s *Service) CreateInitialUser(ctx context.Context, input SetupInput, r *http.Request) (User, string, error) {
@@ -196,6 +216,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8);
 		Name:          name,
 		IsOwner:       true,
 		Organization:  OrganizationSummary{ID: orgID, Name: orgName, Slug: orgSlug, CreatedAt: now, UpdatedAt: now},
+		Preferences:   UserPreferences{},
 		EmailVerified: false,
 		MFAEnabled:    false,
 		CreatedAt:     now,
@@ -217,7 +238,7 @@ func (s *Service) Login(ctx context.Context, input LoginInput, r *http.Request) 
 	}
 
 	row := s.db.QueryRowContext(ctx, `
-SELECT id, email, password_hash, password_algo, name, is_owner, email_verified, mfa_enabled, created_at, last_login_at
+SELECT id, email, password_hash, password_algo, name, is_owner, COALESCE(preferences, '{}'::jsonb), email_verified, mfa_enabled, created_at, last_login_at
 FROM users
 WHERE organization_id = $1 AND email = $2;
 `, org.ID, email)
@@ -225,6 +246,7 @@ WHERE organization_id = $1 AND email = $2;
 	var user User
 	var passwordHash string
 	var passwordAlgo string
+	var rawPreferences []byte
 	if err := row.Scan(
 		&user.ID,
 		&user.Email,
@@ -232,6 +254,7 @@ WHERE organization_id = $1 AND email = $2;
 		&passwordAlgo,
 		&user.Name,
 		&user.IsOwner,
+		&rawPreferences,
 		&user.EmailVerified,
 		&user.MFAEnabled,
 		&user.CreatedAt,
@@ -242,6 +265,12 @@ WHERE organization_id = $1 AND email = $2;
 		}
 		return User{}, "", fmt.Errorf("fetch user by email: %w", err)
 	}
+	if len(rawPreferences) > 0 {
+		if err := json.Unmarshal(rawPreferences, &user.Preferences); err != nil {
+			return User{}, "", fmt.Errorf("decode user preferences: %w", err)
+		}
+	}
+	user.Preferences = normalizeUserPreferences(user.Preferences)
 
 	if passwordAlgo != passwordAlgorithm {
 		return User{}, "", fmt.Errorf("unsupported password algorithm: %s", passwordAlgo)
@@ -359,7 +388,7 @@ func (s *Service) CurrentUser(ctx context.Context, token string) (User, error) {
 	}
 
 	row := s.db.QueryRowContext(ctx, `
-SELECT u.id, u.email, u.name, u.is_owner, o.id, o.name, o.slug, o.description, o.created_at, o.updated_at, u.email_verified, u.mfa_enabled, u.created_at, u.last_login_at
+SELECT u.id, u.email, u.name, u.is_owner, o.id, o.name, o.slug, o.description, o.created_at, o.updated_at, COALESCE(u.preferences, '{}'::jsonb), u.email_verified, u.mfa_enabled, u.created_at, u.last_login_at
 FROM sessions s
 JOIN users u ON u.id = s.user_id
 JOIN organizations o ON o.id = s.organization_id
@@ -369,6 +398,7 @@ WHERE s.token_hash = $1
 `, hashToken(token))
 
 	var user User
+	var rawPreferences []byte
 	if err := row.Scan(
 		&user.ID,
 		&user.Email,
@@ -380,6 +410,7 @@ WHERE s.token_hash = $1
 		&user.Organization.Description,
 		&user.Organization.CreatedAt,
 		&user.Organization.UpdatedAt,
+		&rawPreferences,
 		&user.EmailVerified,
 		&user.MFAEnabled,
 		&user.CreatedAt,
@@ -390,6 +421,12 @@ WHERE s.token_hash = $1
 		}
 		return User{}, fmt.Errorf("query current user: %w", err)
 	}
+	if len(rawPreferences) > 0 {
+		if err := json.Unmarshal(rawPreferences, &user.Preferences); err != nil {
+			return User{}, fmt.Errorf("decode user preferences: %w", err)
+		}
+	}
+	user.Preferences = normalizeUserPreferences(user.Preferences)
 	requirement, err := s.requiresMFAEnrollment(ctx, user.ID)
 	if err != nil {
 		return User{}, err
@@ -414,9 +451,9 @@ func (s *Service) UpdateProfile(ctx context.Context, token string, input UpdateP
 		return User{}, err
 	}
 
-	nextName := strings.TrimSpace(input.Name)
-	if nextName == "" {
-		return User{}, errors.New("name is required")
+	nextName := currentUser.Name
+	if trimmed := strings.TrimSpace(input.Name); trimmed != "" {
+		nextName = trimmed
 	}
 
 	changePassword := strings.TrimSpace(input.NewPassword) != ""
@@ -485,13 +522,22 @@ WHERE user_id = $1
 		}
 	}
 
+	nextPreferences := currentUser.Preferences
+	if input.Preferences != nil {
+		nextPreferences = normalizeUserPreferences(*input.Preferences)
+	}
+	preferencesJSON, err := json.Marshal(nextPreferences)
+	if err != nil {
+		return User{}, fmt.Errorf("marshal user preferences: %w", err)
+	}
+
 	_, err = tx.ExecContext(ctx, `
 UPDATE users
-SET name = $2, updated_at = NOW()
+SET name = $2, preferences = $3, updated_at = NOW()
 WHERE id = $1;
-`, currentUser.ID, nextName)
+`, currentUser.ID, nextName, preferencesJSON)
 	if err != nil {
-		return User{}, fmt.Errorf("update profile name: %w", err)
+		return User{}, fmt.Errorf("update profile: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -499,6 +545,7 @@ WHERE id = $1;
 	}
 
 	currentUser.Name = nextName
+	currentUser.Preferences = nextPreferences
 	return currentUser, nil
 }
 
