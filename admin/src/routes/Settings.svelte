@@ -23,6 +23,7 @@
   import * as Tabs from "$lib/components/ui/tabs";
   import * as Dialog from "$lib/components/ui/dialog";
   import * as AlertDialog from "$lib/components/ui/alert-dialog";
+  import * as Tooltip from "$lib/components/ui/tooltip";
   import {
     Loader2,
     Save,
@@ -1071,17 +1072,25 @@
             <Card.Content class="space-y-4">
               <div class="flex flex-wrap gap-2">
                 {#each ACCENT_PRESETS as preset}
-                  <button
-                    type="button"
-                    class="group relative flex size-10 items-center justify-center rounded-full border-2 transition-transform hover:scale-110 {accentColor === preset.color ? 'border-foreground' : 'border-transparent'}"
-                    style="background-color: {preset.color}"
-                    onclick={() => (accentColor = preset.color)}
-                    title={preset.label}
-                  >
-                    {#if accentColor === preset.color}
-                      <Check class="size-4 text-white" />
-                    {/if}
-                  </button>
+                  <Tooltip.Root>
+                    <Tooltip.Trigger>
+                      {#snippet child({ props })}
+                        <button
+                          type="button"
+                          {...props}
+                          aria-label={preset.label}
+                          class="group relative flex size-10 items-center justify-center rounded-full border-2 transition-transform hover:scale-110 {accentColor === preset.color ? 'border-foreground' : 'border-transparent'}"
+                          style="background-color: {preset.color}"
+                          onclick={() => (accentColor = preset.color)}
+                        >
+                          {#if accentColor === preset.color}
+                            <Check class="size-4 text-white" />
+                          {/if}
+                        </button>
+                      {/snippet}
+                    </Tooltip.Trigger>
+                    <Tooltip.Content>{preset.label}</Tooltip.Content>
+                  </Tooltip.Root>
                 {/each}
               </div>
               <div class="flex items-center gap-3">

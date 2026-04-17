@@ -18,6 +18,7 @@
   import * as Dialog from "$lib/components/ui/dialog";
   import * as AlertDialog from "$lib/components/ui/alert-dialog";
   import { Badge } from "$lib/components/ui/badge";
+  import * as Tooltip from "$lib/components/ui/tooltip";
   import {
     History,
     RotateCcw,
@@ -267,31 +268,45 @@
                 </div>
                 <div class="flex gap-0.5">
                   {#if ver.version < currentVersion}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      class="size-6 p-0"
-                      onclick={(event) => {
-                        event.stopPropagation();
-                        viewDiff(ver.version, currentVersion);
-                      }}
-                      title="Compare with current"
-                    >
-                      <GitCompare class="size-3" />
-                    </Button>
+                    <Tooltip.Root>
+                      <Tooltip.Trigger>
+                        {#snippet child({ props })}
+                          <Button
+                            {...props}
+                            variant="ghost"
+                            size="sm"
+                            class="size-6 p-0"
+                            onclick={(event) => {
+                              event.stopPropagation();
+                              viewDiff(ver.version, currentVersion);
+                            }}
+                          >
+                            <GitCompare class="size-3" />
+                          </Button>
+                        {/snippet}
+                      </Tooltip.Trigger>
+                      <Tooltip.Content>Compare with current</Tooltip.Content>
+                    </Tooltip.Root>
                     {#if canRestoreVersions}
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        class="size-6 p-0"
-                        onclick={(event) => {
-                          event.stopPropagation();
-                          openRestore(ver);
-                        }}
-                        title="Restore this version"
-                      >
-                        <RotateCcw class="size-3" />
-                      </Button>
+                      <Tooltip.Root>
+                        <Tooltip.Trigger>
+                          {#snippet child({ props })}
+                            <Button
+                              {...props}
+                              variant="ghost"
+                              size="sm"
+                              class="size-6 p-0"
+                              onclick={(event) => {
+                                event.stopPropagation();
+                                openRestore(ver);
+                              }}
+                            >
+                              <RotateCcw class="size-3" />
+                            </Button>
+                          {/snippet}
+                        </Tooltip.Trigger>
+                        <Tooltip.Content>Restore this version</Tooltip.Content>
+                      </Tooltip.Root>
                     {/if}
                   {/if}
                 </div>

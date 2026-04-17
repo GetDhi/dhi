@@ -290,7 +290,6 @@
                         size="sm"
                         class="h-7 px-2 text-xs"
                         onclick={() => setDefault(locale.code)}
-                        title="Set as default"
                       >
                         <Star class="mr-1 size-3" />
                         Set default

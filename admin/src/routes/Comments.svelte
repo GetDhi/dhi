@@ -12,6 +12,7 @@
   import * as Card from "$lib/components/ui/card";
   import * as Tabs from "$lib/components/ui/tabs";
   import * as AlertDialog from "$lib/components/ui/alert-dialog";
+  import * as Tooltip from "$lib/components/ui/tooltip";
   import {
     Loader2,
     MessageSquare,
@@ -403,44 +404,72 @@
                       <!-- Actions -->
                       <div class="flex shrink-0 gap-1">
                         {#if comment.status === "pending"}
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            class="size-8 p-0 text-green-600 hover:text-green-700"
-                            onclick={() => approveComment(comment)}
-                            title="Approve"
-                          >
-                            <CheckCircle class="size-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            class="size-8 p-0 text-destructive hover:text-destructive"
-                            onclick={() => rejectComment(comment)}
-                            title="Reject"
-                          >
-                            <XCircle class="size-4" />
-                          </Button>
+                          <Tooltip.Root>
+                            <Tooltip.Trigger>
+                              {#snippet child({ props })}
+                                <Button
+                                  {...props}
+                                  variant="ghost"
+                                  size="sm"
+                                  class="size-8 p-0 text-green-600 hover:text-green-700"
+                                  onclick={() => approveComment(comment)}
+                                >
+                                  <CheckCircle class="size-4" />
+                                </Button>
+                              {/snippet}
+                            </Tooltip.Trigger>
+                            <Tooltip.Content>Approve</Tooltip.Content>
+                          </Tooltip.Root>
+                          <Tooltip.Root>
+                            <Tooltip.Trigger>
+                              {#snippet child({ props })}
+                                <Button
+                                  {...props}
+                                  variant="ghost"
+                                  size="sm"
+                                  class="size-8 p-0 text-destructive hover:text-destructive"
+                                  onclick={() => rejectComment(comment)}
+                                >
+                                  <XCircle class="size-4" />
+                                </Button>
+                              {/snippet}
+                            </Tooltip.Trigger>
+                            <Tooltip.Content>Reject</Tooltip.Content>
+                          </Tooltip.Root>
                         {:else if comment.status === "approved"}
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            class="size-8 p-0 text-destructive hover:text-destructive"
-                            onclick={() => rejectComment(comment)}
-                            title="Reject"
-                          >
-                            <XCircle class="size-4" />
-                          </Button>
+                          <Tooltip.Root>
+                            <Tooltip.Trigger>
+                              {#snippet child({ props })}
+                                <Button
+                                  {...props}
+                                  variant="ghost"
+                                  size="sm"
+                                  class="size-8 p-0 text-destructive hover:text-destructive"
+                                  onclick={() => rejectComment(comment)}
+                                >
+                                  <XCircle class="size-4" />
+                                </Button>
+                              {/snippet}
+                            </Tooltip.Trigger>
+                            <Tooltip.Content>Reject</Tooltip.Content>
+                          </Tooltip.Root>
                         {:else}
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            class="size-8 p-0 text-green-600 hover:text-green-700"
-                            onclick={() => approveComment(comment)}
-                            title="Approve"
-                          >
-                            <CheckCircle class="size-4" />
-                          </Button>
+                          <Tooltip.Root>
+                            <Tooltip.Trigger>
+                              {#snippet child({ props })}
+                                <Button
+                                  {...props}
+                                  variant="ghost"
+                                  size="sm"
+                                  class="size-8 p-0 text-green-600 hover:text-green-700"
+                                  onclick={() => approveComment(comment)}
+                                >
+                                  <CheckCircle class="size-4" />
+                                </Button>
+                              {/snippet}
+                            </Tooltip.Trigger>
+                            <Tooltip.Content>Approve</Tooltip.Content>
+                          </Tooltip.Root>
                         {/if}
                       </div>
                     </div>

@@ -57,6 +57,8 @@
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import * as AlertDialog from "$lib/components/ui/alert-dialog";
   import * as Sheet from "$lib/components/ui/sheet";
+  import * as Tooltip from "$lib/components/ui/tooltip";
+  import TooltipText from "$lib/components/tooltip-text.svelte";
   import {
     Plus,
     Search,
@@ -3480,6 +3482,25 @@
       ?? recoveryHint(entry);
   }
 
+  function calendarEntryPreviewSummary(entry: Entry): string | null {
+    return activityDetail(entry)
+      ?? liveStateDetail(entry)
+      ?? translationHealthSummary(entry)
+      ?? titleColumnSecondary(entry)
+      ?? null;
+  }
+
+  function tooltipBadgeClass(variant: "default" | "secondary" | "destructive" | "outline" | "ghost" | "link"): string {
+    switch (variant) {
+      case "outline":
+        return "border-background/35 text-background";
+      case "secondary":
+        return "bg-background/15 text-background";
+      default:
+        return "";
+    }
+  }
+
   function canManageContribution(entry: Entry): boolean {
     return contributionEnabled && canManageContributions && Boolean(entry.contribution_state);
   }
@@ -5449,15 +5470,22 @@
         </div>
         <div class="flex flex-wrap gap-2">
           {#each workflowHighlights as item}
-            <button
-              class="inline-flex items-center gap-2 rounded-full border bg-background px-3 py-2 text-sm font-medium transition-colors hover:bg-muted/50"
-              title={item.helper}
-              onclick={item.onSelect}
-            >
-              <item.icon class="size-3.5" />
-              <span>{item.label}</span>
-              <Badge variant={item.tone}>{item.count}</Badge>
-            </button>
+            <Tooltip.Root>
+              <Tooltip.Trigger>
+                {#snippet child({ props })}
+                  <button
+                    {...props}
+                    class="inline-flex items-center gap-2 rounded-full border bg-background px-3 py-2 text-sm font-medium transition-colors hover:bg-muted/50"
+                    onclick={item.onSelect}
+                  >
+                    <item.icon class="size-3.5" />
+                    <span>{item.label}</span>
+                    <Badge variant={item.tone}>{item.count}</Badge>
+                  </button>
+                {/snippet}
+              </Tooltip.Trigger>
+              <Tooltip.Content>{item.helper}</Tooltip.Content>
+            </Tooltip.Root>
           {/each}
         </div>
       </div>
@@ -6576,12 +6604,20 @@
                   {:else}
                     <span class="block truncate">{column.label}</span>
                   {/if}
-                  <button
-                    type="button"
-                    class="absolute inset-y-0 right-0 z-30 w-2 cursor-col-resize select-none"
-                    aria-label={`Resize ${column.label} column`}
-                    onmousedown={(event) => beginTableColumnResize(event, column, index)}
-                  ></button>
+                  <Tooltip.Root>
+                    <Tooltip.Trigger>
+                      {#snippet child({ props })}
+                        <button
+                          {...props}
+                          type="button"
+                          class="absolute inset-y-0 right-0 z-30 w-2 cursor-col-resize select-none"
+                          aria-label={`Resize ${column.label} column`}
+                          onmousedown={(event) => beginTableColumnResize(event, column, index)}
+                        ></button>
+                      {/snippet}
+                    </Tooltip.Trigger>
+                    <Tooltip.Content side="top">Drag to resize</Tooltip.Content>
+                  </Tooltip.Root>
                 </th>
               {/each}
               <th
@@ -6654,17 +6690,17 @@
                   >
                     {#if column.key === "title"}
                       <div class="min-w-0 max-w-full">
-                        <p class="truncate font-medium text-foreground" title={getEntryTitle(entry)}>{getEntryTitle(entry)}</p>
-                        <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`} title={titleColumnSecondary(entry) || undefined}>{titleColumnSecondary(entry)}</p>
+                        <p class="truncate font-medium text-foreground">{getEntryTitle(entry)}</p>
+                        <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{titleColumnSecondary(entry)}</p>
                       </div>
                     {:else if column.kind === "field"}
-                      <span class="block overflow-hidden text-ellipsis whitespace-nowrap" title={fieldDisplayTitle(entry, column.field!.name) ?? undefined}>
+                      <span class="block overflow-hidden text-ellipsis whitespace-nowrap">
                         {getFieldValue(entry, column.field!.name)}
                       </span>
                     {:else if column.key === "id"}
-                      <span class="block overflow-hidden text-ellipsis whitespace-nowrap font-mono text-xs text-muted-foreground" title={systemColumnValue(entry, "id")}>{systemColumnValue(entry, "id")}</span>
+                      <span class="block overflow-hidden text-ellipsis whitespace-nowrap font-mono text-xs text-muted-foreground">{systemColumnValue(entry, "id")}</span>
                     {:else if column.key === "slug"}
-                      <span class="block overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground" title={systemColumnValue(entry, "slug")}>{systemColumnValue(entry, "slug")}</span>
+                      <span class="block overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground">{systemColumnValue(entry, "slug")}</span>
                     {:else if column.key === "status"}
                       <Badge variant={statusVariant(entry.status)}>
                         {collectionStatusLabel(entry.status)}
@@ -6681,28 +6717,22 @@
                           {liveStateLabel(entry)}
                         </Badge>
                         {#if liveReadinessLabel(entry) !== "Already live" && liveReadinessLabel(entry) !== "Already scheduled" && liveReadinessLabel(entry) !== "Archived"}
-                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`} title={liveReadinessLabel(entry)}>
-                            {liveReadinessLabel(entry)}
-                          </p>
+                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{liveReadinessLabel(entry)}</p>
                         {:else if liveStateDetail(entry)}
-                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`} title={liveStateDetail(entry) || undefined}>
-                            {liveStateDetail(entry)}
-                          </p>
+                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{liveStateDetail(entry)}</p>
                         {/if}
                       </div>
                     {:else if column.key === "contribution"}
                       {#if contributionStateLabel(entry)}
                         <div class="min-w-0 max-w-full space-y-1">
-                          <Badge variant={contributionStateVariant(resolvedContributionState(entry))} class="text-[10px]">
-                            {contributionStateLabel(entry)}
-                          </Badge>
-                          {#if contributionColumnDetail(entry)}
-                            <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`} title={contributionColumnDetail(entry) || undefined}>
-                              {contributionColumnDetail(entry)}
-                            </p>
-                          {/if}
-                        </div>
-                      {:else}
+                        <Badge variant={contributionStateVariant(resolvedContributionState(entry))} class="text-[10px]">
+                          {contributionStateLabel(entry)}
+                        </Badge>
+                        {#if contributionColumnDetail(entry)}
+                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{contributionColumnDetail(entry)}</p>
+                        {/if}
+                      </div>
+                    {:else}
                         <span class="text-sm text-muted-foreground">—</span>
                       {/if}
                     {:else if column.key === "review"}
@@ -6711,9 +6741,7 @@
                           {reviewStateLabel(entry)}
                         </Badge>
                         {#if reviewColumnDetail(entry)}
-                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`} title={reviewColumnDetail(entry) || undefined}>
-                            {reviewColumnDetail(entry)}
-                          </p>
+                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{reviewColumnDetail(entry)}</p>
                         {/if}
                       </div>
                     {:else if column.key === "language"}
@@ -6721,13 +6749,9 @@
                         <Badge variant="outline" class="text-[10px]">
                           {entry.locale.toUpperCase()}
                         </Badge>
-                        <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`} title={sessionLocaleLabel(entry.locale)}>
-                          {sessionLocaleLabel(entry.locale)}
-                        </p>
+                        <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{sessionLocaleLabel(entry.locale)}</p>
                         {#if languageColumnDetail(entry)}
-                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`} title={languageColumnDetail(entry) || undefined}>
-                            {languageColumnDetail(entry)}
-                          </p>
+                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{languageColumnDetail(entry)}</p>
                         {/if}
                       </div>
                     {:else if column.key === "translations"}
@@ -6736,32 +6760,34 @@
                           {translationCoverageLabel(entry)}
                         </Badge>
                         <div class="flex items-center gap-1">
-                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`} title={translationHealthSummary(entry)}>
-                            {translationHealthSummary(entry)}
-                          </p>
+                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{translationHealthSummary(entry)}</p>
                           {#if localizedDocumentCompatibilitySummary(entry)}
-                            <span
-                              class="inline-flex items-center text-amber-700"
-                              title={`Extension compatibility: ${localizedDocumentCompatibilitySummary(entry)}`}
-                            >
-                              <AlertCircle class="size-3.5" />
-                            </span>
+                            <Tooltip.Root>
+                              <Tooltip.Trigger>
+                                {#snippet child({ props })}
+                                  <span class="inline-flex items-center text-amber-700" {...props}>
+                                    <AlertCircle class="size-3.5" />
+                                  </span>
+                                {/snippet}
+                              </Tooltip.Trigger>
+                              <Tooltip.Content class="max-w-sm whitespace-normal break-words">
+                                Extension compatibility: {localizedDocumentCompatibilitySummary(entry)}
+                              </Tooltip.Content>
+                            </Tooltip.Root>
                           {/if}
                         </div>
                       </div>
                     {:else if column.key === "activity"}
                       {#if activityLabel(entry)}
                         <div class="min-w-0 max-w-full space-y-1">
-                          <Badge variant={entryMutationBlockedByLease(entry) ? "outline" : "secondary"} class="text-[10px]">
-                            {activityLabel(entry)}
-                          </Badge>
-                          {#if activityDetail(entry)}
-                            <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`} title={activityDetail(entry) || undefined}>
-                              {activityDetail(entry)}
-                            </p>
-                          {/if}
-                        </div>
-                      {:else}
+                        <Badge variant={entryMutationBlockedByLease(entry) ? "outline" : "secondary"} class="text-[10px]">
+                          {activityLabel(entry)}
+                        </Badge>
+                        {#if activityDetail(entry)}
+                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{activityDetail(entry)}</p>
+                        {/if}
+                      </div>
+                    {:else}
                         <span class="text-sm text-muted-foreground">—</span>
                       {/if}
                     {:else if column.key === "views"}
@@ -6998,15 +7024,24 @@
             <div class="mt-2 space-y-1 text-xs text-muted-foreground">
               {#each resolvedListVisibleFields as fieldKey}
                 {#if columnTextLine(entry, fieldKey)}
-                  <p class="truncate">{columnTextLine(entry, fieldKey)}</p>
+                  <TooltipText tag="p" class="truncate" text={columnTextLine(entry, fieldKey)} />
                 {/if}
               {/each}
               {#if localizedDocumentCompatibilitySummary(entry)}
                 <div class="flex items-center gap-1">
                   <span>Compatibility warning</span>
-                  <span title={`Extension compatibility: ${localizedDocumentCompatibilitySummary(entry)}`}>
-                    <AlertCircle class="size-3.5 text-amber-700" />
-                  </span>
+                  <Tooltip.Root>
+                    <Tooltip.Trigger>
+                      {#snippet child({ props })}
+                        <span {...props}>
+                          <AlertCircle class="size-3.5 text-amber-700" />
+                        </span>
+                      {/snippet}
+                    </Tooltip.Trigger>
+                    <Tooltip.Content class="max-w-sm whitespace-normal break-words">
+                      Extension compatibility: {localizedDocumentCompatibilitySummary(entry)}
+                    </Tooltip.Content>
+                  </Tooltip.Root>
                 </div>
               {/if}
             </div>
@@ -7040,17 +7075,24 @@
           <div class="space-y-1">
             {#each resolvedGridVisibleFields as fieldKey}
               {#if columnTextLine(entry, fieldKey)}
-                <p class="truncate text-xs text-muted-foreground">
-                  {columnTextLine(entry, fieldKey)}
-                </p>
+                <TooltipText tag="p" class="truncate text-xs text-muted-foreground" text={columnTextLine(entry, fieldKey)} />
               {/if}
             {/each}
             {#if localizedDocumentCompatibilitySummary(entry)}
               <div class="flex items-center gap-1 text-xs text-muted-foreground">
                 <span>Compatibility warning</span>
-                <span title={`Extension compatibility: ${localizedDocumentCompatibilitySummary(entry)}`}>
-                  <AlertCircle class="size-3.5 text-amber-700" />
-                </span>
+                <Tooltip.Root>
+                  <Tooltip.Trigger>
+                    {#snippet child({ props })}
+                      <span {...props}>
+                        <AlertCircle class="size-3.5 text-amber-700" />
+                      </span>
+                    {/snippet}
+                  </Tooltip.Trigger>
+                  <Tooltip.Content class="max-w-sm whitespace-normal break-words">
+                    Extension compatibility: {localizedDocumentCompatibilitySummary(entry)}
+                  </Tooltip.Content>
+                </Tooltip.Root>
               </div>
             {/if}
           </div>
@@ -7158,12 +7200,21 @@
                         {/if}
                       </div>
                       {#if localizedDocumentCompatibilitySummary(entry)}
-                        <span
-                          class="shrink-0 text-amber-700"
-                          title={`Extension compatibility: ${localizedDocumentCompatibilitySummary(entry)}`}
-                        >
-                          <AlertCircle class="size-3.5" />
-                        </span>
+                        <Tooltip.Root>
+                          <Tooltip.Trigger>
+                            {#snippet child({ props })}
+                              <span
+                                {...props}
+                                class="shrink-0 text-amber-700"
+                              >
+                                <AlertCircle class="size-3.5" />
+                              </span>
+                            {/snippet}
+                          </Tooltip.Trigger>
+                          <Tooltip.Content class="max-w-sm whitespace-normal break-words">
+                            Extension compatibility: {localizedDocumentCompatibilitySummary(entry)}
+                          </Tooltip.Content>
+                        </Tooltip.Root>
                       {/if}
                     </div>
 
@@ -7266,29 +7317,76 @@
                   {day.date}
                 </span>
                 {#if day.isCurrentMonth && canStartEntryFlow}
-                  <button
-                    class="rounded p-0.5 text-muted-foreground/30 hover:text-primary"
-                    onclick={() => navigate(`/content/${collectionName}/new`)}
-                    title={canCreateEntries ? "Create entry on this date" : "Submit contribution"}
-                  >
-                    <Plus class="size-3" />
-                  </button>
+                  <Tooltip.Root>
+                    <Tooltip.Trigger>
+                      {#snippet child({ props })}
+                        <button
+                          {...props}
+                          class="rounded p-0.5 text-muted-foreground/30 hover:text-primary"
+                          onclick={() => navigate(`/content/${collectionName}/new`)}
+                        >
+                          <Plus class="size-3" />
+                        </button>
+                      {/snippet}
+                    </Tooltip.Trigger>
+                    <Tooltip.Content>{canCreateEntries ? "Create entry on this date" : "Submit contribution"}</Tooltip.Content>
+                  </Tooltip.Root>
                 {/if}
               </div>
               <div class="mt-0.5 space-y-0.5">
                 {#each day.entries.slice(0, 3) as entry}
-                  <button
-                    class="flex w-full items-center gap-1 truncate rounded px-1 py-0.5 text-left text-[10px] transition-colors hover:bg-accent {entry.status === 'published' ? 'bg-primary/10 text-primary' : entry.status === 'draft' ? 'bg-muted text-muted-foreground' : 'bg-muted/50 text-muted-foreground/70'} {entryMutationBlockedByLease(entry) ? 'ring-1 ring-amber-300 dark:ring-amber-700' : entryEditingByCurrentUser(entry) ? 'ring-1 ring-sky-300 dark:ring-sky-700' : ''}"
-                    onclick={() => navigate(`/content/${collectionName}/${entry.id}`)}
-                    title={entryDocumentSessionHint(entry) ?? leaseStatusHint(entry) ?? getEntryTitle(entry)}
-                  >
-                    {#if entryMutationBlockedByLease(entry)}
-                      <Lock class="size-2.5 shrink-0" />
-                    {:else if entryEditingByCurrentUser(entry)}
-                      <Pencil class="size-2.5 shrink-0" />
-                    {/if}
-                    <span class="truncate">{getEntryTitle(entry)}</span>
-                  </button>
+                  <Tooltip.Root>
+                    <Tooltip.Trigger>
+                      {#snippet child({ props })}
+                        <button
+                          {...props}
+                          class="flex w-full items-center gap-1 truncate rounded px-1 py-0.5 text-left text-[10px] transition-colors hover:bg-accent {entry.status === 'published' ? 'bg-primary/10 text-primary' : entry.status === 'draft' ? 'bg-muted text-muted-foreground' : 'bg-muted/50 text-muted-foreground/70'} {entryMutationBlockedByLease(entry) ? 'ring-1 ring-amber-300 dark:ring-amber-700' : entryEditingByCurrentUser(entry) ? 'ring-1 ring-sky-300 dark:ring-sky-700' : ''}"
+                          onclick={() => navigate(`/content/${collectionName}/${entry.id}`)}
+                        >
+                          {#if entryMutationBlockedByLease(entry)}
+                            <Lock class="size-2.5 shrink-0" />
+                          {:else if entryEditingByCurrentUser(entry)}
+                            <Pencil class="size-2.5 shrink-0" />
+                          {/if}
+                          <span class="truncate">{getEntryTitle(entry)}</span>
+                        </button>
+                      {/snippet}
+                    </Tooltip.Trigger>
+                    <Tooltip.Content side="right" class="w-72 max-w-none whitespace-normal">
+                      <div class="space-y-3">
+                        <div class="space-y-1">
+                          <p class="text-sm font-medium text-background">{getEntryTitle(entry)}</p>
+                          {#if titleColumnSecondary(entry)}
+                            <p class="text-xs text-background/80">{titleColumnSecondary(entry)}</p>
+                          {/if}
+                        </div>
+                        <div class="flex flex-wrap gap-1.5">
+                          <Badge variant={statusVariant(entry.status)} class={`text-[10px] ${tooltipBadgeClass(statusVariant(entry.status))}`}>
+                            {collectionStatusLabel(entry.status)}
+                          </Badge>
+                          {#if activityLabel(entry)}
+                            <Badge
+                              variant={entryMutationBlockedByLease(entry) ? "outline" : "secondary"}
+                              class={`text-[10px] ${tooltipBadgeClass(entryMutationBlockedByLease(entry) ? "outline" : "secondary")}`}
+                            >
+                              {activityLabel(entry)}
+                            </Badge>
+                          {/if}
+                        </div>
+                        <div class="space-y-1 text-xs text-background/80">
+                          {#if dateFieldValue(entry, resolvedCalendarDateField)}
+                            <p>{dateFieldLabel(resolvedCalendarDateField)} {dateFieldValue(entry, resolvedCalendarDateField)}</p>
+                          {/if}
+                          {#if calendarEntryPreviewSummary(entry)}
+                            <p>{calendarEntryPreviewSummary(entry)}</p>
+                          {/if}
+                          {#if localizedDocumentCompatibilitySummary(entry)}
+                            <p class="text-amber-200">Compatibility: {localizedDocumentCompatibilitySummary(entry)}</p>
+                          {/if}
+                        </div>
+                      </div>
+                    </Tooltip.Content>
+                  </Tooltip.Root>
                 {/each}
                 {#if day.entries.length > 3}
                   <span class="px-1 text-[10px] text-muted-foreground">
@@ -7934,27 +8032,43 @@
           >
             <div class="flex items-start justify-between gap-3">
               <div class="flex min-w-0 items-start gap-2">
-                <button
-                  type="button"
-                  class={`mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md border text-muted-foreground ${isVisible && column.key !== "title" ? "cursor-grab hover:bg-muted" : "cursor-not-allowed opacity-40"}`}
-                  title={isVisible && column.key !== "title" ? "Drag to reorder visible columns" : "Show this column to reorder it"}
-                  draggable={isVisible && column.key !== "title"}
-                  ondragstart={(event) => beginTableSettingsDrag(mode, column.key, event)}
-                  ondragend={endTableSettingsDrag}
-                  disabled={!isVisible || column.key === "title"}
-                >
-                  <GripVertical class="size-4" />
-                </button>
-                <button
-                  type="button"
-                  class={`mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md border ${isPinned ? "border-primary bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-muted"} ${!isVisible ? "cursor-not-allowed opacity-40" : ""}`}
-                  title={isPinned ? "Unpin column" : "Pin column"}
-                  aria-pressed={isPinned}
-                  onclick={() => togglePinnedTableColumn(mode, column.key, !isPinned)}
-                  disabled={!isVisible}
-                >
-                  <Pin class="size-4" />
-                </button>
+                <Tooltip.Root>
+                  <Tooltip.Trigger>
+                    {#snippet child({ props })}
+                      <button
+                        {...props}
+                        type="button"
+                        class={`mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md border text-muted-foreground ${isVisible && column.key !== "title" ? "cursor-grab hover:bg-muted" : "cursor-not-allowed opacity-40"}`}
+                        draggable={isVisible && column.key !== "title"}
+                        ondragstart={(event) => beginTableSettingsDrag(mode, column.key, event)}
+                        ondragend={endTableSettingsDrag}
+                        disabled={!isVisible || column.key === "title"}
+                        aria-label={isVisible && column.key !== "title" ? "Drag to reorder visible columns" : "Show this column to reorder it"}
+                      >
+                        <GripVertical class="size-4" />
+                      </button>
+                    {/snippet}
+                  </Tooltip.Trigger>
+                  <Tooltip.Content>{isVisible && column.key !== "title" ? "Drag to reorder visible columns" : "Show this column to reorder it"}</Tooltip.Content>
+                </Tooltip.Root>
+                <Tooltip.Root>
+                  <Tooltip.Trigger>
+                    {#snippet child({ props })}
+                      <button
+                        {...props}
+                        type="button"
+                        class={`mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md border ${isPinned ? "border-primary bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-muted"} ${!isVisible ? "cursor-not-allowed opacity-40" : ""}`}
+                        aria-pressed={isPinned}
+                        aria-label={isPinned ? "Unpin column" : "Pin column"}
+                        onclick={() => togglePinnedTableColumn(mode, column.key, !isPinned)}
+                        disabled={!isVisible}
+                      >
+                        <Pin class="size-4" />
+                      </button>
+                    {/snippet}
+                  </Tooltip.Trigger>
+                  <Tooltip.Content>{isPinned ? "Unpin column" : "Pin column"}</Tooltip.Content>
+                </Tooltip.Root>
                 <div class="min-w-0 space-y-1">
                   <div class="flex min-w-0 items-center gap-2">
                     <p class="truncate text-sm font-medium">{column.label}</p>
