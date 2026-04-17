@@ -935,7 +935,7 @@ WHERE ecs.entry_id = entries.id AND ecs.submitted_by = $%d
 	}
 
 	whereClause := strings.Join(conditions, " AND ")
-	sortClause := buildSortClause(query.Get("sort"), fieldDefs, readableFields)
+	sortClause := buildSortClause(query.Get("sort"), query.Get("order"), fieldDefs, readableFields)
 	if searchParamIndex > 0 && strings.TrimSpace(query.Get("sort")) == "" {
 		sortClause = fmt.Sprintf("ts_rank(%s, websearch_to_tsquery('simple', $%d)) DESC, updated_at DESC", searchVectorForCollectionSQL("", cc.Collection, roleDef), searchParamIndex)
 	}
@@ -3062,16 +3062,27 @@ func timesEqual(left, right *time.Time) bool {
 	}
 }
 
-func buildSortClause(raw string, fields map[string]schema.FieldDefinition, readableFields map[string]bool) string {
+func buildSortClause(raw, order string, fields map[string]schema.FieldDefinition, readableFields map[string]bool) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "created_at DESC"
 	}
 
-	direction := "ASC"
-	if strings.HasPrefix(raw, "-") {
-		direction = "DESC"
+	prefixedDesc := strings.HasPrefix(raw, "-")
+	if prefixedDesc {
 		raw = strings.TrimPrefix(raw, "-")
+	}
+
+	direction := "ASC"
+	switch strings.ToLower(strings.TrimSpace(order)) {
+	case "asc":
+		direction = "ASC"
+	case "desc":
+		direction = "DESC"
+	default:
+		if prefixedDesc {
+			direction = "DESC"
+		}
 	}
 
 	switch raw {

@@ -24,10 +24,13 @@ func TestBuildSortClauseUsesSchemaFields(t *testing.T) {
 		"price": true,
 	}
 
-	if got := buildSortClause("-title", fields, readable); got != "data->>'title' DESC NULLS LAST" {
+	if got := buildSortClause("-title", "", fields, readable); got != "data->>'title' DESC NULLS LAST" {
 		t.Fatalf("got %q", got)
 	}
-	if got := buildSortClause("price", fields, readable); got != "(data->>'price')::numeric ASC NULLS LAST" {
+	if got := buildSortClause("price", "", fields, readable); got != "(data->>'price')::numeric ASC NULLS LAST" {
+		t.Fatalf("got %q", got)
+	}
+	if got := buildSortClause("title", "desc", fields, readable); got != "data->>'title' DESC NULLS LAST" {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -41,7 +44,7 @@ func TestBuildSortClauseRejectsUnreadableFields(t *testing.T) {
 		"title": true,
 	}
 
-	if got := buildSortClause("internal_notes", fields, readable); got != "created_at DESC" {
+	if got := buildSortClause("internal_notes", "", fields, readable); got != "created_at DESC" {
 		t.Fatalf("expected fallback sort for unreadable field, got %q", got)
 	}
 }
