@@ -133,7 +133,10 @@ type CollectionViewGeneralSettings struct {
 }
 
 type CollectionTableViewSettings struct {
-	VisibleColumns []string `json:"visible_columns"`
+	VisibleColumns []string       `json:"visible_columns"`
+	PinnedColumns  []string       `json:"pinned_columns,omitempty"`
+	ColumnWidths   map[string]int `json:"column_widths,omitempty"`
+	Density        string         `json:"density,omitempty"`
 }
 
 type CollectionLayoutViewSettings struct {

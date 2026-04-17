@@ -74,6 +74,9 @@ export interface CollectionViewGeneralSettings {
 
 export interface CollectionTableViewSettings {
   visible_columns?: string[];
+  pinned_columns?: string[];
+  column_widths?: Record<string, number>;
+  density?: "compact" | "default" | "comfortable";
 }
 
 export interface CollectionLayoutViewSettings {

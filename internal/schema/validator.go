@@ -159,6 +159,9 @@ func DefaultCollectionSettings() CollectionSettings {
 				DefaultView:  "table",
 				EnabledViews: []string{"table", "list", "grid", "kanban", "calendar"},
 			},
+			Table: CollectionTableViewSettings{
+				Density: "default",
+			},
 			List: CollectionLayoutViewSettings{
 				VisibleFields: []string{"status", "updated"},
 			},
@@ -722,10 +725,7 @@ func normalizeCollectionListViewSettings(input CollectionListViewSettings, schem
 	if table.VisibleColumns == nil && input.VisibleColumns != nil {
 		table.VisibleColumns = input.VisibleColumns
 	}
-	if table.VisibleColumns != nil {
-		columns := normalizeListViewColumnKeys(table.VisibleColumns, fieldNames)
-		settings.Table.VisibleColumns = columns
-	}
+	settings.Table = normalizeTableViewSettings(table, fieldNames, settings.Table)
 
 	settings.List = normalizeLayoutViewSettings(input.List, fieldNames, settings.List)
 	settings.Grid = normalizeLayoutViewSettings(input.Grid, fieldNames, settings.Grid)
@@ -750,6 +750,28 @@ func normalizeLayoutViewSettings(
 	}
 	if input.VisibleFields != nil {
 		settings.VisibleFields = normalizeListViewColumnKeys(input.VisibleFields, fieldNames)
+	}
+	return settings
+}
+
+func normalizeTableViewSettings(
+	input CollectionTableViewSettings,
+	fieldNames map[string]struct{},
+	defaults CollectionTableViewSettings,
+) CollectionTableViewSettings {
+	settings := defaults
+	if input.VisibleColumns != nil {
+		settings.VisibleColumns = normalizeListViewColumnKeys(input.VisibleColumns, fieldNames)
+	}
+	if input.PinnedColumns != nil {
+		settings.PinnedColumns = normalizeListViewColumnKeys(input.PinnedColumns, fieldNames)
+	}
+	if input.ColumnWidths != nil {
+		settings.ColumnWidths = normalizeTableColumnWidths(input.ColumnWidths, fieldNames)
+	}
+	switch normalizeTableDensity(input.Density) {
+	case "compact", "default", "comfortable":
+		settings.Density = normalizeTableDensity(input.Density)
 	}
 	return settings
 }
@@ -811,6 +833,40 @@ func normalizeListViewColumnKeys(values []string, fieldNames map[string]struct{}
 		columns = append(columns, column)
 	}
 	return columns
+}
+
+func normalizeTableColumnWidths(values map[string]int, fieldNames map[string]struct{}) map[string]int {
+	if values == nil {
+		return nil
+	}
+	widths := map[string]int{}
+	for rawKey, rawWidth := range values {
+		key := normalizeListViewColumnKey(rawKey, fieldNames)
+		if key == "" {
+			continue
+		}
+		width := rawWidth
+		if width < 96 {
+			width = 96
+		} else if width > 720 {
+			width = 720
+		}
+		widths[key] = width
+	}
+	return widths
+}
+
+func normalizeTableDensity(value string) string {
+	switch strings.TrimSpace(strings.ToLower(value)) {
+	case "compact":
+		return "compact"
+	case "comfortable":
+		return "comfortable"
+	case "default":
+		return "default"
+	default:
+		return ""
+	}
 }
 
 func normalizeListViewColumnKey(value string, fieldNames map[string]struct{}) string {

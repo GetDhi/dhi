@@ -778,7 +778,7 @@ func normalizeUserCollectionViewPreference(input UserCollectionViewPreference, s
 		input.General.PrimaryField = ""
 	}
 
-	input.Table.VisibleColumns = normalizeListViewColumnKeys(input.Table.VisibleColumns, fieldNames)
+	input.Table = normalizeTableViewSettings(input.Table, fieldNames, CollectionTableViewSettings{})
 	input.List = normalizeLayoutViewSettings(input.List, fieldNames, CollectionLayoutViewSettings{})
 	input.Grid = normalizeLayoutViewSettings(input.Grid, fieldNames, CollectionLayoutViewSettings{})
 	input.Kanban = normalizeKanbanViewSettings(input.Kanban, fieldNames, fieldTypes, CollectionKanbanViewSettings{})

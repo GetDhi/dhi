@@ -78,6 +78,7 @@
     Columns3,
     Calendar,
     GripVertical,
+    Pin,
     Save,
     Bookmark,
     Eye,
@@ -143,6 +144,7 @@
     | "updated";
   type TableColumnKey = "title" | `field:${string}` | MetaColumnKey;
   type TableColumnKind = "title" | "field" | "meta";
+  type TableDensity = "compact" | "default" | "comfortable";
   type LayoutSettingsTab = "general" | "table" | "list" | "grid" | "kanban" | "calendar";
   type DateFieldKey = "created" | "updated" | "scheduled" | "published" | `field:${string}`;
   type KanbanGroupKey = "status" | "review_state" | "contribution_state" | `field:${string}`;
@@ -502,11 +504,47 @@
     resolveVisibleTableColumnKeys(normalizedCollectionViewSettings, normalizedUserViewPreference, allTableColumnDefinitions),
   );
   let visibleTableColumns = $derived.by(() => {
-    const selectedSet = new Set(visibleTableColumnKeys);
-    return allTableColumnDefinitions.filter((definition) =>
-      definition.alwaysVisible || selectedSet.has(definition.key),
-    );
+    const definitionByKey = new Map(allTableColumnDefinitions.map((definition) => [definition.key, definition] as const));
+    return visibleTableColumnKeys
+      .map((key) => definitionByKey.get(key))
+      .filter((definition): definition is TableColumnDefinition => Boolean(definition));
   });
+  let renderedTableColumns = $derived.by(() => {
+    const pinned = new Set(resolvedPinnedTableColumnKeys);
+    const pinnedColumns = visibleTableColumns.filter((column) => pinned.has(column.key));
+    const unpinnedColumns = visibleTableColumns.filter((column) => !pinned.has(column.key));
+    return [...pinnedColumns, ...unpinnedColumns];
+  });
+  let resolvedTableDensity = $derived(
+    resolveTableDensity(normalizedCollectionViewSettings, normalizedUserViewPreference),
+  );
+  let resolvedPinnedTableColumnKeys = $derived(
+    resolvePinnedTableColumnKeys(
+      normalizedCollectionViewSettings,
+      normalizedUserViewPreference,
+      allTableColumnDefinitions,
+      visibleTableColumnKeys,
+    ),
+  );
+  let resolvedTableColumnWidthMap = $derived(
+    resolveTableColumnWidthMap(normalizedCollectionViewSettings, normalizedUserViewPreference, allTableColumnDefinitions),
+  );
+  let activeTableColumnWidthMap = $derived.by(() => ({
+    ...resolvedTableColumnWidthMap,
+    ...tableColumnWidthDrafts,
+  }));
+  let personalTableSettingsColumns = $derived(
+    orderedTableSettingsColumns(allTableColumnDefinitions, visibleTableColumnKeys),
+  );
+  let collectionTableSettingsColumns = $derived(
+    orderedTableSettingsColumns(
+      collectionDefaultTableColumnDefinitions,
+      normalizeVisibleTableColumnKeys(
+        (collectionViewDraft.table?.visible_columns ?? defaultVisibleTableColumnKeys(collectionDefaultTableColumnDefinitions)) as TableColumnKey[],
+        collectionDefaultTableColumnDefinitions,
+      ),
+    ),
+  );
   let resolvedListSecondaryField = $derived(
     resolveSecondaryFieldForView("list", normalizedCollectionViewSettings, normalizedUserViewPreference, schemaFields, resolvedPrimaryField),
   );
@@ -538,12 +576,19 @@
   let entryTableElement = $state<HTMLTableElement | null>(null);
   let entryTableMeasureHeaderRow = $state<HTMLTableRowElement | null>(null);
   let entryTableColumnWidths = $state<number[]>([]);
+  let tableColumnWidthDrafts = $state<Record<string, number>>({});
+  let activeTableResize = $state<{ columnKey: TableColumnKey; startX: number; startWidth: number } | null>(null);
+  let draggingTableSettingsColumn = $state<{ mode: "personal" | "collection"; columnKey: TableColumnKey } | null>(null);
+  let tableSettingsOrderPreview = $state<{ personal: TableColumnKey[] | null; collection: TableColumnKey[] | null }>({
+    personal: null,
+    collection: null,
+  });
   let entryTableScrollLeft = $state(0);
-  let entryTableActionsColumnIndex = $derived(visibleTableColumns.length + 1);
+  let entryTableActionsColumnIndex = $derived(renderedTableColumns.length + 1);
 
   $effect(() => {
     if (viewMode !== "table") return;
-    visibleTableColumns.length;
+    renderedTableColumns.length;
     entries.length;
 
     const table = entryTableElement;
@@ -573,6 +618,43 @@
     return () => {
       cancelled = true;
       observer.disconnect();
+    };
+  });
+
+  $effect(() => {
+    if (!activeTableResize) return;
+
+    const handlePointerMove = (event: MouseEvent) => {
+      if (!activeTableResize) return;
+      const nextWidth = Math.min(720, Math.max(96, Math.round(activeTableResize.startWidth + (event.clientX - activeTableResize.startX))));
+      tableColumnWidthDrafts = {
+        ...tableColumnWidthDrafts,
+        [activeTableResize.columnKey]: nextWidth,
+      };
+    };
+
+    const handlePointerUp = () => {
+      if (!activeTableResize) return;
+      const { columnKey } = activeTableResize;
+      const nextWidth = tableColumnWidthDrafts[columnKey];
+      activeTableResize = null;
+      if (!nextWidth) return;
+      void updateUserViewPreference((draft) => {
+        draft.table = {
+          ...(draft.table ?? {}),
+          column_widths: {
+            ...(draft.table?.column_widths ?? {}),
+            [columnKey]: nextWidth,
+          },
+        };
+      });
+    };
+
+    window.addEventListener("mousemove", handlePointerMove);
+    window.addEventListener("mouseup", handlePointerUp);
+    return () => {
+      window.removeEventListener("mousemove", handlePointerMove);
+      window.removeEventListener("mouseup", handlePointerUp);
     };
   });
 
@@ -1089,6 +1171,9 @@
       },
       table: {
         visible_columns: [],
+        pinned_columns: [],
+        column_widths: {},
+        density: "default",
       },
       list: {
         secondary_field: "",
@@ -1131,7 +1216,14 @@
   function viewPreferenceInput(value: UserCollectionViewPreference): UserCollectionViewPreference {
     return {
       general: value.general ? { ...value.general } : undefined,
-      table: value.table ? { ...value.table, visible_columns: value.table.visible_columns ? [...value.table.visible_columns] : undefined } : undefined,
+      table: value.table
+        ? {
+            ...value.table,
+            visible_columns: value.table.visible_columns ? [...value.table.visible_columns] : undefined,
+            pinned_columns: value.table.pinned_columns ? [...value.table.pinned_columns] : undefined,
+            column_widths: value.table.column_widths ? { ...value.table.column_widths } : undefined,
+          }
+        : undefined,
       list: value.list ? { ...value.list, visible_fields: value.list.visible_fields ? [...value.list.visible_fields] : undefined } : undefined,
       grid: value.grid ? { ...value.grid, visible_fields: value.grid.visible_fields ? [...value.grid.visible_fields] : undefined } : undefined,
       kanban: value.kanban
@@ -1160,14 +1252,19 @@
   ): TableColumnKey[] {
     const allowed = new Set(definitions.map((definition) => definition.key));
     const seen = new Set<TableColumnKey>();
-    const normalized = definitions
-      .filter((definition) => definition.alwaysVisible || (allowed.has(definition.key) && keys.includes(definition.key)))
-      .map((definition) => definition.key)
-      .filter((key) => {
-        if (seen.has(key)) return false;
+    const normalized: TableColumnKey[] = [];
+    const alwaysVisible = definitions.filter((definition) => definition.alwaysVisible).map((definition) => definition.key);
+    for (const key of alwaysVisible) {
+      if (!seen.has(key)) {
         seen.add(key);
-        return true;
-      });
+        normalized.push(key);
+      }
+    }
+    for (const key of keys) {
+      if (!allowed.has(key) || seen.has(key)) continue;
+      seen.add(key);
+      normalized.push(key);
+    }
     if (!normalized.includes("title")) {
       normalized.unshift("title");
     }
@@ -1180,17 +1277,73 @@
   ): TableColumnKey[] {
     const allowed = new Set(definitions.map((definition) => definition.key));
     const seen = new Set<TableColumnKey>();
-    return definitions
-      .filter((definition) =>
-        definition.key !== "title" &&
-        allowed.has(definition.key) &&
-        keys.includes(definition.key) &&
-        !seen.has(definition.key)
-      )
-      .map((definition) => {
-        seen.add(definition.key);
-        return definition.key;
-      });
+    return keys.filter((key) => {
+      if (key === "title" || !allowed.has(key) || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+
+  function normalizeTableDensity(value: string | undefined | null): TableDensity | "" {
+    if (value === "compact" || value === "default" || value === "comfortable") {
+      return value;
+    }
+    return "";
+  }
+
+  function normalizePinnedTableColumnKeys(
+    keys: TableColumnKey[],
+    definitions: TableColumnDefinition[],
+  ): TableColumnKey[] {
+    const allowed = new Set(definitions.map((definition) => definition.key));
+    const seen = new Set<TableColumnKey>();
+    return keys.filter((key) => {
+      if (!allowed.has(key) || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+
+  function normalizeTableColumnWidthMap(
+    widths: Record<string, number> | undefined,
+    definitions: TableColumnDefinition[],
+  ): Record<string, number> | undefined {
+    if (!widths) return undefined;
+    const allowed = new Set(definitions.map((definition) => definition.key));
+    const normalized: Record<string, number> = {};
+    for (const [rawKey, rawWidth] of Object.entries(widths)) {
+      const key = rawKey as TableColumnKey;
+      if (!allowed.has(key)) continue;
+      const width = Math.round(Number(rawWidth));
+      if (!Number.isFinite(width)) continue;
+      normalized[key] = Math.min(720, Math.max(96, width));
+    }
+    return normalized;
+  }
+
+  function orderedTableSettingsColumns(
+    definitions: TableColumnDefinition[],
+    visibleKeys: TableColumnKey[],
+  ): TableColumnDefinition[] {
+    const visibleSet = new Set(visibleKeys);
+    const definitionByKey = new Map(definitions.map((definition) => [definition.key, definition] as const));
+    const visible = visibleKeys
+      .map((key) => definitionByKey.get(key))
+      .filter((definition): definition is TableColumnDefinition => Boolean(definition));
+    const hidden = definitions.filter((definition) => !visibleSet.has(definition.key));
+    return [...visible, ...hidden];
+  }
+
+  function tableSettingsColumnsForMode(mode: "personal" | "collection"): TableColumnDefinition[] {
+    const definitions = mode === "personal" ? allTableColumnDefinitions : collectionDefaultTableColumnDefinitions;
+    const previewKeys = mode === "personal" ? tableSettingsOrderPreview.personal : tableSettingsOrderPreview.collection;
+    if (previewKeys?.length) {
+      const definitionByKey = new Map(definitions.map((definition) => [definition.key, definition] as const));
+      return previewKeys
+        .map((key) => definitionByKey.get(key))
+        .filter((definition): definition is TableColumnDefinition => Boolean(definition));
+    }
+    return mode === "personal" ? personalTableSettingsColumns : collectionTableSettingsColumns;
   }
 
   function defaultVisibleViewFieldKeys(view: "list" | "grid" | "kanban"): TableColumnKey[] {
@@ -1285,6 +1438,15 @@
       : Array.isArray(settings.visible_columns)
         ? normalizeVisibleTableColumnKeys(settings.visible_columns as TableColumnKey[], definitions)
         : defaultVisibleTableColumnKeys(definitions);
+    const normalizedPinnedColumns = Array.isArray(settings.table?.pinned_columns)
+      ? normalizePinnedTableColumnKeys(settings.table.pinned_columns as TableColumnKey[], definitions)
+      : (defaults.table?.pinned_columns ?? []) as TableColumnKey[];
+    const normalizedColumnWidths = normalizeTableColumnWidthMap(settings.table?.column_widths, definitions)
+      ?? defaults.table?.column_widths
+      ?? {};
+    const normalizedDensity = normalizeTableDensity(settings.table?.density)
+      || defaults.table?.density
+      || "default";
     const normalizedListVisibleFields = hasConfiguredFieldSelection(settings.list?.visible_fields)
       ? normalizeViewFieldKeys(settings.list.visible_fields as TableColumnKey[], definitions)
       : normalizeViewFieldKeys(defaults.list?.visible_fields as TableColumnKey[], definitions);
@@ -1303,6 +1465,9 @@
       },
       table: {
         visible_columns: normalizedTableColumns as string[],
+        pinned_columns: normalizedPinnedColumns as string[],
+        column_widths: normalizedColumnWidths,
+        density: normalizedDensity,
       },
       list: {
         secondary_field: normalizeSecondaryField(settings.list?.secondary_field ?? "", fields),
@@ -1353,6 +1518,11 @@
       : Array.isArray(settings.visible_columns)
         ? normalizeVisibleTableColumnKeys(settings.visible_columns as TableColumnKey[], definitions)
         : undefined;
+    const normalizedPinnedColumns = Array.isArray(settings.table?.pinned_columns)
+      ? normalizePinnedTableColumnKeys(settings.table.pinned_columns as TableColumnKey[], definitions)
+      : undefined;
+    const normalizedColumnWidths = normalizeTableColumnWidthMap(settings.table?.column_widths, definitions);
+    const normalizedDensity = normalizeTableDensity(settings.table?.density);
     const normalizedListVisibleFields = hasConfiguredFieldSelection(settings.list?.visible_fields)
       ? normalizeViewFieldKeys(settings.list.visible_fields as TableColumnKey[], definitions)
       : undefined;
@@ -1372,6 +1542,15 @@
       table: {
         ...(normalizedTableColumns !== undefined
           ? { visible_columns: normalizedTableColumns as string[] }
+          : {}),
+        ...(normalizedPinnedColumns !== undefined
+          ? { pinned_columns: normalizedPinnedColumns as string[] }
+          : {}),
+        ...(normalizedColumnWidths !== undefined
+          ? { column_widths: normalizedColumnWidths }
+          : {}),
+        ...(normalizedDensity
+          ? { density: normalizedDensity }
           : {}),
       },
       list: {
@@ -1418,6 +1597,44 @@
       return normalizeVisibleTableColumnKeys(collectionColumns, definitions);
     }
     return defaultVisibleTableColumnKeys(definitions);
+  }
+
+  function resolvePinnedTableColumnKeys(
+    collectionSettings: CollectionListViewSettings,
+    userSettings: UserCollectionViewPreference,
+    definitions: TableColumnDefinition[],
+    visibleKeys: TableColumnKey[],
+  ): TableColumnKey[] {
+    const visibleSet = new Set(visibleKeys);
+    const userPinned = userSettings.table?.pinned_columns;
+    if (Array.isArray(userPinned)) {
+      return normalizePinnedTableColumnKeys(userPinned as TableColumnKey[], definitions).filter((key) => visibleSet.has(key));
+    }
+    const collectionPinned = collectionSettings.table?.pinned_columns;
+    if (Array.isArray(collectionPinned)) {
+      return normalizePinnedTableColumnKeys(collectionPinned as TableColumnKey[], definitions).filter((key) => visibleSet.has(key));
+    }
+    return [];
+  }
+
+  function resolveTableColumnWidthMap(
+    collectionSettings: CollectionListViewSettings,
+    userSettings: UserCollectionViewPreference,
+    definitions: TableColumnDefinition[],
+  ): Record<string, number> {
+    return {
+      ...(normalizeTableColumnWidthMap(collectionSettings.table?.column_widths, definitions) ?? {}),
+      ...(normalizeTableColumnWidthMap(userSettings.table?.column_widths, definitions) ?? {}),
+    };
+  }
+
+  function resolveTableDensity(
+    collectionSettings: CollectionListViewSettings,
+    userSettings: UserCollectionViewPreference,
+  ): TableDensity {
+    return normalizeTableDensity(userSettings.table?.density)
+      || normalizeTableDensity(collectionSettings.table?.density)
+      || "default";
   }
 
   function resolveSecondaryFieldForView(
@@ -1502,8 +1719,8 @@
 
   async function persistUserViewPreference(nextPreference: UserCollectionViewPreference) {
     if (!app.currentSpace || !collection) return;
+    const normalized = normalizeUserViewPreferenceLocal(nextPreference, schemaFields, metaColumnDefinitions);
     try {
-      const normalized = normalizeUserViewPreferenceLocal(nextPreference, schemaFields, metaColumnDefinitions);
       const res = await spacesApi.updateCollectionViewPreference(
         app.currentSpace.slug,
         collection.name,
@@ -1511,15 +1728,33 @@
       );
       userViewPreference = res.preference ?? null;
       hasUserViewOverride = true;
+      if (!activeTableResize) {
+        tableColumnWidthDrafts = {};
+      }
+      return res.preference ?? normalized;
     } catch (err) {
+      if (!activeTableResize) {
+        tableColumnWidthDrafts = {};
+      }
       toast.error(err instanceof Error ? err.message : "Failed to save your view preferences");
+      throw err;
     }
   }
 
   async function updateUserViewPreference(mutator: (draft: UserCollectionViewPreference) => void) {
+    const previousPreference = userViewPreference ? cloneViewPreference(userViewPreference) : null;
+    const previousHasOverride = hasUserViewOverride;
     const draft = cloneViewPreference(normalizedUserViewPreference);
     mutator(draft);
-    await persistUserViewPreference(draft);
+    const normalized = normalizeUserViewPreferenceLocal(draft, schemaFields, metaColumnDefinitions);
+    userViewPreference = normalized;
+    hasUserViewOverride = true;
+    try {
+      await persistUserViewPreference(normalized);
+    } catch {
+      userViewPreference = previousPreference;
+      hasUserViewOverride = previousHasOverride;
+    }
   }
 
   async function loadUserViewPreference() {
@@ -1556,6 +1791,7 @@
       await spacesApi.clearCollectionViewPreference(app.currentSpace.slug, collection.name);
       userViewPreference = null;
       hasUserViewOverride = false;
+      tableColumnWidthDrafts = {};
       viewMode = (normalizedCollectionViewSettings.general.default_view as ViewMode) ?? "table";
       toast.success("Your view was reset");
     } catch (err) {
@@ -1570,6 +1806,7 @@
     viewSettingsTab = "personal";
     personalLayoutTab = "general";
     collectionLayoutTab = "general";
+    tableColumnWidthDrafts = {};
     showViewConfig = false;
   }
 
@@ -1577,6 +1814,175 @@
     const draft = cloneViewPreference(collectionViewDraft);
     mutator(draft);
     collectionViewDraft = normalizeCollectionViewSettingsLocal(draft, schemaFields, metaColumnDefinitions);
+  }
+
+  function currentTableOrderForMode(mode: "personal" | "collection"): TableColumnKey[] {
+    if (mode === "personal") {
+      return visibleTableColumnKeys;
+    }
+    return normalizeVisibleTableColumnKeys(
+      (collectionViewDraft.table?.visible_columns ?? defaultVisibleTableColumnKeys(collectionDefaultTableColumnDefinitions)) as TableColumnKey[],
+      collectionDefaultTableColumnDefinitions,
+    );
+  }
+
+  function currentPinnedColumnsForMode(mode: "personal" | "collection"): TableColumnKey[] {
+    if (mode === "personal") {
+      return resolvedPinnedTableColumnKeys;
+    }
+    return normalizePinnedTableColumnKeys(
+      (collectionViewDraft.table?.pinned_columns ?? []) as TableColumnKey[],
+      collectionDefaultTableColumnDefinitions,
+    );
+  }
+
+  function currentTableDensityForMode(mode: "personal" | "collection"): TableDensity {
+    if (mode === "personal") {
+      return resolvedTableDensity;
+    }
+    return normalizeTableDensity(collectionViewDraft.table?.density) || "default";
+  }
+
+  function beginTableSettingsDrag(mode: "personal" | "collection", columnKey: TableColumnKey, event: DragEvent) {
+    draggingTableSettingsColumn = { mode, columnKey };
+    tableSettingsOrderPreview = {
+      ...tableSettingsOrderPreview,
+      [mode]: tableSettingsColumnsForMode(mode).map((column) => column.key),
+    };
+    event.dataTransfer?.setData("text/plain", columnKey);
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = "move";
+      const row = (event.currentTarget as HTMLElement | null)?.closest("[data-table-settings-row]") as HTMLElement | null;
+      if (row) {
+        event.dataTransfer.setDragImage(row, 24, 24);
+      }
+    }
+  }
+
+  function allowTableSettingsDrop(
+    mode: "personal" | "collection",
+    columnKey: TableColumnKey,
+    event: DragEvent,
+  ) {
+    if (!draggingTableSettingsColumn || draggingTableSettingsColumn.mode !== mode) return;
+    if (draggingTableSettingsColumn.columnKey === columnKey) return;
+    event.preventDefault();
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = "move";
+    }
+    previewTableSettingsDrop(mode, columnKey);
+  }
+
+  function previewTableSettingsDrop(mode: "personal" | "collection", targetKey: TableColumnKey) {
+    if (!draggingTableSettingsColumn || draggingTableSettingsColumn.mode !== mode) return;
+    const draggedKey = draggingTableSettingsColumn.columnKey;
+    if (draggedKey === targetKey || draggedKey === "title" || targetKey === "title") return;
+    const preview = (mode === "personal" ? tableSettingsOrderPreview.personal : tableSettingsOrderPreview.collection)
+      ?? tableSettingsColumnsForMode(mode).map((column) => column.key);
+    const draggedIndex = preview.indexOf(draggedKey);
+    const targetIndex = preview.indexOf(targetKey);
+    if (draggedIndex === -1 || targetIndex === -1 || draggedIndex === targetIndex) return;
+    const next = [...preview];
+    next.splice(draggedIndex, 1);
+    next.splice(targetIndex, 0, draggedKey);
+    tableSettingsOrderPreview = {
+      ...tableSettingsOrderPreview,
+      [mode]: next,
+    };
+  }
+
+  function dropTableSettingsColumn(
+    mode: "personal" | "collection",
+    targetKey: TableColumnKey,
+    event: DragEvent,
+  ) {
+    if (!draggingTableSettingsColumn || draggingTableSettingsColumn.mode !== mode) return;
+    event.preventDefault();
+    previewTableSettingsDrop(mode, targetKey);
+    draggingTableSettingsColumn = null;
+    persistTableSettingsOrder(mode);
+  }
+
+  function persistTableSettingsOrder(mode: "personal" | "collection") {
+    const preview = mode === "personal" ? tableSettingsOrderPreview.personal : tableSettingsOrderPreview.collection;
+    if (!preview?.length) {
+      tableSettingsOrderPreview = { ...tableSettingsOrderPreview, [mode]: null };
+      return;
+    }
+    const currentVisibleOrder = currentTableOrderForMode(mode);
+    const currentVisible = new Set(currentVisibleOrder);
+    const reorderedVisible = preview.filter((key) => currentVisible.has(key));
+    if (
+      reorderedVisible.length === currentVisibleOrder.length
+      && reorderedVisible.every((key, index) => key === currentVisibleOrder[index])
+    ) {
+      tableSettingsOrderPreview = { ...tableSettingsOrderPreview, [mode]: null };
+      return;
+    }
+    if (mode === "personal") {
+      void updateUserViewPreference((draft) => {
+        draft.table = {
+          ...(draft.table ?? {}),
+          visible_columns: normalizeVisibleTableColumnKeys(reorderedVisible, allTableColumnDefinitions),
+        };
+      });
+      tableSettingsOrderPreview = { ...tableSettingsOrderPreview, personal: null };
+      return;
+    }
+    updateCollectionDraft((draft) => {
+      draft.table = {
+        ...(draft.table ?? {}),
+        visible_columns: normalizeVisibleTableColumnKeys(reorderedVisible, collectionDefaultTableColumnDefinitions),
+      };
+    });
+    tableSettingsOrderPreview = { ...tableSettingsOrderPreview, collection: null };
+  }
+
+  function endTableSettingsDrag() {
+    const dragging = draggingTableSettingsColumn;
+    draggingTableSettingsColumn = null;
+    if (dragging) {
+      persistTableSettingsOrder(dragging.mode);
+      return;
+    }
+    tableSettingsOrderPreview = { personal: null, collection: null };
+  }
+
+  function togglePinnedTableColumn(mode: "personal" | "collection", columnKey: TableColumnKey, checked: boolean) {
+    const definitions = mode === "personal" ? allTableColumnDefinitions : collectionDefaultTableColumnDefinitions;
+    const current = new Set(currentPinnedColumnsForMode(mode));
+    if (checked) current.add(columnKey);
+    else current.delete(columnKey);
+    const normalized = normalizePinnedTableColumnKeys(Array.from(current), definitions);
+    if (mode === "personal") {
+      void updateUserViewPreference((draft) => {
+        draft.table = { ...(draft.table ?? {}), pinned_columns: normalized };
+      });
+      return;
+    }
+    updateCollectionDraft((draft) => {
+      draft.table = { ...(draft.table ?? {}), pinned_columns: normalized };
+    });
+  }
+
+  function setTableDensity(mode: "personal" | "collection", density: TableDensity) {
+    if (mode === "personal") {
+      void updateUserViewPreference((draft) => {
+        draft.table = { ...(draft.table ?? {}), density };
+      });
+      return;
+    }
+    updateCollectionDraft((draft) => {
+      draft.table = { ...(draft.table ?? {}), density };
+    });
+  }
+
+  function resetUserTableColumnWidths() {
+    tableColumnWidthDrafts = {};
+    entryTableColumnWidths = [];
+    void updateUserViewPreference((draft) => {
+      draft.table = { ...(draft.table ?? {}), column_widths: {} };
+    });
   }
 
   function toggleCollectionDefaultColumn(columnKey: TableColumnKey, checked: boolean) {
@@ -1676,6 +2082,157 @@
         visible_columns: normalizeVisibleTableColumnKeys(Array.from(current), allTableColumnDefinitions),
       };
     });
+  }
+
+  function tableColumnBaseWidth(column: TableColumnDefinition): number {
+    if (column.key === "title") return 280;
+    if (column.kind === "field") return 220;
+    switch (column.key) {
+      case "id":
+        return 160;
+      case "slug":
+        return 190;
+      case "status":
+      case "language":
+      case "views":
+        return 130;
+      case "created":
+      case "scheduled":
+      case "published":
+      case "updated":
+        return 150;
+      default:
+        return 220;
+    }
+  }
+
+  function tableColumnConfiguredWidth(column: TableColumnDefinition): number | undefined {
+    return activeTableColumnWidthMap[column.key];
+  }
+
+  function tableMeasureColumnStyle(column: TableColumnDefinition): string {
+    const width = tableColumnConfiguredWidth(column);
+    if (width) {
+      return `width: ${width}px; min-width: ${width}px; max-width: ${width}px;`;
+    }
+    return `min-width: ${tableColumnBaseWidth(column)}px;`;
+  }
+
+  function entryTableColumnWidthAt(index: number, column?: TableColumnDefinition): number {
+    if (index === 0) return 40;
+    if (index === entryTableActionsColumnIndex) return 44;
+    const configured = column ? tableColumnConfiguredWidth(column) : undefined;
+    if (configured) return configured;
+    const measured = entryTableColumnWidths[index];
+    if (measured) return measured;
+    return column ? tableColumnBaseWidth(column) : 140;
+  }
+
+  function entryTableResolvedColumnStyle(index: number, column?: TableColumnDefinition): string {
+    const width = entryTableColumnWidthAt(index, column);
+    return `width: ${width}px; min-width: ${width}px; max-width: ${width}px;`;
+  }
+
+  function pinnedLeftOffset(columnIndex: number): number {
+    let offset = entryTableColumnWidthAt(0);
+    for (let index = 0; index < columnIndex; index += 1) {
+      const previousColumn = renderedTableColumns[index];
+      if (!previousColumn || !resolvedPinnedTableColumnKeys.includes(previousColumn.key)) continue;
+      offset += entryTableColumnWidthAt(index + 1, previousColumn);
+    }
+    return offset;
+  }
+
+  function isLastPinnedColumn(columnIndex: number): boolean {
+    const column = renderedTableColumns[columnIndex];
+    if (!column || !resolvedPinnedTableColumnKeys.includes(column.key)) return false;
+    return !renderedTableColumns.slice(columnIndex + 1).some((item) => resolvedPinnedTableColumnKeys.includes(item.key));
+  }
+
+  function tablePinnedCellClass(position: "selection" | "column" | "actions", columnIndex?: number, header = false): string {
+    const base = header ? "bg-card/95" : "bg-card";
+    if (position === "selection") {
+      return `sticky left-0 ${base} z-20`;
+    }
+    if (position === "actions") {
+      return `sticky right-0 ${base} z-20 shadow-[-8px_0_12px_-12px_rgba(15,23,42,0.45)]`;
+    }
+    if (columnIndex === undefined || !resolvedPinnedTableColumnKeys.includes(renderedTableColumns[columnIndex]?.key ?? "")) {
+      return "";
+    }
+    return `sticky ${base} ${header ? "z-20" : "z-10"} ${isLastPinnedColumn(columnIndex) ? "shadow-[8px_0_12px_-12px_rgba(15,23,42,0.45)]" : ""}`;
+  }
+
+  function tablePinnedCellStyle(position: "selection" | "column" | "actions", columnIndex?: number): string | undefined {
+    if (position === "selection") return "left: 0px;";
+    if (position === "actions") return "right: 0px;";
+    if (columnIndex === undefined || !resolvedPinnedTableColumnKeys.includes(renderedTableColumns[columnIndex]?.key ?? "")) {
+      return undefined;
+    }
+    return `left: ${pinnedLeftOffset(columnIndex)}px;`;
+  }
+
+  function tablePinnedHeaderCompensation(position: "selection" | "column" | "actions", columnIndex?: number): string | undefined {
+    if (position === "column") {
+      if (columnIndex === undefined || !resolvedPinnedTableColumnKeys.includes(renderedTableColumns[columnIndex]?.key ?? "")) {
+        return undefined;
+      }
+    }
+    return `transform: translateX(${entryTableScrollLeft}px);`;
+  }
+
+  function tableHeaderDensityClass(): string {
+    switch (resolvedTableDensity) {
+      case "compact":
+        return "h-10 px-2.5 py-2 text-xs";
+      case "comfortable":
+        return "h-12 px-4 py-3.5 text-sm";
+      default:
+        return "h-11 px-3 py-3 text-sm";
+    }
+  }
+
+  function tableBodyDensityClass(): string {
+    switch (resolvedTableDensity) {
+      case "compact":
+        return "px-2.5 py-2 text-xs";
+      case "comfortable":
+        return "px-4 py-4 text-sm";
+      default:
+        return "px-3 py-3 text-sm";
+    }
+  }
+
+  function tableSecondaryTextClass(): string {
+    switch (resolvedTableDensity) {
+      case "compact":
+        return "text-[10px]";
+      case "comfortable":
+        return "text-xs";
+      default:
+        return "text-[11px]";
+    }
+  }
+
+  function tableCellOverflowClass(column: TableColumnDefinition): string {
+    if (column.key === "title") return "min-w-0 max-w-full";
+    if (column.kind === "field") return "min-w-0 max-w-full";
+    return "min-w-0 max-w-full";
+  }
+
+  function joinInlineStyles(...styles: Array<string | undefined>): string | undefined {
+    const parts = styles.filter(Boolean);
+    return parts.length > 0 ? parts.join(" ") : undefined;
+  }
+
+  function beginTableColumnResize(event: MouseEvent, column: TableColumnDefinition, index: number) {
+    event.preventDefault();
+    event.stopPropagation();
+    activeTableResize = {
+      columnKey: column.key,
+      startX: event.clientX,
+      startWidth: entryTableColumnWidthAt(index + 1, column),
+    };
   }
 
   function updateUserVisibleFields(
@@ -2123,12 +2680,6 @@
 
   function syncEntryTableScroll(event: Event) {
     entryTableScrollLeft = (event.currentTarget as HTMLDivElement).scrollLeft;
-  }
-
-  function entryTableColumnStyle(index: number) {
-    const width = entryTableColumnWidths[index];
-    if (!width) return undefined;
-    return `width: ${width}px; min-width: ${width}px; max-width: ${width}px;`;
   }
 
   function getEntryTitle(entry: Entry): string {
@@ -5872,8 +6423,12 @@
           <thead>
             <tr>
               <th
-                class="text-foreground h-11 w-10 whitespace-nowrap border-b bg-card/95 px-3 py-3 text-left align-middle font-medium"
-                style={entryTableColumnStyle(0)}
+                class={`text-foreground ${tableHeaderDensityClass()} ${tablePinnedCellClass("selection", undefined, true)} relative w-10 whitespace-nowrap border-r border-b border-border/40 text-left align-middle font-medium`}
+                style={joinInlineStyles(
+                  entryTableResolvedColumnStyle(0),
+                  tablePinnedCellStyle("selection"),
+                  tablePinnedHeaderCompensation("selection"),
+                )}
               >
                 <input
                   type="checkbox"
@@ -5883,27 +6438,41 @@
                   class="rounded"
                 />
               </th>
-              {#each visibleTableColumns as column, index}
+              {#each renderedTableColumns as column, index}
                 <th
-                  class="text-foreground h-11 whitespace-nowrap border-b bg-card/95 px-3 py-3 text-left align-middle font-medium"
-                  style={entryTableColumnStyle(index + 1)}
+                  class={`text-foreground ${tableHeaderDensityClass()} ${tablePinnedCellClass("column", index, true)} relative whitespace-nowrap border-r border-b border-border/40 text-left align-middle font-medium`}
+                  style={joinInlineStyles(
+                    entryTableResolvedColumnStyle(index + 1, column),
+                    tablePinnedCellStyle("column", index),
+                    tablePinnedHeaderCompensation("column", index),
+                  )}
                 >
                   {#if sortFieldForColumn(column)}
                     <button
-                      class="flex items-center gap-1 hover:text-foreground"
+                      class="flex max-w-full items-center gap-1 overflow-hidden text-left hover:text-foreground"
                       onclick={() => toggleSort(sortFieldForColumn(column))}
                     >
-                      {column.label}
+                      <span class="truncate">{column.label}</span>
                       <ArrowUpDown class="size-3" />
                     </button>
                   {:else}
-                    {column.label}
+                    <span class="block truncate">{column.label}</span>
                   {/if}
+                  <button
+                    type="button"
+                    class="absolute inset-y-0 right-0 z-30 w-2 cursor-col-resize select-none"
+                    aria-label={`Resize ${column.label} column`}
+                    onmousedown={(event) => beginTableColumnResize(event, column, index)}
+                  ></button>
                 </th>
               {/each}
               <th
-                class="text-foreground h-11 w-10 whitespace-nowrap border-b bg-card/95 px-3 py-3 text-left align-middle font-medium"
-                style={entryTableColumnStyle(entryTableActionsColumnIndex)}
+                class={`text-foreground ${tableHeaderDensityClass()} ${tablePinnedCellClass("actions", undefined, true)} relative w-10 whitespace-nowrap border-b text-left align-middle font-medium`}
+                style={joinInlineStyles(
+                  entryTableResolvedColumnStyle(entryTableActionsColumnIndex),
+                  tablePinnedCellStyle("actions"),
+                  tablePinnedHeaderCompensation("actions"),
+                )}
               ></th>
             </tr>
           </thead>
@@ -5917,7 +6486,7 @@
         <Table.Root bind:ref={entryTableElement}>
           <thead class="pointer-events-none select-none opacity-0" aria-hidden="true">
             <tr bind:this={entryTableMeasureHeaderRow}>
-              <th class="h-11 w-10 whitespace-nowrap px-3 py-3 text-left align-middle font-medium">
+              <th class={`w-10 whitespace-nowrap text-left align-middle font-medium ${tableHeaderDensityClass()}`} style={entryTableResolvedColumnStyle(0)}>
                 <input
                   type="checkbox"
                   checked={selectedIds.size === entries.length &&
@@ -5926,8 +6495,8 @@
                   class="rounded"
                 />
               </th>
-              {#each visibleTableColumns as column}
-                <th class="h-11 whitespace-nowrap px-3 py-3 text-left align-middle font-medium">
+              {#each renderedTableColumns as column, index}
+                <th class={`whitespace-nowrap text-left align-middle font-medium ${tableHeaderDensityClass()}`} style={tableMeasureColumnStyle(column)}>
                   {#if sortFieldForColumn(column)}
                     <button class="flex items-center gap-1">
                       {column.label}
@@ -5938,17 +6507,21 @@
                   {/if}
                 </th>
               {/each}
-              <th class="h-11 w-10 whitespace-nowrap px-3 py-3 text-left align-middle font-medium"></th>
+              <th class={`w-10 whitespace-nowrap text-left align-middle font-medium ${tableHeaderDensityClass()}`} style={entryTableResolvedColumnStyle(entryTableActionsColumnIndex)}></th>
             </tr>
           </thead>
           <Table.Body>
             {#each entries as entry (entry.id)}
               <Table.Row
-                class="cursor-pointer"
+                class={`cursor-pointer ${resolvedTableDensity === "compact" ? "leading-tight" : resolvedTableDensity === "comfortable" ? "leading-relaxed" : ""}`}
                 onclick={() =>
                   navigate(`/content/${collectionName}/${entry.id}`)}
               >
-                <Table.Cell onclick={(e) => e.stopPropagation()}>
+                <Table.Cell
+                  class={`${tableBodyDensityClass()} ${tablePinnedCellClass("selection")} overflow-hidden`}
+                  style={joinInlineStyles(entryTableResolvedColumnStyle(0), tablePinnedCellStyle("selection"))}
+                  onclick={(e) => e.stopPropagation()}
+                >
                   <input
                     type="checkbox"
                     checked={selectedIds.has(entry.id)}
@@ -5956,54 +6529,57 @@
                     class="rounded"
                   />
                 </Table.Cell>
-                {#each visibleTableColumns as column}
-                  <Table.Cell class={column.kind === "field" ? "max-w-[220px] truncate" : ""}>
+                {#each renderedTableColumns as column, index}
+                  <Table.Cell
+                    class={`${tableBodyDensityClass()} ${tablePinnedCellClass("column", index)} ${tableCellOverflowClass(column)} overflow-hidden`}
+                    style={joinInlineStyles(entryTableResolvedColumnStyle(index + 1, column), tablePinnedCellStyle("column", index))}
+                  >
                     {#if column.key === "title"}
-                      <div class="min-w-[220px]">
-                        <p class="truncate font-medium text-foreground">{getEntryTitle(entry)}</p>
-                        <p class="truncate text-[11px] text-muted-foreground">{titleColumnSecondary(entry)}</p>
+                      <div class="min-w-0 max-w-full">
+                        <p class="truncate font-medium text-foreground" title={getEntryTitle(entry)}>{getEntryTitle(entry)}</p>
+                        <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`} title={titleColumnSecondary(entry) || undefined}>{titleColumnSecondary(entry)}</p>
                       </div>
                     {:else if column.kind === "field"}
-                      <span class="block truncate" title={fieldDisplayTitle(entry, column.field!.name) ?? undefined}>
+                      <span class="block overflow-hidden text-ellipsis whitespace-nowrap" title={fieldDisplayTitle(entry, column.field!.name) ?? undefined}>
                         {getFieldValue(entry, column.field!.name)}
                       </span>
                     {:else if column.key === "id"}
-                      <span class="font-mono text-xs text-muted-foreground">{systemColumnValue(entry, "id")}</span>
+                      <span class="block overflow-hidden text-ellipsis whitespace-nowrap font-mono text-xs text-muted-foreground" title={systemColumnValue(entry, "id")}>{systemColumnValue(entry, "id")}</span>
                     {:else if column.key === "slug"}
-                      <span class="text-muted-foreground">{systemColumnValue(entry, "slug")}</span>
+                      <span class="block overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground" title={systemColumnValue(entry, "slug")}>{systemColumnValue(entry, "slug")}</span>
                     {:else if column.key === "status"}
                       <Badge variant={statusVariant(entry.status)}>
                         {collectionStatusLabel(entry.status)}
                       </Badge>
                     {:else if column.key === "created"}
-                      <span class="text-muted-foreground">{systemColumnValue(entry, "created")}</span>
+                      <span class="block overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground">{systemColumnValue(entry, "created")}</span>
                     {:else if column.key === "scheduled"}
-                      <span class="text-muted-foreground">{systemColumnValue(entry, "scheduled")}</span>
+                      <span class="block overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground">{systemColumnValue(entry, "scheduled")}</span>
                     {:else if column.key === "published"}
-                      <span class="text-muted-foreground">{systemColumnValue(entry, "published")}</span>
+                      <span class="block overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground">{systemColumnValue(entry, "published")}</span>
                     {:else if column.key === "live"}
-                      <div class="space-y-1">
+                      <div class="min-w-0 max-w-full space-y-1">
                         <Badge variant={liveStateVariant(entry)} class="text-[10px]">
                           {liveStateLabel(entry)}
                         </Badge>
                         {#if liveReadinessLabel(entry) !== "Already live" && liveReadinessLabel(entry) !== "Already scheduled" && liveReadinessLabel(entry) !== "Archived"}
-                          <p class="max-w-[240px] truncate text-[11px] text-muted-foreground">
+                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`} title={liveReadinessLabel(entry)}>
                             {liveReadinessLabel(entry)}
                           </p>
                         {:else if liveStateDetail(entry)}
-                          <p class="max-w-[240px] truncate text-[11px] text-muted-foreground">
+                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`} title={liveStateDetail(entry) || undefined}>
                             {liveStateDetail(entry)}
                           </p>
                         {/if}
                       </div>
                     {:else if column.key === "contribution"}
                       {#if contributionStateLabel(entry)}
-                        <div class="space-y-1">
+                        <div class="min-w-0 max-w-full space-y-1">
                           <Badge variant={contributionStateVariant(resolvedContributionState(entry))} class="text-[10px]">
                             {contributionStateLabel(entry)}
                           </Badge>
                           {#if contributionColumnDetail(entry)}
-                            <p class="max-w-[240px] truncate text-[11px] text-muted-foreground">
+                            <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`} title={contributionColumnDetail(entry) || undefined}>
                               {contributionColumnDetail(entry)}
                             </p>
                           {/if}
@@ -6012,37 +6588,37 @@
                         <span class="text-sm text-muted-foreground">—</span>
                       {/if}
                     {:else if column.key === "review"}
-                      <div class="space-y-1">
+                      <div class="min-w-0 max-w-full space-y-1">
                         <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[10px]">
                           {reviewStateLabel(entry)}
                         </Badge>
                         {#if reviewColumnDetail(entry)}
-                          <p class="max-w-[240px] truncate text-[11px] text-muted-foreground">
+                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`} title={reviewColumnDetail(entry) || undefined}>
                             {reviewColumnDetail(entry)}
                           </p>
                         {/if}
                       </div>
                     {:else if column.key === "language"}
-                      <div class="space-y-1">
+                      <div class="min-w-0 max-w-full space-y-1">
                         <Badge variant="outline" class="text-[10px]">
                           {entry.locale.toUpperCase()}
                         </Badge>
-                        <p class="max-w-[180px] truncate text-[11px] text-muted-foreground">
+                        <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`} title={sessionLocaleLabel(entry.locale)}>
                           {sessionLocaleLabel(entry.locale)}
                         </p>
                         {#if languageColumnDetail(entry)}
-                          <p class="max-w-[180px] truncate text-[11px] text-muted-foreground">
+                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`} title={languageColumnDetail(entry) || undefined}>
                             {languageColumnDetail(entry)}
                           </p>
                         {/if}
                       </div>
                     {:else if column.key === "translations"}
-                      <div class="space-y-1">
+                      <div class="min-w-0 max-w-full space-y-1">
                         <Badge variant={translationHealthVariant(entry)} class="text-[10px]">
                           {translationCoverageLabel(entry)}
                         </Badge>
                         <div class="flex items-center gap-1">
-                          <p class="max-w-[220px] truncate text-[11px] text-muted-foreground">
+                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`} title={translationHealthSummary(entry)}>
                             {translationHealthSummary(entry)}
                           </p>
                           {#if localizedDocumentCompatibilitySummary(entry)}
@@ -6057,12 +6633,12 @@
                       </div>
                     {:else if column.key === "activity"}
                       {#if activityLabel(entry)}
-                        <div class="space-y-1">
+                        <div class="min-w-0 max-w-full space-y-1">
                           <Badge variant={entryMutationBlockedByLease(entry) ? "outline" : "secondary"} class="text-[10px]">
                             {activityLabel(entry)}
                           </Badge>
                           {#if activityDetail(entry)}
-                            <p class="max-w-[240px] truncate text-[11px] text-muted-foreground">
+                            <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`} title={activityDetail(entry) || undefined}>
                               {activityDetail(entry)}
                             </p>
                           {/if}
@@ -6076,13 +6652,17 @@
                         {formatViewCount(getViewCount(entry))}
                       </span>
                     {:else if column.key === "updated"}
-                      <span class="text-muted-foreground">
+                      <span class="block overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground">
                         {formatDate(entry.updated_at)}
                       </span>
                     {/if}
                   </Table.Cell>
                 {/each}
-                <Table.Cell onclick={(e) => e.stopPropagation()}>
+                <Table.Cell
+                  class={`${tableBodyDensityClass()} ${tablePinnedCellClass("actions")} overflow-hidden`}
+                  style={joinInlineStyles(entryTableResolvedColumnStyle(entryTableActionsColumnIndex), tablePinnedCellStyle("actions"))}
+                  onclick={(e) => e.stopPropagation()}
+                >
                 <DropdownMenu.Root>
                   <DropdownMenu.Trigger>
                     <Button variant="ghost" size="sm" class="size-8 p-0">
@@ -7135,29 +7715,108 @@
     {/snippet}
 
     {#snippet tableSettings(mode: "personal" | "collection")}
-      <div class="space-y-3">
-        <div>
+      <div class="space-y-4">
+        <div class="flex items-center justify-between gap-3">
+          <div>
           <p class="text-sm font-medium">Table columns</p>
-          <p class="text-xs text-muted-foreground">Choose every column available to the table view.</p>
+            <p class="text-xs text-muted-foreground">Choose columns, reorder the visible ones, pin what should stay in view, and adjust density.</p>
+          </div>
+          {#if mode === "personal"}
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-xs"
+              onclick={resetUserTableColumnWidths}
+            >
+              Reset widths
+            </Button>
+          {/if}
         </div>
-        {#each (mode === "personal" ? allTableColumnDefinitions : collectionDefaultTableColumnDefinitions) as column}
-          <div class="flex items-start justify-between gap-3">
-            <div class="space-y-1">
-              <p class="text-sm font-medium">{column.label}</p>
-              {#if column.description}
-                <p class="text-xs text-muted-foreground">{column.description}</p>
-              {/if}
+
+        <div class="space-y-2">
+          <span class="text-sm font-medium">Density</span>
+          <Select.Root
+            type="single"
+            value={currentTableDensityForMode(mode)}
+            onValueChange={(value) => {
+              if (!value || (value !== "compact" && value !== "default" && value !== "comfortable")) return;
+              setTableDensity(mode, value);
+            }}
+          >
+            <Select.Trigger>
+              {currentTableDensityForMode(mode) === "compact"
+                ? "Compact"
+                : currentTableDensityForMode(mode) === "comfortable"
+                  ? "Comfortable"
+                  : "Default"}
+            </Select.Trigger>
+            <Select.Content>
+              <Select.Item value="compact">Compact</Select.Item>
+              <Select.Item value="default">Default</Select.Item>
+              <Select.Item value="comfortable">Comfortable</Select.Item>
+            </Select.Content>
+          </Select.Root>
+        </div>
+
+        {#each tableSettingsColumnsForMode(mode) as column}
+          {@const isVisible = (mode === "personal"
+            ? visibleTableColumnKeys
+            : currentTableOrderForMode("collection")).includes(column.key)}
+          {@const isPinned = currentPinnedColumnsForMode(mode).includes(column.key)}
+          <div
+            class={`space-y-2 rounded-md border p-3 transition-colors ${draggingTableSettingsColumn?.mode === mode && draggingTableSettingsColumn?.columnKey === column.key ? "border-primary/60 bg-primary/5 opacity-70" : ""}`}
+            role="listitem"
+            data-table-settings-row
+            ondragover={(event) => allowTableSettingsDrop(mode, column.key, event)}
+            ondragenter={(event) => allowTableSettingsDrop(mode, column.key, event)}
+            ondrop={(event) => dropTableSettingsColumn(mode, column.key, event)}
+          >
+            <div class="flex items-start justify-between gap-3">
+              <div class="flex min-w-0 items-start gap-2">
+                <button
+                  type="button"
+                  class={`mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md border text-muted-foreground ${isVisible && column.key !== "title" ? "cursor-grab hover:bg-muted" : "cursor-not-allowed opacity-40"}`}
+                  title={isVisible && column.key !== "title" ? "Drag to reorder visible columns" : "Show this column to reorder it"}
+                  draggable={isVisible && column.key !== "title"}
+                  ondragstart={(event) => beginTableSettingsDrag(mode, column.key, event)}
+                  ondragend={endTableSettingsDrag}
+                  disabled={!isVisible || column.key === "title"}
+                >
+                  <GripVertical class="size-4" />
+                </button>
+                <button
+                  type="button"
+                  class={`mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md border ${isPinned ? "border-primary bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-muted"} ${!isVisible ? "cursor-not-allowed opacity-40" : ""}`}
+                  title={isPinned ? "Unpin column" : "Pin column"}
+                  aria-pressed={isPinned}
+                  onclick={() => togglePinnedTableColumn(mode, column.key, !isPinned)}
+                  disabled={!isVisible}
+                >
+                  <Pin class="size-4" />
+                </button>
+                <div class="min-w-0 space-y-1">
+                  <div class="flex min-w-0 items-center gap-2">
+                    <p class="truncate text-sm font-medium">{column.label}</p>
+                    {#if isPinned}
+                      <span class="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-primary">
+                        Pinned
+                      </span>
+                    {/if}
+                  </div>
+                  {#if column.description}
+                    <p class="text-xs text-muted-foreground">{column.description}</p>
+                  {/if}
+                </div>
+              </div>
+              <Switch.Root
+                checked={isVisible}
+                onCheckedChange={(checked) =>
+                  mode === "personal"
+                    ? toggleTableColumn(column.key, checked)
+                    : toggleCollectionDefaultColumn(column.key, checked)}
+                disabled={column.alwaysVisible}
+              />
             </div>
-            <Switch.Root
-              checked={(mode === "personal"
-                ? visibleTableColumnKeys.some((item) => item === column.key)
-                : (collectionViewDraft.table?.visible_columns ?? []).some((item) => item === column.key))}
-              onCheckedChange={(checked) =>
-                mode === "personal"
-                  ? toggleTableColumn(column.key, checked)
-                  : toggleCollectionDefaultColumn(column.key, checked)}
-              disabled={column.alwaysVisible}
-            />
           </div>
         {/each}
       </div>
