@@ -3,7 +3,6 @@
   import { app } from "$lib/stores/app.svelte";
   import { auth } from "$lib/stores/auth.svelte";
   import { authApi } from "$lib/api/auth";
-  import { collaboration } from "$lib/stores/collaboration.svelte";
   import { navigate } from "$lib/router";
   import { toast } from "$lib/stores/toast.svelte";
   import { ApiError } from "$lib/api/client";
@@ -13,20 +12,13 @@
     contentApi,
     type Entry,
     type EntryContributionState,
-    type EntryEditingState,
     type EntryRelationDisplayItem,
     type EntryReviewState,
     type ListEntriesParams,
     type ReviewParticipant,
     type ReviewThreadTargetSummary,
   } from "$lib/api/content";
-  import type { PresenceUser } from "$lib/api/collaboration";
-  import {
-    collaborationActivityLabel,
-    collaborationActivityMode,
-    collaborationEntryHref,
-    leadCollaborator,
-  } from "$lib/collaboration/presence";
+  import type { EntryEditingState } from "$lib/api/content";
   import {
     canCreateCollectionEntries,
     canDeleteCollectionEntries,
@@ -106,25 +98,10 @@
     | "awaiting_other_approvals"
     | "blocked_by_open_threads"
     | "pending_suggestions"
-    | "applied_suggestions"
     | "needs_my_changes"
     | "ready_to_publish"
     | "overdue_review"
     | "escalated_review";
-  type ContributionQueueFilter =
-    | "all"
-    | "needs_triage"
-    | "submitted_by_me"
-    | "rejected_for_me"
-    | "stale_triage"
-    | "escalated_triage";
-  type EditingQueueFilter =
-    | "all"
-    | "active"
-    | "editing_by_me"
-    | "locked_by_others"
-    | "shared_drafts"
-    | "recovery_recommended";
   type TranslationQueueFilter =
     | "all"
     | "missing_locales"
@@ -162,6 +139,11 @@
     alwaysVisible?: boolean;
   };
   const ALL_VIEW_MODES: ViewMode[] = ["table", "list", "grid", "kanban", "calendar"];
+  const FALLBACK_GENERAL_VIEW_SETTINGS = {
+    primary_field: "",
+    default_view: "table" as ViewMode,
+    enabled_views: [...ALL_VIEW_MODES] as ViewMode[],
+  };
 
   let collection = $state<Collection | null>(null);
   let extensionBlockTypes = $state<ExtensionBlockType[]>([]);
@@ -176,12 +158,9 @@
   let searchQuery = $state("");
   let searchTimeout: ReturnType<typeof setTimeout> | undefined;
   let currentStatus = $state("all");
-  let currentContributionState = $state<"all" | EntryContributionState["status"]>("all");
   let currentReviewState = $state<"all" | EntryReviewState["status"]>("all");
   let currentReviewAssignee = $state<"all" | "me">("all");
   let currentReviewQueue = $state<ReviewQueueFilter>("all");
-  let currentContributionQueue = $state<ContributionQueueFilter>("all");
-  let currentEditingQueue = $state<EditingQueueFilter>("all");
   let currentTranslationQueue = $state<TranslationQueueFilter>("all");
   let sortField = $state("");
   let sortOrder: "asc" | "desc" = $state("desc");
@@ -194,27 +173,10 @@
     awaiting_other_approvals: 0,
     blocked_by_open_threads: 0,
     pending_suggestions: 0,
-    applied_suggestions: 0,
     needs_my_changes: 0,
     ready_to_publish: 0,
     overdue_review: 0,
     escalated_review: 0,
-  });
-  let contributionQueueSummaryLoading = $state(false);
-  let contributionQueueSummary = $state<Record<Exclude<ContributionQueueFilter, "all">, number>>({
-    needs_triage: 0,
-    submitted_by_me: 0,
-    rejected_for_me: 0,
-    stale_triage: 0,
-    escalated_triage: 0,
-  });
-  let editingQueueSummaryLoading = $state(false);
-  let editingQueueSummary = $state<Record<Exclude<EditingQueueFilter, "all">, number>>({
-    active: 0,
-    editing_by_me: 0,
-    locked_by_others: 0,
-    shared_drafts: 0,
-    recovery_recommended: 0,
   });
   let translationQueueSummaryLoading = $state(false);
   let translationQueueSummary = $state<Record<Exclude<TranslationQueueFilter, "all">, number>>({
@@ -280,12 +242,9 @@
   let selectedEntries = $derived(entries.filter((entry) => selectedIds.has(entry.id)));
   let hasActiveFilters = $derived(
     currentStatus !== "all" ||
-    currentContributionState !== "all" ||
     currentReviewState !== "all" ||
     currentReviewAssignee !== "all" ||
     currentReviewQueue !== "all" ||
-    currentContributionQueue !== "all" ||
-    currentEditingQueue !== "all" ||
     currentTranslationQueue !== "all" ||
     searchQuery.trim() !== "" ||
     Object.keys(fieldFilters).length > 0 ||
@@ -467,10 +426,28 @@
   let normalizedUserViewPreference = $derived(
     normalizeUserViewPreferenceLocal(userViewPreference, schemaFields, metaColumnDefinitions),
   );
+  let collectionGeneralViewSettings = $derived<{
+    primary_field: string;
+    default_view: ViewMode;
+    enabled_views: ViewMode[];
+  }>({
+    ...FALLBACK_GENERAL_VIEW_SETTINGS,
+    ...(normalizedCollectionViewSettings.general ?? {}),
+    enabled_views: resolveEnabledViewModes(normalizedCollectionViewSettings.general?.enabled_views ?? [...ALL_VIEW_MODES]),
+  });
+  let userGeneralViewSettings = $derived<{
+    primary_field: string;
+    preferred_view: ViewMode | "";
+  }>({
+    primary_field: normalizedUserViewPreference.general?.primary_field ?? "",
+    preferred_view: (normalizedUserViewPreference.general?.preferred_view as ViewMode | "") ?? "",
+  });
+  let collectionDefaultView = $derived(
+    (collectionGeneralViewSettings.default_view as ViewMode) ?? "table",
+  );
   let resolvedPrimaryField = $derived(
     resolveConfiguredPrimaryField(
-      normalizedUserViewPreference.general.primary_field
-        || normalizedCollectionViewSettings.general.primary_field,
+      userGeneralViewSettings.primary_field || collectionGeneralViewSettings.primary_field || "",
       schemaFields,
     ) ?? automaticPrimaryField,
   );
@@ -503,7 +480,7 @@
       metaColumnDefinitions,
     ),
   );
-  let enabledViewModes = $derived(resolveEnabledViewModes(normalizedCollectionViewSettings.general.enabled_views));
+  let enabledViewModes = $derived(resolveEnabledViewModes(collectionGeneralViewSettings.enabled_views ?? [...ALL_VIEW_MODES]));
   let visibleTableColumnKeys = $derived(
     resolveVisibleTableColumnKeys(normalizedCollectionViewSettings, normalizedUserViewPreference, allTableColumnDefinitions),
   );
@@ -692,21 +669,6 @@
     { value: "all", label: "All reviewers" },
     { value: "me", label: "Assigned to me" },
   ] as const;
-  let contributionQueueOptions = $derived.by(() => {
-    const options: Array<{ value: ContributionQueueFilter; label: string }> = [
-      { value: "all", label: "All contribution queues" },
-    ];
-    if (contributionEnabled && canManageContributions) {
-      options.push({ value: "needs_triage", label: "Needs triage" });
-      options.push({ value: "stale_triage", label: "Stale triage" });
-      options.push({ value: "escalated_triage", label: "Escalated triage" });
-    }
-    if (contributionEnabled && (canSubmitContributions || canManageContributions)) {
-      options.push({ value: "submitted_by_me", label: "Submitted by me" });
-      options.push({ value: "rejected_for_me", label: "Rejected for me" });
-    }
-    return options;
-  });
   let translationQueueOptions = $derived.by(() => {
     if (!localizationActive) {
       return [{ value: "all", label: "All translation states" }] as Array<{ value: TranslationQueueFilter; label: string }>;
@@ -717,19 +679,6 @@
       { value: "unpublished_translations", label: "Unpublished translations" },
       { value: "fully_translated", label: "Fully translated" },
     ] as Array<{ value: TranslationQueueFilter; label: string }>;
-  });
-  let editingQueueOptions = $derived.by(() => {
-    const options: Array<{ value: EditingQueueFilter; label: string }> = [
-      { value: "all", label: "All editing states" },
-      { value: "active", label: "Active edits" },
-      { value: "shared_drafts", label: "Shared drafts" },
-      { value: "recovery_recommended", label: "Recovery candidates" },
-    ];
-    if (auth.user?.id) {
-      options.push({ value: "editing_by_me", label: "Editing by me" });
-      options.push({ value: "locked_by_others", label: "Locked by others" });
-    }
-    return options;
   });
   let reviewQueueOptions = $derived.by(() => {
     const options: Array<{ value: ReviewQueueFilter; label: string }> = [
@@ -743,7 +692,6 @@
       options.push({ value: "requested_by_me", label: "Requested by me" });
       options.push({ value: "blocked_by_open_threads", label: "Blocked by open threads" });
       options.push({ value: "pending_suggestions", label: "Pending suggestions" });
-      options.push({ value: "applied_suggestions", label: "Applied suggestions" });
       options.push({ value: "overdue_review", label: "Overdue review" });
       options.push({ value: "escalated_review", label: "Escalated review" });
     }
@@ -815,14 +763,6 @@
         icon: Sparkles,
       });
       cards.push({
-        key: "applied_suggestions",
-        label: "Applied suggestions",
-        description: "Open suggestions already applied in drafts but still awaiting review closure",
-        count: reviewQueueSummary.applied_suggestions,
-        tone: "outline",
-        icon: Sparkles,
-      });
-      cards.push({
         key: "overdue_review",
         label: "Overdue review",
         description: "Reviews or requested changes that have slipped past the workflow target",
@@ -874,164 +814,6 @@
       });
     }
     return cards;
-  });
-  let contributionQueueCards = $derived.by(() => {
-    const cards: Array<{
-      key: Exclude<ContributionQueueFilter, "all">;
-      label: string;
-      description: string;
-      count: number;
-      tone: "default" | "secondary" | "outline";
-      icon: typeof Check;
-    }> = [];
-    if (!contributionEnabled) return cards;
-    if (canManageContributions) {
-      cards.push({
-        key: "needs_triage",
-        label: "Needs triage",
-        description: "Incoming proposals that still need an accept or reject decision",
-        count: contributionQueueSummary.needs_triage,
-        tone: "default",
-        icon: Sparkles,
-      });
-    }
-    if (canSubmitContributions || canManageContributions) {
-      cards.push({
-        key: "submitted_by_me",
-        label: "Submitted by me",
-        description: "Contributions you have in flight",
-        count: contributionQueueSummary.submitted_by_me,
-        tone: "secondary",
-        icon: Bookmark,
-      });
-      cards.push({
-        key: "rejected_for_me",
-        label: "Rejected for me",
-        description: "Contributions returned with rejection notes for another pass",
-        count: contributionQueueSummary.rejected_for_me,
-        tone: "outline",
-        icon: AlertCircle,
-      });
-      if (canManageContributions) {
-        cards.push({
-          key: "stale_triage",
-          label: "Stale triage",
-          description: "Proposals that are drifting past the triage target",
-          count: contributionQueueSummary.stale_triage,
-          tone: "secondary",
-          icon: AlertCircle,
-        });
-        cards.push({
-          key: "escalated_triage",
-          label: "Escalated triage",
-          description: "Proposals that have crossed the escalation window and need a decision now",
-          count: contributionQueueSummary.escalated_triage,
-          tone: "outline",
-          icon: AlertCircle,
-        });
-      }
-    }
-    return cards;
-  });
-  let collaborationCards = $derived.by(() => {
-    const cards: Array<{
-      key: Exclude<EditingQueueFilter, "all">;
-      label: string;
-      description: string;
-      count: number;
-      tone: "default" | "secondary" | "outline";
-      icon: typeof Lock;
-    }> = [
-      {
-        key: "active",
-        label: "Active edits",
-        description: "Entries in this collection with a live editing lease",
-        count: editingQueueSummary.active,
-        tone: "secondary",
-        icon: Pencil,
-      },
-      {
-        key: "shared_drafts",
-        label: "Shared drafts",
-        description: "Entries with persisted collaborative draft state",
-        count: editingQueueSummary.shared_drafts,
-        tone: "default",
-        icon: Sparkles,
-      },
-      {
-        key: "recovery_recommended",
-        label: "Recovery candidates",
-        description: "Entries where persisted shared drafts should be inspected against current CRDT health",
-        count: editingQueueSummary.recovery_recommended,
-        tone: "outline",
-        icon: RefreshCw,
-      },
-    ];
-    if (auth.user?.id) {
-      cards.push({
-        key: "locked_by_others",
-        label: "Locked by others",
-        description: "Entries currently blocked by another editor",
-        count: editingQueueSummary.locked_by_others,
-        tone: "outline",
-        icon: Lock,
-      });
-      cards.push({
-        key: "editing_by_me",
-        label: "Your sessions",
-        description: "Entries where you currently hold the active lease",
-        count: editingQueueSummary.editing_by_me,
-        tone: "default",
-        icon: Bookmark,
-      });
-    }
-    return cards;
-  });
-  let documentSessionCards = $derived.by(() => {
-    const sessions = collaboration.sessionsForCollection(collectionName);
-    const mySessions = sessions.filter((session) => session.users.some((user) => user.id === auth.user?.id));
-    const reviewSessions = sessions.filter((session) => collaborationActivityMode(leadCollaborator(session.users) ?? session.users[0]) === "review");
-    const compareSessions = sessions.filter((session) => collaborationActivityMode(leadCollaborator(session.users) ?? session.users[0]) === "compare");
-    const sourceSessions = sessions.filter((session) => collaborationActivityMode(leadCollaborator(session.users) ?? session.users[0]) === "source");
-    const multiEditorSessions = sessions.filter((session) => session.shared || session.users.length > 1);
-    return [
-      {
-        label: "Live document sessions",
-        description: "Active document-field sessions in this collection right now",
-        count: sessions.length,
-        filter: "all",
-      },
-      {
-        label: "Your doc sessions",
-        description: "Document sessions you are currently in",
-        count: mySessions.length,
-        filter: "all",
-      },
-      {
-        label: "Review sessions",
-        description: "Active review-thread and review-field collaboration right now",
-        count: reviewSessions.length,
-        filter: "review",
-      },
-      {
-        label: "Compare sessions",
-        description: "Collaborators actively reviewing diffs in this collection",
-        count: compareSessions.length,
-        filter: "compare",
-      },
-      {
-        label: "Source sessions",
-        description: "Editors currently working in source mode",
-        count: sourceSessions.length,
-        filter: "source",
-      },
-      {
-        label: "Shared sessions",
-        description: "Document sessions with more than one active editor",
-        count: multiEditorSessions.length,
-        filter: "shared",
-      },
-    ];
   });
   let translationQueueCards = $derived.by(() => {
     if (!localizationActive) return [];
@@ -1772,11 +1554,11 @@
       const preferredView = (res.preference?.general?.preferred_view ?? res.preference?.preferred_view ?? "") as ViewMode | "";
       viewMode = preferredView && enabledViewModes.includes(preferredView)
         ? preferredView
-        : ((normalizedCollectionViewSettings.general.default_view as ViewMode) ?? "table");
+        : collectionDefaultView;
     } catch {
       userViewPreference = null;
       hasUserViewOverride = false;
-      viewMode = (normalizedCollectionViewSettings.general.default_view as ViewMode) ?? "table";
+      viewMode = collectionDefaultView;
     } finally {
       loadingViewPreference = false;
     }
@@ -1797,7 +1579,7 @@
       userViewPreference = null;
       hasUserViewOverride = false;
       tableColumnWidthDrafts = {};
-      viewMode = (normalizedCollectionViewSettings.general.default_view as ViewMode) ?? "table";
+      viewMode = collectionDefaultView;
       toast.success("Your view was reset");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to reset your view");
@@ -2429,7 +2211,7 @@
       initializeCollectionViewDrafts(res.collection);
       viewMode = enabledViewModes.includes(viewMode)
         ? viewMode
-        : ((normalizedCollectionViewSettings.general.default_view as ViewMode) ?? "table");
+        : collectionDefaultView;
       showViewConfig = false;
       toast.success("Collection view defaults saved");
     } catch (err) {
@@ -2450,12 +2232,9 @@
     if (collection && app.currentSpace) {
       // Access reactive deps
       void currentStatus;
-      void currentContributionState;
       void currentReviewState;
       void currentReviewAssignee;
       void currentReviewQueue;
-      void currentContributionQueue;
-      void currentEditingQueue;
       void sortField;
       void sortOrder;
       void page;
@@ -2466,18 +2245,6 @@
   $effect(() => {
     if (!reviewQueueOptions.some((option) => option.value === currentReviewQueue)) {
       currentReviewQueue = "all";
-    }
-  });
-
-  $effect(() => {
-    if (!contributionQueueOptions.some((option) => option.value === currentContributionQueue)) {
-      currentContributionQueue = "all";
-    }
-  });
-
-  $effect(() => {
-    if (!editingQueueOptions.some((option) => option.value === currentEditingQueue)) {
-      currentEditingQueue = "all";
     }
   });
 
@@ -2535,12 +2302,9 @@
     try {
       const params: ListEntriesParams = { page, limit };
       if (currentStatus !== "all") params.status = currentStatus;
-      if (currentContributionState !== "all") params.contribution_state = currentContributionState;
       if (currentReviewState !== "all") params.review_state = currentReviewState;
       if (currentReviewAssignee !== "all") params.review_assignee = currentReviewAssignee;
       if (currentReviewQueue !== "all") params.review_queue = currentReviewQueue;
-      if (currentContributionQueue !== "all") params.contribution_queue = currentContributionQueue;
-      if (currentEditingQueue !== "all") params.editing_queue = currentEditingQueue;
       if (currentTranslationQueue !== "all") params.translation_queue = currentTranslationQueue;
       if (sortField) {
         params.sort = sortField;
@@ -2567,8 +2331,6 @@
       loading = false;
       await Promise.all([
         loadReviewQueueSummary(),
-        loadContributionQueueSummary(),
-        loadEditingQueueSummary(),
         loadTranslationQueueSummary(),
       ]);
     }
@@ -2587,7 +2349,7 @@
         queues.push("needs_my_approval", "awaiting_other_approvals");
       }
       if (canReviewEntries) {
-        queues.push("requested_by_me", "blocked_by_open_threads", "pending_suggestions", "applied_suggestions", "overdue_review", "escalated_review");
+        queues.push("requested_by_me", "blocked_by_open_threads", "pending_suggestions", "overdue_review", "escalated_review");
       }
       if (canUpdateEntries) {
         queues.push("needs_my_changes");
@@ -2609,7 +2371,6 @@
         awaiting_other_approvals: 0,
         blocked_by_open_threads: 0,
         pending_suggestions: 0,
-        applied_suggestions: 0,
         needs_my_changes: 0,
         ready_to_publish: 0,
         overdue_review: 0,
@@ -2623,84 +2384,6 @@
       // Leave the last known summary in place if refresh fails.
     } finally {
       reviewQueueSummaryLoading = false;
-    }
-  }
-
-  async function loadContributionQueueSummary() {
-    if (!app.currentSpace || !contributionEnabled || (!canSubmitContributions && !canManageContributions)) return;
-    contributionQueueSummaryLoading = true;
-    try {
-      const baseParams: ListEntriesParams = { page: 1, limit: 1 };
-      if (localizationActive && activeLocale) {
-        baseParams.locale = activeLocale;
-      }
-      const queues: Array<Exclude<ContributionQueueFilter, "all">> = [];
-      if (canManageContributions) {
-        queues.push("needs_triage", "stale_triage", "escalated_triage");
-      }
-      if (canSubmitContributions || canManageContributions) {
-        queues.push("submitted_by_me", "rejected_for_me");
-      }
-      const responses = await Promise.all(
-        queues.map((queue) =>
-          contentApi.list(app.currentSpace!.slug, collectionName, {
-            ...baseParams,
-            contribution_queue: queue,
-          }).then((res) => [queue, res.total] as const),
-        ),
-      );
-      const nextSummary: Record<Exclude<ContributionQueueFilter, "all">, number> = {
-        needs_triage: 0,
-        submitted_by_me: 0,
-        rejected_for_me: 0,
-        stale_triage: 0,
-        escalated_triage: 0,
-      };
-      for (const [queue, summaryTotal] of responses) {
-        nextSummary[queue] = summaryTotal;
-      }
-      contributionQueueSummary = nextSummary;
-    } catch {
-      // Keep the last known summary if refresh fails.
-    } finally {
-      contributionQueueSummaryLoading = false;
-    }
-  }
-
-  async function loadEditingQueueSummary() {
-    if (!app.currentSpace) return;
-    editingQueueSummaryLoading = true;
-    try {
-      const baseParams: ListEntriesParams = { page: 1, limit: 1 };
-      if (localizationActive && activeLocale) {
-        baseParams.locale = activeLocale;
-      }
-      const queues = editingQueueOptions
-        .filter((option) => option.value !== "all")
-        .map((option) => option.value) as Array<Exclude<EditingQueueFilter, "all">>;
-      const responses = await Promise.all(
-        queues.map((queue) =>
-          contentApi.list(app.currentSpace!.slug, collectionName, {
-            ...baseParams,
-            editing_queue: queue,
-          }).then((res) => [queue, res.total] as const),
-        ),
-      );
-      const nextSummary: Record<Exclude<EditingQueueFilter, "all">, number> = {
-        active: 0,
-        editing_by_me: 0,
-        locked_by_others: 0,
-        shared_drafts: 0,
-        recovery_recommended: 0,
-      };
-      for (const [queue, summaryTotal] of responses) {
-        nextSummary[queue] = summaryTotal;
-      }
-      editingQueueSummary = nextSummary;
-    } catch {
-      // Keep the last known summary if refresh fails.
-    } finally {
-      editingQueueSummaryLoading = false;
     }
   }
 
@@ -2743,18 +2426,6 @@
 
   function applyReviewQueue(queue: Exclude<ReviewQueueFilter, "all">) {
     currentReviewQueue = queue;
-    page = 1;
-    loadEntries();
-  }
-
-  function applyContributionQueue(queue: Exclude<ContributionQueueFilter, "all">) {
-    currentContributionQueue = queue;
-    page = 1;
-    loadEntries();
-  }
-
-  function applyEditingQueue(queue: Exclude<EditingQueueFilter, "all">) {
-    currentEditingQueue = queue;
     page = 1;
     loadEntries();
   }
@@ -3226,19 +2897,6 @@
     return entry.editing_state ?? null;
   }
 
-  type EntryDocumentSession = {
-    key: string;
-    field_name: string;
-    field_label: string;
-    locale?: string;
-    locale_label: string;
-    lead_user: PresenceUser | null;
-    users: PresenceUser[];
-  };
-
-  type EntryDocumentCollabFieldState = NonNullable<Entry["document_collaboration"]>["document_fields"][number];
-  type EntrySharedDraftState = NonNullable<Entry["document_collaboration"]>["field_states"][number];
-
   function fieldDefinition(fieldName: string): CollectionField | null {
     return schemaFields.find((field) => field.name === fieldName) ?? null;
   }
@@ -3246,192 +2904,6 @@
   function sessionLocaleLabel(locale?: string): string {
     if (!locale?.trim()) return "Shared";
     return availableLocales.find((item) => item.code === locale)?.label ?? locale.toUpperCase();
-  }
-
-  function entryDocumentSessions(entry: Entry): EntryDocumentSession[] {
-    return collaboration.sessionsForEntry(collectionName, entry.id)
-      .filter((session) => session.field_name?.trim())
-      .map((session) => ({
-        key: session.key,
-        field_name: session.field_name!,
-        field_label: fieldDefinition(session.field_name!)?.label ?? session.field_name!,
-        locale: session.locale?.trim() || undefined,
-        locale_label: sessionLocaleLabel(session.locale),
-        lead_user: leadCollaborator(session.users),
-        users: session.users,
-      }));
-  }
-
-  function primaryDocumentSession(entry: Entry): EntryDocumentSession | null {
-    return entryDocumentSessions(entry)[0] ?? null;
-  }
-
-  function entryDocumentSessionLabel(entry: Entry): string | null {
-    const session = primaryDocumentSession(entry);
-    if (!session) return null;
-    const editorCount = session.users.length;
-    const modeLabel = session.lead_user ? collaborationActivityLabel(session.lead_user) : "Editing";
-    return `${session.field_label} · ${session.locale_label} · ${modeLabel} · ${editorCount} active`;
-  }
-
-  function entryDocumentSessionHint(entry: Entry): string | null {
-    const session = primaryDocumentSession(entry);
-    if (!session) return null;
-    const lead = session.lead_user?.name ?? session.users[0]?.name ?? "A collaborator";
-    const leadAction = (session.lead_user ? collaborationActivityLabel(session.lead_user) : "Editing").toLowerCase();
-    if (session.users.length === 1) {
-      return `${lead} is ${leadAction} in ${session.field_label} · ${session.locale_label}.`;
-    }
-    return `${lead} and ${session.users.length - 1} other collaborator${session.users.length - 1 === 1 ? "" : "s"} are ${leadAction} in ${session.field_label} · ${session.locale_label}.`;
-  }
-
-  function openDocumentSession(entry: Entry, session: EntryDocumentSession | null = primaryDocumentSession(entry)) {
-    if (!session) {
-      navigate(`/content/${collectionName}/${entry.id}`);
-      return;
-    }
-    navigate(collaborationEntryHref(collectionName, entry.id, session.lead_user ?? session.users[0]));
-  }
-
-  function entrySharedDraftStates(entry: Entry): EntrySharedDraftState[] {
-    return entry.document_collaboration?.field_states ?? [];
-  }
-
-  function entryDocumentCollabFields(entry: Entry): EntryDocumentCollabFieldState[] {
-    return entry.document_collaboration?.document_fields ?? [];
-  }
-
-  function primarySharedDraftState(entry: Entry): EntrySharedDraftState | null {
-    return entrySharedDraftStates(entry)[0] ?? null;
-  }
-
-  function primaryDivergedSharedDraftState(entry: Entry): EntrySharedDraftState | null {
-    return entrySharedDraftStates(entry).find((state) => state.diverged_from_entry) ?? primarySharedDraftState(entry);
-  }
-
-  function sharedDraftScopeLabel(state: EntrySharedDraftState): string {
-    const fieldLabel = fieldDefinition(state.field_name)?.label ?? state.field_name;
-    const labels = [fieldLabel];
-    if (state.locale?.trim()) {
-      labels.push(sessionLocaleLabel(state.locale));
-    } else if (state.shared) {
-      labels.push("Shared");
-    }
-    return labels.join(" · ");
-  }
-
-  function recoveryScopeLabel(field: EntryDocumentCollabFieldState): string {
-    const fieldLabel = fieldDefinition(field.field_name)?.label ?? field.field_name;
-    const labels = [fieldLabel];
-    if (field.locale?.trim()) {
-      labels.push(sessionLocaleLabel(field.locale));
-    } else if (!field.localizable) {
-      labels.push("Shared");
-    }
-    return labels.join(" · ");
-  }
-
-  function recoveryCandidateFields(entry: Entry, recommendedOnly = false): EntryDocumentCollabFieldState[] {
-    const fields = entryDocumentCollabFields(entry)
-      .filter((field) => recommendedOnly ? field.recovery_recommended : field.recovery_available);
-    return [...fields].sort((left, right) => {
-      if (Boolean(right.recovery_recommended) !== Boolean(left.recovery_recommended)) {
-        return Number(Boolean(right.recovery_recommended)) - Number(Boolean(left.recovery_recommended));
-      }
-      const rightUpdatedAt = new Date(right.persisted_state_updated_at ?? 0).getTime();
-      const leftUpdatedAt = new Date(left.persisted_state_updated_at ?? 0).getTime();
-      return rightUpdatedAt - leftUpdatedAt;
-    });
-  }
-
-  function primaryRecoveryField(entry: Entry): EntryDocumentCollabFieldState | null {
-    return recoveryCandidateFields(entry, true)[0]
-      ?? recoveryCandidateFields(entry)[0]
-      ?? null;
-  }
-
-  function recoveryBadgeLabel(entry: Entry): string | null {
-    const recommendedCount = recoveryCandidateFields(entry, true).length;
-    if (recommendedCount > 0) {
-      return recommendedCount === 1 ? "Recovery recommended" : `${recommendedCount} recovery candidates`;
-    }
-    const availableCount = recoveryCandidateFields(entry).length;
-    if (availableCount > 0) {
-      return availableCount === 1 ? "Recovery available" : `${availableCount} recovery options`;
-    }
-    return null;
-  }
-
-  function recoveryHint(entry: Entry): string | null {
-    const field = primaryRecoveryField(entry);
-    if (!field) return null;
-    const scope = recoveryScopeLabel(field);
-    const message = field.recovery_message?.trim();
-    if (message) {
-      return `${scope}: ${message}`;
-    }
-    return `${scope} has persisted shared draft state that may be safer to inspect before continuing.`;
-  }
-
-  function sharedDraftBadgeLabel(entry: Entry): string | null {
-    const collab = entry.document_collaboration;
-    if (!collab || collab.persisted_state_count === 0) return null;
-    if (collab.diverged_field_count > 0) {
-      return collab.diverged_field_count === 1 ? "1 shared change" : `${collab.diverged_field_count} shared changes`;
-    }
-    return collab.persisted_state_count === 1 ? "1 shared draft" : `${collab.persisted_state_count} shared drafts`;
-  }
-
-  function sharedDraftHint(entry: Entry): string | null {
-    const state = primaryDivergedSharedDraftState(entry);
-    if (!state) return null;
-    const scope = sharedDraftScopeLabel(state);
-    const actor = state.updated_by_name?.trim() || "another collaborator";
-    if (state.diverged_from_entry) {
-      return `${scope} has collaborative draft changes ahead of the saved entry from ${actor}.`;
-    }
-    return `${scope} has a saved collaborative draft snapshot from ${actor}.`;
-  }
-
-  function openSharedDraft(entry: Entry, state: EntrySharedDraftState | null = primaryDivergedSharedDraftState(entry)) {
-    if (!state) {
-      navigate(`/content/${collectionName}/${entry.id}`);
-      return;
-    }
-    const query = new URLSearchParams();
-    query.set("collab_field", state.field_name);
-    if (state.locale?.trim()) {
-      query.set("collab_locale", state.locale);
-    }
-    navigate(`/content/${collectionName}/${entry.id}?${query.toString()}`);
-  }
-
-  function openRecoveryContext(entry: Entry, field: EntryDocumentCollabFieldState | null = primaryRecoveryField(entry)) {
-    if (!field) {
-      openSharedDraft(entry);
-      return;
-    }
-    const query = new URLSearchParams();
-    query.set("collab_field", field.field_name);
-    query.set("collab_open", "1");
-    query.set("inspect_shared_draft", "1");
-    if (field.locale?.trim()) {
-      query.set("collab_locale", field.locale);
-    }
-    navigate(`/content/${collectionName}/${entry.id}?${query.toString()}`);
-  }
-
-  function openPrimaryCollaborationContext(entry: Entry) {
-    const session = primaryDocumentSession(entry);
-    if (session) {
-      openDocumentSession(entry, session);
-      return;
-    }
-    if (primaryRecoveryField(entry)) {
-      openRecoveryContext(entry);
-      return;
-    }
-    openSharedDraft(entry);
   }
 
   function entryLockedByOther(entry: Entry): EntryEditingState | null {
@@ -3469,17 +2941,11 @@
   }
 
   function activityLabel(entry: Entry): string | null {
-    return leaseStatusLabel(entry)
-      ?? entryDocumentSessionLabel(entry)
-      ?? sharedDraftBadgeLabel(entry)
-      ?? recoveryBadgeLabel(entry);
+    return leaseStatusLabel(entry);
   }
 
   function activityDetail(entry: Entry): string | null {
-    return leaseStatusHint(entry)
-      ?? entryDocumentSessionHint(entry)
-      ?? sharedDraftHint(entry)
-      ?? recoveryHint(entry);
+    return leaseStatusHint(entry);
   }
 
   function calendarEntryPreviewSummary(entry: Entry): string | null {
@@ -3572,7 +3038,6 @@
       target.count > 1 ? String(target.count) : "",
       target.anchored_count ? (target.anchored_count === 1 ? "1 anchored" : `${target.anchored_count} anchored`) : "",
       target.suggested_count ? (target.suggested_count === 1 ? "1 pending suggestion" : `${target.suggested_count} pending suggestions`) : "",
-      target.applied_suggestion_count ? (target.applied_suggestion_count === 1 ? "1 applied suggestion" : `${target.applied_suggestion_count} applied suggestions`) : "",
     ].filter(Boolean);
     return suffixParts.length > 0 ? `${scope} (${suffixParts.join(", ")})` : scope;
   }
@@ -3607,12 +3072,10 @@
     return `Compare blocker: ${reviewTargetFieldLabel(fieldName)}`;
   }
 
-  function reviewFilterForEntry(entry: Entry): "" | "pending_suggestions" | "applied_suggestions" {
+  function reviewFilterForEntry(entry: Entry): "" | "pending_suggestions" {
     if (currentReviewQueue === "pending_suggestions") return "pending_suggestions";
-    if (currentReviewQueue === "applied_suggestions") return "applied_suggestions";
     const target = firstOpenReviewTarget(entry);
     if ((target?.suggested_count ?? 0) > 0) return "pending_suggestions";
-    if ((target?.applied_suggestion_count ?? 0) > 0) return "applied_suggestions";
     return "";
   }
 
@@ -4228,7 +3691,6 @@
     currentReviewQueue === "needs_my_changes" ||
     currentReviewQueue === "blocked_by_open_threads" ||
     currentReviewQueue === "pending_suggestions" ||
-    currentReviewQueue === "applied_suggestions" ||
     currentReviewQueue === "requested_by_me" ||
     currentReviewState === "changes_requested" ||
     currentReviewState === "in_review",
@@ -5100,9 +4562,6 @@
   interface FilterPreset {
     name: string;
     status: string;
-    contributionState?: "all" | EntryContributionState["status"];
-    contributionQueue?: ContributionQueueFilter;
-    editingQueue?: EditingQueueFilter;
     translationQueue?: TranslationQueueFilter;
     reviewState?: "all" | EntryReviewState["status"];
     reviewAssignee?: "all" | "me";
@@ -5132,9 +4591,6 @@
     const preset: FilterPreset = {
       name: presetName.trim(),
       status: currentStatus,
-      contributionState: currentContributionState,
-      contributionQueue: currentContributionQueue,
-      editingQueue: currentEditingQueue,
       translationQueue: currentTranslationQueue,
       reviewState: currentReviewState,
       reviewAssignee: currentReviewAssignee,
@@ -5159,9 +4615,6 @@
 
   function applyPreset(preset: FilterPreset) {
     currentStatus = preset.status;
-    currentContributionState = preset.contributionState ?? "all";
-    currentContributionQueue = preset.contributionQueue ?? "all";
-    currentEditingQueue = preset.editingQueue ?? "all";
     currentTranslationQueue = preset.translationQueue ?? "all";
     currentReviewState = preset.reviewState ?? "all";
     currentReviewAssignee = preset.reviewAssignee ?? "all";
@@ -5171,7 +4624,7 @@
     fieldFilters = { ...preset.fieldFilters };
     sortField = preset.sortField;
     sortOrder = preset.sortOrder;
-    const nextView = preset.viewMode ?? collectionDefaultViewMode();
+    const nextView = preset.viewMode ?? collectionDefaultView;
     viewMode = enabledViewModes.includes(nextView) ? nextView : (enabledViewModes[0] ?? "table");
     page = 1;
     loadEntries();
@@ -5187,12 +4640,9 @@
     key:
       | "search"
       | "status"
-      | "contribution_state"
       | "review_state"
       | "review_assignee"
       | "review_queue"
-      | "contribution_queue"
-      | "editing_queue"
       | "translation_queue"
       | "field_filters"
       | "locale";
@@ -5212,12 +4662,9 @@
 
   let activeFieldFilterCount = $derived(Object.keys(fieldFilters).length);
   let advancedFilterCount = $derived(
-    Number(currentContributionState !== "all") +
     Number(currentReviewState !== "all") +
     Number(currentReviewAssignee !== "all") +
     Number(currentReviewQueue !== "all") +
-    Number(currentContributionQueue !== "all") +
-    Number(currentEditingQueue !== "all") +
     Number(currentTranslationQueue !== "all") +
     activeFieldFilterCount +
     Number(localizationActive && activeLocale !== defaultLocale),
@@ -5232,13 +4679,6 @@
         key: "status",
         label: collectionStatuses.find((status) => status.value === currentStatus)?.label ?? currentStatus,
         icon: FileText,
-      });
-    }
-    if (currentContributionState !== "all") {
-      chips.push({
-        key: "contribution_state",
-        label: CONTRIBUTION_STATE_OPTIONS.find((option) => option.value === currentContributionState)?.label ?? currentContributionState,
-        icon: Sparkles,
       });
     }
     if (currentReviewState !== "all") {
@@ -5256,20 +4696,6 @@
         key: "review_queue",
         label: reviewQueueOptions.find((option) => option.value === currentReviewQueue)?.label ?? currentReviewQueue,
         icon: AlertCircle,
-      });
-    }
-    if (currentContributionQueue !== "all") {
-      chips.push({
-        key: "contribution_queue",
-        label: contributionQueueOptions.find((option) => option.value === currentContributionQueue)?.label ?? currentContributionQueue,
-        icon: Sparkles,
-      });
-    }
-    if (currentEditingQueue !== "all") {
-      chips.push({
-        key: "editing_queue",
-        label: editingQueueOptions.find((option) => option.value === currentEditingQueue)?.label ?? currentEditingQueue,
-        icon: Lock,
       });
     }
     if (currentTranslationQueue !== "all") {
@@ -5319,17 +4745,6 @@
         onSelect: () => applyReviewQueue("needs_my_changes"),
       });
     }
-    if (canManageContributions && contributionQueueSummary.needs_triage > 0) {
-      highlights.push({
-        key: "needs_triage",
-        label: "Needs triage",
-        helper: "Incoming contributions awaiting a decision",
-        count: contributionQueueSummary.needs_triage,
-        tone: "default",
-        icon: Sparkles,
-        onSelect: () => applyContributionQueue("needs_triage"),
-      });
-    }
     if (reviewQueueSummary.overdue_review > 0) {
       highlights.push({
         key: "overdue_review",
@@ -5371,9 +4786,6 @@
   });
   let workflowInsightsCount = $derived(
     reviewQueueCards.filter((card) => card.count > 0).length +
-    contributionQueueCards.filter((card) => card.count > 0).length +
-    collaborationCards.filter((card) => card.count > 0).length +
-    documentSessionCards.filter((card) => card.count > 0).length +
     translationQueueCards.filter((card) => card.count > 0).length,
   );
 
@@ -5385,9 +4797,6 @@
       case "status":
         currentStatus = "all";
         break;
-      case "contribution_state":
-        currentContributionState = "all";
-        break;
       case "review_state":
         currentReviewState = "all";
         break;
@@ -5396,12 +4805,6 @@
         break;
       case "review_queue":
         currentReviewQueue = "all";
-        break;
-      case "contribution_queue":
-        currentContributionQueue = "all";
-        break;
-      case "editing_queue":
-        currentEditingQueue = "all";
         break;
       case "translation_queue":
         currentTranslationQueue = "all";
@@ -5422,12 +4825,9 @@
   function resetAllFilters() {
     searchQuery = "";
     currentStatus = "all";
-    currentContributionState = "all";
     currentReviewState = "all";
     currentReviewAssignee = "all";
     currentReviewQueue = "all";
-    currentContributionQueue = "all";
-    currentEditingQueue = "all";
     currentTranslationQueue = "all";
     fieldFilters = {};
     if (localizationActive) {
@@ -5747,8 +5147,6 @@
               <Badge variant="outline">Blocked by open threads</Badge>
             {:else if currentReviewQueue === "pending_suggestions"}
               <Badge variant="outline">Pending suggestions</Badge>
-            {:else if currentReviewQueue === "applied_suggestions"}
-              <Badge variant="outline">Applied suggestions</Badge>
             {:else if currentReviewState === "changes_requested"}
               <Badge variant="outline">Changes requested</Badge>
             {/if}
@@ -5822,7 +5220,7 @@
         <div>
           <p class="text-sm font-semibold">Workflow insights</p>
           <p class="text-sm text-muted-foreground">
-            Review queues, collaboration signals, and translation health live here instead of taking over the first screen.
+            Review queues and translation health live here instead of taking over the first screen.
           </p>
         </div>
         {#if workflowInsightsCount === 0}
@@ -5851,90 +5249,6 @@
                     <card.icon class="mr-1 size-3" />
                     {reviewQueueSummaryLoading ? "…" : card.count}
                   </Badge>
-                </div>
-              </button>
-            {/each}
-          </div>
-        </div>
-      {/if}
-
-      {#if contributionQueueCards.some((card) => card.count > 0 || currentContributionQueue === card.key)}
-        <div class="space-y-3">
-          <div>
-            <p class="text-sm font-medium">Contribution queues</p>
-            <p class="text-sm text-muted-foreground">Incoming proposals and triage backlog.</p>
-          </div>
-          <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {#each contributionQueueCards.filter((card) => card.count > 0 || currentContributionQueue === card.key) as card}
-              <button
-                class="rounded-lg border bg-background p-4 text-left transition-colors hover:bg-muted/40 {currentContributionQueue === card.key ? 'border-primary bg-primary/5' : ''}"
-                onclick={() => applyContributionQueue(card.key)}
-              >
-                <div class="flex items-start justify-between gap-3">
-                  <div>
-                    <p class="text-sm font-medium">{card.label}</p>
-                    <p class="mt-1 text-xs leading-5 text-muted-foreground">{card.description}</p>
-                  </div>
-                  <Badge variant={card.tone}>
-                    <card.icon class="mr-1 size-3" />
-                    {contributionQueueSummaryLoading ? "…" : card.count}
-                  </Badge>
-                </div>
-              </button>
-            {/each}
-          </div>
-        </div>
-      {/if}
-
-      {#if collaborationCards.some((card) => card.count > 0 || currentEditingQueue === card.key)}
-        <div class="space-y-3">
-          <div>
-            <p class="text-sm font-medium">Editing and collaboration</p>
-            <p class="text-sm text-muted-foreground">Shared drafts, active leases, and recovery signals.</p>
-          </div>
-          <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {#each collaborationCards.filter((card) => card.count > 0 || currentEditingQueue === card.key) as card}
-              <button
-                class="rounded-lg border bg-background p-4 text-left transition-colors hover:bg-muted/40 {currentEditingQueue === card.key ? 'border-primary bg-primary/5' : ''}"
-                onclick={() => applyEditingQueue(card.key)}
-              >
-                <div class="flex items-start justify-between gap-3">
-                  <div>
-                    <p class="text-sm font-medium">{card.label}</p>
-                    <p class="mt-1 text-xs leading-5 text-muted-foreground">{card.description}</p>
-                  </div>
-                  <Badge variant={card.tone}>
-                    <card.icon class="mr-1 size-3" />
-                    {editingQueueSummaryLoading ? "…" : card.count}
-                  </Badge>
-                </div>
-              </button>
-            {/each}
-          </div>
-        </div>
-      {/if}
-
-      {#if documentSessionCards.some((card) => card.count > 0)}
-        <div class="space-y-3">
-          <div>
-            <p class="text-sm font-medium">Live document sessions</p>
-            <p class="text-sm text-muted-foreground">Jump into active collaboration when it matters.</p>
-          </div>
-          <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
-            {#each documentSessionCards.filter((card) => card.count > 0) as card}
-              <button
-                class="rounded-lg border bg-background p-4 text-left transition-colors hover:bg-muted/40"
-                onclick={() =>
-                  navigate(
-                    `/collaboration?session_collection=${encodeURIComponent(collectionName)}${card.filter !== "all" ? `&session_filter=${encodeURIComponent(card.filter)}` : ""}`,
-                  )}
-              >
-                <div class="flex items-start justify-between gap-3">
-                  <div>
-                    <p class="text-sm font-medium">{card.label}</p>
-                    <p class="mt-1 text-xs leading-5 text-muted-foreground">{card.description}</p>
-                  </div>
-                  <Badge variant="outline">{card.count}</Badge>
                 </div>
               </button>
             {/each}
@@ -5977,36 +5291,12 @@
       <Sheet.Header class="border-b px-5 py-4 text-left">
         <Sheet.Title>Filters</Sheet.Title>
         <Sheet.Description>
-          Advanced workflow, review, localization, and field-level filters live here so the entry list can stay the main event.
+          Advanced review, localization, and field-level filters live here so the entry list can stay the main event.
         </Sheet.Description>
       </Sheet.Header>
 
       <div class="space-y-6 px-5 py-5">
         <div class="grid gap-4 sm:grid-cols-2">
-          <div class="space-y-2">
-            <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Contribution state</p>
-            <Select.Root
-              type="single"
-              value={currentContributionState}
-              onValueChange={(value) => {
-                if (value) {
-                  currentContributionState = value as "all" | EntryContributionState["status"];
-                  page = 1;
-                  loadEntries();
-                }
-              }}
-            >
-              <Select.Trigger class="h-10 w-full">
-                {CONTRIBUTION_STATE_OPTIONS.find((option) => option.value === currentContributionState)?.label ?? "All contributions"}
-              </Select.Trigger>
-              <Select.Content>
-                {#each CONTRIBUTION_STATE_OPTIONS as option}
-                  <Select.Item value={option.value}>{option.label}</Select.Item>
-                {/each}
-              </Select.Content>
-            </Select.Root>
-          </div>
-
           <div class="space-y-2">
             <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Review state</p>
             <Select.Root
@@ -6074,58 +5364,6 @@
                 </Select.Trigger>
                 <Select.Content>
                   {#each reviewQueueOptions as option}
-                    <Select.Item value={option.value}>{option.label}</Select.Item>
-                  {/each}
-                </Select.Content>
-              </Select.Root>
-            </div>
-          {/if}
-
-          {#if contributionQueueOptions.length > 1}
-            <div class="space-y-2">
-              <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Contribution queue</p>
-              <Select.Root
-                type="single"
-                value={currentContributionQueue}
-                onValueChange={(value) => {
-                  if (value) {
-                    currentContributionQueue = value as ContributionQueueFilter;
-                    page = 1;
-                    loadEntries();
-                  }
-                }}
-              >
-                <Select.Trigger class="h-10 w-full">
-                  {contributionQueueOptions.find((option) => option.value === currentContributionQueue)?.label ?? "All contribution queues"}
-                </Select.Trigger>
-                <Select.Content>
-                  {#each contributionQueueOptions as option}
-                    <Select.Item value={option.value}>{option.label}</Select.Item>
-                  {/each}
-                </Select.Content>
-              </Select.Root>
-            </div>
-          {/if}
-
-          {#if editingQueueOptions.length > 1}
-            <div class="space-y-2">
-              <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Editing queue</p>
-              <Select.Root
-                type="single"
-                value={currentEditingQueue}
-                onValueChange={(value) => {
-                  if (value) {
-                    currentEditingQueue = value as EditingQueueFilter;
-                    page = 1;
-                    loadEntries();
-                  }
-                }}
-              >
-                <Select.Trigger class="h-10 w-full">
-                  {editingQueueOptions.find((option) => option.value === currentEditingQueue)?.label ?? "All editing states"}
-                </Select.Trigger>
-                <Select.Content>
-                  {#each editingQueueOptions as option}
                     <Select.Item value={option.value}>{option.label}</Select.Item>
                   {/each}
                 </Select.Content>
@@ -6823,28 +6061,6 @@
                       <Pencil class="size-4" />
                       <span>{canEditEntry(entry) ? "Edit" : "Open"}</span>
                     </DropdownMenu.Item>
-                    {#if primaryDocumentSession(entry) || primarySharedDraftState(entry) || primaryRecoveryField(entry)}
-                      <DropdownMenu.Item onclick={() => openPrimaryCollaborationContext(entry)}>
-                        <Sparkles class="size-4" />
-                        <span>
-                          {#if primaryDocumentSession(entry)}
-                            Open active collaboration context
-                          {:else if primaryRecoveryField(entry)}
-                            Inspect recommended recovery draft
-                          {:else if primaryDivergedSharedDraftState(entry)?.diverged_from_entry}
-                            Open diverged shared draft
-                          {:else}
-                            Open shared draft context
-                          {/if}
-                        </span>
-                      </DropdownMenu.Item>
-                    {/if}
-                    {#if primaryRecoveryField(entry)}
-                      <DropdownMenu.Item onclick={() => openRecoveryContext(entry)}>
-                        <RefreshCw class="size-4" />
-                        <span>Inspect persisted draft recovery</span>
-                      </DropdownMenu.Item>
-                    {/if}
                     {#if canQuickPublish(entry)}
                       <DropdownMenu.Item onclick={() => void quickPublishEntry(entry)}>
                         <Rocket class="size-4" />
@@ -7024,7 +6240,7 @@
             <div class="mt-2 space-y-1 text-xs text-muted-foreground">
               {#each resolvedListVisibleFields as fieldKey}
                 {#if columnTextLine(entry, fieldKey)}
-                  <TooltipText tag="p" class="truncate" text={columnTextLine(entry, fieldKey)} />
+                  <TooltipText tag="p" class="truncate" text={columnTextLine(entry, fieldKey) ?? undefined} />
                 {/if}
               {/each}
               {#if localizedDocumentCompatibilitySummary(entry)}
@@ -7075,7 +6291,7 @@
           <div class="space-y-1">
             {#each resolvedGridVisibleFields as fieldKey}
               {#if columnTextLine(entry, fieldKey)}
-                <TooltipText tag="p" class="truncate text-xs text-muted-foreground" text={columnTextLine(entry, fieldKey)} />
+                <TooltipText tag="p" class="truncate text-xs text-muted-foreground" text={columnTextLine(entry, fieldKey) ?? undefined} />
               {/if}
             {/each}
             {#if localizedDocumentCompatibilitySummary(entry)}
@@ -7812,6 +7028,8 @@
       </Dialog.Description>
     </Dialog.Header>
 
+    <div class="space-y-4">
+
     {#snippet generalSettings(mode: "personal" | "collection")}
       <div class="space-y-4">
         <div class="flex items-center justify-between gap-3">
@@ -7849,8 +7067,8 @@
           <Select.Root
             type="single"
             value={(mode === "personal"
-              ? normalizedUserViewPreference.general?.primary_field
-              : collectionViewDraft.general?.primary_field) || "__auto__"}
+              ? userGeneralViewSettings.primary_field
+              : collectionGeneralViewSettings.primary_field) || "__auto__"}
             onValueChange={(value) => {
               if (!value) return;
               if (mode === "personal") {
@@ -7862,12 +7080,12 @@
           >
             <Select.Trigger>
               {#if mode === "personal"}
-                {normalizedUserViewPreference.general?.primary_field
-                  ? (fieldDefinition(normalizedUserViewPreference.general.primary_field)?.label || humanizeFieldName(normalizedUserViewPreference.general.primary_field))
+                {userGeneralViewSettings.primary_field
+                  ? (fieldDefinition(userGeneralViewSettings.primary_field)?.label || humanizeFieldName(userGeneralViewSettings.primary_field))
                   : `Automatic (${automaticPrimaryFieldLabel})`}
               {:else}
-                {collectionViewDraft.general?.primary_field
-                  ? (fieldDefinition(collectionViewDraft.general.primary_field)?.label || humanizeFieldName(collectionViewDraft.general.primary_field))
+                {collectionGeneralViewSettings.primary_field
+                  ? (fieldDefinition(collectionGeneralViewSettings.primary_field)?.label || humanizeFieldName(collectionGeneralViewSettings.primary_field))
                   : `Automatic (${automaticPrimaryFieldLabel})`}
               {/if}
             </Select.Trigger>
@@ -7885,8 +7103,8 @@
           <Select.Root
             type="single"
             value={(mode === "personal"
-              ? (normalizedUserViewPreference.general?.preferred_view || viewMode)
-              : (collectionViewDraft.general?.default_view || "table")) as string}
+              ? (userGeneralViewSettings.preferred_view || viewMode)
+              : collectionDefaultView) as string}
             onValueChange={(value) => {
               if (!value) return;
               if (mode === "personal") {
@@ -7898,13 +7116,13 @@
           >
             <Select.Trigger>
               {VIEW_MODE_LABELS[(mode === "personal"
-                ? ((normalizedUserViewPreference.general?.preferred_view || viewMode) as ViewMode)
-                : ((collectionViewDraft.general?.default_view || "table") as ViewMode))]}
+                ? ((userGeneralViewSettings.preferred_view || viewMode) as ViewMode)
+                : collectionDefaultView)]}
             </Select.Trigger>
             <Select.Content>
               {#each (mode === "personal"
                 ? enabledViewModes
-                : ((collectionViewDraft.general?.enabled_views ?? [...ALL_VIEW_MODES]) as ViewMode[])) as modeOption}
+                : collectionGeneralViewSettings.enabled_views) as modeOption}
                 <Select.Item value={modeOption}>{VIEW_MODE_LABELS[modeOption]}</Select.Item>
               {/each}
             </Select.Content>
@@ -7919,9 +7137,9 @@
                 <label for="collection-view-{modeOption}" class="text-sm">{VIEW_MODE_LABELS[modeOption]}</label>
                 <Switch.Root
                   id="collection-view-{modeOption}"
-                  checked={(collectionViewDraft.general?.enabled_views ?? [...ALL_VIEW_MODES]).includes(modeOption)}
+                  checked={collectionGeneralViewSettings.enabled_views.includes(modeOption)}
                   onCheckedChange={(checked) => toggleCollectionEnabledView(modeOption, checked)}
-                  disabled={(collectionViewDraft.general?.default_view ?? "table") === modeOption && (collectionViewDraft.general?.enabled_views ?? [...ALL_VIEW_MODES]).length === 1}
+                  disabled={collectionDefaultView === modeOption && collectionGeneralViewSettings.enabled_views.length === 1}
                 />
               </div>
             {/each}
@@ -8336,6 +7554,8 @@
         {@render perViewTabs("personal")}
       </div>
     {/if}
+
+    </div>
 
     <Dialog.Footer>
       <Button variant="outline" onclick={closeViewConfig}>
