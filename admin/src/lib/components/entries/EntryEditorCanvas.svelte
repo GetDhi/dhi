@@ -9,7 +9,6 @@
   import { Badge } from "$lib/components/ui/badge";
   import { Switch } from "$lib/components/ui/switch";
   import * as Select from "$lib/components/ui/select";
-  import * as Card from "$lib/components/ui/card";
   import * as Avatar from "$lib/components/ui/avatar";
   import DocumentEditor from "$lib/components/editor/DocumentEditor.svelte";
   import EntryPreviewSurface from "$lib/components/entries/EntryPreviewSurface.svelte";
@@ -18,7 +17,6 @@
   import {
     allowedBuiltinDocumentNodeDefinitions,
     builtinDocumentNodeLabel,
-    builtinDocumentNodeSurfaceSummary,
     nonBuiltinAllowedNodeKeys,
   } from "$lib/editor/document-node-support";
   import {
@@ -307,115 +305,152 @@
     }
     return "Comment thread";
   }
+
+  function fieldTypeLabel(field: CollectionField): string {
+    const customKind = customFieldInputKind?.(field);
+    if (customKind === "code") return "Code";
+    if (customKind === "textarea") return "Long text";
+    if (customKind === "color") return "Color";
+    if (customKind === "rating") return "Rating";
+    switch (field.type) {
+      case "document":
+        return "Document";
+      case "blocks":
+        return "Blocks";
+      case "relation":
+        return "Relationship";
+      case "asset":
+        return "Media";
+      case "json":
+        return "JSON";
+      case "datetime":
+        return "Date and time";
+      case "multiselect":
+        return "List";
+      default:
+        return field.type.charAt(0).toUpperCase() + field.type.slice(1);
+    }
+  }
+
+  function isWideField(field: CollectionField): boolean {
+    const customKind = customFieldInputKind?.(field);
+    return Boolean(isDocumentField?.(field) || field.type === "json" || customKind === "code" || customKind === "textarea");
+  }
+
+  function fieldReviewSummary(fieldName: string): string | null {
+    const open = fieldOpenThreadCount?.(fieldName) ?? 0;
+    const resolved = fieldResolvedThreadCount?.(fieldName) ?? 0;
+    if (open > 0 && resolved > 0) {
+      return `${open} open, ${resolved} resolved`;
+    }
+    if (open > 0) {
+      return `${open} open comment${open === 1 ? "" : "s"}`;
+    }
+    if (resolved > 0) {
+      return `${resolved} resolved`;
+    }
+    return null;
+  }
+
+  function fieldReviewButtonLabel(fieldName: string): string {
+    const open = fieldOpenThreadCount?.(fieldName) ?? 0;
+    if (open > 0) {
+      return `${open} comment${open === 1 ? "" : "s"}`;
+    }
+    return "Review";
+  }
+
+  function documentPresenceSummary(field: CollectionField): string | null {
+    const collaborators = documentFieldCollaborators?.(field.name) ?? [];
+    if (collaborators.length === 0) {
+      return documentFieldIsActiveSession?.(field.name) ? "You are active in this live draft." : null;
+    }
+    const lead = collaborators[0]?.name ?? "A collaborator";
+    if (collaborators.length === 1) {
+      return `${lead} is active in this field.`;
+    }
+    return `${lead} and ${collaborators.length - 1} others are active in this field.`;
+  }
 </script>
 
-<div class="min-w-0">
-  <Card.Root>
-    <Card.Content class="space-y-5 pt-6">
-      {#if localizationActive}
-        <div class="rounded-lg border bg-muted/20 p-3 text-xs text-muted-foreground">
-          You are editing the <span class="font-medium text-foreground">{getLocaleLabel?.(currentLocale) ?? currentLocale}</span> translation.
-          Localized fields can vary by language. Shared fields stay synchronized from the default locale.
-        </div>
-      {:else if collectionLocalized}
-        <div class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-          This collection preserves localization settings, but space-level localization is currently inactive. Entries are operating in single-language mode until localization is re-enabled.
-        </div>
-      {/if}
-
-      {#each visibleFields as field}
-        {@const readOnly = fieldReadOnly?.(field) ?? false}
-        {@const allowedNodes = editorAllowedBlocks?.(field) ?? undefined}
-        {@const allowedBuiltinNodes = allowedBuiltinDocumentNodeDefinitions(allowedNodes)}
-        {@const allowedCustomNodes = nonBuiltinAllowedNodeKeys(allowedNodes)}
-        <div
-          id={`field-section-${field.name}`}
-          class={`scroll-mt-28 space-y-2 rounded-xl border border-transparent p-3 transition-colors ${compareFocusedField === field.name || highlightedField === field.name ? "border-primary/50 bg-primary/5 ring-1 ring-primary/20" : ""}`}
-        >
-          <div class="flex flex-wrap items-start justify-between gap-3">
-            <label for="field-{field.name}" class="text-sm font-medium">
-              <span class="mr-2">{field.label || field.name}</span>
+<div class="min-w-0 space-y-6">
+  <div class="grid gap-5 lg:grid-cols-2">
+    {#each visibleFields as field}
+      {@const readOnly = fieldReadOnly?.(field) ?? false}
+      {@const allowedNodes = editorAllowedBlocks?.(field) ?? undefined}
+      {@const allowedBuiltinNodes = allowedBuiltinDocumentNodeDefinitions(allowedNodes)}
+      {@const allowedCustomNodes = nonBuiltinAllowedNodeKeys(allowedNodes)}
+      <section
+        id={`field-section-${field.name}`}
+        class={`scroll-mt-28 space-y-4 rounded-lg border bg-background p-4 transition-colors ${isWideField(field) ? "lg:col-span-2" : ""} ${compareFocusedField === field.name || highlightedField === field.name ? "border-primary/50 ring-1 ring-primary/20" : ""}`}
+      >
+        <div class="flex flex-wrap items-start justify-between gap-4 border-b pb-3">
+          <div class="min-w-0 space-y-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <label for="field-{field.name}" class="text-sm font-semibold leading-none text-foreground">
+                {field.label || field.name}
+              </label>
               {#if field.required}
-                <span class="text-destructive">*</span>
+                <span class="text-sm text-destructive">*</span>
               {/if}
-              <Badge variant={fieldScopeVariant?.(field) ?? "outline"} class="ml-2 text-[10px]">
-                {fieldScopeLabel?.(field) ?? "Field"}
-              </Badge>
+              {#if collectionLocalized}
+                <Badge variant={fieldScopeVariant?.(field) ?? "outline"} class="text-[10px]">
+                  {fieldScopeLabel?.(field) ?? (field.localized ? "Localized" : "Shared")}
+                </Badge>
+              {/if}
               {#if fieldAccessLabel?.(field)}
-                <Badge variant={fieldAccessVariant?.(field) ?? "outline"} class="ml-2 text-[10px]">
+                <Badge variant={fieldAccessVariant?.(field) ?? "outline"} class="text-[10px]">
                   {fieldAccessLabel?.(field)}
                 </Badge>
               {/if}
               {#if compareFocusedField === field.name}
-                <Badge variant="default" class="ml-2 text-[10px]">
-                  In review diff
-                </Badge>
-              {/if}
-            </label>
-            <div class="flex flex-wrap items-center gap-2">
-              {#if (fieldOpenThreadCount?.(field.name) ?? 0) > 0}
                 <Badge variant="secondary" class="text-[10px]">
-                  {fieldOpenThreadCount?.(field.name) ?? 0} open
+                  In diff
                 </Badge>
               {/if}
-              {#if (fieldResolvedThreadCount?.(field.name) ?? 0) > 0}
-                <Badge variant="outline" class="text-[10px]">
-                  {fieldResolvedThreadCount?.(field.name) ?? 0} resolved
-                </Badge>
+            </div>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <span class="font-mono text-[11px]">{field.name}</span>
+              <span>{fieldTypeLabel(field)}</span>
+              {#if readOnly}
+                <span>Read only</span>
               {/if}
-              {#if (canReviewEntries || canApproveEntries) && !isNew}
-                <Button
-                  variant={selectedReviewField === field.name ? "default" : "outline"}
-                  size="sm"
-                  class="h-7 px-2 text-[11px]"
-                  onclick={() => openFieldReview?.(field.name)}
-                >
-                  <Copy class="mr-1 size-3" />
-                  Review
-                </Button>
+              {#if fieldReviewSummary(field.name)}
+                <span>{fieldReviewSummary(field.name)}</span>
+              {/if}
+              {#if collectionLocalized && localizationActive && field.localized}
+                <span>{getLocaleLabel?.(currentLocale) ?? currentLocale}</span>
               {/if}
             </div>
           </div>
+          {#if (canReviewEntries || canApproveEntries) && !isNew}
+            <Button
+              variant={selectedReviewField === field.name ? "default" : "outline"}
+              size="sm"
+              class="h-8 px-3 text-[11px]"
+              onclick={() => openFieldReview?.(field.name)}
+            >
+              <Copy class="mr-1.5 size-3" />
+              {fieldReviewButtonLabel(field.name)}
+            </Button>
+          {/if}
+        </div>
 
-          {#if localizationActive && field.localized}
-            <p class="text-xs text-muted-foreground">
-              Changes to this field apply only to the {getLocaleLabel?.(currentLocale) ?? currentLocale} translation.
-            </p>
-          {:else if localizationActive}
-            <p class="text-xs text-muted-foreground">
-              This field is shared across translations and follows the default locale.
-            </p>
-          {/if}
-          {#if readOnly}
-            <p class="text-xs text-muted-foreground">
-              Your role can review this field but cannot edit it.
-            </p>
-          {/if}
-          {#if isDocumentField?.(field) && allowedNodes && allowedNodes.length > 0}
-            <div class="rounded-md border bg-muted/20 px-3 py-3 text-xs text-muted-foreground">
-              <div class="flex flex-wrap items-center gap-2">
-                <p class="font-medium text-foreground">Allowed nodes</p>
-                <Badge variant="outline">
-                  {allowedNodes.length} allowed
-                </Badge>
-              </div>
-              <p class="mt-2 leading-5">
-                Built-in nodes in this field are {builtinDocumentNodeSurfaceSummary().toLowerCase()}. Extension nodes still follow their own declared surface contracts.
-              </p>
-              <div class="mt-2 flex flex-wrap gap-2">
-                {#each allowedBuiltinNodes as node}
-                  <Badge variant="outline" class="text-[10px]">
-                    {node.label}
-                  </Badge>
-                {/each}
-                {#each allowedCustomNodes as nodeKey}
-                  <Badge variant="secondary" class="text-[10px]">
-                    {builtinDocumentNodeLabel(nodeKey)}
-                  </Badge>
-                {/each}
-              </div>
-            </div>
-          {/if}
+        {#if isDocumentField?.(field) && allowedNodes && allowedNodes.length > 0}
+          <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span>Allowed blocks</span>
+            {#each allowedBuiltinNodes as node}
+              <Badge variant="outline" class="text-[10px]">
+                {node.label}
+              </Badge>
+            {/each}
+            {#each allowedCustomNodes as nodeKey}
+              <Badge variant="secondary" class="text-[10px]">
+                {builtinDocumentNodeLabel(nodeKey)}
+              </Badge>
+            {/each}
+          </div>
+        {/if}
 
           {#if field.type === "text" || field.type === "email" || field.type === "url" || field.type === "slug"}
             <Input
@@ -438,34 +473,40 @@
             <div dir={fieldInputDirection?.(field) ?? "ltr"}>
               {#if canUseSourceMode && documentEditingMode === "source"}
                 <div class="space-y-3">
-                  <div class="rounded-md border bg-muted/20 px-3 py-3 text-xs">
+                  <div class="rounded-md border px-3 py-3 text-xs">
                     <div class="flex flex-wrap items-start justify-between gap-3">
                       <div class="space-y-2">
                         <div class="flex flex-wrap items-center gap-2">
-                          <p class="font-medium text-foreground">Source draft workspace</p>
+                          <p class="font-medium text-foreground">Source</p>
                           {#if sourceDraftReadyToCommit?.(field)}
-                            <Badge variant="outline">Ready to commit</Badge>
+                            <Badge variant="outline">Ready</Badge>
                           {:else if sourceErrors[field.name]}
                             <Badge variant="secondary">Invalid JSON</Badge>
                           {:else if sourceDraftNeedsRecovery?.(field)}
-                            <Badge variant="outline">Live draft moved</Badge>
+                            <Badge variant="outline">Refresh recommended</Badge>
                           {:else}
-                            <Badge variant="outline">In sync with live draft</Badge>
+                            <Badge variant="outline">In sync</Badge>
+                          {/if}
+                          {#if documentRuntimeSession?.(field)}
+                            <Badge variant={documentRuntimeStatusTone?.(field.name) ?? "outline"}>
+                              {documentRuntimeStatusLabel?.(field.name) ?? ""}
+                            </Badge>
+                          {/if}
+                          {#if documentRuntimeRecoveredLocally?.(field.name)}
+                            <Badge variant="secondary">Recovered locally</Badge>
                           {/if}
                         </div>
                         <p class="leading-5 text-muted-foreground">
                           {#if readOnly}
                             Inspect the canonical document JSON for this field.
                           {:else if sourceErrors[field.name]}
-                            Your JSON is local-only until it becomes valid. The live draft keeps syncing in the background.
+                            Invalid JSON stays local until you fix it.
                           {:else if sourceDraftNeedsRecovery?.(field)}
-                            The live draft changed while you were editing source locally. Review the newest draft, then commit or reset this buffer.
+                            The live draft moved while you were editing locally.
                           {:else if sourceDraftReadyToCommit?.(field)}
-                            This valid JSON is local-only until you commit it into the live draft.
-                          {:else if documentRuntimeSession?.(field)}
-                            This source view stays attached to the live CRDT draft while you work.
+                            Commit when you are ready to replace the live draft.
                           {:else}
-                            This source view is currently using the persisted shared-draft fallback.
+                            Edit locally, then commit to update the live draft.
                           {/if}
                         </p>
                       </div>
@@ -478,7 +519,7 @@
                             disabled={!sourceDraftReadyToCommit?.(field)}
                           >
                             <Save class="mr-2 size-3.5" />
-                            Commit JSON
+                            Commit
                           </Button>
                           <Button
                             variant="outline"
@@ -487,12 +528,12 @@
                             disabled={!(sourceDraftDirty?.(field) || sourceErrors[field.name] || sourceDraftNeedsRecovery?.(field))}
                           >
                             <X class="mr-2 size-3.5" />
-                            Reset to live
+                            Reset
                           </Button>
                         {/if}
                         <Button variant="outline" size="sm" onclick={() => openFieldReview?.(field.name)}>
                           <MessageSquareText class="mr-2 size-3.5" />
-                          Open review
+                          Review
                         </Button>
                         {#if hasLiveBaseline}
                           <Button
@@ -502,7 +543,7 @@
                             disabled={liveCompareLoading}
                           >
                             <Copy class="mr-2 size-3.5" />
-                            Compare to live
+                            Compare
                           </Button>
                         {/if}
                       </div>
@@ -514,25 +555,17 @@
                       {#if sourceDraftNeedsRecovery?.(field)}
                         <Badge variant="secondary">Refresh recommended</Badge>
                       {/if}
-                      {#if documentRuntimeSession?.(field)}
-                        <Badge variant={documentRuntimeStatusTone?.(field.name) ?? "outline"}>
-                          {documentRuntimeStatusLabel?.(field.name) ?? ""}
-                        </Badge>
-                      {/if}
-                      {#if documentRuntimeRecoveredLocally?.(field.name)}
-                        <Badge variant="secondary">Local recovery restored</Badge>
-                      {/if}
                       {#if (fieldAnchoredOpenThreads?.(field.name) ?? []).length > 0}
                         <Badge variant="outline">
-                          {(fieldAnchoredOpenThreads?.(field.name) ?? []).length} anchored review thread{(fieldAnchoredOpenThreads?.(field.name) ?? []).length === 1 ? "" : "s"}
+                          {(fieldAnchoredOpenThreads?.(field.name) ?? []).length} anchored thread{(fieldAnchoredOpenThreads?.(field.name) ?? []).length === 1 ? "" : "s"}
                         </Badge>
                       {/if}
                     </div>
                   </div>
                   {#if documentRuntimeSession?.(field)}
-                    <div class={`rounded-md border px-3 py-3 text-xs ${documentRuntimeStateForField?.(field.name)?.status === "degraded" ? "border-amber-300/60 bg-amber-50 text-amber-950" : "bg-muted/20 text-muted-foreground"}`}>
+                    <div class={`rounded-md border px-3 py-3 text-xs ${documentRuntimeStateForField?.(field.name)?.status === "degraded" ? "border-amber-300/60 bg-amber-50 text-amber-950" : "text-muted-foreground"}`}>
                       <div class="flex flex-wrap items-center gap-2">
-                        <p class="font-medium text-foreground">Live document runtime</p>
+                        <p class="font-medium text-foreground">Live runtime</p>
                         <Badge variant={documentRuntimeStatusTone?.(field.name) ?? "outline"}>
                           {documentRuntimeStatusLabel?.(field.name) ?? ""}
                         </Badge>
@@ -549,9 +582,6 @@
                         <p class="font-medium">{documentCompatibilitySurfaceTitle("source_mode")}</p>
                         <Badge variant="outline">{fieldDocumentSourceCompatibilitySummary?.(field)}</Badge>
                       </div>
-                      <p class="mt-2 leading-5 text-amber-900/90">
-                        Partial and unsupported extension blocks stay editable through canonical JSON here, even when the visual editor keeps them read-only.
-                      </p>
                       {#if issueLabels(fieldDocumentSourceCompatibilityIssues?.(field)).length > 0}
                         <div class="mt-2 flex flex-wrap gap-2">
                           {#each issueLabels(fieldDocumentSourceCompatibilityIssues?.(field)) as label}
@@ -575,13 +605,13 @@
                       {#if readOnly}
                         Inspect the canonical document JSON for this field.
                       {:else if sourceErrors[field.name]}
-                        Invalid JSON stays local until you fix it. It will not overwrite the live draft.
+                        Invalid JSON stays local until you fix it.
                       {:else if sourceDraftReadyToCommit?.(field)}
-                        This JSON is valid and ready to commit into the live draft.
+                        This JSON is valid and ready to commit.
                       {:else if documentRuntimeSession?.(field)}
-                        Edit canonical JSON locally, then commit it into the live CRDT draft when you’re ready.
+                        Edit locally, then commit into the live draft.
                       {:else}
-                        Edit canonical JSON locally, then commit it into the persisted shared-draft fallback when you’re ready.
+                        Edit locally, then commit into the fallback draft.
                       {/if}
                     </p>
                     {#if sourceErrors[field.name]}
@@ -626,9 +656,6 @@
                         <p class="font-medium">{documentCompatibilitySurfaceTitle("read_only")}</p>
                         <Badge variant="outline">{fieldDocumentReadOnlyCompatibilitySummary?.(field)}</Badge>
                       </div>
-                      <p class="mt-2 leading-5 text-amber-900/90">
-                        This field is being shown in preserved read-only form. Unsupported extension contracts stay visible here instead of being flattened or silently dropped.
-                      </p>
                       {#if issueLabels(fieldDocumentReadOnlyCompatibilityIssues?.(field)).length > 0}
                         <div class="mt-2 flex flex-wrap gap-2">
                           {#each issueLabels(fieldDocumentReadOnlyCompatibilityIssues?.(field)) as label}
@@ -643,59 +670,48 @@
                   </div>
                 </div>
               {:else}
-                {#if (documentFieldCollaborators?.(field.name) ?? []).length > 0 || documentFieldIsActiveSession?.(field.name)}
-                  <div class="mb-3 rounded-md border bg-muted/20 px-3 py-3 text-xs text-muted-foreground">
+                {#if (documentFieldCollaborators?.(field.name) ?? []).length > 0 || documentFieldIsActiveSession?.(field.name) || documentSessionStateForField?.(field.name) || documentSessionSyncError?.(field.name)}
+                  <div class="rounded-md border px-3 py-3 text-xs text-muted-foreground">
                     <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-                      <div>
+                      <div class="space-y-2">
                         <div class="flex flex-wrap items-center gap-2">
-                          <p class="text-sm font-medium text-foreground">Live collaboration</p>
+                          <p class="text-sm font-medium text-foreground">Live draft</p>
                           <Badge variant={documentFieldIsActiveSession?.(field.name) ? "default" : "outline"}>
-                            {documentFieldIsActiveSession?.(field.name) ? "Active session" : "Observed session"}
+                            {documentFieldIsActiveSession?.(field.name) ? "Editing" : "Watching"}
                           </Badge>
                           <Badge variant="outline">
                             {documentFieldLocale?.(field) ? getLocaleLabel?.(documentFieldLocale?.(field) ?? "") ?? documentFieldLocale?.(field) : "Shared"}
                           </Badge>
-                        </div>
-                        <p class="mt-1 leading-5">
-                          {#if (documentFieldCollaborators?.(field.name) ?? []).length === 0}
-                            You are the only active editor in this document session right now.
-                          {:else}
-                            {(documentFieldCollaborators?.(field.name) ?? [])[0]?.name}
-                            {#if (documentFieldCollaborators?.(field.name) ?? []).length > 1}
-                              {" "}and {(documentFieldCollaborators?.(field.name) ?? []).length - 1} other collaborator{(documentFieldCollaborators?.(field.name) ?? []).length - 1 === 1 ? "" : "s"}
-                            {/if}
-                            {" "}are active in this document session.
+                          {#if documentSessionStateForField?.(field.name)}
+                            <Badge variant="outline">
+                              v{documentSessionStateForField?.(field.name)?.version}
+                            </Badge>
                           {/if}
-                        </p>
+                          {#if documentRuntimeStatusLabel?.(field.name)}
+                            <Badge variant={documentRuntimeStatusTone?.(field.name) ?? "outline"}>
+                              {documentRuntimeStatusLabel?.(field.name)}
+                            </Badge>
+                          {/if}
+                        </div>
+                        {#if documentPresenceSummary(field)}
+                          <p class="leading-5">{documentPresenceSummary(field)}</p>
+                        {/if}
                         {#if documentFieldCoordinationHint?.(field.name)}
-                          <p class="mt-2 text-[11px] text-foreground/80">{documentFieldCoordinationHint?.(field.name)}</p>
+                          <p class="text-[11px] text-foreground/80">{documentFieldCoordinationHint?.(field.name)}</p>
                         {/if}
                       </div>
                       <div class="flex flex-wrap items-center gap-2">
-                        {#if documentSessionStateForField?.(field.name)}
-                          <Badge variant="outline">
-                            Shared draft v{documentSessionStateForField?.(field.name)?.version}
-                          </Badge>
-                        {/if}
                         {#if documentSessionLoadingField?.(field.name)}
-                          <Badge variant="outline">Loading shared draft</Badge>
+                          <Badge variant="outline">Loading</Badge>
                         {/if}
                         {#if documentSessionSyncing?.(field.name)}
-                          <Badge variant="secondary">Syncing draft</Badge>
+                          <Badge variant="secondary">Syncing</Badge>
                         {/if}
                         {#if documentSessionHasUnsyncedLocalChanges?.(field.name)}
-                          <Badge variant="outline">Local draft ahead</Badge>
+                          <Badge variant="outline">Local ahead</Badge>
                         {/if}
                         {#if pendingDocumentSessionStateForField?.(field.name)}
-                          <Badge variant="secondary">Remote update waiting</Badge>
-                        {/if}
-                        {#if documentFieldIsActiveSession?.(field.name)}
-                          <Badge variant="outline">Broadcasting</Badge>
-                        {/if}
-                        {#if documentRuntimeStatusLabel?.(field.name)}
-                          <Badge variant={documentRuntimeStatusTone?.(field.name) ?? "outline"}>
-                            {documentRuntimeStatusLabel?.(field.name)}
-                          </Badge>
+                          <Badge variant="secondary">Remote update</Badge>
                         {/if}
                         <Badge variant="outline">
                           {(documentFieldCollaborators?.(field.name) ?? []).length + 1} in session
@@ -720,7 +736,7 @@
                     {#if (documentFieldCollaborators?.(field.name) ?? []).length > 0}
                       <div class="mt-3 flex flex-wrap items-center gap-2">
                         {#each (documentFieldCollaborators?.(field.name) ?? []).slice(0, 4) as collaborator}
-                          <div class="flex items-center gap-2 rounded-full border bg-background px-2.5 py-1">
+                          <div class="flex items-center gap-2 rounded-md border bg-background px-2.5 py-1">
                             <Avatar.Root class="size-5">
                               <Avatar.Fallback class="text-[10px]">{collaboratorInitials?.(collaborator) ?? "?"}</Avatar.Fallback>
                             </Avatar.Root>
@@ -779,7 +795,7 @@
                     {#if documentFieldRecoveryAvailable?.(field.name) && !pendingDocumentSessionStateForField?.(field.name)}
                       <div class="mt-3 rounded-md border border-dashed bg-background px-3 py-3">
                         <p class="font-medium text-foreground">
-                          {documentFieldRecoveryRecommended?.(field.name) ? "Shared draft recovery is recommended for this field." : "Shared draft recovery is available for this field."}
+                          {documentFieldRecoveryRecommended?.(field.name) ? "Recovery is recommended for this field." : "Recovery is available for this field."}
                         </p>
                         <p class="mt-1 text-[11px] leading-5 text-muted-foreground">
                           {documentFieldRecoveryMessage?.(field.name) ?? ""}
@@ -794,7 +810,7 @@
                             {#if documentSessionLoadingField?.(field.name)}
                               <Loader2 class="mr-2 size-3.5 animate-spin" />
                             {/if}
-                            Check persisted draft
+                            Inspect persisted draft
                           </Button>
                           {#if hasLiveBaseline}
                             <Button
@@ -811,7 +827,7 @@
                     {/if}
                     {#if pendingDocumentSessionStateForField?.(field.name) && documentRuntimeUsesFallback?.(field.name)}
                       <div class="mt-3 rounded-md border border-dashed bg-background px-3 py-3">
-                        <p class="font-medium text-foreground">A newer shared draft is available for this field.</p>
+                        <p class="font-medium text-foreground">A newer shared draft is available.</p>
                         <p class="mt-1 text-[11px] leading-5">
                           {documentSessionUpdatedLabel?.(pendingDocumentSessionStateForField?.(field.name))}
                         </p>
@@ -1042,14 +1058,11 @@
                   </div>
                 {/if}
                 {#if (fieldDocumentCompatibilityIssues?.(field) ?? []).length > 0}
-                  <div class="mb-3 rounded-md border border-amber-300/60 bg-amber-50 px-3 py-3 text-xs text-amber-950">
+                  <div class="rounded-md border border-amber-300/60 bg-amber-50 px-3 py-3 text-xs text-amber-950">
                     <div class="flex flex-wrap items-center gap-2">
                       <p class="font-medium">{documentCompatibilitySurfaceTitle("editor")}</p>
                       <Badge variant="outline">{fieldDocumentCompatibilitySummary?.(field)}</Badge>
                     </div>
-                    <p class="mt-2 leading-5 text-amber-900/90">
-                      This field contains extension blocks the editor keeps read-only until their full editing contract is implemented.
-                    </p>
                     {#if issueLabels(fieldDocumentCompatibilityIssues?.(field)).length > 0}
                       <div class="mt-2 flex flex-wrap gap-2">
                         {#each issueLabels(fieldDocumentCompatibilityIssues?.(field)) as label}
@@ -1060,9 +1073,9 @@
                   </div>
                 {/if}
                 {#if documentReviewSelections[field.name]?.anchor}
-                  <div class="mb-3 flex items-center justify-between gap-3 rounded-md border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+                  <div class="flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-xs text-muted-foreground">
                     <div>
-                      <p class="font-medium text-foreground">Selected text ready for review</p>
+                      <p class="font-medium text-foreground">Selection ready for review</p>
                       <p class="line-clamp-2 whitespace-pre-wrap">"{documentReviewSelections[field.name]?.anchor.quote}"</p>
                     </div>
                     <Button size="sm" variant="outline" onclick={() => openFieldReview?.(field.name)}>
@@ -1070,27 +1083,29 @@
                     </Button>
                   </div>
                 {/if}
-                <DocumentEditor
-                  value={normalizeDocumentValue(formData[field.name])}
-                  onchange={(value, origin) => {
-                    touchDocumentPresenceField?.(field.name);
-                    setDocumentField?.(field, value, { skipSharedDraftSave: origin === "remote" });
-                    syncSourceDraft?.(field.name, value);
-                  }}
-                  onselectionchange={(selection) => {
-                    touchDocumentPresenceField?.(field.name);
-                    updateDocumentReviewSelection?.(field, selection);
-                  }}
-                  onapplyresult={(result) => handleSuggestionApplyResult?.(field.name, result)}
-                  onreviewanchorclick={(threadId) => handleDocumentReviewAnchorClick?.(field.name, threadId)}
-                  placeholder="Start writing, or type / for commands..."
-                  customBlocks={extensionBlockTypes}
-                  allowedBlocks={editorAllowedBlocks?.(field)}
-                  focusSelection={documentReviewFocus[field.name] ?? null}
-                  applySelectionReplacement={documentSuggestionApplications[field.name] ?? null}
-                  reviewAnchors={fieldReviewAnchors?.(field.name) ?? []}
-                  collaborationSession={documentRuntimeSession?.(field)}
-                />
+                <div class="rounded-lg border bg-background p-1">
+                  <DocumentEditor
+                    value={normalizeDocumentValue(formData[field.name])}
+                    onchange={(value, origin) => {
+                      touchDocumentPresenceField?.(field.name);
+                      setDocumentField?.(field, value, { skipSharedDraftSave: origin === "remote" });
+                      syncSourceDraft?.(field.name, value);
+                    }}
+                    onselectionchange={(selection) => {
+                      touchDocumentPresenceField?.(field.name);
+                      updateDocumentReviewSelection?.(field, selection);
+                    }}
+                    onapplyresult={(result) => handleSuggestionApplyResult?.(field.name, result)}
+                    onreviewanchorclick={(threadId) => handleDocumentReviewAnchorClick?.(field.name, threadId)}
+                    placeholder="Start writing, or type / for commands..."
+                    customBlocks={extensionBlockTypes}
+                    allowedBlocks={editorAllowedBlocks?.(field)}
+                    focusSelection={documentReviewFocus[field.name] ?? null}
+                    applySelectionReplacement={documentSuggestionApplications[field.name] ?? null}
+                    reviewAnchors={fieldReviewAnchors?.(field.name) ?? []}
+                    collaborationSession={documentRuntimeSession?.(field)}
+                  />
+                </div>
               {/if}
             </div>
           {:else if field.type === "number"}
@@ -1304,23 +1319,22 @@
               class={(fieldInputDirection?.(field) ?? "ltr") === "rtl" ? "text-right" : ""}
             />
           {/if}
-        </div>
+        </section>
       {/each}
 
-      {#if visibleFields.length === 0}
-        <p class="py-8 text-center text-sm text-muted-foreground">
-          {#if totalSchemaFieldCount === 0}
-            This collection has no fields. Add fields in the
-            <button class="text-primary underline" onclick={() => onOpenSchemaBuilder?.()}>
-              schema builder
-            </button>.
-          {:else}
-            No editable or readable fields are available for your role in this collection.
-          {/if}
-        </p>
-      {/if}
-    </Card.Content>
-  </Card.Root>
+    {#if visibleFields.length === 0}
+      <p class="py-8 text-center text-sm text-muted-foreground lg:col-span-2">
+        {#if totalSchemaFieldCount === 0}
+          This collection has no fields. Add fields in the
+          <button class="text-primary underline" onclick={() => onOpenSchemaBuilder?.()}>
+            schema builder
+          </button>.
+        {:else}
+          No editable or readable fields are available for your role in this collection.
+        {/if}
+      </p>
+    {/if}
+  </div>
 
   {#if inlinePreviewOpen}
     <div class="mt-6">

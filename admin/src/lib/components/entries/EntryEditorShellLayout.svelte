@@ -7,7 +7,6 @@
   import EntryEditorGovernanceRail from "$lib/components/entries/EntryEditorGovernanceRail.svelte";
   import EntryEditorLeftRail from "$lib/components/entries/EntryEditorLeftRail.svelte";
   import EntryEditorCollaborationRail from "$lib/components/entries/EntryEditorCollaborationRail.svelte";
-  import EntryEditorLocaleSwitcher from "$lib/components/entries/EntryEditorLocaleSwitcher.svelte";
   import EntryEditorLocalizationRail from "$lib/components/entries/EntryEditorLocalizationRail.svelte";
   import EntryEditorReviewSurface from "$lib/components/entries/EntryEditorReviewSurface.svelte";
   import EntryEditorShellHeader from "$lib/components/entries/EntryEditorShellHeader.svelte";
@@ -362,19 +361,12 @@
 
   <section aria-label="Entry editor header">
     <EntryEditorShellHeader
-      compactMode={props.compactMode}
       collectionLabel={props.collectionLabel}
       collectionName={props.collectionName}
-      showVersionBadge={props.showVersionBadge}
-      currentVersion={props.currentVersion}
       liveState={props.liveState}
-      showReviewStateBadge={props.showReviewStateBadge}
-      reviewStateVariant={props.reviewStateVariant}
-      reviewStateLabel={props.reviewStateLabel}
       loading={props.loading}
       isNew={props.isNew}
       entryTitle={props.entryTitle}
-      editorSummary={props.editorSummary}
       leftRailOpen={props.leftRailOpen}
       leftRailCollapsed={props.leftRailCollapsed}
       rightRailOpen={props.rightRailOpen}
@@ -406,14 +398,10 @@
       hasLiveBaseline={props.hasLiveBaseline}
       liveCompareLoading={props.liveCompareLoading}
       oncomparedrafttolive={props.oncomparedrafttolive}
-      leaseOwned={props.leaseOwned}
       leaseBlockedByName={props.leaseBlockedByName}
       softWarningByName={props.softWarningByName}
       autosaving={props.autosaving}
       hasUnsavedChanges={props.hasUnsavedChanges}
-      showContributionBadge={props.showContributionBadge}
-      contributionStateVariant={props.contributionStateVariant}
-      contributionStateLabel={props.contributionStateLabel}
       showEntryActions={props.showEntryActions}
       duplicating={props.duplicating}
       canCreateEntries={props.canCreateEntries}
@@ -425,10 +413,6 @@
       saveLabel={props.saveLabel}
       onsave={props.onsave}
       showReviewRecovery={props.showReviewRecovery}
-      reviewChangesRequested={props.reviewChangesRequested}
-      openReviewThreadCount={props.openReviewThreadCount}
-      suggestionBlockerCount={props.suggestionBlockerCount}
-      appliedSuggestionBlockerCount={props.appliedSuggestionBlockerCount}
       reviewRecoverySummary={props.reviewRecoverySummary}
       latestChangesRequestedNote={props.latestChangesRequestedNote}
       showOpenPrimaryBlocker={props.showOpenPrimaryBlocker}
@@ -446,21 +430,6 @@
       onrequestreviewagain={props.onrequestreviewagain}
     />
   </section>
-
-  {#if !props.loading && !props.isNew && props.localizationActive}
-    <EntryEditorLocaleSwitcher
-      availableLocales={props.availableLocales}
-      currentLocale={props.currentLocale}
-      defaultLocale={props.defaultLocale}
-      rtlLocales={props.rtlLocales}
-      getTranslationStatus={props.getTranslationStatus}
-      onselectlocale={props.onselectlocale}
-      showCompareAction={props.showCompareAction}
-      oncompare={props.oncompare}
-      showTranslateAction={props.showTranslateAction}
-      ontranslate={props.ontranslate}
-    />
-  {/if}
 
   {#if props.loading}
     <div class="flex items-center justify-center py-16">
