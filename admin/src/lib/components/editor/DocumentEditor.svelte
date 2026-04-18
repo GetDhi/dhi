@@ -8,7 +8,6 @@
     type CanonicalDocument,
   } from "$lib/editor/document-schema";
   import type { ReviewThreadAnchor } from "$lib/api/content";
-  import type { DocumentCollabSession } from "$lib/collaboration/document-collab";
 
   let {
     value = undefined,
@@ -22,7 +21,6 @@
     focusSelection = null,
     applySelectionReplacement = null,
     reviewAnchors = [],
-    collaborationSession = null,
   }: {
     value?: unknown;
     onchange?: (value: CanonicalDocument, origin?: "local" | "remote") => void;
@@ -35,7 +33,6 @@
     focusSelection?: { from: number; to: number; requestKey: string } | null;
     applySelectionReplacement?: { from: number; to: number; text: string; expectedQuote?: string; requestKey: string } | null;
     reviewAnchors?: Array<{ id: string; from: number; to: number; status: "open" | "resolved"; suggestionState?: "pending" | "applied"; active?: boolean; quote?: string }>;
-    collaborationSession?: DocumentCollabSession | null;
   } = $props();
 
   let normalizedValue = $derived(normalizeDocumentValue(value));
@@ -50,7 +47,6 @@
   {focusSelection}
   {applySelectionReplacement}
   {reviewAnchors}
-  {collaborationSession}
   onchange={(html, origin) => onchange?.(editorHtmlToDocument(html, customBlocks), origin)}
   onselectionchange={onselectionchange}
   onapplyresult={onapplyresult}

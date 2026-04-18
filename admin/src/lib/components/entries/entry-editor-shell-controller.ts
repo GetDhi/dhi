@@ -448,85 +448,11 @@ export function createEntryEditorShellController(options: ShellControllerOptions
   }
 
   function maybeQueueFallbackDocumentSessionLoad() {
-    const entry = options.getEntry();
-    const field = options.getActivePresenceDocumentField();
-    if (!entry || options.getIsNew() || !options.getDocumentCollaborationRealtimeEnabled()) {
-      options.applyDocumentSessionMaps({
-        ...options.documentSessionMaps(),
-        loadTokens: {},
-      });
-      return;
-    }
-    if (!field) return;
-    if (!options.getDocumentRuntimeUsesFallback(field.name)) return;
-    const sessionKey = options.getDocumentSessionForField(field);
-    if (!sessionKey) return;
-    const currentState = options.getDocumentSessionStates()[field.name];
-    const remoteNotice = options.collaborationLatestDocumentStateNotice(sessionKey);
-    const needsInitialLoad = !currentState;
-    const needsRemoteRefresh = Boolean(remoteNotice && (!currentState || remoteNotice.version > currentState.version));
-    if (!needsInitialLoad && !needsRemoteRefresh) return;
-    const token = needsRemoteRefresh ? `${sessionKey}:${remoteNotice?.version ?? 0}` : `${sessionKey}:initial`;
-    if (options.getDocumentSessionLoadTokens()[field.name] === token) return;
-    options.applyDocumentSessionMaps(
-      options.withDocumentSessionLoadToken(options.documentSessionMaps(), field.name, token),
-    );
-    void options.loadDocumentSession(field);
+    return;
   }
 
   function syncDocumentRuntimeSessions() {
-    const realtimeEnabled = Boolean(
-      options.getSpaceSlug() &&
-      options.getEntry()?.id &&
-      !options.getIsNew() &&
-      options.getDocumentCollaborationRealtimeEnabled() &&
-      options.getDocumentCollaborationCrdtEnabled(),
-    );
-    if (!realtimeEnabled) {
-      options.destroyAllDocumentRuntimeSessions();
-      return;
-    }
-
-    const activeFieldNames = new Set(options.getDocumentFields().map((field) => field.name));
-    for (const [fieldName] of options.getDocumentRuntimeSessions()) {
-      if (!activeFieldNames.has(fieldName)) {
-        const unsubscribe = options.getDocumentRuntimeUnsubs().get(fieldName);
-        if (unsubscribe) {
-          unsubscribe();
-          options.getDocumentRuntimeUnsubs().delete(fieldName);
-        }
-        const session = options.getDocumentRuntimeSessions().get(fieldName);
-        if (session) {
-          session.destroy();
-          options.getDocumentRuntimeSessions().delete(fieldName);
-        }
-        options.setDocumentRuntimeState({
-          ...options.getDocumentRuntimeState(),
-          [fieldName]: null,
-        });
-      }
-    }
-
-    for (const field of options.getDocumentFields()) {
-      const expectedSessionKey = options.getDocumentSessionForField(field);
-      const current = options.getDocumentRuntimeSessions().get(field.name);
-      if (current && current.sessionKey === expectedSessionKey) {
-        continue;
-      }
-      if (current) {
-        const unsubscribe = options.getDocumentRuntimeUnsubs().get(field.name);
-        if (unsubscribe) {
-          unsubscribe();
-          options.getDocumentRuntimeUnsubs().delete(field.name);
-        }
-        current.destroy();
-        options.getDocumentRuntimeSessions().delete(field.name);
-      }
-      const created = options.createDocumentRuntimeSession(field, expectedSessionKey);
-      if (!created) continue;
-      options.getDocumentRuntimeSessions().set(field.name, created.session);
-      options.getDocumentRuntimeUnsubs().set(field.name, created.unsubscribe);
-    }
+    options.destroyAllDocumentRuntimeSessions();
   }
 
   function syncCollaborationLocation() {

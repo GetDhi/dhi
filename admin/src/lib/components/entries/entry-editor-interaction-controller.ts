@@ -55,7 +55,6 @@ type InteractionControllerOptions = {
   getFormData: () => Record<string, unknown>;
   setFormData: (data: Record<string, unknown>) => void;
   setField: (name: string, value: unknown) => void;
-  queueDocumentSessionSave: (field: CollectionField, value: unknown) => void;
   getSourceDraftState: () => {
     drafts: Record<string, string>;
     liveDrafts: Record<string, string>;
@@ -217,9 +216,6 @@ export function createEntryEditorInteractionController(options: InteractionContr
     if (options.getFieldAccessLevel(field) !== "write") return;
     const stored = documentStoredValue(field, value);
     options.setField(field.name, stored);
-    if (!config?.skipSharedDraftSave) {
-      options.queueDocumentSessionSave(field, stored);
-    }
   }
 
   function updateDocumentReviewSelection(field: CollectionField, anchor: ReviewThreadAnchor | null) {
@@ -319,7 +315,7 @@ export function createEntryEditorInteractionController(options: InteractionContr
       thread,
       field: options.getVisibleFields().find((item) => item.name === thread.field_name) ?? null,
       fieldAccessLevel: options.getFieldAccessLevel,
-      isDocumentField: (field) => field.type === "document" || field.type === "blocks",
+      isDocumentField: (field) => field.type === "document",
       currentLocale: options.getCurrentLocale(),
     });
   }

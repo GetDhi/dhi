@@ -2,28 +2,15 @@
   import type { CollectionField } from "$lib/api/spaces";
   import type { ExtensionBlockType, ExtensionSettingField } from "$lib/api/extensions";
   import type { ReviewThread, ReviewThreadAnchor } from "$lib/api/content";
-  import type { PresenceUser, DocumentSessionState } from "$lib/api/collaboration";
-  import { type DocumentCollabSession, type DocumentCollabSessionSnapshot } from "$lib/collaboration/document-collab";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
   import { Switch } from "$lib/components/ui/switch";
   import * as Select from "$lib/components/ui/select";
-  import * as Avatar from "$lib/components/ui/avatar";
   import DocumentEditor from "$lib/components/editor/DocumentEditor.svelte";
   import EntryPreviewSurface from "$lib/components/entries/EntryPreviewSurface.svelte";
   import { GripVertical, MessageSquareText, Plus, Save, X } from "@lucide/svelte";
   import { normalizeDocumentValue } from "$lib/editor/document-schema";
-  import {
-    allowedBuiltinDocumentNodeDefinitions,
-    builtinDocumentNodeLabel,
-    nonBuiltinAllowedNodeKeys,
-  } from "$lib/editor/document-node-support";
-  import {
-    documentCompatibilityIssueLabel,
-    documentCompatibilitySurfaceTitle,
-    type DocumentCompatibilityIssue,
-  } from "$lib/editor/document-compatibility";
 
   type BadgeVariant = "default" | "secondary" | "outline";
   type Direction = "ltr" | "rtl";
@@ -90,16 +77,7 @@
     commitSourceDraft,
     resetSourceDraftToLive,
     openDraftToLiveCompare,
-    documentRuntimeSession,
-    documentRuntimeStatusTone,
-    documentRuntimeStatusLabel,
-    documentRuntimeRecoveredLocally,
     fieldAnchoredOpenThreads,
-    documentTransport = "",
-    documentRuntimeStateForField,
-    documentRuntimeStatusMessage,
-    fieldDocumentSourceCompatibilitySummary,
-    fieldDocumentSourceCompatibilityIssues,
     sourceDraftValue,
     updateSourceDraft,
     touchDocumentPresenceField,
@@ -111,30 +89,7 @@
     editorAllowedBlocks,
     fieldReviewAnchors,
     documentFieldHtml,
-    documentFieldCollaborators,
-    documentFieldIsActiveSession,
     documentFieldLocale,
-    documentFieldCoordinationHint,
-    documentSessionStateForField,
-    documentSessionLoadingField,
-    documentSessionSyncing,
-    documentSessionHasUnsyncedLocalChanges,
-    pendingDocumentSessionStateForField,
-    collaboratorCountByActivity,
-    collaboratorInitials,
-    collaboratorScopeLabel,
-    collaboratorActivityLabel,
-    documentSessionUpdatedLabel,
-    documentCollaborationStateForField,
-    documentFieldRecoveryAvailable,
-    documentFieldRecoveryRecommended,
-    requestSharedDraftReset,
-    documentRuntimeUsesFallback,
-    inspectPersistedSharedDraft,
-    documentFieldRecoveryMessage,
-    acceptRemoteDocumentSession,
-    dismissRemoteDocumentSession,
-    documentSessionSyncError,
     fieldAnchoredOpenThreadCount,
     fieldPendingSuggestionCount,
     fieldAppliedSuggestionCount,
@@ -149,10 +104,6 @@
     rejectReviewSuggestion,
     markSuggestionPending,
     focusReviewThread,
-    fieldDocumentCompatibilityIssues,
-    fieldDocumentCompatibilitySummary,
-    fieldDocumentReadOnlyCompatibilitySummary,
-    fieldDocumentReadOnlyCompatibilityIssues,
     fieldJsonValue,
     relationValues,
     relationAllowsMultiple,
@@ -214,20 +165,11 @@
     commitSourceDraft?: (field: CollectionField) => void;
     resetSourceDraftToLive?: (field: CollectionField) => void;
     openDraftToLiveCompare?: (fieldName?: string) => Promise<void> | void;
-    documentRuntimeSession?: (field: CollectionField) => DocumentCollabSession | null;
-    documentRuntimeStatusTone?: (fieldName: string) => BadgeVariant;
-    documentRuntimeStatusLabel?: (fieldName: string) => string;
-    documentRuntimeRecoveredLocally?: (fieldName: string) => boolean;
     fieldAnchoredOpenThreads?: (fieldName: string) => ReviewThread[];
-    documentTransport?: string;
-    documentRuntimeStateForField?: (fieldName: string) => DocumentCollabSessionSnapshot | null;
-    documentRuntimeStatusMessage?: (fieldName: string) => string;
-    fieldDocumentSourceCompatibilitySummary?: (field: CollectionField) => string | null;
-    fieldDocumentSourceCompatibilityIssues?: (field: CollectionField) => DocumentCompatibilityIssue[];
     sourceDraftValue?: (field: CollectionField) => string;
     updateSourceDraft?: (field: CollectionField, value: string) => void;
     touchDocumentPresenceField?: (fieldName: string) => void;
-    setDocumentField?: (field: CollectionField, value: unknown, options?: { skipSharedDraftSave?: boolean }) => void;
+    setDocumentField?: (field: CollectionField, value: unknown) => void;
     syncSourceDraft?: (fieldName: string, value: unknown) => void;
     updateDocumentReviewSelection?: (field: CollectionField, selection: ReviewThreadAnchor | null) => void;
     handleSuggestionApplyResult?: (fieldName: string, result: { requestKey: string; success: boolean; message?: string }) => void;
@@ -235,30 +177,7 @@
     editorAllowedBlocks?: (field: CollectionField) => string[] | undefined;
     fieldReviewAnchors?: (fieldName: string) => ReviewAnchorMarker[];
     documentFieldHtml?: (field: CollectionField) => string;
-    documentFieldCollaborators?: (fieldName: string) => PresenceUser[];
-    documentFieldIsActiveSession?: (fieldName: string) => boolean;
     documentFieldLocale?: (field: CollectionField) => string;
-    documentFieldCoordinationHint?: (fieldName: string) => string | null;
-    documentSessionStateForField?: (fieldName: string) => DocumentSessionState | null;
-    documentSessionLoadingField?: (fieldName: string) => boolean;
-    documentSessionSyncing?: (fieldName: string) => boolean;
-    documentSessionHasUnsyncedLocalChanges?: (fieldName: string) => boolean;
-    pendingDocumentSessionStateForField?: (fieldName: string) => DocumentSessionState | null;
-    collaboratorCountByActivity?: (users: PresenceUser[], kind: string) => number;
-    collaboratorInitials?: (user: PresenceUser) => string;
-    collaboratorScopeLabel?: (user: PresenceUser) => string;
-    collaboratorActivityLabel?: (user: PresenceUser) => string;
-    documentSessionUpdatedLabel?: (state: DocumentSessionState | null | undefined) => string;
-    documentCollaborationStateForField?: (fieldName: string) => { diverged_from_entry?: boolean } | null;
-    documentFieldRecoveryAvailable?: (fieldName: string) => boolean;
-    documentFieldRecoveryRecommended?: (fieldName: string) => boolean;
-    requestSharedDraftReset?: (field: CollectionField) => void;
-    documentRuntimeUsesFallback?: (fieldName: string) => boolean;
-    inspectPersistedSharedDraft?: (field: CollectionField) => Promise<void> | void;
-    documentFieldRecoveryMessage?: (fieldName: string) => string;
-    acceptRemoteDocumentSession?: (field: CollectionField) => void;
-    dismissRemoteDocumentSession?: (fieldName: string) => void;
-    documentSessionSyncError?: (fieldName: string) => string;
     fieldAnchoredOpenThreadCount?: (fieldName: string) => number;
     fieldPendingSuggestionCount?: (fieldName: string) => number;
     fieldAppliedSuggestionCount?: (fieldName: string) => number;
@@ -273,10 +192,6 @@
     rejectReviewSuggestion?: (threadId: string) => void;
     markSuggestionPending?: (threadId: string) => void;
     focusReviewThread?: (thread: ReviewThread) => void;
-    fieldDocumentCompatibilityIssues?: (field: CollectionField) => DocumentCompatibilityIssue[];
-    fieldDocumentCompatibilitySummary?: (field: CollectionField) => string | null;
-    fieldDocumentReadOnlyCompatibilitySummary?: (field: CollectionField) => string | null;
-    fieldDocumentReadOnlyCompatibilityIssues?: (field: CollectionField) => DocumentCompatibilityIssue[];
     fieldJsonValue?: (field: CollectionField) => string;
     relationValues?: (field: CollectionField) => string[];
     relationAllowsMultiple?: (field: CollectionField) => boolean;
@@ -288,10 +203,6 @@
     customFieldConfigFields?: (field: CollectionField) => ExtensionSettingField[];
     onOpenSchemaBuilder?: () => void;
   } = $props();
-
-  function issueLabels(issues: DocumentCompatibilityIssue[] | undefined): string[] {
-    return (issues ?? []).map((issue) => documentCompatibilityIssueLabel(issue));
-  }
 
   function trackedThreadTone(thread: ReviewThread | null | undefined): "default" | "secondary" | "outline" {
     if (!thread?.suggested_text?.trim()) return "outline";
@@ -316,7 +227,7 @@
       case "document":
         return "Document";
       case "blocks":
-        return "Blocks";
+        return "Legacy blocks";
       case "relation":
         return "Relationship";
       case "asset":
@@ -360,26 +271,12 @@
     return "Comments";
   }
 
-  function documentPresenceSummary(field: CollectionField): string | null {
-    const collaborators = documentFieldCollaborators?.(field.name) ?? [];
-    if (collaborators.length === 0) {
-      return documentFieldIsActiveSession?.(field.name) ? "You are active in this live draft." : null;
-    }
-    const lead = collaborators[0]?.name ?? "A collaborator";
-    if (collaborators.length === 1) {
-      return `${lead} is active in this field.`;
-    }
-    return `${lead} and ${collaborators.length - 1} others are active in this field.`;
-  }
 </script>
 
 <div class="min-w-0 space-y-6">
   <div class="grid gap-5 lg:grid-cols-2">
     {#each visibleFields as field}
       {@const readOnly = fieldReadOnly?.(field) ?? false}
-      {@const allowedNodes = editorAllowedBlocks?.(field) ?? undefined}
-      {@const allowedBuiltinNodes = allowedBuiltinDocumentNodeDefinitions(allowedNodes)}
-      {@const allowedCustomNodes = nonBuiltinAllowedNodeKeys(allowedNodes)}
       <section
         id={`field-section-${field.name}`}
         class={`scroll-mt-28 space-y-4 rounded-lg border bg-background p-4 transition-colors ${isWideField(field) ? "lg:col-span-2" : ""} ${compareFocusedField === field.name || highlightedField === field.name ? "border-primary/50 ring-1 ring-primary/20" : ""}`}
@@ -431,22 +328,6 @@
           {/if}
         </div>
 
-        {#if isDocumentField?.(field) && allowedNodes && allowedNodes.length > 0}
-          <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span>Allowed blocks</span>
-            {#each allowedBuiltinNodes as node}
-              <Badge variant="outline" class="text-[10px]">
-                {node.label}
-              </Badge>
-            {/each}
-            {#each allowedCustomNodes as nodeKey}
-              <Badge variant="secondary" class="text-[10px]">
-                {builtinDocumentNodeLabel(nodeKey)}
-              </Badge>
-            {/each}
-          </div>
-        {/if}
-
           {#if field.type === "text" || field.type === "email" || field.type === "url" || field.type === "slug"}
             <Input
               id="field-{field.name}"
@@ -464,6 +345,13 @@
                 Auto-generated from title. Edit to customize.
               </p>
             {/if}
+          {:else if field.type === "blocks"}
+            <div class="rounded-md border border-amber-300/60 bg-amber-50 px-4 py-4 text-sm text-amber-950">
+              <p class="font-medium">Legacy block fields are no longer editable in this workflow.</p>
+              <p class="mt-1 leading-6">
+                Migrate this field to the document type to continue editing it here.
+              </p>
+            </div>
           {:else if isDocumentField?.(field)}
             <div dir={fieldInputDirection?.(field) ?? "ltr"}>
               {#if canUseSourceMode && documentEditingMode === "source"}
@@ -489,11 +377,11 @@
                           {:else if sourceErrors[field.name]}
                             Invalid JSON stays local until you fix it.
                           {:else if sourceDraftNeedsRecovery?.(field)}
-                            The live draft moved while you were editing locally.
+                            The draft changed while you were editing locally.
                           {:else if sourceDraftReadyToCommit?.(field)}
-                            Commit when you are ready to replace the live draft.
+                            Commit when you are ready to replace the current draft.
                           {:else}
-                            Edit locally, then commit to update the live draft.
+                            Edit locally, then commit to update the current draft.
                           {/if}
                         </p>
                       </div>
@@ -538,21 +426,6 @@
                       {/if}
                     </div>
                   </div>
-                  {#if fieldDocumentSourceCompatibilitySummary?.(field)}
-                    <div class="rounded-md border border-amber-300/60 bg-amber-50 px-3 py-3 text-xs text-amber-950">
-                      <div class="flex flex-wrap items-center gap-2">
-                        <p class="font-medium">{documentCompatibilitySurfaceTitle("source_mode")}</p>
-                        <Badge variant="outline">{fieldDocumentSourceCompatibilitySummary?.(field)}</Badge>
-                      </div>
-                      {#if issueLabels(fieldDocumentSourceCompatibilityIssues?.(field)).length > 0}
-                        <div class="mt-2 flex flex-wrap gap-2">
-                          {#each issueLabels(fieldDocumentSourceCompatibilityIssues?.(field)) as label}
-                            <Badge variant="outline" class="text-[10px]">{label}</Badge>
-                          {/each}
-                        </div>
-                      {/if}
-                    </div>
-                  {/if}
                   <textarea
                     id="field-{field.name}"
                     class={`min-h-[420px] w-full rounded-md border bg-background px-3 py-3 font-mono text-sm leading-6 shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${sourceErrors[field.name] ? "border-destructive focus-visible:ring-destructive" : "border-input"}`}
@@ -570,132 +443,26 @@
                         Invalid JSON stays local until you fix it.
                       {:else if sourceDraftReadyToCommit?.(field)}
                         This JSON is valid and ready to commit.
-                      {:else if documentRuntimeSession?.(field)}
-                        Edit locally, then commit into the live draft.
                       {:else}
-                        Edit locally, then commit into the fallback draft.
+                        Edit locally, then commit into the current draft.
                       {/if}
                     </p>
                     {#if sourceErrors[field.name]}
                       <p class="font-medium text-destructive">{sourceErrors[field.name]}</p>
                     {:else}
                       <p class="text-muted-foreground">
-                        {readOnly ? "Read only" : sourceDraftDirty?.(field) ? "Local changes pending" : "Live draft in sync"}
+                        {readOnly ? "Read only" : sourceDraftDirty?.(field) ? "Local changes pending" : "Draft in sync"}
                       </p>
                     {/if}
                   </div>
-                  {#if documentRuntimeSession?.(field)}
-                    <div class="hidden" aria-hidden="true">
-                      <DocumentEditor
-                        value={normalizeDocumentValue(formData[field.name])}
-                        onchange={(value, origin) => {
-                          touchDocumentPresenceField?.(field.name);
-                          setDocumentField?.(field, value, { skipSharedDraftSave: origin === "remote" });
-                          syncSourceDraft?.(field.name, value);
-                        }}
-                        onselectionchange={(selection) => {
-                          touchDocumentPresenceField?.(field.name);
-                          updateDocumentReviewSelection?.(field, selection);
-                        }}
-                        onapplyresult={(result) => handleSuggestionApplyResult?.(field.name, result)}
-                        onreviewanchorclick={(threadId) => handleDocumentReviewAnchorClick?.(field.name, threadId)}
-                        placeholder="Start writing, or type / for commands..."
-                        customBlocks={extensionBlockTypes}
-                        allowedBlocks={editorAllowedBlocks?.(field)}
-                        focusSelection={documentReviewFocus[field.name] ?? null}
-                        applySelectionReplacement={documentSuggestionApplications[field.name] ?? null}
-                        reviewAnchors={fieldReviewAnchors?.(field.name) ?? []}
-                        collaborationSession={documentRuntimeSession?.(field)}
-                      />
-                    </div>
-                  {/if}
                 </div>
               {:else if readOnly}
                 <div class="space-y-3">
-                  {#if fieldDocumentReadOnlyCompatibilitySummary?.(field)}
-                    <div class="rounded-md border border-amber-300/60 bg-amber-50 px-3 py-3 text-xs text-amber-950">
-                      <div class="flex flex-wrap items-center gap-2">
-                        <p class="font-medium">{documentCompatibilitySurfaceTitle("read_only")}</p>
-                        <Badge variant="outline">{fieldDocumentReadOnlyCompatibilitySummary?.(field)}</Badge>
-                      </div>
-                      {#if issueLabels(fieldDocumentReadOnlyCompatibilityIssues?.(field)).length > 0}
-                        <div class="mt-2 flex flex-wrap gap-2">
-                          {#each issueLabels(fieldDocumentReadOnlyCompatibilityIssues?.(field)) as label}
-                            <Badge variant="outline" class="text-[10px]">{label}</Badge>
-                          {/each}
-                        </div>
-                      {/if}
-                    </div>
-                  {/if}
                   <div class="editor-document min-h-[320px] rounded-xl border bg-background px-6 py-6">
                     {@html documentFieldHtml?.(field) ?? ""}
                   </div>
                 </div>
               {:else}
-                {#if (documentFieldCollaborators?.(field.name) ?? []).length > 0 || documentFieldIsActiveSession?.(field.name)}
-                  <div class="rounded-md border px-3 py-3 text-xs text-muted-foreground">
-                    <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-                      <div class="space-y-2">
-                        <div class="flex flex-wrap items-center gap-2">
-                          <p class="text-sm font-medium text-foreground">Active in this field</p>
-                          <Badge variant={documentFieldIsActiveSession?.(field.name) ? "default" : "outline"}>
-                            {documentFieldIsActiveSession?.(field.name) ? "Editing" : "Watching"}
-                          </Badge>
-                          <Badge variant="outline">
-                            {documentFieldLocale?.(field) ? getLocaleLabel?.(documentFieldLocale?.(field) ?? "") ?? documentFieldLocale?.(field) : "Shared"}
-                          </Badge>
-                        </div>
-                        {#if documentPresenceSummary(field)}
-                          <p class="leading-5">{documentPresenceSummary(field)}</p>
-                        {/if}
-                        {#if documentFieldCoordinationHint?.(field.name)}
-                          <p class="text-[11px] text-foreground/80">{documentFieldCoordinationHint?.(field.name)}</p>
-                        {/if}
-                      </div>
-                      <div class="flex flex-wrap items-center gap-2">
-                        <Badge variant="outline">
-                          {(documentFieldCollaborators?.(field.name) ?? []).length + 1} in session
-                        </Badge>
-                        {#if (collaboratorCountByActivity?.(documentFieldCollaborators?.(field.name) ?? [], "review_thread") ?? 0) + (collaboratorCountByActivity?.(documentFieldCollaborators?.(field.name) ?? [], "review_field") ?? 0) > 0}
-                          <Badge variant="secondary">
-                            {(collaboratorCountByActivity?.(documentFieldCollaborators?.(field.name) ?? [], "review_thread") ?? 0) + (collaboratorCountByActivity?.(documentFieldCollaborators?.(field.name) ?? [], "review_field") ?? 0)} reviewing
-                          </Badge>
-                        {/if}
-                        {#if (collaboratorCountByActivity?.(documentFieldCollaborators?.(field.name) ?? [], "compare_field") ?? 0) > 0}
-                          <Badge variant="outline">
-                            {collaboratorCountByActivity?.(documentFieldCollaborators?.(field.name) ?? [], "compare_field") ?? 0} comparing
-                          </Badge>
-                        {/if}
-                        {#if (collaboratorCountByActivity?.(documentFieldCollaborators?.(field.name) ?? [], "source_field") ?? 0) > 0}
-                          <Badge variant="outline">
-                            {collaboratorCountByActivity?.(documentFieldCollaborators?.(field.name) ?? [], "source_field") ?? 0} in source
-                          </Badge>
-                        {/if}
-                      </div>
-                    </div>
-                    {#if (documentFieldCollaborators?.(field.name) ?? []).length > 0}
-                      <div class="mt-3 flex flex-wrap items-center gap-2">
-                        {#each (documentFieldCollaborators?.(field.name) ?? []).slice(0, 4) as collaborator}
-                          <div class="flex items-center gap-2 rounded-md border bg-background px-2.5 py-1">
-                            <Avatar.Root class="size-5">
-                              <Avatar.Fallback class="text-[10px]">{collaboratorInitials?.(collaborator) ?? "?"}</Avatar.Fallback>
-                            </Avatar.Root>
-                            <span class="font-medium text-foreground">{collaborator.name}</span>
-                            {#if collaboratorScopeLabel?.(collaborator)}
-                              <span>{collaboratorScopeLabel?.(collaborator)}</span>
-                            {/if}
-                            <span>{collaboratorActivityLabel?.(collaborator)}</span>
-                          </div>
-                        {/each}
-                        {#if (documentFieldCollaborators?.(field.name) ?? []).length > 4}
-                          <Badge variant="outline">
-                            +{(documentFieldCollaborators?.(field.name) ?? []).length - 4} more
-                          </Badge>
-                        {/if}
-                      </div>
-                    {/if}
-                  </div>
-                {/if}
                 {#if (fieldAnchoredOpenThreadCount?.(field.name) ?? 0) > 0}
                   <div class="mb-3 rounded-md border bg-muted/20 px-3 py-3 text-xs text-muted-foreground">
                     <div class="flex flex-wrap items-center justify-between gap-3">
@@ -892,21 +659,6 @@
                     {/if}
                   </div>
                 {/if}
-                {#if (fieldDocumentCompatibilityIssues?.(field) ?? []).length > 0}
-                  <div class="rounded-md border border-amber-300/60 bg-amber-50 px-3 py-3 text-xs text-amber-950">
-                    <div class="flex flex-wrap items-center gap-2">
-                      <p class="font-medium">{documentCompatibilitySurfaceTitle("editor")}</p>
-                      <Badge variant="outline">{fieldDocumentCompatibilitySummary?.(field)}</Badge>
-                    </div>
-                    {#if issueLabels(fieldDocumentCompatibilityIssues?.(field)).length > 0}
-                      <div class="mt-2 flex flex-wrap gap-2">
-                        {#each issueLabels(fieldDocumentCompatibilityIssues?.(field)) as label}
-                          <Badge variant="outline" class="text-[10px]">{label}</Badge>
-                        {/each}
-                      </div>
-                    {/if}
-                  </div>
-                {/if}
                 {#if documentReviewSelections[field.name]?.anchor}
                   <div class="flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-xs text-muted-foreground">
                     <div>
@@ -921,9 +673,9 @@
                 <div class="rounded-lg border bg-background p-1">
                   <DocumentEditor
                     value={normalizeDocumentValue(formData[field.name])}
-                    onchange={(value, origin) => {
+                    onchange={(value) => {
                       touchDocumentPresenceField?.(field.name);
-                      setDocumentField?.(field, value, { skipSharedDraftSave: origin === "remote" });
+                      setDocumentField?.(field, value);
                       syncSourceDraft?.(field.name, value);
                     }}
                     onselectionchange={(selection) => {
@@ -938,7 +690,6 @@
                     focusSelection={documentReviewFocus[field.name] ?? null}
                     applySelectionReplacement={documentSuggestionApplications[field.name] ?? null}
                     reviewAnchors={fieldReviewAnchors?.(field.name) ?? []}
-                    collaborationSession={documentRuntimeSession?.(field)}
                   />
                 </div>
               {/if}

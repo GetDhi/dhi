@@ -3,8 +3,6 @@ import type { ExtensionBlockType, ExtensionFieldType, ExtensionSettingField } fr
 import type { CollectionField } from "$lib/api/spaces";
 import {
   documentToHtml,
-  htmlToLegacyBlocks,
-  legacyBlocksToHtml,
 } from "$lib/editor/document-schema";
 import {
   documentExtensionCompatibilityIssues,
@@ -182,16 +180,6 @@ export function createEntryEditorBoundFieldUtils(options: BoundFieldOptions) {
     return readRelationValues(field.name, options.getFormData());
   }
 
-  function blockFieldToHtml(value: unknown): string {
-    if (typeof value === "string") return value;
-    if (!Array.isArray(value)) return "";
-    return legacyBlocksToHtml(value, options.getExtensionBlockTypes());
-  }
-
-  function htmlToBlockField(html: string): Array<Record<string, unknown>> {
-    return htmlToLegacyBlocks(html, options.getExtensionBlockTypes()) as unknown as Array<Record<string, unknown>>;
-  }
-
   function generateSlug(source: string): string {
     return source
       .toLowerCase()
@@ -262,8 +250,6 @@ export function createEntryEditorBoundFieldUtils(options: BoundFieldOptions) {
     customFieldConfigFields,
     relationAllowsMultiple,
     relationValues,
-    blockFieldToHtml,
-    htmlToBlockField,
     generateSlug,
     getLocaleLabel,
     localeDirection,

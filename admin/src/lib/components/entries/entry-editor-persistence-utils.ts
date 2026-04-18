@@ -2,7 +2,7 @@ import { ApiError } from "$lib/api/client";
 import type { DocumentSessionState, EntryLease, SaveConflictError } from "$lib/api/collaboration";
 import type { Entry, EntryReviewState, ReviewThreadTargetSummary } from "$lib/api/content";
 import type { CollectionField } from "$lib/api/spaces";
-import { documentToBlocks, normalizeDocumentValue } from "$lib/editor/document-schema";
+import { normalizeDocumentValue } from "$lib/editor/document-schema";
 import {
   reviewThreadFilterHintForTarget,
   type EntryEditorReviewFilter,
@@ -125,15 +125,12 @@ export function resolveLoadedDocumentSession(options: {
 }
 
 export function documentStoredValue(field: CollectionField, document: unknown): unknown {
-  const normalized = normalizeDocumentValue(document);
-  return field.type === "blocks" ? documentToBlocks(normalized) : normalized;
+  return normalizeDocumentValue(document);
 }
 
 export function sharedDraftResetValue(field: CollectionField, savedValue: unknown): unknown {
   if (typeof savedValue !== "undefined") return savedValue;
-  return field.type === "blocks"
-    ? documentToBlocks(normalizeDocumentValue(undefined))
-    : normalizeDocumentValue(undefined);
+  return normalizeDocumentValue(undefined);
 }
 
 export function handleEntrySaveConflict(options: {

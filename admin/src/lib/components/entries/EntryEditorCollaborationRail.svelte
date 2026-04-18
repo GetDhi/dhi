@@ -125,38 +125,6 @@
     <Card.Title class="text-sm">Activity</Card.Title>
   </Card.Header>
   <Card.Content class="space-y-4 text-xs text-muted-foreground">
-    <div class="rounded-md border bg-muted/20 p-3">
-      <div class="flex flex-wrap items-center gap-2">
-        <Badge variant={documentCollaboration?.enabled ? "default" : "outline"}>
-          {documentCollaboration?.enabled ? "Live editing available" : "Live editing unavailable"}
-        </Badge>
-        {#if documentCollaboration?.active_session_count}
-          <Badge variant="outline">{documentCollaboration.active_session_count} active session{documentCollaboration.active_session_count === 1 ? "" : "s"}</Badge>
-        {/if}
-      </div>
-      {#if documentCollaborationModesLabel}
-        <p class="mt-2 leading-5">{documentCollaborationModesLabel}</p>
-      {/if}
-    </div>
-
-    {#if activePresenceDocumentField}
-      <div class="rounded-md border bg-background p-3">
-        <div class="flex flex-wrap items-center gap-2">
-          <p class="font-medium text-foreground">{activePresenceDocumentField.label}</p>
-          <Badge variant="outline">{activeDocumentScopeLabel}</Badge>
-          {#if activeDocumentRuntimeLabel}
-            <Badge variant={activeDocumentRuntimeTone}>{activeDocumentRuntimeLabel}</Badge>
-          {/if}
-        </div>
-        {#if activeDocumentRuntimeMessage}
-          <p class="mt-2 leading-5">{activeDocumentRuntimeMessage}</p>
-        {/if}
-        {#if activeDocumentSessionCoordinationHint}
-          <p class="mt-2 text-[11px] leading-5 text-foreground/80">{activeDocumentSessionCoordinationHint}</p>
-        {/if}
-      </div>
-    {/if}
-
     <div class="space-y-2">
       <div class="flex items-center justify-between gap-3">
         <p class="font-medium text-foreground">People here</p>

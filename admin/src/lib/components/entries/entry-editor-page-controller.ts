@@ -1,5 +1,5 @@
 import { navigate } from "$lib/router";
-import { clearEntryEditorCollaborationRequest, clearEntryEditorReviewRequest, maybeApplyRequestedCollaborationFocus, maybeApplyRequestedReviewFocus, readEntryEditorLocationRequests } from "$lib/components/entries/entry-editor-navigation-utils";
+import { clearEntryEditorCollaborationRequest, clearEntryEditorReviewRequest, maybeApplyRequestedReviewFocus, readEntryEditorLocationRequests } from "$lib/components/entries/entry-editor-navigation-utils";
 import type { DocumentSessionState, EntryLease, PresenceUser } from "$lib/api/collaboration";
 import type { CollectionField } from "$lib/api/spaces";
 import type { Entry, ReviewThread } from "$lib/api/content";
@@ -139,19 +139,9 @@ export function createEntryEditorPageController(options: PageControllerOptions) 
   }
 
   async function syncRequestedCollaborationFocus(request = readEntryEditorLocationRequests().collaboration) {
-    await maybeApplyRequestedCollaborationFocus({
-      request,
-      resolveField: options.resolveField,
-      activeLocaleCode: (options.getCurrentLocale() || options.getEntry()?.locale || "").trim().toLowerCase(),
-      documentEditingMode: "visual",
-      workspacePreset: options.getWorkspacePreset(),
-      clearRequest: clearEntryEditorCollaborationRequest,
-      touchDocumentPresenceField: (fieldName) => options.setActiveDocumentPresenceField(fieldName),
-      setDocumentEditingMode: options.setDocumentEditingMode,
-      focusComparedField: options.focusComparedField,
-      applyWorkspacePreset: options.applyWorkspacePreset,
-      inspectPersistedSharedDraft: options.inspectPersistedSharedDraft,
-    });
+    if (request) {
+      clearEntryEditorCollaborationRequest();
+    }
   }
 
   function syncReviewSurfaceCompare() {

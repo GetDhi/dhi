@@ -2,7 +2,6 @@
   import { onMount } from "svelte";
   import type { ExtensionBlockType } from "$lib/api/extensions";
   import BlockEditorShellView from "./BlockEditorShellView.svelte";
-  import type { DocumentCollabSession } from "$lib/collaboration/document-collab";
   import type {
     ReviewAnchorState,
   } from "$lib/editor/tiptap-document-runtime";
@@ -20,7 +19,6 @@
     focusSelection = null,
     applySelectionReplacement = null,
     reviewAnchors = [],
-    collaborationSession = null,
   }: {
     content: string;
     onchange?: (html: string, origin?: "local" | "remote") => void;
@@ -33,7 +31,6 @@
     focusSelection?: { from: number; to: number; requestKey: string } | null;
     applySelectionReplacement?: { from: number; to: number; text: string; expectedQuote?: string; requestKey: string } | null;
     reviewAnchors?: ReviewAnchorState[];
-    collaborationSession?: DocumentCollabSession | null;
   } = $props();
 
   let editorElement: HTMLDivElement | undefined = $state();
@@ -45,7 +42,6 @@
     getFocusSelection: () => focusSelection,
     getApplySelectionReplacement: () => applySelectionReplacement,
     getReviewAnchors: () => reviewAnchors,
-    getCollaborationSession: () => collaborationSession,
     onchange: (html, origin) => onchange?.(html, origin),
     onselectionchange: (selection) => onselectionchange?.(selection),
     onapplyresult: (result) => onapplyresult?.(result),
@@ -57,10 +53,6 @@
     return () => {
       shell.destroy();
     };
-  });
-
-  $effect(() => {
-    shell.syncCollaborationSession();
   });
 
   $effect(() => {

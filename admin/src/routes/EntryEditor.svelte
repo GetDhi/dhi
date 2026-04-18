@@ -297,7 +297,7 @@ import type { EntryVersion } from "$lib/api/content";
   let writableFields = $derived(
     visibleFields.filter((field) => fieldAccessLevel(field) === "write"),
   );
-  let documentFields = $derived(visibleFields.filter((field) => field.type === "document" || field.type === "blocks"));
+  let documentFields = $derived(visibleFields.filter((field) => field.type === "document"));
   let primaryDocumentField = $derived(documentFields[0] ?? null);
   let activePresenceDocumentField = $derived.by(() =>
     documentFields.find((field) => field.name === activeDocumentPresenceField) ?? primaryDocumentField ?? null,
@@ -1260,7 +1260,6 @@ import type { EntryVersion } from "$lib/api/content";
     updateEntryContributionState,
     saveReviewAssignees,
     loadDocumentSession,
-    queueDocumentSessionSave,
     flushDocumentSessionMaterialization,
     confirmSharedDraftReset,
     inspectPersistedSharedDraft,
@@ -1344,7 +1343,6 @@ import type { EntryVersion } from "$lib/api/content";
       formData = data;
     },
     setField,
-    queueDocumentSessionSave,
     getSourceDraftState: () => ({
       drafts: sourceDrafts,
       liveDrafts: sourceLiveDrafts,

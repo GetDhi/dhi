@@ -74,7 +74,7 @@ export function buildTranslationViewModel(params: {
   const firstDraftTranslation = params.translations.find((translation) => translation.status !== "published" && translation.status !== "scheduled") ?? null;
   const firstMissingTranslationLocale = missingLocales[0]?.code ?? "";
   const translationProgressLabel = `${publishedTranslationCount}/${translationTargetCount} published`;
-  const localizedRichFields = params.visibleFields.filter((field) => (field.type === "document" || field.type === "blocks") && field.localized);
+  const localizedRichFields = params.visibleFields.filter((field) => field.type === "document" && field.localized);
 
   let translationReadyForLive = true;
   switch (translationCompletionPolicy) {

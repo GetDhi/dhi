@@ -2,7 +2,6 @@ import type { Editor } from "@tiptap/core";
 import type { Asset } from "$lib/api/assets";
 import { assetUrl } from "$lib/api/assets";
 import type { ExtensionBlockType } from "$lib/api/extensions";
-import type { DocumentCollabSession } from "$lib/collaboration/document-collab";
 import type {
   BlockEditorGridAction,
   BlockEditorSelectedExtensionBlock,
@@ -44,7 +43,6 @@ type BlockEditorShellOptions = {
   getFocusSelection: () => FocusSelectionRequest | null | undefined;
   getApplySelectionReplacement: () => SelectionReplacementRequest | null | undefined;
   getReviewAnchors: () => ReviewAnchorState[];
-  getCollaborationSession: () => DocumentCollabSession | null | undefined;
   onchange?: (html: string, origin?: "local" | "remote") => void;
   onselectionchange?: (selection: { kind: "text_selection"; from: number; to: number; quote: string } | null) => void;
   onapplyresult?: (result: { requestKey: string; success: boolean; message?: string }) => void;
@@ -69,7 +67,6 @@ type State = {
   internalContent: string;
   appliedFocusSelectionKey: string;
   appliedReplacementKey: string;
-  initializedCollabKey: string;
 };
 
 export function createBlockEditorShell(options: BlockEditorShellOptions) {
@@ -91,7 +88,6 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     internalContent: "",
     appliedFocusSelectionKey: "",
     appliedReplacementKey: "",
-    initializedCollabKey: "",
   });
 
   function isBlockAllowed(blockType: string) {
@@ -124,7 +120,6 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       element: state.editorElement,
       content: options.getContent(),
       placeholder: options.getPlaceholder(),
-      collaborationSession: options.getCollaborationSession(),
       onRequestSlashMenu: (position) => {
         state.slashMenuPos = position;
         state.showSlashMenu = true;
@@ -142,7 +137,6 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
 
     state.editor = next.editor;
     state.internalContent = next.normalizedContent;
-    state.initializedCollabKey = options.getCollaborationSession()?.sessionKey ?? "";
     syncEditorSurfaceState(next.editor);
   }
 
@@ -193,15 +187,6 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     destroy() {
       state.editor?.destroy();
       state.editor = undefined;
-    },
-    syncCollaborationSession() {
-      const nextCollabKey = options.getCollaborationSession()?.sessionKey ?? "";
-      if (!state.editorElement) return;
-      if (!state.editor) return;
-      if (nextCollabKey === state.initializedCollabKey) return;
-      state.editor.destroy();
-      state.editor = undefined;
-      createEditor();
     },
     syncExternalContent() {
       if (!state.editor) return;

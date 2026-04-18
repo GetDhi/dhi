@@ -60,7 +60,7 @@ export function createEntryEditorBoundWorkspaceUtils(options: BoundWorkspaceOpti
   }
 
   function isDocumentField(field: CollectionField): boolean {
-    return field.type === "document" || field.type === "blocks";
+    return field.type === "document";
   }
 
   function editorAllowedBlocks(field: CollectionField): string[] | undefined {
