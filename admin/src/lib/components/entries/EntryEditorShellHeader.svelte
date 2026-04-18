@@ -52,7 +52,6 @@
     onopenhistorypanel,
     leaseBlockedByName = "",
     softWarningByName = "",
-    autosaving = false,
     hasUnsavedChanges = false,
     showEntryActions = false,
     duplicating = false,
@@ -96,7 +95,6 @@
     onopenhistorypanel?: () => void;
     leaseBlockedByName?: string;
     softWarningByName?: string;
-    autosaving?: boolean;
     hasUnsavedChanges?: boolean;
     showEntryActions?: boolean;
     duplicating?: boolean;
@@ -120,7 +118,6 @@
 
   let saveStateLabel = $derived.by(() => {
     if (saving) return "Saving";
-    if (autosaving) return "Saving";
     if (hasUnsavedChanges) return "Unsaved";
     return "Saved";
   });
@@ -146,7 +143,6 @@
 
   let liveStatusMessage = $derived.by(() => {
     if (saving) return `${saveLabel} in progress.`;
-    if (autosaving) return "Autosaving changes.";
     if (hasUnsavedChanges) return "There are unsaved changes.";
     if (leaseBlockedByName) return `${leaseBlockedByName} is editing this entry.`;
     if (softWarningByName) return `${softWarningByName} is also editing this entry.`;

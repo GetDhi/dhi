@@ -377,7 +377,7 @@ func validateReviewThreadInput(cc CollectionContext, roleDef permissions.RoleDef
 		if !fieldFound {
 			return "", "", nil, "", "", fmt.Errorf("%w: anchored review threads require a field", ErrInvalid)
 		}
-		if field.Type != "document" && field.Type != "blocks" {
+		if field.Type != "document" {
 			return "", "", nil, "", "", fmt.Errorf("%w: review anchors are only supported on document fields", ErrInvalid)
 		}
 		var err error

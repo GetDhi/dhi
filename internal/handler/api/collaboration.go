@@ -856,7 +856,7 @@ func (h *CollaborationHandler) resolveDocumentSessionTarget(w http.ResponseWrite
 		if field.Name != fieldName {
 			continue
 		}
-		if field.Type != "document" && field.Type != "blocks" {
+		if field.Type != "document" {
 			respond.Error(w, http.StatusBadRequest, "field does not support document collaboration")
 			return content.Entry{}, schema.FieldDefinition{}, "", false
 		}

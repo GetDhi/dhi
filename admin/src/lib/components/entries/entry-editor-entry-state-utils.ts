@@ -1,6 +1,7 @@
 import type { Entry, EntryReviewState } from "$lib/api/content";
 import type { EntryLease } from "$lib/api/collaboration";
 import type { Collection, CollectionField } from "$lib/api/spaces";
+import { createEmptyDocument } from "$lib/editor/document-schema";
 
 type SnapshotBuilder = (
   data: Record<string, unknown>,
@@ -105,7 +106,7 @@ export function buildSavedEntryEditorState(options: {
 function buildDefaultFieldValue(field: CollectionField): unknown {
   if (field.default !== undefined) return field.default;
   if (field.type === "boolean") return false;
-  if (field.type === "blocks") return [];
+  if (field.type === "document") return createEmptyDocument();
   return "";
 }
 

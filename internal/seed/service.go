@@ -1507,8 +1507,16 @@ func hashSeedToken(token string) string {
 }
 
 func seedDocumentFromBlocks(raw []any) (map[string]any, error) {
-	normalized, _, err := document.NormalizeValue(raw, seedEditorialAllowedNodes)
+	blockList, err := blocks.ValidateValue(raw, seedEditorialAllowedNodes)
 	if err != nil {
+		return nil, err
+	}
+	encoded, err := json.Marshal(document.FromBlocks(blockList))
+	if err != nil {
+		return nil, err
+	}
+	var normalized map[string]any
+	if err := json.Unmarshal(encoded, &normalized); err != nil {
 		return nil, err
 	}
 	return normalized, nil

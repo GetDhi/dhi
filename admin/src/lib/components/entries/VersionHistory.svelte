@@ -174,7 +174,7 @@
 
   function fieldIsRich(name: string): boolean {
     const field = fieldDefinition(name);
-    return field?.type === "document" || field?.type === "blocks";
+    return field?.type === "document";
   }
 
   function renderRichValue(value: unknown): string {
@@ -201,7 +201,7 @@
     if (!version) return null;
     const parts: string[] = [];
     for (const field of fields) {
-      if (field.type !== "document" && field.type !== "blocks") continue;
+      if (field.type !== "document") continue;
       const summary = documentExtensionCompatibilitySummary(version.data?.[field.name], customBlocks, "restore");
       if (summary) {
         parts.push(`${field.label || field.name}: ${summary}`);

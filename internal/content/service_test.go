@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"dhi/internal/assets"
-	"dhi/internal/blocks"
 	"dhi/internal/permissions"
 	"dhi/internal/schema"
 )
@@ -76,7 +75,7 @@ func TestDecorateRenderedFields(t *testing.T) {
 			Name: "posts",
 			Schema: schema.CollectionSchema{
 				Fields: []schema.FieldDefinition{
-					{Name: "body", Type: "blocks", AllowedBlocks: blocks.SupportedTypes()},
+					{Name: "body", Type: "document", AllowedBlocks: []string{"paragraph"}},
 				},
 			},
 		},
@@ -84,10 +83,16 @@ func TestDecorateRenderedFields(t *testing.T) {
 	entry := Entry{
 		ID: "ent_1",
 		Data: map[string]any{
-			"body": []any{
+			"body": map[string]any{
+				"type":    "doc",
+				"version": 1,
+				"children": []any{
 				map[string]any{
-					"type": "paragraph",
-					"data": map[string]any{"text": "Hello world"},
+						"type": "paragraph",
+						"children": []any{
+							map[string]any{"type": "text", "text": "Hello world"},
+						},
+					},
 				},
 			},
 		},

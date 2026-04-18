@@ -612,7 +612,7 @@ func (s *Service) ensureBlocksNotUsedByEntries(ctx context.Context, collectionID
 	}
 	blockFields := make([]string, 0)
 	for _, field := range collectionSchema.Fields {
-		if field.Type == "blocks" {
+		if field.Type == "document" {
 			blockFields = append(blockFields, field.Name)
 		}
 	}

@@ -22,7 +22,7 @@ var (
 	spaceSlugPattern      = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 	identifierPattern     = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	domainPattern         = regexp.MustCompile(`^(?i:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+)$`)
-	supportedFieldTypes   = map[string]struct{}{"text": {}, "textarea": {}, "number": {}, "date": {}, "datetime": {}, "boolean": {}, "email": {}, "url": {}, "slug": {}, "select": {}, "multiselect": {}, "json": {}, "relation": {}, "asset": {}, "blocks": {}, "document": {}}
+	supportedFieldTypes   = map[string]struct{}{"text": {}, "textarea": {}, "number": {}, "date": {}, "datetime": {}, "boolean": {}, "email": {}, "url": {}, "slug": {}, "select": {}, "multiselect": {}, "json": {}, "relation": {}, "asset": {}, "document": {}}
 	supportedCardinality  = map[string]struct{}{"one_to_one": {}, "one_to_many": {}, "many_to_one": {}, "many_to_many": {}}
 	reservedStatuses      = map[string]struct{}{"draft": {}, "scheduled": {}, "published": {}, "archived": {}}
 	validCollectionViews  = map[string]struct{}{"table": {}, "list": {}, "grid": {}, "kanban": {}, "calendar": {}}
@@ -1264,7 +1264,7 @@ func ValidateFieldDefinitionWithExtensions(input FieldDefinition, available Avai
 	}
 
 	allowedBlocks := make([]string, 0, len(input.AllowedBlocks))
-	if fieldType == "blocks" || fieldType == "document" {
+	if fieldType == "document" {
 		availableBlocks := availableBlockTypes(available)
 		seen := map[string]struct{}{}
 		for _, raw := range input.AllowedBlocks {

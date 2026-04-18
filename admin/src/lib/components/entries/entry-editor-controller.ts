@@ -141,8 +141,6 @@ type EntryEditorControllerOptions = {
   onReloadFromServer: () => Promise<void>;
   setSaving: (value: boolean) => void;
   getSaving: () => boolean;
-  setAutosaving: (value: boolean) => void;
-  getAutosaving: () => boolean;
   getCurrentLease: () => { is_current?: boolean } | null;
   applySavedEntry: (entry: Entry) => void;
   onSaveError: (err: unknown, fallback?: string) => void;
@@ -584,39 +582,6 @@ export function createEntryEditorController(options: EntryEditorControllerOption
     await inspectLease();
   }
 
-  async function autoSave(dataSnapshot: string) {
-    const spaceSlug = options.getSpaceSlug();
-    const entry = options.getEntry();
-    if (!spaceSlug || options.getIsNew() || options.getSaving() || options.getAutosaving() || !entry || !options.getCurrentLease()) return;
-    options.setAutosaving(true);
-    try {
-      await flushDocumentSessionMaterialization();
-      const parsed = JSON.parse(dataSnapshot) as {
-        data: Record<string, unknown>;
-        status: string;
-        comment_mode: CommentMode;
-        scheduled_at: string | null;
-      };
-      const res = await contentApi.patch(
-        spaceSlug,
-        options.getCollectionName(),
-        options.getEntryId(),
-        {
-          data: parsed.data,
-          status: parsed.status,
-          comment_mode: parsed.comment_mode,
-          scheduled_at: parsed.scheduled_at,
-          expected_version: entry.current_version,
-        },
-      );
-      options.applySavedEntry(res.entry);
-    } catch (err) {
-      options.onSaveError(err, "Autosave failed");
-    } finally {
-      options.setAutosaving(false);
-    }
-  }
-
   async function handleSave() {
     const spaceSlug = options.getSpaceSlug();
     if (!spaceSlug) return;
@@ -813,7 +778,6 @@ export function createEntryEditorController(options: EntryEditorControllerOption
     confirmSharedDraftReset,
     inspectPersistedSharedDraft,
     reloadFromServer,
-    autoSave,
     handleSave,
     handleDelete,
     changeStatus,

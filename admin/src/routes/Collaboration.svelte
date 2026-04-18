@@ -1245,7 +1245,7 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Take over editing?</AlertDialog.Title>
       <AlertDialog.Description>
-        Another editor currently holds this entry lease. Taking over will force their editor into a stale state and stop further autosaves until they reload.
+        Another editor currently holds this entry lease. Taking over will force their editor into a stale state until they reload.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

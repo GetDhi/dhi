@@ -65,7 +65,6 @@ export function buildEntryEditorShellViewModel(options: any) {
     leaseOwned: Boolean(options.currentLease),
     leaseBlockedByName: options.leaseBlockedBy?.user_name ?? "",
     softWarningByName: options.softWarningBy?.name ?? "",
-    autosaving: options.autosaving,
     hasUnsavedChanges,
     showContributionBadge: Boolean(options.contributionEnabled && options.contributionStatus),
     contributionStateVariant: options.contributionStateVariant,

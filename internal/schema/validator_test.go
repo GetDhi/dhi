@@ -51,29 +51,13 @@ func TestValidateSpaceInputGeneratesSlugFromName(t *testing.T) {
 	}
 }
 
-func TestValidateBlocksFieldAllowedBlocks(t *testing.T) {
-	field, err := ValidateFieldDefinition(FieldDefinition{
-		Name:          "body",
-		Type:          "blocks",
-		AllowedBlocks: []string{"paragraph", "heading", "paragraph"},
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if len(field.AllowedBlocks) != 2 {
-		t.Fatalf("unexpected allowed blocks: %#v", field.AllowedBlocks)
-	}
-}
-
-func TestValidateBlocksFieldRejectsUnsupportedBlockType(t *testing.T) {
+func TestValidateBlocksFieldTypeIsRejected(t *testing.T) {
 	_, err := ValidateFieldDefinition(FieldDefinition{
-		Name:          "body",
-		Type:          "blocks",
-		AllowedBlocks: []string{"video"},
+		Name: "body",
+		Type: "blocks",
 	})
 	if err == nil {
-		t.Fatal("expected block type validation error")
+		t.Fatal("expected legacy blocks field type to be rejected")
 	}
 }
 

@@ -226,8 +226,6 @@
     switch (field.type) {
       case "document":
         return "Document";
-      case "blocks":
-        return "Legacy blocks";
       case "relation":
         return "Relationship";
       case "asset":
@@ -345,13 +343,6 @@
                 Auto-generated from title. Edit to customize.
               </p>
             {/if}
-          {:else if field.type === "blocks"}
-            <div class="rounded-md border border-amber-300/60 bg-amber-50 px-4 py-4 text-sm text-amber-950">
-              <p class="font-medium">Legacy block fields are no longer editable in this workflow.</p>
-              <p class="mt-1 leading-6">
-                Migrate this field to the document type to continue editing it here.
-              </p>
-            </div>
           {:else if isDocumentField?.(field)}
             <div dir={fieldInputDirection?.(field) ?? "ltr"}>
               {#if canUseSourceMode && documentEditingMode === "source"}

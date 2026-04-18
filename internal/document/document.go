@@ -74,12 +74,6 @@ func FromBlocks(blockList []blocks.Block) Document {
 
 func validateRawValue(value any, allowed []string) ([]blocks.Block, error) {
 	switch typed := value.(type) {
-	case []any:
-		blockList, err := blocks.ValidateValue(typed, allowed)
-		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
-		}
-		return blockList, nil
 	case map[string]any:
 		rawBlocks, err := rawBlocksFromMap(typed)
 		if err != nil {
@@ -91,7 +85,7 @@ func validateRawValue(value any, allowed []string) ([]blocks.Block, error) {
 		}
 		return blockList, nil
 	default:
-		return nil, fmt.Errorf("%w: document fields must be canonical document objects or legacy block arrays", ErrInvalid)
+		return nil, fmt.Errorf("%w: document fields must be canonical document objects", ErrInvalid)
 	}
 }
 

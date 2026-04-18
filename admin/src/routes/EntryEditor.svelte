@@ -145,9 +145,7 @@ import type { EntryVersion } from "$lib/api/content";
   let relationPickerTarget = $state("");
   let scheduledAt = $state("");
   let duplicating = $state(false);
-  let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
   let lastSavedData = $state("");
-  let autosaving = $state(false);
   let runtimeStatus = $state<RuntimeStatus | null>(null);
   let schedulerStatusLoading = $state(false);
   let extensionFieldTypes = $state<ExtensionFieldType[]>([]);
@@ -1213,10 +1211,6 @@ import type { EntryVersion } from "$lib/api/content";
       saving = value;
     },
     getSaving: () => saving,
-    setAutosaving: (value) => {
-      autosaving = value;
-    },
-    getAutosaving: () => autosaving,
     getCurrentLease: () => currentLease,
     applySavedEntry: (saved) => entryEditorInteractionController.applySavedEntry(saved),
     onSaveError: (err, fallback) => entryEditorInteractionController.handleSaveError(err, fallback),
@@ -1263,7 +1257,6 @@ import type { EntryVersion } from "$lib/api/content";
     flushDocumentSessionMaterialization,
     confirmSharedDraftReset,
     inspectPersistedSharedDraft,
-    autoSave,
     handleSave,
     handleDelete,
     changeStatus,
@@ -1943,7 +1936,6 @@ import type { EntryVersion } from "$lib/api/content";
     translationCompletionPolicy,
     loading,
     saving,
-    autosaving,
     deleting,
     duplicating,
     staleConflict,
@@ -2398,26 +2390,6 @@ import type { EntryVersion } from "$lib/api/content";
     if (nextData) {
       formData = nextData;
     }
-  });
-
-  // Autosave: debounced draft save after 3 seconds of inactivity
-  $effect(() => {
-    if (isNew || !entry || saving || loading || !currentLease || staleConflict) return;
-    const currentData = editorSnapshot(
-      formData,
-      status,
-      commentMode,
-      scheduledAt || null,
-      currentLocale,
-    );
-    if (currentData === lastSavedData) return;
-
-    clearTimeout(autosaveTimer);
-    autosaveTimer = setTimeout(() => {
-      autoSave(currentData);
-    }, 3000);
-
-    return () => clearTimeout(autosaveTimer);
   });
 
   $effect(() => {

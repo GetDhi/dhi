@@ -139,11 +139,6 @@
       label: "Document",
       description: "Canonical rich document content with editor shell support",
     },
-    {
-      value: "blocks",
-      label: "Blocks (Legacy)",
-      description: "Legacy block editor content retained only for cutover data",
-    },
   ];
 
   let FIELD_TYPES = $derived([
@@ -1402,7 +1397,7 @@
           <div class="space-y-2 rounded-lg border p-4">
             <p class="text-sm font-medium">Collection node whitelist</p>
             <p class="text-xs text-muted-foreground">
-              Optional comma-separated default allowed nodes for document fields in this collection. Field-level allowed blocks still take precedence.
+              Optional comma-separated default allowed nodes for document fields in this collection. Field-level allowed nodes still take precedence.
             </p>
             <Input
               value={(editorSettings.node_whitelist ?? []).join(", ")}

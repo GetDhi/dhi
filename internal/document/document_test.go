@@ -8,8 +8,8 @@ import (
 	"dhi/internal/blocks"
 )
 
-func TestNormalizeValueAcceptsLegacyBlocks(t *testing.T) {
-	normalized, blockList, err := NormalizeValue([]any{
+func TestNormalizeValueRejectsLegacyBlocks(t *testing.T) {
+	_, _, err := NormalizeValue([]any{
 		map[string]any{
 			"type": "heading",
 			"data": map[string]any{
@@ -18,15 +18,11 @@ func TestNormalizeValueAcceptsLegacyBlocks(t *testing.T) {
 			},
 		},
 	}, []string{"heading"})
-	if err != nil {
+	if err == nil {
+		t.Fatal("expected legacy block arrays to fail")
+	}
+	if !strings.Contains(err.Error(), "canonical document objects") {
 		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if normalized["type"] != "doc" {
-		t.Fatalf("got %#v want doc root", normalized)
-	}
-	if len(blockList) != 1 || blockList[0].Type != "heading" {
-		t.Fatalf("unexpected block list: %#v", blockList)
 	}
 }
 

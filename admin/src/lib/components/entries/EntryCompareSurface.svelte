@@ -209,7 +209,7 @@
   });
 
   function fieldValuesEqual(field: CollectionField, left: unknown, right: unknown): boolean {
-    if (field.type === "document" || field.type === "blocks") {
+    if (field.type === "document") {
       return JSON.stringify(normalizeDocumentValue(left)) === JSON.stringify(normalizeDocumentValue(right));
     }
     return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
@@ -225,7 +225,7 @@
   }
 
   function fieldIsRich(field: CollectionField): boolean {
-    return field.type === "document" || field.type === "blocks";
+    return field.type === "document";
   }
 
   function valuePresent(field: CollectionField, value: unknown): boolean {

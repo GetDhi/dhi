@@ -49,9 +49,6 @@ export function normalizeDocumentValue(value: unknown): CanonicalDocument {
   if (isCanonicalDocument(value)) {
     return canonicalizeDocument(value);
   }
-  if (Array.isArray(value)) {
-    return blocksToDocument(value);
-  }
   return createEmptyDocument();
 }
 

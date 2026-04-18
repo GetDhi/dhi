@@ -273,7 +273,7 @@
   let canManageReviewAssignments = $derived(canReviewEntries || canApproveEntries);
   let localizedRichFields = $derived(
     (collection?.schema?.fields ?? []).filter((field) =>
-      (field.type === "document" || field.type === "blocks") && field.localized,
+      field.type === "document" && field.localized,
     ),
   );
   let contributionMode = $derived(collection?.settings?.editor?.contribution_mode ?? "closed");
@@ -891,7 +891,6 @@
 
     const fallback = fields.find((field) =>
       field.type !== "document" &&
-      field.type !== "blocks" &&
       field.type !== "relation" &&
       field.type !== "image" &&
       field.type !== "file"

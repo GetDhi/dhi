@@ -258,7 +258,7 @@ func documentStateDiffersFromEntry(entry Entry, state collaboration.DocumentStat
 func buildDocumentCollabBootstrap(collection schema.Collection, entry Entry, settings collaboration.Settings) *EntryDocumentCollab {
 	documentFields := make([]EntryDocumentCollabField, 0)
 	for _, field := range collection.Schema.Fields {
-		if field.Type != "document" && field.Type != "blocks" {
+		if field.Type != "document" {
 			continue
 		}
 		healthStatus := "disabled"

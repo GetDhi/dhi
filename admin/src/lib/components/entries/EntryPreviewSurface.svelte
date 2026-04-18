@@ -60,13 +60,13 @@
     return typeof value === "string" ? value.trim() : "";
   });
   let documentFields = $derived(
-    fields.filter((field) => field.type === "document" || field.type === "blocks"),
+    fields.filter((field) => field.type === "document"),
   );
   let primaryDocumentField = $derived(documentFields[0] ?? null);
   let secondaryDocumentFields = $derived(documentFields.slice(1));
   let metadataFields = $derived(
     fields.filter((field) => {
-      if (field.type === "document" || field.type === "blocks") return false;
+      if (field.type === "document") return false;
       if (PREVIEW_META_FIELDS.has(field.name)) return false;
       const value = data[field.name];
       return formatValue(field, value) !== "—";

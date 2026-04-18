@@ -391,7 +391,6 @@
       onopenhistorypanel={props.onopenhistorypanel}
       leaseBlockedByName={props.leaseBlockedByName}
       softWarningByName={props.softWarningByName}
-      autosaving={props.autosaving}
       hasUnsavedChanges={props.hasUnsavedChanges}
       showEntryActions={props.showEntryActions}
       duplicating={props.duplicating}

@@ -1156,31 +1156,6 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 				return nil, nil, "", "", "", nil, fmt.Errorf("%w: %v", ErrInvalid, err)
 			}
 			validated[field.Name] = assetID
-		case "blocks":
-			allowedBlocks, err := s.allowedBlockTypes(ctx, cc.Space.Slug, cc.Collection, field)
-			if err != nil {
-				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s %v", ErrInvalid, field.Name, err)
-			}
-			rawBlocks, err := blocks.ValidateValue(value, allowedBlocks)
-			if err != nil {
-				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s %v", ErrInvalid, field.Name, err)
-			}
-			for _, block := range rawBlocks {
-				if block.Type != "image" {
-					continue
-				}
-				assetID := strings.TrimSpace(fmt.Sprint(block.Data["asset_id"]))
-				if assetID == "" {
-					return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s image block requires an asset id", ErrInvalid, field.Name)
-				}
-				if s.assets == nil {
-					return nil, nil, "", "", "", nil, fmt.Errorf("%w: asset validation is not configured", ErrInvalid)
-				}
-				if err := s.assets.ValidateAssetReference(ctx, cc.Space.ID, assetID); err != nil {
-					return nil, nil, "", "", "", nil, fmt.Errorf("%w: %v", ErrInvalid, err)
-				}
-			}
-			validated[field.Name] = rawBlocks
 		case "document":
 			allowedBlocks, err := s.allowedBlockTypes(ctx, cc.Space.Slug, cc.Collection, field)
 			if err != nil {
@@ -1934,7 +1909,7 @@ func (s *Service) decorateRenderedFields(ctx context.Context, cc CollectionConte
 	plainText := map[string]string{}
 
 	for _, field := range cc.Collection.Schema.Fields {
-		if field.Type != "blocks" && field.Type != "document" {
+		if field.Type != "document" {
 			continue
 		}
 
@@ -1962,32 +1937,16 @@ func (s *Service) decorateRenderedFields(ctx context.Context, cc CollectionConte
 			}, nil
 		}
 
-		if field.Type == "document" {
-			html, err := document.RenderHTML(ctx, value, allowedBlocks, resolveAsset)
-			if err != nil {
-				return Entry{}, fmt.Errorf("render rich content field %s: %w", field.Name, err)
-			}
-			plain, err := document.PlainText(value, allowedBlocks)
-			if err != nil {
-				return Entry{}, fmt.Errorf("render rich content field %s: %w", field.Name, err)
-			}
-			rendered[field.Name] = html
-			plainText[field.Name] = plain
-			continue
-		}
-
-		blockList, err := blocks.ValidateValue(value, allowedBlocks)
+		html, err := document.RenderHTML(ctx, value, allowedBlocks, resolveAsset)
 		if err != nil {
 			return Entry{}, fmt.Errorf("render rich content field %s: %w", field.Name, err)
 		}
-
-		html, err := blocks.RenderHTML(ctx, blockList, resolveAsset)
+		plain, err := document.PlainText(value, allowedBlocks)
 		if err != nil {
 			return Entry{}, fmt.Errorf("render rich content field %s: %w", field.Name, err)
 		}
-
 		rendered[field.Name] = html
-		plainText[field.Name] = blocks.PlainText(blockList)
+		plainText[field.Name] = plain
 	}
 
 	if len(rendered) > 0 {
@@ -2293,7 +2252,7 @@ func automaticDisplayFieldName(schemaDef schema.CollectionSchema) string {
 
 	for _, field := range schemaDef.Fields {
 		switch field.Type {
-		case "document", "blocks", "relation", "asset":
+		case "document", "relation", "asset":
 			continue
 		default:
 			return field.Name
