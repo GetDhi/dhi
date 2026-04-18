@@ -1,4 +1,4 @@
-import type { Entry, EntryContributionState, EntryReviewState, ReviewParticipant, ReviewThread, TranslationInfo } from "$lib/api/content";
+import type { Entry, EntryReviewState, ReviewParticipant, ReviewThread, TranslationInfo } from "$lib/api/content";
 import type { Collection, CollectionField } from "$lib/api/spaces";
 import type { Capabilities, CollectionScope } from "$lib/api/permissions";
 import {
@@ -23,7 +23,6 @@ type EditorPolicy = {
   self_approval_policy?: string;
   review_assignment_policy?: string;
   required_approvals?: number;
-  contribution_mode?: string;
   translation_completion_policy?: string;
   node_whitelist?: string[];
 };
@@ -189,10 +188,6 @@ export function buildPermissionViewModel(params: {
   entry: Entry | null;
   isNew: boolean;
   currentUserId: string;
-  contributionEnabled: boolean;
-  contributionStatus: EntryContributionState["status"] | null;
-  canSubmitContributions: boolean;
-  canManageContributions: boolean;
   editorPolicy: EditorPolicy;
   reviewState: EntryReviewState | null;
   isSystemRole: (roleName: string) => boolean;
@@ -201,20 +196,14 @@ export function buildPermissionViewModel(params: {
   const canUpdateEntries = canUpdateCollectionEntries(params.capabilities, params.collectionName, params.currentRoleScopes);
   const canDeleteEntries = canDeleteCollectionEntries(params.capabilities, params.collectionName, params.currentRoleScopes);
   const currentUserOwnsEntry = Boolean(params.currentUserId) && params.entry?.created_by === params.currentUserId;
-  const canStartContribution = params.contributionEnabled && params.canSubmitContributions;
-  const canManageCurrentContribution = Boolean(params.entry?.contribution_state) && params.contributionEnabled && params.canManageContributions;
   const reviewPolicyRequired = params.editorPolicy.review_policy === "required";
   const reviewAssignmentRequired = params.editorPolicy.review_assignment_policy === "required";
 
   let canEditCurrentEntry = false;
   if (params.isNew) {
-    canEditCurrentEntry = canCreateEntries || canStartContribution;
+    canEditCurrentEntry = canCreateEntries;
   } else if (!canUpdateEntries) {
-    canEditCurrentEntry = Boolean(params.entry) &&
-      Boolean(params.currentUserId) &&
-      params.canSubmitContributions &&
-      params.entry?.created_by === params.currentUserId &&
-      (params.contributionStatus === "proposed" || params.contributionStatus === "rejected");
+    canEditCurrentEntry = false;
   } else if (!params.isSystemRole(params.currentRoleName)) {
     canEditCurrentEntry = true;
   } else if (params.currentRoleName === "owner" || params.currentRoleName === "admin" || params.currentRoleName === "editor") {
@@ -247,8 +236,6 @@ export function buildPermissionViewModel(params: {
     canUpdateEntries,
     canDeleteEntries,
     currentUserOwnsEntry,
-    canStartContribution,
-    canManageCurrentContribution,
     reviewPolicyRequired,
     reviewAssignmentRequired,
     canEditCurrentEntry,
@@ -262,8 +249,6 @@ export function buildPermissionViewModel(params: {
 export function buildWorkflowViewModel(params: {
   entry: Entry | null;
   status: string;
-  contributionEnabled: boolean;
-  contributionStatus: EntryContributionState["status"] | null;
   reviewState: EntryReviewState | null;
   editorPolicy: EditorPolicy;
   requiredApprovalCount: number;
@@ -280,15 +265,10 @@ export function buildWorkflowViewModel(params: {
   const approvalProgressLabel = `${approvalCount} / ${params.requiredApprovalCount}`;
   const reviewReadyForLive = ((!params.editorPolicy.review_policy || params.editorPolicy.review_policy !== "required") ||
       (params.reviewState?.status === "approved" && params.openReviewThreadCount === 0)) &&
-    (!params.contributionEnabled || params.contributionStatus === "accepted") &&
     params.translationReadyForLive;
 
   let reviewGateMessage = "";
-  if (params.contributionEnabled && params.contributionStatus && params.contributionStatus !== "accepted") {
-    reviewGateMessage = params.contributionStatus === "rejected"
-      ? "Live publishing stays locked until this rejected contribution is reworked and accepted."
-      : "Live publishing stays locked until this contribution is accepted into the editorial workflow.";
-  } else if (params.translationCompletionPolicy === "require_all_locales_present" && params.missingLocales.length > 0) {
+  if (params.translationCompletionPolicy === "require_all_locales_present" && params.missingLocales.length > 0) {
     reviewGateMessage = params.missingLocales.length === 1
       ? "Live publishing stays locked until the remaining locale is created."
       : `Live publishing stays locked until ${params.missingLocales.length} missing locales are created.`;
@@ -321,21 +301,6 @@ export function buildWorkflowViewModel(params: {
     }
   }
 
-  const contributionStateLabel = params.contributionStatus === "proposed"
-    ? "Proposed"
-    : params.contributionStatus === "rejected"
-      ? "Rejected"
-      : params.contributionStatus === "accepted"
-        ? (params.contributionEnabled ? "Accepted" : "Closed")
-        : "Closed";
-  const contributionStateVariant =
-    params.contributionStatus === "accepted"
-      ? "default"
-      : params.contributionStatus === "rejected"
-        ? "destructive"
-        : params.contributionStatus === "proposed"
-          ? "outline"
-          : "secondary";
   const reviewStateLabel = params.reviewState?.status === "in_review"
     ? "In review"
     : params.reviewState?.status === "approved"
@@ -367,8 +332,6 @@ export function buildWorkflowViewModel(params: {
     approvalProgressLabel,
     reviewReadyForLive,
     reviewGateMessage,
-    contributionStateLabel,
-    contributionStateVariant,
     reviewStateLabel,
     reviewStateVariant,
     liveState,
@@ -393,13 +356,8 @@ export function buildReviewThreadViewModel(params: {
   const suggestionBlockerCount = openReviewTargets.reduce((count, target) => count + (target.suggested_count ?? 0), 0);
   const appliedSuggestionBlockerCount = openReviewTargets.reduce((count, target) => count + (target.applied_suggestion_count ?? 0), 0);
   const emphasizedCompareFields = Array.from(new Set(openReviewTargets.map((target) => target.field_name?.trim() ?? "").filter(Boolean)));
-  const latestRejectedContributionDecision =
-    (params.entry?.contribution_state?.decisions ?? []).find(
-      (decision) => decision.to_status === "rejected" && Boolean(decision.note?.trim()),
-    ) ?? null;
   return {
     latestChangesRequestedDecision: params.latestChangesRequestedDecision,
-    latestRejectedContributionDecision,
     openReviewTargets,
     openReviewThreadCount,
     openSuggestionThreads,

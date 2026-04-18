@@ -216,16 +216,10 @@ func (h *ContentHandler) PutEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !canMutateEntry(access, roleDef, r.PathValue("collection"), existing, input.Status) {
-		if !roleDef.Capabilities.SubmitContributions {
-			respond.Error(w, http.StatusForbidden, "content access denied")
-			return
-		}
-	}
-	if err := h.content.RequireApprovedReviewState(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), existing.ID, access.Role, input.Status); err != nil {
-		h.respondContentMutationError(w, r, access, r.PathValue("entry"), err)
+		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
-	if err := h.content.RequireAcceptedContributionState(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), existing.ID, access.Role, input.Status); err != nil {
+	if err := h.content.RequireApprovedReviewState(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), existing.ID, access.Role, input.Status); err != nil {
 		h.respondContentMutationError(w, r, access, r.PathValue("entry"), err)
 		return
 	}
@@ -282,16 +276,10 @@ func (h *ContentHandler) PatchEntry(w http.ResponseWriter, r *http.Request) {
 		nextStatus = *input.Status
 	}
 	if !canMutateEntry(access, roleDef, r.PathValue("collection"), existing, nextStatus) {
-		if !roleDef.Capabilities.SubmitContributions {
-			respond.Error(w, http.StatusForbidden, "content access denied")
-			return
-		}
-	}
-	if err := h.content.RequireApprovedReviewState(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), existing.ID, access.Role, nextStatus); err != nil {
-		h.respondContentMutationError(w, r, access, r.PathValue("entry"), err)
+		respond.Error(w, http.StatusForbidden, "content access denied")
 		return
 	}
-	if err := h.content.RequireAcceptedContributionState(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), existing.ID, access.Role, nextStatus); err != nil {
+	if err := h.content.RequireApprovedReviewState(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), existing.ID, access.Role, nextStatus); err != nil {
 		h.respondContentMutationError(w, r, access, r.PathValue("entry"), err)
 		return
 	}
@@ -575,11 +563,6 @@ func (h *ContentHandler) RestoreEntryVersion(w http.ResponseWriter, r *http.Requ
 		h.respondContentMutationError(w, r, access, r.PathValue("entry"), err)
 		return
 	}
-	if err := h.content.RequireAcceptedContributionState(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), existing.ID, access.Role, target.Status); err != nil {
-		h.respondContentMutationError(w, r, access, r.PathValue("entry"), err)
-		return
-	}
-
 	var input struct {
 		ExpectedVersion *int `json:"expected_version"`
 	}
@@ -634,10 +617,6 @@ func (h *ContentHandler) ScheduleEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.content.RequireApprovedReviewState(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), existing.ID, access.Role, "scheduled"); err != nil {
-		h.respondContentMutationError(w, r, access, r.PathValue("entry"), err)
-		return
-	}
-	if err := h.content.RequireAcceptedContributionState(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), existing.ID, access.Role, "scheduled"); err != nil {
 		h.respondContentMutationError(w, r, access, r.PathValue("entry"), err)
 		return
 	}
@@ -765,62 +744,6 @@ func (h *ContentHandler) UpdateReviewThread(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	respond.JSON(w, http.StatusOK, map[string]any{"thread": thread})
-}
-
-func (h *ContentHandler) GetEntryContributionState(w http.ResponseWriter, r *http.Request) {
-	actor, ok := requireActor(w, r, h.auth, h.permissions)
-	if !ok {
-		return
-	}
-	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
-	if !ok {
-		return
-	}
-	if !access.Capabilities.ReadAdmin || !access.AllowsCollection(r.PathValue("collection")) {
-		respond.Error(w, http.StatusForbidden, "content access denied")
-		return
-	}
-
-	state, err := h.content.GetEntryContributionState(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), access.Role)
-	if err != nil {
-		respond.Error(w, statusForContentError(err), err.Error())
-		return
-	}
-	respond.JSON(w, http.StatusOK, map[string]any{"contribution_state": state})
-}
-
-func (h *ContentHandler) UpdateEntryContributionState(w http.ResponseWriter, r *http.Request) {
-	actor, ok := requireActor(w, r, h.auth, h.permissions)
-	if !ok {
-		return
-	}
-	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
-	if !ok {
-		return
-	}
-	if access.ReadOnly || !access.AllowsCollection(r.PathValue("collection")) {
-		respond.Error(w, http.StatusForbidden, "content access denied")
-		return
-	}
-
-	var input content.UpdateEntryContributionStateInput
-	if err := decodeJSON(r, &input); err != nil {
-		respond.Error(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	entry, err := h.content.UpdateEntryContributionState(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), input, access.Role)
-	if err != nil {
-		h.respondContentMutationError(w, r, access, r.PathValue("entry"), err)
-		return
-	}
-	respond.JSON(w, http.StatusOK, map[string]any{"entry": entry, "contribution_state": entry.ContributionState})
-	h.logAudit(access.SpaceID, access.UserID, "entry.contribution_state_updated", "entry", r.PathValue("entry"), map[string]any{
-		"collection":         r.PathValue("collection"),
-		"contribution_state": entry.ContributionState.Status,
-		"contribution_note":  strings.TrimSpace(input.Note),
-		"merge_fields":       input.MergeFields,
-	})
 }
 
 func (h *ContentHandler) GetEntryReviewState(w http.ResponseWriter, r *http.Request) {
@@ -1183,17 +1106,6 @@ func (h *ContentHandler) respondContentMutationError(w http.ResponseWriter, r *h
 		})
 		return
 	}
-	var contributionErr *content.ContributionStateConflictError
-	if errors.As(err, &contributionErr) {
-		respond.JSON(w, http.StatusConflict, map[string]any{
-			"error": "entry contribution must be accepted before it can go live",
-			"code":  "contribution_acceptance_required",
-			"conflict": map[string]any{
-				"contribution_state": contributionErr.CurrentStatus,
-			},
-		})
-		return
-	}
 	var translationErr *content.TranslationCompletionConflictError
 	if errors.As(err, &translationErr) {
 		respond.JSON(w, http.StatusConflict, map[string]any{
@@ -1252,14 +1164,6 @@ func (h *ContentHandler) respondContentMutationError(w http.ResponseWriter, r *h
 		respond.JSON(w, http.StatusConflict, map[string]any{
 			"error": "only assigned reviewers can approve or request changes for this entry",
 			"code":  "review_assignment_required",
-		})
-		return
-	}
-	var missingContributionNoteErr *content.MissingContributionDecisionNoteError
-	if errors.As(err, &missingContributionNoteErr) {
-		respond.JSON(w, http.StatusBadRequest, map[string]any{
-			"error": missingContributionNoteErr.Error(),
-			"code":  "contribution_note_required",
 		})
 		return
 	}

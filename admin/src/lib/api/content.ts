@@ -32,7 +32,6 @@ export interface Entry {
   comment_mode: "inherit" | "disabled" | "open" | "closed";
   scheduled_at: string | null;
   published_at: string | null;
-  contribution_state?: EntryContributionState;
   review_state?: EntryReviewState;
   workflow_governance?: EntryWorkflowGovernance;
   editing_state?: EntryEditingState;
@@ -121,12 +120,10 @@ export interface ListEntriesParams {
   page?: number;
   limit?: number;
   status?: string;
-  contribution_state?: EntryContributionState["status"] | "all";
   review_state?: EntryReviewState["status"] | "all";
   review_assignee?: string;
-  review_queue?: "all" | "needs_my_approval" | "requested_by_me" | "awaiting_other_approvals" | "blocked_by_open_threads" | "pending_suggestions" | "applied_suggestions" | "needs_my_changes" | "ready_to_publish" | "overdue_review" | "escalated_review";
-  contribution_queue?: "all" | "needs_triage" | "submitted_by_me" | "rejected_for_me" | "stale_triage" | "escalated_triage";
-  editing_queue?: "all" | "active" | "editing_by_me" | "locked_by_others" | "shared_drafts" | "recovery_recommended";
+  review_queue?: "all" | "needs_my_approval" | "needs_my_changes" | "ready_to_publish";
+  editing_queue?: "all" | "active" | "editing_by_me" | "locked_by_others";
   translation_queue?: "all" | "missing_locales" | "unpublished_translations" | "fully_translated";
   sort?: string;
   order?: "asc" | "desc";
@@ -140,11 +137,9 @@ function buildQuery(params: ListEntriesParams): string {
   if (params.page) qs.set("page", String(params.page));
   if (params.limit) qs.set("limit", String(params.limit));
   if (params.status) qs.set("status", params.status);
-  if (params.contribution_state && params.contribution_state !== "all") qs.set("contribution_state", params.contribution_state);
   if (params.review_state && params.review_state !== "all") qs.set("review_state", params.review_state);
   if (params.review_assignee && params.review_assignee !== "all") qs.set("review_assignee", params.review_assignee);
   if (params.review_queue && params.review_queue !== "all") qs.set("review_queue", params.review_queue);
-  if (params.contribution_queue && params.contribution_queue !== "all") qs.set("contribution_queue", params.contribution_queue);
   if (params.editing_queue && params.editing_queue !== "all") qs.set("editing_queue", params.editing_queue);
   if (params.translation_queue && params.translation_queue !== "all") qs.set("translation_queue", params.translation_queue);
   if (params.sort) qs.set("sort", params.sort);
@@ -230,46 +225,8 @@ export interface ReviewThread {
   messages: ReviewThreadMessage[];
 }
 
-export interface EntryContributionState {
-  entry_id: string;
-  space_id: string;
-  collection_id: string;
-  status: "proposed" | "accepted" | "rejected";
-  merge?: ContributionMergeSummary;
-  decisions?: ContributionDecision[];
-  submitted_by?: string;
-  submitted_by_name?: string;
-  submitted_at?: string;
-  decided_by?: string;
-  decided_by_name?: string;
-  decided_at?: string;
-  decision_note?: string;
-  updated_at: string;
-}
-
-export interface ContributionDecision {
-  id: string;
-  entry_id: string;
-  space_id: string;
-  collection_id: string;
-  actor_user_id: string;
-  actor_name?: string;
-  from_status?: string;
-  to_status: EntryContributionState["status"];
-  merge?: ContributionMergeSummary;
-  note?: string;
-  created_at: string;
-}
-
-export interface ContributionMergeSummary {
-  mode?: "full" | "partial";
-  field_names?: string[];
-  baseline_kind?: "live" | "previous_version" | "empty" | string;
-  baseline_version?: number;
-}
-
 export interface WorkflowAgingSummary {
-  kind: "review" | "contribution";
+  kind: "review";
   status: "on_track" | "due_soon" | "overdue" | "escalated";
   age_hours: number;
   started_at?: string;
@@ -282,7 +239,6 @@ export interface EntryWorkflowGovernance {
   highest_status: "idle" | "on_track" | "due_soon" | "overdue" | "escalated";
   needs_attention: boolean;
   review_aging?: WorkflowAgingSummary;
-  contribution_aging?: WorkflowAgingSummary;
 }
 
 export interface ReviewParticipant {
@@ -501,22 +457,6 @@ export const contentApi = {
     api.post<{ entry: Entry }>(
       `/spaces/${space}/content/${collection}/${entryId}/versions/${version}/restore`,
       expectedVersion ? { expected_version: expectedVersion } : undefined,
-    ),
-
-  getContributionState: (space: string, collection: string, entryId: string) =>
-    api.get<{ contribution_state: EntryContributionState }>(
-      `/spaces/${space}/content/${collection}/${entryId}/contribution-state`,
-    ),
-
-  updateContributionState: (
-    space: string,
-    collection: string,
-    entryId: string,
-    data: { status: EntryContributionState["status"]; note?: string; merge_fields?: string[] },
-  ) =>
-    api.patch<{ entry?: Entry; contribution_state: EntryContributionState }>(
-      `/spaces/${space}/content/${collection}/${entryId}/contribution-state`,
-      data,
     ),
 
   getReviewState: (space: string, collection: string, entryId: string) =>

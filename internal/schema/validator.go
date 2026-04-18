@@ -193,8 +193,6 @@ func DefaultCollectionSettings() CollectionSettings {
 func defaultCollectionEditorSettingsForProfile(profile string) CollectionEditorSettings {
 	base := CollectionEditorSettings{
 		WorkflowProfile:             "editorial",
-		DefaultWorkspace:            "write",
-		AllowedWorkspaces:           []string{"write", "collaborate", "structured", "review", "fullscreen"},
 		SourceModes:                 []string{"visual"},
 		PreviewMode:                 "split",
 		LockingPolicy:               "lease_takeover",
@@ -202,7 +200,6 @@ func defaultCollectionEditorSettingsForProfile(profile string) CollectionEditorS
 		SelfApprovalPolicy:          "allow",
 		ReviewAssignmentPolicy:      "optional",
 		RequiredApprovals:           1,
-		ContributionMode:            "closed",
 		TranslationCompletionPolicy: "optional",
 		NodeWhitelist:               []string{},
 	}
@@ -210,29 +207,20 @@ func defaultCollectionEditorSettingsForProfile(profile string) CollectionEditorS
 	switch strings.TrimSpace(strings.ToLower(profile)) {
 	case "solo":
 		base.WorkflowProfile = "solo"
-		base.DefaultWorkspace = "write"
-		base.AllowedWorkspaces = []string{"write", "fullscreen"}
 		base.PreviewMode = "inline"
 		base.LockingPolicy = "soft_warning"
 	case "community":
 		base.WorkflowProfile = "community"
-		base.DefaultWorkspace = "collaborate"
-		base.AllowedWorkspaces = []string{"collaborate", "write", "review", "fullscreen"}
 		base.SourceModes = []string{"visual", "source"}
 		base.PreviewMode = "inline"
 		base.LockingPolicy = "soft_warning"
-		base.ContributionMode = "open"
 	case "structured":
 		base.WorkflowProfile = "structured"
-		base.DefaultWorkspace = "structured"
-		base.AllowedWorkspaces = []string{"structured", "review", "fullscreen"}
 		base.SourceModes = []string{"visual", "source"}
 		base.PreviewMode = "inline"
 		base.LockingPolicy = "lease_takeover"
 	case "strict":
 		base.WorkflowProfile = "strict"
-		base.DefaultWorkspace = "review"
-		base.AllowedWorkspaces = []string{"review", "write", "structured", "fullscreen"}
 		base.SourceModes = []string{"visual", "source"}
 		base.LockingPolicy = "hard_lock"
 		base.ReviewPolicy = "required"
@@ -923,7 +911,7 @@ func normalizeKanbanGroupKey(value string, fieldNames map[string]struct{}, field
 		return ""
 	}
 	switch groupBy {
-	case "status", "review_state", "contribution_state":
+	case "status", "review_state":
 		return groupBy
 	}
 	if strings.HasPrefix(groupBy, "field:") {
@@ -967,39 +955,6 @@ func validateCollectionEditorSettings(input CollectionEditorSettings) (Collectio
 		settings = defaultCollectionEditorSettingsForProfile(settings.WorkflowProfile)
 	}
 	profileDefaults := settings
-
-	switch workspace := strings.TrimSpace(strings.ToLower(input.DefaultWorkspace)); workspace {
-	case "", "write", "collaborate", "structured", "review", "fullscreen":
-		if workspace != "" {
-			settings.DefaultWorkspace = workspace
-		}
-	default:
-		return CollectionEditorSettings{}, fmt.Errorf("unsupported default workspace %q", input.DefaultWorkspace)
-	}
-
-	allowedWorkspaceSet := map[string]struct{}{}
-	settings.AllowedWorkspaces = settings.AllowedWorkspaces[:0]
-	for _, raw := range input.AllowedWorkspaces {
-		workspace := strings.TrimSpace(strings.ToLower(raw))
-		switch workspace {
-		case "":
-			continue
-		case "write", "collaborate", "structured", "review", "fullscreen":
-		default:
-			return CollectionEditorSettings{}, fmt.Errorf("unsupported workspace %q", raw)
-		}
-		if _, exists := allowedWorkspaceSet[workspace]; exists {
-			continue
-		}
-		allowedWorkspaceSet[workspace] = struct{}{}
-		settings.AllowedWorkspaces = append(settings.AllowedWorkspaces, workspace)
-	}
-	if len(settings.AllowedWorkspaces) == 0 {
-		settings.AllowedWorkspaces = append([]string(nil), profileDefaults.AllowedWorkspaces...)
-	}
-	if _, ok := allowedWorkspaceSet[settings.DefaultWorkspace]; len(allowedWorkspaceSet) > 0 && !ok {
-		settings.DefaultWorkspace = settings.AllowedWorkspaces[0]
-	}
 
 	sourceModeSet := map[string]struct{}{}
 	settings.SourceModes = settings.SourceModes[:0]
@@ -1074,15 +1029,6 @@ func validateCollectionEditorSettings(input CollectionEditorSettings) (Collectio
 		return CollectionEditorSettings{}, fmt.Errorf("required approvals must be between 1 and 10")
 	default:
 		settings.RequiredApprovals = input.RequiredApprovals
-	}
-
-	switch mode := strings.TrimSpace(strings.ToLower(input.ContributionMode)); mode {
-	case "", "closed", "inbox", "open":
-		if mode != "" {
-			settings.ContributionMode = mode
-		}
-	default:
-		return CollectionEditorSettings{}, fmt.Errorf("unsupported contribution mode %q", input.ContributionMode)
 	}
 
 	switch policy := strings.TrimSpace(strings.ToLower(input.TranslationCompletionPolicy)); policy {

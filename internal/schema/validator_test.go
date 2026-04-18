@@ -79,13 +79,7 @@ func TestValidateDocumentFieldAllowedBlocks(t *testing.T) {
 func TestValidateCollectionSettingsNormalizesEditorSettings(t *testing.T) {
 	settings, err := ValidateCollectionSettings(CollectionSettings{
 		Editor: CollectionEditorSettings{
-			WorkflowProfile:  "STRICT",
-			DefaultWorkspace: "review",
-			AllowedWorkspaces: []string{
-				"review",
-				"fullscreen",
-				"review",
-			},
+			WorkflowProfile:             "STRICT",
 			SourceModes:                 []string{"visual", "source", "visual"},
 			PreviewMode:                 "inline",
 			LockingPolicy:               "HARD_LOCK",
@@ -93,7 +87,6 @@ func TestValidateCollectionSettingsNormalizesEditorSettings(t *testing.T) {
 			SelfApprovalPolicy:          "DISALLOW",
 			ReviewAssignmentPolicy:      "REQUIRED",
 			RequiredApprovals:           2,
-			ContributionMode:            "inbox",
 			TranslationCompletionPolicy: "REQUIRE_ALL_LOCALES_LIVE",
 			NodeWhitelist:               []string{"heading", "paragraph", "heading"},
 		},
@@ -104,12 +97,6 @@ func TestValidateCollectionSettingsNormalizesEditorSettings(t *testing.T) {
 
 	if settings.Editor.WorkflowProfile != "strict" {
 		t.Fatalf("unexpected workflow profile: %#v", settings.Editor)
-	}
-	if settings.Editor.DefaultWorkspace != "review" {
-		t.Fatalf("unexpected default workspace: %#v", settings.Editor)
-	}
-	if len(settings.Editor.AllowedWorkspaces) != 2 {
-		t.Fatalf("unexpected allowed workspaces: %#v", settings.Editor.AllowedWorkspaces)
 	}
 	if len(settings.Editor.SourceModes) != 2 {
 		t.Fatalf("unexpected source modes: %#v", settings.Editor.SourceModes)
@@ -147,17 +134,11 @@ func TestValidateCollectionSettingsAppliesWorkflowProfileDefaults(t *testing.T) 
 	if settings.Editor.WorkflowProfile != "community" {
 		t.Fatalf("unexpected workflow profile: %#v", settings.Editor)
 	}
-	if settings.Editor.DefaultWorkspace != "collaborate" {
-		t.Fatalf("unexpected default workspace: %#v", settings.Editor)
-	}
 	if settings.Editor.PreviewMode != "inline" {
 		t.Fatalf("unexpected preview mode: %#v", settings.Editor)
 	}
 	if settings.Editor.LockingPolicy != "soft_warning" {
 		t.Fatalf("unexpected locking policy: %#v", settings.Editor)
-	}
-	if settings.Editor.ContributionMode != "open" {
-		t.Fatalf("unexpected contribution mode: %#v", settings.Editor)
 	}
 	if settings.Editor.TranslationCompletionPolicy != "optional" {
 		t.Fatalf("unexpected translation completion policy: %#v", settings.Editor)
@@ -171,7 +152,6 @@ func TestValidateCollectionSettingsAllowsProfileOverrides(t *testing.T) {
 	settings, err := ValidateCollectionSettings(CollectionSettings{
 		Editor: CollectionEditorSettings{
 			WorkflowProfile:             "strict",
-			ContributionMode:            "inbox",
 			RequiredApprovals:           3,
 			TranslationCompletionPolicy: "require_all_locales_present",
 		},
@@ -191,9 +171,6 @@ func TestValidateCollectionSettingsAllowsProfileOverrides(t *testing.T) {
 	}
 	if settings.Editor.RequiredApprovals != 3 {
 		t.Fatalf("expected explicit override to win, got %#v", settings.Editor)
-	}
-	if settings.Editor.ContributionMode != "inbox" {
-		t.Fatalf("expected explicit contribution mode override to win, got %#v", settings.Editor)
 	}
 	if settings.Editor.TranslationCompletionPolicy != "require_all_locales_present" {
 		t.Fatalf("expected explicit translation completion policy override to win, got %#v", settings.Editor)

@@ -114,8 +114,6 @@ export interface UserCollectionViewGeneralPreference {
 
 export interface CollectionEditorSettings {
   workflow_profile: "solo" | "editorial" | "community" | "structured" | "strict";
-  default_workspace: "write" | "collaborate" | "structured" | "review" | "fullscreen";
-  allowed_workspaces: Array<"write" | "collaborate" | "structured" | "review" | "fullscreen">;
   source_modes: Array<"visual" | "source">;
   preview_mode: "none" | "inline" | "split";
   locking_policy: "inherit" | "lease_takeover" | "soft_warning" | "hard_lock";
@@ -123,7 +121,6 @@ export interface CollectionEditorSettings {
   self_approval_policy: "allow" | "disallow";
   review_assignment_policy: "optional" | "required";
   required_approvals: number;
-  contribution_mode: "closed" | "inbox" | "open";
   translation_completion_policy: "optional" | "require_all_locales_present" | "require_all_locales_live";
   node_whitelist?: string[];
 }

@@ -10,10 +10,8 @@ import (
 )
 
 type workflowGovernanceThresholds struct {
-	reviewDue           time.Duration
-	reviewEscalation    time.Duration
-	contributionDue     time.Duration
-	contributionEscalation time.Duration
+	reviewDue        time.Duration
+	reviewEscalation time.Duration
 }
 
 func workflowProfile(collection schema.Collection) string {
@@ -29,38 +27,28 @@ func workflowGovernanceThresholdsForCollection(collection schema.Collection) wor
 	switch workflowProfile(collection) {
 	case "strict":
 		return workflowGovernanceThresholds{
-			reviewDue:              24 * time.Hour,
-			reviewEscalation:       72 * time.Hour,
-			contributionDue:        24 * time.Hour,
-			contributionEscalation: 72 * time.Hour,
+			reviewDue:        24 * time.Hour,
+			reviewEscalation: 72 * time.Hour,
 		}
 	case "structured":
 		return workflowGovernanceThresholds{
-			reviewDue:              48 * time.Hour,
-			reviewEscalation:       5 * 24 * time.Hour,
-			contributionDue:        48 * time.Hour,
-			contributionEscalation: 5 * 24 * time.Hour,
+			reviewDue:        48 * time.Hour,
+			reviewEscalation: 5 * 24 * time.Hour,
 		}
 	case "community":
 		return workflowGovernanceThresholds{
-			reviewDue:              72 * time.Hour,
-			reviewEscalation:       7 * 24 * time.Hour,
-			contributionDue:        72 * time.Hour,
-			contributionEscalation: 7 * 24 * time.Hour,
+			reviewDue:        72 * time.Hour,
+			reviewEscalation: 7 * 24 * time.Hour,
 		}
 	case "solo":
 		return workflowGovernanceThresholds{
-			reviewDue:              5 * 24 * time.Hour,
-			reviewEscalation:       14 * 24 * time.Hour,
-			contributionDue:        5 * 24 * time.Hour,
-			contributionEscalation: 14 * 24 * time.Hour,
+			reviewDue:        5 * 24 * time.Hour,
+			reviewEscalation: 14 * 24 * time.Hour,
 		}
 	default:
 		return workflowGovernanceThresholds{
-			reviewDue:              48 * time.Hour,
-			reviewEscalation:       5 * 24 * time.Hour,
-			contributionDue:        48 * time.Hour,
-			contributionEscalation: 5 * 24 * time.Hour,
+			reviewDue:        48 * time.Hour,
+			reviewEscalation: 5 * 24 * time.Hour,
 		}
 	}
 }
@@ -94,17 +82,6 @@ func classifyWorkflowAging(kind string, startedAt *time.Time, due, escalation ti
 			message = "This review is nearing its governance target."
 		default:
 			message = "This review is still within its governance target."
-		}
-	case "contribution":
-		switch status {
-		case "escalated":
-			message = "This contribution has been waiting for triage past the escalation window."
-		case "overdue":
-			message = "This contribution is past its triage target and needs attention."
-		case "due_soon":
-			message = "This contribution is nearing its triage target."
-		default:
-			message = "This contribution is still within its triage target."
 		}
 	}
 
@@ -151,21 +128,7 @@ func buildEntryWorkflowGovernance(collection schema.Collection, entry Entry, now
 		}
 	}
 
-	var contributionAging *WorkflowAgingSummary
-	if entry.ContributionState != nil && entry.ContributionState.Status == "proposed" {
-		started := entry.ContributionState.SubmittedAt
-		if started == nil || started.IsZero() {
-			started = &entry.ContributionState.UpdatedAt
-		}
-		contributionAging = classifyWorkflowAging("contribution", started, thresholds.contributionDue, thresholds.contributionEscalation, now)
-	}
-
-	highestStatus := ""
-	if governanceRank(reviewAging.GetStatus()) >= governanceRank(contributionAging.GetStatus()) {
-		highestStatus = reviewAging.GetStatus()
-	} else {
-		highestStatus = contributionAging.GetStatus()
-	}
+	highestStatus := reviewAging.GetStatus()
 	if highestStatus == "" {
 		return &EntryWorkflowGovernance{
 			HighestStatus:  "idle",
@@ -174,10 +137,9 @@ func buildEntryWorkflowGovernance(collection schema.Collection, entry Entry, now
 	}
 
 	return &EntryWorkflowGovernance{
-		HighestStatus:     highestStatus,
-		NeedsAttention:    governanceRank(highestStatus) >= governanceRank("overdue"),
-		ReviewAging:       reviewAging,
-		ContributionAging: contributionAging,
+		HighestStatus:  highestStatus,
+		NeedsAttention: governanceRank(highestStatus) >= governanceRank("overdue"),
+		ReviewAging:    reviewAging,
 	}
 }
 
@@ -209,17 +171,6 @@ ELSE NULL
 END`, reviewStateStatusExpression(table), table, table, reviewStateStatusExpression(table), table), []any{thresholds.reviewDue, thresholds.reviewEscalation}
 }
 
-func contributionGovernanceTimestampExpression(collection schema.Collection, entryTable string) string {
-	table := strings.TrimSpace(entryTable)
-	if table == "" {
-		table = "entries"
-	}
-	return fmt.Sprintf(`CASE
-WHEN %s = 'proposed' THEN COALESCE((SELECT cs.submitted_at FROM entry_contribution_states cs WHERE cs.entry_id = %s.id), (SELECT cs.updated_at FROM entry_contribution_states cs WHERE cs.entry_id = %s.id))
-ELSE NULL
-END`, contributionStateExpression(table, collection), table, table)
-}
-
 func applyWorkflowGovernanceReviewQueueFilter(collection schema.Collection, queue string, conditions *[]string, args *[]any) {
 	thresholds := workflowGovernanceThresholdsForCollection(collection)
 	timestampExpr, _ := reviewGovernanceTimestampExpression(collection, "entries")
@@ -229,19 +180,6 @@ func applyWorkflowGovernanceReviewQueueFilter(collection schema.Collection, queu
 		*conditions = append(*conditions, fmt.Sprintf("%s IS NOT NULL AND %s <= $%d AND %s > $%d", timestampExpr, timestampExpr, len(*args)-1, timestampExpr, len(*args)))
 	case "escalated_review":
 		*args = append(*args, time.Now().UTC().Add(-thresholds.reviewEscalation))
-		*conditions = append(*conditions, fmt.Sprintf("%s IS NOT NULL AND %s <= $%d", timestampExpr, timestampExpr, len(*args)))
-	}
-}
-
-func applyWorkflowGovernanceContributionQueueFilter(collection schema.Collection, queue string, conditions *[]string, args *[]any) {
-	thresholds := workflowGovernanceThresholdsForCollection(collection)
-	timestampExpr := contributionGovernanceTimestampExpression(collection, "entries")
-	switch queue {
-	case "stale_triage":
-		*args = append(*args, time.Now().UTC().Add(-thresholds.contributionDue), time.Now().UTC().Add(-thresholds.contributionEscalation))
-		*conditions = append(*conditions, fmt.Sprintf("%s IS NOT NULL AND %s <= $%d AND %s > $%d", timestampExpr, timestampExpr, len(*args)-1, timestampExpr, len(*args)))
-	case "escalated_triage":
-		*args = append(*args, time.Now().UTC().Add(-thresholds.contributionEscalation))
 		*conditions = append(*conditions, fmt.Sprintf("%s IS NOT NULL AND %s <= $%d", timestampExpr, timestampExpr, len(*args)))
 	}
 }

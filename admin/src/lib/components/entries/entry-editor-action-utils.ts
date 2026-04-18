@@ -1,4 +1,4 @@
-import { contentApi, type Entry, type EntryContributionState, type EntryReviewState, type TranslationInfo } from "$lib/api/content";
+import { contentApi, type Entry, type EntryReviewState, type TranslationInfo } from "$lib/api/content";
 
 export async function saveReviewAssigneesAction(options: {
   spaceSlug: string;
@@ -65,34 +65,6 @@ export async function updateEntryReviewStateAction(options: {
             ? "Changes requested"
             : "Review state reset",
     shouldSwitchToReview: options.nextStatus === "in_review",
-  };
-}
-
-export async function updateEntryContributionStateAction(options: {
-  spaceSlug: string;
-  collectionName: string;
-  entryId: string;
-  nextStatus: EntryContributionState["status"];
-  note?: string;
-  mergeFields?: string[];
-}): Promise<{ entry?: Entry; contributionState: NonNullable<Entry["contribution_state"]>; message: string }> {
-  const res = await contentApi.updateContributionState(
-    options.spaceSlug,
-    options.collectionName,
-    options.entryId,
-    { status: options.nextStatus, note: options.note?.trim() || undefined, merge_fields: options.mergeFields },
-  );
-  return {
-    entry: res.entry,
-    contributionState: res.contribution_state,
-    message:
-      options.nextStatus === "accepted"
-        ? options.mergeFields?.length
-          ? `Contribution partially merged (${options.mergeFields.length} field${options.mergeFields.length === 1 ? "" : "s"})`
-          : "Contribution accepted"
-        : options.nextStatus === "rejected"
-          ? "Contribution rejected"
-          : "Contribution reopened",
   };
 }
 

@@ -143,17 +143,6 @@
         onchangestatus={props.onchangestatus}
         commentMode={props.commentMode}
         onsetcommentmode={props.onsetcommentmode}
-        contributionEnabled={props.contributionEnabled}
-        contributionModeLabel={props.contributionModeLabel}
-        contributionStatus={props.contributionStatus}
-        contributionStateVariant={props.contributionStateVariant}
-        contributionStateLabel={props.contributionStateLabel}
-        canManageCurrentContribution={props.canManageCurrentContribution}
-        contributionStateMutating={props.contributionStateMutating}
-        latestRejectedContributionDecision={props.latestRejectedContributionDecision}
-        contributionDecisionBadge={props.contributionDecisionBadge}
-        contributionDecisionTimelineLabel={props.contributionDecisionTimelineLabel}
-        onopencontributiondecision={props.onopencontributiondecision}
         schedulerStatusLoading={props.schedulerStatusLoading}
         runtimeStatus={props.runtimeStatus}
         scheduledAt={props.scheduledAt}

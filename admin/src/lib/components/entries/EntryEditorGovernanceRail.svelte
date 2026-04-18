@@ -6,7 +6,7 @@
   import * as Select from "$lib/components/ui/select";
   import { Separator } from "$lib/components/ui/separator";
   import { Calendar, Loader2 } from "@lucide/svelte";
-  import type { Entry, EntryContributionState } from "$lib/api/content";
+  import type { Entry } from "$lib/api/content";
   import type { RuntimeStatus } from "$lib/api/system";
   import {
     workflowAgingLabel,
@@ -33,17 +33,6 @@
     onchangestatus,
     commentMode = "inherit",
     onsetcommentmode,
-    contributionEnabled = false,
-    contributionModeLabel = "closed",
-    contributionStatus = null,
-    contributionStateVariant = "outline",
-    contributionStateLabel = "",
-    canManageCurrentContribution = false,
-    contributionStateMutating = false,
-    latestRejectedContributionDecision = null,
-    contributionDecisionBadge,
-    contributionDecisionTimelineLabel,
-    onopencontributiondecision,
     schedulerStatusLoading = false,
     runtimeStatus = null,
     scheduledAt = "",
@@ -63,17 +52,6 @@
     onchangestatus?: (nextStatus: string) => void;
     commentMode?: "inherit" | "disabled" | "open" | "closed";
     onsetcommentmode?: (nextMode: "inherit" | "disabled" | "open" | "closed") => void;
-    contributionEnabled?: boolean;
-    contributionModeLabel?: string;
-    contributionStatus?: EntryContributionState["status"] | null;
-    contributionStateVariant?: "default" | "secondary" | "destructive" | "outline";
-    contributionStateLabel?: string;
-    canManageCurrentContribution?: boolean;
-    contributionStateMutating?: boolean;
-    latestRejectedContributionDecision?: { note?: string | null } | null;
-    contributionDecisionBadge?: (status: EntryContributionState["status"]) => "default" | "secondary" | "destructive" | "outline";
-    contributionDecisionTimelineLabel?: (status: EntryContributionState["status"]) => string;
-    onopencontributiondecision?: (status: EntryContributionState["status"]) => void;
     schedulerStatusLoading?: boolean;
     runtimeStatus?: RuntimeStatus | null;
     scheduledAt?: string;
@@ -184,7 +162,7 @@
     <Card.Content class="space-y-3 text-xs text-muted-foreground">
       <div class="flex items-center justify-between gap-3">
         <span>Workflow health</span>
-        <Badge variant={workflowAgingTone(workflowGovernance?.review_aging ?? workflowGovernance?.contribution_aging ?? null)}>
+        <Badge variant={workflowAgingTone(workflowGovernance?.review_aging ?? null)}>
           {workflowGovernanceHeadline(workflowGovernance)}
         </Badge>
       </div>
@@ -208,28 +186,8 @@
           {/if}
         </div>
       {/if}
-      {#if workflowGovernance?.contribution_aging}
-        <div class="rounded-md border bg-muted/30 p-3">
-          <div class="flex items-center justify-between gap-3">
-            <span class="font-medium text-foreground">Contribution triage</span>
-            <Badge variant={workflowAgingTone(workflowGovernance.contribution_aging)}>
-              {workflowAgingLabel(workflowGovernance.contribution_aging)}
-            </Badge>
-          </div>
-          <p class="mt-2 leading-5">{workflowGovernance.contribution_aging.message}</p>
-          {#if workflowGovernance.contribution_aging.started_at}
-            <p class="mt-2">Started {new Date(workflowGovernance.contribution_aging.started_at).toLocaleString()}</p>
-          {/if}
-          {#if workflowGovernance.contribution_aging.due_at}
-            <p>Target {new Date(workflowGovernance.contribution_aging.due_at).toLocaleString()}</p>
-          {/if}
-          {#if workflowGovernance.contribution_aging.escalates_at}
-            <p>Escalates {new Date(workflowGovernance.contribution_aging.escalates_at).toLocaleString()}</p>
-          {/if}
-        </div>
-      {/if}
-      {#if !workflowGovernance?.review_aging && !workflowGovernance?.contribution_aging}
-        <p>No active review or contribution timers are currently running for this entry.</p>
+      {#if !workflowGovernance?.review_aging}
+        <p>No active review timers are currently running for this entry.</p>
       {/if}
     </Card.Content>
   </Card.Root>

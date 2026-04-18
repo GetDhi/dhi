@@ -273,10 +273,10 @@
             Governance pressure
           </div>
           <p class="mt-2 text-2xl font-semibold">
-            {(statById("overdue_review")?.total ?? 0) + (statById("escalated_review")?.total ?? 0) + (statById("stale_triage")?.total ?? 0) + (statById("escalated_triage")?.total ?? 0)}
+            {(statById("needs_my_approval")?.total ?? 0) + (statById("needs_my_changes")?.total ?? 0)}
           </p>
           <p class="mt-1 text-xs text-muted-foreground">
-            overdue or escalated review / contribution items across collections
+            review items currently waiting on approvals or revisions across collections
           </p>
         </div>
         <div class="rounded-lg border bg-background/80 p-4">

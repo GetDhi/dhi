@@ -141,8 +141,6 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	}
 	postSettings.Editor = schema.CollectionEditorSettings{
 		WorkflowProfile:             "strict",
-		DefaultWorkspace:            "write",
-		AllowedWorkspaces:           []string{"write", "collaborate", "structured", "review", "fullscreen"},
 		SourceModes:                 []string{"visual", "source"},
 		PreviewMode:                 "split",
 		LockingPolicy:               "hard_lock",
@@ -150,7 +148,6 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		SelfApprovalPolicy:          "disallow",
 		ReviewAssignmentPolicy:      "required",
 		RequiredApprovals:           2,
-		ContributionMode:            "inbox",
 		TranslationCompletionPolicy: "optional",
 		NodeWhitelist:               append([]string(nil), seedEditorialAllowedNodes...),
 	}
@@ -197,8 +194,6 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	pageSettings := schema.DefaultCollectionSettings()
 	pageSettings.Editor = schema.CollectionEditorSettings{
 		WorkflowProfile:             "structured",
-		DefaultWorkspace:            "structured",
-		AllowedWorkspaces:           []string{"write", "structured", "review", "fullscreen"},
 		SourceModes:                 []string{"visual", "source"},
 		PreviewMode:                 "split",
 		LockingPolicy:               "lease_takeover",
@@ -206,7 +201,6 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		SelfApprovalPolicy:          "allow",
 		ReviewAssignmentPolicy:      "optional",
 		RequiredApprovals:           1,
-		ContributionMode:            "closed",
 		TranslationCompletionPolicy: "optional",
 		NodeWhitelist:               append([]string(nil), seedEditorialAllowedNodes...),
 	}

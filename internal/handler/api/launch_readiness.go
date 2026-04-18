@@ -141,46 +141,22 @@ type launchQueueSpec struct {
 
 var launchQueueSpecs = []launchQueueSpec{
 	{
-		ID:          "blocked_threads",
-		Label:       "Blocked by open review threads",
-		Description: "Entries that still have unresolved review blockers.",
-		Params:      url.Values{"review_queue": []string{"blocked_by_open_threads"}, "page": []string{"1"}, "limit": []string{"1"}},
+		ID:          "needs_my_approval",
+		Label:       "Needs my approval",
+		Description: "Entries currently waiting for an approval decision.",
+		Params:      url.Values{"review_queue": []string{"needs_my_approval"}, "page": []string{"1"}, "limit": []string{"1"}},
 	},
 	{
-		ID:          "pending_suggestions",
-		Label:       "Pending suggestions",
-		Description: "Entries where suggestion decisions still need reviewer or author action.",
-		Params:      url.Values{"review_queue": []string{"pending_suggestions"}, "page": []string{"1"}, "limit": []string{"1"}},
+		ID:          "needs_my_changes",
+		Label:       "Needs my changes",
+		Description: "Entries that are back in draft because changes were requested.",
+		Params:      url.Values{"review_queue": []string{"needs_my_changes"}, "page": []string{"1"}, "limit": []string{"1"}},
 	},
 	{
-		ID:          "overdue_review",
-		Label:       "Overdue review",
-		Description: "Entries that are past their review SLA but not yet escalated.",
-		Params:      url.Values{"review_queue": []string{"overdue_review"}, "page": []string{"1"}, "limit": []string{"1"}},
-	},
-	{
-		ID:          "escalated_review",
-		Label:       "Escalated review",
-		Description: "Entries that have crossed the review escalation threshold.",
-		Params:      url.Values{"review_queue": []string{"escalated_review"}, "page": []string{"1"}, "limit": []string{"1"}},
-	},
-	{
-		ID:          "stale_triage",
-		Label:       "Stale contribution triage",
-		Description: "Contribution submissions waiting too long for a decision.",
-		Params:      url.Values{"contribution_queue": []string{"stale_triage"}, "page": []string{"1"}, "limit": []string{"1"}},
-	},
-	{
-		ID:          "escalated_triage",
-		Label:       "Escalated contribution triage",
-		Description: "Contribution inbox items that have crossed the escalation threshold.",
-		Params:      url.Values{"contribution_queue": []string{"escalated_triage"}, "page": []string{"1"}, "limit": []string{"1"}},
-	},
-	{
-		ID:          "recovery_recommended",
-		Label:       "Recovery recommended",
-		Description: "Document sessions where persisted recovery should be reviewed before launch.",
-		Params:      url.Values{"editing_queue": []string{"recovery_recommended"}, "page": []string{"1"}, "limit": []string{"1"}},
+		ID:          "ready_to_publish",
+		Label:       "Ready to publish",
+		Description: "Entries that have cleared their review gates and are ready to go live.",
+		Params:      url.Values{"review_queue": []string{"ready_to_publish"}, "page": []string{"1"}, "limit": []string{"1"}},
 	},
 }
 
@@ -476,20 +452,12 @@ func collectionNames(items []launchCollection) []string {
 
 func launchQueueHref(id, collectionName string) string {
 	switch id {
-	case "blocked_threads":
-		return "/content/" + collectionName + "?review_queue=blocked_by_open_threads"
-	case "pending_suggestions":
-		return "/content/" + collectionName + "?review_queue=pending_suggestions"
-	case "overdue_review":
-		return "/content/" + collectionName + "?review_queue=overdue_review"
-	case "escalated_review":
-		return "/content/" + collectionName + "?review_queue=escalated_review"
-	case "stale_triage":
-		return "/content/" + collectionName + "?contribution_queue=stale_triage"
-	case "escalated_triage":
-		return "/content/" + collectionName + "?contribution_queue=escalated_triage"
-	case "recovery_recommended":
-		return "/content/" + collectionName + "?editing_queue=recovery_recommended"
+	case "needs_my_approval":
+		return "/content/" + collectionName + "?review_queue=needs_my_approval"
+	case "needs_my_changes":
+		return "/content/" + collectionName + "?review_queue=needs_my_changes"
+	case "ready_to_publish":
+		return "/content/" + collectionName + "?review_queue=ready_to_publish"
 	default:
 		return "/content/" + collectionName
 	}
@@ -505,23 +473,17 @@ func buildLaunchAcceptanceChecks(
 		queueTotals[queue.ID] = queue.Total
 	}
 
-	blockedThreads := queueTotals["blocked_threads"]
-	pendingSuggestions := queueTotals["pending_suggestions"]
-	overdueReview := queueTotals["overdue_review"]
-	escalatedReview := queueTotals["escalated_review"]
-	staleTriage := queueTotals["stale_triage"]
-	escalatedTriage := queueTotals["escalated_triage"]
-	recoveryRecommended := queueTotals["recovery_recommended"]
+	needsMyApproval := queueTotals["needs_my_approval"]
+	needsMyChanges := queueTotals["needs_my_changes"]
+	readyToPublish := queueTotals["ready_to_publish"]
 
 	workflowStatus := launchCheckSupported
-	if escalatedReview+escalatedTriage > 0 {
-		workflowStatus = launchCheckBlocked
-	} else if overdueReview+staleTriage > 0 {
+	if needsMyApproval > 0 || needsMyChanges > 0 {
 		workflowStatus = launchCheckAttention
 	}
 
 	reviewStatus := launchCheckSupported
-	if blockedThreads > 0 || pendingSuggestions > 0 {
+	if needsMyApproval > 0 || needsMyChanges > 0 {
 		reviewStatus = launchCheckAttention
 	}
 
@@ -529,8 +491,7 @@ func buildLaunchAcceptanceChecks(
 	if !collaborationSnapshot.Settings.RealtimeEnabled || collaborationSnapshot.DocumentRealtime.DegradedCount > 0 {
 		collaborationStatus = launchCheckBlocked
 	} else if collaborationSnapshot.DocumentRealtime.StaleCount > 0 ||
-		collaborationSnapshot.DocumentRealtime.PendingCount > 0 ||
-		recoveryRecommended > 0 {
+		collaborationSnapshot.DocumentRealtime.PendingCount > 0 {
 		collaborationStatus = launchCheckAttention
 	}
 
@@ -575,11 +536,11 @@ func buildLaunchAcceptanceChecks(
 			Label:    "Workflow and governance",
 			Category: "workflow",
 			Status:   workflowStatus,
-			Summary:  "Review SLAs, contribution triage, and escalation paths are part of the same launch gate instead of separate admin chores.",
+			Summary:  "Publishing now rides on one clear draft-and-review flow instead of parallel queues and side workflows.",
 			Evidence: []string{
-				itoa(overdueReview+escalatedReview) + " review SLA risk item(s)",
-				itoa(staleTriage+escalatedTriage) + " contribution SLA risk item(s)",
-				"Partial contribution merge and escalation reporting are active in the editor workflow",
+				itoa(needsMyApproval) + " entry or entries currently waiting on approval",
+				itoa(needsMyChanges) + " entry or entries currently waiting on requested changes",
+				itoa(readyToPublish) + " entry or entries currently ready for publish review",
 			},
 			ActionLabel: "Content",
 			ActionHref:  "/content",
@@ -589,11 +550,11 @@ func buildLaunchAcceptanceChecks(
 			Label:    "Review and suggestion workstation",
 			Category: "review",
 			Status:   reviewStatus,
-			Summary:  "Canvas, compare, and rail actions operate on the same thread model, so launch blockers surface in one place.",
+			Summary:  "Review now centers on one draft, one approval flow, and one publish gate.",
 			Evidence: []string{
-				itoa(blockedThreads) + " open blocker thread(s)",
-				itoa(pendingSuggestions) + " suggestion(s) awaiting decision",
-				"Inline accept, reject, resolve, and next-action review modes are available in the workstation",
+				itoa(needsMyApproval) + " approval queue item(s)",
+				itoa(needsMyChanges) + " change-request queue item(s)",
+				"Ready-to-publish filtering stays separate from compare and collaboration diagnostics",
 			},
 			ActionLabel: "Launch queues",
 			ActionHref:  "/launch-readiness",
@@ -603,11 +564,11 @@ func buildLaunchAcceptanceChecks(
 			Label:    "Collaboration runtime",
 			Category: "collaboration",
 			Status:   collaborationStatus,
-			Summary:  "CRDT sessions, persisted recovery, and operator health are all part of the same collaboration launch bar.",
+			Summary:  "Realtime collaboration health remains observable without leaking recovery workflow into the core content model.",
 			Evidence: []string{
 				itoa(collaborationSnapshot.DocumentRealtime.ActiveCount) + " active realtime session(s)",
 				itoa(collaborationSnapshot.DocumentRealtime.HealthyCount) + " healthy • " + itoa(collaborationSnapshot.DocumentRealtime.PendingCount) + " pending • " + itoa(collaborationSnapshot.DocumentRealtime.StaleCount) + " stale • " + itoa(collaborationSnapshot.DocumentRealtime.DegradedCount) + " degraded",
-				itoa(recoveryRecommended) + " document field(s) currently flagged for recovery review",
+				"Collaboration health is tracked separately from entry workflow and publish readiness",
 			},
 			ActionLabel: "Collaboration",
 			ActionHref:  "/collaboration",

@@ -85,8 +85,6 @@
   });
   let editorSettings = $state<CollectionEditorSettings>({
     workflow_profile: "editorial",
-    default_workspace: "write",
-    allowed_workspaces: ["write", "collaborate", "structured", "review", "fullscreen"],
     source_modes: ["visual"],
     preview_mode: "split",
     locking_policy: "lease_takeover",
@@ -94,7 +92,6 @@
     self_approval_policy: "allow",
     review_assignment_policy: "optional",
     required_approvals: 1,
-    contribution_mode: "closed",
     translation_completion_policy: "optional",
     node_whitelist: [],
   });
@@ -172,43 +169,36 @@
       description: "Each entry links to multiple targets, and targets can be shared.",
     },
   ] as const;
-  const WORKSPACE_OPTIONS = [
-    { value: "write", label: "Write" },
-    { value: "collaborate", label: "Collaborate" },
-    { value: "structured", label: "Structured" },
-    { value: "review", label: "Review" },
-    { value: "fullscreen", label: "Fullscreen" },
-  ] as const;
   const WORKFLOW_PROFILE_OPTIONS = [
     {
       value: "solo",
       label: "Solo",
       description: "Minimal authoring for small teams or single creators.",
-      highlights: ["Write + fullscreen", "Inline preview", "Soft warning locking"],
+      highlights: ["Inline preview", "Soft warning locking", "Minimal authoring defaults"],
     },
     {
       value: "editorial",
       label: "Editorial",
       description: "Balanced publishing workflow for blogs, docs, and content teams.",
-      highlights: ["All workspaces", "Split preview", "Lease takeover locking"],
+      highlights: ["Split preview", "Lease takeover locking", "Balanced review defaults"],
     },
     {
       value: "community",
       label: "Community",
       description: "Open contribution and collaborative drafting for broader contributor groups.",
-      highlights: ["Collaborate-first", "Source mode enabled", "Soft warning locking"],
+      highlights: ["Source mode enabled", "Soft warning locking", "Open collaboration defaults"],
     },
     {
       value: "structured",
       label: "Structured",
       description: "Metadata-first editing for operational collections and records.",
-      highlights: ["Structured workspace", "Source mode enabled", "Lease takeover locking"],
+      highlights: ["Source mode enabled", "Lease takeover locking", "Metadata-first defaults"],
     },
     {
       value: "strict",
       label: "Strict",
       description: "Governed editorial workflow with stronger review controls.",
-      highlights: ["Review-first", "Hard lock", "2 approvals + assigned reviewers"],
+      highlights: ["Hard lock", "2 approvals + assigned reviewers", "Governed publish defaults"],
     },
   ] as const;
   const VERSIONING_OPTIONS = [
@@ -236,8 +226,6 @@
   const WORKFLOW_PROFILE_DEFAULTS: Record<CollectionEditorSettings["workflow_profile"], CollectionEditorSettings> = {
     solo: {
       workflow_profile: "solo",
-      default_workspace: "write",
-      allowed_workspaces: ["write", "fullscreen"],
       source_modes: ["visual"],
       preview_mode: "inline",
       locking_policy: "soft_warning",
@@ -245,14 +233,11 @@
       self_approval_policy: "allow",
       review_assignment_policy: "optional",
       required_approvals: 1,
-      contribution_mode: "closed",
       translation_completion_policy: "optional",
       node_whitelist: [],
     },
     editorial: {
       workflow_profile: "editorial",
-      default_workspace: "write",
-      allowed_workspaces: ["write", "collaborate", "structured", "review", "fullscreen"],
       source_modes: ["visual"],
       preview_mode: "split",
       locking_policy: "lease_takeover",
@@ -260,14 +245,11 @@
       self_approval_policy: "allow",
       review_assignment_policy: "optional",
       required_approvals: 1,
-      contribution_mode: "closed",
       translation_completion_policy: "optional",
       node_whitelist: [],
     },
     community: {
       workflow_profile: "community",
-      default_workspace: "collaborate",
-      allowed_workspaces: ["collaborate", "write", "review", "fullscreen"],
       source_modes: ["visual", "source"],
       preview_mode: "inline",
       locking_policy: "soft_warning",
@@ -275,14 +257,11 @@
       self_approval_policy: "allow",
       review_assignment_policy: "optional",
       required_approvals: 1,
-      contribution_mode: "open",
       translation_completion_policy: "optional",
       node_whitelist: [],
     },
     structured: {
       workflow_profile: "structured",
-      default_workspace: "structured",
-      allowed_workspaces: ["structured", "review", "fullscreen"],
       source_modes: ["visual", "source"],
       preview_mode: "inline",
       locking_policy: "lease_takeover",
@@ -290,14 +269,11 @@
       self_approval_policy: "allow",
       review_assignment_policy: "optional",
       required_approvals: 1,
-      contribution_mode: "closed",
       translation_completion_policy: "optional",
       node_whitelist: [],
     },
     strict: {
       workflow_profile: "strict",
-      default_workspace: "review",
-      allowed_workspaces: ["review", "write", "structured", "fullscreen"],
       source_modes: ["visual", "source"],
       preview_mode: "split",
       locking_policy: "hard_lock",
@@ -305,7 +281,6 @@
       self_approval_policy: "disallow",
       review_assignment_policy: "required",
       required_approvals: 2,
-      contribution_mode: "closed",
       translation_completion_policy: "require_all_locales_live",
       node_whitelist: [],
     },
@@ -666,30 +641,6 @@
     hasChanges = true;
   }
 
-  function toggleAllowedWorkspace(
-    workspace: CollectionEditorSettings["allowed_workspaces"][number],
-    checked: boolean,
-  ) {
-    const current = new Set(editorSettings.allowed_workspaces);
-    if (checked) {
-      current.add(workspace);
-    } else {
-      current.delete(workspace);
-    }
-    const nextAllowed = WORKSPACE_OPTIONS
-      .map((option) => option.value)
-      .filter((option) => current.has(option));
-    const fallbackWorkspace = nextAllowed[0] ?? editorSettings.default_workspace;
-    editorSettings = {
-      ...editorSettings,
-      allowed_workspaces: nextAllowed,
-      default_workspace: nextAllowed.includes(editorSettings.default_workspace)
-        ? editorSettings.default_workspace
-        : fallbackWorkspace,
-    };
-    hasChanges = true;
-  }
-
   function toggleSourceMode(
     mode: CollectionEditorSettings["source_modes"][number],
     checked: boolean,
@@ -711,7 +662,6 @@
     const defaults = WORKFLOW_PROFILE_DEFAULTS[profile] ?? WORKFLOW_PROFILE_DEFAULTS.editorial;
     return {
       ...defaults,
-      allowed_workspaces: [...defaults.allowed_workspaces],
       source_modes: [...defaults.source_modes],
       node_whitelist: [...(defaults.node_whitelist ?? [])],
     };
@@ -723,8 +673,6 @@
   let profileDefaultsApplied = $derived.by(() => {
     const defaults = workflowProfileDefaults(editorSettings.workflow_profile);
     return (
-      editorSettings.default_workspace === defaults.default_workspace &&
-      JSON.stringify(editorSettings.allowed_workspaces) === JSON.stringify(defaults.allowed_workspaces) &&
       JSON.stringify(editorSettings.source_modes) === JSON.stringify(defaults.source_modes) &&
       editorSettings.preview_mode === defaults.preview_mode &&
       editorSettings.locking_policy === defaults.locking_policy &&
@@ -732,7 +680,6 @@
       editorSettings.self_approval_policy === defaults.self_approval_policy &&
       editorSettings.review_assignment_policy === defaults.review_assignment_policy &&
       editorSettings.required_approvals === defaults.required_approvals &&
-      editorSettings.contribution_mode === defaults.contribution_mode &&
       editorSettings.translation_completion_policy === defaults.translation_completion_policy
     );
   });
@@ -1114,66 +1061,6 @@
               </Button>
             </div>
 
-            <div class="space-y-2 rounded-lg border p-4">
-              <p class="text-sm font-medium">Default workspace</p>
-              <Select.Root
-                type="single"
-                value={editorSettings.default_workspace}
-                onValueChange={(value) => {
-                  if (value) {
-                    updateEditorSetting("default_workspace", value as CollectionEditorSettings["default_workspace"]);
-                  }
-                }}
-              >
-                <Select.Trigger class="w-full">
-                  {WORKSPACE_OPTIONS.find((item) => item.value === editorSettings.default_workspace)?.label ?? editorSettings.default_workspace}
-                </Select.Trigger>
-                <Select.Content>
-                  {#each WORKSPACE_OPTIONS.filter((option) => editorSettings.allowed_workspaces.includes(option.value)) as option}
-                    <Select.Item value={option.value}>{option.label}</Select.Item>
-                  {/each}
-                </Select.Content>
-              </Select.Root>
-            </div>
-          </div>
-
-          <div class="rounded-lg border p-4">
-            <div class="flex items-start justify-between gap-4">
-              <div>
-                <p class="text-sm font-medium">Allowed workspaces</p>
-                <p class="text-xs text-muted-foreground">
-                  These presets appear in the editor shell. The default workspace must stay enabled.
-                </p>
-              </div>
-              <Badge variant="outline">{editorSettings.allowed_workspaces.length} enabled</Badge>
-            </div>
-            <div class="mt-4 grid gap-3 md:grid-cols-2">
-              {#each WORKSPACE_OPTIONS as option}
-                <div class="rounded-lg border p-4">
-                  <div class="flex items-start justify-between gap-4">
-                    <div>
-                      <p class="text-sm font-medium">{option.label}</p>
-                      <p class="text-xs text-muted-foreground">
-                        {option.value === "write"
-                          ? "Centered writing canvas"
-                          : option.value === "collaborate"
-                            ? "Live-oriented drafting surface"
-                            : option.value === "structured"
-                              ? "Metadata-first editor"
-                              : option.value === "review"
-                                ? "Diff and approval workflows"
-                                : "Minimal chrome across the viewport"}
-                      </p>
-                    </div>
-                    <Switch
-                      checked={editorSettings.allowed_workspaces.includes(option.value)}
-                      disabled={editorSettings.default_workspace === option.value && editorSettings.allowed_workspaces.length <= 1}
-                      onCheckedChange={(checked) => toggleAllowedWorkspace(option.value, checked)}
-                    />
-                  </div>
-                </div>
-              {/each}
-            </div>
           </div>
 
           <div class="grid gap-4 md:grid-cols-2">
@@ -1337,28 +1224,6 @@
               <p class="text-xs text-muted-foreground">
                 Number of approval actions required before the entry becomes approved.
               </p>
-            </div>
-
-            <div class="space-y-2 rounded-lg border p-4">
-              <p class="text-sm font-medium">Contribution mode</p>
-              <Select.Root
-                type="single"
-                value={editorSettings.contribution_mode}
-                onValueChange={(value) => {
-                  if (value) {
-                    updateEditorSetting("contribution_mode", value as CollectionEditorSettings["contribution_mode"]);
-                  }
-                }}
-              >
-                <Select.Trigger class="w-full">
-                  {editorSettings.contribution_mode[0].toUpperCase() + editorSettings.contribution_mode.slice(1)}
-                </Select.Trigger>
-                <Select.Content>
-                  <Select.Item value="closed">Closed</Select.Item>
-                  <Select.Item value="inbox">Inbox</Select.Item>
-                  <Select.Item value="open">Open</Select.Item>
-                </Select.Content>
-              </Select.Root>
             </div>
 
             <div class="space-y-2 rounded-lg border p-4">

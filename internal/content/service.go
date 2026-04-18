@@ -62,7 +62,6 @@ type Entry struct {
 	CommentMode        string                            `json:"comment_mode"`
 	ScheduledAt        *time.Time                        `json:"scheduled_at,omitempty"`
 	PublishedAt        *time.Time                        `json:"published_at,omitempty"`
-	ContributionState  *EntryContributionState           `json:"contribution_state,omitempty"`
 	ReviewState        *EntryReviewState                 `json:"review_state,omitempty"`
 	WorkflowGovernance *EntryWorkflowGovernance          `json:"workflow_governance,omitempty"`
 	EditingState       *EntryEditingState                `json:"editing_state,omitempty"`
@@ -218,13 +217,6 @@ type TranslationInfo struct {
 	Slug    string `json:"slug,omitempty"`
 }
 
-type ContributionMergeSummary struct {
-	Mode            string   `json:"mode,omitempty"`
-	FieldNames      []string `json:"field_names,omitempty"`
-	BaselineKind    string   `json:"baseline_kind,omitempty"`
-	BaselineVersion int      `json:"baseline_version,omitempty"`
-}
-
 type WorkflowAgingSummary struct {
 	Kind        string     `json:"kind"`
 	Status      string     `json:"status"`
@@ -236,10 +228,9 @@ type WorkflowAgingSummary struct {
 }
 
 type EntryWorkflowGovernance struct {
-	HighestStatus     string                `json:"highest_status"`
-	NeedsAttention    bool                  `json:"needs_attention"`
-	ReviewAging       *WorkflowAgingSummary `json:"review_aging,omitempty"`
-	ContributionAging *WorkflowAgingSummary `json:"contribution_aging,omitempty"`
+	HighestStatus  string                `json:"highest_status"`
+	NeedsAttention bool                  `json:"needs_attention"`
+	ReviewAging    *WorkflowAgingSummary `json:"review_aging,omitempty"`
 }
 
 type CreateTranslationInput struct {
@@ -341,8 +332,7 @@ func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collection
 	}
 	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
 	canCreateDirect := s.collectionActionAllowed(roleDef, cc.Collection.Name, "create")
-	canSubmitContribution := contributionSubmissionAllowed(cc.Collection, roleDef)
-	if !canCreateDirect && !canSubmitContribution {
+	if !canCreateDirect {
 		return Entry{}, ErrForbidden
 	}
 
@@ -403,12 +393,7 @@ func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collection
 		entry.PublishedAt = &now
 	}
 
-	initialContributionState := ""
-	if contributionMode(cc.Collection) != "closed" && !roleDef.Capabilities.ManageContributions {
-		initialContributionState = "proposed"
-	}
-
-	if err := s.persistEntry(ctx, cc.Collection, roleDef, entry, relations, versioningMode(cc.Collection), initialContributionState); err != nil {
+	if err := s.persistEntry(ctx, entry, relations, versioningMode(cc.Collection)); err != nil {
 		return Entry{}, err
 	}
 
@@ -474,11 +459,7 @@ func (s *Service) CreatePublicEntry(ctx context.Context, actorID, spaceSlug, col
 	if status == "published" {
 		entry.PublishedAt = &now
 	}
-	initialContributionState := ""
-	if contributionMode(cc.Collection) != "closed" {
-		initialContributionState = "proposed"
-	}
-	if err := s.persistEntry(ctx, cc.Collection, permissions.RoleDefinition{}, entry, relations, versioningMode(cc.Collection), initialContributionState); err != nil {
+	if err := s.persistEntry(ctx, entry, relations, versioningMode(cc.Collection)); err != nil {
 		return Entry{}, err
 	}
 	entry, err = s.decorateEntryLocalization(ctx, cc, entry)
@@ -547,13 +528,7 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 	}
 	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
 	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "update") {
-		contributionState, stateErr := s.entryContributionState(ctx, cc.Collection, existing)
-		if stateErr != nil {
-			return Entry{}, stateErr
-		}
-		if !contributionEditableBySubmitter(cc.Collection, roleDef, userID, existing, contributionState) {
-			return Entry{}, ErrForbidden
-		}
+		return Entry{}, ErrForbidden
 	}
 
 	validatedData, relations, slug, locale, status, scheduledAt, err := s.validateEntryData(ctx, cc, input.Data, input.Locale, input.Status, input.ScheduledAt, roleDef, existing.ID)
@@ -598,12 +573,7 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 		return Entry{}, &ReviewStateConflictError{CurrentStatus: "drafting"}
 	}
 
-	nextContributionState := ""
-	if contributionMode(cc.Collection) != "closed" && !roleDef.Capabilities.ManageContributions {
-		nextContributionState = "proposed"
-	}
-
-	if err := s.updateEntry(ctx, cc.Collection, roleDef, previous, existing, relations, versioningMode(cc.Collection), nextContributionState); err != nil {
+	if err := s.updateEntry(ctx, previous, existing, relations, versioningMode(cc.Collection)); err != nil {
 		return Entry{}, err
 	}
 
@@ -709,12 +679,6 @@ func (s *Service) ListEntries(ctx context.Context, userID, spaceSlug, collection
 			conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
 		}
 	}
-	if contributionState := strings.TrimSpace(strings.ToLower(query.Get("contribution_state"))); contributionState != "" && contributionState != "all" && contributionMode(cc.Collection) != "closed" {
-		if _, err := normalizeContributionStateStatus(contributionState); err == nil {
-			args = append(args, contributionState)
-			conditions = append(conditions, fmt.Sprintf("%s = $%d", contributionStateExpression("entries", cc.Collection), len(args)))
-		}
-	}
 	if reviewAssignee := strings.TrimSpace(query.Get("review_assignee")); reviewAssignee != "" && reviewAssignee != "all" {
 		targetUserID := reviewAssignee
 		if strings.EqualFold(reviewAssignee, "me") {
@@ -751,65 +715,6 @@ SELECT 1 FROM entry_review_assignees era
 WHERE era.entry_id = entries.id AND era.user_id = $%d
 )`, len(args)))
 			}
-		case "requested_by_me":
-			args = append(args, "in_review")
-			conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
-			if !roleDef.Capabilities.ReviewEntries {
-				conditions = append(conditions, "1 = 0")
-				break
-			}
-			args = append(args, userID)
-			conditions = append(conditions, fmt.Sprintf(`EXISTS (
-SELECT 1 FROM entry_review_states ers
-WHERE ers.entry_id = entries.id AND ers.requested_by = $%d
-)`, len(args)))
-		case "awaiting_other_approvals":
-			args = append(args, "in_review")
-			conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
-			if !roleDef.Capabilities.ApproveEntries {
-				conditions = append(conditions, "1 = 0")
-				break
-			}
-			args = append(args, userID)
-			conditions = append(conditions, fmt.Sprintf(`EXISTS (
-SELECT 1 FROM entry_review_approvals era
-WHERE era.entry_id = entries.id AND era.user_id = $%d
-)`, len(args)))
-		case "blocked_by_open_threads":
-			args = append(args, "in_review")
-			conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
-			if !roleDef.Capabilities.ReviewEntries && !roleDef.Capabilities.ApproveEntries {
-				conditions = append(conditions, "1 = 0")
-				break
-			}
-			conditions = append(conditions, `EXISTS (
-SELECT 1 FROM review_threads rt
-WHERE rt.entry_id = entries.id AND rt.status = 'open'
-)`)
-		case "pending_suggestions":
-			if !roleDef.Capabilities.ReviewEntries && !roleDef.Capabilities.ApproveEntries && !s.collectionActionAllowed(roleDef, cc.Collection.Name, "update") {
-				conditions = append(conditions, "1 = 0")
-				break
-			}
-			conditions = append(conditions, `EXISTS (
-SELECT 1 FROM review_threads rt
-WHERE rt.entry_id = entries.id
-  AND rt.status = 'open'
-  AND COALESCE(rt.suggested_text, '') <> ''
-  AND rt.suggestion_applied_at IS NULL
-)`)
-		case "applied_suggestions":
-			if !roleDef.Capabilities.ReviewEntries && !roleDef.Capabilities.ApproveEntries && !s.collectionActionAllowed(roleDef, cc.Collection.Name, "update") {
-				conditions = append(conditions, "1 = 0")
-				break
-			}
-			conditions = append(conditions, `EXISTS (
-SELECT 1 FROM review_threads rt
-WHERE rt.entry_id = entries.id
-  AND rt.status = 'open'
-  AND COALESCE(rt.suggested_text, '') <> ''
-  AND rt.suggestion_applied_at IS NOT NULL
-)`)
 		case "needs_my_changes":
 			args = append(args, "changes_requested")
 			conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
@@ -832,57 +737,8 @@ SELECT 1 FROM review_threads rt
 WHERE rt.entry_id = entries.id AND rt.status = 'open'
 )`)
 			}
-			if contributionMode(cc.Collection) != "closed" {
-				args = append(args, "accepted")
-				conditions = append(conditions, fmt.Sprintf("%s = $%d", contributionStateExpression("entries", cc.Collection), len(args)))
-			}
 			applyTranslationCompletionPolicyFilter(cc.Collection, localizationConfig(cc.Space), &conditions, &args)
 			conditions = append(conditions, `status NOT IN ('published', 'scheduled')`)
-		case "overdue_review", "escalated_review":
-			if !roleDef.Capabilities.ReviewEntries && !roleDef.Capabilities.ApproveEntries && !s.collectionActionAllowed(roleDef, cc.Collection.Name, "update") {
-				conditions = append(conditions, "1 = 0")
-				break
-			}
-			applyWorkflowGovernanceReviewQueueFilter(cc.Collection, reviewQueue, &conditions, &args)
-		}
-	}
-	if contributionQueue := strings.TrimSpace(strings.ToLower(query.Get("contribution_queue"))); contributionQueue != "" && contributionQueue != "all" && contributionMode(cc.Collection) != "closed" {
-		switch contributionQueue {
-		case "needs_triage":
-			if !roleDef.Capabilities.ManageContributions {
-				conditions = append(conditions, "1 = 0")
-				break
-			}
-			args = append(args, "proposed")
-			conditions = append(conditions, fmt.Sprintf("%s = $%d", contributionStateExpression("entries", cc.Collection), len(args)))
-		case "submitted_by_me":
-			if !roleDef.Capabilities.SubmitContributions && !roleDef.Capabilities.ManageContributions {
-				conditions = append(conditions, "1 = 0")
-				break
-			}
-			args = append(args, userID)
-			conditions = append(conditions, fmt.Sprintf(`EXISTS (
-SELECT 1 FROM entry_contribution_states ecs
-WHERE ecs.entry_id = entries.id AND ecs.submitted_by = $%d
-)`, len(args)))
-		case "rejected_for_me":
-			if !roleDef.Capabilities.SubmitContributions && !roleDef.Capabilities.ManageContributions {
-				conditions = append(conditions, "1 = 0")
-				break
-			}
-			args = append(args, "rejected")
-			conditions = append(conditions, fmt.Sprintf("%s = $%d", contributionStateExpression("entries", cc.Collection), len(args)))
-			args = append(args, userID)
-			conditions = append(conditions, fmt.Sprintf(`EXISTS (
-SELECT 1 FROM entry_contribution_states ecs
-WHERE ecs.entry_id = entries.id AND ecs.submitted_by = $%d
-)`, len(args)))
-		case "stale_triage", "escalated_triage":
-			if !roleDef.Capabilities.ManageContributions {
-				conditions = append(conditions, "1 = 0")
-				break
-			}
-			applyWorkflowGovernanceContributionQueueFilter(cc.Collection, contributionQueue, &conditions, &args)
 		}
 	}
 	if editingQueue := strings.TrimSpace(strings.ToLower(query.Get("editing_queue"))); editingQueue != "" && editingQueue != "all" {
@@ -1017,27 +873,6 @@ WHERE el.entry_id = entries.id AND el.expires_at > NOW() AND el.user_id = $%d
 SELECT 1 FROM entry_leases el
 WHERE el.entry_id = entries.id AND el.expires_at > NOW() AND el.user_id <> $%d
 )`, len(*args)))
-	case "shared_drafts":
-		*conditions = append(*conditions, `EXISTS (
-SELECT 1 FROM document_collaboration_sessions dcs
-WHERE dcs.entry_id = entries.id
-)`)
-	case "recovery_recommended":
-		*conditions = append(*conditions, `EXISTS (
-SELECT 1
-FROM document_collaboration_sessions dcs
-LEFT JOIN document_collab_checkpoints dcc
-  ON dcc.space_id = dcs.space_id
- AND dcc.collection_name = dcs.collection_name
- AND dcc.entry_id = dcs.entry_id
- AND dcc.session_key = dcs.session_key
-WHERE dcs.entry_id = entries.id
-  AND dcs.space_id = entries.space_id
-  AND (
-    dcc.session_key IS NULL
-    OR dcs.updated_at > dcc.updated_at
-  )
-)`)
 	}
 }
 
@@ -1893,7 +1728,7 @@ ORDER BY scheduled_at ASC;
 		if err != nil {
 			return count, err
 		}
-		if err := s.updateEntry(ctx, schema.Collection{}, permissions.RoleDefinition{}, previous, entry, relations, mode, ""); err != nil {
+		if err := s.updateEntry(ctx, previous, entry, relations, mode); err != nil {
 			return count, err
 		}
 		count++
@@ -2577,7 +2412,7 @@ WHERE r.target_entry_id = $1
 	return nil
 }
 
-func (s *Service) persistEntry(ctx context.Context, collection schema.Collection, role permissions.RoleDefinition, entry Entry, relations []relationWrite, mode string, contributionState string) error {
+func (s *Service) persistEntry(ctx context.Context, entry Entry, relations []relationWrite, mode string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin entry transaction: %w", err)
@@ -2607,13 +2442,6 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), $9, $10, $11, $12, $13, $14,
 	if err := ensureEntryReviewStateTx(ctx, tx, entry); err != nil {
 		return err
 	}
-	if strings.TrimSpace(contributionState) != "" {
-		if err := upsertEntryContributionStateTx(ctx, tx, entry, contributionStateUpdate{Status: contributionState, ActorID: entry.CreatedBy}); err != nil {
-			return err
-		}
-	} else if err := ensureEntryContributionStateTx(ctx, tx, collection, entry, role); err != nil {
-		return err
-	}
 
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit entry transaction: %w", err)
@@ -2621,21 +2449,14 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), $9, $10, $11, $12, $13, $14,
 	return nil
 }
 
-func (s *Service) updateEntry(ctx context.Context, collection schema.Collection, role permissions.RoleDefinition, previous, entry Entry, relations []relationWrite, mode string, contributionState string) error {
+func (s *Service) updateEntry(ctx context.Context, previous, entry Entry, relations []relationWrite, mode string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin update entry transaction: %w", err)
 	}
 	defer tx.Rollback()
 
-	var contributionUpdate *contributionStateUpdate
-	if strings.TrimSpace(contributionState) != "" {
-		contributionUpdate = &contributionStateUpdate{
-			Status:  contributionState,
-			ActorID: entry.UpdatedBy,
-		}
-	}
-	if err := s.updateEntryTx(ctx, tx, collection, role, previous, entry, relations, mode, contributionUpdate); err != nil {
+	if err := s.updateEntryTx(ctx, tx, previous, entry, relations, mode); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -2644,7 +2465,7 @@ func (s *Service) updateEntry(ctx context.Context, collection schema.Collection,
 	return nil
 }
 
-func (s *Service) updateEntryTx(ctx context.Context, tx *sql.Tx, collection schema.Collection, role permissions.RoleDefinition, previous, entry Entry, relations []relationWrite, mode string, contributionUpdate *contributionStateUpdate) error {
+func (s *Service) updateEntryTx(ctx context.Context, tx *sql.Tx, previous, entry Entry, relations []relationWrite, mode string) error {
 
 	dataJSON, err := json.Marshal(entry.Data)
 	if err != nil {
@@ -2671,13 +2492,6 @@ WHERE id = $1;
 		return err
 	}
 	if err := resetEntryReviewStateForContentChangeTx(ctx, tx, previous, entry); err != nil {
-		return err
-	}
-	if contributionUpdate != nil && strings.TrimSpace(contributionUpdate.Status) != "" {
-		if err := upsertEntryContributionStateTx(ctx, tx, entry, *contributionUpdate); err != nil {
-			return err
-		}
-	} else if err := resetEntryContributionStateForContentChangeTx(ctx, tx, collection, previous, entry, role); err != nil {
 		return err
 	}
 	return nil

@@ -4,7 +4,6 @@ import { collaborationApi, type DocumentSessionState } from "$lib/api/collaborat
 import {
   contentApi,
   type Entry,
-  type EntryContributionState,
   type EntryReviewState,
   type EntryVersion,
 } from "$lib/api/content";
@@ -17,7 +16,6 @@ import {
   saveEntryAction,
   saveReviewAssigneesAction,
   scheduleEntryAction,
-  updateEntryContributionStateAction,
   updateEntryReviewStateAction,
 } from "$lib/components/entries/entry-editor-action-utils";
 import type { DocumentSessionStateMaps } from "$lib/components/entries/entry-editor-document-session-utils";
@@ -97,22 +95,16 @@ type EntryEditorControllerOptions = {
   getReviewCompareMode: () => ReviewCompareMode;
   syncCompareState: (state: ReturnType<typeof syncLiveCompareState>) => void;
   getPendingReviewDecisionNote: () => string;
-  getPendingContributionDecisionNote: () => string;
   setReviewState: (state: EntryReviewState | null) => void;
   getReviewState: () => EntryReviewState | null;
   setReviewStateMutating: (value: boolean) => void;
-  setContributionStateMutating: (value: boolean) => void;
   getRequiredApprovalCount: () => number;
   setShowReviewDecisionDialog: (open: boolean) => void;
   setPendingReviewDecision: (value: EntryReviewState["status"] | null) => void;
   setReviewDecisionNote: (value: string) => void;
-  setShowContributionDecisionDialog: (open: boolean) => void;
-  setPendingContributionDecision: (value: EntryContributionState["status"] | null) => void;
-  setContributionDecisionNote: (value: string) => void;
   getReviewParticipantsSelectedIds: () => string[];
   getCanReviewEntries: () => boolean;
   getCanApproveEntries: () => boolean;
-  getCanManageContributions: () => boolean;
   getReviewStateAssigneesCount: () => number;
   getReviewAssigneesMutating: () => boolean;
   setReviewAssigneesMutating: (value: boolean) => void;
@@ -311,35 +303,6 @@ export function createEntryEditorController(options: EntryEditorControllerOption
       toast.error(err instanceof Error ? err.message : "Failed to update review state");
     } finally {
       options.setReviewStateMutating(false);
-    }
-  }
-
-  async function updateEntryContributionState(nextStatus: EntryContributionState["status"], mergeFields?: string[]) {
-    const spaceSlug = options.getSpaceSlug();
-    const entry = options.getEntry();
-    if (!spaceSlug || options.getIsNew() || !entry) return;
-    options.setContributionStateMutating(true);
-    try {
-      const result = await updateEntryContributionStateAction({
-        spaceSlug,
-        collectionName: options.getCollectionName(),
-        entryId: entry.id,
-        nextStatus,
-        note: options.getPendingContributionDecisionNote(),
-        mergeFields,
-      });
-      options.setEntry(result.entry ?? {
-        ...entry,
-        contribution_state: result.contributionState,
-      });
-      toast.success(result.message);
-      options.setShowContributionDecisionDialog(false);
-      options.setPendingContributionDecision(null);
-      options.setContributionDecisionNote("");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update contribution state");
-    } finally {
-      options.setContributionStateMutating(false);
     }
   }
 
@@ -769,7 +732,6 @@ export function createEntryEditorController(options: EntryEditorControllerOption
     syncLiveCompareSnapshot,
     openTranslationCompare,
     updateEntryReviewState,
-    updateEntryContributionState,
     saveReviewAssignees,
     loadDocumentSession,
     saveDocumentSession,

@@ -1,7 +1,7 @@
 import { navigate } from "$lib/router";
 import { toast } from "$lib/stores/toast.svelte";
 import { ApiError } from "$lib/api/client";
-import { contentApi, type Entry, type EntryContributionState, type EntryReviewState, type ReviewThread, type ReviewThreadAnchor, type TranslationInfo } from "$lib/api/content";
+import { contentApi, type Entry, type EntryReviewState, type ReviewThread, type ReviewThreadAnchor, type TranslationInfo } from "$lib/api/content";
 import type { DocumentSessionState, EntryLease, SaveConflictError } from "$lib/api/collaboration";
 import type { CollectionField } from "$lib/api/spaces";
 import type { ReviewThreadTargetSummary } from "$lib/api/content";
@@ -133,9 +133,6 @@ type InteractionControllerOptions = {
   setReviewDecisionNote: (note: string) => void;
   setPendingReviewDecision: (status: EntryReviewState["status"] | null) => void;
   setShowReviewDecisionDialog: (open: boolean) => void;
-  setContributionDecisionNote: (note: string) => void;
-  setPendingContributionDecision: (status: EntryContributionState["status"] | null) => void;
-  setShowContributionDecisionDialog: (open: boolean) => void;
   setShowSharedDraftResetDialog?: (open: boolean) => void;
   setSharedDraftResetTargetField?: (field: CollectionField | null) => void;
   getLatestChangesRequestedDecisionNote: () => string;
@@ -643,18 +640,6 @@ export function createEntryEditorInteractionController(options: InteractionContr
     options.setReviewDecisionNote("");
   }
 
-  function openContributionDecisionDialog(nextStatus: EntryContributionState["status"]) {
-    options.setPendingContributionDecision(nextStatus);
-    options.setContributionDecisionNote("");
-    options.setShowContributionDecisionDialog(true);
-  }
-
-  function closeContributionDecisionDialog() {
-    options.setShowContributionDecisionDialog(false);
-    options.setPendingContributionDecision(null);
-    options.setContributionDecisionNote("");
-  }
-
   function firstVisibleBlockingCompareField(): string {
     return readFirstVisibleBlockingCompareField(options.getEmphasizedCompareFields(), options.getVisibleFields());
   }
@@ -969,8 +954,6 @@ export function createEntryEditorInteractionController(options: InteractionContr
     maybeOpenRequestedTranslationCompare,
     openReviewDecisionDialog,
     closeReviewDecisionDialog,
-    openContributionDecisionDialog,
-    closeContributionDecisionDialog,
     firstVisibleBlockingCompareField,
     preferredCompareField,
     focusFirstCompareBlocker,

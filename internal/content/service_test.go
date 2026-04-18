@@ -336,53 +336,11 @@ func TestApplyEditingQueueFilter(t *testing.T) {
 		t.Fatalf("unexpected condition: %q", conditions[len(conditions)-1])
 	}
 
-	applyEditingQueueFilter("recovery_recommended", "user_1", &conditions, &args)
-	if !strings.Contains(conditions[len(conditions)-1], "document_collab_checkpoints") {
-		t.Fatalf("expected recovery filter to reference document collaboration checkpoints, got %q", conditions[len(conditions)-1])
-	}
-	if !strings.Contains(conditions[len(conditions)-1], "dcs.updated_at > dcc.updated_at") {
-		t.Fatalf("expected recovery filter to compare persisted state freshness, got %q", conditions[len(conditions)-1])
-	}
-
 	beforeConditions := len(conditions)
 	beforeArgs := len(args)
 	applyEditingQueueFilter("unknown", "user_1", &conditions, &args)
 	if len(conditions) != beforeConditions || len(args) != beforeArgs {
 		t.Fatal("unknown editing queue should not change conditions or args")
-	}
-}
-
-func TestApplyWorkflowGovernanceReviewQueueFilter(t *testing.T) {
-	conditions := []string{"space_id = $1"}
-	args := []any{"space_1"}
-	collection := schema.Collection{
-		Settings: schema.CollectionSettings{
-			Editor: schema.CollectionEditorSettings{WorkflowProfile: "strict"},
-		},
-	}
-	applyWorkflowGovernanceReviewQueueFilter(collection, "overdue_review", &conditions, &args)
-	if len(args) != 3 {
-		t.Fatalf("expected 3 args after overdue review filter, got %#v", args)
-	}
-	if !strings.Contains(conditions[len(conditions)-1], "requested_at") {
-		t.Fatalf("expected governance condition to reference review timestamps, got %q", conditions[len(conditions)-1])
-	}
-}
-
-func TestApplyWorkflowGovernanceContributionQueueFilter(t *testing.T) {
-	conditions := []string{"space_id = $1"}
-	args := []any{"space_1"}
-	collection := schema.Collection{
-		Settings: schema.CollectionSettings{
-			Editor: schema.CollectionEditorSettings{WorkflowProfile: "strict"},
-		},
-	}
-	applyWorkflowGovernanceContributionQueueFilter(collection, "escalated_triage", &conditions, &args)
-	if len(args) != 2 {
-		t.Fatalf("expected 2 args after escalated triage filter, got %#v", args)
-	}
-	if !strings.Contains(conditions[len(conditions)-1], "entry_contribution_states") {
-		t.Fatalf("expected governance condition to reference contribution states, got %q", conditions[len(conditions)-1])
 	}
 }
 

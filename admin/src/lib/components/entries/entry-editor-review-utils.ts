@@ -1,5 +1,5 @@
 import type { CollectionField } from "$lib/api/spaces";
-import type { EntryContributionState, EntryReviewState, ReviewThread, ReviewThreadTargetSummary } from "$lib/api/content";
+import type { EntryReviewState, ReviewThread, ReviewThreadTargetSummary } from "$lib/api/content";
 
 export type ReviewTarget = NonNullable<EntryReviewState["open_thread_targets"]>[number];
 
@@ -266,60 +266,6 @@ export function reviewDecisionTimelineLabel(status: EntryReviewState["status"]):
       return "Changes requested";
     default:
       return "Moved to drafting";
-  }
-}
-
-export function contributionDecisionLabel(status: EntryContributionState["status"] | null): string {
-  switch (status) {
-    case "accepted":
-      return "Accept contribution";
-    case "rejected":
-      return "Reject contribution";
-    case "proposed":
-      return "Reopen contribution";
-    default:
-      return "Update contribution";
-  }
-}
-
-export function contributionDecisionDescription(status: EntryContributionState["status"] | null): string {
-  switch (status) {
-    case "accepted":
-      return "Accept this contribution so it can continue through the normal editorial workflow.";
-    case "rejected":
-      return "Leave a clear note explaining what needs to change before this contribution can be accepted.";
-    case "proposed":
-      return "Reopen this contribution so it returns to the inbox for another pass.";
-    default:
-      return "Update the contribution inbox state.";
-  }
-}
-
-export function contributionDecisionNoteRequired(status: EntryContributionState["status"] | null): boolean {
-  return status === "rejected";
-}
-
-export function contributionDecisionBadge(status: EntryContributionState["status"]): "default" | "secondary" | "destructive" | "outline" {
-  switch (status) {
-    case "accepted":
-      return "default";
-    case "rejected":
-      return "destructive";
-    case "proposed":
-      return "outline";
-    default:
-      return "secondary";
-  }
-}
-
-export function contributionDecisionTimelineLabel(status: EntryContributionState["status"]): string {
-  switch (status) {
-    case "accepted":
-      return "Accepted";
-    case "rejected":
-      return "Rejected";
-    default:
-      return "Reopened";
   }
 }
 

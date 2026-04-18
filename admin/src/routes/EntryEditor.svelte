@@ -21,7 +21,6 @@
   import {
     contentApi,
     type Entry,
-    type EntryContributionState,
     type EntryReviewState,
     type ReviewParticipant,
     type ReviewThreadAnchor,
@@ -51,11 +50,6 @@
     reviewDecisionNoteRequired,
     reviewDecisionTimelineLabel,
     reviewRecoverySummaryLabel as describeReviewRecoverySummary,
-    contributionDecisionBadge,
-    contributionDecisionDescription,
-    contributionDecisionLabel,
-    contributionDecisionNoteRequired,
-    contributionDecisionTimelineLabel,
   } from "$lib/components/entries/entry-editor-review-utils";
   import {
     buildReviewSuggestionApplication,
@@ -84,10 +78,6 @@ import {
   buildSavedEntryEditorState,
   entryLeaseFromEditingState as buildEntryLeaseFromEditingState,
 } from "$lib/components/entries/entry-editor-entry-state-utils";
-  import {
-    buildContributionMergeCandidates,
-    contributionMergeBaselineLabel as formatContributionMergeBaselineLabel,
-  } from "$lib/components/entries/entry-editor-governance-utils";
   import { createEntryEditorBoundCollabUtils } from "$lib/components/entries/entry-editor-bound-collab-utils";
   import { createEntryEditorBoundReviewUtils } from "$lib/components/entries/entry-editor-bound-review-utils";
   import { createEntryEditorBoundWorkspaceUtils } from "$lib/components/entries/entry-editor-bound-workspace-utils";
@@ -99,7 +89,6 @@ import {
 } from "$lib/components/entries/entry-editor-document-session-utils";
 import {
   openTranslationComparePickerLocale,
-  toggleSelectedId,
 } from "$lib/components/entries/entry-editor-action-utils";
 import { createEntryEditorController } from "$lib/components/entries/entry-editor-controller";
 import { createEntryEditorShellController } from "$lib/components/entries/entry-editor-shell-controller";
@@ -191,7 +180,6 @@ import type { EntryVersion } from "$lib/api/content";
   let sourceLiveDrift = $state<Record<string, boolean>>({});
   let liveCompareLoading = $state(false);
   let reviewState = $state<EntryReviewState | null>(null);
-  let contributionStateMutating = $state(false);
   let reviewStateLoading = $state(false);
   let reviewStateMutating = $state(false);
   let reviewParticipants = $state<ReviewParticipant[]>([]);
@@ -208,15 +196,7 @@ import type { EntryVersion } from "$lib/api/content";
   let highlightedField = $state("");
   let showReviewerDialog = $state(false);
   let showReviewDecisionDialog = $state(false);
-  let showContributionDecisionDialog = $state(false);
   let showSharedDraftResetDialog = $state(false);
-  let pendingContributionDecision = $state<EntryContributionState["status"] | null>(null);
-  let contributionDecisionNote = $state("");
-  let contributionMergeMode = $state<"full" | "partial">("full");
-  let contributionMergeCandidates = $state<Array<{ fieldName: string; label: string; changed: boolean }>>([]);
-  let contributionMergeSelectedFields = $state<string[]>([]);
-  let contributionMergeLoading = $state(false);
-  let contributionMergeBaselineLabel = $state("");
   let pendingReviewDecision = $state<EntryReviewState["status"] | null>(null);
   let reviewDecisionNote = $state("");
   let selectedReviewerIds = $state<string[]>([]);
@@ -271,8 +251,6 @@ import type { EntryVersion } from "$lib/api/content";
   );
   let editorPolicy = $derived(collection?.settings?.editor ?? {
     workflow_profile: "editorial",
-    default_workspace: "write",
-    allowed_workspaces: ["write", "fullscreen"],
     source_modes: ["visual"],
     preview_mode: "split",
     locking_policy: "lease_takeover",
@@ -280,7 +258,6 @@ import type { EntryVersion } from "$lib/api/content";
     self_approval_policy: "allow",
     review_assignment_policy: "optional",
     required_approvals: 1,
-    contribution_mode: "closed",
     translation_completion_policy: "optional",
     node_whitelist: [],
   });
@@ -439,10 +416,6 @@ import type { EntryVersion } from "$lib/api/content";
   let canResolveReviewThreads = $derived(Boolean(app.currentSpace?.capabilities?.resolve_reviews));
   let canApproveEntries = $derived(Boolean(app.currentSpace?.capabilities?.approve_entries));
   let canOverrideLocks = $derived(Boolean(app.currentSpace?.capabilities?.override_locks));
-  let canSubmitContributions = $derived(Boolean(app.currentSpace?.capabilities?.submit_contributions));
-  let canManageContributions = $derived(Boolean(app.currentSpace?.capabilities?.manage_contributions));
-  let contributionEnabled = $derived(editorPolicy.contribution_mode !== "closed");
-  let contributionStatus = $derived<EntryContributionState["status"] | null>(entry?.contribution_state?.status ?? (contributionEnabled && !isNew ? "accepted" : null));
   let openReviewThreadCount = $derived(reviewState?.open_thread_count ?? 0);
   let openReviewTargets = $derived(reviewState?.open_thread_targets ?? []);
   function documentSessionMaps() {
@@ -674,10 +647,6 @@ import type { EntryVersion } from "$lib/api/content";
     entry,
     isNew,
     currentUserId: auth.user?.id ?? "",
-    contributionEnabled,
-    contributionStatus,
-    canSubmitContributions,
-    canManageContributions,
     editorPolicy,
     reviewState,
     isSystemRole,
@@ -686,8 +655,6 @@ import type { EntryVersion } from "$lib/api/content";
   let canUpdateEntries = $derived(permissionView.canUpdateEntries);
   let canDeleteEntries = $derived(permissionView.canDeleteEntries);
   let currentUserOwnsEntry = $derived(permissionView.currentUserOwnsEntry);
-  let canStartContribution = $derived(permissionView.canStartContribution);
-  let canManageCurrentContribution = $derived(permissionView.canManageCurrentContribution);
   let reviewPolicyRequired = $derived(permissionView.reviewPolicyRequired);
   let reviewAssignmentRequired = $derived(permissionView.reviewAssignmentRequired);
   let canEditCurrentEntry = $derived(permissionView.canEditCurrentEntry);
@@ -744,7 +711,6 @@ import type { EntryVersion } from "$lib/api/content";
     latestChangesRequestedDecision,
     entry,
   }));
-  let latestRejectedContributionDecision = $derived(reviewThreadView.latestRejectedContributionDecision);
   let openSuggestionThreads = $derived(reviewThreadView.openSuggestionThreads);
   let suggestionBlockerCount = $derived(reviewThreadView.suggestionBlockerCount);
   let appliedSuggestionBlockerCount = $derived(reviewThreadView.appliedSuggestionBlockerCount);
@@ -752,8 +718,6 @@ import type { EntryVersion } from "$lib/api/content";
   let workflowView = $derived.by(() => buildWorkflowViewModel({
     entry,
     status,
-    contributionEnabled,
-    contributionStatus,
     reviewState,
     editorPolicy,
     requiredApprovalCount,
@@ -770,8 +734,6 @@ import type { EntryVersion } from "$lib/api/content";
   let approvalProgressLabel = $derived(workflowView.approvalProgressLabel);
   let reviewReadyForLive = $derived(workflowView.reviewReadyForLive);
   let reviewGateMessage = $derived(workflowView.reviewGateMessage);
-  let contributionStateLabel = $derived(workflowView.contributionStateLabel);
-  let contributionStateVariant = $derived(workflowView.contributionStateVariant);
   let reviewStateLabel = $derived(workflowView.reviewStateLabel);
   let reviewStateVariant = $derived(workflowView.reviewStateVariant);
   let liveState = $derived(workflowView.liveState);
@@ -1130,16 +1092,12 @@ import type { EntryVersion } from "$lib/api/content";
       reviewRightLabel = nextState.reviewRightLabel;
     },
     getPendingReviewDecisionNote: () => reviewDecisionNote,
-    getPendingContributionDecisionNote: () => contributionDecisionNote,
     setReviewState: (nextState) => {
       reviewState = nextState;
     },
     getReviewState: () => reviewState,
     setReviewStateMutating: (value) => {
       reviewStateMutating = value;
-    },
-    setContributionStateMutating: (value) => {
-      contributionStateMutating = value;
     },
     getRequiredApprovalCount: () => requiredApprovalCount,
     setShowReviewDecisionDialog: (open) => {
@@ -1151,22 +1109,9 @@ import type { EntryVersion } from "$lib/api/content";
     setReviewDecisionNote: (value) => {
       reviewDecisionNote = value;
     },
-    setShowContributionDecisionDialog: (open) => {
-      showContributionDecisionDialog = open;
-      if (!open) {
-        resetContributionMergeDialogState();
-      }
-    },
-    setPendingContributionDecision: (value) => {
-      pendingContributionDecision = value;
-    },
-    setContributionDecisionNote: (value) => {
-      contributionDecisionNote = value;
-    },
     getReviewParticipantsSelectedIds: () => selectedReviewerIds,
     getCanReviewEntries: () => canReviewEntries,
     getCanApproveEntries: () => canApproveEntries,
-    getCanManageContributions: () => canManageContributions,
     getReviewStateAssigneesCount: () => reviewState?.assignees?.length ?? 0,
     getReviewAssigneesMutating: () => reviewAssigneesMutating,
     setReviewAssigneesMutating: (value) => {
@@ -1251,7 +1196,6 @@ import type { EntryVersion } from "$lib/api/content";
     syncLiveCompareSnapshot,
     openTranslationCompare,
     updateEntryReviewState,
-    updateEntryContributionState,
     saveReviewAssignees,
     loadDocumentSession,
     flushDocumentSessionMaterialization,
@@ -1264,55 +1208,6 @@ import type { EntryVersion } from "$lib/api/content";
     createTranslation,
     handleSchedule,
   } = entryEditorController;
-
-  function resetContributionMergeDialogState() {
-    contributionMergeMode = "full";
-    contributionMergeCandidates = [];
-    contributionMergeSelectedFields = [];
-    contributionMergeLoading = false;
-    contributionMergeBaselineLabel = "";
-  }
-
-  async function prepareContributionMergeDialog(status: EntryContributionState["status"]) {
-    resetContributionMergeDialogState();
-    if (status !== "accepted" || !app.currentSpace?.slug || !entry || isNew) {
-      return;
-    }
-    contributionMergeLoading = true;
-    try {
-      let baselineData: Record<string, unknown> = {};
-      let baselineLabel = "Empty baseline";
-      try {
-        const live = await contentApi.getLiveVersion(app.currentSpace.slug, collectionName, entry.id);
-        if (live.version.version < entry.current_version) {
-          baselineData = live.version.data;
-          baselineLabel = formatContributionMergeBaselineLabel({
-            baseline_kind: "live",
-            baseline_version: live.version.version,
-          });
-        }
-      } catch {
-        // Keep looking for a previous saved version.
-      }
-      if (baselineLabel === "Empty baseline" && entry.current_version > 1) {
-        try {
-          const previous = await contentApi.getVersion(app.currentSpace.slug, collectionName, entry.id, entry.current_version - 1);
-          baselineData = previous.version.data;
-          baselineLabel = formatContributionMergeBaselineLabel({
-            baseline_kind: "previous_version",
-            baseline_version: previous.version.version,
-          });
-        } catch {
-          // Keep the empty baseline when no earlier version is available.
-        }
-      }
-      contributionMergeCandidates = buildContributionMergeCandidates(visibleFields, entry.data, baselineData);
-      contributionMergeSelectedFields = contributionMergeCandidates.map((candidate) => candidate.fieldName);
-      contributionMergeBaselineLabel = baselineLabel;
-    } finally {
-      contributionMergeLoading = false;
-    }
-  }
   const entryEditorInteractionController = createEntryEditorInteractionController({
     getSpaceSlug: () => app.currentSpace?.slug ?? "",
     getCollectionName: () => collectionName,
@@ -1466,18 +1361,6 @@ import type { EntryVersion } from "$lib/api/content";
     setShowReviewDecisionDialog: (open) => {
       showReviewDecisionDialog = open;
     },
-    setContributionDecisionNote: (note) => {
-      contributionDecisionNote = note;
-    },
-    setPendingContributionDecision: (status) => {
-      pendingContributionDecision = status;
-    },
-    setShowContributionDecisionDialog: (open) => {
-      showContributionDecisionDialog = open;
-      if (!open) {
-        resetContributionMergeDialogState();
-      }
-    },
     setShowSharedDraftResetDialog: (open) => {
       showSharedDraftResetDialog = open;
     },
@@ -1569,8 +1452,6 @@ import type { EntryVersion } from "$lib/api/content";
     maybeOpenRequestedTranslationCompare,
     openReviewDecisionDialog,
     closeReviewDecisionDialog,
-    openContributionDecisionDialog,
-    closeContributionDecisionDialog,
     firstVisibleBlockingCompareField,
     preferredCompareField,
     focusFirstCompareBlocker,
@@ -1603,16 +1484,6 @@ import type { EntryVersion } from "$lib/api/content";
     handleReviewSurfaceThreadOpen,
     handleVersionCompareSelection,
   } = entryEditorInteractionController;
-
-  function openContributionDecision(status: EntryContributionState["status"]) {
-    openContributionDecisionDialog(status);
-    void prepareContributionMergeDialog(status);
-  }
-
-  function closeContributionDecisionDialogWithReset() {
-    closeContributionDecisionDialog();
-    resetContributionMergeDialogState();
-  }
   entryEditorPageController = createEntryEditorPageController({
     getSpaceSlug: () => app.currentSpace?.slug ?? "",
     getCollectionName: () => collectionName,
@@ -1943,7 +1814,6 @@ import type { EntryVersion } from "$lib/api/content";
     canCreateEntries,
     canDeleteCurrentEntry,
     canEditCurrentEntry,
-    canManageCurrentContribution,
     canUseSourceMode,
     canReviewEntries,
     canApproveEntries,
@@ -1958,14 +1828,6 @@ import type { EntryVersion } from "$lib/api/content";
     reviewReadyForLive,
     reviewGateMessage,
     reviewState,
-    contributionEnabled,
-    contributionStatus,
-    contributionStateMutating,
-    contributionStateVariant,
-    contributionStateLabel,
-    contributionDecisionBadge,
-    contributionDecisionTimelineLabel,
-    latestRejectedContributionDecision,
     reviewStateVariant,
     reviewStateLabel,
     liveState,
@@ -2136,8 +1998,6 @@ import type { EntryVersion } from "$lib/api/content";
     availableStatuses,
     onchangestatus: changeStatus,
     onsetcommentmode: handleCommentModeChange,
-    contributionModeLabel: editorPolicy.contribution_mode,
-    onopencontributiondecision: openContributionDecision,
     schedulerStatusLoading,
     runtimeStatus,
     onupdatescheduledat: updateScheduledAtValue,
@@ -2254,39 +2114,6 @@ import type { EntryVersion } from "$lib/api/content";
     currentLocaleDocumentCompatibilitySummary: currentLocaleDocumentCompatibilitySummary ?? "",
     creatingTranslation,
     oncreatetranslation: () => void createTranslation(),
-    showContributionDecisionDialog,
-    onshowcontributiondecisiondialogchange: (open: boolean) => {
-      showContributionDecisionDialog = open;
-      if (!open) {
-        resetContributionMergeDialogState();
-      }
-    },
-    pendingContributionDecision,
-    contributionDecisionNote,
-    oncontributiondecisionnotechange: (note: string) => {
-      contributionDecisionNote = note;
-    },
-    contributionDecisionLabel,
-    contributionDecisionDescription,
-    contributionDecisionNoteRequired,
-    contributionMergeMode,
-    oncontributionmergemodechange: (mode: "full" | "partial") => {
-      contributionMergeMode = mode;
-    },
-    contributionMergeCandidates,
-    contributionMergeSelectedFields,
-    ontogglecontributionmergefield: (fieldName: string, checked: boolean) => {
-      contributionMergeSelectedFields = toggleSelectedId(contributionMergeSelectedFields, fieldName, checked);
-    },
-    contributionMergeLoading,
-    contributionMergeBaselineLabel,
-    onclosecontributiondecision: closeContributionDecisionDialogWithReset,
-    onsubmitcontributiondecision: () => pendingContributionDecision && void updateEntryContributionState(
-      pendingContributionDecision,
-      pendingContributionDecision === "accepted" && contributionMergeMode === "partial"
-        ? contributionMergeSelectedFields
-        : undefined,
-    ),
     showReviewDecisionDialog,
     onshowreviewdecisiondialogchange: (open: boolean) => {
       showReviewDecisionDialog = open;

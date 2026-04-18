@@ -1105,16 +1105,16 @@
 
                   <div class="grid gap-2 text-xs text-muted-foreground lg:grid-cols-3">
                     <p>
-                      <span class="font-medium text-foreground">Workspace:</span>
-                      {" "}{row.collection.settings.editor.default_workspace}
+                      <span class="font-medium text-foreground">Locking:</span>
+                      {" "}{lockingPolicyLabel(row.collection.settings.editor.locking_policy)}
                     </p>
                     <p>
                       <span class="font-medium text-foreground">Review:</span>
                       {" "}{row.collection.settings.editor.review_policy}
                     </p>
                     <p>
-                      <span class="font-medium text-foreground">Contribution:</span>
-                      {" "}{row.collection.settings.editor.contribution_mode}
+                      <span class="font-medium text-foreground">Preview:</span>
+                      {" "}{row.collection.settings.editor.preview_mode}
                     </p>
                   </div>
 
