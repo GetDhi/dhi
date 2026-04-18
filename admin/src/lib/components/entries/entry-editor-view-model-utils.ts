@@ -9,8 +9,6 @@ import {
 import {
   buildEntryEditorCanvasWidthClass,
   buildEntryEditorGridClass,
-  getEntryEditorWorkspaceDefinition,
-  resolveEntryEditorWorkspacePolicy,
   type EntryEditorWorkspacePreset,
 } from "$lib/components/entries/entry-editor-workspace-presets";
 
@@ -135,15 +133,14 @@ export function buildWorkspaceViewModel(params: {
   compactMode: boolean;
   editorPolicy: EditorPolicy;
 }) {
-  const { availableWorkspacePresets, defaultWorkspacePreset } = resolveEntryEditorWorkspacePolicy(params.editorPolicy);
-  const normalizedWorkspacePreset = availableWorkspacePresets.some((preset) => preset.value === params.workspacePreset)
-    ? params.workspacePreset
-    : defaultWorkspacePreset;
+  const defaultWorkspacePreset: EntryEditorWorkspacePreset = "write";
+  const normalizedWorkspacePreset: EntryEditorWorkspacePreset = params.workspacePreset === "fullscreen"
+    ? "fullscreen"
+    : "write";
   const shellStorageKey = params.spaceSlug && params.collectionName
     ? `dhi:editor-shell:${params.spaceSlug}:${params.collectionName}`
     : "";
-  const currentWorkspacePreset = getEntryEditorWorkspaceDefinition(normalizedWorkspacePreset);
-  const shellContainerClass = currentWorkspacePreset.shellContainerClass;
+  const shellContainerClass = normalizedWorkspacePreset === "fullscreen" ? "max-w-[1880px]" : "max-w-[1720px]";
   const canUseSourceMode = (params.editorPolicy.source_modes ?? []).includes("source");
   const previewEnabled = params.editorPolicy.preview_mode !== "none";
   const splitPreviewOpen = previewEnabled && params.previewOpen && params.editorPolicy.preview_mode === "split";
@@ -167,10 +164,10 @@ export function buildWorkspaceViewModel(params: {
   });
 
   return {
-    availableWorkspacePresets,
+    availableWorkspacePresets: [],
     defaultWorkspacePreset,
     workspacePreset: normalizedWorkspacePreset,
-    workspacePresetFocus: currentWorkspacePreset.focus,
+    workspacePresetFocus: normalizedWorkspacePreset === "fullscreen" ? "Immersive" : "Editor",
     compactMode: params.compactMode,
     shellStorageKey,
     shellContainerClass,

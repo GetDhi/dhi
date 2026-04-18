@@ -12,7 +12,7 @@
   import * as Avatar from "$lib/components/ui/avatar";
   import DocumentEditor from "$lib/components/editor/DocumentEditor.svelte";
   import EntryPreviewSurface from "$lib/components/entries/EntryPreviewSurface.svelte";
-  import { Copy, GripVertical, Loader2, MessageSquareText, Plus, Save, X } from "@lucide/svelte";
+  import { GripVertical, MessageSquareText, Plus, Save, X } from "@lucide/svelte";
   import { normalizeDocumentValue } from "$lib/editor/document-schema";
   import {
     allowedBuiltinDocumentNodeDefinitions,
@@ -355,9 +355,9 @@
   function fieldReviewButtonLabel(fieldName: string): string {
     const open = fieldOpenThreadCount?.(fieldName) ?? 0;
     if (open > 0) {
-      return `${open} comment${open === 1 ? "" : "s"}`;
+      return `${open} open`;
     }
-    return "Review";
+    return "Comments";
   }
 
   function documentPresenceSummary(field: CollectionField): string | null {
@@ -403,11 +403,6 @@
                   {fieldAccessLabel?.(field)}
                 </Badge>
               {/if}
-              {#if compareFocusedField === field.name}
-                <Badge variant="secondary" class="text-[10px]">
-                  In diff
-                </Badge>
-              {/if}
             </div>
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
               <span class="font-mono text-[11px]">{field.name}</span>
@@ -425,12 +420,12 @@
           </div>
           {#if (canReviewEntries || canApproveEntries) && !isNew}
             <Button
-              variant={selectedReviewField === field.name ? "default" : "outline"}
+              variant={selectedReviewField === field.name ? "secondary" : "outline"}
               size="sm"
               class="h-8 px-3 text-[11px]"
               onclick={() => openFieldReview?.(field.name)}
             >
-              <Copy class="mr-1.5 size-3" />
+              <MessageSquareText class="mr-1.5 size-3" />
               {fieldReviewButtonLabel(field.name)}
             </Button>
           {/if}
@@ -487,14 +482,6 @@
                           {:else}
                             <Badge variant="outline">In sync</Badge>
                           {/if}
-                          {#if documentRuntimeSession?.(field)}
-                            <Badge variant={documentRuntimeStatusTone?.(field.name) ?? "outline"}>
-                              {documentRuntimeStatusLabel?.(field.name) ?? ""}
-                            </Badge>
-                          {/if}
-                          {#if documentRuntimeRecoveredLocally?.(field.name)}
-                            <Badge variant="secondary">Recovered locally</Badge>
-                          {/if}
                         </div>
                         <p class="leading-5 text-muted-foreground">
                           {#if readOnly}
@@ -533,19 +520,8 @@
                         {/if}
                         <Button variant="outline" size="sm" onclick={() => openFieldReview?.(field.name)}>
                           <MessageSquareText class="mr-2 size-3.5" />
-                          Review
+                          Comments
                         </Button>
-                        {#if hasLiveBaseline}
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onclick={() => void openDraftToLiveCompare?.(field.name)}
-                            disabled={liveCompareLoading}
-                          >
-                            <Copy class="mr-2 size-3.5" />
-                            Compare
-                          </Button>
-                        {/if}
                       </div>
                     </div>
                     <div class="mt-3 flex flex-wrap items-center gap-2">
@@ -562,20 +538,6 @@
                       {/if}
                     </div>
                   </div>
-                  {#if documentRuntimeSession?.(field)}
-                    <div class={`rounded-md border px-3 py-3 text-xs ${documentRuntimeStateForField?.(field.name)?.status === "degraded" ? "border-amber-300/60 bg-amber-50 text-amber-950" : "text-muted-foreground"}`}>
-                      <div class="flex flex-wrap items-center gap-2">
-                        <p class="font-medium text-foreground">Live runtime</p>
-                        <Badge variant={documentRuntimeStatusTone?.(field.name) ?? "outline"}>
-                          {documentRuntimeStatusLabel?.(field.name) ?? ""}
-                        </Badge>
-                        {#if documentTransport}
-                          <Badge variant="outline">{documentTransport}</Badge>
-                        {/if}
-                      </div>
-                      <p class="mt-2 leading-5">{documentRuntimeStatusMessage?.(field.name) ?? ""}</p>
-                    </div>
-                  {/if}
                   {#if fieldDocumentSourceCompatibilitySummary?.(field)}
                     <div class="rounded-md border border-amber-300/60 bg-amber-50 px-3 py-3 text-xs text-amber-950">
                       <div class="flex flex-wrap items-center gap-2">
@@ -670,28 +632,18 @@
                   </div>
                 </div>
               {:else}
-                {#if (documentFieldCollaborators?.(field.name) ?? []).length > 0 || documentFieldIsActiveSession?.(field.name) || documentSessionStateForField?.(field.name) || documentSessionSyncError?.(field.name)}
+                {#if (documentFieldCollaborators?.(field.name) ?? []).length > 0 || documentFieldIsActiveSession?.(field.name)}
                   <div class="rounded-md border px-3 py-3 text-xs text-muted-foreground">
                     <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                       <div class="space-y-2">
                         <div class="flex flex-wrap items-center gap-2">
-                          <p class="text-sm font-medium text-foreground">Live draft</p>
+                          <p class="text-sm font-medium text-foreground">Active in this field</p>
                           <Badge variant={documentFieldIsActiveSession?.(field.name) ? "default" : "outline"}>
                             {documentFieldIsActiveSession?.(field.name) ? "Editing" : "Watching"}
                           </Badge>
                           <Badge variant="outline">
                             {documentFieldLocale?.(field) ? getLocaleLabel?.(documentFieldLocale?.(field) ?? "") ?? documentFieldLocale?.(field) : "Shared"}
                           </Badge>
-                          {#if documentSessionStateForField?.(field.name)}
-                            <Badge variant="outline">
-                              v{documentSessionStateForField?.(field.name)?.version}
-                            </Badge>
-                          {/if}
-                          {#if documentRuntimeStatusLabel?.(field.name)}
-                            <Badge variant={documentRuntimeStatusTone?.(field.name) ?? "outline"}>
-                              {documentRuntimeStatusLabel?.(field.name)}
-                            </Badge>
-                          {/if}
                         </div>
                         {#if documentPresenceSummary(field)}
                           <p class="leading-5">{documentPresenceSummary(field)}</p>
@@ -701,18 +653,6 @@
                         {/if}
                       </div>
                       <div class="flex flex-wrap items-center gap-2">
-                        {#if documentSessionLoadingField?.(field.name)}
-                          <Badge variant="outline">Loading</Badge>
-                        {/if}
-                        {#if documentSessionSyncing?.(field.name)}
-                          <Badge variant="secondary">Syncing</Badge>
-                        {/if}
-                        {#if documentSessionHasUnsyncedLocalChanges?.(field.name)}
-                          <Badge variant="outline">Local ahead</Badge>
-                        {/if}
-                        {#if pendingDocumentSessionStateForField?.(field.name)}
-                          <Badge variant="secondary">Remote update</Badge>
-                        {/if}
                         <Badge variant="outline">
                           {(documentFieldCollaborators?.(field.name) ?? []).length + 1} in session
                         </Badge>
@@ -754,106 +694,6 @@
                         {/if}
                       </div>
                     {/if}
-                    {#if documentSessionStateForField?.(field.name)}
-                      <p class="mt-3 text-[11px] text-foreground/80">
-                        {documentSessionUpdatedLabel?.(documentSessionStateForField?.(field.name))}
-                      </p>
-                      <div class="mt-2 flex flex-wrap items-center gap-2">
-                        {#if documentCollaborationStateForField?.(field.name)?.diverged_from_entry}
-                          <Badge variant="secondary" class="text-[10px]">Ahead of saved entry</Badge>
-                        {/if}
-                        {#if documentSessionHasUnsyncedLocalChanges?.(field.name)}
-                          <Badge variant="outline" class="text-[10px]">Local draft differs</Badge>
-                        {/if}
-                        {#if documentFieldRecoveryAvailable?.(field.name)}
-                          <Badge variant={documentFieldRecoveryRecommended?.(field.name) ? "secondary" : "outline"} class="text-[10px]">
-                            {documentFieldRecoveryRecommended?.(field.name) ? "Recovery recommended" : "Recovery available"}
-                          </Badge>
-                        {/if}
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          class="h-7 px-2 text-xs"
-                          onclick={() => requestSharedDraftReset?.(field)}
-                          disabled={!canEditCurrentEntry || documentSessionSyncing?.(field.name)}
-                        >
-                          Reset to saved entry
-                        </Button>
-                        {#if documentFieldRecoveryAvailable?.(field.name) && documentRuntimeUsesFallback?.(field.name)}
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            class="h-7 px-2 text-xs"
-                            onclick={() => void inspectPersistedSharedDraft?.(field)}
-                            disabled={documentSessionLoadingField?.(field.name)}
-                          >
-                            Inspect persisted draft
-                          </Button>
-                        {/if}
-                      </div>
-                    {/if}
-                    {#if documentFieldRecoveryAvailable?.(field.name) && !pendingDocumentSessionStateForField?.(field.name)}
-                      <div class="mt-3 rounded-md border border-dashed bg-background px-3 py-3">
-                        <p class="font-medium text-foreground">
-                          {documentFieldRecoveryRecommended?.(field.name) ? "Recovery is recommended for this field." : "Recovery is available for this field."}
-                        </p>
-                        <p class="mt-1 text-[11px] leading-5 text-muted-foreground">
-                          {documentFieldRecoveryMessage?.(field.name) ?? ""}
-                        </p>
-                        <div class="mt-3 flex flex-wrap items-center gap-2">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onclick={() => void inspectPersistedSharedDraft?.(field)}
-                            disabled={documentSessionLoadingField?.(field.name)}
-                          >
-                            {#if documentSessionLoadingField?.(field.name)}
-                              <Loader2 class="mr-2 size-3.5 animate-spin" />
-                            {/if}
-                            Inspect persisted draft
-                          </Button>
-                          {#if hasLiveBaseline}
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onclick={() => void openDraftToLiveCompare?.(field.name)}
-                              disabled={liveCompareLoading}
-                            >
-                              Compare to live
-                            </Button>
-                          {/if}
-                        </div>
-                      </div>
-                    {/if}
-                    {#if pendingDocumentSessionStateForField?.(field.name) && documentRuntimeUsesFallback?.(field.name)}
-                      <div class="mt-3 rounded-md border border-dashed bg-background px-3 py-3">
-                        <p class="font-medium text-foreground">A newer shared draft is available.</p>
-                        <p class="mt-1 text-[11px] leading-5">
-                          {documentSessionUpdatedLabel?.(pendingDocumentSessionStateForField?.(field.name))}
-                        </p>
-                        <div class="mt-3 flex flex-wrap items-center gap-2">
-                          <Button size="sm" variant="outline" onclick={() => acceptRemoteDocumentSession?.(field)}>
-                            Load shared draft
-                          </Button>
-                          <Button size="sm" variant="ghost" onclick={() => dismissRemoteDocumentSession?.(field.name)}>
-                            Keep local draft
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onclick={() => requestSharedDraftReset?.(field)}
-                            disabled={!canEditCurrentEntry || documentSessionSyncing?.(field.name)}
-                          >
-                            Reset to saved entry
-                          </Button>
-                        </div>
-                      </div>
-                    {/if}
-                    {#if documentSessionSyncError?.(field.name)}
-                      <p class="mt-3 text-[11px] text-destructive">
-                        {documentSessionSyncError?.(field.name)}
-                      </p>
-                    {/if}
                   </div>
                 {/if}
                 {#if (fieldAnchoredOpenThreadCount?.(field.name) ?? 0) > 0}
@@ -865,12 +705,7 @@
                         </Badge>
                         {#if (fieldPendingSuggestionCount?.(field.name) ?? 0) > 0}
                           <Badge variant="outline">
-                            {fieldPendingSuggestionCount?.(field.name) ?? 0} pending suggestion{(fieldPendingSuggestionCount?.(field.name) ?? 0) === 1 ? "" : "s"}
-                          </Badge>
-                        {/if}
-                        {#if (fieldAppliedSuggestionCount?.(field.name) ?? 0) > 0}
-                          <Badge variant="outline">
-                            {fieldAppliedSuggestionCount?.(field.name) ?? 0} applied suggestion{(fieldAppliedSuggestionCount?.(field.name) ?? 0) === 1 ? "" : "s"}
+                            {fieldPendingSuggestionCount?.(field.name) ?? 0} suggestion{(fieldPendingSuggestionCount?.(field.name) ?? 0) === 1 ? "" : "s"}
                           </Badge>
                         {/if}
                       </div>

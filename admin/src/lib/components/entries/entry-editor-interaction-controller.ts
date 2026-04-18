@@ -28,13 +28,14 @@ import { buildSavedEntryEditorState } from "$lib/components/entries/entry-editor
 import { openTranslationComparePickerLocale, toggleSelectedId } from "$lib/components/entries/entry-editor-action-utils";
 import { reviewThreadFilterHintForTarget } from "$lib/components/entries/entry-editor-navigation-utils";
 import { reviewRecoverySummaryLabel as describeReviewRecoverySummary, firstVisibleBlockingCompareField as readFirstVisibleBlockingCompareField, preferredCompareField as resolvePreferredCompareField } from "$lib/components/entries/entry-editor-review-utils";
+import type { EntryEditorWorkspacePreset } from "$lib/components/entries/entry-editor-workspace-presets";
 import {
   clearDocumentSessionError,
   withAppliedDocumentSessionState,
   withDismissedPendingDocumentSessionState,
 } from "$lib/components/entries/entry-editor-document-session-utils";
 
-type WorkspacePreset = "write" | "review" | "collaborate" | "structured" | "fullscreen";
+type WorkspacePreset = EntryEditorWorkspacePreset;
 type CommentMode = "inherit" | "disabled" | "open" | "closed";
 
 type InteractionControllerOptions = {
@@ -265,7 +266,7 @@ export function createEntryEditorInteractionController(options: InteractionContr
     options.setCompareFocusedField(fieldName);
     options.setRightRailOpen(true);
     if (options.getWorkspacePreset() === "fullscreen") {
-      options.applyWorkspacePreset("collaborate");
+      options.applyWorkspacePreset("write");
     }
   }
 
@@ -881,7 +882,7 @@ export function createEntryEditorInteractionController(options: InteractionContr
     options.setReviewThreadFilterHint(nextFilter);
     options.setRightRailOpen(true);
     if (options.getWorkspacePreset() === "fullscreen") {
-      options.applyWorkspacePreset("collaborate");
+      options.applyWorkspacePreset("write");
     }
   }
 

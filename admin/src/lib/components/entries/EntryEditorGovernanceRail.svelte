@@ -9,8 +9,6 @@
   import type { Entry, EntryContributionState } from "$lib/api/content";
   import type { RuntimeStatus } from "$lib/api/system";
   import {
-    contributionMergeBaselineLabel,
-    contributionMergeSummaryLabel,
     workflowAgingLabel,
     workflowAgingTone,
     workflowGovernanceHeadline,
@@ -83,13 +81,7 @@
     onhandleschedule?: () => void;
   } = $props();
 
-  let contributionTimeline = $derived(entry?.contribution_state?.decisions ?? []);
   let workflowGovernance = $derived(entry?.workflow_governance ?? null);
-  let latestContributionMerge = $derived(
-    entry?.contribution_state?.merge
-      ?? contributionTimeline.find((decision) => decision.merge)?.merge
-      ?? null,
-  );
 </script>
 
 <Card.Root>
@@ -145,7 +137,7 @@
 
 <Card.Root>
   <Card.Header>
-    <Card.Title class="text-sm">Comments</Card.Title>
+    <Card.Title class="text-sm">Suggestions and comments</Card.Title>
   </Card.Header>
   <Card.Content class="space-y-3">
     <div class="space-y-2">
@@ -179,160 +171,12 @@
       </Select.Root>
     </div>
     <p class="text-xs text-muted-foreground">
-      Inherit follows the space and collection policy. Disabled hides comments for this entry. Force open turns the thread and form on. Closed keeps existing discussion visible but stops new comments.
+      Inherit follows the collection policy. Disabled hides comments for this entry. Open allows new discussion. Closed keeps existing discussion visible but stops new comments.
     </p>
   </Card.Content>
 </Card.Root>
 
 {#if !isNew && entry}
-  {#if contributionEnabled}
-    <Card.Root>
-      <Card.Header>
-        <Card.Title class="text-sm">Contribution</Card.Title>
-      </Card.Header>
-      <Card.Content class="space-y-3 text-xs text-muted-foreground">
-        <div class="flex items-center justify-between gap-3">
-          <span>Inbox mode</span>
-          <Badge variant="outline">{contributionModeLabel}</Badge>
-        </div>
-        <div class="flex items-center justify-between gap-3">
-          <span>Contribution state</span>
-          <Badge variant={contributionStateVariant}>{contributionStateLabel}</Badge>
-        </div>
-        {#if contributionStatus === "accepted" && latestContributionMerge}
-          <div class="flex items-center justify-between gap-3">
-            <span>Merge decision</span>
-            <Badge variant="outline">{contributionMergeSummaryLabel(latestContributionMerge)}</Badge>
-          </div>
-          <div class="flex justify-between gap-3">
-            <span>Baseline</span>
-            <span>{contributionMergeBaselineLabel(latestContributionMerge)}</span>
-          </div>
-          {#if latestContributionMerge.field_names?.length}
-            <div class="rounded-md border bg-muted/30 p-3 leading-5">
-              <p class="font-medium text-foreground">Merged fields</p>
-              <p class="mt-1">
-                {latestContributionMerge.field_names.join(", ")}
-              </p>
-            </div>
-          {/if}
-        {/if}
-        {#if entry.contribution_state?.submitted_at}
-          <div class="flex justify-between gap-3">
-            <span>Submitted</span>
-            <span>{new Date(entry.contribution_state.submitted_at).toLocaleDateString()}</span>
-          </div>
-        {/if}
-        {#if entry.contribution_state?.submitted_by_name}
-          <div class="flex justify-between gap-3">
-            <span>Contributor</span>
-            <span class="truncate">{entry.contribution_state.submitted_by_name}</span>
-          </div>
-        {/if}
-        {#if entry.contribution_state?.decided_at}
-          <div class="flex justify-between gap-3">
-            <span>Decided</span>
-            <span>{new Date(entry.contribution_state.decided_at).toLocaleDateString()}</span>
-          </div>
-        {/if}
-        {#if entry.contribution_state?.decision_note}
-          <div class="rounded-md border bg-muted/40 p-3 leading-5">
-            {entry.contribution_state.decision_note}
-          </div>
-        {/if}
-        {#if contributionTimeline.length > 0}
-          <div class="flex flex-col gap-2">
-            <span class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-              Contribution timeline
-            </span>
-            <div class="flex max-h-72 flex-col gap-2 overflow-y-auto pr-1">
-              {#each contributionTimeline as decision}
-                <div class="rounded-md border px-3 py-2 text-[11px]">
-                  <div class="flex items-start justify-between gap-3">
-                    <div class="min-w-0">
-                      <div class="flex flex-wrap items-center gap-2">
-                        <Badge variant={contributionDecisionBadge?.(decision.to_status) ?? "outline"} class="text-[10px]">
-                          {contributionDecisionTimelineLabel?.(decision.to_status) ?? decision.to_status}
-                        </Badge>
-                        {#if decision.merge}
-                          <Badge variant="outline" class="text-[10px]">
-                            {contributionMergeSummaryLabel(decision.merge)}
-                          </Badge>
-                        {/if}
-                        <span class="truncate font-medium text-foreground">
-                          {decision.actor_name || decision.actor_user_id}
-                        </span>
-                      </div>
-                      {#if decision.merge}
-                        <p class="mt-2 leading-5 text-muted-foreground">
-                          {contributionMergeBaselineLabel(decision.merge)}
-                          {#if decision.merge.field_names?.length}
-                            · {decision.merge.field_names.join(", ")}
-                          {/if}
-                        </p>
-                      {/if}
-                      {#if decision.note}
-                        <p class="mt-2 whitespace-pre-wrap leading-5 text-muted-foreground">
-                          {decision.note}
-                        </p>
-                      {/if}
-                    </div>
-                    <div class="shrink-0 text-right text-[10px] text-muted-foreground">
-                      <p>{new Date(decision.created_at).toLocaleDateString()}</p>
-                      <p>{new Date(decision.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</p>
-                    </div>
-                  </div>
-                </div>
-              {/each}
-            </div>
-          </div>
-        {/if}
-        {#if contributionStatus !== "accepted" && latestRejectedContributionDecision?.note}
-          <div class="rounded-md border border-orange-500/20 bg-orange-500/5 p-2 text-[11px] leading-5 text-muted-foreground">
-            <span class="font-medium text-foreground">Latest rejection feedback:</span>
-            <span class="ml-1">{latestRejectedContributionDecision.note}</span>
-          </div>
-        {/if}
-        {#if canManageCurrentContribution}
-          <div class="flex flex-col gap-2">
-            {#if contributionStatus !== "proposed"}
-              <Button
-                variant="ghost"
-                size="sm"
-                class="w-full"
-                onclick={() => onopencontributiondecision?.("proposed")}
-                disabled={contributionStateMutating}
-              >
-                Reopen contribution
-              </Button>
-            {/if}
-            {#if contributionStatus !== "accepted"}
-              <Button
-                size="sm"
-                class="w-full"
-                onclick={() => onopencontributiondecision?.("accepted")}
-                disabled={contributionStateMutating}
-              >
-                Accept contribution
-              </Button>
-            {/if}
-            {#if contributionStatus === "proposed"}
-              <Button
-                variant="outline"
-                size="sm"
-                class="w-full"
-                onclick={() => onopencontributiondecision?.("rejected")}
-                disabled={contributionStateMutating}
-              >
-                Reject contribution
-              </Button>
-            {/if}
-          </div>
-        {/if}
-      </Card.Content>
-    </Card.Root>
-  {/if}
-
   <Card.Root>
     <Card.Header>
       <Card.Title class="text-sm">Governance</Card.Title>

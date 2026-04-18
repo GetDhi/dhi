@@ -6,8 +6,8 @@ import { documentToBlocks, normalizeDocumentValue } from "$lib/editor/document-s
 import {
   reviewThreadFilterHintForTarget,
   type EntryEditorReviewFilter,
-  type EntryEditorWorkspacePreset,
 } from "$lib/components/entries/entry-editor-navigation-utils";
+import type { EntryEditorWorkspacePreset } from "$lib/components/entries/entry-editor-workspace-presets";
 
 type ReviewConflictPayload = SaveConflictError & {
   review_state?: EntryReviewState["status"];
@@ -226,7 +226,7 @@ export function handleEntrySaveConflict(options: {
     const blocker = (data.conflict?.open_thread_targets ?? []).find((target) => target.field_name?.trim());
     options.setRightRailOpen(true);
     if (options.workspacePreset === "fullscreen") {
-      options.applyWorkspacePreset("collaborate");
+      options.applyWorkspacePreset("write");
     }
     if (blocker?.field_name) {
       options.focusComparedField(blocker.field_name, "review");

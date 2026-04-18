@@ -3,8 +3,9 @@ import { clearEntryEditorCollaborationRequest, clearEntryEditorReviewRequest, ma
 import type { DocumentSessionState, EntryLease, PresenceUser } from "$lib/api/collaboration";
 import type { CollectionField } from "$lib/api/spaces";
 import type { Entry, ReviewThread } from "$lib/api/content";
+import type { EntryEditorWorkspacePreset } from "$lib/components/entries/entry-editor-workspace-presets";
 
-type WorkspacePreset = "write" | "review" | "collaborate" | "structured" | "fullscreen";
+type WorkspacePreset = EntryEditorWorkspacePreset;
 
 type PageControllerOptions = {
   getSpaceSlug: () => string;

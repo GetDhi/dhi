@@ -13,6 +13,7 @@
   import EntryEditorWorkflowRail from "$lib/components/entries/EntryEditorWorkflowRail.svelte";
 
   let props = $props();
+  let immersiveMode = $derived(props.workspacePreset === "fullscreen");
 
   let desktopGridStyle = $derived.by(() => {
     if (props.compactMode) {
@@ -20,11 +21,11 @@
     }
 
     const columns: string[] = [];
-    if (props.workspacePreset !== "fullscreen" && props.leftRailOpen) {
+    if (!immersiveMode && props.leftRailOpen) {
       columns.push(props.leftRailCollapsed ? "3.5rem" : "18rem");
     }
     columns.push("minmax(0,1fr)");
-    if (props.workspacePreset !== "fullscreen") {
+    if (!immersiveMode) {
       columns.push("3rem");
       if (props.rightRailOpen) {
         columns.push("22rem");
@@ -36,26 +37,26 @@
   let rightPanelTitle = $derived.by(() => {
     switch (props.activeRightPanel) {
       case "comments":
-        return "Comments and review";
+        return "Review";
       case "history":
-        return "History and locales";
+        return "History";
       case "activity":
-        return "Collaboration";
+        return "Activity";
       default:
-        return "Entry details";
+        return "Details";
     }
   });
 
   let rightPanelDescription = $derived.by(() => {
     switch (props.activeRightPanel) {
       case "comments":
-        return "Review threads, approvals, and publication blockers.";
+        return "Suggestions, comments, and approvals.";
       case "history":
-        return "Version restore, translation progress, and locale compare.";
+        return "Version history and localization.";
       case "activity":
-        return "Presence, document sessions, and collaboration health.";
+        return "Who is here and where they are working.";
       default:
-        return "Status, scheduling, and governance controls.";
+        return "Publishing, scheduling, and entry settings.";
     }
   });
 </script>
@@ -63,8 +64,6 @@
 {#snippet LeftRailContent(compact = false)}
   <aside id="entry-editor-left-rail" aria-label="Entry navigation rail">
     <EntryEditorLeftRail
-      workspacePreset={props.workspacePreset}
-      availableWorkspacePresets={props.availableWorkspacePresets}
       editorSummary={props.editorSummary}
       currentLocaleLabel={props.currentLocaleLabel}
       collectionLocalized={props.collectionLocalized}
@@ -372,12 +371,10 @@
       rightRailOpen={props.rightRailOpen}
       activeRightPanel={props.activeRightPanel}
       workspacePreset={props.workspacePreset}
-      availableWorkspacePresets={props.availableWorkspacePresets}
       onback={props.onback}
       ontoggleleftrail={props.ontoggleleftrail}
       ontoggleleftrailcollapse={props.ontoggleleftrailcollapse}
       ontogglefullscreen={props.ontogglefullscreen}
-      onapplyworkspacepreset={props.onapplyworkspacepreset}
       canUseSourceMode={props.canUseSourceMode}
       documentEditingMode={props.documentEditingMode}
       onsetdocumenteditingmode={props.onsetdocumenteditingmode}
@@ -390,14 +387,8 @@
       previewOpen={props.previewOpen}
       previewModeLabel={props.previewModeLabel}
       ontogglepreview={props.ontogglepreview}
-      reviewToggleVisible={props.reviewToggleVisible}
-      reviewSurfaceOpen={props.reviewSurfaceOpen}
-      ontogglereviewsurface={props.ontogglereviewsurface}
       onopencommentspanel={props.onopencommentspanel}
       onopenhistorypanel={props.onopenhistorypanel}
-      hasLiveBaseline={props.hasLiveBaseline}
-      liveCompareLoading={props.liveCompareLoading}
-      oncomparedrafttolive={props.oncomparedrafttolive}
       leaseBlockedByName={props.leaseBlockedByName}
       softWarningByName={props.softWarningByName}
       autosaving={props.autosaving}
@@ -412,22 +403,6 @@
       saveDisabled={props.saveDisabled}
       saveLabel={props.saveLabel}
       onsave={props.onsave}
-      showReviewRecovery={props.showReviewRecovery}
-      reviewRecoverySummary={props.reviewRecoverySummary}
-      latestChangesRequestedNote={props.latestChangesRequestedNote}
-      showOpenPrimaryBlocker={props.showOpenPrimaryBlocker}
-      onopenprimaryblocker={props.onopenprimaryblocker}
-      showOpenReviewBlockers={props.showOpenReviewBlockers}
-      onopenreviewblockers={props.onopenreviewblockers}
-      showApplyAndResolveSuggestion={props.showApplyAndResolveSuggestion}
-      onapplyandresolve={props.onapplyandresolve}
-      showApplyNextSuggestion={props.showApplyNextSuggestion}
-      onapplynextsuggestion={props.onapplynextsuggestion}
-      showCompareBlockerToLive={props.showCompareBlockerToLive}
-      oncompareblockertolive={props.oncompareblockertolive}
-      showRequestReviewAgain={props.showRequestReviewAgain}
-      requestReviewAgainDisabled={props.requestReviewAgainDisabled}
-      onrequestreviewagain={props.onrequestreviewagain}
     />
   </section>
 
@@ -477,7 +452,7 @@
     {/if}
 
     <div class="grid items-start gap-6" style={desktopGridStyle}>
-      {#if !props.compactMode && props.leftRailOpen && props.workspacePreset !== "fullscreen"}
+      {#if !props.compactMode && props.leftRailOpen && !immersiveMode}
         {@render LeftRailContent()}
       {/if}
 
@@ -609,7 +584,7 @@
         />
       </section>
 
-      {#if !props.compactMode && props.workspacePreset !== "fullscreen"}
+      {#if !props.compactMode && !immersiveMode}
         {@render RightDock()}
         {#if props.rightRailOpen}
           <aside id="entry-editor-right-rail" aria-label={rightPanelTitle}>

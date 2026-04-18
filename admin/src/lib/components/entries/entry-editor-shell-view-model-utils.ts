@@ -39,7 +39,6 @@ export function buildEntryEditorShellViewModel(options: any) {
     onsetleftrailopen: options.onsetleftrailopen,
     onsetrightrailopen: options.onsetrightrailopen,
     workspacePreset: options.workspacePreset,
-    availableWorkspacePresets: options.availableWorkspacePresets,
     onback: options.onback,
     ontoggleleftrail: options.ontoggleleftrail,
     ontoggleleftrailcollapse: options.ontoggleleftrailcollapse,
@@ -48,7 +47,6 @@ export function buildEntryEditorShellViewModel(options: any) {
     ontogglerightpanel: options.ontogglerightpanel,
     onselectrightpanel: options.onselectrightpanel,
     ontogglefullscreen: options.ontogglefullscreen,
-    onapplyworkspacepreset: options.onapplyworkspacepreset,
     canUseSourceMode: options.canUseSourceMode,
     documentEditingMode: options.documentEditingMode,
     onsetdocumenteditingmode: options.onsetdocumenteditingmode,
@@ -61,14 +59,9 @@ export function buildEntryEditorShellViewModel(options: any) {
     previewOpen: options.previewOpen,
     previewModeLabel: options.previewModeLabel,
     ontogglepreview: options.ontogglepreview,
-    reviewToggleVisible: Boolean(options.reviewLeftVersion && options.reviewRightVersion),
     reviewSurfaceOpen: options.reviewSurfaceOpen,
-    ontogglereviewsurface: options.ontogglereviewsurface,
     onopencommentspanel: options.onopencommentspanel,
     onopenhistorypanel: options.onopenhistorypanel,
-    hasLiveBaseline: Boolean(options.hasLiveBaseline && !options.isNew),
-    liveCompareLoading: options.liveCompareLoading,
-    oncomparedrafttolive: options.oncomparedrafttolive,
     leaseOwned: Boolean(options.currentLease),
     leaseBlockedByName: options.leaseBlockedBy?.user_name ?? "",
     softWarningByName: options.softWarningBy?.name ?? "",
@@ -91,41 +84,6 @@ export function buildEntryEditorShellViewModel(options: any) {
         ? "Save contribution"
         : "Save",
     onsave: options.onsave,
-    showReviewRecovery: Boolean(options.reviewState?.status === "changes_requested" || options.openReviewTargets.length > 0 || options.hasLiveBaseline),
-    reviewChangesRequested: options.reviewState?.status === "changes_requested",
-    openReviewThreadCount: options.openReviewThreadCount,
-    suggestionBlockerCount: options.suggestionBlockerCount,
-    appliedSuggestionBlockerCount: options.appliedSuggestionBlockerCount,
-    reviewRecoverySummary: options.reviewRecoverySummary,
-    latestChangesRequestedNote: options.reviewState?.status === "changes_requested" ? options.latestChangesRequestedDecisionNote : "",
-    showOpenPrimaryBlocker: Boolean(options.primaryReviewBlocker),
-    onopenprimaryblocker: () => {
-      if (options.primaryReviewBlocker) {
-        options.focusreviewtarget(options.primaryReviewBlocker);
-      }
-    },
-    showOpenReviewBlockers: Boolean(!options.primaryReviewBlocker && options.openReviewThreadCount > 0),
-    onopenreviewblockers: () => options.focusreviewtarget({ count: options.openReviewThreadCount }),
-    showApplyAndResolveSuggestion: Boolean(options.nextApplicableSuggestionThread && options.canResolveReviewThreads),
-    onapplyandresolve: () => {
-      if (options.nextApplicableSuggestionThread) {
-        options.onapplyandresolveworkflow(options.nextApplicableSuggestionThread);
-      }
-    },
-    showApplyNextSuggestion: Boolean(options.nextApplicableSuggestionThread),
-    onapplynextsuggestion: options.onapplynextreviewsuggestion,
-    showCompareBlockerToLive: Boolean(options.hasLiveBaseline && options.primaryReviewBlocker?.field_name),
-    oncompareblockertolive: () => {
-      if (options.primaryReviewBlocker?.field_name) {
-        void options.openDraftToLiveCompare(options.primaryReviewBlocker.field_name);
-      }
-    },
-    showRequestReviewAgain: Boolean(options.canReviewEntries && options.reviewState?.status === "changes_requested" && options.openReviewThreadCount === 0),
-    requestReviewAgainDisabled:
-      options.reviewStateMutating ||
-      (options.reviewAssignmentRequired &&
-        ((options.reviewState?.assignees?.length ?? 0) === 0 || options.approvalCapableReviewerCount < options.requiredApprovalCount)),
-    onrequestreviewagain: () => options.openreviewdecisiondialog("in_review"),
     localizationActive: options.localizationActive,
     availableLocales: options.availableLocales,
     currentLocale: options.currentLocale,

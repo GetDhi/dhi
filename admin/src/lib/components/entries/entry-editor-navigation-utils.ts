@@ -1,7 +1,7 @@
 import type { ReviewThreadTargetSummary } from "$lib/api/content";
 import type { CollectionField } from "$lib/api/spaces";
+import type { EntryEditorWorkspacePreset } from "$lib/components/entries/entry-editor-workspace-presets";
 
-export type EntryEditorWorkspacePreset = "write" | "collaborate" | "structured" | "review" | "fullscreen";
 export type EntryEditorDocumentEditingMode = "visual" | "source";
 export type EntryEditorReviewFilter = "all" | "pending_suggestions" | "applied_suggestions" | "comments";
 export type EntryEditorCollaborationMode = "write" | "source" | "review" | "compare" | "";
@@ -208,7 +208,7 @@ export async function maybeApplyRequestedCollaborationFocus(options: {
     options.focusComparedField(field.name, request.mode === "review" ? "review" : "focus");
   }
   if (request.shouldOpen && options.workspacePreset === "fullscreen") {
-    options.applyWorkspacePreset(request.mode === "review" || request.mode === "compare" ? "review" : "collaborate");
+    options.applyWorkspacePreset("write");
   }
   if (request.shouldInspectPersistedDraft) {
     await options.inspectPersistedSharedDraft(field);
@@ -265,7 +265,7 @@ export async function maybeApplyRequestedReviewFocus(options: {
     options.setReviewThreadFilterHint(request.filter);
     options.setRightRailOpen(true);
     if (options.workspacePreset === "fullscreen") {
-      options.applyWorkspacePreset("collaborate");
+      options.applyWorkspacePreset("write");
     }
   }
 
@@ -273,7 +273,7 @@ export async function maybeApplyRequestedReviewFocus(options: {
     options.setReviewThreadFilterHint(request.filter);
     options.setRightRailOpen(true);
     if (options.workspacePreset === "fullscreen") {
-      options.applyWorkspacePreset("collaborate");
+      options.applyWorkspacePreset("write");
     }
   }
 

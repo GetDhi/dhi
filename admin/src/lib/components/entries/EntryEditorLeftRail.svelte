@@ -4,13 +4,6 @@
   import { AlignLeft, Languages, PanelLeft } from "@lucide/svelte";
   import type { TranslationInfo } from "$lib/api/content";
 
-  type WorkspacePreset = {
-    value: string;
-    label: string;
-    description?: string;
-    focus?: string;
-  };
-
   type OutlineHeading = {
     id: string;
     level: number;
@@ -26,8 +19,6 @@
   type LeftRailTab = "overview" | "outline" | "locales";
 
   let {
-    workspacePreset = "write",
-    availableWorkspacePresets = [],
     editorSummary = "",
     currentLocaleLabel = "",
     collectionLocalized = false,
@@ -40,8 +31,6 @@
     onrequestexpand,
     onselectlocale,
   }: {
-    workspacePreset?: string;
-    availableWorkspacePresets?: WorkspacePreset[];
     editorSummary?: string;
     currentLocaleLabel?: string;
     collectionLocalized?: boolean;
@@ -57,12 +46,6 @@
 
   let activeTab = $state<LeftRailTab>("overview");
 
-  let workspaceDescription = $derived(
-    availableWorkspacePresets.find((preset) => preset.value === workspacePreset)?.description ?? "",
-  );
-  let workspaceFocus = $derived(
-    availableWorkspacePresets.find((preset) => preset.value === workspacePreset)?.focus ?? "",
-  );
   let visibleTabs = $derived.by(() => {
     const tabs: Array<{ id: LeftRailTab; label: string; icon: typeof PanelLeft }> = [
       { id: "overview", label: "Overview", icon: PanelLeft },
@@ -112,18 +95,7 @@
       {#if activeTab === "overview"}
         <div class="space-y-5">
           <section class="space-y-2">
-            <div class="flex items-center justify-between gap-3">
-              <h2 class="text-sm font-semibold text-foreground">Workspace</h2>
-              <Badge variant="outline">{workspacePreset}</Badge>
-            </div>
-            <p class="text-sm leading-6 text-muted-foreground">{workspaceDescription}</p>
-            {#if workspaceFocus}
-              <p class="text-xs text-muted-foreground">Focus: {workspaceFocus}</p>
-            {/if}
-          </section>
-
-          <section class="space-y-2">
-            <h2 class="text-sm font-semibold text-foreground">Document</h2>
+            <h2 class="text-sm font-semibold text-foreground">Entry</h2>
             <p class="text-sm leading-6 text-foreground">{editorSummary || "Start drafting to build a live outline and field summary."}</p>
           </section>
 
@@ -143,11 +115,11 @@
 
           <section class="space-y-2">
             <div class="flex items-center justify-between gap-3">
-              <h2 class="text-sm font-semibold text-foreground">Structure</h2>
+              <h2 class="text-sm font-semibold text-foreground">Outline</h2>
               <Badge variant="secondary">{editorOutline.length}</Badge>
             </div>
             <p class="text-xs leading-5 text-muted-foreground">
-              Use the outline to move quickly across long documents instead of scanning the full canvas.
+              Use this rail to move through longer documents without scanning the whole canvas.
             </p>
             {#if editorOutline.length > 0}
               <div class="space-y-1">

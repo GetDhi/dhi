@@ -1,4 +1,4 @@
-export type EntryEditorWorkspacePreset = "write" | "review" | "collaborate" | "structured" | "fullscreen";
+export type EntryEditorWorkspacePreset = "write" | "fullscreen";
 export type EntryEditorReviewLayout = "side-by-side" | "stacked";
 export type EntryEditorDocumentEditingMode = "visual" | "source";
 
@@ -48,45 +48,6 @@ const WORKSPACE_PRESET_DEFINITIONS: Record<EntryEditorWorkspacePreset, EntryEdit
     defaultReviewSurfaceOpen: false,
     defaultReviewLayout: "side-by-side",
   },
-  collaborate: {
-    value: "collaborate",
-    label: "Collaborate",
-    description: "Presence, comments, and coordination stay visible while editing together.",
-    focus: "Coordination-first",
-    shellContainerClass: "max-w-[1800px]",
-    defaultCanvasWidthClass: "w-full max-w-5xl",
-    defaultLeftRailOpen: true,
-    defaultRightRailOpen: true,
-    defaultPreviewOpen: false,
-    defaultReviewSurfaceOpen: false,
-    defaultReviewLayout: "side-by-side",
-  },
-  structured: {
-    value: "structured",
-    label: "Structured",
-    description: "Metadata, localized fields, and field-by-field editing stay front and center.",
-    focus: "Field-system",
-    shellContainerClass: "max-w-[1800px]",
-    defaultCanvasWidthClass: "w-full max-w-6xl",
-    defaultLeftRailOpen: true,
-    defaultRightRailOpen: true,
-    defaultPreviewOpen: false,
-    defaultReviewSurfaceOpen: false,
-    defaultReviewLayout: "stacked",
-  },
-  review: {
-    value: "review",
-    label: "Review",
-    description: "Compare, blockers, and workflow context open by default for editorial decisions.",
-    focus: "Decision-first",
-    shellContainerClass: "max-w-[1800px]",
-    defaultCanvasWidthClass: "w-full max-w-5xl",
-    defaultLeftRailOpen: true,
-    defaultRightRailOpen: true,
-    defaultPreviewOpen: true,
-    defaultReviewSurfaceOpen: true,
-    defaultReviewLayout: "side-by-side",
-  },
   fullscreen: {
     value: "fullscreen",
     label: "Fullscreen",
@@ -104,9 +65,6 @@ const WORKSPACE_PRESET_DEFINITIONS: Record<EntryEditorWorkspacePreset, EntryEdit
 
 const WORKSPACE_PRESET_ORDER: EntryEditorWorkspacePreset[] = [
   "write",
-  "collaborate",
-  "structured",
-  "review",
   "fullscreen",
 ];
 

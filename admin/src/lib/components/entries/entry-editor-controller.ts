@@ -38,6 +38,7 @@ import {
   buildVersionCompareState,
   syncLiveCompareState,
 } from "$lib/components/entries/entry-editor-interaction-utils";
+import type { EntryEditorWorkspacePreset } from "$lib/components/entries/entry-editor-workspace-presets";
 import {
   documentValueSnapshot,
   mergeDocumentCollaborationFieldState,
@@ -45,7 +46,7 @@ import {
   sharedDraftResetValue,
 } from "$lib/components/entries/entry-editor-persistence-utils";
 
-type WorkspacePreset = "write" | "review" | "collaborate" | "structured" | "fullscreen";
+type WorkspacePreset = EntryEditorWorkspacePreset;
 type CommentMode = "inherit" | "disabled" | "open" | "closed";
 type ReviewCompareMode = "versions" | "draft_live" | "translation" | "";
 
@@ -189,8 +190,8 @@ export function createEntryEditorController(options: EntryEditorControllerOption
         focusedFieldName: options.preferredCompareField(),
       });
       options.applyCompareState(nextCompareState as CompareState);
-      if (options.getWorkspacePreset() !== "review") {
-        options.applyWorkspacePreset("review");
+      if (options.getWorkspacePreset() === "fullscreen") {
+        options.applyWorkspacePreset("write");
       }
     } catch {
       toast.error("Failed to load versions for review");
@@ -218,8 +219,8 @@ export function createEntryEditorController(options: EntryEditorControllerOption
         focusedFieldName: options.preferredCompareField(focusFieldName),
       });
       options.applyCompareState(nextCompareState as CompareState);
-      if (options.getWorkspacePreset() !== "review") {
-        options.applyWorkspacePreset("review");
+      if (options.getWorkspacePreset() === "fullscreen") {
+        options.applyWorkspacePreset("write");
       }
     } catch {
       toast.error("Failed to load the live baseline for comparison");
@@ -275,8 +276,8 @@ export function createEntryEditorController(options: EntryEditorControllerOption
         defaultLocale: options.getDefaultLocale(),
       });
       options.applyCompareState(nextCompareState as CompareState);
-      if (options.getWorkspacePreset() !== "review") {
-        options.applyWorkspacePreset("review");
+      if (options.getWorkspacePreset() === "fullscreen") {
+        options.applyWorkspacePreset("write");
       }
     } catch {
       toast.error("Failed to load the selected translation for comparison");
@@ -302,8 +303,8 @@ export function createEntryEditorController(options: EntryEditorControllerOption
       });
       options.setReviewState(result.reviewState);
       toast.success(result.message);
-      if (result.shouldSwitchToReview && options.getWorkspacePreset() !== "review") {
-        options.applyWorkspacePreset("review");
+      if (result.shouldSwitchToReview && options.getWorkspacePreset() === "fullscreen") {
+        options.applyWorkspacePreset("write");
       }
       options.setShowReviewDecisionDialog(false);
       options.setPendingReviewDecision(null);

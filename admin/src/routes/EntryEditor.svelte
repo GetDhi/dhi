@@ -274,7 +274,7 @@ import type { EntryVersion } from "$lib/api/content";
   let editorPolicy = $derived(collection?.settings?.editor ?? {
     workflow_profile: "editorial",
     default_workspace: "write",
-    allowed_workspaces: ["write", "collaborate", "structured", "review", "fullscreen"],
+    allowed_workspaces: ["write", "fullscreen"],
     source_modes: ["visual"],
     preview_mode: "split",
     locking_policy: "lease_takeover",
@@ -369,7 +369,6 @@ import type { EntryVersion } from "$lib/api/content";
     compactMode,
     editorPolicy,
   }));
-  let availableWorkspacePresets = $derived(workspaceView.availableWorkspacePresets);
   let defaultWorkspacePreset = $derived(workspaceView.defaultWorkspacePreset);
   let shellStorageKey = $derived(workspaceView.shellStorageKey);
   let shellContainerClass = $derived(workspaceView.shellContainerClass);
@@ -422,13 +421,7 @@ import type { EntryVersion } from "$lib/api/content";
 
   function applyShellWorkspacePreset(preset: EntryEditorWorkspacePreset) {
     handleWorkspacePresetChange(preset);
-    if (preset === "review") {
-      activeRightPanel = "comments";
-    } else if (preset === "collaborate") {
-      activeRightPanel = "activity";
-    } else if (preset === "structured") {
-      activeRightPanel = "history";
-    } else {
+    if (preset !== "fullscreen") {
       activeRightPanel = "details";
     }
     leftRailCollapsed = false;
@@ -938,7 +931,7 @@ import type { EntryVersion } from "$lib/api/content";
       workspacePreset = preset;
     },
     getEditorDefaultWorkspace: () => defaultWorkspacePreset,
-    availableWorkspacePresetValues: () => availableWorkspacePresets.map((preset) => preset.value),
+    availableWorkspacePresetValues: () => ["write", "fullscreen"],
     getCurrentLease: () => currentLease,
     getLeaseRenewTimer: () => leaseRenewTimer,
     setLeaseRenewTimer: (timer) => {
@@ -2022,7 +2015,6 @@ import type { EntryVersion } from "$lib/api/content";
     compactMode,
     editorOutline,
     workspacePreset,
-    availableWorkspacePresets,
     leftRailOpen,
     leftRailCollapsed,
     rightRailOpen,
@@ -2359,14 +2351,12 @@ import type { EntryVersion } from "$lib/api/content";
     ontogglerightpanel: toggleRightPanel,
     onselectrightpanel: setActiveRightPanel,
     ontogglefullscreen: () => applyShellWorkspacePreset(workspacePreset === "fullscreen" ? "write" : "fullscreen"),
-    onapplyworkspacepreset: applyShellWorkspacePreset,
     readySourceCount: readySourceFields().length,
     invalidSourceCount: invalidSourceFields().length,
     driftedSourceCount: driftedSourceFields().length,
     oncommitreadysource: commitReadySourceDrafts,
     onresetsource: resetAllSourceDraftsToLive,
     ontogglepreview: () => (previewOpen = !previewOpen),
-    ontogglereviewsurface: () => (reviewSurfaceOpen = !reviewSurfaceOpen),
     onopencommentspanel: () => toggleRightPanel("comments"),
     onopenhistorypanel: () => toggleRightPanel("history"),
     onselectlocale: handleLocaleSwitcherSelection,

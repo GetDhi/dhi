@@ -12,21 +12,13 @@
     Loader2,
     Maximize2,
     MessageSquare,
-    Minimize2,
     MoreHorizontal,
     PanelLeft,
     PencilLine,
     Save,
-    Sparkles,
     Trash2,
-    Users,
     X,
   } from "@lucide/svelte";
-
-  type WorkspacePreset = {
-    value: string;
-    label: string;
-  };
 
   let {
     collectionLabel = "",
@@ -40,12 +32,10 @@
     rightRailOpen = false,
     activeRightPanel = "details",
     workspacePreset = "write",
-    availableWorkspacePresets = [],
     onback,
     ontoggleleftrail,
     ontoggleleftrailcollapse,
     ontogglefullscreen,
-    onapplyworkspacepreset,
     canUseSourceMode = false,
     documentEditingMode = "visual",
     onsetdocumenteditingmode,
@@ -58,14 +48,8 @@
     previewOpen = false,
     previewModeLabel = "Preview",
     ontogglepreview,
-    reviewToggleVisible = false,
-    reviewSurfaceOpen = false,
-    ontogglereviewsurface,
     onopencommentspanel,
     onopenhistorypanel,
-    hasLiveBaseline = false,
-    liveCompareLoading = false,
-    oncomparedrafttolive,
     leaseBlockedByName = "",
     softWarningByName = "",
     autosaving = false,
@@ -80,22 +64,6 @@
     saveDisabled = false,
     saveLabel = "Save",
     onsave,
-    showReviewRecovery = false,
-    reviewRecoverySummary = "",
-    latestChangesRequestedNote = "",
-    showOpenPrimaryBlocker = false,
-    onopenprimaryblocker,
-    showOpenReviewBlockers = false,
-    onopenreviewblockers,
-    showApplyAndResolveSuggestion = false,
-    onapplyandresolve,
-    showApplyNextSuggestion = false,
-    onapplynextsuggestion,
-    showCompareBlockerToLive = false,
-    oncompareblockertolive,
-    showRequestReviewAgain = false,
-    requestReviewAgainDisabled = false,
-    onrequestreviewagain,
   }: {
     collectionLabel?: string;
     collectionName?: string;
@@ -108,12 +76,10 @@
     rightRailOpen?: boolean;
     activeRightPanel?: "details" | "comments" | "history" | "activity";
     workspacePreset?: string;
-    availableWorkspacePresets?: WorkspacePreset[];
     onback?: () => void;
     ontoggleleftrail?: () => void;
     ontoggleleftrailcollapse?: () => void;
     ontogglefullscreen?: () => void;
-    onapplyworkspacepreset?: (preset: string) => void;
     canUseSourceMode?: boolean;
     documentEditingMode?: "visual" | "source";
     onsetdocumenteditingmode?: (mode: "visual" | "source") => void;
@@ -126,14 +92,8 @@
     previewOpen?: boolean;
     previewModeLabel?: string;
     ontogglepreview?: () => void;
-    reviewToggleVisible?: boolean;
-    reviewSurfaceOpen?: boolean;
-    ontogglereviewsurface?: () => void;
     onopencommentspanel?: () => void;
     onopenhistorypanel?: () => void;
-    hasLiveBaseline?: boolean;
-    liveCompareLoading?: boolean;
-    oncomparedrafttolive?: () => void;
     leaseBlockedByName?: string;
     softWarningByName?: string;
     autosaving?: boolean;
@@ -148,22 +108,6 @@
     saveDisabled?: boolean;
     saveLabel?: string;
     onsave?: () => void;
-    showReviewRecovery?: boolean;
-    reviewRecoverySummary?: string;
-    latestChangesRequestedNote?: string;
-    showOpenPrimaryBlocker?: boolean;
-    onopenprimaryblocker?: () => void;
-    showOpenReviewBlockers?: boolean;
-    onopenreviewblockers?: () => void;
-    showApplyAndResolveSuggestion?: boolean;
-    onapplyandresolve?: () => void;
-    showApplyNextSuggestion?: boolean;
-    onapplynextsuggestion?: () => void;
-    showCompareBlockerToLive?: boolean;
-    oncompareblockertolive?: () => void;
-    showRequestReviewAgain?: boolean;
-    requestReviewAgainDisabled?: boolean;
-    onrequestreviewagain?: () => void;
   } = $props();
 
   let displayTitle = $derived(
@@ -282,33 +226,6 @@
             </DropdownMenu.Item>
           {/if}
 
-          <DropdownMenu.Sub>
-            <DropdownMenu.SubTrigger>
-              <Sparkles class="size-4" />
-              <span>Workspace</span>
-            </DropdownMenu.SubTrigger>
-            <DropdownMenu.SubContent class="w-48">
-              {#each availableWorkspacePresets as preset}
-                <DropdownMenu.Item onclick={() => onapplyworkspacepreset?.(preset.value)}>
-                  {#if workspacePreset === preset.value}
-                    <Check class="size-4" />
-                  {:else if preset.value === "write"}
-                    <PencilLine class="size-4" />
-                  {:else if preset.value === "collaborate"}
-                    <Users class="size-4" />
-                  {:else if preset.value === "structured"}
-                    <Columns2 class="size-4" />
-                  {:else if preset.value === "review"}
-                    <MessageSquare class="size-4" />
-                  {:else}
-                    <Maximize2 class="size-4" />
-                  {/if}
-                  <span>{preset.label}</span>
-                </DropdownMenu.Item>
-              {/each}
-            </DropdownMenu.SubContent>
-          </DropdownMenu.Sub>
-
           {#if canUseSourceMode}
             <DropdownMenu.Sub>
               <DropdownMenu.SubTrigger>
@@ -336,25 +253,13 @@
             </DropdownMenu.Sub>
           {/if}
 
-          {#if reviewToggleVisible}
-            <DropdownMenu.Item onclick={() => ontogglereviewsurface?.()}>
-              <Columns2 class="size-4" />
-              <span>{reviewSurfaceOpen ? "Hide compare" : "Open compare"}</span>
-            </DropdownMenu.Item>
-          {/if}
-          {#if hasLiveBaseline}
-            <DropdownMenu.Item onclick={() => oncomparedrafttolive?.()} disabled={liveCompareLoading}>
-              <Copy class="size-4" />
-              <span>Draft vs live</span>
-            </DropdownMenu.Item>
-          {/if}
           <DropdownMenu.Item onclick={() => ontogglefullscreen?.()}>
             {#if workspacePreset === "fullscreen"}
-              <Minimize2 class="size-4" />
-              <span>Exit immersive</span>
+              <Maximize2 class="size-4" />
+              <span>Exit focus mode</span>
             {:else}
               <Maximize2 class="size-4" />
-              <span>Enter immersive</span>
+              <span>Enter focus mode</span>
             {/if}
           </DropdownMenu.Item>
 
@@ -417,47 +322,4 @@
     </div>
   {/if}
 
-  {#if showReviewRecovery}
-    <div class="border-t px-4 py-3">
-      <div class="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-        <div class="min-w-0">
-          <p class="text-sm font-medium text-foreground">{reviewRecoverySummary}</p>
-          {#if latestChangesRequestedNote}
-            <p class="mt-1 truncate text-xs text-muted-foreground">{latestChangesRequestedNote}</p>
-          {/if}
-        </div>
-        <div class="flex flex-wrap gap-2">
-          {#if showOpenPrimaryBlocker}
-            <Button variant="outline" size="sm" onclick={() => onopenprimaryblocker?.()}>
-              Open next blocker
-            </Button>
-          {:else if showOpenReviewBlockers}
-            <Button variant="outline" size="sm" onclick={() => onopenreviewblockers?.()}>
-              Open review blockers
-            </Button>
-          {/if}
-          {#if showApplyAndResolveSuggestion}
-            <Button variant="outline" size="sm" onclick={() => onapplyandresolve?.()}>
-              Apply + resolve
-            </Button>
-          {/if}
-          {#if showApplyNextSuggestion}
-            <Button variant="outline" size="sm" onclick={() => onapplynextsuggestion?.()}>
-              Apply next suggestion
-            </Button>
-          {/if}
-          {#if showCompareBlockerToLive}
-            <Button variant="outline" size="sm" onclick={() => oncompareblockertolive?.()} disabled={liveCompareLoading}>
-              Compare blocker to live
-            </Button>
-          {/if}
-          {#if showRequestReviewAgain}
-            <Button size="sm" onclick={() => onrequestreviewagain?.()} disabled={requestReviewAgainDisabled}>
-              Request review again
-            </Button>
-          {/if}
-        </div>
-      </div>
-    </div>
-  {/if}
 </div>
