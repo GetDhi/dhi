@@ -218,13 +218,28 @@ export function createEntryEditorInteractionController(options: InteractionContr
   function updateDocumentReviewSelection(field: CollectionField, anchor: ReviewThreadAnchor | null) {
     options.touchDocumentPresenceField(field.name);
     const locale = field.localized ? options.getCurrentLocale() || options.getDefaultLocale() : "";
+    const current = options.getDocumentReviewSelections()[field.name] ?? null;
+    const nextSelection = anchor ? { field_name: field.name, locale: locale || undefined, anchor } : null;
+    if (
+      current?.field_name === nextSelection?.field_name &&
+      (current?.locale ?? "") === (nextSelection?.locale ?? "") &&
+      (current?.anchor?.kind ?? "") === (nextSelection?.anchor?.kind ?? "") &&
+      (current?.anchor?.from ?? -1) === (nextSelection?.anchor?.from ?? -1) &&
+      (current?.anchor?.to ?? -1) === (nextSelection?.anchor?.to ?? -1) &&
+      (current?.anchor?.quote ?? "") === (nextSelection?.anchor?.quote ?? "")
+    ) {
+      return;
+    }
     options.setDocumentReviewSelections({
       ...options.getDocumentReviewSelections(),
-      [field.name]: anchor ? { field_name: field.name, locale: locale || undefined, anchor } : null,
+      [field.name]: nextSelection,
     });
   }
 
   function clearDocumentReviewSelection(fieldName: string) {
+    if (!options.getDocumentReviewSelections()[fieldName]) {
+      return;
+    }
     options.setDocumentReviewSelections({
       ...options.getDocumentReviewSelections(),
       [fieldName]: null,

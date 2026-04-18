@@ -721,6 +721,7 @@ import type { EntryVersion } from "$lib/api/content";
   let suggestionBlockerCount = $derived(reviewThreadView.suggestionBlockerCount);
   let appliedSuggestionBlockerCount = $derived(reviewThreadView.appliedSuggestionBlockerCount);
   let hasDocumentFields = $derived(documentFields.length > 0);
+  let effectiveDocumentSessionMode = $derived(canEditCurrentEntry ? documentSessionMode : "view");
 
   function setDocumentSessionMode(mode: "edit" | "suggest" | "view") {
     documentSessionMode = mode;
@@ -741,11 +742,6 @@ import type { EntryVersion } from "$lib/api/content";
     activeRightPanel = "comments";
   }
 
-  $effect(() => {
-    if (!canEditCurrentEntry && documentSessionMode !== "view") {
-      documentSessionMode = "view";
-    }
-  });
   let emphasizedCompareFields = $derived(reviewThreadView.emphasizedCompareFields);
   let workflowView = $derived.by(() => buildWorkflowViewModel({
     entry,
@@ -1918,7 +1914,7 @@ import type { EntryVersion } from "$lib/api/content";
     previewModeLabel,
     editorGridClass,
     documentEditingMode,
-    documentSessionMode,
+    documentSessionMode: effectiveDocumentSessionMode,
     inlinePreviewOpen,
     splitPreviewOpen,
     reviewSurfaceOpen,
@@ -2221,7 +2217,7 @@ import type { EntryVersion } from "$lib/api/content";
     oncommitreadysource: commitReadySourceDrafts,
     onresetsource: resetAllSourceDraftsToLive,
     ontogglepreview: () => (previewOpen = !previewOpen),
-    onopencommentspanel: () => openCommentsPanel(documentSessionMode === "suggest" ? "suggestion" : "comment"),
+    onopencommentspanel: () => openCommentsPanel(effectiveDocumentSessionMode === "suggest" ? "suggestion" : "comment"),
     onopenhistorypanel: undefined,
     onselectlocale: handleLocaleSwitcherSelection,
     oncomparelocale: openLocaleCompareFromSwitcher,

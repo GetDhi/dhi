@@ -63,6 +63,7 @@
   let creating = $state(false);
   let replyingThreadId = $state("");
   let actingThreadId = $state("");
+  let lastLoadSignature = $state("");
   let composerMode = $state<ComposerMode>("comment");
   let threadVisibility = $state<"open" | "all" | "resolved">("open");
   let createBody = $state("");
@@ -116,16 +117,23 @@
   let resolvedThreadCount = $derived(scopedThreads.filter((thread) => thread.status === "resolved").length);
 
   $effect(() => {
-    composerMode = preferredComposerMode;
+    if (composerMode !== preferredComposerMode) {
+      composerMode = preferredComposerMode;
+    }
   });
 
   $effect(() => {
+    const signature = `${requestKey}:${disabled ? "disabled" : "enabled"}:${String(reloadKey)}`;
+    if (signature === lastLoadSignature) return;
+    lastLoadSignature = signature;
+
     if (!requestKey || disabled) {
-      threads = [];
-      onthreadsloaded?.([]);
+      if (threads.length > 0) {
+        threads = [];
+        onthreadsloaded?.([]);
+      }
       return;
     }
-    reloadKey;
     void loadThreads();
   });
 

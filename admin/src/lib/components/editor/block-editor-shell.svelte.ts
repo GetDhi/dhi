@@ -53,6 +53,7 @@ type BlockEditorShellOptions = {
 type State = {
   editor: Editor | undefined;
   editorElement: HTMLDivElement | undefined;
+  editable: boolean;
   wordCount: number;
   readingTime: string;
   toolbarState: BlockEditorToolbarState;
@@ -74,6 +75,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
   const state: State = $state({
     editor: undefined,
     editorElement: undefined,
+    editable: true,
     wordCount: 0,
     readingTime: "0 min",
     toolbarState: { active: {}, visible: {}, disabled: {} },
@@ -138,6 +140,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     });
 
     state.editor = next.editor;
+    state.editable = !options.getReadOnly();
     state.internalContent = next.normalizedContent;
     syncEditorSurfaceState(next.editor);
   }
@@ -203,8 +206,10 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     },
     syncEditable() {
       if (!state.editor) return;
-      state.editor.setEditable(!options.getReadOnly());
-      syncEditorSurfaceState(state.editor);
+      const nextEditable = !options.getReadOnly();
+      if (state.editable === nextEditable) return;
+      state.editable = nextEditable;
+      state.editor.setEditable(nextEditable);
     },
     applyFocusSelection() {
       const focusSelection = options.getFocusSelection();
