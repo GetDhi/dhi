@@ -115,12 +115,12 @@ import {
 } from "$lib/components/entries/entry-editor-view-model-utils";
 import { buildEntryEditorShellViewModel } from "$lib/components/entries/entry-editor-shell-view-model-utils";
 import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-editor-workspace-presets";
-  import { collaborationActivityLabel as collaboratorActivityLabel } from "$lib/collaboration/presence";
-  import {
-    DocumentCollabSession,
-    type DocumentCollabSessionSnapshot,
-  } from "$lib/collaboration/document-collab";
-  import type { EntryVersion } from "$lib/api/content";
+import { collaborationActivityLabel as collaboratorActivityLabel } from "$lib/collaboration/presence";
+import {
+  DocumentCollabSession,
+  type DocumentCollabSessionSnapshot,
+} from "$lib/collaboration/document-collab";
+import type { EntryVersion } from "$lib/api/content";
 
   let {
     collectionName = "",
@@ -254,9 +254,12 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
 
   // RTL locales
   const RTL_LOCALES = new Set(["ar", "he", "fa", "ur"]);
+  type EntryEditorRightPanel = "details" | "comments" | "history" | "activity";
   let workspacePreset = $state<EntryEditorWorkspacePreset>("write");
   let leftRailOpen = $state(true);
+  let leftRailCollapsed = $state(false);
   let rightRailOpen = $state(true);
+  let activeRightPanel = $state<EntryEditorRightPanel>("details");
   const compactShellViewport = new IsMobile(1100);
   let compactMode = $derived(compactShellViewport.current);
   let compactModePrimed = $state(false);
@@ -378,8 +381,11 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
   let previewModeLabel = $derived(workspaceView.previewModeLabel);
   let editorGridClass = $derived(workspaceView.editorGridClass);
 
-  function setLeftRailOpen(next: boolean) {
+  function setLeftRailOpen(next: boolean, options?: { collapsed?: boolean }) {
     leftRailOpen = next;
+    if (typeof options?.collapsed === "boolean") {
+      leftRailCollapsed = options.collapsed;
+    }
     if (next && compactMode) {
       rightRailOpen = false;
     }
@@ -390,6 +396,42 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
     if (next && compactMode) {
       leftRailOpen = false;
     }
+  }
+
+  function toggleLeftRailCollapsed() {
+    if (!leftRailOpen) {
+      setLeftRailOpen(true, { collapsed: true });
+      return;
+    }
+    leftRailCollapsed = !leftRailCollapsed;
+  }
+
+  function setActiveRightPanel(panel: EntryEditorRightPanel) {
+    activeRightPanel = panel;
+    setRightRailOpen(true);
+  }
+
+  function toggleRightPanel(panel: EntryEditorRightPanel) {
+    if (rightRailOpen && activeRightPanel === panel) {
+      setRightRailOpen(false);
+      return;
+    }
+    activeRightPanel = panel;
+    setRightRailOpen(true);
+  }
+
+  function applyShellWorkspacePreset(preset: EntryEditorWorkspacePreset) {
+    handleWorkspacePresetChange(preset);
+    if (preset === "review") {
+      activeRightPanel = "comments";
+    } else if (preset === "collaborate") {
+      activeRightPanel = "activity";
+    } else if (preset === "structured") {
+      activeRightPanel = "history";
+    } else {
+      activeRightPanel = "details";
+    }
+    leftRailCollapsed = false;
   }
 
   $effect(() => {
@@ -1982,7 +2024,9 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
     workspacePreset,
     availableWorkspacePresets,
     leftRailOpen,
+    leftRailCollapsed,
     rightRailOpen,
+    activeRightPanel,
     previewOpen,
     previewEnabled,
     previewModeLabel,
@@ -2309,9 +2353,13 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
     onsetleftrailopen: setLeftRailOpen,
     onsetrightrailopen: setRightRailOpen,
     ontoggleleftrail: () => setLeftRailOpen(!leftRailOpen),
+    ontoggleleftrailcollapse: toggleLeftRailCollapsed,
+    onshowleftrail: () => setLeftRailOpen(true, { collapsed: false }),
     ontogglerightrail: () => setRightRailOpen(!rightRailOpen),
-    ontogglefullscreen: () => applyWorkspacePreset(workspacePreset === "fullscreen" ? "write" : "fullscreen"),
-    onapplyworkspacepreset: handleWorkspacePresetChange,
+    ontogglerightpanel: toggleRightPanel,
+    onselectrightpanel: setActiveRightPanel,
+    ontogglefullscreen: () => applyShellWorkspacePreset(workspacePreset === "fullscreen" ? "write" : "fullscreen"),
+    onapplyworkspacepreset: applyShellWorkspacePreset,
     readySourceCount: readySourceFields().length,
     invalidSourceCount: invalidSourceFields().length,
     driftedSourceCount: driftedSourceFields().length,
@@ -2319,6 +2367,8 @@ import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-e
     onresetsource: resetAllSourceDraftsToLive,
     ontogglepreview: () => (previewOpen = !previewOpen),
     ontogglereviewsurface: () => (reviewSurfaceOpen = !reviewSurfaceOpen),
+    onopencommentspanel: () => toggleRightPanel("comments"),
+    onopenhistorypanel: () => toggleRightPanel("history"),
     onselectlocale: handleLocaleSwitcherSelection,
     oncomparelocale: openLocaleCompareFromSwitcher,
     onfocusfirstblocker: focusFirstCompareBlocker,

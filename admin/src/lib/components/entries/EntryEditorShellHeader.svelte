@@ -4,26 +4,26 @@
   import { Separator } from "$lib/components/ui/separator";
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import {
-    ArrowLeft,
-    Save,
-    Trash2,
-    MoreHorizontal,
-    Loader2,
-    Sparkles,
-    Columns2,
-    X,
-    PanelLeftClose,
-    PanelRightClose,
-    Maximize2,
-    Minimize2,
-    PencilLine,
-    PanelLeft,
-    Users,
-    Copy,
-    Check,
     AlertCircle,
-    Lock,
+    ArrowLeft,
+    Check,
+    Clock3,
+    Columns2,
+    Copy,
     Eye,
+    Loader2,
+    Lock,
+    Maximize2,
+    MessageSquare,
+    Minimize2,
+    MoreHorizontal,
+    PanelLeft,
+    PencilLine,
+    Save,
+    Sparkles,
+    Trash2,
+    Users,
+    X,
   } from "@lucide/svelte";
 
   type WorkspacePreset = {
@@ -46,12 +46,14 @@
     editorSummary = "",
     compactMode = false,
     leftRailOpen = false,
+    leftRailCollapsed = false,
     rightRailOpen = false,
+    activeRightPanel = "details",
     workspacePreset = "write",
     availableWorkspacePresets = [],
     onback,
     ontoggleleftrail,
-    ontogglerightrail,
+    ontoggleleftrailcollapse,
     ontogglefullscreen,
     onapplyworkspacepreset,
     canUseSourceMode = false,
@@ -69,6 +71,8 @@
     reviewToggleVisible = false,
     reviewSurfaceOpen = false,
     ontogglereviewsurface,
+    onopencommentspanel,
+    onopenhistorypanel,
     hasLiveBaseline = false,
     liveCompareLoading = false,
     oncomparedrafttolive,
@@ -125,12 +129,14 @@
     editorSummary?: string;
     compactMode?: boolean;
     leftRailOpen?: boolean;
+    leftRailCollapsed?: boolean;
     rightRailOpen?: boolean;
+    activeRightPanel?: "details" | "comments" | "history" | "activity";
     workspacePreset?: string;
     availableWorkspacePresets?: WorkspacePreset[];
     onback?: () => void;
     ontoggleleftrail?: () => void;
-    ontogglerightrail?: () => void;
+    ontoggleleftrailcollapse?: () => void;
     ontogglefullscreen?: () => void;
     onapplyworkspacepreset?: (preset: string) => void;
     canUseSourceMode?: boolean;
@@ -148,6 +154,8 @@
     reviewToggleVisible?: boolean;
     reviewSurfaceOpen?: boolean;
     ontogglereviewsurface?: () => void;
+    onopencommentspanel?: () => void;
+    onopenhistorypanel?: () => void;
     hasLiveBaseline?: boolean;
     liveCompareLoading?: boolean;
     oncomparedrafttolive?: () => void;
@@ -199,126 +207,138 @@
         : entryTitle || "Untitled entry",
   );
 
-  let showSourceWorkspaceSummary = $derived(
-    canUseSourceMode && documentEditingMode === "source",
-  );
-
   let showSourceRecovery = $derived(
     documentEditingMode === "source" && (readySourceCount > 0 || invalidSourceCount > 0 || driftedSourceCount > 0),
   );
-  let activeWorkspaceLabel = $derived(
-    availableWorkspacePresets.find((preset) => preset.value === workspacePreset)?.label ?? "Workspace",
-  );
+
   let liveStatusMessage = $derived.by(() => {
     if (saving) return `${saveLabel} in progress.`;
     if (autosaving) return "Autosaving changes.";
     if (hasUnsavedChanges) return "There are unsaved changes.";
     if (leaseBlockedByName) return `${leaseBlockedByName} is editing this entry.`;
     if (softWarningByName) return `${softWarningByName} is also editing this entry.`;
-    if (showContributionBadge && contributionStateLabel) {
-      return `Contribution state is ${contributionStateLabel}.`;
-    }
     return `Editing ${displayTitle}.`;
   });
 </script>
 
-<div class={`rounded-xl border bg-card/80 shadow-sm backdrop-blur-sm ${compactMode ? "p-3" : "p-4"}`}>
+<div class="rounded-xl border bg-card">
   <p class="sr-only" role="status" aria-live="polite" aria-atomic="true">{liveStatusMessage}</p>
-  <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-    <div class="flex min-w-0 flex-1 items-start gap-3">
-      <Button variant="ghost" size="sm" class="mt-0.5" onclick={() => onback?.()}>
-        <ArrowLeft class="size-4" />
-      </Button>
-      <div class="min-w-0 flex-1">
-        <div class="flex flex-wrap items-center gap-2" aria-label="Entry status summary">
-          <Badge variant="outline">{collectionLabel || collectionName}</Badge>
-          {#if showVersionBadge}
-            <Badge variant="secondary">v{currentVersion}</Badge>
-          {/if}
-          <Badge variant="outline">{liveState}</Badge>
-          {#if showReviewStateBadge}
-            <Badge variant={reviewStateVariant}>{reviewStateLabel}</Badge>
+
+  <div class="flex flex-col gap-4 p-4">
+    <div class="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+      <div class="flex min-w-0 items-start gap-3">
+        <Button variant="ghost" size="icon-sm" aria-label="Back to entries" onclick={() => onback?.()}>
+          <ArrowLeft class="size-4" />
+        </Button>
+        <div class="min-w-0 flex-1">
+          <h1 class={`truncate font-semibold tracking-tight ${compactMode ? "text-xl" : "text-2xl"}`}>{displayTitle}</h1>
+          <div class="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            <span>{collectionLabel || collectionName}</span>
+            {#if showVersionBadge}
+              <Badge variant="outline">v{currentVersion}</Badge>
+            {/if}
+            <Badge variant="outline">{liveState}</Badge>
+            {#if showReviewStateBadge}
+              <Badge variant={reviewStateVariant}>{reviewStateLabel}</Badge>
+            {/if}
+            {#if showContributionBadge}
+              <Badge variant={contributionStateVariant}>{contributionStateLabel}</Badge>
+            {/if}
+          </div>
+          {#if editorSummary}
+            <p class="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">{editorSummary}</p>
           {/if}
         </div>
-        <h1 class={`mt-2 font-semibold tracking-tight ${compactMode ? "text-xl leading-tight" : "text-2xl"}`}>{displayTitle}</h1>
-        <p class="mt-2 max-w-3xl text-sm text-muted-foreground">{editorSummary}</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="flex items-center gap-1 rounded-lg border bg-muted/20 p-1">
+          <Button
+            variant={leftRailOpen ? "secondary" : "ghost"}
+            size="icon-sm"
+            aria-label={leftRailOpen ? "Hide navigation rail" : "Show navigation rail"}
+            title={leftRailOpen ? "Hide navigation rail" : "Show navigation rail"}
+            onclick={() => ontoggleleftrail?.()}
+          >
+            <PanelLeft class="size-4" />
+          </Button>
+          <Button
+            variant={leftRailOpen && leftRailCollapsed ? "secondary" : "ghost"}
+            size="icon-sm"
+            aria-label={leftRailCollapsed ? "Expand navigation rail" : "Collapse navigation rail"}
+            title={leftRailCollapsed ? "Expand navigation rail" : "Collapse navigation rail"}
+            onclick={() => ontoggleleftrailcollapse?.()}
+            disabled={!leftRailOpen}
+          >
+            <Columns2 class="size-4" />
+          </Button>
+        </div>
+
+        <Separator orientation="vertical" class="hidden h-8 md:block" />
+
+        <Button
+          variant={rightRailOpen && activeRightPanel === "comments" ? "secondary" : "ghost"}
+          size="icon-sm"
+          aria-label="Open comments and review panel"
+          title="Open comments and review panel"
+          onclick={() => onopencommentspanel?.()}
+        >
+          <MessageSquare class="size-4" />
+        </Button>
+        <Button
+          variant={rightRailOpen && activeRightPanel === "history" ? "secondary" : "ghost"}
+          size="icon-sm"
+          aria-label="Open history and locale panel"
+          title="Open history and locale panel"
+          onclick={() => onopenhistorypanel?.()}
+        >
+          <Clock3 class="size-4" />
+        </Button>
+
+        {#if previewEnabled}
+          <Button variant={previewOpen ? "secondary" : "outline"} size="sm" onclick={() => ontogglepreview?.()}>
+            <Eye class="mr-2 size-4" />
+            {compactMode ? "Preview" : previewModeLabel}
+          </Button>
+        {/if}
+
+        {#if showEntryActions}
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger>
+              <Button variant="outline" size="icon-sm" aria-label="More entry actions">
+                <MoreHorizontal class="size-4" />
+              </Button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content align="end">
+              <DropdownMenu.Item onclick={() => onduplicate?.()} disabled={duplicating || !canCreateEntries}>
+                <Copy class="size-4" />
+                <span>{duplicating ? "Duplicating..." : "Duplicate"}</span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Separator />
+              <DropdownMenu.Item class="text-destructive" disabled={!canDeleteCurrentEntry} onclick={() => onshowdelete?.()}>
+                <Trash2 class="size-4" />
+                <span>Delete entry</span>
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
+        {/if}
+
+        <Button onclick={() => onsave?.()} disabled={saveDisabled}>
+          {#if saving}
+            <Loader2 class="mr-2 size-4 animate-spin" />
+            Saving...
+          {:else}
+            <Save class="mr-2 size-4" />
+            {saveLabel}
+          {/if}
+        </Button>
       </div>
     </div>
-    <div class="flex flex-wrap items-center gap-2" aria-label="Editor shell controls">
-      <Button
-        variant="outline"
-        size="sm"
-        onclick={() => ontoggleleftrail?.()}
-        aria-controls="entry-editor-left-rail"
-        aria-expanded={leftRailOpen}
-      >
-        {#if leftRailOpen}
-          <PanelLeftClose class="mr-2 size-4" />
-          {compactMode ? "Close outline" : "Hide Left Rail"}
-        {:else}
-          <PanelLeft class="mr-2 size-4" />
-          {compactMode ? "Outline" : "Show Left Rail"}
-        {/if}
-      </Button>
-      <Button
-        variant="outline"
-        size="sm"
-        onclick={() => ontogglerightrail?.()}
-        aria-controls="entry-editor-right-rail"
-        aria-expanded={rightRailOpen}
-      >
-        {#if rightRailOpen}
-          <PanelRightClose class="mr-2 size-4" />
-          {compactMode ? "Close tools" : "Hide Inspector"}
-        {:else}
-          <PanelRightClose class="mr-2 size-4 rotate-180" />
-          {compactMode ? "Tools" : "Show Inspector"}
-        {/if}
-      </Button>
-      <Button variant="outline" size="sm" onclick={() => ontogglefullscreen?.()}>
-        {#if workspacePreset === "fullscreen"}
-          <Minimize2 class="mr-2 size-4" />
-          {compactMode ? "Exit immersive" : "Exit Fullscreen"}
-        {:else}
-          <Maximize2 class="mr-2 size-4" />
-          {compactMode ? "Immersive" : "Fullscreen"}
-        {/if}
-      </Button>
-    </div>
-  </div>
 
-  <div class="mt-4 flex flex-wrap items-center gap-2">
-    {#if compactMode}
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger>
-          <Button variant="outline" size="sm">
-            <Columns2 class="mr-2 size-4" />
-            {activeWorkspaceLabel}
-          </Button>
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="start">
-          {#each availableWorkspacePresets as preset}
-            <DropdownMenu.Item onclick={() => onapplyworkspacepreset?.(preset.value)}>
-              {#if preset.value === "write"}
-                <PencilLine class="size-4" />
-              {:else if preset.value === "collaborate"}
-                <Users class="size-4" />
-              {:else if preset.value === "structured"}
-                <Columns2 class="size-4" />
-              {:else if preset.value === "review"}
-                <Copy class="size-4" />
-              {:else}
-                <Maximize2 class="size-4" />
-              {/if}
-              <span>{preset.label}</span>
-            </DropdownMenu.Item>
-          {/each}
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>
-    {:else}
+    <div class="flex flex-wrap items-center gap-2 border-t pt-3">
       {#each availableWorkspacePresets as preset}
         <Button
-          variant={workspacePreset === preset.value ? "default" : "outline"}
+          variant={workspacePreset === preset.value ? "secondary" : "ghost"}
           size="sm"
           onclick={() => onapplyworkspacepreset?.(preset.value)}
         >
@@ -329,94 +349,94 @@
           {:else if preset.value === "structured"}
             <Columns2 class="mr-2 size-4" />
           {:else if preset.value === "review"}
-            <Copy class="mr-2 size-4" />
+            <MessageSquare class="mr-2 size-4" />
           {:else}
             <Maximize2 class="mr-2 size-4" />
           {/if}
           {preset.label}
         </Button>
       {/each}
-    {/if}
-    {#if canUseSourceMode}
-      <Separator orientation="vertical" class="hidden h-8 md:block" />
-      <Button
-        variant={documentEditingMode === "visual" ? "default" : "outline"}
-        size="sm"
-        onclick={() => onsetdocumenteditingmode?.("visual")}
-      >
-        Visual
-      </Button>
-      <Button
-        variant={documentEditingMode === "source" ? "default" : "outline"}
-        size="sm"
-        onclick={() => onsetdocumenteditingmode?.("source")}
-      >
-        Source
-      </Button>
-      {#if showSourceWorkspaceSummary}
-        <div class="flex flex-wrap items-center gap-2 rounded-md border bg-muted/20 px-3 py-2 text-xs">
-          <p class="font-medium text-foreground">Source workspace</p>
-          {#if readySourceCount > 0}
-            <Badge variant="outline">{readySourceCount} ready to commit</Badge>
-          {/if}
-          {#if invalidSourceCount > 0}
-            <Badge variant="secondary">{invalidSourceCount} invalid</Badge>
-          {/if}
-          {#if driftedSourceCount > 0}
-            <Badge variant="outline">{driftedSourceCount} drifted from live</Badge>
-          {/if}
-          <div class="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onclick={() => oncommitreadysource?.()} disabled={readySourceCount === 0}>
-              <Save class="mr-2 size-3.5" />
-              Commit ready JSON
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onclick={() => onresetsource?.()}
-              disabled={readySourceCount === 0 && invalidSourceCount === 0 && driftedSourceCount === 0}
-            >
-              <X class="mr-2 size-3.5" />
-              Reset to live draft
-            </Button>
-          </div>
-        </div>
+
+      {#if canUseSourceMode}
+        <Separator orientation="vertical" class="hidden h-8 lg:block" />
+        <Button
+          variant={documentEditingMode === "visual" ? "secondary" : "ghost"}
+          size="sm"
+          onclick={() => onsetdocumenteditingmode?.("visual")}
+        >
+          Visual
+        </Button>
+        <Button
+          variant={documentEditingMode === "source" ? "secondary" : "ghost"}
+          size="sm"
+          onclick={() => onsetdocumenteditingmode?.("source")}
+        >
+          Source
+        </Button>
       {/if}
-    {/if}
-    {#if previewEnabled}
-      <Separator orientation="vertical" class="hidden h-8 md:block" />
-      <Button variant={previewOpen ? "default" : "outline"} size="sm" onclick={() => ontogglepreview?.()}>
-        <Eye class="mr-2 size-4" />
-        {compactMode ? previewModeLabel : previewOpen ? `Hide ${previewModeLabel}` : `Show ${previewModeLabel}`}
-      </Button>
-    {/if}
-    {#if reviewToggleVisible}
-      <Separator orientation="vertical" class="hidden h-8 md:block" />
-      <Button
-        variant="outline"
-        size="sm"
-        onclick={() => ontogglereviewsurface?.()}
-        aria-controls="entry-editor-review-surface"
-        aria-expanded={reviewSurfaceOpen}
-      >
-        <Columns2 class="mr-2 size-4" />
-        {compactMode ? "Review" : reviewSurfaceOpen ? "Hide Review" : "Show Review"}
-      </Button>
-    {/if}
-    {#if hasLiveBaseline}
-      <Button variant="outline" size="sm" onclick={() => oncomparedrafttolive?.()} disabled={liveCompareLoading}>
-        {#if liveCompareLoading}
-          <Loader2 class="mr-2 size-4 animate-spin" />
+
+      {#if reviewToggleVisible}
+        <Separator orientation="vertical" class="hidden h-8 lg:block" />
+        <Button variant={reviewSurfaceOpen ? "secondary" : "ghost"} size="sm" onclick={() => ontogglereviewsurface?.()}>
+          <Columns2 class="mr-2 size-4" />
+          Compare
+        </Button>
+      {/if}
+
+      {#if hasLiveBaseline}
+        <Button variant="ghost" size="sm" onclick={() => oncomparedrafttolive?.()} disabled={liveCompareLoading}>
+          {#if liveCompareLoading}
+            <Loader2 class="mr-2 size-4 animate-spin" />
+          {:else}
+            <Copy class="mr-2 size-4" />
+          {/if}
+          Draft vs live
+        </Button>
+      {/if}
+
+      <Button variant="ghost" size="sm" onclick={() => ontogglefullscreen?.()}>
+        {#if workspacePreset === "fullscreen"}
+          <Minimize2 class="mr-2 size-4" />
+          Exit immersive
         {:else}
-          <Copy class="mr-2 size-4" />
+          <Maximize2 class="mr-2 size-4" />
+          Immersive
         {/if}
-        Compare Draft to Live
       </Button>
-    {/if}
+    </div>
+
+    <div class="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+      {#if leaseOwned}
+        <span class="inline-flex items-center gap-1.5">
+          <Lock class="size-3.5" />
+          You are editing
+        </span>
+      {/if}
+      {#if leaseBlockedByName}
+        <span class="inline-flex items-center gap-1.5">
+          <Lock class="size-3.5" />
+          {leaseBlockedByName} is editing
+        </span>
+      {/if}
+      {#if !leaseBlockedByName && softWarningByName}
+        <span class="inline-flex items-center gap-1.5">
+          <Users class="size-3.5" />
+          {softWarningByName} is also editing
+        </span>
+      {/if}
+      {#if autosaving}
+        <span class="inline-flex items-center gap-1.5">
+          <Loader2 class="size-3.5 animate-spin" />
+          Saving...
+        </span>
+      {:else if hasUnsavedChanges}
+        <span>Unsaved changes</span>
+      {/if}
+    </div>
   </div>
 
   {#if showSourceRecovery}
-    <div class="mt-4 rounded-md border bg-muted/20 px-4 py-3">
+    <div class="border-t px-4 py-4">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div class="flex flex-wrap items-center gap-2">
@@ -431,8 +451,8 @@
               <Badge variant="outline">{driftedSourceCount} drifted</Badge>
             {/if}
           </div>
-          <p class="mt-1 text-xs leading-5 text-muted-foreground">
-            Local source buffers stay separate from the live CRDT draft until you commit them. Review and compare continue to follow the live draft.
+          <p class="mt-1 max-w-3xl text-xs leading-5 text-muted-foreground">
+            Source buffers stay separate from the collaborative draft until you commit them, so structured editing and recovery can stay explicit.
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -454,72 +474,8 @@
     </div>
   {/if}
 
-  <div class="mt-4 flex flex-wrap items-center gap-2">
-    {#if leaseOwned}
-      <Badge variant="outline" class="gap-1.5 border-emerald-300 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400">
-        <Lock class="size-3" />
-        You are editing
-      </Badge>
-    {/if}
-    {#if leaseBlockedByName}
-      <Badge variant="outline" class="gap-1.5 border-amber-300 bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400">
-        <Lock class="size-3" />
-        {leaseBlockedByName} is editing
-      </Badge>
-    {/if}
-    {#if !leaseBlockedByName && softWarningByName}
-      <Badge variant="outline" class="gap-1.5 border-sky-300 bg-sky-50 text-sky-700 dark:bg-sky-950/30 dark:text-sky-400">
-        <Users class="size-3" />
-        {softWarningByName} is also editing
-      </Badge>
-    {/if}
-    {#if autosaving}
-      <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <Loader2 class="size-3 animate-spin" />
-        Saving...
-      </span>
-    {:else if hasUnsavedChanges}
-      <span class="text-xs text-muted-foreground">Unsaved changes</span>
-    {/if}
-    {#if showContributionBadge}
-      <Badge variant={contributionStateVariant} class="gap-1.5">
-        <Sparkles class="size-3" />
-        {contributionStateLabel}
-      </Badge>
-    {/if}
-    {#if showEntryActions}
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger>
-          <Button variant="outline" size="sm">
-            <MoreHorizontal class="size-4" />
-          </Button>
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="end">
-          <DropdownMenu.Item onclick={() => onduplicate?.()} disabled={duplicating || !canCreateEntries}>
-            <Copy class="size-4" />
-            <span>{duplicating ? "Duplicating..." : "Duplicate"}</span>
-          </DropdownMenu.Item>
-          <DropdownMenu.Separator />
-          <DropdownMenu.Item class="text-destructive" disabled={!canDeleteCurrentEntry} onclick={() => onshowdelete?.()}>
-            <Trash2 class="size-4" />
-            <span>Delete entry</span>
-          </DropdownMenu.Item>
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>
-    {/if}
-    <Button onclick={() => onsave?.()} disabled={saveDisabled}>
-      {#if saving}
-        <Loader2 class="mr-2 size-4 animate-spin" />
-        Saving...
-      {:else}
-        <Save class="mr-2 size-4" />
-        {saveLabel}
-      {/if}
-    </Button>
-  </div>
-
   {#if showReviewRecovery}
-    <div class="mt-4 rounded-lg border bg-muted/20 p-4">
+    <div class="border-t px-4 py-4">
       <div class="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
@@ -543,9 +499,7 @@
               </Badge>
             {/if}
           </div>
-          <p class="mt-2 text-sm font-medium">
-            Work through feedback without leaving the main editor shell.
-          </p>
+          <p class="mt-2 text-sm font-medium text-foreground">Move through feedback without losing the draft context.</p>
           <p class="mt-1 text-sm leading-6 text-muted-foreground">{reviewRecoverySummary}</p>
           {#if latestChangesRequestedNote}
             <p class="mt-2 line-clamp-2 text-sm text-muted-foreground">
