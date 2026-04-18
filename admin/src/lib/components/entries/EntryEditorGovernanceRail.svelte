@@ -3,16 +3,10 @@
   import { Badge } from "$lib/components/ui/badge";
   import { Input } from "$lib/components/ui/input";
   import * as Card from "$lib/components/ui/card";
-  import * as Select from "$lib/components/ui/select";
   import { Separator } from "$lib/components/ui/separator";
   import { Calendar, Loader2 } from "@lucide/svelte";
   import type { Entry } from "$lib/api/content";
   import type { RuntimeStatus } from "$lib/api/system";
-  import {
-    workflowAgingLabel,
-    workflowAgingTone,
-    workflowGovernanceHeadline,
-  } from "$lib/components/entries/entry-editor-governance-utils";
 
   type EntryStatusOption = {
     value: string;
@@ -22,8 +16,6 @@
   let {
     status = "draft",
     liveState = "",
-    previewEnabled = false,
-    previewModeLabel = "Preview",
     entry = null,
     isNew = false,
     availableStatuses = [],
@@ -31,8 +23,6 @@
     reviewReadyForLive = true,
     reviewGateMessage = "",
     onchangestatus,
-    commentMode = "inherit",
-    onsetcommentmode,
     schedulerStatusLoading = false,
     runtimeStatus = null,
     scheduledAt = "",
@@ -41,8 +31,6 @@
   }: {
     status?: string;
     liveState?: string;
-    previewEnabled?: boolean;
-    previewModeLabel?: string;
     entry?: Entry | null;
     isNew?: boolean;
     availableStatuses?: EntryStatusOption[];
@@ -50,16 +38,12 @@
     reviewReadyForLive?: boolean;
     reviewGateMessage?: string;
     onchangestatus?: (nextStatus: string) => void;
-    commentMode?: "inherit" | "disabled" | "open" | "closed";
-    onsetcommentmode?: (nextMode: "inherit" | "disabled" | "open" | "closed") => void;
     schedulerStatusLoading?: boolean;
     runtimeStatus?: RuntimeStatus | null;
     scheduledAt?: string;
     onupdatescheduledat?: (value: string) => void;
     onhandleschedule?: () => void;
   } = $props();
-
-  let workflowGovernance = $derived(entry?.workflow_governance ?? null);
 </script>
 
 <Card.Root>
@@ -74,11 +58,6 @@
       <Badge variant="outline">
         {liveState}
       </Badge>
-      {#if previewEnabled}
-        <Badge variant="outline">
-          {previewModeLabel}
-        </Badge>
-      {/if}
     </div>
     {#if entry?.published_at}
       <p class="text-xs text-muted-foreground">
@@ -112,86 +91,7 @@
     {/if}
   </Card.Content>
 </Card.Root>
-
-<Card.Root>
-  <Card.Header>
-    <Card.Title class="text-sm">Suggestions and comments</Card.Title>
-  </Card.Header>
-  <Card.Content class="space-y-3">
-    <div class="space-y-2">
-      <span class="text-xs font-medium text-muted-foreground">
-        Entry comment mode
-      </span>
-      <Select.Root
-        type="single"
-        value={commentMode}
-        onValueChange={(value) => {
-          if (value) {
-            onsetcommentmode?.(value as "inherit" | "disabled" | "open" | "closed");
-          }
-        }}
-      >
-        <Select.Trigger class="w-full" disabled={!canEditCurrentEntry}>
-          {commentMode === "inherit"
-            ? "Inherit collection policy"
-            : commentMode === "disabled"
-              ? "Disabled"
-              : commentMode === "open"
-                ? "Force open"
-                : "Closed"}
-        </Select.Trigger>
-        <Select.Content>
-          <Select.Item value="inherit">Inherit collection policy</Select.Item>
-          <Select.Item value="disabled">Disabled</Select.Item>
-          <Select.Item value="open">Force open</Select.Item>
-          <Select.Item value="closed">Closed</Select.Item>
-        </Select.Content>
-      </Select.Root>
-    </div>
-    <p class="text-xs text-muted-foreground">
-      Inherit follows the collection policy. Disabled hides comments for this entry. Open allows new discussion. Closed keeps existing discussion visible but stops new comments.
-    </p>
-  </Card.Content>
-</Card.Root>
-
 {#if !isNew && entry}
-  <Card.Root>
-    <Card.Header>
-      <Card.Title class="text-sm">Governance</Card.Title>
-    </Card.Header>
-    <Card.Content class="space-y-3 text-xs text-muted-foreground">
-      <div class="flex items-center justify-between gap-3">
-        <span>Workflow health</span>
-        <Badge variant={workflowAgingTone(workflowGovernance?.review_aging ?? null)}>
-          {workflowGovernanceHeadline(workflowGovernance)}
-        </Badge>
-      </div>
-      {#if workflowGovernance?.review_aging}
-        <div class="rounded-md border bg-muted/30 p-3">
-          <div class="flex items-center justify-between gap-3">
-            <span class="font-medium text-foreground">Review timer</span>
-            <Badge variant={workflowAgingTone(workflowGovernance.review_aging)}>
-              {workflowAgingLabel(workflowGovernance.review_aging)}
-            </Badge>
-          </div>
-          <p class="mt-2 leading-5">{workflowGovernance.review_aging.message}</p>
-          {#if workflowGovernance.review_aging.started_at}
-            <p class="mt-2">Started {new Date(workflowGovernance.review_aging.started_at).toLocaleString()}</p>
-          {/if}
-          {#if workflowGovernance.review_aging.due_at}
-            <p>Target {new Date(workflowGovernance.review_aging.due_at).toLocaleString()}</p>
-          {/if}
-          {#if workflowGovernance.review_aging.escalates_at}
-            <p>Escalates {new Date(workflowGovernance.review_aging.escalates_at).toLocaleString()}</p>
-          {/if}
-        </div>
-      {/if}
-      {#if !workflowGovernance?.review_aging}
-        <p>No active review timers are currently running for this entry.</p>
-      {/if}
-    </Card.Content>
-  </Card.Root>
-
   <Card.Root>
     <Card.Header>
       <Card.Title class="text-sm">Schedule</Card.Title>

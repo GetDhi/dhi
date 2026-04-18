@@ -1,16 +1,12 @@
 <script lang="ts">
-  import { Clock3, Loader2, MessageSquare, Settings2, Users } from "@lucide/svelte";
+  import { Loader2, Settings2 } from "@lucide/svelte";
   import { Button } from "$lib/components/ui/button";
   import * as Sheet from "$lib/components/ui/sheet";
   import EntryEditorAlerts from "$lib/components/entries/EntryEditorAlerts.svelte";
   import EntryEditorCanvas from "$lib/components/entries/EntryEditorCanvas.svelte";
   import EntryEditorGovernanceRail from "$lib/components/entries/EntryEditorGovernanceRail.svelte";
   import EntryEditorLeftRail from "$lib/components/entries/EntryEditorLeftRail.svelte";
-  import EntryEditorCollaborationRail from "$lib/components/entries/EntryEditorCollaborationRail.svelte";
-  import EntryEditorLocalizationRail from "$lib/components/entries/EntryEditorLocalizationRail.svelte";
-  import EntryEditorReviewSurface from "$lib/components/entries/EntryEditorReviewSurface.svelte";
   import EntryEditorShellHeader from "$lib/components/entries/EntryEditorShellHeader.svelte";
-  import EntryEditorWorkflowRail from "$lib/components/entries/EntryEditorWorkflowRail.svelte";
 
   let props = $props();
   let immersiveMode = $derived(props.workspacePreset === "fullscreen");
@@ -34,31 +30,8 @@
     return `grid-template-columns: ${columns.join(" ")};`;
   });
 
-  let rightPanelTitle = $derived.by(() => {
-    switch (props.activeRightPanel) {
-      case "comments":
-        return "Review";
-      case "history":
-        return "History";
-      case "activity":
-        return "Activity";
-      default:
-        return "Details";
-    }
-  });
-
-  let rightPanelDescription = $derived.by(() => {
-    switch (props.activeRightPanel) {
-      case "comments":
-        return "Suggestions, comments, and approvals.";
-      case "history":
-        return "Version history and localization.";
-      case "activity":
-        return "Who is here and where they are working.";
-      default:
-        return "Publishing, scheduling, and entry settings.";
-    }
-  });
+  const rightPanelTitle = "Entry";
+  const rightPanelDescription = "Publishing controls and entry settings.";
 </script>
 
 {#snippet LeftRailContent(compact = false)}
@@ -83,256 +56,36 @@
   <aside aria-label="Editor utility dock" class="rounded-xl border bg-card">
     <div class="flex flex-col items-center gap-2 p-2">
       <Button
-        variant={props.rightRailOpen && props.activeRightPanel === "details" ? "secondary" : "ghost"}
+        variant={props.rightRailOpen ? "secondary" : "ghost"}
         size="icon-sm"
         class="w-full"
-        aria-label="Details"
-        title="Details"
-        onclick={() => props.ontogglerightpanel?.("details")}
+        aria-label={props.rightRailOpen ? "Hide entry sidebar" : "Show entry sidebar"}
+        title={props.rightRailOpen ? "Hide entry sidebar" : "Show entry sidebar"}
+        onclick={() => props.ontogglerightrail?.()}
       >
         <Settings2 class="size-4" />
-      </Button>
-      <Button
-        variant={props.rightRailOpen && props.activeRightPanel === "comments" ? "secondary" : "ghost"}
-        size="icon-sm"
-        class="w-full"
-        aria-label="Comments and review"
-        title="Comments and review"
-        onclick={() => props.ontogglerightpanel?.("comments")}
-      >
-        <MessageSquare class="size-4" />
-      </Button>
-      <Button
-        variant={props.rightRailOpen && props.activeRightPanel === "history" ? "secondary" : "ghost"}
-        size="icon-sm"
-        class="w-full"
-        aria-label="History and locales"
-        title="History and locales"
-        onclick={() => props.ontogglerightpanel?.("history")}
-      >
-        <Clock3 class="size-4" />
-      </Button>
-      <Button
-        variant={props.rightRailOpen && props.activeRightPanel === "activity" ? "secondary" : "ghost"}
-        size="icon-sm"
-        class="w-full"
-        aria-label="Collaboration"
-        title="Collaboration"
-        onclick={() => props.ontogglerightpanel?.("activity")}
-      >
-        <Users class="size-4" />
       </Button>
     </div>
   </aside>
 {/snippet}
 
 {#snippet RightPanelBody()}
-  <div class="space-y-4">
-    {#if props.activeRightPanel === "details"}
-      <EntryEditorGovernanceRail
-        status={props.status}
-        liveState={props.liveState}
-        previewEnabled={props.previewEnabled}
-        previewModeLabel={props.previewModeLabel}
-        entry={props.entry}
-        isNew={props.isNew}
-        availableStatuses={props.availableStatuses}
-        canEditCurrentEntry={props.canEditCurrentEntry}
-        reviewReadyForLive={props.reviewReadyForLive}
-        reviewGateMessage={props.reviewGateMessage}
-        onchangestatus={props.onchangestatus}
-        commentMode={props.commentMode}
-        onsetcommentmode={props.onsetcommentmode}
-        schedulerStatusLoading={props.schedulerStatusLoading}
-        runtimeStatus={props.runtimeStatus}
-        scheduledAt={props.scheduledAt}
-        onupdatescheduledat={props.onupdatescheduledat}
-        onhandleschedule={props.onhandleschedule}
-      />
-    {:else if props.activeRightPanel === "activity"}
-      <EntryEditorCollaborationRail
-        documentCollaboration={props.documentCollaboration}
-        documentCollaborationModesLabel={props.documentCollaborationModesLabel}
-        documentCollaborationSessions={props.documentCollaborationSessions}
-        documentCollaborationFieldStates={props.documentCollaborationFieldStates}
-        fieldlabel={props.fieldlabel}
-        localelabel={props.localelabel}
-        fieldhealthtone={props.fieldhealthtone}
-        fieldhealthlabel={props.fieldhealthlabel}
-        runtimeRecoveredLocally={props.runtimeRecoveredLocally}
-        sessionScopeLabel={props.sessionScopeLabel}
-        sessionActivityLabel={props.sessionActivityLabel}
-        fieldStateScopeLabel={props.fieldStateScopeLabel}
-        fieldStateLabel={props.fieldStateLabel}
-        onopenfieldstate={props.onopenfieldstate}
-        entryCollaborators={props.entryCollaborators}
-        collaboratorInitials={props.collaboratorInitials}
-        collaboratorActivityLabel={props.collaboratorActivityLabel}
-        collaboratorScopeLabel={props.collaboratorScopeLabel}
-        activePresenceDocumentField={props.activePresenceDocumentField}
-        activeDocumentScopeLabel={props.activeDocumentScopeLabel}
-        activeDocumentSessionCollaborators={props.activeDocumentSessionCollaborators}
-        activeDocumentSessionCoordinationHint={props.activeDocumentSessionCoordinationHint}
-        activeDocumentRuntimeTone={props.activeDocumentRuntimeTone}
-        activeDocumentRuntimeLabel={props.activeDocumentRuntimeLabel}
-        activeDocumentRuntimeMessage={props.activeDocumentRuntimeMessage}
-        activeDocumentSessionState={props.activeDocumentSessionState}
-        activeDocumentPendingState={props.activeDocumentPendingState}
-        activeDocumentFieldHealthTone={props.activeDocumentFieldHealthTone}
-        activeDocumentFieldHealthLabel={props.activeDocumentFieldHealthLabel}
-        activeDocumentFieldHealthMessage={props.activeDocumentFieldHealthMessage}
-        activeDocumentFieldCheckpointSeq={props.activeDocumentFieldCheckpointSeq}
-        activeDocumentFieldHasCheckpoint={props.activeDocumentFieldHasCheckpoint}
-        activeDocumentFieldRecoveryAvailable={props.activeDocumentFieldRecoveryAvailable}
-        activeDocumentFieldRecoveryRecommended={props.activeDocumentFieldRecoveryRecommended}
-        activeDocumentFieldRecoveryMessage={props.activeDocumentFieldRecoveryMessage}
-        activeDocumentFieldAheadOfSaved={props.activeDocumentFieldAheadOfSaved}
-        activeDocumentFieldLocalDraftDiffers={props.activeDocumentFieldLocalDraftDiffers}
-        activeDocumentFieldUsesFallback={props.activeDocumentFieldUsesFallback}
-        activeDocumentFieldSessionCount={props.activeDocumentFieldSessionCount}
-        activeReviewerCount={props.activeReviewerCount}
-        activeCompareCount={props.activeCompareCount}
-        activeSourceCount={props.activeSourceCount}
-        activeDocumentSessionUpdatedLabel={props.activeDocumentSessionUpdatedLabel}
-        activeDocumentSessionLoading={props.activeDocumentSessionLoading}
-        activeDocumentSessionSyncing={props.activeDocumentSessionSyncing}
-        canEditCurrentEntry={props.canEditCurrentEntry}
-        hasLiveBaseline={props.hasLiveBaseline}
-        liveCompareLoading={props.liveCompareLoading}
-        onrequestshareddraftreset={props.onrequestshareddraftreset}
-        oninspectpersisteddraft={props.oninspectpersisteddraft}
-        oncomparetolive={props.oncomparetolive}
-        onacceptremotedraft={props.onacceptremotedraft}
-        ondismissremotedraft={props.ondismissremotedraft}
-      />
-    {:else if props.activeRightPanel === "comments"}
-      {#if !props.isNew && props.entry}
-        <EntryEditorWorkflowRail
-          collectionName={props.collectionName}
-          entryId={props.entryId}
-          entry={props.entry}
-          visibleFields={props.visibleFields}
-          activeLocale={props.currentLocale}
-          disabled={props.isNew}
-          reloadKey={props.reviewThreadReloadNonce}
-          reviewPolicy={props.reviewPolicy}
-          focusedFieldName={props.focusedFieldName}
-          focusedThreadId={props.focusedThreadId}
-          entryCollaborators={props.entryCollaborators}
-          focusedFieldCollaborators={props.focusedFieldCollaborators}
-          focusedThreadCollaborators={props.focusedThreadCollaborators}
-          preferredThreadFilter={props.preferredThreadFilter}
-          selectionAnchor={props.selectionAnchor}
-          onclearselectionanchor={props.onclearselectionanchor}
-          onthreadfocus={props.onthreadfocus}
-          canapplysuggestion={props.canapplysuggestion}
-          onapplysuggestion={props.onapplysuggestion}
-          onapplyandresolve={props.onapplyandresolveworkflow}
-          onresolvereviewthread={props.onresolvereviewthread}
-          onreopenreviewthread={props.onreopenreviewthread}
-          onrejectreviewsuggestion={props.onrejectreviewsuggestion}
-          onmarksuggestionpending={props.onmarksuggestionpending}
-          onthreadschange={props.onthreadschange}
-          onthreadsloaded={props.onthreadsloaded}
-          reviewStateLoading={props.reviewStateLoading}
-          reviewStateVariant={props.reviewStateVariant}
-          reviewStateLabel={props.reviewStateLabel}
-          workflowProfile={props.workflowProfile}
-          effectiveEntryLockingMode={props.effectiveEntryLockingMode}
-          reviewPolicyRequired={props.reviewPolicyRequired}
-          selfApprovalDisallowed={props.selfApprovalDisallowed}
-          reviewAssignmentRequired={props.reviewAssignmentRequired}
-          translationCompletionPolicy={props.translationCompletionPolicy}
-          reviewState={props.reviewState}
-          approvalCapableReviewerCount={props.approvalCapableReviewerCount}
-          approvalProgressLabel={props.approvalProgressLabel}
-          openReviewThreadCount={props.openReviewThreadCount}
-          liveState={props.liveState}
-          hasLiveBaseline={props.hasLiveBaseline}
-          status={props.status}
-          canReviewEntries={props.canReviewEntries}
-          canApproveEntries={props.canApproveEntries}
-          reviewParticipantsLoading={props.reviewParticipantsLoading}
-          reviewAssigneesMutating={props.reviewAssigneesMutating}
-          reviewStateMutating={props.reviewStateMutating}
-          requiredApprovalCount={props.requiredApprovalCount}
-          remainingApprovals={props.remainingApprovals}
-          openreviewerdialog={props.openreviewerdialog}
-          openreviewdecisiondialog={props.openreviewdecisiondialog}
-          latestChangesRequestedDecision={props.latestChangesRequestedDecision}
-          openReviewTargets={props.openReviewTargets}
-          reviewTargetMatchesCurrentLocale={props.reviewTargetMatchesCurrentLocale}
-          reviewTargetScopeLabel={props.reviewTargetScopeLabel}
-          reviewTargetLocaleLabel={props.reviewTargetLocaleLabel}
-          reviewTargetAnchorLabel={props.reviewTargetAnchorLabel}
-          reviewTargetSuggestionLabel={props.reviewTargetSuggestionLabel}
-          reviewTargetAnchorQuote={props.reviewTargetAnchorQuote}
-          focusreviewtarget={props.focusreviewtarget}
-          reviewGateMessage={props.reviewGateMessage}
-          selfApprovalBlocked={props.selfApprovalBlocked}
-          currentUserAssignedReviewer={props.currentUserAssignedReviewer}
-          currentUserApprovedReview={props.currentUserApprovedReview}
-          appliedSuggestionBlockerCount={props.appliedSuggestionBlockerCount}
-          primaryReviewBlocker={props.primaryReviewBlocker}
-          nextApplicableSuggestionThread={props.nextApplicableSuggestionThread}
-          canResolveReviewThreads={props.canResolveReviewThreads}
-          onapplynextreviewsuggestion={props.onapplynextreviewsuggestion}
-          onopendrafttolivecompare={props.onopendrafttolivecompare}
-          reviewFocusFields={props.reviewFocusFields}
-          generalOpenThreadCount={props.generalOpenThreadCount}
-          fieldOpenThreadCount={props.fieldOpenThreadCount}
-          openfieldreview={props.openfieldreview}
-          clearfieldreviewfocus={props.clearfieldreviewfocus}
-        />
-      {:else}
-        <div class="rounded-xl border border-dashed px-4 py-5 text-sm text-muted-foreground">
-          Comments, suggestions, and review history become available after the entry exists.
-        </div>
-      {/if}
-    {:else}
-      {#if !props.isNew && props.entry}
-        <EntryEditorLocalizationRail
-          localizationActive={props.localizationActive}
-          currentLocale={props.currentLocale}
-          defaultLocale={props.defaultLocale}
-          getLocaleLabel={props.getLocaleLabel}
-          translationProgressLabel={props.translationProgressLabel}
-          missingLocales={props.missingLocales}
-          nonLiveTranslationCount={props.nonLiveTranslationCount}
-          translationCompletionPolicy={props.translationCompletionPolicy}
-          translationReadyForLive={props.translationReadyForLive}
-          translationHealthMessage={props.translationHealthMessage}
-          localizedFieldsCount={props.localizedFieldsCount}
-          sharedFieldsCount={props.sharedFieldsCount}
-          baseLocaleTranslation={props.baseLocaleTranslation}
-          translationStatusLabel={props.translationStatusLabel}
-          loadingSideBySide={props.loadingSideBySide}
-          onopentranslationcompare={props.onopentranslationcompare}
-          onopenbaselocale={props.onopenbaselocale}
-          availableLocales={props.availableLocales}
-          compareableTranslations={props.compareableTranslations}
-          translations={props.translations}
-          getTranslationStatus={props.getTranslationStatus}
-          firstMissingTranslationLocale={props.firstMissingTranslationLocale}
-          firstDraftTranslation={props.firstDraftTranslation}
-          onpromptcreatetranslation={props.onpromptcreatetranslation}
-          onopendrafttranslation={props.onopendrafttranslation}
-          onopencomparepicker={props.onopencomparepicker}
-          collectionName={props.collectionName}
-          entryId={props.entryId}
-          currentVersion={props.currentVersion}
-          fields={props.visibleFields}
-          customBlocks={props.extensionBlockTypes}
-          onrestored={props.onrestored}
-          oncompare={props.oncompareversions}
-        />
-      {:else}
-        <div class="rounded-xl border border-dashed px-4 py-5 text-sm text-muted-foreground">
-          Version history and locale comparison become available after the first save.
-        </div>
-      {/if}
-    {/if}
-  </div>
+  <EntryEditorGovernanceRail
+    status={props.status}
+    liveState={props.liveState}
+    entry={props.entry}
+    isNew={props.isNew}
+    availableStatuses={props.availableStatuses}
+    canEditCurrentEntry={props.canEditCurrentEntry}
+    reviewReadyForLive={props.reviewReadyForLive}
+    reviewGateMessage={props.reviewGateMessage}
+    onchangestatus={props.onchangestatus}
+    schedulerStatusLoading={props.schedulerStatusLoading}
+    runtimeStatus={props.runtimeStatus}
+    scheduledAt={props.scheduledAt}
+    onupdatescheduledat={props.onupdatescheduledat}
+    onhandleschedule={props.onhandleschedule}
+  />
 {/snippet}
 
 <div class={`mx-auto flex w-full flex-col gap-6 px-4 pb-8 pt-4 ${props.shellContainerClass}`}>
@@ -372,12 +125,7 @@
       driftedSourceCount={props.driftedSourceCount}
       oncommitreadysource={props.oncommitreadysource}
       onresetsource={props.onresetsource}
-      previewEnabled={props.previewEnabled}
-      previewOpen={props.previewOpen}
-      previewModeLabel={props.previewModeLabel}
-      ontogglepreview={props.ontogglepreview}
-      onopencommentspanel={props.onopencommentspanel}
-      onopenhistorypanel={props.onopenhistorypanel}
+      ontogglerightrail={props.ontogglerightrail}
       leaseBlockedByName={props.leaseBlockedByName}
       softWarningByName={props.softWarningByName}
       hasUnsavedChanges={props.hasUnsavedChanges}
@@ -399,46 +147,6 @@
       <Loader2 class="size-6 animate-spin text-muted-foreground" />
     </div>
   {:else}
-    {#if props.reviewSurfaceOpen}
-      <section id="entry-editor-review-surface" aria-label="Entry review compare surface">
-        <EntryEditorReviewSurface
-          compactMode={props.compactMode}
-          reviewCompareMode={props.reviewCompareMode}
-          emphasizedFieldNames={props.emphasizedFieldNames}
-          selectedFieldName={props.selectedFieldName}
-          focusedThreadId={props.focusedThreadId}
-          reviewLayout={props.reviewLayout}
-          reviewLoading={props.reviewLoading}
-          leftVersion={props.leftVersion}
-          rightVersion={props.rightVersion}
-          compareFields={props.compareFields}
-          fallbackFields={props.fallbackFields}
-          customBlocks={props.customBlocks}
-          leftLabel={props.leftLabel}
-          rightLabel={props.rightLabel}
-          selectedFieldCollaborators={props.selectedFieldCollaborators}
-          focusedThreadCollaborators={props.focusedThreadCollaborators}
-          reviewThreads={props.reviewThreads}
-          emphasizedTargets={props.emphasizedTargets}
-          onfocusfirstblocker={props.onfocusfirstblocker}
-          onopenblockerreview={props.onopenblockerreview}
-          onopenfocusedthread={props.onopenfocusedthread}
-          onsetlayout={props.onsetlayout}
-          onselectfield={props.onselectfield}
-          onopenfield={props.onopenfield}
-          onreviewfield={props.onreviewfield}
-          onapplynextsuggestion={props.onapplynextsuggestionforfield}
-          onapplynextsuggestionandresolve={props.onapplynextsuggestionandresolveforfield}
-          onapplythreadsuggestion={props.onapplythreadsuggestion}
-          onapplythreadsuggestionandresolve={props.onapplythreadsuggestionandresolve}
-          onrejectthreadsuggestion={props.onrejectreviewsuggestion}
-          onresolvereviewthread={props.onresolvereviewthread}
-          onmarksuggestionpending={props.onmarksuggestionpending}
-          onopenthread={props.onopenthread}
-        />
-      </section>
-    {/if}
-
     <div class="grid items-start gap-6" style={desktopGridStyle}>
       {#if !props.compactMode && props.leftRailOpen && !immersiveMode}
         {@render LeftRailContent()}
@@ -469,8 +177,6 @@
           isNew={props.isNew}
           canUseSourceMode={props.canUseSourceMode}
           documentEditingMode={props.documentEditingMode}
-          inlinePreviewOpen={props.inlinePreviewOpen}
-          splitPreviewOpen={props.splitPreviewOpen}
           hasLiveBaseline={props.hasLiveBaseline}
           liveCompareLoading={props.liveCompareLoading}
           canEditCurrentEntry={props.canEditCurrentEntry}

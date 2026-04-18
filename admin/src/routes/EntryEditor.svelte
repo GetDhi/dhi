@@ -157,6 +157,10 @@ import type { EntryVersion } from "$lib/api/content";
   let staleConflict = $state<SaveConflictError | null>(null);
   let showTakeoverConfirm = $state(false);
   let leaseRenewTimer: ReturnType<typeof setInterval> | undefined;
+  let effectiveLeaseBlockedBy = $derived.by(() => {
+    if (!leaseBlockedBy) return null;
+    return leaseBlockedBy.user_id === (auth.user?.id ?? "") ? null : leaseBlockedBy;
+  });
 
   let showSideBySide = $state(false);
   let sideBySideLocale = $state("");
@@ -2148,14 +2152,14 @@ import type { EntryVersion } from "$lib/api/content";
     onshowtakeoverconfirmchange: (open: boolean) => {
       showTakeoverConfirm = open;
     },
-    takeoverUserName: leaseBlockedBy?.user_name ?? "",
+    takeoverUserName: effectiveLeaseBlockedBy?.user_name ?? "",
     ontakeoverediting: () => void takeoverEditing(),
     shellContainerClass,
     lastSavedData,
     editorSnapshot,
     currentLease,
     softWarningBy,
-    leaseBlockedBy,
+    leaseBlockedBy: effectiveLeaseBlockedBy,
     onreload: reloadFromServer,
     entryTitle: entryTitle(),
     onback: () => navigate(`/content/${collectionName}`),
@@ -2174,8 +2178,8 @@ import type { EntryVersion } from "$lib/api/content";
     oncommitreadysource: commitReadySourceDrafts,
     onresetsource: resetAllSourceDraftsToLive,
     ontogglepreview: () => (previewOpen = !previewOpen),
-    onopencommentspanel: () => toggleRightPanel("comments"),
-    onopenhistorypanel: () => toggleRightPanel("history"),
+    onopencommentspanel: undefined,
+    onopenhistorypanel: undefined,
     onselectlocale: handleLocaleSwitcherSelection,
     oncomparelocale: openLocaleCompareFromSwitcher,
     onfocusfirstblocker: focusFirstCompareBlocker,

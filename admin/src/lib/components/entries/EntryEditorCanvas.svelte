@@ -8,7 +8,6 @@
   import { Switch } from "$lib/components/ui/switch";
   import * as Select from "$lib/components/ui/select";
   import DocumentEditor from "$lib/components/editor/DocumentEditor.svelte";
-  import EntryPreviewSurface from "$lib/components/entries/EntryPreviewSurface.svelte";
   import { GripVertical, MessageSquareText, Plus, Save, X } from "@lucide/svelte";
   import { normalizeDocumentValue } from "$lib/editor/document-schema";
 
@@ -912,36 +911,4 @@
       </p>
     {/if}
   </div>
-
-  {#if inlinePreviewOpen}
-    <div class="mt-6">
-      <EntryPreviewSurface
-        fields={visibleFields}
-        data={formData}
-        customBlocks={extensionBlockTypes}
-        {status}
-        slug={previewSlug}
-        locale={previewLocale}
-        {defaultLocale}
-        {liveState}
-        {collectionLabel}
-      />
-    </div>
-  {/if}
 </div>
-
-{#if splitPreviewOpen}
-  <div class="min-w-0">
-    <EntryPreviewSurface
-      fields={visibleFields}
-      data={formData}
-      customBlocks={extensionBlockTypes}
-      {status}
-      slug={previewSlug}
-      locale={previewLocale}
-      {defaultLocale}
-      {liveState}
-      {collectionLabel}
-    />
-  </div>
-{/if}

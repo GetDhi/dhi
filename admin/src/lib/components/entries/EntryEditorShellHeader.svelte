@@ -5,17 +5,15 @@
   import {
     ArrowLeft,
     Check,
-    Clock3,
     Columns2,
     Copy,
-    Eye,
     Loader2,
     Maximize2,
-    MessageSquare,
     MoreHorizontal,
     PanelLeft,
     PencilLine,
     Save,
+    Settings2,
     Trash2,
     X,
   } from "@lucide/svelte";
@@ -48,6 +46,7 @@
     previewOpen = false,
     previewModeLabel = "Preview",
     ontogglepreview,
+    ontogglerightrail,
     onopencommentspanel,
     onopenhistorypanel,
     leaseBlockedByName = "",
@@ -91,6 +90,7 @@
     previewOpen?: boolean;
     previewModeLabel?: string;
     ontogglepreview?: () => void;
+    ontogglerightrail?: () => void;
     onopencommentspanel?: () => void;
     onopenhistorypanel?: () => void;
     leaseBlockedByName?: string;
@@ -178,30 +178,14 @@
 
     <div class="flex shrink-0 items-center gap-2">
       <Button
-        variant={rightRailOpen && activeRightPanel === "comments" ? "secondary" : "ghost"}
+        variant={rightRailOpen ? "secondary" : "ghost"}
         size="icon-sm"
-        aria-label="Open comments and review panel"
-        title="Open comments and review panel"
-        onclick={() => onopencommentspanel?.()}
+        aria-label={rightRailOpen ? "Hide entry sidebar" : "Show entry sidebar"}
+        title={rightRailOpen ? "Hide entry sidebar" : "Show entry sidebar"}
+        onclick={() => ontogglerightrail?.()}
       >
-        <MessageSquare class="size-4" />
+        <Settings2 class="size-4" />
       </Button>
-      <Button
-        variant={rightRailOpen && activeRightPanel === "history" ? "secondary" : "ghost"}
-        size="icon-sm"
-        aria-label="Open history and locale panel"
-        title="Open history and locale panel"
-        onclick={() => onopenhistorypanel?.()}
-      >
-        <Clock3 class="size-4" />
-      </Button>
-
-      {#if previewEnabled}
-        <Button variant={previewOpen ? "secondary" : "outline"} size="sm" onclick={() => ontogglepreview?.()}>
-          <Eye class="mr-2 size-4" />
-          {previewModeLabel}
-        </Button>
-      {/if}
 
       <DropdownMenu.Root>
         <DropdownMenu.Trigger>
