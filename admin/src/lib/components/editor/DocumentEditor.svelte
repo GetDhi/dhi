@@ -11,6 +11,7 @@
 
   let {
     value = undefined,
+    readOnly = false,
     onchange,
     onselectionchange,
     onapplyresult,
@@ -23,6 +24,7 @@
     reviewAnchors = [],
   }: {
     value?: unknown;
+    readOnly?: boolean;
     onchange?: (value: CanonicalDocument, origin?: "local" | "remote") => void;
     onselectionchange?: (selection: ReviewThreadAnchor | null) => void;
     onapplyresult?: (result: { requestKey: string; success: boolean; message?: string }) => void;
@@ -41,6 +43,7 @@
 
 <BlockEditor
   content={editorHtml}
+  {readOnly}
   {placeholder}
   {customBlocks}
   {allowedBlocks}

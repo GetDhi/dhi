@@ -38,6 +38,7 @@ import {
 type BlockEditorShellOptions = {
   getContent: () => string;
   getPlaceholder: () => string;
+  getReadOnly: () => boolean;
   getCustomBlocks: () => ExtensionBlockType[];
   getAllowedBlocks: () => string[] | undefined;
   getFocusSelection: () => FocusSelectionRequest | null | undefined;
@@ -120,6 +121,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       element: state.editorElement,
       content: options.getContent(),
       placeholder: options.getPlaceholder(),
+      editable: !options.getReadOnly(),
       onRequestSlashMenu: (position) => {
         state.slashMenuPos = position;
         state.showSlashMenu = true;
@@ -197,6 +199,11 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       );
       if (!nextContent.changed) return;
       state.internalContent = nextContent.normalizedContent;
+      syncEditorSurfaceState(state.editor);
+    },
+    syncEditable() {
+      if (!state.editor) return;
+      state.editor.setEditable(!options.getReadOnly());
       syncEditorSurfaceState(state.editor);
     },
     applyFocusSelection() {

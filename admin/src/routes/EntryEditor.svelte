@@ -236,12 +236,14 @@ import type { EntryVersion } from "$lib/api/content";
 
   // RTL locales
   const RTL_LOCALES = new Set(["ar", "he", "fa", "ur"]);
-  type EntryEditorRightPanel = "details" | "comments" | "history" | "activity";
+  type EntryEditorRightPanel = "details" | "comments";
   let workspacePreset = $state<EntryEditorWorkspacePreset>("write");
   let leftRailOpen = $state(true);
   let leftRailCollapsed = $state(false);
   let rightRailOpen = $state(true);
   let activeRightPanel = $state<EntryEditorRightPanel>("details");
+  let documentSessionMode = $state<"edit" | "suggest" | "view">("edit");
+  let discussionComposerMode = $state<"comment" | "suggestion">("comment");
   const compactShellViewport = new IsMobile(1100);
   let compactMode = $derived(compactShellViewport.current);
   let compactModePrimed = $state(false);
@@ -718,6 +720,32 @@ import type { EntryVersion } from "$lib/api/content";
   let openSuggestionThreads = $derived(reviewThreadView.openSuggestionThreads);
   let suggestionBlockerCount = $derived(reviewThreadView.suggestionBlockerCount);
   let appliedSuggestionBlockerCount = $derived(reviewThreadView.appliedSuggestionBlockerCount);
+  let hasDocumentFields = $derived(documentFields.length > 0);
+
+  function setDocumentSessionMode(mode: "edit" | "suggest" | "view") {
+    documentSessionMode = mode;
+    if (mode !== "edit" && documentEditingMode === "source") {
+      documentEditingMode = "visual";
+    }
+    discussionComposerMode = mode === "suggest" ? "suggestion" : "comment";
+  }
+
+  function openCommentsPanel(intent: "comment" | "suggestion" = "comment") {
+    discussionComposerMode = intent;
+    setActiveRightPanel("comments");
+  }
+
+  function openDiscussionPanel(fieldName: string, intent: "comment" | "suggestion" = "comment") {
+    openFieldReview(fieldName);
+    discussionComposerMode = intent;
+    activeRightPanel = "comments";
+  }
+
+  $effect(() => {
+    if (!canEditCurrentEntry && documentSessionMode !== "view") {
+      documentSessionMode = "view";
+    }
+  });
   let emphasizedCompareFields = $derived(reviewThreadView.emphasizedCompareFields);
   let workflowView = $derived.by(() => buildWorkflowViewModel({
     entry,
@@ -1263,10 +1291,16 @@ import type { EntryVersion } from "$lib/api/content";
     getSelectedReviewField: () => selectedReviewField,
     setSelectedReviewField: (fieldName) => {
       selectedReviewField = fieldName;
+      if (fieldName) {
+        activeRightPanel = "comments";
+      }
     },
     getFocusedReviewThreadId: () => focusedReviewThreadId,
     setFocusedReviewThreadId: (threadId) => {
       focusedReviewThreadId = threadId;
+      if (threadId) {
+        activeRightPanel = "comments";
+      }
     },
     getReviewThreadFilterHint: () => reviewThreadFilterHint,
     setReviewThreadFilterHint: (filter) => {
@@ -1550,6 +1584,9 @@ import type { EntryVersion } from "$lib/api/content";
     },
     setSelectedReviewField: (value) => {
       selectedReviewField = value;
+      if (value) {
+        activeRightPanel = "comments";
+      }
     },
     setCompareFocusedField: (value) => {
       compareFocusedField = value;
@@ -1875,11 +1912,13 @@ import type { EntryVersion } from "$lib/api/content";
     leftRailCollapsed,
     rightRailOpen,
     activeRightPanel,
+    hasDocumentFields,
     previewOpen,
     previewEnabled,
     previewModeLabel,
     editorGridClass,
     documentEditingMode,
+    documentSessionMode,
     inlinePreviewOpen,
     splitPreviewOpen,
     reviewSurfaceOpen,
@@ -1893,6 +1932,7 @@ import type { EntryVersion } from "$lib/api/content";
     reviewRightLabel,
     reviewThreads,
     reviewThreadReloadNonce,
+    discussionComposerMode,
     selectedReviewField,
     compareFocusedField,
     highlightedField,
@@ -2059,12 +2099,14 @@ import type { EntryVersion } from "$lib/api/content";
     onthreadfocus: focusReviewThread,
     onapplysuggestion: applyReviewSuggestion,
     onapplyandresolveworkflow: applyAndResolveReviewSuggestion,
-    onresolvereviewthread: (threadId: string) => void resolveReviewThread(threadId),
-    onreopenreviewthread: (threadId: string) => void reopenReviewThread(threadId),
-    onrejectreviewsuggestion: (threadId: string) => void rejectReviewSuggestion(threadId),
-    onmarksuggestionpending: (threadId: string) => void markSuggestionPending(threadId),
+    onresolvereviewthread: resolveReviewThread,
+    onreopenreviewthread: reopenReviewThread,
+    onrejectreviewsuggestion: rejectReviewSuggestion,
+    onmarksuggestionpending: markSuggestionPending,
     onthreadschange: handleReviewThreadsChanged,
     onthreadsloaded: handleReviewThreadsLoaded,
+    onopendiscussionpanel: openDiscussionPanel,
+    onclearactivereviewselection: clearActiveReviewSelection,
     openreviewerdialog: openReviewerDialog,
     openreviewdecisiondialog: openReviewDecisionDialog,
     focusreviewtarget: focusReviewTarget,
@@ -2172,13 +2214,14 @@ import type { EntryVersion } from "$lib/api/content";
     ontogglerightpanel: toggleRightPanel,
     onselectrightpanel: setActiveRightPanel,
     ontogglefullscreen: () => applyShellWorkspacePreset(workspacePreset === "fullscreen" ? "write" : "fullscreen"),
+    onsetdocumentsessionmode: setDocumentSessionMode,
     readySourceCount: readySourceFields().length,
     invalidSourceCount: invalidSourceFields().length,
     driftedSourceCount: driftedSourceFields().length,
     oncommitreadysource: commitReadySourceDrafts,
     onresetsource: resetAllSourceDraftsToLive,
     ontogglepreview: () => (previewOpen = !previewOpen),
-    onopencommentspanel: undefined,
+    onopencommentspanel: () => openCommentsPanel(documentSessionMode === "suggest" ? "suggestion" : "comment"),
     onopenhistorypanel: undefined,
     onselectlocale: handleLocaleSwitcherSelection,
     oncomparelocale: openLocaleCompareFromSwitcher,

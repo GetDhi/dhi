@@ -15,6 +15,7 @@
   import BlockEditorStatusBar from "./BlockEditorStatusBar.svelte";
 
   let {
+    readOnly = false,
     toolbarState,
     ontoolbaraction,
     allowedBlocks = undefined,
@@ -40,6 +41,7 @@
     wordCount = 0,
     readingTime = "0 min",
   }: {
+    readOnly?: boolean;
     allowedBlocks?: string[] | undefined;
     tableSelected?: boolean;
     gridSelected?: boolean;
@@ -68,36 +70,42 @@
 </script>
 
 <div class="rounded-lg border bg-background">
-  <EditorToolbar state={toolbarState} onaction={(action) => ontoolbaraction?.(action)} />
+  {#if !readOnly}
+    <EditorToolbar state={toolbarState} onaction={(action) => ontoolbaraction?.(action)} />
+  {/if}
 
-  <BlockEditorInspector
-    {tableSelected}
-    {gridSelected}
-    {selectedGridColumns}
-    {selectedExtensionBlock}
-    {selectedImageAttrs}
-    ongridaction={(action) => ongridaction?.(action)}
-    ontableaction={(action) => ontableaction?.(action)}
-    onextensionattrchange={(key, value) => onextensionattrchange?.(key, value)}
-    onremoveextensionblock={() => onremoveextensionblock?.()}
-    onimagealtchange={(alt) => onimagealtchange?.(alt)}
-    onopenimagepicker={() => ontoolbaraction?.("insertImage")}
-    onremoveimage={() => onremoveimage?.()}
-  />
+  {#if !readOnly}
+    <BlockEditorInspector
+      {tableSelected}
+      {gridSelected}
+      {selectedGridColumns}
+      {selectedExtensionBlock}
+      {selectedImageAttrs}
+      ongridaction={(action) => ongridaction?.(action)}
+      ontableaction={(action) => ontableaction?.(action)}
+      onextensionattrchange={(key, value) => onextensionattrchange?.(key, value)}
+      onremoveextensionblock={() => onremoveextensionblock?.()}
+      onimagealtchange={(alt) => onimagealtchange?.(alt)}
+      onopenimagepicker={() => ontoolbaraction?.("insertImage")}
+      onremoveimage={() => onremoveimage?.()}
+    />
+  {/if}
 
-  <div bind:this={editorElement} class="relative"></div>
+  <div bind:this={editorElement} class={`relative ${readOnly ? "cursor-text" : ""}`}></div>
 
-  <BlockEditorOverlays
-    {slashMenuOpen}
-    {slashMenuPos}
-    {customBlocks}
-    {allowedBlocks}
-    bind:assetPickerOpen
-    {selectedImageAttrs}
-    onslashcommand={(command) => onslashcommand?.(command)}
-    oncloseslashmenu={() => oncloseslashmenu?.()}
-    onselectasset={(asset, mode) => onselectasset?.(asset, mode)}
-  />
+  {#if !readOnly}
+    <BlockEditorOverlays
+      {slashMenuOpen}
+      {slashMenuPos}
+      {customBlocks}
+      {allowedBlocks}
+      bind:assetPickerOpen
+      {selectedImageAttrs}
+      onslashcommand={(command) => onslashcommand?.(command)}
+      oncloseslashmenu={() => oncloseslashmenu?.()}
+      onselectasset={(asset, mode) => onselectasset?.(asset, mode)}
+    />
+  {/if}
 
   <BlockEditorStatusBar {wordCount} {readingTime} />
 </div>

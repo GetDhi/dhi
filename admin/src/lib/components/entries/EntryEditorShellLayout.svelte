@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { Loader2, Settings2 } from "@lucide/svelte";
+  import { Loader2, MessageSquareMore, Settings2 } from "@lucide/svelte";
   import { Button } from "$lib/components/ui/button";
   import * as Sheet from "$lib/components/ui/sheet";
   import EntryEditorAlerts from "$lib/components/entries/EntryEditorAlerts.svelte";
   import EntryEditorCanvas from "$lib/components/entries/EntryEditorCanvas.svelte";
+  import EntryEditorDiscussionRail from "$lib/components/entries/EntryEditorDiscussionRail.svelte";
   import EntryEditorGovernanceRail from "$lib/components/entries/EntryEditorGovernanceRail.svelte";
   import EntryEditorLeftRail from "$lib/components/entries/EntryEditorLeftRail.svelte";
   import EntryEditorShellHeader from "$lib/components/entries/EntryEditorShellHeader.svelte";
@@ -30,8 +31,12 @@
     return `grid-template-columns: ${columns.join(" ")};`;
   });
 
-  const rightPanelTitle = "Entry";
-  const rightPanelDescription = "Publishing controls and entry settings.";
+  let rightPanelTitle = $derived(props.activeRightPanel === "comments" ? "Comments" : "Entry");
+  let rightPanelDescription = $derived(
+    props.activeRightPanel === "comments"
+      ? "Discuss selections, reply to threads, and review suggestions without leaving the draft."
+      : "Publishing controls and entry settings.",
+  );
 </script>
 
 {#snippet LeftRailContent(compact = false)}
@@ -56,12 +61,22 @@
   <aside aria-label="Editor utility dock" class="rounded-xl border bg-card">
     <div class="flex flex-col items-center gap-2 p-2">
       <Button
-        variant={props.rightRailOpen ? "secondary" : "ghost"}
+        variant={props.rightRailOpen && props.activeRightPanel === "comments" ? "secondary" : "ghost"}
+        size="icon-sm"
+        class="w-full"
+        aria-label="Show comments and suggestions"
+        title="Show comments and suggestions"
+        onclick={() => props.onselectrightpanel?.("comments")}
+      >
+        <MessageSquareMore class="size-4" />
+      </Button>
+      <Button
+        variant={props.rightRailOpen && props.activeRightPanel === "details" ? "secondary" : "ghost"}
         size="icon-sm"
         class="w-full"
         aria-label={props.rightRailOpen ? "Hide entry sidebar" : "Show entry sidebar"}
         title={props.rightRailOpen ? "Hide entry sidebar" : "Show entry sidebar"}
-        onclick={() => props.ontogglerightrail?.()}
+        onclick={() => props.onselectrightpanel?.("details")}
       >
         <Settings2 class="size-4" />
       </Button>
@@ -70,22 +85,49 @@
 {/snippet}
 
 {#snippet RightPanelBody()}
-  <EntryEditorGovernanceRail
-    status={props.status}
-    liveState={props.liveState}
-    entry={props.entry}
-    isNew={props.isNew}
-    availableStatuses={props.availableStatuses}
-    canEditCurrentEntry={props.canEditCurrentEntry}
-    reviewReadyForLive={props.reviewReadyForLive}
-    reviewGateMessage={props.reviewGateMessage}
-    onchangestatus={props.onchangestatus}
-    schedulerStatusLoading={props.schedulerStatusLoading}
-    runtimeStatus={props.runtimeStatus}
-    scheduledAt={props.scheduledAt}
-    onupdatescheduledat={props.onupdatescheduledat}
-    onhandleschedule={props.onhandleschedule}
-  />
+  {#if props.activeRightPanel === "comments"}
+    <EntryEditorDiscussionRail
+      collectionName={props.collectionName}
+      entryId={props.entry?.id ?? ""}
+      fields={props.visibleFields}
+      activeLocale={props.currentLocale}
+      selectedFieldName={props.selectedReviewField}
+      selectedThreadId={props.focusedReviewThreadId}
+      selectionAnchor={props.activeReviewSelection}
+      sessionMode={props.documentSessionMode}
+      preferredComposerMode={props.discussionComposerMode}
+      disabled={props.isNew}
+      reloadKey={props.reviewThreadReloadNonce}
+      onclearselection={props.onclearactivereviewselection}
+      onthreadfocus={props.focusReviewThread}
+      canapplysuggestion={props.canApplyReviewSuggestion}
+      onapplysuggestion={props.applyReviewSuggestion}
+      onapplyandresolve={props.applyAndResolveReviewSuggestion}
+      onresolvereviewthread={props.onresolvereviewthread}
+      onreopenreviewthread={props.onreopenreviewthread}
+      onrejectreviewsuggestion={props.onrejectreviewsuggestion}
+      onmarksuggestionpending={props.onmarksuggestionpending}
+      onthreadschange={props.onthreadschange}
+      onthreadsloaded={props.onthreadsloaded}
+    />
+  {:else}
+    <EntryEditorGovernanceRail
+      status={props.status}
+      liveState={props.liveState}
+      entry={props.entry}
+      isNew={props.isNew}
+      availableStatuses={props.availableStatuses}
+      canEditCurrentEntry={props.canEditCurrentEntry}
+      reviewReadyForLive={props.reviewReadyForLive}
+      reviewGateMessage={props.reviewGateMessage}
+      onchangestatus={props.onchangestatus}
+      schedulerStatusLoading={props.schedulerStatusLoading}
+      runtimeStatus={props.runtimeStatus}
+      scheduledAt={props.scheduledAt}
+      onupdatescheduledat={props.onupdatescheduledat}
+      onhandleschedule={props.onhandleschedule}
+    />
+  {/if}
 {/snippet}
 
 <div class={`mx-auto flex w-full flex-col gap-6 px-4 pb-8 pt-4 ${props.shellContainerClass}`}>
@@ -112,6 +154,8 @@
       leftRailCollapsed={props.leftRailCollapsed}
       rightRailOpen={props.rightRailOpen}
       activeRightPanel={props.activeRightPanel}
+      hasDocumentFields={props.hasDocumentFields}
+      documentSessionMode={props.documentSessionMode}
       workspacePreset={props.workspacePreset}
       onback={props.onback}
       ontoggleleftrail={props.ontoggleleftrail}
@@ -120,12 +164,14 @@
       canUseSourceMode={props.canUseSourceMode}
       documentEditingMode={props.documentEditingMode}
       onsetdocumenteditingmode={props.onsetdocumenteditingmode}
+      onsetdocumentsessionmode={props.onsetdocumentsessionmode}
       readySourceCount={props.readySourceCount}
       invalidSourceCount={props.invalidSourceCount}
       driftedSourceCount={props.driftedSourceCount}
       oncommitreadysource={props.oncommitreadysource}
       onresetsource={props.onresetsource}
       ontogglerightrail={props.ontogglerightrail}
+      onopencommentspanel={props.onopencommentspanel}
       leaseBlockedByName={props.leaseBlockedByName}
       softWarningByName={props.softWarningByName}
       hasUnsavedChanges={props.hasUnsavedChanges}
@@ -177,6 +223,7 @@
           isNew={props.isNew}
           canUseSourceMode={props.canUseSourceMode}
           documentEditingMode={props.documentEditingMode}
+          documentSessionMode={props.documentSessionMode}
           hasLiveBaseline={props.hasLiveBaseline}
           liveCompareLoading={props.liveCompareLoading}
           canEditCurrentEntry={props.canEditCurrentEntry}
@@ -229,6 +276,7 @@
           rejectReviewSuggestion={props.onrejectreviewsuggestion}
           markSuggestionPending={props.onmarksuggestionpending}
           focusReviewThread={props.focusReviewThread}
+          openDiscussionPanel={props.onopendiscussionpanel}
           fieldJsonValue={props.fieldJsonValue}
           relationValues={props.relationValues}
           relationAllowsMultiple={props.relationAllowsMultiple}

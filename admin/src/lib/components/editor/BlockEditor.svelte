@@ -9,6 +9,7 @@
 
   let {
     content = "",
+    readOnly = false,
     onchange,
     onselectionchange,
     onapplyresult,
@@ -21,6 +22,7 @@
     reviewAnchors = [],
   }: {
     content: string;
+    readOnly?: boolean;
     onchange?: (html: string, origin?: "local" | "remote") => void;
     onselectionchange?: (selection: { kind: "text_selection"; from: number; to: number; quote: string } | null) => void;
     onapplyresult?: (result: { requestKey: string; success: boolean; message?: string }) => void;
@@ -37,6 +39,7 @@
   const shell = createBlockEditorShell({
     getContent: () => content,
     getPlaceholder: () => placeholder,
+    getReadOnly: () => readOnly,
     getCustomBlocks: () => customBlocks,
     getAllowedBlocks: () => allowedBlocks,
     getFocusSelection: () => focusSelection,
@@ -60,6 +63,10 @@
   });
 
   $effect(() => {
+    shell.syncEditable();
+  });
+
+  $effect(() => {
     shell.applyFocusSelection();
   });
 
@@ -73,6 +80,7 @@
 </script>
 
 <BlockEditorShellView
+  {readOnly}
   toolbarState={shell.toolbarState}
   ontoolbaraction={(action) => shell.handleToolbarAction(action)}
   {allowedBlocks}

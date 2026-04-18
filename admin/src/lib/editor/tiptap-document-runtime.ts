@@ -135,6 +135,7 @@ export type CreateDocumentEditorOptions = {
   element: HTMLElement;
   content: string;
   placeholder: string;
+  editable?: boolean;
   collaborationSession?: DocumentCollabSession | null;
   onRequestSlashMenu: (position: MenuPosition) => void;
   onReviewAnchorClick?: (threadId: string) => void;
@@ -157,6 +158,7 @@ export function createDocumentEditor(options: CreateDocumentEditorOptions) {
 
   editor = new Editor({
     element: options.element,
+    editable: options.editable ?? true,
     extensions: buildDocumentEditorExtensions({
       placeholder: options.placeholder,
       lowlight,

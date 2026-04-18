@@ -9,6 +9,7 @@
     Copy,
     Loader2,
     Maximize2,
+    MessageSquareMore,
     MoreHorizontal,
     PanelLeft,
     PencilLine,
@@ -29,6 +30,8 @@
     leftRailCollapsed = false,
     rightRailOpen = false,
     activeRightPanel = "details",
+    hasDocumentFields = false,
+    documentSessionMode = "edit",
     workspacePreset = "write",
     onback,
     ontoggleleftrail,
@@ -37,6 +40,7 @@
     canUseSourceMode = false,
     documentEditingMode = "visual",
     onsetdocumenteditingmode,
+    onsetdocumentsessionmode,
     readySourceCount = 0,
     invalidSourceCount = 0,
     driftedSourceCount = 0,
@@ -72,7 +76,9 @@
     leftRailOpen?: boolean;
     leftRailCollapsed?: boolean;
     rightRailOpen?: boolean;
-    activeRightPanel?: "details" | "comments" | "history" | "activity";
+    activeRightPanel?: "details" | "comments";
+    hasDocumentFields?: boolean;
+    documentSessionMode?: "edit" | "suggest" | "view";
     workspacePreset?: string;
     onback?: () => void;
     ontoggleleftrail?: () => void;
@@ -81,6 +87,7 @@
     canUseSourceMode?: boolean;
     documentEditingMode?: "visual" | "source";
     onsetdocumenteditingmode?: (mode: "visual" | "source") => void;
+    onsetdocumentsessionmode?: (mode: "edit" | "suggest" | "view") => void;
     readySourceCount?: number;
     invalidSourceCount?: number;
     driftedSourceCount?: number;
@@ -92,7 +99,6 @@
     ontogglepreview?: () => void;
     ontogglerightrail?: () => void;
     onopencommentspanel?: () => void;
-    onopenhistorypanel?: () => void;
     leaseBlockedByName?: string;
     softWarningByName?: string;
     hasUnsavedChanges?: boolean;
@@ -177,8 +183,47 @@
     </div>
 
     <div class="flex shrink-0 items-center gap-2">
+      {#if hasDocumentFields && documentEditingMode === "visual"}
+        <div class="hidden items-center gap-1 rounded-full border bg-background p-1 md:flex">
+          <Button
+            variant={documentSessionMode === "edit" ? "secondary" : "ghost"}
+            size="sm"
+            class="h-8 rounded-full px-3 text-xs"
+            onclick={() => onsetdocumentsessionmode?.("edit")}
+          >
+            Edit
+          </Button>
+          <Button
+            variant={documentSessionMode === "suggest" ? "secondary" : "ghost"}
+            size="sm"
+            class="h-8 rounded-full px-3 text-xs"
+            onclick={() => onsetdocumentsessionmode?.("suggest")}
+          >
+            Suggest
+          </Button>
+          <Button
+            variant={documentSessionMode === "view" ? "secondary" : "ghost"}
+            size="sm"
+            class="h-8 rounded-full px-3 text-xs"
+            onclick={() => onsetdocumentsessionmode?.("view")}
+          >
+            View
+          </Button>
+        </div>
+      {/if}
+
       <Button
-        variant={rightRailOpen ? "secondary" : "ghost"}
+        variant={rightRailOpen && activeRightPanel === "comments" ? "secondary" : "ghost"}
+        size="icon-sm"
+        aria-label="Open comments and suggestions"
+        title="Open comments and suggestions"
+        onclick={() => onopencommentspanel?.()}
+      >
+        <MessageSquareMore class="size-4" />
+      </Button>
+
+      <Button
+        variant={rightRailOpen && activeRightPanel === "details" ? "secondary" : "ghost"}
         size="icon-sm"
         aria-label={rightRailOpen ? "Hide entry sidebar" : "Show entry sidebar"}
         title={rightRailOpen ? "Hide entry sidebar" : "Show entry sidebar"}
@@ -221,13 +266,48 @@
                   {/if}
                   <span>Visual</span>
                 </DropdownMenu.Item>
-                <DropdownMenu.Item onclick={() => onsetdocumenteditingmode?.("source")}>
+                <DropdownMenu.Item onclick={() => onsetdocumenteditingmode?.("source")} disabled={documentSessionMode !== "edit"}>
                   {#if documentEditingMode === "source"}
                     <Check class="size-4" />
                   {:else}
                     <Columns2 class="size-4" />
                   {/if}
                   <span>Source</span>
+                </DropdownMenu.Item>
+              </DropdownMenu.SubContent>
+            </DropdownMenu.Sub>
+          {/if}
+
+          {#if hasDocumentFields && documentEditingMode === "visual"}
+            <DropdownMenu.Sub>
+              <DropdownMenu.SubTrigger>
+                <MessageSquareMore class="size-4" />
+                <span>Document mode</span>
+              </DropdownMenu.SubTrigger>
+              <DropdownMenu.SubContent class="w-44">
+                <DropdownMenu.Item onclick={() => onsetdocumentsessionmode?.("edit")}>
+                  {#if documentSessionMode === "edit"}
+                    <Check class="size-4" />
+                  {:else}
+                    <PencilLine class="size-4" />
+                  {/if}
+                  <span>Edit</span>
+                </DropdownMenu.Item>
+                <DropdownMenu.Item onclick={() => onsetdocumentsessionmode?.("suggest")}>
+                  {#if documentSessionMode === "suggest"}
+                    <Check class="size-4" />
+                  {:else}
+                    <MessageSquareMore class="size-4" />
+                  {/if}
+                  <span>Suggest</span>
+                </DropdownMenu.Item>
+                <DropdownMenu.Item onclick={() => onsetdocumentsessionmode?.("view")}>
+                  {#if documentSessionMode === "view"}
+                    <Check class="size-4" />
+                  {:else}
+                    <Columns2 class="size-4" />
+                  {/if}
+                  <span>View</span>
                 </DropdownMenu.Item>
               </DropdownMenu.SubContent>
             </DropdownMenu.Sub>

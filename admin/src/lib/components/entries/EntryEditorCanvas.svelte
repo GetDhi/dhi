@@ -49,6 +49,7 @@
     isNew = false,
     canUseSourceMode = false,
     documentEditingMode = "visual",
+    documentSessionMode = "edit",
     inlinePreviewOpen = false,
     splitPreviewOpen = false,
     hasLiveBaseline = false,
@@ -103,6 +104,7 @@
     rejectReviewSuggestion,
     markSuggestionPending,
     focusReviewThread,
+    openDiscussionPanel,
     fieldJsonValue,
     relationValues,
     relationAllowsMultiple,
@@ -137,6 +139,7 @@
     isNew?: boolean;
     canUseSourceMode?: boolean;
     documentEditingMode?: "visual" | "source";
+    documentSessionMode?: "edit" | "suggest" | "view";
     inlinePreviewOpen?: boolean;
     splitPreviewOpen?: boolean;
     hasLiveBaseline?: boolean;
@@ -191,6 +194,7 @@
     rejectReviewSuggestion?: (threadId: string) => void;
     markSuggestionPending?: (threadId: string) => void;
     focusReviewThread?: (thread: ReviewThread) => void;
+    openDiscussionPanel?: (fieldName: string, intent?: "comment" | "suggestion") => void;
     fieldJsonValue?: (field: CollectionField) => string;
     relationValues?: (field: CollectionField) => string[];
     relationAllowsMultiple?: (field: CollectionField) => boolean;
@@ -202,19 +206,6 @@
     customFieldConfigFields?: (field: CollectionField) => ExtensionSettingField[];
     onOpenSchemaBuilder?: () => void;
   } = $props();
-
-  function trackedThreadTone(thread: ReviewThread | null | undefined): "default" | "secondary" | "outline" {
-    if (!thread?.suggested_text?.trim()) return "outline";
-    return thread.suggestion_applied_at ? "secondary" : "default";
-  }
-
-  function reviewActionLabel(thread: ReviewThread | null | undefined): string {
-    if (!thread) return "Review thread";
-    if (thread.suggested_text?.trim()) {
-      return thread.suggestion_applied_at ? "Applied suggestion" : "Pending suggestion";
-    }
-    return "Comment thread";
-  }
 
   function fieldTypeLabel(field: CollectionField): string {
     const customKind = customFieldInputKind?.(field);
@@ -265,7 +256,7 @@
     if (open > 0) {
       return `${open} open`;
     }
-    return "Comments";
+    return "Discuss";
   }
 
 </script>
@@ -343,6 +334,7 @@
               </p>
             {/if}
           {:else if isDocumentField?.(field)}
+            {@const documentReadOnly = readOnly || documentSessionMode !== "edit"}
             <div dir={fieldInputDirection?.(field) ?? "ltr"}>
               {#if canUseSourceMode && documentEditingMode === "source"}
                 <div class="space-y-3">
@@ -376,7 +368,7 @@
                         </p>
                       </div>
                       <div class="flex flex-wrap items-center gap-2">
-                        {#if !readOnly}
+                        {#if !readOnly && documentSessionMode === "edit"}
                           <Button
                             variant="outline"
                             size="sm"
@@ -396,7 +388,7 @@
                             Reset
                           </Button>
                         {/if}
-                        <Button variant="outline" size="sm" onclick={() => openFieldReview?.(field.name)}>
+                        <Button variant="outline" size="sm" onclick={() => openDiscussionPanel?.(field.name, "comment")}>
                           <MessageSquareText class="mr-2 size-3.5" />
                           Comments
                         </Button>
@@ -429,6 +421,8 @@
                     <p class="text-muted-foreground">
                       {#if readOnly}
                         Inspect the canonical document JSON for this field.
+                      {:else if documentSessionMode !== "edit"}
+                        Source mode is available only while the document is in edit mode.
                       {:else if sourceErrors[field.name]}
                         Invalid JSON stays local until you fix it.
                       {:else if sourceDraftReadyToCommit?.(field)}
@@ -453,216 +447,62 @@
                   </div>
                 </div>
               {:else}
-                {#if (fieldAnchoredOpenThreadCount?.(field.name) ?? 0) > 0}
-                  <div class="mb-3 rounded-md border bg-muted/20 px-3 py-3 text-xs text-muted-foreground">
-                    <div class="flex flex-wrap items-center justify-between gap-3">
-                      <div class="flex flex-wrap items-center gap-2">
-                        <Badge variant="secondary">
-                          {fieldAnchoredOpenThreadCount?.(field.name) ?? 0} anchored thread{(fieldAnchoredOpenThreadCount?.(field.name) ?? 0) === 1 ? "" : "s"}
+                <div class="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-muted/20 px-4 py-3">
+                  <div class="space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <Badge variant={documentSessionMode === "edit" ? "default" : "outline"}>
+                        {documentSessionMode === "edit" ? "Editing" : documentSessionMode === "suggest" ? "Suggesting" : "Viewing"}
+                      </Badge>
+                      {#if (fieldOpenThreadCount?.(field.name) ?? 0) > 0}
+                        <Badge variant="outline">
+                          {fieldOpenThreadCount?.(field.name) ?? 0} open thread{(fieldOpenThreadCount?.(field.name) ?? 0) === 1 ? "" : "s"}
                         </Badge>
-                        {#if (fieldPendingSuggestionCount?.(field.name) ?? 0) > 0}
-                          <Badge variant="outline">
-                            {fieldPendingSuggestionCount?.(field.name) ?? 0} suggestion{(fieldPendingSuggestionCount?.(field.name) ?? 0) === 1 ? "" : "s"}
-                          </Badge>
-                        {/if}
-                      </div>
-                      {#if nextAnchoredReviewThread?.(field.name)}
-                        <div class="flex flex-wrap items-center gap-2">
-                          {#if (fieldAnchoredOpenThreadCount?.(field.name) ?? 0) > 1}
-                            <Button size="sm" variant="outline" onclick={() => moveFieldReviewAnchor?.(field.name, -1)}>
-                              Prev anchor
-                            </Button>
-                            <Button size="sm" variant="outline" onclick={() => moveFieldReviewAnchor?.(field.name, 1)}>
-                              Next anchor
-                            </Button>
-                          {/if}
-                          <Button size="sm" variant="outline" onclick={() => focusReviewThread?.(nextAnchoredReviewThread?.(field.name)!)}>
-                            Jump to active anchor
-                          </Button>
-                        </div>
+                      {/if}
+                      {#if (fieldPendingSuggestionCount?.(field.name) ?? 0) > 0}
+                        <Badge variant="outline">
+                          {fieldPendingSuggestionCount?.(field.name) ?? 0} pending suggestion{(fieldPendingSuggestionCount?.(field.name) ?? 0) === 1 ? "" : "s"}
+                        </Badge>
                       {/if}
                     </div>
-                    {#if nextAnchoredReviewThread?.(field.name)}
-                      <div class="mt-3 flex flex-wrap items-center gap-2">
-                        <Badge variant="outline">
-                          Anchor {(activeAnchoredReviewThreadIndex?.(field.name) ?? 0) + 1} of {fieldAnchoredOpenThreadCount?.(field.name) ?? 0}
-                        </Badge>
-                        <Badge variant={trackedThreadTone(nextAnchoredReviewThread?.(field.name))}>
-                          {reviewActionLabel(nextAnchoredReviewThread?.(field.name))}
-                        </Badge>
-                        <Badge variant="outline">
-                          {fieldAnchoredThreadLabel?.(nextAnchoredReviewThread?.(field.name)!)}
-                        </Badge>
-                        {#if nextAnchoredReviewThread?.(field.name)?.suggested_text?.trim() && !nextAnchoredReviewThread?.(field.name)?.suggestion_applied_at && canApplyReviewSuggestion?.(nextAnchoredReviewThread?.(field.name)!)}
-                          {#if canResolveReviewThreads}
-                            <Button size="sm" variant="default" onclick={() => applyAndResolveReviewSuggestion?.(nextAnchoredReviewThread?.(field.name)!)}>
-                              Accept suggestion
-                            </Button>
-                          {/if}
-                          <Button size="sm" variant="outline" onclick={() => applyReviewSuggestion?.(nextAnchoredReviewThread?.(field.name)!)}>
-                            Apply only
-                          </Button>
-                          {#if canResolveReviewThreads}
-                            <Button size="sm" variant="outline" onclick={() => rejectReviewSuggestion?.(nextAnchoredReviewThread?.(field.name)!.id)}>
-                              Reject suggestion
-                            </Button>
-                          {/if}
-                        {:else if nextAnchoredReviewThread?.(field.name)?.suggested_text?.trim() && nextAnchoredReviewThread?.(field.name)?.suggestion_applied_at}
-                          {#if canResolveReviewThreads}
-                            <Button size="sm" variant="default" onclick={() => resolveReviewThread?.(nextAnchoredReviewThread?.(field.name)!.id)}>
-                              Resolve applied suggestion
-                            </Button>
-                          {/if}
-                          <Button size="sm" variant="outline" onclick={() => markSuggestionPending?.(nextAnchoredReviewThread?.(field.name)!.id)}>
-                            Mark pending
-                          </Button>
-                        {:else if canResolveReviewThreads}
-                          <Button size="sm" variant="default" onclick={() => resolveReviewThread?.(nextAnchoredReviewThread?.(field.name)!.id)}>
-                            Resolve comment
-                          </Button>
-                        {/if}
-                        <Button size="sm" variant="outline" onclick={() => openFieldReview?.(field.name)}>
-                          Open field review
+                    <p class="text-xs leading-5 text-muted-foreground">
+                      {#if documentSessionMode === "edit"}
+                        Write directly in the draft. Use the discussion rail when you want feedback on a selection.
+                      {:else if documentSessionMode === "suggest"}
+                        Select text, then propose a replacement or leave a comment. The draft stays unchanged until suggestions are accepted.
+                      {:else}
+                        Review the document without changing it.
+                      {/if}
+                    </p>
+                  </div>
+                  <Button size="sm" variant="outline" onclick={() => openDiscussionPanel?.(field.name, documentSessionMode === "suggest" ? "suggestion" : "comment")}>
+                    <MessageSquareText class="mr-2 size-3.5" />
+                    Open discussion
+                  </Button>
+                </div>
+                {#if documentReviewSelections[field.name]?.anchor}
+                  <div class="mb-3 rounded-2xl border bg-background px-4 py-3">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                      <div class="space-y-2">
+                        <p class="text-sm font-medium text-foreground">Selection ready</p>
+                        <p class="line-clamp-3 whitespace-pre-wrap text-sm leading-6 text-muted-foreground">
+                          "{documentReviewSelections[field.name]?.anchor.quote}"
+                        </p>
+                      </div>
+                      <div class="flex flex-wrap items-center gap-2">
+                        <Button size="sm" variant="outline" onclick={() => openDiscussionPanel?.(field.name, "comment")} disabled={documentSessionMode === "view"}>
+                          Add comment
+                        </Button>
+                        <Button size="sm" onclick={() => openDiscussionPanel?.(field.name, "suggestion")} disabled={documentSessionMode !== "suggest"}>
+                          Suggest change
                         </Button>
                       </div>
-                      {#if nextAnchoredReviewThread?.(field.name)?.anchor?.quote}
-                        <p class="mt-3 line-clamp-2 whitespace-pre-wrap text-[11px] leading-5 text-foreground/80">
-                          "{nextAnchoredReviewThread?.(field.name)?.anchor?.quote}"
-                        </p>
-                      {/if}
-                      {#if nextAnchoredReviewThread?.(field.name)?.suggested_text?.trim()}
-                        <div class="mt-3 rounded-md border border-dashed bg-background px-3 py-3 text-xs text-muted-foreground">
-                          <div class="flex flex-wrap items-center gap-2">
-                            <p class="font-medium text-foreground">Tracked change</p>
-                            <Badge variant={trackedThreadTone(nextAnchoredReviewThread?.(field.name))}>
-                              {reviewActionLabel(nextAnchoredReviewThread?.(field.name))}
-                            </Badge>
-                          </div>
-                          <div class="mt-2 grid gap-2 md:grid-cols-2">
-                            <div class="rounded-md border bg-muted/20 px-3 py-2">
-                              <p class="text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Original</p>
-                              <p class="mt-1 whitespace-pre-wrap text-sm text-foreground">
-                                {nextAnchoredReviewThread?.(field.name)?.anchor?.quote || "No quote available"}
-                              </p>
-                            </div>
-                            <div class="rounded-md border bg-background px-3 py-2">
-                              <p class="text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Suggested</p>
-                              <p class="mt-1 whitespace-pre-wrap text-sm text-foreground">
-                                {nextAnchoredReviewThread?.(field.name)?.suggested_text}
-                              </p>
-                            </div>
-                          </div>
-                          {#if nextAnchoredReviewThread?.(field.name)?.suggestion_applied_at}
-                            <p class="mt-2 text-[11px] text-muted-foreground">
-                              This suggestion is already applied in the current draft but still belongs to an open review thread.
-                            </p>
-                          {/if}
-                        </div>
-                      {/if}
-                    {/if}
-                    {#if (fieldAnchoredOpenThreads?.(field.name) ?? []).length > 1}
-                      <div class="mt-3 grid gap-2">
-                        {#each (fieldAnchoredOpenThreads?.(field.name) ?? []).slice(0, 3) as thread}
-                          <div
-                            class={`rounded-md border px-3 py-2 text-left transition-colors ${nextAnchoredReviewThread?.(field.name)?.id === thread.id ? "border-primary/40 bg-primary/5" : "bg-background hover:bg-muted/40"}`}
-                          >
-                            <div class="flex flex-wrap items-center justify-between gap-2">
-                              <div class="flex flex-wrap items-center gap-2">
-                                <p class="font-medium text-foreground">{fieldAnchoredThreadLabel?.(thread)}</p>
-                                <Badge variant={trackedThreadTone(thread)}>{reviewActionLabel(thread)}</Badge>
-                                {#if thread.suggested_text?.trim() && thread.suggestion_applied_at}
-                                  <Badge variant="outline">Applied</Badge>
-                                {/if}
-                              </div>
-                              <div class="flex flex-wrap items-center gap-2">
-                                {#if thread.suggested_text?.trim() && !thread.suggestion_applied_at && canApplyReviewSuggestion?.(thread)}
-                                  {#if canResolveReviewThreads}
-                                    <span class="text-[11px] text-muted-foreground">Accept or reject inline</span>
-                                  {:else}
-                                    <span class="text-[11px] text-muted-foreground">Apply inline</span>
-                                  {/if}
-                                {/if}
-                              </div>
-                            </div>
-                            {#if thread.anchor?.quote}
-                              <p class="mt-1 line-clamp-2 whitespace-pre-wrap text-[11px] leading-5 text-muted-foreground">
-                                "{thread.anchor.quote}"
-                              </p>
-                            {/if}
-                            {#if thread.suggested_text?.trim()}
-                              <div class="mt-2 grid gap-2 md:grid-cols-2">
-                                <div class="rounded-md border bg-muted/20 px-2 py-2">
-                                  <p class="text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Original</p>
-                                  <p class="mt-1 line-clamp-2 whitespace-pre-wrap text-[11px] text-foreground">
-                                    {thread.anchor?.quote || "No quote available"}
-                                  </p>
-                                </div>
-                                <div class="rounded-md border bg-background px-2 py-2">
-                                  <p class="text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Suggested</p>
-                                  <p class="mt-1 line-clamp-2 whitespace-pre-wrap text-[11px] text-foreground">
-                                    {thread.suggested_text}
-                                  </p>
-                                </div>
-                              </div>
-                            {/if}
-                            <div class="mt-2 flex flex-wrap items-center gap-2">
-                              <Button size="sm" variant="outline" onclick={() => focusReviewThread?.(thread)}>
-                                Open
-                              </Button>
-                              {#if thread.suggested_text?.trim() && !thread.suggestion_applied_at && canApplyReviewSuggestion?.(thread)}
-                                {#if canResolveReviewThreads}
-                                  <Button size="sm" variant="default" onclick={() => applyAndResolveReviewSuggestion?.(thread)}>
-                                    Accept
-                                  </Button>
-                                {/if}
-                                <Button size="sm" variant="outline" onclick={() => applyReviewSuggestion?.(thread)}>
-                                  Apply
-                                </Button>
-                                {#if canResolveReviewThreads}
-                                  <Button size="sm" variant="outline" onclick={() => rejectReviewSuggestion?.(thread.id)}>
-                                    Reject
-                                  </Button>
-                                {/if}
-                              {:else if thread.suggested_text?.trim() && thread.suggestion_applied_at}
-                                {#if canResolveReviewThreads}
-                                  <Button size="sm" variant="default" onclick={() => resolveReviewThread?.(thread.id)}>
-                                    Resolve
-                                  </Button>
-                                {/if}
-                                <Button size="sm" variant="outline" onclick={() => markSuggestionPending?.(thread.id)}>
-                                  Mark pending
-                                </Button>
-                              {:else if canResolveReviewThreads}
-                                <Button size="sm" variant="default" onclick={() => resolveReviewThread?.(thread.id)}>
-                                  Resolve
-                                </Button>
-                              {/if}
-                            </div>
-                          </div>
-                        {/each}
-                        {#if (fieldAnchoredOpenThreads?.(field.name) ?? []).length > 3}
-                          <p class="text-[11px] text-muted-foreground">
-                            +{(fieldAnchoredOpenThreads?.(field.name) ?? []).length - 3} more anchored thread{(fieldAnchoredOpenThreads?.(field.name) ?? []).length - 3 === 1 ? "" : "s"} in field review
-                          </p>
-                        {/if}
-                      </div>
-                    {/if}
-                  </div>
-                {/if}
-                {#if documentReviewSelections[field.name]?.anchor}
-                  <div class="flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-xs text-muted-foreground">
-                    <div>
-                      <p class="font-medium text-foreground">Selection ready for review</p>
-                      <p class="line-clamp-2 whitespace-pre-wrap">"{documentReviewSelections[field.name]?.anchor.quote}"</p>
                     </div>
-                    <Button size="sm" variant="outline" onclick={() => openFieldReview?.(field.name)}>
-                      Review selection
-                    </Button>
                   </div>
                 {/if}
                 <div class="rounded-lg border bg-background p-1">
                   <DocumentEditor
                     value={normalizeDocumentValue(formData[field.name])}
+                    readOnly={documentReadOnly}
                     onchange={(value) => {
                       touchDocumentPresenceField?.(field.name);
                       setDocumentField?.(field, value);
