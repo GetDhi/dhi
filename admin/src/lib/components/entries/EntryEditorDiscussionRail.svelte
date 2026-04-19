@@ -5,6 +5,7 @@
   import type { CollectionField } from "$lib/api/spaces";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
+  import { suggestionPayloadLabel, threadHasSuggestion } from "$lib/components/entries/entry-editor-review-utils";
   import { Loader2 } from "@lucide/svelte";
 
   let {
@@ -83,7 +84,7 @@
   });
 
   function threadKind(thread: ReviewThread): string {
-    return thread.suggested_text?.trim() ? "Suggestion" : "Comment";
+    return threadHasSuggestion(thread) ? "Suggestion" : "Comment";
   }
 
   function formatTimestamp(value: string): string {
@@ -102,6 +103,7 @@
     const latestMessage = thread.messages.at(-1)?.body?.trim();
     if (latestMessage) return latestMessage;
     if (thread.suggested_text?.trim()) return thread.suggested_text.trim();
+    if (thread.suggestion_payload) return suggestionPayloadLabel(thread.suggestion_payload);
     return "";
   }
 
@@ -192,7 +194,7 @@
                 <Badge variant={thread.status === "open" ? "default" : "outline"}>
                   {thread.status === "open" ? "Open" : "Resolved"}
                 </Badge>
-                <Badge variant={thread.suggested_text?.trim() ? "secondary" : "outline"}>{threadKind(thread)}</Badge>
+                <Badge variant={threadHasSuggestion(thread) ? "secondary" : "outline"}>{threadKind(thread)}</Badge>
               </div>
               <p class="text-xs text-muted-foreground">{threadScopeLabel(thread)} · {formatTimestamp(thread.updated_at)}</p>
             </div>

@@ -7,7 +7,7 @@
     normalizeDocumentValue,
     type CanonicalDocument,
   } from "$lib/editor/document-schema";
-  import type { ReviewThreadAnchor } from "$lib/api/content";
+  import type { ReviewSuggestionPayload, ReviewThreadAnchor } from "$lib/api/content";
   import type { EditorViewportRect, SuggestionCaptureRequest } from "$lib/editor/tiptap-document-runtime";
 
   let {
@@ -40,8 +40,22 @@
     customBlocks?: ExtensionBlockType[];
     allowedBlocks?: string[];
     focusSelection?: { from: number; to: number; requestKey: string } | null;
-    applySelectionReplacement?: { from: number; to: number; text: string; expectedQuote?: string; requestKey: string } | null;
-    reviewAnchors?: Array<{ id: string; from: number; to: number; status: "open" | "resolved"; suggestionState?: "pending" | "applied"; active?: boolean; quote?: string }>;
+    applySelectionReplacement?: (
+      | { kind?: "text"; from: number; to: number; text: string; expectedQuote?: string; requestKey: string }
+      | { kind: "format"; from: number; to: number; payload: ReviewSuggestionPayload; expectedQuote?: string; requestKey: string }
+    ) | null;
+    reviewAnchors?: Array<{
+      id: string;
+      from: number;
+      to: number;
+      status: "open" | "resolved";
+      suggestionState?: "pending" | "applied";
+      active?: boolean;
+      quote?: string;
+      suggestedText?: string;
+      suggestionPayload?: ReviewSuggestionPayload;
+      transient?: boolean;
+    }>;
   } = $props();
 
   let normalizedValue = $derived(normalizeDocumentValue(value));

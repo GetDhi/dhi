@@ -11,6 +11,7 @@ import {
   canApplyReviewSuggestion as isReviewSuggestionApplicable,
   commitSourceDraftState,
   nextApplicableSuggestionThreadForField as selectNextApplicableSuggestionThreadForField,
+  type ReviewSuggestionApplication,
   resetSourceDraftState,
   reviewThreadById as findReviewThreadById,
   reviewThreadFilterForThread,
@@ -94,8 +95,8 @@ type InteractionControllerOptions = {
   setDocumentReviewFocus: (next: Record<string, { from: number; to: number; requestKey: string } | null>) => void;
   getDocumentReviewSelections: () => Record<string, { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null>;
   setDocumentReviewSelections: (next: Record<string, { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null>) => void;
-  getDocumentSuggestionApplications: () => Record<string, { threadId: string; resolveAfterApply?: boolean; from: number; to: number; text: string; expectedQuote?: string; requestKey: string } | null>;
-  setDocumentSuggestionApplications: (next: Record<string, { threadId: string; resolveAfterApply?: boolean; from: number; to: number; text: string; expectedQuote?: string; requestKey: string } | null>) => void;
+  getDocumentSuggestionApplications: () => Record<string, ReviewSuggestionApplication | null>;
+  setDocumentSuggestionApplications: (next: Record<string, ReviewSuggestionApplication | null>) => void;
   touchDocumentPresenceField: (fieldName: string) => void;
   applyWorkspacePreset: (preset: WorkspacePreset) => void;
   getWorkspacePreset: () => WorkspacePreset;

@@ -7,6 +7,7 @@
   import type { EditorViewportRect } from "$lib/editor/tiptap-document-runtime";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
+  import { suggestionPayloadLabel, threadHasSuggestion } from "$lib/components/entries/entry-editor-review-utils";
   import { Check, MessageSquarePlus, Send, Sparkles, X } from "@lucide/svelte";
 
   type ComposerMode = "comment" | "suggestion";
@@ -76,7 +77,7 @@
   let lastLoadSignature = $state("");
 
   let activeThread = $derived(thread ?? loadedThread);
-  let composerMode = $derived(activeThread?.suggested_text?.trim() ? "suggestion" : mode);
+  let composerMode = $derived(threadHasSuggestion(activeThread ?? {}) ? "suggestion" : mode);
   let fieldLabel = $derived(field?.label || field?.name || "Document");
   let scopeLabel = $derived.by(() => {
     if (!field) return "Entry";
@@ -355,8 +356,8 @@
               <Badge variant={threadView.status === "open" ? "default" : "outline"}>
                 {threadView.status === "open" ? "Open" : "Resolved"}
               </Badge>
-              <Badge variant={threadView.suggested_text?.trim() ? "secondary" : "outline"}>
-                {threadView.suggested_text?.trim() ? "Suggestion" : "Comment"}
+              <Badge variant={threadHasSuggestion(threadView) ? "secondary" : "outline"}>
+                {threadHasSuggestion(threadView) ? "Suggestion" : "Comment"}
               </Badge>
             </div>
             <p class="mt-1 text-sm text-muted-foreground">{formatTimestamp(threadView.updated_at)}</p>
@@ -393,6 +394,14 @@
             <p class="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">Suggested text</p>
             <p class="mt-2 whitespace-pre-wrap text-sm leading-6 text-foreground">{threadView.suggested_text}</p>
           </div>
+        {:else if threadView.suggestion_payload}
+          <div class="rounded-2xl border border-border/70 bg-background px-4 py-3">
+            <p class="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">Suggested change</p>
+            <p class="mt-2 text-sm leading-6 text-foreground">{suggestionPayloadLabel(threadView.suggestion_payload)}</p>
+            {#if threadView.suggestion_payload.style === "link" && threadView.suggestion_payload.href}
+              <p class="mt-2 break-all text-xs text-muted-foreground">{threadView.suggestion_payload.href}</p>
+            {/if}
+          </div>
         {/if}
 
         <div class="space-y-3">
@@ -407,7 +416,7 @@
           {/each}
         </div>
 
-        {#if threadView.suggested_text?.trim() && !threadView.suggestion_applied_at && canapplysuggestion?.(threadView) && sessionMode === "edit"}
+        {#if threadHasSuggestion(threadView) && !threadView.suggestion_applied_at && canapplysuggestion?.(threadView) && sessionMode === "edit"}
           <div class="flex flex-wrap gap-2 rounded-2xl border border-border/70 bg-muted/20 p-3">
             <Button size="sm" onclick={() => onapplysuggestion?.(threadView)}>
               <Check class="mr-2 size-4" />
@@ -422,7 +431,7 @@
               </Button>
             {/if}
           </div>
-        {:else if threadView.suggested_text?.trim() && threadView.suggestion_applied_at && onmarksuggestionpending}
+        {:else if threadHasSuggestion(threadView) && threadView.suggestion_applied_at && onmarksuggestionpending}
           <div class="rounded-2xl border border-border/70 bg-muted/20 p-3">
             <Button size="sm" variant="outline" onclick={() => void runAction(() => onmarksuggestionpending?.(threadView.id))} disabled={acting}>
               Mark pending again

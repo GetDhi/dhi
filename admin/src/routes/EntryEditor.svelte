@@ -51,12 +51,14 @@
     reviewDecisionNoteRequired,
     reviewDecisionTimelineLabel,
     reviewRecoverySummaryLabel as describeReviewRecoverySummary,
+    threadHasSuggestion,
   } from "$lib/components/entries/entry-editor-review-utils";
   import {
     buildReviewSuggestionApplication,
     canApplyReviewSuggestion as isReviewSuggestionApplicable,
     commitSourceDraftState,
     nextApplicableSuggestionThreadForField as selectNextApplicableSuggestionThreadForField,
+    type ReviewSuggestionApplication,
     resetSourceDraftState,
     reviewThreadById as findReviewThreadById,
     reviewThreadFilterForThread,
@@ -212,7 +214,7 @@ import type { EntryVersion } from "$lib/api/content";
   let documentReviewSelections = $state<Record<string, { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null>>({});
   let documentReviewSelectionRects = $state<Record<string, EditorViewportRect | null>>({});
   let documentReviewFocus = $state<Record<string, { from: number; to: number; requestKey: string } | null>>({});
-  let documentSuggestionApplications = $state<Record<string, { threadId: string; resolveAfterApply?: boolean; from: number; to: number; text: string; expectedQuote?: string; requestKey: string } | null>>({});
+  let documentSuggestionApplications = $state<Record<string, ReviewSuggestionApplication | null>>({});
   let trackedSuggestionDrafts = $state<Record<string, PendingTrackedSuggestion | null>>({});
   let inlineDiscussion = $state<InlineDiscussionState>(null);
   let selectedReviewField = $state("");
@@ -775,7 +777,7 @@ import type { EntryVersion } from "$lib/api/content";
     existing: PendingTrackedSuggestion | null,
     fieldName: string,
     locale: string | undefined,
-    payload: SuggestionCaptureRequest,
+    payload: Extract<SuggestionCaptureRequest, { kind: "text" }>,
   ): PendingTrackedSuggestion | null {
     const requestKey = `${fieldName}:${payload.anchor.from}:${payload.anchor.to}:${Date.now()}`;
     if (!existing) {
@@ -863,6 +865,37 @@ import type { EntryVersion } from "$lib/api/content";
     }
   }
 
+  async function commitFormattingSuggestion(
+    fieldName: string,
+    payload: Extract<SuggestionCaptureRequest, { kind: "format" }>,
+  ) {
+    if (!app.currentSpace?.slug || isNew || !entry?.id) return;
+    const field = visibleFields.find((item) => item.name === fieldName) ?? null;
+    if (!field) return;
+    const locale = field.localized ? currentLocale || defaultLocale : undefined;
+    try {
+      const res = await contentApi.createReviewThread(app.currentSpace.slug, collectionName, entry.id, {
+        field_name: fieldName,
+        locale,
+        anchor: payload.anchor,
+        suggestion_payload: payload.payload,
+        body: "",
+      });
+      reviewThreads = [res.thread, ...reviewThreads.filter((thread) => thread.id !== res.thread.id)];
+      reviewThreadReloadNonce += 1;
+      handleReviewThreadsChanged();
+      focusedReviewThreadId = res.thread.id;
+      inlineDiscussion = {
+        fieldName,
+        intent: "suggestion",
+        threadId: res.thread.id,
+        anchorRect: payload.rect,
+      };
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to save the formatting suggestion.");
+    }
+  }
+
   function queueTrackedSuggestionCommit(fieldName: string) {
     clearTrackedSuggestionCommitTimer(fieldName);
     const timer = setTimeout(() => {
@@ -875,6 +908,12 @@ import type { EntryVersion } from "$lib/api/content";
     const field = visibleFields.find((item) => item.name === fieldName) ?? null;
     if (!field) return;
     touchDocumentPresenceField(fieldName);
+    if (payload.kind === "format") {
+      selectedReviewField = fieldName;
+      discussionComposerMode = "suggestion";
+      void commitFormattingSuggestion(fieldName, payload);
+      return;
+    }
     const locale = field.localized ? currentLocale || defaultLocale : undefined;
     const nextDraft = mergeTrackedSuggestionDraft(trackedSuggestionDraftForField(fieldName), fieldName, locale, payload);
     updateTrackedSuggestionDraft(fieldName, nextDraft);
@@ -976,7 +1015,7 @@ import type { EntryVersion } from "$lib/api/content";
     focusReviewThread(thread);
     inlineDiscussion = {
       fieldName: thread.field_name ?? selectedReviewField,
-      intent: thread.suggested_text?.trim() ? "suggestion" : "comment",
+      intent: threadHasSuggestion(thread) ? "suggestion" : "comment",
       threadId: thread.id,
       anchorRect: inlineDiscussion?.threadId === thread.id
         ? inlineDiscussion.anchorRect
@@ -992,7 +1031,7 @@ import type { EntryVersion } from "$lib/api/content";
     const thread = reviewThreads.find((item) => item.id === payload.threadId) ?? null;
     inlineDiscussion = {
       fieldName,
-      intent: thread?.suggested_text?.trim() ? "suggestion" : "comment",
+      intent: thread && threadHasSuggestion(thread) ? "suggestion" : "comment",
       threadId: payload.threadId,
       anchorRect: payload.rect,
     };

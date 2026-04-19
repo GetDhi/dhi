@@ -16,6 +16,7 @@ import { TextSelection } from "@tiptap/pm/state";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { common, createLowlight } from "lowlight";
 import type { DocumentCollabSession } from "$lib/collaboration/document-collab";
+import type { ReviewSuggestionPayload } from "$lib/api/content";
 import type { ExtensionBlockType } from "$lib/api/extensions";
 import {
   isBlockEditorCommandAllowed,
@@ -121,6 +122,9 @@ export type ReviewAnchorState = {
   suggestionState?: "pending" | "applied";
   active?: boolean;
   quote?: string;
+  suggestedText?: string;
+  suggestionPayload?: ReviewSuggestionPayload;
+  transient?: boolean;
 };
 
 export type FocusSelectionRequest = {
@@ -130,14 +134,23 @@ export type FocusSelectionRequest = {
 };
 
 export type SelectionReplacementRequest = {
+  kind?: "text";
   from: number;
   to: number;
   text: string;
   expectedQuote?: string;
   requestKey: string;
+} | {
+  kind: "format";
+  from: number;
+  to: number;
+  payload: ReviewSuggestionPayload;
+  expectedQuote?: string;
+  requestKey: string;
 };
 
 export type SuggestionCaptureRequest = {
+  kind: "text";
   anchor: ReviewTextSelection;
   suggestedText: string;
   rect: EditorViewportRect | null;
@@ -148,6 +161,12 @@ export type SuggestionCaptureRequest = {
     | "delete_forward"
     | "insert_paste"
     | "insert_line_break";
+} | {
+  kind: "format";
+  anchor: ReviewTextSelection;
+  rect: EditorViewportRect | null;
+  payload: ReviewSuggestionPayload;
+  operation: "toolbar_action";
 };
 
 export type DocumentEditorUpdateOrigin = "local" | "remote";
@@ -387,14 +406,15 @@ export function buildSuggestionCapture(
   from: number,
   to: number,
   suggestedText: string,
-  operation: SuggestionCaptureRequest["operation"],
-): SuggestionCaptureRequest | null {
+  operation: Extract<SuggestionCaptureRequest, { kind: "text" }>["operation"],
+): Extract<SuggestionCaptureRequest, { kind: "text" }> | null {
   const docSize = ed.state.doc.content.size;
   const safeFrom = Math.max(1, Math.min(from, docSize));
   const safeTo = Math.max(safeFrom, Math.min(to, docSize));
   const quote = safeTo > safeFrom ? ed.state.doc.textBetween(safeFrom, safeTo, " ").trim() : "";
   const rect = readSuggestionRectForRange(ed, safeFrom, safeTo);
   return {
+    kind: "text",
     anchor: {
       kind: "text_selection",
       from: safeFrom,
@@ -404,6 +424,27 @@ export function buildSuggestionCapture(
     suggestedText,
     rect,
     operation,
+  };
+}
+
+export function buildFormattingSuggestionCapture(
+  ed: Editor,
+  action: BlockEditorToolbarAction,
+  options: {
+    requestLinkValue?: (currentHref: string) => string | null | undefined;
+  } = {},
+): Extract<SuggestionCaptureRequest, { kind: "format" }> | null {
+  const anchor = readFormattingSuggestionAnchor(ed, action);
+  if (!anchor) return null;
+  const payload = buildFormattingSuggestionPayload(ed, action, options);
+  if (!payload) return null;
+  const rect = readSuggestionRectForRange(ed, anchor.from, anchor.to);
+  return {
+    kind: "format",
+    anchor,
+    rect,
+    payload,
+    operation: "toolbar_action",
   };
 }
 
@@ -598,6 +639,10 @@ export function applySelectionReplacementToEditor(
       message: "The selected text changed since the suggestion was created. Review the latest draft before applying it.",
     };
   }
+  if (replacement.kind === "format") {
+    ed.chain().focus().setTextSelection({ from, to }).run();
+    return applyFormattingSuggestionToEditor(ed, replacement.payload);
+  }
   ed.chain().focus().insertContentAt({ from, to }, replacement.text).run();
   return { success: true };
 }
@@ -643,6 +688,7 @@ export function readEditorSurfaceSnapshot(
   ed: Editor,
   customBlocks: ExtensionBlockType[],
   allowedBlocks?: string[],
+  suggestionMode = false,
 ): EditorSurfaceSnapshot {
   const readingStats = computeReadingStats(ed);
   const selectedGrid = getSelectedGridContext(ed);
@@ -660,7 +706,7 @@ export function readEditorSurfaceSnapshot(
     selectedGridColumns: selectedGrid?.gridNode.childCount ?? 0,
     reviewSelection: readReviewTextSelection(ed),
     reviewSelectionRect: readReviewSelectionRect(ed),
-    toolbarState: readEditorToolbarState(ed, allowedBlocks),
+    toolbarState: readEditorToolbarState(ed, allowedBlocks, suggestionMode),
   };
 }
 
@@ -773,7 +819,18 @@ export function updateSelectedExtensionNodeAttrs(
 export function readEditorToolbarState(
   ed: Editor,
   allowedBlocks?: string[],
+  suggestionMode = false,
 ): BlockEditorToolbarState {
+  const disabledSuggestionActions = suggestionMode
+    ? new Set<BlockEditorToolbarAction>([
+        "undo",
+        "redo",
+        "divider",
+        "insertImage",
+        "insertTable",
+        "insertGrid",
+      ])
+    : new Set<BlockEditorToolbarAction>();
   return {
     active: {
       bold: ed.isActive("bold"),
@@ -806,8 +863,26 @@ export function readEditorToolbarState(
       insertGrid: isBlockEditorCommandAllowed("insertGrid", allowedBlocks),
     },
     disabled: {
-      undo: !ed.can().undo(),
-      redo: !ed.can().redo(),
+      undo: disabledSuggestionActions.has("undo") || !ed.can().undo(),
+      redo: disabledSuggestionActions.has("redo") || !ed.can().redo(),
+      bold: disabledSuggestionActions.has("bold") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "bold"))),
+      italic: disabledSuggestionActions.has("italic") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "italic"))),
+      underline: disabledSuggestionActions.has("underline") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "underline"))),
+      strike: disabledSuggestionActions.has("strike") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "strike"))),
+      inlineCode: disabledSuggestionActions.has("inlineCode") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "inlineCode"))),
+      toggleLink: disabledSuggestionActions.has("toggleLink") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "toggleLink"))),
+      heading1: disabledSuggestionActions.has("heading1") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "heading1"))),
+      heading2: disabledSuggestionActions.has("heading2") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "heading2"))),
+      heading3: disabledSuggestionActions.has("heading3") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "heading3"))),
+      bulletList: disabledSuggestionActions.has("bulletList") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "bulletList"))),
+      orderedList: disabledSuggestionActions.has("orderedList") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "orderedList"))),
+      taskList: disabledSuggestionActions.has("taskList") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "taskList"))),
+      blockquote: disabledSuggestionActions.has("blockquote") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "blockquote"))),
+      codeBlock: disabledSuggestionActions.has("codeBlock") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "codeBlock"))),
+      divider: disabledSuggestionActions.has("divider"),
+      insertImage: disabledSuggestionActions.has("insertImage"),
+      insertTable: disabledSuggestionActions.has("insertTable"),
+      insertGrid: disabledSuggestionActions.has("insertGrid"),
     },
   };
 }
@@ -893,6 +968,153 @@ export function executeToolbarAction(
       insertGridIntoEditor(ed);
       return { kind: "handled" };
   }
+}
+
+export function buildFormattingSuggestionPayload(
+  ed: Editor,
+  action: BlockEditorToolbarAction,
+  options: {
+    requestLinkValue?: (currentHref: string) => string | null | undefined;
+  } = {},
+): ReviewSuggestionPayload | null {
+  switch (action) {
+    case "bold":
+      return { kind: "format_change", scope: "inline", style: "bold", enabled: !ed.isActive("bold") };
+    case "italic":
+      return { kind: "format_change", scope: "inline", style: "italic", enabled: !ed.isActive("italic") };
+    case "underline":
+      return { kind: "format_change", scope: "inline", style: "underline", enabled: !ed.isActive("underline") };
+    case "strike":
+      return { kind: "format_change", scope: "inline", style: "strike", enabled: !ed.isActive("strike") };
+    case "inlineCode":
+      return { kind: "format_change", scope: "inline", style: "inline_code", enabled: !ed.isActive("code") };
+    case "toggleLink":
+      if (ed.isActive("link")) {
+        return { kind: "format_change", scope: "inline", style: "link", enabled: false };
+      }
+      {
+        const currentHref = String(ed.getAttributes("link").href ?? "");
+        const nextHref = options.requestLinkValue?.(currentHref)?.trim() ?? "";
+        if (!nextHref) return null;
+        return { kind: "format_change", scope: "inline", style: "link", enabled: true, href: nextHref };
+      }
+    case "heading1":
+      return { kind: "format_change", scope: "block", style: ed.isActive("heading", { level: 1 }) ? "paragraph" : "heading", level: 1 };
+    case "heading2":
+      return { kind: "format_change", scope: "block", style: ed.isActive("heading", { level: 2 }) ? "paragraph" : "heading", level: 2 };
+    case "heading3":
+      return { kind: "format_change", scope: "block", style: ed.isActive("heading", { level: 3 }) ? "paragraph" : "heading", level: 3 };
+    case "bulletList":
+      return { kind: "format_change", scope: "block", style: ed.isActive("bulletList") ? "paragraph" : "bullet_list" };
+    case "orderedList":
+      return { kind: "format_change", scope: "block", style: ed.isActive("orderedList") ? "paragraph" : "ordered_list" };
+    case "taskList":
+      return { kind: "format_change", scope: "block", style: ed.isActive("taskList") ? "paragraph" : "task_list" };
+    case "blockquote":
+      return { kind: "format_change", scope: "block", style: ed.isActive("blockquote") ? "paragraph" : "blockquote" };
+    case "codeBlock":
+      return { kind: "format_change", scope: "block", style: ed.isActive("codeBlock") ? "paragraph" : "code_block" };
+    default:
+      return null;
+  }
+}
+
+export function readFormattingSuggestionAnchor(
+  ed: Editor,
+  action: BlockEditorToolbarAction,
+): ReviewTextSelection | null {
+  const selection = readReviewTextSelection(ed);
+  if (selection) return selection;
+  switch (action) {
+    case "heading1":
+    case "heading2":
+    case "heading3":
+    case "bulletList":
+    case "orderedList":
+    case "taskList":
+    case "blockquote":
+    case "codeBlock": {
+      const { $from } = ed.state.selection;
+      const from = $from.start();
+      const to = $from.end();
+      const quote = ed.state.doc.textBetween(from, to, " ").trim();
+      if (!quote) return null;
+      return {
+        kind: "text_selection",
+        from,
+        to,
+        quote,
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+export function applyFormattingSuggestionToEditor(
+  ed: Editor,
+  payload: ReviewSuggestionPayload,
+): { success: boolean; message?: string } {
+  switch (payload.scope) {
+    case "inline":
+      switch (payload.style) {
+        case "bold":
+          payload.enabled ? ed.chain().focus().setBold().run() : ed.chain().focus().unsetBold().run();
+          return { success: true };
+        case "italic":
+          payload.enabled ? ed.chain().focus().setItalic().run() : ed.chain().focus().unsetItalic().run();
+          return { success: true };
+        case "underline":
+          payload.enabled ? ed.chain().focus().setUnderline().run() : ed.chain().focus().unsetUnderline().run();
+          return { success: true };
+        case "strike":
+          payload.enabled ? ed.chain().focus().setStrike().run() : ed.chain().focus().unsetStrike().run();
+          return { success: true };
+        case "inline_code":
+          payload.enabled ? ed.chain().focus().setCode().run() : ed.chain().focus().unsetCode().run();
+          return { success: true };
+        case "link":
+          if (payload.enabled) {
+            if (!payload.href) {
+              return { success: false, message: "This link suggestion is missing a URL." };
+            }
+            ed.chain().focus().setLink({ href: payload.href }).run();
+            return { success: true };
+          }
+          ed.chain().focus().unsetLink().run();
+          return { success: true };
+      }
+      break;
+    case "block":
+      switch (payload.style) {
+        case "paragraph":
+          ed.chain().focus().setParagraph().run();
+          return { success: true };
+        case "heading":
+          if (!payload.level) {
+            return { success: false, message: "This heading suggestion is missing a level." };
+          }
+          ed.chain().focus().setHeading({ level: payload.level as 1 | 2 | 3 }).run();
+          return { success: true };
+        case "bullet_list":
+          if (!ed.isActive("bulletList")) ed.chain().focus().toggleBulletList().run();
+          return { success: true };
+        case "ordered_list":
+          if (!ed.isActive("orderedList")) ed.chain().focus().toggleOrderedList().run();
+          return { success: true };
+        case "task_list":
+          if (!ed.isActive("taskList")) ed.chain().focus().toggleTaskList().run();
+          return { success: true };
+        case "blockquote":
+          if (!ed.isActive("blockquote")) ed.chain().focus().toggleBlockquote().run();
+          return { success: true };
+        case "code_block":
+          if (!ed.isActive("codeBlock")) ed.chain().focus().toggleCodeBlock().run();
+          return { success: true };
+      }
+      break;
+  }
+  return { success: false, message: "This formatting suggestion is not supported." };
 }
 
 export function deleteSelectedExtensionBlock(

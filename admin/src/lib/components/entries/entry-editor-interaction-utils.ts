@@ -1,4 +1,4 @@
-import type { EntryVersion, ReviewThread } from "$lib/api/content";
+import type { EntryVersion, ReviewSuggestionPayload, ReviewThread } from "$lib/api/content";
 import type { FieldAccessLevel } from "$lib/api/permissions";
 import type { CollectionField } from "$lib/api/spaces";
 import { normalizeSourceDocument } from "$lib/components/entries/entry-editor-source-utils";
@@ -15,7 +15,9 @@ export type ReviewSuggestionApplication = {
   resolveAfterApply?: boolean;
   from: number;
   to: number;
-  text: string;
+  kind: "text" | "format";
+  text?: string;
+  suggestionPayload?: ReviewSuggestionPayload;
   expectedQuote?: string;
   requestKey: string;
 };
@@ -34,9 +36,9 @@ export type CompareState = {
 };
 
 export function reviewThreadFilterForThread(
-  thread: Pick<ReviewThread, "suggested_text" | "suggestion_applied_at">,
+  thread: Pick<ReviewThread, "suggested_text" | "suggestion_payload" | "suggestion_applied_at">,
 ): "pending_suggestions" | "applied_suggestions" | "comments" {
-  return thread.suggested_text?.trim()
+  return (thread.suggested_text?.trim() || thread.suggestion_payload)
     ? (thread.suggestion_applied_at ? "applied_suggestions" : "pending_suggestions")
     : "comments";
 }
@@ -49,7 +51,13 @@ export function canApplyReviewSuggestion(options: {
   currentLocale: string;
 }): boolean {
   const { thread, field } = options;
-  if (!thread.field_name || !thread.anchor || !thread.suggested_text?.trim() || thread.status !== "open" || Boolean(thread.suggestion_applied_at)) {
+  if (
+    !thread.field_name
+    || !thread.anchor
+    || (!thread.suggested_text?.trim() && !thread.suggestion_payload)
+    || thread.status !== "open"
+    || Boolean(thread.suggestion_applied_at)
+  ) {
     return false;
   }
   if (!field || options.fieldAccessLevel(field) !== "write" || !options.isDocumentField(field)) {
@@ -66,12 +74,26 @@ export function buildReviewSuggestionApplication(
   thread: ReviewThread,
   resolveAfterApply = false,
 ): ReviewSuggestionApplication | null {
-  if (!thread.field_name || !thread.anchor || !thread.suggested_text?.trim()) return null;
+  if (!thread.field_name || !thread.anchor) return null;
+  if (thread.suggestion_payload) {
+    return {
+      threadId: thread.id,
+      resolveAfterApply,
+      from: thread.anchor.from,
+      to: thread.anchor.to,
+      kind: "format",
+      suggestionPayload: thread.suggestion_payload,
+      expectedQuote: thread.anchor.quote,
+      requestKey: `${thread.id}:${thread.updated_at}:format-suggestion`,
+    };
+  }
+  if (!thread.suggested_text?.trim()) return null;
   return {
     threadId: thread.id,
     resolveAfterApply,
     from: thread.anchor.from,
     to: thread.anchor.to,
+    kind: "text",
     text: thread.suggested_text,
     expectedQuote: thread.anchor.quote,
     requestKey: `${thread.id}:${thread.updated_at}:suggestion`,

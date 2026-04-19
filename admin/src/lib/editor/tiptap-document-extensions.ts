@@ -3,6 +3,7 @@ import type { JSONContent } from "@tiptap/core";
 import Image from "@tiptap/extension-image";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import type { ReviewSuggestionPayload } from "$lib/api/content";
 import {
   extensionPlaceholderDescription,
   type ExtensionBlockSupportLevel,
@@ -17,6 +18,7 @@ export type ReviewAnchorDecoration = {
   active?: boolean;
   quote?: string;
   suggestedText?: string;
+  suggestionPayload?: ReviewSuggestionPayload;
   transient?: boolean;
 };
 
@@ -52,6 +54,7 @@ export const ReviewAnchorsExtension = Extension.create({
               const classes = ["editor-review-anchor"];
               if (anchor.suggestionState === "pending") classes.push("editor-review-anchor-pending");
               if (anchor.suggestionState === "applied") classes.push("editor-review-anchor-applied");
+              if (anchor.suggestionPayload) classes.push("editor-review-anchor-format");
               if (anchor.active) classes.push("editor-review-anchor-active");
               const out: Decoration[] = [];
               if (to > from) {
@@ -64,7 +67,8 @@ export const ReviewAnchorsExtension = Extension.create({
                   }),
                 );
               }
-              if (isSuggestion && anchor.suggestedText?.trim()) {
+              const widgetText = anchor.suggestedText?.trim() || formatSuggestionWidgetLabel(anchor.suggestionPayload);
+              if (isSuggestion && widgetText) {
                 const widgetClasses = [
                   "editor-review-suggestion-widget",
                   anchor.suggestionState === "applied"
@@ -78,7 +82,10 @@ export const ReviewAnchorsExtension = Extension.create({
                     span.className = widgetClasses.join(" ");
                     span.dataset.reviewAnchorId = anchor.id;
                     span.dataset.reviewAnchorState = anchor.suggestionState ?? "comment";
-                    span.textContent = anchor.suggestedText ?? "";
+                    if (anchor.suggestionPayload) {
+                      span.dataset.reviewAnchorKind = "format";
+                    }
+                    span.textContent = widgetText;
                     return span;
                   }, {
                     side: 1,
@@ -122,6 +129,44 @@ export const CMSImage = Image.extend({
     };
   },
 });
+
+function formatSuggestionWidgetLabel(payload?: ReviewSuggestionPayload): string {
+  if (!payload) return "";
+  if (payload.scope === "inline") {
+    switch (payload.style) {
+      case "bold":
+        return payload.enabled ? "Bold" : "Unbold";
+      case "italic":
+        return payload.enabled ? "Italic" : "Plain";
+      case "underline":
+        return payload.enabled ? "Underline" : "No underline";
+      case "strike":
+        return payload.enabled ? "Strike" : "No strike";
+      case "inline_code":
+        return payload.enabled ? "Inline code" : "Plain text";
+      case "link":
+        return payload.enabled ? "Add link" : "Remove link";
+    }
+  }
+  switch (payload.style) {
+    case "paragraph":
+      return "Paragraph";
+    case "heading":
+      return `H${payload.level ?? ""}`.trim();
+    case "bullet_list":
+      return "Bullets";
+    case "ordered_list":
+      return "Numbered";
+    case "task_list":
+      return "Checklist";
+    case "blockquote":
+      return "Quote";
+    case "code_block":
+      return "Code block";
+    default:
+      return "Format";
+  }
+}
 
 export const GridColumnNode = Node.create({
   name: "gridColumn",

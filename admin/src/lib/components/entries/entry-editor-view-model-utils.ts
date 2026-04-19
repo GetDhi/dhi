@@ -11,6 +11,7 @@ import {
   buildEntryEditorGridClass,
   type EntryEditorWorkspacePreset,
 } from "$lib/components/entries/entry-editor-workspace-presets";
+import { threadHasSuggestion } from "$lib/components/entries/entry-editor-review-utils";
 
 type EditorPolicy = {
   workflow_profile?: string;
@@ -351,7 +352,7 @@ export function buildReviewThreadViewModel(params: {
   const openReviewThreadCount = params.reviewState?.open_thread_count ?? 0;
   const openSuggestionThreads = params.reviewThreads.filter((thread) =>
     thread.status === "open" &&
-    Boolean(thread.suggested_text?.trim()),
+    threadHasSuggestion(thread),
   );
   const suggestionBlockerCount = openReviewTargets.reduce((count, target) => count + (target.suggested_count ?? 0), 0);
   const appliedSuggestionBlockerCount = openReviewTargets.reduce((count, target) => count + (target.applied_suggestion_count ?? 0), 0);

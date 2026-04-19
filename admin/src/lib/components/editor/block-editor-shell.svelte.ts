@@ -13,6 +13,7 @@ import type {
 } from "$lib/editor/document-editor-contract";
 import {
   applySelectionReplacementToEditor,
+  buildFormattingSuggestionCapture,
   createDocumentEditor,
   executeToolbarAction,
   syncDocumentEditorContent,
@@ -109,6 +110,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       ed,
       options.getCustomBlocks(),
       options.getAllowedBlocks(),
+      options.getSuggestionMode(),
     );
     state.wordCount = snapshot.wordCount;
     state.readingTime = snapshot.readingTime;
@@ -325,6 +327,16 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     },
     handleToolbarAction(action: BlockEditorToolbarAction) {
       if (!state.editor) return;
+      if (options.getSuggestionMode()) {
+        const capture = buildFormattingSuggestionCapture(state.editor, action, {
+          requestLinkValue: () => prompt("URL:"),
+        });
+        if (capture) {
+          options.onsuggestcapture?.(capture);
+          syncEditorSurfaceState(state.editor);
+        }
+        return;
+      }
       const result = executeToolbarAction(state.editor, action, {
         allowedBlocks: options.getAllowedBlocks(),
         requestLinkValue: () => prompt("URL:"),

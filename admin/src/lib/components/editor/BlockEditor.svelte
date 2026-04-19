@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import type { ReviewSuggestionPayload } from "$lib/api/content";
   import type { ExtensionBlockType } from "$lib/api/extensions";
   import BlockEditorShellView from "./BlockEditorShellView.svelte";
   import type {
@@ -39,7 +40,10 @@
     customBlocks?: ExtensionBlockType[];
     allowedBlocks?: string[];
     focusSelection?: { from: number; to: number; requestKey: string } | null;
-    applySelectionReplacement?: { from: number; to: number; text: string; expectedQuote?: string; requestKey: string } | null;
+    applySelectionReplacement?: (
+      | { kind?: "text"; from: number; to: number; text: string; expectedQuote?: string; requestKey: string }
+      | { kind: "format"; from: number; to: number; payload: ReviewSuggestionPayload; expectedQuote?: string; requestKey: string }
+    ) | null;
     reviewAnchors?: ReviewAnchorState[];
   } = $props();
 
@@ -91,7 +95,7 @@
 </script>
 
 <BlockEditorShellView
-  readOnly={readOnly || suggestionMode}
+  readOnly={readOnly}
   toolbarState={shell.toolbarState}
   ontoolbaraction={(action) => shell.handleToolbarAction(action)}
   {allowedBlocks}

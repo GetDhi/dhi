@@ -1,5 +1,5 @@
 import type { CollectionField } from "$lib/api/spaces";
-import type { EntryReviewState, ReviewThread, ReviewThreadTargetSummary } from "$lib/api/content";
+import type { EntryReviewState, ReviewSuggestionPayload, ReviewThread, ReviewThreadTargetSummary } from "$lib/api/content";
 
 export type ReviewTarget = NonNullable<EntryReviewState["open_thread_targets"]>[number];
 
@@ -18,8 +18,53 @@ export type ReviewAnchorMarker = {
   active?: boolean;
   quote?: string;
   suggestedText?: string;
+  suggestionPayload?: ReviewSuggestionPayload;
   transient?: boolean;
 };
+
+export function threadHasSuggestion(thread: Pick<ReviewThread, "suggested_text" | "suggestion_payload">): boolean {
+  return Boolean(thread.suggested_text?.trim() || thread.suggestion_payload);
+}
+
+export function suggestionPayloadLabel(payload: ReviewSuggestionPayload): string {
+  switch (payload.scope) {
+    case "inline":
+      switch (payload.style) {
+        case "bold":
+          return payload.enabled ? "Apply bold" : "Remove bold";
+        case "italic":
+          return payload.enabled ? "Apply italic" : "Remove italic";
+        case "underline":
+          return payload.enabled ? "Apply underline" : "Remove underline";
+        case "strike":
+          return payload.enabled ? "Apply strikethrough" : "Remove strikethrough";
+        case "inline_code":
+          return payload.enabled ? "Format as inline code" : "Remove inline code";
+        case "link":
+          return payload.enabled ? "Add link" : "Remove link";
+      }
+      break;
+    case "block":
+      switch (payload.style) {
+        case "paragraph":
+          return "Turn into paragraph";
+        case "heading":
+          return `Turn into heading ${payload.level ?? ""}`.trim();
+        case "bullet_list":
+          return "Turn into bulleted list";
+        case "ordered_list":
+          return "Turn into numbered list";
+        case "task_list":
+          return "Turn into checklist";
+        case "blockquote":
+          return "Turn into quote";
+        case "code_block":
+          return "Turn into code block";
+      }
+      break;
+  }
+  return "Formatting change";
+}
 
 export function threadAppliesToCurrentLocale(
   thread: ReviewThread,
@@ -59,7 +104,7 @@ export function sortAnchoredOpenThreads(threads: ReviewThread[]): ReviewThread[]
   return threads
     .filter((thread) => thread.status === "open" && Boolean(thread.anchor))
     .sort((left, right) => {
-      const suggestionDiff = Number(Boolean(right.suggested_text?.trim())) - Number(Boolean(left.suggested_text?.trim()));
+      const suggestionDiff = Number(threadHasSuggestion(right)) - Number(threadHasSuggestion(left));
       if (suggestionDiff !== 0) return suggestionDiff;
       const appliedDiff = Number(Boolean(left.suggestion_applied_at)) - Number(Boolean(right.suggestion_applied_at));
       if (appliedDiff !== 0) return appliedDiff;
@@ -72,11 +117,11 @@ export function fieldAnchoredOpenThreadCount(threads: ReviewThread[]): number {
 }
 
 export function fieldPendingSuggestionCount(threads: ReviewThread[]): number {
-  return sortAnchoredOpenThreads(threads).filter((thread) => Boolean(thread.suggested_text?.trim()) && !thread.suggestion_applied_at).length;
+  return sortAnchoredOpenThreads(threads).filter((thread) => threadHasSuggestion(thread) && !thread.suggestion_applied_at).length;
 }
 
 export function fieldAppliedSuggestionCount(threads: ReviewThread[]): number {
-  return sortAnchoredOpenThreads(threads).filter((thread) => Boolean(thread.suggested_text?.trim()) && Boolean(thread.suggestion_applied_at)).length;
+  return sortAnchoredOpenThreads(threads).filter((thread) => threadHasSuggestion(thread) && Boolean(thread.suggestion_applied_at)).length;
 }
 
 export function fieldReviewAnchors(
@@ -90,7 +135,7 @@ export function fieldReviewAnchors(
       from: thread.anchor!.from,
       to: thread.anchor!.to,
       status: thread.status as "open" | "resolved",
-      suggestionState: thread.suggested_text?.trim()
+      suggestionState: threadHasSuggestion(thread)
         ? (thread.suggestion_applied_at ? "applied" : "pending")
         : undefined,
       active: Boolean(
@@ -100,6 +145,7 @@ export function fieldReviewAnchors(
       ),
       quote: thread.anchor?.quote,
       suggestedText: thread.suggested_text?.trim() || undefined,
+      suggestionPayload: thread.suggestion_payload,
     }));
 }
 
@@ -127,7 +173,7 @@ export function activeAnchoredReviewThreadIndex(
 }
 
 export function fieldAnchoredThreadLabel(thread: ReviewThread): string {
-  if (thread.suggested_text?.trim()) {
+  if (threadHasSuggestion(thread)) {
     return thread.suggestion_applied_at ? "Applied suggestion" : "Pending suggestion";
   }
   return "Comment";

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { CollectionField } from "$lib/api/spaces";
   import type { ExtensionBlockType, ExtensionSettingField } from "$lib/api/extensions";
-  import type { ReviewThread, ReviewThreadAnchor } from "$lib/api/content";
+  import type { ReviewSuggestionPayload, ReviewThread, ReviewThreadAnchor } from "$lib/api/content";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
@@ -16,7 +16,10 @@
   type BadgeVariant = "default" | "secondary" | "outline";
   type Direction = "ltr" | "rtl";
   type FocusSelection = { from: number; to: number; requestKey: string } | null;
-  type SelectionReplacement = { from: number; to: number; text: string; expectedQuote?: string; requestKey: string } | null;
+  type SelectionReplacement =
+    | { kind?: "text"; from: number; to: number; text: string; expectedQuote?: string; requestKey: string }
+    | { kind: "format"; from: number; to: number; payload: ReviewSuggestionPayload; expectedQuote?: string; requestKey: string }
+    | null;
   type ReviewAnchorMarker = {
     id: string;
     from: number;
@@ -25,6 +28,9 @@
     suggestionState?: "pending" | "applied";
     active?: boolean;
     quote?: string;
+    suggestedText?: string;
+    suggestionPayload?: ReviewSuggestionPayload;
+    transient?: boolean;
   };
   type InlineDiscussionState = {
     fieldName: string;

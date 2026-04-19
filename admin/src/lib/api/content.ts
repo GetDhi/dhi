@@ -202,6 +202,28 @@ export interface ReviewThreadAnchor {
   quote: string;
 }
 
+export interface ReviewSuggestionPayload {
+  kind: "format_change";
+  scope: "inline" | "block";
+  style:
+    | "bold"
+    | "italic"
+    | "underline"
+    | "strike"
+    | "inline_code"
+    | "link"
+    | "paragraph"
+    | "heading"
+    | "bullet_list"
+    | "ordered_list"
+    | "task_list"
+    | "blockquote"
+    | "code_block";
+  enabled?: boolean;
+  level?: number;
+  href?: string;
+}
+
 export interface ReviewThread {
   id: string;
   space_id: string;
@@ -211,6 +233,7 @@ export interface ReviewThread {
   locale?: string;
   anchor?: ReviewThreadAnchor;
   suggested_text?: string;
+  suggestion_payload?: ReviewSuggestionPayload;
   suggestion_applied_by?: string;
   suggestion_applied_by_name?: string;
   suggestion_applied_at?: string;
@@ -505,6 +528,7 @@ export const contentApi = {
       locale?: string;
       anchor?: ReviewThreadAnchor;
       suggested_text?: string;
+      suggestion_payload?: ReviewSuggestionPayload;
       body?: string;
     },
   ) =>
