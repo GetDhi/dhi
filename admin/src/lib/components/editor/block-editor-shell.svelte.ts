@@ -205,6 +205,11 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     },
     syncExternalContent() {
       if (!state.editor) return;
+      // While the user is actively typing, avoid reloading the editor from the
+      // parent-controlled value. The parent echoes a serialized document back
+      // down after each local change, and forcing that through setContent()
+      // causes whitespace loss and cursor jumps.
+      if (state.editor.view.hasFocus()) return;
       const nextContent = syncDocumentEditorContent(
         state.editor,
         options.getContent() || "",

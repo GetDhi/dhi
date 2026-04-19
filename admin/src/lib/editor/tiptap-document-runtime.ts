@@ -245,7 +245,20 @@ export function syncDocumentEditorContent(
       normalizedContent,
     };
   }
+  const selection = editor.state.selection;
+  const restoreFrom = selection.from;
+  const restoreTo = selection.to;
+  const hadFocus = editor.view.hasFocus();
   editor.commands.setContent(normalizedContent, { emitUpdate: false });
+  const nextDocSize = editor.state.doc.content.size;
+  const nextFrom = Math.max(1, Math.min(restoreFrom, nextDocSize));
+  const nextTo = Math.max(nextFrom, Math.min(restoreTo, nextDocSize));
+  editor.view.dispatch(
+    editor.state.tr.setSelection(TextSelection.create(editor.state.doc, nextFrom, nextTo)),
+  );
+  if (hadFocus) {
+    editor.commands.focus(undefined, { scrollIntoView: false });
+  }
   return {
     changed: true,
     normalizedContent,

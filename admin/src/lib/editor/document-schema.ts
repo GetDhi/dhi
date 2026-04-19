@@ -388,13 +388,11 @@ function textNode(text: string): CanonicalNode {
 }
 
 function textFromChildren(children: CanonicalNode[], fallback = ""): string {
-  if (!children.length) return (fallback || "").trim();
+  if (!children.length) return fallback || "";
   const content = children
     .map((child) => (child.type === "text" ? child.text ?? "" : textFromChildren(child.children ?? [], child.text ?? "")))
-    .join(" ")
-    .replace(/\s+/g, " ")
-    .trim();
-  return content || fallback.trim();
+    .join("");
+  return content || fallback;
 }
 
 function serializeSingleBlock(
@@ -407,6 +405,8 @@ function serializeSingleBlock(
   const data = block.data ?? {};
 
   switch (block.type) {
+    case "paragraph":
+      return `<p>${escapeHtml(String(data.text ?? ""))}</p>`;
     case "heading": {
       const level = Math.min(6, Math.max(1, Number(data.level) || 2));
       return `<h${level}>${escapeHtml(String(data.text ?? ""))}</h${level}>`;
@@ -522,7 +522,7 @@ function htmlToLegacyBlocksFromRoot(root: ParentNode, customBlocks: ExtensionBlo
       blocks.push({
         type: "heading",
         data: {
-          text: child.textContent?.trim() ?? "",
+          text: child.textContent ?? "",
           level: Number(tag.slice(1)),
         },
       });
@@ -533,8 +533,8 @@ function htmlToLegacyBlocksFromRoot(root: ParentNode, customBlocks: ExtensionBlo
       blocks.push({
         type: "quote",
         data: {
-          text: child.querySelector("p")?.textContent?.trim() ?? child.textContent?.trim() ?? "",
-          citation: child.querySelector("footer")?.textContent?.trim() ?? "",
+          text: child.querySelector("p")?.textContent ?? child.textContent ?? "",
+          citation: child.querySelector("footer")?.textContent ?? "",
         },
       });
       continue;
@@ -560,10 +560,10 @@ function htmlToLegacyBlocksFromRoot(root: ParentNode, customBlocks: ExtensionBlo
       const items = listItems
         .map((item) =>
           checklist
-            ? item.querySelector("div")?.textContent?.trim() ?? item.textContent?.trim() ?? ""
-            : item.textContent?.trim() ?? "",
+            ? item.querySelector("div")?.textContent ?? item.textContent ?? ""
+            : item.textContent ?? "",
         )
-        .filter(Boolean);
+        .filter((item) => item.length > 0);
       if (items.length) {
         blocks.push({
           type: "list",
@@ -608,7 +608,7 @@ function htmlToLegacyBlocksFromRoot(root: ParentNode, customBlocks: ExtensionBlo
 
     if (tag === "table") {
       const rows = [...child.querySelectorAll("tr")]
-        .map((row) => [...row.querySelectorAll("th, td")].map((cell) => cell.textContent?.trim() ?? ""))
+        .map((row) => [...row.querySelectorAll("th, td")].map((cell) => cell.textContent ?? ""))
         .filter((row) => row.length > 0);
       if (rows.length) {
         blocks.push({
@@ -633,7 +633,7 @@ function htmlToLegacyBlocksFromRoot(root: ParentNode, customBlocks: ExtensionBlo
               img.getAttribute("src")?.split("/").filter(Boolean).at(-1) ||
               "",
             alt: img.getAttribute("alt") ?? "",
-            caption: child.querySelector("figcaption")?.textContent?.trim() ?? "",
+            caption: child.querySelector("figcaption")?.textContent ?? "",
           },
         });
       }
@@ -649,8 +649,13 @@ function htmlToLegacyBlocksFromRoot(root: ParentNode, customBlocks: ExtensionBlo
       continue;
     }
 
-    const text = child.textContent?.trim() ?? "";
-    if (text) {
+    if (tag === "p") {
+      blocks.push({ type: "paragraph", data: { text: child.textContent ?? "" } });
+      continue;
+    }
+
+    const text = child.textContent ?? "";
+    if (text.trim()) {
       blocks.push({ type: "paragraph", data: { text } });
     }
   }
