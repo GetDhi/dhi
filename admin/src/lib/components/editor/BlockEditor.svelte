@@ -3,6 +3,7 @@
   import type { ExtensionBlockType } from "$lib/api/extensions";
   import BlockEditorShellView from "./BlockEditorShellView.svelte";
   import type {
+    EditorViewportRect,
     ReviewAnchorState,
   } from "$lib/editor/tiptap-document-runtime";
   import { createBlockEditorShell } from "./block-editor-shell.svelte";
@@ -12,6 +13,7 @@
     readOnly = false,
     onchange,
     onselectionchange,
+    onselectionrectchange,
     onapplyresult,
     onreviewanchorclick,
     placeholder = "Start writing, or type / for commands...",
@@ -25,8 +27,9 @@
     readOnly?: boolean;
     onchange?: (html: string, origin?: "local" | "remote") => void;
     onselectionchange?: (selection: { kind: "text_selection"; from: number; to: number; quote: string } | null) => void;
+    onselectionrectchange?: (rect: EditorViewportRect | null) => void;
     onapplyresult?: (result: { requestKey: string; success: boolean; message?: string }) => void;
-    onreviewanchorclick?: (threadId: string) => void;
+    onreviewanchorclick?: (payload: { threadId: string; rect: EditorViewportRect | null }) => void;
     placeholder?: string;
     customBlocks?: ExtensionBlockType[];
     allowedBlocks?: string[];
@@ -47,8 +50,9 @@
     getReviewAnchors: () => reviewAnchors,
     onchange: (html, origin) => onchange?.(html, origin),
     onselectionchange: (selection) => onselectionchange?.(selection),
+    onselectionrectchange: (rect) => onselectionrectchange?.(rect),
     onapplyresult: (result) => onapplyresult?.(result),
-    onreviewanchorclick: (threadId) => onreviewanchorclick?.(threadId),
+    onreviewanchorclick: (payload) => onreviewanchorclick?.(payload),
   });
 
   onMount(() => {

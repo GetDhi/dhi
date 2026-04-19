@@ -68,6 +68,13 @@ export type ReviewTextSelection = {
   quote: string;
 };
 
+export type EditorViewportRect = {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+};
+
 export type SelectedExtensionBlockHandle = {
   nodeType: ExtensionEditorNodeType;
   nodePos: number;
@@ -97,6 +104,7 @@ export type EditorSurfaceSnapshot = {
   gridSelected: boolean;
   selectedGridColumns: number;
   reviewSelection: ReviewTextSelection | null;
+  reviewSelectionRect: EditorViewportRect | null;
   toolbarState: BlockEditorToolbarState;
 };
 
@@ -138,7 +146,7 @@ export type CreateDocumentEditorOptions = {
   editable?: boolean;
   collaborationSession?: DocumentCollabSession | null;
   onRequestSlashMenu: (position: MenuPosition) => void;
-  onReviewAnchorClick?: (threadId: string) => void;
+  onReviewAnchorClick?: (payload: { threadId: string; rect: EditorViewportRect | null }) => void;
   onUpdate: (payload: {
     editor: Editor;
     html: string;
@@ -268,7 +276,7 @@ export function buildDocumentEditorExtensions({
 export function buildDocumentEditorProps(options: {
   getEditor: () => Editor | undefined;
   onRequestSlashMenu: (position: MenuPosition) => void;
-  onReviewAnchorClick?: (threadId: string) => void;
+  onReviewAnchorClick?: (payload: { threadId: string; rect: EditorViewportRect | null }) => void;
 }) {
   return {
     attributes: {
@@ -288,9 +296,9 @@ export function buildDocumentEditorProps(options: {
       return false;
     },
     handleClick: (_view: unknown, _pos: number, event: MouseEvent) => {
-      const threadId = readReviewAnchorThreadIdFromClick(event);
-      if (threadId) {
-        options.onReviewAnchorClick?.(threadId);
+      const reviewAnchorClick = readReviewAnchorClickFromEvent(event);
+      if (reviewAnchorClick.threadId) {
+        options.onReviewAnchorClick?.(reviewAnchorClick);
       }
       return false;
     },
@@ -477,6 +485,19 @@ export function readReviewTextSelection(ed: Editor): ReviewTextSelection | null 
   };
 }
 
+export function readReviewSelectionRect(ed: Editor): EditorViewportRect | null {
+  const { from, to, empty } = ed.state.selection;
+  if (empty || to <= from) return null;
+  const start = ed.view.coordsAtPos(from);
+  const end = ed.view.coordsAtPos(to);
+  return {
+    top: Math.min(start.top, end.top),
+    bottom: Math.max(start.bottom, end.bottom),
+    left: Math.min(start.left, end.left),
+    right: Math.max(start.right, end.right),
+  };
+}
+
 export function computeReadingStats(ed: Editor): { wordCount: number; readingTime: string } {
   const text = ed.state.doc.textContent;
   const wordCount = text
@@ -508,6 +529,7 @@ export function readEditorSurfaceSnapshot(
     gridSelected,
     selectedGridColumns: selectedGrid?.gridNode.childCount ?? 0,
     reviewSelection: readReviewTextSelection(ed),
+    reviewSelectionRect: readReviewSelectionRect(ed),
     toolbarState: readEditorToolbarState(ed, allowedBlocks),
   };
 }
@@ -536,11 +558,21 @@ export function readSlashMenuPosition(ed: Editor): MenuPosition | null {
   };
 }
 
-export function readReviewAnchorThreadIdFromClick(event: MouseEvent): string {
+export function readReviewAnchorClickFromEvent(event: MouseEvent): { threadId: string; rect: EditorViewportRect | null } {
   const target = event.target instanceof HTMLElement
     ? event.target.closest<HTMLElement>("[data-review-anchor-id]")
     : null;
-  return target?.dataset.reviewAnchorId?.trim() ?? "";
+  return {
+    threadId: target?.dataset.reviewAnchorId?.trim() ?? "",
+    rect: target
+      ? {
+          top: target.getBoundingClientRect().top,
+          bottom: target.getBoundingClientRect().bottom,
+          left: target.getBoundingClientRect().left,
+          right: target.getBoundingClientRect().right,
+        }
+      : null,
+  };
 }
 
 export function setReviewAnchorsOnEditor(ed: Editor, reviewAnchors: ReviewAnchorState[]) {

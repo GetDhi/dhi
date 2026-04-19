@@ -37,6 +37,7 @@
     documentToBlocks,
     normalizeDocumentValue,
   } from "$lib/editor/document-schema";
+  import type { EditorViewportRect } from "$lib/editor/tiptap-document-runtime";
   import EntryEditorDialogs from "$lib/components/entries/EntryEditorDialogs.svelte";
   import { createEntryEditorBoundFieldUtils } from "$lib/components/entries/entry-editor-bound-field-utils";
   import EntryEditorShellLayout from "$lib/components/entries/EntryEditorShellLayout.svelte";
@@ -110,6 +111,14 @@ import {
   type DocumentCollabSessionSnapshot,
 } from "$lib/collaboration/document-collab";
 import type { EntryVersion } from "$lib/api/content";
+
+  type InlineDiscussionIntent = "comment" | "suggestion";
+  type InlineDiscussionState = {
+    fieldName: string;
+    intent: InlineDiscussionIntent;
+    threadId?: string;
+    anchorRect: EditorViewportRect | null;
+  } | null;
 
   let {
     collectionName = "",
@@ -193,8 +202,10 @@ import type { EntryVersion } from "$lib/api/content";
   let focusedReviewThreadId = $state("");
   let reviewThreadFilterHint = $state<"all" | "pending_suggestions" | "applied_suggestions" | "comments">("all");
   let documentReviewSelections = $state<Record<string, { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null>>({});
+  let documentReviewSelectionRects = $state<Record<string, EditorViewportRect | null>>({});
   let documentReviewFocus = $state<Record<string, { from: number; to: number; requestKey: string } | null>>({});
   let documentSuggestionApplications = $state<Record<string, { threadId: string; resolveAfterApply?: boolean; from: number; to: number; text: string; expectedQuote?: string; requestKey: string } | null>>({});
+  let inlineDiscussion = $state<InlineDiscussionState>(null);
   let selectedReviewField = $state("");
   let compareFocusedField = $state("");
   let highlightedField = $state("");
@@ -722,6 +733,15 @@ import type { EntryVersion } from "$lib/api/content";
   let appliedSuggestionBlockerCount = $derived(reviewThreadView.appliedSuggestionBlockerCount);
   let hasDocumentFields = $derived(documentFields.length > 0);
   let effectiveDocumentSessionMode = $derived(canEditCurrentEntry ? documentSessionMode : "view");
+  let focusedReviewThread = $derived.by(() =>
+    focusedReviewThreadId ? reviewThreads.find((thread) => thread.id === focusedReviewThreadId) ?? null : null,
+  );
+
+  function sameViewportRect(left: EditorViewportRect | null, right: EditorViewportRect | null): boolean {
+    if (left === right) return true;
+    if (!left || !right) return false;
+    return left.top === right.top && left.left === right.left && left.right === right.right && left.bottom === right.bottom;
+  }
 
   function setDocumentSessionMode(mode: "edit" | "suggest" | "view") {
     documentSessionMode = mode;
@@ -736,10 +756,74 @@ import type { EntryVersion } from "$lib/api/content";
     setActiveRightPanel("comments");
   }
 
-  function openDiscussionPanel(fieldName: string, intent: "comment" | "suggestion" = "comment") {
+  function openDiscussionPanel(fieldName: string, intent: InlineDiscussionIntent = "comment") {
     openFieldReview(fieldName);
+    openCommentsPanel(intent);
+  }
+
+  function setDocumentReviewSelectionRect(fieldName: string, rect: EditorViewportRect | null) {
+    const current = documentReviewSelectionRects[fieldName] ?? null;
+    if (sameViewportRect(current, rect)) return;
+    documentReviewSelectionRects = {
+      ...documentReviewSelectionRects,
+      [fieldName]: rect,
+    };
+    if (!rect && inlineDiscussion?.fieldName === fieldName && !inlineDiscussion.threadId) {
+      inlineDiscussion = null;
+    }
+  }
+
+  function openInlineDiscussion(fieldName: string, intent: InlineDiscussionIntent = "comment") {
+    if (intent === "suggestion" && effectiveDocumentSessionMode !== "suggest") {
+      setDocumentSessionMode("suggest");
+    }
+    selectedReviewField = fieldName;
     discussionComposerMode = intent;
-    activeRightPanel = "comments";
+    inlineDiscussion = {
+      fieldName,
+      intent,
+      anchorRect: documentReviewSelectionRects[fieldName] ?? null,
+    };
+  }
+
+  function closeInlineDiscussion() {
+    if (inlineDiscussion?.threadId) {
+      focusedReviewThreadId = "";
+    }
+    inlineDiscussion = null;
+  }
+
+  function clearInlineReviewSelection() {
+    clearActiveReviewSelection();
+    if (inlineDiscussion && !inlineDiscussion.threadId) {
+      inlineDiscussion = null;
+    }
+  }
+
+  function focusReviewThreadInline(thread: ReviewThread) {
+    focusReviewThread(thread);
+    inlineDiscussion = {
+      fieldName: thread.field_name ?? selectedReviewField,
+      intent: thread.suggested_text?.trim() ? "suggestion" : "comment",
+      threadId: thread.id,
+      anchorRect: inlineDiscussion?.threadId === thread.id
+        ? inlineDiscussion.anchorRect
+        : documentReviewSelectionRects[thread.field_name ?? ""] ?? null,
+    };
+  }
+
+  function handleInlineDocumentReviewAnchorClick(
+    fieldName: string,
+    payload: { threadId: string; rect: EditorViewportRect | null },
+  ) {
+    handleDocumentReviewAnchorClick(fieldName, payload.threadId);
+    const thread = reviewThreads.find((item) => item.id === payload.threadId) ?? null;
+    inlineDiscussion = {
+      fieldName,
+      intent: thread?.suggested_text?.trim() ? "suggestion" : "comment",
+      threadId: payload.threadId,
+      anchorRect: payload.rect,
+    };
   }
 
   let emphasizedCompareFields = $derived(reviewThreadView.emphasizedCompareFields);
@@ -1287,16 +1371,10 @@ import type { EntryVersion } from "$lib/api/content";
     getSelectedReviewField: () => selectedReviewField,
     setSelectedReviewField: (fieldName) => {
       selectedReviewField = fieldName;
-      if (fieldName) {
-        activeRightPanel = "comments";
-      }
     },
     getFocusedReviewThreadId: () => focusedReviewThreadId,
     setFocusedReviewThreadId: (threadId) => {
       focusedReviewThreadId = threadId;
-      if (threadId) {
-        activeRightPanel = "comments";
-      }
     },
     getReviewThreadFilterHint: () => reviewThreadFilterHint,
     setReviewThreadFilterHint: (filter) => {
@@ -1580,9 +1658,6 @@ import type { EntryVersion } from "$lib/api/content";
     },
     setSelectedReviewField: (value) => {
       selectedReviewField = value;
-      if (value) {
-        activeRightPanel = "comments";
-      }
     },
     setCompareFocusedField: (value) => {
       compareFocusedField = value;
@@ -1933,6 +2008,7 @@ import type { EntryVersion } from "$lib/api/content";
     compareFocusedField,
     highlightedField,
     focusedReviewThreadId,
+    focusedReviewThread,
     reviewThreadFilterHint,
     emphasizedCompareFields,
     extensionBlockTypes,
@@ -1941,6 +2017,8 @@ import type { EntryVersion } from "$lib/api/content";
     documentReviewFocus,
     documentSuggestionApplications,
     documentReviewSelections,
+    documentReviewSelectionRects,
+    inlineDiscussion,
     fieldReadOnly,
     fieldScopeVariant,
     fieldScopeLabel,
@@ -1973,8 +2051,9 @@ import type { EntryVersion } from "$lib/api/content";
     setDocumentField,
     syncSourceDraft,
     updateDocumentReviewSelection,
+    setDocumentReviewSelectionRect,
     handleSuggestionApplyResult,
-    handleDocumentReviewAnchorClick,
+    handleDocumentReviewAnchorClick: handleInlineDocumentReviewAnchorClick,
     editorAllowedBlocks,
     fieldReviewAnchors,
     documentFieldHtml,
@@ -2020,7 +2099,7 @@ import type { EntryVersion } from "$lib/api/content";
     reopenReviewThread,
     rejectReviewSuggestion,
     markSuggestionPending,
-    focusReviewThread,
+    focusReviewThread: focusReviewThreadInline,
     fieldDocumentCompatibilityIssues,
     fieldDocumentCompatibilitySummary,
     fieldDocumentReadOnlyCompatibilitySummary,
@@ -2091,8 +2170,8 @@ import type { EntryVersion } from "$lib/api/content";
     ondismissremotedraft: () => activePresenceDocumentField && dismissRemoteDocumentSession(activePresenceDocumentField.name),
     reviewPolicy: editorPolicy.review_policy,
     selectionAnchor: activeReviewSelection,
-    onclearselectionanchor: clearActiveReviewSelection,
-    onthreadfocus: focusReviewThread,
+    onclearselectionanchor: clearInlineReviewSelection,
+    onthreadfocus: focusReviewThreadInline,
     onapplysuggestion: applyReviewSuggestion,
     onapplyandresolveworkflow: applyAndResolveReviewSuggestion,
     onresolvereviewthread: resolveReviewThread,
@@ -2102,7 +2181,9 @@ import type { EntryVersion } from "$lib/api/content";
     onthreadschange: handleReviewThreadsChanged,
     onthreadsloaded: handleReviewThreadsLoaded,
     onopendiscussionpanel: openDiscussionPanel,
-    onclearactivereviewselection: clearActiveReviewSelection,
+    onopeninlinediscussion: openInlineDiscussion,
+    oncloseinlinediscussion: closeInlineDiscussion,
+    onclearactivereviewselection: clearInlineReviewSelection,
     openreviewerdialog: openReviewerDialog,
     openreviewdecisiondialog: openReviewDecisionDialog,
     focusreviewtarget: focusReviewTarget,

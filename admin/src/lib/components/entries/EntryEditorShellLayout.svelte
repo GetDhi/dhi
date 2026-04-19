@@ -34,7 +34,7 @@
   let rightPanelTitle = $derived(props.activeRightPanel === "comments" ? "Comments" : "Entry");
   let rightPanelDescription = $derived(
     props.activeRightPanel === "comments"
-      ? "Discuss selections, reply to threads, and review suggestions without leaving the draft."
+      ? "Track open threads and jump back into the document when you need context."
       : "Publishing controls and entry settings.",
   );
 </script>
@@ -95,19 +95,10 @@
       selectedThreadId={props.focusedReviewThreadId}
       selectionAnchor={props.activeReviewSelection}
       sessionMode={props.documentSessionMode}
-      preferredComposerMode={props.discussionComposerMode}
       disabled={props.isNew}
       reloadKey={props.reviewThreadReloadNonce}
       onclearselection={props.onclearactivereviewselection}
       onthreadfocus={props.focusReviewThread}
-      canapplysuggestion={props.canApplyReviewSuggestion}
-      onapplysuggestion={props.applyReviewSuggestion}
-      onapplyandresolve={props.applyAndResolveReviewSuggestion}
-      onresolvereviewthread={props.onresolvereviewthread}
-      onreopenreviewthread={props.onreopenreviewthread}
-      onrejectreviewsuggestion={props.onrejectreviewsuggestion}
-      onmarksuggestionpending={props.onmarksuggestionpending}
-      onthreadschange={props.onthreadschange}
       onthreadsloaded={props.onthreadsloaded}
     />
   {:else}
@@ -204,6 +195,7 @@
           totalSchemaFieldCount={props.totalSchemaFieldCount}
           collectionName={props.collectionName}
           collectionLabel={props.collectionLabel}
+          entryId={props.entry?.id ?? ""}
           formData={props.formData}
           status={props.status}
           liveState={props.liveState}
@@ -232,6 +224,9 @@
           documentReviewFocus={props.documentReviewFocus}
           documentSuggestionApplications={props.documentSuggestionApplications}
           documentReviewSelections={props.documentReviewSelections}
+          documentReviewSelectionRects={props.documentReviewSelectionRects}
+          inlineDiscussion={props.inlineDiscussion}
+          focusedReviewThread={props.focusedReviewThread}
           fieldReadOnly={props.fieldReadOnly}
           fieldScopeVariant={props.fieldScopeVariant}
           fieldScopeLabel={props.fieldScopeLabel}
@@ -239,7 +234,6 @@
           fieldAccessVariant={props.fieldAccessVariant}
           fieldOpenThreadCount={props.fieldOpenThreadCount}
           fieldResolvedThreadCount={props.fieldResolvedThreadCount}
-          openFieldReview={props.openFieldReview}
           fieldInputDirection={props.fieldInputDirection}
           setField={props.setField}
           isDocumentField={props.isDocumentField}
@@ -256,6 +250,7 @@
           setDocumentField={props.setDocumentField}
           syncSourceDraft={props.syncSourceDraft}
           updateDocumentReviewSelection={props.updateDocumentReviewSelection}
+          setDocumentReviewSelectionRect={props.setDocumentReviewSelectionRect}
           handleSuggestionApplyResult={props.handleSuggestionApplyResult}
           handleDocumentReviewAnchorClick={props.handleDocumentReviewAnchorClick}
           editorAllowedBlocks={props.editorAllowedBlocks}
@@ -273,10 +268,16 @@
           applyReviewSuggestion={props.applyReviewSuggestion}
           applyAndResolveReviewSuggestion={props.applyAndResolveReviewSuggestion}
           resolveReviewThread={props.onresolvereviewthread}
+          reopenReviewThread={props.onreopenreviewthread}
           rejectReviewSuggestion={props.onrejectreviewsuggestion}
           markSuggestionPending={props.onmarksuggestionpending}
           focusReviewThread={props.focusReviewThread}
           openDiscussionPanel={props.onopendiscussionpanel}
+          openInlineDiscussion={props.onopeninlinediscussion}
+          closeInlineDiscussion={props.oncloseinlinediscussion}
+          clearInlineReviewSelection={props.onclearactivereviewselection}
+          onthreadschange={props.onthreadschange}
+          onthreadsloaded={props.onthreadsloaded}
           fieldJsonValue={props.fieldJsonValue}
           relationValues={props.relationValues}
           relationAllowsMultiple={props.relationAllowsMultiple}

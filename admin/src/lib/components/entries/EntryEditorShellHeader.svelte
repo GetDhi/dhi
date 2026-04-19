@@ -52,7 +52,6 @@
     ontogglepreview,
     ontogglerightrail,
     onopencommentspanel,
-    onopenhistorypanel,
     leaseBlockedByName = "",
     softWarningByName = "",
     hasUnsavedChanges = false,

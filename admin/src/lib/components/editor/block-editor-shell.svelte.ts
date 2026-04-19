@@ -27,6 +27,7 @@ import {
   replaceSelectedImageInEditor,
   setReviewAnchorsOnEditor,
   insertAssetImageIntoEditor,
+  type EditorViewportRect,
   type FocusSelectionRequest,
   type ReviewAnchorState,
   type SelectedExtensionBlockHandle,
@@ -46,8 +47,9 @@ type BlockEditorShellOptions = {
   getReviewAnchors: () => ReviewAnchorState[];
   onchange?: (html: string, origin?: "local" | "remote") => void;
   onselectionchange?: (selection: { kind: "text_selection"; from: number; to: number; quote: string } | null) => void;
+  onselectionrectchange?: (rect: EditorViewportRect | null) => void;
   onapplyresult?: (result: { requestKey: string; success: boolean; message?: string }) => void;
-  onreviewanchorclick?: (threadId: string) => void;
+  onreviewanchorclick?: (payload: { threadId: string; rect: EditorViewportRect | null }) => void;
 };
 
 type State = {
@@ -115,6 +117,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     state.gridSelected = snapshot.gridSelected;
     state.selectedGridColumns = snapshot.selectedGridColumns;
     options.onselectionchange?.(snapshot.reviewSelection);
+    options.onselectionrectchange?.(snapshot.reviewSelectionRect);
   }
 
   function createEditor() {

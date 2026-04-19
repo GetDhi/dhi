@@ -8,12 +8,14 @@
     type CanonicalDocument,
   } from "$lib/editor/document-schema";
   import type { ReviewThreadAnchor } from "$lib/api/content";
+  import type { EditorViewportRect } from "$lib/editor/tiptap-document-runtime";
 
   let {
     value = undefined,
     readOnly = false,
     onchange,
     onselectionchange,
+    onselectionrectchange,
     onapplyresult,
     onreviewanchorclick,
     placeholder = "Start writing, or type / for commands...",
@@ -27,8 +29,9 @@
     readOnly?: boolean;
     onchange?: (value: CanonicalDocument, origin?: "local" | "remote") => void;
     onselectionchange?: (selection: ReviewThreadAnchor | null) => void;
+    onselectionrectchange?: (rect: EditorViewportRect | null) => void;
     onapplyresult?: (result: { requestKey: string; success: boolean; message?: string }) => void;
-    onreviewanchorclick?: (threadId: string) => void;
+    onreviewanchorclick?: (payload: { threadId: string; rect: EditorViewportRect | null }) => void;
     placeholder?: string;
     customBlocks?: ExtensionBlockType[];
     allowedBlocks?: string[];
@@ -52,6 +55,7 @@
   {reviewAnchors}
   onchange={(html, origin) => onchange?.(editorHtmlToDocument(html, customBlocks), origin)}
   onselectionchange={onselectionchange}
+  onselectionrectchange={onselectionrectchange}
   onapplyresult={onapplyresult}
   onreviewanchorclick={onreviewanchorclick}
 />
