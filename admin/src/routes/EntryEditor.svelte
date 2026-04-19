@@ -37,7 +37,7 @@
     documentToBlocks,
     normalizeDocumentValue,
   } from "$lib/editor/document-schema";
-  import type { EditorViewportRect } from "$lib/editor/tiptap-document-runtime";
+  import type { EditorViewportRect, SuggestionCaptureRequest } from "$lib/editor/tiptap-document-runtime";
   import EntryEditorDialogs from "$lib/components/entries/EntryEditorDialogs.svelte";
   import { createEntryEditorBoundFieldUtils } from "$lib/components/entries/entry-editor-bound-field-utils";
   import EntryEditorShellLayout from "$lib/components/entries/EntryEditorShellLayout.svelte";
@@ -119,6 +119,14 @@ import type { EntryVersion } from "$lib/api/content";
     threadId?: string;
     anchorRect: EditorViewportRect | null;
   } | null;
+  type PendingTrackedSuggestion = {
+    fieldName: string;
+    locale?: string;
+    anchor: ReviewThreadAnchor;
+    suggestedText: string;
+    rect: EditorViewportRect | null;
+    requestKey: string;
+  };
 
   let {
     collectionName = "",
@@ -205,6 +213,7 @@ import type { EntryVersion } from "$lib/api/content";
   let documentReviewSelectionRects = $state<Record<string, EditorViewportRect | null>>({});
   let documentReviewFocus = $state<Record<string, { from: number; to: number; requestKey: string } | null>>({});
   let documentSuggestionApplications = $state<Record<string, { threadId: string; resolveAfterApply?: boolean; from: number; to: number; text: string; expectedQuote?: string; requestKey: string } | null>>({});
+  let trackedSuggestionDrafts = $state<Record<string, PendingTrackedSuggestion | null>>({});
   let inlineDiscussion = $state<InlineDiscussionState>(null);
   let selectedReviewField = $state("");
   let compareFocusedField = $state("");
@@ -236,6 +245,7 @@ import type { EntryVersion } from "$lib/api/content";
   const documentSessionSavePromises = new Map<string, Promise<DocumentSessionState | null>>();
   const documentCollabRuntimeSessions = new Map<string, DocumentCollabSession>();
   const documentCollabRuntimeUnsubs = new Map<string, () => void>();
+  const trackedSuggestionCommitTimers = new Map<string, ReturnType<typeof setTimeout>>();
   let collaborationSettings = $state<SiteSettings["collaboration"]>({
     realtime_enabled: true,
     presence_enabled: true,
@@ -741,6 +751,168 @@ import type { EntryVersion } from "$lib/api/content";
     if (left === right) return true;
     if (!left || !right) return false;
     return left.top === right.top && left.left === right.left && left.right === right.right && left.bottom === right.bottom;
+  }
+
+  function trackedSuggestionDraftForField(fieldName: string): PendingTrackedSuggestion | null {
+    return trackedSuggestionDrafts[fieldName] ?? null;
+  }
+
+  function clearTrackedSuggestionCommitTimer(fieldName: string) {
+    const timer = trackedSuggestionCommitTimers.get(fieldName);
+    if (!timer) return;
+    clearTimeout(timer);
+    trackedSuggestionCommitTimers.delete(fieldName);
+  }
+
+  function updateTrackedSuggestionDraft(fieldName: string, draft: PendingTrackedSuggestion | null) {
+    trackedSuggestionDrafts = {
+      ...trackedSuggestionDrafts,
+      [fieldName]: draft,
+    };
+  }
+
+  function mergeTrackedSuggestionDraft(
+    existing: PendingTrackedSuggestion | null,
+    fieldName: string,
+    locale: string | undefined,
+    payload: SuggestionCaptureRequest,
+  ): PendingTrackedSuggestion | null {
+    const requestKey = `${fieldName}:${payload.anchor.from}:${payload.anchor.to}:${Date.now()}`;
+    if (!existing) {
+      if (!payload.suggestedText && payload.anchor.from === payload.anchor.to) return null;
+      return {
+        fieldName,
+        locale,
+        anchor: payload.anchor,
+        suggestedText: payload.suggestedText,
+        rect: payload.rect,
+        requestKey,
+      };
+    }
+
+    const sameAnchor =
+      existing.anchor.from === payload.anchor.from
+      && existing.anchor.to === payload.anchor.to
+      && (existing.anchor.quote ?? "") === (payload.anchor.quote ?? "");
+
+    if (!sameAnchor) {
+      if (!payload.suggestedText && payload.anchor.from === payload.anchor.to) return existing;
+      return {
+        fieldName,
+        locale,
+        anchor: payload.anchor,
+        suggestedText: payload.suggestedText,
+        rect: payload.rect,
+        requestKey,
+      };
+    }
+
+    if (payload.operation === "delete_backward" || payload.operation === "delete_forward") {
+      if (existing.suggestedText.length > 0) {
+        const nextText = existing.suggestedText.slice(0, -1);
+        if (!nextText && existing.anchor.from === existing.anchor.to) {
+          return null;
+        }
+        return {
+          ...existing,
+          suggestedText: nextText,
+          rect: payload.rect ?? existing.rect,
+          requestKey,
+        };
+      }
+      return {
+        ...existing,
+        rect: payload.rect ?? existing.rect,
+        requestKey,
+      };
+    }
+
+    return {
+      ...existing,
+      suggestedText: `${existing.suggestedText}${payload.suggestedText}`,
+      rect: payload.rect ?? existing.rect,
+      requestKey,
+    };
+  }
+
+  async function commitTrackedSuggestion(fieldName: string) {
+    const draft = trackedSuggestionDraftForField(fieldName);
+    if (!draft || !app.currentSpace?.slug || isNew || !entry?.id) return;
+    clearTrackedSuggestionCommitTimer(fieldName);
+    try {
+      const res = await contentApi.createReviewThread(app.currentSpace.slug, collectionName, entry.id, {
+        field_name: draft.fieldName,
+        locale: draft.locale,
+        anchor: draft.anchor,
+        suggested_text: draft.suggestedText,
+        body: "",
+      });
+      reviewThreads = [res.thread, ...reviewThreads.filter((thread) => thread.id !== res.thread.id)];
+      reviewThreadReloadNonce += 1;
+      handleReviewThreadsChanged();
+      focusedReviewThreadId = res.thread.id;
+      inlineDiscussion = {
+        fieldName,
+        intent: "suggestion",
+        threadId: res.thread.id,
+        anchorRect: draft.rect,
+      };
+      updateTrackedSuggestionDraft(fieldName, null);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to save the suggestion.");
+    }
+  }
+
+  function queueTrackedSuggestionCommit(fieldName: string) {
+    clearTrackedSuggestionCommitTimer(fieldName);
+    const timer = setTimeout(() => {
+      void commitTrackedSuggestion(fieldName);
+    }, 700);
+    trackedSuggestionCommitTimers.set(fieldName, timer);
+  }
+
+  function handleTrackedSuggestionCapture(fieldName: string, payload: SuggestionCaptureRequest) {
+    const field = visibleFields.find((item) => item.name === fieldName) ?? null;
+    if (!field) return;
+    touchDocumentPresenceField(fieldName);
+    const locale = field.localized ? currentLocale || defaultLocale : undefined;
+    const nextDraft = mergeTrackedSuggestionDraft(trackedSuggestionDraftForField(fieldName), fieldName, locale, payload);
+    updateTrackedSuggestionDraft(fieldName, nextDraft);
+    if (!nextDraft) {
+      clearTrackedSuggestionCommitTimer(fieldName);
+      if (inlineDiscussion?.fieldName === fieldName && !inlineDiscussion.threadId) {
+        inlineDiscussion = null;
+      }
+      return;
+    }
+    selectedReviewField = fieldName;
+    discussionComposerMode = "suggestion";
+    inlineDiscussion = {
+      fieldName,
+      intent: "suggestion",
+      anchorRect: nextDraft.rect,
+    };
+    queueTrackedSuggestionCommit(fieldName);
+  }
+
+  function fieldReviewAnchorsWithTrackedDraft(fieldName: string) {
+    const anchors = fieldReviewAnchors(fieldName);
+    const draft = trackedSuggestionDraftForField(fieldName);
+    if (!draft) return anchors;
+    return [
+      ...anchors,
+      {
+        id: `draft:${fieldName}`,
+        from: draft.anchor.from,
+        to: draft.anchor.to,
+        status: "open" as const,
+        suggestionState: "pending" as const,
+        active: true,
+        quote: draft.anchor.quote,
+        suggestedText: draft.suggestedText,
+        transient: true,
+      },
+    ];
   }
 
   function setDocumentSessionMode(mode: "edit" | "suggest" | "view") {
@@ -1862,6 +2034,10 @@ import type { EntryVersion } from "$lib/api/content";
     if (fieldHighlightTimer) {
       clearTimeout(fieldHighlightTimer);
     }
+    for (const timer of trackedSuggestionCommitTimers.values()) {
+      clearTimeout(timer);
+    }
+    trackedSuggestionCommitTimers.clear();
     cleanupOnDestroy();
   });
 
@@ -2052,10 +2228,11 @@ import type { EntryVersion } from "$lib/api/content";
     syncSourceDraft,
     updateDocumentReviewSelection,
     setDocumentReviewSelectionRect,
+    handleTrackedSuggestionCapture,
     handleSuggestionApplyResult,
     handleDocumentReviewAnchorClick: handleInlineDocumentReviewAnchorClick,
     editorAllowedBlocks,
-    fieldReviewAnchors,
+    fieldReviewAnchors: fieldReviewAnchorsWithTrackedDraft,
     documentFieldHtml,
     documentFieldCollaborators,
     documentFieldIsActiveSession,

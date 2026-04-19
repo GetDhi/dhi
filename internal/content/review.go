@@ -199,11 +199,13 @@ VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), $7, $8, 'open', $9, $10,
 `, threadID, cc.Space.ID, cc.Collection.ID, entryID, fieldName, locale, anchorJSON, suggestedText, userID, now); err != nil {
 		return ReviewThread{}, fmt.Errorf("insert review thread: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `
+	if body != "" {
+		if _, err := tx.ExecContext(ctx, `
 INSERT INTO review_thread_messages (id, thread_id, user_id, body, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $5);
 `, messageID, threadID, userID, body, now); err != nil {
-		return ReviewThread{}, fmt.Errorf("insert review thread message: %w", err)
+			return ReviewThread{}, fmt.Errorf("insert review thread message: %w", err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return ReviewThread{}, fmt.Errorf("commit review thread transaction: %w", err)
@@ -369,10 +371,10 @@ func validateReviewThreadInput(cc CollectionContext, roleDef permissions.RoleDef
 		}
 	}
 	body = strings.TrimSpace(body)
-	if body == "" {
+	suggestedText = strings.TrimSpace(suggestedText)
+	if body == "" && suggestedText == "" {
 		return "", "", nil, "", "", fmt.Errorf("%w: review thread body is required", ErrInvalid)
 	}
-	suggestedText = strings.TrimSpace(suggestedText)
 	if anchor != nil {
 		if !fieldFound {
 			return "", "", nil, "", "", fmt.Errorf("%w: anchored review threads require a field", ErrInvalid)
@@ -548,13 +550,13 @@ func normalizeReviewThreadAnchor(anchor *ReviewThreadAnchor) (*ReviewThreadAncho
 	if normalized.From < 1 {
 		return nil, fmt.Errorf("%w: review anchor start must be at least 1", ErrInvalid)
 	}
-	if normalized.To <= normalized.From {
-		return nil, fmt.Errorf("%w: review anchor end must be greater than start", ErrInvalid)
+	if normalized.To < normalized.From {
+		return nil, fmt.Errorf("%w: review anchor end must not be before start", ErrInvalid)
 	}
 	if normalized.To-normalized.From > 4000 {
 		return nil, fmt.Errorf("%w: review anchor selection is too large", ErrInvalid)
 	}
-	if normalized.Quote == "" {
+	if normalized.To > normalized.From && normalized.Quote == "" {
 		return nil, fmt.Errorf("%w: review anchor quote is required", ErrInvalid)
 	}
 	if len([]rune(normalized.Quote)) > 500 {

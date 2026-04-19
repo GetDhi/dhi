@@ -11,7 +11,7 @@
   import EntryEditorInlineDiscussionPopover from "$lib/components/entries/EntryEditorInlineDiscussionPopover.svelte";
   import { GripVertical, MessageSquareText, Plus, Save, X } from "@lucide/svelte";
   import { normalizeDocumentValue } from "$lib/editor/document-schema";
-  import type { EditorViewportRect } from "$lib/editor/tiptap-document-runtime";
+  import type { EditorViewportRect, SuggestionCaptureRequest } from "$lib/editor/tiptap-document-runtime";
 
   type BadgeVariant = "default" | "secondary" | "outline";
   type Direction = "ltr" | "rtl";
@@ -96,6 +96,7 @@
     syncSourceDraft,
     updateDocumentReviewSelection,
     setDocumentReviewSelectionRect,
+    handleTrackedSuggestionCapture,
     handleSuggestionApplyResult,
     handleDocumentReviewAnchorClick,
     editorAllowedBlocks,
@@ -196,6 +197,7 @@
     syncSourceDraft?: (fieldName: string, value: unknown) => void;
     updateDocumentReviewSelection?: (field: CollectionField, selection: ReviewThreadAnchor | null) => void;
     setDocumentReviewSelectionRect?: (fieldName: string, rect: EditorViewportRect | null) => void;
+    handleTrackedSuggestionCapture?: (fieldName: string, payload: SuggestionCaptureRequest) => void;
     handleSuggestionApplyResult?: (fieldName: string, result: { requestKey: string; success: boolean; message?: string }) => void;
     handleDocumentReviewAnchorClick?: (fieldName: string, payload: { threadId: string; rect: EditorViewportRect | null }) => void;
     editorAllowedBlocks?: (field: CollectionField) => string[] | undefined;
@@ -379,7 +381,7 @@
               </p>
             {/if}
           {:else if isDocumentField?.(field)}
-            {@const documentReadOnly = readOnly || documentSessionMode !== "edit"}
+            {@const documentReadOnly = readOnly || documentSessionMode === "view"}
             <div dir={fieldInputDirection?.(field) ?? "ltr"}>
               {#if canUseSourceMode && documentEditingMode === "source"}
                 <div class="space-y-3">
@@ -544,6 +546,7 @@
                   <DocumentEditor
                     value={normalizeDocumentValue(formData[field.name])}
                     readOnly={documentReadOnly}
+                    suggestionMode={documentSessionMode === "suggest"}
                     onchange={(value) => {
                       touchDocumentPresenceField?.(field.name);
                       setDocumentField?.(field, value);
@@ -554,6 +557,7 @@
                       updateDocumentReviewSelection?.(field, selection);
                     }}
                     onselectionrectchange={(rect) => setDocumentReviewSelectionRect?.(field.name, rect)}
+                    onsuggestcapture={(payload) => handleTrackedSuggestionCapture?.(field.name, payload)}
                     onapplyresult={(result) => handleSuggestionApplyResult?.(field.name, result)}
                     onreviewanchorclick={(payload) => handleDocumentReviewAnchorClick?.(field.name, payload)}
                     placeholder="Start writing, or type / for commands..."

@@ -16,6 +16,8 @@ export type ReviewAnchorDecoration = {
   suggestionState?: "pending" | "applied";
   active?: boolean;
   quote?: string;
+  suggestedText?: string;
+  transient?: boolean;
 };
 
 export type ExtensionEditorNodeType =
@@ -46,19 +48,56 @@ export const ReviewAnchorsExtension = Extension.create({
             const decorations = anchors.flatMap((anchor) => {
               const from = Math.max(1, Math.min(anchor.from, maxPos));
               const to = Math.max(from, Math.min(anchor.to, maxPos));
-              if (to <= from) return [];
+              const isSuggestion = Boolean(anchor.suggestionState);
               const classes = ["editor-review-anchor"];
               if (anchor.suggestionState === "pending") classes.push("editor-review-anchor-pending");
               if (anchor.suggestionState === "applied") classes.push("editor-review-anchor-applied");
               if (anchor.active) classes.push("editor-review-anchor-active");
-              return [
-                Decoration.inline(from, to, {
-                  class: classes.join(" "),
-                  "data-review-anchor-id": anchor.id,
-                  "data-review-anchor-state": anchor.suggestionState ?? "comment",
-                  ...(anchor.quote?.trim() ? { title: anchor.quote.trim() } : {}),
-                }),
-              ];
+              const out: Decoration[] = [];
+              if (to > from) {
+                out.push(
+                  Decoration.inline(from, to, {
+                    class: classes.join(" "),
+                    "data-review-anchor-id": anchor.id,
+                    "data-review-anchor-state": anchor.suggestionState ?? "comment",
+                    ...(anchor.quote?.trim() ? { title: anchor.quote.trim() } : {}),
+                  }),
+                );
+              }
+              if (isSuggestion && anchor.suggestedText?.trim()) {
+                const widgetClasses = [
+                  "editor-review-suggestion-widget",
+                  anchor.suggestionState === "applied"
+                    ? "editor-review-suggestion-widget-applied"
+                    : "editor-review-suggestion-widget-pending",
+                ];
+                if (anchor.active) widgetClasses.push("editor-review-suggestion-widget-active");
+                out.push(
+                  Decoration.widget(to, () => {
+                    const span = document.createElement("span");
+                    span.className = widgetClasses.join(" ");
+                    span.dataset.reviewAnchorId = anchor.id;
+                    span.dataset.reviewAnchorState = anchor.suggestionState ?? "comment";
+                    span.textContent = anchor.suggestedText ?? "";
+                    return span;
+                  }, {
+                    side: 1,
+                  }),
+                );
+              }
+              if (out.length === 0 && isSuggestion) {
+                out.push(
+                  Decoration.widget(from, () => {
+                    const span = document.createElement("span");
+                    span.className = classes.join(" ");
+                    span.dataset.reviewAnchorId = anchor.id;
+                    span.dataset.reviewAnchorState = anchor.suggestionState ?? "comment";
+                    span.textContent = anchor.quote?.trim() ?? "";
+                    return span;
+                  }),
+                );
+              }
+              return out;
             });
             return decorations.length ? DecorationSet.create(state.doc, decorations) : null;
           },

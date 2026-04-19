@@ -251,6 +251,7 @@
           syncSourceDraft={props.syncSourceDraft}
           updateDocumentReviewSelection={props.updateDocumentReviewSelection}
           setDocumentReviewSelectionRect={props.setDocumentReviewSelectionRect}
+          handleTrackedSuggestionCapture={props.handleTrackedSuggestionCapture}
           handleSuggestionApplyResult={props.handleSuggestionApplyResult}
           handleDocumentReviewAnchorClick={props.handleDocumentReviewAnchorClick}
           editorAllowedBlocks={props.editorAllowedBlocks}

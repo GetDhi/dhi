@@ -8,16 +8,18 @@
     type CanonicalDocument,
   } from "$lib/editor/document-schema";
   import type { ReviewThreadAnchor } from "$lib/api/content";
-  import type { EditorViewportRect } from "$lib/editor/tiptap-document-runtime";
+  import type { EditorViewportRect, SuggestionCaptureRequest } from "$lib/editor/tiptap-document-runtime";
 
   let {
     value = undefined,
     readOnly = false,
+    suggestionMode = false,
     onchange,
     onselectionchange,
     onselectionrectchange,
     onapplyresult,
     onreviewanchorclick,
+    onsuggestcapture,
     placeholder = "Start writing, or type / for commands...",
     customBlocks = [],
     allowedBlocks = undefined,
@@ -27,11 +29,13 @@
   }: {
     value?: unknown;
     readOnly?: boolean;
+    suggestionMode?: boolean;
     onchange?: (value: CanonicalDocument, origin?: "local" | "remote") => void;
     onselectionchange?: (selection: ReviewThreadAnchor | null) => void;
     onselectionrectchange?: (rect: EditorViewportRect | null) => void;
     onapplyresult?: (result: { requestKey: string; success: boolean; message?: string }) => void;
     onreviewanchorclick?: (payload: { threadId: string; rect: EditorViewportRect | null }) => void;
+    onsuggestcapture?: (payload: SuggestionCaptureRequest) => void;
     placeholder?: string;
     customBlocks?: ExtensionBlockType[];
     allowedBlocks?: string[];
@@ -47,6 +51,7 @@
 <BlockEditor
   content={editorHtml}
   {readOnly}
+  {suggestionMode}
   {placeholder}
   {customBlocks}
   {allowedBlocks}
@@ -58,4 +63,5 @@
   onselectionrectchange={onselectionrectchange}
   onapplyresult={onapplyresult}
   onreviewanchorclick={onreviewanchorclick}
+  onsuggestcapture={onsuggestcapture}
 />

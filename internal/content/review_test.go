@@ -285,7 +285,7 @@ func TestValidateReviewThreadInputRejectsAnchorForNonDocumentField(t *testing.T)
 	}
 }
 
-func TestValidateReviewThreadInputRejectsInvalidAnchorRange(t *testing.T) {
+func TestValidateReviewThreadInputAllowsCollapsedAnchorForSuggestion(t *testing.T) {
 	cc := CollectionContext{
 		Collection: schema.Collection{
 			Name: "posts",
@@ -297,17 +297,23 @@ func TestValidateReviewThreadInputRejectsInvalidAnchorRange(t *testing.T) {
 		},
 	}
 
-	_, _, _, _, _, err := validateReviewThreadInput(
+	fieldName, locale, anchor, body, suggestedText, err := validateReviewThreadInput(
 		cc,
 		permissions.RoleDefinition{Name: "editor"},
 		"body",
 		"",
-		&ReviewThreadAnchor{Kind: "text_selection", From: 10, To: 10, Quote: "body"},
-		"Review this",
+		&ReviewThreadAnchor{Kind: "text_selection", From: 10, To: 10, Quote: ""},
 		"",
+		"added",
 	)
-	if !errors.Is(err, ErrInvalid) {
-		t.Fatalf("expected invalid error, got %v", err)
+	if err != nil {
+		t.Fatalf("expected nil error, got %v", err)
+	}
+	if fieldName != "body" || locale != "" || body != "" || suggestedText != "added" {
+		t.Fatalf("unexpected normalized values: field=%q locale=%q body=%q suggested=%q", fieldName, locale, body, suggestedText)
+	}
+	if anchor == nil || anchor.From != 10 || anchor.To != 10 || anchor.Quote != "" {
+		t.Fatalf("unexpected anchor: %#v", anchor)
 	}
 }
 

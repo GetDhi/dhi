@@ -5,17 +5,20 @@
   import type {
     EditorViewportRect,
     ReviewAnchorState,
+    SuggestionCaptureRequest,
   } from "$lib/editor/tiptap-document-runtime";
   import { createBlockEditorShell } from "./block-editor-shell.svelte";
 
   let {
     content = "",
     readOnly = false,
+    suggestionMode = false,
     onchange,
     onselectionchange,
     onselectionrectchange,
     onapplyresult,
     onreviewanchorclick,
+    onsuggestcapture,
     placeholder = "Start writing, or type / for commands...",
     customBlocks = [],
     allowedBlocks = undefined,
@@ -25,11 +28,13 @@
   }: {
     content: string;
     readOnly?: boolean;
+    suggestionMode?: boolean;
     onchange?: (html: string, origin?: "local" | "remote") => void;
     onselectionchange?: (selection: { kind: "text_selection"; from: number; to: number; quote: string } | null) => void;
     onselectionrectchange?: (rect: EditorViewportRect | null) => void;
     onapplyresult?: (result: { requestKey: string; success: boolean; message?: string }) => void;
     onreviewanchorclick?: (payload: { threadId: string; rect: EditorViewportRect | null }) => void;
+    onsuggestcapture?: (payload: SuggestionCaptureRequest) => void;
     placeholder?: string;
     customBlocks?: ExtensionBlockType[];
     allowedBlocks?: string[];
@@ -43,6 +48,7 @@
     getContent: () => content,
     getPlaceholder: () => placeholder,
     getReadOnly: () => readOnly,
+    getSuggestionMode: () => suggestionMode,
     getCustomBlocks: () => customBlocks,
     getAllowedBlocks: () => allowedBlocks,
     getFocusSelection: () => focusSelection,
@@ -53,6 +59,7 @@
     onselectionrectchange: (rect) => onselectionrectchange?.(rect),
     onapplyresult: (result) => onapplyresult?.(result),
     onreviewanchorclick: (payload) => onreviewanchorclick?.(payload),
+    onsuggestcapture: (payload) => onsuggestcapture?.(payload),
   });
 
   onMount(() => {
@@ -84,7 +91,7 @@
 </script>
 
 <BlockEditorShellView
-  {readOnly}
+  readOnly={readOnly || suggestionMode}
   toolbarState={shell.toolbarState}
   ontoolbaraction={(action) => shell.handleToolbarAction(action)}
   {allowedBlocks}

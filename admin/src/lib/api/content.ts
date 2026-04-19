@@ -505,7 +505,7 @@ export const contentApi = {
       locale?: string;
       anchor?: ReviewThreadAnchor;
       suggested_text?: string;
-      body: string;
+      body?: string;
     },
   ) =>
     api.post<{ thread: ReviewThread }>(

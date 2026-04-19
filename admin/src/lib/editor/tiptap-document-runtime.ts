@@ -137,6 +137,19 @@ export type SelectionReplacementRequest = {
   requestKey: string;
 };
 
+export type SuggestionCaptureRequest = {
+  anchor: ReviewTextSelection;
+  suggestedText: string;
+  rect: EditorViewportRect | null;
+  operation:
+    | "insert_text"
+    | "replace_text"
+    | "delete_backward"
+    | "delete_forward"
+    | "insert_paste"
+    | "insert_line_break";
+};
+
 export type DocumentEditorUpdateOrigin = "local" | "remote";
 
 export type CreateDocumentEditorOptions = {
@@ -144,9 +157,11 @@ export type CreateDocumentEditorOptions = {
   content: string;
   placeholder: string;
   editable?: boolean;
+  suggestionMode?: boolean;
   collaborationSession?: DocumentCollabSession | null;
   onRequestSlashMenu: (position: MenuPosition) => void;
   onReviewAnchorClick?: (payload: { threadId: string; rect: EditorViewportRect | null }) => void;
+  onSuggestCapture?: (payload: SuggestionCaptureRequest) => void;
   onUpdate: (payload: {
     editor: Editor;
     html: string;
@@ -175,8 +190,10 @@ export function createDocumentEditor(options: CreateDocumentEditorOptions) {
     content: normalizedContent || "",
     editorProps: buildDocumentEditorProps({
       getEditor: () => editor,
+      suggestionMode: options.suggestionMode ?? false,
       onRequestSlashMenu: options.onRequestSlashMenu,
       onReviewAnchorClick: options.onReviewAnchorClick,
+      onSuggestCapture: options.onSuggestCapture,
     }),
     onUpdate: ({ editor: ed, transaction }) => {
       const html = ed.getHTML();
@@ -275,8 +292,10 @@ export function buildDocumentEditorExtensions({
 
 export function buildDocumentEditorProps(options: {
   getEditor: () => Editor | undefined;
+  suggestionMode?: boolean;
   onRequestSlashMenu: (position: MenuPosition) => void;
   onReviewAnchorClick?: (payload: { threadId: string; rect: EditorViewportRect | null }) => void;
+  onSuggestCapture?: (payload: SuggestionCaptureRequest) => void;
 }) {
   return {
     attributes: {
@@ -284,9 +303,35 @@ export function buildDocumentEditorProps(options: {
         "editor-document max-w-none min-h-[320px] px-8 py-8 focus:outline-none",
     },
     handleKeyDown: (_view: unknown, event: KeyboardEvent) => {
-      if (event.key !== "/") return false;
       const editor = options.getEditor();
+      if (options.suggestionMode && editor) {
+        if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+          const payload = buildSuggestionCapture(editor, editor.state.selection.from, editor.state.selection.to, "\n", "insert_line_break");
+          if (payload) {
+            options.onSuggestCapture?.(payload);
+            return true;
+          }
+        }
+        if (event.key === "Backspace" || event.key === "Delete") {
+          const deletionRange = readDeletionRange(editor, event.key === "Backspace" ? "backward" : "forward");
+          if (deletionRange) {
+            const payload = buildSuggestionCapture(
+              editor,
+              deletionRange.from,
+              deletionRange.to,
+              "",
+              event.key === "Backspace" ? "delete_backward" : "delete_forward",
+            );
+            if (payload) {
+              options.onSuggestCapture?.(payload);
+              return true;
+            }
+          }
+        }
+      }
+      if (event.key !== "/") return false;
       if (!editor || !editor.state.selection.empty) return false;
+      if (options.suggestionMode) return false;
       const nextMenuPosition = readSlashMenuPosition(editor);
       if (nextMenuPosition) {
         setTimeout(() => {
@@ -302,7 +347,92 @@ export function buildDocumentEditorProps(options: {
       }
       return false;
     },
+    handleTextInput: (_view: unknown, from: number, to: number, text: string) => {
+      if (!options.suggestionMode) return false;
+      const editor = options.getEditor();
+      if (!editor) return false;
+      const payload = buildSuggestionCapture(
+        editor,
+        from,
+        to,
+        text,
+        from === to ? "insert_text" : "replace_text",
+      );
+      if (!payload) return false;
+      options.onSuggestCapture?.(payload);
+      return true;
+    },
+    handlePaste: (_view: unknown, event: ClipboardEvent) => {
+      if (!options.suggestionMode) return false;
+      const editor = options.getEditor();
+      if (!editor) return false;
+      const pastedText = event.clipboardData?.getData("text/plain") ?? "";
+      if (!pastedText) return false;
+      const payload = buildSuggestionCapture(
+        editor,
+        editor.state.selection.from,
+        editor.state.selection.to,
+        pastedText,
+        "insert_paste",
+      );
+      if (!payload) return false;
+      options.onSuggestCapture?.(payload);
+      return true;
+    },
   };
+}
+
+export function buildSuggestionCapture(
+  ed: Editor,
+  from: number,
+  to: number,
+  suggestedText: string,
+  operation: SuggestionCaptureRequest["operation"],
+): SuggestionCaptureRequest | null {
+  const docSize = ed.state.doc.content.size;
+  const safeFrom = Math.max(1, Math.min(from, docSize));
+  const safeTo = Math.max(safeFrom, Math.min(to, docSize));
+  const quote = safeTo > safeFrom ? ed.state.doc.textBetween(safeFrom, safeTo, " ").trim() : "";
+  const rect = readSuggestionRectForRange(ed, safeFrom, safeTo);
+  return {
+    anchor: {
+      kind: "text_selection",
+      from: safeFrom,
+      to: safeTo,
+      quote,
+    },
+    suggestedText,
+    rect,
+    operation,
+  };
+}
+
+export function readSuggestionRectForRange(ed: Editor, from: number, to: number): EditorViewportRect | null {
+  const start = ed.view.coordsAtPos(from);
+  const end = ed.view.coordsAtPos(to);
+  return {
+    top: Math.min(start.top, end.top),
+    bottom: Math.max(start.bottom, end.bottom),
+    left: Math.min(start.left, end.left),
+    right: Math.max(start.right, end.right),
+  };
+}
+
+export function readDeletionRange(
+  ed: Editor,
+  direction: "backward" | "forward",
+): { from: number; to: number } | null {
+  const { from, to, empty } = ed.state.selection;
+  const docSize = ed.state.doc.content.size;
+  if (!empty && to > from) {
+    return { from, to };
+  }
+  if (direction === "backward") {
+    if (from <= 1) return null;
+    return { from: Math.max(1, from - 1), to: from };
+  }
+  if (to >= docSize) return null;
+  return { from, to: Math.min(docSize, to + 1) };
 }
 
 export function getSelectedGridContext(ed: Editor): GridSelectionContext | null {

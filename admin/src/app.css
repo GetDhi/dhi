@@ -434,20 +434,14 @@
   }
 
   .editor-document .editor-review-anchor-pending {
-    background-image:
-      linear-gradient(
-        180deg,
-        transparent 0,
-        transparent 32%,
-        color-mix(in oklch, oklch(0.86 0.12 85) 62%, transparent) 32%,
-        color-mix(in oklch, oklch(0.86 0.12 85) 62%, transparent) 100%
-      );
+    background-image: none;
+    background-color: color-mix(in oklch, oklch(0.88 0.08 82) 60%, transparent);
     box-shadow:
-      inset 0 -0.58rem color-mix(in oklch, oklch(0.82 0.13 82) 48%, transparent),
+      inset 0 -0.58rem color-mix(in oklch, oklch(0.86 0.12 82) 44%, transparent),
       inset 0 0 0 1px color-mix(in oklch, oklch(0.72 0.16 80) 30%, transparent);
-    text-decoration-line: underline;
-    text-decoration-style: wavy;
-    text-decoration-color: color-mix(in oklch, oklch(0.64 0.18 74) 75%, transparent);
+    text-decoration-line: line-through;
+    text-decoration-style: solid;
+    text-decoration-color: color-mix(in oklch, oklch(0.58 0.18 48) 72%, transparent);
   }
 
   .editor-document .editor-review-anchor-applied {
@@ -476,6 +470,34 @@
     outline: 1px solid color-mix(in oklch, var(--primary) 35%, transparent);
     outline-offset: 1px;
     transform: translateY(-0.01rem);
+  }
+
+  .editor-document .editor-review-suggestion-widget {
+    display: inline-block;
+    margin-inline: 0.2rem 0.12rem;
+    padding: 0.04rem 0.28rem;
+    border-radius: 0.24rem;
+    border: 1px solid color-mix(in oklch, oklch(0.72 0.14 150) 30%, transparent);
+    background: color-mix(in oklch, oklch(0.92 0.05 150) 76%, transparent);
+    color: color-mix(in oklch, oklch(0.3 0.08 150) 90%, var(--foreground));
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+    white-space: pre-wrap;
+  }
+
+  .editor-document .editor-review-suggestion-widget-pending {
+    border-color: color-mix(in oklch, oklch(0.72 0.14 150) 34%, transparent);
+    background: color-mix(in oklch, oklch(0.92 0.05 150) 82%, transparent);
+  }
+
+  .editor-document .editor-review-suggestion-widget-applied {
+    border-color: color-mix(in oklch, oklch(0.58 0.08 235) 24%, transparent);
+    background: color-mix(in oklch, oklch(0.84 0.05 228) 72%, transparent);
+    color: color-mix(in oklch, oklch(0.38 0.04 230) 84%, var(--foreground));
+  }
+
+  .editor-document .editor-review-suggestion-widget-active {
+    box-shadow: 0 0 0 1px color-mix(in oklch, var(--primary) 30%, transparent);
   }
 
   @media (max-width: 1100px) {

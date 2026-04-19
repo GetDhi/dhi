@@ -185,6 +185,7 @@ export function buildEntryEditorShellViewModel(options: any) {
     syncSourceDraft: options.syncSourceDraft,
     updateDocumentReviewSelection: options.updateDocumentReviewSelection,
     setDocumentReviewSelectionRect: options.setDocumentReviewSelectionRect,
+    handleTrackedSuggestionCapture: options.handleTrackedSuggestionCapture,
     handleSuggestionApplyResult: options.handleSuggestionApplyResult,
     handleDocumentReviewAnchorClick: options.handleDocumentReviewAnchorClick,
     editorAllowedBlocks: options.editorAllowedBlocks,

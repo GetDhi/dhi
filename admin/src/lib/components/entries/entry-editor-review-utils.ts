@@ -17,6 +17,8 @@ export type ReviewAnchorMarker = {
   suggestionState?: "pending" | "applied";
   active?: boolean;
   quote?: string;
+  suggestedText?: string;
+  transient?: boolean;
 };
 
 export function threadAppliesToCurrentLocale(
@@ -97,6 +99,7 @@ export function fieldReviewAnchors(
         && focus.to === thread.anchor!.to,
       ),
       quote: thread.anchor?.quote,
+      suggestedText: thread.suggested_text?.trim() || undefined,
     }));
 }
 

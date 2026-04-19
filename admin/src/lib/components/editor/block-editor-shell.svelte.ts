@@ -32,6 +32,7 @@ import {
   type ReviewAnchorState,
   type SelectedExtensionBlockHandle,
   type SelectionReplacementRequest,
+  type SuggestionCaptureRequest,
   updateSelectedExtensionNodeAttrs,
   updateSelectedImageAltInEditor,
 } from "$lib/editor/tiptap-document-runtime";
@@ -40,6 +41,7 @@ type BlockEditorShellOptions = {
   getContent: () => string;
   getPlaceholder: () => string;
   getReadOnly: () => boolean;
+  getSuggestionMode: () => boolean;
   getCustomBlocks: () => ExtensionBlockType[];
   getAllowedBlocks: () => string[] | undefined;
   getFocusSelection: () => FocusSelectionRequest | null | undefined;
@@ -50,6 +52,7 @@ type BlockEditorShellOptions = {
   onselectionrectchange?: (rect: EditorViewportRect | null) => void;
   onapplyresult?: (result: { requestKey: string; success: boolean; message?: string }) => void;
   onreviewanchorclick?: (payload: { threadId: string; rect: EditorViewportRect | null }) => void;
+  onsuggestcapture?: (payload: SuggestionCaptureRequest) => void;
 };
 
 type State = {
@@ -127,11 +130,13 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       content: options.getContent(),
       placeholder: options.getPlaceholder(),
       editable: !options.getReadOnly(),
+      suggestionMode: options.getSuggestionMode(),
       onRequestSlashMenu: (position) => {
         state.slashMenuPos = position;
         state.showSlashMenu = true;
       },
       onReviewAnchorClick: options.onreviewanchorclick,
+      onSuggestCapture: options.onsuggestcapture,
       onUpdate: ({ editor: ed, html, origin }) => {
         state.internalContent = html;
         options.onchange?.(html, origin);
