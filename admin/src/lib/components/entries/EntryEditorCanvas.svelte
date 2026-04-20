@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { CollectionField } from "$lib/api/spaces";
   import type { ExtensionBlockType, ExtensionSettingField } from "$lib/api/extensions";
-  import type { ReviewSuggestionPayload, ReviewThread, ReviewThreadAnchor } from "$lib/api/content";
+  import type { ReviewSuggestionKind, ReviewSuggestionPayload, ReviewThread, ReviewThreadAnchor } from "$lib/api/content";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
@@ -28,6 +28,7 @@
     suggestionState?: "pending" | "applied";
     active?: boolean;
     quote?: string;
+    suggestionKind?: ReviewSuggestionKind;
     suggestedText?: string;
     suggestionPayload?: ReviewSuggestionPayload;
     transient?: boolean;
@@ -37,6 +38,7 @@
     intent: "comment" | "suggestion";
     threadId?: string;
     anchorRect: EditorViewportRect | null;
+    selectionAnchor?: { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null;
   } | null;
 
   let {
@@ -126,6 +128,7 @@
     focusReviewThread,
     openDiscussionPanel,
     openInlineDiscussion,
+    setDocumentSessionMode,
     closeInlineDiscussion,
     clearInlineReviewSelection,
     onthreadschange,
@@ -227,6 +230,7 @@
     focusReviewThread?: (thread: ReviewThread) => void;
     openDiscussionPanel?: (fieldName: string, intent?: "comment" | "suggestion") => void;
     openInlineDiscussion?: (fieldName: string, intent?: "comment" | "suggestion") => void;
+    setDocumentSessionMode?: (mode: "edit" | "suggest" | "view") => void;
     closeInlineDiscussion?: () => void;
     clearInlineReviewSelection?: () => void;
     onthreadschange?: () => void;
@@ -295,9 +299,9 @@
     return "Discuss";
   }
 
-  function selectionActionStyle(rect: EditorViewportRect | null): string {
+  function selectionActionStyle(rect: EditorViewportRect | null, showSuggestButton: boolean): string {
     if (!rect || typeof window === "undefined") return "";
-    const width = 236;
+    const width = showSuggestButton ? 236 : 126;
     const gap = 12;
     const margin = 16;
     const rectWidth = rect.right - rect.left;
@@ -528,25 +532,34 @@
                   {#if fieldSelection?.anchor && selectionRect && !fieldInlineDiscussionOpen}
                     <div
                       class="z-[60] flex items-center gap-2 rounded-full border border-border/80 bg-popover/96 px-2 py-2 shadow-[0_18px_40px_-24px_rgba(15,23,42,0.28)] backdrop-blur"
-                      style={selectionActionStyle(selectionRect)}
+                      style={selectionActionStyle(selectionRect, documentSessionMode === "edit")}
                     >
                       <Button
                         size="sm"
                         variant="outline"
                         class="h-8 rounded-full px-3"
-                        onclick={() => openInlineDiscussion?.(field.name, "comment")}
+                        onpointerdown={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          openInlineDiscussion?.(field.name, "comment");
+                        }}
                         disabled={documentSessionMode === "view"}
                       >
                         Comment
                       </Button>
-                      <Button
-                        size="sm"
-                        class="h-8 rounded-full px-3"
-                        onclick={() => openInlineDiscussion?.(field.name, "suggestion")}
-                        disabled={documentSessionMode === "view"}
-                      >
-                        Suggest
-                      </Button>
+                      {#if documentSessionMode === "edit"}
+                        <Button
+                          size="sm"
+                          class="h-8 rounded-full px-3"
+                          onpointerdown={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setDocumentSessionMode?.("suggest");
+                          }}
+                        >
+                          Suggest
+                        </Button>
+                      {/if}
                     </div>
                   {/if}
                   <DocumentEditor
@@ -580,7 +593,7 @@
                     {entryId}
                     field={field}
                     activeLocale={currentLocale}
-                    selectionAnchor={fieldSelection}
+                    selectionAnchor={inlineDiscussion.selectionAnchor ?? fieldSelection}
                     anchorRect={inlineDiscussion.anchorRect ?? selectionRect}
                     mode={inlineDiscussion.intent}
                     thread={inlineDiscussion.threadId ? focusedReviewThread : null}

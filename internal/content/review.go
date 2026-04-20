@@ -37,6 +37,7 @@ type ReviewThread struct {
 	FieldName               string                   `json:"field_name,omitempty"`
 	Locale                  string                   `json:"locale,omitempty"`
 	Anchor                  *ReviewThreadAnchor      `json:"anchor,omitempty"`
+	SuggestionKind          string                   `json:"suggestion_kind,omitempty"`
 	SuggestedText           string                   `json:"suggested_text,omitempty"`
 	SuggestionPayload       *ReviewSuggestionPayload `json:"suggestion_payload,omitempty"`
 	SuggestionAppliedBy     string                   `json:"suggestion_applied_by,omitempty"`
@@ -67,6 +68,7 @@ type CreateReviewThreadInput struct {
 	FieldName         string                   `json:"field_name"`
 	Locale            string                   `json:"locale"`
 	Anchor            *ReviewThreadAnchor      `json:"anchor"`
+	SuggestionKind    string                   `json:"suggestion_kind"`
 	SuggestedText     string                   `json:"suggested_text"`
 	SuggestionPayload *ReviewSuggestionPayload `json:"suggestion_payload"`
 	Body              string                   `json:"body"`
@@ -95,7 +97,7 @@ func (s *Service) ListReviewThreads(ctx context.Context, userID, spaceSlug, coll
 	}
 
 	rows, err := s.db.QueryContext(ctx, `
-SELECT t.id, t.space_id, t.collection_id, t.entry_id, COALESCE(t.field_name, ''), COALESCE(t.locale, ''), COALESCE(t.anchor_json::text, ''), COALESCE(t.suggested_text, ''), COALESCE(t.suggestion_payload_json::text, ''), COALESCE(t.suggestion_applied_by, ''), COALESCE(suggestion_applier.name, ''), t.suggestion_applied_at, t.status,
+SELECT t.id, t.space_id, t.collection_id, t.entry_id, COALESCE(t.field_name, ''), COALESCE(t.locale, ''), COALESCE(t.anchor_json::text, ''), COALESCE(t.suggestion_kind, ''), COALESCE(t.suggested_text, ''), COALESCE(t.suggestion_payload_json::text, ''), COALESCE(t.suggestion_applied_by, ''), COALESCE(suggestion_applier.name, ''), t.suggestion_applied_at, t.status,
        t.created_by, creator.name, COALESCE(t.resolved_by, ''), COALESCE(resolver.name, ''), t.resolved_at,
        t.created_at, t.updated_at
 FROM review_threads t
@@ -124,6 +126,7 @@ ORDER BY CASE WHEN t.status = 'open' THEN 0 ELSE 1 END, t.updated_at DESC, t.cre
 			&thread.FieldName,
 			&thread.Locale,
 			&anchorJSON,
+			&thread.SuggestionKind,
 			&thread.SuggestedText,
 			&suggestionPayloadJSON,
 			&thread.SuggestionAppliedBy,
@@ -185,13 +188,14 @@ func (s *Service) CreateReviewThread(ctx context.Context, userID, spaceSlug, col
 		return ReviewThread{}, err
 	}
 
-	fieldName, locale, anchor, body, suggestedText, suggestionPayload, err := validateReviewThreadInput(
+	fieldName, locale, anchor, body, suggestionKind, suggestedText, suggestionPayload, err := validateReviewThreadInput(
 		cc,
 		roleDef,
 		input.FieldName,
 		input.Locale,
 		input.Anchor,
 		input.Body,
+		input.SuggestionKind,
 		input.SuggestedText,
 		input.SuggestionPayload,
 	)
@@ -224,9 +228,9 @@ func (s *Service) CreateReviewThread(ctx context.Context, userID, spaceSlug, col
 	defer tx.Rollback()
 
 	if _, err := tx.ExecContext(ctx, `
-INSERT INTO review_threads (id, space_id, collection_id, entry_id, field_name, locale, anchor_json, suggested_text, suggestion_payload_json, status, created_by, created_at, updated_at)
-VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), $7, $8, $9, 'open', $10, $11, $11);
-`, threadID, cc.Space.ID, cc.Collection.ID, entryID, fieldName, locale, anchorJSON, suggestedText, suggestionPayloadJSON, userID, now); err != nil {
+INSERT INTO review_threads (id, space_id, collection_id, entry_id, field_name, locale, anchor_json, suggestion_kind, suggested_text, suggestion_payload_json, status, created_by, created_at, updated_at)
+VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), $7, NULLIF($8, ''), $9, $10, 'open', $11, $12, $12);
+`, threadID, cc.Space.ID, cc.Collection.ID, entryID, fieldName, locale, anchorJSON, suggestionKind, suggestedText, suggestionPayloadJSON, userID, now); err != nil {
 		return ReviewThread{}, fmt.Errorf("insert review thread: %w", err)
 	}
 	if body != "" {
@@ -392,9 +396,10 @@ func validateReviewThreadInput(
 	locale string,
 	anchor *ReviewThreadAnchor,
 	body,
+	suggestionKind,
 	suggestedText string,
 	suggestionPayload *ReviewSuggestionPayload,
-) (string, string, *ReviewThreadAnchor, string, string, *ReviewSuggestionPayload, error) {
+) (string, string, *ReviewThreadAnchor, string, string, string, *ReviewSuggestionPayload, error) {
 	fieldName = strings.TrimSpace(fieldName)
 	field := schema.FieldDefinition{}
 	fieldFound := false
@@ -402,62 +407,114 @@ func validateReviewThreadInput(
 		var ok bool
 		field, ok = collectionFieldByName(cc.Collection, fieldName)
 		if !ok {
-			return "", "", nil, "", "", nil, fmt.Errorf("%w: unknown field %s", ErrInvalid, fieldName)
+			return "", "", nil, "", "", "", nil, fmt.Errorf("%w: unknown field %s", ErrInvalid, fieldName)
 		}
 		fieldFound = true
 		if !fieldAllowsRead(field, cc.Collection.Name, roleDef) {
-			return "", "", nil, "", "", nil, ErrForbidden
+			return "", "", nil, "", "", "", nil, ErrForbidden
 		}
 	}
 	body = strings.TrimSpace(body)
-	suggestedText = strings.TrimSpace(suggestedText)
+	suggestionKind = strings.TrimSpace(strings.ToLower(suggestionKind))
 	var err error
 	suggestionPayload, err = normalizeReviewSuggestionPayload(suggestionPayload)
 	if err != nil {
-		return "", "", nil, "", "", nil, err
+		return "", "", nil, "", "", "", nil, err
 	}
-	if body == "" && suggestedText == "" && suggestionPayload == nil {
-		return "", "", nil, "", "", nil, fmt.Errorf("%w: review thread body is required", ErrInvalid)
+	if suggestionKind == "" {
+		switch {
+		case suggestionPayload != nil:
+			suggestionKind = "format"
+		case anchor != nil && suggestedText != "":
+			if anchor.From == anchor.To {
+				suggestionKind = "insert"
+			} else {
+				suggestionKind = "replace"
+			}
+		}
+	}
+	switch suggestionKind {
+	case "", "insert", "replace", "delete", "format":
+	default:
+		return "", "", nil, "", "", "", nil, fmt.Errorf("%w: unsupported suggestion kind %s", ErrInvalid, suggestionKind)
+	}
+	if body == "" && suggestionKind == "" {
+		return "", "", nil, "", "", "", nil, fmt.Errorf("%w: review thread body is required", ErrInvalid)
+	}
+	if suggestionKind != "" && body != "" {
+		return "", "", nil, "", "", "", nil, fmt.Errorf("%w: suggestions and comments must be created separately", ErrInvalid)
 	}
 	if suggestedText != "" && suggestionPayload != nil {
-		return "", "", nil, "", "", nil, fmt.Errorf("%w: suggestion threads can only include one suggestion payload", ErrInvalid)
+		return "", "", nil, "", "", "", nil, fmt.Errorf("%w: suggestion threads can only include one suggestion payload", ErrInvalid)
 	}
 	if anchor != nil {
 		if !fieldFound {
-			return "", "", nil, "", "", nil, fmt.Errorf("%w: anchored review threads require a field", ErrInvalid)
+			return "", "", nil, "", "", "", nil, fmt.Errorf("%w: anchored review threads require a field", ErrInvalid)
 		}
 		if field.Type != "document" {
-			return "", "", nil, "", "", nil, fmt.Errorf("%w: review anchors are only supported on document fields", ErrInvalid)
+			return "", "", nil, "", "", "", nil, fmt.Errorf("%w: review anchors are only supported on document fields", ErrInvalid)
 		}
 		anchor, err = normalizeReviewThreadAnchor(anchor)
 		if err != nil {
-			return "", "", nil, "", "", nil, err
+			return "", "", nil, "", "", "", nil, err
 		}
-	} else if suggestedText != "" || suggestionPayload != nil {
-		return "", "", nil, "", "", nil, fmt.Errorf("%w: suggestions require an anchored selection", ErrInvalid)
+	} else if suggestionKind != "" || suggestedText != "" || suggestionPayload != nil {
+		return "", "", nil, "", "", "", nil, fmt.Errorf("%w: suggestions require an anchored selection", ErrInvalid)
 	}
-	if suggestedText != "" {
-		if len([]rune(suggestedText)) > 2000 {
-			return "", "", nil, "", "", nil, fmt.Errorf("%w: suggested replacement is too long", ErrInvalid)
+	switch suggestionKind {
+	case "insert":
+		if anchor == nil || anchor.From != anchor.To {
+			return "", "", nil, "", "", "", nil, fmt.Errorf("%w: insert suggestions require a collapsed cursor position", ErrInvalid)
 		}
+		if suggestedText == "" {
+			return "", "", nil, "", "", "", nil, fmt.Errorf("%w: insert suggestions require replacement text", ErrInvalid)
+		}
+	case "replace":
+		if anchor == nil || anchor.To <= anchor.From {
+			return "", "", nil, "", "", "", nil, fmt.Errorf("%w: replace suggestions require a text selection", ErrInvalid)
+		}
+		if suggestedText == "" {
+			return "", "", nil, "", "", "", nil, fmt.Errorf("%w: replace suggestions require replacement text", ErrInvalid)
+		}
+	case "delete":
+		if anchor == nil || anchor.To <= anchor.From {
+			return "", "", nil, "", "", "", nil, fmt.Errorf("%w: delete suggestions require a text selection", ErrInvalid)
+		}
+		if suggestedText != "" {
+			return "", "", nil, "", "", "", nil, fmt.Errorf("%w: delete suggestions cannot include replacement text", ErrInvalid)
+		}
+	case "format":
+		if suggestionPayload == nil {
+			return "", "", nil, "", "", "", nil, fmt.Errorf("%w: format suggestions require a payload", ErrInvalid)
+		}
+		if suggestedText != "" {
+			return "", "", nil, "", "", "", nil, fmt.Errorf("%w: format suggestions cannot include replacement text", ErrInvalid)
+		}
+	case "":
+		if suggestedText != "" || suggestionPayload != nil {
+			return "", "", nil, "", "", "", nil, fmt.Errorf("%w: suggestions must declare a suggestion kind", ErrInvalid)
+		}
+	}
+	if len([]rune(suggestedText)) > 2000 {
+		return "", "", nil, "", "", "", nil, fmt.Errorf("%w: suggested replacement is too long", ErrInvalid)
 	}
 	locale = strings.TrimSpace(strings.ToLower(locale))
 	if !fieldFound || !field.Localized {
-		return fieldName, "", anchor, body, suggestedText, suggestionPayload, nil
+		return fieldName, "", anchor, body, suggestionKind, suggestedText, suggestionPayload, nil
 	}
 	if !cc.Collection.Schema.Localized {
-		return "", "", nil, "", "", nil, fmt.Errorf("%w: localized review threads require a localized collection", ErrInvalid)
+		return "", "", nil, "", "", "", nil, fmt.Errorf("%w: localized review threads require a localized collection", ErrInvalid)
 	}
 	if locale == "" {
-		return "", "", nil, "", "", nil, fmt.Errorf("%w: localized review threads require a locale", ErrInvalid)
+		return "", "", nil, "", "", "", nil, fmt.Errorf("%w: localized review threads require a locale", ErrInvalid)
 	}
 	config := localizationConfig(cc.Space)
 	for _, item := range config.Locales {
 		if item.Code == locale {
-			return fieldName, locale, anchor, body, suggestedText, suggestionPayload, nil
+			return fieldName, locale, anchor, body, suggestionKind, suggestedText, suggestionPayload, nil
 		}
 	}
-	return "", "", nil, "", "", nil, fmt.Errorf("%w: unsupported locale %s", ErrInvalid, locale)
+	return "", "", nil, "", "", "", nil, fmt.Errorf("%w: unsupported locale %s", ErrInvalid, locale)
 }
 
 func collectionFieldByName(collection schema.Collection, fieldName string) (schema.FieldDefinition, bool) {
@@ -483,7 +540,7 @@ func reviewThreadVisibleToRole(collection schema.Collection, roleDef permissions
 func (s *Service) reviewThreadRecord(ctx context.Context, cc CollectionContext, roleDef permissions.RoleDefinition, entryID, threadID string) (ReviewThread, error) {
 	row := s.db.QueryRowContext(ctx, `
 SELECT t.id, t.space_id, t.collection_id, t.entry_id, COALESCE(t.field_name, ''), COALESCE(t.locale, ''), t.status,
-       COALESCE(t.anchor_json::text, ''), COALESCE(t.suggested_text, ''), COALESCE(t.suggestion_payload_json::text, ''), COALESCE(t.suggestion_applied_by, ''), COALESCE(suggestion_applier.name, ''), t.suggestion_applied_at, t.created_by, creator.name, COALESCE(t.resolved_by, ''), COALESCE(resolver.name, ''), t.resolved_at,
+       COALESCE(t.anchor_json::text, ''), COALESCE(t.suggestion_kind, ''), COALESCE(t.suggested_text, ''), COALESCE(t.suggestion_payload_json::text, ''), COALESCE(t.suggestion_applied_by, ''), COALESCE(suggestion_applier.name, ''), t.suggestion_applied_at, t.created_by, creator.name, COALESCE(t.resolved_by, ''), COALESCE(resolver.name, ''), t.resolved_at,
        t.created_at, t.updated_at
 FROM review_threads t
 JOIN users creator ON creator.id = t.created_by
@@ -504,6 +561,7 @@ WHERE t.id = $1 AND t.entry_id = $2 AND t.space_id = $3 AND t.collection_id = $4
 		&thread.Locale,
 		&thread.Status,
 		&anchorJSON,
+		&thread.SuggestionKind,
 		&thread.SuggestedText,
 		&suggestionPayloadJSON,
 		&thread.SuggestionAppliedBy,
@@ -538,7 +596,7 @@ WHERE t.id = $1 AND t.entry_id = $2 AND t.space_id = $3 AND t.collection_id = $4
 }
 
 func reviewThreadHasSuggestion(thread ReviewThread) bool {
-	return strings.TrimSpace(thread.SuggestedText) != "" || thread.SuggestionPayload != nil
+	return strings.TrimSpace(thread.SuggestionKind) != "" || thread.SuggestionPayload != nil || thread.SuggestedText != ""
 }
 
 func (s *Service) reviewThreadMessages(ctx context.Context, threadIDs []string) (map[string][]ReviewThreadMessage, error) {

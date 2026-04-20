@@ -7,7 +7,12 @@
   import type { EditorViewportRect } from "$lib/editor/tiptap-document-runtime";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
-  import { suggestionPayloadLabel, threadHasSuggestion } from "$lib/components/entries/entry-editor-review-utils";
+  import {
+    reviewSuggestionDisplayText,
+    reviewSuggestionKind,
+    suggestionPayloadLabel,
+    threadHasSuggestion,
+  } from "$lib/components/entries/entry-editor-review-utils";
   import { Check, MessageSquarePlus, Send, Sparkles, X } from "@lucide/svelte";
 
   type ComposerMode = "comment" | "suggestion";
@@ -87,7 +92,11 @@
   let anchorQuote = $derived(activeThread?.anchor?.quote || selectionAnchor?.anchor?.quote || "");
   let canReply = $derived(sessionMode !== "view" && Boolean(activeThread?.status === "open"));
   let isComposer = $derived(!activeThread);
-  let showSuggestionInput = $derived(isComposer ? composerMode === "suggestion" : Boolean(activeThread?.suggested_text?.trim()));
+  let showSuggestionInput = $derived(
+    isComposer
+      ? composerMode === "suggestion"
+      : Boolean(reviewSuggestionDisplayText(activeThread?.suggested_text, reviewSuggestionKind(activeThread ?? {}))),
+  );
   let requestKey = $derived(app.currentSpace?.slug && entryId ? `${app.currentSpace.slug}:${collectionName}:${entryId}` : "");
   let placement = $derived.by(() => {
     const mobile = viewportWidth > 0 && viewportWidth < 960;
@@ -202,10 +211,6 @@
       toast.error("Select text in the document before suggesting a change.");
       return;
     }
-    if (composerMode === "suggestion" && !suggestionDraft.trim()) {
-      toast.error("Add the replacement text for this suggestion.");
-      return;
-    }
 
     creating = true;
     try {
@@ -214,7 +219,8 @@
         locale: selectionAnchor?.locale || (field?.localized ? activeLocale : undefined),
         anchor: selectionAnchor?.anchor,
         body,
-        suggested_text: composerMode === "suggestion" ? suggestionDraft.trim() : undefined,
+        suggestion_kind: composerMode === "suggestion" ? "replace" : undefined,
+        suggested_text: composerMode === "suggestion" ? suggestionDraft : undefined,
       });
       noteDraft = "";
       suggestionDraft = "";
@@ -389,10 +395,21 @@
           </div>
         {/if}
 
-        {#if threadView.suggested_text?.trim()}
+        {#if reviewSuggestionDisplayText(threadView.suggested_text, reviewSuggestionKind(threadView))}
           <div class="rounded-2xl border border-border/70 bg-background px-4 py-3">
-            <p class="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">Suggested text</p>
-            <p class="mt-2 whitespace-pre-wrap text-sm leading-6 text-foreground">{threadView.suggested_text}</p>
+            <p class="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
+              {reviewSuggestionKind(threadView) === "insert" ? "Inserted text" : "Replacement text"}
+            </p>
+            <p class="mt-2 whitespace-pre-wrap text-sm leading-6 text-foreground">
+              {reviewSuggestionDisplayText(threadView.suggested_text, reviewSuggestionKind(threadView))}
+            </p>
+          </div>
+        {:else if reviewSuggestionKind(threadView) === "delete"}
+          <div class="rounded-2xl border border-rose-200/70 bg-rose-50/70 px-4 py-3">
+            <p class="text-xs font-medium uppercase tracking-[0.12em] text-rose-700/80">Deleted text</p>
+            <p class="mt-2 whitespace-pre-wrap text-sm leading-6 text-foreground line-through decoration-rose-500/70">
+              {threadView.anchor?.quote}
+            </p>
           </div>
         {:else if threadView.suggestion_payload}
           <div class="rounded-2xl border border-border/70 bg-background px-4 py-3">

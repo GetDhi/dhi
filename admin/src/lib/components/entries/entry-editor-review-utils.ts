@@ -1,5 +1,11 @@
 import type { CollectionField } from "$lib/api/spaces";
-import type { EntryReviewState, ReviewSuggestionPayload, ReviewThread, ReviewThreadTargetSummary } from "$lib/api/content";
+import type {
+  EntryReviewState,
+  ReviewSuggestionKind,
+  ReviewSuggestionPayload,
+  ReviewThread,
+  ReviewThreadTargetSummary,
+} from "$lib/api/content";
 
 export type ReviewTarget = NonNullable<EntryReviewState["open_thread_targets"]>[number];
 
@@ -17,13 +23,43 @@ export type ReviewAnchorMarker = {
   suggestionState?: "pending" | "applied";
   active?: boolean;
   quote?: string;
+  suggestionKind?: ReviewSuggestionKind;
   suggestedText?: string;
   suggestionPayload?: ReviewSuggestionPayload;
   transient?: boolean;
 };
 
-export function threadHasSuggestion(thread: Pick<ReviewThread, "suggested_text" | "suggestion_payload">): boolean {
-  return Boolean(thread.suggested_text?.trim() || thread.suggestion_payload);
+export function threadHasSuggestion(
+  thread: Pick<ReviewThread, "suggestion_kind" | "suggested_text" | "suggestion_payload">,
+): boolean {
+  return Boolean(thread.suggestion_kind || thread.suggestion_payload || thread.suggested_text);
+}
+
+export function reviewSuggestionKind(
+  thread: Pick<ReviewThread, "suggestion_kind" | "suggested_text" | "suggestion_payload" | "anchor">,
+): ReviewSuggestionKind | null {
+  if (thread.suggestion_kind) return thread.suggestion_kind;
+  if (thread.suggestion_payload) return "format";
+  if (!thread.anchor) return null;
+  if (typeof thread.suggested_text !== "string") return null;
+  if (thread.anchor.from === thread.anchor.to) return "insert";
+  if (thread.suggested_text.length === 0) return "delete";
+  return "replace";
+}
+
+export function reviewSuggestionDisplayText(
+  text: string | undefined,
+  kind: ReviewSuggestionKind | null,
+): string | undefined {
+  if (kind === "delete") return undefined;
+  if (typeof text !== "string") return undefined;
+  if (text.length === 0) return undefined;
+  if (text.trim().length === 0) {
+    return text
+      .replaceAll(" ", "\u2420")
+      .replaceAll("\n", "\u21B5");
+  }
+  return text;
 }
 
 export function suggestionPayloadLabel(payload: ReviewSuggestionPayload): string {
@@ -130,23 +166,27 @@ export function fieldReviewAnchors(
 ): ReviewAnchorMarker[] {
   return sortAnchoredOpenThreads(threads)
     .filter((thread) => thread.anchor)
-    .map((thread) => ({
-      id: thread.id,
-      from: thread.anchor!.from,
-      to: thread.anchor!.to,
-      status: thread.status as "open" | "resolved",
-      suggestionState: threadHasSuggestion(thread)
-        ? (thread.suggestion_applied_at ? "applied" : "pending")
-        : undefined,
-      active: Boolean(
-        focus
-        && focus.from === thread.anchor!.from
-        && focus.to === thread.anchor!.to,
-      ),
-      quote: thread.anchor?.quote,
-      suggestedText: thread.suggested_text?.trim() || undefined,
-      suggestionPayload: thread.suggestion_payload,
-    }));
+    .map((thread) => {
+      const suggestionKind = reviewSuggestionKind(thread) ?? undefined;
+      return {
+        suggestionKind,
+        id: thread.id,
+        from: thread.anchor!.from,
+        to: thread.anchor!.to,
+        status: thread.status as "open" | "resolved",
+        suggestionState: threadHasSuggestion(thread)
+          ? (thread.suggestion_applied_at ? "applied" : "pending")
+          : undefined,
+        active: Boolean(
+          focus
+          && focus.from === thread.anchor!.from
+          && focus.to === thread.anchor!.to,
+        ),
+        quote: thread.anchor?.quote,
+        suggestedText: reviewSuggestionDisplayText(thread.suggested_text, suggestionKind ?? null),
+        suggestionPayload: thread.suggestion_payload,
+      };
+    });
 }
 
 export function activeAnchoredReviewThread(

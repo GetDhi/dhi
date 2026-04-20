@@ -16,7 +16,7 @@ import { TextSelection } from "@tiptap/pm/state";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { common, createLowlight } from "lowlight";
 import type { DocumentCollabSession } from "$lib/collaboration/document-collab";
-import type { ReviewSuggestionPayload } from "$lib/api/content";
+import type { ReviewSuggestionKind, ReviewSuggestionPayload } from "$lib/api/content";
 import type { ExtensionBlockType } from "$lib/api/extensions";
 import {
   isBlockEditorCommandAllowed,
@@ -122,6 +122,7 @@ export type ReviewAnchorState = {
   suggestionState?: "pending" | "applied";
   active?: boolean;
   quote?: string;
+  suggestionKind?: ReviewSuggestionKind;
   suggestedText?: string;
   suggestionPayload?: ReviewSuggestionPayload;
   transient?: boolean;
@@ -176,7 +177,7 @@ export type CreateDocumentEditorOptions = {
   content: string;
   placeholder: string;
   editable?: boolean;
-  suggestionMode?: boolean;
+  getSuggestionMode?: () => boolean;
   collaborationSession?: DocumentCollabSession | null;
   onRequestSlashMenu: (position: MenuPosition) => void;
   onReviewAnchorClick?: (payload: { threadId: string; rect: EditorViewportRect | null }) => void;
@@ -209,7 +210,7 @@ export function createDocumentEditor(options: CreateDocumentEditorOptions) {
     content: normalizedContent || "",
     editorProps: buildDocumentEditorProps({
       getEditor: () => editor,
-      suggestionMode: options.suggestionMode ?? false,
+      getSuggestionMode: options.getSuggestionMode ?? (() => false),
       onRequestSlashMenu: options.onRequestSlashMenu,
       onReviewAnchorClick: options.onReviewAnchorClick,
       onSuggestCapture: options.onSuggestCapture,
@@ -324,7 +325,7 @@ export function buildDocumentEditorExtensions({
 
 export function buildDocumentEditorProps(options: {
   getEditor: () => Editor | undefined;
-  suggestionMode?: boolean;
+  getSuggestionMode: () => boolean;
   onRequestSlashMenu: (position: MenuPosition) => void;
   onReviewAnchorClick?: (payload: { threadId: string; rect: EditorViewportRect | null }) => void;
   onSuggestCapture?: (payload: SuggestionCaptureRequest) => void;
@@ -336,7 +337,7 @@ export function buildDocumentEditorProps(options: {
     },
     handleKeyDown: (_view: unknown, event: KeyboardEvent) => {
       const editor = options.getEditor();
-      if (options.suggestionMode && editor) {
+      if (options.getSuggestionMode() && editor) {
         if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
           const payload = buildSuggestionCapture(editor, editor.state.selection.from, editor.state.selection.to, "\n", "insert_line_break");
           if (payload) {
@@ -363,7 +364,7 @@ export function buildDocumentEditorProps(options: {
       }
       if (event.key !== "/") return false;
       if (!editor || !editor.state.selection.empty) return false;
-      if (options.suggestionMode) return false;
+      if (options.getSuggestionMode()) return false;
       const nextMenuPosition = readSlashMenuPosition(editor);
       if (nextMenuPosition) {
         setTimeout(() => {
@@ -380,7 +381,7 @@ export function buildDocumentEditorProps(options: {
       return false;
     },
     handleTextInput: (_view: unknown, from: number, to: number, text: string) => {
-      if (!options.suggestionMode) return false;
+      if (!options.getSuggestionMode()) return false;
       const editor = options.getEditor();
       if (!editor) return false;
       const payload = buildSuggestionCapture(
@@ -395,7 +396,7 @@ export function buildDocumentEditorProps(options: {
       return true;
     },
     handlePaste: (_view: unknown, event: ClipboardEvent) => {
-      if (!options.suggestionMode) return false;
+      if (!options.getSuggestionMode()) return false;
       const editor = options.getEditor();
       if (!editor) return false;
       const pastedText = event.clipboardData?.getData("text/plain") ?? "";

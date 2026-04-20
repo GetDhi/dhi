@@ -3,7 +3,7 @@ import type { JSONContent } from "@tiptap/core";
 import Image from "@tiptap/extension-image";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import type { ReviewSuggestionPayload } from "$lib/api/content";
+import type { ReviewSuggestionKind, ReviewSuggestionPayload } from "$lib/api/content";
 import {
   extensionPlaceholderDescription,
   type ExtensionBlockSupportLevel,
@@ -17,6 +17,7 @@ export type ReviewAnchorDecoration = {
   suggestionState?: "pending" | "applied";
   active?: boolean;
   quote?: string;
+  suggestionKind?: ReviewSuggestionKind;
   suggestedText?: string;
   suggestionPayload?: ReviewSuggestionPayload;
   transient?: boolean;
@@ -39,7 +40,17 @@ export const ReviewAnchorsExtension = Extension.create({
           init: (): ReviewAnchorDecoration[] => [],
           apply(tr, value) {
             const next = tr.getMeta(reviewAnchorPluginKey);
-            return Array.isArray(next) ? (next as ReviewAnchorDecoration[]) : value;
+            if (Array.isArray(next)) return next as ReviewAnchorDecoration[];
+            if (!tr.docChanged || value.length === 0) return value;
+            return value.map((anchor) => {
+              const from = tr.mapping.map(anchor.from, 1);
+              const to = tr.mapping.map(anchor.to, anchor.from === anchor.to ? 1 : -1);
+              return {
+                ...anchor,
+                from,
+                to: Math.max(from, to),
+              };
+            });
           },
         },
         props: {
@@ -52,6 +63,7 @@ export const ReviewAnchorsExtension = Extension.create({
               const to = Math.max(from, Math.min(anchor.to, maxPos));
               const isSuggestion = Boolean(anchor.suggestionState);
               const classes = ["editor-review-anchor"];
+              const suggestionKind = anchor.suggestionKind ?? inferSuggestionKind(anchor);
               if (anchor.suggestionState === "pending") classes.push("editor-review-anchor-pending");
               if (anchor.suggestionState === "applied") classes.push("editor-review-anchor-applied");
               if (anchor.suggestionPayload) classes.push("editor-review-anchor-format");
@@ -63,11 +75,14 @@ export const ReviewAnchorsExtension = Extension.create({
                     class: classes.join(" "),
                     "data-review-anchor-id": anchor.id,
                     "data-review-anchor-state": anchor.suggestionState ?? "comment",
+                    ...(suggestionKind ? { "data-review-anchor-kind": suggestionKind } : {}),
                     ...(anchor.quote?.trim() ? { title: anchor.quote.trim() } : {}),
                   }),
                 );
               }
-              const widgetText = anchor.suggestedText?.trim() || formatSuggestionWidgetLabel(anchor.suggestionPayload);
+              const widgetText =
+                formatSuggestionWidgetText(anchor.suggestedText, suggestionKind)
+                || formatSuggestionWidgetLabel(anchor.suggestionPayload);
               if (isSuggestion && widgetText) {
                 const widgetClasses = [
                   "editor-review-suggestion-widget",
@@ -82,9 +97,7 @@ export const ReviewAnchorsExtension = Extension.create({
                     span.className = widgetClasses.join(" ");
                     span.dataset.reviewAnchorId = anchor.id;
                     span.dataset.reviewAnchorState = anchor.suggestionState ?? "comment";
-                    if (anchor.suggestionPayload) {
-                      span.dataset.reviewAnchorKind = "format";
-                    }
+                    if (suggestionKind) span.dataset.reviewAnchorKind = suggestionKind;
                     span.textContent = widgetText;
                     return span;
                   }, {
@@ -99,6 +112,7 @@ export const ReviewAnchorsExtension = Extension.create({
                     span.className = classes.join(" ");
                     span.dataset.reviewAnchorId = anchor.id;
                     span.dataset.reviewAnchorState = anchor.suggestionState ?? "comment";
+                    if (suggestionKind) span.dataset.reviewAnchorKind = suggestionKind;
                     span.textContent = anchor.quote?.trim() ?? "";
                     return span;
                   }),
@@ -166,6 +180,28 @@ function formatSuggestionWidgetLabel(payload?: ReviewSuggestionPayload): string 
     default:
       return "Format";
   }
+}
+
+function inferSuggestionKind(anchor: ReviewAnchorDecoration): ReviewSuggestionKind | undefined {
+  if (anchor.suggestionPayload) return "format";
+  if (!anchor.suggestionState) return undefined;
+  if (anchor.from === anchor.to) return "insert";
+  if (typeof anchor.suggestedText === "string" && anchor.suggestedText.length === 0) return "delete";
+  return "replace";
+}
+
+function formatSuggestionWidgetText(
+  text: string | undefined,
+  suggestionKind: ReviewSuggestionKind | undefined,
+): string {
+  if (suggestionKind === "delete") return "";
+  if (typeof text !== "string" || text.length === 0) return "";
+  if (text.trim().length === 0) {
+    return text
+      .replaceAll(" ", "\u2420")
+      .replaceAll("\n", "\u21B5");
+  }
+  return text;
 }
 
 export const GridColumnNode = Node.create({

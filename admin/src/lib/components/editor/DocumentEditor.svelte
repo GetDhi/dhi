@@ -7,7 +7,7 @@
     normalizeDocumentValue,
     type CanonicalDocument,
   } from "$lib/editor/document-schema";
-  import type { ReviewSuggestionPayload, ReviewThreadAnchor } from "$lib/api/content";
+  import type { ReviewSuggestionKind, ReviewSuggestionPayload, ReviewThreadAnchor } from "$lib/api/content";
   import type { EditorViewportRect, SuggestionCaptureRequest } from "$lib/editor/tiptap-document-runtime";
 
   let {
@@ -52,6 +52,7 @@
       suggestionState?: "pending" | "applied";
       active?: boolean;
       quote?: string;
+      suggestionKind?: ReviewSuggestionKind;
       suggestedText?: string;
       suggestionPayload?: ReviewSuggestionPayload;
       transient?: boolean;

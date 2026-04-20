@@ -202,6 +202,8 @@ export interface ReviewThreadAnchor {
   quote: string;
 }
 
+export type ReviewSuggestionKind = "insert" | "replace" | "delete" | "format";
+
 export interface ReviewSuggestionPayload {
   kind: "format_change";
   scope: "inline" | "block";
@@ -232,6 +234,7 @@ export interface ReviewThread {
   field_name?: string;
   locale?: string;
   anchor?: ReviewThreadAnchor;
+  suggestion_kind?: ReviewSuggestionKind;
   suggested_text?: string;
   suggestion_payload?: ReviewSuggestionPayload;
   suggestion_applied_by?: string;
@@ -527,6 +530,7 @@ export const contentApi = {
       field_name?: string;
       locale?: string;
       anchor?: ReviewThreadAnchor;
+      suggestion_kind?: ReviewSuggestionKind;
       suggested_text?: string;
       suggestion_payload?: ReviewSuggestionPayload;
       body?: string;

@@ -74,22 +74,32 @@
   });
 
   $effect(() => {
+    content;
     shell.syncExternalContent();
   });
 
   $effect(() => {
+    readOnly;
     shell.syncEditable();
   });
 
   $effect(() => {
+    suggestionMode;
+    shell.syncSuggestionMode();
+  });
+
+  $effect(() => {
+    focusSelection;
     shell.applyFocusSelection();
   });
 
   $effect(() => {
+    applySelectionReplacement;
     shell.applySelectionReplacement();
   });
 
   $effect(() => {
+    reviewAnchors;
     shell.syncReviewAnchors();
   });
 </script>

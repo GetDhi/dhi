@@ -5,7 +5,12 @@
   import type { CollectionField } from "$lib/api/spaces";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
-  import { suggestionPayloadLabel, threadHasSuggestion } from "$lib/components/entries/entry-editor-review-utils";
+  import {
+    reviewSuggestionDisplayText,
+    reviewSuggestionKind,
+    suggestionPayloadLabel,
+    threadHasSuggestion,
+  } from "$lib/components/entries/entry-editor-review-utils";
   import { Loader2 } from "@lucide/svelte";
 
   let {
@@ -102,7 +107,10 @@
   function latestMessagePreview(thread: ReviewThread): string {
     const latestMessage = thread.messages.at(-1)?.body?.trim();
     if (latestMessage) return latestMessage;
-    if (thread.suggested_text?.trim()) return thread.suggested_text.trim();
+    const suggestionKind = reviewSuggestionKind(thread);
+    const displayText = reviewSuggestionDisplayText(thread.suggested_text, suggestionKind);
+    if (displayText) return displayText;
+    if (suggestionKind === "delete") return "Deletes the selected text";
     if (thread.suggestion_payload) return suggestionPayloadLabel(thread.suggestion_payload);
     return "";
   }

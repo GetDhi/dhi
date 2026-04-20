@@ -60,6 +60,7 @@ type State = {
   editor: Editor | undefined;
   editorElement: HTMLDivElement | undefined;
   editable: boolean;
+  suggestionMode: boolean;
   wordCount: number;
   readingTime: string;
   toolbarState: BlockEditorToolbarState;
@@ -75,6 +76,7 @@ type State = {
   internalContent: string;
   appliedFocusSelectionKey: string;
   appliedReplacementKey: string;
+  appliedReviewAnchorSignature: string;
 };
 
 export function createBlockEditorShell(options: BlockEditorShellOptions) {
@@ -82,6 +84,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     editor: undefined,
     editorElement: undefined,
     editable: true,
+    suggestionMode: false,
     wordCount: 0,
     readingTime: "0 min",
     toolbarState: { active: {}, visible: {}, disabled: {} },
@@ -97,7 +100,25 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     internalContent: "",
     appliedFocusSelectionKey: "",
     appliedReplacementKey: "",
+    appliedReviewAnchorSignature: "",
   });
+
+  function reviewAnchorSignature(reviewAnchors: ReviewAnchorState[]) {
+    return JSON.stringify(
+      reviewAnchors.map((anchor) => [
+        anchor.id,
+        anchor.from,
+        anchor.to,
+        anchor.status,
+        anchor.suggestionState ?? "",
+        anchor.suggestionKind ?? "",
+        anchor.active ? 1 : 0,
+        anchor.quote ?? "",
+        anchor.suggestedText ?? "",
+        anchor.suggestionPayload ? JSON.stringify(anchor.suggestionPayload) : "",
+      ]),
+    );
+  }
 
   function isBlockAllowed(blockType: string) {
     const allowedBlocks = options.getAllowedBlocks();
@@ -132,7 +153,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       content: options.getContent(),
       placeholder: options.getPlaceholder(),
       editable: !options.getReadOnly(),
-      suggestionMode: options.getSuggestionMode(),
+      getSuggestionMode: options.getSuggestionMode,
       onRequestSlashMenu: (position) => {
         state.slashMenuPos = position;
         state.showSlashMenu = true;
@@ -151,6 +172,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
 
     state.editor = next.editor;
     state.editable = !options.getReadOnly();
+    state.suggestionMode = options.getSuggestionMode();
     state.internalContent = next.normalizedContent;
     syncEditorSurfaceState(next.editor);
   }
@@ -226,6 +248,13 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       state.editable = nextEditable;
       state.editor.setEditable(nextEditable);
     },
+    syncSuggestionMode() {
+      if (!state.editor) return;
+      const nextSuggestionMode = options.getSuggestionMode();
+      if (state.suggestionMode === nextSuggestionMode) return;
+      state.suggestionMode = nextSuggestionMode;
+      syncEditorSurfaceState(state.editor);
+    },
     applyFocusSelection() {
       const focusSelection = options.getFocusSelection();
       if (!state.editor || !focusSelection || !focusSelection.requestKey) return;
@@ -247,7 +276,11 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     },
     syncReviewAnchors() {
       if (!state.editor) return;
-      setReviewAnchorsOnEditor(state.editor, options.getReviewAnchors());
+      const reviewAnchors = options.getReviewAnchors();
+      const signature = reviewAnchorSignature(reviewAnchors);
+      if (signature === state.appliedReviewAnchorSignature) return;
+      state.appliedReviewAnchorSignature = signature;
+      setReviewAnchorsOnEditor(state.editor, reviewAnchors);
     },
     openImagePicker() {
       if (!isBlockAllowed("image")) return;

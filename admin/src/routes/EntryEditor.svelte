@@ -23,6 +23,7 @@
     type Entry,
     type EntryReviewState,
     type ReviewParticipant,
+    type ReviewSuggestionKind,
     type ReviewThreadAnchor,
     type ReviewThreadTargetSummary,
     type ReviewThread,
@@ -120,11 +121,13 @@ import type { EntryVersion } from "$lib/api/content";
     intent: InlineDiscussionIntent;
     threadId?: string;
     anchorRect: EditorViewportRect | null;
+    selectionAnchor?: { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null;
   } | null;
   type PendingTrackedSuggestion = {
     fieldName: string;
     locale?: string;
     anchor: ReviewThreadAnchor;
+    suggestionKind: ReviewSuggestionKind;
     suggestedText: string;
     rect: EditorViewportRect | null;
     requestKey: string;
@@ -786,6 +789,7 @@ import type { EntryVersion } from "$lib/api/content";
         fieldName,
         locale,
         anchor: payload.anchor,
+        suggestionKind: inferTrackedSuggestionKind(payload),
         suggestedText: payload.suggestedText,
         rect: payload.rect,
         requestKey,
@@ -803,6 +807,7 @@ import type { EntryVersion } from "$lib/api/content";
         fieldName,
         locale,
         anchor: payload.anchor,
+        suggestionKind: inferTrackedSuggestionKind(payload),
         suggestedText: payload.suggestedText,
         rect: payload.rect,
         requestKey,
@@ -831,6 +836,7 @@ import type { EntryVersion } from "$lib/api/content";
 
     return {
       ...existing,
+      suggestionKind: inferTrackedSuggestionKind(payload),
       suggestedText: `${existing.suggestedText}${payload.suggestedText}`,
       rect: payload.rect ?? existing.rect,
       requestKey,
@@ -846,6 +852,7 @@ import type { EntryVersion } from "$lib/api/content";
         field_name: draft.fieldName,
         locale: draft.locale,
         anchor: draft.anchor,
+        suggestion_kind: draft.suggestionKind,
         suggested_text: draft.suggestedText,
         body: "",
       });
@@ -858,6 +865,11 @@ import type { EntryVersion } from "$lib/api/content";
         intent: "suggestion",
         threadId: res.thread.id,
         anchorRect: draft.rect,
+        selectionAnchor: {
+          field_name: draft.fieldName,
+          locale: draft.locale,
+          anchor: draft.anchor,
+        },
       };
       updateTrackedSuggestionDraft(fieldName, null);
     } catch (error) {
@@ -878,6 +890,7 @@ import type { EntryVersion } from "$lib/api/content";
         field_name: fieldName,
         locale,
         anchor: payload.anchor,
+        suggestion_kind: "format",
         suggestion_payload: payload.payload,
         body: "",
       });
@@ -890,6 +903,11 @@ import type { EntryVersion } from "$lib/api/content";
         intent: "suggestion",
         threadId: res.thread.id,
         anchorRect: payload.rect,
+        selectionAnchor: {
+          field_name: fieldName,
+          locale,
+          anchor: payload.anchor,
+        },
       };
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to save the formatting suggestion.");
@@ -948,6 +966,7 @@ import type { EntryVersion } from "$lib/api/content";
         suggestionState: "pending" as const,
         active: true,
         quote: draft.anchor.quote,
+        suggestionKind: draft.suggestionKind,
         suggestedText: draft.suggestedText,
         transient: true,
       },
@@ -960,6 +979,14 @@ import type { EntryVersion } from "$lib/api/content";
       documentEditingMode = "visual";
     }
     discussionComposerMode = mode === "suggest" ? "suggestion" : "comment";
+  }
+
+  function inferTrackedSuggestionKind(
+    payload: Extract<SuggestionCaptureRequest, { kind: "text" }>,
+  ): ReviewSuggestionKind {
+    if (payload.anchor.from === payload.anchor.to) return "insert";
+    if (payload.suggestedText.length === 0) return "delete";
+    return "replace";
   }
 
   function openCommentsPanel(intent: "comment" | "suggestion" = "comment") {
@@ -979,9 +1006,6 @@ import type { EntryVersion } from "$lib/api/content";
       ...documentReviewSelectionRects,
       [fieldName]: rect,
     };
-    if (!rect && inlineDiscussion?.fieldName === fieldName && !inlineDiscussion.threadId) {
-      inlineDiscussion = null;
-    }
   }
 
   function openInlineDiscussion(fieldName: string, intent: InlineDiscussionIntent = "comment") {
@@ -994,6 +1018,7 @@ import type { EntryVersion } from "$lib/api/content";
       fieldName,
       intent,
       anchorRect: documentReviewSelectionRects[fieldName] ?? null,
+      selectionAnchor: documentReviewSelections[fieldName] ?? null,
     };
   }
 
@@ -1020,6 +1045,13 @@ import type { EntryVersion } from "$lib/api/content";
       anchorRect: inlineDiscussion?.threadId === thread.id
         ? inlineDiscussion.anchorRect
         : documentReviewSelectionRects[thread.field_name ?? ""] ?? null,
+      selectionAnchor: thread.anchor
+        ? {
+            field_name: thread.field_name ?? "",
+            locale: thread.locale || undefined,
+            anchor: thread.anchor,
+          }
+        : null,
     };
   }
 
@@ -1034,6 +1066,13 @@ import type { EntryVersion } from "$lib/api/content";
       intent: thread && threadHasSuggestion(thread) ? "suggestion" : "comment",
       threadId: payload.threadId,
       anchorRect: payload.rect,
+      selectionAnchor: thread?.anchor
+        ? {
+            field_name: fieldName,
+            locale: thread.locale || undefined,
+            anchor: thread.anchor,
+          }
+        : null,
     };
   }
 

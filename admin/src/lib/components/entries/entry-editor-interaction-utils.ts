@@ -2,6 +2,7 @@ import type { EntryVersion, ReviewSuggestionPayload, ReviewThread } from "$lib/a
 import type { FieldAccessLevel } from "$lib/api/permissions";
 import type { CollectionField } from "$lib/api/spaces";
 import { normalizeSourceDocument } from "$lib/components/entries/entry-editor-source-utils";
+import { threadHasSuggestion } from "$lib/components/entries/entry-editor-review-utils";
 
 export type SourceDraftState = {
   sourceDrafts: Record<string, string>;
@@ -36,9 +37,9 @@ export type CompareState = {
 };
 
 export function reviewThreadFilterForThread(
-  thread: Pick<ReviewThread, "suggested_text" | "suggestion_payload" | "suggestion_applied_at">,
+  thread: Pick<ReviewThread, "suggestion_kind" | "suggested_text" | "suggestion_payload" | "suggestion_applied_at">,
 ): "pending_suggestions" | "applied_suggestions" | "comments" {
-  return (thread.suggested_text?.trim() || thread.suggestion_payload)
+  return threadHasSuggestion(thread)
     ? (thread.suggestion_applied_at ? "applied_suggestions" : "pending_suggestions")
     : "comments";
 }
@@ -54,7 +55,7 @@ export function canApplyReviewSuggestion(options: {
   if (
     !thread.field_name
     || !thread.anchor
-    || (!thread.suggested_text?.trim() && !thread.suggestion_payload)
+    || !threadHasSuggestion(thread)
     || thread.status !== "open"
     || Boolean(thread.suggestion_applied_at)
   ) {
@@ -87,7 +88,10 @@ export function buildReviewSuggestionApplication(
       requestKey: `${thread.id}:${thread.updated_at}:format-suggestion`,
     };
   }
-  if (!thread.suggested_text?.trim()) return null;
+  if (!threadHasSuggestion(thread)) return null;
+  if (thread.suggestion_payload) {
+    return null;
+  }
   return {
     threadId: thread.id,
     resolveAfterApply,
