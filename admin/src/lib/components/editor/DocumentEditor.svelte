@@ -8,7 +8,8 @@
     type CanonicalDocument,
   } from "$lib/editor/document-schema";
   import type { ReviewSuggestionKind, ReviewSuggestionPayload, ReviewThreadAnchor } from "$lib/api/content";
-  import type { EditorViewportRect, SuggestionCaptureRequest } from "$lib/editor/tiptap-document-runtime";
+  import type { EditorViewportRect } from "$lib/editor/tiptap-document-runtime";
+  import type { ExtractedSuggestion } from "$lib/editor/suggestion-engine";
 
   let {
     value = undefined,
@@ -19,7 +20,7 @@
     onselectionrectchange,
     onapplyresult,
     onreviewanchorclick,
-    onsuggestcapture,
+    onsuggestcommit,
     placeholder = "Start writing, or type / for commands...",
     customBlocks = [],
     allowedBlocks = undefined,
@@ -30,12 +31,12 @@
     value?: unknown;
     readOnly?: boolean;
     suggestionMode?: boolean;
-    onchange?: (value: CanonicalDocument, origin?: "local" | "remote" | "suggestion_preview") => void;
+    onchange?: (value: CanonicalDocument, origin?: "local" | "remote") => void;
     onselectionchange?: (selection: ReviewThreadAnchor | null) => void;
     onselectionrectchange?: (rect: EditorViewportRect | null) => void;
     onapplyresult?: (result: { requestKey: string; success: boolean; message?: string }) => void;
     onreviewanchorclick?: (payload: { threadId: string; rect: EditorViewportRect | null }) => void;
-    onsuggestcapture?: (payload: SuggestionCaptureRequest) => void;
+    onsuggestcommit?: (suggestions: ExtractedSuggestion[]) => void;
     placeholder?: string;
     customBlocks?: ExtensionBlockType[];
     allowedBlocks?: string[];
@@ -78,5 +79,5 @@
   onselectionrectchange={onselectionrectchange}
   onapplyresult={onapplyresult}
   onreviewanchorclick={onreviewanchorclick}
-  onsuggestcapture={onsuggestcapture}
+  onsuggestcommit={onsuggestcommit}
 />

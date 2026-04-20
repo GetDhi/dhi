@@ -1,4 +1,4 @@
-import { Extension, Mark, Node, mergeAttributes } from "@tiptap/core";
+import { Extension, Node, mergeAttributes } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 import Image from "@tiptap/extension-image";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
@@ -29,96 +29,6 @@ export type ExtensionEditorNodeType =
   | "extensionPlaceholder";
 
 export const reviewAnchorPluginKey = new PluginKey<ReviewAnchorDecoration[]>("review-anchors");
-
-export const SuggestionPreviewMark = Mark.create({
-  name: "suggestionPreview",
-  inclusive: true,
-  addAttributes() {
-    return {
-      requestKey: {
-        default: "",
-        parseHTML: (element) => element.getAttribute("data-suggestion-preview-request-key") ?? "",
-        renderHTML: (attributes) =>
-          attributes.requestKey
-            ? { "data-suggestion-preview-request-key": String(attributes.requestKey) }
-            : {},
-      },
-      anchorFrom: {
-        default: 0,
-        parseHTML: (element) => Number(element.getAttribute("data-suggestion-preview-anchor-from") ?? 0),
-        renderHTML: (attributes) => ({ "data-suggestion-preview-anchor-from": String(attributes.anchorFrom ?? 0) }),
-      },
-      anchorTo: {
-        default: 0,
-        parseHTML: (element) => Number(element.getAttribute("data-suggestion-preview-anchor-to") ?? 0),
-        renderHTML: (attributes) => ({ "data-suggestion-preview-anchor-to": String(attributes.anchorTo ?? 0) }),
-      },
-    };
-  },
-  parseHTML() {
-    return [{ tag: 'span[data-suggestion-preview="true"]' }];
-  },
-  renderHTML({ HTMLAttributes }) {
-    return [
-      "span",
-      mergeAttributes(
-        {
-          "data-suggestion-preview": "true",
-          class: "editor-suggestion-preview",
-        },
-        HTMLAttributes,
-      ),
-      0,
-    ];
-  },
-});
-
-export const ReviewSuggestionTextMark = Mark.create({
-  name: "reviewSuggestionText",
-  inclusive: false,
-  addAttributes() {
-    return {
-      threadId: {
-        default: "",
-        parseHTML: (element) => element.getAttribute("data-review-anchor-id") ?? "",
-        renderHTML: (attributes) =>
-          attributes.threadId
-            ? { "data-review-anchor-id": String(attributes.threadId) }
-            : {},
-      },
-      suggestionKind: {
-        default: "insert",
-        parseHTML: (element) => element.getAttribute("data-review-anchor-kind") ?? "insert",
-        renderHTML: (attributes) => ({ "data-review-anchor-kind": String(attributes.suggestionKind ?? "insert") }),
-      },
-      suggestionState: {
-        default: "pending",
-        parseHTML: (element) => element.getAttribute("data-review-anchor-state") ?? "pending",
-        renderHTML: (attributes) => ({ "data-review-anchor-state": String(attributes.suggestionState ?? "pending") }),
-      },
-    };
-  },
-  parseHTML() {
-    return [{ tag: 'span[data-review-suggestion-text="true"]' }];
-  },
-  renderHTML({ HTMLAttributes }) {
-    const stateClass =
-      HTMLAttributes["data-review-anchor-state"] === "applied"
-        ? "editor-review-suggestion-inline-applied"
-        : "editor-review-suggestion-inline-pending";
-    return [
-      "span",
-      mergeAttributes(
-        {
-          "data-review-suggestion-text": "true",
-          class: `editor-review-suggestion-inline ${stateClass}`,
-        },
-        HTMLAttributes,
-      ),
-      0,
-    ];
-  },
-});
 
 export const ReviewAnchorsExtension = Extension.create({
   name: "reviewAnchors",
@@ -173,11 +83,7 @@ export const ReviewAnchorsExtension = Extension.create({
               const widgetText =
                 formatSuggestionWidgetText(anchor.suggestedText, suggestionKind)
                 || formatSuggestionWidgetLabel(anchor.suggestionPayload);
-              const usesInlineSuggestionText =
-                (suggestionKind === "insert" || suggestionKind === "replace")
-                && anchor.suggestionState === "pending"
-                && Boolean(anchor.suggestedText);
-              if (isSuggestion && widgetText && !usesInlineSuggestionText) {
+              if (isSuggestion && widgetText) {
                 const isInlineTextSuggestion = suggestionKind === "insert" || suggestionKind === "replace";
                 const widgetClasses = [
                   isInlineTextSuggestion
@@ -212,7 +118,7 @@ export const ReviewAnchorsExtension = Extension.create({
                   }),
                 );
               }
-              if (out.length === 0 && isSuggestion && !usesInlineSuggestionText) {
+              if (out.length === 0 && isSuggestion) {
                 out.push(
                   Decoration.widget(from, () => {
                     const span = document.createElement("span");

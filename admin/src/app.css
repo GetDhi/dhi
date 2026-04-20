@@ -600,14 +600,31 @@
     color: color-mix(in oklch, oklch(0.38 0.04 230) 84%, var(--foreground));
   }
 
-  .editor-document .editor-suggestion-preview {
-    border-radius: 0.36rem;
+  .editor-document .suggestion-mark {
+    border-radius: 0.18rem;
+    padding-inline: 0.04rem;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+
+  .editor-document .suggestion-mark-insert {
     background: color-mix(in oklch, oklch(0.94 0.05 150) 82%, transparent);
     box-shadow:
       inset 0 -1px 0 color-mix(in oklch, oklch(0.68 0.12 152) 18%, transparent),
       0 0 0 1px color-mix(in oklch, oklch(0.72 0.12 152) 24%, transparent);
     color: color-mix(in oklch, oklch(0.29 0.09 152) 92%, var(--foreground));
-    padding-inline: 0.08rem;
+  }
+
+  .editor-document .suggestion-mark-delete {
+    background: color-mix(in oklch, oklch(0.93 0.05 28) 78%, transparent);
+    box-shadow:
+      inset 0 -0.58rem color-mix(in oklch, oklch(0.87 0.1 24) 52%, transparent),
+      inset 0 0 0 1px color-mix(in oklch, oklch(0.68 0.16 28) 24%, transparent);
+    color: color-mix(in oklch, oklch(0.33 0.08 28) 88%, var(--foreground));
+    text-decoration-line: line-through;
+    text-decoration-style: solid;
+    text-decoration-thickness: 0.14em;
+    text-decoration-color: color-mix(in oklch, oklch(0.58 0.19 28) 72%, transparent);
   }
 
   @media (max-width: 1100px) {

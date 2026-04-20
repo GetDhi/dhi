@@ -40,12 +40,14 @@ import {
   normalizeLegacyGridMarkup,
   normalizeGridColumn,
   replaceNodeWithParagraphSelection,
-  ReviewSuggestionTextMark,
   reviewAnchorPluginKey,
   ReviewAnchorsExtension,
-  SuggestionPreviewMark,
   type ExtensionEditorNodeType,
 } from "./tiptap-document-extensions";
+import {
+  SuggestionMark,
+  SuggestionModeExtension,
+} from "./suggestion-engine";
 import {
   extensionBlockDefaults,
   extensionBlockSupportLevel,
@@ -130,15 +132,6 @@ export type ReviewAnchorState = {
   transient?: boolean;
 };
 
-type SuggestionPreviewState = {
-  from: number;
-  to: number;
-  text: string;
-  requestKey: string;
-  anchorFrom: number;
-  anchorTo: number;
-};
-
 export type FocusSelectionRequest = {
   from: number;
   to: number;
@@ -161,40 +154,16 @@ export type SelectionReplacementRequest = {
   requestKey: string;
 };
 
-export type SuggestionCaptureRequest = {
-  kind: "text";
-  anchor: ReviewTextSelection;
-  suggestedText: string;
-  rect: EditorViewportRect | null;
-  operation:
-    | "insert_text"
-    | "replace_text"
-    | "delete_backward"
-    | "delete_forward"
-    | "insert_paste"
-    | "insert_line_break";
-} | {
-  kind: "format";
-  anchor: ReviewTextSelection;
-  rect: EditorViewportRect | null;
-  payload: ReviewSuggestionPayload;
-  operation: "toolbar_action";
-};
-
-export type DocumentEditorUpdateOrigin = "local" | "remote" | "suggestion_preview";
-
-const suggestionPreviewTransactionKey = "dhi-suggestion-preview";
+export type DocumentEditorUpdateOrigin = "local" | "remote";
 
 export type CreateDocumentEditorOptions = {
   element: HTMLElement;
   content: string;
   placeholder: string;
   editable?: boolean;
-  getSuggestionMode?: () => boolean;
   collaborationSession?: DocumentCollabSession | null;
   onRequestSlashMenu: (position: MenuPosition) => void;
   onReviewAnchorClick?: (payload: { threadId: string; rect: EditorViewportRect | null }) => void;
-  onSuggestCapture?: (payload: SuggestionCaptureRequest) => void;
   onUpdate: (payload: {
     editor: Editor;
     html: string;
@@ -223,17 +192,13 @@ export function createDocumentEditor(options: CreateDocumentEditorOptions) {
     content: normalizedContent || "",
     editorProps: buildDocumentEditorProps({
       getEditor: () => editor,
-      getSuggestionMode: options.getSuggestionMode ?? (() => false),
       onRequestSlashMenu: options.onRequestSlashMenu,
       onReviewAnchorClick: options.onReviewAnchorClick,
-      onSuggestCapture: options.onSuggestCapture,
     }),
     onUpdate: ({ editor: ed, transaction }) => {
       const html = ed.getHTML();
-      const origin =
-        transaction.getMeta(suggestionPreviewTransactionKey)
-          ? "suggestion_preview"
-          : options.collaborationSession && transaction.getMeta(ySyncPluginKey)
+      const origin: DocumentEditorUpdateOrigin =
+        options.collaborationSession && transaction.getMeta(ySyncPluginKey)
           ? "remote"
           : "local";
       options.onUpdate({ editor: ed, html, origin });
@@ -333,8 +298,8 @@ export function buildDocumentEditorExtensions({
     TableCell,
     TableHeader,
     CodeBlockLowlight.configure({ lowlight }),
-    SuggestionPreviewMark,
-    ReviewSuggestionTextMark,
+    SuggestionMark,
+    SuggestionModeExtension,
     ReviewAnchorsExtension,
     ...collaborationExtensions,
   ];
@@ -342,10 +307,8 @@ export function buildDocumentEditorExtensions({
 
 export function buildDocumentEditorProps(options: {
   getEditor: () => Editor | undefined;
-  getSuggestionMode: () => boolean;
   onRequestSlashMenu: (position: MenuPosition) => void;
   onReviewAnchorClick?: (payload: { threadId: string; rect: EditorViewportRect | null }) => void;
-  onSuggestCapture?: (payload: SuggestionCaptureRequest) => void;
 }) {
   return {
     attributes: {
@@ -353,54 +316,9 @@ export function buildDocumentEditorProps(options: {
         "editor-document max-w-none min-h-[320px] px-8 py-8 focus:outline-none",
     },
     handleKeyDown: (_view: unknown, event: KeyboardEvent) => {
-      const editor = options.getEditor();
-      if (options.getSuggestionMode() && editor) {
-        const activePreview = readSuggestionPreviewAtSelection(editor);
-        if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
-          if (editor.state.selection.empty) {
-            insertSuggestionPreviewText(editor, "\n");
-            return true;
-          }
-          const payload = buildSuggestionCapture(editor, editor.state.selection.from, editor.state.selection.to, "\n", "insert_line_break");
-          if (payload) {
-            options.onSuggestCapture?.(payload);
-            return true;
-          }
-        }
-        if (event.key === "Backspace" || event.key === "Delete") {
-          if (activePreview && selectionInteractsWithSuggestionPreview(editor, activePreview, event.key)) {
-            deleteWithinSuggestionPreview(editor, activePreview, event.key);
-            return true;
-          }
-          const deletionRange = readDeletionRange(editor, event.key === "Backspace" ? "backward" : "forward");
-          if (deletionRange) {
-            const payload = buildSuggestionCapture(
-              editor,
-              deletionRange.from,
-              deletionRange.to,
-              "",
-              event.key === "Backspace" ? "delete_backward" : "delete_forward",
-            );
-            if (payload) {
-              options.onSuggestCapture?.(payload);
-              const nextCursorPos = deletionRange.from;
-              setTimeout(() => {
-                const liveEditor = options.getEditor();
-                if (!liveEditor || liveEditor.isDestroyed) return;
-                liveEditor.view.dispatch(
-                  liveEditor.state.tr.setSelection(
-                    TextSelection.create(liveEditor.state.doc, nextCursorPos, nextCursorPos),
-                  ),
-                );
-              }, 0);
-              return true;
-            }
-          }
-        }
-      }
       if (event.key !== "/") return false;
+      const editor = options.getEditor();
       if (!editor || !editor.state.selection.empty) return false;
-      if (options.getSuggestionMode()) return false;
       const nextMenuPosition = readSlashMenuPosition(editor);
       if (nextMenuPosition) {
         setTimeout(() => {
@@ -416,318 +334,7 @@ export function buildDocumentEditorProps(options: {
       }
       return false;
     },
-    handleTextInput: (_view: unknown, from: number, to: number, text: string) => {
-      if (!options.getSuggestionMode()) return false;
-      const editor = options.getEditor();
-      if (!editor) return false;
-      if (from === to) {
-        insertSuggestionPreviewText(editor, text);
-        return true;
-      }
-      const payload = buildSuggestionCapture(
-        editor,
-        from,
-        to,
-        text,
-        from === to ? "insert_text" : "replace_text",
-      );
-      if (!payload) return false;
-      options.onSuggestCapture?.(payload);
-      return true;
-    },
-    handlePaste: (_view: unknown, event: ClipboardEvent) => {
-      if (!options.getSuggestionMode()) return false;
-      const editor = options.getEditor();
-      if (!editor) return false;
-      const pastedText = event.clipboardData?.getData("text/plain") ?? "";
-      if (!pastedText) return false;
-      if (editor.state.selection.empty) {
-        insertSuggestionPreviewText(editor, pastedText);
-        return true;
-      }
-      const payload = buildSuggestionCapture(
-        editor,
-        editor.state.selection.from,
-        editor.state.selection.to,
-        pastedText,
-        "insert_paste",
-      );
-      if (!payload) return false;
-      options.onSuggestCapture?.(payload);
-      return true;
-    },
-    handleDOMEvents: {
-      blur: () => {
-        const editor = options.getEditor();
-        if (!editor || !options.getSuggestionMode()) return false;
-        finalizeAllSuggestionPreviews(editor, options.onSuggestCapture);
-        return false;
-      },
-    },
   };
-}
-
-function suggestionPreviewMarkType(ed: Editor) {
-  return ed.state.schema.marks.suggestionPreview ?? null;
-}
-
-function reviewSuggestionTextMarkType(ed: Editor) {
-  return ed.state.schema.marks.reviewSuggestionText ?? null;
-}
-
-function readAllSuggestionPreviews(ed: Editor): SuggestionPreviewState[] {
-  const markType = suggestionPreviewMarkType(ed);
-  if (!markType) return [];
-  const previews: SuggestionPreviewState[] = [];
-  ed.state.doc.descendants((node, pos) => {
-    if (!node.isText) return;
-    const mark = node.marks.find((item) => item.type === markType);
-    if (!mark) return;
-    const from = pos;
-    const to = pos + node.nodeSize;
-    const attrs = mark.attrs as Record<string, unknown>;
-    const requestKey = String(attrs.requestKey ?? "");
-    const anchorFrom = Number(attrs.anchorFrom ?? 0);
-    const anchorTo = Number(attrs.anchorTo ?? 0);
-    const text = node.text ?? "";
-    const previous = previews.at(-1) ?? null;
-    if (!previous) {
-      previews.push({
-        from,
-        to,
-        text,
-        requestKey,
-        anchorFrom,
-        anchorTo,
-      });
-      return;
-    }
-    if (previous.requestKey === requestKey && previous.to === from) {
-      previews[previews.length - 1] = {
-        ...previous,
-        to,
-        text: `${previous.text}${text}`,
-      };
-      return;
-    }
-    previews.push({
-      from,
-      to,
-      text,
-      requestKey,
-      anchorFrom,
-      anchorTo,
-    });
-  });
-  return previews;
-}
-
-function readSuggestionPreviewAtSelection(ed: Editor): SuggestionPreviewState | null {
-  const { from, to, empty } = ed.state.selection;
-  for (const preview of readAllSuggestionPreviews(ed)) {
-    if (empty) {
-      if (from >= preview.from && from <= preview.to) {
-        return preview;
-      }
-      continue;
-    }
-    if (from < preview.to && to > preview.from) {
-      return preview;
-    }
-  }
-  return null;
-}
-
-function selectionInteractsWithSuggestionPreview(
-  ed: Editor,
-  preview: SuggestionPreviewState,
-  key: "Backspace" | "Delete",
-): boolean {
-  const { from, to, empty } = ed.state.selection;
-  if (!empty) {
-    return from < preview.to && to > preview.from;
-  }
-  if (key === "Backspace") {
-    return from > preview.from && from <= preview.to;
-  }
-  return from >= preview.from && from < preview.to;
-}
-
-function buildSuggestionPreviewPayload(
-  ed: Editor,
-  preview: SuggestionPreviewState,
-): Extract<SuggestionCaptureRequest, { kind: "text" }> | null {
-  if (!preview.text) return null;
-  return {
-    kind: "text",
-    anchor: {
-      kind: "text_selection",
-      from: preview.anchorFrom,
-      to: preview.anchorTo,
-      quote: "",
-    },
-    suggestedText: preview.text,
-    rect: readSuggestionRectForRange(ed, preview.from, preview.to),
-    operation: "insert_text",
-  };
-}
-
-function finalizeSuggestionPreview(
-  ed: Editor,
-  preview: SuggestionPreviewState,
-  onSuggestCapture?: (payload: SuggestionCaptureRequest) => void,
-): boolean {
-  const payload = buildSuggestionPreviewPayload(ed, preview);
-  const tr = ed.state.tr.delete(preview.from, preview.to).setMeta(suggestionPreviewTransactionKey, true);
-  tr.setSelection(TextSelection.create(tr.doc, preview.anchorFrom, preview.anchorFrom));
-  ed.view.dispatch(tr);
-  if (payload) {
-    onSuggestCapture?.(payload);
-  }
-  return true;
-}
-
-function finalizeAllSuggestionPreviews(
-  ed: Editor,
-  onSuggestCapture?: (payload: SuggestionCaptureRequest) => void,
-): boolean {
-  const previews = readAllSuggestionPreviews(ed);
-  if (previews.length === 0) return false;
-  for (const preview of [...previews].reverse()) {
-    finalizeSuggestionPreview(ed, preview, onSuggestCapture);
-  }
-  return true;
-}
-
-function insertSuggestionPreviewText(
-  ed: Editor,
-  text: string,
-): boolean {
-  const markType = suggestionPreviewMarkType(ed);
-  if (!markType) return false;
-  const selection = ed.state.selection;
-  const preview = readSuggestionPreviewAtSelection(ed);
-  const insertionFrom = selection.from;
-  const insertionTo = selection.to;
-  const requestKey = preview?.requestKey ?? `preview:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
-  const anchorFrom = preview?.anchorFrom ?? insertionFrom;
-  const anchorTo = preview?.anchorTo ?? insertionTo;
-  const tr = ed.state.tr
-    .insertText(text, insertionFrom, insertionTo)
-    .setMeta(suggestionPreviewTransactionKey, true);
-  const insertEnd = insertionFrom + text.length;
-  tr.addMark(
-    insertionFrom,
-    insertEnd,
-    markType.create({
-      requestKey,
-      anchorFrom,
-      anchorTo,
-    }),
-  );
-  tr.setSelection(TextSelection.create(tr.doc, insertEnd, insertEnd));
-  ed.view.dispatch(tr);
-  return true;
-}
-
-function deleteWithinSuggestionPreview(
-  ed: Editor,
-  preview: SuggestionPreviewState,
-  key: "Backspace" | "Delete",
-): boolean {
-  const { from, to, empty } = ed.state.selection;
-  let deleteFrom = from;
-  let deleteTo = to;
-  if (empty) {
-    if (key === "Backspace") {
-      deleteFrom = Math.max(preview.from, from - 1);
-      deleteTo = from;
-    } else {
-      deleteFrom = from;
-      deleteTo = Math.min(preview.to, from + 1);
-    }
-  }
-  if (deleteTo <= deleteFrom) return true;
-  const tr = ed.state.tr.delete(deleteFrom, deleteTo).setMeta(suggestionPreviewTransactionKey, true);
-  const nextPos = Math.max(preview.from, deleteFrom);
-  tr.setSelection(TextSelection.create(tr.doc, nextPos, nextPos));
-  ed.view.dispatch(tr);
-  return true;
-}
-
-export function buildSuggestionCapture(
-  ed: Editor,
-  from: number,
-  to: number,
-  suggestedText: string,
-  operation: Extract<SuggestionCaptureRequest, { kind: "text" }>["operation"],
-): Extract<SuggestionCaptureRequest, { kind: "text" }> | null {
-  const docSize = ed.state.doc.content.size;
-  const safeFrom = Math.max(1, Math.min(from, docSize));
-  const safeTo = Math.max(safeFrom, Math.min(to, docSize));
-  const quote = safeTo > safeFrom ? ed.state.doc.textBetween(safeFrom, safeTo, " ").trim() : "";
-  const rect = readSuggestionRectForRange(ed, safeFrom, safeTo);
-  return {
-    kind: "text",
-    anchor: {
-      kind: "text_selection",
-      from: safeFrom,
-      to: safeTo,
-      quote,
-    },
-    suggestedText,
-    rect,
-    operation,
-  };
-}
-
-export function buildFormattingSuggestionCapture(
-  ed: Editor,
-  action: BlockEditorToolbarAction,
-  options: {
-    requestLinkValue?: (currentHref: string) => string | null | undefined;
-  } = {},
-): Extract<SuggestionCaptureRequest, { kind: "format" }> | null {
-  const anchor = readFormattingSuggestionAnchor(ed, action);
-  if (!anchor) return null;
-  const payload = buildFormattingSuggestionPayload(ed, action, options);
-  if (!payload) return null;
-  const rect = readSuggestionRectForRange(ed, anchor.from, anchor.to);
-  return {
-    kind: "format",
-    anchor,
-    rect,
-    payload,
-    operation: "toolbar_action",
-  };
-}
-
-export function readSuggestionRectForRange(ed: Editor, from: number, to: number): EditorViewportRect | null {
-  const start = ed.view.coordsAtPos(from);
-  const end = ed.view.coordsAtPos(to);
-  return {
-    top: Math.min(start.top, end.top),
-    bottom: Math.max(start.bottom, end.bottom),
-    left: Math.min(start.left, end.left),
-    right: Math.max(start.right, end.right),
-  };
-}
-
-export function readDeletionRange(
-  ed: Editor,
-  direction: "backward" | "forward",
-): { from: number; to: number } | null {
-  const { from, to, empty } = ed.state.selection;
-  const docSize = ed.state.doc.content.size;
-  if (!empty && to > from) {
-    return { from, to };
-  }
-  if (direction === "backward") {
-    if (from <= 1) return null;
-    return { from: Math.max(1, from - 1), to: from };
-  }
-  if (to >= docSize) return null;
-  return { from, to: Math.min(docSize, to + 1) };
 }
 
 export function getSelectedGridContext(ed: Editor): GridSelectionContext | null {
@@ -1006,55 +613,7 @@ export function readReviewAnchorClickFromEvent(event: MouseEvent): { threadId: s
 }
 
 export function setReviewAnchorsOnEditor(ed: Editor, reviewAnchors: ReviewAnchorState[]) {
-  const suggestionTextMark = reviewSuggestionTextMarkType(ed);
-  const tr = ed.state.tr
-    .setMeta(reviewAnchorPluginKey, reviewAnchors)
-    .setMeta(suggestionPreviewTransactionKey, true);
-
-  if (suggestionTextMark) {
-    const existingRanges: Array<{ from: number; to: number }> = [];
-    ed.state.doc.descendants((node, pos) => {
-      if (!node.isText) return;
-      const mark = node.marks.find((item) => item.type === suggestionTextMark);
-      if (!mark) return;
-      const from = pos;
-      const to = pos + node.nodeSize;
-      const previous = existingRanges.at(-1);
-      if (previous && previous.to === from) {
-        previous.to = to;
-        return;
-      }
-      existingRanges.push({ from, to });
-    });
-    for (const range of [...existingRanges].reverse()) {
-      tr.delete(range.from, range.to);
-    }
-
-    const persistedTextAnchors = reviewAnchors
-      .filter((anchor) =>
-        anchor.suggestionState === "pending"
-        && !anchor.transient
-        && (anchor.suggestionKind === "insert" || anchor.suggestionKind === "replace")
-        && typeof anchor.suggestedText === "string"
-        && anchor.suggestedText.length > 0
-      )
-      .sort((left, right) => right.to - left.to);
-
-    for (const anchor of persistedTextAnchors) {
-      const insertionPos = Math.max(1, Math.min(anchor.to, tr.doc.content.size));
-      tr.insertText(anchor.suggestedText!, insertionPos, insertionPos);
-      tr.addMark(
-        insertionPos,
-        insertionPos + anchor.suggestedText!.length,
-        suggestionTextMark.create({
-          threadId: anchor.id,
-          suggestionKind: anchor.suggestionKind,
-          suggestionState: anchor.suggestionState,
-        }),
-      );
-    }
-  }
-
+  const tr = ed.state.tr.setMeta(reviewAnchorPluginKey, reviewAnchors);
   ed.view.dispatch(tr);
 }
 
@@ -1124,16 +683,6 @@ export function readEditorToolbarState(
   allowedBlocks?: string[],
   suggestionMode = false,
 ): BlockEditorToolbarState {
-  const disabledSuggestionActions = suggestionMode
-    ? new Set<BlockEditorToolbarAction>([
-        "undo",
-        "redo",
-        "divider",
-        "insertImage",
-        "insertTable",
-        "insertGrid",
-      ])
-    : new Set<BlockEditorToolbarAction>();
   return {
     active: {
       bold: ed.isActive("bold"),
@@ -1166,26 +715,12 @@ export function readEditorToolbarState(
       insertGrid: isBlockEditorCommandAllowed("insertGrid", allowedBlocks),
     },
     disabled: {
-      undo: disabledSuggestionActions.has("undo") || !ed.can().undo(),
-      redo: disabledSuggestionActions.has("redo") || !ed.can().redo(),
-      bold: disabledSuggestionActions.has("bold") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "bold"))),
-      italic: disabledSuggestionActions.has("italic") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "italic"))),
-      underline: disabledSuggestionActions.has("underline") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "underline"))),
-      strike: disabledSuggestionActions.has("strike") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "strike"))),
-      inlineCode: disabledSuggestionActions.has("inlineCode") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "inlineCode"))),
-      toggleLink: disabledSuggestionActions.has("toggleLink") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "toggleLink"))),
-      heading1: disabledSuggestionActions.has("heading1") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "heading1"))),
-      heading2: disabledSuggestionActions.has("heading2") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "heading2"))),
-      heading3: disabledSuggestionActions.has("heading3") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "heading3"))),
-      bulletList: disabledSuggestionActions.has("bulletList") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "bulletList"))),
-      orderedList: disabledSuggestionActions.has("orderedList") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "orderedList"))),
-      taskList: disabledSuggestionActions.has("taskList") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "taskList"))),
-      blockquote: disabledSuggestionActions.has("blockquote") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "blockquote"))),
-      codeBlock: disabledSuggestionActions.has("codeBlock") || (suggestionMode && !Boolean(readFormattingSuggestionAnchor(ed, "codeBlock"))),
-      divider: disabledSuggestionActions.has("divider"),
-      insertImage: disabledSuggestionActions.has("insertImage"),
-      insertTable: disabledSuggestionActions.has("insertTable"),
-      insertGrid: disabledSuggestionActions.has("insertGrid"),
+      undo: suggestionMode || !ed.can().undo(),
+      redo: suggestionMode || !ed.can().redo(),
+      divider: suggestionMode,
+      insertImage: suggestionMode,
+      insertTable: suggestionMode,
+      insertGrid: suggestionMode,
     },
   };
 }
@@ -1270,87 +805,6 @@ export function executeToolbarAction(
     case "insertGrid":
       insertGridIntoEditor(ed);
       return { kind: "handled" };
-  }
-}
-
-export function buildFormattingSuggestionPayload(
-  ed: Editor,
-  action: BlockEditorToolbarAction,
-  options: {
-    requestLinkValue?: (currentHref: string) => string | null | undefined;
-  } = {},
-): ReviewSuggestionPayload | null {
-  switch (action) {
-    case "bold":
-      return { kind: "format_change", scope: "inline", style: "bold", enabled: !ed.isActive("bold") };
-    case "italic":
-      return { kind: "format_change", scope: "inline", style: "italic", enabled: !ed.isActive("italic") };
-    case "underline":
-      return { kind: "format_change", scope: "inline", style: "underline", enabled: !ed.isActive("underline") };
-    case "strike":
-      return { kind: "format_change", scope: "inline", style: "strike", enabled: !ed.isActive("strike") };
-    case "inlineCode":
-      return { kind: "format_change", scope: "inline", style: "inline_code", enabled: !ed.isActive("code") };
-    case "toggleLink":
-      if (ed.isActive("link")) {
-        return { kind: "format_change", scope: "inline", style: "link", enabled: false };
-      }
-      {
-        const currentHref = String(ed.getAttributes("link").href ?? "");
-        const nextHref = options.requestLinkValue?.(currentHref)?.trim() ?? "";
-        if (!nextHref) return null;
-        return { kind: "format_change", scope: "inline", style: "link", enabled: true, href: nextHref };
-      }
-    case "heading1":
-      return { kind: "format_change", scope: "block", style: ed.isActive("heading", { level: 1 }) ? "paragraph" : "heading", level: 1 };
-    case "heading2":
-      return { kind: "format_change", scope: "block", style: ed.isActive("heading", { level: 2 }) ? "paragraph" : "heading", level: 2 };
-    case "heading3":
-      return { kind: "format_change", scope: "block", style: ed.isActive("heading", { level: 3 }) ? "paragraph" : "heading", level: 3 };
-    case "bulletList":
-      return { kind: "format_change", scope: "block", style: ed.isActive("bulletList") ? "paragraph" : "bullet_list" };
-    case "orderedList":
-      return { kind: "format_change", scope: "block", style: ed.isActive("orderedList") ? "paragraph" : "ordered_list" };
-    case "taskList":
-      return { kind: "format_change", scope: "block", style: ed.isActive("taskList") ? "paragraph" : "task_list" };
-    case "blockquote":
-      return { kind: "format_change", scope: "block", style: ed.isActive("blockquote") ? "paragraph" : "blockquote" };
-    case "codeBlock":
-      return { kind: "format_change", scope: "block", style: ed.isActive("codeBlock") ? "paragraph" : "code_block" };
-    default:
-      return null;
-  }
-}
-
-export function readFormattingSuggestionAnchor(
-  ed: Editor,
-  action: BlockEditorToolbarAction,
-): ReviewTextSelection | null {
-  const selection = readReviewTextSelection(ed);
-  if (selection) return selection;
-  switch (action) {
-    case "heading1":
-    case "heading2":
-    case "heading3":
-    case "bulletList":
-    case "orderedList":
-    case "taskList":
-    case "blockquote":
-    case "codeBlock": {
-      const { $from } = ed.state.selection;
-      const from = $from.start();
-      const to = $from.end();
-      const quote = ed.state.doc.textBetween(from, to, " ").trim();
-      if (!quote) return null;
-      return {
-        kind: "text_selection",
-        from,
-        to,
-        quote,
-      };
-    }
-    default:
-      return null;
   }
 }
 

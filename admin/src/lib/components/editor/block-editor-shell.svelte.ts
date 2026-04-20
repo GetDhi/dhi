@@ -13,7 +13,6 @@ import type {
 } from "$lib/editor/document-editor-contract";
 import {
   applySelectionReplacementToEditor,
-  buildFormattingSuggestionCapture,
   createDocumentEditor,
   executeToolbarAction,
   syncDocumentEditorContent,
@@ -33,10 +32,14 @@ import {
   type ReviewAnchorState,
   type SelectedExtensionBlockHandle,
   type SelectionReplacementRequest,
-  type SuggestionCaptureRequest,
   updateSelectedExtensionNodeAttrs,
   updateSelectedImageAltInEditor,
 } from "$lib/editor/tiptap-document-runtime";
+import {
+  setSuggestionMode,
+  commitAllSuggestions,
+  type ExtractedSuggestion,
+} from "$lib/editor/suggestion-engine";
 
 type BlockEditorShellOptions = {
   getContent: () => string;
@@ -48,12 +51,12 @@ type BlockEditorShellOptions = {
   getFocusSelection: () => FocusSelectionRequest | null | undefined;
   getApplySelectionReplacement: () => SelectionReplacementRequest | null | undefined;
   getReviewAnchors: () => ReviewAnchorState[];
-  onchange?: (html: string, origin?: "local" | "remote" | "suggestion_preview") => void;
+  onchange?: (html: string, origin?: "local" | "remote") => void;
   onselectionchange?: (selection: { kind: "text_selection"; from: number; to: number; quote: string } | null) => void;
   onselectionrectchange?: (rect: EditorViewportRect | null) => void;
   onapplyresult?: (result: { requestKey: string; success: boolean; message?: string }) => void;
   onreviewanchorclick?: (payload: { threadId: string; rect: EditorViewportRect | null }) => void;
-  onsuggestcapture?: (payload: SuggestionCaptureRequest) => void;
+  onsuggestcommit?: (suggestions: ExtractedSuggestion[]) => void;
 };
 
 type State = {
@@ -153,13 +156,11 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       content: options.getContent(),
       placeholder: options.getPlaceholder(),
       editable: !options.getReadOnly(),
-      getSuggestionMode: options.getSuggestionMode,
       onRequestSlashMenu: (position) => {
         state.slashMenuPos = position;
         state.showSlashMenu = true;
       },
       onReviewAnchorClick: options.onreviewanchorclick,
-      onSuggestCapture: options.onsuggestcapture,
       onUpdate: ({ editor: ed, html, origin }) => {
         state.internalContent = html;
         options.onchange?.(html, origin);
@@ -252,7 +253,15 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       if (!state.editor) return;
       const nextSuggestionMode = options.getSuggestionMode();
       if (state.suggestionMode === nextSuggestionMode) return;
+      // Leaving suggestion mode: commit pending suggestions
+      if (state.suggestionMode && !nextSuggestionMode) {
+        const extracted = commitAllSuggestions(state.editor);
+        if (extracted.length > 0) {
+          options.onsuggestcommit?.(extracted);
+        }
+      }
       state.suggestionMode = nextSuggestionMode;
+      setSuggestionMode(state.editor, nextSuggestionMode);
       syncEditorSurfaceState(state.editor);
     },
     applyFocusSelection() {
@@ -363,18 +372,15 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       performTableAction(state.editor, action);
       syncEditorSurfaceState(state.editor);
     },
+    commitSuggestions() {
+      if (!state.editor) return;
+      const extracted = commitAllSuggestions(state.editor);
+      if (extracted.length > 0) {
+        options.onsuggestcommit?.(extracted);
+      }
+    },
     handleToolbarAction(action: BlockEditorToolbarAction) {
       if (!state.editor) return;
-      if (options.getSuggestionMode()) {
-        const capture = buildFormattingSuggestionCapture(state.editor, action, {
-          requestLinkValue: () => prompt("URL:"),
-        });
-        if (capture) {
-          options.onsuggestcapture?.(capture);
-          syncEditorSurfaceState(state.editor);
-        }
-        return;
-      }
       const result = executeToolbarAction(state.editor, action, {
         allowedBlocks: options.getAllowedBlocks(),
         requestLinkValue: () => prompt("URL:"),

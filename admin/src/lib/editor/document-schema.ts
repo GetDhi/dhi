@@ -673,8 +673,26 @@ function escapeHtml(value: string): string {
 }
 
 function stripEditorSuggestionPresentation(root: ParentNode) {
-  const insertedSuggestionNodes = root.querySelectorAll?.(
-    '[data-review-suggestion-text="true"], [data-suggestion-preview="true"]',
-  ) ?? [];
-  insertedSuggestionNodes.forEach((node) => node.remove());
+  // Remove insert suggestion marks (proposed text that hasn't been committed)
+  const insertSpans = root.querySelectorAll?.('[data-suggestion-mark="true"][data-suggestion-type="insert"]') ?? [];
+  for (const span of Array.from(insertSpans)) {
+    span.remove();
+  }
+
+  // Unwrap delete suggestion marks (keep original text)
+  const deleteSpans = root.querySelectorAll?.('[data-suggestion-mark="true"][data-suggestion-type="delete"]') ?? [];
+  for (const span of Array.from(deleteSpans)) {
+    const parent = span.parentNode;
+    if (!parent) continue;
+    while (span.firstChild) {
+      parent.insertBefore(span.firstChild, span);
+    }
+    parent.removeChild(span);
+  }
+
+  // Backwards compat: remove old suggestion preview marks
+  const previewNodes = root.querySelectorAll?.('[data-suggestion-preview="true"]') ?? [];
+  for (const node of Array.from(previewNodes)) {
+    node.remove();
+  }
 }

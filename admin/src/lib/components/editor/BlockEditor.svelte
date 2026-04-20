@@ -6,8 +6,8 @@
   import type {
     EditorViewportRect,
     ReviewAnchorState,
-    SuggestionCaptureRequest,
   } from "$lib/editor/tiptap-document-runtime";
+  import type { ExtractedSuggestion } from "$lib/editor/suggestion-engine";
   import { createBlockEditorShell } from "./block-editor-shell.svelte";
 
   let {
@@ -19,7 +19,7 @@
     onselectionrectchange,
     onapplyresult,
     onreviewanchorclick,
-    onsuggestcapture,
+    onsuggestcommit,
     placeholder = "Start writing, or type / for commands...",
     customBlocks = [],
     allowedBlocks = undefined,
@@ -30,12 +30,12 @@
     content: string;
     readOnly?: boolean;
     suggestionMode?: boolean;
-    onchange?: (html: string, origin?: "local" | "remote" | "suggestion_preview") => void;
+    onchange?: (html: string, origin?: "local" | "remote") => void;
     onselectionchange?: (selection: { kind: "text_selection"; from: number; to: number; quote: string } | null) => void;
     onselectionrectchange?: (rect: EditorViewportRect | null) => void;
     onapplyresult?: (result: { requestKey: string; success: boolean; message?: string }) => void;
     onreviewanchorclick?: (payload: { threadId: string; rect: EditorViewportRect | null }) => void;
-    onsuggestcapture?: (payload: SuggestionCaptureRequest) => void;
+    onsuggestcommit?: (suggestions: ExtractedSuggestion[]) => void;
     placeholder?: string;
     customBlocks?: ExtensionBlockType[];
     allowedBlocks?: string[];
@@ -63,7 +63,7 @@
     onselectionrectchange: (rect) => onselectionrectchange?.(rect),
     onapplyresult: (result) => onapplyresult?.(result),
     onreviewanchorclick: (payload) => onreviewanchorclick?.(payload),
-    onsuggestcapture: (payload) => onsuggestcapture?.(payload),
+    onsuggestcommit: (suggestions) => onsuggestcommit?.(suggestions),
   });
 
   onMount(() => {

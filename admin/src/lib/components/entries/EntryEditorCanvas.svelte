@@ -11,7 +11,8 @@
   import EntryEditorInlineDiscussionPopover from "$lib/components/entries/EntryEditorInlineDiscussionPopover.svelte";
   import { GripVertical, MessageSquareText, Plus, Save, X } from "@lucide/svelte";
   import { normalizeDocumentValue } from "$lib/editor/document-schema";
-  import type { EditorViewportRect, SuggestionCaptureRequest } from "$lib/editor/tiptap-document-runtime";
+  import type { EditorViewportRect } from "$lib/editor/tiptap-document-runtime";
+  import type { ExtractedSuggestion } from "$lib/editor/suggestion-engine";
 
   type BadgeVariant = "default" | "secondary" | "outline";
   type Direction = "ltr" | "rtl";
@@ -104,8 +105,7 @@
     syncSourceDraft,
     updateDocumentReviewSelection,
     setDocumentReviewSelectionRect,
-    handleTrackedSuggestionCapture,
-    commitPendingTrackedSuggestions,
+    handleSuggestionCommit,
     handleSuggestionApplyResult,
     handleDocumentReviewAnchorClick,
     editorAllowedBlocks,
@@ -207,8 +207,7 @@
     syncSourceDraft?: (fieldName: string, value: unknown) => void;
     updateDocumentReviewSelection?: (field: CollectionField, selection: ReviewThreadAnchor | null) => void;
     setDocumentReviewSelectionRect?: (fieldName: string, rect: EditorViewportRect | null) => void;
-    handleTrackedSuggestionCapture?: (fieldName: string, payload: SuggestionCaptureRequest) => void;
-    commitPendingTrackedSuggestions?: (fieldName?: string) => Promise<void> | void;
+    handleSuggestionCommit?: (fieldName: string, suggestions: ExtractedSuggestion[]) => void;
     handleSuggestionApplyResult?: (fieldName: string, result: { requestKey: string; success: boolean; message?: string }) => void;
     handleDocumentReviewAnchorClick?: (fieldName: string, payload: { threadId: string; rect: EditorViewportRect | null }) => void;
     editorAllowedBlocks?: (field: CollectionField) => string[] | undefined;
@@ -532,10 +531,8 @@
                 </div>
                 <div
                   class="relative rounded-lg border bg-background p-1"
-                  onfocusout={(event) => {
-                    const nextTarget = event.relatedTarget;
-                    if (nextTarget instanceof Node && event.currentTarget.contains(nextTarget)) return;
-                    void commitPendingTrackedSuggestions?.(field.name);
+                  onfocusout={() => {
+                    // Suggestion commit is handled by the editor shell on blur/mode change
                   }}
                 >
                   {#if fieldSelection?.anchor && selectionRect && !fieldInlineDiscussionOpen}
@@ -575,11 +572,7 @@
                     value={normalizeDocumentValue(formData[field.name])}
                     readOnly={documentReadOnly}
                     suggestionMode={documentSessionMode === "suggest"}
-                    onchange={(value, origin) => {
-                      if (origin === "suggestion_preview") {
-                        touchDocumentPresenceField?.(field.name);
-                        return;
-                      }
+                    onchange={(value) => {
                       touchDocumentPresenceField?.(field.name);
                       setDocumentField?.(field, value);
                       syncSourceDraft?.(field.name, value);
@@ -589,7 +582,7 @@
                       updateDocumentReviewSelection?.(field, selection);
                     }}
                     onselectionrectchange={(rect) => setDocumentReviewSelectionRect?.(field.name, rect)}
-                    onsuggestcapture={(payload) => handleTrackedSuggestionCapture?.(field.name, payload)}
+                    onsuggestcommit={(suggestions) => handleSuggestionCommit?.(field.name, suggestions)}
                     onapplyresult={(result) => handleSuggestionApplyResult?.(field.name, result)}
                     onreviewanchorclick={(payload) => handleDocumentReviewAnchorClick?.(field.name, payload)}
                     placeholder="Start writing, or type / for commands..."
