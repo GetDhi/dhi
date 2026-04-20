@@ -30,7 +30,7 @@
     value?: unknown;
     readOnly?: boolean;
     suggestionMode?: boolean;
-    onchange?: (value: CanonicalDocument, origin?: "local" | "remote") => void;
+    onchange?: (value: CanonicalDocument, origin?: "local" | "remote" | "suggestion_preview") => void;
     onselectionchange?: (selection: ReviewThreadAnchor | null) => void;
     onselectionrectchange?: (rect: EditorViewportRect | null) => void;
     onapplyresult?: (result: { requestKey: string; success: boolean; message?: string }) => void;

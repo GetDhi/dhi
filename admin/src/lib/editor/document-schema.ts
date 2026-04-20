@@ -62,6 +62,7 @@ export function documentToHtml(
 
 export function editorHtmlToDocument(html: string, customBlocks: ExtensionBlockType[] = []): CanonicalDocument {
   const doc = new DOMParser().parseFromString(html || "", "text/html");
+  stripEditorSuggestionPresentation(doc.body);
   return blocksToDocument(htmlToLegacyBlocksFromRoot(doc.body, customBlocks));
 }
 
@@ -669,4 +670,11 @@ function escapeHtml(value: string): string {
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
+}
+
+function stripEditorSuggestionPresentation(root: ParentNode) {
+  const insertedSuggestionNodes = root.querySelectorAll?.(
+    '[data-review-suggestion-text="true"], [data-suggestion-preview="true"]',
+  ) ?? [];
+  insertedSuggestionNodes.forEach((node) => node.remove());
 }

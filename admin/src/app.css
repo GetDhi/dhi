@@ -564,6 +564,52 @@
     box-shadow: 0 0 0 1px color-mix(in oklch, var(--primary) 30%, transparent);
   }
 
+  .editor-document .editor-review-suggestion-inline {
+    display: inline;
+    margin: 0;
+    padding: 0 0.08rem;
+    border-radius: 0.26rem;
+    background: color-mix(in oklch, oklch(0.94 0.05 150) 82%, transparent);
+    box-shadow:
+      inset 0 -1px 0 color-mix(in oklch, oklch(0.68 0.12 152) 18%, transparent),
+      0 0 0 1px color-mix(in oklch, oklch(0.72 0.12 152) 24%, transparent);
+    color: color-mix(in oklch, oklch(0.29 0.09 152) 92%, var(--foreground));
+    font: inherit;
+    font-weight: 500;
+    line-height: inherit;
+    letter-spacing: inherit;
+    white-space: break-spaces;
+    vertical-align: baseline;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+    cursor: pointer;
+  }
+
+  .editor-document .editor-review-suggestion-inline-pending {
+    background: color-mix(in oklch, oklch(0.94 0.05 150) 82%, transparent);
+    box-shadow:
+      inset 0 -1px 0 color-mix(in oklch, oklch(0.68 0.12 152) 18%, transparent),
+      0 0 0 1px color-mix(in oklch, oklch(0.72 0.12 152) 24%, transparent);
+  }
+
+  .editor-document .editor-review-suggestion-inline-applied {
+    background: color-mix(in oklch, oklch(0.84 0.05 228) 72%, transparent);
+    box-shadow:
+      inset 0 -1px 0 color-mix(in oklch, oklch(0.58 0.08 235) 16%, transparent),
+      0 0 0 1px color-mix(in oklch, oklch(0.58 0.08 235) 24%, transparent);
+    color: color-mix(in oklch, oklch(0.38 0.04 230) 84%, var(--foreground));
+  }
+
+  .editor-document .editor-suggestion-preview {
+    border-radius: 0.36rem;
+    background: color-mix(in oklch, oklch(0.94 0.05 150) 82%, transparent);
+    box-shadow:
+      inset 0 -1px 0 color-mix(in oklch, oklch(0.68 0.12 152) 18%, transparent),
+      0 0 0 1px color-mix(in oklch, oklch(0.72 0.12 152) 24%, transparent);
+    color: color-mix(in oklch, oklch(0.29 0.09 152) 92%, var(--foreground));
+    padding-inline: 0.08rem;
+  }
+
   @media (max-width: 1100px) {
     .editor-document {
       font-size: 0.95rem;

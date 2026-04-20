@@ -575,7 +575,11 @@
                     value={normalizeDocumentValue(formData[field.name])}
                     readOnly={documentReadOnly}
                     suggestionMode={documentSessionMode === "suggest"}
-                    onchange={(value) => {
+                    onchange={(value, origin) => {
+                      if (origin === "suggestion_preview") {
+                        touchDocumentPresenceField?.(field.name);
+                        return;
+                      }
                       touchDocumentPresenceField?.(field.name);
                       setDocumentField?.(field, value);
                       syncSourceDraft?.(field.name, value);

@@ -30,7 +30,7 @@
     content: string;
     readOnly?: boolean;
     suggestionMode?: boolean;
-    onchange?: (html: string, origin?: "local" | "remote") => void;
+    onchange?: (html: string, origin?: "local" | "remote" | "suggestion_preview") => void;
     onselectionchange?: (selection: { kind: "text_selection"; from: number; to: number; quote: string } | null) => void;
     onselectionrectchange?: (rect: EditorViewportRect | null) => void;
     onapplyresult?: (result: { requestKey: string; success: boolean; message?: string }) => void;

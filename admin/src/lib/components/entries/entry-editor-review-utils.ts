@@ -54,11 +54,6 @@ export function reviewSuggestionDisplayText(
   if (kind === "delete") return undefined;
   if (typeof text !== "string") return undefined;
   if (text.length === 0) return undefined;
-  if (text.trim().length === 0) {
-    return text
-      .replaceAll(" ", "\u2420")
-      .replaceAll("\n", "\u21B5");
-  }
   return text;
 }
 
