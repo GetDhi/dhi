@@ -186,6 +186,7 @@ export function buildEntryEditorShellViewModel(options: any) {
     updateDocumentReviewSelection: options.updateDocumentReviewSelection,
     setDocumentReviewSelectionRect: options.setDocumentReviewSelectionRect,
     handleTrackedSuggestionCapture: options.handleTrackedSuggestionCapture,
+    commitPendingTrackedSuggestions: options.commitPendingTrackedSuggestions,
     handleSuggestionApplyResult: options.handleSuggestionApplyResult,
     handleDocumentReviewAnchorClick: options.handleDocumentReviewAnchorClick,
     editorAllowedBlocks: options.editorAllowedBlocks,

@@ -105,6 +105,7 @@
     updateDocumentReviewSelection,
     setDocumentReviewSelectionRect,
     handleTrackedSuggestionCapture,
+    commitPendingTrackedSuggestions,
     handleSuggestionApplyResult,
     handleDocumentReviewAnchorClick,
     editorAllowedBlocks,
@@ -207,6 +208,7 @@
     updateDocumentReviewSelection?: (field: CollectionField, selection: ReviewThreadAnchor | null) => void;
     setDocumentReviewSelectionRect?: (fieldName: string, rect: EditorViewportRect | null) => void;
     handleTrackedSuggestionCapture?: (fieldName: string, payload: SuggestionCaptureRequest) => void;
+    commitPendingTrackedSuggestions?: (fieldName?: string) => Promise<void> | void;
     handleSuggestionApplyResult?: (fieldName: string, result: { requestKey: string; success: boolean; message?: string }) => void;
     handleDocumentReviewAnchorClick?: (fieldName: string, payload: { threadId: string; rect: EditorViewportRect | null }) => void;
     editorAllowedBlocks?: (field: CollectionField) => string[] | undefined;
@@ -528,7 +530,14 @@
                     Open discussion
                   </Button>
                 </div>
-                <div class="relative rounded-lg border bg-background p-1">
+                <div
+                  class="relative rounded-lg border bg-background p-1"
+                  onfocusout={(event) => {
+                    const nextTarget = event.relatedTarget;
+                    if (nextTarget instanceof Node && event.currentTarget.contains(nextTarget)) return;
+                    void commitPendingTrackedSuggestions?.(field.name);
+                  }}
+                >
                   {#if fieldSelection?.anchor && selectionRect && !fieldInlineDiscussionOpen}
                     <div
                       class="z-[60] flex items-center gap-2 rounded-full border border-border/80 bg-popover/96 px-2 py-2 shadow-[0_18px_40px_-24px_rgba(15,23,42,0.28)] backdrop-blur"

@@ -252,6 +252,7 @@
           updateDocumentReviewSelection={props.updateDocumentReviewSelection}
           setDocumentReviewSelectionRect={props.setDocumentReviewSelectionRect}
           handleTrackedSuggestionCapture={props.handleTrackedSuggestionCapture}
+          commitPendingTrackedSuggestions={props.commitPendingTrackedSuggestions}
           handleSuggestionApplyResult={props.handleSuggestionApplyResult}
           handleDocumentReviewAnchorClick={props.handleDocumentReviewAnchorClick}
           editorAllowedBlocks={props.editorAllowedBlocks}

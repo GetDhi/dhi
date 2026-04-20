@@ -82,7 +82,8 @@
   let lastLoadSignature = $state("");
 
   let activeThread = $derived(thread ?? loadedThread);
-  let composerMode = $derived(threadHasSuggestion(activeThread ?? {}) ? "suggestion" : mode);
+  let composerMode = $derived(activeThread ? (threadHasSuggestion(activeThread) ? "suggestion" : "comment") : mode);
+  let threadMessages = $derived(activeThread?.messages ?? []);
   let fieldLabel = $derived(field?.label || field?.name || "Document");
   let scopeLabel = $derived.by(() => {
     if (!field) return "Entry";
@@ -137,7 +138,10 @@
   $effect(() => {
     thread;
     if (thread) {
-      loadedThread = thread;
+      loadedThread = {
+        ...thread,
+        messages: thread.messages ?? [],
+      };
     }
   });
 
@@ -191,8 +195,12 @@
     loading = true;
     try {
       const res = await contentApi.listReviewThreads(app.currentSpace.slug, collectionName, entryId);
-      onthreadsloaded?.(res.threads);
-      loadedThread = targetThreadId ? res.threads.find((item) => item.id === targetThreadId) ?? null : null;
+      const normalizedThreads = res.threads.map((item) => ({
+        ...item,
+        messages: item.messages ?? [],
+      }));
+      onthreadsloaded?.(normalizedThreads);
+      loadedThread = targetThreadId ? normalizedThreads.find((item) => item.id === targetThreadId) ?? null : null;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to load discussion.");
     } finally {
@@ -224,10 +232,16 @@
       });
       noteDraft = "";
       suggestionDraft = "";
-      loadedThread = res.thread;
+      loadedThread = {
+        ...res.thread,
+        messages: res.thread.messages ?? [],
+      };
       onthreadschange?.();
       await loadThreads(res.thread.id);
-      onthreadfocus?.(res.thread);
+      onthreadfocus?.({
+        ...res.thread,
+        messages: res.thread.messages ?? [],
+      });
       onclearselection?.();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to post the discussion.");
@@ -422,7 +436,7 @@
         {/if}
 
         <div class="space-y-3">
-          {#each threadView.messages as message}
+          {#each threadMessages as message}
             <article class="rounded-2xl border border-border/70 bg-background px-4 py-3">
               <div class="flex items-center justify-between gap-3">
                 <p class="text-sm font-medium text-foreground">{message.user_name}</p>

@@ -357,6 +357,16 @@ export function buildDocumentEditorProps(options: {
             );
             if (payload) {
               options.onSuggestCapture?.(payload);
+              const nextCursorPos = deletionRange.from;
+              setTimeout(() => {
+                const liveEditor = options.getEditor();
+                if (!liveEditor || liveEditor.isDestroyed) return;
+                liveEditor.view.dispatch(
+                  liveEditor.state.tr.setSelection(
+                    TextSelection.create(liveEditor.state.doc, nextCursorPos, nextCursorPos),
+                  ),
+                );
+              }, 0);
               return true;
             }
           }

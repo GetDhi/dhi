@@ -105,7 +105,7 @@
   }
 
   function latestMessagePreview(thread: ReviewThread): string {
-    const latestMessage = thread.messages.at(-1)?.body?.trim();
+    const latestMessage = (thread.messages ?? []).at(-1)?.body?.trim();
     if (latestMessage) return latestMessage;
     const suggestionKind = reviewSuggestionKind(thread);
     const displayText = reviewSuggestionDisplayText(thread.suggested_text, suggestionKind);
@@ -120,8 +120,12 @@
     loading = true;
     try {
       const res = await contentApi.listReviewThreads(app.currentSpace.slug, collectionName, entryId);
-      threads = res.threads;
-      onthreadsloaded?.(res.threads);
+      const normalizedThreads = res.threads.map((thread) => ({
+        ...thread,
+        messages: thread.messages ?? [],
+      }));
+      threads = normalizedThreads;
+      onthreadsloaded?.(normalizedThreads);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to load discussion.");
       threads = [];
