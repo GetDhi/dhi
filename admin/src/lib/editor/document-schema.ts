@@ -673,10 +673,32 @@ function escapeHtml(value: string): string {
 }
 
 function stripEditorSuggestionPresentation(root: ParentNode) {
+  // Track which block elements contain insert-only content so we can clean up empties
+  const blockTags = new Set(["P", "H1", "H2", "H3", "H4", "H5", "H6", "LI", "BLOCKQUOTE"]);
+  const insertSpans = Array.from(
+    root.querySelectorAll?.('[data-suggestion-mark="true"][data-suggestion-type="insert"]') ?? [],
+  );
+  const parentsBefore = new Set<Element>();
+  for (const span of insertSpans) {
+    const parent = span.parentElement;
+    if (parent && blockTags.has(parent.tagName)) {
+      parentsBefore.add(parent);
+    }
+  }
+
   // Remove insert suggestion marks (proposed text that hasn't been committed)
-  const insertSpans = root.querySelectorAll?.('[data-suggestion-mark="true"][data-suggestion-type="insert"]') ?? [];
-  for (const span of Array.from(insertSpans)) {
+  for (const span of insertSpans) {
     span.remove();
+  }
+
+  // Remove block elements that became empty because all their content was insert-marked
+  for (const parent of parentsBefore) {
+    if (!parent.parentNode) continue;
+    const text = parent.textContent?.trim() ?? "";
+    const hasChildElements = parent.querySelector("img, table, section, div, aside, pre") !== null;
+    if (!text && !hasChildElements) {
+      parent.remove();
+    }
   }
 
   // Unwrap delete suggestion marks (keep original text)

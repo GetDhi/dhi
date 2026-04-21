@@ -1857,6 +1857,27 @@ import type { EntryVersion } from "$lib/api/content";
     untrack(syncLoadRequest);
   });
 
+  // Eagerly load review threads when the entry is available, regardless of
+  // which sidebar panel is active. Without this, threads only load when the
+  // "comments" panel is visible, so suggestion anchors wouldn't render on
+  // initial page load.
+  $effect(() => {
+    const spaceSlug = app.currentSpace?.slug;
+    const currentEntryId = entry?.id;
+    if (!spaceSlug || !currentEntryId || isNew) return;
+    void (async () => {
+      try {
+        const res = await contentApi.listReviewThreads(spaceSlug, collectionName, currentEntryId);
+        reviewThreads = res.threads.map((thread) => ({
+          ...thread,
+          messages: thread.messages ?? [],
+        }));
+      } catch {
+        // Non-critical: sidebar will retry when opened
+      }
+    })();
+  });
+
   $effect(() => {
     app.currentSpace?.slug;
     untrack(syncRuntimeRequest);
