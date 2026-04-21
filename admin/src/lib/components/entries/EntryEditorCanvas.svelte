@@ -12,7 +12,7 @@
   import { GripVertical, MessageSquareText, Plus, Save, X } from "@lucide/svelte";
   import { normalizeDocumentValue } from "$lib/editor/document-schema";
   import type { EditorViewportRect } from "$lib/editor/tiptap-document-runtime";
-  import type { ExtractedSuggestion } from "$lib/editor/suggestion-engine";
+  import type { ExtractedSuggestion, MaterializableThread } from "$lib/editor/suggestion-engine";
 
   type BadgeVariant = "default" | "secondary" | "outline";
   type Direction = "ltr" | "rtl";
@@ -107,9 +107,12 @@
     setDocumentReviewSelectionRect,
     handleSuggestionCommit,
     handleSuggestionApplyResult,
+    documentAcceptSuggestionRequests = {},
+    documentRejectSuggestionRequests = {},
     handleDocumentReviewAnchorClick,
     editorAllowedBlocks,
     fieldReviewAnchors,
+    fieldMaterializableThreads,
     documentFieldHtml,
     documentFieldLocale,
     fieldAnchoredOpenThreadCount,
@@ -207,11 +210,14 @@
     syncSourceDraft?: (fieldName: string, value: unknown) => void;
     updateDocumentReviewSelection?: (field: CollectionField, selection: ReviewThreadAnchor | null) => void;
     setDocumentReviewSelectionRect?: (fieldName: string, rect: EditorViewportRect | null) => void;
-    handleSuggestionCommit?: (fieldName: string, suggestions: ExtractedSuggestion[]) => void;
+    handleSuggestionCommit?: (fieldName: string, suggestions: ExtractedSuggestion[], tagMark: (suggestionId: string, threadId: string) => void) => Promise<void> | void;
+    documentAcceptSuggestionRequests?: Record<string, { threadId: string; requestKey: string } | null>;
+    documentRejectSuggestionRequests?: Record<string, { threadId: string; requestKey: string } | null>;
     handleSuggestionApplyResult?: (fieldName: string, result: { requestKey: string; success: boolean; message?: string }) => void;
     handleDocumentReviewAnchorClick?: (fieldName: string, payload: { threadId: string; rect: EditorViewportRect | null }) => void;
     editorAllowedBlocks?: (field: CollectionField) => string[] | undefined;
     fieldReviewAnchors?: (fieldName: string) => ReviewAnchorMarker[];
+    fieldMaterializableThreads?: (fieldName: string) => MaterializableThread[];
     documentFieldHtml?: (field: CollectionField) => string;
     documentFieldLocale?: (field: CollectionField) => string;
     fieldAnchoredOpenThreadCount?: (fieldName: string) => number;
@@ -582,7 +588,7 @@
                       updateDocumentReviewSelection?.(field, selection);
                     }}
                     onselectionrectchange={(rect) => setDocumentReviewSelectionRect?.(field.name, rect)}
-                    onsuggestcommit={(suggestions) => handleSuggestionCommit?.(field.name, suggestions)}
+                    onsuggestcommit={(suggestions, tagMark) => handleSuggestionCommit?.(field.name, suggestions, tagMark)}
                     onapplyresult={(result) => handleSuggestionApplyResult?.(field.name, result)}
                     onreviewanchorclick={(payload) => handleDocumentReviewAnchorClick?.(field.name, payload)}
                     placeholder="Start writing, or type / for commands..."
@@ -591,6 +597,9 @@
                     focusSelection={documentReviewFocus[field.name] ?? null}
                     applySelectionReplacement={documentSuggestionApplications[field.name] ?? null}
                     reviewAnchors={fieldReviewAnchors?.(field.name) ?? []}
+                    materializableThreads={fieldMaterializableThreads?.(field.name) ?? []}
+                    acceptSuggestionRequest={documentAcceptSuggestionRequests[field.name] ?? null}
+                    rejectSuggestionRequest={documentRejectSuggestionRequests[field.name] ?? null}
                   />
                 </div>
                 {#if fieldInlineDiscussionOpen && inlineDiscussion}

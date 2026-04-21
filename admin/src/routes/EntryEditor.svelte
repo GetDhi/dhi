@@ -210,6 +210,8 @@ import type { EntryVersion } from "$lib/api/content";
   let documentReviewSelectionRects = $state<Record<string, EditorViewportRect | null>>({});
   let documentReviewFocus = $state<Record<string, { from: number; to: number; requestKey: string } | null>>({});
   let documentSuggestionApplications = $state<Record<string, ReviewSuggestionApplication | null>>({});
+  let documentAcceptSuggestionRequests = $state<Record<string, { threadId: string; requestKey: string } | null>>({});
+  let documentRejectSuggestionRequests = $state<Record<string, { threadId: string; requestKey: string } | null>>({});
   let inlineDiscussion = $state<InlineDiscussionState>(null);
   let selectedReviewField = $state("");
   let compareFocusedField = $state("");
@@ -544,6 +546,7 @@ import type { EntryVersion } from "$lib/api/content";
     fieldPendingSuggestionCount,
     fieldAppliedSuggestionCount,
     fieldReviewAnchors,
+    fieldMaterializableThreads,
     activeAnchoredReviewThread,
     activeAnchoredReviewThreadIndex,
     fieldAnchoredThreadLabel,
@@ -755,7 +758,11 @@ import type { EntryVersion } from "$lib/api/content";
     };
   }
 
-  async function handleSuggestionCommit(fieldName: string, suggestions: ExtractedSuggestion[]) {
+  async function handleSuggestionCommit(
+    fieldName: string,
+    suggestions: ExtractedSuggestion[],
+    tagMark: (suggestionId: string, threadId: string) => void,
+  ): Promise<void> {
     if (!app.currentSpace?.slug || isNew || !entry?.id) return;
     const field = visibleFields.find((item) => item.name === fieldName) ?? null;
     if (!field) return;
@@ -779,6 +786,9 @@ import type { EntryVersion } from "$lib/api/content";
           body: "",
         });
         const nextThread = normalizeReviewThread(res.thread);
+        // Tag the mark with the threadId BEFORE updating reactive state.
+        // This prevents syncReviewAnchors from re-materializing an already-present suggestion.
+        tagMark(suggestion.suggestionId, nextThread.id);
         reviewThreads = [nextThread, ...reviewThreads.filter((thread) => thread.id !== nextThread.id)];
       } catch (error) {
         toast.error(error instanceof Error ? error.message : "Failed to save the suggestion.");
@@ -1460,6 +1470,14 @@ import type { EntryVersion } from "$lib/api/content";
     setDocumentSuggestionApplications: (next) => {
       documentSuggestionApplications = next;
     },
+    getDocumentAcceptSuggestionRequests: () => documentAcceptSuggestionRequests,
+    setDocumentAcceptSuggestionRequests: (next) => {
+      documentAcceptSuggestionRequests = next;
+    },
+    getDocumentRejectSuggestionRequests: () => documentRejectSuggestionRequests,
+    setDocumentRejectSuggestionRequests: (next) => {
+      documentRejectSuggestionRequests = next;
+    },
     touchDocumentPresenceField: (fieldName) => {
       activeDocumentPresenceField = fieldName;
     },
@@ -2093,6 +2111,8 @@ import type { EntryVersion } from "$lib/api/content";
     focusedThreadCollaborators: focusedReviewThreadCollaborators(),
     documentReviewFocus,
     documentSuggestionApplications,
+    documentAcceptSuggestionRequests,
+    documentRejectSuggestionRequests,
     documentReviewSelections,
     documentReviewSelectionRects,
     inlineDiscussion,
@@ -2134,6 +2154,7 @@ import type { EntryVersion } from "$lib/api/content";
     handleDocumentReviewAnchorClick: handleInlineDocumentReviewAnchorClick,
     editorAllowedBlocks,
     fieldReviewAnchors,
+    fieldMaterializableThreads,
     documentFieldHtml,
     documentFieldCollaborators,
     documentFieldIsActiveSession,

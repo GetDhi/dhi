@@ -25,7 +25,8 @@ import {
   removeSelectedImageFromEditor,
   insertGridIntoEditor,
   replaceSelectedImageInEditor,
-  setReviewAnchorsOnEditor,
+  setReviewAnchorsFilteringMaterialized,
+  materializeSuggestionThreadsInEditor,
   insertAssetImageIntoEditor,
   type EditorViewportRect,
   type FocusSelectionRequest,
@@ -38,7 +39,11 @@ import {
 import {
   setSuggestionMode,
   commitAllSuggestions,
+  tagSuggestionMarks,
+  acceptSuggestionMarks,
+  rejectSuggestionMarks,
   type ExtractedSuggestion,
+  type MaterializableThread,
 } from "$lib/editor/suggestion-engine";
 
 type BlockEditorShellOptions = {
@@ -50,13 +55,25 @@ type BlockEditorShellOptions = {
   getAllowedBlocks: () => string[] | undefined;
   getFocusSelection: () => FocusSelectionRequest | null | undefined;
   getApplySelectionReplacement: () => SelectionReplacementRequest | null | undefined;
+  getAcceptSuggestionRequest: () => { threadId: string; requestKey: string } | null | undefined;
+  getRejectSuggestionRequest: () => { threadId: string; requestKey: string } | null | undefined;
   getReviewAnchors: () => ReviewAnchorState[];
   onchange?: (html: string, origin?: "local" | "remote") => void;
   onselectionchange?: (selection: { kind: "text_selection"; from: number; to: number; quote: string } | null) => void;
   onselectionrectchange?: (rect: EditorViewportRect | null) => void;
   onapplyresult?: (result: { requestKey: string; success: boolean; message?: string }) => void;
   onreviewanchorclick?: (payload: { threadId: string; rect: EditorViewportRect | null }) => void;
-  onsuggestcommit?: (suggestions: ExtractedSuggestion[]) => void;
+  /**
+   * Called with extracted suggestions and a tagMark callback.
+   * The caller MUST call tagMark(suggestionId, threadId) for each suggestion
+   * BEFORE updating any reactive state (like reviewThreads) to prevent
+   * materialization from inserting duplicate text.
+   */
+  onsuggestcommit?: (
+    suggestions: ExtractedSuggestion[],
+    tagMark: (suggestionId: string, threadId: string) => void,
+  ) => Promise<void> | void;
+  getMaterializableThreads?: () => MaterializableThread[];
 };
 
 type State = {
@@ -79,6 +96,8 @@ type State = {
   internalContent: string;
   appliedFocusSelectionKey: string;
   appliedReplacementKey: string;
+  appliedAcceptSuggestionKey: string;
+  appliedRejectSuggestionKey: string;
   appliedReviewAnchorSignature: string;
 };
 
@@ -103,6 +122,8 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     internalContent: "",
     appliedFocusSelectionKey: "",
     appliedReplacementKey: "",
+    appliedAcceptSuggestionKey: "",
+    appliedRejectSuggestionKey: "",
     appliedReviewAnchorSignature: "",
   });
 
@@ -255,9 +276,15 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       if (state.suggestionMode === nextSuggestionMode) return;
       // Leaving suggestion mode: commit pending suggestions
       if (state.suggestionMode && !nextSuggestionMode) {
-        const extracted = commitAllSuggestions(state.editor);
+        const ed = state.editor;
+        const extracted = commitAllSuggestions(ed);
         if (extracted.length > 0) {
-          options.onsuggestcommit?.(extracted);
+          // Provide a tagMark callback so the caller can tag marks
+          // immediately after each API call, before updating reactive state.
+          const tagMark = (suggestionId: string, threadId: string) => {
+            tagSuggestionMarks(ed, suggestionId, threadId);
+          };
+          options.onsuggestcommit?.(extracted, tagMark);
         }
       }
       state.suggestionMode = nextSuggestionMode;
@@ -283,13 +310,48 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
         message: result.message,
       });
     },
+    applyAcceptSuggestion() {
+      const request = options.getAcceptSuggestionRequest?.();
+      if (!state.editor || !request || !request.requestKey) return;
+      if (request.requestKey === state.appliedAcceptSuggestionKey) return;
+      state.appliedAcceptSuggestionKey = request.requestKey;
+      const success = acceptSuggestionMarks(state.editor, request.threadId);
+      options.onapplyresult?.({
+        requestKey: request.requestKey,
+        success,
+        message: success ? undefined : "Could not find the suggestion marks in the document.",
+      });
+    },
+    applyRejectSuggestion() {
+      const request = options.getRejectSuggestionRequest?.();
+      if (!state.editor || !request || !request.requestKey) return;
+      if (request.requestKey === state.appliedRejectSuggestionKey) return;
+      state.appliedRejectSuggestionKey = request.requestKey;
+      const success = rejectSuggestionMarks(state.editor, request.threadId);
+      options.onapplyresult?.({
+        requestKey: request.requestKey,
+        success,
+        message: success ? undefined : "Could not find the suggestion marks in the document.",
+      });
+    },
     syncReviewAnchors() {
       if (!state.editor) return;
       const reviewAnchors = options.getReviewAnchors();
       const signature = reviewAnchorSignature(reviewAnchors);
       if (signature === state.appliedReviewAnchorSignature) return;
       state.appliedReviewAnchorSignature = signature;
-      setReviewAnchorsOnEditor(state.editor, reviewAnchors);
+
+      // Materialize text suggestion threads as marks, then filter them
+      // out of decoration-based rendering
+      const threads = options.getMaterializableThreads?.() ?? [];
+      if (threads.length > 0) {
+        materializeSuggestionThreadsInEditor(state.editor, threads);
+      }
+      setReviewAnchorsFilteringMaterialized(state.editor, reviewAnchors);
+    },
+    materializeSuggestionThreads(threads: MaterializableThread[]) {
+      if (!state.editor || threads.length === 0) return;
+      materializeSuggestionThreadsInEditor(state.editor, threads);
     },
     openImagePicker() {
       if (!isBlockAllowed("image")) return;
@@ -372,12 +434,28 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       performTableAction(state.editor, action);
       syncEditorSurfaceState(state.editor);
     },
-    commitSuggestions() {
+    async commitSuggestions() {
       if (!state.editor) return;
-      const extracted = commitAllSuggestions(state.editor);
+      const ed = state.editor;
+      const extracted = commitAllSuggestions(ed);
       if (extracted.length > 0) {
-        options.onsuggestcommit?.(extracted);
+        const tagMark = (suggestionId: string, threadId: string) => {
+          tagSuggestionMarks(ed, suggestionId, threadId);
+        };
+        await options.onsuggestcommit?.(extracted, tagMark);
       }
+    },
+    tagSuggestionWithThread(suggestionId: string, threadId: string) {
+      if (!state.editor) return;
+      tagSuggestionMarks(state.editor, suggestionId, threadId);
+    },
+    acceptSuggestion(threadId: string): boolean {
+      if (!state.editor) return false;
+      return acceptSuggestionMarks(state.editor, threadId);
+    },
+    rejectSuggestion(threadId: string): boolean {
+      if (!state.editor) return false;
+      return rejectSuggestionMarks(state.editor, threadId);
     },
     handleToolbarAction(action: BlockEditorToolbarAction) {
       if (!state.editor) return;

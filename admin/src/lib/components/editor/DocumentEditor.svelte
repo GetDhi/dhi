@@ -9,7 +9,7 @@
   } from "$lib/editor/document-schema";
   import type { ReviewSuggestionKind, ReviewSuggestionPayload, ReviewThreadAnchor } from "$lib/api/content";
   import type { EditorViewportRect } from "$lib/editor/tiptap-document-runtime";
-  import type { ExtractedSuggestion } from "$lib/editor/suggestion-engine";
+  import type { ExtractedSuggestion, MaterializableThread } from "$lib/editor/suggestion-engine";
 
   let {
     value = undefined,
@@ -27,6 +27,9 @@
     focusSelection = null,
     applySelectionReplacement = null,
     reviewAnchors = [],
+    materializableThreads = [],
+    acceptSuggestionRequest = null,
+    rejectSuggestionRequest = null,
   }: {
     value?: unknown;
     readOnly?: boolean;
@@ -36,7 +39,7 @@
     onselectionrectchange?: (rect: EditorViewportRect | null) => void;
     onapplyresult?: (result: { requestKey: string; success: boolean; message?: string }) => void;
     onreviewanchorclick?: (payload: { threadId: string; rect: EditorViewportRect | null }) => void;
-    onsuggestcommit?: (suggestions: ExtractedSuggestion[]) => void;
+    onsuggestcommit?: (suggestions: ExtractedSuggestion[], tagMark: (suggestionId: string, threadId: string) => void) => Promise<void> | void;
     placeholder?: string;
     customBlocks?: ExtensionBlockType[];
     allowedBlocks?: string[];
@@ -58,6 +61,9 @@
       suggestionPayload?: ReviewSuggestionPayload;
       transient?: boolean;
     }>;
+    materializableThreads?: MaterializableThread[];
+    acceptSuggestionRequest?: { threadId: string; requestKey: string } | null;
+    rejectSuggestionRequest?: { threadId: string; requestKey: string } | null;
   } = $props();
 
   let normalizedValue = $derived(normalizeDocumentValue(value));
@@ -74,6 +80,9 @@
   {focusSelection}
   {applySelectionReplacement}
   {reviewAnchors}
+  {materializableThreads}
+  {acceptSuggestionRequest}
+  {rejectSuggestionRequest}
   onchange={(html, origin) => onchange?.(editorHtmlToDocument(html, customBlocks), origin)}
   onselectionchange={onselectionchange}
   onselectionrectchange={onselectionrectchange}

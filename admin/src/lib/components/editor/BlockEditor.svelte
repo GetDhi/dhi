@@ -7,7 +7,7 @@
     EditorViewportRect,
     ReviewAnchorState,
   } from "$lib/editor/tiptap-document-runtime";
-  import type { ExtractedSuggestion } from "$lib/editor/suggestion-engine";
+  import type { ExtractedSuggestion, MaterializableThread } from "$lib/editor/suggestion-engine";
   import { createBlockEditorShell } from "./block-editor-shell.svelte";
 
   let {
@@ -26,6 +26,9 @@
     focusSelection = null,
     applySelectionReplacement = null,
     reviewAnchors = [],
+    materializableThreads = [],
+    acceptSuggestionRequest = null,
+    rejectSuggestionRequest = null,
   }: {
     content: string;
     readOnly?: boolean;
@@ -35,7 +38,7 @@
     onselectionrectchange?: (rect: EditorViewportRect | null) => void;
     onapplyresult?: (result: { requestKey: string; success: boolean; message?: string }) => void;
     onreviewanchorclick?: (payload: { threadId: string; rect: EditorViewportRect | null }) => void;
-    onsuggestcommit?: (suggestions: ExtractedSuggestion[]) => void;
+    onsuggestcommit?: (suggestions: ExtractedSuggestion[], tagMark: (suggestionId: string, threadId: string) => void) => Promise<void> | void;
     placeholder?: string;
     customBlocks?: ExtensionBlockType[];
     allowedBlocks?: string[];
@@ -45,6 +48,9 @@
       | { kind: "format"; from: number; to: number; payload: ReviewSuggestionPayload; expectedQuote?: string; requestKey: string }
     ) | null;
     reviewAnchors?: ReviewAnchorState[];
+    materializableThreads?: MaterializableThread[];
+    acceptSuggestionRequest?: { threadId: string; requestKey: string } | null;
+    rejectSuggestionRequest?: { threadId: string; requestKey: string } | null;
   } = $props();
 
   let editorElement: HTMLDivElement | undefined = $state();
@@ -57,13 +63,16 @@
     getAllowedBlocks: () => allowedBlocks,
     getFocusSelection: () => focusSelection,
     getApplySelectionReplacement: () => applySelectionReplacement,
+    getAcceptSuggestionRequest: () => acceptSuggestionRequest,
+    getRejectSuggestionRequest: () => rejectSuggestionRequest,
     getReviewAnchors: () => reviewAnchors,
     onchange: (html, origin) => onchange?.(html, origin),
     onselectionchange: (selection) => onselectionchange?.(selection),
     onselectionrectchange: (rect) => onselectionrectchange?.(rect),
     onapplyresult: (result) => onapplyresult?.(result),
     onreviewanchorclick: (payload) => onreviewanchorclick?.(payload),
-    onsuggestcommit: (suggestions) => onsuggestcommit?.(suggestions),
+    onsuggestcommit: (suggestions, tagMark) => onsuggestcommit?.(suggestions, tagMark),
+    getMaterializableThreads: () => materializableThreads,
   });
 
   onMount(() => {
@@ -96,6 +105,16 @@
   $effect(() => {
     applySelectionReplacement;
     shell.applySelectionReplacement();
+  });
+
+  $effect(() => {
+    acceptSuggestionRequest;
+    shell.applyAcceptSuggestion();
+  });
+
+  $effect(() => {
+    rejectSuggestionRequest;
+    shell.applyRejectSuggestion();
   });
 
   $effect(() => {

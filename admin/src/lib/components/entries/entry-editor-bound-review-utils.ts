@@ -1,5 +1,6 @@
 import type { CollectionField } from "$lib/api/spaces";
 import type { EntryReviewState, ReviewThread, ReviewThreadTargetSummary } from "$lib/api/content";
+import type { MaterializableThread } from "$lib/editor/suggestion-engine";
 import {
   activeAnchoredReviewThread as readActiveAnchoredReviewThread,
   activeAnchoredReviewThreadIndex as readActiveAnchoredReviewThreadIndex,
@@ -113,6 +114,17 @@ export function createEntryEditorBoundReviewUtils(options: BoundReviewOptions) {
     return buildFieldReviewAnchors(fieldReviewThreads(fieldName), options.getDocumentReviewFocus(fieldName));
   }
 
+  function fieldMaterializableThreads(fieldName: string): MaterializableThread[] {
+    return fieldReviewThreads(fieldName).filter(
+      (thread) =>
+        thread.anchor &&
+        thread.suggestion_kind &&
+        thread.suggestion_kind !== "format" &&
+        thread.status === "open" &&
+        !thread.suggestion_applied_at,
+    );
+  }
+
   function activeAnchoredReviewThread(fieldName: string): ReviewThread | null {
     return readActiveAnchoredReviewThread(fieldReviewThreads(fieldName), options.getDocumentReviewFocus(fieldName));
   }
@@ -156,6 +168,7 @@ export function createEntryEditorBoundReviewUtils(options: BoundReviewOptions) {
     fieldPendingSuggestionCount,
     fieldAppliedSuggestionCount,
     fieldReviewAnchors,
+    fieldMaterializableThreads,
     activeAnchoredReviewThread,
     activeAnchoredReviewThreadIndex,
     fieldAnchoredThreadLabel,

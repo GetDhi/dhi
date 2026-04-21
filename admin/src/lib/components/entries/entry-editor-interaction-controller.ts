@@ -28,7 +28,7 @@ import {
 import { buildSavedEntryEditorState } from "$lib/components/entries/entry-editor-entry-state-utils";
 import { openTranslationComparePickerLocale, toggleSelectedId } from "$lib/components/entries/entry-editor-action-utils";
 import { reviewThreadFilterHintForTarget } from "$lib/components/entries/entry-editor-navigation-utils";
-import { reviewRecoverySummaryLabel as describeReviewRecoverySummary, firstVisibleBlockingCompareField as readFirstVisibleBlockingCompareField, preferredCompareField as resolvePreferredCompareField } from "$lib/components/entries/entry-editor-review-utils";
+import { reviewRecoverySummaryLabel as describeReviewRecoverySummary, firstVisibleBlockingCompareField as readFirstVisibleBlockingCompareField, preferredCompareField as resolvePreferredCompareField, reviewSuggestionKind as readReviewSuggestionKind } from "$lib/components/entries/entry-editor-review-utils";
 import type { EntryEditorWorkspacePreset } from "$lib/components/entries/entry-editor-workspace-presets";
 import {
   clearDocumentSessionError,
@@ -97,6 +97,10 @@ type InteractionControllerOptions = {
   setDocumentReviewSelections: (next: Record<string, { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null>) => void;
   getDocumentSuggestionApplications: () => Record<string, ReviewSuggestionApplication | null>;
   setDocumentSuggestionApplications: (next: Record<string, ReviewSuggestionApplication | null>) => void;
+  getDocumentAcceptSuggestionRequests: () => Record<string, { threadId: string; requestKey: string } | null>;
+  setDocumentAcceptSuggestionRequests: (next: Record<string, { threadId: string; requestKey: string } | null>) => void;
+  getDocumentRejectSuggestionRequests: () => Record<string, { threadId: string; requestKey: string } | null>;
+  setDocumentRejectSuggestionRequests: (next: Record<string, { threadId: string; requestKey: string } | null>) => void;
   touchDocumentPresenceField: (fieldName: string) => void;
   applyWorkspacePreset: (preset: WorkspacePreset) => void;
   getWorkspacePreset: () => WorkspacePreset;
@@ -333,6 +337,11 @@ export function createEntryEditorInteractionController(options: InteractionContr
     });
   }
 
+  function isTextSuggestion(thread: ReviewThread): boolean {
+    const kind = readReviewSuggestionKind(thread);
+    return kind === "insert" || kind === "delete" || kind === "replace";
+  }
+
   function applyReviewSuggestion(thread: ReviewThread, resolveAfterApply = false) {
     if (!thread.field_name) return;
     if (!canApplyReviewSuggestion(thread)) {
@@ -343,6 +352,21 @@ export function createEntryEditorInteractionController(options: InteractionContr
     if (options.getDocumentEditingMode() !== "visual") {
       setDocumentEditingMode("visual");
     }
+
+    // Text suggestions (insert/delete/replace) are materialized as marks.
+    // Accept them by operating on marks directly.
+    if (isTextSuggestion(thread)) {
+      const requestKey = `${thread.id}:${thread.updated_at}:mark-accept`;
+      options.setDocumentAcceptSuggestionRequests({
+        ...options.getDocumentAcceptSuggestionRequests(),
+        [thread.field_name]: { threadId: thread.id, requestKey },
+      });
+      // Persist the applied state after mark operations complete
+      void persistAppliedSuggestion(thread.id, resolveAfterApply);
+      return;
+    }
+
+    // Format suggestions use the existing replacement-based flow
     const nextApplication = buildReviewSuggestionApplication(thread, resolveAfterApply);
     if (!nextApplication) return;
     options.setDocumentSuggestionApplications({
@@ -475,6 +499,15 @@ export function createEntryEditorInteractionController(options: InteractionContr
   }
 
   async function rejectReviewSuggestion(threadId: string) {
+    // For text suggestions materialized as marks, reject via mark operations
+    const thread = reviewThreadById(threadId);
+    if (thread?.field_name && isTextSuggestion(thread)) {
+      const requestKey = `${thread.id}:${thread.updated_at}:mark-reject`;
+      options.setDocumentRejectSuggestionRequests({
+        ...options.getDocumentRejectSuggestionRequests(),
+        [thread.field_name]: { threadId: thread.id, requestKey },
+      });
+    }
     await updateReviewThread(
       threadId,
       { status: "resolved" },

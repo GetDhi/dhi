@@ -253,9 +253,12 @@
           setDocumentReviewSelectionRect={props.setDocumentReviewSelectionRect}
           handleSuggestionCommit={props.handleSuggestionCommit}
           handleSuggestionApplyResult={props.handleSuggestionApplyResult}
+          documentAcceptSuggestionRequests={props.documentAcceptSuggestionRequests}
+          documentRejectSuggestionRequests={props.documentRejectSuggestionRequests}
           handleDocumentReviewAnchorClick={props.handleDocumentReviewAnchorClick}
           editorAllowedBlocks={props.editorAllowedBlocks}
           fieldReviewAnchors={props.fieldReviewAnchors}
+          fieldMaterializableThreads={props.fieldMaterializableThreads}
           documentFieldHtml={props.documentFieldHtml}
           documentFieldLocale={props.documentFieldLocale}
           fieldAnchoredOpenThreadCount={props.fieldAnchoredOpenThreadCount}

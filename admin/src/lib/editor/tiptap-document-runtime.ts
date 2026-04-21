@@ -47,6 +47,9 @@ import {
 import {
   SuggestionMark,
   SuggestionModeExtension,
+  getMaterializedThreadIds,
+  materializeAllSuggestions,
+  type MaterializableThread,
 } from "./suggestion-engine";
 import {
   extensionBlockDefaults,
@@ -328,6 +331,13 @@ export function buildDocumentEditorProps(options: {
       return false;
     },
     handleClick: (_view: unknown, _pos: number, event: MouseEvent) => {
+      // Check for suggestion mark click (committed suggestions with threadId)
+      const suggestionMarkClick = readSuggestionMarkClickFromEvent(event);
+      if (suggestionMarkClick.threadId) {
+        options.onReviewAnchorClick?.(suggestionMarkClick);
+        return false;
+      }
+      // Check for review anchor decoration click
       const reviewAnchorClick = readReviewAnchorClickFromEvent(event);
       if (reviewAnchorClick.threadId) {
         options.onReviewAnchorClick?.(reviewAnchorClick);
@@ -612,9 +622,45 @@ export function readReviewAnchorClickFromEvent(event: MouseEvent): { threadId: s
   };
 }
 
+export function readSuggestionMarkClickFromEvent(event: MouseEvent): { threadId: string; rect: EditorViewportRect | null } {
+  const target = event.target instanceof HTMLElement
+    ? event.target.closest<HTMLElement>("[data-suggestion-thread-id]")
+    : null;
+  const threadId = target?.dataset.suggestionThreadId?.trim() ?? "";
+  return {
+    threadId,
+    rect: target
+      ? {
+          top: target.getBoundingClientRect().top,
+          bottom: target.getBoundingClientRect().bottom,
+          left: target.getBoundingClientRect().left,
+          right: target.getBoundingClientRect().right,
+        }
+      : null,
+  };
+}
+
 export function setReviewAnchorsOnEditor(ed: Editor, reviewAnchors: ReviewAnchorState[]) {
   const tr = ed.state.tr.setMeta(reviewAnchorPluginKey, reviewAnchors);
   ed.view.dispatch(tr);
+}
+
+/**
+ * Set review anchors on the editor, filtering out text suggestions that are
+ * already materialized as marks in the document (they don't need decoration rendering).
+ */
+export function setReviewAnchorsFilteringMaterialized(ed: Editor, reviewAnchors: ReviewAnchorState[]) {
+  const materializedIds = getMaterializedThreadIds(ed);
+  const filtered = reviewAnchors.filter((anchor) => !materializedIds.has(anchor.id));
+  setReviewAnchorsOnEditor(ed, filtered);
+}
+
+/**
+ * Materialize text suggestion threads as marks in the document.
+ * This should be called after loading threads and before setting review anchors.
+ */
+export function materializeSuggestionThreadsInEditor(ed: Editor, threads: MaterializableThread[]) {
+  return materializeAllSuggestions(ed, threads);
 }
 
 export function readSelectedExtensionHandle(

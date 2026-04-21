@@ -607,6 +607,10 @@
     -webkit-box-decoration-break: clone;
   }
 
+  .editor-document .suggestion-mark[data-suggestion-thread-id] {
+    cursor: pointer;
+  }
+
   .editor-document .suggestion-mark-insert {
     background: color-mix(in oklch, oklch(0.94 0.05 150) 82%, transparent);
     box-shadow:
