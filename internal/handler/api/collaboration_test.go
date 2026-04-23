@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -33,6 +34,30 @@ func TestCanForceLeaseOverrideBlocksReadOnlyAccess(t *testing.T) {
 	}
 	if canForceLeaseOverride(access) {
 		t.Fatal("read-only access should not allow force takeover")
+	}
+}
+
+func TestLeaseResponseValueReturnsNilForZeroLease(t *testing.T) {
+	if got := leaseResponseValue(collaboration.EntryLease{}); got != nil {
+		t.Fatalf("expected nil response payload for zero lease, got %#v", got)
+	}
+}
+
+func TestLeaseResponseValueKeepsConcreteLeasePayload(t *testing.T) {
+	value := leaseResponseValue(collaboration.EntryLease{
+		EntryID:   "ent_123",
+		SessionID: "sess_123",
+		UserName:  "Alice",
+	})
+	if value == nil {
+		t.Fatal("expected non-nil lease payload")
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatalf("marshal lease payload: %v", err)
+	}
+	if string(data) == "null" {
+		t.Fatal("expected concrete lease payload, got null")
 	}
 }
 

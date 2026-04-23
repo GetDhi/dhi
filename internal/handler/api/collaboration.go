@@ -537,7 +537,7 @@ func (h *CollaborationHandler) GetLease(w http.ResponseWriter, r *http.Request) 
 		respond.Error(w, http.StatusInternalServerError, "failed to load entry lease")
 		return
 	}
-	respond.JSON(w, http.StatusOK, map[string]any{"lease": lease})
+	respond.JSON(w, http.StatusOK, map[string]any{"lease": leaseResponseValue(lease)})
 }
 
 func (h *CollaborationHandler) AcquireLease(w http.ResponseWriter, r *http.Request) {
@@ -567,11 +567,18 @@ func (h *CollaborationHandler) AcquireLease(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	_ = entry
-	respond.JSON(w, http.StatusOK, map[string]any{"lease": lease})
+	respond.JSON(w, http.StatusOK, map[string]any{"lease": leaseResponseValue(lease)})
 }
 
 func canForceLeaseOverride(access permissions.SpaceAccess) bool {
 	return !access.ReadOnly && access.Capabilities.OverrideLocks
+}
+
+func leaseResponseValue(lease collaboration.EntryLease) any {
+	if lease.EntryID == "" && lease.SessionID == "" {
+		return nil
+	}
+	return lease
 }
 
 func (h *CollaborationHandler) RenewLease(w http.ResponseWriter, r *http.Request) {
