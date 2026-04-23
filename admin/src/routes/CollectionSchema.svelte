@@ -167,23 +167,23 @@
   const VERSIONING_OPTIONS = [
     {
       value: "timeline_plus_live",
-      label: "Timeline + Live",
-      description: "Full revision history with editorial draft/live workflows.",
+      label: "Full History + Published Snapshot",
+      description: "Keep the full saved timeline and the latest published snapshot for compare and rollback.",
     },
     {
       value: "timeline",
-      label: "Timeline",
-      description: "Keep every saved revision in a complete historical timeline.",
+      label: "Full History",
+      description: "Keep every saved revision. Published compare still uses the latest published save.",
     },
     {
       value: "snapshot_latest",
-      label: "Latest Snapshot",
-      description: "Keep a single rolling snapshot while preserving conflict detection.",
+      label: "Latest Save + Published Snapshot",
+      description: "Keep the current save plus the latest published snapshot without a long timeline.",
     },
     {
       value: "none",
-      label: "No History",
-      description: "Skip stored revision history for disposable or low-governance content.",
+      label: "Published Snapshot Only",
+      description: "Keep only the latest published snapshot. Draft vs published compare still works, but older restores do not.",
     },
   ] as const;
   function emptyField(): CollectionField {
@@ -848,7 +848,7 @@
           <div class="space-y-2">
             <p class="text-sm font-medium">Version history</p>
             <p class="text-xs text-muted-foreground">
-              Pick the persistence model that matches how this collection should draft, compare, restore, and publish.
+              Choose how much saved history this collection keeps around the main draft and published snapshot.
             </p>
           </div>
           <Select.Root

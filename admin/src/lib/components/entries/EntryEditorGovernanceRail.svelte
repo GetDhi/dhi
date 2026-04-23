@@ -4,9 +4,10 @@
   import { Input } from "$lib/components/ui/input";
   import * as Card from "$lib/components/ui/card";
   import { Separator } from "$lib/components/ui/separator";
-  import { Calendar, Loader2 } from "@lucide/svelte";
+  import { Calendar } from "@lucide/svelte";
   import type { Entry } from "$lib/api/content";
   import type { RuntimeStatus } from "$lib/api/system";
+  import EntryEditorLocalizationRail from "$lib/components/entries/EntryEditorLocalizationRail.svelte";
   import EntryEditorProposalRail from "$lib/components/entries/EntryEditorProposalRail.svelte";
 
   type EntryStatusOption = {
@@ -32,6 +33,7 @@
     proposalEnabled = false,
     proposalMode = "disabled",
     proposalRailProps = {},
+    localizationRailProps = {},
     proposalWorkspaceActive = false,
     canReviewProposals = false,
   }: {
@@ -52,6 +54,7 @@
     proposalEnabled?: boolean;
     proposalMode?: "disabled" | "trusted_only" | "open";
     proposalRailProps?: Record<string, unknown>;
+    localizationRailProps?: Record<string, unknown>;
     proposalWorkspaceActive?: boolean;
     canReviewProposals?: boolean;
   } = $props();
@@ -175,4 +178,8 @@
       {/if}
     </Card.Content>
   </Card.Root>
+{/if}
+
+{#if !isNew && entry && !proposalWorkspaceActive}
+  <EntryEditorLocalizationRail {...localizationRailProps} />
 {/if}

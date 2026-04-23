@@ -89,6 +89,7 @@
       proposalEnabled={props.proposalEnabled}
       proposalMode={props.proposalMode}
       proposalRailProps={props.proposalRailProps}
+      localizationRailProps={props.localizationRailProps}
       proposalWorkspaceActive={props.proposalWorkspaceActive}
       canReviewProposals={props.canReviewProposals}
     />

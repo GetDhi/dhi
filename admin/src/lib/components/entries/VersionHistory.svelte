@@ -3,8 +3,8 @@
   import { toast } from "$lib/stores/toast.svelte";
   import {
     contentApi,
-    type EntryVersion,
     type EntryDiff,
+    type EntryVersion,
   } from "$lib/api/content";
   import type { ExtensionBlockType } from "$lib/api/extensions";
   import type { CollectionField } from "$lib/api/spaces";
@@ -25,60 +25,164 @@
     GitCompare,
     Loader2,
     ChevronRight,
+    Milestone,
+    Rocket,
   } from "@lucide/svelte";
+
+  type VersioningMode = "none" | "snapshot_latest" | "timeline" | "timeline_plus_live";
+
+  type DiffableSnapshot = Pick<
+    EntryVersion,
+    "version" | "data" | "status" | "locale" | "slug" | "comment_mode" | "scheduled_at" | "published_at"
+  >;
 
   let {
     collectionName,
     entryId,
     currentVersion,
+    currentSnapshot = null,
+    versioningMode = "timeline_plus_live",
     fields = [],
     customBlocks = [],
     onrestored,
-    oncompare,
   }: {
     collectionName: string;
     entryId: string;
     currentVersion: number;
+    currentSnapshot?: EntryVersion | null;
+    versioningMode?: VersioningMode;
     fields?: CollectionField[];
     customBlocks?: ExtensionBlockType[];
     onrestored?: () => void;
-    oncompare?: (params: { leftVersion: number; rightVersion: number }) => void;
   } = $props();
 
   let versions: EntryVersion[] = $state([]);
+  let publishedSnapshot = $state<EntryVersion | null>(null);
   let loading = $state(false);
   let showPanel = $state(false);
   let selectedVersion = $state<EntryVersion | null>(null);
+  let surfaceLoaded = $state(false);
 
-  // Diff state
   let showDiff = $state(false);
   let diff = $state<EntryDiff | null>(null);
   let diffLoading = $state(false);
-  let diffLeft = $state(0);
-  let diffRight = $state(0);
+  let diffTitle = $state("");
+  let diffLeftLabel = $state("");
+  let diffRightLabel = $state("");
 
-  // Restore state
   let showRestoreDialog = $state(false);
   let restoreVersion = $state(0);
   let restoring = $state(false);
   let restorePreview = $state<EntryVersion | null>(null);
   let fieldMap = $derived(new Map(fields.map((field) => [field.name, field])));
+  let canRestoreVersions = $derived(Boolean(app.currentSpace?.capabilities?.restore_versions));
+  let historyEnabled = $derived(versioningMode !== "none");
+  let historyTitle = $derived(historyEnabled ? "Published snapshot & history" : "Published snapshot");
+  let fieldHistoryLabel = $derived(historyEnabled ? "Saved history" : "Saved history is off");
 
-  async function loadVersions() {
+  let historyVersions = $derived.by(() =>
+    versions.filter((version) => !isPublishedSnapshotVersion(version)),
+  );
+
+  $effect(() => {
+    if (historyVersions.length === 0) {
+      selectedVersion = null;
+      return;
+    }
+    if (!selectedVersion || !historyVersions.some((version) => version.version === selectedVersion?.version)) {
+      selectedVersion = historyVersions[0];
+    }
+  });
+
+  function compareValueKey(value: unknown): string {
+    if (value === undefined) return "__undefined__";
+    return JSON.stringify(value);
+  }
+
+  function sameValue(left: unknown, right: unknown): boolean {
+    return compareValueKey(left) === compareValueKey(right);
+  }
+
+  function buildDiff(left: DiffableSnapshot, right: DiffableSnapshot): EntryDiff {
+    const added: Record<string, unknown> = {};
+    const removed: Record<string, unknown> = {};
+    const modified: Record<string, [unknown, unknown]> = {};
+
+    const leftData = left.data ?? {};
+    const rightData = right.data ?? {};
+    const keys = new Set([...Object.keys(leftData), ...Object.keys(rightData)]);
+
+    for (const key of keys) {
+      const leftHas = Object.prototype.hasOwnProperty.call(leftData, key);
+      const rightHas = Object.prototype.hasOwnProperty.call(rightData, key);
+      if (!leftHas && rightHas) {
+        added[key] = rightData[key];
+        continue;
+      }
+      if (leftHas && !rightHas) {
+        removed[key] = leftData[key];
+        continue;
+      }
+      if (!sameValue(leftData[key], rightData[key])) {
+        modified[key] = [leftData[key], rightData[key]];
+      }
+    }
+
+    return {
+      left_version: left.version,
+      right_version: right.version,
+      added,
+      removed,
+      modified,
+      status: left.status !== right.status ? [left.status, right.status] : undefined,
+      locale: left.locale !== right.locale ? [left.locale, right.locale] : undefined,
+      slug: left.slug !== right.slug ? [left.slug, right.slug] : undefined,
+      comment_mode: left.comment_mode !== right.comment_mode ? [left.comment_mode, right.comment_mode] : undefined,
+      scheduled_at: left.scheduled_at !== right.scheduled_at ? [left.scheduled_at, right.scheduled_at] : undefined,
+      published_at: left.published_at !== right.published_at ? [left.published_at, right.published_at] : undefined,
+    };
+  }
+
+  function isSameSnapshot(left: DiffableSnapshot | null | undefined, right: DiffableSnapshot | null | undefined): boolean {
+    if (!left || !right) return false;
+    return sameValue(left.data, right.data)
+      && left.status === right.status
+      && left.locale === right.locale
+      && left.slug === right.slug
+      && left.comment_mode === right.comment_mode
+      && left.scheduled_at === right.scheduled_at
+      && left.published_at === right.published_at
+      && left.version === right.version;
+  }
+
+  function isPublishedSnapshotVersion(version: EntryVersion): boolean {
+    if (!publishedSnapshot) return false;
+    return version.version === publishedSnapshot.version
+      && version.status === publishedSnapshot.status
+      && version.published_at === publishedSnapshot.published_at;
+  }
+
+  async function loadHistorySurface() {
     if (!app.currentSpace) return;
     loading = true;
     try {
-      const res = await contentApi.listVersions(
-        app.currentSpace.slug,
-        collectionName,
-        entryId,
-      );
-      versions = res.versions ?? [];
-      if (!selectedVersion && versions.length > 0) {
-        selectedVersion = versions[0];
+      const [versionRes, liveRes] = await Promise.allSettled([
+        contentApi.listVersions(app.currentSpace.slug, collectionName, entryId),
+        contentApi.getLiveVersion(app.currentSpace.slug, collectionName, entryId),
+      ]);
+
+      if (versionRes.status === "fulfilled") {
+        versions = versionRes.value.versions ?? [];
+      } else {
+        versions = [];
+        toast.error("Failed to load saved history");
       }
-    } catch {
-      toast.error("Failed to load version history");
+
+      publishedSnapshot = liveRes.status === "fulfilled" ? liveRes.value.version ?? null : null;
+      if (!selectedVersion && historyVersions.length > 0) {
+        selectedVersion = historyVersions[0];
+      }
+      surfaceLoaded = true;
     } finally {
       loading = false;
     }
@@ -86,35 +190,43 @@
 
   function togglePanel() {
     showPanel = !showPanel;
-    if (showPanel && versions.length === 0) {
-      loadVersions();
+    if (showPanel && !surfaceLoaded) {
+      void loadHistorySurface();
     }
   }
 
-  async function viewDiff(left: number, right: number) {
-    if (oncompare) {
-      oncompare({ leftVersion: left, rightVersion: right });
-      return;
-    }
-    if (!app.currentSpace) return;
-    diffLeft = left;
-    diffRight = right;
-    diffLoading = true;
+  function openDiffDialog(options: {
+    title: string;
+    leftLabel: string;
+    rightLabel: string;
+    diff: EntryDiff;
+  }) {
+    diffTitle = options.title;
+    diffLeftLabel = options.leftLabel;
+    diffRightLabel = options.rightLabel;
+    diff = options.diff;
+    diffLoading = false;
     showDiff = true;
-    try {
-      diff = await contentApi.diffVersions(
-        app.currentSpace.slug,
-        collectionName,
-        entryId,
-        left,
-        right,
-      );
-    } catch {
-      toast.error("Failed to load diff");
-      showDiff = false;
-    } finally {
-      diffLoading = false;
-    }
+  }
+
+  function comparePublishedSnapshotToCurrent() {
+    if (!publishedSnapshot || !currentSnapshot) return;
+    openDiffDialog({
+      title: "Current draft vs published snapshot",
+      leftLabel: "Published snapshot",
+      rightLabel: "Current draft",
+      diff: buildDiff(publishedSnapshot, currentSnapshot),
+    });
+  }
+
+  function compareVersionToCurrent(version: EntryVersion) {
+    if (!currentSnapshot) return;
+    openDiffDialog({
+      title: `Version ${version.version} vs current draft`,
+      leftLabel: `Version ${version.version}`,
+      rightLabel: "Current draft",
+      diff: buildDiff(version, currentSnapshot),
+    });
   }
 
   async function handleRestore() {
@@ -128,11 +240,19 @@
         restoreVersion,
         currentVersion,
       );
-      toast.success(`Restored to version ${restoreVersion}`);
+      toast.success(
+        restorePreview?.status === "published"
+          ? "Published snapshot restored into the main entry"
+          : `Restored version ${restoreVersion}`,
+      );
       showRestoreDialog = false;
       onrestored?.();
+      surfaceLoaded = false;
+      if (showPanel) {
+        void loadHistorySurface();
+      }
     } catch {
-      toast.error("Failed to restore version");
+      toast.error("Failed to restore saved content");
     } finally {
       restoring = false;
     }
@@ -210,13 +330,22 @@
     return parts.length ? parts.join(" • ") : null;
   }
 
-  let canRestoreVersions = $derived(Boolean(app.currentSpace?.capabilities?.restore_versions));
+  function historyEmptyMessage(): string {
+    if (versioningMode === "none") {
+      return publishedSnapshot
+        ? "This collection keeps only the published snapshot."
+        : "Publish once to create the first published snapshot.";
+    }
+    if (versioningMode === "snapshot_latest") {
+      return "This collection keeps a light history. Older checkpoints are replaced as new saves come in.";
+    }
+    return "No saved versions yet.";
+  }
 </script>
 
-<!-- Toggle button -->
-<Button variant="outline" size="sm" class="w-full" onclick={togglePanel}>
+<Button variant="outline" size="sm" class="w-full justify-start" onclick={togglePanel}>
   <History class="mr-2 size-4" />
-  Version history
+  {historyTitle}
   <ChevronRight
     class="ml-auto size-4 transition-transform {showPanel
       ? 'rotate-90'
@@ -224,177 +353,301 @@
   />
 </Button>
 
-<!-- Version list -->
 {#if showPanel}
   <Card.Root>
-    <Card.Content class="space-y-2 pt-4">
+    <Card.Content class="space-y-4 pt-4">
       {#if loading}
         <div class="flex items-center justify-center py-4">
           <Loader2 class="size-4 animate-spin text-muted-foreground" />
         </div>
-      {:else if versions.length === 0}
-        <p class="py-4 text-center text-xs text-muted-foreground">
-          No version history
-        </p>
       {:else}
-        <div class="grid gap-3 lg:grid-cols-[minmax(0,1fr)_16rem]">
-          <div class="space-y-1">
-            {#each versions as ver}
-              <button
-                type="button"
-                class="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs transition-colors {selectedVersion?.version === ver.version ? 'bg-primary/10 ring-1 ring-primary/20' : 'hover:bg-muted'}"
-                onclick={() => (selectedVersion = ver)}
-              >
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-1.5">
-                    <span class="font-medium">v{ver.version}</span>
-                    <Badge
-                      variant={ver.status === "published"
-                        ? "default"
-                        : ver.status === "scheduled"
-                          ? "outline"
-                          : "secondary"}
-                      class="h-4 px-1 text-[10px]"
-                    >
-                      {ver.status}
-                    </Badge>
-                    {#if ver.version === currentVersion}
-                      <span class="text-[10px] text-primary">current</span>
-                    {/if}
-                  </div>
-                  <p class="text-muted-foreground">
-                    {formatDate(ver.created_at)}
-                  </p>
-                </div>
-                <div class="flex gap-0.5">
-                  {#if ver.version < currentVersion}
-                    <Tooltip.Root>
-                      <Tooltip.Trigger>
-                        {#snippet child({ props })}
-                          <Button
-                            {...props}
-                            variant="ghost"
-                            size="sm"
-                            class="size-6 p-0"
-                            onclick={(event) => {
-                              event.stopPropagation();
-                              viewDiff(ver.version, currentVersion);
-                            }}
-                          >
-                            <GitCompare class="size-3" />
-                          </Button>
-                        {/snippet}
-                      </Tooltip.Trigger>
-                      <Tooltip.Content>Compare with current</Tooltip.Content>
-                    </Tooltip.Root>
-                    {#if canRestoreVersions}
-                      <Tooltip.Root>
-                        <Tooltip.Trigger>
-                          {#snippet child({ props })}
-                            <Button
-                              {...props}
-                              variant="ghost"
-                              size="sm"
-                              class="size-6 p-0"
-                              onclick={(event) => {
-                                event.stopPropagation();
-                                openRestore(ver);
-                              }}
-                            >
-                              <RotateCcw class="size-3" />
-                            </Button>
-                          {/snippet}
-                        </Tooltip.Trigger>
-                        <Tooltip.Content>Restore this version</Tooltip.Content>
-                      </Tooltip.Root>
-                    {/if}
-                  {/if}
-                </div>
-              </button>
-            {/each}
+        <section class="space-y-3 rounded-xl border bg-muted/20 p-4">
+          <div class="flex items-start justify-between gap-3">
+            <div class="space-y-1">
+              <div class="flex items-center gap-2">
+                <Rocket class="size-4 text-muted-foreground" />
+                <p class="text-sm font-medium">Published snapshot</p>
+              </div>
+              <p class="text-xs leading-5 text-muted-foreground">
+                The live baseline stays available for compare and rollback even when full history is off.
+              </p>
+            </div>
+            {#if publishedSnapshot}
+              <Badge variant="default">Live</Badge>
+            {:else}
+              <Badge variant="outline">Not published</Badge>
+            {/if}
           </div>
-          {#if selectedVersion}
-            <div class="rounded-lg border bg-muted/20 p-3 text-xs">
-              <p class="font-medium">Selected version</p>
-              <div class="mt-3 space-y-2 text-muted-foreground">
-                <div class="flex justify-between gap-3">
-                  <span>Version</span>
-                  <span class="font-medium text-foreground">v{selectedVersion.version}</span>
+
+          {#if publishedSnapshot}
+            <div class="grid gap-3 sm:grid-cols-2">
+              <div class="rounded-lg border bg-background p-3 text-xs">
+                <div class="flex items-center justify-between gap-3">
+                  <span class="text-muted-foreground">Version</span>
+                  <span class="font-medium text-foreground">v{publishedSnapshot.version}</span>
                 </div>
-                <div class="flex justify-between gap-3">
-                  <span>Status</span>
-                  <span>{selectedVersion.status}</span>
+                <div class="mt-2 flex items-center justify-between gap-3">
+                  <span class="text-muted-foreground">Published</span>
+                  <span>{formatMaybeDate(publishedSnapshot.published_at)}</span>
                 </div>
-                <div class="flex justify-between gap-3">
-                  <span>Locale</span>
-                  <span>{selectedVersion.locale}</span>
+                <div class="mt-2 flex items-center justify-between gap-3">
+                  <span class="text-muted-foreground">Status</span>
+                  <span>{publishedSnapshot.status}</span>
                 </div>
-                <div class="flex justify-between gap-3">
-                  <span>Comments</span>
-                  <span>{selectedVersion.comment_mode}</span>
-                </div>
-                <div class="flex justify-between gap-3">
-                  <span>Created</span>
-                  <span>{formatDate(selectedVersion.created_at)}</span>
-                </div>
-                <div class="flex justify-between gap-3">
-                  <span>Scheduled</span>
-                  <span>{selectedVersion.scheduled_at ? formatDate(selectedVersion.scheduled_at) : "—"}</span>
-                </div>
-                <div class="flex justify-between gap-3">
-                  <span>Published</span>
-                  <span>{selectedVersion.published_at ? formatDate(selectedVersion.published_at) : "—"}</span>
-                </div>
-                <div class="flex justify-between gap-3">
-                  <span>Changed fields</span>
-                  <span>{Object.keys(selectedVersion.data ?? {}).length}</span>
+                <div class="mt-2 flex items-center justify-between gap-3">
+                  <span class="text-muted-foreground">Locale</span>
+                  <span>{publishedSnapshot.locale}</span>
                 </div>
               </div>
-              {#if versionCompatibilitySummary(selectedVersion)}
-                <div class="mt-3 rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
-                  <p class="font-medium">{documentCompatibilitySurfaceTitle("restore")}</p>
-                  <p class="mt-1 leading-5">
-                    {versionCompatibilitySummary(selectedVersion)}
-                  </p>
+
+              <div class="rounded-lg border bg-background p-3 text-xs">
+                <div class="flex items-center justify-between gap-3">
+                  <span class="text-muted-foreground">Current draft</span>
+                  <span class="font-medium text-foreground">
+                    {currentSnapshot ? `v${currentSnapshot.version}` : "Unavailable"}
+                  </span>
                 </div>
+                <div class="mt-2 flex items-center justify-between gap-3">
+                  <span class="text-muted-foreground">State</span>
+                  <span>{currentSnapshot ? currentSnapshot.status : "—"}</span>
+                </div>
+                <div class="mt-2 flex items-center justify-between gap-3">
+                  <span class="text-muted-foreground">Compare</span>
+                  <span>
+                    {#if currentSnapshot}
+                      {isSameSnapshot(publishedSnapshot, currentSnapshot) ? "Already matches live" : "Draft has changes"}
+                    {:else}
+                      —
+                    {/if}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex flex-col gap-2 sm:flex-row">
+              <Button
+                variant="outline"
+                size="sm"
+                class="flex-1"
+                onclick={comparePublishedSnapshotToCurrent}
+                disabled={!currentSnapshot}
+              >
+                <GitCompare class="mr-2 size-3" />
+                Compare with current draft
+              </Button>
+              {#if canRestoreVersions}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  class="flex-1"
+                  onclick={() => publishedSnapshot && openRestore(publishedSnapshot)}
+                >
+                  <RotateCcw class="mr-2 size-3" />
+                  Restore published snapshot
+                </Button>
               {/if}
-              {#if selectedVersion.version < currentVersion}
-                <div class="mt-4 flex flex-col gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onclick={() => selectedVersion && viewDiff(selectedVersion.version, currentVersion)}
+            </div>
+
+            {#if versionCompatibilitySummary(publishedSnapshot)}
+              <div class="rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
+                <p class="font-medium">{documentCompatibilitySurfaceTitle("restore")}</p>
+                <p class="mt-1 leading-5">
+                  {versionCompatibilitySummary(publishedSnapshot)}
+                </p>
+              </div>
+            {/if}
+          {:else}
+            <div class="rounded-lg border border-dashed bg-background px-3 py-4 text-xs leading-5 text-muted-foreground">
+              This entry has not been published yet, so there is no live snapshot to compare against or restore.
+            </div>
+          {/if}
+        </section>
+
+        <section class="space-y-3">
+          <div class="flex items-start justify-between gap-3">
+            <div class="space-y-1">
+              <div class="flex items-center gap-2">
+                <Milestone class="size-4 text-muted-foreground" />
+                <p class="text-sm font-medium">{fieldHistoryLabel}</p>
+              </div>
+              <p class="text-xs leading-5 text-muted-foreground">
+                {#if versioningMode === "timeline_plus_live"}
+                  Every save is kept, with the live publish point called out separately above.
+                {:else if versioningMode === "timeline"}
+                  Every save is kept in history.
+                {:else if versioningMode === "snapshot_latest"}
+                  This collection keeps the current saved state plus the published snapshot, not a long timeline.
+                {:else}
+                  Full version history is disabled for this collection.
+                {/if}
+              </p>
+            </div>
+            <Badge variant="outline">{historyVersions.length}</Badge>
+          </div>
+
+          {#if historyVersions.length === 0}
+            <div class="rounded-lg border border-dashed bg-background px-3 py-4 text-xs leading-5 text-muted-foreground">
+              {historyEmptyMessage()}
+            </div>
+          {:else}
+            <div class="grid gap-3 lg:grid-cols-[minmax(0,1fr)_17rem]">
+              <div class="space-y-1">
+                {#each historyVersions as ver}
+                  <button
+                    type="button"
+                    class="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs transition-colors {selectedVersion?.version === ver.version ? 'bg-primary/10 ring-1 ring-primary/20' : 'hover:bg-muted'}"
+                    onclick={() => (selectedVersion = ver)}
                   >
-                    <GitCompare class="mr-2 size-3" />
-                    Compare to current
-                  </Button>
-                  {#if canRestoreVersions}
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onclick={() => selectedVersion && openRestore(selectedVersion)}
-                    >
-                      <RotateCcw class="mr-2 size-3" />
-                      Restore this version
-                    </Button>
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center gap-1.5">
+                        <span class="font-medium">v{ver.version}</span>
+                        <Badge
+                          variant={ver.status === "published"
+                            ? "default"
+                            : ver.status === "scheduled"
+                              ? "outline"
+                              : "secondary"}
+                          class="h-4 px-1 text-[10px]"
+                        >
+                          {ver.status}
+                        </Badge>
+                        {#if currentSnapshot && isSameSnapshot(ver, currentSnapshot)}
+                          <span class="text-[10px] text-primary">current draft</span>
+                        {/if}
+                      </div>
+                      <p class="text-muted-foreground">
+                        {formatDate(ver.created_at)}
+                      </p>
+                    </div>
+                    <div class="flex gap-0.5">
+                      {#if currentSnapshot && !isSameSnapshot(ver, currentSnapshot)}
+                        <Tooltip.Root>
+                          <Tooltip.Trigger>
+                            {#snippet child({ props })}
+                              <Button
+                                {...props}
+                                variant="ghost"
+                                size="sm"
+                                class="size-6 p-0"
+                                onclick={(event) => {
+                                  event.stopPropagation();
+                                  compareVersionToCurrent(ver);
+                                }}
+                              >
+                                <GitCompare class="size-3" />
+                              </Button>
+                            {/snippet}
+                          </Tooltip.Trigger>
+                          <Tooltip.Content>Compare with current draft</Tooltip.Content>
+                        </Tooltip.Root>
+                      {/if}
+                      {#if canRestoreVersions}
+                        <Tooltip.Root>
+                          <Tooltip.Trigger>
+                            {#snippet child({ props })}
+                              <Button
+                                {...props}
+                                variant="ghost"
+                                size="sm"
+                                class="size-6 p-0"
+                                onclick={(event) => {
+                                  event.stopPropagation();
+                                  openRestore(ver);
+                                }}
+                              >
+                                <RotateCcw class="size-3" />
+                              </Button>
+                            {/snippet}
+                          </Tooltip.Trigger>
+                          <Tooltip.Content>Restore this saved version</Tooltip.Content>
+                        </Tooltip.Root>
+                      {/if}
+                    </div>
+                  </button>
+                {/each}
+              </div>
+
+              {#if selectedVersion}
+                <div class="rounded-lg border bg-muted/20 p-3 text-xs">
+                  <p class="font-medium">Selected saved version</p>
+                  <div class="mt-3 space-y-2 text-muted-foreground">
+                    <div class="flex justify-between gap-3">
+                      <span>Version</span>
+                      <span class="font-medium text-foreground">v{selectedVersion.version}</span>
+                    </div>
+                    <div class="flex justify-between gap-3">
+                      <span>Status</span>
+                      <span>{selectedVersion.status}</span>
+                    </div>
+                    <div class="flex justify-between gap-3">
+                      <span>Locale</span>
+                      <span>{selectedVersion.locale}</span>
+                    </div>
+                    <div class="flex justify-between gap-3">
+                      <span>Comments</span>
+                      <span>{selectedVersion.comment_mode}</span>
+                    </div>
+                    <div class="flex justify-between gap-3">
+                      <span>Created</span>
+                      <span>{formatDate(selectedVersion.created_at)}</span>
+                    </div>
+                    <div class="flex justify-between gap-3">
+                      <span>Scheduled</span>
+                      <span>{selectedVersion.scheduled_at ? formatDate(selectedVersion.scheduled_at) : "—"}</span>
+                    </div>
+                    <div class="flex justify-between gap-3">
+                      <span>Published</span>
+                      <span>{selectedVersion.published_at ? formatDate(selectedVersion.published_at) : "—"}</span>
+                    </div>
+                    <div class="flex justify-between gap-3">
+                      <span>Changed fields</span>
+                      <span>{Object.keys(selectedVersion.data ?? {}).length}</span>
+                    </div>
+                  </div>
+                  {#if versionCompatibilitySummary(selectedVersion)}
+                    <div class="mt-3 rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
+                      <p class="font-medium">{documentCompatibilitySurfaceTitle("restore")}</p>
+                      <p class="mt-1 leading-5">
+                        {versionCompatibilitySummary(selectedVersion)}
+                      </p>
+                    </div>
                   {/if}
+                  <div class="mt-4 flex flex-col gap-2">
+                    {#if currentSnapshot && !isSameSnapshot(selectedVersion, currentSnapshot)}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onclick={() => selectedVersion && compareVersionToCurrent(selectedVersion)}
+                      >
+                        <GitCompare class="mr-2 size-3" />
+                        Compare to current draft
+                      </Button>
+                    {/if}
+                    {#if canRestoreVersions}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onclick={() => selectedVersion && openRestore(selectedVersion)}
+                      >
+                        <RotateCcw class="mr-2 size-3" />
+                        Restore this version
+                      </Button>
+                    {/if}
+                  </div>
                 </div>
               {/if}
             </div>
           {/if}
-        </div>
+        </section>
       {/if}
     </Card.Content>
   </Card.Root>
 {/if}
 
-<!-- Diff dialog -->
 <Dialog.Root bind:open={showDiff}>
   <Dialog.Content class="sm:max-w-2xl">
     <Dialog.Header>
-      <Dialog.Title>
-        Version {diffLeft} vs {diffRight}
-      </Dialog.Title>
+      <Dialog.Title>{diffTitle || "Compare saved content"}</Dialog.Title>
     </Dialog.Header>
 
     {#if diffLoading}
@@ -403,6 +656,11 @@
       </div>
     {:else if diff}
       <div class="max-h-96 space-y-3 overflow-y-auto">
+        <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <Badge variant="outline">{diffLeftLabel}</Badge>
+          <span>to</span>
+          <Badge variant="outline">{diffRightLabel}</Badge>
+        </div>
         {#if diff.status}
           <div class="rounded-md border p-3">
             <p class="mb-1 text-xs font-medium text-muted-foreground">
@@ -609,14 +867,20 @@
   </Dialog.Content>
 </Dialog.Root>
 
-<!-- Restore confirmation -->
 <AlertDialog.Root bind:open={showRestoreDialog}>
   <AlertDialog.Content>
     <AlertDialog.Header>
-      <AlertDialog.Title>Restore version {restoreVersion}?</AlertDialog.Title>
+      <AlertDialog.Title>
+        {restorePreview?.status === "published"
+          ? "Restore published snapshot?"
+          : `Restore version ${restoreVersion}?`}
+      </AlertDialog.Title>
       <AlertDialog.Description>
-        This will create a new version with the data from version {restoreVersion}.
-        No data will be lost.
+        {#if restorePreview?.status === "published"}
+          This will copy the live snapshot back into the main entry as a new working revision.
+        {:else}
+          This will create a new working revision from version {restoreVersion}. No data will be lost.
+        {/if}
       </AlertDialog.Description>
     </AlertDialog.Header>
     {#if restorePreview}

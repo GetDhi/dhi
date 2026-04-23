@@ -2401,10 +2401,6 @@ WHERE id = $1;
 }
 
 func (s *Service) insertEntryVersionTx(ctx context.Context, tx *sql.Tx, entry Entry, mode string) error {
-	if mode == "none" {
-		return nil
-	}
-
 	versionID, err := randomID("ver")
 	if err != nil {
 		return err
@@ -2415,21 +2411,58 @@ func (s *Service) insertEntryVersionTx(ctx context.Context, tx *sql.Tx, entry En
 		return fmt.Errorf("marshal entry version data: %w", err)
 	}
 
-	if mode == "snapshot_latest" {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM entry_versions WHERE entry_id = $1;`, entry.ID); err != nil {
-			return fmt.Errorf("clear latest snapshot versions: %w", err)
+	if mode == "none" {
+		if entry.Status == "published" {
+			if err := clearEntryVersionsTx(ctx, tx, entry.ID); err != nil {
+				return err
+			}
+			return insertEntryVersionRecordTx(ctx, tx, versionID, entry, dataJSON)
 		}
-		_, err = tx.ExecContext(ctx, `
-INSERT INTO entry_versions (id, entry_id, space_id, collection_id, version, translation_key, data, status, locale, slug, comment_mode, scheduled_at, published_at, created_by, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''), $11, $12, $13, $14, $15);
-`, versionID, entry.ID, entry.SpaceID, entry.CollectionID, entry.CurrentVersion, entry.TranslationKey, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.CommentMode, entry.ScheduledAt, entry.PublishedAt, entry.UpdatedBy, entry.UpdatedAt)
-		if err != nil {
-			return fmt.Errorf("insert latest snapshot version: %w", err)
-		}
-		return nil
+		return keepOnlyLatestPublishedSnapshotTx(ctx, tx, entry.ID)
 	}
 
-	_, err = tx.ExecContext(ctx, `
+	if mode == "snapshot_latest" {
+		if entry.Status == "published" {
+			if err := clearEntryVersionsTx(ctx, tx, entry.ID); err != nil {
+				return err
+			}
+			return insertEntryVersionRecordTx(ctx, tx, versionID, entry, dataJSON)
+		}
+		if err := keepOnlyLatestPublishedSnapshotTx(ctx, tx, entry.ID); err != nil {
+			return err
+		}
+		return insertEntryVersionRecordTx(ctx, tx, versionID, entry, dataJSON)
+	}
+
+	return insertEntryVersionRecordTx(ctx, tx, versionID, entry, dataJSON)
+}
+
+func clearEntryVersionsTx(ctx context.Context, tx *sql.Tx, entryID string) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM entry_versions WHERE entry_id = $1;`, entryID); err != nil {
+		return fmt.Errorf("clear entry versions: %w", err)
+	}
+	return nil
+}
+
+func keepOnlyLatestPublishedSnapshotTx(ctx context.Context, tx *sql.Tx, entryID string) error {
+	if _, err := tx.ExecContext(ctx, `
+DELETE FROM entry_versions
+WHERE entry_id = $1
+  AND id NOT IN (
+    SELECT id
+    FROM entry_versions
+    WHERE entry_id = $1 AND status = 'published'
+    ORDER BY published_at DESC NULLS LAST, version DESC
+    LIMIT 1
+  );
+`, entryID); err != nil {
+		return fmt.Errorf("prune published snapshots: %w", err)
+	}
+	return nil
+}
+
+func insertEntryVersionRecordTx(ctx context.Context, tx *sql.Tx, versionID string, entry Entry, dataJSON []byte) error {
+	_, err := tx.ExecContext(ctx, `
 INSERT INTO entry_versions (id, entry_id, space_id, collection_id, version, translation_key, data, status, locale, slug, comment_mode, scheduled_at, published_at, created_by, created_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''), $11, $12, $13, $14, $15);
 `, versionID, entry.ID, entry.SpaceID, entry.CollectionID, entry.CurrentVersion, entry.TranslationKey, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.CommentMode, entry.ScheduledAt, entry.PublishedAt, entry.UpdatedBy, entry.UpdatedAt)

@@ -219,6 +219,7 @@ import {
     translation_completion_policy: "optional",
     node_whitelist: [],
   });
+  let versioningMode = $derived(collection?.settings?.versioning?.mode ?? "timeline_plus_live");
   let effectiveEntryLockingMode = $derived(
     (editorPolicy.locking_policy ?? "inherit") === "inherit"
       ? collaborationSettings.entry_locking_mode
@@ -549,6 +550,7 @@ import {
     getTranslationStatus,
     collaborationFieldLabel,
   } = boundWorkspaceUtils;
+  let currentDraftSnapshot = $derived(currentDraftCompareSnapshot());
   let permissionView = $derived.by(() => buildPermissionViewModel({
     capabilities: app.currentSpace?.capabilities,
     collectionName,
@@ -1477,7 +1479,6 @@ import {
     handleLocaleSwitcherSelection,
     handleLeftRailLocaleSelection,
     openLocaleCompareFromSwitcher,
-    handleVersionCompareSelection,
     preferredCompareField,
   } = entryEditorInteractionController;
   entryEditorPageController = createEntryEditorPageController({
@@ -1921,6 +1922,42 @@ import {
       onrejectproposal: (reason: string) => void rejectProposalWorkspace(reason),
       onreopenproposal: () => void reopenProposalWorkspace(),
     },
+    localizationRailProps: {
+      localizationActive,
+      currentLocale,
+      defaultLocale,
+      getLocaleLabel,
+      translationProgressLabel,
+      missingLocales,
+      nonLiveTranslationCount,
+      translationCompletionPolicy,
+      translationReadyForLive,
+      translationHealthMessage,
+      localizedFieldsCount: localizedFields.length,
+      sharedFieldsCount: sharedFields.length,
+      baseLocaleTranslation,
+      translationStatusLabel,
+      loadingSideBySide,
+      onopentranslationcompare: () => void openTranslationCompare(defaultLocale),
+      onopenbaselocale: () => navigate(`/content/${collectionName}/${baseLocaleTranslation!.entry_id}`),
+      availableLocales,
+      compareableTranslations,
+      translations,
+      getTranslationStatus,
+      firstMissingTranslationLocale,
+      firstDraftTranslation,
+      onpromptcreatetranslation: promptCreateTranslation,
+      onopendrafttranslation: handleOpenDraftTranslation,
+      onopencomparepicker: openTranslationComparePicker,
+      collectionName,
+      entryId,
+      currentVersion: entry?.current_version ?? 0,
+      currentSnapshot: currentDraftSnapshot,
+      versioningMode,
+      fields,
+      customBlocks: extensionBlockTypes,
+      onrestored: () => void reloadFromServer(),
+    },
     collaborationFieldLabel,
     documentCollabFieldHealthTone,
     documentCollabFieldHealthLabel,
@@ -1971,7 +2008,6 @@ import {
     onopendrafttranslation: handleOpenDraftTranslation,
     onopencomparepicker: openTranslationComparePicker,
     onrestored: () => void reloadFromServer(),
-    oncompareversions: handleVersionCompareSelection,
     showDeleteDialog,
     onshowdeletedialogchange: (open: boolean) => {
       showDeleteDialog = open;

@@ -148,6 +148,7 @@ export function buildEntryEditorShellViewModel(options: any) {
     proposalEnabled: options.proposalEnabled ?? false,
     proposalMode: options.proposalMode ?? "disabled",
     proposalRailProps: options.proposalRailProps ?? {},
+    localizationRailProps: options.localizationRailProps ?? {},
     proposalWorkspaceActive: options.proposalWorkspaceActive ?? false,
     canReviewProposals: options.canReviewProposals ?? false,
   };

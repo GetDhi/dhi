@@ -5,7 +5,7 @@
   import { Separator } from "$lib/components/ui/separator";
   import { AlertCircle, Check, Columns2, Globe, Languages, Plus } from "@lucide/svelte";
   import VersionHistory from "$lib/components/entries/VersionHistory.svelte";
-  import type { TranslationInfo } from "$lib/api/content";
+  import type { EntryVersion, TranslationInfo } from "$lib/api/content";
   import type { CollectionField } from "$lib/api/spaces";
   import type { ExtensionBlockType } from "$lib/api/extensions";
 
@@ -45,10 +45,11 @@
     collectionName = "",
     entryId = "",
     currentVersion = 0,
+    currentSnapshot = null,
+    versioningMode = "timeline_plus_live",
     fields = [],
     customBlocks = [],
     onrestored,
-    oncompare,
   }: {
     localizationActive?: boolean;
     currentLocale?: string;
@@ -79,10 +80,11 @@
     collectionName?: string;
     entryId?: string;
     currentVersion?: number;
+    currentSnapshot?: EntryVersion | null;
+    versioningMode?: "none" | "snapshot_latest" | "timeline" | "timeline_plus_live";
     fields?: CollectionField[];
     customBlocks?: ExtensionBlockType[];
     onrestored?: () => void;
-    oncompare?: (payload: { leftVersion: number; rightVersion: number }) => void;
   } = $props();
 </script>
 
@@ -257,8 +259,9 @@
   {collectionName}
   {entryId}
   {currentVersion}
+  {currentSnapshot}
+  {versioningMode}
   {fields}
   {customBlocks}
   onrestored={onrestored}
-  oncompare={oncompare}
 />
