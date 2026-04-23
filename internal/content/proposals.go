@@ -34,6 +34,7 @@ type EntryProposal struct {
 	CurrentEntryVersion int            `json:"current_entry_version"`
 	Outdated            bool           `json:"outdated"`
 	CreatedBy           string         `json:"created_by,omitempty"`
+	CreatedByName       string         `json:"created_by_name,omitempty"`
 	SubmittedBy         string         `json:"submitted_by,omitempty"`
 	SubmittedAt         *time.Time     `json:"submitted_at,omitempty"`
 	DecidedBy           string         `json:"decided_by,omitempty"`
@@ -51,6 +52,7 @@ type EntryProposalEvent struct {
 	SpaceID      string    `json:"space_id"`
 	CollectionID string    `json:"collection_id"`
 	ActorUserID  string    `json:"actor_user_id,omitempty"`
+	ActorName    string    `json:"actor_name,omitempty"`
 	FromStatus   string    `json:"from_status,omitempty"`
 	ToStatus     string    `json:"to_status"`
 	Note         string    `json:"note,omitempty"`
@@ -122,11 +124,12 @@ func (s *Service) ListEntryProposals(ctx context.Context, userID, spaceSlug, col
 	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
 SELECT p.id, p.space_id, p.collection_id, p.entry_id, p.title, p.note, p.status, p.data,
        p.base_entry_version, p.base_entry_updated_at, e.current_version,
-       COALESCE(p.created_by, ''), COALESCE(p.submitted_by, ''), p.submitted_at,
+       COALESCE(p.created_by, ''), COALESCE(created_user.name, ''), COALESCE(p.submitted_by, ''), p.submitted_at,
        COALESCE(p.decided_by, ''), p.decided_at, COALESCE(p.rejection_reason, ''),
        COALESCE(p.merged_entry_version, 0), p.created_at, p.updated_at
 FROM entry_proposals p
 JOIN entries e ON e.id = p.entry_id
+LEFT JOIN users created_user ON created_user.id = p.created_by
 WHERE %s
 ORDER BY p.updated_at DESC;
 `, strings.Join(conditions, " AND ")), args...)
@@ -407,10 +410,11 @@ func (s *Service) ListEntryProposalEvents(ctx context.Context, userID, spaceSlug
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `
-SELECT id, proposal_id, entry_id, space_id, collection_id, COALESCE(actor_user_id, ''), COALESCE(from_status, ''), to_status, note, created_at
+SELECT e.id, e.proposal_id, e.entry_id, e.space_id, e.collection_id, COALESCE(e.actor_user_id, ''), COALESCE(actor_user.name, ''), COALESCE(e.from_status, ''), e.to_status, e.note, e.created_at
 FROM entry_proposal_events
-WHERE proposal_id = $1 AND entry_id = $2 AND space_id = $3 AND collection_id = $4
-ORDER BY created_at DESC;
+LEFT JOIN users actor_user ON actor_user.id = e.actor_user_id
+WHERE e.proposal_id = $1 AND e.entry_id = $2 AND e.space_id = $3 AND e.collection_id = $4
+ORDER BY e.created_at DESC;
 `, proposal.ID, proposal.EntryID, proposal.SpaceID, proposal.CollectionID)
 	if err != nil {
 		return nil, fmt.Errorf("list proposal events: %w", err)
@@ -591,11 +595,12 @@ func (s *Service) loadEntryProposal(ctx context.Context, collectionName, spaceID
 	row := s.db.QueryRowContext(ctx, `
 SELECT p.id, p.space_id, p.collection_id, p.entry_id, p.title, p.note, p.status, p.data,
        p.base_entry_version, p.base_entry_updated_at, e.current_version,
-       COALESCE(p.created_by, ''), COALESCE(p.submitted_by, ''), p.submitted_at,
+       COALESCE(p.created_by, ''), COALESCE(created_user.name, ''), COALESCE(p.submitted_by, ''), p.submitted_at,
        COALESCE(p.decided_by, ''), p.decided_at, COALESCE(p.rejection_reason, ''),
        COALESCE(p.merged_entry_version, 0), p.created_at, p.updated_at
 FROM entry_proposals p
 JOIN entries e ON e.id = p.entry_id
+LEFT JOIN users created_user ON created_user.id = p.created_by
 WHERE p.id = $1 AND p.entry_id = $2 AND p.space_id = $3 AND p.collection_id = $4;
 `, proposalID, entryID, spaceID, collectionID)
 	return scanEntryProposal(row, collectionName)
@@ -605,11 +610,12 @@ func (s *Service) loadEntryProposalForUpdateTx(ctx context.Context, tx *sql.Tx, 
 	row := tx.QueryRowContext(ctx, `
 SELECT p.id, p.space_id, p.collection_id, p.entry_id, p.title, p.note, p.status, p.data,
        p.base_entry_version, p.base_entry_updated_at, e.current_version,
-       COALESCE(p.created_by, ''), COALESCE(p.submitted_by, ''), p.submitted_at,
+       COALESCE(p.created_by, ''), COALESCE(created_user.name, ''), COALESCE(p.submitted_by, ''), p.submitted_at,
        COALESCE(p.decided_by, ''), p.decided_at, COALESCE(p.rejection_reason, ''),
        COALESCE(p.merged_entry_version, 0), p.created_at, p.updated_at
 FROM entry_proposals p
 JOIN entries e ON e.id = p.entry_id
+LEFT JOIN users created_user ON created_user.id = p.created_by
 WHERE p.id = $1 AND p.entry_id = $2 AND p.space_id = $3 AND p.collection_id = $4
 FOR UPDATE OF p;
 `, proposalID, entryID, spaceID, collectionID)
@@ -649,6 +655,7 @@ func scanEntryProposal(row rowScanner, collectionName string) (EntryProposal, er
 		&proposal.BaseEntryUpdatedAt,
 		&proposal.CurrentEntryVersion,
 		&proposal.CreatedBy,
+		&proposal.CreatedByName,
 		&proposal.SubmittedBy,
 		&proposal.SubmittedAt,
 		&proposal.DecidedBy,
@@ -685,6 +692,7 @@ func scanEntryProposalEvent(row rowScanner) (EntryProposalEvent, error) {
 		&event.SpaceID,
 		&event.CollectionID,
 		&event.ActorUserID,
+		&event.ActorName,
 		&event.FromStatus,
 		&event.ToStatus,
 		&event.Note,

@@ -194,6 +194,7 @@ export interface EntryProposal {
   current_entry_version: number;
   outdated: boolean;
   created_by?: string;
+  created_by_name?: string;
   submitted_by?: string;
   submitted_at?: string;
   decided_by?: string;
@@ -211,6 +212,7 @@ export interface EntryProposalEvent {
   space_id: string;
   collection_id: string;
   actor_user_id?: string;
+  actor_name?: string;
   from_status?: EntryProposalStatus;
   to_status: EntryProposalStatus;
   note?: string;

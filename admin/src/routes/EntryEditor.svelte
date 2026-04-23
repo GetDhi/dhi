@@ -584,6 +584,7 @@ import {
   let effectiveDocumentSessionMode = $derived(canEditWorkspace ? documentSessionMode : "view");
   let workspaceDirty = $derived(workspaceHasUnsavedChanges());
   let workspaceSaveLabel = $derived(proposalWorkspaceActive ? "Save proposal" : (isNew ? "Create" : "Save"));
+  let showWorkspaceSaveAction = $derived(isNew || canEditWorkspace);
   let workspaceSaveDisabled = $derived.by(() => {
     if (proposalWorkspaceActive) {
       return !canEditActiveProposal || saving || proposalBusyAction !== "" || proposalDetailsLoading || !!staleConflict || !!leaseBlockedBy;
@@ -625,6 +626,13 @@ import {
       default:
         return "outline";
     }
+  }
+
+  function oldestSubmittedProposalId(): string {
+    const submitted = [...entryProposals]
+      .filter((proposal) => proposal.status === "submitted")
+      .sort((left, right) => new Date(left.updated_at).getTime() - new Date(right.updated_at).getTime());
+    return submitted[0]?.id ?? "";
   }
 
   function workspaceSnapshot(data = formData) {
@@ -1632,14 +1640,23 @@ import {
 
   $effect(() => {
     if (!proposalModeEnabled || proposalSelectionPrimed || loading) return;
+    if (entryProposals.length === 0) return;
     proposalSelectionPrimed = true;
-    if (canEditCurrentEntry) return;
-    const preferredProposal = entryProposals.find((proposal) =>
-      proposal.created_by === (auth.user?.id ?? "")
-        && (proposal.status === "not_submitted" || proposal.status === "rejected" || proposal.status === "submitted"),
-    );
-    if (preferredProposal) {
-      void activateProposalWorkspace(preferredProposal.id, { force: true, preserveDrafts: false });
+    if (!canEditCurrentEntry) {
+      const preferredProposal = entryProposals.find((proposal) =>
+        proposal.created_by === (auth.user?.id ?? "")
+          && (proposal.status === "not_submitted" || proposal.status === "rejected" || proposal.status === "submitted"),
+      );
+      if (preferredProposal) {
+        void activateProposalWorkspace(preferredProposal.id, { force: true, preserveDrafts: false });
+      }
+      return;
+    }
+    if (canReviewProposals) {
+      const oldestSubmittedId = oldestSubmittedProposalId();
+      if (oldestSubmittedId) {
+        void activateProposalWorkspace(oldestSubmittedId, { force: true, preserveDrafts: false });
+      }
     }
   });
 
@@ -1749,9 +1766,11 @@ import {
     canCreateEntries,
     canDeleteCurrentEntry,
     canEditCurrentEntry,
+    canEditWorkspace,
     hasUnsavedChangesOverride: workspaceDirty,
     saveLabelOverride: workspaceSaveLabel,
     saveDisabledOverride: workspaceSaveDisabled,
+    showSaveAction: showWorkspaceSaveAction,
     workspaceLabel,
     workspaceStatus,
     workspaceStatusTone,
@@ -1867,6 +1886,7 @@ import {
     proposalEnabled: proposalModeEnabled,
     proposalMode: editorPolicy.proposal_mode,
     proposalWorkspaceActive,
+    canReviewProposals,
     proposalRailProps: {
       currentUserId: auth.user?.id ?? "",
       proposals: entryProposals,
@@ -1876,6 +1896,8 @@ import {
       detailsLoading: proposalDetailsLoading || proposalsLoading,
       busyAction: proposalBusyAction,
       canCreateProposal: canCreateProposals,
+      canEditMainEntry: canEditCurrentEntry,
+      canReviewProposals,
       canEditActiveProposal,
       canSubmitActiveProposal,
       canMergeActiveProposal,

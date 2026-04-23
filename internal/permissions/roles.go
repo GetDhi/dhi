@@ -414,10 +414,12 @@ func NormalizeCollectionScopes(scopes []CollectionScope) ([]CollectionScope, err
 func CollectionActionAllowed(def RoleDefinition, collection, action string) bool {
 	collection = strings.TrimSpace(strings.ToLower(collection))
 	action = strings.TrimSpace(strings.ToLower(action))
+	matchedScope := false
 	for _, scope := range def.CollectionScopes {
 		if scope.Collection != collection {
 			continue
 		}
+		matchedScope = true
 		switch action {
 		case "create":
 			return scope.Permissions.Create
@@ -433,6 +435,9 @@ func CollectionActionAllowed(def RoleDefinition, collection, action string) bool
 	}
 
 	if !IsSystemRole(def.Name) {
+		if len(def.CollectionScopes) > 0 && !matchedScope {
+			return false
+		}
 		switch action {
 		case "create", "update", "delete":
 			return def.Capabilities.ManageEntries
@@ -460,14 +465,19 @@ func CollectionActionAllowed(def RoleDefinition, collection, action string) bool
 func FieldAccessFor(def RoleDefinition, collection, field string) FieldAccessLevel {
 	collection = strings.TrimSpace(strings.ToLower(collection))
 	field = strings.TrimSpace(strings.ToLower(field))
+	matchedScope := false
 	for _, scope := range def.CollectionScopes {
 		if scope.Collection != collection {
 			continue
 		}
+		matchedScope = true
 		if level, ok := scope.FieldAccess[field]; ok {
 			return level
 		}
 		break
+	}
+	if !IsSystemRole(def.Name) && len(def.CollectionScopes) > 0 && !matchedScope {
+		return FieldAccessHidden
 	}
 	return FieldAccessWrite
 }

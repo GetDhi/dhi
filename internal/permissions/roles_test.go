@@ -137,6 +137,34 @@ func TestCollectionActionAllowedUsesCapabilitiesForCustomRolesWithoutScopes(t *t
 	}
 }
 
+func TestCollectionActionAllowedRestrictsScopedCustomRolesToScopedCollections(t *testing.T) {
+	role := RoleDefinition{
+		Name: "contributor",
+		Capabilities: Capabilities{
+			ReadAdmin:       true,
+			CreateProposals: true,
+			SubmitProposals: true,
+		},
+		CollectionScopes: []CollectionScope{
+			{
+				Collection: "posts",
+				Permissions: CollectionPermissions{
+					Read: true,
+				},
+			},
+		},
+	}
+	if !CollectionActionAllowed(role, "posts", "read") {
+		t.Fatal("expected scoped collection read to be allowed")
+	}
+	if CollectionActionAllowed(role, "pages", "read") {
+		t.Fatal("expected unscoped collection read to be denied for custom scoped role")
+	}
+	if CollectionActionAllowed(role, "pages", "update") {
+		t.Fatal("expected unscoped collection update to be denied for custom scoped role")
+	}
+}
+
 func TestFieldAccessForDefaultsAndOverrides(t *testing.T) {
 	role := RoleDefinition{
 		Name: RoleEditor,
@@ -154,6 +182,23 @@ func TestFieldAccessForDefaultsAndOverrides(t *testing.T) {
 	}
 	if got := FieldAccessFor(role, "posts", "body"); got != FieldAccessWrite {
 		t.Fatalf("got %q want %q", got, FieldAccessWrite)
+	}
+}
+
+func TestFieldAccessForHidesUnscopedCollectionsForCustomScopedRoles(t *testing.T) {
+	role := RoleDefinition{
+		Name: "contributor",
+		CollectionScopes: []CollectionScope{
+			{
+				Collection: "posts",
+				FieldAccess: map[string]FieldAccessLevel{
+					"title": FieldAccessWrite,
+				},
+			},
+		},
+	}
+	if got := FieldAccessFor(role, "pages", "title"); got != FieldAccessHidden {
+		t.Fatalf("got %q want %q", got, FieldAccessHidden)
 	}
 }
 

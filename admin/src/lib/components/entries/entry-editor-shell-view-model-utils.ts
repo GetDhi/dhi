@@ -59,11 +59,12 @@ export function buildEntryEditorShellViewModel(options: any) {
     driftedSourceCount: options.driftedSourceCount,
     oncommitreadysource: options.oncommitreadysource,
     onresetsource: options.onresetsource,
+    canEditWorkspace: options.canEditWorkspace ?? options.canEditCurrentEntry,
 
     leaseBlockedByName: options.leaseBlockedBy?.user_name ?? "",
     softWarningByName: options.softWarningBy?.name ?? "",
     hasUnsavedChanges,
-    showEntryActions: Boolean(!options.isNew),
+    showEntryActions: Boolean(!options.isNew && (options.canCreateEntries || options.canDeleteCurrentEntry)),
     duplicating: options.duplicating,
     canCreateEntries: options.canCreateEntries,
     canDeleteCurrentEntry: options.canDeleteCurrentEntry,
@@ -73,6 +74,7 @@ export function buildEntryEditorShellViewModel(options: any) {
     saveDisabled,
     saveLabel,
     onsave: options.onsave,
+    showSaveAction: options.showSaveAction ?? Boolean(options.canEditWorkspace ?? options.canEditCurrentEntry),
     workspaceLabel: options.workspaceLabel ?? "",
     workspaceStatus: options.workspaceStatus ?? "",
     workspaceStatusTone: options.workspaceStatusTone ?? "outline",
@@ -147,6 +149,7 @@ export function buildEntryEditorShellViewModel(options: any) {
     proposalMode: options.proposalMode ?? "disabled",
     proposalRailProps: options.proposalRailProps ?? {},
     proposalWorkspaceActive: options.proposalWorkspaceActive ?? false,
+    canReviewProposals: options.canReviewProposals ?? false,
   };
 
   const dialogProps = {

@@ -33,6 +33,7 @@
     proposalMode = "disabled",
     proposalRailProps = {},
     proposalWorkspaceActive = false,
+    canReviewProposals = false,
   }: {
     status?: string;
     liveState?: string;
@@ -52,6 +53,7 @@
     proposalMode?: "disabled" | "trusted_only" | "open";
     proposalRailProps?: Record<string, unknown>;
     proposalWorkspaceActive?: boolean;
+    canReviewProposals?: boolean;
   } = $props();
 </script>
 
@@ -94,6 +96,14 @@
         <p class="text-[11px] leading-5 text-muted-foreground">
           Main entry publishing controls stay on the canonical workspace. Switch back to the main entry to change status or schedule publication.
         </p>
+      {:else if !canEditCurrentEntry}
+        <p class="text-[11px] leading-5 text-muted-foreground">
+          This workspace is read-only for your role. {proposalEnabled
+            ? canReviewProposals
+              ? "Open a submitted proposal to review or merge changes."
+              : "Create a proposal when you want to suggest changes."
+            : "You can inspect the current entry here, but you cannot change its publishing state."}
+        </p>
       {:else}
         <div class="flex flex-col gap-2">
           {#each availableStatuses.filter((item) => item.value !== status && item.value !== "scheduled") as statusOption}
@@ -117,7 +127,7 @@
     {/if}
   </Card.Content>
 </Card.Root>
-{#if !isNew && entry && !proposalWorkspaceActive}
+{#if !isNew && entry && !proposalWorkspaceActive && canEditCurrentEntry}
   <Card.Root>
     <Card.Header>
       <Card.Title class="text-sm">Schedule</Card.Title>

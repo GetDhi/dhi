@@ -16,6 +16,8 @@
     detailsLoading = false,
     busyAction = "",
     canCreateProposal = false,
+    canEditMainEntry = false,
+    canReviewProposals = false,
     canEditActiveProposal = false,
     canSubmitActiveProposal = false,
     canMergeActiveProposal = false,
@@ -44,6 +46,8 @@
     detailsLoading?: boolean;
     busyAction?: string;
     canCreateProposal?: boolean;
+    canEditMainEntry?: boolean;
+    canReviewProposals?: boolean;
     canEditActiveProposal?: boolean;
     canSubmitActiveProposal?: boolean;
     canMergeActiveProposal?: boolean;
@@ -141,6 +145,16 @@
     return userId === currentUserId ? "You" : "Collaborator";
   }
 
+  function proposalCreatorLabel(proposal: EntryProposal): string {
+    if (proposal.created_by === currentUserId) return "You";
+    return proposal.created_by_name?.trim() || "Collaborator";
+  }
+
+  function eventActorLabel(event: EntryProposalEvent): string {
+    if (event.actor_user_id === currentUserId) return "You";
+    return event.actor_name?.trim() || actorLabel(event.actor_user_id);
+  }
+
   function formatDateTime(value?: string | null): string {
     if (!value) return "—";
     return new Date(value).toLocaleString();
@@ -172,7 +186,13 @@
       <div>
         <h3 class="text-sm font-semibold text-foreground">Proposals</h3>
         <p class="mt-1 text-xs leading-5 text-muted-foreground">
-          Switch between the main entry and proposal workspaces without losing the canonical content state.
+          {#if canReviewProposals}
+            Review submitted proposal work without disturbing the main entry.
+          {:else if canEditMainEntry}
+            Switch between the main entry and proposal workspaces without losing the canonical content state.
+          {:else}
+            Read the main entry here, then make your changes in a proposal workspace.
+          {/if}
         </p>
       </div>
       <Badge variant="outline">{modeLabel}</Badge>
@@ -191,12 +211,20 @@
     >
       <div class="space-y-1">
         <p class="text-sm font-medium text-foreground">Main entry</p>
-        <p class="text-xs text-muted-foreground">Canonical workspace and publishing controls.</p>
+        <p class="text-xs text-muted-foreground">
+          {canEditMainEntry ? "Canonical workspace and publishing controls." : "Read-only reference workspace for the current main entry."}
+        </p>
       </div>
       {#if !activeProposal}
         <Badge variant="secondary">Current</Badge>
       {/if}
     </button>
+
+    {#if !canEditMainEntry && !activeProposal}
+      <div class="rounded-lg border border-dashed px-3 py-3 text-sm text-muted-foreground">
+        You cannot edit the main entry directly. Start a proposal to prepare changes for review.
+      </div>
+    {/if}
 
     {#if sortedProposals.length > 0}
       <div class="space-y-2">
@@ -214,6 +242,9 @@
               </div>
               <p class="truncate text-xs text-muted-foreground">
                 {proposal.note || `Updated ${formatDateTime(proposal.updated_at)}`}
+              </p>
+              <p class="truncate text-[11px] text-muted-foreground">
+                {proposalCreatorLabel(proposal)}
               </p>
             </div>
             <div class="shrink-0 space-y-2 text-right">
@@ -321,12 +352,17 @@
         </div>
       {/if}
 
-      <div class="grid gap-2 sm:grid-cols-2">
-        <div class="rounded-lg border px-3 py-3">
-          <p class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Created from</p>
-          <p class="mt-1 text-sm font-medium text-foreground">Version {activeProposal.base_entry_version}</p>
-          <p class="mt-1 text-xs text-muted-foreground">{formatDateTime(activeProposal.base_entry_updated_at)}</p>
-        </div>
+        <div class="grid gap-2 sm:grid-cols-2">
+          <div class="rounded-lg border px-3 py-3">
+            <p class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Contributor</p>
+            <p class="mt-1 text-sm font-medium text-foreground">{proposalCreatorLabel(activeProposal)}</p>
+            <p class="mt-1 text-xs text-muted-foreground">{formatDateTime(activeProposal.created_at)}</p>
+          </div>
+          <div class="rounded-lg border px-3 py-3">
+            <p class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Created from</p>
+            <p class="mt-1 text-sm font-medium text-foreground">Version {activeProposal.base_entry_version}</p>
+            <p class="mt-1 text-xs text-muted-foreground">{formatDateTime(activeProposal.base_entry_updated_at)}</p>
+          </div>
         <div class="rounded-lg border px-3 py-3">
           <p class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Current entry</p>
           <p class="mt-1 text-sm font-medium text-foreground">Version {activeProposal.current_entry_version}</p>
@@ -338,6 +374,13 @@
         <div class="rounded-lg border border-amber-300/60 bg-amber-50/60 px-3 py-3 text-sm text-foreground dark:border-amber-800 dark:bg-amber-950/20">
           <p class="font-medium">Rejection reason</p>
           <p class="mt-1 leading-6">{activeProposal.rejection_reason}</p>
+        </div>
+      {/if}
+
+      {#if activeProposal.outdated}
+        <div class="rounded-lg border border-amber-300/60 bg-amber-50/60 px-3 py-3 text-sm text-foreground dark:border-amber-800 dark:bg-amber-950/20">
+          <p class="font-medium">Proposal is outdated</p>
+          <p class="mt-1 leading-6">The main entry changed after this proposal was created. Review it against the latest main entry before merging.</p>
         </div>
       {/if}
 
@@ -456,7 +499,7 @@
                   <p class="text-xs text-muted-foreground">{formatDateTime(event.created_at)}</p>
                 </div>
                 <p class="mt-1 text-xs text-muted-foreground">
-                  {actorLabel(event.actor_user_id)}
+                  {eventActorLabel(event)}
                   {#if event.from_status}
                     <span> changed this from {statusLabel(event.from_status)}</span>
                   {/if}

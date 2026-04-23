@@ -90,6 +90,7 @@
       proposalMode={props.proposalMode}
       proposalRailProps={props.proposalRailProps}
       proposalWorkspaceActive={props.proposalWorkspaceActive}
+      canReviewProposals={props.canReviewProposals}
     />
   {/if}
 {/snippet}
@@ -134,6 +135,7 @@
       driftedSourceCount={props.driftedSourceCount}
       oncommitreadysource={props.oncommitreadysource}
       onresetsource={props.onresetsource}
+      canEditWorkspace={props.canEditWorkspace}
       ontogglerightrail={props.ontogglerightrail}
       leaseBlockedByName={props.leaseBlockedByName}
       softWarningByName={props.softWarningByName}
@@ -148,6 +150,7 @@
       saveDisabled={props.saveDisabled}
       saveLabel={props.saveLabel}
       onsave={props.onsave}
+      showSaveAction={props.showSaveAction}
       workspaceLabel={props.workspaceLabel}
       workspaceStatus={props.workspaceStatus}
       workspaceStatusTone={props.workspaceStatusTone}

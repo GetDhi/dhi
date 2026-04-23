@@ -45,6 +45,7 @@
     driftedSourceCount = 0,
     oncommitreadysource,
     onresetsource,
+    canEditWorkspace = false,
     ontogglerightrail,
     leaseBlockedByName = "",
     softWarningByName = "",
@@ -59,6 +60,7 @@
     saveDisabled = false,
     saveLabel = "Save",
     onsave,
+    showSaveAction = true,
     workspaceLabel = "",
     workspaceStatus = "",
     workspaceStatusTone = "outline",
@@ -89,6 +91,7 @@
     driftedSourceCount?: number;
     oncommitreadysource?: () => void;
     onresetsource?: () => void;
+    canEditWorkspace?: boolean;
     ontogglerightrail?: () => void;
     leaseBlockedByName?: string;
     softWarningByName?: string;
@@ -103,6 +106,7 @@
     saveDisabled?: boolean;
     saveLabel?: string;
     onsave?: () => void;
+    showSaveAction?: boolean;
     workspaceLabel?: string;
     workspaceStatus?: string;
     workspaceStatusTone?: "default" | "secondary" | "outline";
@@ -185,7 +189,7 @@
     </div>
 
     <div class="flex shrink-0 items-center gap-2">
-      {#if hasDocumentFields && documentEditingMode === "visual"}
+      {#if hasDocumentFields && documentEditingMode === "visual" && canEditWorkspace}
         <div class="hidden items-center gap-1 rounded-full border bg-background p-1 md:flex">
           <Button
             variant={documentSessionMode === "edit" ? "secondary" : "ghost"}
@@ -262,7 +266,7 @@
             </DropdownMenu.Sub>
           {/if}
 
-          {#if hasDocumentFields && documentEditingMode === "visual"}
+          {#if hasDocumentFields && documentEditingMode === "visual" && canEditWorkspace}
             <DropdownMenu.Sub>
               <DropdownMenu.SubTrigger>
                 <PencilLine class="size-4" />
@@ -314,15 +318,17 @@
         </DropdownMenu.Content>
       </DropdownMenu.Root>
 
-      <Button onclick={() => onsave?.()} disabled={saveDisabled}>
-        {#if saving}
-          <Loader2 class="mr-2 size-4 animate-spin" />
-          Saving...
-        {:else}
-          <Save class="mr-2 size-4" />
-          {saveLabel}
-        {/if}
-      </Button>
+      {#if showSaveAction}
+        <Button onclick={() => onsave?.()} disabled={saveDisabled}>
+          {#if saving}
+            <Loader2 class="mr-2 size-4 animate-spin" />
+            Saving...
+          {:else}
+            <Save class="mr-2 size-4" />
+            {saveLabel}
+          {/if}
+        </Button>
+      {/if}
     </div>
   </div>
 

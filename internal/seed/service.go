@@ -792,7 +792,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		Data: map[string]any{
 			"title":           "Editorial playground",
 			"slug":            "editorial-playground",
-			"excerpt":         "A contributor sandbox entry for testing proposal editing, review handoff, and publishing flow.",
+			"excerpt":         "A contributor sandbox entry for testing proposal editing, review handoff, and reviewer merge flow.",
 			"featured":        false,
 			"hero_image":      heroPastaAssetID,
 			"author":          johnAuthorEntryID,
@@ -825,7 +825,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		Data: map[string]any{
 			"title":           "Weeknight lemon pasta",
 			"slug":            "weeknight-pasta",
-			"excerpt":         "A bright, quick pasta dinner for nights when the kitchen needs to feel easy again.",
+			"excerpt":         "A bright, quick pasta dinner with a short leftover tip for the next day.",
 			"featured":        true,
 			"hero_image":      heroPastaAssetID,
 			"author":          johnAuthorEntryID,
