@@ -54,23 +54,20 @@ func TestAuthorCapabilitiesStayScoped(t *testing.T) {
 	if !CanCreateEntries(RoleAuthor) {
 		t.Fatal("author should create entries")
 	}
-	if !CanSubmitContributions(RoleAuthor) {
-		t.Fatal("author should be able to submit contributions")
-	}
-	if CanManageContributions(RoleAuthor) {
-		t.Fatal("author should not manage contributions by default")
-	}
 	if CanManageMembers(RoleAuthor) {
 		t.Fatal("author should not manage members")
 	}
 }
 
-func TestEditorContributionCapabilities(t *testing.T) {
-	if !CanSubmitContributions(RoleEditor) {
-		t.Fatal("editor should be able to submit contributions")
+func TestEditorProposalCapabilities(t *testing.T) {
+	if !CanReviewProposals(RoleEditor) {
+		t.Fatal("editor should be able to review proposals")
 	}
-	if !CanManageContributions(RoleEditor) {
-		t.Fatal("editor should be able to manage contributions")
+	if !CanMergeProposals(RoleEditor) {
+		t.Fatal("editor should be able to merge proposals")
+	}
+	if !CanRejectProposals(RoleEditor) {
+		t.Fatal("editor should be able to reject proposals")
 	}
 	if CanOverrideLocks(RoleEditor) {
 		t.Fatal("editor should not override locks by default")

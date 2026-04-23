@@ -826,7 +826,7 @@ func normalizeListViewColumnKey(value string, fieldNames map[string]struct{}) st
 		return ""
 	}
 	switch column {
-	case "title", "id", "slug", "status", "created", "scheduled", "published", "live", "contribution", "language", "translations", "activity", "views", "updated":
+	case "title", "id", "slug", "status", "created", "scheduled", "published", "live", "proposal", "language", "translations", "activity", "views", "updated":
 		return column
 	}
 	if strings.HasPrefix(column, "field:") {

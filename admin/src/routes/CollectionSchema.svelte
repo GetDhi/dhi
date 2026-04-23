@@ -962,7 +962,7 @@
               >
                 <Select.Trigger class="w-full">
                   {editorSettings.proposal_mode === "open"
-                    ? "Open contributions"
+                    ? "Open proposals"
                     : editorSettings.proposal_mode === "trusted_only"
                       ? "Trusted contributors"
                       : "Disabled"}
@@ -970,11 +970,11 @@
                 <Select.Content>
                   <Select.Item value="disabled">Disabled</Select.Item>
                   <Select.Item value="trusted_only">Trusted contributors</Select.Item>
-                  <Select.Item value="open">Open contributions</Select.Item>
+                  <Select.Item value="open">Open proposals</Select.Item>
                 </Select.Content>
               </Select.Root>
               <p class="text-xs text-muted-foreground">
-                Disabled keeps direct editing only. Trusted limits proposals to signed-in roles. Open prepares this collection for public contribution flows.
+                Disabled keeps direct editing only. Trusted limits proposals to signed-in roles. Open prepares this collection for public proposal flows.
               </p>
             </div>
 

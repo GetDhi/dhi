@@ -177,6 +177,46 @@ export interface EntryDiff {
   published_at?: [string | null, string | null];
 }
 
+export type EntryProposalStatus = "not_submitted" | "submitted" | "merged" | "rejected";
+
+export interface EntryProposal {
+  id: string;
+  space_id: string;
+  collection_id: string;
+  collection: string;
+  entry_id: string;
+  title: string;
+  note: string;
+  status: EntryProposalStatus;
+  data: Record<string, unknown>;
+  base_entry_version: number;
+  base_entry_updated_at: string;
+  current_entry_version: number;
+  outdated: boolean;
+  created_by?: string;
+  submitted_by?: string;
+  submitted_at?: string;
+  decided_by?: string;
+  decided_at?: string;
+  rejection_reason?: string;
+  merged_entry_version?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EntryProposalEvent {
+  id: string;
+  proposal_id: string;
+  entry_id: string;
+  space_id: string;
+  collection_id: string;
+  actor_user_id?: string;
+  from_status?: EntryProposalStatus;
+  to_status: EntryProposalStatus;
+  note?: string;
+  created_at: string;
+}
+
 
 export interface EntryEditingState {
   entry_id: string;
@@ -322,6 +362,131 @@ export const contentApi = {
     api.post<{ entry: Entry }>(
       `/spaces/${space}/content/${collection}/${entryId}/versions/${version}/restore`,
       expectedVersion ? { expected_version: expectedVersion } : undefined,
+    ),
+
+  // Proposals
+  listCollectionProposals: (
+    space: string,
+    collection: string,
+    status?: EntryProposalStatus,
+  ) =>
+    api.get<{ proposals: EntryProposal[] }>(
+      `/spaces/${space}/content/${collection}/proposals${status ? `?status=${status}` : ""}`,
+    ),
+
+  listEntryProposals: (
+    space: string,
+    collection: string,
+    entryId: string,
+    status?: EntryProposalStatus,
+  ) =>
+    api.get<{ proposals: EntryProposal[] }>(
+      `/spaces/${space}/content/${collection}/${entryId}/proposals${status ? `?status=${status}` : ""}`,
+    ),
+
+  getProposal: (
+    space: string,
+    collection: string,
+    entryId: string,
+    proposalId: string,
+  ) =>
+    api.get<{ proposal: EntryProposal }>(
+      `/spaces/${space}/content/${collection}/${entryId}/proposals/${proposalId}`,
+    ),
+
+  createProposal: (
+    space: string,
+    collection: string,
+    entryId: string,
+    data: {
+      title: string;
+      note?: string;
+      data?: Record<string, unknown>;
+    },
+  ) =>
+    api.post<{ proposal: EntryProposal }>(
+      `/spaces/${space}/content/${collection}/${entryId}/proposals`,
+      data,
+    ),
+
+  updateProposal: (
+    space: string,
+    collection: string,
+    entryId: string,
+    proposalId: string,
+    data: Partial<{
+      title: string;
+      note: string;
+      data: Record<string, unknown>;
+    }>,
+  ) =>
+    api.patch<{ proposal: EntryProposal }>(
+      `/spaces/${space}/content/${collection}/${entryId}/proposals/${proposalId}`,
+      data,
+    ),
+
+  diffProposal: (
+    space: string,
+    collection: string,
+    entryId: string,
+    proposalId: string,
+  ) =>
+    api
+      .get<{ diff: EntryDiff }>(
+        `/spaces/${space}/content/${collection}/${entryId}/proposals/${proposalId}/diff`,
+      )
+      .then((res) => res.diff),
+
+  listProposalEvents: (
+    space: string,
+    collection: string,
+    entryId: string,
+    proposalId: string,
+  ) =>
+    api.get<{ events: EntryProposalEvent[] }>(
+      `/spaces/${space}/content/${collection}/${entryId}/proposals/${proposalId}/events`,
+    ),
+
+  submitProposal: (
+    space: string,
+    collection: string,
+    entryId: string,
+    proposalId: string,
+  ) =>
+    api.post<{ proposal: EntryProposal }>(
+      `/spaces/${space}/content/${collection}/${entryId}/proposals/${proposalId}/submit`,
+    ),
+
+  mergeProposal: (
+    space: string,
+    collection: string,
+    entryId: string,
+    proposalId: string,
+  ) =>
+    api.post<{ proposal: EntryProposal; entry: Entry }>(
+      `/spaces/${space}/content/${collection}/${entryId}/proposals/${proposalId}/merge`,
+    ),
+
+  rejectProposal: (
+    space: string,
+    collection: string,
+    entryId: string,
+    proposalId: string,
+    reason?: string,
+  ) =>
+    api.post<{ proposal: EntryProposal }>(
+      `/spaces/${space}/content/${collection}/${entryId}/proposals/${proposalId}/reject`,
+      reason ? { reason } : undefined,
+    ),
+
+  reopenProposal: (
+    space: string,
+    collection: string,
+    entryId: string,
+    proposalId: string,
+  ) =>
+    api.post<{ proposal: EntryProposal }>(
+      `/spaces/${space}/content/${collection}/${entryId}/proposals/${proposalId}/reopen`,
     ),
 
   // Scheduling

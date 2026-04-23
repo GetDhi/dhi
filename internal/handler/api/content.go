@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -362,6 +363,23 @@ func decodeOptionalScheduledAt(raw []byte) (*time.Time, error) {
 	return nil, errors.New("scheduled_at must be RFC3339 or YYYY-MM-DDTHH:MM")
 }
 
+func decodeOptionalJSON(r *http.Request, target any) error {
+	defer r.Body.Close()
+
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		return err
+	}
+	if decoder.More() {
+		return errors.New("request body must contain a single JSON object")
+	}
+	return nil
+}
+
 func (h *ContentHandler) DeleteEntry(w http.ResponseWriter, r *http.Request) {
 	actor, ok := requireActor(w, r, h.auth, h.permissions)
 	if !ok {
@@ -404,6 +422,301 @@ func (h *ContentHandler) DeleteEntry(w http.ResponseWriter, r *http.Request) {
 		"locale": existing.Locale,
 	})
 	h.emitEntryEvent(access.SpaceID, "entry.deleted", existing)
+}
+
+func (h *ContentHandler) ListCollectionProposals(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if !access.Capabilities.ReadAdmin || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	proposals, err := h.content.ListEntryProposals(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), content.ListEntryProposalsInput{
+		Status: r.URL.Query().Get("status"),
+	}, access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), "failed to list proposals")
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"proposals": proposals})
+}
+
+func (h *ContentHandler) ListEntryProposals(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if !access.Capabilities.ReadAdmin || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	proposals, err := h.content.ListEntryProposals(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), content.ListEntryProposalsInput{
+		EntryID: r.PathValue("entry"),
+		Status:  r.URL.Query().Get("status"),
+	}, access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), "failed to list proposals")
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"proposals": proposals})
+}
+
+func (h *ContentHandler) GetEntryProposal(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if !access.Capabilities.ReadAdmin || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	proposal, err := h.content.GetEntryProposal(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), r.PathValue("proposal"), access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), "failed to load proposal")
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"proposal": proposal})
+}
+
+func (h *ContentHandler) CreateEntryProposal(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !access.Capabilities.CreateProposals || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	var input content.CreateEntryProposalInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	proposal, err := h.content.CreateEntryProposal(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), input, access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), err.Error())
+		return
+	}
+
+	respond.JSON(w, http.StatusCreated, map[string]any{"proposal": proposal})
+	h.logProposalAudit(access, "entry.proposal_created", proposal, map[string]any{"status": proposal.Status})
+	h.emitProposalEvent(access.SpaceID, "entry.proposal_created", proposal)
+}
+
+func (h *ContentHandler) UpdateEntryProposal(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !access.Capabilities.CreateProposals || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	var input content.UpdateEntryProposalInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	proposal, err := h.content.UpdateEntryProposal(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), r.PathValue("proposal"), input, access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), err.Error())
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{"proposal": proposal})
+	h.logProposalAudit(access, "entry.proposal_updated", proposal, map[string]any{"status": proposal.Status})
+	h.emitProposalEvent(access.SpaceID, "entry.proposal_updated", proposal)
+}
+
+func (h *ContentHandler) SubmitEntryProposal(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !access.Capabilities.SubmitProposals || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	proposal, err := h.content.SubmitEntryProposal(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), r.PathValue("proposal"), access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), err.Error())
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{"proposal": proposal})
+	h.logProposalAudit(access, "entry.proposal_submitted", proposal, map[string]any{"status": proposal.Status})
+	h.emitProposalEvent(access.SpaceID, "entry.proposal_submitted", proposal)
+}
+
+func (h *ContentHandler) RejectEntryProposal(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !access.Capabilities.RejectProposals || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	var input content.RejectEntryProposalInput
+	if err := decodeOptionalJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	proposal, err := h.content.RejectEntryProposal(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), r.PathValue("proposal"), input, access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), err.Error())
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{"proposal": proposal})
+	h.logProposalAudit(access, "entry.proposal_rejected", proposal, map[string]any{"status": proposal.Status, "reason": proposal.RejectionReason})
+	h.emitProposalEvent(access.SpaceID, "entry.proposal_rejected", proposal)
+}
+
+func (h *ContentHandler) ReopenEntryProposal(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !access.Capabilities.CreateProposals || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	proposal, err := h.content.ReopenEntryProposal(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), r.PathValue("proposal"), access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), err.Error())
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{"proposal": proposal})
+	h.logProposalAudit(access, "entry.proposal_reopened", proposal, map[string]any{"status": proposal.Status})
+	h.emitProposalEvent(access.SpaceID, "entry.proposal_reopened", proposal)
+}
+
+func (h *ContentHandler) MergeEntryProposal(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !access.Capabilities.MergeProposals || !access.Capabilities.ManageEntries || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+	roleDef := h.resolveRoleDefinition(r, access)
+	existing, err := h.content.GetEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), "")
+	if err != nil {
+		respond.Error(w, statusForContentError(err), "failed to load entry")
+		return
+	}
+	if !canMutateEntry(access, roleDef, r.PathValue("collection"), existing, existing.Status) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+	if err := h.assertCollaborationMutationAllowed(r, access, r.PathValue("entry")); err != nil {
+		h.respondCollaborationConflict(w, err)
+		return
+	}
+
+	proposal, entry, err := h.content.MergeEntryProposal(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), r.PathValue("proposal"), access.Role)
+	if err != nil {
+		h.respondContentMutationError(w, r, access, r.PathValue("entry"), err)
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{"proposal": proposal, "entry": entry})
+	h.logProposalAudit(access, "entry.proposal_merged", proposal, map[string]any{"status": proposal.Status, "merged_entry_version": proposal.MergedEntryVersion})
+	h.emitProposalEvent(access.SpaceID, "entry.proposal_merged", proposal)
+	h.emitEntryMutation(access.SpaceID, existing, entry)
+}
+
+func (h *ContentHandler) DiffEntryProposal(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if !access.Capabilities.ReadAdmin || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	diff, err := h.content.EntryProposalDiff(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), r.PathValue("proposal"), access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), "failed to diff proposal")
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"diff": diff})
+}
+
+func (h *ContentHandler) ListEntryProposalEvents(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if !access.Capabilities.ReadAdmin || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	events, err := h.content.ListEntryProposalEvents(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), r.PathValue("proposal"), access.Role)
+	if err != nil {
+		respond.Error(w, statusForContentError(err), "failed to list proposal events")
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"events": events})
 }
 
 func (h *ContentHandler) ListEntryVersions(w http.ResponseWriter, r *http.Request) {
@@ -790,6 +1103,44 @@ func (h *ContentHandler) emitEntryEvent(spaceID, name string, entry content.Entr
 	})
 }
 
+func (h *ContentHandler) emitProposalEvent(spaceID, name string, proposal content.EntryProposal) {
+	if h.automation == nil {
+		return
+	}
+	h.automation.EmitEvent(context.Background(), automation.Event{
+		Name:      name,
+		Timestamp: time.Now().UTC(),
+		SpaceID:   spaceID,
+		Data: automation.EventPayload("entry_proposal", proposal.ID, map[string]any{
+			"proposal": map[string]any{
+				"id":                    proposal.ID,
+				"entry_id":              proposal.EntryID,
+				"collection_id":         proposal.CollectionID,
+				"status":                proposal.Status,
+				"title":                 proposal.Title,
+				"base_entry_version":    proposal.BaseEntryVersion,
+				"current_entry_version": proposal.CurrentEntryVersion,
+				"outdated":              proposal.Outdated,
+				"created_by":            proposal.CreatedBy,
+				"submitted_by":          proposal.SubmittedBy,
+				"submitted_at":          proposal.SubmittedAt,
+				"decided_by":            proposal.DecidedBy,
+				"decided_at":            proposal.DecidedAt,
+				"merged_entry_version":  proposal.MergedEntryVersion,
+			},
+		}),
+	})
+}
+
+func (h *ContentHandler) logProposalAudit(access permissions.SpaceAccess, action string, proposal content.EntryProposal, details map[string]any) {
+	if details == nil {
+		details = map[string]any{}
+	}
+	details["collection"] = proposal.CollectionID
+	details["entry_id"] = proposal.EntryID
+	h.logAudit(access.SpaceID, access.UserID, action, "entry_proposal", proposal.ID, details)
+}
+
 func (h *ContentHandler) logAudit(spaceID, actorID, action, resourceType, resourceID string, details map[string]any) {
 	if h.automation == nil {
 		return
@@ -832,6 +1183,18 @@ func (h *ContentHandler) respondCollaborationConflict(w http.ResponseWriter, err
 }
 
 func (h *ContentHandler) respondContentMutationError(w http.ResponseWriter, r *http.Request, access permissions.SpaceAccess, entryID string, err error) {
+	var proposalOutdated *content.ProposalOutdatedError
+	if errors.As(err, &proposalOutdated) {
+		respond.JSON(w, http.StatusConflict, map[string]any{
+			"error": "proposal was created from an older entry version",
+			"code":  "proposal_outdated",
+			"conflict": map[string]any{
+				"base_entry_version":    proposalOutdated.BaseEntryVersion,
+				"current_entry_version": proposalOutdated.CurrentEntryVersion,
+			},
+		})
+		return
+	}
 	var versionErr *content.VersionConflictError
 	if errors.As(err, &versionErr) {
 		payload := map[string]any{
