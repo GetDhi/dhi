@@ -200,7 +200,7 @@ import type { EntryVersion } from "$lib/api/content";
   let leftRailCollapsed = $state(false);
   let rightRailOpen = $state(true);
   let activeRightPanel = $state<EntryEditorRightPanel>("details");
-  let documentSessionMode = $state<"edit" | "suggest" | "view">("edit");
+  let documentSessionMode = $state<"edit" | "view">("edit");
   const compactShellViewport = new IsMobile(1100);
   let compactMode = $derived(compactShellViewport.current);
   let compactModePrimed = $state(false);
@@ -217,10 +217,7 @@ import type { EntryVersion } from "$lib/api/content";
     source_modes: ["visual"],
     preview_mode: "split",
     locking_policy: "lease_takeover",
-    review_policy: "optional",
-    self_approval_policy: "allow",
-    review_assignment_policy: "optional",
-    required_approvals: 1,
+    proposal_mode: "trusted_only",
     translation_completion_policy: "optional",
     node_whitelist: [],
   });
@@ -579,7 +576,7 @@ import type { EntryVersion } from "$lib/api/content";
   let hasDocumentFields = $derived(documentFields.length > 0);
   let effectiveDocumentSessionMode = $derived(canEditCurrentEntry ? documentSessionMode : "view");
 
-  function setDocumentSessionMode(mode: "edit" | "suggest" | "view") {
+  function setDocumentSessionMode(mode: "edit" | "view") {
     documentSessionMode = mode;
     if (mode !== "edit" && documentEditingMode === "source") {
       documentEditingMode = "visual";
@@ -1483,7 +1480,7 @@ import type { EntryVersion } from "$lib/api/content";
     reviewStateMutating: false,
     reviewParticipantsLoading: false,
     reviewAssigneesMutating: false,
-    requiredApprovalCount: editorPolicy.required_approvals ?? 1,
+    requiredApprovalCount: 0,
     remainingApprovals: 0,
     approvalCapableReviewerCount: 0,
     reviewReadyForLive,
@@ -1719,7 +1716,7 @@ import type { EntryVersion } from "$lib/api/content";
     oncomparetolive: () => activePresenceDocumentField && void openDraftToLiveCompare(activePresenceDocumentField.name),
     onacceptremotedraft: () => activePresenceDocumentField && acceptRemoteDocumentSession(activePresenceDocumentField),
     ondismissremotedraft: () => activePresenceDocumentField && dismissRemoteDocumentSession(activePresenceDocumentField.name),
-    reviewPolicy: editorPolicy.review_policy,
+    reviewPolicy: editorPolicy.proposal_mode,
     selectionAnchor: null,
     onclearselectionanchor: () => {},
     onthreadfocus: () => {},
@@ -1843,7 +1840,6 @@ import type { EntryVersion } from "$lib/api/content";
     oncommitreadysource: commitReadySourceDrafts,
     onresetsource: resetAllSourceDraftsToLive,
     ontogglepreview: () => (previewOpen = !previewOpen),
-    onopencommentspanel: () => setActiveRightPanel("comments"),
     onopenhistorypanel: undefined,
     onselectlocale: handleLocaleSwitcherSelection,
     oncomparelocale: openLocaleCompareFromSwitcher,

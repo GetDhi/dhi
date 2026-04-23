@@ -83,10 +83,7 @@ func TestValidateCollectionSettingsNormalizesEditorSettings(t *testing.T) {
 			SourceModes:                 []string{"visual", "source", "visual"},
 			PreviewMode:                 "inline",
 			LockingPolicy:               "HARD_LOCK",
-			ReviewPolicy:                "required",
-			SelfApprovalPolicy:          "DISALLOW",
-			ReviewAssignmentPolicy:      "REQUIRED",
-			RequiredApprovals:           2,
+			ProposalMode:                "OPEN",
 			TranslationCompletionPolicy: "REQUIRE_ALL_LOCALES_LIVE",
 			NodeWhitelist:               []string{"heading", "paragraph", "heading"},
 		},
@@ -104,14 +101,8 @@ func TestValidateCollectionSettingsNormalizesEditorSettings(t *testing.T) {
 	if settings.Editor.LockingPolicy != "hard_lock" {
 		t.Fatalf("unexpected locking policy: %#v", settings.Editor)
 	}
-	if settings.Editor.SelfApprovalPolicy != "disallow" {
-		t.Fatalf("unexpected self approval policy: %#v", settings.Editor)
-	}
-	if settings.Editor.ReviewAssignmentPolicy != "required" {
-		t.Fatalf("unexpected review assignment policy: %#v", settings.Editor)
-	}
-	if settings.Editor.RequiredApprovals != 2 {
-		t.Fatalf("unexpected required approvals: %#v", settings.Editor)
+	if settings.Editor.ProposalMode != "open" {
+		t.Fatalf("unexpected proposal mode: %#v", settings.Editor)
 	}
 	if settings.Editor.TranslationCompletionPolicy != "require_all_locales_live" {
 		t.Fatalf("unexpected translation completion policy: %#v", settings.Editor)
@@ -143,6 +134,9 @@ func TestValidateCollectionSettingsAppliesWorkflowProfileDefaults(t *testing.T) 
 	if settings.Editor.TranslationCompletionPolicy != "optional" {
 		t.Fatalf("unexpected translation completion policy: %#v", settings.Editor)
 	}
+	if settings.Editor.ProposalMode != "open" {
+		t.Fatalf("community profile should enable open proposals: %#v", settings.Editor)
+	}
 	if len(settings.Editor.SourceModes) != 2 {
 		t.Fatalf("unexpected source modes: %#v", settings.Editor.SourceModes)
 	}
@@ -152,7 +146,7 @@ func TestValidateCollectionSettingsAllowsProfileOverrides(t *testing.T) {
 	settings, err := ValidateCollectionSettings(CollectionSettings{
 		Editor: CollectionEditorSettings{
 			WorkflowProfile:             "strict",
-			RequiredApprovals:           3,
+			ProposalMode:                "open",
 			TranslationCompletionPolicy: "require_all_locales_present",
 		},
 	})
@@ -163,14 +157,11 @@ func TestValidateCollectionSettingsAllowsProfileOverrides(t *testing.T) {
 	if settings.Editor.WorkflowProfile != "strict" {
 		t.Fatalf("unexpected workflow profile: %#v", settings.Editor)
 	}
-	if settings.Editor.ReviewPolicy != "required" {
-		t.Fatalf("strict profile should require review: %#v", settings.Editor)
-	}
 	if settings.Editor.LockingPolicy != "hard_lock" {
 		t.Fatalf("strict profile should use hard lock: %#v", settings.Editor)
 	}
-	if settings.Editor.RequiredApprovals != 3 {
-		t.Fatalf("expected explicit override to win, got %#v", settings.Editor)
+	if settings.Editor.ProposalMode != "open" {
+		t.Fatalf("expected explicit proposal mode override to win, got %#v", settings.Editor)
 	}
 	if settings.Editor.TranslationCompletionPolicy != "require_all_locales_present" {
 		t.Fatalf("expected explicit translation completion policy override to win, got %#v", settings.Editor)

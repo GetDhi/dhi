@@ -551,7 +551,7 @@ export function createEntryEditorController(options: EntryEditorControllerOption
       return;
     }
     if ((newStatus === "published" || newStatus === "scheduled") && !options.getReviewReadyForLive()) {
-      toast.error("This collection requires an approved review before content can go live.");
+      toast.error("This entry must satisfy publishing requirements before it can go live.");
       return;
     }
     try {
@@ -629,7 +629,7 @@ export function createEntryEditorController(options: EntryEditorControllerOption
       return;
     }
     if (!options.getReviewReadyForLive()) {
-      toast.error("This collection requires an approved review before content can be scheduled.");
+      toast.error("This entry must satisfy publishing requirements before it can be scheduled.");
       return;
     }
     const normalizedScheduledAt = options.serializedScheduledAt();

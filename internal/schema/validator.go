@@ -196,10 +196,7 @@ func defaultCollectionEditorSettingsForProfile(profile string) CollectionEditorS
 		SourceModes:                 []string{"visual"},
 		PreviewMode:                 "split",
 		LockingPolicy:               "lease_takeover",
-		ReviewPolicy:                "optional",
-		SelfApprovalPolicy:          "allow",
-		ReviewAssignmentPolicy:      "optional",
-		RequiredApprovals:           1,
+		ProposalMode:                "trusted_only",
 		TranslationCompletionPolicy: "optional",
 		NodeWhitelist:               []string{},
 	}
@@ -209,24 +206,24 @@ func defaultCollectionEditorSettingsForProfile(profile string) CollectionEditorS
 		base.WorkflowProfile = "solo"
 		base.PreviewMode = "inline"
 		base.LockingPolicy = "soft_warning"
+		base.ProposalMode = "disabled"
 	case "community":
 		base.WorkflowProfile = "community"
 		base.SourceModes = []string{"visual", "source"}
 		base.PreviewMode = "inline"
 		base.LockingPolicy = "soft_warning"
+		base.ProposalMode = "open"
 	case "structured":
 		base.WorkflowProfile = "structured"
 		base.SourceModes = []string{"visual", "source"}
 		base.PreviewMode = "inline"
 		base.LockingPolicy = "lease_takeover"
+		base.ProposalMode = "disabled"
 	case "strict":
 		base.WorkflowProfile = "strict"
 		base.SourceModes = []string{"visual", "source"}
 		base.LockingPolicy = "hard_lock"
-		base.ReviewPolicy = "required"
-		base.SelfApprovalPolicy = "disallow"
-		base.ReviewAssignmentPolicy = "required"
-		base.RequiredApprovals = 2
+		base.ProposalMode = "trusted_only"
 		base.TranslationCompletionPolicy = "require_all_locales_live"
 	case "", "editorial":
 		base.WorkflowProfile = "editorial"
@@ -995,40 +992,13 @@ func validateCollectionEditorSettings(input CollectionEditorSettings) (Collectio
 		return CollectionEditorSettings{}, fmt.Errorf("unsupported locking policy %q", input.LockingPolicy)
 	}
 
-	switch policy := strings.TrimSpace(strings.ToLower(input.ReviewPolicy)); policy {
-	case "", "optional", "required":
-		if policy != "" {
-			settings.ReviewPolicy = policy
+	switch mode := strings.TrimSpace(strings.ToLower(input.ProposalMode)); mode {
+	case "", "disabled", "trusted_only", "open":
+		if mode != "" {
+			settings.ProposalMode = mode
 		}
 	default:
-		return CollectionEditorSettings{}, fmt.Errorf("unsupported review policy %q", input.ReviewPolicy)
-	}
-
-	switch policy := strings.TrimSpace(strings.ToLower(input.SelfApprovalPolicy)); policy {
-	case "", "allow", "disallow":
-		if policy != "" {
-			settings.SelfApprovalPolicy = policy
-		}
-	default:
-		return CollectionEditorSettings{}, fmt.Errorf("unsupported self approval policy %q", input.SelfApprovalPolicy)
-	}
-
-	switch policy := strings.TrimSpace(strings.ToLower(input.ReviewAssignmentPolicy)); policy {
-	case "", "optional", "required":
-		if policy != "" {
-			settings.ReviewAssignmentPolicy = policy
-		}
-	default:
-		return CollectionEditorSettings{}, fmt.Errorf("unsupported review assignment policy %q", input.ReviewAssignmentPolicy)
-	}
-
-	switch {
-	case input.RequiredApprovals <= 0:
-		settings.RequiredApprovals = profileDefaults.RequiredApprovals
-	case input.RequiredApprovals > 10:
-		return CollectionEditorSettings{}, fmt.Errorf("required approvals must be between 1 and 10")
-	default:
-		settings.RequiredApprovals = input.RequiredApprovals
+		return CollectionEditorSettings{}, fmt.Errorf("unsupported proposal mode %q", input.ProposalMode)
 	}
 
 	switch policy := strings.TrimSpace(strings.ToLower(input.TranslationCompletionPolicy)); policy {

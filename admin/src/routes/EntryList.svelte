@@ -4870,7 +4870,7 @@
         <Input type="datetime-local" bind:value={scheduleAt} />
       </label>
       <p class="text-xs text-muted-foreground">
-        Entries must already be approved and free of open review blockers before they can be scheduled.
+        Entries must satisfy publishing requirements before they can be scheduled.
       </p>
     </div>
     <Dialog.Footer>

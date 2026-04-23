@@ -113,38 +113,38 @@
 
   const capabilityAudit = $derived.by<CapabilityAuditRow[]>(() => [
     {
-      label: "Review and triage launch blockers",
-      requirement: "review_entries / manage_contributions",
-      supported: !!(capabilities?.review_entries || capabilities?.manage_contributions),
-      description: "Open blocker queues, request fixes, and keep launch work moving.",
+      label: "Review proposals",
+      requirement: "review_proposals",
+      supported: !!capabilities?.review_proposals,
+      description: "Inspect submitted proposal work before it can change the main draft.",
       href: "/launch-readiness",
     },
     {
-      label: "Approve content",
-      requirement: "approve_entries",
-      supported: !!capabilities?.approve_entries,
-      description: "Move required-review entries to an approvable state before launch.",
+      label: "Merge proposals",
+      requirement: "merge_proposals + entry edit access",
+      supported: !!(capabilities?.merge_proposals && capabilities?.manage_entries),
+      description: "Apply accepted proposal work into the main draft when the collection allows it.",
       href: "/launch-readiness",
     },
     {
-      label: "Resolve review threads",
-      requirement: "resolve_reviews",
-      supported: !!capabilities?.resolve_reviews,
-      description: "Close out suggestion and blocker threads from the workstation.",
+      label: "Reject proposals",
+      requirement: "reject_proposals",
+      supported: !!capabilities?.reject_proposals,
+      description: "Send proposals back with an optional reason instead of merging them.",
       href: "/launch-readiness",
     },
     {
       label: "Publish and schedule launch content",
       requirement: "publish_entries / schedule_entries",
       supported: !!(capabilities?.publish_entries || capabilities?.schedule_entries),
-      description: "Control the final live transition once launch content is approved.",
+      description: "Control the final live transition once launch content is ready.",
       href: "/launch-readiness",
     },
     {
       label: "Restore rollback versions",
       requirement: "restore_versions",
       supported: !!capabilities?.restore_versions,
-      description: "Recover a safe baseline if launch review catches a late regression.",
+      description: "Recover a safe baseline if launch QA catches a late regression.",
       href: "/launch-readiness",
     },
     {
@@ -270,13 +270,13 @@
         <div class="rounded-lg border bg-background/80 p-4">
           <div class="flex items-center gap-2 text-sm font-medium">
             <Workflow class="size-4 text-muted-foreground" />
-            Governance pressure
+            Publishing pressure
           </div>
           <p class="mt-2 text-2xl font-semibold">
-            {(statById("needs_my_approval")?.total ?? 0) + (statById("needs_my_changes")?.total ?? 0)}
+            {(statById("draft_entries")?.total ?? 0) + (statById("missing_locales")?.total ?? 0)}
           </p>
           <p class="mt-1 text-xs text-muted-foreground">
-            review items currently waiting on approvals or revisions across collections
+            draft entries or missing translations that need attention before launch
           </p>
         </div>
         <div class="rounded-lg border bg-background/80 p-4">
@@ -427,7 +427,7 @@
         <Card.Header>
           <Card.Title>Live launch risks</Card.Title>
           <Card.Description>
-            Queue-driven risks gathered from the same review, contribution, and collaboration surfaces the team already uses.
+            Queue-driven risks gathered from content status, localization, and collaboration health.
           </Card.Description>
         </Card.Header>
         <Card.Content class="space-y-4">

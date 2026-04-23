@@ -33,9 +33,11 @@ export interface Capabilities {
   manage_entries: boolean;
   submit_contributions: boolean;
   manage_contributions: boolean;
-  review_entries: boolean;
-  approve_entries: boolean;
-  resolve_reviews: boolean;
+  create_proposals: boolean;
+  submit_proposals: boolean;
+  review_proposals: boolean;
+  merge_proposals: boolean;
+  reject_proposals: boolean;
   override_locks: boolean;
   publish_entries: boolean;
   schedule_entries: boolean;

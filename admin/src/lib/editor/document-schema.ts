@@ -62,7 +62,6 @@ export function documentToHtml(
 
 export function editorHtmlToDocument(html: string, customBlocks: ExtensionBlockType[] = []): CanonicalDocument {
   const doc = new DOMParser().parseFromString(html || "", "text/html");
-  stripEditorSuggestionPresentation(doc.body);
   return blocksToDocument(htmlToLegacyBlocksFromRoot(doc.body, customBlocks));
 }
 
@@ -670,51 +669,4 @@ function escapeHtml(value: string): string {
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
-}
-
-function stripEditorSuggestionPresentation(root: ParentNode) {
-  // Track which block elements contain insert-only content so we can clean up empties
-  const blockTags = new Set(["P", "H1", "H2", "H3", "H4", "H5", "H6", "LI", "BLOCKQUOTE"]);
-  const insertSpans = Array.from(
-    root.querySelectorAll?.('[data-suggestion-mark="true"][data-suggestion-type="insert"]') ?? [],
-  );
-  const parentsBefore = new Set<Element>();
-  for (const span of insertSpans) {
-    const parent = span.parentElement;
-    if (parent && blockTags.has(parent.tagName)) {
-      parentsBefore.add(parent);
-    }
-  }
-
-  // Remove insert suggestion marks (proposed text that hasn't been committed)
-  for (const span of insertSpans) {
-    span.remove();
-  }
-
-  // Remove block elements that became empty because all their content was insert-marked
-  for (const parent of parentsBefore) {
-    if (!parent.parentNode) continue;
-    const text = parent.textContent?.trim() ?? "";
-    const hasChildElements = parent.querySelector("img, table, section, div, aside, pre") !== null;
-    if (!text && !hasChildElements) {
-      parent.remove();
-    }
-  }
-
-  // Unwrap delete suggestion marks (keep original text)
-  const deleteSpans = root.querySelectorAll?.('[data-suggestion-mark="true"][data-suggestion-type="delete"]') ?? [];
-  for (const span of Array.from(deleteSpans)) {
-    const parent = span.parentNode;
-    if (!parent) continue;
-    while (span.firstChild) {
-      parent.insertBefore(span.firstChild, span);
-    }
-    parent.removeChild(span);
-  }
-
-  // Backwards compat: remove old suggestion preview marks
-  const previewNodes = root.querySelectorAll?.('[data-suggestion-preview="true"]') ?? [];
-  for (const node of Array.from(previewNodes)) {
-    node.remove();
-  }
 }

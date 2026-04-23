@@ -36,14 +36,20 @@ func TestAuthorCapabilitiesStayScoped(t *testing.T) {
 	if CanPublishEntries(RoleAuthor) {
 		t.Fatal("author should not publish entries")
 	}
-	if !CanReviewEntries(RoleAuthor) {
-		t.Fatal("author should be able to participate in review")
+	if !CanCreateProposals(RoleAuthor) {
+		t.Fatal("author should be able to create proposals")
 	}
-	if CanApproveEntries(RoleAuthor) {
-		t.Fatal("author should not approve entries by default")
+	if !CanSubmitProposals(RoleAuthor) {
+		t.Fatal("author should be able to submit proposals")
 	}
-	if CanResolveReviews(RoleAuthor) {
-		t.Fatal("author should not resolve reviews by default")
+	if CanReviewProposals(RoleAuthor) {
+		t.Fatal("author should not review proposals by default")
+	}
+	if CanMergeProposals(RoleAuthor) {
+		t.Fatal("author should not merge proposals by default")
+	}
+	if CanRejectProposals(RoleAuthor) {
+		t.Fatal("author should not reject proposals by default")
 	}
 	if !CanCreateEntries(RoleAuthor) {
 		t.Fatal("author should create entries")
@@ -176,21 +182,25 @@ func TestCanGrantRoleRequiresCapabilitySuperset(t *testing.T) {
 	}
 }
 
-func TestCapabilitySupersetIncludesReviewCapabilities(t *testing.T) {
+func TestCapabilitySupersetIncludesProposalCapabilities(t *testing.T) {
 	actor := Capabilities{
-		ReadAdmin:      true,
-		ReviewEntries:  true,
-		ApproveEntries: false,
-		ResolveReviews: false,
+		ReadAdmin:       true,
+		CreateProposals: true,
+		SubmitProposals: true,
+		ReviewProposals: true,
+		MergeProposals:  false,
+		RejectProposals: false,
 	}
 	target := Capabilities{
-		ReadAdmin:      true,
-		ReviewEntries:  true,
-		ApproveEntries: true,
-		ResolveReviews: true,
+		ReadAdmin:       true,
+		CreateProposals: true,
+		SubmitProposals: true,
+		ReviewProposals: true,
+		MergeProposals:  true,
+		RejectProposals: true,
 	}
 	if CapabilitySuperset(actor, target) {
-		t.Fatal("expected superset check to fail when approval or resolve review capability is missing")
+		t.Fatal("expected superset check to fail when merge or reject proposal capability is missing")
 	}
 }
 

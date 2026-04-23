@@ -94,7 +94,7 @@
     isNew?: boolean;
     canUseSourceMode?: boolean;
     documentEditingMode?: "visual" | "source";
-    documentSessionMode?: "edit" | "suggest" | "view";
+    documentSessionMode?: "edit" | "view";
     hasLiveBaseline?: boolean;
     liveCompareLoading?: boolean;
     canEditCurrentEntry?: boolean;

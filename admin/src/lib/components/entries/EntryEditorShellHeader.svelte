@@ -9,7 +9,6 @@
     Copy,
     Loader2,
     Maximize2,
-    MessageSquareMore,
     MoreHorizontal,
     PanelLeft,
     PencilLine,
@@ -51,7 +50,6 @@
     previewModeLabel = "Preview",
     ontogglepreview,
     ontogglerightrail,
-    onopencommentspanel,
     leaseBlockedByName = "",
     softWarningByName = "",
     hasUnsavedChanges = false,
@@ -77,7 +75,7 @@
     rightRailOpen?: boolean;
     activeRightPanel?: "details" | "comments";
     hasDocumentFields?: boolean;
-    documentSessionMode?: "edit" | "suggest" | "view";
+    documentSessionMode?: "edit" | "view";
     workspacePreset?: string;
     onback?: () => void;
     ontoggleleftrail?: () => void;
@@ -86,7 +84,7 @@
     canUseSourceMode?: boolean;
     documentEditingMode?: "visual" | "source";
     onsetdocumenteditingmode?: (mode: "visual" | "source") => void;
-    onsetdocumentsessionmode?: (mode: "edit" | "suggest" | "view") => void;
+    onsetdocumentsessionmode?: (mode: "edit" | "view") => void;
     readySourceCount?: number;
     invalidSourceCount?: number;
     driftedSourceCount?: number;
@@ -97,7 +95,6 @@
     previewModeLabel?: string;
     ontogglepreview?: () => void;
     ontogglerightrail?: () => void;
-    onopencommentspanel?: () => void;
     leaseBlockedByName?: string;
     softWarningByName?: string;
     hasUnsavedChanges?: boolean;
@@ -193,14 +190,6 @@
             Edit
           </Button>
           <Button
-            variant={documentSessionMode === "suggest" ? "secondary" : "ghost"}
-            size="sm"
-            class="h-8 rounded-full px-3 text-xs"
-            onclick={() => onsetdocumentsessionmode?.("suggest")}
-          >
-            Suggest
-          </Button>
-          <Button
             variant={documentSessionMode === "view" ? "secondary" : "ghost"}
             size="sm"
             class="h-8 rounded-full px-3 text-xs"
@@ -210,16 +199,6 @@
           </Button>
         </div>
       {/if}
-
-      <Button
-        variant={rightRailOpen && activeRightPanel === "comments" ? "secondary" : "ghost"}
-        size="icon-sm"
-        aria-label="Open comments and suggestions"
-        title="Open comments and suggestions"
-        onclick={() => onopencommentspanel?.()}
-      >
-        <MessageSquareMore class="size-4" />
-      </Button>
 
       <Button
         variant={rightRailOpen && activeRightPanel === "details" ? "secondary" : "ghost"}
@@ -280,7 +259,7 @@
           {#if hasDocumentFields && documentEditingMode === "visual"}
             <DropdownMenu.Sub>
               <DropdownMenu.SubTrigger>
-                <MessageSquareMore class="size-4" />
+                <PencilLine class="size-4" />
                 <span>Document mode</span>
               </DropdownMenu.SubTrigger>
               <DropdownMenu.SubContent class="w-44">
@@ -291,14 +270,6 @@
                     <PencilLine class="size-4" />
                   {/if}
                   <span>Edit</span>
-                </DropdownMenu.Item>
-                <DropdownMenu.Item onclick={() => onsetdocumentsessionmode?.("suggest")}>
-                  {#if documentSessionMode === "suggest"}
-                    <Check class="size-4" />
-                  {:else}
-                    <MessageSquareMore class="size-4" />
-                  {/if}
-                  <span>Suggest</span>
                 </DropdownMenu.Item>
                 <DropdownMenu.Item onclick={() => onsetdocumentsessionmode?.("view")}>
                   {#if documentSessionMode === "view"}

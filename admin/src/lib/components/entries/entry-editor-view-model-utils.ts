@@ -19,10 +19,7 @@ type EditorPolicy = {
   source_modes?: string[];
   preview_mode?: string;
   locking_policy?: string;
-  review_policy?: string;
-  self_approval_policy?: string;
-  review_assignment_policy?: string;
-  required_approvals?: number;
+  proposal_mode?: string;
   translation_completion_policy?: string;
   node_whitelist?: string[];
 };

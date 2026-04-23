@@ -51,7 +51,7 @@ const WORKSPACE_PRESET_DEFINITIONS: Record<EntryEditorWorkspacePreset, EntryEdit
   fullscreen: {
     value: "fullscreen",
     label: "Fullscreen",
-    description: "Minimal chrome for immersion, with side rails and review surfaces tucked away.",
+    description: "Minimal chrome for immersion, with side rails and preview panels tucked away.",
     focus: "Immersive",
     shellContainerClass: "max-w-[1880px]",
     defaultCanvasWidthClass: "w-full max-w-5xl",

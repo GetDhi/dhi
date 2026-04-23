@@ -88,10 +88,7 @@
     source_modes: ["visual"],
     preview_mode: "split",
     locking_policy: "lease_takeover",
-    review_policy: "optional",
-    self_approval_policy: "allow",
-    review_assignment_policy: "optional",
-    required_approvals: 1,
+    proposal_mode: "trusted_only",
     translation_completion_policy: "optional",
     node_whitelist: [],
   });
@@ -180,7 +177,7 @@
       value: "editorial",
       label: "Editorial",
       description: "Balanced publishing workflow for blogs, docs, and content teams.",
-      highlights: ["Split preview", "Lease takeover locking", "Balanced review defaults"],
+      highlights: ["Split preview", "Lease takeover locking", "Trusted proposals"],
     },
     {
       value: "community",
@@ -197,8 +194,8 @@
     {
       value: "strict",
       label: "Strict",
-      description: "Governed editorial workflow with stronger review controls.",
-      highlights: ["Hard lock", "2 approvals + assigned reviewers", "Governed publish defaults"],
+      description: "Governed publishing workflow with stronger editing boundaries.",
+      highlights: ["Hard lock", "Trusted proposals", "Locale completion gate"],
     },
   ] as const;
   const VERSIONING_OPTIONS = [
@@ -229,10 +226,7 @@
       source_modes: ["visual"],
       preview_mode: "inline",
       locking_policy: "soft_warning",
-      review_policy: "optional",
-      self_approval_policy: "allow",
-      review_assignment_policy: "optional",
-      required_approvals: 1,
+      proposal_mode: "disabled",
       translation_completion_policy: "optional",
       node_whitelist: [],
     },
@@ -241,10 +235,7 @@
       source_modes: ["visual"],
       preview_mode: "split",
       locking_policy: "lease_takeover",
-      review_policy: "optional",
-      self_approval_policy: "allow",
-      review_assignment_policy: "optional",
-      required_approvals: 1,
+      proposal_mode: "trusted_only",
       translation_completion_policy: "optional",
       node_whitelist: [],
     },
@@ -253,10 +244,7 @@
       source_modes: ["visual", "source"],
       preview_mode: "inline",
       locking_policy: "soft_warning",
-      review_policy: "optional",
-      self_approval_policy: "allow",
-      review_assignment_policy: "optional",
-      required_approvals: 1,
+      proposal_mode: "open",
       translation_completion_policy: "optional",
       node_whitelist: [],
     },
@@ -265,10 +253,7 @@
       source_modes: ["visual", "source"],
       preview_mode: "inline",
       locking_policy: "lease_takeover",
-      review_policy: "optional",
-      self_approval_policy: "allow",
-      review_assignment_policy: "optional",
-      required_approvals: 1,
+      proposal_mode: "disabled",
       translation_completion_policy: "optional",
       node_whitelist: [],
     },
@@ -277,10 +262,7 @@
       source_modes: ["visual", "source"],
       preview_mode: "split",
       locking_policy: "hard_lock",
-      review_policy: "required",
-      self_approval_policy: "disallow",
-      review_assignment_policy: "required",
-      required_approvals: 2,
+      proposal_mode: "trusted_only",
       translation_completion_policy: "require_all_locales_live",
       node_whitelist: [],
     },
@@ -323,7 +305,7 @@
         ...(res.collection.settings?.additional_statuses ?? []),
       ];
       versioningMode = res.collection.settings?.versioning?.mode ?? "timeline_plus_live";
-      editorSettings = res.collection.settings?.editor ?? editorSettings;
+      editorSettings = normalizeEditorSettings(res.collection.settings?.editor);
       commentSettings = res.collection.settings?.comments ?? commentSettings;
       const site = (spaceRes.space.site ?? {}) as Partial<SiteSettings>;
       spaceLocalizationEnabled = site.localization?.enabled ?? false;
@@ -555,7 +537,7 @@
         ...(res.collection.settings?.additional_statuses ?? []),
       ];
       versioningMode = res.collection.settings?.versioning?.mode ?? "timeline_plus_live";
-      editorSettings = res.collection.settings?.editor ?? editorSettings;
+      editorSettings = normalizeEditorSettings(res.collection.settings?.editor);
       await app.loadCollections();
       hasChanges = false;
       toast.success("Collection schema saved");
@@ -667,6 +649,18 @@
     };
   }
 
+  function normalizeEditorSettings(settings?: Partial<CollectionEditorSettings> | null): CollectionEditorSettings {
+    const profile = settings?.workflow_profile ?? "editorial";
+    const defaults = workflowProfileDefaults(profile);
+    return {
+      ...defaults,
+      ...settings,
+      proposal_mode: settings?.proposal_mode ?? defaults.proposal_mode,
+      source_modes: [...(settings?.source_modes ?? defaults.source_modes)],
+      node_whitelist: [...(settings?.node_whitelist ?? defaults.node_whitelist ?? [])],
+    };
+  }
+
   let selectedWorkflowProfile = $derived(
     WORKFLOW_PROFILE_OPTIONS.find((option) => option.value === editorSettings.workflow_profile) ?? WORKFLOW_PROFILE_OPTIONS[1],
   );
@@ -676,10 +670,7 @@
       JSON.stringify(editorSettings.source_modes) === JSON.stringify(defaults.source_modes) &&
       editorSettings.preview_mode === defaults.preview_mode &&
       editorSettings.locking_policy === defaults.locking_policy &&
-      editorSettings.review_policy === defaults.review_policy &&
-      editorSettings.self_approval_policy === defaults.self_approval_policy &&
-      editorSettings.review_assignment_policy === defaults.review_assignment_policy &&
-      editorSettings.required_approvals === defaults.required_approvals &&
+      editorSettings.proposal_mode === defaults.proposal_mode &&
       editorSettings.translation_completion_policy === defaults.translation_completion_policy
     );
   });
@@ -1145,84 +1136,33 @@
             </div>
           </div>
 
-          <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div class="grid gap-4 md:grid-cols-2">
             <div class="space-y-2 rounded-lg border p-4">
-              <p class="text-sm font-medium">Review policy</p>
+              <p class="text-sm font-medium">Proposal mode</p>
               <Select.Root
                 type="single"
-                value={editorSettings.review_policy}
+                value={editorSettings.proposal_mode}
                 onValueChange={(value) => {
                   if (value) {
-                    updateEditorSetting("review_policy", value as CollectionEditorSettings["review_policy"]);
+                    updateEditorSetting("proposal_mode", value as CollectionEditorSettings["proposal_mode"]);
                   }
                 }}
               >
                 <Select.Trigger class="w-full">
-                  {editorSettings.review_policy === "required" ? "Required" : "Optional"}
+                  {editorSettings.proposal_mode === "open"
+                    ? "Open contributions"
+                    : editorSettings.proposal_mode === "trusted_only"
+                      ? "Trusted contributors"
+                      : "Disabled"}
                 </Select.Trigger>
                 <Select.Content>
-                  <Select.Item value="optional">Optional</Select.Item>
-                  <Select.Item value="required">Required</Select.Item>
+                  <Select.Item value="disabled">Disabled</Select.Item>
+                  <Select.Item value="trusted_only">Trusted contributors</Select.Item>
+                  <Select.Item value="open">Open contributions</Select.Item>
                 </Select.Content>
               </Select.Root>
-            </div>
-
-            <div class="space-y-2 rounded-lg border p-4">
-              <p class="text-sm font-medium">Self approval</p>
-              <Select.Root
-                type="single"
-                value={editorSettings.self_approval_policy}
-                onValueChange={(value) => {
-                  if (value) {
-                    updateEditorSetting("self_approval_policy", value as CollectionEditorSettings["self_approval_policy"]);
-                  }
-                }}
-              >
-                <Select.Trigger class="w-full">
-                  {editorSettings.self_approval_policy === "disallow" ? "Disallow" : "Allow"}
-                </Select.Trigger>
-                <Select.Content>
-                  <Select.Item value="allow">Allow</Select.Item>
-                  <Select.Item value="disallow">Disallow</Select.Item>
-                </Select.Content>
-              </Select.Root>
-            </div>
-
-            <div class="space-y-2 rounded-lg border p-4">
-              <p class="text-sm font-medium">Reviewer assignment</p>
-              <Select.Root
-                type="single"
-                value={editorSettings.review_assignment_policy}
-                onValueChange={(value) => {
-                  if (value) {
-                    updateEditorSetting("review_assignment_policy", value as CollectionEditorSettings["review_assignment_policy"]);
-                  }
-                }}
-              >
-                <Select.Trigger class="w-full">
-                  {editorSettings.review_assignment_policy === "required" ? "Required" : "Optional"}
-                </Select.Trigger>
-                <Select.Content>
-                  <Select.Item value="optional">Optional</Select.Item>
-                  <Select.Item value="required">Required</Select.Item>
-                </Select.Content>
-              </Select.Root>
-            </div>
-
-            <div class="space-y-2 rounded-lg border p-4">
-              <p class="text-sm font-medium">Required approvals</p>
-              <Input
-                type="number"
-                min="1"
-                max="10"
-                value={String(editorSettings.required_approvals)}
-                oninput={(event) => {
-                  const value = Number.parseInt((event.currentTarget as HTMLInputElement).value, 10);
-                  updateEditorSetting("required_approvals", Number.isNaN(value) ? 1 : Math.min(10, Math.max(1, value)));
-                }}
-              />
               <p class="text-xs text-muted-foreground">
-                Number of approval actions required before the entry becomes approved.
+                Disabled keeps direct editing only. Trusted limits proposals to signed-in roles. Open prepares this collection for public contribution flows.
               </p>
             </div>
 
@@ -1365,7 +1305,7 @@
 
           {#if additionalStatuses.length === 0}
             <p class="text-xs text-muted-foreground">
-              No extra statuses yet. Add custom workflow steps like <code>in_review</code> or <code>approved</code>.
+              No extra statuses yet. Add custom workflow steps like <code>needs_assets</code> or <code>legal_hold</code>.
             </p>
           {/if}
         </div>

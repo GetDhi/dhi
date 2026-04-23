@@ -135,19 +135,13 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	}
 
 	postSettings := schema.DefaultCollectionSettings()
-	postSettings.AdditionalStatuses = []schema.CollectionStatus{
-		{Value: "review", Label: "In Review"},
-		{Value: "ready", Label: "Ready to Publish"},
-	}
+	postSettings.AdditionalStatuses = []schema.CollectionStatus{}
 	postSettings.Editor = schema.CollectionEditorSettings{
 		WorkflowProfile:             "strict",
 		SourceModes:                 []string{"visual", "source"},
 		PreviewMode:                 "split",
 		LockingPolicy:               "hard_lock",
-		ReviewPolicy:                "required",
-		SelfApprovalPolicy:          "disallow",
-		ReviewAssignmentPolicy:      "required",
-		RequiredApprovals:           2,
+		ProposalMode:                "trusted_only",
 		TranslationCompletionPolicy: "optional",
 		NodeWhitelist:               append([]string(nil), seedEditorialAllowedNodes...),
 	}
@@ -197,10 +191,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		SourceModes:                 []string{"visual", "source"},
 		PreviewMode:                 "split",
 		LockingPolicy:               "lease_takeover",
-		ReviewPolicy:                "optional",
-		SelfApprovalPolicy:          "allow",
-		ReviewAssignmentPolicy:      "optional",
-		RequiredApprovals:           1,
+		ProposalMode:                "disabled",
 		TranslationCompletionPolicy: "optional",
 		NodeWhitelist:               append([]string(nil), seedEditorialAllowedNodes...),
 	}
@@ -441,18 +432,18 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	}
 	editorPlaygroundDoc, err := seedDocumentFromBlocks([]any{
 		map[string]any{"type": "heading", "data": map[string]any{"text": "Editor playground", "level": 2}},
-		map[string]any{"type": "paragraph", "data": map[string]any{"text": "This draft exists specifically for manual editor testing across write, review, source, compare, and localization surfaces."}},
-		map[string]any{"type": "list", "data": map[string]any{"style": "unordered", "items": []string{"Switch workspaces", "Open source mode", "Create a review thread", "Test compare against live"}}},
+		map[string]any{"type": "paragraph", "data": map[string]any{"text": "This draft exists specifically for manual editor testing across writing, source mode, version history, and localization surfaces."}},
+		map[string]any{"type": "list", "data": map[string]any{"style": "unordered", "items": []string{"Edit fields", "Open source mode", "Check version history", "Test localized content"}}},
 		map[string]any{"type": "grid", "data": map[string]any{"columns": []any{
 			[]any{
 				map[string]any{"type": "heading", "data": map[string]any{"text": "Left column", "level": 3}},
-				map[string]any{"type": "paragraph", "data": map[string]any{"text": "Nested content should stay stable through review anchors and compare focus."}},
+				map[string]any{"type": "paragraph", "data": map[string]any{"text": "Nested content should stay stable through field edits, saves, and version history."}},
 			},
 			[]any{
-				map[string]any{"type": "table", "data": map[string]any{"has_header": true, "rows": [][]string{{"Mode", "Use"}, {"Write", "Primary drafting"}, {"Review", "Suggestions and blockers"}}}},
+				map[string]any{"type": "table", "data": map[string]any{"has_header": true, "rows": [][]string{{"Mode", "Use"}, {"Edit", "Primary drafting"}, {"Source", "Structured document inspection"}}}},
 			},
 		}}},
-		map[string]any{"type": "callout", "data": map[string]any{"tone": "warning", "title": "Manual QA target", "body": "Use this entry to create suggestions, compare against other versions, and check source-mode round trips."}},
+		map[string]any{"type": "callout", "data": map[string]any{"tone": "warning", "title": "Manual QA target", "body": "Use this entry to edit content, inspect version history, and check source-mode round trips."}},
 		map[string]any{"type": "button", "data": map[string]any{"label": "Open contact form", "url": "/contact", "variant": "secondary"}},
 	})
 	if err != nil {
@@ -713,13 +704,13 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 
 	if err := s.upsertVersionedEntry(ctx, userID, spaceID, postCollectionID, now, "editorial-playground", []seedEntryVersion{
 		{
-			Status:      "review",
+			Status:      "draft",
 			CommentMode: "inherit",
 			CreatedAt:   now.Add(-10 * time.Minute),
 			Data: map[string]any{
 				"title":           "Editorial playground",
 				"slug":            "editorial-playground",
-				"excerpt":         "A seeded in-review entry that exists specifically for manual testing across editor workspaces.",
+				"excerpt":         "A seeded draft entry that exists specifically for manual testing across editor surfaces.",
 				"featured":        false,
 				"hero_image":      heroPastaAssetID,
 				"author":          johnAuthorEntryID,
@@ -727,7 +718,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 				"campaign_accent": "#2563eb",
 				"editor_score":    6.7,
 				"embed_snippet":   "<section data-manual-test=\"editorial-playground\"></section>",
-				"internal_notes":  "Open this entry for source mode, review mode, compare, suggestion, and workflow manual testing.",
+				"internal_notes":  "Open this entry for source mode, version history, localization, and publishing manual testing.",
 				"body":            editorPlaygroundDoc,
 			},
 		},

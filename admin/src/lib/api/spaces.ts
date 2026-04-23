@@ -117,10 +117,7 @@ export interface CollectionEditorSettings {
   source_modes: Array<"visual" | "source">;
   preview_mode: "none" | "inline" | "split";
   locking_policy: "inherit" | "lease_takeover" | "soft_warning" | "hard_lock";
-  review_policy: "optional" | "required";
-  self_approval_policy: "allow" | "disallow";
-  review_assignment_policy: "optional" | "required";
-  required_approvals: number;
+  proposal_mode: "disabled" | "trusted_only" | "open";
   translation_completion_policy: "optional" | "require_all_locales_present" | "require_all_locales_live";
   node_whitelist?: string[];
 }

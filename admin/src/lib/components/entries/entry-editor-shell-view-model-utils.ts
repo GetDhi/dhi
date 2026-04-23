@@ -63,7 +63,6 @@ export function buildEntryEditorShellViewModel(options: any) {
     previewModeLabel: options.previewModeLabel,
     ontogglepreview: options.ontogglepreview,
     reviewSurfaceOpen: options.reviewSurfaceOpen,
-    onopencommentspanel: options.onopencommentspanel,
     onopenhistorypanel: options.onopenhistorypanel,
     leaseOwned: Boolean(options.currentLease),
     leaseBlockedByName: options.leaseBlockedBy?.user_name ?? "",

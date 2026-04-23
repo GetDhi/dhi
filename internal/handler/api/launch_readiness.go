@@ -59,7 +59,6 @@ var builtinLaunchSurfaceLabels = []string{
 	"preview",
 	"read-only",
 	"diff",
-	"review",
 	"restore",
 	"export",
 }
@@ -141,22 +140,22 @@ type launchQueueSpec struct {
 
 var launchQueueSpecs = []launchQueueSpec{
 	{
-		ID:          "needs_my_approval",
-		Label:       "Needs my approval",
-		Description: "Entries currently waiting for an approval decision.",
-		Params:      url.Values{"review_queue": []string{"needs_my_approval"}, "page": []string{"1"}, "limit": []string{"1"}},
+		ID:          "draft_entries",
+		Label:       "Draft entries",
+		Description: "Entries that are not published yet.",
+		Params:      url.Values{"status": []string{"draft"}, "page": []string{"1"}, "limit": []string{"1"}},
 	},
 	{
-		ID:          "needs_my_changes",
-		Label:       "Needs my changes",
-		Description: "Entries that are back in draft because changes were requested.",
-		Params:      url.Values{"review_queue": []string{"needs_my_changes"}, "page": []string{"1"}, "limit": []string{"1"}},
+		ID:          "scheduled_entries",
+		Label:       "Scheduled entries",
+		Description: "Entries queued for future publishing.",
+		Params:      url.Values{"status": []string{"scheduled"}, "page": []string{"1"}, "limit": []string{"1"}},
 	},
 	{
-		ID:          "ready_to_publish",
-		Label:       "Ready to publish",
-		Description: "Entries that have cleared their review gates and are ready to go live.",
-		Params:      url.Values{"review_queue": []string{"ready_to_publish"}, "page": []string{"1"}, "limit": []string{"1"}},
+		ID:          "missing_locales",
+		Label:       "Missing locales",
+		Description: "Localized entries that still need translations.",
+		Params:      url.Values{"translation_queue": []string{"missing_locales"}, "page": []string{"1"}, "limit": []string{"1"}},
 	},
 }
 
@@ -433,7 +432,6 @@ func supportModes(support extensionspec.BlockSupport) []string {
 		support.ReadOnly,
 		support.PublicRender,
 		support.Diff,
-		support.Review,
 		support.Restore,
 		support.Export,
 		support.Localization,
@@ -452,12 +450,12 @@ func collectionNames(items []launchCollection) []string {
 
 func launchQueueHref(id, collectionName string) string {
 	switch id {
-	case "needs_my_approval":
-		return "/content/" + collectionName + "?review_queue=needs_my_approval"
-	case "needs_my_changes":
-		return "/content/" + collectionName + "?review_queue=needs_my_changes"
-	case "ready_to_publish":
-		return "/content/" + collectionName + "?review_queue=ready_to_publish"
+	case "draft_entries":
+		return "/content/" + collectionName + "?status=draft"
+	case "scheduled_entries":
+		return "/content/" + collectionName + "?status=scheduled"
+	case "missing_locales":
+		return "/content/" + collectionName + "?translation_queue=missing_locales"
 	default:
 		return "/content/" + collectionName
 	}
@@ -473,18 +471,13 @@ func buildLaunchAcceptanceChecks(
 		queueTotals[queue.ID] = queue.Total
 	}
 
-	needsMyApproval := queueTotals["needs_my_approval"]
-	needsMyChanges := queueTotals["needs_my_changes"]
-	readyToPublish := queueTotals["ready_to_publish"]
+	draftEntries := queueTotals["draft_entries"]
+	scheduledEntries := queueTotals["scheduled_entries"]
+	missingLocales := queueTotals["missing_locales"]
 
-	workflowStatus := launchCheckSupported
-	if needsMyApproval > 0 || needsMyChanges > 0 {
-		workflowStatus = launchCheckAttention
-	}
-
-	reviewStatus := launchCheckSupported
-	if needsMyApproval > 0 || needsMyChanges > 0 {
-		reviewStatus = launchCheckAttention
+	publishingStatus := launchCheckSupported
+	if draftEntries > 0 || missingLocales > 0 {
+		publishingStatus = launchCheckAttention
 	}
 
 	collaborationStatus := launchCheckSupported
@@ -508,7 +501,7 @@ func buildLaunchAcceptanceChecks(
 			Label:    "Built-in document nodes",
 			Category: "document",
 			Status:   launchCheckSupported,
-			Summary:  "Native document nodes remain the launch baseline across the supported editor, preview, review, restore, and export surfaces.",
+			Summary:  "Native document nodes remain the launch baseline across the supported editor, preview, restore, and export surfaces.",
 			Evidence: []string{
 				itoa(len(blocks.BuiltinSupportedTypes())) + " built-in node types in the canonical document model",
 				"Native coverage across " + joinSurfaceLabels(builtinLaunchSurfaceLabels),
@@ -522,7 +515,7 @@ func buildLaunchAcceptanceChecks(
 			Label:    "Extension block surfaces",
 			Category: "document",
 			Status:   extensionStatus,
-			Summary:  "Extension blocks are audited against the same delivery and governance surfaces as the built-in model.",
+			Summary:  "Extension blocks are audited against the same delivery surfaces as the built-in model.",
 			Evidence: []string{
 				itoa(extensionSummary.Complete) + " complete • " + itoa(extensionSummary.Partial) + " partial • " + itoa(extensionSummary.Unsupported) + " unsupported",
 				itoa(extensionSummary.FallbackSurfaceCount) + " fallback surfaces • " + itoa(extensionSummary.MissingSurfaceCount) + " missing surfaces",
@@ -532,32 +525,18 @@ func buildLaunchAcceptanceChecks(
 			ActionHref:  "/extensions",
 		},
 		{
-			ID:       "workflow_governance",
-			Label:    "Workflow and governance",
+			ID:       "publishing_readiness",
+			Label:    "Publishing readiness",
 			Category: "workflow",
-			Status:   workflowStatus,
-			Summary:  "Publishing now rides on one clear draft-and-review flow instead of parallel queues and side workflows.",
+			Status:   publishingStatus,
+			Summary:  "Launch readiness tracks unpublished, scheduled, and localized content without exposing editor review queues.",
 			Evidence: []string{
-				itoa(needsMyApproval) + " entry or entries currently waiting on approval",
-				itoa(needsMyChanges) + " entry or entries currently waiting on requested changes",
-				itoa(readyToPublish) + " entry or entries currently ready for publish review",
+				itoa(draftEntries) + " draft entry or entries",
+				itoa(scheduledEntries) + " scheduled entry or entries",
+				itoa(missingLocales) + " localized entry or entries missing translations",
 			},
 			ActionLabel: "Content",
 			ActionHref:  "/content",
-		},
-		{
-			ID:       "review_workstation",
-			Label:    "Review and suggestion workstation",
-			Category: "review",
-			Status:   reviewStatus,
-			Summary:  "Review now centers on one draft, one approval flow, and one publish gate.",
-			Evidence: []string{
-				itoa(needsMyApproval) + " approval queue item(s)",
-				itoa(needsMyChanges) + " change-request queue item(s)",
-				"Ready-to-publish filtering stays separate from compare and collaboration diagnostics",
-			},
-			ActionLabel: "Launch queues",
-			ActionHref:  "/launch-readiness",
 		},
 		{
 			ID:       "collaboration_runtime",
@@ -581,7 +560,7 @@ func buildLaunchAcceptanceChecks(
 			Summary:  "Desktop, tablet, and light phone workflows share the same shell contract rather than a forked editing experience.",
 			Evidence: []string{
 				"Small-screen rails open as sheets instead of forcing desktop chrome into narrow layouts",
-				"Review compare falls back to a stacked mobile-safe layout",
+				"Preview panels fall back to a stacked mobile-safe layout",
 				"Toolbar and authoring chrome stay usable without dense desktop-only assumptions",
 			},
 		},
@@ -596,7 +575,7 @@ func buildLaunchAccessibilityCheck() launchReadinessCheck {
 		Status:   launchCheckSupported,
 		Summary:  "The shell now exposes explicit navigation and status affordances for keyboard and assistive-technology users.",
 		Evidence: []string{
-			"Named landmarks for the left rail, review surface, canvas, and right rail",
+			"Named landmarks for the left rail, canvas, and right rail",
 			"Polite live region for save, lease, and workflow state changes in the shell header",
 			"Editor toolbar, sheet controls, and picker surfaces expose explicit labels",
 			"Reduced-motion guardrails disable non-essential animation and long transitions",

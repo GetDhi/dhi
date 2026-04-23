@@ -10,8 +10,8 @@ import (
 func TestBuildLaunchAcceptanceChecks_ClassifiesBlockedStates(t *testing.T) {
 	checks := buildLaunchAcceptanceChecks(
 		[]launchQueueSummary{
-			{ID: "needs_my_approval", Total: 2},
-			{ID: "needs_my_changes", Total: 1},
+			{ID: "draft_entries", Total: 2},
+			{ID: "missing_locales", Total: 1},
 		},
 		collaboration.Snapshot{
 			Settings: collaboration.Settings{
@@ -33,11 +33,8 @@ func TestBuildLaunchAcceptanceChecks_ClassifiesBlockedStates(t *testing.T) {
 		byID[check.ID] = check
 	}
 
-	if byID["workflow_governance"].Status != launchCheckAttention {
-		t.Fatalf("expected workflow governance to need attention, got %s", byID["workflow_governance"].Status)
-	}
-	if byID["review_workstation"].Status != launchCheckAttention {
-		t.Fatalf("expected review workstation to need attention, got %s", byID["review_workstation"].Status)
+	if byID["publishing_readiness"].Status != launchCheckAttention {
+		t.Fatalf("expected publishing readiness to need attention, got %s", byID["publishing_readiness"].Status)
 	}
 	if byID["collaboration_runtime"].Status != launchCheckBlocked {
 		t.Fatalf("expected collaboration runtime to be blocked, got %s", byID["collaboration_runtime"].Status)

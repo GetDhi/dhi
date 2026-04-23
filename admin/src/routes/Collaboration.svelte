@@ -1109,8 +1109,8 @@
                       {" "}{lockingPolicyLabel(row.collection.settings.editor.locking_policy)}
                     </p>
                     <p>
-                      <span class="font-medium text-foreground">Review:</span>
-                      {" "}{row.collection.settings.editor.review_policy}
+                      <span class="font-medium text-foreground">Proposals:</span>
+                      {" "}{row.collection.settings.editor.proposal_mode}
                     </p>
                     <p>
                       <span class="font-medium text-foreground">Preview:</span>

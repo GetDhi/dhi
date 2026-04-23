@@ -131,7 +131,6 @@
       oncommitreadysource={props.oncommitreadysource}
       onresetsource={props.onresetsource}
       ontogglerightrail={props.ontogglerightrail}
-      onopencommentspanel={props.onopencommentspanel}
       leaseBlockedByName={props.leaseBlockedByName}
       softWarningByName={props.softWarningByName}
       hasUnsavedChanges={props.hasUnsavedChanges}

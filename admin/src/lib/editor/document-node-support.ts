@@ -3,7 +3,6 @@ export type BuiltinDocumentNodeSurface =
   | "preview"
   | "read_only"
   | "diff"
-  | "review"
   | "restore"
   | "export";
 
@@ -21,7 +20,6 @@ export const BUILTIN_DOCUMENT_NODE_SURFACES: Array<{
   { key: "preview", label: "Preview" },
   { key: "read_only", label: "Read-only" },
   { key: "diff", label: "Diff" },
-  { key: "review", label: "Review" },
   { key: "restore", label: "Restore" },
   { key: "export", label: "Export" },
 ];

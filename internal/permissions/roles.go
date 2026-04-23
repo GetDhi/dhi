@@ -28,9 +28,11 @@ type Capabilities struct {
 	ManageEntries       bool `json:"manage_entries"`
 	SubmitContributions bool `json:"submit_contributions"`
 	ManageContributions bool `json:"manage_contributions"`
-	ReviewEntries       bool `json:"review_entries"`
-	ApproveEntries      bool `json:"approve_entries"`
-	ResolveReviews      bool `json:"resolve_reviews"`
+	CreateProposals     bool `json:"create_proposals"`
+	SubmitProposals     bool `json:"submit_proposals"`
+	ReviewProposals     bool `json:"review_proposals"`
+	MergeProposals      bool `json:"merge_proposals"`
+	RejectProposals     bool `json:"reject_proposals"`
 	OverrideLocks       bool `json:"override_locks"`
 	PublishEntries      bool `json:"publish_entries"`
 	ScheduleEntries     bool `json:"schedule_entries"`
@@ -148,9 +150,11 @@ func capabilitiesFor(role string) Capabilities {
 			ManageEntries:       true,
 			SubmitContributions: true,
 			ManageContributions: true,
-			ReviewEntries:       true,
-			ApproveEntries:      true,
-			ResolveReviews:      true,
+			CreateProposals:     true,
+			SubmitProposals:     true,
+			ReviewProposals:     true,
+			MergeProposals:      true,
+			RejectProposals:     true,
 			OverrideLocks:       true,
 			PublishEntries:      true,
 			ScheduleEntries:     true,
@@ -174,9 +178,11 @@ func capabilitiesFor(role string) Capabilities {
 			ManageEntries:       true,
 			SubmitContributions: true,
 			ManageContributions: true,
-			ReviewEntries:       true,
-			ApproveEntries:      true,
-			ResolveReviews:      true,
+			CreateProposals:     true,
+			SubmitProposals:     true,
+			ReviewProposals:     true,
+			MergeProposals:      true,
+			RejectProposals:     true,
 			OverrideLocks:       true,
 			PublishEntries:      true,
 			ScheduleEntries:     true,
@@ -195,9 +201,11 @@ func capabilitiesFor(role string) Capabilities {
 			ManageEntries:       true,
 			SubmitContributions: true,
 			ManageContributions: true,
-			ReviewEntries:       true,
-			ApproveEntries:      true,
-			ResolveReviews:      true,
+			CreateProposals:     true,
+			SubmitProposals:     true,
+			ReviewProposals:     true,
+			MergeProposals:      true,
+			RejectProposals:     true,
 			PublishEntries:      true,
 			ScheduleEntries:     true,
 			RestoreVersions:     true,
@@ -209,7 +217,8 @@ func capabilitiesFor(role string) Capabilities {
 			ManageAssets:        true,
 			ManageEntries:       true,
 			SubmitContributions: true,
-			ReviewEntries:       true,
+			CreateProposals:     true,
+			SubmitProposals:     true,
 			ScheduleEntries:     false,
 			ReadAdmin:           true,
 		}
@@ -268,16 +277,25 @@ func CanManageContributions(role string) bool {
 	return CapabilitiesFor(role).ManageContributions
 }
 
-func CanReviewEntries(role string) bool {
-	return CapabilitiesFor(role).ReviewEntries
+func CanCreateProposals(role string) bool {
+	return CapabilitiesFor(role).CreateProposals
 }
 
-func CanApproveEntries(role string) bool {
-	return CapabilitiesFor(role).ApproveEntries
+func CanSubmitProposals(role string) bool {
+	return CapabilitiesFor(role).SubmitProposals
 }
 
-func CanResolveReviews(role string) bool {
-	return CapabilitiesFor(role).ResolveReviews
+func CanReviewProposals(role string) bool {
+	return CapabilitiesFor(role).ReviewProposals
+}
+
+func CanMergeProposals(role string) bool {
+	capabilities := CapabilitiesFor(role)
+	return capabilities.MergeProposals && capabilities.ManageEntries
+}
+
+func CanRejectProposals(role string) bool {
+	return CapabilitiesFor(role).RejectProposals
 }
 
 func CanOverrideLocks(role string) bool {
@@ -482,9 +500,11 @@ func CapabilitySuperset(actor, target Capabilities) bool {
 		(!target.ManageEntries || actor.ManageEntries) &&
 		(!target.SubmitContributions || actor.SubmitContributions) &&
 		(!target.ManageContributions || actor.ManageContributions) &&
-		(!target.ReviewEntries || actor.ReviewEntries) &&
-		(!target.ApproveEntries || actor.ApproveEntries) &&
-		(!target.ResolveReviews || actor.ResolveReviews) &&
+		(!target.CreateProposals || actor.CreateProposals) &&
+		(!target.SubmitProposals || actor.SubmitProposals) &&
+		(!target.ReviewProposals || actor.ReviewProposals) &&
+		(!target.MergeProposals || actor.MergeProposals) &&
+		(!target.RejectProposals || actor.RejectProposals) &&
 		(!target.OverrideLocks || actor.OverrideLocks) &&
 		(!target.PublishEntries || actor.PublishEntries) &&
 		(!target.ScheduleEntries || actor.ScheduleEntries) &&
