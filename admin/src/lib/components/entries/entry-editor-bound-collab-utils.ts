@@ -28,7 +28,6 @@ import {
   documentRuntimeUsesFallback as doesDocumentRuntimeUseFallback,
   documentSessionKeyForField,
   entryEditorPresenceActivity,
-  sessionCollaborators,
 } from "$lib/components/entries/entry-editor-collab-utils";
 
 type BoundCollabOptions = {
@@ -45,14 +44,10 @@ type BoundCollabOptions = {
   getRuntimeSessionMap: () => Map<string, DocumentCollabSession>;
   getEntryCollaborators: () => PresenceUser[];
   getActivePresenceDocumentField: () => CollectionField | null;
-  getSelectedReviewField: () => string;
-  getFocusedReviewThreadId: () => string;
   getCompareFocusedField: () => string;
-  getReviewSurfaceOpen: () => boolean;
   getWorkspacePreset: () => string;
   getDocumentEditingMode: () => "visual" | "source";
   sessionsForField: (collectionName: string, entryId: string, fieldName: string, locale?: string) => DocumentSession[];
-  sessionsForThread: (collectionName: string, entryId: string, threadId: string) => DocumentSession[];
 };
 
 export function createEntryEditorBoundCollabUtils(options: BoundCollabOptions) {
@@ -177,23 +172,6 @@ export function createEntryEditorBoundCollabUtils(options: BoundCollabOptions) {
     return documentFieldCollaborators(field.name);
   }
 
-  function selectedReviewFieldCollaborators(): PresenceUser[] {
-    const fieldName = options.getSelectedReviewField();
-    if (!fieldName) return [];
-    return documentFieldCollaborators(fieldName);
-  }
-
-  function focusedReviewThreadCollaborators(): PresenceUser[] {
-    const focusedThreadId = options.getFocusedReviewThreadId();
-    const entry = options.getEntry();
-    if (!focusedThreadId || !entry?.id) return [];
-    const threadSessions = options.sessionsForThread(options.getCollectionName(), entry.id, focusedThreadId);
-    if (threadSessions.length > 0) {
-      return sessionCollaborators(threadSessions, options.getCurrentUserId());
-    }
-    return [];
-  }
-
   function compareFieldCollaborators(): PresenceUser[] {
     const fieldName = options.getCompareFocusedField();
     if (!fieldName) return [];
@@ -226,10 +204,7 @@ export function createEntryEditorBoundCollabUtils(options: BoundCollabOptions) {
 
   function currentPresenceActivity() {
     return entryEditorPresenceActivity({
-      reviewSurfaceOpen: options.getReviewSurfaceOpen(),
-      focusedReviewThreadId: options.getFocusedReviewThreadId(),
       compareFocusedField: options.getCompareFocusedField(),
-      selectedReviewField: options.getSelectedReviewField(),
       workspacePreset: options.getWorkspacePreset(),
       documentEditingMode: options.getDocumentEditingMode(),
       activeDocumentField: options.getActivePresenceDocumentField(),
@@ -261,8 +236,6 @@ export function createEntryEditorBoundCollabUtils(options: BoundCollabOptions) {
     documentFieldCollaborators,
     documentFieldIsActiveSession,
     activeDocumentSessionCollaborators,
-    selectedReviewFieldCollaborators,
-    focusedReviewThreadCollaborators,
     compareFieldCollaborators,
     collaboratorInitials,
     collaboratorScopeLabel,

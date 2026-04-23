@@ -67,7 +67,7 @@ export function sourceDraftNeedsRecovery(
   return Boolean(sourceLiveDrift[fieldName]);
 }
 
-export function currentDraftReviewSnapshot(options: {
+export function currentDraftCompareSnapshot(options: {
   entry: Entry | null;
   formData: Record<string, unknown>;
   status: string;
@@ -109,7 +109,7 @@ export function translationStatusLabel(statusValue: string): string {
   }
 }
 
-export function entryToReviewSnapshot(source: Entry): EntryVersion {
+export function entryToCompareSnapshot(source: Entry): EntryVersion {
   return {
     id: `translation-${source.id}`,
     entry_id: source.id,

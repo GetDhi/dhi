@@ -22,8 +22,6 @@ type PageControllerOptions = {
   getWorkspacePreset: () => WorkspacePreset;
   getCurrentLease: () => EntryLease | null;
   getLeaseBlockedBy: () => EntryLease | null;
-  getReviewSurfaceOpen: () => boolean;
-  getReviewCompareMode: () => "" | "versions" | "draft_live" | "translation";
   getCompareFocusedField: () => string;
   getHighlightedField: () => string;
   getActiveDocumentPresenceField: () => string;
@@ -47,7 +45,6 @@ type PageControllerOptions = {
   setShowSideBySide: (value: boolean) => void;
   setSideBySideLocale: (value: string) => void;
   setScheduledAt: (value: string) => void;
-  setReviewLayout: (value: "side-by-side" | "stacked") => void;
   setCommentMode: (value: "inherit" | "disabled" | "open" | "closed") => void;
   setRelationPickerField: (value: string) => void;
   setRelationPickerTarget: (value: string) => void;
@@ -55,7 +52,6 @@ type PageControllerOptions = {
   setAssetPickerField: (value: string) => void;
   setAssetPickerOpen: (value: boolean) => void;
   setRightRailOpen: (value: boolean) => void;
-  syncLiveCompareSnapshot: () => void;
   load: (requestKey: string) => Promise<void>;
   loadRuntimeStatus: (spaceSlug: string) => Promise<void>;
   inspectLease: () => Promise<void>;
@@ -74,11 +70,10 @@ type PageControllerOptions = {
   loadWorkspacePrefs: () => void;
   enforceWorkspaceAvailability: () => void;
   enforceVisualModeWhenSourceDisabled: () => void;
-  maybeOpenPreviewByPolicy: () => void;
   persistWorkspacePrefs: () => void;
   openTranslationCompare: (locale: string) => Promise<void>;
   openDraftToLiveCompare: (fieldName?: string) => Promise<void>;
-  focusComparedField: (fieldName: string, mode?: "focus" | "review") => void;
+  focusComparedField: (fieldName: string, mode?: "focus" | "compare") => void;
   setDocumentEditingMode: (mode: "visual" | "source") => void;
   applyWorkspacePreset: (preset: WorkspacePreset) => void;
   inspectPersistedSharedDraft: (field: CollectionField) => Promise<void>;
@@ -91,12 +86,6 @@ export function createEntryEditorPageController(options: PageControllerOptions) 
     if (request) {
       clearEntryEditorCollaborationRequest();
     }
-  }
-
-  function syncReviewSurfaceCompare() {
-    if (!options.getReviewSurfaceOpen()) return;
-    if (options.getReviewCompareMode() !== "draft_live" && options.getReviewCompareMode() !== "translation") return;
-    options.syncLiveCompareSnapshot();
   }
 
   function syncLoadRequest() {
@@ -172,12 +161,11 @@ export function createEntryEditorPageController(options: PageControllerOptions) 
 
   function syncWorkspaceChrome() {
     if (options.getCollectionLoaded()) {
-      options.loadWorkspacePrefs();
-    }
-    options.enforceWorkspaceAvailability();
-    options.enforceVisualModeWhenSourceDisabled();
-    options.maybeOpenPreviewByPolicy();
-    options.persistWorkspacePrefs();
+    options.loadWorkspacePrefs();
+  }
+  options.enforceWorkspaceAvailability();
+  options.enforceVisualModeWhenSourceDisabled();
+  options.persistWorkspacePrefs();
   }
 
   function syncCompareFieldVisibility() {
@@ -204,20 +192,12 @@ export function createEntryEditorPageController(options: PageControllerOptions) 
     options.setDocumentEditingMode(mode);
   }
 
-  function handleReviewLayoutChange(layout: "side-by-side" | "stacked") {
-    options.setReviewLayout(layout);
-  }
-
   function handleCompareFieldSelection(fieldName: string) {
     options.setCompareFocusedField(fieldName);
   }
 
   function handleCompareFieldOpen(fieldName: string) {
     options.focusComparedField(fieldName, "focus");
-  }
-
-  function handleCompareFieldReview(fieldName: string) {
-    options.focusComparedField(fieldName, "review");
   }
 
   function handleDocumentSessionUpdatedLabel(state: DocumentSessionState | null | undefined) {
@@ -249,7 +229,6 @@ export function createEntryEditorPageController(options: PageControllerOptions) 
 
   return {
     syncRequestedCollaborationFocus,
-    syncReviewSurfaceCompare,
     syncLoadRequest,
     syncRuntimeRequest,
     syncLeaseBootstrap,
@@ -261,10 +240,8 @@ export function createEntryEditorPageController(options: PageControllerOptions) 
     updateScheduledAtValue,
     handleWorkspacePresetChange,
     handleDocumentEditingModeChange,
-    handleReviewLayoutChange,
     handleCompareFieldSelection,
     handleCompareFieldOpen,
-    handleCompareFieldReview,
     handleDocumentSessionUpdatedLabel,
     handleOpenRelationPicker,
     handleOpenAssetPicker,

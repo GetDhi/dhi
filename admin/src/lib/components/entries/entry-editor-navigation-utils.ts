@@ -2,13 +2,7 @@ import type { CollectionField } from "$lib/api/spaces";
 import type { EntryEditorWorkspacePreset } from "$lib/components/entries/entry-editor-workspace-presets";
 
 export type EntryEditorDocumentEditingMode = "visual" | "source";
-export type EntryEditorReviewFilter = "all" | "pending_suggestions" | "applied_suggestions" | "comments";
-export type EntryEditorCollaborationMode = "write" | "source" | "review" | "compare" | "";
-
-export type EntryEditorReviewAnchor = {
-  from: number;
-  to: number;
-} | null;
+export type EntryEditorCollaborationMode = "write" | "source" | "compare" | "";
 
 export type EntryEditorLocationRequests = {
   translationCompareLocale: string;
@@ -19,28 +13,9 @@ export type EntryEditorLocationRequests = {
     shouldInspectPersistedDraft: boolean;
     mode: EntryEditorCollaborationMode;
   };
-  review: {
-    fieldName: string;
-    threadId: string;
-    filter: EntryEditorReviewFilter;
-    openReview: boolean;
-    openCompare: boolean;
-    compareFieldName: string;
-    anchor: EntryEditorReviewAnchor;
-  };
 };
 
 const TRANSLATION_COMPARE_PARAM_KEYS = ["compare_locale"] as const;
-const REVIEW_PARAM_KEYS = [
-  "review_field",
-  "review_thread",
-  "review_filter",
-  "open_review",
-  "review_compare",
-  "compare_field",
-  "review_anchor_from",
-  "review_anchor_to",
-] as const;
 const COLLABORATION_PARAM_KEYS = [
   "collab_field",
   "collab_locale",
@@ -80,22 +55,10 @@ export function readEntryEditorLocationRequests(): EntryEditorLocationRequests {
         shouldInspectPersistedDraft: false,
         mode: "",
       },
-      review: {
-        fieldName: "",
-        threadId: "",
-        filter: "all",
-        openReview: false,
-        openCompare: false,
-        compareFieldName: "",
-        anchor: null,
-      },
     };
   }
 
-  const reviewFilterValue = (params.get("review_filter") ?? "").trim().toLowerCase();
   const collaborationModeValue = (params.get("collab_mode") ?? "").trim().toLowerCase();
-  const reviewAnchorFrom = Number(params.get("review_anchor_from") ?? "");
-  const reviewAnchorTo = Number(params.get("review_anchor_to") ?? "");
 
   return {
     translationCompareLocale: (params.get("compare_locale") ?? "").trim().toLowerCase(),
@@ -106,35 +69,15 @@ export function readEntryEditorLocationRequests(): EntryEditorLocationRequests {
       shouldInspectPersistedDraft: readBooleanParam(params, "inspect_shared_draft"),
       mode: collaborationModeValue === "write"
         || collaborationModeValue === "source"
-        || collaborationModeValue === "review"
         || collaborationModeValue === "compare"
         ? collaborationModeValue
         : "",
-    },
-    review: {
-      fieldName: (params.get("review_field") ?? "").trim(),
-      threadId: (params.get("review_thread") ?? "").trim(),
-      filter: reviewFilterValue === "pending_suggestions"
-        || reviewFilterValue === "applied_suggestions"
-        || reviewFilterValue === "comments"
-        ? reviewFilterValue
-        : "all",
-      openReview: readBooleanParam(params, "open_review"),
-      openCompare: (params.get("review_compare") ?? "").trim().toLowerCase() === "live",
-      compareFieldName: (params.get("compare_field") ?? "").trim(),
-      anchor: Number.isInteger(reviewAnchorFrom) && Number.isInteger(reviewAnchorTo) && reviewAnchorFrom > 0 && reviewAnchorTo > reviewAnchorFrom
-        ? { from: reviewAnchorFrom, to: reviewAnchorTo }
-        : null,
     },
   };
 }
 
 export function clearEntryEditorTranslationCompareRequest() {
   replaceCurrentSearchParams(TRANSLATION_COMPARE_PARAM_KEYS);
-}
-
-export function clearEntryEditorReviewRequest() {
-  replaceCurrentSearchParams(REVIEW_PARAM_KEYS);
 }
 
 export function clearEntryEditorCollaborationRequest() {
@@ -152,19 +95,6 @@ export function hasRequestedCollaborationFocus(
   );
 }
 
-export function hasRequestedReviewFocus(
-  request: EntryEditorLocationRequests["review"],
-): boolean {
-  return Boolean(
-    request.fieldName
-    || request.threadId
-    || request.openReview
-    || request.openCompare
-    || request.compareFieldName
-    || request.anchor,
-  );
-}
-
 export async function maybeApplyRequestedCollaborationFocus(options: {
   request: EntryEditorLocationRequests["collaboration"];
   resolveField: (fieldName: string) => CollectionField | null;
@@ -174,7 +104,7 @@ export async function maybeApplyRequestedCollaborationFocus(options: {
   clearRequest: () => void;
   touchDocumentPresenceField: (fieldName: string) => void;
   setDocumentEditingMode: (mode: EntryEditorDocumentEditingMode) => void;
-  focusComparedField: (fieldName: string, mode?: "focus" | "review") => void;
+  focusComparedField: (fieldName: string, mode?: "focus" | "compare") => void;
   applyWorkspacePreset: (preset: EntryEditorWorkspacePreset) => void;
   inspectPersistedSharedDraft: (field: CollectionField) => Promise<void> | void;
 }) {
@@ -196,7 +126,7 @@ export async function maybeApplyRequestedCollaborationFocus(options: {
     if (options.documentEditingMode !== "visual") {
       options.setDocumentEditingMode("visual");
     }
-    options.focusComparedField(field.name, request.mode === "review" ? "review" : "focus");
+    options.focusComparedField(field.name, request.mode === "compare" ? "compare" : "focus");
   }
   if (request.shouldOpen && options.workspacePreset === "fullscreen") {
     options.applyWorkspacePreset("write");
@@ -204,69 +134,5 @@ export async function maybeApplyRequestedCollaborationFocus(options: {
   if (request.shouldInspectPersistedDraft) {
     await options.inspectPersistedSharedDraft(field);
   }
-  return true;
-}
-
-export async function maybeApplyRequestedReviewFocus(options: {
-  request: EntryEditorLocationRequests["review"];
-  hasLiveBaseline: boolean;
-  isNew: boolean;
-  workspacePreset: EntryEditorWorkspacePreset;
-  clearRequest: () => void;
-  resolveField: (fieldName: string) => CollectionField | null;
-  openDraftToLiveCompare: (focusFieldName?: string) => Promise<void> | void;
-  focusComparedField: (fieldName: string, mode?: "focus" | "review") => void;
-  documentEditingMode: EntryEditorDocumentEditingMode;
-  setDocumentEditingMode: (mode: EntryEditorDocumentEditingMode) => void;
-  setDocumentReviewFocus: (fieldName: string, anchor: NonNullable<EntryEditorReviewAnchor>) => void;
-  setFocusedReviewThreadId: (threadId: string) => void;
-  setReviewThreadFilterHint: (filter: EntryEditorReviewFilter) => void;
-  setRightRailOpen: (open: boolean) => void;
-  applyWorkspacePreset: (preset: EntryEditorWorkspacePreset) => void;
-}) {
-  const { request } = options;
-  if (!hasRequestedReviewFocus(request)) return false;
-  options.clearRequest();
-
-  if (request.openCompare && options.hasLiveBaseline) {
-    await options.openDraftToLiveCompare(request.compareFieldName || request.fieldName);
-  }
-
-  if (request.fieldName) {
-    const field = options.resolveField(request.fieldName);
-    if (field) {
-      options.focusComparedField(request.fieldName, "review");
-      options.setReviewThreadFilterHint(request.filter);
-      if (request.anchor) {
-        if (options.documentEditingMode !== "visual") {
-          options.setDocumentEditingMode("visual");
-        }
-        options.setDocumentReviewFocus(request.fieldName, request.anchor);
-      }
-      if (request.threadId) {
-        options.setFocusedReviewThreadId(request.threadId);
-        options.setRightRailOpen(true);
-      }
-      return true;
-    }
-  }
-
-  if (request.threadId && !options.isNew) {
-    options.setFocusedReviewThreadId(request.threadId);
-    options.setReviewThreadFilterHint(request.filter);
-    options.setRightRailOpen(true);
-    if (options.workspacePreset === "fullscreen") {
-      options.applyWorkspacePreset("write");
-    }
-  }
-
-  if (request.openReview && !options.isNew) {
-    options.setReviewThreadFilterHint(request.filter);
-    options.setRightRailOpen(true);
-    if (options.workspacePreset === "fullscreen") {
-      options.applyWorkspacePreset("write");
-    }
-  }
-
   return true;
 }

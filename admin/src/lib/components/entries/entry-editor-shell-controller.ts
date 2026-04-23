@@ -15,7 +15,6 @@ import {
   buildEntryEditorWorkspaceChromeState,
   normalizeEntryEditorWorkspacePreset,
   type EntryEditorDocumentEditingMode,
-  type EntryEditorReviewLayout,
   type EntryEditorWorkspacePreset,
 } from "$lib/components/entries/entry-editor-workspace-presets";
 import type { DocumentCollabSession, DocumentCollabSessionSnapshot } from "$lib/collaboration/document-collab";
@@ -44,8 +43,6 @@ type ShellControllerOptions = {
   getCollectionName: () => string;
   getEntryId: () => string;
   getIsNew: () => boolean;
-  getCanReviewEntries: () => boolean;
-  getCanApproveEntries: () => boolean;
   getCanOverrideLocks: () => boolean;
   getEffectiveEntryLockingMode: () => string;
   getCollectionLocalized: () => boolean;
@@ -101,7 +98,6 @@ type ShellControllerOptions = {
   syncLeaseStateFromEntry: (entry: Entry | null) => void;
   maybeOpenRequestedTranslationCompare: (locale: string) => Promise<void>;
   maybeOpenRequestedCollaborationFocus: (request?: ReturnType<typeof readEntryEditorLocationRequests>["collaboration"]) => Promise<void>;
-  maybeOpenRequestedReviewFocus: (request?: ReturnType<typeof readEntryEditorLocationRequests>["review"]) => Promise<void>;
   setWorkspacePreset: (preset: EntryEditorWorkspacePreset) => void;
   getEditorDefaultWorkspace: () => EntryEditorWorkspacePreset;
   availableWorkspacePresetValues: () => EntryEditorWorkspacePreset[];
@@ -135,18 +131,10 @@ type ShellControllerOptions = {
   setLeftRailOpen: (open: boolean) => void;
   getRightRailOpen: () => boolean;
   setRightRailOpen: (open: boolean) => void;
-  getPreviewOpen: () => boolean;
-  setPreviewOpen: (open: boolean) => void;
-  getReviewSurfaceOpen: () => boolean;
-  setReviewSurfaceOpen: (open: boolean) => void;
-  getReviewLayout: () => EntryEditorReviewLayout;
-  setReviewLayout: (layout: EntryEditorReviewLayout) => void;
   getWorkspacePreset: () => EntryEditorWorkspacePreset;
   getDocumentEditingMode: () => EntryEditorDocumentEditingMode;
   setDocumentEditingMode: (mode: EntryEditorDocumentEditingMode) => void;
   getCanUseSourceMode: () => boolean;
-  getPreviewEnabled: () => boolean;
-  getPreviewMode: () => string;
   getLocalStorage: () => Storage | null;
   getDocumentSessionSaveTimers: () => Map<string, ReturnType<typeof setTimeout>>;
   getDocumentSessionSavePromises: () => Map<string, Promise<DocumentSessionStateMaps[keyof DocumentSessionStateMaps] | null> | Promise<unknown>>;
@@ -177,14 +165,10 @@ export function createEntryEditorShellController(options: ShellControllerOptions
       : options.getEditorDefaultWorkspace();
     const chromeState = buildEntryEditorWorkspaceChromeState({
       preset: resolvedPreset,
-      previewEnabled: options.getPreviewEnabled(),
     });
     options.setWorkspacePreset(chromeState.preset);
     options.setLeftRailOpen(chromeState.leftRailOpen);
     options.setRightRailOpen(chromeState.rightRailOpen);
-    options.setPreviewOpen(chromeState.previewOpen);
-    options.setReviewSurfaceOpen(chromeState.reviewSurfaceOpen);
-    options.setReviewLayout(chromeState.reviewLayout);
   }
 
   async function loadRuntimeStatus(requestedSpace: string) {
@@ -258,7 +242,6 @@ export function createEntryEditorShellController(options: ShellControllerOptions
           await options.maybeOpenRequestedTranslationCompare(locationRequests.translationCompareLocale);
         }
         await options.maybeOpenRequestedCollaborationFocus(locationRequests.collaboration);
-        await options.maybeOpenRequestedReviewFocus(locationRequests.review);
       } else {
         const newState = buildNewEntryEditorState({
           collection: colRes.collection,
@@ -437,11 +420,9 @@ export function createEntryEditorShellController(options: ShellControllerOptions
           ? entry.data.name
           : "Editing entry";
     const labelParts = [
-      presenceActivity.activityKind === "review_thread"
-        ? `Reviewing: ${title}`
-        : presenceActivity.activityKind === "compare_field"
-          ? `Comparing: ${title}`
-          : `Editing: ${title}`,
+      presenceActivity.activityKind === "compare_field"
+        ? `Comparing: ${title}`
+        : `Editing: ${title}`,
     ];
     if (presenceActivity.fieldLabel) {
       labelParts.push(presenceActivity.fieldLabel);
@@ -521,19 +502,11 @@ export function createEntryEditorShellController(options: ShellControllerOptions
         workspacePreset: EntryEditorWorkspacePreset;
         leftRailOpen: boolean;
         rightRailOpen: boolean;
-        previewOpen: boolean;
-        reviewSurfaceOpen: boolean;
-        reviewLayout: EntryEditorReviewLayout;
         documentEditingMode: EntryEditorDocumentEditingMode;
       }>;
       applyWorkspacePreset(parsed.workspacePreset ?? options.getEditorDefaultWorkspace());
       if (typeof parsed.leftRailOpen === "boolean") options.setLeftRailOpen(parsed.leftRailOpen);
       if (typeof parsed.rightRailOpen === "boolean") options.setRightRailOpen(parsed.rightRailOpen);
-      if (typeof parsed.previewOpen === "boolean") options.setPreviewOpen(parsed.previewOpen);
-      if (typeof parsed.reviewSurfaceOpen === "boolean") options.setReviewSurfaceOpen(parsed.reviewSurfaceOpen);
-      if (parsed.reviewLayout === "side-by-side" || parsed.reviewLayout === "stacked") {
-        options.setReviewLayout(parsed.reviewLayout);
-      }
       if ((parsed.documentEditingMode === "visual" || parsed.documentEditingMode === "source") &&
         (parsed.documentEditingMode !== "source" || options.getCanUseSourceMode())) {
         options.setDocumentEditingMode(parsed.documentEditingMode);
@@ -554,9 +527,6 @@ export function createEntryEditorShellController(options: ShellControllerOptions
         workspacePreset: options.getWorkspacePreset(),
         leftRailOpen: options.getLeftRailOpen(),
         rightRailOpen: options.getRightRailOpen(),
-        previewOpen: options.getPreviewOpen(),
-        reviewSurfaceOpen: options.getReviewSurfaceOpen(),
-        reviewLayout: options.getReviewLayout(),
         documentEditingMode: options.getDocumentEditingMode(),
       }),
     );
@@ -571,20 +541,6 @@ export function createEntryEditorShellController(options: ShellControllerOptions
   function enforceVisualModeWhenSourceDisabled() {
     if (!options.getCanUseSourceMode() && options.getDocumentEditingMode() !== "visual") {
       options.setDocumentEditingMode("visual");
-    }
-  }
-
-  function maybeOpenPreviewByPolicy() {
-    if (!options.getPreviewEnabled()) {
-      options.setPreviewOpen(false);
-      return;
-    }
-    if (!options.getWorkspacePrefsLoaded()) return;
-    const storage = options.getLocalStorage();
-    const shellStorageKey = options.getShellStorageKey();
-    if ((options.getPreviewMode() === "split" || options.getPreviewMode() === "inline")
-      && storage && shellStorageKey && storage.getItem(shellStorageKey) === null) {
-      options.setPreviewOpen(true);
     }
   }
 
@@ -627,7 +583,6 @@ export function createEntryEditorShellController(options: ShellControllerOptions
     persistWorkspacePrefs,
     enforceWorkspaceAvailability,
     enforceVisualModeWhenSourceDisabled,
-    maybeOpenPreviewByPolicy,
     cleanupOnDestroy,
   };
 }

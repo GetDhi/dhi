@@ -87,7 +87,6 @@ import {
   DocumentCollabSession,
   type DocumentCollabSessionSnapshot,
 } from "$lib/collaboration/document-collab";
-import type { EntryVersion } from "$lib/api/content";
 
   let {
     collectionName = "",
@@ -143,18 +142,6 @@ import type { EntryVersion } from "$lib/api/content";
   let showSideBySide = $state(false);
   let sideBySideLocale = $state("");
   let loadingSideBySide = $state(false);
-  let reviewSurfaceOpen = $state(false);
-  let reviewLayout = $state<"side-by-side" | "stacked">("side-by-side");
-  let reviewLoading = $state(false);
-  let reviewFields = $state<CollectionField[]>([]);
-  let reviewLeftVersion = $state<EntryVersion | null>(null);
-  let reviewRightVersion = $state<EntryVersion | null>(null);
-  let reviewLeftLabel = $state("Earlier");
-  let reviewRightLabel = $state("Later");
-  let reviewCompareMode = $state<"versions" | "draft_live" | "translation" | "">("");
-  let reviewStaticCompareSnapshot = $state<EntryVersion | null>(null);
-  let reviewDraftCompareSide = $state<"left" | "right" | "">("");
-  let reviewDraftCompareLabel = $state("");
   let documentEditingMode = $state<"visual" | "source">("visual");
   let sourceDrafts = $state<Record<string, string>>({});
   let sourceLiveDrafts = $state<Record<string, string>>({});
@@ -194,7 +181,7 @@ import type { EntryVersion } from "$lib/api/content";
 
   // RTL locales
   const RTL_LOCALES = new Set(["ar", "he", "fa", "ur"]);
-  type EntryEditorRightPanel = "details" | "comments";
+  type EntryEditorRightPanel = "details";
   let workspacePreset = $state<EntryEditorWorkspacePreset>("write");
   let leftRailOpen = $state(true);
   let leftRailCollapsed = $state(false);
@@ -204,7 +191,6 @@ import type { EntryVersion } from "$lib/api/content";
   const compactShellViewport = new IsMobile(1100);
   let compactMode = $derived(compactShellViewport.current);
   let compactModePrimed = $state(false);
-  let previewOpen = $state(true);
   let workspacePrefsLoaded = $state(false);
 
   let fields = $derived<CollectionField[]>(collection?.schema?.fields ?? []);
@@ -215,7 +201,6 @@ import type { EntryVersion } from "$lib/api/content";
   let editorPolicy = $derived(collection?.settings?.editor ?? {
     workflow_profile: "editorial",
     source_modes: ["visual"],
-    preview_mode: "split",
     locking_policy: "lease_takeover",
     proposal_mode: "trusted_only",
     translation_completion_policy: "optional",
@@ -300,7 +285,6 @@ import type { EntryVersion } from "$lib/api/content";
     workspacePreset,
     leftRailOpen,
     rightRailOpen,
-    previewOpen,
     compactMode,
     editorPolicy,
   }));
@@ -308,11 +292,7 @@ import type { EntryVersion } from "$lib/api/content";
   let shellStorageKey = $derived(workspaceView.shellStorageKey);
   let shellContainerClass = $derived(workspaceView.shellContainerClass);
   let canUseSourceMode = $derived(workspaceView.canUseSourceMode);
-  let previewEnabled = $derived(workspaceView.previewEnabled);
-  let splitPreviewOpen = $derived(workspaceView.splitPreviewOpen);
-  let inlinePreviewOpen = $derived(workspaceView.inlinePreviewOpen);
   let canvasWidthClass = $derived(workspaceView.canvasWidthClass);
-  let previewModeLabel = $derived(workspaceView.previewModeLabel);
   let editorGridClass = $derived(workspaceView.editorGridClass);
 
   function setLeftRailOpen(next: boolean, options?: { collapsed?: boolean }) {
@@ -341,15 +321,6 @@ import type { EntryVersion } from "$lib/api/content";
   }
 
   function setActiveRightPanel(panel: EntryEditorRightPanel) {
-    activeRightPanel = panel;
-    setRightRailOpen(true);
-  }
-
-  function toggleRightPanel(panel: EntryEditorRightPanel) {
-    if (rightRailOpen && activeRightPanel === panel) {
-      setRightRailOpen(false);
-      return;
-    }
     activeRightPanel = panel;
     setRightRailOpen(true);
   }
@@ -463,16 +434,11 @@ import type { EntryVersion } from "$lib/api/content";
     getRuntimeSessionMap: () => documentCollabRuntimeSessions,
     getEntryCollaborators: () => entryCollaborators,
     getActivePresenceDocumentField: () => activePresenceDocumentField,
-    getSelectedReviewField: () => "",
-    getFocusedReviewThreadId: () => "",
     getCompareFocusedField: () => compareFocusedField,
-    getReviewSurfaceOpen: () => reviewSurfaceOpen,
     getWorkspacePreset: () => workspacePreset,
     getDocumentEditingMode: () => documentEditingMode,
     sessionsForField: (nextCollectionName, nextEntryId, fieldName, locale) =>
       collaboration.sessionsForField(nextCollectionName, nextEntryId, fieldName, locale),
-    sessionsForThread: (nextCollectionName, nextEntryId, threadId) =>
-      collaboration.sessionsForThread(nextCollectionName, nextEntryId, threadId),
   });
   const {
     collaborationUserColor,
@@ -540,9 +506,9 @@ import type { EntryVersion } from "$lib/api/content";
     invalidSourceFields,
     driftedSourceFields,
     serializedScheduledAt,
-    currentDraftReviewSnapshot,
+    currentDraftCompareSnapshot,
     translationStatusLabel,
-    entryToReviewSnapshot,
+    entryToCompareSnapshot,
     editorSnapshot,
     documentSessionStateForField,
     pendingDocumentSessionStateForField,
@@ -592,7 +558,7 @@ import type { EntryVersion } from "$lib/api/content";
     missingLocales,
     nonLiveTranslationCount,
   }));
-  let reviewReadyForLive = $derived(workflowView.publishReadyForLive);
+  let publishReadyForLive = $derived(workflowView.publishReadyForLive);
   let liveState = $derived(workflowView.liveState);
   let hasLiveBaseline = $derived(workflowView.hasLiveBaseline);
 
@@ -629,8 +595,6 @@ import type { EntryVersion } from "$lib/api/content";
     getCollectionName: () => collectionName,
     getEntryId: () => entryId,
     getIsNew: () => isNew,
-    getCanReviewEntries: () => false,
-    getCanApproveEntries: () => false,
     getCanOverrideLocks: () => canOverrideLocks,
     getEffectiveEntryLockingMode: () => effectiveEntryLockingMode,
     getCollectionLocalized: () => collectionLocalized,
@@ -739,7 +703,6 @@ import type { EntryVersion } from "$lib/api/content";
       entryEditorInteractionController.maybeOpenRequestedTranslationCompare(locale, openTranslationCompare),
     maybeOpenRequestedCollaborationFocus: (request) =>
       entryEditorPageController.syncRequestedCollaborationFocus(request),
-    maybeOpenRequestedReviewFocus: async () => {},
     setWorkspacePreset: (preset) => {
       workspacePreset = preset;
     },
@@ -773,26 +736,12 @@ import type { EntryVersion } from "$lib/api/content";
     setLeftRailOpen,
     getRightRailOpen: () => rightRailOpen,
     setRightRailOpen,
-    getPreviewOpen: () => previewOpen,
-    setPreviewOpen: (open) => {
-      previewOpen = open;
-    },
-    getReviewSurfaceOpen: () => reviewSurfaceOpen,
-    setReviewSurfaceOpen: (open) => {
-      reviewSurfaceOpen = open;
-    },
-    getReviewLayout: () => reviewLayout,
-    setReviewLayout: (layout) => {
-      reviewLayout = layout;
-    },
     getWorkspacePreset: () => workspacePreset,
     getDocumentEditingMode: () => documentEditingMode,
     setDocumentEditingMode: (mode) => {
       documentEditingMode = mode;
     },
     getCanUseSourceMode: () => canUseSourceMode,
-    getPreviewEnabled: () => previewEnabled,
-    getPreviewMode: () => editorPolicy.preview_mode,
     getLocalStorage: () => (typeof localStorage === "undefined" ? null : localStorage),
     getDocumentSessionSaveTimers: () => documentSessionSaveTimers,
     getDocumentSessionSavePromises: () => documentSessionSavePromises,
@@ -873,7 +822,6 @@ import type { EntryVersion } from "$lib/api/content";
     persistWorkspacePrefs,
     enforceWorkspaceAvailability,
     enforceVisualModeWhenSourceDisabled,
-    maybeOpenPreviewByPolicy,
     cleanupOnDestroy,
   } = entryEditorShellController;
 
@@ -894,13 +842,6 @@ import type { EntryVersion } from "$lib/api/content";
     getVisibleFields: () => visibleFields,
     getWorkspacePreset: () => workspacePreset,
     applyWorkspacePreset,
-    getReviewSurfaceOpen: () => reviewSurfaceOpen,
-    setReviewSurfaceOpen: (open) => {
-      reviewSurfaceOpen = open;
-    },
-    setReviewLoading: (nextLoading) => {
-      reviewLoading = nextLoading;
-    },
     setLiveCompareLoading: (nextLoading) => {
       liveCompareLoading = nextLoading;
     },
@@ -912,35 +853,15 @@ import type { EntryVersion } from "$lib/api/content";
     },
     applyCompareState: (nextState) => {
       compareFocusedField = nextState.compareFocusedField;
-      reviewFields = nextState.reviewFields;
-      reviewCompareMode = nextState.reviewCompareMode;
-      reviewStaticCompareSnapshot = nextState.reviewStaticCompareSnapshot;
-      reviewDraftCompareSide = nextState.reviewDraftCompareSide;
-      reviewDraftCompareLabel = nextState.reviewDraftCompareLabel;
-      reviewLeftVersion = nextState.reviewLeftVersion;
-      reviewRightVersion = nextState.reviewRightVersion;
-      reviewLeftLabel = nextState.reviewLeftLabel;
-      reviewRightLabel = nextState.reviewRightLabel;
     },
-    currentDraftReviewSnapshot,
+    currentDraftCompareSnapshot,
     preferredCompareField: (focusFieldName = "") =>
       entryEditorInteractionController.preferredCompareField(focusFieldName),
-    entryToReviewSnapshot,
+    entryToCompareSnapshot,
     translationStatusLabel,
     getLocaleLabel,
     setCompareFocusedField: (fieldName) => {
       compareFocusedField = fieldName;
-    },
-    getReviewStaticCompareSnapshot: () => reviewStaticCompareSnapshot,
-    getReviewDraftCompareSide: () => reviewDraftCompareSide,
-    getReviewDraftCompareLabel: () => reviewDraftCompareLabel,
-    getReviewCompareMode: () => reviewCompareMode,
-    syncCompareState: (nextState) => {
-      if (!nextState) return;
-      reviewLeftVersion = nextState.reviewLeftVersion;
-      reviewRightVersion = nextState.reviewRightVersion;
-      reviewLeftLabel = nextState.reviewLeftLabel;
-      reviewRightLabel = nextState.reviewRightLabel;
     },
     documentSessionMaps,
     applyDocumentSessionMaps,
@@ -994,7 +915,7 @@ import type { EntryVersion } from "$lib/api/content";
     setDuplicating: (value) => {
       duplicating = value;
     },
-    getReviewReadyForLive: () => reviewReadyForLive,
+    getPublishReadyForLive: () => publishReadyForLive,
     getTranslateTargetLocale: () => translateTargetLocale,
     setCreatingTranslation: (value) => {
       creatingTranslation = value;
@@ -1015,7 +936,6 @@ import type { EntryVersion } from "$lib/api/content";
   const {
     openVersionCompare,
     openDraftToLiveCompare,
-    syncLiveCompareSnapshot,
     openTranslationCompare,
     loadDocumentSession,
     flushDocumentSessionMaterialization,
@@ -1069,7 +989,7 @@ import type { EntryVersion } from "$lib/api/content";
     sourceDraftNeedsRecovery,
     readySourceFields,
     writableSourceFields,
-    currentDraftReviewSnapshot,
+    currentDraftCompareSnapshot,
     getCompareFocusedField: () => compareFocusedField,
     setCompareFocusedField: (fieldName) => {
       compareFocusedField = fieldName;
@@ -1128,9 +1048,6 @@ import type { EntryVersion } from "$lib/api/content";
     },
     setSideBySideLocale: (locale) => {
       sideBySideLocale = locale;
-    },
-    setReviewLayout: (layout) => {
-      reviewLayout = layout;
     },
     openVersionCompare,
     openDraftToLiveCompare,
@@ -1225,8 +1142,6 @@ import type { EntryVersion } from "$lib/api/content";
     getWorkspacePreset: () => workspacePreset,
     getCurrentLease: () => currentLease,
     getLeaseBlockedBy: () => leaseBlockedBy,
-    getReviewSurfaceOpen: () => reviewSurfaceOpen,
-    getReviewCompareMode: () => reviewCompareMode,
     getCompareFocusedField: () => compareFocusedField,
     getHighlightedField: () => highlightedField,
     getActiveDocumentPresenceField: () => activeDocumentPresenceField,
@@ -1272,9 +1187,6 @@ import type { EntryVersion } from "$lib/api/content";
     setScheduledAt: (value) => {
       scheduledAt = value;
     },
-    setReviewLayout: (value) => {
-      reviewLayout = value;
-    },
     setCommentMode: (value) => {
       commentMode = value;
     },
@@ -1294,7 +1206,6 @@ import type { EntryVersion } from "$lib/api/content";
       assetPickerOpen = value;
     },
     setRightRailOpen,
-    syncLiveCompareSnapshot,
     load,
     loadRuntimeStatus,
     inspectLease,
@@ -1309,7 +1220,6 @@ import type { EntryVersion } from "$lib/api/content";
     loadWorkspacePrefs,
     enforceWorkspaceAvailability,
     enforceVisualModeWhenSourceDisabled,
-    maybeOpenPreviewByPolicy,
     persistWorkspacePrefs,
     openTranslationCompare,
     openDraftToLiveCompare,
@@ -1322,7 +1232,6 @@ import type { EntryVersion } from "$lib/api/content";
   });
   const {
     syncRequestedCollaborationFocus,
-    syncReviewSurfaceCompare,
     syncLoadRequest,
     syncRuntimeRequest,
     syncLeaseBootstrap,
@@ -1334,10 +1243,8 @@ import type { EntryVersion } from "$lib/api/content";
     updateScheduledAtValue,
     handleWorkspacePresetChange,
     handleDocumentEditingModeChange,
-    handleReviewLayoutChange,
     handleCompareFieldSelection,
     handleCompareFieldOpen,
-    handleCompareFieldReview,
     handleDocumentSessionUpdatedLabel,
     handleOpenRelationPicker,
     handleOpenAssetPicker,
@@ -1387,9 +1294,7 @@ import type { EntryVersion } from "$lib/api/content";
     activeDocumentPresenceField;
     workspacePreset;
     documentEditingMode;
-    reviewSurfaceOpen;
     compareFocusedField;
-    reviewCompareMode;
     documentFields.map((field) => `${field.name}:${field.localized ? "localized" : "shared"}`).join("|");
     untrack(syncPresenceAndSessions);
   });
@@ -1407,8 +1312,6 @@ import type { EntryVersion } from "$lib/api/content";
     collection?.id;
     workspacePreset;
     canUseSourceMode;
-    previewEnabled;
-    editorPolicy.preview_mode;
     compactMode;
     untrack(syncWorkspaceChrome);
   });
@@ -1418,10 +1321,6 @@ import type { EntryVersion } from "$lib/api/content";
       clearTimeout(fieldHighlightTimer);
     }
     cleanupOnDestroy();
-  });
-
-  $effect(() => {
-    syncReviewSurfaceCompare();
   });
 
   let currentLocaleDocumentCompatibilitySummary = $derived(
@@ -1473,49 +1372,11 @@ import type { EntryVersion } from "$lib/api/content";
     canDeleteCurrentEntry,
     canEditCurrentEntry,
     canUseSourceMode,
-    canReviewEntries: false,
-    canApproveEntries: false,
-    canResolveReviewThreads: false,
-    reviewStateLoading: false,
-    reviewStateMutating: false,
-    reviewParticipantsLoading: false,
-    reviewAssigneesMutating: false,
-    requiredApprovalCount: 0,
-    remainingApprovals: 0,
-    approvalCapableReviewerCount: 0,
-    reviewReadyForLive,
-    reviewGateMessage: workflowView.publishGateMessage,
-    reviewState: null,
-    reviewStateVariant: "outline" as const,
-    reviewStateLabel: "",
+    publishReadyForLive,
+    publishGateMessage: workflowView.publishGateMessage,
     liveState,
-    openReviewThreadCount: 0,
-    suggestionBlockerCount: 0,
-    appliedSuggestionBlockerCount: 0,
-    latestChangesRequestedDecisionNote: "",
-    reviewRecoverySummary: "",
-    primaryReviewBlocker: null,
-    nextApplicableSuggestionThread: null,
-    openReviewTargets: [],
-    latestChangesRequestedDecision: null,
-    reviewTargetMatchesCurrentLocale: () => false,
-    reviewTargetScopeLabel: () => "",
-    reviewTargetLocaleLabel: () => "",
-    reviewTargetAnchorLabel: () => "",
-    reviewTargetSuggestionLabel: () => "",
-    reviewTargetAnchorQuote: () => "",
-    reviewFocusFields: visibleFields,
-    generalOpenThreadCount: 0,
-    openFieldReview: () => {},
-    clearFieldReviewFocus: () => {},
-    selfApprovalBlocked: false,
-    currentUserAssignedReviewer: false,
-    currentUserApprovedReview: false,
-    reviewPolicyRequired: false,
-    reviewAssignmentRequired: false,
     workflowProfile: editorPolicy.workflow_profile,
     effectiveEntryLockingMode,
-    approvalProgressLabel: "",
     visibleFields,
     fieldsCount: fields.length,
     documentFields,
@@ -1530,43 +1391,14 @@ import type { EntryVersion } from "$lib/api/content";
     rightRailOpen,
     activeRightPanel,
     hasDocumentFields,
-    previewOpen,
-    previewEnabled,
-    previewModeLabel,
     editorGridClass,
     documentEditingMode,
     documentSessionMode: effectiveDocumentSessionMode,
-    inlinePreviewOpen,
-    splitPreviewOpen,
-    reviewSurfaceOpen,
-    reviewCompareMode,
-    reviewLayout,
-    reviewLoading,
-    reviewLeftVersion,
-    reviewRightVersion,
-    reviewFields,
-    reviewLeftLabel,
-    reviewRightLabel,
-    reviewThreads: [],
-    reviewThreadReloadNonce: 0,
-    discussionComposerMode: "comment" as const,
-    selectedReviewField: "",
     compareFocusedField,
     highlightedField,
-    focusedReviewThreadId: "",
-    focusedReviewThread: null,
-    reviewThreadFilterHint: "all" as const,
     emphasizedCompareFields: [],
     extensionBlockTypes,
     selectedFieldCollaborators: compareFieldCollaborators(),
-    focusedThreadCollaborators: [],
-    documentReviewFocus: {},
-    documentSuggestionApplications: {},
-    documentAcceptSuggestionRequests: {},
-    documentRejectSuggestionRequests: {},
-    documentReviewSelections: {},
-    documentReviewSelectionRects: {},
-    inlineDiscussion: null,
     fieldReadOnly,
     fieldScopeVariant,
     fieldScopeLabel,
@@ -1598,14 +1430,7 @@ import type { EntryVersion } from "$lib/api/content";
     touchDocumentPresenceField,
     setDocumentField,
     syncSourceDraft,
-    updateDocumentReviewSelection: () => {},
-    setDocumentReviewSelectionRect: () => {},
-    handleSuggestionCommit: async () => {},
-    handleSuggestionApplyResult: () => {},
-    handleDocumentReviewAnchorClick: () => {},
     editorAllowedBlocks,
-    fieldReviewAnchors: () => [],
-    fieldMaterializableThreads: () => [],
     documentFieldHtml,
     documentFieldCollaborators,
     documentFieldIsActiveSession,
@@ -1635,21 +1460,6 @@ import type { EntryVersion } from "$lib/api/content";
     acceptRemoteDocumentSession,
     dismissRemoteDocumentSession,
     documentSessionSyncError,
-    fieldAnchoredOpenThreadCount: () => 0,
-    fieldPendingSuggestionCount: () => 0,
-    fieldAppliedSuggestionCount: () => 0,
-    nextAnchoredReviewThread: () => null,
-    moveFieldReviewAnchor: () => {},
-    activeAnchoredReviewThreadIndex: () => -1,
-    fieldAnchoredThreadLabel: () => "",
-    canApplyReviewSuggestion: () => false,
-    applyReviewSuggestion: () => {},
-    applyAndResolveReviewSuggestion: () => {},
-    resolveReviewThread: () => {},
-    reopenReviewThread: () => {},
-    rejectReviewSuggestion: () => {},
-    markSuggestionPending: () => {},
-    focusReviewThread: () => {},
     fieldDocumentCompatibilityIssues,
     fieldDocumentCompatibilitySummary,
     fieldDocumentReadOnlyCompatibilitySummary,
@@ -1705,7 +1515,6 @@ import type { EntryVersion } from "$lib/api/content";
         ? getLocaleLabel(documentFieldLocale(activePresenceDocumentField))
         : "Shared")
       : "Shared",
-    activeReviewerCount: 0,
     activeCompareCount: collaboratorCountByActivity(activeDocumentSessionCollaborators(), "compare_field"),
     activeSourceCount: collaboratorCountByActivity(activeDocumentSessionCollaborators(), "source_field"),
     activeDocumentSessionUpdatedLabel: activeDocumentSessionState ? documentSessionUpdatedLabel(activeDocumentSessionState) : "",
@@ -1716,26 +1525,6 @@ import type { EntryVersion } from "$lib/api/content";
     oncomparetolive: () => activePresenceDocumentField && void openDraftToLiveCompare(activePresenceDocumentField.name),
     onacceptremotedraft: () => activePresenceDocumentField && acceptRemoteDocumentSession(activePresenceDocumentField),
     ondismissremotedraft: () => activePresenceDocumentField && dismissRemoteDocumentSession(activePresenceDocumentField.name),
-    reviewPolicy: editorPolicy.proposal_mode,
-    selectionAnchor: null,
-    onclearselectionanchor: () => {},
-    onthreadfocus: () => {},
-    onapplysuggestion: () => {},
-    onapplyandresolveworkflow: () => {},
-    onresolvereviewthread: () => {},
-    onreopenreviewthread: () => {},
-    onrejectreviewsuggestion: () => {},
-    onmarksuggestionpending: () => {},
-    onthreadschange: () => {},
-    onthreadsloaded: () => {},
-    onopendiscussionpanel: () => {},
-    onopeninlinediscussion: () => {},
-    oncloseinlinediscussion: () => {},
-    onclearactivereviewselection: () => {},
-    openreviewerdialog: () => {},
-    openreviewdecisiondialog: () => {},
-    focusreviewtarget: () => {},
-    onapplynextreviewsuggestion: () => {},
     onopendrafttolivecompare: () => void openDraftToLiveCompare(),
     onopentranslationcompare: () => void openTranslationCompare(defaultLocale),
     onopenbaselocale: () => navigate(`/content/${collectionName}/${baseLocaleTranslation!.entry_id}`),
@@ -1785,22 +1574,6 @@ import type { EntryVersion } from "$lib/api/content";
     currentLocaleDocumentCompatibilitySummary: currentLocaleDocumentCompatibilitySummary ?? "",
     creatingTranslation,
     oncreatetranslation: () => void createTranslation(),
-    showReviewDecisionDialog: false,
-    onshowreviewdecisiondialogchange: () => {},
-    pendingReviewDecision: null,
-    reviewDecisionNote: "",
-    onreviewdecisionnotechange: () => {},
-    reviewDecisionLabel: () => "",
-    reviewDecisionDescription: () => "",
-    reviewDecisionNoteRequired: () => false,
-    onclosereviewdecision: () => {},
-    onsubmitreviewdecision: () => {},
-    showReviewerDialog: false,
-    onshowreviewerdialogchange: () => {},
-    reviewParticipants: [],
-    selectedReviewerIds: [],
-    ontogglereviewerselection: () => {},
-    onsavereviewers: () => {},
     showSideBySide,
     onshowsidebysidechange: (open: boolean) => {
       showSideBySide = open;
@@ -1830,7 +1603,6 @@ import type { EntryVersion } from "$lib/api/content";
     ontoggleleftrailcollapse: toggleLeftRailCollapsed,
     onshowleftrail: () => setLeftRailOpen(true, { collapsed: false }),
     ontogglerightrail: () => setRightRailOpen(!rightRailOpen),
-    ontogglerightpanel: toggleRightPanel,
     onselectrightpanel: setActiveRightPanel,
     ontogglefullscreen: () => applyShellWorkspacePreset(workspacePreset === "fullscreen" ? "write" : "fullscreen"),
     onsetdocumentsessionmode: setDocumentSessionMode,
@@ -1839,22 +1611,11 @@ import type { EntryVersion } from "$lib/api/content";
     driftedSourceCount: driftedSourceFields().length,
     oncommitreadysource: commitReadySourceDrafts,
     onresetsource: resetAllSourceDraftsToLive,
-    ontogglepreview: () => (previewOpen = !previewOpen),
     onopenhistorypanel: undefined,
     onselectlocale: handleLocaleSwitcherSelection,
     oncomparelocale: openLocaleCompareFromSwitcher,
-    onfocusfirstblocker: () => {},
-    onopenblockerreview: () => {},
-    onopenfocusedthread: () => {},
-    onsetlayout: handleReviewLayoutChange,
     onselectfield: handleCompareFieldSelection,
     onopenfield: handleCompareFieldOpen,
-    onreviewfield: handleCompareFieldReview,
-    onapplynextsuggestionforfield: () => {},
-    onapplynextsuggestionandresolveforfield: () => {},
-    onapplythreadsuggestion: () => {},
-    onapplythreadsuggestionandresolve: () => {},
-    onopenthread: () => {},
     onselectleftlocale: handleLeftRailLocaleSelection,
     liveCompareLoading,
     onduplicate: handleDuplicate,

@@ -21,8 +21,8 @@ import {
   serializeScheduledAtValue,
 } from "$lib/components/entries/entry-editor-persistence-utils";
 import {
-  currentDraftReviewSnapshot as buildCurrentDraftReviewSnapshot,
-  entryToReviewSnapshot as buildEntryToReviewSnapshot,
+  currentDraftCompareSnapshot as buildCurrentDraftCompareSnapshot,
+  entryToCompareSnapshot as buildEntryToCompareSnapshot,
   sourceDraftDirty as isSourceDraftDirty,
   sourceDraftNeedsRecovery as isSourceDraftInRecovery,
   sourceDraftReadyToCommit as canCommitSourceDraft,
@@ -126,8 +126,8 @@ export function createEntryEditorBoundWorkspaceUtils(options: BoundWorkspaceOpti
     return serializeScheduledAtValue(options.getScheduledAt());
   }
 
-  function currentDraftReviewSnapshot(): EntryVersion | null {
-    return buildCurrentDraftReviewSnapshot({
+  function currentDraftCompareSnapshot(): EntryVersion | null {
+    return buildCurrentDraftCompareSnapshot({
       entry: options.getEntry(),
       formData: options.getFormData(),
       status: options.getStatus(),
@@ -141,8 +141,8 @@ export function createEntryEditorBoundWorkspaceUtils(options: BoundWorkspaceOpti
     return labelTranslationStatus(statusValue);
   }
 
-  function entryToReviewSnapshot(source: Entry): EntryVersion {
-    return buildEntryToReviewSnapshot(source);
+  function entryToCompareSnapshot(source: Entry): EntryVersion {
+    return buildEntryToCompareSnapshot(source);
   }
 
   function editorSnapshot(
@@ -226,9 +226,9 @@ export function createEntryEditorBoundWorkspaceUtils(options: BoundWorkspaceOpti
     invalidSourceFields,
     driftedSourceFields,
     serializedScheduledAt,
-    currentDraftReviewSnapshot,
+    currentDraftCompareSnapshot,
     translationStatusLabel,
-    entryToReviewSnapshot,
+    entryToCompareSnapshot,
     editorSnapshot,
     documentSessionStateForField,
     pendingDocumentSessionStateForField,

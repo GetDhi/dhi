@@ -127,7 +127,7 @@
           <Badge variant="secondary">{sharedFieldsCount} shared</Badge>
         </div>
         <p class="mt-2">
-          Shared fields always follow the {getLocaleLabel?.(defaultLocale) ?? defaultLocale} locale. Translation compare focuses on localized fields so reviewers can spot real language drift quickly.
+          Shared fields always follow the {getLocaleLabel?.(defaultLocale) ?? defaultLocale} locale. Translation compare focuses on localized fields so editors can spot real language drift quickly.
         </p>
       </div>
       {#if currentLocale !== defaultLocale && baseLocaleTranslation}
@@ -140,7 +140,7 @@
             </Badge>
           </div>
           <p class="mt-2">
-            Open or compare against the base locale before requesting review or sending this translation live.
+            Open or compare against the base locale before sending this translation live.
           </p>
           <div class="mt-3 grid gap-2">
             <Button

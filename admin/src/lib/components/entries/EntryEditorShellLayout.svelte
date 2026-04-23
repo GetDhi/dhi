@@ -78,8 +78,8 @@
       isNew={props.isNew}
       availableStatuses={props.availableStatuses}
       canEditCurrentEntry={props.canEditCurrentEntry}
-      reviewReadyForLive={props.reviewReadyForLive}
-      reviewGateMessage={props.reviewGateMessage}
+      publishReadyForLive={props.publishReadyForLive}
+      publishGateMessage={props.publishGateMessage}
       onchangestatus={props.onchangestatus}
       schedulerStatusLoading={props.schedulerStatusLoading}
       runtimeStatus={props.runtimeStatus}

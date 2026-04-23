@@ -31,7 +31,6 @@ import {
   buildDraftLiveCompareState,
   buildTranslationCompareState,
   buildVersionCompareState,
-  syncLiveCompareState,
 } from "$lib/components/entries/entry-editor-interaction-utils";
 import type { EntryEditorWorkspacePreset } from "$lib/components/entries/entry-editor-workspace-presets";
 import {
@@ -43,19 +42,9 @@ import {
 
 type WorkspacePreset = EntryEditorWorkspacePreset;
 type CommentMode = "inherit" | "disabled" | "open" | "closed";
-type ReviewCompareMode = "versions" | "draft_live" | "translation" | "";
 
 type CompareState = {
   compareFocusedField: string;
-  reviewFields: CollectionField[];
-  reviewCompareMode: ReviewCompareMode;
-  reviewStaticCompareSnapshot: EntryVersion | null;
-  reviewDraftCompareSide: "left" | "right" | "";
-  reviewDraftCompareLabel: string;
-  reviewLeftVersion: EntryVersion | null;
-  reviewRightVersion: EntryVersion | null;
-  reviewLeftLabel: string;
-  reviewRightLabel: string;
 };
 
 type EntryEditorControllerOptions = {
@@ -73,24 +62,16 @@ type EntryEditorControllerOptions = {
   getVisibleFields: () => CollectionField[];
   getWorkspacePreset: () => WorkspacePreset;
   applyWorkspacePreset: (preset: WorkspacePreset) => void;
-  getReviewSurfaceOpen: () => boolean;
-  setReviewSurfaceOpen: (open: boolean) => void;
-  setReviewLoading: (loading: boolean) => void;
   setLiveCompareLoading: (loading: boolean) => void;
   setLoadingSideBySide: (loading: boolean) => void;
   setShowSideBySide: (open: boolean) => void;
   applyCompareState: (state: CompareState) => void;
-  currentDraftReviewSnapshot: () => EntryVersion | null;
+  currentDraftCompareSnapshot: () => EntryVersion | null;
   preferredCompareField: (focusFieldName?: string) => string;
-  entryToReviewSnapshot: (entry: Entry) => EntryVersion;
+  entryToCompareSnapshot: (entry: Entry) => EntryVersion;
   translationStatusLabel: (status: string) => string;
   getLocaleLabel: (code: string) => string;
   setCompareFocusedField: (fieldName: string) => void;
-  getReviewStaticCompareSnapshot: () => EntryVersion | null;
-  getReviewDraftCompareSide: () => "left" | "right" | "";
-  getReviewDraftCompareLabel: () => string;
-  getReviewCompareMode: () => ReviewCompareMode;
-  syncCompareState: (state: ReturnType<typeof syncLiveCompareState>) => void;
   documentSessionMaps: () => DocumentSessionStateMaps;
   applyDocumentSessionMaps: (maps: DocumentSessionStateMaps) => void;
   documentFieldSnapshot: (fieldName: string) => string;
@@ -127,7 +108,7 @@ type EntryEditorControllerOptions = {
   getCanCreateEntries: () => boolean;
   setDeleting: (value: boolean) => void;
   setDuplicating: (value: boolean) => void;
-  getReviewReadyForLive: () => boolean;
+  getPublishReadyForLive: () => boolean;
   getTranslateTargetLocale: () => string;
   setCreatingTranslation: (value: boolean) => void;
   setShowTranslateDialog: (open: boolean) => void;
@@ -148,8 +129,6 @@ export function createEntryEditorController(options: EntryEditorControllerOption
   async function openVersionCompare(leftVersion: number, rightVersion: number) {
     const spaceSlug = options.getSpaceSlug();
     if (!spaceSlug) return;
-    options.setReviewLoading(true);
-    options.setReviewSurfaceOpen(true);
     try {
       const [left, right] = await Promise.all([
         contentApi.getVersion(spaceSlug, options.getCollectionName(), options.getEntryId(), leftVersion),
@@ -166,10 +145,8 @@ export function createEntryEditorController(options: EntryEditorControllerOption
         options.applyWorkspacePreset("write");
       }
     } catch {
-      toast.error("Failed to load versions for review");
-      options.setReviewSurfaceOpen(false);
+      toast.error("Failed to load versions for comparison");
     } finally {
-      options.setReviewLoading(false);
     }
   }
 
@@ -177,11 +154,9 @@ export function createEntryEditorController(options: EntryEditorControllerOption
     const spaceSlug = options.getSpaceSlug();
     const entry = options.getEntry();
     if (!spaceSlug || options.getIsNew() || !entry) return;
-    const draftSnapshot = options.currentDraftReviewSnapshot();
+    const draftSnapshot = options.currentDraftCompareSnapshot();
     if (!draftSnapshot) return;
     options.setLiveCompareLoading(true);
-    options.setReviewLoading(true);
-    options.setReviewSurfaceOpen(true);
     try {
       const res = await contentApi.getLiveVersion(spaceSlug, options.getCollectionName(), options.getEntryId());
       const nextCompareState = buildDraftLiveCompareState({
@@ -196,25 +171,8 @@ export function createEntryEditorController(options: EntryEditorControllerOption
       }
     } catch {
       toast.error("Failed to load the live baseline for comparison");
-      options.setReviewSurfaceOpen(false);
     } finally {
       options.setLiveCompareLoading(false);
-      options.setReviewLoading(false);
-    }
-  }
-
-  function syncLiveCompareSnapshot() {
-    const nextCompareState = syncLiveCompareState({
-      reviewCompareMode: options.getReviewCompareMode(),
-      reviewDraftCompareSide: options.getReviewDraftCompareSide(),
-      reviewDraftCompareLabel: options.getReviewDraftCompareLabel(),
-      reviewStaticCompareSnapshot: options.getReviewStaticCompareSnapshot(),
-      draftSnapshot: options.currentDraftReviewSnapshot(),
-      getLocaleLabel: options.getLocaleLabel,
-      translationStatusLabel: options.translationStatusLabel,
-    });
-    if (nextCompareState) {
-      options.syncCompareState(nextCompareState);
     }
   }
 
@@ -223,7 +181,7 @@ export function createEntryEditorController(options: EntryEditorControllerOption
     const entry = options.getEntry();
     if (!spaceSlug || !entry || !options.getLocalizationActive()) return;
     if (!locale || locale === options.getCurrentLocale()) return;
-    const currentSnapshot = options.currentDraftReviewSnapshot();
+    const currentSnapshot = options.currentDraftCompareSnapshot();
     if (!currentSnapshot) return;
     const targetTranslation = options.getCompareableTranslations().find((translation) => translation.locale === locale);
     if (!targetTranslation) {
@@ -231,12 +189,10 @@ export function createEntryEditorController(options: EntryEditorControllerOption
       return;
     }
     options.setLoadingSideBySide(true);
-    options.setReviewLoading(true);
-    options.setReviewSurfaceOpen(true);
     options.setShowSideBySide(false);
     try {
       const res = await contentApi.get(spaceSlug, options.getCollectionName(), targetTranslation.entry_id);
-      const targetSnapshot = options.entryToReviewSnapshot(res.entry);
+      const targetSnapshot = options.entryToCompareSnapshot(res.entry);
       const nextCompareState = buildTranslationCompareState({
         currentSnapshot,
         targetSnapshot,
@@ -253,10 +209,8 @@ export function createEntryEditorController(options: EntryEditorControllerOption
       }
     } catch {
       toast.error("Failed to load the selected translation for comparison");
-      options.setReviewSurfaceOpen(false);
     } finally {
       options.setLoadingSideBySide(false);
-      options.setReviewLoading(false);
     }
   }
 
@@ -550,7 +504,7 @@ export function createEntryEditorController(options: EntryEditorControllerOption
       toast.error("Your role cannot update this entry.");
       return;
     }
-    if ((newStatus === "published" || newStatus === "scheduled") && !options.getReviewReadyForLive()) {
+    if ((newStatus === "published" || newStatus === "scheduled") && !options.getPublishReadyForLive()) {
       toast.error("This entry must satisfy publishing requirements before it can go live.");
       return;
     }
@@ -628,7 +582,7 @@ export function createEntryEditorController(options: EntryEditorControllerOption
       toast.error("Your role cannot update this entry.");
       return;
     }
-    if (!options.getReviewReadyForLive()) {
+    if (!options.getPublishReadyForLive()) {
       toast.error("This entry must satisfy publishing requirements before it can be scheduled.");
       return;
     }
@@ -655,7 +609,6 @@ export function createEntryEditorController(options: EntryEditorControllerOption
   return {
     openVersionCompare,
     openDraftToLiveCompare,
-    syncLiveCompareSnapshot,
     openTranslationCompare,
     loadDocumentSession,
     saveDocumentSession,

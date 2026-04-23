@@ -596,7 +596,7 @@
       {
         key: "unpublished_translations" as const,
         label: "Unpublished translations",
-        description: "Entries with translation work still in draft or review",
+        description: "Entries with translations that are not live yet",
         count: translationQueueSummary.unpublished_translations,
         tone: "secondary" as const,
         icon: Globe,
@@ -2460,8 +2460,8 @@
     const blocker = entryLockedByOther(entry);
     if (blocker) {
       return canOverrideLocks
-        ? "Open the editor to take over this lease before making workflow changes."
-        : "Another editor is active here. Open the entry to coordinate before changing workflow state."
+        ? "Open the editor to take over this lease before changing publishing details."
+        : "Another editor is active here. Open the entry to coordinate before changing entry status."
     }
     if (entryEditingByCurrentUser(entry)) {
       return "You currently hold the active editing lease for this entry."
@@ -2985,7 +2985,7 @@
           : `${publishableEntries.length} entries published`,
       );
       if (selectedEntries.length > publishableEntries.length) {
-        toast.error("Some selected entries were skipped because they are locked or not ready for live workflow changes.");
+        toast.error("Some selected entries were skipped because they are locked or not ready for publishing changes.");
       }
       selectedIds = new Set();
       await loadEntries();
@@ -3443,11 +3443,11 @@
     }
     return chips;
   });
-  let workflowHighlights = $derived.by(() => {
+  let publishingHighlights = $derived.by(() => {
     const highlights: WorkflowHighlight[] = [];
     return highlights.slice(0, 4);
   });
-  let workflowInsightsCount = $derived(
+  let publishingInsightsCount = $derived(
     translationQueueCards.filter((card) => card.count > 0).length,
   );
 
@@ -3509,17 +3509,17 @@
     {/if}
   </div>
 
-  {#if workflowHighlights.length > 0}
+  {#if publishingHighlights.length > 0}
     <div class="rounded-xl border bg-muted/20 px-4 py-4">
       <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div class="min-w-0">
           <p class="text-sm font-semibold">Start with what needs attention</p>
           <p class="mt-1 text-sm text-muted-foreground">
-            Keep the entries front and center, with only the hottest workflow queues surfaced up top.
+            Keep the entries front and center, with only the clearest publishing signals surfaced up top.
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
-          {#each workflowHighlights as item}
+          {#each publishingHighlights as item}
             <Tooltip.Root>
               <Tooltip.Trigger>
                 {#snippet child({ props })}
@@ -3730,10 +3730,10 @@
         onclick={() => (showWorkflowInsights = !showWorkflowInsights)}
       >
         <Columns3 class="mr-1.5 size-3.5" />
-        {showWorkflowInsights ? "Hide insights" : "Workflow insights"}
-        {#if workflowInsightsCount > 0}
+        {showWorkflowInsights ? "Hide insights" : "Publishing insights"}
+        {#if publishingInsightsCount > 0}
           <Badge variant="secondary" class="ml-1.5 text-[10px]">
-            {workflowInsightsCount}
+            {publishingInsightsCount}
           </Badge>
         {/if}
       </Button>
@@ -3789,12 +3789,12 @@
     <div class="space-y-5 rounded-xl border bg-muted/10 p-4">
       <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p class="text-sm font-semibold">Workflow insights</p>
+          <p class="text-sm font-semibold">Publishing insights</p>
           <p class="text-sm text-muted-foreground">
-            Review queues and translation health live here instead of taking over the first screen.
+            Translation health and publishing readiness live here instead of taking over the first screen.
           </p>
         </div>
-        {#if workflowInsightsCount === 0}
+        {#if publishingInsightsCount === 0}
           <Badge variant="outline">No active signals right now</Badge>
         {/if}
       </div>
@@ -3834,7 +3834,7 @@
       <Sheet.Header class="border-b px-5 py-4 text-left">
         <Sheet.Title>Filters</Sheet.Title>
         <Sheet.Description>
-          Advanced review, localization, and field-level filters live here so the entry list can stay the main event.
+          Localization, publishing, and field-level filters live here so the entry list can stay the main event.
         </Sheet.Description>
       </Sheet.Header>
 

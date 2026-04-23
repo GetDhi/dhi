@@ -11,15 +11,6 @@ export type SourceDraftState = {
 
 export type CompareState = {
   compareFocusedField: string;
-  reviewFields: CollectionField[];
-  reviewCompareMode: "versions" | "draft_live" | "translation";
-  reviewStaticCompareSnapshot: EntryVersion | null;
-  reviewDraftCompareSide: "left" | "right" | "";
-  reviewDraftCompareLabel: string;
-  reviewLeftVersion: EntryVersion;
-  reviewRightVersion: EntryVersion;
-  reviewLeftLabel: string;
-  reviewRightLabel: string;
 };
 
 export function syncSourceDraftState(options: {
@@ -131,15 +122,6 @@ export function buildVersionCompareState(options: {
 }): CompareState {
   return {
     compareFocusedField: options.focusedFieldName,
-    reviewFields: [...options.visibleFields],
-    reviewCompareMode: "versions",
-    reviewStaticCompareSnapshot: null,
-    reviewDraftCompareSide: "",
-    reviewDraftCompareLabel: "",
-    reviewLeftVersion: options.leftVersion,
-    reviewRightVersion: options.rightVersion,
-    reviewLeftLabel: `v${options.leftVersion.version}`,
-    reviewRightLabel: `v${options.rightVersion.version}`,
   };
 }
 
@@ -151,15 +133,6 @@ export function buildDraftLiveCompareState(options: {
 }): CompareState {
   return {
     compareFocusedField: options.focusedFieldName,
-    reviewFields: [...options.visibleFields],
-    reviewCompareMode: "draft_live",
-    reviewStaticCompareSnapshot: options.liveVersion,
-    reviewDraftCompareSide: "right",
-    reviewDraftCompareLabel: "Current draft",
-    reviewLeftVersion: options.liveVersion,
-    reviewRightVersion: options.draftSnapshot,
-    reviewLeftLabel: `Live v${options.liveVersion.version}`,
-    reviewRightLabel: "Current draft",
   };
 }
 
@@ -173,53 +146,7 @@ export function buildTranslationCompareState(options: {
   focusedFieldName: string;
   defaultLocale: string;
 }): CompareState {
-  const compareToBaseLocale = options.targetSnapshot.locale === options.defaultLocale && options.currentSnapshot.locale !== options.defaultLocale;
   return {
     compareFocusedField: options.focusedFieldName,
-    reviewFields: [...options.visibleFields],
-    reviewCompareMode: "translation",
-    reviewStaticCompareSnapshot: options.targetSnapshot,
-    reviewDraftCompareSide: compareToBaseLocale ? "right" : "left",
-    reviewDraftCompareLabel: `${options.currentLocaleLabel} · Current draft`,
-    reviewLeftVersion: compareToBaseLocale ? options.targetSnapshot : options.currentSnapshot,
-    reviewRightVersion: compareToBaseLocale ? options.currentSnapshot : options.targetSnapshot,
-    reviewLeftLabel: compareToBaseLocale
-      ? `${options.targetLocaleLabel} · ${options.targetStatusLabel}`
-      : `${options.currentLocaleLabel} · Current draft`,
-    reviewRightLabel: compareToBaseLocale
-      ? `${options.currentLocaleLabel} · Current draft`
-      : `${options.targetLocaleLabel} · ${options.targetStatusLabel}`,
   };
-}
-
-export function syncLiveCompareState(options: {
-  reviewCompareMode: "" | "draft_live" | "translation" | "versions";
-  reviewDraftCompareSide: "" | "left" | "right";
-  reviewDraftCompareLabel: string;
-  reviewStaticCompareSnapshot: EntryVersion | null;
-  draftSnapshot: EntryVersion | null;
-  getLocaleLabel: (code: string) => string;
-  translationStatusLabel: (statusValue: string) => string;
-}): Pick<CompareState, "reviewLeftVersion" | "reviewRightVersion" | "reviewLeftLabel" | "reviewRightLabel"> | null {
-  if (options.reviewCompareMode === "" || options.reviewDraftCompareSide === "" || !options.draftSnapshot || !options.reviewStaticCompareSnapshot) {
-    return null;
-  }
-  if (options.reviewCompareMode === "draft_live") {
-    return {
-      reviewLeftVersion: options.reviewDraftCompareSide === "left" ? options.draftSnapshot : options.reviewStaticCompareSnapshot,
-      reviewRightVersion: options.reviewDraftCompareSide === "right" ? options.draftSnapshot : options.reviewStaticCompareSnapshot,
-      reviewLeftLabel: options.reviewDraftCompareSide === "left" ? options.reviewDraftCompareLabel : `Live v${options.reviewStaticCompareSnapshot.version}`,
-      reviewRightLabel: options.reviewDraftCompareSide === "right" ? options.reviewDraftCompareLabel : `Live v${options.reviewStaticCompareSnapshot.version}`,
-    };
-  }
-  if (options.reviewCompareMode === "translation") {
-    const translationLabel = `${options.getLocaleLabel(options.reviewStaticCompareSnapshot.locale)} · ${options.translationStatusLabel(options.reviewStaticCompareSnapshot.status)}`;
-    return {
-      reviewLeftVersion: options.reviewDraftCompareSide === "left" ? options.draftSnapshot : options.reviewStaticCompareSnapshot,
-      reviewRightVersion: options.reviewDraftCompareSide === "right" ? options.draftSnapshot : options.reviewStaticCompareSnapshot,
-      reviewLeftLabel: options.reviewDraftCompareSide === "left" ? options.reviewDraftCompareLabel : translationLabel,
-      reviewRightLabel: options.reviewDraftCompareSide === "right" ? options.reviewDraftCompareLabel : translationLabel,
-    };
-  }
-  return null;
 }

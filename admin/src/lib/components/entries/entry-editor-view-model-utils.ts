@@ -17,7 +17,6 @@ type EditorPolicy = {
   default_workspace?: string;
   allowed_workspaces?: string[];
   source_modes?: string[];
-  preview_mode?: string;
   locking_policy?: string;
   proposal_mode?: string;
   translation_completion_policy?: string;
@@ -125,7 +124,6 @@ export function buildWorkspaceViewModel(params: {
   workspacePreset: EntryEditorWorkspacePreset;
   leftRailOpen: boolean;
   rightRailOpen: boolean;
-  previewOpen: boolean;
   compactMode: boolean;
   editorPolicy: EditorPolicy;
 }) {
@@ -138,22 +136,12 @@ export function buildWorkspaceViewModel(params: {
     : "";
   const shellContainerClass = normalizedWorkspacePreset === "fullscreen" ? "max-w-[1880px]" : "max-w-[1720px]";
   const canUseSourceMode = (params.editorPolicy.source_modes ?? []).includes("source");
-  const previewEnabled = params.editorPolicy.preview_mode !== "none";
-  const splitPreviewOpen = previewEnabled && params.previewOpen && params.editorPolicy.preview_mode === "split";
-  const inlinePreviewOpen = previewEnabled && params.previewOpen && params.editorPolicy.preview_mode === "inline";
   const canvasWidthClass = buildEntryEditorCanvasWidthClass({
     preset: normalizedWorkspacePreset,
-    splitPreviewOpen,
     compactMode: params.compactMode,
   });
-  const previewModeLabel = params.editorPolicy.preview_mode === "split"
-    ? "Split preview"
-    : params.editorPolicy.preview_mode === "inline"
-      ? "Inline preview"
-      : "Preview disabled";
   const editorGridClass = buildEntryEditorGridClass({
     preset: normalizedWorkspacePreset,
-    splitPreviewOpen,
     leftRailOpen: params.leftRailOpen,
     rightRailOpen: params.rightRailOpen,
     compactMode: params.compactMode,
@@ -168,11 +156,7 @@ export function buildWorkspaceViewModel(params: {
     shellStorageKey,
     shellContainerClass,
     canUseSourceMode,
-    previewEnabled,
-    splitPreviewOpen,
-    inlinePreviewOpen,
     canvasWidthClass,
-    previewModeLabel,
     editorGridClass,
   };
 }

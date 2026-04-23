@@ -45,10 +45,6 @@
     driftedSourceCount = 0,
     oncommitreadysource,
     onresetsource,
-    previewEnabled = false,
-    previewOpen = false,
-    previewModeLabel = "Preview",
-    ontogglepreview,
     ontogglerightrail,
     leaseBlockedByName = "",
     softWarningByName = "",
@@ -73,7 +69,7 @@
     leftRailOpen?: boolean;
     leftRailCollapsed?: boolean;
     rightRailOpen?: boolean;
-    activeRightPanel?: "details" | "comments";
+    activeRightPanel?: "details";
     hasDocumentFields?: boolean;
     documentSessionMode?: "edit" | "view";
     workspacePreset?: string;
@@ -90,10 +86,6 @@
     driftedSourceCount?: number;
     oncommitreadysource?: () => void;
     onresetsource?: () => void;
-    previewEnabled?: boolean;
-    previewOpen?: boolean;
-    previewModeLabel?: string;
-    ontogglepreview?: () => void;
     ontogglerightrail?: () => void;
     leaseBlockedByName?: string;
     softWarningByName?: string;

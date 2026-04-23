@@ -110,10 +110,6 @@ export function documentCollabSessionScopeLabel(
 
 export function documentCollabSessionActivityLabel(activityKind: string | undefined): string {
   switch ((activityKind ?? "").trim()) {
-    case "review_thread":
-      return "Reviewing thread";
-    case "review_field":
-      return "Reviewing field";
     case "compare_field":
       return "Comparing";
     case "source_field":
@@ -302,18 +298,8 @@ export function collaboratorCountByActivity(users: PresenceUser[], activityKind:
 }
 
 export function documentCoordinationHint(users: PresenceUser[], mode: "field" | "session"): string | null {
-  const reviewing = collaboratorCountByActivity(users, "review_thread") + collaboratorCountByActivity(users, "review_field");
   const comparing = collaboratorCountByActivity(users, "compare_field");
   const sourceEditing = collaboratorCountByActivity(users, "source_field");
-  if (reviewing > 0) {
-    return mode === "session"
-      ? reviewing === 1
-        ? "A collaborator is reviewing feedback in this same document session."
-        : `${reviewing} collaborators are reviewing feedback in this same document session.`
-      : reviewing === 1
-        ? "Someone is actively reviewing this document field right now."
-        : `${reviewing} collaborators are actively reviewing this document field right now.`;
-  }
   if (comparing > 0) {
     return mode === "session"
       ? comparing === 1
@@ -336,35 +322,16 @@ export function documentCoordinationHint(users: PresenceUser[], mode: "field" | 
 }
 
 export function entryEditorPresenceActivity(options: {
-  reviewSurfaceOpen: boolean;
-  focusedReviewThreadId: string;
   compareFocusedField: string;
-  selectedReviewField: string;
   workspacePreset: string;
   documentEditingMode: "visual" | "source";
   activeDocumentField: CollectionField | null;
 }) {
   const activeDocumentField = options.activeDocumentField;
-  if (options.reviewSurfaceOpen && options.focusedReviewThreadId && activeDocumentField) {
-    return {
-      workspace: "review",
-      activityKind: "review_thread",
-      threadId: options.focusedReviewThreadId,
-      fieldLabel: activeDocumentField.label,
-    };
-  }
-  if (options.reviewSurfaceOpen && options.compareFocusedField && activeDocumentField?.name === options.compareFocusedField) {
-    return {
-      workspace: "review",
-      activityKind: "compare_field",
-      threadId: "",
-      fieldLabel: activeDocumentField.label,
-    };
-  }
-  if (options.selectedReviewField && activeDocumentField?.name === options.selectedReviewField) {
+  if (options.compareFocusedField && activeDocumentField?.name === options.compareFocusedField) {
     return {
       workspace: options.workspacePreset,
-      activityKind: "review_field",
+      activityKind: "compare_field",
       threadId: "",
       fieldLabel: activeDocumentField.label,
     };

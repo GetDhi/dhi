@@ -20,8 +20,8 @@
     isNew = false,
     availableStatuses = [],
     canEditCurrentEntry = false,
-    reviewReadyForLive = true,
-    reviewGateMessage = "",
+    publishReadyForLive = true,
+    publishGateMessage = "",
     onchangestatus,
     schedulerStatusLoading = false,
     runtimeStatus = null,
@@ -35,8 +35,8 @@
     isNew?: boolean;
     availableStatuses?: EntryStatusOption[];
     canEditCurrentEntry?: boolean;
-    reviewReadyForLive?: boolean;
-    reviewGateMessage?: string;
+    publishReadyForLive?: boolean;
+    publishGateMessage?: string;
     onchangestatus?: (nextStatus: string) => void;
     schedulerStatusLoading?: boolean;
     runtimeStatus?: RuntimeStatus | null;
@@ -77,14 +77,14 @@
             variant="outline"
             class="w-full"
             onclick={() => onchangestatus?.(statusOption.value)}
-            disabled={!canEditCurrentEntry || ((statusOption.value === "published" || statusOption.value === "scheduled") && !reviewReadyForLive)}
+            disabled={!canEditCurrentEntry || ((statusOption.value === "published" || statusOption.value === "scheduled") && !publishReadyForLive)}
           >
             {statusOption.label}
           </Button>
         {/each}
-        {#if !reviewReadyForLive && reviewGateMessage}
+        {#if !publishReadyForLive && publishGateMessage}
           <p class="text-[11px] leading-5 text-muted-foreground">
-            {reviewGateMessage}
+            {publishGateMessage}
           </p>
         {/if}
       </div>
@@ -127,14 +127,14 @@
           variant="outline"
           size="sm"
           onclick={() => onhandleschedule?.()}
-          disabled={!canEditCurrentEntry || !scheduledAt || !reviewReadyForLive}
+          disabled={!canEditCurrentEntry || !scheduledAt || !publishReadyForLive}
         >
           <Calendar class="size-4" />
         </Button>
       </div>
-      {#if !reviewReadyForLive && reviewGateMessage}
+      {#if !publishReadyForLive && publishGateMessage}
         <p class="text-[11px] leading-5 text-muted-foreground">
-          {reviewGateMessage}
+          {publishGateMessage}
         </p>
       {/if}
     </Card.Content>

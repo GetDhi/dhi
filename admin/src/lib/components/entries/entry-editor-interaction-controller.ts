@@ -65,7 +65,7 @@ type InteractionControllerOptions = {
   sourceDraftNeedsRecovery: (field: CollectionField) => boolean;
   readySourceFields: () => CollectionField[];
   writableSourceFields: () => CollectionField[];
-  currentDraftReviewSnapshot: () => { locale: string } | null;
+  currentDraftCompareSnapshot: () => { locale: string } | null;
   getCompareFocusedField: () => string;
   setCompareFocusedField: (fieldName: string) => void;
   getHighlightedField: () => string;
@@ -95,7 +95,6 @@ type InteractionControllerOptions = {
   getCurrentLocaleValue: () => string;
   setShowSideBySide: (open: boolean) => void;
   setSideBySideLocale: (locale: string) => void;
-  setReviewLayout: (layout: "side-by-side" | "stacked") => void;
   openVersionCompare: (leftVersion: number, rightVersion: number) => Promise<void>;
   openDraftToLiveCompare: (fieldName?: string) => Promise<void>;
   openTranslationCompare: (locale: string) => Promise<void>;
@@ -186,7 +185,7 @@ export function createEntryEditorInteractionController(options: InteractionContr
     options.setFieldHighlightTimer(timer);
   }
 
-  function focusComparedField(fieldName: string, mode: "focus" | "review" = "focus") {
+  function focusComparedField(fieldName: string, mode: "focus" | "compare" = "focus") {
     options.touchDocumentPresenceField(fieldName);
     options.setCompareFocusedField(fieldName);
     highlightField(fieldName);
