@@ -11,6 +11,7 @@
     {{ if has_value (string_field .Entry.Data "excerpt") }}<p class="lede">{{ string_field .Entry.Data "excerpt" }}</p>{{ end }}
     <div class="rich-content">{{ rendered_field .Entry.Rendered "body" }}</div>
   </article>
+  {{ template "partials/comments-widget.html" . }}
 </main>
 {{ template "partials/footer.html" . }}
 </body>
