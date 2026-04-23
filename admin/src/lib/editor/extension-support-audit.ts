@@ -20,7 +20,6 @@ export const EXTENSION_SUPPORT_SURFACES: ExtensionSupportSurfaceDescriptor[] = [
   { key: "read_only", label: "Read-only", group: "authoring" },
   { key: "public_render", label: "Public render", group: "delivery" },
   { key: "diff", label: "Diff", group: "governance" },
-  { key: "review", label: "Review", group: "governance" },
   { key: "restore", label: "Restore", group: "governance" },
   { key: "export", label: "Export", group: "delivery" },
   { key: "localization", label: "Localization", group: "governance" },

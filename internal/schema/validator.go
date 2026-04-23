@@ -826,7 +826,7 @@ func normalizeListViewColumnKey(value string, fieldNames map[string]struct{}) st
 		return ""
 	}
 	switch column {
-	case "title", "id", "slug", "status", "created", "scheduled", "published", "live", "contribution", "review", "language", "translations", "activity", "views", "updated":
+	case "title", "id", "slug", "status", "created", "scheduled", "published", "live", "contribution", "language", "translations", "activity", "views", "updated":
 		return column
 	}
 	if strings.HasPrefix(column, "field:") {
@@ -874,7 +874,7 @@ func normalizeKanbanGroupKey(value string, fieldNames map[string]struct{}, field
 		return ""
 	}
 	switch groupBy {
-	case "status", "review_state":
+	case "status":
 		return groupBy
 	}
 	if strings.HasPrefix(groupBy, "field:") {

@@ -50,7 +50,6 @@ type BlockSupport struct {
 	ReadOnly        string `json:"read_only"`
 	PublicRender    string `json:"public_render"`
 	Diff            string `json:"diff"`
-	Review          string `json:"review"`
 	Restore         string `json:"restore"`
 	Export          string `json:"export"`
 	Localization    string `json:"localization"`

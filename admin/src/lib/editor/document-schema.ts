@@ -32,7 +32,6 @@ export type DocumentRenderSurface =
   | "read_only"
   | "preview"
   | "diff"
-  | "review"
   | "restore"
   | "export"
   | "localization";
@@ -491,7 +490,7 @@ function serializeSingleBlock(
 
 function documentSurfaceToSupportKey(
   surface: DocumentRenderSurface,
-): "editor_node_view" | "read_only" | "public_render" | "diff" | "review" | "restore" | "export" | "localization" {
+): "editor_node_view" | "read_only" | "public_render" | "diff" | "restore" | "export" | "localization" {
   switch (surface) {
     case "read_only":
       return "read_only";
@@ -499,8 +498,6 @@ function documentSurfaceToSupportKey(
       return "public_render";
     case "diff":
       return "diff";
-    case "review":
-      return "review";
     case "restore":
       return "restore";
     case "export":

@@ -43,7 +43,6 @@ export interface ExtensionBlockSupport {
   read_only: "native" | "fallback" | "summary" | "raw_json" | "none";
   public_render: "native" | "fallback" | "summary" | "raw_json" | "none";
   diff: "native" | "fallback" | "summary" | "raw_json" | "none";
-  review: "native" | "fallback" | "summary" | "raw_json" | "none";
   restore: "native" | "fallback" | "summary" | "raw_json" | "none";
   export: "native" | "fallback" | "summary" | "raw_json" | "none";
   localization: "native" | "fallback" | "summary" | "raw_json" | "none";
