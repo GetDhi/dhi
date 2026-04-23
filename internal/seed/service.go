@@ -138,7 +138,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	postSettings.AdditionalStatuses = []schema.CollectionStatus{}
 	postSettings.Editor = schema.CollectionEditorSettings{
 		SourceModes:                 []string{"visual", "source"},
-		LockingPolicy:               "hard_lock",
+		LockingPolicy:               "soft_warning",
 		ProposalMode:                "open",
 		TranslationCompletionPolicy: "optional",
 		NodeWhitelist:               append([]string(nil), seedEditorialAllowedNodes...),
@@ -186,7 +186,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	pageSettings := schema.DefaultCollectionSettings()
 	pageSettings.Editor = schema.CollectionEditorSettings{
 		SourceModes:                 []string{"visual", "source"},
-		LockingPolicy:               "lease_takeover",
+		LockingPolicy:               "soft_warning",
 		ProposalMode:                "disabled",
 		TranslationCompletionPolicy: "optional",
 		NodeWhitelist:               append([]string(nil), seedEditorialAllowedNodes...),
@@ -1398,7 +1398,7 @@ func (s *Service) upsertSiteSettings(ctx context.Context, spaceID string, now ti
 			RealtimeEnabled:  true,
 			PresenceEnabled:  true,
 			ActivityEnabled:  true,
-			EntryLockingMode: "lease_takeover",
+			EntryLockingMode: "soft_warning",
 			LeaseTimeoutSecs: 300,
 			IdleTimeoutSecs:  60,
 		},

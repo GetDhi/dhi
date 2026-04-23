@@ -115,7 +115,7 @@ func TestValidateCollectionSettingsAppliesSimpleEditorDefaults(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if settings.Editor.LockingPolicy != "lease_takeover" {
+	if settings.Editor.LockingPolicy != "soft_warning" {
 		t.Fatalf("unexpected locking policy: %#v", settings.Editor)
 	}
 	if settings.Editor.TranslationCompletionPolicy != "optional" {

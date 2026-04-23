@@ -373,15 +373,15 @@
 <AlertDialog.Root open={showTakeoverConfirm} onOpenChange={(open) => onshowtakeoverconfirmchange?.(open)}>
   <AlertDialog.Content>
     <AlertDialog.Header>
-      <AlertDialog.Title>Take over editing?</AlertDialog.Title>
+      <AlertDialog.Title>Take over lock?</AlertDialog.Title>
       <AlertDialog.Description>
-        {takeoverUserName || "Another user"} is currently editing this entry. Taking over will lock them out and they may lose unsaved changes.
+        {takeoverUserName || "Another user"} currently holds the blocking editing lock for this entry. Taking it over may interrupt their work and discard unsaved changes.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
       <AlertDialog.Action onclick={() => ontakeoverediting?.()} disabled={!canOverrideLocks}>
-        Take over
+        Take over lock
       </AlertDialog.Action>
     </AlertDialog.Footer>
   </AlertDialog.Content>

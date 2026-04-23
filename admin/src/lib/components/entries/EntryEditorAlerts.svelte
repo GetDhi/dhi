@@ -38,7 +38,7 @@
         {leaseBlockedBy.user_name} is currently editing this entry
       </p>
       <p class="text-xs text-amber-600 dark:text-amber-400">
-        Started editing {new Date(leaseBlockedBy.acquired_at).toLocaleTimeString()}. Your changes may conflict.
+        This collection is using a blocking lock policy. Started editing {new Date(leaseBlockedBy.acquired_at).toLocaleTimeString()}.
       </p>
     </div>
     {#if canOverrideLocks}
@@ -49,7 +49,7 @@
         onclick={() => onshowtakeoverconfirm?.()}
       >
         <Lock class="mr-1.5 size-3" />
-        Take over
+        Take over lock
       </Button>
     {:else}
       <div class="text-right">

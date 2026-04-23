@@ -86,7 +86,7 @@
     realtime_enabled: true,
     presence_enabled: true,
     activity_feed_enabled: true,
-    entry_locking_mode: "lease_takeover" as "lease_takeover" | "soft_warning" | "hard_lock",
+    entry_locking_mode: "soft_warning" as "lease_takeover" | "soft_warning" | "hard_lock",
     lease_timeout_seconds: 300,
     idle_timeout_seconds: 60,
   });
@@ -216,7 +216,7 @@
       case "hard_lock":
         return "Hard lock";
       default:
-        return "Lease + takeover";
+        return "Takeover lock";
     }
   }
 
@@ -870,8 +870,8 @@
               class="w-full rounded-md border bg-background px-3 py-2 text-sm"
               bind:value={settings.entry_locking_mode}
             >
-              <option value="lease_takeover">Lease + takeover</option>
               <option value="soft_warning">Soft warning</option>
+              <option value="lease_takeover">Takeover lock</option>
               <option value="hard_lock">Hard lock</option>
             </select>
           </div>
@@ -1151,8 +1151,8 @@
                           disabled={!canManageCollections || savingCollection === row.collection.name}
                         >
                           <option value="inherit">Inherit space default ({lockingModeLabel(settings.entry_locking_mode)})</option>
-                          <option value="lease_takeover">Lease + takeover</option>
                           <option value="soft_warning">Soft warning</option>
+                          <option value="lease_takeover">Takeover lock</option>
                           <option value="hard_lock">Hard lock</option>
                         </select>
                       </label>

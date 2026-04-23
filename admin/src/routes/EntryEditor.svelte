@@ -177,7 +177,7 @@ import {
     realtime_enabled: true,
     presence_enabled: true,
     activity_feed_enabled: true,
-    entry_locking_mode: "lease_takeover",
+    entry_locking_mode: "soft_warning",
     lease_timeout_seconds: 300,
     idle_timeout_seconds: 60,
   });
@@ -214,7 +214,7 @@ import {
   );
   let editorPolicy = $derived(collection?.settings?.editor ?? {
     source_modes: ["visual"],
-    locking_policy: "lease_takeover",
+    locking_policy: "soft_warning",
     proposal_mode: "trusted_only",
     translation_completion_policy: "optional",
     node_whitelist: [],

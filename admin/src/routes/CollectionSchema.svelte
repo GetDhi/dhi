@@ -85,7 +85,7 @@
   });
   let editorSettings = $state<CollectionEditorSettings>({
     source_modes: ["visual"],
-    locking_policy: "lease_takeover",
+    locking_policy: "soft_warning",
     proposal_mode: "trusted_only",
     translation_completion_policy: "optional",
     node_whitelist: [],
@@ -561,7 +561,7 @@
   function normalizeEditorSettings(settings?: Partial<CollectionEditorSettings> | null): CollectionEditorSettings {
     const defaults: CollectionEditorSettings = {
       source_modes: ["visual"],
-      locking_policy: "lease_takeover",
+      locking_policy: "soft_warning",
       proposal_mode: "trusted_only",
       translation_completion_policy: "optional",
       node_whitelist: [],
@@ -929,21 +929,21 @@
                 <Select.Trigger class="w-full">
                   {editorSettings.locking_policy === "inherit"
                     ? "Inherit space default"
-                    : editorSettings.locking_policy === "lease_takeover"
-                      ? "Lease takeover"
-                      : editorSettings.locking_policy === "soft_warning"
+                    : editorSettings.locking_policy === "soft_warning"
                         ? "Soft warning"
+                        : editorSettings.locking_policy === "lease_takeover"
+                          ? "Takeover lock"
                         : "Hard lock"}
                 </Select.Trigger>
                 <Select.Content>
                   <Select.Item value="inherit">Inherit space default</Select.Item>
-                  <Select.Item value="lease_takeover">Lease takeover</Select.Item>
                   <Select.Item value="soft_warning">Soft warning</Select.Item>
+                  <Select.Item value="lease_takeover">Takeover lock</Select.Item>
                   <Select.Item value="hard_lock">Hard lock</Select.Item>
                 </Select.Content>
               </Select.Root>
               <p class="text-xs text-muted-foreground">
-                Let this collection follow the space default, warn only, allow takeovers, or enforce hard locks for active editing.
+                Soft warning matches the default collaborative flow. Use takeover or hard lock only for collections that genuinely need exclusive editing.
               </p>
             </div>
           </div>

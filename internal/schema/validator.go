@@ -139,7 +139,7 @@ func DefaultSiteSettings(spaceName string) SiteSettings {
 			RealtimeEnabled:  true,
 			PresenceEnabled:  true,
 			ActivityEnabled:  true,
-			EntryLockingMode: "lease_takeover",
+			EntryLockingMode: "soft_warning",
 			LeaseTimeoutSecs: 300,
 			IdleTimeoutSecs:  60,
 		},
@@ -193,7 +193,7 @@ func DefaultCollectionSettings() CollectionSettings {
 func defaultCollectionEditorSettings() CollectionEditorSettings {
 	return CollectionEditorSettings{
 		SourceModes:                 []string{"visual"},
-		LockingPolicy:               "lease_takeover",
+		LockingPolicy:               "soft_warning",
 		ProposalMode:                "trusted_only",
 		TranslationCompletionPolicy: "optional",
 		NodeWhitelist:               []string{},
