@@ -437,7 +437,7 @@ func (s *Service) GetLease(ctx context.Context, spaceID, collectionName, entryID
 		return EntryLease{}, err
 	}
 	if lockingMode == "soft_warning" {
-		return EntryLease{}, ErrNotFound
+		return EntryLease{}, nil
 	}
 	return s.getLease(ctx, s.db, spaceID, collectionName, entryID, sessionID)
 }
@@ -549,7 +549,7 @@ func (s *Service) RenewLease(ctx context.Context, spaceSlug, collectionName, ent
 		return EntryLease{}, err
 	}
 	if lockingMode == "soft_warning" {
-		return EntryLease{}, ErrNotFound
+		return EntryLease{}, nil
 	}
 	now := time.Now().UTC()
 	timeout := time.Duration(settings.LeaseTimeoutSecs) * time.Second

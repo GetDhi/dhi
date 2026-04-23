@@ -2245,16 +2245,16 @@
   function proposalPrimaryLabel(entry: Entry): string {
     const summary = proposalSummary(entry);
     if (summary.submitted > 0) {
-      return `${summary.submitted} submitted`;
+      return "Needs review";
     }
     if (summary.notSubmitted > 0) {
-      return `${summary.notSubmitted} not submitted`;
+      return "In progress";
     }
     if (summary.rejected > 0) {
-      return `${summary.rejected} rejected`;
+      return "Sent back";
     }
-    if (summary.merged > 0) {
-      return `${summary.merged} merged`;
+    if (summary.merged > 0 && summary.merged === summary.total) {
+      return "Merged";
     }
     return summary.total > 0 ? `${summary.total} proposal${summary.total === 1 ? "" : "s"}` : "No proposals";
   }
@@ -2262,16 +2262,29 @@
   function proposalSecondaryLabel(entry: Entry): string | null {
     const summary = proposalSummary(entry);
     if (summary.total === 0) return null;
-    if (summary.outdated > 0) {
-      return `${summary.outdated} outdated`;
+    const parts: string[] = [];
+    if (summary.submitted > 0) {
+      parts.push(`${summary.submitted} submitted`);
     }
-    if (summary.mine > 0 && summary.mine !== summary.total) {
-      return `${summary.mine} yours`;
+    if (summary.notSubmitted > 0) {
+      parts.push(`${summary.notSubmitted} in progress`);
+    }
+    if (summary.rejected > 0) {
+      parts.push(`${summary.rejected} sent back`);
+    }
+    if (summary.merged > 0 && summary.merged !== summary.total) {
+      parts.push(`${summary.merged} merged`);
+    }
+    if (summary.outdated > 0) {
+      parts.push(`${summary.outdated} outdated`);
     }
     if (summary.mine > 0) {
-      return summary.mine === 1 ? "1 yours" : `${summary.mine} yours`;
+      parts.push(summary.mine === 1 ? "1 yours" : `${summary.mine} yours`);
     }
-    return null;
+    if (parts.length === 0) {
+      return null;
+    }
+    return parts.slice(0, 2).join(" • ");
   }
 
   function entryProposalMeta(entry: Entry): { primary: string; secondary: string | null } | null {
@@ -3673,21 +3686,21 @@
         <div class="min-w-0">
           <p class="text-sm font-semibold text-foreground">Proposal inbox</p>
           <p class="mt-1 text-sm text-muted-foreground">
-            Proposal work stays visible here while the main entry list remains the primary surface.
+            Keep review work visible here while the main entry list stays focused on published and draft content.
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
           <Badge variant={proposalCounts.submitted > 0 ? "default" : "outline"}>
             <Send class="mr-1.5 size-3" />
-            {proposalsSummaryLoading ? "…" : proposalCounts.submitted} submitted
+            {proposalsSummaryLoading ? "…" : proposalCounts.submitted} needs review
           </Badge>
           <Badge variant="outline">
             <FileText class="mr-1.5 size-3" />
-            {proposalsSummaryLoading ? "…" : proposalCounts.notSubmitted} not submitted
+            {proposalsSummaryLoading ? "…" : proposalCounts.notSubmitted} in progress
           </Badge>
           <Badge variant={proposalCounts.rejected > 0 ? "secondary" : "outline"}>
             <AlertCircle class="mr-1.5 size-3" />
-            {proposalsSummaryLoading ? "…" : proposalCounts.rejected} rejected
+            {proposalsSummaryLoading ? "…" : proposalCounts.rejected} sent back
           </Badge>
           <Badge variant="outline">
             <GitMerge class="mr-1.5 size-3" />

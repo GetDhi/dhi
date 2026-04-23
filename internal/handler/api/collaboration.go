@@ -595,7 +595,7 @@ func (h *CollaborationHandler) RenewLease(w http.ResponseWriter, r *http.Request
 		h.respondLeaseError(w, err)
 		return
 	}
-	respond.JSON(w, http.StatusOK, map[string]any{"lease": lease})
+	respond.JSON(w, http.StatusOK, map[string]any{"lease": leaseResponseValue(lease)})
 }
 
 func (h *CollaborationHandler) ReleaseLease(w http.ResponseWriter, r *http.Request) {
