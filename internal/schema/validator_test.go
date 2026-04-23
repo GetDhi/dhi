@@ -79,9 +79,7 @@ func TestValidateDocumentFieldAllowedBlocks(t *testing.T) {
 func TestValidateCollectionSettingsNormalizesEditorSettings(t *testing.T) {
 	settings, err := ValidateCollectionSettings(CollectionSettings{
 		Editor: CollectionEditorSettings{
-			WorkflowProfile:             "STRICT",
 			SourceModes:                 []string{"visual", "source", "visual"},
-			PreviewMode:                 "inline",
 			LockingPolicy:               "HARD_LOCK",
 			ProposalMode:                "OPEN",
 			TranslationCompletionPolicy: "REQUIRE_ALL_LOCALES_LIVE",
@@ -92,9 +90,6 @@ func TestValidateCollectionSettingsNormalizesEditorSettings(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if settings.Editor.WorkflowProfile != "strict" {
-		t.Fatalf("unexpected workflow profile: %#v", settings.Editor)
-	}
 	if len(settings.Editor.SourceModes) != 2 {
 		t.Fatalf("unexpected source modes: %#v", settings.Editor.SourceModes)
 	}
@@ -112,40 +107,32 @@ func TestValidateCollectionSettingsNormalizesEditorSettings(t *testing.T) {
 	}
 }
 
-func TestValidateCollectionSettingsAppliesWorkflowProfileDefaults(t *testing.T) {
+func TestValidateCollectionSettingsAppliesSimpleEditorDefaults(t *testing.T) {
 	settings, err := ValidateCollectionSettings(CollectionSettings{
-		Editor: CollectionEditorSettings{
-			WorkflowProfile: "community",
-		},
+		Editor: CollectionEditorSettings{},
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if settings.Editor.WorkflowProfile != "community" {
-		t.Fatalf("unexpected workflow profile: %#v", settings.Editor)
-	}
-	if settings.Editor.PreviewMode != "inline" {
-		t.Fatalf("unexpected preview mode: %#v", settings.Editor)
-	}
-	if settings.Editor.LockingPolicy != "soft_warning" {
+	if settings.Editor.LockingPolicy != "lease_takeover" {
 		t.Fatalf("unexpected locking policy: %#v", settings.Editor)
 	}
 	if settings.Editor.TranslationCompletionPolicy != "optional" {
 		t.Fatalf("unexpected translation completion policy: %#v", settings.Editor)
 	}
-	if settings.Editor.ProposalMode != "open" {
-		t.Fatalf("community profile should enable open proposals: %#v", settings.Editor)
+	if settings.Editor.ProposalMode != "trusted_only" {
+		t.Fatalf("unexpected proposal mode: %#v", settings.Editor)
 	}
-	if len(settings.Editor.SourceModes) != 2 {
+	if len(settings.Editor.SourceModes) != 1 || settings.Editor.SourceModes[0] != "visual" {
 		t.Fatalf("unexpected source modes: %#v", settings.Editor.SourceModes)
 	}
 }
 
-func TestValidateCollectionSettingsAllowsProfileOverrides(t *testing.T) {
+func TestValidateCollectionSettingsAllowsEditorOverrides(t *testing.T) {
 	settings, err := ValidateCollectionSettings(CollectionSettings{
 		Editor: CollectionEditorSettings{
-			WorkflowProfile:             "strict",
+			LockingPolicy:               "hard_lock",
 			ProposalMode:                "open",
 			TranslationCompletionPolicy: "require_all_locales_present",
 		},
@@ -154,11 +141,8 @@ func TestValidateCollectionSettingsAllowsProfileOverrides(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if settings.Editor.WorkflowProfile != "strict" {
-		t.Fatalf("unexpected workflow profile: %#v", settings.Editor)
-	}
 	if settings.Editor.LockingPolicy != "hard_lock" {
-		t.Fatalf("strict profile should use hard lock: %#v", settings.Editor)
+		t.Fatalf("expected explicit locking policy to win, got %#v", settings.Editor)
 	}
 	if settings.Editor.ProposalMode != "open" {
 		t.Fatalf("expected explicit proposal mode override to win, got %#v", settings.Editor)

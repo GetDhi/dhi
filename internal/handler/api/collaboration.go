@@ -213,7 +213,6 @@ func (h *CollaborationHandler) Realtime(w http.ResponseWriter, r *http.Request) 
 		FieldName:       strings.TrimSpace(r.URL.Query().Get("field_name")),
 		Locale:          strings.TrimSpace(r.URL.Query().Get("locale")),
 		DocumentSession: strings.TrimSpace(r.URL.Query().Get("document_session")),
-		ThreadID:        strings.TrimSpace(r.URL.Query().Get("thread_id")),
 	}
 	_ = h.collaboration.UpdatePresence(
 		r.Context(),
@@ -230,7 +229,6 @@ func (h *CollaborationHandler) Realtime(w http.ResponseWriter, r *http.Request) 
 		initial.FieldName,
 		initial.Locale,
 		initial.DocumentSession,
-		initial.ThreadID,
 	)
 
 	done := make(chan struct{})
@@ -265,7 +263,6 @@ func (h *CollaborationHandler) Realtime(w http.ResponseWriter, r *http.Request) 
 				message.FieldName,
 				message.Locale,
 				message.DocumentSession,
-				message.ThreadID,
 			)
 		}
 		select {
@@ -737,7 +734,6 @@ type presenceMessage struct {
 	FieldName       string `json:"field_name"`
 	Locale          string `json:"locale"`
 	DocumentSession string `json:"document_session"`
-	ThreadID        string `json:"thread_id"`
 }
 
 func (h *CollaborationHandler) requireUserSpaceAccess(w http.ResponseWriter, r *http.Request) (auth.User, permissions.SpaceAccess, bool) {

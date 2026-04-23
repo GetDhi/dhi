@@ -87,7 +87,7 @@ func TestDecorateRenderedFields(t *testing.T) {
 				"type":    "doc",
 				"version": 1,
 				"children": []any{
-				map[string]any{
+					map[string]any{
 						"type": "paragraph",
 						"children": []any{
 							map[string]any{"type": "text", "text": "Hello world"},
@@ -294,12 +294,12 @@ func TestIsAllowedStatus(t *testing.T) {
 	collection := schema.Collection{
 		Settings: schema.CollectionSettings{
 			AdditionalStatuses: []schema.CollectionStatus{
-				{Value: "in_review", Label: "In Review"},
+				{Value: "needs_edits", Label: "Needs Edits"},
 			},
 			Versioning: schema.CollectionVersioningRules{Mode: "full"},
 		},
 	}
-	for _, status := range []string{"draft", "in_review", "scheduled", "published", "archived"} {
+	for _, status := range []string{"draft", "needs_edits", "scheduled", "published", "archived"} {
 		if !isAllowedStatus(collection, status) {
 			t.Fatalf("expected %q to be allowed", status)
 		}

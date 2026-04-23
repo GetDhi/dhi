@@ -42,7 +42,6 @@ type PresenceUser struct {
 	FieldName       string    `json:"field_name,omitempty"`
 	Locale          string    `json:"locale,omitempty"`
 	DocumentSession string    `json:"document_session,omitempty"`
-	ThreadID        string    `json:"thread_id,omitempty"`
 	LastSeen        time.Time `json:"last_seen"`
 }
 
@@ -171,7 +170,6 @@ type presenceSession struct {
 	FieldName       string
 	Locale          string
 	DocumentSession string
-	ThreadID        string
 	LastSeen        time.Time
 }
 
@@ -315,7 +313,7 @@ func (s *Service) Register(spaceID string, allowedCollections []string) (string,
 	return id, ch, cancel
 }
 
-func (s *Service) UpdatePresence(ctx context.Context, spaceID, connectionID string, actor ActorSummary, status, workspace, activityKind, location, locationLabel, collectionName, entryID, fieldName, locale, documentSession, threadID string) error {
+func (s *Service) UpdatePresence(ctx context.Context, spaceID, connectionID string, actor ActorSummary, status, workspace, activityKind, location, locationLabel, collectionName, entryID, fieldName, locale, documentSession string) error {
 	if strings.TrimSpace(spaceID) == "" || strings.TrimSpace(connectionID) == "" {
 		return nil
 	}
@@ -329,11 +327,9 @@ func (s *Service) UpdatePresence(ctx context.Context, spaceID, connectionID stri
 	fieldName = strings.TrimSpace(fieldName)
 	locale = strings.TrimSpace(locale)
 	documentSession = strings.TrimSpace(documentSession)
-	threadID = strings.TrimSpace(threadID)
 	if fieldName == "" {
 		locale = ""
 		documentSession = ""
-		threadID = ""
 	}
 	now := time.Now().UTC()
 	s.mu.Lock()
@@ -354,7 +350,6 @@ func (s *Service) UpdatePresence(ctx context.Context, spaceID, connectionID stri
 		FieldName:       fieldName,
 		Locale:          locale,
 		DocumentSession: documentSession,
-		ThreadID:        threadID,
 		LastSeen:        now,
 	}
 	s.mu.Unlock()
@@ -866,7 +861,6 @@ func (s *Service) listPresence(ctx context.Context, spaceID string, settings Set
 				FieldName:       session.FieldName,
 				Locale:          session.Locale,
 				DocumentSession: session.DocumentSession,
-				ThreadID:        session.ThreadID,
 				LastSeen:        session.LastSeen,
 			}
 		}

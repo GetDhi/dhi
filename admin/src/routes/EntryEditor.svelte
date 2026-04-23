@@ -199,7 +199,6 @@ import {
     app.currentSpace?.current_role_scopes?.find((scope) => scope.collection === collectionName) ?? null,
   );
   let editorPolicy = $derived(collection?.settings?.editor ?? {
-    workflow_profile: "editorial",
     source_modes: ["visual"],
     locking_policy: "lease_takeover",
     proposal_mode: "trusted_only",
@@ -1375,7 +1374,6 @@ import {
     publishReadyForLive,
     publishGateMessage: workflowView.publishGateMessage,
     liveState,
-    workflowProfile: editorPolicy.workflow_profile,
     effectiveEntryLockingMode,
     visibleFields,
     fieldsCount: fields.length,
@@ -1515,7 +1513,6 @@ import {
         ? getLocaleLabel(documentFieldLocale(activePresenceDocumentField))
         : "Shared")
       : "Shared",
-    activeCompareCount: collaboratorCountByActivity(activeDocumentSessionCollaborators(), "compare_field"),
     activeSourceCount: collaboratorCountByActivity(activeDocumentSessionCollaborators(), "source_field"),
     activeDocumentSessionUpdatedLabel: activeDocumentSessionState ? documentSessionUpdatedLabel(activeDocumentSessionState) : "",
     activeDocumentSessionLoading: Boolean(activePresenceDocumentField && documentSessionLoadingField(activePresenceDocumentField.name)),

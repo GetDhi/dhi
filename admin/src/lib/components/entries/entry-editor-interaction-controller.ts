@@ -185,7 +185,7 @@ export function createEntryEditorInteractionController(options: InteractionContr
     options.setFieldHighlightTimer(timer);
   }
 
-  function focusComparedField(fieldName: string, mode: "focus" | "compare" = "focus") {
+  function focusComparedField(fieldName: string) {
     options.touchDocumentPresenceField(fieldName);
     options.setCompareFocusedField(fieldName);
     highlightField(fieldName);
@@ -432,7 +432,7 @@ export function createEntryEditorInteractionController(options: InteractionContr
   }
 
   function openDocumentCollabFieldState(fieldName: string) {
-    focusComparedField(fieldName, "focus");
+    focusComparedField(fieldName);
     options.setRightRailOpen(true);
   }
 

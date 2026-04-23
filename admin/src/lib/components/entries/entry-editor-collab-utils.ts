@@ -110,8 +110,6 @@ export function documentCollabSessionScopeLabel(
 
 export function documentCollabSessionActivityLabel(activityKind: string | undefined): string {
   switch ((activityKind ?? "").trim()) {
-    case "compare_field":
-      return "Comparing";
     case "source_field":
       return "Editing source";
     default:
@@ -298,17 +296,7 @@ export function collaboratorCountByActivity(users: PresenceUser[], activityKind:
 }
 
 export function documentCoordinationHint(users: PresenceUser[], mode: "field" | "session"): string | null {
-  const comparing = collaboratorCountByActivity(users, "compare_field");
   const sourceEditing = collaboratorCountByActivity(users, "source_field");
-  if (comparing > 0) {
-    return mode === "session"
-      ? comparing === 1
-        ? "A collaborator is comparing changes on this document session."
-        : `${comparing} collaborators are comparing changes on this document session.`
-      : comparing === 1
-        ? "Someone is comparing draft changes for this field right now."
-        : `${comparing} collaborators are comparing draft changes for this field right now.`;
-  }
   if (sourceEditing > 0) {
     return mode === "session"
       ? sourceEditing === 1
@@ -328,26 +316,16 @@ export function entryEditorPresenceActivity(options: {
   activeDocumentField: CollectionField | null;
 }) {
   const activeDocumentField = options.activeDocumentField;
-  if (options.compareFocusedField && activeDocumentField?.name === options.compareFocusedField) {
-    return {
-      workspace: options.workspacePreset,
-      activityKind: "compare_field",
-      threadId: "",
-      fieldLabel: activeDocumentField.label,
-    };
-  }
   if (activeDocumentField) {
     return {
       workspace: options.workspacePreset,
       activityKind: options.documentEditingMode === "source" ? "source_field" : "write_field",
-      threadId: "",
       fieldLabel: activeDocumentField.label,
     };
   }
   return {
     workspace: options.workspacePreset,
     activityKind: "entry",
-    threadId: "",
     fieldLabel: "",
   };
 }

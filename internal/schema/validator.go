@@ -153,7 +153,7 @@ func DefaultCollectionSettings() CollectionSettings {
 		Versioning: CollectionVersioningRules{
 			Mode: "timeline_plus_live",
 		},
-		Editor: defaultCollectionEditorSettingsForProfile("editorial"),
+		Editor: defaultCollectionEditorSettings(),
 		ListView: CollectionListViewSettings{
 			General: CollectionViewGeneralSettings{
 				DefaultView:  "table",
@@ -190,48 +190,14 @@ func DefaultCollectionSettings() CollectionSettings {
 	}
 }
 
-func defaultCollectionEditorSettingsForProfile(profile string) CollectionEditorSettings {
-	base := CollectionEditorSettings{
-		WorkflowProfile:             "editorial",
+func defaultCollectionEditorSettings() CollectionEditorSettings {
+	return CollectionEditorSettings{
 		SourceModes:                 []string{"visual"},
-		PreviewMode:                 "split",
 		LockingPolicy:               "lease_takeover",
 		ProposalMode:                "trusted_only",
 		TranslationCompletionPolicy: "optional",
 		NodeWhitelist:               []string{},
 	}
-
-	switch strings.TrimSpace(strings.ToLower(profile)) {
-	case "solo":
-		base.WorkflowProfile = "solo"
-		base.PreviewMode = "inline"
-		base.LockingPolicy = "soft_warning"
-		base.ProposalMode = "disabled"
-	case "community":
-		base.WorkflowProfile = "community"
-		base.SourceModes = []string{"visual", "source"}
-		base.PreviewMode = "inline"
-		base.LockingPolicy = "soft_warning"
-		base.ProposalMode = "open"
-	case "structured":
-		base.WorkflowProfile = "structured"
-		base.SourceModes = []string{"visual", "source"}
-		base.PreviewMode = "inline"
-		base.LockingPolicy = "lease_takeover"
-		base.ProposalMode = "disabled"
-	case "strict":
-		base.WorkflowProfile = "strict"
-		base.SourceModes = []string{"visual", "source"}
-		base.LockingPolicy = "hard_lock"
-		base.ProposalMode = "trusted_only"
-		base.TranslationCompletionPolicy = "require_all_locales_live"
-	case "", "editorial":
-		base.WorkflowProfile = "editorial"
-	default:
-		base.WorkflowProfile = "editorial"
-	}
-
-	return base
 }
 
 func DefaultCommentPolicy() CommentPolicy {
@@ -937,21 +903,7 @@ func sliceContains(values []string, target string) bool {
 
 func validateCollectionEditorSettings(input CollectionEditorSettings) (CollectionEditorSettings, error) {
 	settings := DefaultCollectionSettings().Editor
-	profile := ""
-
-	switch candidate := strings.TrimSpace(strings.ToLower(input.WorkflowProfile)); candidate {
-	case "", "solo", "editorial", "community", "structured", "strict":
-		if candidate != "" {
-			profile = candidate
-			settings = defaultCollectionEditorSettingsForProfile(candidate)
-		}
-	default:
-		return CollectionEditorSettings{}, fmt.Errorf("unsupported workflow profile %q", input.WorkflowProfile)
-	}
-	if profile == "" {
-		settings = defaultCollectionEditorSettingsForProfile(settings.WorkflowProfile)
-	}
-	profileDefaults := settings
+	defaults := settings
 
 	sourceModeSet := map[string]struct{}{}
 	settings.SourceModes = settings.SourceModes[:0]
@@ -971,16 +923,7 @@ func validateCollectionEditorSettings(input CollectionEditorSettings) (Collectio
 		settings.SourceModes = append(settings.SourceModes, mode)
 	}
 	if len(settings.SourceModes) == 0 {
-		settings.SourceModes = append([]string(nil), profileDefaults.SourceModes...)
-	}
-
-	switch preview := strings.TrimSpace(strings.ToLower(input.PreviewMode)); preview {
-	case "", "none", "inline", "split":
-		if preview != "" {
-			settings.PreviewMode = preview
-		}
-	default:
-		return CollectionEditorSettings{}, fmt.Errorf("unsupported preview mode %q", input.PreviewMode)
+		settings.SourceModes = append([]string(nil), defaults.SourceModes...)
 	}
 
 	switch policy := strings.TrimSpace(strings.ToLower(input.LockingPolicy)); policy {

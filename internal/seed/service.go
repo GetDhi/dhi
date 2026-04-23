@@ -137,9 +137,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	postSettings := schema.DefaultCollectionSettings()
 	postSettings.AdditionalStatuses = []schema.CollectionStatus{}
 	postSettings.Editor = schema.CollectionEditorSettings{
-		WorkflowProfile:             "strict",
 		SourceModes:                 []string{"visual", "source"},
-		PreviewMode:                 "split",
 		LockingPolicy:               "hard_lock",
 		ProposalMode:                "trusted_only",
 		TranslationCompletionPolicy: "optional",
@@ -187,9 +185,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 
 	pageSettings := schema.DefaultCollectionSettings()
 	pageSettings.Editor = schema.CollectionEditorSettings{
-		WorkflowProfile:             "structured",
 		SourceModes:                 []string{"visual", "source"},
-		PreviewMode:                 "split",
 		LockingPolicy:               "lease_takeover",
 		ProposalMode:                "disabled",
 		TranslationCompletionPolicy: "optional",
@@ -314,7 +310,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		map[string]any{"type": "grid", "data": map[string]any{"columns": []any{
 			[]any{
 				map[string]any{"type": "heading", "data": map[string]any{"text": "Left rail notes", "level": 3}},
-				map[string]any{"type": "paragraph", "data": map[string]any{"text": "Use this column to test nested layout selection, keyboard movement, and compare rendering."}},
+				map[string]any{"type": "paragraph", "data": map[string]any{"text": "Use this column to test nested layout selection, keyboard movement, and layout rendering."}},
 			},
 			[]any{
 				map[string]any{"type": "quote", "data": map[string]any{"text": "If the sauce feels too tight, add one more splash of pasta water.", "citation": "John's kitchen notebook"}},
@@ -371,7 +367,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		return fmt.Errorf("seed flatbread draft document: %w", err)
 	}
 	flatbreadFinalDoc, err := seedDocumentFromBlocks([]any{
-		map[string]any{"type": "heading", "data": map[string]any{"text": "Flatbread workflow notes", "level": 2}},
+		map[string]any{"type": "heading", "data": map[string]any{"text": "Flatbread publishing notes", "level": 2}},
 		map[string]any{"type": "paragraph", "data": map[string]any{"text": "A bowl, flour, yogurt, and a little baking powder are enough to get dough on the table quickly."}},
 		map[string]any{"type": "code", "data": map[string]any{"language": "text", "code": "2 cups flour\n1 cup yogurt\n1 tsp baking powder\n1 tsp salt"}},
 		map[string]any{"type": "image", "data": map[string]any{"asset_id": flatbreadAssetID, "alt": "Illustrated stack of flatbread", "caption": "Seeded flatbread artwork asset."}},
@@ -385,7 +381,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	}
 	supperClubDoc, err := seedDocumentFromBlocks([]any{
 		map[string]any{"type": "heading", "data": map[string]any{"text": "Coming this Friday", "level": 2}},
-		map[string]any{"type": "paragraph", "data": map[string]any{"text": "This post is intentionally scheduled so the seed space shows Dhi's publishing workflow in action."}},
+		map[string]any{"type": "paragraph", "data": map[string]any{"text": "This post is intentionally scheduled so the seed space shows Dhi's publishing process in action."}},
 		map[string]any{"type": "button", "data": map[string]any{"label": "Join the mailing list", "url": "/contact", "variant": "primary"}},
 	})
 	if err != nil {

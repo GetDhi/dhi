@@ -15,7 +15,6 @@ export interface PresenceUser {
   field_name?: string;
   locale?: string;
   document_session?: string;
-  thread_id?: string;
   last_seen: string;
 }
 

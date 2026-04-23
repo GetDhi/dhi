@@ -49,7 +49,7 @@
   function initialSessionFilter(): SessionFilter {
     if (typeof window === "undefined") return "all";
     const value = (new URLSearchParams(window.location.search).get("session_filter") ?? "").trim().toLowerCase();
-    if (value === "review" || value === "compare" || value === "source" || value === "write" || value === "entry" || value === "shared") {
+    if (value === "source" || value === "write" || value === "entry" || value === "shared") {
       return value;
     }
     return "all";
@@ -117,18 +117,6 @@
         label: "Everyone",
         description: "All active people in this space",
         count: users.length,
-      },
-      {
-        key: "review" as const,
-        label: "Reviewing",
-        description: "People reviewing fields or threads",
-        count: users.filter((user) => collaborationActivityMode(user) === "review").length,
-      },
-      {
-        key: "compare" as const,
-        label: "Comparing",
-        description: "People actively comparing drafts",
-        count: users.filter((user) => collaborationActivityMode(user) === "compare").length,
       },
       {
         key: "source" as const,
@@ -284,7 +272,7 @@
         if (collectionFilter === "overrides" && !row.hasOverride && !row.hasUnsavedChanges) return false;
         if (collectionFilter === "active" && row.leases.length === 0) return false;
         if (!query) return true;
-        const target = `${row.collection.label} ${row.collection.name} ${row.collection.settings.editor.workflow_profile}`.toLowerCase();
+        const target = `${row.collection.label} ${row.collection.name} ${row.collection.settings.editor.proposal_mode} ${row.collection.settings.editor.locking_policy}`.toLowerCase();
         return target.includes(query);
       })
       .sort((a, b) => {
@@ -344,18 +332,6 @@
         label: "All sessions",
         description: "Every active document session in the space",
         count: sessions.length,
-      },
-      {
-        key: "review" as const,
-        label: "Review sessions",
-        description: "People actively reviewing fields or threads",
-        count: sessions.filter((session) => session.mode === "review").length,
-      },
-      {
-        key: "compare" as const,
-        label: "Compare sessions",
-        description: "Reviewers actively comparing draft changes",
-        count: sessions.filter((session) => session.mode === "compare").length,
       },
       {
         key: "source" as const,
@@ -618,9 +594,6 @@
                       <Badge variant="secondary" class="text-[10px]">{collaborationActivityLabel(user)}</Badge>
                       <Badge variant="outline" class="text-[10px]">{documentPresenceLabel(user)}</Badge>
                       <Badge variant="secondary" class="text-[10px]">{collectionLabel(user.collection ?? "")}</Badge>
-                      {#if user.thread_id}
-                        <Badge variant="outline" class="text-[10px]">Focused thread</Badge>
-                      {/if}
                     </div>
                   {/if}
                 </div>
@@ -1079,9 +1052,6 @@
                     <Badge variant="outline" class="text-[10px] uppercase tracking-wide">
                       {row.collection.name}
                     </Badge>
-                    <Badge variant="secondary" class="text-[10px] uppercase tracking-wide">
-                      {row.collection.settings.editor.workflow_profile}
-                    </Badge>
                     {#if row.hasUnsavedChanges}
                       <Badge class="text-[10px] uppercase tracking-wide">Unsaved</Badge>
                     {/if}
@@ -1113,8 +1083,8 @@
                       {" "}{row.collection.settings.editor.proposal_mode}
                     </p>
                     <p>
-                      <span class="font-medium text-foreground">Preview:</span>
-                      {" "}{row.collection.settings.editor.preview_mode}
+                      <span class="font-medium text-foreground">Source:</span>
+                      {" "}{row.collection.settings.editor.source_modes.join(", ")}
                     </p>
                   </div>
 

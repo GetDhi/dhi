@@ -2,7 +2,7 @@ import type { CollectionField } from "$lib/api/spaces";
 import type { EntryEditorWorkspacePreset } from "$lib/components/entries/entry-editor-workspace-presets";
 
 export type EntryEditorDocumentEditingMode = "visual" | "source";
-export type EntryEditorCollaborationMode = "write" | "source" | "compare" | "";
+export type EntryEditorCollaborationMode = "write" | "source" | "";
 
 export type EntryEditorLocationRequests = {
   translationCompareLocale: string;
@@ -69,7 +69,6 @@ export function readEntryEditorLocationRequests(): EntryEditorLocationRequests {
       shouldInspectPersistedDraft: readBooleanParam(params, "inspect_shared_draft"),
       mode: collaborationModeValue === "write"
         || collaborationModeValue === "source"
-        || collaborationModeValue === "compare"
         ? collaborationModeValue
         : "",
     },
@@ -104,7 +103,7 @@ export async function maybeApplyRequestedCollaborationFocus(options: {
   clearRequest: () => void;
   touchDocumentPresenceField: (fieldName: string) => void;
   setDocumentEditingMode: (mode: EntryEditorDocumentEditingMode) => void;
-  focusComparedField: (fieldName: string, mode?: "focus" | "compare") => void;
+  focusComparedField: (fieldName: string) => void;
   applyWorkspacePreset: (preset: EntryEditorWorkspacePreset) => void;
   inspectPersistedSharedDraft: (field: CollectionField) => Promise<void> | void;
 }) {
@@ -126,7 +125,7 @@ export async function maybeApplyRequestedCollaborationFocus(options: {
     if (options.documentEditingMode !== "visual") {
       options.setDocumentEditingMode("visual");
     }
-    options.focusComparedField(field.name, request.mode === "compare" ? "compare" : "focus");
+    options.focusComparedField(field.name);
   }
   if (request.shouldOpen && options.workspacePreset === "fullscreen") {
     options.applyWorkspacePreset("write");

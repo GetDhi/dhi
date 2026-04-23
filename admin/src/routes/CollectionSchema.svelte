@@ -84,9 +84,7 @@
     },
   });
   let editorSettings = $state<CollectionEditorSettings>({
-    workflow_profile: "editorial",
     source_modes: ["visual"],
-    preview_mode: "split",
     locking_policy: "lease_takeover",
     proposal_mode: "trusted_only",
     translation_completion_policy: "optional",
@@ -166,38 +164,6 @@
       description: "Each entry links to multiple targets, and targets can be shared.",
     },
   ] as const;
-  const WORKFLOW_PROFILE_OPTIONS = [
-    {
-      value: "solo",
-      label: "Solo",
-      description: "Minimal authoring for small teams or single creators.",
-      highlights: ["Inline preview", "Soft warning locking", "Minimal authoring defaults"],
-    },
-    {
-      value: "editorial",
-      label: "Editorial",
-      description: "Balanced publishing workflow for blogs, docs, and content teams.",
-      highlights: ["Split preview", "Lease takeover locking", "Trusted proposals"],
-    },
-    {
-      value: "community",
-      label: "Community",
-      description: "Open contribution and collaborative drafting for broader contributor groups.",
-      highlights: ["Source mode enabled", "Soft warning locking", "Open collaboration defaults"],
-    },
-    {
-      value: "structured",
-      label: "Structured",
-      description: "Metadata-first editing for operational collections and records.",
-      highlights: ["Source mode enabled", "Lease takeover locking", "Metadata-first defaults"],
-    },
-    {
-      value: "strict",
-      label: "Strict",
-      description: "Governed publishing workflow with stronger editing boundaries.",
-      highlights: ["Hard lock", "Trusted proposals", "Locale completion gate"],
-    },
-  ] as const;
   const VERSIONING_OPTIONS = [
     {
       value: "timeline_plus_live",
@@ -220,54 +186,6 @@
       description: "Skip stored revision history for disposable or low-governance content.",
     },
   ] as const;
-  const WORKFLOW_PROFILE_DEFAULTS: Record<CollectionEditorSettings["workflow_profile"], CollectionEditorSettings> = {
-    solo: {
-      workflow_profile: "solo",
-      source_modes: ["visual"],
-      preview_mode: "inline",
-      locking_policy: "soft_warning",
-      proposal_mode: "disabled",
-      translation_completion_policy: "optional",
-      node_whitelist: [],
-    },
-    editorial: {
-      workflow_profile: "editorial",
-      source_modes: ["visual"],
-      preview_mode: "split",
-      locking_policy: "lease_takeover",
-      proposal_mode: "trusted_only",
-      translation_completion_policy: "optional",
-      node_whitelist: [],
-    },
-    community: {
-      workflow_profile: "community",
-      source_modes: ["visual", "source"],
-      preview_mode: "inline",
-      locking_policy: "soft_warning",
-      proposal_mode: "open",
-      translation_completion_policy: "optional",
-      node_whitelist: [],
-    },
-    structured: {
-      workflow_profile: "structured",
-      source_modes: ["visual", "source"],
-      preview_mode: "inline",
-      locking_policy: "lease_takeover",
-      proposal_mode: "disabled",
-      translation_completion_policy: "optional",
-      node_whitelist: [],
-    },
-    strict: {
-      workflow_profile: "strict",
-      source_modes: ["visual", "source"],
-      preview_mode: "split",
-      locking_policy: "hard_lock",
-      proposal_mode: "trusted_only",
-      translation_completion_policy: "require_all_locales_live",
-      node_whitelist: [],
-    },
-  };
-
   function emptyField(): CollectionField {
     return {
       name: "",
@@ -640,18 +558,14 @@
     hasChanges = true;
   }
 
-  function workflowProfileDefaults(profile: CollectionEditorSettings["workflow_profile"]): CollectionEditorSettings {
-    const defaults = WORKFLOW_PROFILE_DEFAULTS[profile] ?? WORKFLOW_PROFILE_DEFAULTS.editorial;
-    return {
-      ...defaults,
-      source_modes: [...defaults.source_modes],
-      node_whitelist: [...(defaults.node_whitelist ?? [])],
-    };
-  }
-
   function normalizeEditorSettings(settings?: Partial<CollectionEditorSettings> | null): CollectionEditorSettings {
-    const profile = settings?.workflow_profile ?? "editorial";
-    const defaults = workflowProfileDefaults(profile);
+    const defaults: CollectionEditorSettings = {
+      source_modes: ["visual"],
+      locking_policy: "lease_takeover",
+      proposal_mode: "trusted_only",
+      translation_completion_policy: "optional",
+      node_whitelist: [],
+    };
     return {
       ...defaults,
       ...settings,
@@ -659,31 +573,6 @@
       source_modes: [...(settings?.source_modes ?? defaults.source_modes)],
       node_whitelist: [...(settings?.node_whitelist ?? defaults.node_whitelist ?? [])],
     };
-  }
-
-  let selectedWorkflowProfile = $derived(
-    WORKFLOW_PROFILE_OPTIONS.find((option) => option.value === editorSettings.workflow_profile) ?? WORKFLOW_PROFILE_OPTIONS[1],
-  );
-  let profileDefaultsApplied = $derived.by(() => {
-    const defaults = workflowProfileDefaults(editorSettings.workflow_profile);
-    return (
-      JSON.stringify(editorSettings.source_modes) === JSON.stringify(defaults.source_modes) &&
-      editorSettings.preview_mode === defaults.preview_mode &&
-      editorSettings.locking_policy === defaults.locking_policy &&
-      editorSettings.proposal_mode === defaults.proposal_mode &&
-      editorSettings.translation_completion_policy === defaults.translation_completion_policy
-    );
-  });
-
-  function applyWorkflowProfileDefaults() {
-    const defaults = workflowProfileDefaults(editorSettings.workflow_profile);
-    editorSettings = {
-      ...editorSettings,
-      ...defaults,
-      node_whitelist: editorSettings.node_whitelist ?? [],
-    };
-    hasChanges = true;
-    toast.success(`${selectedWorkflowProfile.label} defaults applied`);
   }
 
   function parseWhitelist(value: string): string[] {
@@ -995,63 +884,8 @@
           <div>
             <p class="text-sm font-medium">Editor experience</p>
             <p class="mt-1 text-xs text-muted-foreground">
-              Define the default shell, workflow posture, and source/preview capabilities for this collection.
+              Define authoring, locking, proposal, and source capabilities for this collection.
             </p>
-          </div>
-
-          <div class="grid gap-4 md:grid-cols-2">
-            <div class="space-y-2 rounded-lg border p-4">
-              <div class="flex items-start justify-between gap-4">
-                <div>
-                  <p class="text-sm font-medium">Workflow profile</p>
-                  <p class="text-xs text-muted-foreground">
-                    Profiles set recommended editor defaults for the collection.
-                  </p>
-                </div>
-                <Badge variant={profileDefaultsApplied ? "secondary" : "outline"}>
-                  {profileDefaultsApplied ? "Defaults applied" : "Customizing"}
-                </Badge>
-              </div>
-              <Select.Root
-                type="single"
-                value={editorSettings.workflow_profile}
-                onValueChange={(value) => {
-                  if (value) {
-                    updateEditorSetting("workflow_profile", value as CollectionEditorSettings["workflow_profile"]);
-                  }
-                }}
-              >
-                <Select.Trigger class="w-full">
-                  {selectedWorkflowProfile.label}
-                </Select.Trigger>
-                <Select.Content>
-                  {#each WORKFLOW_PROFILE_OPTIONS as option}
-                    <Select.Item value={option.value}>{option.label}</Select.Item>
-                  {/each}
-                </Select.Content>
-              </Select.Root>
-              <div class="rounded-lg border bg-muted/20 p-3">
-                <p class="text-sm font-medium">{selectedWorkflowProfile.label}</p>
-                <p class="mt-1 text-xs text-muted-foreground">
-                  {selectedWorkflowProfile.description}
-                </p>
-                <div class="mt-3 flex flex-wrap gap-2">
-                  {#each selectedWorkflowProfile.highlights as highlight}
-                    <Badge variant="outline" class="text-[10px]">{highlight}</Badge>
-                  {/each}
-                </div>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                class="w-full"
-                onclick={applyWorkflowProfileDefaults}
-                disabled={profileDefaultsApplied}
-              >
-                Apply profile defaults
-              </Button>
-            </div>
-
           </div>
 
           <div class="grid gap-4 md:grid-cols-2">
@@ -1079,28 +913,6 @@
                   />
                 </div>
               </div>
-            </div>
-
-            <div class="space-y-2 rounded-lg border p-4">
-              <p class="text-sm font-medium">Preview mode</p>
-              <Select.Root
-                type="single"
-                value={editorSettings.preview_mode}
-                onValueChange={(value) => {
-                  if (value) {
-                    updateEditorSetting("preview_mode", value as CollectionEditorSettings["preview_mode"]);
-                  }
-                }}
-              >
-                <Select.Trigger class="w-full">
-                  {editorSettings.preview_mode[0].toUpperCase() + editorSettings.preview_mode.slice(1)}
-                </Select.Trigger>
-                <Select.Content>
-                  <Select.Item value="none">None</Select.Item>
-                  <Select.Item value="inline">Inline</Select.Item>
-                  <Select.Item value="split">Split</Select.Item>
-                </Select.Content>
-              </Select.Root>
             </div>
 
             <div class="space-y-2 rounded-lg border p-4">

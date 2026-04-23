@@ -15,8 +15,8 @@ func TestListPresenceIncludesDocumentSessionMetadata(t *testing.T) {
 					Name:            "Ada Lovelace",
 					Email:           "ada@example.com",
 					Status:          "editing",
-					Workspace:       "review",
-					ActivityKind:    "review_thread",
+					Workspace:       "write",
+					ActivityKind:    "write_field",
 					Location:        "/content/posts/entry_1",
 					LocationLabel:   "Editing: Launch post",
 					Collection:      "posts",
@@ -24,7 +24,6 @@ func TestListPresenceIncludesDocumentSessionMetadata(t *testing.T) {
 					FieldName:       "body",
 					Locale:          "fr",
 					DocumentSession: "entry_1:body:fr",
-					ThreadID:        "thread_1",
 					LastSeen:        time.Now().UTC(),
 				},
 			},
@@ -51,14 +50,11 @@ func TestListPresenceIncludesDocumentSessionMetadata(t *testing.T) {
 	if users[0].DocumentSession != "entry_1:body:fr" {
 		t.Fatalf("expected document session metadata to round-trip, got %q", users[0].DocumentSession)
 	}
-	if users[0].Workspace != "review" {
-		t.Fatalf("expected workspace review, got %q", users[0].Workspace)
+	if users[0].Workspace != "write" {
+		t.Fatalf("expected workspace write, got %q", users[0].Workspace)
 	}
-	if users[0].ActivityKind != "review_thread" {
-		t.Fatalf("expected activity kind review_thread, got %q", users[0].ActivityKind)
-	}
-	if users[0].ThreadID != "thread_1" {
-		t.Fatalf("expected thread id thread_1, got %q", users[0].ThreadID)
+	if users[0].ActivityKind != "write_field" {
+		t.Fatalf("expected activity kind write_field, got %q", users[0].ActivityKind)
 	}
 }
 
@@ -75,8 +71,8 @@ func TestBuildDocumentSessionsAggregatesPresenceUsers(t *testing.T) {
 			FieldName:       "body",
 			Locale:          "fr",
 			DocumentSession: "entry_1:body:fr",
-			Workspace:       "review",
-			ActivityKind:    "review_thread",
+			Workspace:       "write",
+			ActivityKind:    "write_field",
 			LastSeen:        now.Add(-time.Minute),
 		},
 		{

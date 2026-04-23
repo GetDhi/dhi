@@ -56,7 +56,6 @@ const launchReadinessCacheTTL = 30 * time.Second
 
 var builtinLaunchSurfaceLabels = []string{
 	"edit",
-	"preview",
 	"read-only",
 	"diff",
 	"restore",
@@ -501,7 +500,7 @@ func buildLaunchAcceptanceChecks(
 			Label:    "Built-in document nodes",
 			Category: "document",
 			Status:   launchCheckSupported,
-			Summary:  "Native document nodes remain the launch baseline across the supported editor, preview, restore, and export surfaces.",
+			Summary:  "Native document nodes remain the launch baseline across the supported editor, read-only, restore, and export surfaces.",
 			Evidence: []string{
 				itoa(len(blocks.BuiltinSupportedTypes())) + " built-in node types in the canonical document model",
 				"Native coverage across " + joinSurfaceLabels(builtinLaunchSurfaceLabels),
@@ -527,9 +526,9 @@ func buildLaunchAcceptanceChecks(
 		{
 			ID:       "publishing_readiness",
 			Label:    "Publishing readiness",
-			Category: "workflow",
+			Category: "publishing",
 			Status:   publishingStatus,
-			Summary:  "Launch readiness tracks unpublished, scheduled, and localized content without exposing editor review queues.",
+			Summary:  "Launch readiness tracks unpublished, scheduled, and localized content without extra authoring queues.",
 			Evidence: []string{
 				itoa(draftEntries) + " draft entry or entries",
 				itoa(scheduledEntries) + " scheduled entry or entries",
@@ -543,11 +542,11 @@ func buildLaunchAcceptanceChecks(
 			Label:    "Collaboration runtime",
 			Category: "collaboration",
 			Status:   collaborationStatus,
-			Summary:  "Realtime collaboration health remains observable without leaking recovery workflow into the core content model.",
+			Summary:  "Realtime collaboration health remains observable without leaking recovery UI into the core content model.",
 			Evidence: []string{
 				itoa(collaborationSnapshot.DocumentRealtime.ActiveCount) + " active realtime session(s)",
 				itoa(collaborationSnapshot.DocumentRealtime.HealthyCount) + " healthy • " + itoa(collaborationSnapshot.DocumentRealtime.PendingCount) + " pending • " + itoa(collaborationSnapshot.DocumentRealtime.StaleCount) + " stale • " + itoa(collaborationSnapshot.DocumentRealtime.DegradedCount) + " degraded",
-				"Collaboration health is tracked separately from entry workflow and publish readiness",
+				"Collaboration health is tracked separately from entry publishing readiness",
 			},
 			ActionLabel: "Collaboration",
 			ActionHref:  "/collaboration",
@@ -560,7 +559,7 @@ func buildLaunchAcceptanceChecks(
 			Summary:  "Desktop, tablet, and light phone workflows share the same shell contract rather than a forked editing experience.",
 			Evidence: []string{
 				"Small-screen rails open as sheets instead of forcing desktop chrome into narrow layouts",
-				"Preview panels fall back to a stacked mobile-safe layout",
+				"Editor panels stay within a mobile-safe layout",
 				"Toolbar and authoring chrome stay usable without dense desktop-only assumptions",
 			},
 		},
@@ -576,7 +575,7 @@ func buildLaunchAccessibilityCheck() launchReadinessCheck {
 		Summary:  "The shell now exposes explicit navigation and status affordances for keyboard and assistive-technology users.",
 		Evidence: []string{
 			"Named landmarks for the left rail, canvas, and right rail",
-			"Polite live region for save, lease, and workflow state changes in the shell header",
+			"Polite live region for save, lease, and publishing state changes in the shell header",
 			"Editor toolbar, sheet controls, and picker surfaces expose explicit labels",
 			"Reduced-motion guardrails disable non-essential animation and long transitions",
 		},

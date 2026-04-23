@@ -114,11 +114,10 @@ type ShellControllerOptions = {
     documentSession?: string;
     workspace?: string;
     activityKind?: string;
-    threadId?: string;
     status: "online" | "editing";
   }) => void;
   getDocumentSessionForField: (field: { name: string }) => string;
-  getCurrentPresenceActivity: () => { workspace?: string; activityKind?: string; threadId?: string; fieldLabel?: string };
+  getCurrentPresenceActivity: () => { workspace?: string; activityKind?: string; fieldLabel?: string };
   getLocationSignature: () => string;
   setLocationSignature: (signature: string) => void;
   getGetLocaleLabel: () => (code: string) => string;
@@ -419,11 +418,7 @@ export function createEntryEditorShellController(options: ShellControllerOptions
         : typeof entry.data?.name === "string" && entry.data.name.trim()
           ? entry.data.name
           : "Editing entry";
-    const labelParts = [
-      presenceActivity.activityKind === "compare_field"
-        ? `Comparing: ${title}`
-        : `Editing: ${title}`,
-    ];
+    const labelParts = [`Editing: ${title}`];
     if (presenceActivity.fieldLabel) {
       labelParts.push(presenceActivity.fieldLabel);
       if (activeDocumentLocale) {
@@ -441,7 +436,6 @@ export function createEntryEditorShellController(options: ShellControllerOptions
       documentSession,
       presenceActivity.workspace,
       presenceActivity.activityKind,
-      presenceActivity.threadId,
       currentLease?.is_current ? "editing" : options.getEffectiveEntryLockingMode() === "soft_warning" ? "editing" : "online",
     ].join(":");
     if (options.getLocationSignature() === nextSignature) return;
@@ -456,7 +450,6 @@ export function createEntryEditorShellController(options: ShellControllerOptions
       documentSession: documentSession || undefined,
       workspace: presenceActivity.workspace,
       activityKind: presenceActivity.activityKind,
-      threadId: presenceActivity.threadId || undefined,
       status: currentLease?.is_current || options.getEffectiveEntryLockingMode() === "soft_warning" ? "editing" : "online",
     });
   }

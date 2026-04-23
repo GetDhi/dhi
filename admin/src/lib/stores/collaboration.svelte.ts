@@ -19,7 +19,6 @@ interface PresenceLocation {
   documentSession?: string;
   workspace?: string;
   activityKind?: string;
-  threadId?: string;
   status?: "online" | "idle" | "editing";
 }
 
@@ -65,7 +64,6 @@ function buildSocketURL(spaceSlug: string, location: PresenceLocation): string {
   if (location.documentSession) url.searchParams.set("document_session", location.documentSession);
   if (location.workspace) url.searchParams.set("workspace", location.workspace);
   if (location.activityKind) url.searchParams.set("activity_kind", location.activityKind);
-  if (location.threadId) url.searchParams.set("thread_id", location.threadId);
   if (location.status) url.searchParams.set("status", location.status);
   return url.toString();
 }
@@ -113,7 +111,6 @@ function sendPresence() {
     document_session: state.location.documentSession ?? "",
     workspace: state.location.workspace ?? "",
     activity_kind: state.location.activityKind ?? "",
-    thread_id: state.location.threadId ?? "",
   }));
 }
 
@@ -254,14 +251,6 @@ export const collaboration = {
       session.entry_id === entryId &&
       session.field_name === fieldName &&
       ((session.locale ?? "") === (locale ?? "")),
-    );
-  },
-
-  sessionsForThread(collection: string, entryId: string, threadId: string) {
-    return state.documentSessions.filter((session) =>
-      session.collection === collection &&
-      session.entry_id === entryId &&
-      session.users.some((user) => user.thread_id === threadId),
     );
   },
 

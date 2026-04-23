@@ -73,7 +73,7 @@ type PageControllerOptions = {
   persistWorkspacePrefs: () => void;
   openTranslationCompare: (locale: string) => Promise<void>;
   openDraftToLiveCompare: (fieldName?: string) => Promise<void>;
-  focusComparedField: (fieldName: string, mode?: "focus" | "compare") => void;
+  focusComparedField: (fieldName: string) => void;
   setDocumentEditingMode: (mode: "visual" | "source") => void;
   applyWorkspacePreset: (preset: WorkspacePreset) => void;
   inspectPersistedSharedDraft: (field: CollectionField) => Promise<void>;
@@ -197,7 +197,7 @@ export function createEntryEditorPageController(options: PageControllerOptions) 
   }
 
   function handleCompareFieldOpen(fieldName: string) {
-    options.focusComparedField(fieldName, "focus");
+    options.focusComparedField(fieldName);
   }
 
   function handleDocumentSessionUpdatedLabel(state: DocumentSessionState | null | undefined) {

@@ -13,7 +13,6 @@ import {
 } from "$lib/components/entries/entry-editor-workspace-presets";
 
 type EditorPolicy = {
-  workflow_profile?: string;
   default_workspace?: string;
   allowed_workspaces?: string[];
   source_modes?: string[];

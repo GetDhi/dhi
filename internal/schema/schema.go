@@ -201,9 +201,7 @@ type CollectionVersioningRules struct {
 }
 
 type CollectionEditorSettings struct {
-	WorkflowProfile             string   `json:"workflow_profile"`
 	SourceModes                 []string `json:"source_modes,omitempty"`
-	PreviewMode                 string   `json:"preview_mode"`
 	LockingPolicy               string   `json:"locking_policy"`
 	ProposalMode                string   `json:"proposal_mode"`
 	TranslationCompletionPolicy string   `json:"translation_completion_policy"`

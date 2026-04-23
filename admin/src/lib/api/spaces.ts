@@ -113,9 +113,7 @@ export interface UserCollectionViewGeneralPreference {
 }
 
 export interface CollectionEditorSettings {
-  workflow_profile: "solo" | "editorial" | "community" | "structured" | "strict";
   source_modes: Array<"visual" | "source">;
-  preview_mode: "none" | "inline" | "split";
   locking_policy: "inherit" | "lease_takeover" | "soft_warning" | "hard_lock";
   proposal_mode: "disabled" | "trusted_only" | "open";
   translation_completion_policy: "optional" | "require_all_locales_present" | "require_all_locales_live";

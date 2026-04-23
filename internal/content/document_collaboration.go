@@ -12,7 +12,7 @@ import (
 )
 
 func documentCollabSupportedModes() []string {
-	return []string{"write", "source", "review", "compare"}
+	return []string{"write", "source"}
 }
 
 func documentCollabSessionKey(entry Entry, field schema.FieldDefinition) string {
