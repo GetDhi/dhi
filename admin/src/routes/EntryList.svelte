@@ -11,6 +11,7 @@
   import {
     contentApi,
     type Entry,
+    type EntryProposal,
     type EntryRelationDisplayItem,
     type ListEntriesParams,
   } from "$lib/api/content";
@@ -76,6 +77,8 @@
     Rocket,
     Lock,
     Languages,
+    GitMerge,
+    Send,
   } from "@lucide/svelte";
   import * as Dialog from "$lib/components/ui/dialog";
   import * as Switch from "$lib/components/ui/switch";
@@ -97,6 +100,7 @@
     | "scheduled"
     | "published"
     | "live"
+    | "proposal"
     | "language"
     | "translations"
     | "activity"
@@ -149,6 +153,8 @@
     unpublished_translations: 0,
     fully_translated: 0,
   });
+  let collectionProposals = $state<EntryProposal[]>([]);
+  let proposalsSummaryLoading = $state(false);
 
   // Delete confirmation
   let deleteTarget: Entry | null = $state(null);
@@ -219,12 +225,21 @@
     ),
   );
   let canStartEntryFlow = $derived(canCreateEntries);
+  let proposalModeEnabled = $derived((collection?.settings?.editor?.proposal_mode ?? "disabled") !== "disabled");
+  let canCreateProposals = $derived(Boolean(app.currentSpace?.capabilities?.create_proposals) && proposalModeEnabled);
+  let canReviewProposals = $derived(Boolean(app.currentSpace?.capabilities?.review_proposals) && proposalModeEnabled);
   let translationCompletionPolicy = $derived(
     collection?.settings?.editor?.translation_completion_policy ?? "optional",
   );
   let currentRoleName = $derived((app.currentSpace?.role ?? "").trim().toLowerCase());
   let collectionHasAdditionalStatuses = $derived((collection?.settings?.additional_statuses?.length ?? 0) > 0);
   let formManagedCollection = $derived(Boolean(collection?.settings?.form?.managed));
+  let proposalCounts = $derived.by(() => ({
+    submitted: collectionProposals.filter((proposal) => proposal.status === "submitted").length,
+    notSubmitted: collectionProposals.filter((proposal) => proposal.status === "not_submitted").length,
+    rejected: collectionProposals.filter((proposal) => proposal.status === "rejected").length,
+    merged: collectionProposals.filter((proposal) => proposal.status === "merged").length,
+  }));
 
   let schemaFields = $derived<CollectionField[]>(
     collection?.schema?.fields ?? [],
@@ -295,6 +310,14 @@
       kind: "meta",
       description: "Whether this entry is live, scheduled, or still offline",
       available: canSendLive && !formManagedCollection,
+      defaultVisible: false,
+    },
+    {
+      key: "proposal",
+      label: "Proposals",
+      kind: "meta",
+      description: "Proposal activity and review state for this entry",
+      available: (collection?.settings?.editor?.proposal_mode ?? "disabled") !== "disabled",
       defaultVisible: false,
     },
     {
@@ -2071,13 +2094,23 @@
         params.fieldFilters = fieldFilters;
       }
 
-      const res = await contentApi.list(
-        app.currentSpace.slug,
-        collectionName,
-        params,
-      );
+      const [res, proposalsResponse] = await Promise.all([
+        contentApi.list(
+          app.currentSpace.slug,
+          collectionName,
+          params,
+        ),
+        proposalModeEnabled
+          ? loadCollectionProposalsSummary(app.currentSpace.slug)
+          : Promise.resolve(null),
+      ]);
       entries = res.entries ?? [];
       total = res.total ?? 0;
+      if (proposalsResponse) {
+        collectionProposals = proposalsResponse.proposals ?? [];
+      } else if (!proposalModeEnabled) {
+        collectionProposals = [];
+      }
     } catch {
       toast.error("Failed to load entries");
     } finally {
@@ -2120,6 +2153,15 @@
       // Keep the last known summary if refresh fails.
     } finally {
       translationQueueSummaryLoading = false;
+    }
+  }
+
+  async function loadCollectionProposalsSummary(spaceSlug: string) {
+    proposalsSummaryLoading = true;
+    try {
+      return await contentApi.listCollectionProposals(spaceSlug, collectionName);
+    } finally {
+      proposalsSummaryLoading = false;
     }
   }
 
@@ -2174,6 +2216,71 @@
       }
     }
     return entry.slug || entry.id.slice(0, 8);
+  }
+
+  function proposalsForEntry(entry: Entry): EntryProposal[] {
+    return collectionProposals.filter((proposal) => proposal.entry_id === entry.id);
+  }
+
+  function proposalSummary(entry: Entry) {
+    const proposals = proposalsForEntry(entry);
+    return {
+      total: proposals.length,
+      submitted: proposals.filter((proposal) => proposal.status === "submitted").length,
+      notSubmitted: proposals.filter((proposal) => proposal.status === "not_submitted").length,
+      rejected: proposals.filter((proposal) => proposal.status === "rejected").length,
+      merged: proposals.filter((proposal) => proposal.status === "merged").length,
+      outdated: proposals.filter((proposal) => proposal.outdated).length,
+      mine: proposals.filter((proposal) => proposal.created_by === (auth.user?.id ?? "")).length,
+    };
+  }
+
+  function proposalBadgeVariant(entry: Entry): "default" | "secondary" | "outline" {
+    const summary = proposalSummary(entry);
+    if (summary.submitted > 0) return "default";
+    if (summary.rejected > 0) return "secondary";
+    return "outline";
+  }
+
+  function proposalPrimaryLabel(entry: Entry): string {
+    const summary = proposalSummary(entry);
+    if (summary.submitted > 0) {
+      return `${summary.submitted} submitted`;
+    }
+    if (summary.notSubmitted > 0) {
+      return `${summary.notSubmitted} not submitted`;
+    }
+    if (summary.rejected > 0) {
+      return `${summary.rejected} rejected`;
+    }
+    if (summary.merged > 0) {
+      return `${summary.merged} merged`;
+    }
+    return summary.total > 0 ? `${summary.total} proposal${summary.total === 1 ? "" : "s"}` : "No proposals";
+  }
+
+  function proposalSecondaryLabel(entry: Entry): string | null {
+    const summary = proposalSummary(entry);
+    if (summary.total === 0) return null;
+    if (summary.outdated > 0) {
+      return `${summary.outdated} outdated`;
+    }
+    if (summary.mine > 0 && summary.mine !== summary.total) {
+      return `${summary.mine} yours`;
+    }
+    if (summary.mine > 0) {
+      return summary.mine === 1 ? "1 yours" : `${summary.mine} yours`;
+    }
+    return null;
+  }
+
+  function entryProposalMeta(entry: Entry): { primary: string; secondary: string | null } | null {
+    const summary = proposalSummary(entry);
+    if (!proposalModeEnabled || summary.total === 0) return null;
+    return {
+      primary: proposalPrimaryLabel(entry),
+      secondary: proposalSecondaryLabel(entry),
+    };
   }
 
   function truncateDisplayText(value: string, maxLength: number): string {
@@ -2332,6 +2439,8 @@
         return collectionStatusLabel(entry.status);
       case "live":
         return liveStateDetail(entry) ?? liveStateLabel(entry);
+      case "proposal":
+        return proposalSummary(entry).total > 0 ? proposalPrimaryLabel(entry) : null;
       case "language":
         return sessionLocaleLabel(entry.locale);
       case "translations":
@@ -2361,6 +2470,8 @@
         return statusVariant(entry.status);
       case "live":
         return liveStateVariant(entry);
+      case "proposal":
+        return proposalBadgeVariant(entry);
       case "translations":
         return translationHealthVariant(entry);
       case "activity":
@@ -2374,6 +2485,7 @@
     return [
       "status",
       "live",
+      "proposal",
       "translations",
       "activity",
       "language",
@@ -2479,6 +2591,8 @@
 
   function calendarEntryPreviewSummary(entry: Entry): string | null {
     return activityDetail(entry)
+      ?? proposalSecondaryLabel(entry)
+      ?? (proposalSummary(entry).total > 0 ? proposalPrimaryLabel(entry) : null)
       ?? liveStateDetail(entry)
       ?? translationHealthSummary(entry)
       ?? titleColumnSecondary(entry)
@@ -2758,10 +2872,21 @@
       });
       if (signals.length >= 2) break;
     }
+    if (signals.length < 2 && proposalModeEnabled) {
+      const proposal = entryProposalMeta(entry);
+      if (proposal) {
+        signals.push({
+          label: proposal.primary,
+          variant: proposalBadgeVariant(entry),
+        });
+      }
+    }
     return signals;
   }
 
   function kanbanSupportingDetail(entry: Entry): string | null {
+    const proposal = entryProposalMeta(entry);
+    if (proposal?.secondary) return `Proposals: ${proposal.secondary}`;
     for (const fieldKey of resolvedKanbanVisibleFields) {
       if (fieldKey === "status" && resolvedKanbanGroupField === "status") continue;
       if (shouldShowKanbanFieldAsBadge(fieldKey)) continue;
@@ -3542,6 +3667,37 @@
     </div>
   {/if}
 
+  {#if proposalModeEnabled && (proposalCounts.submitted > 0 || proposalCounts.notSubmitted > 0 || proposalCounts.rejected > 0 || proposalCounts.merged > 0 || canCreateProposals || canReviewProposals)}
+    <div class="rounded-xl border bg-background px-4 py-4">
+      <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div class="min-w-0">
+          <p class="text-sm font-semibold text-foreground">Proposal inbox</p>
+          <p class="mt-1 text-sm text-muted-foreground">
+            Proposal work stays visible here while the main entry list remains the primary surface.
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <Badge variant={proposalCounts.submitted > 0 ? "default" : "outline"}>
+            <Send class="mr-1.5 size-3" />
+            {proposalsSummaryLoading ? "…" : proposalCounts.submitted} submitted
+          </Badge>
+          <Badge variant="outline">
+            <FileText class="mr-1.5 size-3" />
+            {proposalsSummaryLoading ? "…" : proposalCounts.notSubmitted} not submitted
+          </Badge>
+          <Badge variant={proposalCounts.rejected > 0 ? "secondary" : "outline"}>
+            <AlertCircle class="mr-1.5 size-3" />
+            {proposalsSummaryLoading ? "…" : proposalCounts.rejected} rejected
+          </Badge>
+          <Badge variant="outline">
+            <GitMerge class="mr-1.5 size-3" />
+            {proposalsSummaryLoading ? "…" : proposalCounts.merged} merged
+          </Badge>
+        </div>
+      </div>
+    </div>
+  {/if}
+
   <div class="rounded-xl border bg-background px-3 py-3">
     <div class="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
       <div class="flex min-w-0 flex-1 flex-col gap-3 lg:flex-row lg:items-center">
@@ -4243,6 +4399,16 @@
                       <div class="min-w-0 max-w-full">
                         <p class="truncate font-medium text-foreground">{getEntryTitle(entry)}</p>
                         <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{titleColumnSecondary(entry)}</p>
+                        {#if proposalModeEnabled && proposalSummary(entry).total > 0}
+                          <div class="mt-2 flex flex-wrap items-center gap-2">
+                            <Badge variant={proposalBadgeVariant(entry)} class="text-[10px]">
+                              {proposalPrimaryLabel(entry)}
+                            </Badge>
+                            {#if proposalSecondaryLabel(entry)}
+                              <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{proposalSecondaryLabel(entry)}</p>
+                            {/if}
+                          </div>
+                        {/if}
                       </div>
                     {:else if column.kind === "field"}
                       <span class="block overflow-hidden text-ellipsis whitespace-nowrap">
@@ -4271,6 +4437,15 @@
                           <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{liveReadinessLabel(entry)}</p>
                         {:else if liveStateDetail(entry)}
                           <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{liveStateDetail(entry)}</p>
+                        {/if}
+                      </div>
+                    {:else if column.key === "proposal"}
+                      <div class="min-w-0 max-w-full space-y-1">
+                        <Badge variant={proposalBadgeVariant(entry)} class="text-[10px]">
+                          {proposalPrimaryLabel(entry)}
+                        </Badge>
+                        {#if proposalSecondaryLabel(entry)}
+                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{proposalSecondaryLabel(entry)}</p>
                         {/if}
                       </div>
                     {:else if column.key === "language"}
@@ -4467,6 +4642,16 @@
                 </div>
               {/if}
             </div>
+            {#if entryProposalMeta(entry)}
+              <div class="mt-3 flex flex-wrap items-center gap-2">
+                <Badge variant={proposalBadgeVariant(entry)} class="text-[10px]">
+                  {entryProposalMeta(entry)?.primary}
+                </Badge>
+                {#if entryProposalMeta(entry)?.secondary}
+                  <p class="text-xs text-muted-foreground">{entryProposalMeta(entry)?.secondary}</p>
+                {/if}
+              </div>
+            {/if}
           </div>
         </button>
       {/each}
@@ -4518,6 +4703,16 @@
               </div>
             {/if}
           </div>
+          {#if entryProposalMeta(entry)}
+            <div class="mt-3 flex flex-wrap items-center gap-2">
+              <Badge variant={proposalBadgeVariant(entry)} class="text-[10px]">
+                {entryProposalMeta(entry)?.primary}
+              </Badge>
+              {#if entryProposalMeta(entry)?.secondary}
+                <p class="text-xs text-muted-foreground">{entryProposalMeta(entry)?.secondary}</p>
+              {/if}
+            </div>
+          {/if}
         </button>
       {/each}
     </div>
@@ -4766,6 +4961,14 @@
                           <Badge variant={statusVariant(entry.status)} class={`text-[10px] ${tooltipBadgeClass(statusVariant(entry.status))}`}>
                             {collectionStatusLabel(entry.status)}
                           </Badge>
+                          {#if entryProposalMeta(entry)}
+                            <Badge
+                              variant={proposalBadgeVariant(entry)}
+                              class={`text-[10px] ${tooltipBadgeClass(proposalBadgeVariant(entry))}`}
+                            >
+                              {entryProposalMeta(entry)?.primary}
+                            </Badge>
+                          {/if}
                           {#if activityLabel(entry)}
                             <Badge
                               variant={entryMutationBlockedByLease(entry) ? "outline" : "secondary"}
@@ -4776,6 +4979,9 @@
                           {/if}
                         </div>
                         <div class="space-y-1 text-xs text-background/80">
+                          {#if entryProposalMeta(entry)?.secondary}
+                            <p>Proposals: {entryProposalMeta(entry)?.secondary}</p>
+                          {/if}
                           {#if dateFieldValue(entry, resolvedCalendarDateField)}
                             <p>{dateFieldLabel(resolvedCalendarDateField)} {dateFieldValue(entry, resolvedCalendarDateField)}</p>
                           {/if}

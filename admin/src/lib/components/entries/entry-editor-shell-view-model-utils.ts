@@ -1,5 +1,5 @@
 export function buildEntryEditorShellViewModel(options: any) {
-  const hasUnsavedChanges = Boolean(
+  const derivedUnsavedChanges = Boolean(
     !options.isNew &&
       options.lastSavedData &&
       options.lastSavedData !== options.editorSnapshot(
@@ -10,6 +10,9 @@ export function buildEntryEditorShellViewModel(options: any) {
         options.currentLocale,
       ),
   );
+  const hasUnsavedChanges = options.hasUnsavedChangesOverride ?? derivedUnsavedChanges;
+  const saveDisabled = options.saveDisabledOverride ?? (!options.canEditCurrentEntry || options.saving || !!options.leaseBlockedBy || !!options.staleConflict);
+  const saveLabel = options.saveLabelOverride ?? (options.isNew ? "Create" : "Save");
 
   const shellLayoutProps = {
     shellContainerClass: options.shellContainerClass,
@@ -67,9 +70,12 @@ export function buildEntryEditorShellViewModel(options: any) {
     onduplicate: options.onduplicate,
     onshowdelete: () => options.onshowdeletedialogchange(true),
     saving: options.saving,
-    saveDisabled: !options.canEditCurrentEntry || options.saving || !!options.leaseBlockedBy || !!options.staleConflict,
-    saveLabel: options.isNew ? "Create" : "Save",
+    saveDisabled,
+    saveLabel,
     onsave: options.onsave,
+    workspaceLabel: options.workspaceLabel ?? "",
+    workspaceStatus: options.workspaceStatus ?? "",
+    workspaceStatusTone: options.workspaceStatusTone ?? "outline",
 
     localizationActive: options.localizationActive,
     availableLocales: options.availableLocales,
@@ -137,6 +143,10 @@ export function buildEntryEditorShellViewModel(options: any) {
     scheduledAt: options.scheduledAt,
     onupdatescheduledat: options.onupdatescheduledat,
     onhandleschedule: options.onhandleschedule,
+    proposalEnabled: options.proposalEnabled ?? false,
+    proposalMode: options.proposalMode ?? "disabled",
+    proposalRailProps: options.proposalRailProps ?? {},
+    proposalWorkspaceActive: options.proposalWorkspaceActive ?? false,
   };
 
   const dialogProps = {

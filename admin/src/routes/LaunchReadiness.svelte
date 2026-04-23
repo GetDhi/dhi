@@ -116,14 +116,14 @@
       label: "Review proposals",
       requirement: "review_proposals",
       supported: !!capabilities?.review_proposals,
-      description: "Inspect submitted proposal work before it can change the main draft.",
+      description: "Inspect submitted proposal work before it can change the main entry.",
       href: "/launch-readiness",
     },
     {
       label: "Merge proposals",
       requirement: "merge_proposals + entry edit access",
       supported: !!(capabilities?.merge_proposals && capabilities?.manage_entries),
-      description: "Apply accepted proposal work into the main draft when the collection allows it.",
+      description: "Apply accepted proposal work into the main entry when the collection allows it.",
       href: "/launch-readiness",
     },
     {

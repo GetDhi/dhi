@@ -7,6 +7,7 @@
   import { Calendar, Loader2 } from "@lucide/svelte";
   import type { Entry } from "$lib/api/content";
   import type { RuntimeStatus } from "$lib/api/system";
+  import EntryEditorProposalRail from "$lib/components/entries/EntryEditorProposalRail.svelte";
 
   type EntryStatusOption = {
     value: string;
@@ -28,6 +29,10 @@
     scheduledAt = "",
     onupdatescheduledat,
     onhandleschedule,
+    proposalEnabled = false,
+    proposalMode = "disabled",
+    proposalRailProps = {},
+    proposalWorkspaceActive = false,
   }: {
     status?: string;
     liveState?: string;
@@ -43,8 +48,23 @@
     scheduledAt?: string;
     onupdatescheduledat?: (value: string) => void;
     onhandleschedule?: () => void;
+    proposalEnabled?: boolean;
+    proposalMode?: "disabled" | "trusted_only" | "open";
+    proposalRailProps?: Record<string, unknown>;
+    proposalWorkspaceActive?: boolean;
   } = $props();
 </script>
+
+{#if proposalEnabled}
+  <Card.Root>
+    <Card.Header>
+      <Card.Title class="text-sm">Proposal workspace</Card.Title>
+    </Card.Header>
+    <Card.Content>
+      <EntryEditorProposalRail proposalMode={proposalMode} {...proposalRailProps} />
+    </Card.Content>
+  </Card.Root>
+{/if}
 
 <Card.Root>
   <Card.Header>
@@ -70,28 +90,34 @@
     {/if}
     {#if !isNew}
       <Separator />
-      <div class="flex flex-col gap-2">
-        {#each availableStatuses.filter((item) => item.value !== status && item.value !== "scheduled") as statusOption}
-          <Button
-            size="sm"
-            variant="outline"
-            class="w-full"
-            onclick={() => onchangestatus?.(statusOption.value)}
-            disabled={!canEditCurrentEntry || ((statusOption.value === "published" || statusOption.value === "scheduled") && !publishReadyForLive)}
-          >
-            {statusOption.label}
-          </Button>
-        {/each}
-        {#if !publishReadyForLive && publishGateMessage}
-          <p class="text-[11px] leading-5 text-muted-foreground">
-            {publishGateMessage}
-          </p>
-        {/if}
-      </div>
+      {#if proposalWorkspaceActive}
+        <p class="text-[11px] leading-5 text-muted-foreground">
+          Main entry publishing controls stay on the canonical workspace. Switch back to the main entry to change status or schedule publication.
+        </p>
+      {:else}
+        <div class="flex flex-col gap-2">
+          {#each availableStatuses.filter((item) => item.value !== status && item.value !== "scheduled") as statusOption}
+            <Button
+              size="sm"
+              variant="outline"
+              class="w-full"
+              onclick={() => onchangestatus?.(statusOption.value)}
+              disabled={!canEditCurrentEntry || ((statusOption.value === "published" || statusOption.value === "scheduled") && !publishReadyForLive)}
+            >
+              {statusOption.label}
+            </Button>
+          {/each}
+          {#if !publishReadyForLive && publishGateMessage}
+            <p class="text-[11px] leading-5 text-muted-foreground">
+              {publishGateMessage}
+            </p>
+          {/if}
+        </div>
+      {/if}
     {/if}
   </Card.Content>
 </Card.Root>
-{#if !isNew && entry}
+{#if !isNew && entry && !proposalWorkspaceActive}
   <Card.Root>
     <Card.Header>
       <Card.Title class="text-sm">Schedule</Card.Title>

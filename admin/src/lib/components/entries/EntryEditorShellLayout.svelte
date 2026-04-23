@@ -86,6 +86,10 @@
       scheduledAt={props.scheduledAt}
       onupdatescheduledat={props.onupdatescheduledat}
       onhandleschedule={props.onhandleschedule}
+      proposalEnabled={props.proposalEnabled}
+      proposalMode={props.proposalMode}
+      proposalRailProps={props.proposalRailProps}
+      proposalWorkspaceActive={props.proposalWorkspaceActive}
     />
   {/if}
 {/snippet}
@@ -144,6 +148,9 @@
       saveDisabled={props.saveDisabled}
       saveLabel={props.saveLabel}
       onsave={props.onsave}
+      workspaceLabel={props.workspaceLabel}
+      workspaceStatus={props.workspaceStatus}
+      workspaceStatusTone={props.workspaceStatusTone}
     />
   </section>
 

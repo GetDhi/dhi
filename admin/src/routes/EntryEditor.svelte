@@ -20,7 +20,10 @@
   } from "$lib/api/collaboration";
   import {
     contentApi,
+    type EntryDiff,
     type Entry,
+    type EntryProposal,
+    type EntryProposalEvent,
     type TranslationInfo,
   } from "$lib/api/content";
   import { type RuntimeStatus } from "$lib/api/system";
@@ -188,6 +191,17 @@ import {
   let rightRailOpen = $state(true);
   let activeRightPanel = $state<EntryEditorRightPanel>("details");
   let documentSessionMode = $state<"edit" | "view">("edit");
+  let entryProposals = $state<EntryProposal[]>([]);
+  let activeProposalId = $state("");
+  let activeProposal = $state<EntryProposal | null>(null);
+  let proposalDiff = $state<EntryDiff | null>(null);
+  let proposalEvents = $state<EntryProposalEvent[]>([]);
+  let proposalsLoading = $state(false);
+  let proposalDetailsLoading = $state(false);
+  let proposalBusyAction = $state("");
+  let proposalDraftTitle = $state("");
+  let proposalDraftNote = $state("");
+  let proposalSelectionPrimed = $state(false);
   const compactShellViewport = new IsMobile(1100);
   let compactMode = $derived(compactShellViewport.current);
   let compactModePrimed = $state(false);
@@ -419,6 +433,20 @@ import {
     fieldDefinition,
     documentFieldLocale,
   } = boundFieldUtils;
+  function workspaceFieldReadOnly(field: CollectionField): boolean {
+    if (proposalWorkspaceActive) {
+      return !canEditActiveProposal || fieldAccessLevel(field) !== "write";
+    }
+    return fieldReadOnly(field);
+  }
+
+  function workspaceSetField(fieldName: string, value: unknown) {
+    const field = fields.find((item) => item.name === fieldName);
+    if (!field) return;
+    if (fieldAccessLevel(field) !== "write") return;
+    if (proposalWorkspaceActive && !canEditActiveProposal) return;
+    setField(fieldName, value);
+  }
   const boundCollabUtils = createEntryEditorBoundCollabUtils({
     getCollectionName: () => collectionName,
     getEntry: () => entry,
@@ -538,14 +566,332 @@ import {
   let currentUserOwnsEntry = $derived(permissionView.currentUserOwnsEntry);
   let canEditCurrentEntry = $derived(permissionView.canEditCurrentEntry);
   let canDeleteCurrentEntry = $derived(permissionView.canDeleteCurrentEntry);
+  let proposalModeEnabled = $derived(!isNew && (editorPolicy.proposal_mode ?? "disabled") !== "disabled");
+  let canCreateProposals = $derived(Boolean(app.currentSpace?.capabilities?.create_proposals) && proposalModeEnabled);
+  let canSubmitProposals = $derived(Boolean(app.currentSpace?.capabilities?.submit_proposals) && proposalModeEnabled);
+  let canReviewProposals = $derived(Boolean(app.currentSpace?.capabilities?.review_proposals) && proposalModeEnabled);
+  let canMergeProposals = $derived(Boolean(app.currentSpace?.capabilities?.merge_proposals) && Boolean(app.currentSpace?.capabilities?.manage_entries) && proposalModeEnabled);
+  let canRejectProposals = $derived(Boolean(app.currentSpace?.capabilities?.reject_proposals) && proposalModeEnabled);
+  let proposalCreatedByCurrentUser = $derived(Boolean(activeProposal?.created_by) && activeProposal?.created_by === (auth.user?.id ?? ""));
+  let proposalWorkspaceActive = $derived(Boolean(activeProposal));
+  let canEditActiveProposal = $derived(Boolean(activeProposal) && proposalCreatedByCurrentUser && activeProposal?.status === "not_submitted");
+  let canSubmitActiveProposal = $derived(Boolean(activeProposal) && canEditActiveProposal && canSubmitProposals);
+  let canReopenActiveProposal = $derived(Boolean(activeProposal) && proposalCreatedByCurrentUser && activeProposal?.status === "rejected" && canCreateProposals);
+  let canMergeActiveProposal = $derived(Boolean(activeProposal) && activeProposal?.status === "submitted" && canMergeProposals);
+  let canRejectActiveProposal = $derived(Boolean(activeProposal) && activeProposal?.status === "submitted" && canRejectProposals);
+  let canEditWorkspace = $derived(proposalWorkspaceActive ? canEditActiveProposal : canEditCurrentEntry);
   let hasDocumentFields = $derived(documentFields.length > 0);
-  let effectiveDocumentSessionMode = $derived(canEditCurrentEntry ? documentSessionMode : "view");
+  let effectiveDocumentSessionMode = $derived(canEditWorkspace ? documentSessionMode : "view");
+  let workspaceDirty = $derived(workspaceHasUnsavedChanges());
+  let workspaceSaveLabel = $derived(proposalWorkspaceActive ? "Save proposal" : (isNew ? "Create" : "Save"));
+  let workspaceSaveDisabled = $derived.by(() => {
+    if (proposalWorkspaceActive) {
+      return !canEditActiveProposal || saving || proposalBusyAction !== "" || proposalDetailsLoading || !!staleConflict || !!leaseBlockedBy;
+    }
+    return !canEditCurrentEntry || saving || !!staleConflict || !!leaseBlockedBy;
+  });
+  let workspaceLabel = $derived(proposalWorkspaceActive ? "Proposal" : "Main entry");
+  let workspaceStatus = $derived(proposalWorkspaceActive && activeProposal ? proposalStatusLabel(activeProposal.status) : "");
+  let workspaceStatusTone = $derived(proposalWorkspaceActive && activeProposal ? proposalStatusTone(activeProposal.status) : "outline");
 
   function setDocumentSessionMode(mode: "edit" | "view") {
     documentSessionMode = mode;
     if (mode !== "edit" && documentEditingMode === "source") {
       documentEditingMode = "visual";
     }
+  }
+
+  function proposalStatusLabel(status: string): string {
+    switch (status) {
+      case "not_submitted":
+        return "Not submitted";
+      case "submitted":
+        return "Submitted";
+      case "merged":
+        return "Merged";
+      case "rejected":
+        return "Rejected";
+      default:
+        return status.replace(/_/g, " ");
+    }
+  }
+
+  function proposalStatusTone(status: string): "default" | "secondary" | "outline" {
+    switch (status) {
+      case "submitted":
+        return "default";
+      case "rejected":
+        return "secondary";
+      default:
+        return "outline";
+    }
+  }
+
+  function workspaceSnapshot(data = formData) {
+    return editorSnapshot(
+      data,
+      status,
+      commentMode,
+      scheduledAt || null,
+      currentLocale,
+    );
+  }
+
+  function workspaceHasUnsavedFieldChanges() {
+    if (!lastSavedData) return false;
+    return lastSavedData !== workspaceSnapshot();
+  }
+
+  function workspaceHasUnsavedChanges() {
+    if (proposalWorkspaceActive) {
+      return workspaceHasUnsavedFieldChanges()
+        || proposalDraftTitle.trim() !== (activeProposal?.title ?? "")
+        || proposalDraftNote.trim() !== (activeProposal?.note ?? "");
+    }
+    return workspaceHasUnsavedFieldChanges();
+  }
+
+  function confirmWorkspaceSwitch() {
+    if (!workspaceHasUnsavedChanges() || typeof window === "undefined") {
+      return true;
+    }
+    return window.confirm("You have unsaved changes in the current workspace. Switch anyway?");
+  }
+
+  function applyEntryWorkspace(target: Entry | null) {
+    if (!target) return;
+    activeProposalId = "";
+    activeProposal = null;
+    proposalDraftTitle = "";
+    proposalDraftNote = "";
+    proposalDiff = null;
+    proposalEvents = [];
+    formData = { ...(target.data ?? {}) };
+    status = target.status;
+    commentMode = target.comment_mode ?? "inherit";
+    scheduledAt = formatDateTimeLocal(target.scheduled_at);
+    lastSavedData = workspaceSnapshot(target.data ?? {});
+  }
+
+  async function loadEntryProposals(options?: { preserveSelection?: boolean; silent?: boolean }) {
+    if (!app.currentSpace?.slug || !entry?.id || !proposalModeEnabled) {
+      entryProposals = [];
+      activeProposalId = "";
+      activeProposal = null;
+      proposalDiff = null;
+      proposalEvents = [];
+      return;
+    }
+    if (!options?.silent) {
+      proposalsLoading = true;
+    }
+    try {
+      const response = await contentApi.listEntryProposals(app.currentSpace.slug, collectionName, entry.id);
+      entryProposals = response.proposals ?? [];
+      if (!options?.preserveSelection || !activeProposalId) {
+        return;
+      }
+      const stillExists = entryProposals.find((proposal) => proposal.id === activeProposalId);
+      if (!stillExists) {
+        applyEntryWorkspace(entry);
+        return;
+      }
+      await activateProposalWorkspace(activeProposalId, { force: true, preserveDrafts: false });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to load proposals");
+    } finally {
+      if (!options?.silent) {
+        proposalsLoading = false;
+      }
+    }
+  }
+
+  async function activateProposalWorkspace(
+    proposalId: string,
+    options?: { force?: boolean; preserveDrafts?: boolean },
+  ) {
+    if (!proposalId || !app.currentSpace?.slug || !entry?.id) return;
+    if (!options?.force && activeProposalId === proposalId) return;
+    if (!options?.force && !confirmWorkspaceSwitch()) return;
+    proposalDetailsLoading = true;
+    try {
+      const [proposalResponse, diff, eventsResponse] = await Promise.all([
+        contentApi.getProposal(app.currentSpace.slug, collectionName, entry.id, proposalId),
+        contentApi.diffProposal(app.currentSpace.slug, collectionName, entry.id, proposalId),
+        contentApi.listProposalEvents(app.currentSpace.slug, collectionName, entry.id, proposalId),
+      ]);
+      activeProposal = proposalResponse.proposal;
+      activeProposalId = proposalResponse.proposal.id;
+      proposalDiff = diff;
+      proposalEvents = eventsResponse.events ?? [];
+      proposalDraftTitle = proposalResponse.proposal.title;
+      proposalDraftNote = proposalResponse.proposal.note ?? "";
+      if (!options?.preserveDrafts) {
+        formData = { ...(proposalResponse.proposal.data ?? {}) };
+      }
+      lastSavedData = workspaceSnapshot(proposalResponse.proposal.data ?? {});
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to open proposal");
+    } finally {
+      proposalDetailsLoading = false;
+    }
+  }
+
+  async function activateMainEntryWorkspace(options?: { force?: boolean }) {
+    if (!entry) return;
+    if (!options?.force && activeProposalId === "" && !proposalWorkspaceActive) return;
+    if (!options?.force && !confirmWorkspaceSwitch()) return;
+    applyEntryWorkspace(entry);
+  }
+
+  async function createProposalWorkspace(payload: { title: string; note: string }) {
+    if (!app.currentSpace?.slug || !entry?.id || !canCreateProposals) return;
+    proposalBusyAction = "create";
+    try {
+      const response = await contentApi.createProposal(app.currentSpace.slug, collectionName, entry.id, {
+        title: payload.title,
+        note: payload.note,
+        data: writableEntryData(formData),
+      });
+      await loadEntryProposals({ preserveSelection: false, silent: true });
+      await activateProposalWorkspace(response.proposal.id, { force: true, preserveDrafts: false });
+      toast.success("Proposal created");
+      setRightRailOpen(true);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to create proposal");
+    } finally {
+      proposalBusyAction = "";
+    }
+  }
+
+  async function saveProposalWorkspace() {
+    if (!app.currentSpace?.slug || !entry?.id || !activeProposal || !canEditActiveProposal) return;
+    proposalBusyAction = "save";
+    try {
+      const response = await contentApi.updateProposal(
+        app.currentSpace.slug,
+        collectionName,
+        entry.id,
+        activeProposal.id,
+        {
+          title: proposalDraftTitle.trim(),
+          note: proposalDraftNote.trim(),
+          data: writableEntryData(formData),
+        },
+      );
+      activeProposal = response.proposal;
+      proposalDraftTitle = response.proposal.title;
+      proposalDraftNote = response.proposal.note ?? "";
+      lastSavedData = workspaceSnapshot(response.proposal.data ?? {});
+      await loadEntryProposals({ preserveSelection: true, silent: true });
+      await activateProposalWorkspace(response.proposal.id, { force: true, preserveDrafts: false });
+      toast.success("Proposal saved");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save proposal");
+    } finally {
+      proposalBusyAction = "";
+    }
+  }
+
+  async function submitProposalWorkspace() {
+    if (!app.currentSpace?.slug || !entry?.id || !activeProposal || !canSubmitActiveProposal) return;
+    if (workspaceHasUnsavedChanges()) {
+      await saveProposalWorkspace();
+      if (workspaceHasUnsavedChanges()) {
+        return;
+      }
+    }
+    proposalBusyAction = "submit";
+    try {
+      const response = await contentApi.submitProposal(app.currentSpace.slug, collectionName, entry.id, activeProposal.id);
+      activeProposal = response.proposal;
+      proposalDraftTitle = response.proposal.title;
+      proposalDraftNote = response.proposal.note ?? "";
+      lastSavedData = workspaceSnapshot(response.proposal.data ?? {});
+      await loadEntryProposals({ preserveSelection: true, silent: true });
+      await activateProposalWorkspace(response.proposal.id, { force: true, preserveDrafts: false });
+      toast.success("Proposal submitted");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to submit proposal");
+    } finally {
+      proposalBusyAction = "";
+    }
+  }
+
+  async function reopenProposalWorkspace() {
+    if (!app.currentSpace?.slug || !entry?.id || !activeProposal || !canReopenActiveProposal) return;
+    proposalBusyAction = "reopen";
+    try {
+      const response = await contentApi.reopenProposal(app.currentSpace.slug, collectionName, entry.id, activeProposal.id);
+      activeProposal = response.proposal;
+      proposalDraftTitle = response.proposal.title;
+      proposalDraftNote = response.proposal.note ?? "";
+      await loadEntryProposals({ preserveSelection: true, silent: true });
+      await activateProposalWorkspace(response.proposal.id, { force: true, preserveDrafts: false });
+      toast.success("Proposal reopened");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to reopen proposal");
+    } finally {
+      proposalBusyAction = "";
+    }
+  }
+
+  async function rejectProposalWorkspace(reason: string) {
+    if (!app.currentSpace?.slug || !entry?.id || !activeProposal || !canRejectActiveProposal) return;
+    proposalBusyAction = "reject";
+    try {
+      const response = await contentApi.rejectProposal(app.currentSpace.slug, collectionName, entry.id, activeProposal.id, reason.trim() || undefined);
+      activeProposal = response.proposal;
+      proposalDraftTitle = response.proposal.title;
+      proposalDraftNote = response.proposal.note ?? "";
+      await loadEntryProposals({ preserveSelection: true, silent: true });
+      await activateProposalWorkspace(response.proposal.id, { force: true, preserveDrafts: false });
+      toast.success("Proposal rejected");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to reject proposal");
+    } finally {
+      proposalBusyAction = "";
+    }
+  }
+
+  async function mergeProposalWorkspace() {
+    if (!app.currentSpace?.slug || !entry?.id || !activeProposal || !canMergeActiveProposal) return;
+    proposalBusyAction = "merge";
+    try {
+      const response = await contentApi.mergeProposal(app.currentSpace.slug, collectionName, entry.id, activeProposal.id);
+      applySavedEntry(response.entry);
+      await loadEntryProposals({ preserveSelection: false, silent: true });
+      applyEntryWorkspace(response.entry);
+      toast.success("Proposal merged into the main entry");
+    } catch (err) {
+      const proposalErrorCode =
+        err instanceof ApiError && err.data && typeof err.data === "object" && "code" in err.data
+          ? String((err.data as { code?: string }).code ?? "")
+          : "";
+      if (proposalErrorCode === "proposal_outdated") {
+        toast.error("This proposal was created from an older entry version. Review it again before merging.");
+      } else {
+        toast.error(err instanceof Error ? err.message : "Failed to merge proposal");
+      }
+    } finally {
+      proposalBusyAction = "";
+    }
+  }
+
+  async function reloadWorkspace() {
+    await reloadFromServer();
+    await loadEntryProposals({ preserveSelection: true, silent: true });
+    if (activeProposalId) {
+      await activateProposalWorkspace(activeProposalId, { force: true, preserveDrafts: false });
+    }
+  }
+
+  async function handleWorkspaceSave() {
+    if (proposalWorkspaceActive) {
+      await saveProposalWorkspace();
+      return;
+    }
+    await handleSave();
   }
 
   let workflowView = $derived.by(() => buildWorkflowViewModel({
@@ -1258,10 +1604,43 @@ import {
   });
 
   $effect(() => {
+    entryId;
+    proposalSelectionPrimed = false;
+    entryProposals = [];
+    activeProposalId = "";
+    activeProposal = null;
+    proposalDiff = null;
+    proposalEvents = [];
+    proposalDraftTitle = "";
+    proposalDraftNote = "";
+  });
+
+  $effect(() => {
     app.currentSpace?.slug;
     collectionName;
     entryId;
     untrack(syncLoadRequest);
+  });
+
+  $effect(() => {
+    app.currentSpace?.slug;
+    entry?.id;
+    proposalModeEnabled;
+    if (!app.currentSpace?.slug || !entry?.id || !proposalModeEnabled) return;
+    void loadEntryProposals({ preserveSelection: true });
+  });
+
+  $effect(() => {
+    if (!proposalModeEnabled || proposalSelectionPrimed || loading) return;
+    proposalSelectionPrimed = true;
+    if (canEditCurrentEntry) return;
+    const preferredProposal = entryProposals.find((proposal) =>
+      proposal.created_by === (auth.user?.id ?? "")
+        && (proposal.status === "not_submitted" || proposal.status === "rejected" || proposal.status === "submitted"),
+    );
+    if (preferredProposal) {
+      void activateProposalWorkspace(preferredProposal.id, { force: true, preserveDrafts: false });
+    }
   });
 
   $effect(() => {
@@ -1370,6 +1749,12 @@ import {
     canCreateEntries,
     canDeleteCurrentEntry,
     canEditCurrentEntry,
+    hasUnsavedChangesOverride: workspaceDirty,
+    saveLabelOverride: workspaceSaveLabel,
+    saveDisabledOverride: workspaceSaveDisabled,
+    workspaceLabel,
+    workspaceStatus,
+    workspaceStatusTone,
     canUseSourceMode,
     publishReadyForLive,
     publishGateMessage: workflowView.publishGateMessage,
@@ -1397,7 +1782,7 @@ import {
     emphasizedCompareFields: [],
     extensionBlockTypes,
     selectedFieldCollaborators: compareFieldCollaborators(),
-    fieldReadOnly,
+    fieldReadOnly: workspaceFieldReadOnly,
     fieldScopeVariant,
     fieldScopeLabel,
     fieldAccessLabel,
@@ -1405,7 +1790,7 @@ import {
     fieldOpenThreadCount: () => 0,
     fieldResolvedThreadCount: () => 0,
     fieldInputDirection,
-    setField,
+    setField: workspaceSetField,
     isDocumentField,
     sourceErrors,
     sourceDraftReadyToCommit,
@@ -1479,6 +1864,41 @@ import {
     runtimeStatus,
     onupdatescheduledat: updateScheduledAtValue,
     onhandleschedule: handleSchedule,
+    proposalEnabled: proposalModeEnabled,
+    proposalMode: editorPolicy.proposal_mode,
+    proposalWorkspaceActive,
+    proposalRailProps: {
+      currentUserId: auth.user?.id ?? "",
+      proposals: entryProposals,
+      activeProposal,
+      proposalDiff,
+      proposalEvents,
+      detailsLoading: proposalDetailsLoading || proposalsLoading,
+      busyAction: proposalBusyAction,
+      canCreateProposal: canCreateProposals,
+      canEditActiveProposal,
+      canSubmitActiveProposal,
+      canMergeActiveProposal,
+      canRejectActiveProposal,
+      canReopenActiveProposal,
+      proposalDraftTitle,
+      proposalDraftNote,
+      proposalDraftDirty: workspaceDirty,
+      onactivateentry: () => void activateMainEntryWorkspace(),
+      onselectproposal: (proposalId: string) => void activateProposalWorkspace(proposalId),
+      onproposaltitlechange: (value: string) => {
+        proposalDraftTitle = value;
+      },
+      onproposalnotechange: (value: string) => {
+        proposalDraftNote = value;
+      },
+      oncreateproposal: (payload: { title: string; note: string }) => void createProposalWorkspace(payload),
+      onsaveproposal: () => void saveProposalWorkspace(),
+      onsubmitproposal: () => void submitProposalWorkspace(),
+      onmergeproposal: () => void mergeProposalWorkspace(),
+      onrejectproposal: (reason: string) => void rejectProposalWorkspace(reason),
+      onreopenproposal: () => void reopenProposalWorkspace(),
+    },
     collaborationFieldLabel,
     documentCollabFieldHealthTone,
     documentCollabFieldHealthLabel,
@@ -1591,7 +2011,7 @@ import {
     currentLease,
     softWarningBy,
     leaseBlockedBy: effectiveLeaseBlockedBy,
-    onreload: reloadFromServer,
+    onreload: reloadWorkspace,
     entryTitle: entryTitle(),
     onback: () => navigate(`/content/${collectionName}`),
     onsetleftrailopen: setLeftRailOpen,
@@ -1616,7 +2036,7 @@ import {
     onselectleftlocale: handleLeftRailLocaleSelection,
     liveCompareLoading,
     onduplicate: handleDuplicate,
-    onsave: handleSave,
+    onsave: handleWorkspaceSave,
   }));
   let shellLayoutProps = $derived(shellViewModel.shellLayoutProps);
   let dialogProps = $derived(shellViewModel.dialogProps);

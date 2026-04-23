@@ -59,6 +59,9 @@
     saveDisabled = false,
     saveLabel = "Save",
     onsave,
+    workspaceLabel = "",
+    workspaceStatus = "",
+    workspaceStatusTone = "outline",
   }: {
     collectionLabel?: string;
     collectionName?: string;
@@ -100,6 +103,9 @@
     saveDisabled?: boolean;
     saveLabel?: string;
     onsave?: () => void;
+    workspaceLabel?: string;
+    workspaceStatus?: string;
+    workspaceStatusTone?: "default" | "secondary" | "outline";
   } = $props();
 
   let displayTitle = $derived(
@@ -163,9 +169,17 @@
       </Button>
 
       <div class="min-w-0 pl-1">
-        <h1 class={`truncate font-semibold tracking-tight ${loading ? "text-muted-foreground" : ""} ${isNew ? "text-xl" : "text-2xl"}`}>
-          {displayTitle}
-        </h1>
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          <h1 class={`truncate font-semibold tracking-tight ${loading ? "text-muted-foreground" : ""} ${isNew ? "text-xl" : "text-2xl"}`}>
+            {displayTitle}
+          </h1>
+          {#if workspaceLabel}
+            <Badge variant="outline" class="text-[10px]">{workspaceLabel}</Badge>
+          {/if}
+          {#if workspaceStatus}
+            <Badge variant={workspaceStatusTone} class="text-[10px]">{workspaceStatus}</Badge>
+          {/if}
+        </div>
         <p class="mt-1 truncate text-sm text-muted-foreground">{secondaryLine}</p>
       </div>
     </div>
