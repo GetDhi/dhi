@@ -3,9 +3,7 @@ package api
 import (
 	"context"
 	"errors"
-	"net"
 	"net/http"
-	"strings"
 	"time"
 
 	"dhi/internal/auth"
@@ -28,51 +26,6 @@ func NewCommunicationsHandler(authService *auth.Service, automationService *auto
 		automation:     automationService,
 		communications: communicationsService,
 		permissions:    permissionsService,
-	}
-}
-
-func (h *CommunicationsHandler) PublicListComments(w http.ResponseWriter, r *http.Request) {
-	comments, presentation, err := h.communications.PublicListComments(r.Context(), r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"))
-	if err != nil {
-		respond.Error(w, statusForCommunicationsError(err), "failed to list comments")
-		return
-	}
-	respond.JSON(w, http.StatusOK, map[string]any{"comments": comments, "presentation": presentation})
-}
-
-func (h *CommunicationsHandler) PublicCreateComment(w http.ResponseWriter, r *http.Request) {
-	var input communications.CreateCommentInput
-	if err := decodeJSON(r, &input); err != nil {
-		respond.Error(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	var author communications.PublicCommentAuthor
-	if token := h.auth.TokenFromRequest(r); token != "" {
-		if user, err := h.auth.CurrentUser(r.Context(), token); err == nil {
-			author = communications.PublicCommentAuthor{
-				UserID: user.ID,
-				Email:  user.Email,
-				Name:   user.Name,
-			}
-		}
-	}
-	result, err := h.communications.CreatePublicComment(r.Context(), r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), input, author, communications.PublicCommentRequest{
-		IP:        commentClientIP(r),
-		UserAgent: r.UserAgent(),
-	})
-	if err != nil {
-		respond.Error(w, statusForCommunicationsError(err), err.Error())
-		return
-	}
-	comment := result.Comment
-	respond.JSON(w, http.StatusCreated, map[string]any{"comment": comment})
-	if result.Policy.EmitAutomationEvents {
-		h.emitEvent(comment.SpaceID, "comment.created", automation.EventPayload("comment", comment.ID, map[string]any{
-			"comment":    comment,
-			"collection": r.PathValue("collection"),
-			"entry":      r.PathValue("entry"),
-			"source":     "public",
-		}))
 	}
 }
 
@@ -105,86 +58,6 @@ func (h *CommunicationsHandler) PublicUnsubscribe(w http.ResponseWriter, r *http
 		"subscriber": subscriber,
 		"source":     "public",
 	}))
-}
-
-func (h *CommunicationsHandler) ListComments(w http.ResponseWriter, r *http.Request) {
-	actor, ok := requireActor(w, r, h.auth, h.permissions)
-	if !ok {
-		return
-	}
-	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
-	if !ok {
-		return
-	}
-	if !access.Capabilities.ModerateComments && !access.Capabilities.ReadAdmin {
-		respond.Error(w, http.StatusForbidden, "communications access denied")
-		return
-	}
-	comments, err := h.communications.ListComments(r.Context(), r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), true)
-	if err != nil {
-		respond.Error(w, statusForCommunicationsError(err), "failed to list comments")
-		return
-	}
-	respond.JSON(w, http.StatusOK, map[string]any{"comments": comments})
-}
-
-func (h *CommunicationsHandler) ListModerationComments(w http.ResponseWriter, r *http.Request) {
-	actor, ok := requireActor(w, r, h.auth, h.permissions)
-	if !ok {
-		return
-	}
-	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
-	if !ok {
-		return
-	}
-	if !access.Capabilities.ModerateComments && !access.Capabilities.ReadAdmin {
-		respond.Error(w, http.StatusForbidden, "communications access denied")
-		return
-	}
-	comments, err := h.communications.ListCommentsForModeration(
-		r.Context(),
-		r.PathValue("space"),
-		r.URL.Query().Get("status"),
-		r.URL.Query().Get("search"),
-	)
-	if err != nil {
-		respond.Error(w, statusForCommunicationsError(err), "failed to list comments")
-		return
-	}
-	respond.JSON(w, http.StatusOK, map[string]any{"comments": comments})
-}
-
-func (h *CommunicationsHandler) ModerateComment(w http.ResponseWriter, r *http.Request) {
-	actor, ok := requireActor(w, r, h.auth, h.permissions)
-	if !ok {
-		return
-	}
-	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
-	if !ok {
-		return
-	}
-	if access.ReadOnly || !access.Capabilities.ModerateComments {
-		respond.Error(w, http.StatusForbidden, "communications access denied")
-		return
-	}
-	var input struct {
-		Status string `json:"status"`
-	}
-	if err := decodeJSON(r, &input); err != nil {
-		respond.Error(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	comment, err := h.communications.ModerateComment(r.Context(), r.PathValue("space"), r.PathValue("comment"), input.Status)
-	if err != nil {
-		respond.Error(w, statusForCommunicationsError(err), err.Error())
-		return
-	}
-	respond.JSON(w, http.StatusOK, map[string]any{"comment": comment})
-	if comment.Status == "approved" {
-		h.emitEvent(comment.SpaceID, "comment.approved", automation.EventPayload("comment", comment.ID, map[string]any{"comment": comment}))
-	} else if comment.Status == "rejected" {
-		h.emitEvent(comment.SpaceID, "comment.rejected", automation.EventPayload("comment", comment.ID, map[string]any{"comment": comment}))
-	}
 }
 
 func (h *CommunicationsHandler) ListSubscribers(w http.ResponseWriter, r *http.Request) {
@@ -320,14 +193,6 @@ func statusForCommunicationsError(err error) int {
 	default:
 		return http.StatusBadRequest
 	}
-}
-
-func commentClientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
-	if err == nil {
-		return host
-	}
-	return strings.TrimSpace(r.RemoteAddr)
 }
 
 func (h *CommunicationsHandler) emitEvent(spaceID, name string, data map[string]any) {

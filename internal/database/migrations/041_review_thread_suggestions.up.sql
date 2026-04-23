@@ -1,2 +1,0 @@
-ALTER TABLE review_threads
-ADD COLUMN IF NOT EXISTS suggested_text TEXT NOT NULL DEFAULT '';

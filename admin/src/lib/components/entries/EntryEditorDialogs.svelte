@@ -1,7 +1,6 @@
 <script lang="ts">
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
-  import { Checkbox } from "$lib/components/ui/checkbox";
   import { Switch } from "$lib/components/ui/switch";
   import * as Dialog from "$lib/components/ui/dialog";
   import * as AlertDialog from "$lib/components/ui/alert-dialog";
@@ -11,8 +10,6 @@
   import { Columns2, Globe, Languages, Loader2 } from "@lucide/svelte";
   import { documentCompatibilitySurfaceTitle } from "$lib/editor/document-compatibility";
   import type {
-    EntryReviewState,
-    ReviewParticipant,
     TranslationInfo,
   } from "$lib/api/content";
 
@@ -54,25 +51,6 @@
     currentLocaleDocumentCompatibilitySummary = "",
     creatingTranslation = false,
     oncreatetranslation,
-    showReviewDecisionDialog = false,
-    onshowreviewdecisiondialogchange,
-    pendingReviewDecision = null,
-    reviewDecisionNote = "",
-    onreviewdecisionnotechange,
-    reviewDecisionLabel,
-    reviewDecisionDescription,
-    reviewDecisionNoteRequired,
-    reviewStateMutating = false,
-    onclosereviewdecision,
-    onsubmitreviewdecision,
-    showReviewerDialog = false,
-    onshowreviewerdialogchange,
-    reviewParticipantsLoading = false,
-    reviewParticipants = [],
-    selectedReviewerIds = [],
-    ontogglereviewerselection,
-    reviewAssigneesMutating = false,
-    onsavereviewers,
     showSideBySide = false,
     onshowsidebysidechange,
     currentLocale = "",
@@ -122,25 +100,6 @@
     currentLocaleDocumentCompatibilitySummary?: string;
     creatingTranslation?: boolean;
     oncreatetranslation?: () => void;
-    showReviewDecisionDialog?: boolean;
-    onshowreviewdecisiondialogchange?: (open: boolean) => void;
-    pendingReviewDecision?: EntryReviewState["status"] | null;
-    reviewDecisionNote?: string;
-    onreviewdecisionnotechange?: (note: string) => void;
-    reviewDecisionLabel?: (status: EntryReviewState["status"] | null) => string;
-    reviewDecisionDescription?: (status: EntryReviewState["status"] | null) => string;
-    reviewDecisionNoteRequired?: (status: EntryReviewState["status"] | null) => boolean;
-    reviewStateMutating?: boolean;
-    onclosereviewdecision?: () => void;
-    onsubmitreviewdecision?: () => void;
-    showReviewerDialog?: boolean;
-    onshowreviewerdialogchange?: (open: boolean) => void;
-    reviewParticipantsLoading?: boolean;
-    reviewParticipants?: ReviewParticipant[];
-    selectedReviewerIds?: string[];
-    ontogglereviewerselection?: (userId: string, checked: boolean) => void;
-    reviewAssigneesMutating?: boolean;
-    onsavereviewers?: () => void;
     showSideBySide?: boolean;
     onshowsidebysidechange?: (open: boolean) => void;
     currentLocale?: string;
@@ -302,111 +261,6 @@
           <Globe class="mr-2 size-4" />
           Create translation
         {/if}
-      </Button>
-    </Dialog.Footer>
-  </Dialog.Content>
-</Dialog.Root>
-
-<Dialog.Root open={showReviewDecisionDialog} onOpenChange={(open) => onshowreviewdecisiondialogchange?.(open)}>
-  <Dialog.Content class="sm:max-w-lg">
-    <Dialog.Header>
-      <Dialog.Title>{reviewDecisionLabel?.(pendingReviewDecision) ?? "Review decision"}</Dialog.Title>
-      <Dialog.Description>
-        {reviewDecisionDescription?.(pendingReviewDecision) ?? ""}
-      </Dialog.Description>
-    </Dialog.Header>
-    <div class="space-y-3">
-      <label class="space-y-2">
-        <span class="text-sm font-medium">Review note</span>
-        <textarea
-          class="min-h-28 w-full rounded-md border bg-background px-3 py-2 text-sm outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          value={reviewDecisionNote}
-          oninput={(event) => onreviewdecisionnotechange?.(event.currentTarget.value)}
-          maxlength="2000"
-          placeholder="Add context for this review decision"
-        ></textarea>
-      </label>
-      <p class="text-xs text-muted-foreground">
-        {reviewDecisionNote.trim().length}/2000 characters
-      </p>
-      {#if reviewDecisionNoteRequired?.(pendingReviewDecision)}
-        <p class="text-xs text-orange-600 dark:text-orange-400">
-          A review note is required when requesting changes.
-        </p>
-      {/if}
-    </div>
-    <Dialog.Footer>
-      <Button variant="outline" onclick={() => onclosereviewdecision?.()} disabled={reviewStateMutating}>
-        Cancel
-      </Button>
-      <Button
-        onclick={() => onsubmitreviewdecision?.()}
-        disabled={reviewStateMutating || !pendingReviewDecision || (reviewDecisionNoteRequired?.(pendingReviewDecision) && !reviewDecisionNote.trim())}
-      >
-        {#if reviewStateMutating}
-          <Loader2 class="mr-2 size-4 animate-spin" />
-        {/if}
-        {reviewDecisionLabel?.(pendingReviewDecision) ?? "Save decision"}
-      </Button>
-    </Dialog.Footer>
-  </Dialog.Content>
-</Dialog.Root>
-
-<Dialog.Root open={showReviewerDialog} onOpenChange={(open) => onshowreviewerdialogchange?.(open)}>
-  <Dialog.Content class="sm:max-w-lg">
-    <Dialog.Header>
-      <Dialog.Title>Reviewers</Dialog.Title>
-      <Dialog.Description>
-        Assign people who should own review for this entry.
-      </Dialog.Description>
-    </Dialog.Header>
-    <div class="max-h-[55vh] space-y-3 overflow-y-auto">
-      {#if reviewParticipantsLoading}
-        <div class="flex items-center justify-center py-8">
-          <Loader2 class="size-4 animate-spin text-muted-foreground" />
-        </div>
-      {:else if reviewParticipants.length === 0}
-        <div class="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-          No eligible reviewers are available for this collection yet.
-        </div>
-      {:else}
-        {#each reviewParticipants as reviewer}
-          <label class="flex items-start gap-3 rounded-lg border p-3">
-            <Checkbox
-              checked={selectedReviewerIds.includes(reviewer.user_id)}
-              onCheckedChange={(checked) => ontogglereviewerselection?.(reviewer.user_id, Boolean(checked))}
-            />
-            <div class="min-w-0 flex-1">
-              <div class="flex flex-wrap items-center gap-2">
-                <p class="truncate text-sm font-medium">
-                  {reviewer.name || reviewer.email || reviewer.user_id}
-                </p>
-                {#if reviewer.is_current}
-                  <Badge variant="secondary">You</Badge>
-                {/if}
-                {#if reviewer.can_approve}
-                  <Badge variant="default">Can approve</Badge>
-                {:else if reviewer.can_review}
-                  <Badge variant="outline">Can review</Badge>
-                {/if}
-              </div>
-              <p class="text-xs text-muted-foreground">
-                {reviewer.email} • {reviewer.role}
-              </p>
-            </div>
-          </label>
-        {/each}
-      {/if}
-    </div>
-    <Dialog.Footer>
-      <Button variant="outline" onclick={() => onshowreviewerdialogchange?.(false)} disabled={reviewAssigneesMutating}>
-        Cancel
-      </Button>
-      <Button onclick={() => onsavereviewers?.()} disabled={reviewAssigneesMutating || reviewParticipantsLoading}>
-        {#if reviewAssigneesMutating}
-          <Loader2 class="mr-2 size-4 animate-spin" />
-        {/if}
-        Save reviewers
       </Button>
     </Dialog.Footer>
   </Dialog.Content>

@@ -1,7 +1,7 @@
 import { ApiError } from "$lib/api/client";
 import { collaborationApi, type EntryLease } from "$lib/api/collaboration";
 import { extensionsApi, type ExtensionBlockType, type ExtensionFieldType } from "$lib/api/extensions";
-import { contentApi, type Entry, type EntryReviewState, type TranslationInfo } from "$lib/api/content";
+import { contentApi, type Entry, type TranslationInfo } from "$lib/api/content";
 import { spacesApi, type Collection, type SiteSettings } from "$lib/api/spaces";
 import { systemApi, type RuntimeStatus } from "$lib/api/system";
 import { toast } from "$lib/stores/toast.svelte";
@@ -27,7 +27,6 @@ type LoadedEditorState = {
   commentMode: CommentMode;
   scheduledAt: string;
   currentLocale: string;
-  reviewState: EntryReviewState | null;
   lastSavedData: string;
 };
 
@@ -37,7 +36,6 @@ type NewEditorState = {
   commentMode: CommentMode;
   scheduledAt: string;
   currentLocale: string;
-  reviewState: EntryReviewState | null;
   lastSavedData: string;
 };
 
@@ -73,7 +71,6 @@ type ShellControllerOptions = {
   setCommentMode: (mode: CommentMode) => void;
   setScheduledAt: (value: string) => void;
   setCurrentLocale: (locale: string) => void;
-  setReviewState: (state: EntryReviewState | null) => void;
   setCurrentLease: (lease: EntryLease | null) => void;
   setLeaseBlockedBy: (lease: EntryLease | null) => void;
   setLastSavedData: (snapshot: string) => void;
@@ -247,7 +244,6 @@ export function createEntryEditorShellController(options: ShellControllerOptions
         options.setCommentMode(loadedState.commentMode);
         options.setScheduledAt(loadedState.scheduledAt);
         options.setCurrentLocale(loadedState.currentLocale);
-        options.setReviewState(loadedState.reviewState);
         options.syncLeaseStateFromEntry(entryRes.entry);
         options.applyDocumentSessionMaps(emptyDocumentSessionStateMaps());
         options.setLastSavedData(loadedState.lastSavedData);
@@ -275,7 +271,6 @@ export function createEntryEditorShellController(options: ShellControllerOptions
         options.setScheduledAt(newState.scheduledAt);
         options.setCurrentLocale(newState.currentLocale);
         options.setEntry(null);
-        options.setReviewState(newState.reviewState);
         options.setCurrentLease(null);
         options.setLeaseBlockedBy(null);
         options.applyDocumentSessionMaps(emptyDocumentSessionStateMaps());
@@ -296,33 +291,6 @@ export function createEntryEditorShellController(options: ShellControllerOptions
       if (options.getLoadRequestedKey() === requestKey && currentKey !== requestKey) {
         options.setLoadRequestedKey("");
       }
-    }
-  }
-
-  async function loadReviewState(targetEntryId: string) {
-    const spaceSlug = options.getSpaceSlug();
-    if (!spaceSlug || !targetEntryId) {
-      options.setReviewState(null);
-      return;
-    }
-    try {
-      const res = await contentApi.getReviewState(spaceSlug, options.getCollectionName(), targetEntryId);
-      options.setReviewState(res.review_state);
-    } catch {
-      options.setReviewState(null);
-    }
-  }
-
-  async function loadReviewParticipants() {
-    const spaceSlug = options.getSpaceSlug();
-    if (!spaceSlug || (!options.getCanReviewEntries() && !options.getCanApproveEntries())) {
-      return [];
-    }
-    try {
-      const res = await contentApi.listReviewParticipants(spaceSlug, options.getCollectionName());
-      return res.reviewers ?? [];
-    } catch {
-      return [];
     }
   }
 
@@ -643,8 +611,6 @@ export function createEntryEditorShellController(options: ShellControllerOptions
     applyWorkspacePreset,
     loadRuntimeStatus,
     load,
-    loadReviewState,
-    loadReviewParticipants,
     inspectLease,
     acquireLease,
     startLeaseRenewal,

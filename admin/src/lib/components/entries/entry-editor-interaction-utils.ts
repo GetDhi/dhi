@@ -1,26 +1,12 @@
-import type { EntryVersion, ReviewSuggestionPayload, ReviewThread } from "$lib/api/content";
-import type { FieldAccessLevel } from "$lib/api/permissions";
+import type { EntryVersion } from "$lib/api/content";
 import type { CollectionField } from "$lib/api/spaces";
 import { normalizeSourceDocument } from "$lib/components/entries/entry-editor-source-utils";
-import { threadHasSuggestion } from "$lib/components/entries/entry-editor-review-utils";
 
 export type SourceDraftState = {
   sourceDrafts: Record<string, string>;
   sourceLiveDrafts: Record<string, string>;
   sourceErrors: Record<string, string>;
   sourceLiveDrift: Record<string, boolean>;
-};
-
-export type ReviewSuggestionApplication = {
-  threadId: string;
-  resolveAfterApply?: boolean;
-  from: number;
-  to: number;
-  kind: "text" | "format";
-  text?: string;
-  suggestionPayload?: ReviewSuggestionPayload;
-  expectedQuote?: string;
-  requestKey: string;
 };
 
 export type CompareState = {
@@ -35,85 +21,6 @@ export type CompareState = {
   reviewLeftLabel: string;
   reviewRightLabel: string;
 };
-
-export function reviewThreadFilterForThread(
-  thread: Pick<ReviewThread, "suggestion_kind" | "suggested_text" | "suggestion_payload" | "suggestion_applied_at">,
-): "pending_suggestions" | "applied_suggestions" | "comments" {
-  return threadHasSuggestion(thread)
-    ? (thread.suggestion_applied_at ? "applied_suggestions" : "pending_suggestions")
-    : "comments";
-}
-
-export function canApplyReviewSuggestion(options: {
-  thread: ReviewThread;
-  field: CollectionField | null;
-  fieldAccessLevel: (field: CollectionField) => FieldAccessLevel;
-  isDocumentField: (field: CollectionField) => boolean;
-  currentLocale: string;
-}): boolean {
-  const { thread, field } = options;
-  if (
-    !thread.field_name
-    || !thread.anchor
-    || !threadHasSuggestion(thread)
-    || thread.status !== "open"
-    || Boolean(thread.suggestion_applied_at)
-  ) {
-    return false;
-  }
-  if (!field || options.fieldAccessLevel(field) !== "write" || !options.isDocumentField(field)) {
-    return false;
-  }
-  if (field.localized) {
-    const locale = thread.locale?.trim();
-    if (locale && locale !== options.currentLocale) return false;
-  }
-  return true;
-}
-
-export function buildReviewSuggestionApplication(
-  thread: ReviewThread,
-  resolveAfterApply = false,
-): ReviewSuggestionApplication | null {
-  if (!thread.field_name || !thread.anchor) return null;
-  if (thread.suggestion_payload) {
-    return {
-      threadId: thread.id,
-      resolveAfterApply,
-      from: thread.anchor.from,
-      to: thread.anchor.to,
-      kind: "format",
-      suggestionPayload: thread.suggestion_payload,
-      expectedQuote: thread.anchor.quote,
-      requestKey: `${thread.id}:${thread.updated_at}:format-suggestion`,
-    };
-  }
-  if (!threadHasSuggestion(thread)) return null;
-  if (thread.suggestion_payload) {
-    return null;
-  }
-  return {
-    threadId: thread.id,
-    resolveAfterApply,
-    from: thread.anchor.from,
-    to: thread.anchor.to,
-    kind: "text",
-    text: thread.suggested_text,
-    expectedQuote: thread.anchor.quote,
-    requestKey: `${thread.id}:${thread.updated_at}:suggestion`,
-  };
-}
-
-export function reviewThreadById(reviewThreads: ReviewThread[], threadId: string): ReviewThread | null {
-  return reviewThreads.find((thread) => thread.id === threadId) ?? null;
-}
-
-export function nextApplicableSuggestionThreadForField(
-  openSuggestionThreads: ReviewThread[],
-  fieldName: string,
-): ReviewThread | null {
-  return openSuggestionThreads.find((thread) => thread.field_name === fieldName) ?? null;
-}
 
 export function syncSourceDraftState(options: {
   fieldName: string;

@@ -1,4 +1,4 @@
-import type { Entry, EntryReviewState, ReviewParticipant, ReviewThread, TranslationInfo } from "$lib/api/content";
+import type { Entry, TranslationInfo } from "$lib/api/content";
 import type { Collection, CollectionField } from "$lib/api/spaces";
 import type { Capabilities, CollectionScope } from "$lib/api/permissions";
 import {
@@ -11,7 +11,6 @@ import {
   buildEntryEditorGridClass,
   type EntryEditorWorkspacePreset,
 } from "$lib/components/entries/entry-editor-workspace-presets";
-import { threadHasSuggestion } from "$lib/components/entries/entry-editor-review-utils";
 
 type EditorPolicy = {
   workflow_profile?: string;
@@ -190,15 +189,12 @@ export function buildPermissionViewModel(params: {
   isNew: boolean;
   currentUserId: string;
   editorPolicy: EditorPolicy;
-  reviewState: EntryReviewState | null;
   isSystemRole: (roleName: string) => boolean;
 }) {
   const canCreateEntries = canCreateCollectionEntries(params.capabilities, params.collectionName, params.currentRoleScopes);
   const canUpdateEntries = canUpdateCollectionEntries(params.capabilities, params.collectionName, params.currentRoleScopes);
   const canDeleteEntries = canDeleteCollectionEntries(params.capabilities, params.collectionName, params.currentRoleScopes);
   const currentUserOwnsEntry = Boolean(params.currentUserId) && params.entry?.created_by === params.currentUserId;
-  const reviewPolicyRequired = params.editorPolicy.review_policy === "required";
-  const reviewAssignmentRequired = params.editorPolicy.review_assignment_policy === "required";
 
   let canEditCurrentEntry = false;
   if (params.isNew) {
@@ -224,97 +220,25 @@ export function buildPermissionViewModel(params: {
     }
   }
 
-  const selfApprovalBlocked = params.editorPolicy.self_approval_policy === "disallow" &&
-    Boolean(params.entry) &&
-    Boolean(params.currentUserId) &&
-    params.entry?.updated_by === params.currentUserId;
-  const currentUserAssignedReviewer = Boolean(params.currentUserId) &&
-    (params.reviewState?.assignees ?? []).some((assignee) => assignee.user_id === params.currentUserId);
-  const approvalCapableReviewerCount = (params.reviewState?.assignees ?? []).filter((assignee) => assignee.can_approve).length;
-
   return {
     canCreateEntries,
     canUpdateEntries,
     canDeleteEntries,
     currentUserOwnsEntry,
-    reviewPolicyRequired,
-    reviewAssignmentRequired,
     canEditCurrentEntry,
     canDeleteCurrentEntry,
-    selfApprovalBlocked,
-    currentUserAssignedReviewer,
-    approvalCapableReviewerCount,
   };
 }
 
 export function buildWorkflowViewModel(params: {
   entry: Entry | null;
   status: string;
-  reviewState: EntryReviewState | null;
   editorPolicy: EditorPolicy;
-  requiredApprovalCount: number;
-  openReviewThreadCount: number;
   translationReadyForLive: boolean;
   translationCompletionPolicy: "optional" | "require_all_locales_present" | "require_all_locales_live";
   missingLocales: { code: string }[];
   nonLiveTranslationCount: number;
-  reviewBlockerSummary: () => string;
 }) {
-  const approvalCount = params.reviewState?.approval_count ?? 0;
-  const currentUserApprovedReview = Boolean(params.reviewState?.current_user_approved);
-  const remainingApprovals = Math.max(params.requiredApprovalCount - approvalCount, 0);
-  const approvalProgressLabel = `${approvalCount} / ${params.requiredApprovalCount}`;
-  const reviewReadyForLive = ((!params.editorPolicy.review_policy || params.editorPolicy.review_policy !== "required") ||
-      (params.reviewState?.status === "approved" && params.openReviewThreadCount === 0)) &&
-    params.translationReadyForLive;
-
-  let reviewGateMessage = "";
-  if (params.translationCompletionPolicy === "require_all_locales_present" && params.missingLocales.length > 0) {
-    reviewGateMessage = params.missingLocales.length === 1
-      ? "Live publishing stays locked until the remaining locale is created."
-      : `Live publishing stays locked until ${params.missingLocales.length} missing locales are created.`;
-  } else if (params.translationCompletionPolicy === "require_all_locales_live") {
-    if (params.missingLocales.length > 0) {
-      reviewGateMessage = params.missingLocales.length === 1
-        ? "Live publishing stays locked until the remaining locale is created."
-        : `Live publishing stays locked until ${params.missingLocales.length} missing locales are created.`;
-    } else if (params.nonLiveTranslationCount > 0) {
-      reviewGateMessage = params.nonLiveTranslationCount === 1
-        ? "Live publishing stays locked until the remaining locale is published or scheduled."
-        : `Live publishing stays locked until ${params.nonLiveTranslationCount} locales are published or scheduled.`;
-    }
-  } else if (params.editorPolicy.review_policy === "required") {
-    if (params.reviewState?.status === "in_review" && remainingApprovals > 0) {
-      reviewGateMessage = remainingApprovals === 1
-        ? "Live publishing stays locked until one more approval is recorded."
-        : `Live publishing stays locked until ${remainingApprovals} more approvals are recorded.`;
-    } else if (params.reviewState?.status !== "approved") {
-      reviewGateMessage = "Live publishing stays locked until an approver marks this draft as approved.";
-    } else if (params.openReviewThreadCount > 0) {
-      const summary = params.reviewBlockerSummary();
-      reviewGateMessage = summary
-        ? (params.openReviewThreadCount === 1
-          ? `Live publishing stays locked until the remaining open review thread is resolved in ${summary}.`
-          : `Live publishing stays locked until ${params.openReviewThreadCount} open review threads are resolved across ${summary}.`)
-        : (params.openReviewThreadCount === 1
-          ? "Live publishing stays locked until the remaining open review thread is resolved."
-          : `Live publishing stays locked until ${params.openReviewThreadCount} open review threads are resolved.`);
-    }
-  }
-
-  const reviewStateLabel = params.reviewState?.status === "in_review"
-    ? "In review"
-    : params.reviewState?.status === "approved"
-      ? "Approved"
-      : params.reviewState?.status === "changes_requested"
-        ? "Changes requested"
-        : "Drafting";
-  const reviewStateVariant =
-    params.reviewState?.status === "approved"
-      ? "default"
-      : params.reviewState?.status === "in_review"
-        ? "outline"
-        : "secondary";
   const liveState = !params.entry
     ? (params.status === "published" ? "Live" : "Draft only")
     : params.entry.status === "published"
@@ -326,46 +250,29 @@ export function buildWorkflowViewModel(params: {
           : "Draft only";
   const hasLiveBaseline = Boolean(params.entry?.published_at || params.entry?.status === "published");
 
+  let publishGateMessage = "";
+  if (params.translationCompletionPolicy === "require_all_locales_present" && params.missingLocales.length > 0) {
+    publishGateMessage = params.missingLocales.length === 1
+      ? "Live publishing stays locked until the remaining locale is created."
+      : `Live publishing stays locked until ${params.missingLocales.length} missing locales are created.`;
+  } else if (params.translationCompletionPolicy === "require_all_locales_live") {
+    if (params.missingLocales.length > 0) {
+      publishGateMessage = params.missingLocales.length === 1
+        ? "Live publishing stays locked until the remaining locale is created."
+        : `Live publishing stays locked until ${params.missingLocales.length} missing locales are created.`;
+    } else if (params.nonLiveTranslationCount > 0) {
+      publishGateMessage = params.nonLiveTranslationCount === 1
+        ? "Live publishing stays locked until the remaining locale is published or scheduled."
+        : `Live publishing stays locked until ${params.nonLiveTranslationCount} locales are published or scheduled.`;
+    }
+  }
+
   return {
-    approvalCount,
-    currentUserApprovedReview,
-    remainingApprovals,
-    approvalProgressLabel,
-    reviewReadyForLive,
-    reviewGateMessage,
-    reviewStateLabel,
-    reviewStateVariant,
+    publishReadyForLive: params.translationReadyForLive,
+    publishGateMessage,
     liveState,
     hasLiveBaseline,
   } as const;
-}
-
-export function buildReviewThreadViewModel(params: {
-  reviewState: EntryReviewState | null;
-  reviewThreads: ReviewThread[];
-  visibleFields: CollectionField[];
-  currentLocale: string;
-  latestChangesRequestedDecision: { note?: string } | null;
-  entry: Entry | null;
-}) {
-  const openReviewTargets = params.reviewState?.open_thread_targets ?? [];
-  const openReviewThreadCount = params.reviewState?.open_thread_count ?? 0;
-  const openSuggestionThreads = params.reviewThreads.filter((thread) =>
-    thread.status === "open" &&
-    threadHasSuggestion(thread),
-  );
-  const suggestionBlockerCount = openReviewTargets.reduce((count, target) => count + (target.suggested_count ?? 0), 0);
-  const appliedSuggestionBlockerCount = openReviewTargets.reduce((count, target) => count + (target.applied_suggestion_count ?? 0), 0);
-  const emphasizedCompareFields = Array.from(new Set(openReviewTargets.map((target) => target.field_name?.trim() ?? "").filter(Boolean)));
-  return {
-    latestChangesRequestedDecision: params.latestChangesRequestedDecision,
-    openReviewTargets,
-    openReviewThreadCount,
-    openSuggestionThreads,
-    suggestionBlockerCount,
-    appliedSuggestionBlockerCount,
-    emphasizedCompareFields,
-  };
 }
 
 export function buildAvailableStatuses(collection: Collection | null): StatusOption[] {

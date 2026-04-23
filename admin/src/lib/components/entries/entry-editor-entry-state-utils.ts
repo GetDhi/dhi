@@ -1,4 +1,4 @@
-import type { Entry, EntryReviewState } from "$lib/api/content";
+import type { Entry } from "$lib/api/content";
 import type { EntryLease } from "$lib/api/collaboration";
 import type { Collection, CollectionField } from "$lib/api/spaces";
 import { createEmptyDocument } from "$lib/editor/document-schema";
@@ -18,7 +18,6 @@ export type EntryEditorLoadedState = {
   scheduledAt: string;
   currentLocale: string;
   lastSavedData: string;
-  reviewState: EntryReviewState | null;
 };
 
 export function inferEntryTitle(target: Entry): string {
@@ -74,7 +73,6 @@ export function buildLoadedEntryEditorState(options: {
       options.entry.scheduled_at,
       currentLocale,
     ),
-    reviewState: options.entry.review_state ?? null,
   };
 }
 
@@ -99,7 +97,6 @@ export function buildSavedEntryEditorState(options: {
       options.entry.scheduled_at,
       nextLocale,
     ),
-    reviewState: options.entry.review_state ?? null,
   };
 }
 
@@ -132,6 +129,5 @@ export function buildNewEntryEditorState(options: {
       "",
       options.defaultLocale,
     ),
-    reviewState: null,
   };
 }

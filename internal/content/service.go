@@ -62,8 +62,6 @@ type Entry struct {
 	CommentMode        string                            `json:"comment_mode"`
 	ScheduledAt        *time.Time                        `json:"scheduled_at,omitempty"`
 	PublishedAt        *time.Time                        `json:"published_at,omitempty"`
-	ReviewState        *EntryReviewState                 `json:"review_state,omitempty"`
-	WorkflowGovernance *EntryWorkflowGovernance          `json:"workflow_governance,omitempty"`
 	EditingState       *EntryEditingState                `json:"editing_state,omitempty"`
 	DocumentCollab     *EntryDocumentCollab              `json:"document_collaboration,omitempty"`
 	CreatedAt          time.Time                         `json:"created_at"`
@@ -215,22 +213,6 @@ type TranslationInfo struct {
 	Locale  string `json:"locale"`
 	Status  string `json:"status"`
 	Slug    string `json:"slug,omitempty"`
-}
-
-type WorkflowAgingSummary struct {
-	Kind        string     `json:"kind"`
-	Status      string     `json:"status"`
-	AgeHours    int        `json:"age_hours"`
-	StartedAt   *time.Time `json:"started_at,omitempty"`
-	DueAt       *time.Time `json:"due_at,omitempty"`
-	EscalatesAt *time.Time `json:"escalates_at,omitempty"`
-	Message     string     `json:"message,omitempty"`
-}
-
-type EntryWorkflowGovernance struct {
-	HighestStatus  string                `json:"highest_status"`
-	NeedsAttention bool                  `json:"needs_attention"`
-	ReviewAging    *WorkflowAgingSummary `json:"review_aging,omitempty"`
 }
 
 type CreateTranslationInput struct {
@@ -567,11 +549,6 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 		existing.PublishedAt = nil
 	}
 	existing.CurrentVersion++
-	if strings.TrimSpace(strings.ToLower(cc.Collection.Settings.Editor.ReviewPolicy)) == "required" &&
-		reviewStateResetsForEntryChange(previous, existing) &&
-		(existing.Status == "published" || existing.Status == "scheduled") {
-		return Entry{}, &ReviewStateConflictError{CurrentStatus: "drafting"}
-	}
 
 	if err := s.updateEntry(ctx, previous, existing, relations, versioningMode(cc.Collection)); err != nil {
 		return Entry{}, err
@@ -672,74 +649,6 @@ func (s *Service) ListEntries(ctx context.Context, userID, spaceSlug, collection
 	if status := strings.TrimSpace(query.Get("status")); status != "" {
 		args = append(args, status)
 		conditions = append(conditions, fmt.Sprintf("status = $%d", len(args)))
-	}
-	if reviewState := strings.TrimSpace(strings.ToLower(query.Get("review_state"))); reviewState != "" && reviewState != "all" {
-		if _, err := normalizeReviewStateStatus(reviewState); err == nil {
-			args = append(args, reviewState)
-			conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
-		}
-	}
-	if reviewAssignee := strings.TrimSpace(query.Get("review_assignee")); reviewAssignee != "" && reviewAssignee != "all" {
-		targetUserID := reviewAssignee
-		if strings.EqualFold(reviewAssignee, "me") {
-			targetUserID = userID
-		}
-		args = append(args, targetUserID)
-		conditions = append(conditions, fmt.Sprintf(`EXISTS (
-SELECT 1 FROM entry_review_assignees era
-WHERE era.entry_id = entries.id AND era.user_id = $%d
-)`, len(args)))
-	}
-	if reviewQueue := strings.TrimSpace(strings.ToLower(query.Get("review_queue"))); reviewQueue != "" && reviewQueue != "all" {
-		switch reviewQueue {
-		case "needs_my_approval":
-			args = append(args, "in_review")
-			conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
-			if !roleDef.Capabilities.ApproveEntries {
-				conditions = append(conditions, "1 = 0")
-				break
-			}
-			args = append(args, userID)
-			conditions = append(conditions, fmt.Sprintf(`NOT EXISTS (
-SELECT 1 FROM entry_review_approvals era
-WHERE era.entry_id = entries.id AND era.user_id = $%d
-)`, len(args)))
-			if selfApprovalPolicy(cc.Collection) == "disallow" {
-				args = append(args, userID)
-				conditions = append(conditions, fmt.Sprintf("updated_by <> $%d", len(args)))
-			}
-			if reviewAssignmentPolicy(cc.Collection) == "required" {
-				args = append(args, userID)
-				conditions = append(conditions, fmt.Sprintf(`EXISTS (
-SELECT 1 FROM entry_review_assignees era
-WHERE era.entry_id = entries.id AND era.user_id = $%d
-)`, len(args)))
-			}
-		case "needs_my_changes":
-			args = append(args, "changes_requested")
-			conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
-			if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "update") {
-				conditions = append(conditions, "1 = 0")
-				break
-			}
-			args = append(args, userID)
-			conditions = append(conditions, fmt.Sprintf("(created_by = $%d OR updated_by = $%d)", len(args), len(args)))
-		case "ready_to_publish":
-			if !roleDef.Capabilities.PublishEntries && !roleDef.Capabilities.ScheduleEntries {
-				conditions = append(conditions, "1 = 0")
-				break
-			}
-			if strings.EqualFold(cc.Collection.Settings.Editor.ReviewPolicy, "required") {
-				args = append(args, "approved")
-				conditions = append(conditions, fmt.Sprintf("%s = $%d", reviewStateStatusExpression("entries"), len(args)))
-				conditions = append(conditions, `NOT EXISTS (
-SELECT 1 FROM review_threads rt
-WHERE rt.entry_id = entries.id AND rt.status = 'open'
-)`)
-			}
-			applyTranslationCompletionPolicyFilter(cc.Collection, localizationConfig(cc.Space), &conditions, &args)
-			conditions = append(conditions, `status NOT IN ('published', 'scheduled')`)
-		}
 	}
 	if editingQueue := strings.TrimSpace(strings.ToLower(query.Get("editing_queue"))); editingQueue != "" && editingQueue != "all" {
 		applyEditingQueueFilter(editingQueue, userID, &conditions, &args)
@@ -2439,9 +2348,6 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), $9, $10, $11, $12, $13, $14,
 	if err := s.insertEntryVersionTx(ctx, tx, entry, mode); err != nil {
 		return err
 	}
-	if err := ensureEntryReviewStateTx(ctx, tx, entry); err != nil {
-		return err
-	}
 
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit entry transaction: %w", err)
@@ -2489,9 +2395,6 @@ WHERE id = $1;
 	}
 
 	if err := s.insertEntryVersionTx(ctx, tx, entry, mode); err != nil {
-		return err
-	}
-	if err := resetEntryReviewStateForContentChangeTx(ctx, tx, previous, entry); err != nil {
 		return err
 	}
 	return nil

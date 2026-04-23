@@ -16,7 +16,6 @@ import { TextSelection } from "@tiptap/pm/state";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { common, createLowlight } from "lowlight";
 import type { DocumentCollabSession } from "$lib/collaboration/document-collab";
-import type { ReviewSuggestionKind, ReviewSuggestionPayload } from "$lib/api/content";
 import type { ExtensionBlockType } from "$lib/api/extensions";
 import {
   isBlockEditorCommandAllowed,
@@ -40,17 +39,8 @@ import {
   normalizeLegacyGridMarkup,
   normalizeGridColumn,
   replaceNodeWithParagraphSelection,
-  reviewAnchorPluginKey,
-  ReviewAnchorsExtension,
   type ExtensionEditorNodeType,
 } from "./tiptap-document-extensions";
-import {
-  SuggestionMark,
-  SuggestionModeExtension,
-  getMaterializedThreadIds,
-  materializeAllSuggestions,
-  type MaterializableThread,
-} from "./suggestion-engine";
 import {
   extensionBlockDefaults,
   extensionBlockSupportLevel,
@@ -67,13 +57,6 @@ export type ExtensionSelectionContext = {
   node: any;
   nodePos: number;
   nodeType: ExtensionEditorNodeType;
-};
-
-export type ReviewTextSelection = {
-  kind: "text_selection";
-  from: number;
-  to: number;
-  quote: string;
 };
 
 export type EditorViewportRect = {
@@ -111,8 +94,6 @@ export type EditorSurfaceSnapshot = {
   tableSelected: boolean;
   gridSelected: boolean;
   selectedGridColumns: number;
-  reviewSelection: ReviewTextSelection | null;
-  reviewSelectionRect: EditorViewportRect | null;
   toolbarState: BlockEditorToolbarState;
 };
 
@@ -121,39 +102,9 @@ export type MenuPosition = {
   y: number;
 };
 
-export type ReviewAnchorState = {
-  id: string;
-  from: number;
-  to: number;
-  status: "open" | "resolved";
-  suggestionState?: "pending" | "applied";
-  active?: boolean;
-  quote?: string;
-  suggestionKind?: ReviewSuggestionKind;
-  suggestedText?: string;
-  suggestionPayload?: ReviewSuggestionPayload;
-  transient?: boolean;
-};
-
 export type FocusSelectionRequest = {
   from: number;
   to: number;
-  requestKey: string;
-};
-
-export type SelectionReplacementRequest = {
-  kind?: "text";
-  from: number;
-  to: number;
-  text: string;
-  expectedQuote?: string;
-  requestKey: string;
-} | {
-  kind: "format";
-  from: number;
-  to: number;
-  payload: ReviewSuggestionPayload;
-  expectedQuote?: string;
   requestKey: string;
 };
 
@@ -166,7 +117,6 @@ export type CreateDocumentEditorOptions = {
   editable?: boolean;
   collaborationSession?: DocumentCollabSession | null;
   onRequestSlashMenu: (position: MenuPosition) => void;
-  onReviewAnchorClick?: (payload: { threadId: string; rect: EditorViewportRect | null }) => void;
   onUpdate: (payload: {
     editor: Editor;
     html: string;
@@ -196,7 +146,6 @@ export function createDocumentEditor(options: CreateDocumentEditorOptions) {
     editorProps: buildDocumentEditorProps({
       getEditor: () => editor,
       onRequestSlashMenu: options.onRequestSlashMenu,
-      onReviewAnchorClick: options.onReviewAnchorClick,
     }),
     onUpdate: ({ editor: ed, transaction }) => {
       const html = ed.getHTML();
@@ -301,9 +250,6 @@ export function buildDocumentEditorExtensions({
     TableCell,
     TableHeader,
     CodeBlockLowlight.configure({ lowlight }),
-    SuggestionMark,
-    SuggestionModeExtension,
-    ReviewAnchorsExtension,
     ...collaborationExtensions,
   ];
 }
@@ -311,7 +257,6 @@ export function buildDocumentEditorExtensions({
 export function buildDocumentEditorProps(options: {
   getEditor: () => Editor | undefined;
   onRequestSlashMenu: (position: MenuPosition) => void;
-  onReviewAnchorClick?: (payload: { threadId: string; rect: EditorViewportRect | null }) => void;
 }) {
   return {
     attributes: {
@@ -331,17 +276,6 @@ export function buildDocumentEditorProps(options: {
       return false;
     },
     handleClick: (_view: unknown, _pos: number, event: MouseEvent) => {
-      // Check for suggestion mark click (committed suggestions with threadId)
-      const suggestionMarkClick = readSuggestionMarkClickFromEvent(event);
-      if (suggestionMarkClick.threadId) {
-        options.onReviewAnchorClick?.(suggestionMarkClick);
-        return false;
-      }
-      // Check for review anchor decoration click
-      const reviewAnchorClick = readReviewAnchorClickFromEvent(event);
-      if (reviewAnchorClick.threadId) {
-        options.onReviewAnchorClick?.(reviewAnchorClick);
-      }
       return false;
     },
   };
@@ -495,55 +429,6 @@ export function focusEditorSelection(ed: Editor, selection: FocusSelectionReques
   ed.chain().focus().setTextSelection({ from, to }).scrollIntoView().run();
 }
 
-export function applySelectionReplacementToEditor(
-  ed: Editor,
-  replacement: SelectionReplacementRequest,
-): { success: boolean; message?: string } {
-  const docSize = ed.state.doc.content.size;
-  const from = Math.max(1, Math.min(replacement.from, docSize));
-  const to = Math.max(from, Math.min(replacement.to, docSize));
-  const currentQuote = ed.state.doc.textBetween(from, to, " ").trim();
-  const expectedQuote = replacement.expectedQuote?.trim() ?? "";
-  if (expectedQuote && currentQuote !== expectedQuote) {
-    return {
-      success: false,
-      message: "The selected text changed since the suggestion was created. Review the latest draft before applying it.",
-    };
-  }
-  if (replacement.kind === "format") {
-    ed.chain().focus().setTextSelection({ from, to }).run();
-    return applyFormattingSuggestionToEditor(ed, replacement.payload);
-  }
-  ed.chain().focus().insertContentAt({ from, to }, replacement.text).run();
-  return { success: true };
-}
-
-export function readReviewTextSelection(ed: Editor): ReviewTextSelection | null {
-  const { from, to, empty } = ed.state.selection;
-  if (empty || to <= from) return null;
-  const quote = ed.state.doc.textBetween(from, to, " ").trim();
-  if (!quote) return null;
-  return {
-    kind: "text_selection",
-    from,
-    to,
-    quote,
-  };
-}
-
-export function readReviewSelectionRect(ed: Editor): EditorViewportRect | null {
-  const { from, to, empty } = ed.state.selection;
-  if (empty || to <= from) return null;
-  const start = ed.view.coordsAtPos(from);
-  const end = ed.view.coordsAtPos(to);
-  return {
-    top: Math.min(start.top, end.top),
-    bottom: Math.max(start.bottom, end.bottom),
-    left: Math.min(start.left, end.left),
-    right: Math.max(start.right, end.right),
-  };
-}
-
 export function computeReadingStats(ed: Editor): { wordCount: number; readingTime: string } {
   const text = ed.state.doc.textContent;
   const wordCount = text
@@ -559,7 +444,6 @@ export function readEditorSurfaceSnapshot(
   ed: Editor,
   customBlocks: ExtensionBlockType[],
   allowedBlocks?: string[],
-  suggestionMode = false,
 ): EditorSurfaceSnapshot {
   const readingStats = computeReadingStats(ed);
   const selectedGrid = getSelectedGridContext(ed);
@@ -575,9 +459,7 @@ export function readEditorSurfaceSnapshot(
     tableSelected: !gridSelected && ed.isActive("table"),
     gridSelected,
     selectedGridColumns: selectedGrid?.gridNode.childCount ?? 0,
-    reviewSelection: readReviewTextSelection(ed),
-    reviewSelectionRect: readReviewSelectionRect(ed),
-    toolbarState: readEditorToolbarState(ed, allowedBlocks, suggestionMode),
+    toolbarState: readEditorToolbarState(ed, allowedBlocks),
   };
 }
 
@@ -603,64 +485,6 @@ export function readSlashMenuPosition(ed: Editor): MenuPosition | null {
     x: coords.left,
     y: coords.bottom + 4,
   };
-}
-
-export function readReviewAnchorClickFromEvent(event: MouseEvent): { threadId: string; rect: EditorViewportRect | null } {
-  const target = event.target instanceof HTMLElement
-    ? event.target.closest<HTMLElement>("[data-review-anchor-id]")
-    : null;
-  return {
-    threadId: target?.dataset.reviewAnchorId?.trim() ?? "",
-    rect: target
-      ? {
-          top: target.getBoundingClientRect().top,
-          bottom: target.getBoundingClientRect().bottom,
-          left: target.getBoundingClientRect().left,
-          right: target.getBoundingClientRect().right,
-        }
-      : null,
-  };
-}
-
-export function readSuggestionMarkClickFromEvent(event: MouseEvent): { threadId: string; rect: EditorViewportRect | null } {
-  const target = event.target instanceof HTMLElement
-    ? event.target.closest<HTMLElement>("[data-suggestion-thread-id]")
-    : null;
-  const threadId = target?.dataset.suggestionThreadId?.trim() ?? "";
-  return {
-    threadId,
-    rect: target
-      ? {
-          top: target.getBoundingClientRect().top,
-          bottom: target.getBoundingClientRect().bottom,
-          left: target.getBoundingClientRect().left,
-          right: target.getBoundingClientRect().right,
-        }
-      : null,
-  };
-}
-
-export function setReviewAnchorsOnEditor(ed: Editor, reviewAnchors: ReviewAnchorState[]) {
-  const tr = ed.state.tr.setMeta(reviewAnchorPluginKey, reviewAnchors);
-  ed.view.dispatch(tr);
-}
-
-/**
- * Set review anchors on the editor, filtering out text suggestions that are
- * already materialized as marks in the document (they don't need decoration rendering).
- */
-export function setReviewAnchorsFilteringMaterialized(ed: Editor, reviewAnchors: ReviewAnchorState[]) {
-  const materializedIds = getMaterializedThreadIds(ed);
-  const filtered = reviewAnchors.filter((anchor) => !materializedIds.has(anchor.id));
-  setReviewAnchorsOnEditor(ed, filtered);
-}
-
-/**
- * Materialize text suggestion threads as marks in the document.
- * This should be called after loading threads and before setting review anchors.
- */
-export function materializeSuggestionThreadsInEditor(ed: Editor, threads: MaterializableThread[]) {
-  return materializeAllSuggestions(ed, threads);
 }
 
 export function readSelectedExtensionHandle(
@@ -727,7 +551,6 @@ export function updateSelectedExtensionNodeAttrs(
 export function readEditorToolbarState(
   ed: Editor,
   allowedBlocks?: string[],
-  suggestionMode = false,
 ): BlockEditorToolbarState {
   return {
     active: {
@@ -761,12 +584,8 @@ export function readEditorToolbarState(
       insertGrid: isBlockEditorCommandAllowed("insertGrid", allowedBlocks),
     },
     disabled: {
-      undo: suggestionMode || !ed.can().undo(),
-      redo: suggestionMode || !ed.can().redo(),
-      divider: suggestionMode,
-      insertImage: suggestionMode,
-      insertTable: suggestionMode,
-      insertGrid: suggestionMode,
+      undo: !ed.can().undo(),
+      redo: !ed.can().redo(),
     },
   };
 }
@@ -852,72 +671,6 @@ export function executeToolbarAction(
       insertGridIntoEditor(ed);
       return { kind: "handled" };
   }
-}
-
-export function applyFormattingSuggestionToEditor(
-  ed: Editor,
-  payload: ReviewSuggestionPayload,
-): { success: boolean; message?: string } {
-  switch (payload.scope) {
-    case "inline":
-      switch (payload.style) {
-        case "bold":
-          payload.enabled ? ed.chain().focus().setBold().run() : ed.chain().focus().unsetBold().run();
-          return { success: true };
-        case "italic":
-          payload.enabled ? ed.chain().focus().setItalic().run() : ed.chain().focus().unsetItalic().run();
-          return { success: true };
-        case "underline":
-          payload.enabled ? ed.chain().focus().setUnderline().run() : ed.chain().focus().unsetUnderline().run();
-          return { success: true };
-        case "strike":
-          payload.enabled ? ed.chain().focus().setStrike().run() : ed.chain().focus().unsetStrike().run();
-          return { success: true };
-        case "inline_code":
-          payload.enabled ? ed.chain().focus().setCode().run() : ed.chain().focus().unsetCode().run();
-          return { success: true };
-        case "link":
-          if (payload.enabled) {
-            if (!payload.href) {
-              return { success: false, message: "This link suggestion is missing a URL." };
-            }
-            ed.chain().focus().setLink({ href: payload.href }).run();
-            return { success: true };
-          }
-          ed.chain().focus().unsetLink().run();
-          return { success: true };
-      }
-      break;
-    case "block":
-      switch (payload.style) {
-        case "paragraph":
-          ed.chain().focus().setParagraph().run();
-          return { success: true };
-        case "heading":
-          if (!payload.level) {
-            return { success: false, message: "This heading suggestion is missing a level." };
-          }
-          ed.chain().focus().setHeading({ level: payload.level as 1 | 2 | 3 }).run();
-          return { success: true };
-        case "bullet_list":
-          if (!ed.isActive("bulletList")) ed.chain().focus().toggleBulletList().run();
-          return { success: true };
-        case "ordered_list":
-          if (!ed.isActive("orderedList")) ed.chain().focus().toggleOrderedList().run();
-          return { success: true };
-        case "task_list":
-          if (!ed.isActive("taskList")) ed.chain().focus().toggleTaskList().run();
-          return { success: true };
-        case "blockquote":
-          if (!ed.isActive("blockquote")) ed.chain().focus().toggleBlockquote().run();
-          return { success: true };
-        case "code_block":
-          if (!ed.isActive("codeBlock")) ed.chain().focus().toggleCodeBlock().run();
-          return { success: true };
-      }
-      break;
-  }
-  return { success: false, message: "This formatting suggestion is not supported." };
 }
 
 export function deleteSelectedExtensionBlock(

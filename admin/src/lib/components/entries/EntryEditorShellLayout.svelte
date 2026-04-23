@@ -1,10 +1,9 @@
 <script lang="ts">
-  import { Loader2, MessageSquareMore, Settings2 } from "@lucide/svelte";
+  import { Loader2, Settings2 } from "@lucide/svelte";
   import { Button } from "$lib/components/ui/button";
   import * as Sheet from "$lib/components/ui/sheet";
   import EntryEditorAlerts from "$lib/components/entries/EntryEditorAlerts.svelte";
   import EntryEditorCanvas from "$lib/components/entries/EntryEditorCanvas.svelte";
-  import EntryEditorDiscussionRail from "$lib/components/entries/EntryEditorDiscussionRail.svelte";
   import EntryEditorGovernanceRail from "$lib/components/entries/EntryEditorGovernanceRail.svelte";
   import EntryEditorLeftRail from "$lib/components/entries/EntryEditorLeftRail.svelte";
   import EntryEditorShellHeader from "$lib/components/entries/EntryEditorShellHeader.svelte";
@@ -31,12 +30,8 @@
     return `grid-template-columns: ${columns.join(" ")};`;
   });
 
-  let rightPanelTitle = $derived(props.activeRightPanel === "comments" ? "Comments" : "Entry");
-  let rightPanelDescription = $derived(
-    props.activeRightPanel === "comments"
-      ? "Track open threads and jump back into the document when you need context."
-      : "Publishing controls and entry settings.",
-  );
+  let rightPanelTitle = $derived("Entry");
+  let rightPanelDescription = $derived("Publishing controls and entry settings.");
 </script>
 
 {#snippet LeftRailContent(compact = false)}
@@ -61,16 +56,6 @@
   <aside aria-label="Editor utility dock" class="rounded-xl border bg-card">
     <div class="flex flex-col items-center gap-2 p-2">
       <Button
-        variant={props.rightRailOpen && props.activeRightPanel === "comments" ? "secondary" : "ghost"}
-        size="icon-sm"
-        class="w-full"
-        aria-label="Show comments and suggestions"
-        title="Show comments and suggestions"
-        onclick={() => props.onselectrightpanel?.("comments")}
-      >
-        <MessageSquareMore class="size-4" />
-      </Button>
-      <Button
         variant={props.rightRailOpen && props.activeRightPanel === "details" ? "secondary" : "ghost"}
         size="icon-sm"
         class="w-full"
@@ -85,23 +70,7 @@
 {/snippet}
 
 {#snippet RightPanelBody()}
-  {#if props.activeRightPanel === "comments"}
-    <EntryEditorDiscussionRail
-      collectionName={props.collectionName}
-      entryId={props.entry?.id ?? ""}
-      fields={props.visibleFields}
-      activeLocale={props.currentLocale}
-      selectedFieldName={props.selectedReviewField}
-      selectedThreadId={props.focusedReviewThreadId}
-      selectionAnchor={props.activeReviewSelection}
-      sessionMode={props.documentSessionMode}
-      disabled={props.isNew}
-      reloadKey={props.reviewThreadReloadNonce}
-      onclearselection={props.onclearactivereviewselection}
-      onthreadfocus={props.focusReviewThread}
-      onthreadsloaded={props.onthreadsloaded}
-    />
-  {:else}
+  {#if props.activeRightPanel === "details"}
     <EntryEditorGovernanceRail
       status={props.status}
       liveState={props.liveState}
@@ -209,9 +178,6 @@
           getLocaleLabel={props.getLocaleLabel}
           compareFocusedField={props.compareFocusedField}
           highlightedField={props.highlightedField}
-          selectedReviewField={props.selectedReviewField}
-          canReviewEntries={props.canReviewEntries}
-          canApproveEntries={props.canApproveEntries}
           isNew={props.isNew}
           canUseSourceMode={props.canUseSourceMode}
           documentEditingMode={props.documentEditingMode}
@@ -219,21 +185,12 @@
           hasLiveBaseline={props.hasLiveBaseline}
           liveCompareLoading={props.liveCompareLoading}
           canEditCurrentEntry={props.canEditCurrentEntry}
-          canResolveReviewThreads={props.canResolveReviewThreads}
           sourceErrors={props.sourceErrors}
-          documentReviewFocus={props.documentReviewFocus}
-          documentSuggestionApplications={props.documentSuggestionApplications}
-          documentReviewSelections={props.documentReviewSelections}
-          documentReviewSelectionRects={props.documentReviewSelectionRects}
-          inlineDiscussion={props.inlineDiscussion}
-          focusedReviewThread={props.focusedReviewThread}
           fieldReadOnly={props.fieldReadOnly}
           fieldScopeVariant={props.fieldScopeVariant}
           fieldScopeLabel={props.fieldScopeLabel}
           fieldAccessLabel={props.fieldAccessLabel}
           fieldAccessVariant={props.fieldAccessVariant}
-          fieldOpenThreadCount={props.fieldOpenThreadCount}
-          fieldResolvedThreadCount={props.fieldResolvedThreadCount}
           fieldInputDirection={props.fieldInputDirection}
           setField={props.setField}
           isDocumentField={props.isDocumentField}
@@ -243,46 +200,14 @@
           commitSourceDraft={props.commitSourceDraft}
           resetSourceDraftToLive={props.resetSourceDraftToLive}
           openDraftToLiveCompare={props.openDraftToLiveCompare}
-          fieldAnchoredOpenThreads={props.fieldAnchoredOpenThreads}
           sourceDraftValue={props.sourceDraftValue}
           updateSourceDraft={props.updateSourceDraft}
           touchDocumentPresenceField={props.touchDocumentPresenceField}
           setDocumentField={props.setDocumentField}
           syncSourceDraft={props.syncSourceDraft}
-          updateDocumentReviewSelection={props.updateDocumentReviewSelection}
-          setDocumentReviewSelectionRect={props.setDocumentReviewSelectionRect}
-          handleSuggestionCommit={props.handleSuggestionCommit}
-          handleSuggestionApplyResult={props.handleSuggestionApplyResult}
-          documentAcceptSuggestionRequests={props.documentAcceptSuggestionRequests}
-          documentRejectSuggestionRequests={props.documentRejectSuggestionRequests}
-          handleDocumentReviewAnchorClick={props.handleDocumentReviewAnchorClick}
           editorAllowedBlocks={props.editorAllowedBlocks}
-          fieldReviewAnchors={props.fieldReviewAnchors}
-          fieldMaterializableThreads={props.fieldMaterializableThreads}
           documentFieldHtml={props.documentFieldHtml}
           documentFieldLocale={props.documentFieldLocale}
-          fieldAnchoredOpenThreadCount={props.fieldAnchoredOpenThreadCount}
-          fieldPendingSuggestionCount={props.fieldPendingSuggestionCount}
-          fieldAppliedSuggestionCount={props.fieldAppliedSuggestionCount}
-          nextAnchoredReviewThread={props.nextAnchoredReviewThread}
-          moveFieldReviewAnchor={props.moveFieldReviewAnchor}
-          activeAnchoredReviewThreadIndex={props.activeAnchoredReviewThreadIndex}
-          fieldAnchoredThreadLabel={props.fieldAnchoredThreadLabel}
-          canApplyReviewSuggestion={props.canApplyReviewSuggestion}
-          applyReviewSuggestion={props.applyReviewSuggestion}
-          applyAndResolveReviewSuggestion={props.applyAndResolveReviewSuggestion}
-          resolveReviewThread={props.resolveReviewThread}
-          reopenReviewThread={props.reopenReviewThread}
-          rejectReviewSuggestion={props.rejectReviewSuggestion}
-          markSuggestionPending={props.markSuggestionPending}
-          focusReviewThread={props.focusReviewThread}
-          openDiscussionPanel={props.openDiscussionPanel}
-          openInlineDiscussion={props.openInlineDiscussion}
-          setDocumentSessionMode={props.onsetdocumentsessionmode}
-          closeInlineDiscussion={props.closeInlineDiscussion}
-          clearInlineReviewSelection={props.onclearactivereviewselection}
-          onthreadschange={props.onthreadschange}
-          onthreadsloaded={props.onthreadsloaded}
           fieldJsonValue={props.fieldJsonValue}
           relationValues={props.relationValues}
           relationAllowsMultiple={props.relationAllowsMultiple}

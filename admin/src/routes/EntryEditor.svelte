@@ -21,12 +21,6 @@
   import {
     contentApi,
     type Entry,
-    type EntryReviewState,
-    type ReviewParticipant,
-    type ReviewSuggestionKind,
-    type ReviewThreadAnchor,
-    type ReviewThreadTargetSummary,
-    type ReviewThread,
     type TranslationInfo,
   } from "$lib/api/content";
   import { type RuntimeStatus } from "$lib/api/system";
@@ -38,32 +32,13 @@
     documentToBlocks,
     normalizeDocumentValue,
   } from "$lib/editor/document-schema";
-  import type { EditorViewportRect } from "$lib/editor/tiptap-document-runtime";
-  import type { ExtractedSuggestion } from "$lib/editor/suggestion-engine";
   import EntryEditorDialogs from "$lib/components/entries/EntryEditorDialogs.svelte";
   import { createEntryEditorBoundFieldUtils } from "$lib/components/entries/entry-editor-bound-field-utils";
   import EntryEditorShellLayout from "$lib/components/entries/EntryEditorShellLayout.svelte";
   import { IsMobile } from "$lib/hooks/is-mobile.svelte";
   import {
-    firstVisibleBlockingCompareField as readFirstVisibleBlockingCompareField,
-    preferredCompareField as resolvePreferredCompareField,
-    reviewDecisionBadge,
-    reviewDecisionDescription,
-    reviewDecisionLabel,
-    reviewDecisionNoteRequired,
-    reviewDecisionTimelineLabel,
-    reviewRecoverySummaryLabel as describeReviewRecoverySummary,
-    threadHasSuggestion,
-  } from "$lib/components/entries/entry-editor-review-utils";
-  import {
-    buildReviewSuggestionApplication,
-    canApplyReviewSuggestion as isReviewSuggestionApplicable,
     commitSourceDraftState,
-    nextApplicableSuggestionThreadForField as selectNextApplicableSuggestionThreadForField,
-    type ReviewSuggestionApplication,
     resetSourceDraftState,
-    reviewThreadById as findReviewThreadById,
-    reviewThreadFilterForThread,
     syncSourceDraftState,
     updateSourceDraftState,
   } from "$lib/components/entries/entry-editor-interaction-utils";
@@ -84,7 +59,6 @@ import {
   entryLeaseFromEditingState as buildEntryLeaseFromEditingState,
 } from "$lib/components/entries/entry-editor-entry-state-utils";
   import { createEntryEditorBoundCollabUtils } from "$lib/components/entries/entry-editor-bound-collab-utils";
-  import { createEntryEditorBoundReviewUtils } from "$lib/components/entries/entry-editor-bound-review-utils";
   import { createEntryEditorBoundWorkspaceUtils } from "$lib/components/entries/entry-editor-bound-workspace-utils";
   import {
   clearDocumentSessionError,
@@ -102,7 +76,6 @@ import { createEntryEditorPageController } from "$lib/components/entries/entry-e
 import {
   buildAvailableStatuses,
   buildPermissionViewModel,
-  buildReviewThreadViewModel,
   buildTranslationViewModel,
   buildWorkflowViewModel,
   buildWorkspaceViewModel,
@@ -115,15 +88,6 @@ import {
   type DocumentCollabSessionSnapshot,
 } from "$lib/collaboration/document-collab";
 import type { EntryVersion } from "$lib/api/content";
-
-  type InlineDiscussionIntent = "comment" | "suggestion";
-  type InlineDiscussionState = {
-    fieldName: string;
-    intent: InlineDiscussionIntent;
-    threadId?: string;
-    anchorRect: EditorViewportRect | null;
-    selectionAnchor?: { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null;
-  } | null;
 
   let {
     collectionName = "",
@@ -197,35 +161,11 @@ import type { EntryVersion } from "$lib/api/content";
   let sourceErrors = $state<Record<string, string>>({});
   let sourceLiveDrift = $state<Record<string, boolean>>({});
   let liveCompareLoading = $state(false);
-  let reviewState = $state<EntryReviewState | null>(null);
-  let reviewStateLoading = $state(false);
-  let reviewStateMutating = $state(false);
-  let reviewParticipants = $state<ReviewParticipant[]>([]);
-  let reviewParticipantsLoading = $state(false);
-  let reviewAssigneesMutating = $state(false);
-  let reviewThreads = $state<ReviewThread[]>([]);
-  let focusedReviewThreadId = $state("");
-  let reviewThreadFilterHint = $state<"all" | "pending_suggestions" | "applied_suggestions" | "comments">("all");
-  let documentReviewSelections = $state<Record<string, { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null>>({});
-  let documentReviewSelectionRects = $state<Record<string, EditorViewportRect | null>>({});
-  let documentReviewFocus = $state<Record<string, { from: number; to: number; requestKey: string } | null>>({});
-  let documentSuggestionApplications = $state<Record<string, ReviewSuggestionApplication | null>>({});
-  let documentAcceptSuggestionRequests = $state<Record<string, { threadId: string; requestKey: string } | null>>({});
-  let documentRejectSuggestionRequests = $state<Record<string, { threadId: string; requestKey: string } | null>>({});
-  let inlineDiscussion = $state<InlineDiscussionState>(null);
-  let selectedReviewField = $state("");
   let compareFocusedField = $state("");
   let highlightedField = $state("");
-  let showReviewerDialog = $state(false);
-  let showReviewDecisionDialog = $state(false);
   let showSharedDraftResetDialog = $state(false);
-  let pendingReviewDecision = $state<EntryReviewState["status"] | null>(null);
-  let reviewDecisionNote = $state("");
-  let selectedReviewerIds = $state<string[]>([]);
   let sharedDraftResetTargetField = $state<CollectionField | null>(null);
   let sharedDraftResetSubmitting = $state(false);
-  let reviewThreadReloadNonce = $state(0);
-  let reviewerDirectoryKey = $state("");
   let loadRequestedKey = $state("");
   let runtimeRequestedSpace = $state("");
   let leaseBootstrapKey = $state("");
@@ -261,7 +201,6 @@ import type { EntryVersion } from "$lib/api/content";
   let rightRailOpen = $state(true);
   let activeRightPanel = $state<EntryEditorRightPanel>("details");
   let documentSessionMode = $state<"edit" | "suggest" | "view">("edit");
-  let discussionComposerMode = $state<"comment" | "suggestion">("comment");
   const compactShellViewport = new IsMobile(1100);
   let compactMode = $derived(compactShellViewport.current);
   let compactModePrimed = $state(false);
@@ -436,12 +375,7 @@ import type { EntryVersion } from "$lib/api/content";
     leftRailOpen = false;
     rightRailOpen = false;
   });
-  let canReviewEntries = $derived(Boolean(app.currentSpace?.capabilities?.review_entries));
-  let canResolveReviewThreads = $derived(Boolean(app.currentSpace?.capabilities?.resolve_reviews));
-  let canApproveEntries = $derived(Boolean(app.currentSpace?.capabilities?.approve_entries));
   let canOverrideLocks = $derived(Boolean(app.currentSpace?.capabilities?.override_locks));
-  let openReviewThreadCount = $derived(reviewState?.open_thread_count ?? 0);
-  let openReviewTargets = $derived(reviewState?.open_thread_targets ?? []);
   function documentSessionMaps() {
     return {
       states: documentSessionStates,
@@ -518,42 +452,6 @@ import type { EntryVersion } from "$lib/api/content";
     fieldDefinition,
     documentFieldLocale,
   } = boundFieldUtils;
-  const boundReviewUtils = createEntryEditorBoundReviewUtils({
-    getReviewThreadsByField: () => reviewThreadsByField,
-    getReviewThreads: () => reviewThreads,
-    getVisibleFields: () => visibleFields,
-    getOpenReviewTargets: () => openReviewTargets,
-    getCurrentLocale: () => currentLocale,
-    getDocumentReviewFocus: (fieldName) => documentReviewFocus[fieldName] ?? null,
-    fieldDefinition,
-  });
-  const {
-    threadAppliesToCurrentLocale,
-    fieldReviewThreads,
-    reviewTargetFieldLabel,
-    reviewTargetScopeLabel,
-    reviewTargetMatchesCurrentLocale,
-    reviewTargetLocaleLabel,
-    reviewBlockerSummary,
-    primaryReviewBlocker,
-    reviewTargetAnchorLabel,
-    reviewTargetSuggestionLabel,
-    reviewTargetAnchorQuote,
-    reviewTargetSummaryFromTargets,
-    fieldOpenThreadCount,
-    fieldAnchoredOpenThreads,
-    fieldAnchoredOpenThreadCount,
-    fieldPendingSuggestionCount,
-    fieldAppliedSuggestionCount,
-    fieldReviewAnchors,
-    fieldMaterializableThreads,
-    activeAnchoredReviewThread,
-    activeAnchoredReviewThreadIndex,
-    fieldAnchoredThreadLabel,
-    nextAnchoredReviewThread,
-    fieldResolvedThreadCount,
-    generalOpenThreadCount,
-  } = boundReviewUtils;
   const boundCollabUtils = createEntryEditorBoundCollabUtils({
     getCollectionName: () => collectionName,
     getEntry: () => entry,
@@ -568,13 +466,12 @@ import type { EntryVersion } from "$lib/api/content";
     getRuntimeSessionMap: () => documentCollabRuntimeSessions,
     getEntryCollaborators: () => entryCollaborators,
     getActivePresenceDocumentField: () => activePresenceDocumentField,
-    getSelectedReviewField: () => selectedReviewField,
-    getFocusedReviewThreadId: () => focusedReviewThreadId,
+    getSelectedReviewField: () => "",
+    getFocusedReviewThreadId: () => "",
     getCompareFocusedField: () => compareFocusedField,
     getReviewSurfaceOpen: () => reviewSurfaceOpen,
     getWorkspacePreset: () => workspacePreset,
     getDocumentEditingMode: () => documentEditingMode,
-    getReviewThreadById: (threadId) => reviewThreadById(threadId),
     sessionsForField: (nextCollectionName, nextEntryId, fieldName, locale) =>
       collaboration.sessionsForField(nextCollectionName, nextEntryId, fieldName, locale),
     sessionsForThread: (nextCollectionName, nextEntryId, threadId) =>
@@ -605,8 +502,6 @@ import type { EntryVersion } from "$lib/api/content";
     documentFieldCollaborators,
     documentFieldIsActiveSession,
     activeDocumentSessionCollaborators,
-    selectedReviewFieldCollaborators,
-    focusedReviewThreadCollaborators,
     compareFieldCollaborators,
     collaboratorInitials,
     collaboratorScopeLabel,
@@ -673,247 +568,34 @@ import type { EntryVersion } from "$lib/api/content";
     isNew,
     currentUserId: auth.user?.id ?? "",
     editorPolicy,
-    reviewState,
     isSystemRole,
   }));
   let canCreateEntries = $derived(permissionView.canCreateEntries);
   let canUpdateEntries = $derived(permissionView.canUpdateEntries);
   let canDeleteEntries = $derived(permissionView.canDeleteEntries);
   let currentUserOwnsEntry = $derived(permissionView.currentUserOwnsEntry);
-  let reviewPolicyRequired = $derived(permissionView.reviewPolicyRequired);
-  let reviewAssignmentRequired = $derived(permissionView.reviewAssignmentRequired);
   let canEditCurrentEntry = $derived(permissionView.canEditCurrentEntry);
   let canDeleteCurrentEntry = $derived(permissionView.canDeleteCurrentEntry);
-  let selfApprovalBlocked = $derived(permissionView.selfApprovalBlocked);
-  let currentUserAssignedReviewer = $derived(permissionView.currentUserAssignedReviewer);
-  let approvalCapableReviewerCount = $derived(permissionView.approvalCapableReviewerCount);
-  let reviewThreadsByField = $derived.by(() => {
-    const grouped = new Map<string, ReviewThread[]>();
-    for (const thread of reviewThreads) {
-      const key = thread.field_name?.trim() ?? "";
-      const existing = grouped.get(key);
-      if (existing) {
-        existing.push(thread);
-      } else {
-        grouped.set(key, [thread]);
-      }
-    }
-    return grouped;
-  });
-  let activeReviewSelection = $derived.by(() => {
-    if (!selectedReviewField) return null;
-    const selection = documentReviewSelections[selectedReviewField];
-    if (!selection) return null;
-    const field = visibleFields.find((item) => item.name === selectedReviewField);
-    if (field?.localized) {
-      const selectionLocale = selection.locale?.trim() ?? "";
-      if (selectionLocale && selectionLocale !== currentLocale) {
-        return null;
-      }
-    }
-    return selection;
-  });
-  let reviewFocusFields = $derived.by(() =>
-    [...visibleFields].sort((left, right) => {
-      const openDiff = fieldOpenThreadCount(right.name) - fieldOpenThreadCount(left.name);
-      if (openDiff !== 0) return openDiff;
-      const resolvedDiff = fieldResolvedThreadCount(right.name) - fieldResolvedThreadCount(left.name);
-      if (resolvedDiff !== 0) return resolvedDiff;
-      return (left.label || left.name).localeCompare(right.label || right.name);
-    }),
-  );
-  let requiredApprovalCount = $derived(reviewState?.required_approvals ?? editorPolicy.required_approvals ?? 1);
-  let latestChangesRequestedDecision = $derived.by(() =>
-    (reviewState?.decisions ?? []).find(
-      (decision) => decision.to_status === "changes_requested" && Boolean(decision.note?.trim()),
-    ) ?? null,
-  );
-  let reviewThreadView = $derived.by(() => buildReviewThreadViewModel({
-    reviewState,
-    reviewThreads,
-    visibleFields,
-    currentLocale,
-    latestChangesRequestedDecision,
-    entry,
-  }));
-  let openSuggestionThreads = $derived(reviewThreadView.openSuggestionThreads);
-  let suggestionBlockerCount = $derived(reviewThreadView.suggestionBlockerCount);
-  let appliedSuggestionBlockerCount = $derived(reviewThreadView.appliedSuggestionBlockerCount);
   let hasDocumentFields = $derived(documentFields.length > 0);
   let effectiveDocumentSessionMode = $derived(canEditCurrentEntry ? documentSessionMode : "view");
-  let focusedReviewThread = $derived.by(() =>
-    focusedReviewThreadId ? reviewThreads.find((thread) => thread.id === focusedReviewThreadId) ?? null : null,
-  );
-
-  function sameViewportRect(left: EditorViewportRect | null, right: EditorViewportRect | null): boolean {
-    if (left === right) return true;
-    if (!left || !right) return false;
-    return left.top === right.top && left.left === right.left && left.right === right.right && left.bottom === right.bottom;
-  }
-
-  function normalizeReviewThread(thread: ReviewThread): ReviewThread {
-    return {
-      ...thread,
-      messages: thread.messages ?? [],
-    };
-  }
-
-  async function handleSuggestionCommit(
-    fieldName: string,
-    suggestions: ExtractedSuggestion[],
-    tagMark: (suggestionId: string, threadId: string) => void,
-  ): Promise<void> {
-    if (!app.currentSpace?.slug || isNew || !entry?.id) return;
-    const field = visibleFields.find((item) => item.name === fieldName) ?? null;
-    if (!field) return;
-    const locale = field.localized ? currentLocale || defaultLocale : undefined;
-    touchDocumentPresenceField(fieldName);
-    selectedReviewField = fieldName;
-    discussionComposerMode = "suggestion";
-    for (const suggestion of suggestions) {
-      try {
-        const res = await contentApi.createReviewThread(app.currentSpace.slug, collectionName, entry.id, {
-          field_name: fieldName,
-          locale,
-          anchor: {
-            kind: "text_selection",
-            from: suggestion.from,
-            to: suggestion.to,
-            quote: suggestion.quote,
-          },
-          suggestion_kind: suggestion.kind,
-          suggested_text: suggestion.suggestedText,
-          body: "",
-        });
-        const nextThread = normalizeReviewThread(res.thread);
-        // Tag the mark with the threadId BEFORE updating reactive state.
-        // This prevents syncReviewAnchors from re-materializing an already-present suggestion.
-        tagMark(suggestion.suggestionId, nextThread.id);
-        reviewThreads = [nextThread, ...reviewThreads.filter((thread) => thread.id !== nextThread.id)];
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Failed to save the suggestion.");
-      }
-    }
-  }
 
   function setDocumentSessionMode(mode: "edit" | "suggest" | "view") {
-    // Suggestion commit is handled by the editor shell's syncSuggestionMode
     documentSessionMode = mode;
     if (mode !== "edit" && documentEditingMode === "source") {
       documentEditingMode = "visual";
     }
-    discussionComposerMode = mode === "suggest" ? "suggestion" : "comment";
   }
 
-  function openCommentsPanel(intent: "comment" | "suggestion" = "comment") {
-    discussionComposerMode = intent;
-    setActiveRightPanel("comments");
-  }
-
-  function openDiscussionPanel(fieldName: string, intent: InlineDiscussionIntent = "comment") {
-    openFieldReview(fieldName);
-    openCommentsPanel(intent);
-  }
-
-  function setDocumentReviewSelectionRect(fieldName: string, rect: EditorViewportRect | null) {
-    const current = documentReviewSelectionRects[fieldName] ?? null;
-    if (sameViewportRect(current, rect)) return;
-    documentReviewSelectionRects = {
-      ...documentReviewSelectionRects,
-      [fieldName]: rect,
-    };
-  }
-
-  function openInlineDiscussion(fieldName: string, intent: InlineDiscussionIntent = "comment") {
-    if (intent === "suggestion" && effectiveDocumentSessionMode !== "suggest") {
-      setDocumentSessionMode("suggest");
-    }
-    selectedReviewField = fieldName;
-    discussionComposerMode = intent;
-    inlineDiscussion = {
-      fieldName,
-      intent,
-      anchorRect: documentReviewSelectionRects[fieldName] ?? null,
-      selectionAnchor: documentReviewSelections[fieldName] ?? null,
-    };
-  }
-
-  function closeInlineDiscussion() {
-    if (inlineDiscussion?.threadId) {
-      focusedReviewThreadId = "";
-    }
-    inlineDiscussion = null;
-  }
-
-  function clearInlineReviewSelection() {
-    clearActiveReviewSelection();
-    if (inlineDiscussion && !inlineDiscussion.threadId) {
-      inlineDiscussion = null;
-    }
-  }
-
-  function focusReviewThreadInline(thread: ReviewThread) {
-    focusReviewThread(thread);
-    inlineDiscussion = {
-      fieldName: thread.field_name ?? selectedReviewField,
-      intent: threadHasSuggestion(thread) ? "suggestion" : "comment",
-      threadId: thread.id,
-      anchorRect: inlineDiscussion?.threadId === thread.id
-        ? inlineDiscussion.anchorRect
-        : documentReviewSelectionRects[thread.field_name ?? ""] ?? null,
-      selectionAnchor: thread.anchor
-        ? {
-            field_name: thread.field_name ?? "",
-            locale: thread.locale || undefined,
-            anchor: thread.anchor,
-          }
-        : null,
-    };
-  }
-
-  function handleInlineDocumentReviewAnchorClick(
-    fieldName: string,
-    payload: { threadId: string; rect: EditorViewportRect | null },
-  ) {
-    handleDocumentReviewAnchorClick(fieldName, payload.threadId);
-    const thread = reviewThreads.find((item) => item.id === payload.threadId) ?? null;
-    inlineDiscussion = {
-      fieldName,
-      intent: thread && threadHasSuggestion(thread) ? "suggestion" : "comment",
-      threadId: payload.threadId,
-      anchorRect: payload.rect,
-      selectionAnchor: thread?.anchor
-        ? {
-            field_name: fieldName,
-            locale: thread.locale || undefined,
-            anchor: thread.anchor,
-          }
-        : null,
-    };
-  }
-
-  let emphasizedCompareFields = $derived(reviewThreadView.emphasizedCompareFields);
   let workflowView = $derived.by(() => buildWorkflowViewModel({
     entry,
     status,
-    reviewState,
     editorPolicy,
-    requiredApprovalCount,
-    openReviewThreadCount,
     translationReadyForLive,
     translationCompletionPolicy,
     missingLocales,
     nonLiveTranslationCount,
-    reviewBlockerSummary,
   }));
-  let approvalCount = $derived(workflowView.approvalCount);
-  let currentUserApprovedReview = $derived(workflowView.currentUserApprovedReview);
-  let remainingApprovals = $derived(workflowView.remainingApprovals);
-  let approvalProgressLabel = $derived(workflowView.approvalProgressLabel);
-  let reviewReadyForLive = $derived(workflowView.reviewReadyForLive);
-  let reviewGateMessage = $derived(workflowView.reviewGateMessage);
-  let reviewStateLabel = $derived(workflowView.reviewStateLabel);
-  let reviewStateVariant = $derived(workflowView.reviewStateVariant);
+  let reviewReadyForLive = $derived(workflowView.publishReadyForLive);
   let liveState = $derived(workflowView.liveState);
   let hasLiveBaseline = $derived(workflowView.hasLiveBaseline);
 
@@ -950,8 +632,8 @@ import type { EntryVersion } from "$lib/api/content";
     getCollectionName: () => collectionName,
     getEntryId: () => entryId,
     getIsNew: () => isNew,
-    getCanReviewEntries: () => canReviewEntries,
-    getCanApproveEntries: () => canApproveEntries,
+    getCanReviewEntries: () => false,
+    getCanApproveEntries: () => false,
     getCanOverrideLocks: () => canOverrideLocks,
     getEffectiveEntryLockingMode: () => effectiveEntryLockingMode,
     getCollectionLocalized: () => collectionLocalized,
@@ -1005,9 +687,6 @@ import type { EntryVersion } from "$lib/api/content";
     },
     setCurrentLocale: (locale) => {
       currentLocale = locale;
-    },
-    setReviewState: (state) => {
-      reviewState = state;
     },
     setCurrentLease: (lease) => {
       currentLease = lease;
@@ -1063,8 +742,7 @@ import type { EntryVersion } from "$lib/api/content";
       entryEditorInteractionController.maybeOpenRequestedTranslationCompare(locale, openTranslationCompare),
     maybeOpenRequestedCollaborationFocus: (request) =>
       entryEditorPageController.syncRequestedCollaborationFocus(request),
-    maybeOpenRequestedReviewFocus: (request) =>
-      entryEditorPageController.syncRequestedReviewFocus(request),
+    maybeOpenRequestedReviewFocus: async () => {},
     setWorkspacePreset: (preset) => {
       workspacePreset = preset;
     },
@@ -1182,8 +860,6 @@ import type { EntryVersion } from "$lib/api/content";
     applyWorkspacePreset,
     loadRuntimeStatus,
     load,
-    loadReviewState,
-    loadReviewParticipants,
     inspectLease,
     acquireLease,
     startLeaseRenewal,
@@ -1269,35 +945,6 @@ import type { EntryVersion } from "$lib/api/content";
       reviewLeftLabel = nextState.reviewLeftLabel;
       reviewRightLabel = nextState.reviewRightLabel;
     },
-    getPendingReviewDecisionNote: () => reviewDecisionNote,
-    setReviewState: (nextState) => {
-      reviewState = nextState;
-    },
-    getReviewState: () => reviewState,
-    setReviewStateMutating: (value) => {
-      reviewStateMutating = value;
-    },
-    getRequiredApprovalCount: () => requiredApprovalCount,
-    setShowReviewDecisionDialog: (open) => {
-      showReviewDecisionDialog = open;
-    },
-    setPendingReviewDecision: (value) => {
-      pendingReviewDecision = value;
-    },
-    setReviewDecisionNote: (value) => {
-      reviewDecisionNote = value;
-    },
-    getReviewParticipantsSelectedIds: () => selectedReviewerIds,
-    getCanReviewEntries: () => canReviewEntries,
-    getCanApproveEntries: () => canApproveEntries,
-    getReviewStateAssigneesCount: () => reviewState?.assignees?.length ?? 0,
-    getReviewAssigneesMutating: () => reviewAssigneesMutating,
-    setReviewAssigneesMutating: (value) => {
-      reviewAssigneesMutating = value;
-    },
-    setShowReviewerDialog: (open) => {
-      showReviewerDialog = open;
-    },
     documentSessionMaps,
     applyDocumentSessionMaps,
     documentFieldSnapshot,
@@ -1373,8 +1020,6 @@ import type { EntryVersion } from "$lib/api/content";
     openDraftToLiveCompare,
     syncLiveCompareSnapshot,
     openTranslationCompare,
-    updateEntryReviewState,
-    saveReviewAssignees,
     loadDocumentSession,
     flushDocumentSessionMaterialization,
     confirmSharedDraftReset,
@@ -1428,24 +1073,6 @@ import type { EntryVersion } from "$lib/api/content";
     readySourceFields,
     writableSourceFields,
     currentDraftReviewSnapshot,
-    getReviewThreads: () => reviewThreads,
-    setReviewThreads: (threads) => {
-      reviewThreads = threads;
-    },
-    getOpenSuggestionThreads: () => openSuggestionThreads,
-    getNextApplicableSuggestionThread: () => nextApplicableSuggestionThread,
-    getSelectedReviewField: () => selectedReviewField,
-    setSelectedReviewField: (fieldName) => {
-      selectedReviewField = fieldName;
-    },
-    getFocusedReviewThreadId: () => focusedReviewThreadId,
-    setFocusedReviewThreadId: (threadId) => {
-      focusedReviewThreadId = threadId;
-    },
-    getReviewThreadFilterHint: () => reviewThreadFilterHint,
-    setReviewThreadFilterHint: (filter) => {
-      reviewThreadFilterHint = filter;
-    },
     getCompareFocusedField: () => compareFocusedField,
     setCompareFocusedField: (fieldName) => {
       compareFocusedField = fieldName;
@@ -1458,33 +1085,13 @@ import type { EntryVersion } from "$lib/api/content";
     setFieldHighlightTimer: (timer) => {
       fieldHighlightTimer = timer;
     },
-    getDocumentReviewFocus: () => documentReviewFocus,
-    setDocumentReviewFocus: (next) => {
-      documentReviewFocus = next;
-    },
-    getDocumentReviewSelections: () => documentReviewSelections,
-    setDocumentReviewSelections: (next) => {
-      documentReviewSelections = next;
-    },
-    getDocumentSuggestionApplications: () => documentSuggestionApplications,
-    setDocumentSuggestionApplications: (next) => {
-      documentSuggestionApplications = next;
-    },
-    getDocumentAcceptSuggestionRequests: () => documentAcceptSuggestionRequests,
-    setDocumentAcceptSuggestionRequests: (next) => {
-      documentAcceptSuggestionRequests = next;
-    },
-    getDocumentRejectSuggestionRequests: () => documentRejectSuggestionRequests,
-    setDocumentRejectSuggestionRequests: (next) => {
-      documentRejectSuggestionRequests = next;
-    },
     touchDocumentPresenceField: (fieldName) => {
       activeDocumentPresenceField = fieldName;
     },
     applyWorkspacePreset,
     getWorkspacePreset: () => workspacePreset,
     setRightRailOpen,
-    getEmphasizedCompareFields: () => emphasizedCompareFields,
+    getEmphasizedCompareFields: () => [] as string[],
     getRelationPickerFieldDefinition: () => relationPickerFieldDefinition,
     getRelationPickerField: () => relationPickerField,
     relationAllowsMultiple,
@@ -1531,41 +1138,16 @@ import type { EntryVersion } from "$lib/api/content";
     openVersionCompare,
     openDraftToLiveCompare,
     openTranslationCompare,
-    reloadReviewState: (targetEntryId) => entryEditorPageController.reloadReviewStateWithStatus(targetEntryId),
-    getCanReviewEntries: () => canReviewEntries,
-    getCanResolveReviewThreads: () => canResolveReviewThreads,
     getCanEditCurrentEntry: () => canEditCurrentEntry,
     getCanUseSourceMode: () => canUseSourceMode,
-    getCanApproveEntries: () => canApproveEntries,
-    getReviewState: () => reviewState,
-    setReviewDecisionNote: (note) => {
-      reviewDecisionNote = note;
-    },
-    setPendingReviewDecision: (status) => {
-      pendingReviewDecision = status;
-    },
-    setShowReviewDecisionDialog: (open) => {
-      showReviewDecisionDialog = open;
-    },
     setShowSharedDraftResetDialog: (open) => {
       showSharedDraftResetDialog = open;
     },
     setSharedDraftResetTargetField: (field) => {
       sharedDraftResetTargetField = field;
     },
-    getLatestChangesRequestedDecisionNote: () => latestChangesRequestedDecision?.note ?? "",
-    getOpenReviewTargets: () => openReviewTargets,
     fieldDefinition,
     getHasLiveBaseline: () => hasLiveBaseline,
-    getAppliedSuggestionBlockerCount: () => appliedSuggestionBlockerCount,
-    getSelectedReviewerIds: () => selectedReviewerIds,
-    setSelectedReviewerIds: (ids) => {
-      selectedReviewerIds = ids;
-    },
-    setShowReviewerDialog: (open) => {
-      showReviewerDialog = open;
-    },
-    getReviewStateAssignees: () => reviewState?.assignees ?? [],
     buildSavedEntryState: (saved) => buildSavedEntryEditorState({
       entry: saved,
       currentLocale,
@@ -1587,19 +1169,12 @@ import type { EntryVersion } from "$lib/api/content";
     documentSessionStateForField,
     mergeDocumentCollaborationFieldStateEntry: ({ entry, field, locale, state, entryDocumentSnapshot }) =>
       mergeDocumentCollaborationFieldState({ entry, field, locale, state, entryDocumentSnapshot }),
-    setReviewStateFromConflict: (state) => {
-      reviewState = state;
-    },
     setLeaseBlockedBy: (lease) => {
       leaseBlockedBy = lease;
     },
     setCurrentLease: (lease) => {
       currentLease = lease;
     },
-    setReviewThreadReloadNonce: (updater) => {
-      reviewThreadReloadNonce = updater(reviewThreadReloadNonce);
-    },
-    reviewTargetSummaryFromTargets,
     loadEntryForReload: load,
     inspectLeaseForReload: inspectLease,
     setLoadRequestedKey: (key) => {
@@ -1609,26 +1184,8 @@ import type { EntryVersion } from "$lib/api/content";
   const {
     syncSourceDraft,
     setDocumentField,
-    updateDocumentReviewSelection,
-    clearDocumentReviewSelection,
-    clearFieldReviewFocus,
-    openFieldReview,
+    highlightField,
     focusComparedField,
-    focusReviewThread,
-    canApplyReviewSuggestion,
-    applyReviewSuggestion,
-    reviewThreadById,
-    nextApplicableSuggestionThreadForField,
-    applyReviewSuggestionById,
-    applyNextSuggestionForField,
-    applyNextReviewSuggestion,
-    applyAndResolveReviewSuggestion,
-    resolveReviewThread,
-    reopenReviewThread,
-    rejectReviewSuggestion,
-    markSuggestionPending,
-    handleDocumentReviewAnchorClick,
-    handleSuggestionApplyResult,
     setDocumentEditingMode,
     updateSourceDraft,
     resetSourceDraftToLive,
@@ -1636,20 +1193,10 @@ import type { EntryVersion } from "$lib/api/content";
     commitReadySourceDrafts,
     resetAllSourceDraftsToLive,
     maybeOpenRequestedTranslationCompare,
-    openReviewDecisionDialog,
-    closeReviewDecisionDialog,
-    firstVisibleBlockingCompareField,
-    preferredCompareField,
-    focusFirstCompareBlocker,
-    openFocusedCompareReview,
-    openFocusedReviewThread,
-    reviewRecoverySummaryLabel,
-    openReviewerDialog,
     closeSharedDraftResetDialog,
     handleAssetPickerSelection,
     handleRelationPickerSelection,
     openTranslationComparePicker,
-    toggleReviewerSelection,
     applySavedEntry,
     applyDocumentSessionState,
     requestSharedDraftReset,
@@ -1660,15 +1207,11 @@ import type { EntryVersion } from "$lib/api/content";
     promptCreateTranslation,
     openDocumentCollabFieldState,
     touchDocumentPresenceField,
-    focusReviewTarget,
-    moveFieldReviewAnchor,
     handleLocaleSwitcherSelection,
     handleLeftRailLocaleSelection,
-    clearActiveReviewSelection,
-    handleReviewThreadsChanged,
     openLocaleCompareFromSwitcher,
-    handleReviewSurfaceThreadOpen,
     handleVersionCompareSelection,
+    preferredCompareField,
   } = entryEditorInteractionController;
   entryEditorPageController = createEntryEditorPageController({
     getSpaceSlug: () => app.currentSpace?.slug ?? "",
@@ -1681,15 +1224,12 @@ import type { EntryVersion } from "$lib/api/content";
     getDefaultLocale: () => defaultLocale,
     getVisibleFields: () => visibleFields,
     getCompareableTranslations: () => compareableTranslations,
-    getCanReviewEntries: () => canReviewEntries,
-    getCanApproveEntries: () => canApproveEntries,
     getEffectiveEntryLockingMode: () => effectiveEntryLockingMode,
     getWorkspacePreset: () => workspacePreset,
     getCurrentLease: () => currentLease,
     getLeaseBlockedBy: () => leaseBlockedBy,
     getReviewSurfaceOpen: () => reviewSurfaceOpen,
     getReviewCompareMode: () => reviewCompareMode,
-    getSelectedReviewField: () => selectedReviewField,
     getCompareFocusedField: () => compareFocusedField,
     getHighlightedField: () => highlightedField,
     getActiveDocumentPresenceField: () => activeDocumentPresenceField,
@@ -1699,22 +1239,9 @@ import type { EntryVersion } from "$lib/api/content";
     getCurrentLocaleDocumentCompatibilitySummary: () => currentLocaleDocumentCompatibilitySummary ?? "",
     getCollectionLocalized: () => collectionLocalized,
     getHasLiveBaseline: () => hasLiveBaseline,
-    getReviewThreads: () => reviewThreads,
-    getReviewThreadId: () => focusedReviewThreadId,
-    getOpenSuggestionThreadsCount: () => openSuggestionThreads.length,
     getLeaseBootstrapKey: () => leaseBootstrapKey,
     getLoadRequestedKey: () => loadRequestedKey,
     getRuntimeRequestedSpace: () => runtimeRequestedSpace,
-    getReviewerDirectoryKey: () => reviewerDirectoryKey,
-    setReviewerDirectoryKey: (value) => {
-      reviewerDirectoryKey = value;
-    },
-    setReviewParticipants: (participants) => {
-      reviewParticipants = participants as ReviewParticipant[];
-    },
-    setReviewParticipantsLoading: (value) => {
-      reviewParticipantsLoading = value;
-    },
     setLoadRequestedKey: (value) => {
       loadRequestedKey = value;
     },
@@ -1730,9 +1257,6 @@ import type { EntryVersion } from "$lib/api/content";
     setLeaseBlockedBy: (lease) => {
       leaseBlockedBy = lease;
     },
-    setSelectedReviewField: (value) => {
-      selectedReviewField = value;
-    },
     setCompareFocusedField: (value) => {
       compareFocusedField = value;
     },
@@ -1741,12 +1265,6 @@ import type { EntryVersion } from "$lib/api/content";
     },
     setActiveDocumentPresenceField: (value) => {
       activeDocumentPresenceField = value;
-    },
-    setReviewStateLoading: (value) => {
-      reviewStateLoading = value;
-    },
-    setReviewThreads: (threads) => {
-      reviewThreads = threads;
     },
     setShowSideBySide: (value) => {
       showSideBySide = value;
@@ -1778,19 +1296,8 @@ import type { EntryVersion } from "$lib/api/content";
     setAssetPickerOpen: (value) => {
       assetPickerOpen = value;
     },
-    setFocusedReviewThreadId: (value) => {
-      focusedReviewThreadId = value;
-    },
     setRightRailOpen,
-    setDocumentReviewFocus: (updater) => {
-      documentReviewFocus = updater(documentReviewFocus);
-    },
-    setReviewThreadFilterHint: (value) => {
-      reviewThreadFilterHint = value;
-    },
-    resolveField: (fieldName) => visibleFields.find((item) => item.name === fieldName) ?? null,
     syncLiveCompareSnapshot,
-    loadReviewParticipants,
     load,
     loadRuntimeStatus,
     inspectLease,
@@ -1813,18 +1320,12 @@ import type { EntryVersion } from "$lib/api/content";
     setDocumentEditingMode,
     applyWorkspacePreset,
     inspectPersistedSharedDraft,
-    openFocusedReviewThread,
-    applyNextSuggestionForField,
-    applyReviewSuggestionById,
     documentSessionUpdatedLabel: (state) => documentSessionUpdatedLabel(state ?? null),
-    reloadReviewState: (targetEntryId) => entryEditorPageController.reloadReviewStateWithStatus(targetEntryId),
     getCollaborationLeases: () => collaboration.leases,
   });
   const {
-    syncRequestedReviewFocus,
     syncRequestedCollaborationFocus,
     syncReviewSurfaceCompare,
-    syncReviewerDirectoryRequest,
     syncLoadRequest,
     syncRuntimeRequest,
     syncLeaseBootstrap,
@@ -1832,8 +1333,6 @@ import type { EntryVersion } from "$lib/api/content";
     syncPresenceAndSessions,
     syncLeaseFromCollaboration: syncPageLeaseFromCollaboration,
     syncWorkspaceChrome,
-    reloadReviewStateWithStatus,
-    syncSelectedReviewFieldVisibility,
     syncCompareFieldVisibility,
     updateScheduledAtValue,
     handleWorkspacePresetChange,
@@ -1842,15 +1341,10 @@ import type { EntryVersion } from "$lib/api/content";
     handleCompareFieldSelection,
     handleCompareFieldOpen,
     handleCompareFieldReview,
-    handleCompareFieldApplyNextSuggestion,
-    handleCompareFieldApplyNextSuggestionAndResolve,
-    handleCompareThreadSuggestion,
-    handleCompareThreadSuggestionAndResolve,
     handleDocumentSessionUpdatedLabel,
     handleOpenRelationPicker,
     handleOpenAssetPicker,
     handleCommentModeChange,
-    handleReviewThreadsLoaded,
     handleOpenDraftTranslation,
     loadSideBySideEntry,
   } = entryEditorPageController;
@@ -1863,37 +1357,8 @@ import type { EntryVersion } from "$lib/api/content";
   $effect(() => {
     app.currentSpace?.slug;
     collectionName;
-    canReviewEntries;
-    canApproveEntries;
-    untrack(syncReviewerDirectoryRequest);
-  });
-
-  $effect(() => {
-    app.currentSpace?.slug;
-    collectionName;
     entryId;
     untrack(syncLoadRequest);
-  });
-
-  // Eagerly load review threads when the entry is available, regardless of
-  // which sidebar panel is active. Without this, threads only load when the
-  // "comments" panel is visible, so suggestion anchors wouldn't render on
-  // initial page load.
-  $effect(() => {
-    const spaceSlug = app.currentSpace?.slug;
-    const currentEntryId = entry?.id;
-    if (!spaceSlug || !currentEntryId || isNew) return;
-    void (async () => {
-      try {
-        const res = await contentApi.listReviewThreads(spaceSlug, collectionName, currentEntryId);
-        reviewThreads = res.threads.map((thread) => ({
-          ...thread,
-          messages: thread.messages ?? [],
-        }));
-      } catch {
-        // Non-critical: sidebar will retry when opened
-      }
-    })();
   });
 
   $effect(() => {
@@ -1926,9 +1391,7 @@ import type { EntryVersion } from "$lib/api/content";
     workspacePreset;
     documentEditingMode;
     reviewSurfaceOpen;
-    selectedReviewField;
     compareFocusedField;
-    focusedReviewThreadId;
     reviewCompareMode;
     documentFields.map((field) => `${field.name}:${field.localized ? "localized" : "shared"}`).join("|");
     untrack(syncPresenceAndSessions);
@@ -1962,15 +1425,6 @@ import type { EntryVersion } from "$lib/api/content";
 
   $effect(() => {
     syncReviewSurfaceCompare();
-  });
-
-  let nextApplicableSuggestionThread = $derived.by(() => {
-    if (openSuggestionThreads.length === 0) return null;
-    return openSuggestionThreads.find((thread) => {
-      if (!thread.field_name) return false;
-      const field = visibleFields.find((item) => item.name === thread.field_name) ?? null;
-      return threadAppliesToCurrentLocale(thread, field);
-    }) ?? openSuggestionThreads[0];
   });
 
   let currentLocaleDocumentCompatibilitySummary = $derived(
@@ -2022,49 +1476,49 @@ import type { EntryVersion } from "$lib/api/content";
     canDeleteCurrentEntry,
     canEditCurrentEntry,
     canUseSourceMode,
-    canReviewEntries,
-    canApproveEntries,
-    canResolveReviewThreads,
-    reviewStateLoading,
-    reviewStateMutating,
-    reviewParticipantsLoading,
-    reviewAssigneesMutating,
-    requiredApprovalCount,
-    remainingApprovals,
-    approvalCapableReviewerCount,
+    canReviewEntries: false,
+    canApproveEntries: false,
+    canResolveReviewThreads: false,
+    reviewStateLoading: false,
+    reviewStateMutating: false,
+    reviewParticipantsLoading: false,
+    reviewAssigneesMutating: false,
+    requiredApprovalCount: editorPolicy.required_approvals ?? 1,
+    remainingApprovals: 0,
+    approvalCapableReviewerCount: 0,
     reviewReadyForLive,
-    reviewGateMessage,
-    reviewState,
-    reviewStateVariant,
-    reviewStateLabel,
+    reviewGateMessage: workflowView.publishGateMessage,
+    reviewState: null,
+    reviewStateVariant: "outline" as const,
+    reviewStateLabel: "",
     liveState,
-    openReviewThreadCount,
-    suggestionBlockerCount,
-    appliedSuggestionBlockerCount,
-    latestChangesRequestedDecisionNote: reviewState?.status === "changes_requested" ? (latestChangesRequestedDecision?.note ?? "") : "",
-    reviewRecoverySummary: reviewRecoverySummaryLabel(),
-    primaryReviewBlocker: primaryReviewBlocker(),
-    nextApplicableSuggestionThread,
-    openReviewTargets,
-    latestChangesRequestedDecision,
-    reviewTargetMatchesCurrentLocale,
-    reviewTargetScopeLabel,
-    reviewTargetLocaleLabel,
-    reviewTargetAnchorLabel,
-    reviewTargetSuggestionLabel,
-    reviewTargetAnchorQuote,
-    reviewFocusFields,
-    generalOpenThreadCount: generalOpenThreadCount(),
-    openFieldReview,
-    clearFieldReviewFocus,
-    selfApprovalBlocked,
-    currentUserAssignedReviewer,
-    currentUserApprovedReview,
-    reviewPolicyRequired,
-    reviewAssignmentRequired,
+    openReviewThreadCount: 0,
+    suggestionBlockerCount: 0,
+    appliedSuggestionBlockerCount: 0,
+    latestChangesRequestedDecisionNote: "",
+    reviewRecoverySummary: "",
+    primaryReviewBlocker: null,
+    nextApplicableSuggestionThread: null,
+    openReviewTargets: [],
+    latestChangesRequestedDecision: null,
+    reviewTargetMatchesCurrentLocale: () => false,
+    reviewTargetScopeLabel: () => "",
+    reviewTargetLocaleLabel: () => "",
+    reviewTargetAnchorLabel: () => "",
+    reviewTargetSuggestionLabel: () => "",
+    reviewTargetAnchorQuote: () => "",
+    reviewFocusFields: visibleFields,
+    generalOpenThreadCount: 0,
+    openFieldReview: () => {},
+    clearFieldReviewFocus: () => {},
+    selfApprovalBlocked: false,
+    currentUserAssignedReviewer: false,
+    currentUserApprovedReview: false,
+    reviewPolicyRequired: false,
+    reviewAssignmentRequired: false,
     workflowProfile: editorPolicy.workflow_profile,
     effectiveEntryLockingMode,
-    approvalProgressLabel,
+    approvalProgressLabel: "",
     visibleFields,
     fieldsCount: fields.length,
     documentFields,
@@ -2096,33 +1550,33 @@ import type { EntryVersion } from "$lib/api/content";
     reviewFields,
     reviewLeftLabel,
     reviewRightLabel,
-    reviewThreads,
-    reviewThreadReloadNonce,
-    discussionComposerMode,
-    selectedReviewField,
+    reviewThreads: [],
+    reviewThreadReloadNonce: 0,
+    discussionComposerMode: "comment" as const,
+    selectedReviewField: "",
     compareFocusedField,
     highlightedField,
-    focusedReviewThreadId,
-    focusedReviewThread,
-    reviewThreadFilterHint,
-    emphasizedCompareFields,
+    focusedReviewThreadId: "",
+    focusedReviewThread: null,
+    reviewThreadFilterHint: "all" as const,
+    emphasizedCompareFields: [],
     extensionBlockTypes,
     selectedFieldCollaborators: compareFieldCollaborators(),
-    focusedThreadCollaborators: focusedReviewThreadCollaborators(),
-    documentReviewFocus,
-    documentSuggestionApplications,
-    documentAcceptSuggestionRequests,
-    documentRejectSuggestionRequests,
-    documentReviewSelections,
-    documentReviewSelectionRects,
-    inlineDiscussion,
+    focusedThreadCollaborators: [],
+    documentReviewFocus: {},
+    documentSuggestionApplications: {},
+    documentAcceptSuggestionRequests: {},
+    documentRejectSuggestionRequests: {},
+    documentReviewSelections: {},
+    documentReviewSelectionRects: {},
+    inlineDiscussion: null,
     fieldReadOnly,
     fieldScopeVariant,
     fieldScopeLabel,
     fieldAccessLabel,
     fieldAccessVariant,
-    fieldOpenThreadCount,
-    fieldResolvedThreadCount,
+    fieldOpenThreadCount: () => 0,
+    fieldResolvedThreadCount: () => 0,
     fieldInputDirection,
     setField,
     isDocumentField,
@@ -2137,7 +1591,7 @@ import type { EntryVersion } from "$lib/api/content";
     documentRuntimeStatusTone,
     documentRuntimeStatusLabel,
     documentRuntimeRecoveredLocally,
-    fieldAnchoredOpenThreads,
+    fieldAnchoredOpenThreads: () => [],
     documentRuntimeStateForField,
     documentRuntimeStatusMessage,
     fieldDocumentSourceCompatibilitySummary,
@@ -2147,14 +1601,14 @@ import type { EntryVersion } from "$lib/api/content";
     touchDocumentPresenceField,
     setDocumentField,
     syncSourceDraft,
-    updateDocumentReviewSelection,
-    setDocumentReviewSelectionRect,
-    handleSuggestionCommit,
-    handleSuggestionApplyResult,
-    handleDocumentReviewAnchorClick: handleInlineDocumentReviewAnchorClick,
+    updateDocumentReviewSelection: () => {},
+    setDocumentReviewSelectionRect: () => {},
+    handleSuggestionCommit: async () => {},
+    handleSuggestionApplyResult: () => {},
+    handleDocumentReviewAnchorClick: () => {},
     editorAllowedBlocks,
-    fieldReviewAnchors,
-    fieldMaterializableThreads,
+    fieldReviewAnchors: () => [],
+    fieldMaterializableThreads: () => [],
     documentFieldHtml,
     documentFieldCollaborators,
     documentFieldIsActiveSession,
@@ -2184,21 +1638,21 @@ import type { EntryVersion } from "$lib/api/content";
     acceptRemoteDocumentSession,
     dismissRemoteDocumentSession,
     documentSessionSyncError,
-    fieldAnchoredOpenThreadCount,
-    fieldPendingSuggestionCount,
-    fieldAppliedSuggestionCount,
-    nextAnchoredReviewThread,
-    moveFieldReviewAnchor,
-    activeAnchoredReviewThreadIndex,
-    fieldAnchoredThreadLabel,
-    canApplyReviewSuggestion,
-    applyReviewSuggestion,
-    applyAndResolveReviewSuggestion,
-    resolveReviewThread,
-    reopenReviewThread,
-    rejectReviewSuggestion,
-    markSuggestionPending,
-    focusReviewThread: focusReviewThreadInline,
+    fieldAnchoredOpenThreadCount: () => 0,
+    fieldPendingSuggestionCount: () => 0,
+    fieldAppliedSuggestionCount: () => 0,
+    nextAnchoredReviewThread: () => null,
+    moveFieldReviewAnchor: () => {},
+    activeAnchoredReviewThreadIndex: () => -1,
+    fieldAnchoredThreadLabel: () => "",
+    canApplyReviewSuggestion: () => false,
+    applyReviewSuggestion: () => {},
+    applyAndResolveReviewSuggestion: () => {},
+    resolveReviewThread: () => {},
+    reopenReviewThread: () => {},
+    rejectReviewSuggestion: () => {},
+    markSuggestionPending: () => {},
+    focusReviewThread: () => {},
     fieldDocumentCompatibilityIssues,
     fieldDocumentCompatibilitySummary,
     fieldDocumentReadOnlyCompatibilitySummary,
@@ -2254,9 +1708,7 @@ import type { EntryVersion } from "$lib/api/content";
         ? getLocaleLabel(documentFieldLocale(activePresenceDocumentField))
         : "Shared")
       : "Shared",
-    activeReviewerCount:
-      collaboratorCountByActivity(activeDocumentSessionCollaborators(), "review_thread") +
-      collaboratorCountByActivity(activeDocumentSessionCollaborators(), "review_field"),
+    activeReviewerCount: 0,
     activeCompareCount: collaboratorCountByActivity(activeDocumentSessionCollaborators(), "compare_field"),
     activeSourceCount: collaboratorCountByActivity(activeDocumentSessionCollaborators(), "source_field"),
     activeDocumentSessionUpdatedLabel: activeDocumentSessionState ? documentSessionUpdatedLabel(activeDocumentSessionState) : "",
@@ -2268,25 +1720,25 @@ import type { EntryVersion } from "$lib/api/content";
     onacceptremotedraft: () => activePresenceDocumentField && acceptRemoteDocumentSession(activePresenceDocumentField),
     ondismissremotedraft: () => activePresenceDocumentField && dismissRemoteDocumentSession(activePresenceDocumentField.name),
     reviewPolicy: editorPolicy.review_policy,
-    selectionAnchor: activeReviewSelection,
-    onclearselectionanchor: clearInlineReviewSelection,
-    onthreadfocus: focusReviewThreadInline,
-    onapplysuggestion: applyReviewSuggestion,
-    onapplyandresolveworkflow: applyAndResolveReviewSuggestion,
-    onresolvereviewthread: resolveReviewThread,
-    onreopenreviewthread: reopenReviewThread,
-    onrejectreviewsuggestion: rejectReviewSuggestion,
-    onmarksuggestionpending: markSuggestionPending,
-    onthreadschange: handleReviewThreadsChanged,
-    onthreadsloaded: handleReviewThreadsLoaded,
-    onopendiscussionpanel: openDiscussionPanel,
-    onopeninlinediscussion: openInlineDiscussion,
-    oncloseinlinediscussion: closeInlineDiscussion,
-    onclearactivereviewselection: clearInlineReviewSelection,
-    openreviewerdialog: openReviewerDialog,
-    openreviewdecisiondialog: openReviewDecisionDialog,
-    focusreviewtarget: focusReviewTarget,
-    onapplynextreviewsuggestion: applyNextReviewSuggestion,
+    selectionAnchor: null,
+    onclearselectionanchor: () => {},
+    onthreadfocus: () => {},
+    onapplysuggestion: () => {},
+    onapplyandresolveworkflow: () => {},
+    onresolvereviewthread: () => {},
+    onreopenreviewthread: () => {},
+    onrejectreviewsuggestion: () => {},
+    onmarksuggestionpending: () => {},
+    onthreadschange: () => {},
+    onthreadsloaded: () => {},
+    onopendiscussionpanel: () => {},
+    onopeninlinediscussion: () => {},
+    oncloseinlinediscussion: () => {},
+    onclearactivereviewselection: () => {},
+    openreviewerdialog: () => {},
+    openreviewdecisiondialog: () => {},
+    focusreviewtarget: () => {},
+    onapplynextreviewsuggestion: () => {},
     onopendrafttolivecompare: () => void openDraftToLiveCompare(),
     onopentranslationcompare: () => void openTranslationCompare(defaultLocale),
     onopenbaselocale: () => navigate(`/content/${collectionName}/${baseLocaleTranslation!.entry_id}`),
@@ -2336,28 +1788,22 @@ import type { EntryVersion } from "$lib/api/content";
     currentLocaleDocumentCompatibilitySummary: currentLocaleDocumentCompatibilitySummary ?? "",
     creatingTranslation,
     oncreatetranslation: () => void createTranslation(),
-    showReviewDecisionDialog,
-    onshowreviewdecisiondialogchange: (open: boolean) => {
-      showReviewDecisionDialog = open;
-    },
-    pendingReviewDecision,
-    reviewDecisionNote,
-    onreviewdecisionnotechange: (note: string) => {
-      reviewDecisionNote = note;
-    },
-    reviewDecisionLabel,
-    reviewDecisionDescription,
-    reviewDecisionNoteRequired,
-    onclosereviewdecision: closeReviewDecisionDialog,
-    onsubmitreviewdecision: () => pendingReviewDecision && void updateEntryReviewState(pendingReviewDecision),
-    showReviewerDialog,
-    onshowreviewerdialogchange: (open: boolean) => {
-      showReviewerDialog = open;
-    },
-    reviewParticipants,
-    selectedReviewerIds,
-    ontogglereviewerselection: toggleReviewerSelection,
-    onsavereviewers: () => void saveReviewAssignees(),
+    showReviewDecisionDialog: false,
+    onshowreviewdecisiondialogchange: () => {},
+    pendingReviewDecision: null,
+    reviewDecisionNote: "",
+    onreviewdecisionnotechange: () => {},
+    reviewDecisionLabel: () => "",
+    reviewDecisionDescription: () => "",
+    reviewDecisionNoteRequired: () => false,
+    onclosereviewdecision: () => {},
+    onsubmitreviewdecision: () => {},
+    showReviewerDialog: false,
+    onshowreviewerdialogchange: () => {},
+    reviewParticipants: [],
+    selectedReviewerIds: [],
+    ontogglereviewerselection: () => {},
+    onsavereviewers: () => {},
     showSideBySide,
     onshowsidebysidechange: (open: boolean) => {
       showSideBySide = open;
@@ -2397,22 +1843,22 @@ import type { EntryVersion } from "$lib/api/content";
     oncommitreadysource: commitReadySourceDrafts,
     onresetsource: resetAllSourceDraftsToLive,
     ontogglepreview: () => (previewOpen = !previewOpen),
-    onopencommentspanel: () => openCommentsPanel(effectiveDocumentSessionMode === "suggest" ? "suggestion" : "comment"),
+    onopencommentspanel: () => setActiveRightPanel("comments"),
     onopenhistorypanel: undefined,
     onselectlocale: handleLocaleSwitcherSelection,
     oncomparelocale: openLocaleCompareFromSwitcher,
-    onfocusfirstblocker: focusFirstCompareBlocker,
-    onopenblockerreview: openFocusedCompareReview,
-    onopenfocusedthread: openFocusedReviewThread,
+    onfocusfirstblocker: () => {},
+    onopenblockerreview: () => {},
+    onopenfocusedthread: () => {},
     onsetlayout: handleReviewLayoutChange,
     onselectfield: handleCompareFieldSelection,
     onopenfield: handleCompareFieldOpen,
     onreviewfield: handleCompareFieldReview,
-    onapplynextsuggestionforfield: handleCompareFieldApplyNextSuggestion,
-    onapplynextsuggestionandresolveforfield: handleCompareFieldApplyNextSuggestionAndResolve,
-    onapplythreadsuggestion: handleCompareThreadSuggestion,
-    onapplythreadsuggestionandresolve: handleCompareThreadSuggestionAndResolve,
-    onopenthread: handleReviewSurfaceThreadOpen,
+    onapplynextsuggestionforfield: () => {},
+    onapplynextsuggestionandresolveforfield: () => {},
+    onapplythreadsuggestion: () => {},
+    onapplythreadsuggestionandresolve: () => {},
+    onopenthread: () => {},
     onselectleftlocale: handleLeftRailLocaleSelection,
     liveCompareLoading,
     onduplicate: handleDuplicate,
@@ -2440,10 +1886,6 @@ import type { EntryVersion } from "$lib/api/content";
     if (nextData) {
       formData = nextData;
     }
-  });
-
-  $effect(() => {
-    syncSelectedReviewFieldVisibility();
   });
 
   $effect(() => {

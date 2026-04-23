@@ -1,5 +1,5 @@
 import type { DocumentSession, PresenceUser } from "$lib/api/collaboration";
-import type { Entry, ReviewThread } from "$lib/api/content";
+import type { Entry } from "$lib/api/content";
 import type { CollectionField } from "$lib/api/spaces";
 import type { DocumentCollabSessionSnapshot, DocumentCollabSession } from "$lib/collaboration/document-collab";
 import {
@@ -51,7 +51,6 @@ type BoundCollabOptions = {
   getReviewSurfaceOpen: () => boolean;
   getWorkspacePreset: () => string;
   getDocumentEditingMode: () => "visual" | "source";
-  getReviewThreadById: (threadId: string) => ReviewThread | null;
   sessionsForField: (collectionName: string, entryId: string, fieldName: string, locale?: string) => DocumentSession[];
   sessionsForThread: (collectionName: string, entryId: string, threadId: string) => DocumentSession[];
 };
@@ -192,9 +191,7 @@ export function createEntryEditorBoundCollabUtils(options: BoundCollabOptions) {
     if (threadSessions.length > 0) {
       return sessionCollaborators(threadSessions, options.getCurrentUserId());
     }
-    const thread = options.getReviewThreadById(focusedThreadId);
-    if (!thread?.field_name) return [];
-    return documentFieldCollaborators(thread.field_name);
+    return [];
   }
 
   function compareFieldCollaborators(): PresenceUser[] {

@@ -32,8 +32,6 @@ export interface Entry {
   comment_mode: "inherit" | "disabled" | "open" | "closed";
   scheduled_at: string | null;
   published_at: string | null;
-  review_state?: EntryReviewState;
-  workflow_governance?: EntryWorkflowGovernance;
   editing_state?: EntryEditingState;
   document_collaboration?: EntryDocumentCollaboration;
   created_at: string;
@@ -120,9 +118,6 @@ export interface ListEntriesParams {
   page?: number;
   limit?: number;
   status?: string;
-  review_state?: EntryReviewState["status"] | "all";
-  review_assignee?: string;
-  review_queue?: "all" | "needs_my_approval" | "needs_my_changes" | "ready_to_publish";
   editing_queue?: "all" | "active" | "editing_by_me" | "locked_by_others";
   translation_queue?: "all" | "missing_locales" | "unpublished_translations" | "fully_translated";
   sort?: string;
@@ -137,9 +132,6 @@ function buildQuery(params: ListEntriesParams): string {
   if (params.page) qs.set("page", String(params.page));
   if (params.limit) qs.set("limit", String(params.limit));
   if (params.status) qs.set("status", params.status);
-  if (params.review_state && params.review_state !== "all") qs.set("review_state", params.review_state);
-  if (params.review_assignee && params.review_assignee !== "all") qs.set("review_assignee", params.review_assignee);
-  if (params.review_queue && params.review_queue !== "all") qs.set("review_queue", params.review_queue);
   if (params.editing_queue && params.editing_queue !== "all") qs.set("editing_queue", params.editing_queue);
   if (params.translation_queue && params.translation_queue !== "all") qs.set("translation_queue", params.translation_queue);
   if (params.sort) qs.set("sort", params.sort);
@@ -185,138 +177,6 @@ export interface EntryDiff {
   published_at?: [string | null, string | null];
 }
 
-export interface ReviewThreadMessage {
-  id: string;
-  thread_id: string;
-  user_id: string;
-  user_name: string;
-  body: string;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface ReviewThreadAnchor {
-  kind: "text_selection";
-  from: number;
-  to: number;
-  quote: string;
-}
-
-export type ReviewSuggestionKind = "insert" | "replace" | "delete" | "format";
-
-export interface ReviewSuggestionPayload {
-  kind: "format_change";
-  scope: "inline" | "block";
-  style:
-    | "bold"
-    | "italic"
-    | "underline"
-    | "strike"
-    | "inline_code"
-    | "link"
-    | "paragraph"
-    | "heading"
-    | "bullet_list"
-    | "ordered_list"
-    | "task_list"
-    | "blockquote"
-    | "code_block";
-  enabled?: boolean;
-  level?: number;
-  href?: string;
-}
-
-export interface ReviewThread {
-  id: string;
-  space_id: string;
-  collection_id: string;
-  entry_id: string;
-  field_name?: string;
-  locale?: string;
-  anchor?: ReviewThreadAnchor;
-  suggestion_kind?: ReviewSuggestionKind;
-  suggested_text?: string;
-  suggestion_payload?: ReviewSuggestionPayload;
-  suggestion_applied_by?: string;
-  suggestion_applied_by_name?: string;
-  suggestion_applied_at?: string;
-  status: "open" | "resolved";
-  created_by: string;
-  created_by_name: string;
-  resolved_by?: string;
-  resolved_by_name?: string;
-  resolved_at?: string;
-  created_at: string;
-  updated_at: string;
-  messages: ReviewThreadMessage[];
-}
-
-export interface WorkflowAgingSummary {
-  kind: "review";
-  status: "on_track" | "due_soon" | "overdue" | "escalated";
-  age_hours: number;
-  started_at?: string;
-  due_at?: string;
-  escalates_at?: string;
-  message?: string;
-}
-
-export interface EntryWorkflowGovernance {
-  highest_status: "idle" | "on_track" | "due_soon" | "overdue" | "escalated";
-  needs_attention: boolean;
-  review_aging?: WorkflowAgingSummary;
-}
-
-export interface ReviewParticipant {
-  user_id: string;
-  email: string;
-  name: string;
-  role: string;
-  can_review: boolean;
-  can_approve: boolean;
-  is_current: boolean;
-}
-
-export interface ReviewAssignee extends ReviewParticipant {
-  assigned_at: string;
-  assigned_by?: string;
-  assigned_by_name?: string;
-}
-
-export interface ReviewApproval {
-  user_id: string;
-  email: string;
-  name: string;
-  role: string;
-  is_current: boolean;
-  approved_at: string;
-}
-
-export interface ReviewThreadTargetSummary {
-  thread_id?: string;
-  field_name?: string;
-  locale?: string;
-  count: number;
-  anchored_count?: number;
-  suggested_count?: number;
-  applied_suggestion_count?: number;
-  anchor_quote?: string;
-  anchor_from?: number;
-  anchor_to?: number;
-}
-
-export interface ReviewDecision {
-  id: string;
-  entry_id: string;
-  space_id: string;
-  collection_id: string;
-  actor_user_id: string;
-  actor_name?: string;
-  from_status?: string;
-  to_status: EntryReviewState["status"];
-  note?: string;
-  created_at: string;
-}
 
 export interface EntryEditingState {
   entry_id: string;
@@ -331,27 +191,6 @@ export interface EntryEditingState {
   expires_at?: string;
 }
 
-export interface EntryReviewState {
-  entry_id: string;
-  space_id: string;
-  collection_id: string;
-  status: "drafting" | "in_review" | "approved" | "changes_requested";
-  open_thread_count: number;
-  open_thread_targets: ReviewThreadTargetSummary[];
-  approval_count: number;
-  required_approvals: number;
-  current_user_approved: boolean;
-  approvals: ReviewApproval[];
-  decisions?: ReviewDecision[];
-  assignees: ReviewAssignee[];
-  requested_by?: string;
-  requested_by_name?: string;
-  requested_at?: string;
-  approved_by?: string;
-  approved_by_name?: string;
-  approved_at?: string;
-  updated_at: string;
-}
 
 export interface SearchResult {
   id: string;
@@ -483,86 +322,6 @@ export const contentApi = {
     api.post<{ entry: Entry }>(
       `/spaces/${space}/content/${collection}/${entryId}/versions/${version}/restore`,
       expectedVersion ? { expected_version: expectedVersion } : undefined,
-    ),
-
-  getReviewState: (space: string, collection: string, entryId: string) =>
-    api.get<{ review_state: EntryReviewState }>(
-      `/spaces/${space}/content/${collection}/${entryId}/review-state`,
-    ),
-
-  updateReviewState: (
-    space: string,
-    collection: string,
-    entryId: string,
-    data: { status: EntryReviewState["status"]; note?: string },
-  ) =>
-    api.patch<{ review_state: EntryReviewState }>(
-      `/spaces/${space}/content/${collection}/${entryId}/review-state`,
-      data,
-    ),
-
-  listReviewParticipants: (space: string, collection: string) =>
-    api.get<{ reviewers: ReviewParticipant[] }>(
-      `/spaces/${space}/content/${collection}/reviewers`,
-    ),
-
-  updateReviewAssignees: (
-    space: string,
-    collection: string,
-    entryId: string,
-    data: { user_ids: string[] },
-  ) =>
-    api.put<{ assignees: ReviewAssignee[]; review_state: EntryReviewState }>(
-      `/spaces/${space}/content/${collection}/${entryId}/review-assignees`,
-      data,
-    ),
-
-  listReviewThreads: (space: string, collection: string, entryId: string) =>
-    api.get<{ threads: ReviewThread[] }>(
-      `/spaces/${space}/content/${collection}/${entryId}/review-threads`,
-    ),
-
-  createReviewThread: (
-    space: string,
-    collection: string,
-    entryId: string,
-    data: {
-      field_name?: string;
-      locale?: string;
-      anchor?: ReviewThreadAnchor;
-      suggestion_kind?: ReviewSuggestionKind;
-      suggested_text?: string;
-      suggestion_payload?: ReviewSuggestionPayload;
-      body?: string;
-    },
-  ) =>
-    api.post<{ thread: ReviewThread }>(
-      `/spaces/${space}/content/${collection}/${entryId}/review-threads`,
-      data,
-    ),
-
-  addReviewThreadMessage: (
-    space: string,
-    collection: string,
-    entryId: string,
-    threadId: string,
-    data: { body: string },
-  ) =>
-    api.post<{ thread: ReviewThread }>(
-      `/spaces/${space}/content/${collection}/${entryId}/review-threads/${threadId}/messages`,
-      data,
-    ),
-
-  updateReviewThread: (
-    space: string,
-    collection: string,
-    entryId: string,
-    threadId: string,
-    data: { status?: "open" | "resolved"; suggestion_applied?: boolean },
-  ) =>
-    api.patch<{ thread: ReviewThread }>(
-      `/spaces/${space}/content/${collection}/${entryId}/review-threads/${threadId}`,
-      data,
     ),
 
   // Scheduling

@@ -12,10 +12,7 @@
     contentApi,
     type Entry,
     type EntryRelationDisplayItem,
-    type EntryReviewState,
     type ListEntriesParams,
-    type ReviewParticipant,
-    type ReviewThreadTargetSummary,
   } from "$lib/api/content";
   import type { EntryEditingState } from "$lib/api/content";
   import {
@@ -36,9 +33,7 @@
     type UserCollectionViewPreference,
   } from "$lib/api/spaces";
   import { documentExtensionCompatibilitySummary } from "$lib/editor/document-compatibility";
-  import {
-    workflowAgingTone,
-  } from "$lib/components/entries/entry-editor-governance-utils";
+
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
@@ -89,11 +84,6 @@
   let { collectionName = "" }: { collectionName: string } = $props();
 
   type ViewMode = "table" | "list" | "grid" | "kanban" | "calendar";
-  type ReviewQueueFilter =
-    | "all"
-    | "needs_my_approval"
-    | "needs_my_changes"
-    | "ready_to_publish";
   type TranslationQueueFilter =
     | "all"
     | "missing_locales"
@@ -107,7 +97,6 @@
     | "scheduled"
     | "published"
     | "live"
-    | "review"
     | "language"
     | "translations"
     | "activity"
@@ -118,7 +107,7 @@
   type TableDensity = "compact" | "default" | "comfortable";
   type LayoutSettingsTab = "general" | "table" | "list" | "grid" | "kanban" | "calendar";
   type DateFieldKey = "created" | "updated" | "scheduled" | "published" | `field:${string}`;
-  type KanbanGroupKey = "status" | "review_state" | `field:${string}`;
+  type KanbanGroupKey = "status" | `field:${string}`;
   type TableColumnDefinition = {
     key: TableColumnKey;
     label: string;
@@ -149,20 +138,11 @@
   let searchQuery = $state("");
   let searchTimeout: ReturnType<typeof setTimeout> | undefined;
   let currentStatus = $state("all");
-  let currentReviewState = $state<"all" | EntryReviewState["status"]>("all");
-  let currentReviewAssignee = $state<"all" | "me">("all");
-  let currentReviewQueue = $state<ReviewQueueFilter>("all");
   let currentTranslationQueue = $state<TranslationQueueFilter>("all");
   let sortField = $state("");
   let sortOrder: "asc" | "desc" = $state("desc");
   let page = $state(1);
   let limit = $state(20);
-  let reviewQueueSummaryLoading = $state(false);
-  let reviewQueueSummary = $state<Record<Exclude<ReviewQueueFilter, "all">, number>>({
-    needs_my_approval: 0,
-    needs_my_changes: 0,
-    ready_to_publish: 0,
-  });
   let translationQueueSummaryLoading = $state(false);
   let translationQueueSummary = $state<Record<Exclude<TranslationQueueFilter, "all">, number>>({
     missing_locales: 0,
@@ -186,19 +166,9 @@
   let bulkPublishing = $state(false);
   let bulkScheduling = $state(false);
   let bulkUnscheduling = $state(false);
-  let showReviewDecisionDialog = $state(false);
-  let pendingReviewEntries = $state<Entry[]>([]);
-  let pendingReviewStatus = $state<EntryReviewState["status"] | null>(null);
-  let reviewDecisionNote = $state("");
   let showScheduleDialog = $state(false);
   let pendingScheduleEntries = $state<Entry[]>([]);
   let scheduleAt = $state("");
-  let reviewParticipants = $state<ReviewParticipant[]>([]);
-  let reviewParticipantsLoading = $state(false);
-  let reviewAssigneesMutating = $state(false);
-  let showReviewerDialog = $state(false);
-  let pendingReviewerEntries = $state<Entry[]>([]);
-  let selectedReviewerIds = $state<string[]>([]);
   let showCreateTranslationDialog = $state(false);
   let pendingTranslationEntry = $state<Entry | null>(null);
   let pendingTranslationLocale = $state("");
@@ -222,9 +192,6 @@
   let selectedEntries = $derived(entries.filter((entry) => selectedIds.has(entry.id)));
   let hasActiveFilters = $derived(
     currentStatus !== "all" ||
-    currentReviewState !== "all" ||
-    currentReviewAssignee !== "all" ||
-    currentReviewQueue !== "all" ||
     currentTranslationQueue !== "all" ||
     searchQuery.trim() !== "" ||
     Object.keys(fieldFilters).length > 0 ||
@@ -232,8 +199,6 @@
   );
 
   let totalPages = $derived(Math.ceil(total / limit));
-  let canReviewEntries = $derived(Boolean(app.currentSpace?.capabilities?.review_entries));
-  let canApproveEntries = $derived(Boolean(app.currentSpace?.capabilities?.approve_entries));
   let canCreateEntries = $derived(
     canCreateCollectionEntries(app.currentSpace?.capabilities, collectionName, app.currentSpace?.current_role_scopes),
   );
@@ -248,17 +213,12 @@
   let canScheduleEntries = $derived(Boolean(app.currentSpace?.capabilities?.schedule_entries));
   let canOverrideLocks = $derived(Boolean(app.currentSpace?.capabilities?.override_locks));
   let canSendLive = $derived(canPublishEntries || canScheduleEntries);
-  let canManageReviewAssignments = $derived(canReviewEntries || canApproveEntries);
   let localizedRichFields = $derived(
     (collection?.schema?.fields ?? []).filter((field) =>
       field.type === "document" && field.localized,
     ),
   );
   let canStartEntryFlow = $derived(canCreateEntries);
-  let reviewPolicyRequired = $derived(collection?.settings?.editor?.review_policy === "required");
-  let selfApprovalPolicy = $derived(collection?.settings?.editor?.self_approval_policy ?? "allow");
-  let reviewAssignmentPolicy = $derived(collection?.settings?.editor?.review_assignment_policy ?? "optional");
-  let requiredApprovals = $derived(collection?.settings?.editor?.required_approvals ?? 1);
   let translationCompletionPolicy = $derived(
     collection?.settings?.editor?.translation_completion_policy ?? "optional",
   );
@@ -335,14 +295,6 @@
       kind: "meta",
       description: "Whether this entry is live, scheduled, or still offline",
       available: canSendLive && !formManagedCollection,
-      defaultVisible: false,
-    },
-    {
-      key: "review",
-      label: "Review",
-      kind: "meta",
-      description: "Editorial review progress and blockers",
-      available: canReviewEntries || canApproveEntries || reviewPolicyRequired,
       defaultVisible: false,
     },
     {
@@ -619,17 +571,6 @@
     }))),
   ]);
 
-  const REVIEW_STATE_OPTIONS = [
-    { value: "all", label: "All reviews" },
-    { value: "drafting", label: "Drafting" },
-    { value: "in_review", label: "In review" },
-    { value: "approved", label: "Approved" },
-    { value: "changes_requested", label: "Changes requested" },
-  ] as const;
-  const REVIEW_ASSIGNEE_OPTIONS = [
-    { value: "all", label: "All reviewers" },
-    { value: "me", label: "Assigned to me" },
-  ] as const;
   let translationQueueOptions = $derived.by(() => {
     if (!localizationActive) {
       return [{ value: "all", label: "All translation states" }] as Array<{ value: TranslationQueueFilter; label: string }>;
@@ -640,83 +581,6 @@
       { value: "unpublished_translations", label: "Unpublished translations" },
       { value: "fully_translated", label: "Fully translated" },
     ] as Array<{ value: TranslationQueueFilter; label: string }>;
-  });
-  let reviewQueueOptions = $derived.by(() => {
-    const options: Array<{ value: ReviewQueueFilter; label: string }> = [
-      { value: "all", label: "All queues" },
-    ];
-    if (canApproveEntries) {
-      options.push({ value: "needs_my_approval", label: "Needs your approval" });
-    }
-    if (canUpdateEntries) {
-      options.push({ value: "needs_my_changes", label: "Needs your changes" });
-    }
-    if (canSendLive) {
-      options.push({
-        value: "ready_to_publish",
-        label: canPublishEntries && canScheduleEntries
-          ? "Ready for live"
-          : canScheduleEntries && !canPublishEntries
-            ? "Ready to schedule"
-            : "Ready to publish",
-      });
-    }
-    return options;
-  });
-  let reviewQueueCards = $derived.by(() => {
-    const cards: Array<{
-      key: Exclude<ReviewQueueFilter, "all">;
-      label: string;
-      description: string;
-      count: number;
-      tone: "default" | "secondary" | "outline";
-      icon: typeof Check;
-    }> = [];
-    if (canApproveEntries) {
-      cards.push({
-        key: "needs_my_approval",
-        label: "Needs your approval",
-        description: "Entries you can approve right now",
-        count: reviewQueueSummary.needs_my_approval,
-        tone: "default",
-        icon: Check,
-      });
-    }
-    if (canUpdateEntries) {
-      cards.push({
-        key: "needs_my_changes",
-        label: "Needs your changes",
-        description: "Entries returned to you with requested changes",
-        count: reviewQueueSummary.needs_my_changes,
-        tone: "secondary",
-        icon: Pencil,
-      });
-    }
-    if (canSendLive) {
-      cards.push({
-        key: "ready_to_publish",
-        label: canPublishEntries && canScheduleEntries
-          ? "Ready for live"
-          : canScheduleEntries && !canPublishEntries
-            ? "Ready to schedule"
-            : "Ready to publish",
-        description: translationCompletionPolicy === "optional"
-          ? canPublishEntries && canScheduleEntries
-            ? "Approved entries with no open review blockers, ready to publish or schedule"
-            : canScheduleEntries && !canPublishEntries
-              ? "Approved entries with no open review blockers, ready to schedule"
-              : "Approved entries with no open review blockers"
-          : canPublishEntries && canScheduleEntries
-            ? "Entries that satisfy review and locale completion gates for live release"
-            : canScheduleEntries && !canPublishEntries
-              ? "Entries that satisfy review and locale completion gates for scheduling"
-              : "Entries that satisfy review and locale completion gates",
-        count: reviewQueueSummary.ready_to_publish,
-        tone: "default",
-        icon: Rocket,
-      });
-    }
-    return cards;
   });
   let translationQueueCards = $derived.by(() => {
     if (!localizationActive) return [];
@@ -1068,7 +932,6 @@
 
   function normalizeKanbanGroupField(fieldKey: string, fields: CollectionField[]): KanbanGroupKey {
     const value = fieldKey.trim();
-    if (value === "review_state") return value;
     if (value.startsWith("field:")) {
       const name = normalizeSecondaryField(value.slice(6), fields);
       const field = fields.find((item) => item.name === name);
@@ -2134,19 +1997,10 @@
     if (collection && app.currentSpace) {
       // Access reactive deps
       void currentStatus;
-      void currentReviewState;
-      void currentReviewAssignee;
-      void currentReviewQueue;
       void sortField;
       void sortOrder;
       void page;
       loadEntries();
-    }
-  });
-
-  $effect(() => {
-    if (!reviewQueueOptions.some((option) => option.value === currentReviewQueue)) {
-      currentReviewQueue = "all";
     }
   });
 
@@ -2204,9 +2058,6 @@
     try {
       const params: ListEntriesParams = { page, limit };
       if (currentStatus !== "all") params.status = currentStatus;
-      if (currentReviewState !== "all") params.review_state = currentReviewState;
-      if (currentReviewAssignee !== "all") params.review_assignee = currentReviewAssignee;
-      if (currentReviewQueue !== "all") params.review_queue = currentReviewQueue;
       if (currentTranslationQueue !== "all") params.translation_queue = currentTranslationQueue;
       if (sortField) {
         params.sort = sortField;
@@ -2231,52 +2082,7 @@
       toast.error("Failed to load entries");
     } finally {
       loading = false;
-      await Promise.all([
-        loadReviewQueueSummary(),
-        loadTranslationQueueSummary(),
-      ]);
-    }
-  }
-
-  async function loadReviewQueueSummary() {
-    if (!app.currentSpace || (!canReviewEntries && !canApproveEntries && !canUpdateEntries && !canSendLive)) return;
-    reviewQueueSummaryLoading = true;
-    try {
-      const baseParams: ListEntriesParams = { page: 1, limit: 1 };
-      if (localizationActive && activeLocale) {
-        baseParams.locale = activeLocale;
-      }
-      const queues: Array<Exclude<ReviewQueueFilter, "all">> = [];
-      if (canApproveEntries) {
-        queues.push("needs_my_approval");
-      }
-      if (canUpdateEntries) {
-        queues.push("needs_my_changes");
-      }
-      if (canSendLive) {
-        queues.push("ready_to_publish");
-      }
-      const responses = await Promise.all(
-        queues.map((queue) =>
-          contentApi.list(app.currentSpace!.slug, collectionName, {
-            ...baseParams,
-            review_queue: queue,
-          }).then((res) => [queue, res.total] as const),
-        ),
-      );
-      const nextSummary: Record<Exclude<ReviewQueueFilter, "all">, number> = {
-        needs_my_approval: 0,
-        needs_my_changes: 0,
-        ready_to_publish: 0,
-      };
-      for (const [queue, summaryTotal] of responses) {
-        nextSummary[queue] = summaryTotal;
-      }
-      reviewQueueSummary = nextSummary;
-    } catch {
-      // Leave the last known summary in place if refresh fails.
-    } finally {
-      reviewQueueSummaryLoading = false;
+      await loadTranslationQueueSummary();
     }
   }
 
@@ -2315,12 +2121,6 @@
     } finally {
       translationQueueSummaryLoading = false;
     }
-  }
-
-  function applyReviewQueue(queue: Exclude<ReviewQueueFilter, "all">) {
-    currentReviewQueue = queue;
-    page = 1;
-    loadEntries();
   }
 
   function applyTranslationQueue(queue: Exclude<TranslationQueueFilter, "all">) {
@@ -2532,10 +2332,6 @@
         return collectionStatusLabel(entry.status);
       case "live":
         return liveStateDetail(entry) ?? liveStateLabel(entry);
-      case "review": {
-        const detail = reviewColumnDetail(entry);
-        return detail ? `${reviewStateLabel(entry)} · ${detail}` : reviewStateLabel(entry);
-      }
       case "language":
         return sessionLocaleLabel(entry.locale);
       case "translations":
@@ -2565,8 +2361,6 @@
         return statusVariant(entry.status);
       case "live":
         return liveStateVariant(entry);
-      case "review":
-        return reviewStateVariant(resolvedReviewState(entry));
       case "translations":
         return translationHealthVariant(entry);
       case "activity":
@@ -2610,94 +2404,6 @@
   function titleColumnSecondary(entry: Entry): string {
     if (entry.slug?.trim()) return entry.slug;
     return entry.id.slice(0, 8);
-  }
-
-  function resolvedReviewState(entry: Entry): EntryReviewState["status"] {
-    if (entry.review_state?.status) return entry.review_state.status;
-    if (entry.status === "published" || entry.status === "scheduled" || entry.published_at) return "approved";
-    return "drafting";
-  }
-
-  function reviewStateLabel(entry: Entry): string {
-    switch (resolvedReviewState(entry)) {
-      case "in_review":
-        return "In review";
-      case "approved":
-        return "Approved";
-      case "changes_requested":
-        return "Changes requested";
-      default:
-        return "Drafting";
-    }
-  }
-
-  function reviewStateVariant(
-    state: EntryReviewState["status"],
-  ): "default" | "secondary" | "destructive" | "outline" {
-    switch (state) {
-      case "approved":
-        return "default";
-      case "in_review":
-        return "outline";
-      case "changes_requested":
-        return "destructive";
-      default:
-        return "secondary";
-    }
-  }
-
-  function reviewColumnDetail(entry: Entry): string | null {
-    const parts: string[] = [];
-    const approvals = approvalProgress(entry);
-    if (approvals) {
-      parts.push(`${approvals} approvals`);
-    }
-    const openThreads = entry.review_state?.open_thread_count ?? 0;
-    if (openThreads > 0) {
-      parts.push(openThreads === 1 ? "1 thread open" : `${openThreads} threads open`);
-    } else if (reviewAssigneeSummary(entry)) {
-      parts.push(reviewAssigneeSummary(entry)!);
-    }
-    return parts.length > 0 ? parts.join(" · ") : null;
-  }
-
-  function workflowGovernanceVariant(entry: Entry): "default" | "secondary" | "destructive" | "outline" {
-    return workflowAgingTone(entry.workflow_governance?.review_aging ?? null);
-  }
-
-  function reviewStateOptionLabel(value: EntryReviewState["status"]): string {
-    return REVIEW_STATE_OPTIONS.find((option) => option.value === value)?.label ?? value;
-  }
-
-  function reviewDecisionActionLabel(value: EntryReviewState["status"] | null): string {
-    switch (value) {
-      case "in_review":
-        return "Request review";
-      case "approved":
-        return "Approve";
-      case "changes_requested":
-        return "Request changes";
-      case "drafting":
-        return "Move to drafting";
-      default:
-        return "Update review state";
-    }
-  }
-
-  function latestReviewDecision(entry: Entry) {
-    return (entry.review_state?.decisions ?? [])[0] ?? null;
-  }
-
-  function latestReviewDecisionSummary(entry: Entry): string | null {
-    const decision = latestReviewDecision(entry);
-    if (!decision) return null;
-    const actor = decision.actor_name?.trim() || "Reviewer";
-    const detail = decision.note?.trim() || reviewDecisionActionLabel(decision.to_status);
-    return `${actor}: ${detail}`;
-  }
-
-  function reviewDecisionNoteRequired(value: EntryReviewState["status"] | null): boolean {
-    return value === "changes_requested";
   }
 
   function isSystemRole(role: string): boolean {
@@ -2799,232 +2505,16 @@
     return currentRoleName === "author" && Boolean(auth.user?.id) && entry.created_by === auth.user?.id;
   }
 
-  function selfApprovalBlocked(entry: Entry): boolean {
-    return selfApprovalPolicy === "disallow" && Boolean(auth.user?.id) && entry.updated_by === auth.user?.id;
-  }
-
-  function assignedReviewerRequired(): boolean {
-    return reviewAssignmentPolicy === "required";
-  }
-
-  function currentUserAssignedReviewer(entry: Entry): boolean {
-    return Boolean(auth.user?.id) && (entry.review_state?.assignees ?? []).some((assignee) => assignee.user_id === auth.user?.id);
-  }
-
-  function approvalCapableAssignedReviewers(entry: Entry): number {
-    return (entry.review_state?.assignees ?? []).filter((assignee) => assignee.can_approve).length;
-  }
-
-  function approvalProgress(entry: Entry): string | null {
-    const needed = entry.review_state?.required_approvals ?? requiredApprovals;
-    if (needed <= 1 && !(entry.review_state?.approval_count && resolvedReviewState(entry) === "in_review")) {
-      return null;
-    }
-    const current = entry.review_state?.approval_count ?? 0;
-    return `${current}/${needed}`;
-  }
-
-  function reviewAssigneeCount(entry: Entry): number {
-    return entry.review_state?.assignees?.length ?? 0;
-  }
-
-  function reviewAssigneeSummary(entry: Entry): string | null {
-    const count = reviewAssigneeCount(entry);
-    if (count === 0) return null;
-    return count === 1 ? "1 reviewer" : `${count} reviewers`;
-  }
-
-  function openThreadTargets(entry: Entry): ReviewThreadTargetSummary[] {
-    return entry.review_state?.open_thread_targets ?? [];
-  }
-
-  function reviewTargetFieldLabel(fieldName: string): string {
-    const field = schemaFields.find((item) => item.name === fieldName);
-    return field?.label || fieldName;
-  }
-
-  function reviewThreadTargetLabel(target: ReviewThreadTargetSummary): string {
-    const scope = target.field_name ? reviewTargetFieldLabel(target.field_name) : "Entry feedback";
-    const suffixParts = [
-      target.count > 1 ? String(target.count) : "",
-      target.anchored_count ? (target.anchored_count === 1 ? "1 anchored" : `${target.anchored_count} anchored`) : "",
-      target.suggested_count ? (target.suggested_count === 1 ? "1 pending suggestion" : `${target.suggested_count} pending suggestions`) : "",
-    ].filter(Boolean);
-    return suffixParts.length > 0 ? `${scope} (${suffixParts.join(", ")})` : scope;
-  }
-
-  function reviewThreadTargetSummary(entry: Entry): string | null {
-    const targets = openThreadTargets(entry);
-    if (targets.length === 0) return null;
-    const labels = targets.slice(0, 2).map(reviewThreadTargetLabel);
-    const remainder = targets.length - labels.length;
-    return remainder > 0 ? `${labels.join(", ")} +${remainder} more` : labels.join(", ");
-  }
-
   function entryHasLiveBaseline(entry: Entry): boolean {
     return Boolean(entry.published_at || entry.status === "published" || entry.status === "scheduled");
-  }
-
-  function canResumeRequestedChanges(entry: Entry): boolean {
-    return resolvedReviewState(entry) === "changes_requested";
-  }
-
-  function canOpenReviewBlockers(entry: Entry): boolean {
-    return (entry.review_state?.open_thread_count ?? 0) > 0;
-  }
-
-  function canCompareBlockedField(entry: Entry): boolean {
-    return entryHasLiveBaseline(entry) && Boolean(firstOpenReviewField(entry));
-  }
-
-  function blockedCompareLabel(entry: Entry): string | null {
-    const fieldName = firstOpenReviewField(entry);
-    if (!fieldName || !entryHasLiveBaseline(entry)) return null;
-    return `Compare blocker: ${reviewTargetFieldLabel(fieldName)}`;
-  }
-
-  function reviewFilterForEntry(entry: Entry): "" | "pending_suggestions" {
-    const target = firstOpenReviewTarget(entry);
-    if ((target?.suggested_count ?? 0) > 0) return "pending_suggestions";
-    return "";
-  }
-
-  function firstOpenReviewField(entry: Entry): string | null {
-    return openThreadTargets(entry).find((target) => (target.field_name ?? "").trim())?.field_name ?? null;
-  }
-
-  function firstOpenReviewTarget(entry: Entry): ReviewThreadTargetSummary | null {
-    return openThreadTargets(entry).find((target) => (target.field_name ?? "").trim()) ?? openThreadTargets(entry)[0] ?? null;
-  }
-
-  function openBlockedReview(entry: Entry) {
-    const params = new URLSearchParams();
-    const target = firstOpenReviewTarget(entry);
-    const reviewFilter = reviewFilterForEntry(entry);
-    if (target?.thread_id) {
-      params.set("review_thread", target.thread_id);
-    }
-    if (target?.field_name) {
-      params.set("review_field", target.field_name);
-      if (target.anchor_from && target.anchor_to) {
-        params.set("review_anchor_from", String(target.anchor_from));
-        params.set("review_anchor_to", String(target.anchor_to));
-      }
-    } else {
-      params.set("open_review", "1");
-    }
-    if (reviewFilter) {
-      params.set("review_filter", reviewFilter);
-    }
-    const suffix = params.toString();
-    navigate(`/content/${collectionName}/${entry.id}${suffix ? `?${suffix}` : ""}`);
-  }
-
-  function openDraftLiveCompare(entry: Entry) {
-    navigate(`/content/${collectionName}/${entry.id}?review_compare=live`);
-  }
-
-  function openBlockedFieldCompare(entry: Entry) {
-    const fieldName = firstOpenReviewField(entry);
-    if (!fieldName) {
-      openDraftLiveCompare(entry);
-      return;
-    }
-    const params = new URLSearchParams();
-    const target = firstOpenReviewTarget(entry);
-    const reviewFilter = reviewFilterForEntry(entry);
-    params.set("review_compare", "live");
-    params.set("compare_field", fieldName);
-    if (target?.thread_id) {
-      params.set("review_thread", target.thread_id);
-    }
-    if (reviewFilter) {
-      params.set("review_filter", reviewFilter);
-    }
-    navigate(`/content/${collectionName}/${entry.id}?${params.toString()}`);
-  }
-
-  function resumeRequestedChanges(entry: Entry) {
-    const params = new URLSearchParams();
-    const target = firstOpenReviewTarget(entry);
-    const reviewFilter = reviewFilterForEntry(entry);
-    if (target?.thread_id) {
-      params.set("review_thread", target.thread_id);
-    }
-    const fieldName = firstOpenReviewField(entry);
-    if (fieldName) {
-      params.set("review_field", fieldName);
-    } else {
-      params.set("open_review", "1");
-    }
-    if (entry.published_at || entry.status === "published" || entry.status === "scheduled") {
-      params.set("review_compare", "live");
-    }
-    if (reviewFilter) {
-      params.set("review_filter", reviewFilter);
-    }
-    navigate(`/content/${collectionName}/${entry.id}?${params.toString()}`);
-  }
-
-  function reviewTargetSummaryFromTargets(targets: ReviewThreadTargetSummary[] | undefined): string {
-    const labels = (targets ?? [])
-      .slice(0, 2)
-      .map((target) => reviewThreadTargetLabel(target));
-    const remaining = Math.max((targets ?? []).length - labels.length, 0);
-    return remaining > 0 ? `${labels.join(", ")} +${remaining} more` : labels.join(", ");
   }
 
   function liveActionErrorMessage(err: unknown, fallback: string): string {
     if (!(err instanceof ApiError) || !err.data || typeof err.data !== "object") {
       return err instanceof Error ? err.message : fallback;
     }
-    const payload = err.data as {
-      code?: string;
-      error?: string;
-      conflict?: {
-        open_thread_count?: number;
-        open_thread_targets?: ReviewThreadTargetSummary[];
-      };
-    };
-    if (payload.code === "open_review_threads") {
-      const count = payload.conflict?.open_thread_count ?? 0;
-      const summary = reviewTargetSummaryFromTargets(payload.conflict?.open_thread_targets);
-      if (summary) {
-        return count === 1
-          ? `Resolve the remaining open review thread in ${summary} before sending this entry live.`
-          : `Resolve ${count} open review threads across ${summary} before sending these entries live.`;
-      }
-      return count === 1
-        ? "Resolve the remaining open review thread before sending this entry live."
-        : count > 1
-          ? `Resolve ${count} open review threads before sending these entries live.`
-          : "Resolve open review threads before sending these entries live.";
-    }
+    const payload = err.data as { code?: string; error?: string };
     return typeof payload.error === "string" && payload.error.trim() ? payload.error : err.message;
-  }
-
-  function sharedReviewerIds(entriesToAssign: Entry[]): string[] {
-    if (entriesToAssign.length === 0) return [];
-    const [firstEntry, ...restEntries] = entriesToAssign;
-    const shared = new Set((firstEntry.review_state?.assignees ?? []).map((assignee) => assignee.user_id));
-    for (const entry of restEntries) {
-      const reviewerIDs = new Set((entry.review_state?.assignees ?? []).map((assignee) => assignee.user_id));
-      for (const reviewerID of Array.from(shared)) {
-        if (!reviewerIDs.has(reviewerID)) {
-          shared.delete(reviewerID);
-        }
-      }
-    }
-    return Array.from(shared);
-  }
-
-  function selectedApproverCount(): number {
-    const approverIds = new Set(
-      reviewParticipants
-        .filter((reviewer) => reviewer.can_approve)
-        .map((reviewer) => reviewer.user_id),
-    );
-    return selectedReviewerIds.filter((reviewerId) => approverIds.has(reviewerId)).length;
   }
 
   function liveStateLabel(entry: Entry): string {
@@ -3058,11 +2548,6 @@
     return "secondary";
   }
 
-  function reviewReadyForLive(entry: Entry): boolean {
-    if (!reviewPolicyRequired) return true;
-    return resolvedReviewState(entry) === "approved" && (entry.review_state?.open_thread_count ?? 0) === 0;
-  }
-
   function nonLiveTranslationCount(entry: Entry): number {
     let count = entry.status !== "published" && entry.status !== "scheduled" ? 1 : 0;
     count += (entry.translations ?? []).filter((translation) => translation.status !== "published" && translation.status !== "scheduled").length;
@@ -3082,7 +2567,7 @@
   }
 
   function liveReady(entry: Entry): boolean {
-    return reviewReadyForLive(entry) && translationReadyForLive(entry);
+    return translationReadyForLive(entry);
   }
 
   function isReadyToPublish(entry: Entry): boolean {
@@ -3118,30 +2603,12 @@
         return nonLive === 1 ? "1 locale still not live" : `${nonLive} locales still not live`;
       }
     }
-    if (!reviewPolicyRequired) {
-      return "Ready when you are";
-    }
-    if (resolvedReviewState(entry) === "in_review" && (entry.review_state?.approval_count ?? 0) < (entry.review_state?.required_approvals ?? requiredApprovals)) {
-      const remaining = Math.max((entry.review_state?.required_approvals ?? requiredApprovals) - (entry.review_state?.approval_count ?? 0), 0);
-      return remaining === 1 ? "Needs 1 more approval" : `Needs ${remaining} more approvals`;
-    }
-    if (resolvedReviewState(entry) !== "approved") {
-      return "Needs approval";
-    }
-    const openThreads = entry.review_state?.open_thread_count ?? 0;
-    if (openThreads > 0) {
-      const targets = reviewThreadTargetSummary(entry);
-      if (targets) {
-        return openThreads === 1 ? `Resolve open thread in ${targets}` : `Resolve open threads in ${targets}`;
-      }
-      return openThreads === 1 ? "Resolve 1 open thread" : `Resolve ${openThreads} open threads`;
-    }
     return "Ready when you are";
   }
 
   function liveReadinessVariant(entry: Entry): "default" | "secondary" | "destructive" | "outline" {
     if (isReadyToPublish(entry)) return "default";
-    if ((reviewPolicyRequired && !reviewReadyForLive(entry)) || !translationReadyForLive(entry)) return "outline";
+    if (!translationReadyForLive(entry)) return "outline";
     return "secondary";
   }
 
@@ -3263,30 +2730,6 @@
     return null;
   }
 
-  function kanbanReviewSignal(entry: Entry): KanbanSignal | null {
-    const openThreads = entry.review_state?.open_thread_count ?? 0;
-    if (openThreads > 0) {
-      return {
-        label: openThreads === 1 ? "1 thread" : `${openThreads} threads`,
-        variant: "outline",
-      };
-    }
-    const approvals = approvalProgress(entry);
-    if (resolvedReviewState(entry) === "in_review" && approvals) {
-      return {
-        label: approvals,
-        variant: "outline",
-      };
-    }
-    if (resolvedReviewState(entry) !== "approved") {
-      return {
-        label: reviewStateLabel(entry),
-        variant: reviewStateVariant(resolvedReviewState(entry)),
-      };
-    }
-    return null;
-  }
-
   function kanbanLiveSignal(entry: Entry): KanbanSignal | null {
     if (entry.status === "scheduled") {
       return { label: "Scheduled", variant: "outline" };
@@ -3304,9 +2747,6 @@
     const signals: KanbanSignal[] = [];
     for (const fieldKey of resolvedKanbanVisibleFields) {
       if (fieldKey === "status" && resolvedKanbanGroupField === "status") continue;
-      if (fieldKey === "review" && resolvedKanbanGroupField === "review_state") continue;
-      if (fieldKey === "review") continue;
-      if (fieldKey === "status" && resolvedKanbanGroupField === "review_state") continue;
       const value = columnTextValue(entry, fieldKey);
       if (!value || !shouldShowKanbanFieldAsBadge(fieldKey)) continue;
       if (fieldKey === "live" && resolvedKanbanGroupField === "status" && (value === "Scheduled" || value === "Archived")) {
@@ -3321,24 +2761,9 @@
     return signals;
   }
 
-  function kanbanStatusLine(entry: Entry): string | null {
-    if (resolvedKanbanGroupField !== "review_state") return null;
-    if (!resolvedKanbanVisibleFields.includes("status")) return null;
-    return columnTextLine(entry, "status");
-  }
-
-  function kanbanReviewLine(entry: Entry): string | null {
-    if (resolvedKanbanGroupField === "review_state") return null;
-    if (!resolvedKanbanVisibleFields.includes("review")) return null;
-    return columnTextLine(entry, "review");
-  }
-
   function kanbanSupportingDetail(entry: Entry): string | null {
     for (const fieldKey of resolvedKanbanVisibleFields) {
       if (fieldKey === "status" && resolvedKanbanGroupField === "status") continue;
-      if (fieldKey === "review" && resolvedKanbanGroupField === "review_state") continue;
-      if (fieldKey === "review") continue;
-      if (fieldKey === "status" && resolvedKanbanGroupField === "review_state") continue;
       if (shouldShowKanbanFieldAsBadge(fieldKey)) continue;
       const line = columnTextLine(entry, fieldKey);
       if (line) return line;
@@ -3443,104 +2868,12 @@
   let selectedScheduledCount = $derived(
     selectedEntries.filter((entry) => canUnschedule(entry)).length,
   );
-  let selectedRequestReviewCount = $derived(
-    selectedEntries.filter((entry) => canApplyReviewStateTransition("in_review", entry)).length,
-  );
-  let selectedApproveCount = $derived(
-    selectedEntries.filter((entry) => canApplyReviewStateTransition("approved", entry)).length,
-  );
-  let selectedRequestChangesCount = $derived(
-    selectedEntries.filter((entry) => canApplyReviewStateTransition("changes_requested", entry)).length,
-  );
-  let selectedResumeChangesCount = $derived(
-    selectedEntries.filter((entry) => canResumeRequestedChanges(entry)).length,
-  );
-  let selectedOpenBlockersCount = $derived(
-    selectedEntries.filter((entry) => canOpenReviewBlockers(entry)).length,
-  );
-  let selectedPendingSuggestionCount = $derived(
-    selectedEntries.filter((entry) => (firstOpenReviewTarget(entry)?.suggested_count ?? 0) > 0).length,
-  );
-  let selectedBlockedCompareCount = $derived(
-    selectedEntries.filter((entry) => canCompareBlockedField(entry)).length,
-  );
   let selectedDraftLiveCompareCount = $derived(
     selectedEntries.filter((entry) => entryHasLiveBaseline(entry)).length,
-  );
-  let selectedMoveToDraftingCount = $derived(
-    selectedEntries.filter((entry) => canApplyReviewStateTransition("drafting", entry)).length,
-  );
-  let selectedReviewAssignmentCount = $derived(
-    canManageReviewAssignments
-      ? selectedEntries.filter((entry) => !entryMutationBlockedByLease(entry)).length
-      : 0,
   );
   let selectedLeaseBlockedCount = $derived(
     selectedEntries.filter((entry) => entryMutationBlockedByLease(entry)).length,
   );
-  let reviewRecoveryContextActive = $derived(
-    currentReviewQueue === "needs_my_changes" ||
-    currentReviewState === "changes_requested" ||
-    currentReviewState === "in_review",
-  );
-  let nextVisiblePendingSuggestionEntry = $derived(
-    entries.find((entry) => (firstOpenReviewTarget(entry)?.suggested_count ?? 0) > 0) ?? null,
-  );
-  let nextVisibleResumeEntry = $derived(
-    entries.find((entry) => canResumeRequestedChanges(entry)) ?? null,
-  );
-  let nextVisibleBlockedEntry = $derived(
-    entries.find((entry) => !canResumeRequestedChanges(entry) && canOpenReviewBlockers(entry)) ?? null,
-  );
-  let nextVisibleBlockedCompareEntry = $derived(
-    entries.find((entry) => canCompareBlockedField(entry)) ?? null,
-  );
-  let nextVisibleCompareEntry = $derived(
-    entries.find((entry) =>
-      !canResumeRequestedChanges(entry) &&
-      !canOpenReviewBlockers(entry) &&
-      entryHasLiveBaseline(entry)
-    ) ?? null,
-  );
-  let showReviewRecoveryStrip = $derived(
-    reviewRecoveryContextActive && Boolean(nextVisiblePendingSuggestionEntry || nextVisibleResumeEntry || nextVisibleBlockedEntry || nextVisibleCompareEntry),
-  );
-
-  function openFirstSelectedRecoveryEntry(mode: "pending_suggestion" | "resume" | "blockers" | "blocked_compare" | "compare") {
-    const matcher =
-      mode === "pending_suggestion"
-        ? ((entry: Entry) => (firstOpenReviewTarget(entry)?.suggested_count ?? 0) > 0)
-        : mode === "resume"
-        ? canResumeRequestedChanges
-        : mode === "blockers"
-          ? canOpenReviewBlockers
-          : mode === "blocked_compare"
-            ? canCompareBlockedField
-          : entryHasLiveBaseline;
-    const matchCount = selectedEntries.filter((entry) => matcher(entry)).length;
-    const firstEntry = selectedEntries.find((entry) => matcher(entry)) ?? null;
-    if (!firstEntry) return;
-    if (matchCount > 1) {
-      toast.success(`Opening the first of ${matchCount} matching entries.`);
-    }
-    if (mode === "pending_suggestion") {
-      openBlockedReview(firstEntry);
-      return;
-    }
-    if (mode === "resume") {
-      resumeRequestedChanges(firstEntry);
-      return;
-    }
-    if (mode === "blockers") {
-      openBlockedReview(firstEntry);
-      return;
-    }
-    if (mode === "blocked_compare") {
-      openBlockedFieldCompare(firstEntry);
-      return;
-    }
-    openDraftLiveCompare(firstEntry);
-  }
 
   function formatDate(dateStr: string): string {
     return new Date(dateStr).toLocaleDateString(undefined, {
@@ -3800,125 +3133,12 @@
     }
   }
 
-  async function ensureReviewParticipantsLoaded() {
-    if (!app.currentSpace || reviewParticipantsLoading || reviewParticipants.length > 0 || !canManageReviewAssignments) return;
-    reviewParticipantsLoading = true;
-    try {
-      const res = await contentApi.listReviewParticipants(app.currentSpace.slug, collectionName);
-      reviewParticipants = res.reviewers ?? [];
-    } catch {
-      reviewParticipants = [];
-      toast.error("Failed to load reviewers");
-    } finally {
-      reviewParticipantsLoading = false;
-    }
-  }
-
-  function toggleReviewerSelection(userId: string, checked: boolean) {
-    const next = new Set(selectedReviewerIds);
-    if (checked) {
-      next.add(userId);
-    } else {
-      next.delete(userId);
-    }
-    selectedReviewerIds = Array.from(next);
-  }
-
-  function openReviewerDialog(entriesToAssign: Entry[]) {
-    if (!canManageReviewAssignments || entriesToAssign.length === 0) return;
-    const eligibleEntries = entriesToAssign.filter((entry) => !entryMutationBlockedByLease(entry));
-    if (eligibleEntries.length === 0) {
-      toast.error("These entries are currently locked by another editor. Open the entry to coordinate or take over the lock first.");
-      return;
-    }
-    if (eligibleEntries.length < entriesToAssign.length) {
-      toast.error("Some selected entries were skipped because another editor currently holds the lock.");
-    }
-    pendingReviewerEntries = eligibleEntries;
-    selectedReviewerIds = sharedReviewerIds(eligibleEntries);
-    showReviewerDialog = true;
-    void ensureReviewParticipantsLoaded();
-  }
-
-  async function saveReviewAssignees() {
-    if (!app.currentSpace || pendingReviewerEntries.length === 0) return;
-    reviewAssigneesMutating = true;
-    try {
-      const eligibleEntries = pendingReviewerEntries.filter((entry) => !entryMutationBlockedByLease(entry));
-      if (eligibleEntries.length === 0) {
-        toast.error("These entries are currently locked by another editor. Open the entry to coordinate or take over the lock first.");
-        return;
-      }
-      const results = await Promise.allSettled(
-        eligibleEntries.map((entry) =>
-          contentApi.updateReviewAssignees(
-            app.currentSpace!.slug,
-            collectionName,
-            entry.id,
-            { user_ids: selectedReviewerIds },
-          ).then((res) => ({ entry, reviewState: res.review_state })),
-        ),
-      );
-      let successCount = 0;
-      let reopenedApprovalCount = 0;
-      let firstError: unknown = null;
-      for (const result of results) {
-        if (result.status === "fulfilled") {
-          successCount += 1;
-          const previousStatus = result.value.entry.review_state?.status;
-          result.value.entry.review_state = result.value.reviewState;
-          if (previousStatus === "approved" && result.value.reviewState.status !== "approved") {
-            reopenedApprovalCount += 1;
-          }
-        } else if (!firstError) {
-          firstError = result.reason;
-        }
-      }
-      if (successCount > 0) {
-        toast.success(
-          successCount === 1
-            ? "Reviewers updated"
-            : `Reviewers updated for ${successCount} entries`,
-        );
-        if (pendingReviewerEntries.length > eligibleEntries.length) {
-          toast.error("Some selected entries were skipped because another editor currently holds the lock.");
-        }
-        if (reopenedApprovalCount > 0) {
-          toast.info(
-            reopenedApprovalCount === 1
-              ? "One approval was reopened because assigned approvers changed."
-              : `${reopenedApprovalCount} approvals were reopened because assigned approvers changed.`,
-          );
-        }
-      }
-      if (firstError) {
-        toast.error(firstError instanceof Error ? firstError.message : successCount > 0 ? "Some reviewer updates failed" : "Failed to update reviewers");
-      }
-      if (successCount > 0) {
-        if (pendingReviewerEntries.length > 1) {
-          selectedIds = new Set();
-        }
-        await loadEntries();
-      }
-    } finally {
-      reviewAssigneesMutating = false;
-      showReviewerDialog = false;
-      pendingReviewerEntries = [];
-      selectedReviewerIds = [];
-    }
-  }
-
   // --- Kanban View ---
   let kanbanGroupOptions = $derived.by(() => {
     if (resolvedKanbanGroupField === "status") {
       return collectionStatuses
         .filter((status) => status.value !== "all")
         .map((status) => status.value);
-    }
-    if (resolvedKanbanGroupField === "review_state") {
-      return REVIEW_STATE_OPTIONS
-        .filter((state) => state.value !== "all")
-        .map((state) => state.value);
     }
     const fieldName = resolvedKanbanGroupField.startsWith("field:") ? resolvedKanbanGroupField.slice(6) : "";
     const field = schemaFields.find((f) => f.name === fieldName);
@@ -3931,7 +3151,6 @@
   let kanbanGroupableFields = $derived(
     [
       { name: "status", label: "Status" },
-      ...(canReviewEntries || canApproveEntries ? [{ name: "review_state", label: "Review state" }] : []),
       ...schemaFields
         .filter((f) => f.type === "select" && Array.isArray(f.options))
         .map((f) => ({ name: `field:${f.name}`, label: f.label || f.name })),
@@ -3947,9 +3166,7 @@
       const val =
         resolvedKanbanGroupField === "status"
           ? entry.status
-          : resolvedKanbanGroupField === "review_state"
-            ? resolvedReviewState(entry)
-            : String(entry.data[resolvedKanbanGroupField.slice(6)] ?? "");
+          : String(entry.data[resolvedKanbanGroupField.slice(6)] ?? "");
       if (cols[val]) {
         cols[val].push(entry);
       } else {
@@ -3994,10 +3211,6 @@
       } catch {
         toast.error("Failed to update entry");
       }
-    } else if (resolvedKanbanGroupField === "review_state") {
-      if (!canApplyReviewStateTransition(column as EntryReviewState["status"], entry)) return;
-      if (resolvedReviewState(entry) === column) return;
-      openReviewDecisionDialog(entry, column as EntryReviewState["status"]);
     } else {
       const fieldName = resolvedKanbanGroupField.slice(6);
       const currentVal = String(entry.data[fieldName] ?? "");
@@ -4016,124 +3229,6 @@
         toast.error("Failed to update entry");
       }
     }
-  }
-
-  function canApplyReviewStateTransition(nextStatus: EntryReviewState["status"], entry?: Entry): boolean {
-    if (entry && entryMutationBlockedByLease(entry)) return false;
-    switch (nextStatus) {
-      case "in_review":
-        if (entry && assignedReviewerRequired() && (entry.review_state?.assignees?.length ?? 0) === 0) return false;
-        if (entry && assignedReviewerRequired() && approvalCapableAssignedReviewers(entry) < (entry.review_state?.required_approvals ?? requiredApprovals)) return false;
-        return canReviewEntries;
-      case "drafting":
-        return canReviewEntries;
-      case "approved":
-        if (entry && selfApprovalBlocked(entry)) return false;
-        if (entry?.review_state?.current_user_approved) return false;
-        if (entry && assignedReviewerRequired() && !currentUserAssignedReviewer(entry)) return false;
-        return canApproveEntries;
-      case "changes_requested":
-        if (entry && assignedReviewerRequired() && !currentUserAssignedReviewer(entry)) return false;
-        return canApproveEntries;
-      default:
-        return false;
-    }
-  }
-
-  async function submitReviewDecision(entriesToUpdate: Entry[], nextStatus: EntryReviewState["status"]) {
-    if (!app.currentSpace || entriesToUpdate.length === 0) return;
-    try {
-      const results = await Promise.allSettled(
-        entriesToUpdate.map((entry) =>
-          contentApi.updateReviewState(
-            app.currentSpace!.slug,
-            collectionName,
-            entry.id,
-            { status: nextStatus, note: reviewDecisionNote.trim() || undefined },
-          ).then((res) => ({ entry, reviewState: res.review_state })),
-        ),
-      );
-      let successCount = 0;
-      let partialApprovalCount = 0;
-      let firstError: unknown = null;
-      let firstSuccessfulReviewState: EntryReviewState | null = null;
-      for (const result of results) {
-        if (result.status === "fulfilled") {
-          successCount += 1;
-          result.value.entry.review_state = result.value.reviewState;
-          if (!firstSuccessfulReviewState) {
-            firstSuccessfulReviewState = result.value.reviewState;
-          }
-          if (nextStatus === "approved" && result.value.reviewState.status !== "approved") {
-            partialApprovalCount += 1;
-          }
-        } else if (!firstError) {
-          firstError = result.reason;
-        }
-      }
-      if (successCount > 0) {
-        if (nextStatus === "in_review") {
-          toast.success(successCount === 1 ? "Review requested" : `Review requested for ${successCount} entries`);
-        } else if (nextStatus === "approved") {
-          if (successCount === 1) {
-            toast.success(
-              partialApprovalCount > 0 && firstSuccessfulReviewState
-                ? `Approval recorded (${firstSuccessfulReviewState.approval_count}/${firstSuccessfulReviewState.required_approvals})`
-                : "Entry approved",
-            );
-          } else if (partialApprovalCount > 0) {
-            toast.success(`Recorded approvals for ${successCount} entries`);
-          } else {
-            toast.success(`Approved ${successCount} entries`);
-          }
-        } else if (nextStatus === "changes_requested") {
-          toast.success(successCount === 1 ? "Changes requested" : `Requested changes for ${successCount} entries`);
-        } else {
-          toast.success(successCount === 1 ? "Moved back to drafting" : `Moved ${successCount} entries back to drafting`);
-        }
-      }
-      if (firstError) {
-        if (firstError instanceof ApiError && firstError.data && typeof firstError.data === "object" && "code" in firstError.data && firstError.data.code === "review_approvers_required") {
-          toast.error("Assign enough approval-capable reviewers before moving these entries into review.");
-        } else if (firstError instanceof Error) {
-          toast.error(firstError.message);
-        } else {
-          toast.error(successCount > 0 ? "Some review actions failed" : "Failed to update review state");
-        }
-      }
-      if (successCount > 0) {
-        if (pendingReviewEntries.length > 1) {
-          selectedIds = new Set();
-        }
-        await loadEntries();
-      }
-    } finally {
-      showReviewDecisionDialog = false;
-      pendingReviewEntries = [];
-      pendingReviewStatus = null;
-      reviewDecisionNote = "";
-    }
-  }
-
-  function openReviewDecisionDialog(entry: Entry, nextStatus: EntryReviewState["status"]) {
-    pendingReviewEntries = [entry];
-    pendingReviewStatus = nextStatus;
-    reviewDecisionNote = "";
-    showReviewDecisionDialog = true;
-  }
-
-  function openBulkReviewDecisionDialog(nextStatus: EntryReviewState["status"]) {
-    const eligibleEntries = selectedEntries.filter((entry) => canApplyReviewStateTransition(nextStatus, entry));
-    if (eligibleEntries.length === 0) return;
-    pendingReviewEntries = eligibleEntries;
-    pendingReviewStatus = nextStatus;
-    reviewDecisionNote = "";
-    showReviewDecisionDialog = true;
-  }
-
-  async function confirmReviewDecision() {
-    if (pendingReviewEntries.length === 0 || !pendingReviewStatus) return;
-    await submitReviewDecision(pendingReviewEntries, pendingReviewStatus);
   }
 
   // --- Calendar View ---
@@ -4222,9 +3317,6 @@
     name: string;
     status: string;
     translationQueue?: TranslationQueueFilter;
-    reviewState?: "all" | EntryReviewState["status"];
-    reviewAssignee?: "all" | "me";
-    reviewQueue?: ReviewQueueFilter;
     searchQuery: string;
     activeLocale: string;
     fieldFilters: Record<string, string>;
@@ -4251,9 +3343,6 @@
       name: presetName.trim(),
       status: currentStatus,
       translationQueue: currentTranslationQueue,
-      reviewState: currentReviewState,
-      reviewAssignee: currentReviewAssignee,
-      reviewQueue: currentReviewQueue,
       searchQuery,
       activeLocale,
       fieldFilters: { ...fieldFilters },
@@ -4275,9 +3364,6 @@
   function applyPreset(preset: FilterPreset) {
     currentStatus = preset.status;
     currentTranslationQueue = preset.translationQueue ?? "all";
-    currentReviewState = preset.reviewState ?? "all";
-    currentReviewAssignee = preset.reviewAssignee ?? "all";
-    currentReviewQueue = preset.reviewQueue ?? "all";
     searchQuery = preset.searchQuery;
     activeLocale = preset.activeLocale || defaultLocale;
     fieldFilters = { ...preset.fieldFilters };
@@ -4299,9 +3385,6 @@
     key:
       | "search"
       | "status"
-      | "review_state"
-      | "review_assignee"
-      | "review_queue"
       | "translation_queue"
       | "field_filters"
       | "locale";
@@ -4321,9 +3404,6 @@
 
   let activeFieldFilterCount = $derived(Object.keys(fieldFilters).length);
   let advancedFilterCount = $derived(
-    Number(currentReviewState !== "all") +
-    Number(currentReviewAssignee !== "all") +
-    Number(currentReviewQueue !== "all") +
     Number(currentTranslationQueue !== "all") +
     activeFieldFilterCount +
     Number(localizationActive && activeLocale !== defaultLocale),
@@ -4338,23 +3418,6 @@
         key: "status",
         label: collectionStatuses.find((status) => status.value === currentStatus)?.label ?? currentStatus,
         icon: FileText,
-      });
-    }
-    if (currentReviewState !== "all") {
-      chips.push({
-        key: "review_state",
-        label: REVIEW_STATE_OPTIONS.find((option) => option.value === currentReviewState)?.label ?? currentReviewState,
-        icon: Check,
-      });
-    }
-    if (currentReviewAssignee !== "all") {
-      chips.push({ key: "review_assignee", label: "Assigned to me", icon: Bookmark });
-    }
-    if (currentReviewQueue !== "all") {
-      chips.push({
-        key: "review_queue",
-        label: reviewQueueOptions.find((option) => option.value === currentReviewQueue)?.label ?? currentReviewQueue,
-        icon: AlertCircle,
       });
     }
     if (currentTranslationQueue !== "all") {
@@ -4382,47 +3445,9 @@
   });
   let workflowHighlights = $derived.by(() => {
     const highlights: WorkflowHighlight[] = [];
-    if (canApproveEntries && reviewQueueSummary.needs_my_approval > 0) {
-      highlights.push({
-        key: "needs_my_approval",
-        label: "Needs your approval",
-        helper: "Reviews currently waiting on you",
-        count: reviewQueueSummary.needs_my_approval,
-        tone: "default",
-        icon: Check,
-        onSelect: () => applyReviewQueue("needs_my_approval"),
-      });
-    }
-    if (canUpdateEntries && reviewQueueSummary.needs_my_changes > 0) {
-      highlights.push({
-        key: "needs_my_changes",
-        label: "Needs your changes",
-        helper: "Drafts returned for another pass",
-        count: reviewQueueSummary.needs_my_changes,
-        tone: "secondary",
-        icon: Pencil,
-        onSelect: () => applyReviewQueue("needs_my_changes"),
-      });
-    }
-    if (highlights.length === 0 && canSendLive && reviewQueueSummary.ready_to_publish > 0) {
-      highlights.push({
-        key: "ready_to_publish",
-        label: canPublishEntries && canScheduleEntries
-          ? "Ready for live"
-          : canScheduleEntries && !canPublishEntries
-            ? "Ready to schedule"
-            : "Ready to publish",
-        helper: "Approved work that can move forward now",
-        count: reviewQueueSummary.ready_to_publish,
-        tone: "default",
-        icon: Rocket,
-        onSelect: () => applyReviewQueue("ready_to_publish"),
-      });
-    }
     return highlights.slice(0, 4);
   });
   let workflowInsightsCount = $derived(
-    reviewQueueCards.filter((card) => card.count > 0).length +
     translationQueueCards.filter((card) => card.count > 0).length,
   );
 
@@ -4433,15 +3458,6 @@
         break;
       case "status":
         currentStatus = "all";
-        break;
-      case "review_state":
-        currentReviewState = "all";
-        break;
-      case "review_assignee":
-        currentReviewAssignee = "all";
-        break;
-      case "review_queue":
-        currentReviewQueue = "all";
         break;
       case "translation_queue":
         currentTranslationQueue = "all";
@@ -4462,9 +3478,6 @@
   function resetAllFilters() {
     searchQuery = "";
     currentStatus = "all";
-    currentReviewState = "all";
-    currentReviewAssignee = "all";
-    currentReviewQueue = "all";
     currentTranslationQueue = "all";
     fieldFilters = {};
     if (localizationActive) {
@@ -4772,81 +3785,6 @@
     </div>
   {/if}
 
-  {#if showReviewRecoveryStrip}
-    <div class="rounded-lg border bg-muted/20 px-4 py-4">
-      <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-2">
-            <Badge variant="secondary">Review recovery</Badge>
-            {#if currentReviewQueue === "needs_my_changes"}
-              <Badge variant="outline">Needs your changes</Badge>
-            {:else if currentReviewState === "changes_requested"}
-              <Badge variant="outline">Changes requested</Badge>
-            {/if}
-          </div>
-          <p class="mt-2 text-sm font-medium">
-            Continue the next draft that still needs reviewer follow-up.
-          </p>
-          <p class="mt-1 text-sm text-muted-foreground">
-            Jump straight into returned drafts without digging through row menus.
-          </p>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          {#if nextVisiblePendingSuggestionEntry}
-            <Button
-              variant="outline"
-              size="sm"
-              onclick={() => openBlockedReview(nextVisiblePendingSuggestionEntry!)}
-            >
-              <Sparkles class="mr-2 size-3.5" />
-              Open next suggestion
-            </Button>
-          {/if}
-          {#if nextVisibleResumeEntry}
-            <Button
-              variant="outline"
-              size="sm"
-              onclick={() => resumeRequestedChanges(nextVisibleResumeEntry!)}
-            >
-              <Pencil class="mr-2 size-3.5" />
-              Resume next draft
-            </Button>
-          {/if}
-          {#if nextVisibleBlockedEntry}
-            <Button
-              variant="outline"
-              size="sm"
-              onclick={() => openBlockedReview(nextVisibleBlockedEntry!)}
-            >
-              <AlertCircle class="mr-2 size-3.5" />
-              Open next blocker
-            </Button>
-          {/if}
-          {#if nextVisibleBlockedCompareEntry}
-            <Button
-              variant="outline"
-              size="sm"
-              onclick={() => openBlockedFieldCompare(nextVisibleBlockedCompareEntry!)}
-            >
-              <Columns3 class="mr-2 size-3.5" />
-              Compare blocker to live
-            </Button>
-          {/if}
-          {#if nextVisibleCompareEntry}
-            <Button
-              variant="outline"
-              size="sm"
-              onclick={() => openDraftLiveCompare(nextVisibleCompareEntry!)}
-            >
-              <Columns3 class="mr-2 size-3.5" />
-              Compare next draft
-            </Button>
-          {/if}
-        </div>
-      </div>
-    </div>
-  {/if}
-
   {#if showWorkflowInsights}
     <div class="space-y-5 rounded-xl border bg-muted/10 p-4">
       <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
@@ -4860,34 +3798,6 @@
           <Badge variant="outline">No active signals right now</Badge>
         {/if}
       </div>
-
-      {#if reviewQueueCards.some((card) => card.count > 0 || currentReviewQueue === card.key)}
-        <div class="space-y-3">
-          <div>
-            <p class="text-sm font-medium">Review queues</p>
-            <p class="text-sm text-muted-foreground">Approvals, blockers, and review recovery shortcuts.</p>
-          </div>
-          <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-            {#each reviewQueueCards.filter((card) => card.count > 0 || currentReviewQueue === card.key) as card}
-              <button
-                class="rounded-lg border bg-background p-4 text-left transition-colors hover:bg-muted/40 {currentReviewQueue === card.key ? 'border-primary bg-primary/5' : ''}"
-                onclick={() => applyReviewQueue(card.key)}
-              >
-                <div class="flex items-start justify-between gap-3">
-                  <div>
-                    <p class="text-sm font-medium">{card.label}</p>
-                    <p class="mt-1 text-xs leading-5 text-muted-foreground">{card.description}</p>
-                  </div>
-                  <Badge variant={card.tone}>
-                    <card.icon class="mr-1 size-3" />
-                    {reviewQueueSummaryLoading ? "…" : card.count}
-                  </Badge>
-                </div>
-              </button>
-            {/each}
-          </div>
-        </div>
-      {/if}
 
       {#if translationQueueCards.some((card) => card.count > 0 || currentTranslationQueue === card.key)}
         <div class="space-y-3">
@@ -4930,80 +3840,6 @@
 
       <div class="space-y-6 px-5 py-5">
         <div class="grid gap-4 sm:grid-cols-2">
-          <div class="space-y-2">
-            <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Review state</p>
-            <Select.Root
-              type="single"
-              value={currentReviewState}
-              onValueChange={(value) => {
-                if (value) {
-                  currentReviewState = value as "all" | EntryReviewState["status"];
-                  page = 1;
-                  loadEntries();
-                }
-              }}
-            >
-              <Select.Trigger class="h-10 w-full">
-                {REVIEW_STATE_OPTIONS.find((option) => option.value === currentReviewState)?.label ?? "All reviews"}
-              </Select.Trigger>
-              <Select.Content>
-                {#each REVIEW_STATE_OPTIONS as option}
-                  <Select.Item value={option.value}>{option.label}</Select.Item>
-                {/each}
-              </Select.Content>
-            </Select.Root>
-          </div>
-
-          <div class="space-y-2">
-            <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Review assignee</p>
-            <Select.Root
-              type="single"
-              value={currentReviewAssignee}
-              onValueChange={(value) => {
-                if (value) {
-                  currentReviewAssignee = value as "all" | "me";
-                  page = 1;
-                  loadEntries();
-                }
-              }}
-            >
-              <Select.Trigger class="h-10 w-full">
-                {REVIEW_ASSIGNEE_OPTIONS.find((option) => option.value === currentReviewAssignee)?.label ?? "All reviewers"}
-              </Select.Trigger>
-              <Select.Content>
-                {#each REVIEW_ASSIGNEE_OPTIONS as option}
-                  <Select.Item value={option.value}>{option.label}</Select.Item>
-                {/each}
-              </Select.Content>
-            </Select.Root>
-          </div>
-
-          {#if reviewQueueOptions.length > 1}
-            <div class="space-y-2">
-              <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Review queue</p>
-              <Select.Root
-                type="single"
-                value={currentReviewQueue}
-                onValueChange={(value) => {
-                  if (value) {
-                    currentReviewQueue = value as ReviewQueueFilter;
-                    page = 1;
-                    loadEntries();
-                  }
-                }}
-              >
-                <Select.Trigger class="h-10 w-full">
-                  {reviewQueueOptions.find((option) => option.value === currentReviewQueue)?.label ?? "All queues"}
-                </Select.Trigger>
-                <Select.Content>
-                  {#each reviewQueueOptions as option}
-                    <Select.Item value={option.value}>{option.label}</Select.Item>
-                  {/each}
-                </Select.Content>
-              </Select.Root>
-            </div>
-          {/if}
-
           {#if translationQueueOptions.length > 1}
             <div class="space-y-2">
               <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Translation queue</p>
@@ -5167,129 +4003,12 @@
           {selectedLeaseBlockedCount} locked by another editor
         </Badge>
       {/if}
-      {#if selectedResumeChangesCount > 0}
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={() => openFirstSelectedRecoveryEntry("resume")}
-          disabled={bulkDeleting || bulkPublishing || bulkScheduling || bulkUnscheduling || reviewAssigneesMutating || showReviewDecisionDialog}
-        >
-          <Pencil class="mr-1 size-3.5" />
-          {selectedResumeChangesCount === selectedCount
-            ? `Resume changes (${selectedResumeChangesCount})`
-            : `Resume first (${selectedResumeChangesCount})`}
-        </Button>
-      {/if}
-      {#if selectedPendingSuggestionCount > 0}
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={() => openFirstSelectedRecoveryEntry("pending_suggestion")}
-          disabled={bulkDeleting || bulkPublishing || bulkScheduling || bulkUnscheduling || reviewAssigneesMutating || showReviewDecisionDialog}
-        >
-          <Sparkles class="mr-1 size-3.5" />
-          {selectedPendingSuggestionCount === selectedCount
-            ? `Open suggestions (${selectedPendingSuggestionCount})`
-            : `Suggestion first (${selectedPendingSuggestionCount})`}
-        </Button>
-      {/if}
-      {#if selectedOpenBlockersCount > 0}
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={() => openFirstSelectedRecoveryEntry("blockers")}
-          disabled={bulkDeleting || bulkPublishing || bulkScheduling || bulkUnscheduling || reviewAssigneesMutating || showReviewDecisionDialog}
-        >
-          <AlertCircle class="mr-1 size-3.5" />
-          {selectedOpenBlockersCount === selectedCount
-            ? `Open blockers (${selectedOpenBlockersCount})`
-            : `Blockers first (${selectedOpenBlockersCount})`}
-        </Button>
-      {/if}
-      {#if selectedBlockedCompareCount > 0}
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={() => openFirstSelectedRecoveryEntry("blocked_compare")}
-          disabled={bulkDeleting || bulkPublishing || bulkScheduling || bulkUnscheduling || reviewAssigneesMutating || showReviewDecisionDialog}
-        >
-          <Columns3 class="mr-1 size-3.5" />
-          {selectedBlockedCompareCount === selectedCount
-            ? `Compare blockers (${selectedBlockedCompareCount})`
-            : `Compare blocker (${selectedBlockedCompareCount})`}
-        </Button>
-      {/if}
-      {#if selectedDraftLiveCompareCount > 0}
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={() => openFirstSelectedRecoveryEntry("compare")}
-          disabled={bulkDeleting || bulkPublishing || bulkScheduling || bulkUnscheduling || reviewAssigneesMutating || showReviewDecisionDialog}
-        >
-          <Columns3 class="mr-1 size-3.5" />
-          {selectedDraftLiveCompareCount === selectedCount
-            ? `Compare live (${selectedDraftLiveCompareCount})`
-            : `Compare first (${selectedDraftLiveCompareCount})`}
-        </Button>
-      {/if}
-      {#if canReviewEntries && selectedRequestReviewCount > 0}
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={() => openBulkReviewDecisionDialog("in_review")}
-          disabled={bulkDeleting || bulkPublishing || reviewAssigneesMutating}
-        >
-          <Check class="mr-1 size-3.5" />
-          {selectedRequestReviewCount === selectedCount
-            ? `Request review (${selectedRequestReviewCount})`
-            : `Review-ready (${selectedRequestReviewCount})`}
-        </Button>
-      {/if}
-      {#if canApproveEntries && selectedApproveCount > 0}
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={() => openBulkReviewDecisionDialog("approved")}
-          disabled={bulkDeleting || bulkPublishing || reviewAssigneesMutating}
-        >
-          <Check class="mr-1 size-3.5" />
-          {selectedApproveCount === selectedCount
-            ? `Approve (${selectedApproveCount})`
-            : `Approve ready (${selectedApproveCount})`}
-        </Button>
-      {/if}
-      {#if canApproveEntries && selectedRequestChangesCount > 0}
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={() => openBulkReviewDecisionDialog("changes_requested")}
-          disabled={bulkDeleting || bulkPublishing || reviewAssigneesMutating}
-        >
-          <AlertCircle class="mr-1 size-3.5" />
-          {selectedRequestChangesCount === selectedCount
-            ? `Request changes (${selectedRequestChangesCount})`
-            : `Changes-ready (${selectedRequestChangesCount})`}
-        </Button>
-      {/if}
-      {#if canReviewEntries && selectedMoveToDraftingCount > 0}
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={() => openBulkReviewDecisionDialog("drafting")}
-          disabled={bulkDeleting || bulkPublishing || reviewAssigneesMutating}
-        >
-          <RefreshCw class="mr-1 size-3.5" />
-          {selectedMoveToDraftingCount === selectedCount
-            ? `Move to drafting (${selectedMoveToDraftingCount})`
-            : `Draft-ready (${selectedMoveToDraftingCount})`}
-        </Button>
-      {/if}
       {#if canPublishEntries && selectedReadyToPublishCount > 0}
         <Button
           variant="default"
           size="sm"
           onclick={bulkPublishSelected}
-          disabled={bulkPublishing || bulkScheduling || bulkUnscheduling || reviewAssigneesMutating}
+          disabled={bulkPublishing || bulkScheduling || bulkUnscheduling}
         >
           <Rocket class="mr-1 size-3.5" />
           {bulkPublishing
@@ -5304,7 +4023,7 @@
           variant="outline"
           size="sm"
           onclick={() => openScheduleDialog(selectedEntries.filter((entry) => canQuickSchedule(entry)))}
-          disabled={bulkPublishing || bulkScheduling || bulkUnscheduling || reviewAssigneesMutating || showReviewDecisionDialog}
+          disabled={bulkPublishing || bulkScheduling || bulkUnscheduling}
         >
           <Calendar class="mr-1 size-3.5" />
           {bulkScheduling
@@ -5319,7 +4038,7 @@
           variant="outline"
           size="sm"
           onclick={() => void unscheduleEntries(selectedEntries.filter((entry) => canUnschedule(entry)))}
-          disabled={bulkPublishing || bulkScheduling || bulkUnscheduling || reviewAssigneesMutating || showReviewDecisionDialog}
+          disabled={bulkPublishing || bulkScheduling || bulkUnscheduling}
         >
           <RefreshCw class="mr-1 size-3.5" />
           {bulkUnscheduling
@@ -5329,25 +4048,12 @@
               : `Clear ready (${selectedScheduledCount})`}
         </Button>
       {/if}
-      {#if canManageReviewAssignments && selectedReviewAssignmentCount > 0}
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={() => openReviewerDialog(selectedEntries)}
-          disabled={bulkDeleting || bulkPublishing || showReviewDecisionDialog || reviewAssigneesMutating}
-        >
-          <Settings class="mr-1 size-3.5" />
-          {selectedReviewAssignmentCount === selectedCount
-            ? `Assign reviewers (${selectedReviewAssignmentCount})`
-            : `Reviewer-ready (${selectedReviewAssignmentCount})`}
-        </Button>
-      {/if}
       {#if selectedDeleteCount > 0}
         <Button
           variant="destructive"
           size="sm"
           onclick={bulkDelete}
-          disabled={bulkDeleting || bulkPublishing || bulkScheduling || bulkUnscheduling || reviewAssigneesMutating}
+          disabled={bulkDeleting || bulkPublishing || bulkScheduling || bulkUnscheduling}
         >
           {bulkDeleting
             ? "Deleting..."
@@ -5360,7 +4066,7 @@
         variant="ghost"
         size="sm"
         onclick={() => (selectedIds = new Set())}
-        disabled={bulkPublishing || bulkScheduling || bulkUnscheduling || showReviewDecisionDialog || reviewAssigneesMutating}
+        disabled={bulkPublishing || bulkScheduling || bulkUnscheduling}
       >
         Clear
       </Button>
@@ -5567,15 +4273,6 @@
                           <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{liveStateDetail(entry)}</p>
                         {/if}
                       </div>
-                    {:else if column.key === "review"}
-                      <div class="min-w-0 max-w-full space-y-1">
-                        <Badge variant={reviewStateVariant(resolvedReviewState(entry))} class="text-[10px]">
-                          {reviewStateLabel(entry)}
-                        </Badge>
-                        {#if reviewColumnDetail(entry)}
-                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{reviewColumnDetail(entry)}</p>
-                        {/if}
-                      </div>
                     {:else if column.key === "language"}
                       <div class="min-w-0 max-w-full space-y-1">
                         <Badge variant="outline" class="text-[10px]">
@@ -5697,70 +4394,6 @@
                         <DropdownMenu.Item onclick={() => openCreateTranslationDialog(entry)}>
                           <Plus class="size-4" />
                           <span>{localeActionLabel(entry)}</span>
-                        </DropdownMenu.Item>
-                      {/if}
-                    {/if}
-                    {#if canReviewEntries || canApproveEntries}
-                      <DropdownMenu.Separator />
-                      {#if resolvedReviewState(entry) === "changes_requested"}
-                        <DropdownMenu.Item onclick={() => resumeRequestedChanges(entry)}>
-                          <Pencil class="size-4" />
-                          <span>Resume requested changes</span>
-                        </DropdownMenu.Item>
-                      {/if}
-                      {#if (entry.review_state?.open_thread_count ?? 0) > 0}
-                        <DropdownMenu.Item onclick={() => openBlockedReview(entry)}>
-                          <AlertCircle class="size-4" />
-                          <span>Open review blockers</span>
-                        </DropdownMenu.Item>
-                      {/if}
-                      {#if canCompareBlockedField(entry)}
-                        <DropdownMenu.Item onclick={() => openBlockedFieldCompare(entry)}>
-                          <Columns3 class="size-4" />
-                          <span>Compare blocker to live</span>
-                        </DropdownMenu.Item>
-                      {/if}
-                      {#if entry.published_at || entry.status === "published" || entry.status === "scheduled"}
-                        <DropdownMenu.Item onclick={() => openDraftLiveCompare(entry)}>
-                          <Columns3 class="size-4" />
-                          <span>Compare draft to live</span>
-                        </DropdownMenu.Item>
-                      {/if}
-                      {#if canManageReviewAssignments}
-                        <DropdownMenu.Item onclick={() => openReviewerDialog([entry])}>
-                          <Settings class="size-4" />
-                          <span>Manage reviewers</span>
-                        </DropdownMenu.Item>
-                      {/if}
-                      {#if canReviewEntries && (resolvedReviewState(entry) === "drafting" || resolvedReviewState(entry) === "changes_requested")}
-                        <DropdownMenu.Item
-                          onclick={() => openReviewDecisionDialog(entry, "in_review")}
-                          disabled={!canApplyReviewStateTransition("in_review", entry)}
-                        >
-                          <Check class="size-4" />
-                          <span>Request review</span>
-                        </DropdownMenu.Item>
-                      {/if}
-                      {#if canApproveEntries && resolvedReviewState(entry) === "in_review"}
-                        <DropdownMenu.Item
-                          onclick={() => openReviewDecisionDialog(entry, "approved")}
-                          disabled={!canApplyReviewStateTransition("approved", entry)}
-                        >
-                          <Check class="size-4" />
-                          <span>{entry.review_state?.current_user_approved ? "Approval recorded" : "Approve"}</span>
-                        </DropdownMenu.Item>
-                        <DropdownMenu.Item
-                          onclick={() => openReviewDecisionDialog(entry, "changes_requested")}
-                          disabled={!canApplyReviewStateTransition("changes_requested", entry)}
-                        >
-                          <AlertCircle class="size-4" />
-                          <span>Request changes</span>
-                        </DropdownMenu.Item>
-                      {/if}
-                      {#if canReviewEntries && resolvedReviewState(entry) === "in_review"}
-                        <DropdownMenu.Item onclick={() => openReviewDecisionDialog(entry, "drafting")}>
-                          <RefreshCw class="size-4" />
-                          <span>Move to drafting</span>
                         </DropdownMenu.Item>
                       {/if}
                     {/if}
@@ -5929,23 +4562,19 @@
               <div class="flex items-center gap-2">
                 <Badge
                   variant={
-                    resolvedKanbanGroupField === "review_state" && column !== "_other"
-                      ? reviewStateVariant(column as EntryReviewState["status"])
-                      : column === "published"
-                        ? "default"
-                        : column === "archived"
-                          ? "outline"
-                          : "secondary"
+                    column === "published"
+                      ? "default"
+                      : column === "archived"
+                        ? "outline"
+                        : "secondary"
                   }
                   class="text-[10px]"
                 >
                   {column === "_other"
                     ? "Other"
-                    : resolvedKanbanGroupField === "review_state"
-                      ? reviewStateOptionLabel(column as EntryReviewState["status"])
-                      : resolvedKanbanGroupField.startsWith("field:")
-                          ? column
-                          : collectionStatusLabel(column)}
+                    : resolvedKanbanGroupField.startsWith("field:")
+                        ? column
+                        : collectionStatusLabel(column)}
                 </Badge>
                 <span class="text-xs text-muted-foreground">{columnEntries.length}</span>
               </div>
@@ -6020,18 +4649,6 @@
                           </Badge>
                         {/each}
                       </div>
-                    {/if}
-
-                    {#if kanbanStatusLine(entry)}
-                      <p class="mt-3 text-[11px] text-muted-foreground">
-                        {kanbanStatusLine(entry)}
-                      </p>
-                    {/if}
-
-                    {#if kanbanReviewLine(entry)}
-                      <p class="mt-3 text-[11px] text-muted-foreground">
-                        {kanbanReviewLine(entry)}
-                      </p>
                     {/if}
 
                     {#if kanbanSupportingDetail(entry)}
@@ -6222,73 +4839,6 @@
   {/if}
 </div>
 
-<Dialog.Root bind:open={showReviewDecisionDialog}>
-  <Dialog.Content class="sm:max-w-3xl">
-    <Dialog.Header>
-      <Dialog.Title>{reviewDecisionActionLabel(pendingReviewStatus)}</Dialog.Title>
-      <Dialog.Description>
-        {pendingReviewEntries.length > 1
-          ? `Apply this review action to ${pendingReviewEntries.length} selected entries with one shared note.`
-          : "Add optional context for this review action so the list workflow carries the same history as the editor."}
-      </Dialog.Description>
-    </Dialog.Header>
-    <div class="space-y-3">
-      {#if pendingReviewEntries.length === 1}
-        <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
-          <p class="font-medium text-foreground">{getEntryTitle(pendingReviewEntries[0])}</p>
-          <p class="text-xs text-muted-foreground">
-            {pendingReviewEntries[0].slug || pendingReviewEntries[0].id}
-          </p>
-        </div>
-      {:else if pendingReviewEntries.length > 1}
-        <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
-          <p class="font-medium text-foreground">{pendingReviewEntries.length} entries selected</p>
-          <p class="mt-1 text-xs text-muted-foreground">
-            {pendingReviewEntries.slice(0, 3).map((entry) => getEntryTitle(entry)).join(", ")}
-            {pendingReviewEntries.length > 3 ? ` +${pendingReviewEntries.length - 3} more` : ""}
-          </p>
-        </div>
-      {/if}
-      <label class="space-y-2">
-        <span class="text-sm font-medium">Review note</span>
-        <textarea
-          class="min-h-28 w-full rounded-md border bg-background px-3 py-2 text-sm outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          bind:value={reviewDecisionNote}
-          maxlength="2000"
-          placeholder="Add context for this review decision"
-        ></textarea>
-      </label>
-      <p class="text-xs text-muted-foreground">
-        {reviewDecisionNote.trim().length}/2000 characters
-      </p>
-      {#if reviewDecisionNoteRequired(pendingReviewStatus)}
-        <p class="text-xs text-orange-600 dark:text-orange-400">
-          A review note is required when requesting changes.
-        </p>
-      {/if}
-    </div>
-    <Dialog.Footer>
-      <Button
-        variant="outline"
-        onclick={() => {
-          showReviewDecisionDialog = false;
-          pendingReviewEntries = [];
-          pendingReviewStatus = null;
-          reviewDecisionNote = "";
-        }}
-      >
-        Cancel
-      </Button>
-      <Button
-        onclick={() => void confirmReviewDecision()}
-        disabled={pendingReviewEntries.length === 0 || !pendingReviewStatus || (reviewDecisionNoteRequired(pendingReviewStatus) && !reviewDecisionNote.trim())}
-      >
-        {reviewDecisionActionLabel(pendingReviewStatus)}
-      </Button>
-    </Dialog.Footer>
-  </Dialog.Content>
-</Dialog.Root>
-
 <Dialog.Root bind:open={showScheduleDialog}>
   <Dialog.Content class="sm:max-w-lg">
     <Dialog.Header>
@@ -6345,102 +4895,6 @@
   </Dialog.Content>
 </Dialog.Root>
 
-<Dialog.Root bind:open={showReviewerDialog}>
-  <Dialog.Content class="sm:max-w-lg">
-    <Dialog.Header>
-      <Dialog.Title>Assign Reviewers</Dialog.Title>
-      <Dialog.Description>
-        {pendingReviewerEntries.length > 1
-          ? `Replace reviewers across ${pendingReviewerEntries.length} selected entries with one shared assignment set.`
-          : "Choose who should own review for this entry."}
-      </Dialog.Description>
-    </Dialog.Header>
-    <div class="space-y-3">
-      {#if pendingReviewerEntries.length === 1}
-        <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
-          <p class="font-medium text-foreground">{getEntryTitle(pendingReviewerEntries[0])}</p>
-          <p class="text-xs text-muted-foreground">
-            {pendingReviewerEntries[0].slug || pendingReviewerEntries[0].id}
-          </p>
-        </div>
-      {:else if pendingReviewerEntries.length > 1}
-        <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
-          <p class="font-medium text-foreground">{pendingReviewerEntries.length} entries selected</p>
-          <p class="mt-1 text-xs text-muted-foreground">
-            Saving replaces reviewer assignments on all selected entries.
-          </p>
-        </div>
-      {/if}
-      {#if reviewAssignmentPolicy === "required"}
-        <div class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
-          This collection requires assigned reviewers before entries can move into review.
-          {#if selectedApproverCount() < requiredApprovals}
-            Select at least {requiredApprovals} approval-capable reviewer{requiredApprovals === 1 ? "" : "s"} to satisfy the approval threshold.
-          {/if}
-        </div>
-      {/if}
-      <div class="max-h-[55vh] space-y-3 overflow-y-auto">
-        {#if reviewParticipantsLoading}
-          <div class="flex items-center justify-center py-8">
-            <Loader2 class="size-4 animate-spin text-muted-foreground" />
-          </div>
-        {:else if reviewParticipants.length === 0}
-          <div class="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-            No eligible reviewers are available for this collection yet.
-          </div>
-        {:else}
-          {#each reviewParticipants as reviewer}
-            <label class="flex items-start gap-3 rounded-lg border p-3">
-              <input
-                type="checkbox"
-                class="mt-1 rounded border-input"
-                checked={selectedReviewerIds.includes(reviewer.user_id)}
-                onchange={(event) => toggleReviewerSelection(reviewer.user_id, event.currentTarget.checked)}
-              />
-              <div class="min-w-0 flex-1">
-                <div class="flex flex-wrap items-center gap-2">
-                  <p class="truncate text-sm font-medium">
-                    {reviewer.name || reviewer.email || reviewer.user_id}
-                  </p>
-                  {#if reviewer.is_current}
-                    <Badge variant="secondary">You</Badge>
-                  {/if}
-                  {#if reviewer.can_approve}
-                    <Badge variant="default">Can approve</Badge>
-                  {:else if reviewer.can_review}
-                    <Badge variant="outline">Can review</Badge>
-                  {/if}
-                </div>
-                <p class="text-xs text-muted-foreground">
-                  {reviewer.email} • {reviewer.role}
-                </p>
-              </div>
-            </label>
-          {/each}
-        {/if}
-      </div>
-    </div>
-    <Dialog.Footer>
-      <Button
-        variant="outline"
-        onclick={() => {
-          showReviewerDialog = false;
-          pendingReviewerEntries = [];
-          selectedReviewerIds = [];
-        }}
-        disabled={reviewAssigneesMutating}
-      >
-        Cancel
-      </Button>
-      <Button onclick={() => void saveReviewAssignees()} disabled={reviewAssigneesMutating || reviewParticipantsLoading}>
-        {#if reviewAssigneesMutating}
-          <Loader2 class="mr-2 size-4 animate-spin" />
-        {/if}
-        Save reviewers
-      </Button>
-    </Dialog.Footer>
-  </Dialog.Content>
-</Dialog.Root>
 
 <Dialog.Root bind:open={showCreateTranslationDialog}>
   <Dialog.Content class="sm:max-w-lg">

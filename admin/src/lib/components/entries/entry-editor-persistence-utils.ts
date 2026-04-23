@@ -1,26 +1,17 @@
 import { ApiError } from "$lib/api/client";
 import type { DocumentSessionState, EntryLease, SaveConflictError } from "$lib/api/collaboration";
-import type { Entry, EntryReviewState, ReviewThreadTargetSummary } from "$lib/api/content";
+import type { Entry } from "$lib/api/content";
 import type { CollectionField } from "$lib/api/spaces";
 import { normalizeDocumentValue } from "$lib/editor/document-schema";
-import {
-  reviewThreadFilterHintForTarget,
-  type EntryEditorReviewFilter,
-} from "$lib/components/entries/entry-editor-navigation-utils";
-import type { EntryEditorWorkspacePreset } from "$lib/components/entries/entry-editor-workspace-presets";
-
-type ReviewConflictPayload = SaveConflictError & {
-  review_state?: EntryReviewState["status"];
-  open_thread_count?: number;
-  open_thread_targets?: ReviewThreadTargetSummary[];
-  policy?: string;
-  missing_locales?: string[];
-  non_live_locales?: string[];
-};
 
 type SaveConflictPayload = {
   code?: string;
-  conflict?: ReviewConflictPayload;
+  conflict?: SaveConflictError & {
+    policy?: string;
+    missing_locales?: string[];
+    non_live_locales?: string[];
+    lease?: EntryLease | null;
+  };
 };
 
 export function documentValueSnapshot(value: unknown): string {
@@ -135,17 +126,8 @@ export function sharedDraftResetValue(field: CollectionField, savedValue: unknow
 
 export function handleEntrySaveConflict(options: {
   err: unknown;
-  reviewState: EntryReviewState | null;
-  workspacePreset: EntryEditorWorkspacePreset;
-  reviewTargetSummaryFromTargets: (targets: ReviewThreadTargetSummary[] | undefined) => string;
-  applyWorkspacePreset: (preset: EntryEditorWorkspacePreset) => void;
-  focusComparedField: (fieldName: string, mode?: "focus" | "review") => void;
-  setReviewState: (state: EntryReviewState) => void;
   setLeaseBlockedBy: (lease: EntryLease | null) => void;
   setCurrentLease: (lease: EntryLease | null) => void;
-  setRightRailOpen: (open: boolean) => void;
-  setFocusedReviewThreadId: (threadId: string) => void;
-  setReviewThreadFilterHint: (filter: EntryEditorReviewFilter) => void;
   toastError: (message: string) => void;
 }): boolean {
   const { err } = options;
@@ -160,16 +142,6 @@ export function handleEntrySaveConflict(options: {
     options.setLeaseBlockedBy(data.conflict?.lease ?? null);
     options.setCurrentLease(null);
     options.toastError("Another user is actively editing this entry.");
-    return true;
-  }
-  if (data.code === "review_required") {
-    if (options.reviewState && data.conflict?.review_state) {
-      options.setReviewState({
-        ...options.reviewState,
-        status: data.conflict.review_state,
-      });
-    }
-    options.toastError("This collection requires an approved review before content can go live.");
     return true;
   }
   if (data.code === "translation_completion_required") {
@@ -198,55 +170,6 @@ export function handleEntrySaveConflict(options: {
       return true;
     }
     options.toastError("This collection requires complete locale coverage before content can go live.");
-    return true;
-  }
-  if (data.code === "review_assignees_required") {
-    options.toastError("Assign at least one reviewer before moving this entry into review.");
-    return true;
-  }
-  if (data.code === "review_approvers_required") {
-    options.toastError("Assign enough approval-capable reviewers before moving this entry into review.");
-    return true;
-  }
-  if (data.code === "review_assignment_required") {
-    options.toastError("Only assigned reviewers can approve or request changes for this entry.");
-    return true;
-  }
-  if (data.code === "open_review_threads") {
-    if (options.reviewState && typeof data.conflict?.open_thread_count === "number") {
-      options.setReviewState({
-        ...options.reviewState,
-        open_thread_count: data.conflict.open_thread_count,
-        open_thread_targets: data.conflict.open_thread_targets ?? options.reviewState.open_thread_targets,
-      });
-    }
-    const blocker = (data.conflict?.open_thread_targets ?? []).find((target) => target.field_name?.trim());
-    options.setRightRailOpen(true);
-    if (options.workspacePreset === "fullscreen") {
-      options.applyWorkspacePreset("write");
-    }
-    if (blocker?.field_name) {
-      options.focusComparedField(blocker.field_name, "review");
-    }
-    if (blocker?.thread_id) {
-      options.setFocusedReviewThreadId(blocker.thread_id);
-    }
-    options.setReviewThreadFilterHint(
-      blocker ? reviewThreadFilterHintForTarget(blocker) : "comments",
-    );
-    const count = data.conflict?.open_thread_count ?? 0;
-    const summary = options.reviewTargetSummaryFromTargets(data.conflict?.open_thread_targets);
-    options.toastError(
-      summary
-        ? count === 1
-          ? `Resolve the remaining open review thread in ${summary} before approving or sending this entry live.`
-          : `Resolve ${count} open review threads across ${summary} before approving or sending this entry live.`
-        : count === 1
-          ? "Resolve the remaining open review thread before approving or sending this entry live."
-          : count > 1
-            ? `Resolve ${count} open review threads before approving or sending this entry live.`
-            : "Resolve all open review threads before approving or sending this entry live.",
-    );
     return true;
   }
   return false;

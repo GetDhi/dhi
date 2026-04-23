@@ -1,46 +1,17 @@
 <script lang="ts">
   import type { CollectionField } from "$lib/api/spaces";
   import type { ExtensionBlockType, ExtensionSettingField } from "$lib/api/extensions";
-  import type { ReviewSuggestionKind, ReviewSuggestionPayload, ReviewThread, ReviewThreadAnchor } from "$lib/api/content";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
   import { Switch } from "$lib/components/ui/switch";
   import * as Select from "$lib/components/ui/select";
   import DocumentEditor from "$lib/components/editor/DocumentEditor.svelte";
-  import EntryEditorInlineDiscussionPopover from "$lib/components/entries/EntryEditorInlineDiscussionPopover.svelte";
-  import { GripVertical, MessageSquareText, Plus, Save, X } from "@lucide/svelte";
+  import { GripVertical, Plus, Save, X } from "@lucide/svelte";
   import { normalizeDocumentValue } from "$lib/editor/document-schema";
-  import type { EditorViewportRect } from "$lib/editor/tiptap-document-runtime";
-  import type { ExtractedSuggestion, MaterializableThread } from "$lib/editor/suggestion-engine";
 
   type BadgeVariant = "default" | "secondary" | "outline";
   type Direction = "ltr" | "rtl";
-  type FocusSelection = { from: number; to: number; requestKey: string } | null;
-  type SelectionReplacement =
-    | { kind?: "text"; from: number; to: number; text: string; expectedQuote?: string; requestKey: string }
-    | { kind: "format"; from: number; to: number; payload: ReviewSuggestionPayload; expectedQuote?: string; requestKey: string }
-    | null;
-  type ReviewAnchorMarker = {
-    id: string;
-    from: number;
-    to: number;
-    status: "open" | "resolved";
-    suggestionState?: "pending" | "applied";
-    active?: boolean;
-    quote?: string;
-    suggestionKind?: ReviewSuggestionKind;
-    suggestedText?: string;
-    suggestionPayload?: ReviewSuggestionPayload;
-    transient?: boolean;
-  };
-  type InlineDiscussionState = {
-    fieldName: string;
-    intent: "comment" | "suggestion";
-    threadId?: string;
-    anchorRect: EditorViewportRect | null;
-    selectionAnchor?: { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null;
-  } | null;
 
   let {
     visibleFields = [],
@@ -61,33 +32,19 @@
     getLocaleLabel,
     compareFocusedField = "",
     highlightedField = "",
-    selectedReviewField = "",
-    canReviewEntries = false,
-    canApproveEntries = false,
     isNew = false,
     canUseSourceMode = false,
     documentEditingMode = "visual",
     documentSessionMode = "edit",
-    inlinePreviewOpen = false,
-    splitPreviewOpen = false,
     hasLiveBaseline = false,
     liveCompareLoading = false,
     canEditCurrentEntry = false,
-    canResolveReviewThreads = false,
     sourceErrors = {},
-    documentReviewFocus = {},
-    documentSuggestionApplications = {},
-    documentReviewSelections = {},
-    documentReviewSelectionRects = {},
-    inlineDiscussion = null,
-    focusedReviewThread = null,
     fieldReadOnly,
     fieldScopeVariant,
     fieldScopeLabel,
     fieldAccessLabel,
     fieldAccessVariant,
-    fieldOpenThreadCount,
-    fieldResolvedThreadCount,
     fieldInputDirection,
     setField,
     isDocumentField,
@@ -97,46 +54,14 @@
     commitSourceDraft,
     resetSourceDraftToLive,
     openDraftToLiveCompare,
-    fieldAnchoredOpenThreads,
     sourceDraftValue,
     updateSourceDraft,
     touchDocumentPresenceField,
     setDocumentField,
     syncSourceDraft,
-    updateDocumentReviewSelection,
-    setDocumentReviewSelectionRect,
-    handleSuggestionCommit,
-    handleSuggestionApplyResult,
-    documentAcceptSuggestionRequests = {},
-    documentRejectSuggestionRequests = {},
-    handleDocumentReviewAnchorClick,
     editorAllowedBlocks,
-    fieldReviewAnchors,
-    fieldMaterializableThreads,
     documentFieldHtml,
     documentFieldLocale,
-    fieldAnchoredOpenThreadCount,
-    fieldPendingSuggestionCount,
-    fieldAppliedSuggestionCount,
-    nextAnchoredReviewThread,
-    moveFieldReviewAnchor,
-    activeAnchoredReviewThreadIndex,
-    fieldAnchoredThreadLabel,
-    canApplyReviewSuggestion,
-    applyReviewSuggestion,
-    applyAndResolveReviewSuggestion,
-    resolveReviewThread,
-    reopenReviewThread,
-    rejectReviewSuggestion,
-    markSuggestionPending,
-    focusReviewThread,
-    openDiscussionPanel,
-    openInlineDiscussion,
-    setDocumentSessionMode,
-    closeInlineDiscussion,
-    clearInlineReviewSelection,
-    onthreadschange,
-    onthreadsloaded,
     fieldJsonValue,
     relationValues,
     relationAllowsMultiple,
@@ -166,33 +91,19 @@
     getLocaleLabel?: (code: string) => string;
     compareFocusedField?: string;
     highlightedField?: string;
-    selectedReviewField?: string;
-    canReviewEntries?: boolean;
-    canApproveEntries?: boolean;
     isNew?: boolean;
     canUseSourceMode?: boolean;
     documentEditingMode?: "visual" | "source";
     documentSessionMode?: "edit" | "suggest" | "view";
-    inlinePreviewOpen?: boolean;
-    splitPreviewOpen?: boolean;
     hasLiveBaseline?: boolean;
     liveCompareLoading?: boolean;
     canEditCurrentEntry?: boolean;
-    canResolveReviewThreads?: boolean;
     sourceErrors?: Record<string, string>;
-    documentReviewFocus?: Record<string, FocusSelection>;
-    documentSuggestionApplications?: Record<string, SelectionReplacement>;
-    documentReviewSelections?: Record<string, { field_name: string; locale?: string; anchor: ReviewThreadAnchor } | null>;
-    documentReviewSelectionRects?: Record<string, EditorViewportRect | null>;
-    inlineDiscussion?: InlineDiscussionState;
-    focusedReviewThread?: ReviewThread | null;
     fieldReadOnly?: (field: CollectionField) => boolean;
     fieldScopeVariant?: (field: CollectionField) => BadgeVariant;
     fieldScopeLabel?: (field: CollectionField) => string;
     fieldAccessLabel?: (field: CollectionField) => string | null;
     fieldAccessVariant?: (field: CollectionField) => "outline" | "secondary";
-    fieldOpenThreadCount?: (fieldName: string) => number;
-    fieldResolvedThreadCount?: (fieldName: string) => number;
     fieldInputDirection?: (field: CollectionField) => Direction;
     setField?: (fieldName: string, value: unknown) => void;
     isDocumentField?: (field: CollectionField) => boolean;
@@ -202,46 +113,14 @@
     commitSourceDraft?: (field: CollectionField) => void;
     resetSourceDraftToLive?: (field: CollectionField) => void;
     openDraftToLiveCompare?: (fieldName?: string) => Promise<void> | void;
-    fieldAnchoredOpenThreads?: (fieldName: string) => ReviewThread[];
     sourceDraftValue?: (field: CollectionField) => string;
     updateSourceDraft?: (field: CollectionField, value: string) => void;
     touchDocumentPresenceField?: (fieldName: string) => void;
     setDocumentField?: (field: CollectionField, value: unknown) => void;
     syncSourceDraft?: (fieldName: string, value: unknown) => void;
-    updateDocumentReviewSelection?: (field: CollectionField, selection: ReviewThreadAnchor | null) => void;
-    setDocumentReviewSelectionRect?: (fieldName: string, rect: EditorViewportRect | null) => void;
-    handleSuggestionCommit?: (fieldName: string, suggestions: ExtractedSuggestion[], tagMark: (suggestionId: string, threadId: string) => void) => Promise<void> | void;
-    documentAcceptSuggestionRequests?: Record<string, { threadId: string; requestKey: string } | null>;
-    documentRejectSuggestionRequests?: Record<string, { threadId: string; requestKey: string } | null>;
-    handleSuggestionApplyResult?: (fieldName: string, result: { requestKey: string; success: boolean; message?: string }) => void;
-    handleDocumentReviewAnchorClick?: (fieldName: string, payload: { threadId: string; rect: EditorViewportRect | null }) => void;
     editorAllowedBlocks?: (field: CollectionField) => string[] | undefined;
-    fieldReviewAnchors?: (fieldName: string) => ReviewAnchorMarker[];
-    fieldMaterializableThreads?: (fieldName: string) => MaterializableThread[];
     documentFieldHtml?: (field: CollectionField) => string;
     documentFieldLocale?: (field: CollectionField) => string;
-    fieldAnchoredOpenThreadCount?: (fieldName: string) => number;
-    fieldPendingSuggestionCount?: (fieldName: string) => number;
-    fieldAppliedSuggestionCount?: (fieldName: string) => number;
-    nextAnchoredReviewThread?: (fieldName: string) => ReviewThread | null;
-    moveFieldReviewAnchor?: (fieldName: string, offset: -1 | 1) => void;
-    activeAnchoredReviewThreadIndex?: (fieldName: string) => number;
-    fieldAnchoredThreadLabel?: (thread: ReviewThread) => string;
-    canApplyReviewSuggestion?: (thread: ReviewThread) => boolean;
-    applyReviewSuggestion?: (thread: ReviewThread) => void;
-    applyAndResolveReviewSuggestion?: (thread: ReviewThread) => void;
-    resolveReviewThread?: (threadId: string) => void;
-    reopenReviewThread?: (threadId: string) => void;
-    rejectReviewSuggestion?: (threadId: string) => void;
-    markSuggestionPending?: (threadId: string) => void;
-    focusReviewThread?: (thread: ReviewThread) => void;
-    openDiscussionPanel?: (fieldName: string, intent?: "comment" | "suggestion") => void;
-    openInlineDiscussion?: (fieldName: string, intent?: "comment" | "suggestion") => void;
-    setDocumentSessionMode?: (mode: "edit" | "suggest" | "view") => void;
-    closeInlineDiscussion?: () => void;
-    clearInlineReviewSelection?: () => void;
-    onthreadschange?: () => void;
-    onthreadsloaded?: (threads: ReviewThread[]) => void;
     fieldJsonValue?: (field: CollectionField) => string;
     relationValues?: (field: CollectionField) => string[];
     relationAllowsMultiple?: (field: CollectionField) => boolean;
@@ -283,45 +162,6 @@
     return Boolean(isDocumentField?.(field) || field.type === "json" || customKind === "code" || customKind === "textarea");
   }
 
-  function fieldReviewSummary(fieldName: string): string | null {
-    const open = fieldOpenThreadCount?.(fieldName) ?? 0;
-    const resolved = fieldResolvedThreadCount?.(fieldName) ?? 0;
-    if (open > 0 && resolved > 0) {
-      return `${open} open, ${resolved} resolved`;
-    }
-    if (open > 0) {
-      return `${open} open comment${open === 1 ? "" : "s"}`;
-    }
-    if (resolved > 0) {
-      return `${resolved} resolved`;
-    }
-    return null;
-  }
-
-  function fieldReviewButtonLabel(fieldName: string): string {
-    const open = fieldOpenThreadCount?.(fieldName) ?? 0;
-    if (open > 0) {
-      return `${open} open`;
-    }
-    return "Discuss";
-  }
-
-  function selectionActionStyle(rect: EditorViewportRect | null, showSuggestButton: boolean): string {
-    if (!rect || typeof window === "undefined") return "";
-    const width = showSuggestButton ? 236 : 126;
-    const gap = 12;
-    const margin = 16;
-    const rectWidth = rect.right - rect.left;
-    const rectHeight = rect.bottom - rect.top;
-    let left = rect.left + rectWidth / 2 - width / 2;
-    left = Math.max(margin, Math.min(left, window.innerWidth - width - margin));
-    let top = rect.top - 54;
-    if (top < 88) {
-      top = rect.top + rectHeight + gap;
-    }
-    top = Math.max(88, Math.min(top, window.innerHeight - 64));
-    return `position: fixed; top: ${top}px; left: ${left}px; width: ${width}px;`;
-  }
 
 </script>
 
@@ -359,25 +199,11 @@
               {#if readOnly}
                 <span>Read only</span>
               {/if}
-              {#if fieldReviewSummary(field.name)}
-                <span>{fieldReviewSummary(field.name)}</span>
-              {/if}
               {#if collectionLocalized && localizationActive && field.localized}
                 <span>{getLocaleLabel?.(currentLocale) ?? currentLocale}</span>
               {/if}
             </div>
           </div>
-          {#if (canReviewEntries || canApproveEntries) && !isNew}
-            <Button
-              variant={selectedReviewField === field.name ? "secondary" : "outline"}
-              size="sm"
-              class="h-8 px-3 text-[11px]"
-              onclick={() => openDiscussionPanel?.(field.name, "comment")}
-            >
-              <MessageSquareText class="mr-1.5 size-3" />
-              {fieldReviewButtonLabel(field.name)}
-            </Button>
-          {/if}
         </div>
 
           {#if field.type === "text" || field.type === "email" || field.type === "url" || field.type === "slug"}
@@ -452,10 +278,6 @@
                             Reset
                           </Button>
                         {/if}
-                        <Button variant="outline" size="sm" onclick={() => openDiscussionPanel?.(field.name, "comment")}>
-                          <MessageSquareText class="mr-2 size-3.5" />
-                          Comments
-                        </Button>
                       </div>
                     </div>
                     <div class="mt-3 flex flex-wrap items-center gap-2">
@@ -464,11 +286,6 @@
                       {/if}
                       {#if sourceDraftNeedsRecovery?.(field)}
                         <Badge variant="secondary">Refresh recommended</Badge>
-                      {/if}
-                      {#if (fieldAnchoredOpenThreads?.(field.name) ?? []).length > 0}
-                        <Badge variant="outline">
-                          {(fieldAnchoredOpenThreads?.(field.name) ?? []).length} anchored thread{(fieldAnchoredOpenThreads?.(field.name) ?? []).length === 1 ? "" : "s"}
-                        </Badge>
                       {/if}
                     </div>
                   </div>
@@ -511,123 +328,22 @@
                   </div>
                 </div>
               {:else}
-                {@const fieldSelection = documentReviewSelections[field.name] ?? null}
-                {@const selectionRect = documentReviewSelectionRects[field.name] ?? null}
-                {@const fieldInlineDiscussionOpen = inlineDiscussion?.fieldName === field.name}
-                <div class="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-muted/15 px-4 py-3">
-                  <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                    <Badge variant={documentSessionMode === "edit" ? "default" : "outline"}>
-                      {documentSessionMode === "edit" ? "Editing" : documentSessionMode === "suggest" ? "Suggesting" : "Viewing"}
-                    </Badge>
-                    {#if (fieldOpenThreadCount?.(field.name) ?? 0) > 0}
-                      <Badge variant="outline">
-                        {fieldOpenThreadCount?.(field.name) ?? 0} open thread{(fieldOpenThreadCount?.(field.name) ?? 0) === 1 ? "" : "s"}
-                      </Badge>
-                    {/if}
-                    {#if (fieldPendingSuggestionCount?.(field.name) ?? 0) > 0}
-                      <Badge variant="outline">
-                        {fieldPendingSuggestionCount?.(field.name) ?? 0} pending suggestion{(fieldPendingSuggestionCount?.(field.name) ?? 0) === 1 ? "" : "s"}
-                      </Badge>
-                    {/if}
-                  </div>
-                  <Button size="sm" variant="outline" onclick={() => openDiscussionPanel?.(field.name, "comment")}>
-                    <MessageSquareText class="mr-2 size-3.5" />
-                    Open discussion
-                  </Button>
-                </div>
                 <div
                   class="relative rounded-lg border bg-background p-1"
-                  onfocusout={() => {
-                    // Suggestion commit is handled by the editor shell on blur/mode change
-                  }}
                 >
-                  {#if fieldSelection?.anchor && selectionRect && !fieldInlineDiscussionOpen}
-                    <div
-                      class="z-[60] flex items-center gap-2 rounded-full border border-border/80 bg-popover/96 px-2 py-2 shadow-[0_18px_40px_-24px_rgba(15,23,42,0.28)] backdrop-blur"
-                      style={selectionActionStyle(selectionRect, documentSessionMode === "edit")}
-                    >
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        class="h-8 rounded-full px-3"
-                        onpointerdown={(event) => {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          openInlineDiscussion?.(field.name, "comment");
-                        }}
-                        disabled={documentSessionMode === "view"}
-                      >
-                        Comment
-                      </Button>
-                      {#if documentSessionMode === "edit"}
-                        <Button
-                          size="sm"
-                          class="h-8 rounded-full px-3"
-                          onpointerdown={(event) => {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            setDocumentSessionMode?.("suggest");
-                          }}
-                        >
-                          Suggest
-                        </Button>
-                      {/if}
-                    </div>
-                  {/if}
                   <DocumentEditor
                     value={normalizeDocumentValue(formData[field.name])}
                     readOnly={documentReadOnly}
-                    suggestionMode={documentSessionMode === "suggest"}
                     onchange={(value) => {
                       touchDocumentPresenceField?.(field.name);
                       setDocumentField?.(field, value);
                       syncSourceDraft?.(field.name, value);
                     }}
-                    onselectionchange={(selection) => {
-                      touchDocumentPresenceField?.(field.name);
-                      updateDocumentReviewSelection?.(field, selection);
-                    }}
-                    onselectionrectchange={(rect) => setDocumentReviewSelectionRect?.(field.name, rect)}
-                    onsuggestcommit={(suggestions, tagMark) => handleSuggestionCommit?.(field.name, suggestions, tagMark)}
-                    onapplyresult={(result) => handleSuggestionApplyResult?.(field.name, result)}
-                    onreviewanchorclick={(payload) => handleDocumentReviewAnchorClick?.(field.name, payload)}
                     placeholder="Start writing, or type / for commands..."
                     customBlocks={extensionBlockTypes}
                     allowedBlocks={editorAllowedBlocks?.(field)}
-                    focusSelection={documentReviewFocus[field.name] ?? null}
-                    applySelectionReplacement={documentSuggestionApplications[field.name] ?? null}
-                    reviewAnchors={fieldReviewAnchors?.(field.name) ?? []}
-                    materializableThreads={fieldMaterializableThreads?.(field.name) ?? []}
-                    acceptSuggestionRequest={documentAcceptSuggestionRequests[field.name] ?? null}
-                    rejectSuggestionRequest={documentRejectSuggestionRequests[field.name] ?? null}
                   />
                 </div>
-                {#if fieldInlineDiscussionOpen && inlineDiscussion}
-                  <EntryEditorInlineDiscussionPopover
-                    collectionName={collectionName}
-                    {entryId}
-                    field={field}
-                    activeLocale={currentLocale}
-                    selectionAnchor={inlineDiscussion.selectionAnchor ?? fieldSelection}
-                    anchorRect={inlineDiscussion.anchorRect ?? selectionRect}
-                    mode={inlineDiscussion.intent}
-                    thread={inlineDiscussion.threadId ? focusedReviewThread : null}
-                    threadId={inlineDiscussion.threadId ?? ""}
-                    sessionMode={documentSessionMode}
-                    canapplysuggestion={canApplyReviewSuggestion}
-                    onapplysuggestion={applyReviewSuggestion}
-                    onapplyandresolve={applyAndResolveReviewSuggestion}
-                    onresolvereviewthread={resolveReviewThread}
-                    onreopenreviewthread={reopenReviewThread}
-                    onrejectreviewsuggestion={rejectReviewSuggestion}
-                    onmarksuggestionpending={markSuggestionPending}
-                    onthreadfocus={focusReviewThread}
-                    onthreadschange={onthreadschange}
-                    onthreadsloaded={onthreadsloaded}
-                    onclose={closeInlineDiscussion}
-                    onclearselection={clearInlineReviewSelection}
-                  />
-                {/if}
               {/if}
             </div>
           {:else if field.type === "number"}

@@ -1,4 +1,3 @@
-import type { ReviewThreadTargetSummary } from "$lib/api/content";
 import type { CollectionField } from "$lib/api/spaces";
 import type { EntryEditorWorkspacePreset } from "$lib/components/entries/entry-editor-workspace-presets";
 
@@ -164,14 +163,6 @@ export function hasRequestedReviewFocus(
     || request.compareFieldName
     || request.anchor,
   );
-}
-
-export function reviewThreadFilterHintForTarget(
-  target: Pick<ReviewThreadTargetSummary, "suggested_count" | "applied_suggestion_count">,
-): EntryEditorReviewFilter {
-  if ((target.suggested_count ?? 0) > 0) return "pending_suggestions";
-  if ((target.applied_suggestion_count ?? 0) > 0) return "applied_suggestions";
-  return "comments";
 }
 
 export async function maybeApplyRequestedCollaborationFocus(options: {

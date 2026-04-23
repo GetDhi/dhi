@@ -4,7 +4,6 @@ import { collaborationApi, type DocumentSessionState } from "$lib/api/collaborat
 import {
   contentApi,
   type Entry,
-  type EntryReviewState,
   type EntryVersion,
 } from "$lib/api/content";
 import type { CollectionField } from "$lib/api/spaces";
@@ -14,9 +13,7 @@ import {
   deleteEntryAction,
   duplicateEntryAction,
   saveEntryAction,
-  saveReviewAssigneesAction,
   scheduleEntryAction,
-  updateEntryReviewStateAction,
 } from "$lib/components/entries/entry-editor-action-utils";
 import type { DocumentSessionStateMaps } from "$lib/components/entries/entry-editor-document-session-utils";
 import {
@@ -94,21 +91,6 @@ type EntryEditorControllerOptions = {
   getReviewDraftCompareLabel: () => string;
   getReviewCompareMode: () => ReviewCompareMode;
   syncCompareState: (state: ReturnType<typeof syncLiveCompareState>) => void;
-  getPendingReviewDecisionNote: () => string;
-  setReviewState: (state: EntryReviewState | null) => void;
-  getReviewState: () => EntryReviewState | null;
-  setReviewStateMutating: (value: boolean) => void;
-  getRequiredApprovalCount: () => number;
-  setShowReviewDecisionDialog: (open: boolean) => void;
-  setPendingReviewDecision: (value: EntryReviewState["status"] | null) => void;
-  setReviewDecisionNote: (value: string) => void;
-  getReviewParticipantsSelectedIds: () => string[];
-  getCanReviewEntries: () => boolean;
-  getCanApproveEntries: () => boolean;
-  getReviewStateAssigneesCount: () => number;
-  getReviewAssigneesMutating: () => boolean;
-  setReviewAssigneesMutating: (value: boolean) => void;
-  setShowReviewerDialog: (open: boolean) => void;
   documentSessionMaps: () => DocumentSessionStateMaps;
   applyDocumentSessionMaps: (maps: DocumentSessionStateMaps) => void;
   documentFieldSnapshot: (fieldName: string) => string;
@@ -275,62 +257,6 @@ export function createEntryEditorController(options: EntryEditorControllerOption
     } finally {
       options.setLoadingSideBySide(false);
       options.setReviewLoading(false);
-    }
-  }
-
-  async function updateEntryReviewState(nextStatus: EntryReviewState["status"]) {
-    const spaceSlug = options.getSpaceSlug();
-    const entry = options.getEntry();
-    if (!spaceSlug || options.getIsNew() || !entry) return;
-    options.setReviewStateMutating(true);
-    try {
-      const result = await updateEntryReviewStateAction({
-        spaceSlug,
-        collectionName: options.getCollectionName(),
-        entryId: entry.id,
-        nextStatus,
-        note: options.getPendingReviewDecisionNote(),
-      });
-      options.setReviewState(result.reviewState);
-      toast.success(result.message);
-      if (result.shouldSwitchToReview && options.getWorkspacePreset() === "fullscreen") {
-        options.applyWorkspacePreset("write");
-      }
-      options.setShowReviewDecisionDialog(false);
-      options.setPendingReviewDecision(null);
-      options.setReviewDecisionNote("");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update review state");
-    } finally {
-      options.setReviewStateMutating(false);
-    }
-  }
-
-  async function saveReviewAssignees() {
-    const spaceSlug = options.getSpaceSlug();
-    const entry = options.getEntry();
-    if (!spaceSlug || options.getIsNew() || !entry) return;
-    options.setReviewAssigneesMutating(true);
-    try {
-      const result = await saveReviewAssigneesAction({
-        spaceSlug,
-        collectionName: options.getCollectionName(),
-        entry,
-        selectedReviewerIds: options.getReviewParticipantsSelectedIds(),
-        reviewState: options.getReviewState(),
-        requiredApprovalCount: options.getRequiredApprovalCount(),
-      });
-      options.setReviewState(result.reviewState);
-      if (result.notice === "reopened") {
-        toast.info("Reviewers updated. Approval was reopened because the assigned approvers changed.");
-      } else {
-        toast.success("Reviewers updated");
-      }
-      options.setShowReviewerDialog(false);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update reviewers");
-    } finally {
-      options.setReviewAssigneesMutating(false);
     }
   }
 
@@ -731,8 +657,6 @@ export function createEntryEditorController(options: EntryEditorControllerOption
     openDraftToLiveCompare,
     syncLiveCompareSnapshot,
     openTranslationCompare,
-    updateEntryReviewState,
-    saveReviewAssignees,
     loadDocumentSession,
     saveDocumentSession,
     queueDocumentSessionSave,

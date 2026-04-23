@@ -1,145 +1,16 @@
-import { Extension, Node, mergeAttributes } from "@tiptap/core";
+import { Node, mergeAttributes } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 import Image from "@tiptap/extension-image";
-import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import type { ReviewSuggestionKind, ReviewSuggestionPayload } from "$lib/api/content";
+import { TextSelection } from "@tiptap/pm/state";
 import {
   extensionPlaceholderDescription,
   type ExtensionBlockSupportLevel,
 } from "$lib/editor/extension-blocks";
 
-export type ReviewAnchorDecoration = {
-  id: string;
-  from: number;
-  to: number;
-  status: "open" | "resolved";
-  suggestionState?: "pending" | "applied";
-  active?: boolean;
-  quote?: string;
-  suggestionKind?: ReviewSuggestionKind;
-  suggestedText?: string;
-  suggestionPayload?: ReviewSuggestionPayload;
-  transient?: boolean;
-};
-
 export type ExtensionEditorNodeType =
   | "extensionCallout"
   | "extensionButton"
   | "extensionPlaceholder";
-
-export const reviewAnchorPluginKey = new PluginKey<ReviewAnchorDecoration[]>("review-anchors");
-
-export const ReviewAnchorsExtension = Extension.create({
-  name: "reviewAnchors",
-  addProseMirrorPlugins() {
-    return [
-      new Plugin({
-        key: reviewAnchorPluginKey,
-        state: {
-          init: (): ReviewAnchorDecoration[] => [],
-          apply(tr, value) {
-            const next = tr.getMeta(reviewAnchorPluginKey);
-            if (Array.isArray(next)) return next as ReviewAnchorDecoration[];
-            if (!tr.docChanged || value.length === 0) return value;
-            return value.map((anchor) => {
-              const from = tr.mapping.map(anchor.from, 1);
-              const to = tr.mapping.map(anchor.to, anchor.from === anchor.to ? 1 : -1);
-              return {
-                ...anchor,
-                from,
-                to: Math.max(from, to),
-              };
-            });
-          },
-        },
-        props: {
-          decorations(state) {
-            const anchors = reviewAnchorPluginKey.getState(state) ?? [];
-            if (!anchors.length) return null;
-            const maxPos = state.doc.content.size;
-            const decorations = anchors.flatMap((anchor) => {
-              const from = Math.max(1, Math.min(anchor.from, maxPos));
-              const to = Math.max(from, Math.min(anchor.to, maxPos));
-              const isSuggestion = Boolean(anchor.suggestionState);
-              const classes = ["editor-review-anchor"];
-              const suggestionKind = anchor.suggestionKind ?? inferSuggestionKind(anchor);
-              if (anchor.suggestionState === "pending") classes.push("editor-review-anchor-pending");
-              if (anchor.suggestionState === "applied") classes.push("editor-review-anchor-applied");
-              if (anchor.suggestionPayload) classes.push("editor-review-anchor-format");
-              if (anchor.active) classes.push("editor-review-anchor-active");
-              const out: Decoration[] = [];
-              if (to > from) {
-                out.push(
-                  Decoration.inline(from, to, {
-                    class: classes.join(" "),
-                    "data-review-anchor-id": anchor.id,
-                    "data-review-anchor-state": anchor.suggestionState ?? "comment",
-                    ...(suggestionKind ? { "data-review-anchor-kind": suggestionKind } : {}),
-                    ...(anchor.quote?.trim() ? { title: anchor.quote.trim() } : {}),
-                  }),
-                );
-              }
-              const widgetText =
-                formatSuggestionWidgetText(anchor.suggestedText, suggestionKind)
-                || formatSuggestionWidgetLabel(anchor.suggestionPayload);
-              if (isSuggestion && widgetText) {
-                const isInlineTextSuggestion = suggestionKind === "insert" || suggestionKind === "replace";
-                const widgetClasses = [
-                  isInlineTextSuggestion
-                    ? "editor-review-suggestion-inline"
-                    : "editor-review-suggestion-widget",
-                  anchor.suggestionState === "applied"
-                    ? isInlineTextSuggestion
-                      ? "editor-review-suggestion-inline-applied"
-                      : "editor-review-suggestion-widget-applied"
-                    : isInlineTextSuggestion
-                      ? "editor-review-suggestion-inline-pending"
-                      : "editor-review-suggestion-widget-pending",
-                ];
-                if (anchor.active) widgetClasses.push("editor-review-suggestion-widget-active");
-                out.push(
-                  Decoration.widget(to, () => {
-                    const span = document.createElement("span");
-                    span.className = widgetClasses.join(" ");
-                    span.dataset.reviewAnchorId = anchor.id;
-                    span.dataset.reviewAnchorState = anchor.suggestionState ?? "comment";
-                    if (suggestionKind) span.dataset.reviewAnchorKind = suggestionKind;
-                    span.textContent = widgetText;
-                    if (isInlineTextSuggestion) {
-                      span.setAttribute(
-                        "aria-label",
-                        suggestionKind === "insert" ? "Suggested insertion" : "Suggested replacement",
-                      );
-                    }
-                    return span;
-                  }, {
-                    side: 1,
-                  }),
-                );
-              }
-              if (out.length === 0 && isSuggestion) {
-                out.push(
-                  Decoration.widget(from, () => {
-                    const span = document.createElement("span");
-                    span.className = classes.join(" ");
-                    span.dataset.reviewAnchorId = anchor.id;
-                    span.dataset.reviewAnchorState = anchor.suggestionState ?? "comment";
-                    if (suggestionKind) span.dataset.reviewAnchorKind = suggestionKind;
-                    span.textContent = anchor.quote?.trim() ?? "";
-                    return span;
-                  }),
-                );
-              }
-              return out;
-            });
-            return decorations.length ? DecorationSet.create(state.doc, decorations) : null;
-          },
-        },
-      }),
-    ];
-  },
-});
 
 export const CMSImage = Image.extend({
   addAttributes() {
@@ -156,61 +27,6 @@ export const CMSImage = Image.extend({
     };
   },
 });
-
-function formatSuggestionWidgetLabel(payload?: ReviewSuggestionPayload): string {
-  if (!payload) return "";
-  if (payload.scope === "inline") {
-    switch (payload.style) {
-      case "bold":
-        return payload.enabled ? "Bold" : "Unbold";
-      case "italic":
-        return payload.enabled ? "Italic" : "Plain";
-      case "underline":
-        return payload.enabled ? "Underline" : "No underline";
-      case "strike":
-        return payload.enabled ? "Strike" : "No strike";
-      case "inline_code":
-        return payload.enabled ? "Inline code" : "Plain text";
-      case "link":
-        return payload.enabled ? "Add link" : "Remove link";
-    }
-  }
-  switch (payload.style) {
-    case "paragraph":
-      return "Paragraph";
-    case "heading":
-      return `H${payload.level ?? ""}`.trim();
-    case "bullet_list":
-      return "Bullets";
-    case "ordered_list":
-      return "Numbered";
-    case "task_list":
-      return "Checklist";
-    case "blockquote":
-      return "Quote";
-    case "code_block":
-      return "Code block";
-    default:
-      return "Format";
-  }
-}
-
-function inferSuggestionKind(anchor: ReviewAnchorDecoration): ReviewSuggestionKind | undefined {
-  if (anchor.suggestionPayload) return "format";
-  if (!anchor.suggestionState) return undefined;
-  if (anchor.from === anchor.to) return "insert";
-  if (typeof anchor.suggestedText === "string" && anchor.suggestedText.length === 0) return "delete";
-  return "replace";
-}
-
-function formatSuggestionWidgetText(
-  text: string | undefined,
-  suggestionKind: ReviewSuggestionKind | undefined,
-): string {
-  if (suggestionKind === "delete") return "";
-  if (typeof text !== "string" || text.length === 0) return "";
-  return text;
-}
 
 export const GridColumnNode = Node.create({
   name: "gridColumn",
