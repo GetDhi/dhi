@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -166,5 +167,11 @@ func TestRespondContentMutationErrorTranslationCompletionRequired(t *testing.T) 
 	}
 	if len(payload.Conflict.NonLiveLocales) != 1 || payload.Conflict.NonLiveLocales[0] != "de" {
 		t.Fatalf("unexpected non-live locales: %#v", payload.Conflict.NonLiveLocales)
+	}
+}
+
+func TestStatusForContentErrorFallsBackToInternalServerError(t *testing.T) {
+	if got := statusForContentError(errors.New("boom")); got != http.StatusInternalServerError {
+		t.Fatalf("got status %d want %d", got, http.StatusInternalServerError)
 	}
 }

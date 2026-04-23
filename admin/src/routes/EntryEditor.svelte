@@ -195,7 +195,9 @@ import {
   let activeProposalId = $state("");
   let activeProposal = $state<EntryProposal | null>(null);
   let proposalDiff = $state<EntryDiff | null>(null);
+  let proposalDiffError = $state("");
   let proposalEvents = $state<EntryProposalEvent[]>([]);
+  let proposalEventsError = $state("");
   let proposalsLoading = $state(false);
   let proposalDetailsLoading = $state(false);
   let proposalBusyAction = $state("");
@@ -675,7 +677,9 @@ import {
     proposalDraftTitle = "";
     proposalDraftNote = "";
     proposalDiff = null;
+    proposalDiffError = "";
     proposalEvents = [];
+    proposalEventsError = "";
     formData = { ...(target.data ?? {}) };
     status = target.status;
     commentMode = target.comment_mode ?? "inherit";
@@ -689,7 +693,9 @@ import {
       activeProposalId = "";
       activeProposal = null;
       proposalDiff = null;
+      proposalDiffError = "";
       proposalEvents = [];
+      proposalEventsError = "";
       return;
     }
     if (!options?.silent) {
@@ -725,21 +731,37 @@ import {
     if (!options?.force && !confirmWorkspaceSwitch()) return;
     proposalDetailsLoading = true;
     try {
-      const [proposalResponse, diff, eventsResponse] = await Promise.all([
-        contentApi.getProposal(app.currentSpace.slug, collectionName, entry.id, proposalId),
-        contentApi.diffProposal(app.currentSpace.slug, collectionName, entry.id, proposalId),
-        contentApi.listProposalEvents(app.currentSpace.slug, collectionName, entry.id, proposalId),
-      ]);
+      proposalDiff = null;
+      proposalDiffError = "";
+      proposalEvents = [];
+      proposalEventsError = "";
+      const proposalResponse = await contentApi.getProposal(app.currentSpace.slug, collectionName, entry.id, proposalId);
       activeProposal = proposalResponse.proposal;
       activeProposalId = proposalResponse.proposal.id;
-      proposalDiff = diff;
-      proposalEvents = eventsResponse.events ?? [];
       proposalDraftTitle = proposalResponse.proposal.title;
       proposalDraftNote = proposalResponse.proposal.note ?? "";
       if (!options?.preserveDrafts) {
         formData = { ...(proposalResponse.proposal.data ?? {}) };
       }
       lastSavedData = workspaceSnapshot(proposalResponse.proposal.data ?? {});
+      const [diffResult, eventsResult] = await Promise.allSettled([
+        contentApi.diffProposal(app.currentSpace.slug, collectionName, entry.id, proposalId),
+        contentApi.listProposalEvents(app.currentSpace.slug, collectionName, entry.id, proposalId),
+      ]);
+      if (diffResult.status === "fulfilled") {
+        proposalDiff = diffResult.value;
+      } else {
+        proposalDiffError = diffResult.reason instanceof Error
+          ? diffResult.reason.message
+          : "Failed to load proposal diff";
+      }
+      if (eventsResult.status === "fulfilled") {
+        proposalEvents = eventsResult.value.events ?? [];
+      } else {
+        proposalEventsError = eventsResult.reason instanceof Error
+          ? eventsResult.reason.message
+          : "Failed to load proposal events";
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to open proposal");
     } finally {
@@ -1619,7 +1641,9 @@ import {
     activeProposalId = "";
     activeProposal = null;
     proposalDiff = null;
+    proposalDiffError = "";
     proposalEvents = [];
+    proposalEventsError = "";
     proposalDraftTitle = "";
     proposalDraftNote = "";
   });
@@ -1893,7 +1917,9 @@ import {
       proposals: entryProposals,
       activeProposal,
       proposalDiff,
+      proposalDiffError,
       proposalEvents,
+      proposalEventsError,
       detailsLoading: proposalDetailsLoading || proposalsLoading,
       busyAction: proposalBusyAction,
       canCreateProposal: canCreateProposals,

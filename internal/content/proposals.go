@@ -410,8 +410,8 @@ func (s *Service) ListEntryProposalEvents(ctx context.Context, userID, spaceSlug
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `
-SELECT e.id, e.proposal_id, e.entry_id, e.space_id, e.collection_id, COALESCE(e.actor_user_id, ''), COALESCE(actor_user.name, ''), COALESCE(e.from_status, ''), e.to_status, e.note, e.created_at
-FROM entry_proposal_events
+SELECT e.id, e.proposal_id, e.entry_id, e.space_id, e.collection_id, COALESCE(e.actor_user_id, ''), COALESCE(actor_user.name, ''), COALESCE(e.from_status, ''), e.to_status, COALESCE(e.note, ''), e.created_at
+FROM entry_proposal_events e
 LEFT JOIN users actor_user ON actor_user.id = e.actor_user_id
 WHERE e.proposal_id = $1 AND e.entry_id = $2 AND e.space_id = $3 AND e.collection_id = $4
 ORDER BY e.created_at DESC;

@@ -12,7 +12,9 @@
     proposals = [],
     activeProposal = null,
     proposalDiff = null,
+    proposalDiffError = "",
     proposalEvents = [],
+    proposalEventsError = "",
     detailsLoading = false,
     busyAction = "",
     canCreateProposal = false,
@@ -42,7 +44,9 @@
     proposals?: EntryProposal[];
     activeProposal?: EntryProposal | null;
     proposalDiff?: EntryDiff | null;
+    proposalDiffError?: string;
     proposalEvents?: EntryProposalEvent[];
+    proposalEventsError?: string;
     detailsLoading?: boolean;
     busyAction?: string;
     canCreateProposal?: boolean;
@@ -99,6 +103,12 @@
     merged: proposals.filter((proposal) => proposal.status === "merged").length,
   }));
 
+  let reviewQueue = $derived(sortedProposals.filter((proposal) => proposal.status === "submitted"));
+  let workingQueue = $derived(
+    sortedProposals.filter((proposal) => proposal.status === "not_submitted" || proposal.status === "rejected"),
+  );
+  let completedQueue = $derived(sortedProposals.filter((proposal) => proposal.status === "merged"));
+
   let changedFields = $derived.by(() => {
     if (!proposalDiff) return [];
     const modified = Object.keys(proposalDiff.modified ?? {}).map((field) => ({ field, kind: "Modified" }));
@@ -150,9 +160,47 @@
     return proposal.created_by_name?.trim() || "Collaborator";
   }
 
+  function proposalCardSummary(proposal: EntryProposal): string {
+    if (proposal.status === "submitted") {
+      return `Submitted ${formatDateTime(proposal.submitted_at ?? proposal.updated_at)}`;
+    }
+    if (proposal.status === "rejected" && proposal.rejection_reason) {
+      return proposal.rejection_reason;
+    }
+    if (proposal.note?.trim()) {
+      return proposal.note;
+    }
+    return `Updated ${formatDateTime(proposal.updated_at)}`;
+  }
+
   function eventActorLabel(event: EntryProposalEvent): string {
     if (event.actor_user_id === currentUserId) return "You";
     return event.actor_name?.trim() || actorLabel(event.actor_user_id);
+  }
+
+  function eventSummary(event: EntryProposalEvent): string {
+    const actor = eventActorLabel(event);
+    switch (event.to_status) {
+      case "submitted":
+        return `${actor} submitted this proposal`;
+      case "merged":
+        return `${actor} merged this proposal into the main entry`;
+      case "rejected":
+        return `${actor} rejected this proposal`;
+      case "not_submitted":
+        if (event.from_status === "rejected") {
+          return `${actor} reopened this proposal for more edits`;
+        }
+        return `${actor} created or updated this proposal`;
+      default:
+        return actor;
+    }
+  }
+
+  function createButtonLabel(): string {
+    if (canReviewProposals && canEditMainEntry) return "Start a proposal";
+    if (!canEditMainEntry) return "Start your proposal";
+    return "Create proposal";
   }
 
   function formatDateTime(value?: string | null): string {
@@ -178,40 +226,66 @@
   }
 
   let modeLabel = $derived(proposalMode === "open" ? "Open proposals" : proposalMode === "trusted_only" ? "Trusted proposals" : "Disabled");
+  let queueHeadline = $derived(
+    canReviewProposals
+      ? "Review incoming proposal work without leaving the entry."
+      : canEditMainEntry
+        ? "Work on the main entry directly, or branch into a proposal when you want review."
+        : "Read the main entry, then switch into your proposal workspace to prepare changes.",
+  );
 </script>
 
 <div class="space-y-5">
   <section class="space-y-3">
+    <div class="rounded-2xl border bg-muted/20 p-4">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <h3 class="text-sm font-semibold text-foreground">Proposals</h3>
+            <Badge variant="outline">{modeLabel}</Badge>
+          </div>
+          <p class="mt-2 text-xs leading-5 text-muted-foreground">{queueHeadline}</p>
+        </div>
+      </div>
+
+      <div class="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        <div class="rounded-xl border bg-background px-3 py-3">
+          <p class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Needs review</p>
+          <p class="mt-1 text-lg font-semibold text-foreground">{counts.submitted}</p>
+          <p class="mt-1 text-xs text-muted-foreground">Submitted proposals waiting for a decision.</p>
+        </div>
+        <div class="rounded-xl border bg-background px-3 py-3">
+          <p class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">In progress</p>
+          <p class="mt-1 text-lg font-semibold text-foreground">{counts.notSubmitted}</p>
+          <p class="mt-1 text-xs text-muted-foreground">Draft proposal workspaces still being prepared.</p>
+        </div>
+        <div class="rounded-xl border bg-background px-3 py-3">
+          <p class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Sent back</p>
+          <p class="mt-1 text-lg font-semibold text-foreground">{counts.rejected}</p>
+          <p class="mt-1 text-xs text-muted-foreground">Proposals that need another revision before review.</p>
+        </div>
+        <div class="rounded-xl border bg-background px-3 py-3">
+          <p class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Merged</p>
+          <p class="mt-1 text-lg font-semibold text-foreground">{counts.merged}</p>
+          <p class="mt-1 text-xs text-muted-foreground">Completed proposals already merged into the entry.</p>
+        </div>
+      </div>
+    </div>
+
     <div class="flex items-center justify-between gap-3">
       <div>
         <h3 class="text-sm font-semibold text-foreground">Proposals</h3>
-        <p class="mt-1 text-xs leading-5 text-muted-foreground">
-          {#if canReviewProposals}
-            Review submitted proposal work without disturbing the main entry.
-          {:else if canEditMainEntry}
-            Switch between the main entry and proposal workspaces without losing the canonical content state.
-          {:else}
-            Read the main entry here, then make your changes in a proposal workspace.
-          {/if}
-        </p>
+        <p class="mt-1 text-xs leading-5 text-muted-foreground">Choose the main entry or jump into a proposal workspace below.</p>
       </div>
-      <Badge variant="outline">{modeLabel}</Badge>
-    </div>
-
-    <div class="flex flex-wrap gap-2">
-      <Badge variant={counts.submitted > 0 ? "default" : "outline"}>{counts.submitted} submitted</Badge>
-      <Badge variant="outline">{counts.notSubmitted} not submitted</Badge>
-      <Badge variant={counts.rejected > 0 ? "secondary" : "outline"}>{counts.rejected} rejected</Badge>
-      <Badge variant="outline">{counts.merged} merged</Badge>
     </div>
 
     <button
-      class={`flex w-full items-center justify-between rounded-lg border px-3 py-3 text-left transition-colors hover:bg-muted/40 ${activeProposal ? "border-border bg-background" : "border-foreground/15 bg-muted/20"}`}
+      class={`flex w-full items-center justify-between rounded-2xl border px-4 py-4 text-left transition-colors hover:bg-muted/40 ${activeProposal ? "border-border bg-background" : "border-primary/20 bg-primary/5 shadow-sm"}`}
       onclick={() => onactivateentry?.()}
     >
       <div class="space-y-1">
         <p class="text-sm font-medium text-foreground">Main entry</p>
-        <p class="text-xs text-muted-foreground">
+        <p class="text-xs leading-5 text-muted-foreground">
           {canEditMainEntry ? "Canonical workspace and publishing controls." : "Read-only reference workspace for the current main entry."}
         </p>
       </div>
@@ -226,11 +300,15 @@
       </div>
     {/if}
 
-    {#if sortedProposals.length > 0}
+    {#if reviewQueue.length > 0}
       <div class="space-y-2">
-        {#each sortedProposals as proposal}
+        <div class="flex items-center justify-between gap-3">
+          <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Review queue</p>
+          <Badge variant={counts.submitted > 0 ? "default" : "outline"}>{counts.submitted}</Badge>
+        </div>
+        {#each reviewQueue as proposal}
           <button
-            class={`flex w-full items-start justify-between gap-3 rounded-lg border px-3 py-3 text-left transition-colors hover:bg-muted/40 ${activeProposal?.id === proposal.id ? "border-primary/40 bg-primary/5" : "bg-background"}`}
+            class={`flex w-full items-start justify-between gap-3 rounded-xl border px-4 py-3 text-left transition-colors hover:bg-muted/40 ${activeProposal?.id === proposal.id ? "border-primary/40 bg-primary/5 shadow-sm" : "bg-background"}`}
             onclick={() => onselectproposal?.(proposal.id)}
           >
             <div class="min-w-0 space-y-1">
@@ -241,7 +319,7 @@
                 {/if}
               </div>
               <p class="truncate text-xs text-muted-foreground">
-                {proposal.note || `Updated ${formatDateTime(proposal.updated_at)}`}
+                {proposalCardSummary(proposal)}
               </p>
               <p class="truncate text-[11px] text-muted-foreground">
                 {proposalCreatorLabel(proposal)}
@@ -256,7 +334,59 @@
           </button>
         {/each}
       </div>
-    {:else}
+    {/if}
+
+    {#if workingQueue.length > 0}
+      <div class="space-y-2">
+        <div class="flex items-center justify-between gap-3">
+          <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Working set</p>
+          <Badge variant="outline">{workingQueue.length}</Badge>
+        </div>
+        {#each workingQueue as proposal}
+          <button
+            class={`flex w-full items-start justify-between gap-3 rounded-xl border px-4 py-3 text-left transition-colors hover:bg-muted/40 ${activeProposal?.id === proposal.id ? "border-primary/40 bg-primary/5 shadow-sm" : "bg-background"}`}
+            onclick={() => onselectproposal?.(proposal.id)}
+          >
+            <div class="min-w-0 space-y-1">
+              <div class="flex items-center gap-2">
+                <p class="truncate text-sm font-medium text-foreground">{proposal.title}</p>
+                {#if proposal.created_by === currentUserId}
+                  <Badge variant="outline" class="text-[10px]">You</Badge>
+                {/if}
+              </div>
+              <p class="line-clamp-2 text-xs leading-5 text-muted-foreground">{proposalCardSummary(proposal)}</p>
+            </div>
+            <div class="shrink-0 space-y-2 text-right">
+              <Badge variant={statusVariant(proposal.status)} class="text-[10px]">{statusLabel(proposal.status)}</Badge>
+              <p class="text-[11px] text-muted-foreground">{formatDateTime(proposal.updated_at)}</p>
+            </div>
+          </button>
+        {/each}
+      </div>
+    {/if}
+
+    {#if completedQueue.length > 0}
+      <div class="space-y-2">
+        <div class="flex items-center justify-between gap-3">
+          <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Completed</p>
+          <Badge variant="outline">{completedQueue.length}</Badge>
+        </div>
+        {#each completedQueue as proposal}
+          <button
+            class={`flex w-full items-start justify-between gap-3 rounded-xl border px-4 py-3 text-left transition-colors hover:bg-muted/40 ${activeProposal?.id === proposal.id ? "border-primary/40 bg-primary/5 shadow-sm" : "bg-background"}`}
+            onclick={() => onselectproposal?.(proposal.id)}
+          >
+            <div class="min-w-0 space-y-1">
+              <p class="truncate text-sm font-medium text-foreground">{proposal.title}</p>
+              <p class="truncate text-xs text-muted-foreground">{proposalCardSummary(proposal)}</p>
+            </div>
+            <Badge variant={statusVariant(proposal.status)} class="text-[10px]">{statusLabel(proposal.status)}</Badge>
+          </button>
+        {/each}
+      </div>
+    {/if}
+
+    {#if sortedProposals.length === 0}
       <div class="rounded-lg border border-dashed px-3 py-4 text-sm text-muted-foreground">
         No proposals yet for this entry.
       </div>
@@ -296,7 +426,7 @@
       {:else}
         <Button variant="outline" class="w-full" onclick={() => (showCreateForm = true)}>
           <FilePlus2 class="mr-2 size-4" />
-          New proposal
+          {createButtonLabel()}
         </Button>
       {/if}
     {/if}
@@ -306,16 +436,29 @@
     <Separator />
 
     <section class="space-y-4">
-      <div class="flex items-start justify-between gap-3">
-        <div class="min-w-0">
-          <p class="text-sm font-semibold text-foreground">Active proposal</p>
-          <p class="mt-1 text-xs leading-5 text-muted-foreground">
-            Review metadata, diff, and proposal history from this workspace.
-          </p>
+      <div class="rounded-2xl border bg-background p-4 shadow-sm">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <p class="text-sm font-semibold text-foreground">{activeProposal.title}</p>
+              <Badge variant={statusVariant(activeProposal.status)}>{statusLabel(activeProposal.status)}</Badge>
+              {#if activeProposal.outdated}
+                <Badge variant="secondary">Outdated</Badge>
+              {/if}
+            </div>
+            <p class="mt-2 text-xs leading-5 text-muted-foreground">
+              {proposalCreatorLabel(activeProposal)} • Created {formatDateTime(activeProposal.created_at)}
+            </p>
+            {#if activeProposal.note}
+              <p class="mt-3 text-sm leading-6 text-foreground">{activeProposal.note}</p>
+            {:else}
+              <p class="mt-3 text-sm text-muted-foreground">No proposal note yet.</p>
+            {/if}
+          </div>
+          {#if detailsLoading}
+            <Loader2 class="size-4 animate-spin text-muted-foreground" />
+          {/if}
         </div>
-        {#if detailsLoading}
-          <Loader2 class="size-4 animate-spin text-muted-foreground" />
-        {/if}
       </div>
 
       {#if canEditActiveProposal}
@@ -335,24 +478,9 @@
             ></textarea>
           </div>
         </div>
-      {:else}
-        <div class="space-y-2">
-          <div class="flex flex-wrap items-center gap-2">
-            <h4 class="text-sm font-medium text-foreground">{activeProposal.title}</h4>
-            <Badge variant={statusVariant(activeProposal.status)}>{statusLabel(activeProposal.status)}</Badge>
-            {#if activeProposal.outdated}
-              <Badge variant="secondary">Outdated</Badge>
-            {/if}
-          </div>
-          {#if activeProposal.note}
-            <p class="text-sm leading-6 text-foreground">{activeProposal.note}</p>
-          {:else}
-            <p class="text-sm text-muted-foreground">No reviewer note attached.</p>
-          {/if}
-        </div>
       {/if}
 
-        <div class="grid gap-2 sm:grid-cols-2">
+      <div class="grid gap-2 sm:grid-cols-2">
           <div class="rounded-lg border px-3 py-3">
             <p class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Contributor</p>
             <p class="mt-1 text-sm font-medium text-foreground">{proposalCreatorLabel(activeProposal)}</p>
@@ -363,11 +491,11 @@
             <p class="mt-1 text-sm font-medium text-foreground">Version {activeProposal.base_entry_version}</p>
             <p class="mt-1 text-xs text-muted-foreground">{formatDateTime(activeProposal.base_entry_updated_at)}</p>
           </div>
-        <div class="rounded-lg border px-3 py-3">
-          <p class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Current entry</p>
-          <p class="mt-1 text-sm font-medium text-foreground">Version {activeProposal.current_entry_version}</p>
-          <p class="mt-1 text-xs text-muted-foreground">{activeProposal.outdated ? "Proposal needs a refresh before merge." : "Proposal is aligned with the current entry version."}</p>
-        </div>
+          <div class="rounded-lg border px-3 py-3 sm:col-span-2">
+            <p class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Current entry</p>
+            <p class="mt-1 text-sm font-medium text-foreground">Version {activeProposal.current_entry_version}</p>
+            <p class="mt-1 text-xs text-muted-foreground">{activeProposal.outdated ? "Proposal needs a refresh before merge." : "Proposal is aligned with the current entry version."}</p>
+          </div>
       </div>
 
       {#if activeProposal.status === "rejected" && activeProposal.rejection_reason}
@@ -384,7 +512,18 @@
         </div>
       {/if}
 
-      <div class="flex flex-wrap gap-2">
+      <div class="rounded-2xl border bg-muted/10 p-3">
+        <div class="mb-3 flex items-center justify-between gap-3">
+          <p class="text-sm font-medium text-foreground">Actions</p>
+          {#if canSubmitActiveProposal}
+            <p class="text-xs text-muted-foreground">Submit when the proposal is ready for review.</p>
+          {:else if canMergeActiveProposal || canRejectActiveProposal}
+            <p class="text-xs text-muted-foreground">Decide what happens to this proposal from here.</p>
+          {:else}
+            <p class="text-xs text-muted-foreground">This workspace is currently read-only.</p>
+          {/if}
+        </div>
+        <div class="flex flex-wrap gap-2">
         {#if canEditActiveProposal}
           <Button size="sm" variant="outline" onclick={() => void onsaveproposal?.()} disabled={busyAction !== "" || !proposalDraftDirty}>
             {#if busyAction === "save"}
@@ -429,6 +568,7 @@
             Reopen for edits
           </Button>
         {/if}
+        </div>
       </div>
 
       {#if showRejectForm && canRejectActiveProposal}
@@ -468,6 +608,8 @@
         </div>
         {#if detailsLoading}
           <div class="rounded-lg border px-3 py-4 text-sm text-muted-foreground">Loading proposal diff…</div>
+        {:else if proposalDiffError}
+          <div class="rounded-lg border border-dashed px-3 py-4 text-sm text-muted-foreground">{proposalDiffError}</div>
         {:else if proposalDiff && changedFields.length > 0}
           <div class="space-y-2">
             {#each changedFields.slice(0, 8) as item}
@@ -490,7 +632,11 @@
           <p class="text-sm font-medium text-foreground">Timeline</p>
           <Badge variant="outline">{proposalEvents.length}</Badge>
         </div>
-        {#if proposalEvents.length > 0}
+        {#if detailsLoading}
+          <div class="rounded-lg border px-3 py-4 text-sm text-muted-foreground">Loading proposal timeline…</div>
+        {:else if proposalEventsError}
+          <div class="rounded-lg border border-dashed px-3 py-4 text-sm text-muted-foreground">{proposalEventsError}</div>
+        {:else if proposalEvents.length > 0}
           <div class="space-y-2">
             {#each proposalEvents as event}
               <div class="rounded-lg border px-3 py-3">
@@ -498,12 +644,7 @@
                   <p class="text-sm font-medium text-foreground">{statusLabel(event.to_status)}</p>
                   <p class="text-xs text-muted-foreground">{formatDateTime(event.created_at)}</p>
                 </div>
-                <p class="mt-1 text-xs text-muted-foreground">
-                  {eventActorLabel(event)}
-                  {#if event.from_status}
-                    <span> changed this from {statusLabel(event.from_status)}</span>
-                  {/if}
-                </p>
+                <p class="mt-1 text-xs text-muted-foreground">{eventSummary(event)}</p>
                 {#if event.note}
                   <p class="mt-2 text-sm leading-6 text-foreground">{event.note}</p>
                 {/if}

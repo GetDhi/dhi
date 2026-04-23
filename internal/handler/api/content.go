@@ -1249,6 +1249,6 @@ func statusForContentError(err error) int {
 	case errors.Is(err, content.ErrInvalid):
 		return http.StatusBadRequest
 	default:
-		return http.StatusBadRequest
+		return http.StatusInternalServerError
 	}
 }
