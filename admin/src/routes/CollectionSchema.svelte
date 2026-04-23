@@ -974,7 +974,7 @@
                 </Select.Content>
               </Select.Root>
               <p class="text-xs text-muted-foreground">
-                Disabled keeps direct editing only. Trusted limits proposals to signed-in roles. Open prepares this collection for public proposal flows.
+                Disabled keeps direct editing only. Trusted limits proposals to trusted signed-in roles. Open allows any signed-in member with proposal permissions to contribute without direct entry editing.
               </p>
             </div>
 
