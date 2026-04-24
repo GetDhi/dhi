@@ -83,6 +83,14 @@
   let historyVersions = $derived.by(() =>
     versions.filter((version) => !isPublishedSnapshotVersion(version)),
   );
+  let toggleSummary = $derived.by(() => {
+    if (publishedSnapshot && historyVersions.length > 0) {
+      return `${historyVersions.length} saved version${historyVersions.length === 1 ? "" : "s"}`;
+    }
+    if (publishedSnapshot) return "Published snapshot available";
+    if (historyVersions.length > 0) return `${historyVersions.length} saved version${historyVersions.length === 1 ? "" : "s"}`;
+    return "No saved history yet";
+  });
 
   $effect(() => {
     if (historyVersions.length === 0) {
@@ -343,11 +351,14 @@
   }
 </script>
 
-<Button variant="outline" size="sm" class="w-full justify-start" onclick={togglePanel}>
-  <History class="mr-2 size-4" />
-  {historyTitle}
+<Button variant="outline" size="sm" class="h-auto w-full justify-start px-3 py-3" onclick={togglePanel}>
+  <History class="mr-2 size-4 shrink-0" />
+  <div class="min-w-0 flex-1 text-left">
+    <div class="text-sm font-medium text-foreground">{historyTitle}</div>
+    <div class="text-xs text-muted-foreground">{toggleSummary}</div>
+  </div>
   <ChevronRight
-    class="ml-auto size-4 transition-transform {showPanel
+    class="ml-3 size-4 shrink-0 transition-transform {showPanel
       ? 'rotate-90'
       : ''}"
   />
@@ -361,7 +372,7 @@
           <Loader2 class="size-4 animate-spin text-muted-foreground" />
         </div>
       {:else}
-        <section class="space-y-3 rounded-xl border bg-muted/20 p-4">
+        <section class="space-y-3 rounded-lg border bg-muted/15 p-4">
           <div class="flex items-start justify-between gap-3">
             <div class="space-y-1">
               <div class="flex items-center gap-2">
@@ -495,7 +506,7 @@
                 {#each historyVersions as ver}
                   <button
                     type="button"
-                    class="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs transition-colors {selectedVersion?.version === ver.version ? 'bg-primary/10 ring-1 ring-primary/20' : 'hover:bg-muted'}"
+                    class="flex w-full items-center gap-2 rounded-lg border px-3 py-2.5 text-left text-xs transition-colors {selectedVersion?.version === ver.version ? 'border-primary/25 bg-primary/[0.04]' : 'border-transparent hover:border-border hover:bg-muted/30'}"
                     onclick={() => (selectedVersion = ver)}
                   >
                     <div class="min-w-0 flex-1">
@@ -568,7 +579,7 @@
               </div>
 
               {#if selectedVersion}
-                <div class="rounded-lg border bg-muted/20 p-3 text-xs">
+                <div class="rounded-lg border bg-muted/15 p-3 text-xs">
                   <p class="font-medium">Selected saved version</p>
                   <div class="mt-3 space-y-2 text-muted-foreground">
                     <div class="flex justify-between gap-3">
@@ -584,7 +595,7 @@
                       <span>{selectedVersion.locale}</span>
                     </div>
                     <div class="flex justify-between gap-3">
-                      <span>Comments</span>
+                      <span>Public comments</span>
                       <span>{selectedVersion.comment_mode}</span>
                     </div>
                     <div class="flex justify-between gap-3">
@@ -712,7 +723,7 @@
         {#if diff.comment_mode}
           <div class="rounded-md border p-3">
             <p class="mb-1 text-xs font-medium text-muted-foreground">
-              Comments
+              Public comments
             </p>
             <div class="flex items-center gap-2 text-sm">
               <span class="rounded bg-red-500/10 px-1.5 py-0.5 text-red-600 line-through dark:text-red-400">
@@ -895,7 +906,7 @@
             <span>{restorePreview.locale}</span>
           </div>
           <div class="flex justify-between gap-3">
-            <span class="text-muted-foreground">Comments</span>
+            <span class="text-muted-foreground">Public comments</span>
             <span>{restorePreview.comment_mode}</span>
           </div>
           <div class="flex justify-between gap-3">

@@ -126,6 +126,12 @@
     return "Saved";
   });
 
+  let saveStateVariant = $derived.by<"default" | "secondary" | "outline">(() => {
+    if (saving) return "secondary";
+    if (hasUnsavedChanges) return "default";
+    return "outline";
+  });
+
   let secondaryLine = $derived.by(() => {
     const parts = [collectionLabel || collectionName];
     if (liveState) {
@@ -154,90 +160,112 @@
   });
 </script>
 
-<div class="rounded-xl border bg-card">
+<div class="rounded-lg border bg-card">
   <p class="sr-only" role="status" aria-live="polite" aria-atomic="true">{liveStatusMessage}</p>
 
-  <div class="flex items-start justify-between gap-3 p-4">
-    <div class="flex min-w-0 items-start gap-2">
-      <Button variant="ghost" size="icon-sm" aria-label="Back to entries" onclick={() => onback?.()}>
-        <ArrowLeft class="size-4" />
-      </Button>
-      <Button
-        variant={leftRailOpen ? "secondary" : "ghost"}
-        size="icon-sm"
-        aria-label={leftRailOpen ? "Hide navigation rail" : "Show navigation rail"}
-        title={leftRailOpen ? "Hide navigation rail" : "Show navigation rail"}
-        onclick={() => ontoggleleftrail?.()}
-      >
-        <PanelLeft class="size-4" />
-      </Button>
+  <div class="flex flex-col gap-4 p-4">
+    <div class="flex items-start justify-between gap-3">
+      <div class="flex min-w-0 items-start gap-2">
+        <Button variant="ghost" size="icon-sm" aria-label="Back to entries" onclick={() => onback?.()}>
+          <ArrowLeft class="size-4" />
+        </Button>
+        <Button
+          variant={leftRailOpen ? "secondary" : "ghost"}
+          size="icon-sm"
+          aria-label={leftRailOpen ? "Hide navigation rail" : "Show navigation rail"}
+          title={leftRailOpen ? "Hide navigation rail" : "Show navigation rail"}
+          onclick={() => ontoggleleftrail?.()}
+        >
+          <PanelLeft class="size-4" />
+        </Button>
 
-      <div class="min-w-0 pl-1">
-        <div class="flex min-w-0 flex-wrap items-center gap-2">
-          <h1 class={`truncate font-semibold tracking-tight ${loading ? "text-muted-foreground" : ""} ${isNew ? "text-xl" : "text-2xl"}`}>
-            {displayTitle}
-          </h1>
-          {#if workspaceLabel}
-            <Badge variant="outline" class="text-[10px]">{workspaceLabel}</Badge>
-          {/if}
-          {#if workspaceStatus}
-            <Badge variant={workspaceStatusTone} class="text-[10px]">{workspaceStatus}</Badge>
-          {/if}
+        <div class="min-w-0 pl-1">
+          <div class="flex min-w-0 flex-wrap items-center gap-2.5">
+            <h1 class={`truncate font-semibold tracking-tight ${loading ? "text-muted-foreground" : ""} ${isNew ? "text-xl" : "text-2xl"}`}>
+              {displayTitle}
+            </h1>
+            <Badge variant={saveStateVariant} class="text-[10px]">
+              {saveStateLabel}
+            </Badge>
+            {#if workspaceLabel}
+              <Badge variant="outline" class="text-[10px]">{workspaceLabel}</Badge>
+            {/if}
+            {#if workspaceStatus}
+              <Badge variant={workspaceStatusTone} class="text-[10px]">{workspaceStatus}</Badge>
+            {/if}
+          </div>
+          <p class="mt-1 truncate text-sm text-muted-foreground">{secondaryLine}</p>
         </div>
-        <p class="mt-1 truncate text-sm text-muted-foreground">{secondaryLine}</p>
+      </div>
+
+      <div class="flex shrink-0 items-center gap-2">
+        {#if showSaveAction}
+          <Button onclick={() => onsave?.()} disabled={saveDisabled} variant={hasUnsavedChanges ? "default" : "outline"}>
+            {#if saving}
+              <Loader2 class="mr-2 size-4 animate-spin" />
+              Saving...
+            {:else}
+              <Save class="mr-2 size-4" />
+              {saveLabel}
+            {/if}
+          </Button>
+        {/if}
       </div>
     </div>
 
-    <div class="flex shrink-0 items-center gap-2">
-      {#if hasDocumentFields && documentEditingMode === "visual" && canEditWorkspace}
-        <div class="hidden items-center gap-1 rounded-full border bg-background p-1 md:flex">
-          <Button
-            variant={documentSessionMode === "edit" ? "secondary" : "ghost"}
-            size="sm"
-            class="h-8 rounded-full px-3 text-xs"
-            onclick={() => onsetdocumentsessionmode?.("edit")}
-          >
-            Edit
-          </Button>
-          <Button
-            variant={documentSessionMode === "view" ? "secondary" : "ghost"}
-            size="sm"
-            class="h-8 rounded-full px-3 text-xs"
-            onclick={() => onsetdocumentsessionmode?.("view")}
-          >
-            View
-          </Button>
-        </div>
-      {/if}
+    <div class="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
+      <div class="flex flex-wrap items-center gap-2">
+        {#if hasDocumentFields && documentEditingMode === "visual" && canEditWorkspace}
+          <div class="hidden items-center gap-1 rounded-lg border bg-background p-1 md:flex">
+            <Button
+              variant={documentSessionMode === "edit" ? "secondary" : "ghost"}
+              size="sm"
+              class="h-8 rounded-md px-3 text-xs"
+              onclick={() => onsetdocumentsessionmode?.("edit")}
+            >
+              Edit
+            </Button>
+            <Button
+              variant={documentSessionMode === "view" ? "secondary" : "ghost"}
+              size="sm"
+              class="h-8 rounded-md px-3 text-xs"
+              onclick={() => onsetdocumentsessionmode?.("view")}
+            >
+              View
+            </Button>
+          </div>
+        {/if}
+      </div>
 
-      <Button
-        variant={rightRailOpen && activeRightPanel === "details" ? "secondary" : "ghost"}
-        size="icon-sm"
-        aria-label={rightRailOpen ? "Hide entry sidebar" : "Show entry sidebar"}
-        title={rightRailOpen ? "Hide entry sidebar" : "Show entry sidebar"}
-        onclick={() => ontogglerightrail?.()}
-      >
-        <Settings2 class="size-4" />
-      </Button>
+      <div class="flex shrink-0 items-center gap-2">
+        <Button
+          variant={rightRailOpen && activeRightPanel === "details" ? "secondary" : "ghost"}
+          size="icon-sm"
+          aria-label={rightRailOpen ? "Hide entry sidebar" : "Show entry sidebar"}
+          title={rightRailOpen ? "Hide entry sidebar" : "Show entry sidebar"}
+          onclick={() => ontogglerightrail?.()}
+        >
+          <Settings2 class="size-4" />
+        </Button>
 
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger>
-          <Button variant="outline" size="icon-sm" aria-label="Editor options">
-            <MoreHorizontal class="size-4" />
-          </Button>
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="end" class="w-56">
-          <DropdownMenu.Label>Editor</DropdownMenu.Label>
-          <DropdownMenu.Item onclick={() => ontoggleleftrail?.()}>
-            <PanelLeft class="size-4" />
-            <span>{leftRailOpen ? "Hide navigation" : "Show navigation"}</span>
-          </DropdownMenu.Item>
-          {#if leftRailOpen}
-            <DropdownMenu.Item onclick={() => ontoggleleftrailcollapse?.()}>
-              <Columns2 class="size-4" />
-              <span>{leftRailCollapsed ? "Expand navigation" : "Collapse navigation"}</span>
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger>
+            <Button variant="outline" size="icon-sm" aria-label="Editor options">
+              <MoreHorizontal class="size-4" />
+            </Button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="end" class="w-56">
+            <DropdownMenu.Label>Editor</DropdownMenu.Label>
+            <DropdownMenu.Item onclick={() => ontoggleleftrail?.()}>
+              <PanelLeft class="size-4" />
+              <span>{leftRailOpen ? "Hide navigation" : "Show navigation"}</span>
             </DropdownMenu.Item>
-          {/if}
+            {#if leftRailOpen}
+              <DropdownMenu.Item onclick={() => ontoggleleftrailcollapse?.()}>
+                <Columns2 class="size-4" />
+                <span>{leftRailCollapsed ? "Expand navigation" : "Collapse navigation"}</span>
+              </DropdownMenu.Item>
+            {/if}
 
           {#if canUseSourceMode}
             <DropdownMenu.Sub>
@@ -315,20 +343,9 @@
               <span>Delete entry</span>
             </DropdownMenu.Item>
           {/if}
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>
-
-      {#if showSaveAction}
-        <Button onclick={() => onsave?.()} disabled={saveDisabled}>
-          {#if saving}
-            <Loader2 class="mr-2 size-4 animate-spin" />
-            Saving...
-          {:else}
-            <Save class="mr-2 size-4" />
-            {saveLabel}
-          {/if}
-        </Button>
-      {/if}
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
+      </div>
     </div>
   </div>
 

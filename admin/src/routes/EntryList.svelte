@@ -3628,13 +3628,18 @@
 
 <div class="space-y-6">
   <!-- Header -->
-  <div class="flex items-center justify-between">
-    <div>
-      <h1 class="text-2xl font-semibold tracking-tight">
-        {collection?.label || collectionName}
-      </h1>
-      <p class="text-sm text-muted-foreground">
-        {total} {total === 1 ? "entry" : "entries"}
+  <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+    <div class="min-w-0">
+      <div class="flex flex-wrap items-center gap-2">
+        <h1 class="truncate text-2xl font-semibold tracking-tight">
+          {collection?.label || collectionName}
+        </h1>
+        {#if proposalModeEnabled}
+          <Badge variant="outline" class="text-[10px]">Proposals {collection?.settings?.editor?.proposal_mode === "open" ? "open" : "enabled"}</Badge>
+        {/if}
+      </div>
+      <p class="mt-1 text-sm text-muted-foreground">
+        {total} {total === 1 ? "entry" : "entries"}{#if proposalModeEnabled && proposalCounts.submitted > 0} • {proposalCounts.submitted} need review{/if}
       </p>
     </div>
     {#if canStartEntryFlow}
@@ -3648,12 +3653,12 @@
   </div>
 
   {#if publishingHighlights.length > 0}
-    <div class="rounded-xl border bg-muted/20 px-4 py-4">
+    <div class="rounded-lg border bg-muted/15 px-4 py-4">
       <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div class="min-w-0">
           <p class="text-sm font-semibold">Start with what needs attention</p>
           <p class="mt-1 text-sm text-muted-foreground">
-            Keep the entries front and center, with only the clearest publishing signals surfaced up top.
+            The clearest publishing and translation signals stay visible here so the main list can remain calm.
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
@@ -3663,7 +3668,7 @@
                 {#snippet child({ props })}
                   <button
                     {...props}
-                    class="inline-flex items-center gap-2 rounded-full border bg-background px-3 py-2 text-sm font-medium transition-colors hover:bg-muted/50"
+                    class="inline-flex items-center gap-2 rounded-lg border bg-background px-3 py-2 text-sm font-medium transition-colors hover:bg-muted/40"
                     onclick={item.onSelect}
                   >
                     <item.icon class="size-3.5" />
@@ -3681,37 +3686,49 @@
   {/if}
 
   {#if proposalModeEnabled && (proposalCounts.submitted > 0 || proposalCounts.notSubmitted > 0 || proposalCounts.rejected > 0 || proposalCounts.merged > 0 || canCreateProposals || canReviewProposals)}
-    <div class="rounded-xl border bg-background px-4 py-4">
+    <div class="rounded-lg border bg-background px-4 py-4">
       <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div class="min-w-0">
           <p class="text-sm font-semibold text-foreground">Proposal inbox</p>
           <p class="mt-1 text-sm text-muted-foreground">
-            Keep review work visible here while the main entry list stays focused on published and draft content.
+            Proposal work stays visible here while the main list stays focused on entries.
           </p>
         </div>
-        <div class="flex flex-wrap gap-2">
-          <Badge variant={proposalCounts.submitted > 0 ? "default" : "outline"}>
-            <Send class="mr-1.5 size-3" />
-            {proposalsSummaryLoading ? "…" : proposalCounts.submitted} needs review
-          </Badge>
-          <Badge variant="outline">
-            <FileText class="mr-1.5 size-3" />
-            {proposalsSummaryLoading ? "…" : proposalCounts.notSubmitted} in progress
-          </Badge>
-          <Badge variant={proposalCounts.rejected > 0 ? "secondary" : "outline"}>
-            <AlertCircle class="mr-1.5 size-3" />
-            {proposalsSummaryLoading ? "…" : proposalCounts.rejected} sent back
-          </Badge>
-          <Badge variant="outline">
-            <GitMerge class="mr-1.5 size-3" />
-            {proposalsSummaryLoading ? "…" : proposalCounts.merged} merged
-          </Badge>
+        <div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          <div class="rounded-lg border border-sky-200/80 bg-sky-50/70 px-3 py-3">
+            <div class="flex items-center gap-2 text-[11px] font-medium text-muted-foreground">
+              <Send class="size-3" />
+              Needs review
+            </div>
+            <p class="mt-1 text-lg font-semibold text-foreground">{proposalsSummaryLoading ? "…" : proposalCounts.submitted}</p>
+          </div>
+          <div class="rounded-lg border bg-background px-3 py-3">
+            <div class="flex items-center gap-2 text-[11px] font-medium text-muted-foreground">
+              <FileText class="size-3" />
+              In progress
+            </div>
+            <p class="mt-1 text-lg font-semibold text-foreground">{proposalsSummaryLoading ? "…" : proposalCounts.notSubmitted}</p>
+          </div>
+          <div class="rounded-lg border border-amber-200/80 bg-amber-50/70 px-3 py-3">
+            <div class="flex items-center gap-2 text-[11px] font-medium text-muted-foreground">
+              <AlertCircle class="size-3" />
+              Sent back
+            </div>
+            <p class="mt-1 text-lg font-semibold text-foreground">{proposalsSummaryLoading ? "…" : proposalCounts.rejected}</p>
+          </div>
+          <div class="rounded-lg border border-emerald-200/80 bg-emerald-50/70 px-3 py-3">
+            <div class="flex items-center gap-2 text-[11px] font-medium text-muted-foreground">
+              <GitMerge class="size-3" />
+              Merged
+            </div>
+            <p class="mt-1 text-lg font-semibold text-foreground">{proposalsSummaryLoading ? "…" : proposalCounts.merged}</p>
+          </div>
         </div>
       </div>
     </div>
   {/if}
 
-  <div class="rounded-xl border bg-background px-3 py-3">
+  <div class="rounded-lg border bg-background px-3 py-3">
     <div class="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
       <div class="flex min-w-0 flex-1 flex-col gap-3 lg:flex-row lg:items-center">
         <div class="relative w-full lg:max-w-sm">
@@ -3877,7 +3894,7 @@
     </div>
   </div>
 
-  <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/15 px-4 py-3">
+  <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/10 px-4 py-3">
     <div class="flex flex-wrap items-center gap-2 text-sm">
       <span class="font-medium">
         Showing {rangeStart}-{rangeEnd} of {total}
@@ -3899,7 +3916,7 @@
         onclick={() => (showWorkflowInsights = !showWorkflowInsights)}
       >
         <Columns3 class="mr-1.5 size-3.5" />
-        {showWorkflowInsights ? "Hide insights" : "Publishing insights"}
+        {showWorkflowInsights ? "Hide focus signals" : "Focus signals"}
         {#if publishingInsightsCount > 0}
           <Badge variant="secondary" class="ml-1.5 text-[10px]">
             {publishingInsightsCount}
@@ -3935,12 +3952,12 @@
 
   {#if activeFilterChips.length > 0}
     <div class="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/10 px-3 py-3">
-      <span class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      <span class="text-xs font-medium text-muted-foreground">
         Active filters
       </span>
       {#each activeFilterChips as chip}
         <button
-          class="inline-flex items-center gap-1.5 rounded-full border bg-background px-2.5 py-1 text-xs font-medium transition-colors hover:bg-muted/40"
+          class="inline-flex items-center gap-1.5 rounded-lg border bg-background px-2.5 py-1 text-xs font-medium transition-colors hover:bg-muted/40"
           onclick={() => clearActiveFilter(chip.key)}
         >
           <chip.icon class="size-3" />
@@ -3955,10 +3972,10 @@
   {/if}
 
   {#if showWorkflowInsights}
-    <div class="space-y-5 rounded-xl border bg-muted/10 p-4">
+    <div class="space-y-5 rounded-lg border bg-muted/10 p-4">
       <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p class="text-sm font-semibold">Publishing insights</p>
+          <p class="text-sm font-semibold">Focus signals</p>
           <p class="text-sm text-muted-foreground">
             Translation health and publishing readiness live here instead of taking over the first screen.
           </p>
