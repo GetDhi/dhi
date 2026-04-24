@@ -1,7 +1,7 @@
 <script lang="ts">
   import {
     extensionPlaceholderDescription,
-  } from "$lib/editor/extension-blocks";
+  } from "$lib/editor/extension-nodes";
   import type {
     BlockEditorGridAction,
     BlockEditorSelectedExtensionBlock,
@@ -44,7 +44,7 @@
       <div class="mr-2">
         <p class="text-xs font-medium text-muted-foreground">Grid layout</p>
         <p class="text-xs text-muted-foreground">
-          {selectedGridColumns || 2} columns. Each column stores nested blocks.
+          {selectedGridColumns || 2} columns. Each column stores nested nodes.
         </p>
       </div>
       <button

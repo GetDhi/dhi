@@ -39,14 +39,14 @@
     CircleOff,
   } from "@lucide/svelte";
   import {
-    extensionBlockSupportLabel,
-    extensionBlockSupportLevel,
-    extensionBlockSupportMode,
-    extensionBlockSupportModeLabel,
-  } from "$lib/editor/extension-blocks";
+    extensionNodeSupportLabel,
+    extensionNodeSupportLevel,
+    extensionNodeSupportMode,
+    extensionNodeSupportModeLabel,
+  } from "$lib/editor/extension-nodes";
   import {
     auditExtension,
-    auditExtensionBlocks,
+    auditExtensionNodes,
     extensionLevelSummary,
     extensionSupportLevelBadgeVariant,
     extensionSupportModeBadgeVariant,
@@ -107,7 +107,7 @@
 
   let installedExtensions = $derived(extensions.filter((item) => item.installed));
   let canManage = $derived(Boolean(app.currentSpace?.capabilities?.manage_site));
-  let allNodeAudit = $derived(auditExtensionBlocks(extensions.flatMap((item) => item.node_types ?? [])));
+  let allNodeAudit = $derived(auditExtensionNodes(extensions.flatMap((item) => item.node_types ?? [])));
   let extensionAuditByKey = $derived.by(() =>
     new Map(extensions.map((item) => [item.key, auditExtension(item)])),
   );
@@ -151,16 +151,16 @@
     return parts;
   }
 
-  function blockAudit(extension: Extension) {
+  function nodeAudit(extension: Extension) {
     return extensionAuditByKey.get(extension.key) ?? auditExtension(extension);
   }
 
   function editorCompatibilitySummary(extension: Extension): string | null {
-    return extensionLevelSummary(blockAudit(extension));
+    return extensionLevelSummary(nodeAudit(extension));
   }
 
   function extensionBlockAuditSummary(extension: Extension): string | null {
-    return extensionSurfaceAuditSummary(blockAudit(extension));
+    return extensionSurfaceAuditSummary(nodeAudit(extension));
   }
 
   function openExtensionSettings(extension: Extension) {
@@ -424,8 +424,8 @@
                 {#if extension.node_types?.length}
                   <div class="mt-3 flex flex-wrap gap-2">
                     {#each extension.node_types as block (block.key)}
-                      <Badge variant={extensionSupportLevelBadgeVariant(extensionBlockSupportLevel(block))} class="text-[10px]">
-                        {block.editor_label || block.name}: {extensionBlockSupportLabel(extensionBlockSupportLevel(block))}
+                      <Badge variant={extensionSupportLevelBadgeVariant(extensionNodeSupportLevel(block))} class="text-[10px]">
+                        {block.editor_label || block.name}: {extensionNodeSupportLabel(extensionNodeSupportLevel(block))}
                       </Badge>
                     {/each}
                   </div>
@@ -511,8 +511,8 @@
                     {#if extension.node_types?.length}
                       <div class="mt-2 flex flex-wrap gap-2">
                         {#each extension.node_types as block (block.key)}
-                          <Badge variant={extensionSupportLevelBadgeVariant(extensionBlockSupportLevel(block))} class="text-[10px]">
-                            {block.editor_label || block.name}: {extensionBlockSupportLabel(extensionBlockSupportLevel(block))}
+                          <Badge variant={extensionSupportLevelBadgeVariant(extensionNodeSupportLevel(block))} class="text-[10px]">
+                            {block.editor_label || block.name}: {extensionNodeSupportLabel(extensionNodeSupportLevel(block))}
                           </Badge>
                         {/each}
                       </div>
@@ -666,8 +666,8 @@
                   <div class="rounded-lg border p-3">
                     <div class="flex flex-wrap items-center gap-2">
                       <p class="text-sm font-medium">{block.editor_label || block.name}</p>
-                      <Badge variant={extensionSupportLevelBadgeVariant(extensionBlockSupportLevel(block))} class="text-[10px]">
-                        {extensionBlockSupportLabel(extensionBlockSupportLevel(block))}
+                      <Badge variant={extensionSupportLevelBadgeVariant(extensionNodeSupportLevel(block))} class="text-[10px]">
+                        {extensionNodeSupportLabel(extensionNodeSupportLevel(block))}
                       </Badge>
                     </div>
                     <div class="mt-3 space-y-3">
@@ -678,8 +678,8 @@
                           </p>
                           <div class="flex flex-wrap gap-2">
                             {#each group.surfaces as surface}
-                              <Badge variant={extensionSupportModeBadgeVariant(extensionBlockSupportMode(block, surface.key))} class="text-[10px]">
-                                {surface.label}: {extensionBlockSupportModeLabel(extensionBlockSupportMode(block, surface.key))}
+                              <Badge variant={extensionSupportModeBadgeVariant(extensionNodeSupportMode(block, surface.key))} class="text-[10px]">
+                                {surface.label}: {extensionNodeSupportModeLabel(extensionNodeSupportMode(block, surface.key))}
                               </Badge>
                             {/each}
                           </div>

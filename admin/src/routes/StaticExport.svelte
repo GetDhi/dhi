@@ -7,13 +7,13 @@
     builtinDocumentNodeSurfaceSummary,
   } from "$lib/editor/document-node-support";
   import {
-    extensionBlockSupportLabel,
-    extensionBlockSupportLevel,
-    extensionBlockSupportMode,
-    extensionBlockSupportModeLabel,
-  } from "$lib/editor/extension-blocks";
+    extensionNodeSupportLabel,
+    extensionNodeSupportLevel,
+    extensionNodeSupportMode,
+    extensionNodeSupportModeLabel,
+  } from "$lib/editor/extension-nodes";
   import {
-    auditExtensionBlocks,
+    auditExtensionNodes,
     extensionLevelSummary,
     extensionSupportLevelBadgeVariant,
     extensionSurfaceAuditSummary,
@@ -227,7 +227,7 @@
     });
   }
 
-  let extensionAudit = $derived(auditExtensionBlocks(extensionNodes));
+  let extensionAudit = $derived(auditExtensionNodes(extensionNodes));
   let exportAuditSummary = $derived(extensionSurfaceSummary(extensionAudit, "export", "Export render"));
   let restoreAuditSummary = $derived(extensionSurfaceSummary(extensionAudit, "restore"));
   let exportFallbackCount = $derived(extensionSurfaceModeCount(extensionAudit, "export", "fallback"));
@@ -236,7 +236,7 @@
   let restoreMissingCount = $derived(extensionSurfaceModeCount(extensionAudit, "restore", "none"));
   let nonNativeExportNodes = $derived(
     extensionNodes.filter((node) =>
-      extensionBlockSupportMode(node, "export") !== "native" || extensionBlockSupportMode(node, "restore") !== "native"),
+      extensionNodeSupportMode(node, "export") !== "native" || extensionNodeSupportMode(node, "restore") !== "native"),
   );
 
   $effect(() => {
@@ -464,10 +464,10 @@
                     {/if}
                     <div class="mt-2 flex flex-wrap gap-2">
                       {#each nonNativeExportNodes as node}
-                        <Badge variant={extensionSupportLevelBadgeVariant(extensionBlockSupportLevel(node))} class="text-[10px]">
-                          {node.editor_label || node.name}: {extensionBlockSupportLabel(extensionBlockSupportLevel(node))}
-                          {" "}· export {extensionBlockSupportModeLabel(extensionBlockSupportMode(node, "export")).toLowerCase()}
-                          {" "}· restore {extensionBlockSupportModeLabel(extensionBlockSupportMode(node, "restore")).toLowerCase()}
+                        <Badge variant={extensionSupportLevelBadgeVariant(extensionNodeSupportLevel(node))} class="text-[10px]">
+                          {node.editor_label || node.name}: {extensionNodeSupportLabel(extensionNodeSupportLevel(node))}
+                          {" "}· export {extensionNodeSupportModeLabel(extensionNodeSupportMode(node, "export")).toLowerCase()}
+                          {" "}· restore {extensionNodeSupportModeLabel(extensionNodeSupportMode(node, "restore")).toLowerCase()}
                         </Badge>
                       {/each}
                     </div>

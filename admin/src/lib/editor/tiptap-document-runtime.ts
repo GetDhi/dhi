@@ -42,10 +42,10 @@ import {
   type ExtensionEditorNodeType,
 } from "./tiptap-document-extensions";
 import {
-  extensionBlockDefaults,
-  extensionBlockSupportLevel,
-  resolveExtensionBlockType,
-} from "./extension-blocks";
+  extensionNodeDefaults,
+  extensionNodeSupportLevel,
+  resolveExtensionNodeType,
+} from "./extension-nodes";
 
 export type GridSelectionContext = {
   gridNode: any;
@@ -504,7 +504,7 @@ export function readSelectedExtensionHandle(
     nodeType: context.nodeType,
     nodePos: context.nodePos,
     attrs: { ...context.node.attrs },
-    definition: resolveExtensionBlockType(extensionKey, customNodes),
+    definition: resolveExtensionNodeType(extensionKey, customNodes),
     supportLevel: supportLevel as "complete" | "partial" | "unsupported",
   };
 }
@@ -777,8 +777,8 @@ export function performTableAction(ed: Editor, action: BlockEditorTableAction) {
 }
 
 export function insertCustomBlockIntoEditor(ed: Editor, block: ExtensionNodeType) {
-  if (extensionBlockSupportLevel(block) !== "complete") return false;
-  const defaults = extensionBlockDefaults(block);
+  if (extensionNodeSupportLevel(block) !== "complete") return false;
+  const defaults = extensionNodeDefaults(block);
   switch (block.style) {
     case "callout":
       ed

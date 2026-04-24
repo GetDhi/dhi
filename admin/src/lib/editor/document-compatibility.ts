@@ -1,12 +1,12 @@
-import type { ExtensionBlockType } from "$lib/api/extensions";
+import type { ExtensionNodeType } from "$lib/api/extensions";
 import { flattenDocumentNodes } from "./document-schema";
 import {
-  extensionBlockSupportInfo,
-  extensionBlockSupportMode,
-  extensionBlockSupportModeLabel,
-  type ExtensionBlockSupportLevel,
-  type ExtensionBlockSupportMode,
-} from "./extension-blocks";
+  extensionNodeSupportInfo,
+  extensionNodeSupportMode,
+  extensionNodeSupportModeLabel,
+  type ExtensionNodeSupportLevel,
+  type ExtensionNodeSupportMode,
+} from "./extension-nodes";
 
 export type DocumentCompatibilitySurface =
   | "editor"
@@ -21,9 +21,9 @@ export type DocumentCompatibilitySurface =
 export interface DocumentCompatibilityIssue {
   type: string;
   label: string;
-  level: ExtensionBlockSupportLevel;
+  level: ExtensionNodeSupportLevel;
   count: number;
-  mode: ExtensionBlockSupportMode;
+  mode: ExtensionNodeSupportMode;
 }
 
 export function documentCompatibilitySurfaceTitle(
@@ -52,20 +52,20 @@ export function documentCompatibilitySurfaceTitle(
 export function documentCompatibilityIssueLabel(
   issue: DocumentCompatibilityIssue,
 ): string {
-  return `${issue.label}: ${extensionBlockSupportModeLabel(issue.mode)}${issue.count > 1 ? ` (${issue.count})` : ""}`;
+  return `${issue.label}: ${extensionNodeSupportModeLabel(issue.mode)}${issue.count > 1 ? ` (${issue.count})` : ""}`;
 }
 
 export function documentExtensionCompatibilityIssues(
   value: unknown,
-  customBlocks: ExtensionBlockType[] = [],
+  customNodes: ExtensionNodeType[] = [],
   surface: DocumentCompatibilitySurface = "editor",
 ): DocumentCompatibilityIssue[] {
   const counts = new Map<string, DocumentCompatibilityIssue>();
   for (const node of flattenDocumentNodes(value)) {
     if (!isExtensionNode(node.type)) continue;
-    const support = extensionBlockSupportInfo(node.type, customBlocks);
+    const support = extensionNodeSupportInfo(node.type, customNodes);
     const mode = support.definition
-      ? extensionBlockSupportMode(support.definition, compatibilitySurfaceToSupportKey(surface))
+      ? extensionNodeSupportMode(support.definition, compatibilitySurfaceToSupportKey(surface))
       : support.style
         ? "native"
         : "fallback";
@@ -89,20 +89,20 @@ export function documentExtensionCompatibilityIssues(
 
 export function documentExtensionCompatibilitySummary(
   value: unknown,
-  customBlocks: ExtensionBlockType[] = [],
+  customNodes: ExtensionNodeType[] = [],
   surface: DocumentCompatibilitySurface = "editor",
 ): string | null {
-  const issues = documentExtensionCompatibilityIssues(value, customBlocks, surface);
+  const issues = documentExtensionCompatibilityIssues(value, customNodes, surface);
   if (!issues.length) return null;
-  const modeCounts = new Map<ExtensionBlockSupportMode, number>();
+  const modeCounts = new Map<ExtensionNodeSupportMode, number>();
   for (const issue of issues) {
     modeCounts.set(issue.mode, (modeCounts.get(issue.mode) ?? 0) + issue.count);
   }
   const parts: string[] = [];
-  for (const mode of ["fallback", "summary", "raw_json", "none"] as ExtensionBlockSupportMode[]) {
+  for (const mode of ["fallback", "summary", "raw_json", "none"] as ExtensionNodeSupportMode[]) {
     const count = modeCounts.get(mode) ?? 0;
     if (!count) continue;
-    parts.push(`${count} ${extensionBlockSupportModeLabel(mode).toLowerCase()}`);
+    parts.push(`${count} ${extensionNodeSupportModeLabel(mode).toLowerCase()}`);
   }
   return parts.length ? parts.join(" • ") : null;
 }

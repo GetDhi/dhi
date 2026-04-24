@@ -1,11 +1,11 @@
-import type { ExtensionBlockType } from "$lib/api/extensions";
+import type { ExtensionNodeType } from "$lib/api/extensions";
 import {
-  extensionBlockSupportInfo,
-  extensionBlockSupportMode,
-  parseExtensionBlockElement,
-  renderExtensionBlockPlaceholderHtml,
-  renderExtensionBlockHtml,
-} from "./extension-blocks";
+  extensionNodeSupportInfo,
+  extensionNodeSupportMode,
+  parseExtensionNodeElement,
+  renderExtensionNodePlaceholderHtml,
+  renderExtensionNodeHtml,
+} from "./extension-nodes";
 
 export interface CanonicalDocument {
   version: number;
@@ -61,18 +61,18 @@ export function flattenDocumentNodes(value: unknown): CanonicalNode[] {
 
 export function documentToHtml(
   value: unknown,
-  customBlocks: ExtensionBlockType[] = [],
+  customNodes: ExtensionNodeType[] = [],
   surface: DocumentRenderSurface = "editor",
 ): string {
-  return renderDocumentNodes(normalizeDocumentValue(value).children, customBlocks, surface);
+  return renderDocumentNodes(normalizeDocumentValue(value).children, customNodes, surface);
 }
 
-export function editorHtmlToDocument(html: string, customBlocks: ExtensionBlockType[] = []): CanonicalDocument {
+export function editorHtmlToDocument(html: string, customNodes: ExtensionNodeType[] = []): CanonicalDocument {
   const doc = new DOMParser().parseFromString(html || "", "text/html");
   return {
     version: 1,
     type: "doc",
-    children: htmlRootToDocumentNodes(doc.body, customBlocks),
+    children: htmlRootToDocumentNodes(doc.body, customNodes),
   };
 }
 
@@ -140,15 +140,15 @@ function canonicalizeNode(node: CanonicalNode | unknown): CanonicalNode | null {
 
 function renderDocumentNodes(
   nodes: CanonicalNode[],
-  customBlocks: ExtensionBlockType[] = [],
+  customNodes: ExtensionNodeType[] = [],
   surface: DocumentRenderSurface = "editor",
 ): string {
-  return nodes.map((node) => renderDocumentNode(node, customBlocks, surface)).join("");
+  return nodes.map((node) => renderDocumentNode(node, customNodes, surface)).join("");
 }
 
 function renderDocumentNode(
   node: CanonicalNode,
-  customBlocks: ExtensionBlockType[] = [],
+  customNodes: ExtensionNodeType[] = [],
   surface: DocumentRenderSurface = "editor",
 ): string {
   const attrs = node.attrs ?? {};
@@ -211,7 +211,7 @@ function renderDocumentNode(
       const normalizedColumns = columns.length >= 2 ? columns : [{ type: "gridColumn", children: [] }, { type: "gridColumn", children: [] }];
       const renderedColumns = normalizedColumns
         .map((column, index) => {
-          const content = renderDocumentNodes(column.children ?? [], customBlocks, surface);
+          const content = renderDocumentNodes(column.children ?? [], customNodes, surface);
           const fallback = content.trim() ? content : "<p></p>";
           return `<div class="dhi-block__grid-column" data-grid-column="${index}">${fallback}</div>`;
         })
@@ -227,23 +227,23 @@ function renderDocumentNode(
     case "text":
       return "";
     default: {
-      const support = extensionBlockSupportInfo(node.type, customBlocks);
+      const support = extensionNodeSupportInfo(node.type, customNodes);
       const data = { ...(attrs ?? {}), ...(nodeText(node).trim() ? { text: nodeText(node) } : {}) };
       if (support.definition || support.style) {
         const supportMode = support.definition
-          ? extensionBlockSupportMode(support.definition, documentSurfaceToSupportKey(surface))
+          ? extensionNodeSupportMode(support.definition, documentSurfaceToSupportKey(surface))
           : "native";
         if (supportMode === "native") {
-          return renderExtensionBlockHtml(node.type, data, customBlocks) ?? "";
+          return renderExtensionNodeHtml(node.type, data, customNodes) ?? "";
         }
-        return renderExtensionBlockPlaceholderHtml(node.type, data, customBlocks);
+        return renderExtensionNodePlaceholderHtml(node.type, data, customNodes);
       }
-      return renderExtensionBlockPlaceholderHtml(node.type, data, customBlocks);
+      return renderExtensionNodePlaceholderHtml(node.type, data, customNodes);
     }
   }
 }
 
-function htmlRootToDocumentNodes(root: ParentNode, customBlocks: ExtensionBlockType[] = []): CanonicalNode[] {
+function htmlRootToDocumentNodes(root: ParentNode, customNodes: ExtensionNodeType[] = []): CanonicalNode[] {
   const nodes: CanonicalNode[] = [];
 
   for (const child of Array.from(root.children)) {
@@ -320,7 +320,7 @@ function htmlRootToDocumentNodes(root: ParentNode, customBlocks: ExtensionBlockT
         children: columns.map((column, index) => ({
           id: `grid-column-${index + 1}`,
           type: "gridColumn",
-          children: htmlRootToDocumentNodes(column, customBlocks),
+          children: htmlRootToDocumentNodes(column, customNodes),
         })),
       });
       continue;
@@ -333,7 +333,7 @@ function htmlRootToDocumentNodes(root: ParentNode, customBlocks: ExtensionBlockT
         children: cells.map((cell, index) => ({
           id: `grid-column-${index + 1}`,
           type: "gridColumn",
-          children: htmlRootToDocumentNodes(cell, customBlocks),
+          children: htmlRootToDocumentNodes(cell, customNodes),
         })),
       });
       continue;
@@ -379,7 +379,7 @@ function htmlRootToDocumentNodes(root: ParentNode, customBlocks: ExtensionBlockT
       continue;
     }
 
-    const extensionNode = parseExtensionBlockElement(child);
+    const extensionNode = parseExtensionNodeElement(child);
     if (extensionNode) {
       nodes.push({
         type: extensionNode.type,

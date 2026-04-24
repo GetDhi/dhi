@@ -1,15 +1,15 @@
 import type {
-  ExtensionBlockSupport,
-  ExtensionBlockType,
+  ExtensionNodeSupport,
+  ExtensionNodeType,
   ExtensionSettingField,
 } from "$lib/api/extensions";
 
-export type SupportedExtensionBlockStyle = "callout" | "button";
-export type ExtensionBlockSupportLevel = "complete" | "partial" | "unsupported";
-export type ExtensionBlockSupportMode = "native" | "fallback" | "summary" | "raw_json" | "none";
-export type ExtensionBlockSupportSurface = Exclude<keyof ExtensionBlockSupport, "level">;
+export type SupportedExtensionNodeStyle = "callout" | "button";
+export type ExtensionNodeSupportLevel = "complete" | "partial" | "unsupported";
+export type ExtensionNodeSupportMode = "native" | "fallback" | "summary" | "raw_json" | "none";
+export type ExtensionNodeSupportSurface = Exclude<keyof ExtensionNodeSupport, "level">;
 
-const SUPPORTED_STYLE_FIELDS: Record<SupportedExtensionBlockStyle, Set<string>> = {
+const SUPPORTED_STYLE_FIELDS: Record<SupportedExtensionNodeStyle, Set<string>> = {
   callout: new Set(["tone", "title", "body"]),
   button: new Set(["label", "url", "variant"]),
 };
@@ -30,34 +30,34 @@ function defaultFieldValue(field: ExtensionSettingField): unknown {
   }
 }
 
-export function isSupportedExtensionBlockStyle(style: string): style is SupportedExtensionBlockStyle {
+export function isSupportedExtensionNodeStyle(style: string): style is SupportedExtensionNodeStyle {
   return style === "callout" || style === "button";
 }
 
-export function extensionBlockSupportLevel(block: ExtensionBlockType): ExtensionBlockSupportLevel {
-  if (block.support?.level) {
-    return block.support.level;
+export function extensionNodeSupportLevel(node: ExtensionNodeType): ExtensionNodeSupportLevel {
+  if (node.support?.level) {
+    return node.support.level;
   }
-  if (!isSupportedExtensionBlockStyle(block.style)) {
+  if (!isSupportedExtensionNodeStyle(node.style)) {
     return "unsupported";
   }
-  const allowedFields = SUPPORTED_STYLE_FIELDS[block.style];
-  const fields = block.fields ?? [];
+  const allowedFields = SUPPORTED_STYLE_FIELDS[node.style];
+  const fields = node.fields ?? [];
   if (fields.every((field) => allowedFields.has(field.key))) {
     return "complete";
   }
   return "partial";
 }
 
-export function extensionBlockSupportMode(
-  block: ExtensionBlockType,
-  surface: ExtensionBlockSupportSurface,
-): ExtensionBlockSupportMode {
-  const support = block.support;
+export function extensionNodeSupportMode(
+  node: ExtensionNodeType,
+  surface: ExtensionNodeSupportSurface,
+): ExtensionNodeSupportMode {
+  const support = node.support;
   if (support && surface in support) {
-    return support[surface] as ExtensionBlockSupportMode;
+    return support[surface] as ExtensionNodeSupportMode;
   }
-  const level = extensionBlockSupportLevel(block);
+  const level = extensionNodeSupportLevel(node);
   if (surface === "canonical_schema") return "native";
   if (surface === "plain_text") return level === "complete" ? "native" : "summary";
   if (surface === "source_mode") return level === "complete" ? "native" : "raw_json";
@@ -65,7 +65,7 @@ export function extensionBlockSupportMode(
   return level === "complete" ? "native" : "fallback";
 }
 
-export function extensionBlockSupportModeLabel(mode: ExtensionBlockSupportMode): string {
+export function extensionNodeSupportModeLabel(mode: ExtensionNodeSupportMode): string {
   switch (mode) {
     case "native":
       return "Native";
@@ -80,15 +80,15 @@ export function extensionBlockSupportModeLabel(mode: ExtensionBlockSupportMode):
   }
 }
 
-export function extensionBlockDisplayName(
-  blockType: string,
-  customBlocks: ExtensionBlockType[] = [],
+export function extensionNodeDisplayName(
+  nodeType: string,
+  customNodes: ExtensionNodeType[] = [],
 ): string {
-  const definition = resolveExtensionBlockType(blockType, customBlocks);
-  return definition?.editor_label || definition?.name || blockType;
+  const definition = resolveExtensionNodeType(nodeType, customNodes);
+  return definition?.editor_label || definition?.name || nodeType;
 }
 
-export function extensionBlockSupportLabel(level: ExtensionBlockSupportLevel): string {
+export function extensionNodeSupportLabel(level: ExtensionNodeSupportLevel): string {
   switch (level) {
     case "complete":
       return "Fully supported";
@@ -99,66 +99,66 @@ export function extensionBlockSupportLabel(level: ExtensionBlockSupportLevel): s
   }
 }
 
-export function extensionBlockSupportInfo(
-  blockType: string,
-  customBlocks: ExtensionBlockType[] = [],
+export function extensionNodeSupportInfo(
+  nodeType: string,
+  customNodes: ExtensionNodeType[] = [],
 ): {
-  level: ExtensionBlockSupportLevel;
+  level: ExtensionNodeSupportLevel;
   label: string;
-  definition: ExtensionBlockType | null;
-  style: SupportedExtensionBlockStyle | null;
+  definition: ExtensionNodeType | null;
+  style: SupportedExtensionNodeStyle | null;
 } {
-  const definition = resolveExtensionBlockType(blockType, customBlocks);
-  const style = extensionBlockStyleForType(blockType, customBlocks);
-  const level = definition ? extensionBlockSupportLevel(definition) : style ? "complete" : "unsupported";
+  const definition = resolveExtensionNodeType(nodeType, customNodes);
+  const style = extensionNodeStyleForType(nodeType, customNodes);
+  const level = definition ? extensionNodeSupportLevel(definition) : style ? "complete" : "unsupported";
   return {
     level,
-    label: extensionBlockSupportLabel(level),
+    label: extensionNodeSupportLabel(level),
     definition,
     style,
   };
 }
 
-export function resolveExtensionBlockType(
-  blockType: string,
-  customBlocks: ExtensionBlockType[] = [],
-): ExtensionBlockType | null {
-  return customBlocks.find((block) => block.key === blockType) ?? null;
+export function resolveExtensionNodeType(
+  nodeType: string,
+  customNodes: ExtensionNodeType[] = [],
+): ExtensionNodeType | null {
+  return customNodes.find((node) => node.key === nodeType) ?? null;
 }
 
-export function extensionBlockStyleForType(
-  blockType: string,
-  customBlocks: ExtensionBlockType[] = [],
-): SupportedExtensionBlockStyle | null {
-  const definition = resolveExtensionBlockType(blockType, customBlocks);
-  if (definition && isSupportedExtensionBlockStyle(definition.style)) {
+export function extensionNodeStyleForType(
+  nodeType: string,
+  customNodes: ExtensionNodeType[] = [],
+): SupportedExtensionNodeStyle | null {
+  const definition = resolveExtensionNodeType(nodeType, customNodes);
+  if (definition && isSupportedExtensionNodeStyle(definition.style)) {
     return definition.style;
   }
-  if (isSupportedExtensionBlockStyle(blockType)) {
-    return blockType;
+  if (isSupportedExtensionNodeStyle(nodeType)) {
+    return nodeType;
   }
   return null;
 }
 
-export function extensionBlockDefaults(
-  block: ExtensionBlockType,
+export function extensionNodeDefaults(
+  node: ExtensionNodeType,
 ): Record<string, unknown> {
   const data = Object.fromEntries(
-    (block.fields ?? []).map((field) => [field.key, defaultFieldValue(field)]),
+    (node.fields ?? []).map((field) => [field.key, defaultFieldValue(field)]),
   );
 
-  if (block.style === "callout") {
+  if (node.style === "callout") {
     return {
       tone: "info",
-      title: block.editor_label || block.name || "",
-      body: block.editor_prompt || "",
+      title: node.editor_label || node.name || "",
+      body: node.editor_prompt || "",
       ...data,
     };
   }
 
-  if (block.style === "button") {
+  if (node.style === "button") {
     return {
-      label: block.editor_prompt || block.editor_label || block.name || "Learn more",
+      label: node.editor_prompt || node.editor_label || node.name || "Learn more",
       url: "/",
       variant: "primary",
       ...data,
@@ -168,15 +168,15 @@ export function extensionBlockDefaults(
   return data;
 }
 
-export function renderExtensionBlockHtml(
-  blockType: string,
+export function renderExtensionNodeHtml(
+  nodeType: string,
   data: Record<string, unknown> = {},
-  customBlocks: ExtensionBlockType[] = [],
+  customNodes: ExtensionNodeType[] = [],
 ): string | null {
-  const style = extensionBlockStyleForType(blockType, customBlocks);
+  const style = extensionNodeStyleForType(nodeType, customNodes);
   if (!style) return null;
 
-  const extensionKey = stringValue(blockType).trim();
+  const extensionKey = stringValue(nodeType).trim();
   if (style === "callout") {
     const tone = escapeHtml(stringValue(data.tone, "info") || "info");
     const title = escapeHtml(stringValue(data.title));
@@ -190,19 +190,19 @@ export function renderExtensionBlockHtml(
   return `<p data-extension-block-wrapper="button"><a data-extension-block="button" data-extension-key="${escapeHtml(extensionKey)}" data-variant="${variant}" href="${url}">${label}</a></p>`;
 }
 
-export function renderExtensionBlockPlaceholderHtml(
-  blockType: string,
+export function renderExtensionNodePlaceholderHtml(
+  nodeType: string,
   data: Record<string, unknown> = {},
-  customBlocks: ExtensionBlockType[] = [],
+  customNodes: ExtensionNodeType[] = [],
 ): string {
-  const support = extensionBlockSupportInfo(blockType, customBlocks);
-  const title = escapeHtml(extensionBlockDisplayName(blockType, customBlocks));
+  const support = extensionNodeSupportInfo(nodeType, customNodes);
+  const title = escapeHtml(extensionNodeDisplayName(nodeType, customNodes));
   const description = escapeHtml(extensionPlaceholderDescription(support.level));
-  const encodedData = escapeHtml(serializeExtensionBlockData(data));
-  return `<div class="dhi-extension-block-placeholder dhi-extension-block-placeholder--${support.level}" data-extension-block-placeholder="true" data-extension-key="${escapeHtml(blockType)}" data-extension-support-level="${support.level}" data-extension-label="${title}" data-extension-description="${description}" data-extension-data="${encodedData}"><p class="dhi-extension-block-placeholder__eyebrow">Extension node</p><strong class="dhi-extension-block-placeholder__title">${title}</strong><p class="dhi-extension-block-placeholder__description">${description}</p></div>`;
+  const encodedData = escapeHtml(serializeExtensionNodeData(data));
+  return `<div class="dhi-extension-block-placeholder dhi-extension-block-placeholder--${support.level}" data-extension-block-placeholder="true" data-extension-key="${escapeHtml(nodeType)}" data-extension-support-level="${support.level}" data-extension-label="${title}" data-extension-description="${description}" data-extension-data="${encodedData}"><p class="dhi-extension-block-placeholder__eyebrow">Extension node</p><strong class="dhi-extension-block-placeholder__title">${title}</strong><p class="dhi-extension-block-placeholder__description">${description}</p></div>`;
 }
 
-export function parseExtensionBlockElement(
+export function parseExtensionNodeElement(
   element: Element,
 ): { type: string; data: Record<string, unknown> } | null {
   const tag = element.tagName.toLowerCase();
@@ -210,7 +210,7 @@ export function parseExtensionBlockElement(
   if (tag === "div" && element.getAttribute("data-extension-block-placeholder") === "true") {
     return {
       type: element.getAttribute("data-extension-key")?.trim() || "extension",
-      data: parseSerializedExtensionBlockData(element.getAttribute("data-extension-data")),
+      data: parseSerializedExtensionNodeData(element.getAttribute("data-extension-data")),
     };
   }
 
@@ -242,7 +242,7 @@ export function parseExtensionBlockElement(
   return null;
 }
 
-export function serializeExtensionBlockData(data: Record<string, unknown> = {}): string {
+export function serializeExtensionNodeData(data: Record<string, unknown> = {}): string {
   try {
     return encodeURIComponent(JSON.stringify(data));
   } catch {
@@ -250,7 +250,7 @@ export function serializeExtensionBlockData(data: Record<string, unknown> = {}):
   }
 }
 
-export function parseSerializedExtensionBlockData(payload: string | null | undefined): Record<string, unknown> {
+export function parseSerializedExtensionNodeData(payload: string | null | undefined): Record<string, unknown> {
   if (!payload) return {};
   try {
     const parsed = JSON.parse(decodeURIComponent(payload));
@@ -260,7 +260,7 @@ export function parseSerializedExtensionBlockData(payload: string | null | undef
   }
 }
 
-export function extensionPlaceholderDescription(level: ExtensionBlockSupportLevel): string {
+export function extensionPlaceholderDescription(level: ExtensionNodeSupportLevel): string {
   switch (level) {
     case "complete":
       return "This extension node is supported here.";

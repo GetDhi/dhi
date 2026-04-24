@@ -50,9 +50,6 @@ export interface ExtensionNodeSupport {
   source_mode: "native" | "fallback" | "summary" | "raw_json" | "none";
 }
 
-export type ExtensionBlockType = ExtensionNodeType;
-export type ExtensionBlockSupport = ExtensionNodeSupport;
-
 export interface ExtensionActionType {
   key: string;
   name: string;

@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"dhi/internal/blocks"
 	"dhi/internal/extensionspec"
 )
 
@@ -191,41 +190,6 @@ func TestNormalizeValueRejectsInvalidCanonicalGridShape(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "grid nodes may only contain gridColumn nodes") {
 		t.Fatalf("unexpected error: %v", err)
-	}
-}
-
-func TestFromLegacyBlocksProducesCanonicalGridColumns(t *testing.T) {
-	doc := FromLegacyBlocks([]blocks.Block{
-		{
-			ID:   "blk_grid",
-			Type: "grid",
-			Data: map[string]any{
-				"columns": [][]blocks.Block{
-					{
-						{ID: "blk_1", Type: "heading", Data: map[string]any{"text": "Left", "level": 2}},
-					},
-					{
-						{ID: "blk_2", Type: "paragraph", Data: map[string]any{"text": "Right"}},
-					},
-				},
-			},
-		},
-	})
-
-	if len(doc.Children) != 1 || doc.Children[0].Type != "grid" {
-		t.Fatalf("unexpected canonical document: %#v", doc)
-	}
-	if len(doc.Children[0].Children) != 2 {
-		t.Fatalf("unexpected canonical grid columns: %#v", doc.Children[0].Children)
-	}
-	if doc.Children[0].Children[0].Type != "gridColumn" || doc.Children[0].Children[1].Type != "gridColumn" {
-		t.Fatalf("expected gridColumn children, got %#v", doc.Children[0].Children)
-	}
-	if len(doc.Children[0].Children[0].Children) != 1 || doc.Children[0].Children[0].Children[0].Type != "heading" {
-		t.Fatalf("unexpected nested left column: %#v", doc.Children[0].Children[0].Children)
-	}
-	if len(doc.Children[0].Children[1].Children) != 1 || doc.Children[0].Children[1].Children[0].Type != "paragraph" {
-		t.Fatalf("unexpected nested right column: %#v", doc.Children[0].Children[1].Children)
 	}
 }
 

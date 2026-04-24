@@ -32,7 +32,7 @@ export const BUILTIN_DOCUMENT_NODE_DEFINITIONS: BuiltinDocumentNodeDefinition[] 
   { key: "list", label: "List", description: "Ordered, unordered, or checklist block with normalized items." },
   { key: "divider", label: "Divider", description: "Visual section break." },
   { key: "table", label: "Table", description: "Structured rows and columns with an optional header row." },
-  { key: "grid", label: "Grid", description: "Responsive layout container with two to four columns of nested blocks." },
+  { key: "grid", label: "Grid", description: "Responsive layout container with two to four columns of nested nodes." },
   { key: "image", label: "Image", description: "Media block referencing an uploaded asset with optional alt text and caption." },
 ];
 

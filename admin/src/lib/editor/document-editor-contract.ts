@@ -1,5 +1,5 @@
 import type { ExtensionNodeType } from "$lib/api/extensions";
-import { extensionBlockSupportLevel } from "./extension-blocks";
+import { extensionNodeSupportLevel } from "./extension-nodes";
 
 export type BlockEditorGridAction = "addColumn" | "removeColumn" | "deleteGrid";
 
@@ -199,7 +199,7 @@ export function buildBlockEditorCommandDefinitions(
   return [
     ...BUILTIN_BLOCK_EDITOR_COMMANDS,
     ...customNodes
-      .filter((node) => extensionBlockSupportLevel(node) === "complete")
+      .filter((node) => extensionNodeSupportLevel(node) === "complete")
       .map<BlockEditorCommandDefinition>((node) => ({
         id: node.key,
         label: node.editor_label || node.name,

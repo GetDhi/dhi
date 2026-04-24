@@ -1,15 +1,15 @@
-import type { Extension, ExtensionBlockType } from "$lib/api/extensions";
+import type { Extension, ExtensionNodeType } from "$lib/api/extensions";
 import {
-  extensionBlockSupportLevel,
-  extensionBlockSupportMode,
-  extensionBlockSupportModeLabel,
-  type ExtensionBlockSupportLevel,
-  type ExtensionBlockSupportMode,
-  type ExtensionBlockSupportSurface,
-} from "./extension-blocks";
+  extensionNodeSupportLevel,
+  extensionNodeSupportMode,
+  extensionNodeSupportModeLabel,
+  type ExtensionNodeSupportLevel,
+  type ExtensionNodeSupportMode,
+  type ExtensionNodeSupportSurface,
+} from "./extension-nodes";
 
 export interface ExtensionSupportSurfaceDescriptor {
-  key: ExtensionBlockSupportSurface;
+  key: ExtensionNodeSupportSurface;
   label: string;
   group: "authoring" | "governance" | "delivery" | "source";
 }
@@ -36,14 +36,14 @@ export interface ExtensionSurfaceModeCounts {
   none: number;
 }
 
-export interface ExtensionBlockAuditStats {
+export interface ExtensionNodeAuditStats {
   total: number;
   complete: number;
   partial: number;
   unsupported: number;
   fallbackSurfaceCount: number;
   missingSurfaceCount: number;
-  surfaceCounts: Record<ExtensionBlockSupportSurface, ExtensionSurfaceModeCounts>;
+  surfaceCounts: Record<ExtensionNodeSupportSurface, ExtensionSurfaceModeCounts>;
 }
 
 function emptySurfaceModeCounts(): ExtensionSurfaceModeCounts {
@@ -56,15 +56,15 @@ function emptySurfaceModeCounts(): ExtensionSurfaceModeCounts {
   };
 }
 
-function createEmptySurfaceCounts(): Record<ExtensionBlockSupportSurface, ExtensionSurfaceModeCounts> {
+function createEmptySurfaceCounts(): Record<ExtensionNodeSupportSurface, ExtensionSurfaceModeCounts> {
   return Object.fromEntries(
     EXTENSION_SUPPORT_SURFACES.map((surface) => [surface.key, emptySurfaceModeCounts()]),
-  ) as Record<ExtensionBlockSupportSurface, ExtensionSurfaceModeCounts>;
+  ) as Record<ExtensionNodeSupportSurface, ExtensionSurfaceModeCounts>;
 }
 
-export function auditExtensionBlocks(blocks: ExtensionBlockType[] = []): ExtensionBlockAuditStats {
-  const stats: ExtensionBlockAuditStats = {
-    total: blocks.length,
+export function auditExtensionNodes(nodes: ExtensionNodeType[] = []): ExtensionNodeAuditStats {
+  const stats: ExtensionNodeAuditStats = {
+    total: nodes.length,
     complete: 0,
     partial: 0,
     unsupported: 0,
@@ -73,14 +73,14 @@ export function auditExtensionBlocks(blocks: ExtensionBlockType[] = []): Extensi
     surfaceCounts: createEmptySurfaceCounts(),
   };
 
-  for (const block of blocks) {
-    const level = extensionBlockSupportLevel(block);
+  for (const node of nodes) {
+    const level = extensionNodeSupportLevel(node);
     if (level === "complete") stats.complete += 1;
     else if (level === "partial") stats.partial += 1;
     else stats.unsupported += 1;
 
     for (const surface of EXTENSION_SUPPORT_SURFACES) {
-      const mode = extensionBlockSupportMode(block, surface.key);
+      const mode = extensionNodeSupportMode(node, surface.key);
       stats.surfaceCounts[surface.key][mode] += 1;
       if (mode === "none") {
         stats.missingSurfaceCount += 1;
@@ -93,12 +93,12 @@ export function auditExtensionBlocks(blocks: ExtensionBlockType[] = []): Extensi
   return stats;
 }
 
-export function auditExtension(extension: Extension): ExtensionBlockAuditStats {
-  return auditExtensionBlocks(extension.node_types ?? []);
+export function auditExtension(extension: Extension): ExtensionNodeAuditStats {
+  return auditExtensionNodes(extension.node_types ?? []);
 }
 
 export function extensionLevelSummary(
-  stats: ExtensionBlockAuditStats,
+  stats: ExtensionNodeAuditStats,
   prefix = "Editor support",
 ): string | null {
   if (!stats.total) return null;
@@ -110,7 +110,7 @@ export function extensionLevelSummary(
 }
 
 export function extensionSurfaceAuditSummary(
-  stats: ExtensionBlockAuditStats,
+  stats: ExtensionNodeAuditStats,
   prefix = "Support audit",
 ): string | null {
   if (!stats.total) return null;
@@ -129,25 +129,25 @@ export function extensionSurfaceAuditSummary(
 }
 
 export function extensionSurfaceModeCount(
-  stats: ExtensionBlockAuditStats,
-  surface: ExtensionBlockSupportSurface,
-  mode: ExtensionBlockSupportMode,
+  stats: ExtensionNodeAuditStats,
+  surface: ExtensionNodeSupportSurface,
+  mode: ExtensionNodeSupportMode,
 ): number {
   return stats.surfaceCounts[surface][mode];
 }
 
 export function extensionSurfaceSummary(
-  stats: ExtensionBlockAuditStats,
-  surface: ExtensionBlockSupportSurface,
+  stats: ExtensionNodeAuditStats,
+  surface: ExtensionNodeSupportSurface,
   prefix?: string,
 ): string | null {
   if (!stats.total) return null;
   const counts = stats.surfaceCounts[surface];
   const parts: string[] = [];
-  for (const mode of ["native", "fallback", "summary", "raw_json", "none"] as ExtensionBlockSupportMode[]) {
+  for (const mode of ["native", "fallback", "summary", "raw_json", "none"] as ExtensionNodeSupportMode[]) {
     const count = counts[mode];
     if (!count) continue;
-    parts.push(`${count} ${extensionBlockSupportModeLabel(mode).toLowerCase()}`);
+    parts.push(`${count} ${extensionNodeSupportModeLabel(mode).toLowerCase()}`);
   }
   if (!parts.length) return null;
   const label = prefix ?? surfaceDescriptor(surface)?.label ?? surface;
@@ -155,7 +155,7 @@ export function extensionSurfaceSummary(
 }
 
 export function extensionSupportLevelBadgeVariant(
-  level: ExtensionBlockSupportLevel,
+  level: ExtensionNodeSupportLevel,
 ): "default" | "secondary" | "destructive" | "outline" {
   switch (level) {
     case "complete":
@@ -168,7 +168,7 @@ export function extensionSupportLevelBadgeVariant(
 }
 
 export function extensionSupportModeBadgeVariant(
-  mode: ExtensionBlockSupportMode,
+  mode: ExtensionNodeSupportMode,
 ): "default" | "secondary" | "destructive" | "outline" {
   switch (mode) {
     case "native":
@@ -183,7 +183,7 @@ export function extensionSupportModeBadgeVariant(
 }
 
 export function surfaceDescriptor(
-  surface: ExtensionBlockSupportSurface,
+  surface: ExtensionNodeSupportSurface,
 ): ExtensionSupportSurfaceDescriptor | undefined {
   return EXTENSION_SUPPORT_SURFACES.find((entry) => entry.key === surface);
 }

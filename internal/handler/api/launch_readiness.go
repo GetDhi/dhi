@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"dhi/internal/auth"
-	"dhi/internal/blocks"
 	"dhi/internal/collaboration"
 	"dhi/internal/content"
+	"dhi/internal/document"
 	"dhi/internal/extensions"
 	"dhi/internal/extensionspec"
 	"dhi/internal/extensionsupport"
@@ -502,7 +502,7 @@ func buildLaunchAcceptanceChecks(
 			Status:   launchCheckSupported,
 			Summary:  "Native document nodes remain the launch baseline across the supported editor, read-only, restore, and export surfaces.",
 			Evidence: []string{
-				itoa(len(blocks.BuiltinSupportedTypes())) + " built-in node types in the canonical document model",
+				itoa(len(document.BuiltinNodeTypes())) + " built-in node types in the canonical document model",
 				"Native coverage across " + joinSurfaceLabels(builtinLaunchSurfaceLabels),
 				"Hard launch rule keeps unsupported node behavior out of the supported set",
 			},

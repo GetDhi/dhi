@@ -4,8 +4,8 @@ import Image from "@tiptap/extension-image";
 import { TextSelection } from "@tiptap/pm/state";
 import {
   extensionPlaceholderDescription,
-  type ExtensionBlockSupportLevel,
-} from "$lib/editor/extension-blocks";
+  type ExtensionNodeSupportLevel,
+} from "$lib/editor/extension-nodes";
 
 export type ExtensionEditorNodeType =
   | "extensionCallout"
@@ -241,7 +241,7 @@ export const ExtensionPlaceholderNode = Node.create({
     const title = String(node.attrs.label || "Extension node");
     const supportLevel = String(node.attrs.supportLevel || "unsupported");
     const description = String(
-      node.attrs.description || extensionPlaceholderDescription(supportLevel as ExtensionBlockSupportLevel),
+      node.attrs.description || extensionPlaceholderDescription(supportLevel as ExtensionNodeSupportLevel),
     );
     return [
       "div",
