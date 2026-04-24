@@ -42,6 +42,9 @@
   } = $props();
 
   let menuRef: HTMLDivElement | undefined = $state();
+  let listRef: HTMLDivElement | undefined = $state();
+  let menuLeft = $state(12);
+  let menuTop = $state(12);
   let filter = $state("");
   let selectedIndex = $state(0);
 
@@ -76,9 +79,33 @@
   let visibleCommands = $derived(
     filtered.filter((command) => isBlockEditorCommandAllowed(command.id, allowedNodes)),
   );
+  let visibleCommandCount = $derived(visibleCommands.length);
 
   function iconFor(command: BlockEditorCommandDefinition) {
     return commandIcons[command.icon];
+  }
+
+  function updateMenuPlacement() {
+    if (!menuRef || typeof window === "undefined") return;
+    const viewportPadding = 12;
+    const menuWidth = menuRef.offsetWidth || 256;
+    const menuHeight = menuRef.offsetHeight || 320;
+    const maxLeft = Math.max(viewportPadding, window.innerWidth - menuWidth - viewportPadding);
+    menuLeft = Math.min(Math.max(viewportPadding, x), maxLeft);
+
+    const belowTop = y;
+    const belowBottom = belowTop + menuHeight;
+    const aboveTop = y - menuHeight - 8;
+    const canOpenBelow = belowBottom <= window.innerHeight - viewportPadding;
+    const canOpenAbove = aboveTop >= viewportPadding;
+
+    if (!canOpenBelow && canOpenAbove) {
+      menuTop = aboveTop;
+      return;
+    }
+
+    const maxTop = Math.max(viewportPadding, window.innerHeight - menuHeight - viewportPadding);
+    menuTop = Math.min(Math.max(viewportPadding, belowTop), maxTop);
   }
 
   $effect(() => {
@@ -86,10 +113,32 @@
     selectedIndex = 0;
   });
 
+  $effect(() => {
+    x;
+    y;
+    filter;
+    visibleCommandCount;
+    updateMenuPlacement();
+  });
+
+  $effect(() => {
+    selectedIndex;
+    visibleCommandCount;
+    const activeOption = listRef?.querySelector<HTMLElement>(`[data-command-index="${selectedIndex}"]`);
+    activeOption?.scrollIntoView({ block: "nearest" });
+  });
+
   onMount(() => {
     function handleKeydown(event: KeyboardEvent) {
       if (event.key === "Escape") {
+        event.preventDefault();
         onclose();
+        return;
+      }
+      if (event.key === "Tab") {
+        if (!visibleCommands[selectedIndex]) return;
+        event.preventDefault();
+        onselect(visibleCommands[selectedIndex].id);
         return;
       }
       if (event.key === "ArrowDown") {
@@ -113,6 +162,7 @@
         return;
       }
       if (event.key === "Backspace") {
+        event.preventDefault();
         if (filter.length === 0) {
           onclose();
         } else {
@@ -120,7 +170,8 @@
         }
         return;
       }
-      if (event.key.length === 1 && !event.ctrlKey && !event.metaKey) {
+      if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
         filter += event.key;
       }
     }
@@ -133,48 +184,64 @@
 
     document.addEventListener("keydown", handleKeydown, true);
     document.addEventListener("mousedown", handleClick);
+    window.addEventListener("resize", updateMenuPlacement);
     return () => {
       document.removeEventListener("keydown", handleKeydown, true);
       document.removeEventListener("mousedown", handleClick);
+      window.removeEventListener("resize", updateMenuPlacement);
     };
   });
 </script>
 
 <div
   bind:this={menuRef}
-  class="fixed z-50 w-64 rounded-lg border bg-popover p-1 shadow-lg"
-  style="left: {x}px; top: {y}px;"
+  class="fixed z-50 w-[min(20rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-border/70 bg-popover/98 shadow-2xl backdrop-blur"
+  style="left: {menuLeft}px; top: {menuTop}px;"
   role="listbox"
-  aria-label="Insert block"
+  aria-label="Insert node"
 >
-  {#if filter}
-    <div class="mb-1 px-2 py-1 text-xs text-muted-foreground">
-      Filter: {filter}
+  <div class="border-b border-border/70 bg-muted/40 px-3 py-2.5">
+    <div class="flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <p class="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Insert node</p>
+        <p class="mt-1 text-sm text-foreground">
+          {filter ? `/${filter}` : "Type to filter or use arrow keys"}
+        </p>
+      </div>
+      <div class="rounded-full border border-border/70 bg-background px-2 py-1 text-[10px] font-medium text-muted-foreground">
+        {visibleCommands.length} match{visibleCommands.length === 1 ? "" : "es"}
+      </div>
     </div>
-  {/if}
-  {#if visibleCommands.length === 0}
-    <div class="px-2 py-4 text-center text-sm text-muted-foreground">
-      No matching nodes
-    </div>
-  {:else}
-    {#each visibleCommands as command, index (command.id)}
-      {@const Icon = iconFor(command)}
-      <button
-        class="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm transition-colors {index ===
-        selectedIndex
-          ? 'bg-accent text-accent-foreground'
-          : 'hover:bg-accent/50'}"
-        role="option"
-        aria-selected={index === selectedIndex}
-        onclick={() => onselect(command.id)}
-        onmouseenter={() => (selectedIndex = index)}
-      >
-        <Icon class="size-4 shrink-0" />
-        <div class="min-w-0">
-          <div class="font-medium">{command.label}</div>
-          <div class="truncate text-xs text-muted-foreground">{command.description}</div>
-        </div>
-      </button>
-    {/each}
-  {/if}
+  </div>
+
+  <div bind:this={listRef} class="max-h-[min(24rem,calc(100vh-7rem))] overflow-y-auto p-1.5">
+    {#if visibleCommands.length === 0}
+      <div class="px-3 py-8 text-center text-sm text-muted-foreground">
+        No matching nodes
+      </div>
+    {:else}
+      {#each visibleCommands as command, index (command.id)}
+        {@const Icon = iconFor(command)}
+        <button
+          class="flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition-colors {index ===
+          selectedIndex
+            ? 'bg-accent text-accent-foreground'
+            : 'hover:bg-accent/50'}"
+          role="option"
+          aria-selected={index === selectedIndex}
+          data-command-index={index}
+          onclick={() => onselect(command.id)}
+          onmouseenter={() => (selectedIndex = index)}
+        >
+          <span class={`mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border ${index === selectedIndex ? "border-transparent bg-background/70 text-foreground" : "border-border/70 bg-background text-muted-foreground"}`}>
+            <Icon class="size-4 shrink-0" />
+          </span>
+          <span class="min-w-0">
+            <span class="font-medium">{command.label}</span>
+            <span class="mt-0.5 block text-xs leading-5 text-muted-foreground">{command.description}</span>
+          </span>
+        </button>
+      {/each}
+    {/if}
+  </div>
 </div>
