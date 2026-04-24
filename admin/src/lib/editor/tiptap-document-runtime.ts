@@ -862,6 +862,7 @@ export function insertTableIntoEditor(ed: Editor) {
     .chain()
     .focus()
     .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+    .createParagraphNear()
     .run();
 }
 

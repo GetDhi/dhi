@@ -21,6 +21,15 @@ export interface CanonicalNode {
   children?: CanonicalNode[];
 }
 
+type InlineTextAttrs = {
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  code?: boolean;
+  href?: string;
+};
+
 export type DocumentRenderSurface =
   | "editor"
   | "read_only"
@@ -155,13 +164,13 @@ function renderDocumentNode(
 
   switch (node.type) {
     case "paragraph":
-      return `<p>${escapeHtml(nodeText(node))}</p>`;
+      return `<p>${renderInlineChildren(node.children ?? [], node.text ?? "")}</p>`;
     case "heading": {
       const level = Math.min(6, Math.max(1, Number(attrs.level) || 2));
-      return `<h${level}>${escapeHtml(nodeText(node))}</h${level}>`;
+      return `<h${level}>${renderInlineChildren(node.children ?? [], node.text ?? "")}</h${level}>`;
     }
     case "quote": {
-      const text = `<p>${escapeHtml(nodeText(node))}</p>`;
+      const text = `<p>${renderInlineChildren(node.children ?? [], node.text ?? "")}</p>`;
       const citation = String(attrs.citation ?? "").trim();
       return `<blockquote>${text}${citation ? `<footer>${escapeHtml(citation)}</footer>` : ""}</blockquote>`;
     }
@@ -176,13 +185,13 @@ function renderDocumentNode(
             const checked = Boolean(item.attrs?.checked);
             const isChecked = checked ? "true" : "false";
             const checkedAttr = checked ? " checked" : "";
-            return `<li data-type="taskItem" data-checked="${isChecked}"><label contenteditable="false"><input type="checkbox"${checkedAttr}><span></span></label><div><p>${escapeHtml(nodeText(item))}</p></div></li>`;
+            return `<li data-type="taskItem" data-checked="${isChecked}"><label contenteditable="false"><input type="checkbox"${checkedAttr}><span></span></label><div>${renderListItemChildren(item, customNodes, surface)}</div></li>`;
           })
           .join("");
         return `<ul data-type="taskList">${listItems}</ul>`;
       }
       const tag = style === "ordered" ? "ol" : "ul";
-      const listItems = items.map((item) => `<li>${escapeHtml(nodeText(item))}</li>`).join("");
+      const listItems = items.map((item) => `<li>${renderListItemChildren(item, customNodes, surface)}</li>`).join("");
       return `<${tag}>${listItems}</${tag}>`;
     }
     case "divider":
@@ -195,13 +204,13 @@ function renderDocumentNode(
       const thead = headerRow
         ? `<thead><tr>${(headerRow.children ?? [])
             .filter((cell) => cell.type === "tableCell")
-            .map((cell) => `<th>${escapeHtml(nodeText(cell))}</th>`)
+            .map((cell) => `<th>${renderTableCellChildren(cell, customNodes, surface)}</th>`)
             .join("")}</tr></thead>`
         : "";
       const tbody = `<tbody>${bodyRows
         .map((row) => `<tr>${(row.children ?? [])
           .filter((cell) => cell.type === "tableCell")
-          .map((cell) => `<td>${escapeHtml(nodeText(cell))}</td>`)
+          .map((cell) => `<td>${renderTableCellChildren(cell, customNodes, surface)}</td>`)
           .join("")}</tr>`)
         .join("")}</tbody>`;
       return `<table>${thead}${tbody}</table>`;
@@ -253,7 +262,7 @@ function htmlRootToDocumentNodes(root: ParentNode, customNodes: ExtensionNodeTyp
       nodes.push({
         type: "heading",
         attrs: { level: Number(tag.slice(1)) },
-        children: [textNode(child.textContent ?? "")],
+        children: parseInlineChildren(child),
       });
       continue;
     }
@@ -264,7 +273,7 @@ function htmlRootToDocumentNodes(root: ParentNode, customNodes: ExtensionNodeTyp
         attrs: {
           citation: child.querySelector("footer")?.textContent ?? "",
         },
-        children: [textNode(child.querySelector("p")?.textContent ?? child.textContent ?? "")],
+        children: parseInlineChildren(child.querySelector("p") ?? child),
       });
       continue;
     }
@@ -286,15 +295,16 @@ function htmlRootToDocumentNodes(root: ParentNode, customNodes: ExtensionNodeTyp
         listItems.some((item) => item.getAttribute("data-checked") !== null);
       const items = listItems
         .map((item, index) => {
-          const text = checklist
-            ? item.querySelector("div")?.textContent ?? item.textContent ?? ""
-            : item.textContent ?? "";
-          if (!text.length) return null;
+          const contentRoot = checklist
+            ? item.querySelector(":scope > div") ?? item
+            : item;
+          const children = htmlRootToDocumentNodes(contentRoot, customNodes);
+          if (!children.length) return null;
           return {
             id: `item-${index + 1}`,
             type: "listItem",
             attrs: checklist ? { checked: item.getAttribute("data-checked") === "true" } : undefined,
-            children: [textNode(text)],
+            children,
           } satisfies CanonicalNode;
         })
         .filter(Boolean) as CanonicalNode[];
@@ -347,7 +357,7 @@ function htmlRootToDocumentNodes(root: ParentNode, customNodes: ExtensionNodeTyp
           children: [...row.querySelectorAll("th, td")].map((cell, cellIndex) => ({
             id: `cell-${rowIndex + 1}-${cellIndex + 1}`,
             type: "tableCell",
-            children: [textNode(cell.textContent ?? "")],
+            children: htmlRootToDocumentNodes(cell, customNodes),
           })),
         }))
         .filter((row) => row.children.length > 0);
@@ -389,7 +399,7 @@ function htmlRootToDocumentNodes(root: ParentNode, customNodes: ExtensionNodeTyp
     }
 
     if (tag === "p") {
-      nodes.push({ type: "paragraph", children: [textNode(child.textContent ?? "")] });
+      nodes.push({ type: "paragraph", children: parseInlineChildren(child) });
       continue;
     }
 
@@ -435,12 +445,16 @@ function nodePlainText(node: CanonicalNode): string {
     case "code":
       return nodeText(node).trim();
     case "list":
-      return (node.children ?? []).map((child) => nodeText(child).trim()).filter(Boolean).join(" ");
+      return (node.children ?? []).map((child) => nodePlainText(child)).filter(Boolean).join(" ");
+    case "listItem":
+      return (node.children ?? []).map((child) => nodePlainText(child)).filter(Boolean).join(" ");
     case "table":
       return (node.children ?? [])
-        .map((row) => (row.children ?? []).map((cell) => nodeText(cell).trim()).filter(Boolean).join(" "))
+        .map((row) => (row.children ?? []).map((cell) => nodePlainText(cell)).filter(Boolean).join(" "))
         .filter(Boolean)
         .join(" ");
+    case "tableRow":
+    case "tableCell":
     case "grid":
     case "gridColumn":
       return (node.children ?? []).map((child) => nodePlainText(child)).filter(Boolean).join(" ");
@@ -463,6 +477,106 @@ function textNode(text: string): CanonicalNode {
     type: "text",
     text,
   };
+}
+
+function textNodeWithAttrs(text: string, attrs?: InlineTextAttrs): CanonicalNode | null {
+  if (!text) return null;
+  const normalizedText = text.replace(/\u00a0/g, " ");
+  return {
+    type: "text",
+    text: normalizedText,
+    attrs: attrs && Object.keys(attrs).length > 0 ? attrs : undefined,
+  };
+}
+
+function renderInlineChildren(children: CanonicalNode[], fallback = ""): string {
+  const inlineChildren = children.length
+    ? children
+    : fallback
+      ? [textNode(fallback)]
+      : [];
+  return inlineChildren.map((child) => renderInlineNode(child)).join("");
+}
+
+function renderInlineNode(node: CanonicalNode): string {
+  if (node.type !== "text") {
+    return escapeHtml(nodeText(node));
+  }
+  let content = escapeHtml(node.text ?? "");
+  const attrs = (node.attrs ?? {}) as InlineTextAttrs;
+  if (attrs.code) content = `<code>${content}</code>`;
+  if (attrs.bold) content = `<strong>${content}</strong>`;
+  if (attrs.italic) content = `<em>${content}</em>`;
+  if (attrs.underline) content = `<u>${content}</u>`;
+  if (attrs.strike) content = `<s>${content}</s>`;
+  if (attrs.href) content = `<a href="${escapeHtml(String(attrs.href))}">${content}</a>`;
+  return content;
+}
+
+function renderListItemChildren(
+  node: CanonicalNode,
+  customNodes: ExtensionNodeType[],
+  surface: DocumentRenderSurface,
+): string {
+  const content = renderDocumentNodes(node.children ?? [], customNodes, surface);
+  return content.trim() ? content : "<p></p>";
+}
+
+function renderTableCellChildren(
+  node: CanonicalNode,
+  customNodes: ExtensionNodeType[],
+  surface: DocumentRenderSurface,
+): string {
+  const content = renderDocumentNodes(node.children ?? [], customNodes, surface);
+  return content.trim() ? content : "<p></p>";
+}
+
+function parseInlineChildren(root: ParentNode, inheritedAttrs: InlineTextAttrs = {}): CanonicalNode[] {
+  const out: CanonicalNode[] = [];
+  const pushText = (text: string, attrs: InlineTextAttrs) => {
+    const next = textNodeWithAttrs(text, attrs);
+    if (!next) return;
+    const previous = out.at(-1);
+    if (
+      previous?.type === "text" &&
+      JSON.stringify(previous.attrs ?? {}) === JSON.stringify(next.attrs ?? {})
+    ) {
+      previous.text = `${previous.text ?? ""}${next.text ?? ""}`;
+      return;
+    }
+    out.push(next);
+  };
+
+  for (const child of Array.from(root.childNodes)) {
+    if (child.nodeType === Node.TEXT_NODE) {
+      pushText(child.textContent ?? "", inheritedAttrs);
+      continue;
+    }
+    if (!(child instanceof HTMLElement)) continue;
+    const tag = child.tagName.toLowerCase();
+    if (tag === "br") {
+      pushText("\n", inheritedAttrs);
+      continue;
+    }
+    const nextAttrs: InlineTextAttrs = { ...inheritedAttrs };
+    if (tag === "strong" || tag === "b") nextAttrs.bold = true;
+    if (tag === "em" || tag === "i") nextAttrs.italic = true;
+    if (tag === "u") nextAttrs.underline = true;
+    if (tag === "s" || tag === "strike" || tag === "del") nextAttrs.strike = true;
+    if (tag === "code") nextAttrs.code = true;
+    if (tag === "a") {
+      const href = child.getAttribute("href")?.trim();
+      if (href) nextAttrs.href = href;
+    }
+    const nested = parseInlineChildren(child, nextAttrs);
+    if (nested.length) {
+      out.push(...nested);
+      continue;
+    }
+    pushText(child.textContent ?? "", nextAttrs);
+  }
+
+  return out.length ? out : [textNode("")];
 }
 
 function textFromChildren(children: CanonicalNode[], fallback = ""): string {
