@@ -54,6 +54,7 @@ type State = {
   selectedExtensionBlock: BlockEditorSelectedExtensionBlock | null;
   selectedExtensionHandle: SelectedExtensionBlockHandle | null;
   selectedGridHandle: SelectedGridHandle | null;
+  inspectorSelectionKey: string | null;
   tableSelected: boolean;
   gridSelected: boolean;
   selectedGridColumns: number;
@@ -76,6 +77,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     selectedExtensionBlock: null,
     selectedExtensionHandle: null,
     selectedGridHandle: null,
+    inspectorSelectionKey: null,
     tableSelected: false,
     gridSelected: false,
     selectedGridColumns: 0,
@@ -104,6 +106,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     state.selectedExtensionBlock = snapshot.selectedExtensionBlock;
     state.selectedExtensionHandle = snapshot.selectedExtensionHandle;
     state.selectedGridHandle = snapshot.selectedGridHandle;
+    state.inspectorSelectionKey = snapshot.inspectorSelectionKey;
     state.tableSelected = snapshot.tableSelected;
     state.gridSelected = snapshot.gridSelected;
     state.selectedGridColumns = snapshot.selectedGridColumns;
@@ -160,6 +163,9 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     },
     get selectedExtensionBlock() {
       return state.selectedExtensionBlock;
+    },
+    get inspectorSelectionKey() {
+      return state.inspectorSelectionKey;
     },
     get tableSelected() {
       return state.tableSelected;

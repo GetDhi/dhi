@@ -64,6 +64,7 @@
   tableSelected={shell.tableSelected}
   gridSelected={shell.gridSelected}
   selectedGridColumns={shell.selectedGridColumns}
+  inspectorSelectionKey={shell.inspectorSelectionKey}
   ongridaction={(action) => shell.gridAction(action)}
   ontableaction={(action) => shell.tableAction(action)}
   selectedExtensionBlock={shell.selectedExtensionBlock}

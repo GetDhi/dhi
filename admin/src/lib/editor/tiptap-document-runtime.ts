@@ -98,6 +98,7 @@ export type EditorSurfaceSnapshot = {
   selectedExtensionBlock: BlockEditorSelectedExtensionBlock | null;
   selectedExtensionHandle: SelectedExtensionBlockHandle | null;
   selectedGridHandle: SelectedGridHandle | null;
+  inspectorSelectionKey: string | null;
   tableSelected: boolean;
   gridSelected: boolean;
   selectedGridColumns: number;
@@ -640,11 +641,38 @@ export function readEditorSurfaceSnapshot(
           columnCount: selectedGrid.gridNode.childCount ?? 0,
         }
       : null,
+    inspectorSelectionKey: readInspectorSelectionKey(ed, selectedGrid, selectedExtensionHandle),
     tableSelected: !gridSelected && ed.isActive("table"),
     gridSelected,
     selectedGridColumns: selectedGrid?.gridNode.childCount ?? 0,
     toolbarState: readEditorToolbarState(ed, allowedNodes),
   };
+}
+
+function readInspectorSelectionKey(
+  ed: Editor,
+  selectedGrid: GridSelectionContext | null,
+  selectedExtensionHandle: SelectedExtensionBlockHandle | null,
+) {
+  if (selectedGrid) {
+    return `grid:${selectedGrid.gridPos}:${selectedGrid.columnIndex}:${selectedGrid.gridNode.childCount ?? 0}`;
+  }
+  if (selectedExtensionHandle) {
+    return `extension:${selectedExtensionHandle.nodePos}:${selectedExtensionHandle.nodeType}`;
+  }
+  const selection = ed.state.selection;
+  if (selection instanceof NodeSelection) {
+    if (selection.node.type.name === "table") {
+      return `table:${selection.from}`;
+    }
+    if (selection.node.type.name === "image") {
+      return `image:${selection.from}`;
+    }
+  }
+  if (ed.isActive("image")) {
+    return `image:${selection.from}`;
+  }
+  return null;
 }
 
 export function readSelectedImage(ed: Editor): BlockEditorSelectedImage | null {

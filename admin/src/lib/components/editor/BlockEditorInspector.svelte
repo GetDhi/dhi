@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { X } from "@lucide/svelte";
   import { extensionPlaceholderDescription } from "$lib/editor/extension-nodes";
   import type {
     BlockEditorGridAction,
@@ -20,6 +21,7 @@
     onimagealtchange,
     onopenimagepicker,
     onremoveimage,
+    onclose,
   }: {
     tableSelected?: boolean;
     gridSelected?: boolean;
@@ -33,6 +35,7 @@
     onimagealtchange?: (alt: string) => void;
     onopenimagepicker?: () => void;
     onremoveimage?: () => void;
+    onclose?: () => void;
   } = $props();
 
   function keepEditorSelection(event: MouseEvent) {
@@ -43,17 +46,27 @@
 <div class="space-y-3">
   {#if tableSelected || gridSelected}
     <section class="rounded-2xl border border-border/80 bg-background/96 shadow-xl backdrop-blur-sm">
-      <div class="border-b border-border/70 px-4 py-3">
-        <p class="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-          {gridSelected ? "Grid tools" : "Table tools"}
-        </p>
-        <p class="mt-1 text-sm text-foreground/85">
-          {#if gridSelected}
-            {selectedGridColumns || 2} columns selected. Adjust layout without leaving the document.
-          {:else}
-            Quick table actions for the current selection.
-          {/if}
-        </p>
+      <div class="flex items-start justify-between gap-3 border-b border-border/70 px-4 py-3">
+        <div>
+          <p class="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+            {gridSelected ? "Grid tools" : "Table tools"}
+          </p>
+          <p class="mt-1 text-sm text-foreground/85">
+            {#if gridSelected}
+              {selectedGridColumns || 2} columns selected. Adjust layout without leaving the document.
+            {:else}
+              Quick table actions for the current selection.
+            {/if}
+          </p>
+        </div>
+        <button
+          class="inline-flex size-8 items-center justify-center rounded-xl border border-input bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
+          aria-label="Close tools"
+          onmousedown={keepEditorSelection}
+          onclick={() => onclose?.()}
+        >
+          <X class="size-4" />
+        </button>
       </div>
 
       {#if gridSelected}
@@ -104,13 +117,23 @@
           <p class="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Node settings</p>
           <p class="mt-1 text-sm text-foreground">{selectedExtensionBlock.displayLabel}</p>
         </div>
-        <button
-          class="inline-flex h-8 items-center rounded-xl border border-input bg-background px-3 text-xs font-medium text-destructive hover:bg-destructive/10"
-          onmousedown={keepEditorSelection}
-          onclick={() => onremoveextensionblock?.()}
-        >
-          Remove
-        </button>
+        <div class="flex items-center gap-2">
+          <button
+            class="inline-flex h-8 items-center rounded-xl border border-input bg-background px-3 text-xs font-medium text-destructive hover:bg-destructive/10"
+            onmousedown={keepEditorSelection}
+            onclick={() => onremoveextensionblock?.()}
+          >
+            Remove
+          </button>
+          <button
+            class="inline-flex size-8 items-center justify-center rounded-xl border border-input bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
+            aria-label="Close settings"
+            onmousedown={keepEditorSelection}
+            onclick={() => onclose?.()}
+          >
+            <X class="size-4" />
+          </button>
+        </div>
       </div>
 
       <div class="space-y-3 p-4">
@@ -194,11 +217,21 @@
 
   {#if selectedImageAttrs}
     <section class="rounded-2xl border border-border/80 bg-background/96 shadow-xl backdrop-blur-sm">
-      <div class="border-b border-border/70 px-4 py-3">
-        <p class="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Image settings</p>
-        <p class="mt-1 text-sm text-foreground">
-          {selectedImageAttrs.assetId ? `Asset ${selectedImageAttrs.assetId}` : "External image"}
-        </p>
+      <div class="flex items-start justify-between gap-3 border-b border-border/70 px-4 py-3">
+        <div>
+          <p class="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Image settings</p>
+          <p class="mt-1 text-sm text-foreground">
+            {selectedImageAttrs.assetId ? `Asset ${selectedImageAttrs.assetId}` : "External image"}
+          </p>
+        </div>
+        <button
+          class="inline-flex size-8 items-center justify-center rounded-xl border border-input bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
+          aria-label="Close settings"
+          onmousedown={keepEditorSelection}
+          onclick={() => onclose?.()}
+        >
+          <X class="size-4" />
+        </button>
       </div>
       <div class="space-y-3 p-4">
         <label class="grid gap-1 text-xs font-medium text-muted-foreground">

@@ -22,6 +22,7 @@
     tableSelected = false,
     gridSelected = false,
     selectedGridColumns = 0,
+    inspectorSelectionKey = null,
     ongridaction,
     ontableaction,
     selectedExtensionBlock = null,
@@ -46,6 +47,7 @@
     tableSelected?: boolean;
     gridSelected?: boolean;
     selectedGridColumns?: number;
+    inspectorSelectionKey?: string | null;
     ongridaction?: (action: BlockEditorGridAction) => void;
     ontableaction?: (action: BlockEditorTableAction) => void;
     selectedExtensionBlock?: BlockEditorSelectedExtensionBlock | null;
@@ -67,11 +69,40 @@
     toolbarState: BlockEditorToolbarState;
     ontoolbaraction?: (action: BlockEditorToolbarAction) => void;
   } = $props();
+
+  let stickyChromeHeight = $state(0);
+  let dismissedInspectorKey = $state<string | null>(null);
+
+  let currentInspectorKey = $derived(
+    inspectorSelectionKey
+      ?? (gridSelected
+        ? `grid:${selectedGridColumns}`
+        : tableSelected
+          ? "table"
+          : selectedExtensionBlock
+            ? `extension:${selectedExtensionBlock.extensionKey ?? selectedExtensionBlock.displayLabel}`
+            : selectedImageAttrs
+              ? `image:${selectedImageAttrs.assetId ?? selectedImageAttrs.src}`
+              : null),
+  );
+
+  let showInspector = $derived(Boolean(currentInspectorKey) && currentInspectorKey !== dismissedInspectorKey);
+
+  $effect(() => {
+    if (!currentInspectorKey) {
+      dismissedInspectorKey = null;
+    }
+  });
 </script>
 
 <div class="rounded-lg border bg-background">
   {#if !readOnly}
-    <EditorToolbar state={toolbarState} onaction={(action) => ontoolbaraction?.(action)} />
+    <div
+      bind:clientHeight={stickyChromeHeight}
+      class="admin-sticky-offset sticky z-20 border-b bg-background/95 shadow-sm backdrop-blur"
+    >
+      <EditorToolbar state={toolbarState} onaction={(action) => ontoolbaraction?.(action)} />
+    </div>
   {/if}
 
   <div class="editor-document-shell">
@@ -79,22 +110,30 @@
 
     {#if !readOnly}
       <div class="pointer-events-none absolute inset-0 z-20">
-        <div class="admin-sticky-offset sticky ml-auto flex w-full justify-end px-4 py-4">
+        <div
+          class="sticky ml-auto flex w-full justify-end px-4 py-4"
+          style={`top: calc(var(--admin-sticky-offset, 0.75rem) + ${stickyChromeHeight}px);`}
+        >
           <div class="pointer-events-auto w-full max-w-[22rem]">
-            <BlockEditorInspector
-              {tableSelected}
-              {gridSelected}
-              {selectedGridColumns}
-              {selectedExtensionBlock}
-              {selectedImageAttrs}
-              ongridaction={(action) => ongridaction?.(action)}
-              ontableaction={(action) => ontableaction?.(action)}
-              onextensionattrchange={(key, value) => onextensionattrchange?.(key, value)}
-              onremoveextensionblock={() => onremoveextensionblock?.()}
-              onimagealtchange={(alt) => onimagealtchange?.(alt)}
-              onopenimagepicker={() => ontoolbaraction?.("insertImage")}
-              onremoveimage={() => onremoveimage?.()}
-            />
+            {#if showInspector}
+              <BlockEditorInspector
+                {tableSelected}
+                {gridSelected}
+                {selectedGridColumns}
+                {selectedExtensionBlock}
+                {selectedImageAttrs}
+                ongridaction={(action) => ongridaction?.(action)}
+                ontableaction={(action) => ontableaction?.(action)}
+                onextensionattrchange={(key, value) => onextensionattrchange?.(key, value)}
+                onremoveextensionblock={() => onremoveextensionblock?.()}
+                onimagealtchange={(alt) => onimagealtchange?.(alt)}
+                onopenimagepicker={() => ontoolbaraction?.("insertImage")}
+                onremoveimage={() => onremoveimage?.()}
+                onclose={() => {
+                  dismissedInspectorKey = currentInspectorKey;
+                }}
+              />
+            {/if}
           </div>
         </div>
       </div>
