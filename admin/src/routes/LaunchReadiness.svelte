@@ -502,7 +502,7 @@
             </div>
             <p class="mt-3 text-xs text-muted-foreground">
               {(summary?.extensions.total ?? 0) > 0
-                ? `${summary?.extensions.fallback_surface_count ?? 0} fallback surfaces and ${summary?.extensions.missing_surface_count ?? 0} missing surfaces remain in the extension matrix.`
+                ? `${summary?.extensions.fallback_surface_count ?? 0} placeholder surfaces and ${summary?.extensions.missing_surface_count ?? 0} missing surfaces remain in the extension matrix.`
                 : "Built-in document nodes are carrying the current content model without extension block additions."}
             </p>
           </div>

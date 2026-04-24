@@ -217,9 +217,9 @@ export const ExtensionPlaceholderNode = Node.create({
         renderHTML: (attributes) => ({ "data-extension-support-level": String(attributes.supportLevel || "unsupported") }),
       },
       label: {
-        default: "Extension block",
-        parseHTML: (element) => element.getAttribute("data-extension-label") || "Extension block",
-        renderHTML: (attributes) => ({ "data-extension-label": String(attributes.label || "Extension block") }),
+        default: "Extension node",
+        parseHTML: (element) => element.getAttribute("data-extension-label") || "Extension node",
+        renderHTML: (attributes) => ({ "data-extension-label": String(attributes.label || "Extension node") }),
       },
       description: {
         default: "",
@@ -238,7 +238,7 @@ export const ExtensionPlaceholderNode = Node.create({
     return [{ tag: 'div[data-extension-block-placeholder="true"]' }];
   },
   renderHTML({ HTMLAttributes, node }) {
-    const title = String(node.attrs.label || "Extension block");
+    const title = String(node.attrs.label || "Extension node");
     const supportLevel = String(node.attrs.supportLevel || "unsupported");
     const description = String(
       node.attrs.description || extensionPlaceholderDescription(supportLevel as ExtensionBlockSupportLevel),
@@ -252,7 +252,7 @@ export const ExtensionPlaceholderNode = Node.create({
         },
         HTMLAttributes,
       ),
-      ["p", { class: "dhi-extension-block-placeholder__eyebrow" }, "Extension block"],
+      ["p", { class: "dhi-extension-block-placeholder__eyebrow" }, "Extension node"],
       ["strong", { class: "dhi-extension-block-placeholder__title" }, title],
       ["p", { class: "dhi-extension-block-placeholder__description" }, description],
     ];

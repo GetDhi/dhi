@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"dhi/internal/blocks"
+	"dhi/internal/extensionspec"
 )
 
 func TestNormalizeValueRejectsLegacyBlocks(t *testing.T) {
@@ -27,7 +28,7 @@ func TestNormalizeValueRejectsLegacyBlocks(t *testing.T) {
 }
 
 func TestNormalizeValueAcceptsCanonicalDocument(t *testing.T) {
-	normalized, blockList, err := NormalizeValue(map[string]any{
+	normalized, doc, err := NormalizeValue(map[string]any{
 		"type":    "doc",
 		"version": 1,
 		"children": []any{
@@ -46,8 +47,8 @@ func TestNormalizeValueAcceptsCanonicalDocument(t *testing.T) {
 	if normalized["type"] != "doc" {
 		t.Fatalf("unexpected normalized document: %#v", normalized)
 	}
-	if len(blockList) != 1 || blockList[0].Type != "paragraph" {
-		t.Fatalf("unexpected block list: %#v", blockList)
+	if len(doc.Children) != 1 || doc.Children[0].Type != "paragraph" {
+		t.Fatalf("unexpected normalized document children: %#v", doc.Children)
 	}
 }
 
@@ -84,7 +85,7 @@ func TestRenderHTMLAndPlainText(t *testing.T) {
 }
 
 func TestNormalizeValueAcceptsCanonicalGridDocument(t *testing.T) {
-	normalized, blockList, err := NormalizeValue(map[string]any{
+	normalized, doc, err := NormalizeValue(map[string]any{
 		"type":    "doc",
 		"version": 1,
 		"children": []any{
@@ -142,18 +143,17 @@ func TestNormalizeValueAcceptsCanonicalGridDocument(t *testing.T) {
 		t.Fatalf("unexpected grid columns: %#v", gridNode["children"])
 	}
 
-	if len(blockList) != 1 || blockList[0].Type != "grid" {
-		t.Fatalf("unexpected block list: %#v", blockList)
+	if len(doc.Children) != 1 || doc.Children[0].Type != "grid" {
+		t.Fatalf("unexpected normalized document: %#v", doc)
 	}
-	columns, ok := blockList[0].Data["columns"].([][]blocks.Block)
-	if !ok || len(columns) != 2 {
-		t.Fatalf("unexpected grid columns in block list: %#v", blockList[0].Data["columns"])
+	if len(doc.Children[0].Children) != 2 {
+		t.Fatalf("unexpected grid columns in normalized document: %#v", doc.Children[0].Children)
 	}
-	if len(columns[0]) != 1 || columns[0][0].Type != "heading" {
-		t.Fatalf("unexpected left grid column: %#v", columns[0])
+	if len(doc.Children[0].Children[0].Children) != 1 || doc.Children[0].Children[0].Children[0].Type != "heading" {
+		t.Fatalf("unexpected left grid column: %#v", doc.Children[0].Children[0].Children)
 	}
-	if len(columns[1]) != 1 || columns[1][0].Type != "paragraph" {
-		t.Fatalf("unexpected right grid column: %#v", columns[1])
+	if len(doc.Children[0].Children[1].Children) != 1 || doc.Children[0].Children[1].Children[0].Type != "paragraph" {
+		t.Fatalf("unexpected right grid column: %#v", doc.Children[0].Children[1].Children)
 	}
 }
 
@@ -194,8 +194,8 @@ func TestNormalizeValueRejectsInvalidCanonicalGridShape(t *testing.T) {
 	}
 }
 
-func TestFromBlocksProducesCanonicalGridColumns(t *testing.T) {
-	doc := FromBlocks([]blocks.Block{
+func TestFromLegacyBlocksProducesCanonicalGridColumns(t *testing.T) {
+	doc := FromLegacyBlocks([]blocks.Block{
 		{
 			ID:   "blk_grid",
 			Type: "grid",
@@ -226,5 +226,45 @@ func TestFromBlocksProducesCanonicalGridColumns(t *testing.T) {
 	}
 	if len(doc.Children[0].Children[1].Children) != 1 || doc.Children[0].Children[1].Children[0].Type != "paragraph" {
 		t.Fatalf("unexpected nested right column: %#v", doc.Children[0].Children[1].Children)
+	}
+}
+
+func TestNormalizeValueAcceptsExtensionNodesWithoutBlockBridge(t *testing.T) {
+	RegisterExtensionDefinitions([]extensionspec.BlockType{
+		{
+			Key:   "callout",
+			Name:  "Callout",
+			Style: "callout",
+			Fields: []extensionspec.SettingField{
+				{Key: "tone", Type: "select", Options: []string{"info", "warning"}},
+				{Key: "title", Type: "text", Required: true},
+				{Key: "body", Type: "textarea", Required: true},
+			},
+		},
+	})
+	defer RegisterExtensionDefinitions(nil)
+
+	_, doc, err := NormalizeValue(map[string]any{
+		"type": "doc",
+		"children": []any{
+			map[string]any{
+				"type": "callout",
+				"attrs": map[string]any{
+					"tone":  "info",
+					"title": "Heads up",
+					"body":  "Native extension node validation",
+				},
+			},
+		},
+	}, []string{"callout"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(doc.Children) != 1 || doc.Children[0].Type != "callout" {
+		t.Fatalf("unexpected normalized extension node: %#v", doc.Children)
+	}
+	if got := doc.Children[0].Attrs["title"]; got != "Heads up" {
+		t.Fatalf("unexpected extension attrs: %#v", doc.Children[0].Attrs)
 	}
 }

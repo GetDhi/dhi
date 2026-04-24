@@ -44,31 +44,31 @@ type ExtensionProvider interface {
 }
 
 type Entry struct {
-	ID                 string                            `json:"id"`
-	SpaceID            string                            `json:"space_id"`
-	CollectionID       string                            `json:"collection_id"`
-	Collection         string                            `json:"collection"`
-	TranslationKey     string                            `json:"translation_key"`
-	Data               map[string]any                    `json:"data"`
-	Status             string                            `json:"status"`
-	Locale             string                            `json:"locale"`
-	DefaultLocale      string                            `json:"default_locale,omitempty"`
-	Translations       []TranslationInfo                 `json:"translations,omitempty"`
-	MissingLocales     []string                          `json:"missing_locales,omitempty"`
-	Slug               string                            `json:"slug,omitempty"`
-	CreatedBy          string                            `json:"created_by"`
-	UpdatedBy          string                            `json:"updated_by"`
-	CurrentVersion     int                               `json:"current_version"`
-	CommentMode        string                            `json:"comment_mode"`
-	ScheduledAt        *time.Time                        `json:"scheduled_at,omitempty"`
-	PublishedAt        *time.Time                        `json:"published_at,omitempty"`
-	EditingState       *EntryEditingState                `json:"editing_state,omitempty"`
-	DocumentCollab     *EntryDocumentCollab              `json:"document_collaboration,omitempty"`
-	CreatedAt          time.Time                         `json:"created_at"`
-	UpdatedAt          time.Time                         `json:"updated_at"`
-	Rendered           map[string]string                 `json:"rendered,omitempty"`
-	PlainText          map[string]string                 `json:"plain_text,omitempty"`
-	RelationDisplay    map[string][]EntryRelationDisplay `json:"relation_display,omitempty"`
+	ID              string                            `json:"id"`
+	SpaceID         string                            `json:"space_id"`
+	CollectionID    string                            `json:"collection_id"`
+	Collection      string                            `json:"collection"`
+	TranslationKey  string                            `json:"translation_key"`
+	Data            map[string]any                    `json:"data"`
+	Status          string                            `json:"status"`
+	Locale          string                            `json:"locale"`
+	DefaultLocale   string                            `json:"default_locale,omitempty"`
+	Translations    []TranslationInfo                 `json:"translations,omitempty"`
+	MissingLocales  []string                          `json:"missing_locales,omitempty"`
+	Slug            string                            `json:"slug,omitempty"`
+	CreatedBy       string                            `json:"created_by"`
+	UpdatedBy       string                            `json:"updated_by"`
+	CurrentVersion  int                               `json:"current_version"`
+	CommentMode     string                            `json:"comment_mode"`
+	ScheduledAt     *time.Time                        `json:"scheduled_at,omitempty"`
+	PublishedAt     *time.Time                        `json:"published_at,omitempty"`
+	EditingState    *EntryEditingState                `json:"editing_state,omitempty"`
+	DocumentCollab  *EntryDocumentCollab              `json:"document_collaboration,omitempty"`
+	CreatedAt       time.Time                         `json:"created_at"`
+	UpdatedAt       time.Time                         `json:"updated_at"`
+	Rendered        map[string]string                 `json:"rendered,omitempty"`
+	PlainText       map[string]string                 `json:"plain_text,omitempty"`
+	RelationDisplay map[string][]EntryRelationDisplay `json:"relation_display,omitempty"`
 }
 
 type EntryRelationDisplay struct {
@@ -905,15 +905,11 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 			if err != nil {
 				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s %v", ErrInvalid, field.Name, err)
 			}
-			normalizedDocument, rawBlocks, err := document.NormalizeValue(value, allowedBlocks)
+			normalizedDocument, normalizedDoc, err := document.NormalizeValue(value, allowedBlocks)
 			if err != nil {
 				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s %v", ErrInvalid, field.Name, err)
 			}
-			for _, block := range rawBlocks {
-				if block.Type != "image" {
-					continue
-				}
-				assetID := strings.TrimSpace(fmt.Sprint(block.Data["asset_id"]))
+			for _, assetID := range document.ReferencedAssetIDs(normalizedDoc) {
 				if assetID == "" {
 					return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s image block requires an asset id", ErrInvalid, field.Name)
 				}
@@ -1667,15 +1663,15 @@ func (s *Service) decorateRenderedFields(ctx context.Context, cc CollectionConte
 			return Entry{}, fmt.Errorf("render rich content field %s: %w", field.Name, err)
 		}
 
-		resolveAsset := func(ctx context.Context, assetID string) (blocks.AssetRef, error) {
+		resolveAsset := func(ctx context.Context, assetID string) (document.AssetRef, error) {
 			if s.assets == nil {
-				return blocks.AssetRef{}, errors.New("asset service is not configured")
+				return document.AssetRef{}, errors.New("asset service is not configured")
 			}
 			asset, err := s.assets.ResolveAssetReference(ctx, cc.Space.ID, assetID)
 			if err != nil {
-				return blocks.AssetRef{}, err
+				return document.AssetRef{}, err
 			}
-			return blocks.AssetRef{
+			return document.AssetRef{
 				URL:          asset.URL,
 				OriginalName: asset.OriginalName,
 			}, nil

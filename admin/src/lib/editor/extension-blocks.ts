@@ -70,9 +70,9 @@ export function extensionBlockSupportModeLabel(mode: ExtensionBlockSupportMode):
     case "native":
       return "Native";
     case "fallback":
-      return "Fallback";
+      return "Placeholder";
     case "summary":
-      return "Summary";
+      return "Summary only";
     case "raw_json":
       return "Raw JSON";
     default:
@@ -91,9 +91,9 @@ export function extensionBlockDisplayName(
 export function extensionBlockSupportLabel(level: ExtensionBlockSupportLevel): string {
   switch (level) {
     case "complete":
-      return "Editor-complete";
+      return "Fully supported";
     case "partial":
-      return "Partial support";
+      return "Partially supported";
     default:
       return "Unsupported";
   }
@@ -199,7 +199,7 @@ export function renderExtensionBlockPlaceholderHtml(
   const title = escapeHtml(extensionBlockDisplayName(blockType, customBlocks));
   const description = escapeHtml(extensionPlaceholderDescription(support.level));
   const encodedData = escapeHtml(serializeExtensionBlockData(data));
-  return `<div class="dhi-extension-block-placeholder dhi-extension-block-placeholder--${support.level}" data-extension-block-placeholder="true" data-extension-key="${escapeHtml(blockType)}" data-extension-support-level="${support.level}" data-extension-label="${title}" data-extension-description="${description}" data-extension-data="${encodedData}"><p class="dhi-extension-block-placeholder__eyebrow">Extension block</p><strong class="dhi-extension-block-placeholder__title">${title}</strong><p class="dhi-extension-block-placeholder__description">${description}</p></div>`;
+  return `<div class="dhi-extension-block-placeholder dhi-extension-block-placeholder--${support.level}" data-extension-block-placeholder="true" data-extension-key="${escapeHtml(blockType)}" data-extension-support-level="${support.level}" data-extension-label="${title}" data-extension-description="${description}" data-extension-data="${encodedData}"><p class="dhi-extension-block-placeholder__eyebrow">Extension node</p><strong class="dhi-extension-block-placeholder__title">${title}</strong><p class="dhi-extension-block-placeholder__description">${description}</p></div>`;
 }
 
 export function parseExtensionBlockElement(
@@ -263,11 +263,11 @@ export function parseSerializedExtensionBlockData(payload: string | null | undef
 export function extensionPlaceholderDescription(level: ExtensionBlockSupportLevel): string {
   switch (level) {
     case "complete":
-      return "This extension block is supported in the editor.";
+      return "This extension node is supported here.";
     case "partial":
-      return "This extension block uses fields the editor cannot safely modify yet. It stays read-only so its data is preserved.";
+      return "This extension node is preserved, but this surface cannot safely edit every field yet.";
     default:
-      return "This extension block is not supported in the editor yet. It stays read-only so its data is preserved.";
+      return "This extension node is preserved, but this surface does not support it yet.";
   }
 }
 

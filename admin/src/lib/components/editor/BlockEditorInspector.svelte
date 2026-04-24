@@ -125,7 +125,7 @@
   <div class="flex flex-col gap-3 border-b bg-muted/20 px-4 py-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div>
-        <p class="text-xs font-medium text-muted-foreground">Extension block</p>
+        <p class="text-xs font-medium text-muted-foreground">Extension node</p>
         <p class="text-xs text-muted-foreground">
           {selectedExtensionBlock.displayLabel}
         </p>
@@ -134,27 +134,27 @@
         class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium text-destructive hover:bg-destructive/10"
         onclick={() => onremoveextensionblock?.()}
       >
-        Remove block
+        Remove node
       </button>
     </div>
 
     {#if selectedExtensionBlock.kind === "placeholder"}
       <div class="rounded-lg border border-amber-300/60 bg-amber-50/80 px-4 py-3 text-sm text-amber-950">
         <p class="font-medium">
-          {selectedExtensionBlock.supportLevel === "partial" ? "Read-only partial support" : "Read-only unsupported block"}
+          {selectedExtensionBlock.supportLevel === "partial" ? "Read-only partial support" : "Read-only unsupported node"}
         </p>
         <p class="mt-1 text-xs leading-5 text-amber-900/85">
           {selectedExtensionBlock.attrs.description || extensionPlaceholderDescription(selectedExtensionBlock.supportLevel ?? "unsupported")}
         </p>
         <dl class="mt-3 grid gap-2 text-xs text-amber-950/90 md:grid-cols-2">
           <div>
-            <dt class="font-medium uppercase tracking-[0.14em] text-amber-900/80">Block key</dt>
+            <dt class="font-medium uppercase tracking-[0.14em] text-amber-900/80">Node key</dt>
             <dd class="mt-1 break-all">{String(selectedExtensionBlock.extensionKey ?? "extension")}</dd>
           </div>
           <div>
             <dt class="font-medium uppercase tracking-[0.14em] text-amber-900/80">Editor status</dt>
             <dd class="mt-1">
-              {selectedExtensionBlock.supportLevel === "partial" ? "Partial support" : "Unsupported"}
+              {selectedExtensionBlock.supportLevel === "partial" ? "Partially supported" : "Unsupported"}
             </dd>
           </div>
         </dl>

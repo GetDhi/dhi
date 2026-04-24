@@ -447,7 +447,7 @@
                       {extensionAudit.partial > 0 && extensionAudit.unsupported > 0 ? " and " : ""}
                       {extensionAudit.unsupported > 0 ? `${extensionAudit.unsupported} unsupported block type${extensionAudit.unsupported === 1 ? "" : "s"}` : ""}
                       {" "}will export in preserved placeholder form, with
-                      {" "}{exportFallbackCount} export fallback surface{exportFallbackCount === 1 ? "" : "s"}
+                      {" "}{exportFallbackCount} export placeholder surface{exportFallbackCount === 1 ? "" : "s"}
                       {#if exportMissingCount > 0}
                         {" "}and {exportMissingCount} missing export surface{exportMissingCount === 1 ? "" : "s"}
                       {/if}
@@ -455,7 +455,7 @@
                     </p>
                     {#if restoreFallbackCount > 0 || restoreMissingCount > 0}
                       <p class="mt-1 leading-5 text-amber-900/85">
-                        Restore parity still depends on {restoreFallbackCount} fallback restore surface{restoreFallbackCount === 1 ? "" : "s"}
+                        Restore parity still depends on {restoreFallbackCount} placeholder restore surface{restoreFallbackCount === 1 ? "" : "s"}
                         {#if restoreMissingCount > 0}
                           {" "}and {restoreMissingCount} missing restore surface{restoreMissingCount === 1 ? "" : "s"}
                         {/if}

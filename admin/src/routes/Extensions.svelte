@@ -289,9 +289,9 @@
           <ShieldCheck class="size-5 text-primary" />
         </div>
         <div>
-          <p class="text-sm font-medium">Editor-complete blocks</p>
+          <p class="text-sm font-medium">Fully supported nodes</p>
           <p class="text-xs text-muted-foreground">
-            {allBlockAudit.complete} block{allBlockAudit.complete === 1 ? "" : "s"} fully supported across editor surfaces
+            {allBlockAudit.complete} node{allBlockAudit.complete === 1 ? "" : "s"} fully supported across editor surfaces
           </p>
         </div>
       </Card.Content>
@@ -304,7 +304,7 @@
         <div>
           <p class="text-sm font-medium">Partial support</p>
           <p class="text-xs text-muted-foreground">
-            {allBlockAudit.partial} block{allBlockAudit.partial === 1 ? "" : "s"} need stronger editor adapters
+            {allBlockAudit.partial} node{allBlockAudit.partial === 1 ? "" : "s"} need stronger editor support
           </p>
         </div>
       </Card.Content>
@@ -317,7 +317,7 @@
         <div>
           <p class="text-sm font-medium">Unsupported</p>
           <p class="text-xs text-muted-foreground">
-            {allBlockAudit.unsupported} block{allBlockAudit.unsupported === 1 ? "" : "s"} are visible in manifests but not editor-safe yet
+            {allBlockAudit.unsupported} node{allBlockAudit.unsupported === 1 ? "" : "s"} are visible in manifests but not editor-safe yet
           </p>
         </div>
       </Card.Content>
@@ -657,7 +657,7 @@
           <Card.Root>
             <Card.Content class="space-y-4 pt-4">
               <div>
-                <p class="text-sm font-medium">Extension block audit</p>
+                <p class="text-sm font-medium">Extension node support</p>
                 <p class="mt-1 text-xs text-muted-foreground">
                   {extensionBlockAuditSummary(settingsTarget)}
                 </p>

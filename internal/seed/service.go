@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"dhi/internal/auth"
-	"dhi/internal/blocks"
 	"dhi/internal/document"
 	"dhi/internal/extensionspec"
 	"dhi/internal/permissions"
@@ -73,7 +72,7 @@ func NewService(db *sql.DB, assetsLocalDir string) *Service {
 }
 
 func (s *Service) SeedDemo(ctx context.Context) error {
-	blocks.RegisterExtensionDefinitions(seedEditorialExtensionBlocks)
+	document.RegisterExtensionDefinitions(seedEditorialExtensionBlocks)
 
 	now := time.Now().UTC()
 	organizationID, err := s.upsertDemoOrganization(ctx, now)
@@ -293,155 +292,155 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		return err
 	}
 
-	weeknightDraftDoc, err := seedDocumentFromBlocks([]any{
-		map[string]any{"type": "heading", "data": map[string]any{"text": "A pantry-first dinner", "level": 2}},
-		map[string]any{"type": "paragraph", "data": map[string]any{"text": "This started as a quick lemon pasta note for weeknights."}},
-	})
+	weeknightDraftDoc, err := seedDocument(
+		seedHeading("A pantry-first dinner", 2),
+		seedParagraph("This started as a quick lemon pasta note for weeknights."),
+	)
 	if err != nil {
 		return fmt.Errorf("seed weeknight draft document: %w", err)
 	}
-	weeknightFinalDoc, err := seedDocumentFromBlocks([]any{
-		map[string]any{"type": "heading", "data": map[string]any{"text": "A pantry-first dinner", "level": 2}},
-		map[string]any{"type": "callout", "data": map[string]any{"tone": "info", "title": "Migrated recipe note", "body": "This article came in from an older platform and kept its evergreen comments open."}},
-		map[string]any{"type": "image", "data": map[string]any{"asset_id": heroPastaAssetID, "alt": "Illustrated bowl of lemon pasta", "caption": "Seeded SVG asset linked from a document image node."}},
-		map[string]any{"type": "paragraph", "data": map[string]any{"text": "This pasta comes together with olive oil, garlic, lemon zest, and a little parmesan. It is the kind of dinner you can make half distracted and still feel proud of."}},
-		map[string]any{"type": "list", "data": map[string]any{"style": "checklist", "items": []string{"Boil pasta until just shy of tender", "Reserve a mug of pasta water", "Finish with lemon zest and parmesan"}, "checked": []bool{true, true, false}}},
-		map[string]any{"type": "table", "data": map[string]any{"has_header": true, "rows": [][]string{{"Component", "Amount"}, {"Pasta", "300g"}, {"Garlic cloves", "3"}, {"Parmesan", "1/2 cup"}}}},
-		map[string]any{"type": "grid", "data": map[string]any{"columns": []any{
-			[]any{
-				map[string]any{"type": "heading", "data": map[string]any{"text": "Left rail notes", "level": 3}},
-				map[string]any{"type": "paragraph", "data": map[string]any{"text": "Use this column to test nested layout selection, keyboard movement, and layout rendering."}},
+	weeknightFinalDoc, err := seedDocument(
+		seedHeading("A pantry-first dinner", 2),
+		seedCallout("info", "Migrated recipe note", "This article came in from an older platform and kept its evergreen comments open."),
+		seedImage(heroPastaAssetID, "Illustrated bowl of lemon pasta", "Seeded SVG asset linked from a document image node."),
+		seedParagraph("This pasta comes together with olive oil, garlic, lemon zest, and a little parmesan. It is the kind of dinner you can make half distracted and still feel proud of."),
+		seedList("checklist", []string{"Boil pasta until just shy of tender", "Reserve a mug of pasta water", "Finish with lemon zest and parmesan"}, []bool{true, true, false}),
+		seedTable(true, [][]string{{"Component", "Amount"}, {"Pasta", "300g"}, {"Garlic cloves", "3"}, {"Parmesan", "1/2 cup"}}),
+		seedGrid(
+			[]map[string]any{
+				seedHeading("Left rail notes", 3),
+				seedParagraph("Use this column to test nested layout selection, keyboard movement, and layout rendering."),
 			},
-			[]any{
-				map[string]any{"type": "quote", "data": map[string]any{"text": "If the sauce feels too tight, add one more splash of pasta water.", "citation": "John's kitchen notebook"}},
-				map[string]any{"type": "button", "data": map[string]any{"label": "Browse pantry links", "url": "/links", "variant": "secondary"}},
+			[]map[string]any{
+				seedQuote("If the sauce feels too tight, add one more splash of pasta water.", "John's kitchen notebook"),
+				seedButton("Browse pantry links", "/links", "secondary"),
 			},
-		}}},
-		map[string]any{"type": "divider", "data": map[string]any{}},
-		map[string]any{"type": "code", "data": map[string]any{"language": "text", "code": "zest lemon\nwarm olive oil\nfinish with pasta water"}},
-	})
+		),
+		seedDivider(),
+		seedCode("zest lemon\nwarm olive oil\nfinish with pasta water", "text"),
+	)
 	if err != nil {
 		return fmt.Errorf("seed weeknight final document: %w", err)
 	}
-	weeknightFinalDocES, err := seedDocumentFromBlocks([]any{
-		map[string]any{"type": "heading", "data": map[string]any{"text": "Una cena con ingredientes de despensa", "level": 2}},
-		map[string]any{"type": "callout", "data": map[string]any{"tone": "info", "title": "Nota migrada", "body": "Este artículo migró desde una plataforma anterior y conservó su conversación editorial."}},
-		map[string]any{"type": "image", "data": map[string]any{"asset_id": heroPastaAssetID, "alt": "Ilustración de un bol de pasta al limón", "caption": "Asset SVG de prueba enlazado desde un nodo de imagen del documento."}},
-		map[string]any{"type": "paragraph", "data": map[string]any{"text": "Esta pasta se arma con aceite de oliva, ajo, ralladura de limón y un poco de parmesano. Es una cena sencilla que aun así se siente especial."}},
-		map[string]any{"type": "list", "data": map[string]any{"style": "checklist", "items": []string{"Hervir la pasta", "Reservar agua de cocción", "Terminar con ralladura y parmesano"}, "checked": []bool{true, true, false}}},
-		map[string]any{"type": "grid", "data": map[string]any{"columns": []any{
-			[]any{
-				map[string]any{"type": "paragraph", "data": map[string]any{"text": "Este bloque sirve para probar la navegación de layouts localizados."}},
+	weeknightFinalDocES, err := seedDocument(
+		seedHeading("Una cena con ingredientes de despensa", 2),
+		seedCallout("info", "Nota migrada", "Este artículo migró desde una plataforma anterior y conservó su conversación editorial."),
+		seedImage(heroPastaAssetID, "Ilustración de un bol de pasta al limón", "Asset SVG de prueba enlazado desde un nodo de imagen del documento."),
+		seedParagraph("Esta pasta se arma con aceite de oliva, ajo, ralladura de limón y un poco de parmesano. Es una cena sencilla que aun así se siente especial."),
+		seedList("checklist", []string{"Hervir la pasta", "Reservar agua de cocción", "Terminar con ralladura y parmesano"}, []bool{true, true, false}),
+		seedGrid(
+			[]map[string]any{
+				seedParagraph("Este bloque sirve para probar la navegación de layouts localizados."),
 			},
-			[]any{
-				map[string]any{"type": "button", "data": map[string]any{"label": "Ver enlaces de despensa", "url": "/links", "variant": "secondary"}},
+			[]map[string]any{
+				seedButton("Ver enlaces de despensa", "/links", "secondary"),
 			},
-		}}},
-	})
+		),
+	)
 	if err != nil {
 		return fmt.Errorf("seed weeknight es document: %w", err)
 	}
-	weeknightFinalDocAR, err := seedDocumentFromBlocks([]any{
-		map[string]any{"type": "heading", "data": map[string]any{"text": "عشاء من أساسيات المخزن", "level": 2}},
-		map[string]any{"type": "callout", "data": map[string]any{"tone": "info", "title": "ملاحظة منقولة", "body": "نُقل هذا المقال من منصة أقدم مع الحفاظ على تدفق التعليقات."}},
-		map[string]any{"type": "image", "data": map[string]any{"asset_id": heroPastaAssetID, "alt": "رسم توضيحي لوعاء باستا بالليمون", "caption": "ملف SVG تجريبي مرتبط من عقدة صورة في المستند."}},
-		map[string]any{"type": "paragraph", "data": map[string]any{"text": "تجتمع هذه الباستا بزيت الزيتون والثوم وبرش الليمون وقليل من البارميزان، وتبقى وصفة سهلة ومطمئنة."}},
-		map[string]any{"type": "list", "data": map[string]any{"style": "checklist", "items": []string{"سلق الباستا", "الاحتفاظ بماء السلق", "إضافة البرش والبارميزان"}, "checked": []bool{true, true, false}}},
-		map[string]any{"type": "grid", "data": map[string]any{"columns": []any{
-			[]any{
-				map[string]any{"type": "paragraph", "data": map[string]any{"text": "هذا التخطيط يختبر العرض من اليمين إلى اليسار في المستندات المحلية."}},
+	weeknightFinalDocAR, err := seedDocument(
+		seedHeading("عشاء من أساسيات المخزن", 2),
+		seedCallout("info", "ملاحظة منقولة", "نُقل هذا المقال من منصة أقدم مع الحفاظ على تدفق التعليقات."),
+		seedImage(heroPastaAssetID, "رسم توضيحي لوعاء باستا بالليمون", "ملف SVG تجريبي مرتبط من عقدة صورة في المستند."),
+		seedParagraph("تجتمع هذه الباستا بزيت الزيتون والثوم وبرش الليمون وقليل من البارميزان، وتبقى وصفة سهلة ومطمئنة."),
+		seedList("checklist", []string{"سلق الباستا", "الاحتفاظ بماء السلق", "إضافة البرش والبارميزان"}, []bool{true, true, false}),
+		seedGrid(
+			[]map[string]any{
+				seedParagraph("هذا التخطيط يختبر العرض من اليمين إلى اليسار في المستندات المحلية."),
 			},
-			[]any{
-				map[string]any{"type": "button", "data": map[string]any{"label": "تصفح روابط المخزن", "url": "/links", "variant": "secondary"}},
+			[]map[string]any{
+				seedButton("تصفح روابط المخزن", "/links", "secondary"),
 			},
-		}}},
-	})
+		),
+	)
 	if err != nil {
 		return fmt.Errorf("seed weeknight ar document: %w", err)
 	}
-	flatbreadDraftDoc, err := seedDocumentFromBlocks([]any{
-		map[string]any{"type": "paragraph", "data": map[string]any{"text": "A bowl, flour, yogurt, and a little baking powder are enough to get dough on the table quickly."}},
-		map[string]any{"type": "code", "data": map[string]any{"language": "text", "code": "2 cups flour\n1 cup yogurt\n1 tsp baking powder\n1 tsp salt"}},
-	})
+	flatbreadDraftDoc, err := seedDocument(
+		seedParagraph("A bowl, flour, yogurt, and a little baking powder are enough to get dough on the table quickly."),
+		seedCode("2 cups flour\n1 cup yogurt\n1 tsp baking powder\n1 tsp salt", "text"),
+	)
 	if err != nil {
 		return fmt.Errorf("seed flatbread draft document: %w", err)
 	}
-	flatbreadFinalDoc, err := seedDocumentFromBlocks([]any{
-		map[string]any{"type": "heading", "data": map[string]any{"text": "Flatbread publishing notes", "level": 2}},
-		map[string]any{"type": "paragraph", "data": map[string]any{"text": "A bowl, flour, yogurt, and a little baking powder are enough to get dough on the table quickly."}},
-		map[string]any{"type": "code", "data": map[string]any{"language": "text", "code": "2 cups flour\n1 cup yogurt\n1 tsp baking powder\n1 tsp salt"}},
-		map[string]any{"type": "image", "data": map[string]any{"asset_id": flatbreadAssetID, "alt": "Illustrated stack of flatbread", "caption": "Seeded flatbread artwork asset."}},
-		map[string]any{"type": "callout", "data": map[string]any{"tone": "warning", "title": "Archive note", "body": "This migrated article keeps its public thread visible, but new comments are closed."}},
-		map[string]any{"type": "paragraph", "data": map[string]any{"text": "Roll each piece thin, cook it in a dry cast-iron skillet, and brush with melted butter while still warm."}},
-		map[string]any{"type": "divider", "data": map[string]any{}},
-		map[string]any{"type": "table", "data": map[string]any{"has_header": true, "rows": [][]string{{"Stage", "Time"}, {"Rest", "20 minutes"}, {"Cook first side", "60 seconds"}, {"Cook second side", "45 seconds"}}}},
-	})
+	flatbreadFinalDoc, err := seedDocument(
+		seedHeading("Flatbread publishing notes", 2),
+		seedParagraph("A bowl, flour, yogurt, and a little baking powder are enough to get dough on the table quickly."),
+		seedCode("2 cups flour\n1 cup yogurt\n1 tsp baking powder\n1 tsp salt", "text"),
+		seedImage(flatbreadAssetID, "Illustrated stack of flatbread", "Seeded flatbread artwork asset."),
+		seedCallout("warning", "Archive note", "This migrated article keeps its public thread visible, but new comments are closed."),
+		seedParagraph("Roll each piece thin, cook it in a dry cast-iron skillet, and brush with melted butter while still warm."),
+		seedDivider(),
+		seedTable(true, [][]string{{"Stage", "Time"}, {"Rest", "20 minutes"}, {"Cook first side", "60 seconds"}, {"Cook second side", "45 seconds"}}),
+	)
 	if err != nil {
 		return fmt.Errorf("seed flatbread final document: %w", err)
 	}
-	supperClubDoc, err := seedDocumentFromBlocks([]any{
-		map[string]any{"type": "heading", "data": map[string]any{"text": "Coming this Friday", "level": 2}},
-		map[string]any{"type": "paragraph", "data": map[string]any{"text": "This post is intentionally scheduled so the seed space shows Dhi's publishing process in action."}},
-		map[string]any{"type": "button", "data": map[string]any{"label": "Join the mailing list", "url": "/contact", "variant": "primary"}},
-	})
+	supperClubDoc, err := seedDocument(
+		seedHeading("Coming this Friday", 2),
+		seedParagraph("This post is intentionally scheduled so the seed space shows Dhi's publishing process in action."),
+		seedButton("Join the mailing list", "/contact", "primary"),
+	)
 	if err != nil {
 		return fmt.Errorf("seed supper club document: %w", err)
 	}
-	aboutDocEN, err := seedDocumentFromBlocks([]any{
-		map[string]any{"type": "heading", "data": map[string]any{"text": "Built for editorial testing", "level": 2}},
-		map[string]any{"type": "paragraph", "data": map[string]any{"text": "John's Kitchen is a production food publication built around practical home meals, pantry experiments, and recipes worth repeating."}},
-		map[string]any{"type": "callout", "data": map[string]any{"tone": "success", "title": "Migrated to Dhi", "body": "This seeded space is shaped like a publication that moved from an older CMS into Dhi and now uses localization, comments, forms, automation, extensions, and scheduling."}},
-		map[string]any{"type": "grid", "data": map[string]any{"columns": []any{
-			[]any{
-				map[string]any{"type": "paragraph", "data": map[string]any{"text": "Use this page to verify structured page editing, localized navigation, and read-only rendering."}},
+	aboutDocEN, err := seedDocument(
+		seedHeading("Built for editorial testing", 2),
+		seedParagraph("John's Kitchen is a production food publication built around practical home meals, pantry experiments, and recipes worth repeating."),
+		seedCallout("success", "Migrated to Dhi", "This seeded space is shaped like a publication that moved from an older CMS into Dhi and now uses localization, comments, forms, automation, extensions, and scheduling."),
+		seedGrid(
+			[]map[string]any{
+				seedParagraph("Use this page to verify structured page editing, localized navigation, and read-only rendering."),
 			},
-			[]any{
-				map[string]any{"type": "button", "data": map[string]any{"label": "Open contact page", "url": "/contact", "variant": "ghost"}},
+			[]map[string]any{
+				seedButton("Open contact page", "/contact", "ghost"),
 			},
-		}}},
-	})
+		),
+	)
 	if err != nil {
 		return fmt.Errorf("seed about en document: %w", err)
 	}
-	aboutDocES, err := seedDocumentFromBlocks([]any{
-		map[string]any{"type": "heading", "data": map[string]any{"text": "Hecho para pruebas editoriales", "level": 2}},
-		map[string]any{"type": "paragraph", "data": map[string]any{"text": "John's Kitchen es una publicación gastronómica en producción centrada en comidas caseras prácticas, experimentos de despensa y recetas que vale la pena repetir."}},
-		map[string]any{"type": "callout", "data": map[string]any{"tone": "success", "title": "Migrado a Dhi", "body": "Este espacio de seed simula una publicación que migró desde otro CMS y ahora usa localización, comentarios, formularios, automatizaciones, extensiones y programación."}},
-	})
+	aboutDocES, err := seedDocument(
+		seedHeading("Hecho para pruebas editoriales", 2),
+		seedParagraph("John's Kitchen es una publicación gastronómica en producción centrada en comidas caseras prácticas, experimentos de despensa y recetas que vale la pena repetir."),
+		seedCallout("success", "Migrado a Dhi", "Este espacio de seed simula una publicación que migró desde otro CMS y ahora usa localización, comentarios, formularios, automatizaciones, extensiones y programación."),
+	)
 	if err != nil {
 		return fmt.Errorf("seed about es document: %w", err)
 	}
-	aboutDocAR, err := seedDocumentFromBlocks([]any{
-		map[string]any{"type": "heading", "data": map[string]any{"text": "مبني لاختبارات التحرير", "level": 2}},
-		map[string]any{"type": "paragraph", "data": map[string]any{"text": "John's Kitchen منشور طعام حقيقي يركز على الوجبات المنزلية العملية وتجارب المخزن والوصفات الجديرة بالتكرار."}},
-		map[string]any{"type": "callout", "data": map[string]any{"tone": "success", "title": "تمت الهجرة إلى Dhi", "body": "تحاكي بيانات seed هذه منشوراً انتقل من CMS أقدم إلى Dhi ويستخدم الآن الترجمة والتعليقات والنماذج والأتمتة والإضافات والجدولة."}},
-	})
+	aboutDocAR, err := seedDocument(
+		seedHeading("مبني لاختبارات التحرير", 2),
+		seedParagraph("John's Kitchen منشور طعام حقيقي يركز على الوجبات المنزلية العملية وتجارب المخزن والوصفات الجديرة بالتكرار."),
+		seedCallout("success", "تمت الهجرة إلى Dhi", "تحاكي بيانات seed هذه منشوراً انتقل من CMS أقدم إلى Dhi ويستخدم الآن الترجمة والتعليقات والنماذج والأتمتة والإضافات والجدولة."),
+	)
 	if err != nil {
 		return fmt.Errorf("seed about ar document: %w", err)
 	}
-	contactDoc, err := seedDocumentFromBlocks([]any{
-		map[string]any{"type": "paragraph", "data": map[string]any{"text": "Use the contact form to ask about sponsorships, recipe licensing, editorial consulting, or press requests."}},
-		map[string]any{"type": "button", "data": map[string]any{"label": "Open the contact form", "url": "/forms/contact_requests", "variant": "primary"}},
-	})
+	contactDoc, err := seedDocument(
+		seedParagraph("Use the contact form to ask about sponsorships, recipe licensing, editorial consulting, or press requests."),
+		seedButton("Open the contact form", "/forms/contact_requests", "primary"),
+	)
 	if err != nil {
 		return fmt.Errorf("seed contact document: %w", err)
 	}
-	editorPlaygroundDoc, err := seedDocumentFromBlocks([]any{
-		map[string]any{"type": "heading", "data": map[string]any{"text": "Editor playground", "level": 2}},
-		map[string]any{"type": "paragraph", "data": map[string]any{"text": "This draft exists specifically for manual editor testing across writing, source mode, version history, and localization surfaces."}},
-		map[string]any{"type": "list", "data": map[string]any{"style": "unordered", "items": []string{"Edit fields", "Open source mode", "Check version history", "Test localized content"}}},
-		map[string]any{"type": "grid", "data": map[string]any{"columns": []any{
-			[]any{
-				map[string]any{"type": "heading", "data": map[string]any{"text": "Left column", "level": 3}},
-				map[string]any{"type": "paragraph", "data": map[string]any{"text": "Nested content should stay stable through field edits, saves, and version history."}},
+	editorPlaygroundDoc, err := seedDocument(
+		seedHeading("Editor playground", 2),
+		seedParagraph("This draft exists specifically for manual editor testing across writing, source mode, version history, and localization surfaces."),
+		seedList("unordered", []string{"Edit fields", "Open source mode", "Check version history", "Test localized content"}, nil),
+		seedGrid(
+			[]map[string]any{
+				seedHeading("Left column", 3),
+				seedParagraph("Nested content should stay stable through field edits, saves, and version history."),
 			},
-			[]any{
-				map[string]any{"type": "table", "data": map[string]any{"has_header": true, "rows": [][]string{{"Mode", "Use"}, {"Edit", "Primary drafting"}, {"Source", "Structured document inspection"}}}},
+			[]map[string]any{
+				seedTable(true, [][]string{{"Mode", "Use"}, {"Edit", "Primary drafting"}, {"Source", "Structured document inspection"}}),
 			},
-		}}},
-		map[string]any{"type": "callout", "data": map[string]any{"tone": "warning", "title": "Manual QA target", "body": "Use this entry to edit content, inspect version history, and check source-mode round trips."}},
-		map[string]any{"type": "button", "data": map[string]any{"label": "Open contact form", "url": "/contact", "variant": "secondary"}},
-	})
+		),
+		seedCallout("warning", "Manual QA target", "Use this entry to edit content, inspect version history, and check source-mode round trips."),
+		seedButton("Open contact form", "/contact", "secondary"),
+	)
 	if err != nil {
 		return fmt.Errorf("seed editor playground document: %w", err)
 	}
@@ -782,13 +781,13 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	contributorUserID := seedID("usr", organizationID+":riley.contributor@example.com")
 	aliceEditorUserID := seedID("usr", organizationID+":alice.editor@example.com")
 	if err := s.upsertSeedProposal(ctx, seedProposal{
-		ID:                 seedID("prp", "johns-kitchen:editorial-playground:riley-not-submitted"),
-		SpaceID:            spaceID,
-		CollectionID:       postCollectionID,
-		EntryID:            seedEntryID(postCollectionID, "editorial-playground"),
-		Title:              "Tighten the playground intro",
-		Note:               "Preparing a cleaner contributor-facing intro before I submit it.",
-		Status:             "not_submitted",
+		ID:           seedID("prp", "johns-kitchen:editorial-playground:riley-not-submitted"),
+		SpaceID:      spaceID,
+		CollectionID: postCollectionID,
+		EntryID:      seedEntryID(postCollectionID, "editorial-playground"),
+		Title:        "Tighten the playground intro",
+		Note:         "Preparing a cleaner contributor-facing intro before I submit it.",
+		Status:       "not_submitted",
 		Data: map[string]any{
 			"title":           "Editorial playground",
 			"slug":            "editorial-playground",
@@ -815,13 +814,13 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		return err
 	}
 	if err := s.upsertSeedProposal(ctx, seedProposal{
-		ID:                 seedID("prp", "johns-kitchen:weeknight-pasta:riley-submitted"),
-		SpaceID:            spaceID,
-		CollectionID:       postCollectionID,
-		EntryID:            seedEntryID(postCollectionID, "weeknight-pasta"),
-		Title:              "Add a short storage tip",
-		Note:               "Adds one practical note for leftovers without changing the overall recipe structure.",
-		Status:             "submitted",
+		ID:           seedID("prp", "johns-kitchen:weeknight-pasta:riley-submitted"),
+		SpaceID:      spaceID,
+		CollectionID: postCollectionID,
+		EntryID:      seedEntryID(postCollectionID, "weeknight-pasta"),
+		Title:        "Add a short storage tip",
+		Note:         "Adds one practical note for leftovers without changing the overall recipe structure.",
+		Status:       "submitted",
 		Data: map[string]any{
 			"title":           "Weeknight lemon pasta",
 			"slug":            "weeknight-pasta",
@@ -851,13 +850,13 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		return err
 	}
 	if err := s.upsertSeedProposal(ctx, seedProposal{
-		ID:                 seedID("prp", "johns-kitchen:cast-iron-flatbread:riley-rejected"),
-		SpaceID:            spaceID,
-		CollectionID:       postCollectionID,
-		EntryID:            seedEntryID(postCollectionID, "cast-iron-flatbread"),
-		Title:              "Reframe the rainy-day opening",
-		Note:               "I tried a more narrative opening, but it may be too soft for the section tone.",
-		Status:             "rejected",
+		ID:           seedID("prp", "johns-kitchen:cast-iron-flatbread:riley-rejected"),
+		SpaceID:      spaceID,
+		CollectionID: postCollectionID,
+		EntryID:      seedEntryID(postCollectionID, "cast-iron-flatbread"),
+		Title:        "Reframe the rainy-day opening",
+		Note:         "I tried a more narrative opening, but it may be too soft for the section tone.",
+		Status:       "rejected",
 		Data: map[string]any{
 			"title":           "Cast-iron flatbread on a rainy day",
 			"slug":            "cast-iron-flatbread",
@@ -1797,20 +1796,170 @@ func hashSeedToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func seedDocumentFromBlocks(raw []any) (map[string]any, error) {
-	blockList, err := blocks.ValidateValue(raw, seedEditorialAllowedNodes)
-	if err != nil {
-		return nil, err
+func seedDocument(nodes ...map[string]any) (map[string]any, error) {
+	children := make([]any, 0, len(nodes))
+	for _, node := range nodes {
+		children = append(children, node)
 	}
-	encoded, err := json.Marshal(document.FromBlocks(blockList))
+	normalized, _, err := document.NormalizeValue(map[string]any{
+		"type":     "doc",
+		"version":  document.CurrentVersion,
+		"children": children,
+	}, seedEditorialAllowedNodes)
 	if err != nil {
-		return nil, err
-	}
-	var normalized map[string]any
-	if err := json.Unmarshal(encoded, &normalized); err != nil {
 		return nil, err
 	}
 	return normalized, nil
+}
+
+func seedHeading(text string, level int) map[string]any {
+	return map[string]any{
+		"type": "heading",
+		"attrs": map[string]any{
+			"level": level,
+		},
+		"children": []any{seedTextNode(text)},
+	}
+}
+
+func seedParagraph(text string) map[string]any {
+	return map[string]any{
+		"type":     "paragraph",
+		"children": []any{seedTextNode(text)},
+	}
+}
+
+func seedQuote(text, citation string) map[string]any {
+	return map[string]any{
+		"type": "quote",
+		"attrs": map[string]any{
+			"citation": citation,
+		},
+		"children": []any{seedTextNode(text)},
+	}
+}
+
+func seedCode(code, language string) map[string]any {
+	return map[string]any{
+		"type": "code",
+		"attrs": map[string]any{
+			"language": language,
+		},
+		"children": []any{seedTextNode(code)},
+	}
+}
+
+func seedDivider() map[string]any {
+	return map[string]any{
+		"type": "divider",
+	}
+}
+
+func seedImage(assetID, alt, caption string) map[string]any {
+	return map[string]any{
+		"type": "image",
+		"attrs": map[string]any{
+			"asset_id": assetID,
+			"alt":      alt,
+			"caption":  caption,
+		},
+	}
+}
+
+func seedCallout(tone, title, body string) map[string]any {
+	return map[string]any{
+		"type": "callout",
+		"attrs": map[string]any{
+			"tone":  tone,
+			"title": title,
+			"body":  body,
+		},
+	}
+}
+
+func seedButton(label, url, variant string) map[string]any {
+	return map[string]any{
+		"type": "button",
+		"attrs": map[string]any{
+			"label":   label,
+			"url":     url,
+			"variant": variant,
+		},
+	}
+}
+
+func seedList(style string, items []string, checked []bool) map[string]any {
+	children := make([]any, 0, len(items))
+	for index, item := range items {
+		attrs := map[string]any{}
+		if style == "checklist" {
+			attrs["checked"] = index < len(checked) && checked[index]
+		}
+		children = append(children, map[string]any{
+			"type":     "listItem",
+			"attrs":    attrs,
+			"children": []any{seedTextNode(item)},
+		})
+	}
+	return map[string]any{
+		"type": "list",
+		"attrs": map[string]any{
+			"style": style,
+		},
+		"children": children,
+	}
+}
+
+func seedTable(hasHeader bool, rows [][]string) map[string]any {
+	tableRows := make([]any, 0, len(rows))
+	for rowIndex, row := range rows {
+		cells := make([]any, 0, len(row))
+		for cellIndex, cell := range row {
+			cells = append(cells, map[string]any{
+				"id":       fmt.Sprintf("seed-cell-%d-%d", rowIndex+1, cellIndex+1),
+				"type":     "tableCell",
+				"children": []any{seedTextNode(cell)},
+			})
+		}
+		tableRows = append(tableRows, map[string]any{
+			"id":       fmt.Sprintf("seed-row-%d", rowIndex+1),
+			"type":     "tableRow",
+			"children": cells,
+		})
+	}
+	return map[string]any{
+		"type": "table",
+		"attrs": map[string]any{
+			"has_header": hasHeader,
+		},
+		"children": tableRows,
+	}
+}
+
+func seedGrid(columns ...[]map[string]any) map[string]any {
+	gridColumns := make([]any, 0, len(columns))
+	for index, column := range columns {
+		children := make([]any, 0, len(column))
+		for _, child := range column {
+			children = append(children, child)
+		}
+		gridColumns = append(gridColumns, map[string]any{
+			"id":       fmt.Sprintf("seed-grid-column-%d", index+1),
+			"type":     "gridColumn",
+			"children": children,
+		})
+	}
+	return map[string]any{
+		"type":     "grid",
+		"children": gridColumns,
+	}
+}
+
+func seedTextNode(text string) map[string]any {
+	return map[string]any{
+		"type": "text",
+		"text": text,
+	}
 }
 
 func (s *Service) replaceEntryRelations(ctx context.Context, spaceID, collectionID, slug string, relations map[string]string) error {

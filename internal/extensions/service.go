@@ -17,6 +17,7 @@ import (
 
 	"dhi/internal/automation"
 	"dhi/internal/blocks"
+	"dhi/internal/document"
 	"dhi/internal/extensionspec"
 	"dhi/internal/extensionsupport"
 	"dhi/internal/schema"
@@ -391,6 +392,7 @@ func registerManifests(manifests map[string]extensionspec.Manifest) {
 	}
 	schema.RegisterExtensionFieldTypes(fieldTypes)
 	blocks.RegisterExtensionDefinitions(blockTypes)
+	document.RegisterExtensionDefinitions(blockTypes)
 	automation.RegisterExtensionActionTypes(actionTypes)
 }
 

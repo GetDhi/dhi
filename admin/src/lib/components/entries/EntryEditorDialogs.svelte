@@ -244,7 +244,7 @@
             {currentLocaleDocumentCompatibilitySummary}
           </p>
           <p class="mt-2 leading-5 text-amber-900/80">
-            Any partial or unsupported extension blocks will be preserved in the new translation and remain read-only until their editor contract is complete.
+            Any extension nodes that are not fully localizable yet will be carried into the new translation unchanged until that node type has native localization support.
           </p>
         </div>
       {/if}

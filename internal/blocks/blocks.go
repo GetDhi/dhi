@@ -654,7 +654,7 @@ func renderExtensionPlaceholder(definition extensionspec.BlockType, blockType, d
 	out.WriteString(html.EscapeString(blockType))
 	out.WriteString(`" data-extension-support-level="`)
 	out.WriteString(html.EscapeString(string(level)))
-	out.WriteString(`"><p class="dhi-extension-block-placeholder__eyebrow">Extension block</p><strong class="dhi-extension-block-placeholder__title">`)
+	out.WriteString(`"><p class="dhi-extension-block-placeholder__eyebrow">Extension node</p><strong class="dhi-extension-block-placeholder__title">`)
 	out.WriteString(html.EscapeString(label))
 	out.WriteString(`</strong><p class="dhi-extension-block-placeholder__description">`)
 	out.WriteString(html.EscapeString(description))

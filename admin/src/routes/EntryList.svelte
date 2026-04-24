@@ -4505,7 +4505,7 @@
                                 {/snippet}
                               </Tooltip.Trigger>
                               <Tooltip.Content class="max-w-sm whitespace-normal break-words">
-                                Extension compatibility: {localizedDocumentCompatibilitySummary(entry)}
+                                Extension node support: {localizedDocumentCompatibilitySummary(entry)}
                               </Tooltip.Content>
                             </Tooltip.Root>
                           {/if}
@@ -4656,7 +4656,7 @@
               {/each}
               {#if localizedDocumentCompatibilitySummary(entry)}
                 <div class="flex items-center gap-1">
-                  <span>Compatibility warning</span>
+                  <span>Extension support note</span>
                   <Tooltip.Root>
                     <Tooltip.Trigger>
                       {#snippet child({ props })}
@@ -4666,7 +4666,7 @@
                       {/snippet}
                     </Tooltip.Trigger>
                     <Tooltip.Content class="max-w-sm whitespace-normal break-words">
-                      Extension compatibility: {localizedDocumentCompatibilitySummary(entry)}
+                      Extension node support: {localizedDocumentCompatibilitySummary(entry)}
                     </Tooltip.Content>
                   </Tooltip.Root>
                 </div>
@@ -4717,7 +4717,7 @@
             {/each}
             {#if localizedDocumentCompatibilitySummary(entry)}
               <div class="flex items-center gap-1 text-xs text-muted-foreground">
-                <span>Compatibility warning</span>
+                <span>Extension support note</span>
                 <Tooltip.Root>
                   <Tooltip.Trigger>
                     {#snippet child({ props })}
@@ -4727,7 +4727,7 @@
                     {/snippet}
                   </Tooltip.Trigger>
                   <Tooltip.Content class="max-w-sm whitespace-normal break-words">
-                    Extension compatibility: {localizedDocumentCompatibilitySummary(entry)}
+                    Extension node support: {localizedDocumentCompatibilitySummary(entry)}
                   </Tooltip.Content>
                 </Tooltip.Root>
               </div>
@@ -4851,7 +4851,7 @@
                             {/snippet}
                           </Tooltip.Trigger>
                           <Tooltip.Content class="max-w-sm whitespace-normal break-words">
-                            Extension compatibility: {localizedDocumentCompatibilitySummary(entry)}
+                            Extension node support: {localizedDocumentCompatibilitySummary(entry)}
                           </Tooltip.Content>
                         </Tooltip.Root>
                       {/if}

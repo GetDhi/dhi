@@ -99,7 +99,7 @@ export function auditExtension(extension: Extension): ExtensionBlockAuditStats {
 
 export function extensionLevelSummary(
   stats: ExtensionBlockAuditStats,
-  prefix = "Editor compatibility",
+  prefix = "Editor support",
 ): string | null {
   if (!stats.total) return null;
   const parts: string[] = [];
@@ -117,7 +117,7 @@ export function extensionSurfaceAuditSummary(
   const parts: string[] = [];
   if (stats.fallbackSurfaceCount) {
     parts.push(
-      `${stats.fallbackSurfaceCount} fallback surface${stats.fallbackSurfaceCount === 1 ? "" : "s"}`,
+      `${stats.fallbackSurfaceCount} placeholder surface${stats.fallbackSurfaceCount === 1 ? "" : "s"}`,
     );
   }
   if (stats.missingSurfaceCount) {

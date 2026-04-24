@@ -32,7 +32,6 @@
   import {
     documentOutline,
     documentSummary,
-    documentToBlocks,
     normalizeDocumentValue,
   } from "$lib/editor/document-schema";
   import EntryEditorDialogs from "$lib/components/entries/EntryEditorDialogs.svelte";

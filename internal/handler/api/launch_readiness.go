@@ -511,13 +511,13 @@ func buildLaunchAcceptanceChecks(
 		},
 		{
 			ID:       "extension_blocks",
-			Label:    "Extension block surfaces",
+			Label:    "Extension node surfaces",
 			Category: "document",
 			Status:   extensionStatus,
-			Summary:  "Extension blocks are audited against the same delivery surfaces as the built-in model.",
+			Summary:  "Extension nodes are audited against the same delivery surfaces as the built-in document model.",
 			Evidence: []string{
 				itoa(extensionSummary.Complete) + " complete • " + itoa(extensionSummary.Partial) + " partial • " + itoa(extensionSummary.Unsupported) + " unsupported",
-				itoa(extensionSummary.FallbackSurfaceCount) + " fallback surfaces • " + itoa(extensionSummary.MissingSurfaceCount) + " missing surfaces",
+				itoa(extensionSummary.FallbackSurfaceCount) + " placeholder surfaces • " + itoa(extensionSummary.MissingSurfaceCount) + " missing surfaces",
 				"Launch-ready spaces should have zero unsupported extension surfaces in the supported set",
 			},
 			ActionLabel: "Extensions",

@@ -1,5 +1,5 @@
 import type { ExtensionBlockType } from "$lib/api/extensions";
-import { documentToBlocks, normalizeDocumentValue } from "./document-schema";
+import { flattenDocumentNodes } from "./document-schema";
 import {
   extensionBlockSupportInfo,
   extensionBlockSupportMode,
@@ -31,21 +31,21 @@ export function documentCompatibilitySurfaceTitle(
 ): string {
   switch (surface) {
     case "read_only":
-      return "Read-only compatibility";
+      return "Read-only support";
     case "preview":
-      return "Preview compatibility";
+      return "Preview support";
     case "diff":
-      return "Diff compatibility";
+      return "Diff support";
     case "restore":
-      return "Restore compatibility";
+      return "Restore support";
     case "export":
-      return "Export compatibility";
+      return "Export support";
     case "localization":
-      return "Localization compatibility";
+      return "Localization support";
     case "source_mode":
-      return "Source-mode compatibility";
+      return "Source mode support";
     default:
-      return "Editor node compatibility";
+      return "Editor support";
   }
 }
 
@@ -61,25 +61,26 @@ export function documentExtensionCompatibilityIssues(
   surface: DocumentCompatibilitySurface = "editor",
 ): DocumentCompatibilityIssue[] {
   const counts = new Map<string, DocumentCompatibilityIssue>();
-  for (const block of documentToBlocks(normalizeDocumentValue(value))) {
-    const support = extensionBlockSupportInfo(block.type, customBlocks);
+  for (const node of flattenDocumentNodes(value)) {
+    if (!isExtensionNode(node.type)) continue;
+    const support = extensionBlockSupportInfo(node.type, customBlocks);
     const mode = support.definition
       ? extensionBlockSupportMode(support.definition, compatibilitySurfaceToSupportKey(surface))
       : support.style
         ? "native"
         : "fallback";
     if (mode === "native") continue;
-    const issueKey = `${block.type}:${mode}`;
+    const issueKey = `${node.type}:${mode}`;
     const existing = counts.get(issueKey);
     if (existing) {
       existing.count += 1;
       continue;
     }
     counts.set(issueKey, {
-      type: block.type,
+      type: node.type,
       level: support.level,
       count: 1,
-      label: support.definition?.editor_label || support.definition?.name || block.type,
+      label: support.definition?.editor_label || support.definition?.name || node.type,
       mode,
     });
   }
@@ -127,4 +128,23 @@ function compatibilitySurfaceToSupportKey(
     default:
       return "editor_node_view";
   }
+}
+
+function isExtensionNode(nodeType: string): boolean {
+  return ![
+    "paragraph",
+    "heading",
+    "quote",
+    "code",
+    "list",
+    "listItem",
+    "divider",
+    "table",
+    "tableRow",
+    "tableCell",
+    "grid",
+    "gridColumn",
+    "image",
+    "text",
+  ].includes(nodeType);
 }
