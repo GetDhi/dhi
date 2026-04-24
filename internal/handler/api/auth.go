@@ -261,6 +261,8 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			respond.Error(w, http.StatusForbidden, "multi-factor authentication enrollment is required")
+		case errors.Is(err, auth.ErrUnauthorized):
+			respond.Error(w, http.StatusUnauthorized, "organization is required or invalid")
 		case errors.Is(err, auth.ErrInvalidCredentials):
 			respond.Error(w, http.StatusUnauthorized, "invalid credentials")
 		default:

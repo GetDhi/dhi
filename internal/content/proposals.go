@@ -336,7 +336,7 @@ func (s *Service) MergeEntryProposal(ctx context.Context, userID, spaceSlug, col
 		return EntryProposal{}, Entry{}, &ProposalOutdatedError{BaseEntryVersion: proposal.BaseEntryVersion, CurrentEntryVersion: entry.CurrentVersion}
 	}
 
-	validatedData, relations, slug, _, _, _, err := s.validateEntryData(ctx, cc, proposal.Data, entry.Locale, entry.Status, entry.ScheduledAt, permissions.RoleDefinition{}, entry.ID)
+	validatedData, relations, slug, _, _, _, err := s.validateEntryData(ctx, cc, proposal.Data, entry.Locale, entry.Status, entry.ScheduledAt, roleDef, entry.ID)
 	if err != nil {
 		return EntryProposal{}, Entry{}, err
 	}
