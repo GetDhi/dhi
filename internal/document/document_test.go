@@ -182,6 +182,132 @@ func TestNormalizeValueTrimsTrailingEmptyGridColumnParagraphs(t *testing.T) {
 	}
 }
 
+func TestNormalizeValuePreservesListItemParagraphChildren(t *testing.T) {
+	_, doc, err := NormalizeValue(map[string]any{
+		"type": "doc",
+		"children": []any{
+			map[string]any{
+				"type": "list",
+				"attrs": map[string]any{"style": "unordered"},
+				"children": []any{
+					map[string]any{
+						"type": "listItem",
+						"children": []any{
+							map[string]any{
+								"type": "paragraph",
+								"children": []any{
+									map[string]any{"type": "text", "text": "item 1"},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}, []string{"list", "paragraph"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	itemChildren := doc.Children[0].Children[0].Children
+	if len(itemChildren) != 1 || itemChildren[0].Type != "paragraph" {
+		t.Fatalf("expected list item paragraph child to be preserved, got %#v", itemChildren)
+	}
+}
+
+func TestNormalizeValuePreservesTableCellParagraphChildren(t *testing.T) {
+	_, doc, err := NormalizeValue(map[string]any{
+		"type": "doc",
+		"children": []any{
+			map[string]any{
+				"type": "table",
+				"children": []any{
+					map[string]any{
+						"type": "tableRow",
+						"children": []any{
+							map[string]any{
+								"type": "tableCell",
+								"children": []any{
+									map[string]any{
+										"type": "paragraph",
+										"children": []any{
+											map[string]any{"type": "text", "text": "col 1"},
+										},
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}, []string{"table", "paragraph"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	cellChildren := doc.Children[0].Children[0].Children[0].Children
+	if len(cellChildren) != 1 || cellChildren[0].Type != "paragraph" {
+		t.Fatalf("expected table cell paragraph child to be preserved, got %#v", cellChildren)
+	}
+}
+
+func TestNormalizeValueRejectsFlatTextListItemChildren(t *testing.T) {
+	_, _, err := NormalizeValue(map[string]any{
+		"type": "doc",
+		"children": []any{
+			map[string]any{
+				"type": "list",
+				"attrs": map[string]any{"style": "unordered"},
+				"children": []any{
+					map[string]any{
+						"type": "listItem",
+						"children": []any{
+							map[string]any{"type": "text", "text": "item 1"},
+						},
+					},
+				},
+			},
+		},
+	}, []string{"list", "paragraph"})
+	if err == nil {
+		t.Fatal("expected flat list item text children to fail")
+	}
+	if !strings.Contains(err.Error(), "listItem nodes require block children") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestNormalizeValueRejectsFlatTextTableCellChildren(t *testing.T) {
+	_, _, err := NormalizeValue(map[string]any{
+		"type": "doc",
+		"children": []any{
+			map[string]any{
+				"type": "table",
+				"children": []any{
+					map[string]any{
+						"type": "tableRow",
+						"children": []any{
+							map[string]any{
+								"type": "tableCell",
+								"children": []any{
+									map[string]any{"type": "text", "text": "col 1"},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}, []string{"table", "paragraph"})
+	if err == nil {
+		t.Fatal("expected flat table cell text children to fail")
+	}
+	if !strings.Contains(err.Error(), "tableCell nodes require block children") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
 func TestRenderHTMLAndPlainText(t *testing.T) {
 	value := map[string]any{
 		"type":    "doc",

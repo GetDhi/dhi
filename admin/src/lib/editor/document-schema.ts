@@ -518,8 +518,7 @@ function renderListItemChildren(
   customNodes: ExtensionNodeType[],
   surface: DocumentRenderSurface,
 ): string {
-  const content = renderDocumentNodes(node.children ?? [], customNodes, surface);
-  return content.trim() ? content : "<p></p>";
+  return renderBlockContainerChildren(node.children ?? [], customNodes, surface);
 }
 
 function renderTableCellChildren(
@@ -527,7 +526,16 @@ function renderTableCellChildren(
   customNodes: ExtensionNodeType[],
   surface: DocumentRenderSurface,
 ): string {
-  const content = renderDocumentNodes(node.children ?? [], customNodes, surface);
+  return renderBlockContainerChildren(node.children ?? [], customNodes, surface);
+}
+
+function renderBlockContainerChildren(
+  children: CanonicalNode[],
+  customNodes: ExtensionNodeType[],
+  surface: DocumentRenderSurface,
+): string {
+  if (!children.length) return "<p></p>";
+  const content = renderDocumentNodes(children, customNodes, surface);
   return content.trim() ? content : "<p></p>";
 }
 

@@ -288,8 +288,11 @@ func normalizeNode(node Node, allowed map[string]struct{}, depth int, parentType
 			if strings.TrimSpace(strings.ToLower(child.Type)) != "listitem" {
 				return Node{}, errors.New("list nodes may only contain listItem nodes")
 			}
-			text := strings.TrimSpace(textFromNodes(child.Children, child.Text))
-			if text == "" {
+			children, err := normalizeBlockContainerChildren(child.Children, child.Text, allowed, depth+1, "listItem")
+			if err != nil {
+				return Node{}, fmt.Errorf("list item %d: %w", index+1, err)
+			}
+			if len(children) == 0 {
 				continue
 			}
 			itemID := normalizeNodeID(child.ID)
@@ -302,7 +305,7 @@ func normalizeNode(node Node, allowed map[string]struct{}, depth int, parentType
 				Attrs: map[string]any{
 					"checked": boolValue(child.Attrs["checked"]),
 				},
-				Children: []Node{textNode(text)},
+				Children: children,
 			})
 		}
 		if len(items) == 0 {
@@ -336,6 +339,10 @@ func normalizeNode(node Node, allowed map[string]struct{}, depth int, parentType
 				if strings.TrimSpace(strings.ToLower(cell.Type)) != "tablecell" {
 					return Node{}, errors.New("table rows may only contain tableCell nodes")
 				}
+				children, err := normalizeBlockContainerChildren(cell.Children, cell.Text, allowed, depth+1, "tableCell")
+				if err != nil {
+					return Node{}, fmt.Errorf("table row %d cell %d: %w", rowIndex+1, cellIndex+1, err)
+				}
 				cellID := normalizeNodeID(cell.ID)
 				if cellID == "" {
 					cellID = fmt.Sprintf("%s-cell-%d-%d", id, rowIndex+1, cellIndex+1)
@@ -343,7 +350,7 @@ func normalizeNode(node Node, allowed map[string]struct{}, depth int, parentType
 				cells = append(cells, Node{
 					ID:       cellID,
 					Type:     "tableCell",
-					Children: []Node{textNode(strings.TrimSpace(textFromNodes(cell.Children, cell.Text)))},
+					Children: children,
 				})
 			}
 			if columnCount == 0 {
@@ -442,6 +449,36 @@ func renderNodes(ctx context.Context, nodes []Node, resolveAsset AssetResolver, 
 		out.WriteString(rendered)
 	}
 	return out.String(), nil
+}
+
+func normalizeBlockContainerChildren(rawChildren []Node, fallbackText string, allowed map[string]struct{}, depth int, parentType string) ([]Node, error) {
+	if len(rawChildren) == 0 {
+		if strings.TrimSpace(fallbackText) != "" {
+			return nil, fmt.Errorf("%s nodes require block children", parentType)
+		}
+		return nil, nil
+	}
+
+	inlineOnly := true
+	for _, child := range rawChildren {
+		if strings.TrimSpace(strings.ToLower(child.Type)) != "text" {
+			inlineOnly = false
+			break
+		}
+	}
+	if inlineOnly {
+		return nil, fmt.Errorf("%s nodes require block children", parentType)
+	}
+
+	children := make([]Node, 0, len(rawChildren))
+	for index, child := range rawChildren {
+		normalizedChild, err := normalizeNode(child, allowed, depth, parentType)
+		if err != nil {
+			return nil, fmt.Errorf("node %d: %w", index+1, err)
+		}
+		children = append(children, normalizedChild)
+	}
+	return trimTrailingEmptyParagraphs(children), nil
 }
 
 func trimTrailingEmptyParagraphs(nodes []Node) []Node {
