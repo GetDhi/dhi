@@ -256,12 +256,12 @@
           </DropdownMenu.Trigger>
           <DropdownMenu.Content align="end" class="w-56">
             <DropdownMenu.Label>Editor</DropdownMenu.Label>
-            <DropdownMenu.Item onclick={() => ontoggleleftrail?.()}>
+            <DropdownMenu.Item onSelect={() => ontoggleleftrail?.()}>
               <PanelLeft class="size-4" />
               <span>{leftRailOpen ? "Hide navigation" : "Show navigation"}</span>
             </DropdownMenu.Item>
             {#if leftRailOpen}
-              <DropdownMenu.Item onclick={() => ontoggleleftrailcollapse?.()}>
+              <DropdownMenu.Item onSelect={() => ontoggleleftrailcollapse?.()}>
                 <Columns2 class="size-4" />
                 <span>{leftRailCollapsed ? "Expand navigation" : "Collapse navigation"}</span>
               </DropdownMenu.Item>
@@ -274,7 +274,7 @@
                 <span>Editing mode</span>
               </DropdownMenu.SubTrigger>
               <DropdownMenu.SubContent class="w-44">
-                <DropdownMenu.Item onclick={() => onsetdocumenteditingmode?.("visual")}>
+                <DropdownMenu.Item onSelect={() => onsetdocumenteditingmode?.("visual")}>
                   {#if documentEditingMode === "visual"}
                     <Check class="size-4" />
                   {:else}
@@ -282,7 +282,7 @@
                   {/if}
                   <span>Visual</span>
                 </DropdownMenu.Item>
-                <DropdownMenu.Item onclick={() => onsetdocumenteditingmode?.("source")} disabled={documentSessionMode !== "edit"}>
+                <DropdownMenu.Item onSelect={() => onsetdocumenteditingmode?.("source")} disabled={documentSessionMode !== "edit"}>
                   {#if documentEditingMode === "source"}
                     <Check class="size-4" />
                   {:else}
@@ -301,7 +301,7 @@
                 <span>Document mode</span>
               </DropdownMenu.SubTrigger>
               <DropdownMenu.SubContent class="w-44">
-                <DropdownMenu.Item onclick={() => onsetdocumentsessionmode?.("edit")}>
+                <DropdownMenu.Item onSelect={() => onsetdocumentsessionmode?.("edit")}>
                   {#if documentSessionMode === "edit"}
                     <Check class="size-4" />
                   {:else}
@@ -309,7 +309,7 @@
                   {/if}
                   <span>Edit</span>
                 </DropdownMenu.Item>
-                <DropdownMenu.Item onclick={() => onsetdocumentsessionmode?.("view")}>
+                <DropdownMenu.Item onSelect={() => onsetdocumentsessionmode?.("view")}>
                   {#if documentSessionMode === "view"}
                     <Check class="size-4" />
                   {:else}
@@ -321,7 +321,7 @@
             </DropdownMenu.Sub>
           {/if}
 
-          <DropdownMenu.Item onclick={() => ontogglefullscreen?.()}>
+          <DropdownMenu.Item onSelect={() => ontogglefullscreen?.()}>
             {#if workspacePreset === "fullscreen"}
               <Maximize2 class="size-4" />
               <span>Exit focus mode</span>
@@ -334,11 +334,11 @@
           {#if showEntryActions}
             <DropdownMenu.Separator />
             <DropdownMenu.Label>Entry</DropdownMenu.Label>
-            <DropdownMenu.Item onclick={() => onduplicate?.()} disabled={duplicating || !canCreateEntries}>
+            <DropdownMenu.Item onSelect={() => onduplicate?.()} disabled={duplicating || !canCreateEntries}>
               <Copy class="size-4" />
               <span>{duplicating ? "Duplicating..." : "Duplicate"}</span>
             </DropdownMenu.Item>
-            <DropdownMenu.Item class="text-destructive" disabled={!canDeleteCurrentEntry} onclick={() => onshowdelete?.()}>
+            <DropdownMenu.Item class="text-destructive" disabled={!canDeleteCurrentEntry} onSelect={() => onshowdelete?.()}>
               <Trash2 class="size-4" />
               <span>Delete entry</span>
             </DropdownMenu.Item>

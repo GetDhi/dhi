@@ -1820,6 +1820,7 @@ import {
     editorGridClass,
     documentEditingMode,
     documentSessionMode: effectiveDocumentSessionMode,
+    onsetdocumenteditingmode: handleDocumentEditingModeChange,
     compareFocusedField,
     highlightedField,
     emphasizedCompareFields: [],
