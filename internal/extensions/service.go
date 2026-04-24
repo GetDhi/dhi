@@ -55,7 +55,7 @@ type Installed struct {
 	SettingsFields   []extensionspec.SettingField `json:"settings_fields,omitempty"`
 	Settings         map[string]any               `json:"settings,omitempty"`
 	FieldTypes       []extensionspec.FieldType    `json:"field_types,omitempty"`
-	BlockTypes       []extensionspec.BlockType    `json:"block_types,omitempty"`
+	NodeTypes        []extensionspec.BlockType    `json:"node_types,omitempty"`
 	ActionTypes      []extensionspec.ActionType   `json:"action_types,omitempty"`
 	Installed        bool                         `json:"installed"`
 	Enabled          bool                         `json:"enabled"`
@@ -79,7 +79,7 @@ type Service struct {
 
 type enabledContributions struct {
 	FieldTypes  []extensionspec.FieldType
-	BlockTypes  []extensionspec.BlockType
+	NodeTypes   []extensionspec.BlockType
 	ActionTypes []extensionspec.ActionType
 }
 
@@ -131,7 +131,7 @@ func (s *Service) List(ctx context.Context, spaceSlug string) ([]Installed, erro
 			SettingsFields: cloneSettingsFields(manifest.SettingsFields),
 			Settings:       cloneMap(manifest.DefaultSettings),
 			FieldTypes:     append([]extensionspec.FieldType(nil), manifest.FieldTypes...),
-			BlockTypes:     cloneBlockTypes(manifest.BlockTypes),
+			NodeTypes:      cloneNodeTypes(manifest.NodeTypes),
 			ActionTypes:    append([]extensionspec.ActionType(nil), manifest.ActionTypes...),
 		}
 		if state, ok := installed[manifest.Key]; ok {
@@ -286,12 +286,12 @@ func (s *Service) EnabledFieldTypes(ctx context.Context, spaceSlug string) ([]ex
 	return contributions.FieldTypes, nil
 }
 
-func (s *Service) EnabledBlockTypes(ctx context.Context, spaceSlug string) ([]extensionspec.BlockType, error) {
+func (s *Service) EnabledNodeTypes(ctx context.Context, spaceSlug string) ([]extensionspec.BlockType, error) {
 	contributions, err := s.enabledForSpace(ctx, spaceSlug)
 	if err != nil {
 		return nil, err
 	}
-	return contributions.BlockTypes, nil
+	return contributions.NodeTypes, nil
 }
 
 func (s *Service) EnabledActionTypes(ctx context.Context, spaceSlug string) ([]extensionspec.ActionType, error) {
@@ -383,16 +383,16 @@ func (s *Service) reload() error {
 
 func registerManifests(manifests map[string]extensionspec.Manifest) {
 	fieldTypes := make([]extensionspec.FieldType, 0)
-	blockTypes := make([]extensionspec.BlockType, 0)
+	nodeTypes := make([]extensionspec.BlockType, 0)
 	actionTypes := make([]extensionspec.ActionType, 0)
 	for _, manifest := range manifests {
 		fieldTypes = append(fieldTypes, manifest.FieldTypes...)
-		blockTypes = append(blockTypes, manifest.BlockTypes...)
+		nodeTypes = append(nodeTypes, manifest.NodeTypes...)
 		actionTypes = append(actionTypes, manifest.ActionTypes...)
 	}
 	schema.RegisterExtensionFieldTypes(fieldTypes)
-	blocks.RegisterExtensionDefinitions(blockTypes)
-	document.RegisterExtensionDefinitions(blockTypes)
+	blocks.RegisterExtensionDefinitions(nodeTypes)
+	document.RegisterExtensionDefinitions(nodeTypes)
 	automation.RegisterExtensionActionTypes(actionTypes)
 }
 
@@ -466,7 +466,7 @@ func parseManifest(data []byte) (extensionspec.Manifest, error) {
 	if manifest.Key == "" || manifest.Name == "" || manifest.Version == "" {
 		return extensionspec.Manifest{}, fmt.Errorf("%w: extension key, name, and version are required", ErrInvalid)
 	}
-	if len(manifest.FieldTypes)+len(manifest.BlockTypes)+len(manifest.ActionTypes) == 0 {
+	if len(manifest.FieldTypes)+len(manifest.NodeTypes)+len(manifest.ActionTypes) == 0 {
 		return extensionspec.Manifest{}, fmt.Errorf("%w: extension %s has no contributions", ErrInvalid, manifest.Key)
 	}
 	if _, err := extensionspec.ValidateFields(nil, manifest.SettingsFields, manifest.DefaultSettings); err != nil {
@@ -528,7 +528,7 @@ WHERE space_id = $1;
 	}
 	defer rows.Close()
 	fieldKeys := keysForFieldTypes(manifest.FieldTypes)
-	blockKeys := keysForBlockTypes(manifest.BlockTypes)
+	nodeKeys := keysForNodeTypes(manifest.NodeTypes)
 	for rows.Next() {
 		var collectionID string
 		var schemaJSON []byte
@@ -543,13 +543,13 @@ WHERE space_id = $1;
 			if _, ok := fieldKeys[field.Type]; ok {
 				return fmt.Errorf("%w: field type %s is still used in collection schemas", ErrInUse, field.Type)
 			}
-			for _, blockType := range field.AllowedBlocks {
-				if _, ok := blockKeys[blockType]; ok {
-					return fmt.Errorf("%w: block type %s is still allowed by a collection schema", ErrInUse, blockType)
+			for _, nodeType := range field.AllowedNodes {
+				if _, ok := nodeKeys[nodeType]; ok {
+					return fmt.Errorf("%w: node type %s is still allowed by a collection schema", ErrInUse, nodeType)
 				}
 			}
 		}
-		if err := s.ensureBlocksNotUsedByEntries(ctx, collectionID, collectionSchema, blockKeys); err != nil {
+		if err := s.ensureNodesNotUsedByEntries(ctx, collectionID, collectionSchema, nodeKeys); err != nil {
 			return err
 		}
 	}
@@ -602,23 +602,23 @@ func (s *Service) enabledForSpace(ctx context.Context, spaceSlug string) (enable
 			continue
 		}
 		out.FieldTypes = append(out.FieldTypes, manifest.FieldTypes...)
-		out.BlockTypes = append(out.BlockTypes, manifest.BlockTypes...)
+		out.NodeTypes = append(out.NodeTypes, manifest.NodeTypes...)
 		out.ActionTypes = append(out.ActionTypes, manifest.ActionTypes...)
 	}
 	return out, nil
 }
 
-func (s *Service) ensureBlocksNotUsedByEntries(ctx context.Context, collectionID string, collectionSchema schema.CollectionSchema, blockKeys map[string]struct{}) error {
-	if len(blockKeys) == 0 {
+func (s *Service) ensureNodesNotUsedByEntries(ctx context.Context, collectionID string, collectionSchema schema.CollectionSchema, nodeKeys map[string]struct{}) error {
+	if len(nodeKeys) == 0 {
 		return nil
 	}
-	blockFields := make([]string, 0)
+	documentFields := make([]string, 0)
 	for _, field := range collectionSchema.Fields {
 		if field.Type == "document" {
-			blockFields = append(blockFields, field.Name)
+			documentFields = append(documentFields, field.Name)
 		}
 	}
-	if len(blockFields) == 0 {
+	if len(documentFields) == 0 {
 		return nil
 	}
 	rows, err := s.db.QueryContext(ctx, `
@@ -627,7 +627,7 @@ FROM entries
 WHERE collection_id = $1;
 `, collectionID)
 	if err != nil {
-		return fmt.Errorf("inspect entry block usage: %w", err)
+		return fmt.Errorf("inspect entry node usage: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -639,38 +639,38 @@ WHERE collection_id = $1;
 		if err := json.Unmarshal(dataJSON, &data); err != nil {
 			return fmt.Errorf("decode entry data: %w", err)
 		}
-		for _, fieldName := range blockFields {
-			if value, ok := data[fieldName]; ok && containsExtensionBlocks(value, blockKeys) {
-				return fmt.Errorf("%w: block type is still used by stored entry content", ErrInUse)
+		for _, fieldName := range documentFields {
+			if value, ok := data[fieldName]; ok && containsExtensionNodes(value, nodeKeys) {
+				return fmt.Errorf("%w: node type is still used by stored entry content", ErrInUse)
 			}
 		}
 	}
 	return rows.Err()
 }
 
-func containsExtensionBlocks(value any, blockKeys map[string]struct{}) bool {
+func containsExtensionNodes(value any, nodeKeys map[string]struct{}) bool {
 	switch typed := value.(type) {
 	case []any:
 		for _, raw := range typed {
-			if containsExtensionBlocks(raw, blockKeys) {
+			if containsExtensionNodes(raw, nodeKeys) {
 				return true
 			}
 		}
 	case map[string]any:
 		if blockType, ok := typed["type"].(string); ok {
-			if _, exists := blockKeys[strings.TrimSpace(strings.ToLower(blockType))]; exists {
+			if _, exists := nodeKeys[strings.TrimSpace(strings.ToLower(blockType))]; exists {
 				return true
 			}
 		}
 		if data, ok := typed["data"].(map[string]any); ok {
 			for _, nested := range data {
-				if containsExtensionBlocks(nested, blockKeys) {
+				if containsExtensionNodes(nested, nodeKeys) {
 					return true
 				}
 			}
 		}
 		for _, nested := range typed {
-			if containsExtensionBlocks(nested, blockKeys) {
+			if containsExtensionNodes(nested, nodeKeys) {
 				return true
 			}
 		}
@@ -706,7 +706,7 @@ func keysForFieldTypes(items []extensionspec.FieldType) map[string]struct{} {
 	return out
 }
 
-func keysForBlockTypes(items []extensionspec.BlockType) map[string]struct{} {
+func keysForNodeTypes(items []extensionspec.BlockType) map[string]struct{} {
 	out := map[string]struct{}{}
 	for _, item := range items {
 		out[item.Key] = struct{}{}
@@ -742,7 +742,7 @@ func cloneSettingsFields(input []extensionspec.SettingField) []extensionspec.Set
 	return out
 }
 
-func cloneBlockTypes(input []extensionspec.BlockType) []extensionspec.BlockType {
+func cloneNodeTypes(input []extensionspec.BlockType) []extensionspec.BlockType {
 	if len(input) == 0 {
 		return nil
 	}

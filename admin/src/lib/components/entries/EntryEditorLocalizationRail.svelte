@@ -7,7 +7,7 @@
   import VersionHistory from "$lib/components/entries/VersionHistory.svelte";
   import type { EntryVersion, TranslationInfo } from "$lib/api/content";
   import type { CollectionField } from "$lib/api/spaces";
-  import type { ExtensionBlockType } from "$lib/api/extensions";
+  import type { ExtensionNodeType } from "$lib/api/extensions";
 
   type LocaleOption = {
     code: string;
@@ -48,7 +48,7 @@
     currentSnapshot = null,
     versioningMode = "timeline_plus_live",
     fields = [],
-    customBlocks = [],
+    customNodes = [],
     onrestored,
   }: {
     localizationActive?: boolean;
@@ -83,7 +83,7 @@
     currentSnapshot?: EntryVersion | null;
     versioningMode?: "none" | "snapshot_latest" | "timeline" | "timeline_plus_live";
     fields?: CollectionField[];
-    customBlocks?: ExtensionBlockType[];
+    customNodes?: ExtensionNodeType[];
     onrestored?: () => void;
   } = $props();
 </script>
@@ -262,6 +262,6 @@
   {currentSnapshot}
   {versioningMode}
   {fields}
-  {customBlocks}
+  {customNodes}
   onrestored={onrestored}
 />

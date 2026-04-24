@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ExtensionBlockType } from "$lib/api/extensions";
+  import type { ExtensionNodeType } from "$lib/api/extensions";
   import type {
     BlockEditorGridAction,
     BlockEditorSelectedExtensionBlock,
@@ -18,7 +18,7 @@
     readOnly = false,
     toolbarState,
     ontoolbaraction,
-    allowedBlocks = undefined,
+    allowedNodes = undefined,
     tableSelected = false,
     gridSelected = false,
     selectedGridColumns = 0,
@@ -33,7 +33,7 @@
     editorElement = $bindable<HTMLDivElement | undefined>(undefined),
     slashMenuOpen = false,
     slashMenuPos = { x: 0, y: 0 },
-    customBlocks = [],
+    customNodes = [],
     onslashcommand,
     oncloseslashmenu,
     assetPickerOpen = $bindable(false),
@@ -42,7 +42,7 @@
     readingTime = "0 min",
   }: {
     readOnly?: boolean;
-    allowedBlocks?: string[] | undefined;
+    allowedNodes?: string[] | undefined;
     tableSelected?: boolean;
     gridSelected?: boolean;
     selectedGridColumns?: number;
@@ -57,7 +57,7 @@
     editorElement?: HTMLDivElement | undefined;
     slashMenuOpen?: boolean;
     slashMenuPos?: { x: number; y: number };
-    customBlocks?: ExtensionBlockType[];
+    customNodes?: ExtensionNodeType[];
     onslashcommand?: (command: BlockEditorSlashCommandId) => void;
     oncloseslashmenu?: () => void;
     assetPickerOpen?: boolean;
@@ -97,8 +97,8 @@
     <BlockEditorOverlays
       {slashMenuOpen}
       {slashMenuPos}
-      {customBlocks}
-      {allowedBlocks}
+      {customNodes}
+      {allowedNodes}
       bind:assetPickerOpen
       {selectedImageAttrs}
       onslashcommand={(command) => onslashcommand?.(command)}

@@ -159,7 +159,7 @@ export interface CollectionField {
   localized?: boolean;
   target?: string;
   cardinality?: "one_to_one" | "one_to_many" | "many_to_one" | "many_to_many";
-  allowed_blocks?: string[];
+  allowed_nodes?: string[];
   read_roles?: string[];
   write_roles?: string[];
   config?: Record<string, unknown>;

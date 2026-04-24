@@ -16,7 +16,7 @@ import { TextSelection } from "@tiptap/pm/state";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { common, createLowlight } from "lowlight";
 import type { DocumentCollabSession } from "$lib/collaboration/document-collab";
-import type { ExtensionBlockType } from "$lib/api/extensions";
+import type { ExtensionNodeType } from "$lib/api/extensions";
 import {
   isBlockEditorCommandAllowed,
   type BlockEditorGridAction,
@@ -70,7 +70,7 @@ export type SelectedExtensionBlockHandle = {
   nodeType: ExtensionEditorNodeType;
   nodePos: number;
   attrs: Record<string, unknown>;
-  definition: ExtensionBlockType | null;
+  definition: ExtensionNodeType | null;
   supportLevel?: "complete" | "partial" | "unsupported";
 };
 
@@ -442,13 +442,13 @@ export function computeReadingStats(ed: Editor): { wordCount: number; readingTim
 
 export function readEditorSurfaceSnapshot(
   ed: Editor,
-  customBlocks: ExtensionBlockType[],
-  allowedBlocks?: string[],
+  customNodes: ExtensionNodeType[],
+  allowedNodes?: string[],
 ): EditorSurfaceSnapshot {
   const readingStats = computeReadingStats(ed);
   const selectedGrid = getSelectedGridContext(ed);
   const gridSelected = Boolean(selectedGrid);
-  const selectedExtensionHandle = readSelectedExtensionHandle(ed, customBlocks);
+  const selectedExtensionHandle = readSelectedExtensionHandle(ed, customNodes);
 
   return {
     wordCount: readingStats.wordCount,
@@ -459,7 +459,7 @@ export function readEditorSurfaceSnapshot(
     tableSelected: !gridSelected && ed.isActive("table"),
     gridSelected,
     selectedGridColumns: selectedGrid?.gridNode.childCount ?? 0,
-    toolbarState: readEditorToolbarState(ed, allowedBlocks),
+    toolbarState: readEditorToolbarState(ed, allowedNodes),
   };
 }
 
@@ -489,7 +489,7 @@ export function readSlashMenuPosition(ed: Editor): MenuPosition | null {
 
 export function readSelectedExtensionHandle(
   ed: Editor,
-  customBlocks: ExtensionBlockType[],
+  customNodes: ExtensionNodeType[],
 ): SelectedExtensionBlockHandle | null {
   const context = getSelectedExtensionContext(ed);
   if (!context) return null;
@@ -504,7 +504,7 @@ export function readSelectedExtensionHandle(
     nodeType: context.nodeType,
     nodePos: context.nodePos,
     attrs: { ...context.node.attrs },
-    definition: resolveExtensionBlockType(extensionKey, customBlocks),
+    definition: resolveExtensionBlockType(extensionKey, customNodes),
     supportLevel: supportLevel as "complete" | "partial" | "unsupported",
   };
 }
@@ -550,7 +550,7 @@ export function updateSelectedExtensionNodeAttrs(
 
 export function readEditorToolbarState(
   ed: Editor,
-  allowedBlocks?: string[],
+  allowedNodes?: string[],
 ): BlockEditorToolbarState {
   return {
     active: {
@@ -570,18 +570,18 @@ export function readEditorToolbarState(
       codeBlock: ed.isActive("codeBlock"),
     },
     visible: {
-      heading1: isBlockEditorCommandAllowed("heading1", allowedBlocks),
-      heading2: isBlockEditorCommandAllowed("heading2", allowedBlocks),
-      heading3: isBlockEditorCommandAllowed("heading3", allowedBlocks),
-      bulletList: isBlockEditorCommandAllowed("bulletList", allowedBlocks),
-      orderedList: isBlockEditorCommandAllowed("orderedList", allowedBlocks),
-      taskList: isBlockEditorCommandAllowed("taskList", allowedBlocks),
-      blockquote: isBlockEditorCommandAllowed("blockquote", allowedBlocks),
-      codeBlock: isBlockEditorCommandAllowed("codeBlock", allowedBlocks),
-      divider: isBlockEditorCommandAllowed("divider", allowedBlocks),
-      insertImage: isBlockEditorCommandAllowed("insertImage", allowedBlocks),
-      insertTable: isBlockEditorCommandAllowed("insertTable", allowedBlocks),
-      insertGrid: isBlockEditorCommandAllowed("insertGrid", allowedBlocks),
+      heading1: isBlockEditorCommandAllowed("heading1", allowedNodes),
+      heading2: isBlockEditorCommandAllowed("heading2", allowedNodes),
+      heading3: isBlockEditorCommandAllowed("heading3", allowedNodes),
+      bulletList: isBlockEditorCommandAllowed("bulletList", allowedNodes),
+      orderedList: isBlockEditorCommandAllowed("orderedList", allowedNodes),
+      taskList: isBlockEditorCommandAllowed("taskList", allowedNodes),
+      blockquote: isBlockEditorCommandAllowed("blockquote", allowedNodes),
+      codeBlock: isBlockEditorCommandAllowed("codeBlock", allowedNodes),
+      divider: isBlockEditorCommandAllowed("divider", allowedNodes),
+      insertImage: isBlockEditorCommandAllowed("insertImage", allowedNodes),
+      insertTable: isBlockEditorCommandAllowed("insertTable", allowedNodes),
+      insertGrid: isBlockEditorCommandAllowed("insertGrid", allowedNodes),
     },
     disabled: {
       undo: !ed.can().undo(),
@@ -594,11 +594,11 @@ export function executeToolbarAction(
   ed: Editor,
   action: BlockEditorToolbarAction,
   options: {
-    allowedBlocks?: string[];
+    allowedNodes?: string[];
     requestLinkValue?: (currentHref: string) => string | null | undefined;
   } = {},
 ): ToolbarActionExecutionResult {
-  if (!isBlockEditorCommandAllowed(action, options.allowedBlocks)) {
+  if (!isBlockEditorCommandAllowed(action, options.allowedNodes)) {
     return { kind: "blocked" };
   }
   switch (action) {
@@ -776,7 +776,7 @@ export function performTableAction(ed: Editor, action: BlockEditorTableAction) {
   }
 }
 
-export function insertCustomBlockIntoEditor(ed: Editor, block: ExtensionBlockType) {
+export function insertCustomBlockIntoEditor(ed: Editor, block: ExtensionNodeType) {
   if (extensionBlockSupportLevel(block) !== "complete") return false;
   const defaults = extensionBlockDefaults(block);
   switch (block.style) {
@@ -825,14 +825,14 @@ export function executeSlashCommand(
   ed: Editor,
   command: BlockEditorSlashCommandId,
   options: {
-    customBlocks: ExtensionBlockType[];
-    allowedBlocks?: string[];
+    customNodes: ExtensionNodeType[];
+    allowedNodes?: string[];
   },
 ): SlashCommandExecutionResult {
   const { from } = ed.state.selection;
   ed.chain().focus().deleteRange({ from: from - 1, to: from }).run();
   const allowCommand = (commandId: BlockEditorSlashCommandId) =>
-    isBlockEditorCommandAllowed(commandId, options.allowedBlocks);
+    isBlockEditorCommandAllowed(commandId, options.allowedNodes);
 
   switch (command) {
     case "paragraph":
@@ -876,10 +876,10 @@ export function executeSlashCommand(
       insertGridIntoEditor(ed);
       return { kind: "handled" };
     default: {
-      const customBlock = options.customBlocks.find((block) => block.key === command);
-      if (!customBlock) return { kind: "unhandled" };
-      if (!allowCommand(customBlock.key)) return { kind: "blocked" };
-      return insertCustomBlockIntoEditor(ed, customBlock)
+      const customNode = options.customNodes.find((node) => node.key === command);
+      if (!customNode) return { kind: "unhandled" };
+      if (!allowCommand(customNode.key)) return { kind: "blocked" };
+      return insertCustomBlockIntoEditor(ed, customNode)
         ? { kind: "handled" }
         : { kind: "blocked" };
     }

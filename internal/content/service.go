@@ -17,7 +17,6 @@ import (
 	"unicode"
 
 	"dhi/internal/assets"
-	"dhi/internal/blocks"
 	"dhi/internal/collaboration"
 	"dhi/internal/document"
 	"dhi/internal/extensionspec"
@@ -40,7 +39,7 @@ type Service struct {
 
 type ExtensionProvider interface {
 	EnabledFieldTypes(ctx context.Context, spaceSlug string) ([]extensionspec.FieldType, error)
-	EnabledBlockTypes(ctx context.Context, spaceSlug string) ([]extensionspec.BlockType, error)
+	EnabledNodeTypes(ctx context.Context, spaceSlug string) ([]extensionspec.BlockType, error)
 }
 
 type Entry struct {
@@ -264,18 +263,18 @@ func normalizeEntryCommentMode(value string) (string, error) {
 	}
 }
 
-func (s *Service) allowedBlockTypes(ctx context.Context, spaceSlug string, collection schema.Collection, field schema.FieldDefinition) ([]string, error) {
-	if len(field.AllowedBlocks) > 0 {
-		return field.AllowedBlocks, nil
+func (s *Service) allowedNodeTypes(ctx context.Context, spaceSlug string, collection schema.Collection, field schema.FieldDefinition) ([]string, error) {
+	if len(field.AllowedNodes) > 0 {
+		return field.AllowedNodes, nil
 	}
 	if len(collection.Settings.Editor.NodeWhitelist) > 0 {
 		return collection.Settings.Editor.NodeWhitelist, nil
 	}
-	allowed := blocks.BuiltinSupportedTypes()
+	allowed := document.BuiltinNodeTypes()
 	if s.extensions == nil {
 		return allowed, nil
 	}
-	definitions, err := s.extensions.EnabledBlockTypes(ctx, spaceSlug)
+	definitions, err := s.extensions.EnabledNodeTypes(ctx, spaceSlug)
 	if err != nil {
 		return nil, err
 	}
@@ -901,11 +900,11 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 			}
 			validated[field.Name] = assetID
 		case "document":
-			allowedBlocks, err := s.allowedBlockTypes(ctx, cc.Space.Slug, cc.Collection, field)
+			allowedNodes, err := s.allowedNodeTypes(ctx, cc.Space.Slug, cc.Collection, field)
 			if err != nil {
 				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s %v", ErrInvalid, field.Name, err)
 			}
-			normalizedDocument, normalizedDoc, err := document.NormalizeValue(value, allowedBlocks)
+			normalizedDocument, normalizedDoc, err := document.NormalizeValue(value, allowedNodes)
 			if err != nil {
 				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s %v", ErrInvalid, field.Name, err)
 			}
@@ -1658,7 +1657,7 @@ func (s *Service) decorateRenderedFields(ctx context.Context, cc CollectionConte
 			continue
 		}
 
-		allowedBlocks, err := s.allowedBlockTypes(ctx, cc.Space.Slug, cc.Collection, field)
+		allowedNodes, err := s.allowedNodeTypes(ctx, cc.Space.Slug, cc.Collection, field)
 		if err != nil {
 			return Entry{}, fmt.Errorf("render rich content field %s: %w", field.Name, err)
 		}
@@ -1677,11 +1676,11 @@ func (s *Service) decorateRenderedFields(ctx context.Context, cc CollectionConte
 			}, nil
 		}
 
-		html, err := document.RenderHTML(ctx, value, allowedBlocks, resolveAsset)
+		html, err := document.RenderHTML(ctx, value, allowedNodes, resolveAsset)
 		if err != nil {
 			return Entry{}, fmt.Errorf("render rich content field %s: %w", field.Name, err)
 		}
-		plain, err := document.PlainText(value, allowedBlocks)
+		plain, err := document.PlainText(value, allowedNodes)
 		if err != nil {
 			return Entry{}, fmt.Errorf("render rich content field %s: %w", field.Name, err)
 		}

@@ -226,19 +226,19 @@ type CollectionFormCaptchaConfig struct {
 }
 
 type FieldDefinition struct {
-	Name          string         `json:"name"`
-	Label         string         `json:"label"`
-	Type          string         `json:"type"`
-	Required      bool           `json:"required"`
-	Placeholder   string         `json:"placeholder,omitempty"`
-	Options       []string       `json:"options,omitempty"`
-	Localized     bool           `json:"localized,omitempty"`
-	Target        string         `json:"target,omitempty"`
-	Cardinality   string         `json:"cardinality,omitempty"`
-	AllowedBlocks []string       `json:"allowed_blocks,omitempty"`
-	ReadRoles     []string       `json:"read_roles,omitempty"`
-	WriteRoles    []string       `json:"write_roles,omitempty"`
-	Config        map[string]any `json:"config,omitempty"`
+	Name         string         `json:"name"`
+	Label        string         `json:"label"`
+	Type         string         `json:"type"`
+	Required     bool           `json:"required"`
+	Placeholder  string         `json:"placeholder,omitempty"`
+	Options      []string       `json:"options,omitempty"`
+	Localized    bool           `json:"localized,omitempty"`
+	Target       string         `json:"target,omitempty"`
+	Cardinality  string         `json:"cardinality,omitempty"`
+	AllowedNodes []string       `json:"allowed_nodes,omitempty"`
+	ReadRoles    []string       `json:"read_roles,omitempty"`
+	WriteRoles   []string       `json:"write_roles,omitempty"`
+	Config       map[string]any `json:"config,omitempty"`
 }
 
 type CreateSpaceInput struct {

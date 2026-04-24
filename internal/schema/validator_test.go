@@ -61,18 +61,18 @@ func TestValidateBlocksFieldTypeIsRejected(t *testing.T) {
 	}
 }
 
-func TestValidateDocumentFieldAllowedBlocks(t *testing.T) {
+func TestValidateDocumentFieldAllowedNodes(t *testing.T) {
 	field, err := ValidateFieldDefinition(FieldDefinition{
-		Name:          "body",
-		Type:          "document",
-		AllowedBlocks: []string{"paragraph", "heading", "paragraph"},
+		Name:         "body",
+		Type:         "document",
+		AllowedNodes: []string{"paragraph", "heading", "paragraph"},
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if len(field.AllowedBlocks) != 2 {
-		t.Fatalf("unexpected allowed blocks: %#v", field.AllowedBlocks)
+	if len(field.AllowedNodes) != 2 {
+		t.Fatalf("unexpected allowed nodes: %#v", field.AllowedNodes)
 	}
 }
 

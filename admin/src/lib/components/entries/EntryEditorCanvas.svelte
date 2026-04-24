@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { CollectionField } from "$lib/api/spaces";
-  import type { ExtensionBlockType, ExtensionSettingField } from "$lib/api/extensions";
+  import type { ExtensionNodeType, ExtensionSettingField } from "$lib/api/extensions";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
@@ -25,7 +25,7 @@
     previewSlug = "",
     previewLocale = "",
     defaultLocale = "",
-    extensionBlockTypes = [],
+    extensionNodeTypes = [],
     localizationActive = false,
     collectionLocalized = false,
     currentLocale = "",
@@ -59,7 +59,7 @@
     touchDocumentPresenceField,
     setDocumentField,
     syncSourceDraft,
-    editorAllowedBlocks,
+    editorAllowedNodes,
     documentFieldHtml,
     documentFieldLocale,
     fieldJsonValue,
@@ -84,7 +84,7 @@
     previewSlug?: string;
     previewLocale?: string;
     defaultLocale?: string;
-    extensionBlockTypes?: ExtensionBlockType[];
+    extensionNodeTypes?: ExtensionNodeType[];
     localizationActive?: boolean;
     collectionLocalized?: boolean;
     currentLocale?: string;
@@ -118,7 +118,7 @@
     touchDocumentPresenceField?: (fieldName: string) => void;
     setDocumentField?: (field: CollectionField, value: unknown) => void;
     syncSourceDraft?: (fieldName: string, value: unknown) => void;
-    editorAllowedBlocks?: (field: CollectionField) => string[] | undefined;
+    editorAllowedNodes?: (field: CollectionField) => string[] | undefined;
     documentFieldHtml?: (field: CollectionField) => string;
     documentFieldLocale?: (field: CollectionField) => string;
     fieldJsonValue?: (field: CollectionField) => string;
@@ -340,8 +340,8 @@
                       syncSourceDraft?.(field.name, value);
                     }}
                     placeholder="Start writing, or type / for commands..."
-                    customBlocks={extensionBlockTypes}
-                    allowedBlocks={editorAllowedBlocks?.(field)}
+                    customNodes={extensionNodeTypes}
+                    allowedNodes={editorAllowedNodes?.(field)}
                   />
                 </div>
               {/if}

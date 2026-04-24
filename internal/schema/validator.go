@@ -9,13 +9,13 @@ import (
 	"strconv"
 	"strings"
 
-	"dhi/internal/blocks"
+	"dhi/internal/document"
 	"dhi/internal/extensionspec"
 )
 
 type AvailableExtensions struct {
 	FieldTypes []extensionspec.FieldType
-	BlockTypes []extensionspec.BlockType
+	NodeTypes  []extensionspec.BlockType
 }
 
 var (
@@ -270,18 +270,18 @@ func extensionFieldDefinitions(available AvailableExtensions) map[string]extensi
 	return out
 }
 
-func availableBlockTypes(available AvailableExtensions) map[string]struct{} {
+func availableNodeTypes(available AvailableExtensions) map[string]struct{} {
 	out := map[string]struct{}{}
-	for _, blockType := range blocks.BuiltinSupportedTypes() {
-		out[blockType] = struct{}{}
+	for _, nodeType := range document.BuiltinNodeTypes() {
+		out[nodeType] = struct{}{}
 	}
-	if len(available.BlockTypes) == 0 {
-		for _, blockType := range blocks.SupportedTypes() {
-			out[blockType] = struct{}{}
+	if len(available.NodeTypes) == 0 {
+		for _, nodeType := range document.SupportedNodeTypes() {
+			out[nodeType] = struct{}{}
 		}
 		return out
 	}
-	for _, definition := range available.BlockTypes {
+	for _, definition := range available.NodeTypes {
 		key := strings.TrimSpace(strings.ToLower(definition.Key))
 		if key == "" {
 			continue
@@ -955,20 +955,20 @@ func validateCollectionEditorSettings(input CollectionEditorSettings) (Collectio
 
 	whitelistSeen := map[string]struct{}{}
 	settings.NodeWhitelist = settings.NodeWhitelist[:0]
-	availableBlocks := availableBlockTypes(AvailableExtensions{})
+	availableNodes := availableNodeTypes(AvailableExtensions{})
 	for _, raw := range input.NodeWhitelist {
-		blockType := strings.TrimSpace(strings.ToLower(raw))
-		if blockType == "" {
+		nodeType := strings.TrimSpace(strings.ToLower(raw))
+		if nodeType == "" {
 			continue
 		}
-		if _, ok := availableBlocks[blockType]; !ok {
+		if _, ok := availableNodes[nodeType]; !ok {
 			return CollectionEditorSettings{}, fmt.Errorf("unsupported editor node %q", raw)
 		}
-		if _, exists := whitelistSeen[blockType]; exists {
+		if _, exists := whitelistSeen[nodeType]; exists {
 			continue
 		}
-		whitelistSeen[blockType] = struct{}{}
-		settings.NodeWhitelist = append(settings.NodeWhitelist, blockType)
+		whitelistSeen[nodeType] = struct{}{}
+		settings.NodeWhitelist = append(settings.NodeWhitelist, nodeType)
 	}
 
 	return settings, nil
@@ -1122,23 +1122,23 @@ func ValidateFieldDefinitionWithExtensions(input FieldDefinition, available Avai
 		}
 	}
 
-	allowedBlocks := make([]string, 0, len(input.AllowedBlocks))
+	allowedNodes := make([]string, 0, len(input.AllowedNodes))
 	if fieldType == "document" {
-		availableBlocks := availableBlockTypes(available)
+		availableNodes := availableNodeTypes(available)
 		seen := map[string]struct{}{}
-		for _, raw := range input.AllowedBlocks {
-			blockType := strings.TrimSpace(strings.ToLower(raw))
-			if blockType == "" {
+		for _, raw := range input.AllowedNodes {
+			nodeType := strings.TrimSpace(strings.ToLower(raw))
+			if nodeType == "" {
 				continue
 			}
-			if _, ok := availableBlocks[blockType]; !ok {
-				return FieldDefinition{}, fmt.Errorf("%w: unsupported block type %s", errUnsupportedField, blockType)
+			if _, ok := availableNodes[nodeType]; !ok {
+				return FieldDefinition{}, fmt.Errorf("%w: unsupported document node %s", errUnsupportedField, nodeType)
 			}
-			if _, exists := seen[blockType]; exists {
+			if _, exists := seen[nodeType]; exists {
 				continue
 			}
-			seen[blockType] = struct{}{}
-			allowedBlocks = append(allowedBlocks, blockType)
+			seen[nodeType] = struct{}{}
+			allowedNodes = append(allowedNodes, nodeType)
 		}
 	}
 	if definition, ok := availableFieldTypes[fieldType]; ok {
@@ -1158,19 +1158,19 @@ func ValidateFieldDefinitionWithExtensions(input FieldDefinition, available Avai
 	writeRoles := normalizeRoleRefs(input.WriteRoles)
 
 	return FieldDefinition{
-		Name:          name,
-		Label:         label,
-		Type:          fieldType,
-		Required:      input.Required,
-		Placeholder:   placeholder,
-		Options:       options,
-		Localized:     input.Localized,
-		Target:        target,
-		Cardinality:   cardinality,
-		AllowedBlocks: allowedBlocks,
-		ReadRoles:     readRoles,
-		WriteRoles:    writeRoles,
-		Config:        config,
+		Name:         name,
+		Label:        label,
+		Type:         fieldType,
+		Required:     input.Required,
+		Placeholder:  placeholder,
+		Options:      options,
+		Localized:    input.Localized,
+		Target:       target,
+		Cardinality:  cardinality,
+		AllowedNodes: allowedNodes,
+		ReadRoles:    readRoles,
+		WriteRoles:   writeRoles,
+		Config:       config,
 	}, nil
 }
 

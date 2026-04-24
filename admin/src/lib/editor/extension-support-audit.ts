@@ -94,7 +94,7 @@ export function auditExtensionBlocks(blocks: ExtensionBlockType[] = []): Extensi
 }
 
 export function auditExtension(extension: Extension): ExtensionBlockAuditStats {
-  return auditExtensionBlocks(extension.block_types ?? []);
+  return auditExtensionBlocks(extension.node_types ?? []);
 }
 
 export function extensionLevelSummary(

@@ -4,7 +4,6 @@
   import {
     extensionsApi,
     type Extension,
-    type ExtensionBlockType,
     type ExtensionSettingField,
   } from "$lib/api/extensions";
   import { Button } from "$lib/components/ui/button";
@@ -108,7 +107,7 @@
 
   let installedExtensions = $derived(extensions.filter((item) => item.installed));
   let canManage = $derived(Boolean(app.currentSpace?.capabilities?.manage_site));
-  let allBlockAudit = $derived(auditExtensionBlocks(extensions.flatMap((item) => item.block_types ?? [])));
+  let allNodeAudit = $derived(auditExtensionBlocks(extensions.flatMap((item) => item.node_types ?? [])));
   let extensionAuditByKey = $derived.by(() =>
     new Map(extensions.map((item) => [item.key, auditExtension(item)])),
   );
@@ -143,8 +142,8 @@
     if (extension.field_types?.length) {
       parts.push(`${extension.field_types.length} field${extension.field_types.length === 1 ? "" : "s"}`);
     }
-    if (extension.block_types?.length) {
-      parts.push(`${extension.block_types.length} block${extension.block_types.length === 1 ? "" : "s"}`);
+    if (extension.node_types?.length) {
+      parts.push(`${extension.node_types.length} node${extension.node_types.length === 1 ? "" : "s"}`);
     }
     if (extension.action_types?.length) {
       parts.push(`${extension.action_types.length} action${extension.action_types.length === 1 ? "" : "s"}`);
@@ -291,7 +290,7 @@
         <div>
           <p class="text-sm font-medium">Fully supported nodes</p>
           <p class="text-xs text-muted-foreground">
-            {allBlockAudit.complete} node{allBlockAudit.complete === 1 ? "" : "s"} fully supported across editor surfaces
+            {allNodeAudit.complete} node{allNodeAudit.complete === 1 ? "" : "s"} fully supported across editor surfaces
           </p>
         </div>
       </Card.Content>
@@ -304,7 +303,7 @@
         <div>
           <p class="text-sm font-medium">Partial support</p>
           <p class="text-xs text-muted-foreground">
-            {allBlockAudit.partial} node{allBlockAudit.partial === 1 ? "" : "s"} need stronger editor support
+            {allNodeAudit.partial} node{allNodeAudit.partial === 1 ? "" : "s"} need stronger editor support
           </p>
         </div>
       </Card.Content>
@@ -317,7 +316,7 @@
         <div>
           <p class="text-sm font-medium">Unsupported</p>
           <p class="text-xs text-muted-foreground">
-            {allBlockAudit.unsupported} node{allBlockAudit.unsupported === 1 ? "" : "s"} are visible in manifests but not editor-safe yet
+            {allNodeAudit.unsupported} node{allNodeAudit.unsupported === 1 ? "" : "s"} are visible in manifests but not editor-safe yet
           </p>
         </div>
       </Card.Content>
@@ -422,9 +421,9 @@
                     {extensionBlockAuditSummary(extension)}
                   </p>
                 {/if}
-                {#if extension.block_types?.length}
+                {#if extension.node_types?.length}
                   <div class="mt-3 flex flex-wrap gap-2">
-                    {#each extension.block_types as block (block.key)}
+                    {#each extension.node_types as block (block.key)}
                       <Badge variant={extensionSupportLevelBadgeVariant(extensionBlockSupportLevel(block))} class="text-[10px]">
                         {block.editor_label || block.name}: {extensionBlockSupportLabel(extensionBlockSupportLevel(block))}
                       </Badge>
@@ -474,7 +473,7 @@
             <Puzzle class="mb-4 size-12 text-muted-foreground/50" />
             <h2 class="mb-1 text-lg font-semibold">No extensions installed</h2>
             <p class="mb-4 text-sm text-muted-foreground">
-              Browse the marketplace to add field kits, editor blocks, and automation integrations.
+              Browse the marketplace to add field kits, editor nodes, and automation integrations.
             </p>
             <Button onclick={() => (activeTab = "marketplace")}>
               Browse marketplace
@@ -509,9 +508,9 @@
                         {extensionBlockAuditSummary(extension)}
                       </p>
                     {/if}
-                    {#if extension.block_types?.length}
+                    {#if extension.node_types?.length}
                       <div class="mt-2 flex flex-wrap gap-2">
-                        {#each extension.block_types as block (block.key)}
+                        {#each extension.node_types as block (block.key)}
                           <Badge variant={extensionSupportLevelBadgeVariant(extensionBlockSupportLevel(block))} class="text-[10px]">
                             {block.editor_label || block.name}: {extensionBlockSupportLabel(extensionBlockSupportLevel(block))}
                           </Badge>
@@ -653,7 +652,7 @@
           </Card.Content>
         </Card.Root>
 
-        {#if settingsTarget.block_types?.length}
+        {#if settingsTarget.node_types?.length}
           <Card.Root>
             <Card.Content class="space-y-4 pt-4">
               <div>
@@ -663,7 +662,7 @@
                 </p>
               </div>
               <div class="space-y-3">
-                {#each settingsTarget.block_types as block (block.key)}
+                {#each settingsTarget.node_types as block (block.key)}
                   <div class="rounded-lg border p-3">
                     <div class="flex flex-wrap items-center gap-2">
                       <p class="text-sm font-medium">{block.editor_label || block.name}</p>

@@ -81,7 +81,7 @@ type Manifest struct {
 	SettingsFields  []SettingField `json:"settings_fields,omitempty"`
 	DefaultSettings map[string]any `json:"default_settings,omitempty"`
 	FieldTypes      []FieldType    `json:"field_types,omitempty"`
-	BlockTypes      []BlockType    `json:"block_types,omitempty"`
+	NodeTypes       []BlockType    `json:"node_types,omitempty"`
 	ActionTypes     []ActionType   `json:"action_types,omitempty"`
 }
 

@@ -1,4 +1,4 @@
-import type { ExtensionBlockType } from "$lib/api/extensions";
+import type { ExtensionNodeType } from "$lib/api/extensions";
 import { extensionBlockSupportLevel } from "./extension-blocks";
 
 export type BlockEditorGridAction = "addColumn" | "removeColumn" | "deleteGrid";
@@ -185,27 +185,27 @@ export function blockEditorCommandAllowedBlockType(
 
 export function isBlockEditorCommandAllowed(
   command: BlockEditorSlashCommandId | BlockEditorToolbarAction,
-  allowedBlocks: string[] | undefined,
+  allowedNodes: string[] | undefined,
 ): boolean {
-  if (!allowedBlocks || allowedBlocks.length === 0) return true;
+  if (!allowedNodes || allowedNodes.length === 0) return true;
   const blockType = blockEditorCommandAllowedBlockType(command);
   if (!blockType) return true;
-  return new Set(allowedBlocks.map((item) => item.toLowerCase())).has(blockType.toLowerCase());
+  return new Set(allowedNodes.map((item) => item.toLowerCase())).has(blockType.toLowerCase());
 }
 
 export function buildBlockEditorCommandDefinitions(
-  customBlocks: ExtensionBlockType[],
+  customNodes: ExtensionNodeType[],
 ): BlockEditorCommandDefinition[] {
   return [
     ...BUILTIN_BLOCK_EDITOR_COMMANDS,
-    ...customBlocks
-      .filter((block) => extensionBlockSupportLevel(block) === "complete")
-      .map<BlockEditorCommandDefinition>((block) => ({
-        id: block.key,
-        label: block.editor_label || block.name,
-        description: block.description,
-        blockType: block.key,
-        icon: block.style === "button" ? "button" : "callout",
+    ...customNodes
+      .filter((node) => extensionBlockSupportLevel(node) === "complete")
+      .map<BlockEditorCommandDefinition>((node) => ({
+        id: node.key,
+        label: node.editor_label || node.name,
+        description: node.description,
+        blockType: node.key,
+        icon: node.style === "button" ? "button" : "callout",
       })),
   ];
 }

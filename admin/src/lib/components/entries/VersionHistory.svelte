@@ -6,7 +6,7 @@
     type EntryDiff,
     type EntryVersion,
   } from "$lib/api/content";
-  import type { ExtensionBlockType } from "$lib/api/extensions";
+  import type { ExtensionNodeType } from "$lib/api/extensions";
   import type { CollectionField } from "$lib/api/spaces";
   import { documentToHtml, normalizeDocumentValue } from "$lib/editor/document-schema";
   import {
@@ -43,7 +43,7 @@
     currentSnapshot = null,
     versioningMode = "timeline_plus_live",
     fields = [],
-    customBlocks = [],
+    customNodes = [],
     onrestored,
   }: {
     collectionName: string;
@@ -52,7 +52,7 @@
     currentSnapshot?: EntryVersion | null;
     versioningMode?: VersioningMode;
     fields?: CollectionField[];
-    customBlocks?: ExtensionBlockType[];
+    customNodes?: ExtensionNodeType[];
     onrestored?: () => void;
   } = $props();
 
@@ -306,11 +306,11 @@
   }
 
   function renderRichValue(value: unknown): string {
-    return documentToHtml(normalizeDocumentValue(value), customBlocks, "diff");
+    return documentToHtml(normalizeDocumentValue(value), customNodes, "diff");
   }
 
   function diffCompatibilitySummary(value: unknown): string | null {
-    return documentExtensionCompatibilitySummary(value, customBlocks, "diff");
+    return documentExtensionCompatibilitySummary(value, customNodes, "diff");
   }
 
   function orderedDiffEntries<T>(record: Record<string, T> | undefined): Array<[string, T]> {
@@ -330,7 +330,7 @@
     const parts: string[] = [];
     for (const field of fields) {
       if (field.type !== "document") continue;
-      const summary = documentExtensionCompatibilitySummary(version.data?.[field.name], customBlocks, "restore");
+      const summary = documentExtensionCompatibilitySummary(version.data?.[field.name], customNodes, "restore");
       if (summary) {
         parts.push(`${field.label || field.name}: ${summary}`);
       }

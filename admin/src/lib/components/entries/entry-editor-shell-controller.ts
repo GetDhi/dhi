@@ -1,6 +1,6 @@
 import { ApiError } from "$lib/api/client";
 import { collaborationApi, type EntryLease } from "$lib/api/collaboration";
-import { extensionsApi, type ExtensionBlockType, type ExtensionFieldType } from "$lib/api/extensions";
+import { extensionsApi, type ExtensionNodeType, type ExtensionFieldType } from "$lib/api/extensions";
 import { contentApi, type Entry, type TranslationInfo } from "$lib/api/content";
 import { spacesApi, type Collection, type SiteSettings } from "$lib/api/spaces";
 import { systemApi, type RuntimeStatus } from "$lib/api/system";
@@ -58,7 +58,7 @@ type ShellControllerOptions = {
   setEntry: (entry: Entry | null) => void;
   setCollection: (collection: Collection | null) => void;
   setExtensionFieldTypes: (types: ExtensionFieldType[]) => void;
-  setExtensionBlockTypes: (types: ExtensionBlockType[]) => void;
+  setExtensionNodeTypes: (types: ExtensionNodeType[]) => void;
   setLocalizationEnabled: (enabled: boolean) => void;
   setAvailableLocales: (locales: { code: string; label: string; direction?: "ltr" | "rtl" }[]) => void;
   setDefaultLocale: (locale: string) => void;
@@ -199,7 +199,7 @@ export function createEntryEditorShellController(options: ShellControllerOptions
       options.setCollection(colRes.collection);
       const enabledExtensions = (extRes.extensions ?? []).filter((item) => item.installed && item.enabled);
       options.setExtensionFieldTypes(enabledExtensions.flatMap((item) => item.field_types ?? []));
-      options.setExtensionBlockTypes(enabledExtensions.flatMap((item) => item.block_types ?? []));
+      options.setExtensionNodeTypes(enabledExtensions.flatMap((item) => item.node_types ?? []));
 
       const settings = (spaceRes.space.site ?? {}) as Partial<SiteSettings>;
       options.setLocalizationEnabled(settings.localization?.enabled ?? false);

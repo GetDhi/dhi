@@ -181,7 +181,7 @@
           previewSlug={props.previewSlug}
           previewLocale={props.previewLocale}
           defaultLocale={props.defaultLocale}
-          extensionBlockTypes={props.extensionBlockTypes}
+          extensionNodeTypes={props.extensionNodeTypes}
           localizationActive={props.localizationActive}
           collectionLocalized={props.collectionLocalized}
           currentLocale={props.currentLocale}
@@ -215,7 +215,7 @@
           touchDocumentPresenceField={props.touchDocumentPresenceField}
           setDocumentField={props.setDocumentField}
           syncSourceDraft={props.syncSourceDraft}
-          editorAllowedBlocks={props.editorAllowedBlocks}
+          editorAllowedNodes={props.editorAllowedNodes}
           documentFieldHtml={props.documentFieldHtml}
           documentFieldLocale={props.documentFieldLocale}
           fieldJsonValue={props.fieldJsonValue}

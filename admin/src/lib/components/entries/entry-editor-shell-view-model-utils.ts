@@ -90,7 +90,7 @@ export function buildEntryEditorShellViewModel(options: any) {
 
     visibleFields: options.visibleFields,
     totalSchemaFieldCount: options.fieldsCount,
-    extensionBlockTypes: options.extensionBlockTypes,
+    extensionNodeTypes: options.extensionNodeTypes,
     formData: options.formData,
     status: options.status,
     previewSlug: options.formPreviewSlug,
@@ -121,7 +121,7 @@ export function buildEntryEditorShellViewModel(options: any) {
     touchDocumentPresenceField: options.touchDocumentPresenceField,
     setDocumentField: options.setDocumentField,
     syncSourceDraft: options.syncSourceDraft,
-    editorAllowedBlocks: options.editorAllowedBlocks,
+    editorAllowedNodes: options.editorAllowedNodes,
     documentFieldHtml: options.documentFieldHtml,
     documentFieldLocale: options.documentFieldLocale,
     fieldJsonValue: options.fieldJsonValue,

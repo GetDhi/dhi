@@ -39,7 +39,7 @@ func BuiltinTemplates() []TemplateDefinition {
 						{Name: "title", Label: "Title", Type: "text", Required: true},
 						{Name: "slug", Label: "Slug", Type: "text"},
 						{Name: "excerpt", Label: "Excerpt", Type: "text"},
-						{Name: "body", Label: "Body", Type: "document", Required: true, AllowedBlocks: []string{"heading", "paragraph", "quote", "code", "image"}},
+						{Name: "body", Label: "Body", Type: "document", Required: true, AllowedNodes: []string{"heading", "paragraph", "quote", "code", "image"}},
 					}},
 				},
 				{
@@ -48,12 +48,12 @@ func BuiltinTemplates() []TemplateDefinition {
 					Schema: CollectionSchema{Fields: []FieldDefinition{
 						{Name: "title", Label: "Title", Type: "text", Required: true},
 						{Name: "slug", Label: "Slug", Type: "text"},
-						{Name: "body", Label: "Body", Type: "document", Required: true, AllowedBlocks: []string{"heading", "paragraph", "quote", "code"}},
+						{Name: "body", Label: "Body", Type: "document", Required: true, AllowedNodes: []string{"heading", "paragraph", "quote", "code"}},
 					}},
 				},
 			},
 			Entries: []TemplateEntry{
-				{Collection: "pages", Slug: "about", Data: map[string]any{"title": "About", "slug": "about", "body": []any{map[string]any{"type": "paragraph", "data": map[string]any{"text": "Tell your readers what this site is about."}}}}},
+				{Collection: "pages", Slug: "about", Data: map[string]any{"title": "About", "slug": "about", "body": map[string]any{"type": "doc", "version": 1, "children": []any{map[string]any{"type": "paragraph", "children": []any{map[string]any{"type": "text", "text": "Tell your readers what this site is about."}}}}}}},
 			},
 			Navigation:    []NavigationItem{{Label: "Blog", URL: "/blog"}, {Label: "About", URL: "/about"}},
 			ThemeSettings: map[string]any{"accent_color": "#0f766e"},
@@ -80,7 +80,7 @@ func BuiltinTemplates() []TemplateDefinition {
 					Schema: CollectionSchema{Fields: []FieldDefinition{
 						{Name: "title", Label: "Title", Type: "text", Required: true},
 						{Name: "slug", Label: "Slug", Type: "text"},
-						{Name: "body", Label: "Body", Type: "document", Required: true, AllowedBlocks: []string{"heading", "paragraph"}},
+						{Name: "body", Label: "Body", Type: "document", Required: true, AllowedNodes: []string{"heading", "paragraph"}},
 					}},
 				},
 			},
@@ -100,12 +100,12 @@ func BuiltinTemplates() []TemplateDefinition {
 					Schema: CollectionSchema{Fields: []FieldDefinition{
 						{Name: "title", Label: "Title", Type: "text", Required: true},
 						{Name: "slug", Label: "Slug", Type: "text"},
-						{Name: "body", Label: "Body", Type: "document", Required: true, AllowedBlocks: []string{"heading", "paragraph", "quote", "code"}},
+						{Name: "body", Label: "Body", Type: "document", Required: true, AllowedNodes: []string{"heading", "paragraph", "quote", "code"}},
 					}},
 				},
 			},
 			Entries: []TemplateEntry{
-				{Collection: "pages", Slug: "getting-started", Data: map[string]any{"title": "Getting started", "slug": "getting-started", "body": []any{map[string]any{"type": "heading", "data": map[string]any{"text": "Welcome", "level": 2}}, map[string]any{"type": "paragraph", "data": map[string]any{"text": "Use this space to publish documentation and guides."}}}}},
+				{Collection: "pages", Slug: "getting-started", Data: map[string]any{"title": "Getting started", "slug": "getting-started", "body": map[string]any{"type": "doc", "version": 1, "children": []any{map[string]any{"type": "heading", "attrs": map[string]any{"level": 2}, "children": []any{map[string]any{"type": "text", "text": "Welcome"}}}, map[string]any{"type": "paragraph", "children": []any{map[string]any{"type": "text", "text": "Use this space to publish documentation and guides."}}}}}}},
 			},
 			Navigation:    []NavigationItem{{Label: "Docs", URL: "/getting-started"}},
 			ThemeSettings: map[string]any{"accent_color": "#1d4ed8"},

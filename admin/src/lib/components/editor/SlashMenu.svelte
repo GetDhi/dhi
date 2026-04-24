@@ -17,7 +17,7 @@
     MessageSquare,
     MousePointerClick,
   } from "@lucide/svelte";
-  import type { ExtensionBlockType } from "$lib/api/extensions";
+  import type { ExtensionNodeType } from "$lib/api/extensions";
   import {
     buildBlockEditorCommandDefinitions,
     isBlockEditorCommandAllowed,
@@ -28,15 +28,15 @@
   let {
     x,
     y,
-    customBlocks = [],
-    allowedBlocks = undefined,
+    customNodes = [],
+    allowedNodes = undefined,
     onselect,
     onclose,
   }: {
     x: number;
     y: number;
-    customBlocks?: ExtensionBlockType[];
-    allowedBlocks?: string[];
+    customNodes?: ExtensionNodeType[];
+    allowedNodes?: string[];
     onselect: (command: BlockEditorSlashCommandId) => void;
     onclose: () => void;
   } = $props();
@@ -63,7 +63,7 @@
     button: MousePointerClick,
   } satisfies Record<BlockEditorCommandDefinition["icon"], typeof Pilcrow>;
 
-  let commands = $derived(buildBlockEditorCommandDefinitions(customBlocks));
+  let commands = $derived(buildBlockEditorCommandDefinitions(customNodes));
   let filtered = $derived(
     filter
       ? commands.filter(
@@ -74,7 +74,7 @@
       : commands,
   );
   let visibleCommands = $derived(
-    filtered.filter((command) => isBlockEditorCommandAllowed(command.id, allowedBlocks)),
+    filtered.filter((command) => isBlockEditorCommandAllowed(command.id, allowedNodes)),
   );
 
   function iconFor(command: BlockEditorCommandDefinition) {
@@ -154,7 +154,7 @@
   {/if}
   {#if visibleCommands.length === 0}
     <div class="px-2 py-4 text-center text-sm text-muted-foreground">
-      No matching blocks
+      No matching nodes
     </div>
   {:else}
     {#each visibleCommands as command, index (command.id)}

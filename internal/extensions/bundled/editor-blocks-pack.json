@@ -8,7 +8,7 @@
   "icon": "blocks",
   "tags": ["blocks", "content"],
   "lifecycle_hooks": ["installed", "updated", "uninstalled"],
-  "block_types": [
+  "node_types": [
     {
       "key": "callout",
       "name": "Callout",

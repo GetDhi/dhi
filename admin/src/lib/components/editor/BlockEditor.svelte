@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import type { ExtensionBlockType } from "$lib/api/extensions";
+  import type { ExtensionNodeType } from "$lib/api/extensions";
   import BlockEditorShellView from "./BlockEditorShellView.svelte";
   import { createBlockEditorShell } from "./block-editor-shell.svelte";
 
@@ -9,16 +9,16 @@
     readOnly = false,
     onchange,
     placeholder = "Start writing, or type / for commands...",
-    customBlocks = [],
-    allowedBlocks = undefined,
+    customNodes = [],
+    allowedNodes = undefined,
     focusSelection = null,
   }: {
     content: string;
     readOnly?: boolean;
     onchange?: (html: string, origin?: "local" | "remote") => void;
     placeholder?: string;
-    customBlocks?: ExtensionBlockType[];
-    allowedBlocks?: string[];
+    customNodes?: ExtensionNodeType[];
+    allowedNodes?: string[];
     focusSelection?: { from: number; to: number; requestKey: string } | null;
   } = $props();
 
@@ -27,8 +27,8 @@
     getContent: () => content,
     getPlaceholder: () => placeholder,
     getReadOnly: () => readOnly,
-    getCustomBlocks: () => customBlocks,
-    getAllowedBlocks: () => allowedBlocks,
+    getCustomBlocks: () => customNodes,
+    getAllowedNodes: () => allowedNodes,
     getFocusSelection: () => focusSelection,
     onchange: (html, origin) => onchange?.(html, origin),
   });
@@ -60,7 +60,7 @@
   readOnly={readOnly}
   toolbarState={shell.toolbarState}
   ontoolbaraction={(action) => shell.handleToolbarAction(action)}
-  {allowedBlocks}
+  {allowedNodes}
   tableSelected={shell.tableSelected}
   gridSelected={shell.gridSelected}
   selectedGridColumns={shell.selectedGridColumns}
@@ -75,7 +75,7 @@
   bind:editorElement
   slashMenuOpen={shell.showSlashMenu}
   slashMenuPos={shell.slashMenuPos}
-  {customBlocks}
+  {customNodes}
   onslashcommand={(command) => shell.handleSlashCommand(command)}
   oncloseslashmenu={() => shell.closeSlashMenu()}
   bind:assetPickerOpen={shell.showAssetPicker}

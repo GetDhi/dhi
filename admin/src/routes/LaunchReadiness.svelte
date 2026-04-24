@@ -493,17 +493,17 @@
                 <p class="mt-1 text-sm text-muted-foreground">
                   {(summary?.extensions.total ?? 0) > 0
                     ? `${summary?.extensions.complete ?? 0} complete • ${summary?.extensions.partial ?? 0} partial • ${summary?.extensions.unsupported ?? 0} unsupported`
-                    : "No extension block types installed"}
+                    : "No extension node types installed"}
                 </p>
               </div>
               <Badge variant={(summary?.extensions.unsupported ?? 0) > 0 ? "destructive" : (summary?.extensions.partial ?? 0) > 0 ? "secondary" : "default"}>
-                {summary?.extensions.total || 0} block type{(summary?.extensions.total || 0) === 1 ? "" : "s"}
+                {summary?.extensions.total || 0} node type{(summary?.extensions.total || 0) === 1 ? "" : "s"}
               </Badge>
             </div>
             <p class="mt-3 text-xs text-muted-foreground">
               {(summary?.extensions.total ?? 0) > 0
                 ? `${summary?.extensions.fallback_surface_count ?? 0} placeholder surfaces and ${summary?.extensions.missing_surface_count ?? 0} missing surfaces remain in the extension matrix.`
-                : "Built-in document nodes are carrying the current content model without extension block additions."}
+                : "Built-in document nodes are carrying the current content model without extension node additions."}
             </p>
           </div>
 

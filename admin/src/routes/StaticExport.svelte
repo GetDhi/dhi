@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
-  import { extensionsApi, type ExtensionBlockType } from "$lib/api/extensions";
+  import { extensionsApi, type ExtensionNodeType } from "$lib/api/extensions";
   import {
     BUILTIN_DOCUMENT_NODE_DEFINITIONS,
     builtinDocumentNodeSurfaceSummary,
@@ -52,7 +52,7 @@
   } from "@lucide/svelte";
 
   let activeTab = $state("export");
-  let extensionBlocks = $state<ExtensionBlockType[]>([]);
+  let extensionNodes = $state<ExtensionNodeType[]>([]);
   let extensionSummaryLoading = $state(false);
 
   // --- Export Configuration ---
@@ -227,16 +227,16 @@
     });
   }
 
-  let extensionAudit = $derived(auditExtensionBlocks(extensionBlocks));
+  let extensionAudit = $derived(auditExtensionBlocks(extensionNodes));
   let exportAuditSummary = $derived(extensionSurfaceSummary(extensionAudit, "export", "Export render"));
   let restoreAuditSummary = $derived(extensionSurfaceSummary(extensionAudit, "restore"));
   let exportFallbackCount = $derived(extensionSurfaceModeCount(extensionAudit, "export", "fallback"));
   let restoreFallbackCount = $derived(extensionSurfaceModeCount(extensionAudit, "restore", "fallback"));
   let exportMissingCount = $derived(extensionSurfaceModeCount(extensionAudit, "export", "none"));
   let restoreMissingCount = $derived(extensionSurfaceModeCount(extensionAudit, "restore", "none"));
-  let nonNativeExportBlocks = $derived(
-    extensionBlocks.filter((block) =>
-      extensionBlockSupportMode(block, "export") !== "native" || extensionBlockSupportMode(block, "restore") !== "native"),
+  let nonNativeExportNodes = $derived(
+    extensionNodes.filter((node) =>
+      extensionBlockSupportMode(node, "export") !== "native" || extensionBlockSupportMode(node, "restore") !== "native"),
   );
 
   $effect(() => {
@@ -249,11 +249,11 @@
     extensionSummaryLoading = true;
     try {
       const res = await extensionsApi.list(app.currentSpace!.slug);
-      extensionBlocks = (res.extensions ?? [])
+      extensionNodes = (res.extensions ?? [])
         .filter((extension) => extension.installed && extension.enabled)
-        .flatMap((extension) => extension.block_types ?? []);
+        .flatMap((extension) => extension.node_types ?? []);
     } catch {
-      extensionBlocks = [];
+      extensionNodes = [];
     } finally {
       extensionSummaryLoading = false;
     }
@@ -406,11 +406,11 @@
               {#if extensionSummaryLoading}
                 <div class="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 class="size-4 animate-spin" />
-                  Checking enabled extension blocks…
+                  Checking enabled extension nodes…
                 </div>
-              {:else if extensionBlocks.length === 0}
+              {:else if extensionNodes.length === 0}
                 <div class="rounded-lg border border-dashed px-3 py-3 text-sm text-muted-foreground">
-                  No enabled extension blocks detected for this space. Static export will rely only on the built-in document node contract above.
+                  No enabled extension nodes detected for this space. Static export will rely only on the built-in document node contract above.
                 </div>
               {:else}
                 <div class="flex flex-wrap gap-2">
@@ -437,15 +437,15 @@
                   {/if}
                 </div>
                 <p class="text-xs leading-5 text-muted-foreground">
-                  Export preserves partial and unsupported extension blocks as explicit placeholders instead of dropping them, so generated output stays honest about unsupported content contracts.
+                  Export preserves partial and unsupported extension nodes as explicit placeholders instead of dropping them, so generated output stays honest about unsupported content contracts.
                 </p>
                 {#if extensionAudit.partial > 0 || extensionAudit.unsupported > 0}
                   <div class="rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-3 text-xs text-amber-950">
                     <p class="font-medium">Review before shipping</p>
                     <p class="mt-1 leading-5 text-amber-900/85">
-                      {extensionAudit.partial > 0 ? `${extensionAudit.partial} partial block type${extensionAudit.partial === 1 ? "" : "s"}` : ""}
+                      {extensionAudit.partial > 0 ? `${extensionAudit.partial} partial node type${extensionAudit.partial === 1 ? "" : "s"}` : ""}
                       {extensionAudit.partial > 0 && extensionAudit.unsupported > 0 ? " and " : ""}
-                      {extensionAudit.unsupported > 0 ? `${extensionAudit.unsupported} unsupported block type${extensionAudit.unsupported === 1 ? "" : "s"}` : ""}
+                      {extensionAudit.unsupported > 0 ? `${extensionAudit.unsupported} unsupported node type${extensionAudit.unsupported === 1 ? "" : "s"}` : ""}
                       {" "}will export in preserved placeholder form, with
                       {" "}{exportFallbackCount} export placeholder surface{exportFallbackCount === 1 ? "" : "s"}
                       {#if exportMissingCount > 0}
@@ -463,11 +463,11 @@
                       </p>
                     {/if}
                     <div class="mt-2 flex flex-wrap gap-2">
-                      {#each nonNativeExportBlocks as block}
-                        <Badge variant={extensionSupportLevelBadgeVariant(extensionBlockSupportLevel(block))} class="text-[10px]">
-                          {block.editor_label || block.name}: {extensionBlockSupportLabel(extensionBlockSupportLevel(block))}
-                          {" "}· export {extensionBlockSupportModeLabel(extensionBlockSupportMode(block, "export")).toLowerCase()}
-                          {" "}· restore {extensionBlockSupportModeLabel(extensionBlockSupportMode(block, "restore")).toLowerCase()}
+                      {#each nonNativeExportNodes as node}
+                        <Badge variant={extensionSupportLevelBadgeVariant(extensionBlockSupportLevel(node))} class="text-[10px]">
+                          {node.editor_label || node.name}: {extensionBlockSupportLabel(extensionBlockSupportLevel(node))}
+                          {" "}· export {extensionBlockSupportModeLabel(extensionBlockSupportMode(node, "export")).toLowerCase()}
+                          {" "}· restore {extensionBlockSupportModeLabel(extensionBlockSupportMode(node, "restore")).toLowerCase()}
                         </Badge>
                       {/each}
                     </div>

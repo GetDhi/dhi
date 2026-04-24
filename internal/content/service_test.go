@@ -75,7 +75,7 @@ func TestDecorateRenderedFields(t *testing.T) {
 			Name: "posts",
 			Schema: schema.CollectionSchema{
 				Fields: []schema.FieldDefinition{
-					{Name: "body", Type: "document", AllowedBlocks: []string{"paragraph"}},
+					{Name: "body", Type: "document", AllowedNodes: []string{"paragraph"}},
 				},
 			},
 		},
@@ -120,7 +120,7 @@ func TestDecorateRenderedDocumentFields(t *testing.T) {
 			Name: "pages",
 			Schema: schema.CollectionSchema{
 				Fields: []schema.FieldDefinition{
-					{Name: "body", Type: "document", AllowedBlocks: []string{"heading", "paragraph"}},
+					{Name: "body", Type: "document", AllowedNodes: []string{"heading", "paragraph"}},
 				},
 			},
 		},
@@ -158,7 +158,7 @@ func TestDecorateRenderedDocumentFields(t *testing.T) {
 	}
 }
 
-func TestAllowedBlockTypesUsesCollectionEditorWhitelist(t *testing.T) {
+func TestAllowedNodeTypesUsesCollectionEditorWhitelist(t *testing.T) {
 	service := &Service{}
 	collection := schema.Collection{
 		Settings: schema.CollectionSettings{
@@ -168,12 +168,12 @@ func TestAllowedBlockTypesUsesCollectionEditorWhitelist(t *testing.T) {
 		},
 	}
 
-	allowed, err := service.allowedBlockTypes(context.Background(), "demo", collection, schema.FieldDefinition{Name: "body", Type: "document"})
+	allowed, err := service.allowedNodeTypes(context.Background(), "demo", collection, schema.FieldDefinition{Name: "body", Type: "document"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if len(allowed) != 2 || allowed[0] != "heading" || allowed[1] != "paragraph" {
-		t.Fatalf("unexpected allowed block types: %#v", allowed)
+		t.Fatalf("unexpected allowed node types: %#v", allowed)
 	}
 }
 

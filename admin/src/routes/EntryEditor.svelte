@@ -6,7 +6,7 @@
   import { navigate } from "$lib/router";
   import { toast } from "$lib/stores/toast.svelte";
   import { ApiError } from "$lib/api/client";
-  import { type ExtensionBlockType, type ExtensionFieldType } from "$lib/api/extensions";
+  import { type ExtensionNodeType, type ExtensionFieldType } from "$lib/api/extensions";
   import {
     canCreateCollectionEntries,
     canDeleteCollectionEntries,
@@ -117,7 +117,7 @@ import {
   let runtimeStatus = $state<RuntimeStatus | null>(null);
   let schedulerStatusLoading = $state(false);
   let extensionFieldTypes = $state<ExtensionFieldType[]>([]);
-  let extensionBlockTypes = $state<ExtensionBlockType[]>([]);
+  let extensionNodeTypes = $state<ExtensionNodeType[]>([]);
 
   // Localization state
   let localizationEnabled = $state(false);
@@ -390,7 +390,7 @@ import {
     },
     getCurrentRoleName: () => currentRoleName,
     getCurrentCollectionScope: () => currentCollectionScope,
-    getExtensionBlockTypes: () => extensionBlockTypes,
+    getExtensionNodeTypes: () => extensionNodeTypes,
     getExtensionFieldTypes: () => extensionFieldTypes,
     getLocalizedRichFields: () => localizedRichFields,
     getAvailableLocales: () => availableLocales,
@@ -524,7 +524,7 @@ import {
   const {
     entryTitle,
     isDocumentField,
-    editorAllowedBlocks,
+    editorAllowedNodes,
     sourceLiveDraftValue,
     sourceDraftValue,
     sourceDraftDirty,
@@ -992,8 +992,8 @@ import {
     setExtensionFieldTypes: (types) => {
       extensionFieldTypes = types;
     },
-    setExtensionBlockTypes: (types) => {
-      extensionBlockTypes = types;
+    setExtensionNodeTypes: (types) => {
+      extensionNodeTypes = types;
     },
     setLocalizationEnabled: (enabled) => {
       localizationEnabled = enabled;
@@ -1823,7 +1823,7 @@ import {
     compareFocusedField,
     highlightedField,
     emphasizedCompareFields: [],
-    extensionBlockTypes,
+    extensionNodeTypes,
     selectedFieldCollaborators: compareFieldCollaborators(),
     fieldReadOnly: workspaceFieldReadOnly,
     fieldScopeVariant,
@@ -1856,7 +1856,7 @@ import {
     touchDocumentPresenceField,
     setDocumentField,
     syncSourceDraft,
-    editorAllowedBlocks,
+    editorAllowedNodes,
     documentFieldHtml,
     documentFieldCollaborators,
     documentFieldIsActiveSession,
@@ -1980,7 +1980,7 @@ import {
       currentSnapshot: currentDraftSnapshot,
       versioningMode,
       fields,
-      customBlocks: extensionBlockTypes,
+      customNodes: extensionNodeTypes,
       onrestored: () => void reloadFromServer(),
     },
     collaborationFieldLabel,

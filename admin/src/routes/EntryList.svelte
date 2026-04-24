@@ -6,7 +6,7 @@
   import { navigate } from "$lib/router";
   import { toast } from "$lib/stores/toast.svelte";
   import { ApiError } from "$lib/api/client";
-  import type { ExtensionBlockType } from "$lib/api/extensions";
+  import type { ExtensionNodeType } from "$lib/api/extensions";
   import { extensionsApi } from "$lib/api/extensions";
   import {
     contentApi,
@@ -130,7 +130,7 @@
   };
 
   let collection = $state<Collection | null>(null);
-  let extensionBlockTypes = $state<ExtensionBlockType[]>([]);
+  let extensionNodeTypes = $state<ExtensionNodeType[]>([]);
   let userViewPreference = $state<UserCollectionViewPreference | null>(null);
   let hasUserViewOverride = $state(false);
   let loadingViewPreference = $state(false);
@@ -2058,9 +2058,9 @@
         extensionsApi.list(app.currentSpace!.slug).catch(() => ({ extensions: [] })),
       ]);
       collection = colRes.collection;
-      extensionBlockTypes = (extRes.extensions ?? [])
+      extensionNodeTypes = (extRes.extensions ?? [])
         .filter((item) => item.installed && item.enabled)
-        .flatMap((item) => item.block_types ?? []);
+        .flatMap((item) => item.node_types ?? []);
 
       const settings = (spaceRes.space.site ?? {}) as Partial<SiteSettings>;
       localizationEnabled = settings.localization?.enabled ?? false;
@@ -2825,7 +2825,7 @@
     if (!localizedRichFields.length) return null;
     const parts: string[] = [];
     for (const field of localizedRichFields) {
-      const summary = documentExtensionCompatibilitySummary(entry.data?.[field.name], extensionBlockTypes, "localization");
+      const summary = documentExtensionCompatibilitySummary(entry.data?.[field.name], extensionNodeTypes, "localization");
       if (summary) {
         parts.push(`${field.label || field.name}: ${summary}`);
       }

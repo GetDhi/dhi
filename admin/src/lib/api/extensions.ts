@@ -23,7 +23,7 @@ export interface ExtensionFieldType {
   config_fields?: ExtensionSettingField[];
 }
 
-export interface ExtensionBlockType {
+export interface ExtensionNodeType {
   key: string;
   name: string;
   description: string;
@@ -32,10 +32,10 @@ export interface ExtensionBlockType {
   editor_label?: string;
   editor_prompt?: string;
   fields?: ExtensionSettingField[];
-  support?: ExtensionBlockSupport;
+  support?: ExtensionNodeSupport;
 }
 
-export interface ExtensionBlockSupport {
+export interface ExtensionNodeSupport {
   level: "complete" | "partial" | "unsupported";
   canonical_schema: "native" | "fallback" | "summary" | "raw_json" | "none";
   editor_node_view: "native" | "fallback" | "summary" | "raw_json" | "none";
@@ -49,6 +49,9 @@ export interface ExtensionBlockSupport {
   plain_text: "native" | "fallback" | "summary" | "raw_json" | "none";
   source_mode: "native" | "fallback" | "summary" | "raw_json" | "none";
 }
+
+export type ExtensionBlockType = ExtensionNodeType;
+export type ExtensionBlockSupport = ExtensionNodeSupport;
 
 export interface ExtensionActionType {
   key: string;
@@ -74,7 +77,7 @@ export interface Extension {
   settings_fields?: ExtensionSettingField[];
   settings?: Record<string, unknown>;
   field_types?: ExtensionFieldType[];
-  block_types?: ExtensionBlockType[];
+  node_types?: ExtensionNodeType[];
   action_types?: ExtensionActionType[];
   installed: boolean;
   enabled: boolean;

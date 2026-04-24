@@ -1,5 +1,5 @@
 import type { FieldAccessLevel, CollectionScope } from "$lib/api/permissions";
-import type { ExtensionBlockType, ExtensionFieldType, ExtensionSettingField } from "$lib/api/extensions";
+import type { ExtensionNodeType, ExtensionFieldType, ExtensionSettingField } from "$lib/api/extensions";
 import type { CollectionField } from "$lib/api/spaces";
 import {
   documentToHtml,
@@ -36,7 +36,7 @@ type BoundFieldOptions = {
   setFormData: (data: Record<string, unknown>) => void;
   getCurrentRoleName: () => string;
   getCurrentCollectionScope: () => CollectionScope | null;
-  getExtensionBlockTypes: () => ExtensionBlockType[];
+  getExtensionNodeTypes: () => ExtensionNodeType[];
   getExtensionFieldTypes: () => ExtensionFieldType[];
   getLocalizedRichFields: () => CollectionField[];
   getAvailableLocales: () => { code: string; label: string; direction?: "ltr" | "rtl" }[];
@@ -95,21 +95,21 @@ export function createEntryEditorBoundFieldUtils(options: BoundFieldOptions) {
   }
 
   function documentFieldHtml(field: CollectionField): string {
-    return documentToHtml(options.getFormData()[field.name], options.getExtensionBlockTypes(), "read_only");
+    return documentToHtml(options.getFormData()[field.name], options.getExtensionNodeTypes(), "read_only");
   }
 
   function fieldDocumentCompatibilityIssuesForSurface(
     field: CollectionField,
     surface: Parameters<typeof documentExtensionCompatibilityIssues>[2],
   ) {
-    return documentExtensionCompatibilityIssues(options.getFormData()[field.name], options.getExtensionBlockTypes(), surface);
+    return documentExtensionCompatibilityIssues(options.getFormData()[field.name], options.getExtensionNodeTypes(), surface);
   }
 
   function fieldDocumentCompatibilitySummaryForSurface(
     field: CollectionField,
     surface: Parameters<typeof documentExtensionCompatibilitySummary>[2],
   ): string | null {
-    return documentExtensionCompatibilitySummary(options.getFormData()[field.name], options.getExtensionBlockTypes(), surface);
+    return documentExtensionCompatibilitySummary(options.getFormData()[field.name], options.getExtensionNodeTypes(), surface);
   }
 
   function fieldDocumentCompatibilityIssues(field: CollectionField) {
@@ -141,7 +141,7 @@ export function createEntryEditorBoundFieldUtils(options: BoundFieldOptions) {
     if (!localizedRichFields.length) return null;
     const parts: string[] = [];
     for (const field of localizedRichFields) {
-      const summary = documentExtensionCompatibilitySummary(data[field.name], options.getExtensionBlockTypes(), "localization");
+      const summary = documentExtensionCompatibilitySummary(data[field.name], options.getExtensionNodeTypes(), "localization");
       if (summary) {
         parts.push(`${field.label || field.name}: ${summary}`);
       }

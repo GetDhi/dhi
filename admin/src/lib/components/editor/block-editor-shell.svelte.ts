@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import type { Asset } from "$lib/api/assets";
 import { assetUrl } from "$lib/api/assets";
-import type { ExtensionBlockType } from "$lib/api/extensions";
+import type { ExtensionNodeType } from "$lib/api/extensions";
 import type {
   BlockEditorGridAction,
   BlockEditorSelectedExtensionBlock,
@@ -35,8 +35,8 @@ type BlockEditorShellOptions = {
   getContent: () => string;
   getPlaceholder: () => string;
   getReadOnly: () => boolean;
-  getCustomBlocks: () => ExtensionBlockType[];
-  getAllowedBlocks: () => string[] | undefined;
+  getCustomBlocks: () => ExtensionNodeType[];
+  getAllowedNodes: () => string[] | undefined;
   getFocusSelection: () => FocusSelectionRequest | null | undefined;
   onchange?: (html: string, origin?: "local" | "remote") => void;
 };
@@ -83,16 +83,16 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
   });
 
   function isBlockAllowed(blockType: string) {
-    const allowedBlocks = options.getAllowedBlocks();
-    if (!allowedBlocks || allowedBlocks.length === 0) return true;
-    return new Set(allowedBlocks.map((item) => item.toLowerCase())).has(blockType.toLowerCase());
+    const allowedNodes = options.getAllowedNodes();
+    if (!allowedNodes || allowedNodes.length === 0) return true;
+    return new Set(allowedNodes.map((item) => item.toLowerCase())).has(blockType.toLowerCase());
   }
 
   function syncEditorSurfaceState(ed: Editor) {
     const snapshot = readEditorSurfaceSnapshot(
       ed,
       options.getCustomBlocks(),
-      options.getAllowedBlocks(),
+      options.getAllowedNodes(),
     );
     state.wordCount = snapshot.wordCount;
     state.readingTime = snapshot.readingTime;
@@ -294,7 +294,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     handleToolbarAction(action: BlockEditorToolbarAction) {
       if (!state.editor) return;
       const result = executeToolbarAction(state.editor, action, {
-        allowedBlocks: options.getAllowedBlocks(),
+        allowedNodes: options.getAllowedNodes(),
         requestLinkValue: () => prompt("URL:"),
       });
       if (result.kind === "open_image_picker") {
@@ -306,8 +306,8 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       state.showSlashMenu = false;
       if (!state.editor) return;
       const result = executeSlashCommand(state.editor, command, {
-        customBlocks: options.getCustomBlocks(),
-        allowedBlocks: options.getAllowedBlocks(),
+        customNodes: options.getCustomBlocks(),
+        allowedNodes: options.getAllowedNodes(),
       });
       switch (result.kind) {
         case "open_image_picker":

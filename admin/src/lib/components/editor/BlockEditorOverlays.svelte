@@ -2,7 +2,7 @@
   import AssetPicker from "$lib/components/media/AssetPicker.svelte";
   import SlashMenu from "./SlashMenu.svelte";
   import type { Asset } from "$lib/api/assets";
-  import type { ExtensionBlockType } from "$lib/api/extensions";
+  import type { ExtensionNodeType } from "$lib/api/extensions";
   import type {
     BlockEditorSelectedImage,
     BlockEditorSlashCommandId,
@@ -11,8 +11,8 @@
   let {
     slashMenuOpen = false,
     slashMenuPos = { x: 0, y: 0 },
-    customBlocks = [],
-    allowedBlocks = undefined,
+    customNodes = [],
+    allowedNodes = undefined,
     onslashcommand,
     oncloseslashmenu,
     assetPickerOpen = $bindable(false),
@@ -21,8 +21,8 @@
   }: {
     slashMenuOpen?: boolean;
     slashMenuPos?: { x: number; y: number };
-    customBlocks?: ExtensionBlockType[];
-    allowedBlocks?: string[] | undefined;
+    customNodes?: ExtensionNodeType[];
+    allowedNodes?: string[] | undefined;
     onslashcommand?: (command: BlockEditorSlashCommandId) => void;
     oncloseslashmenu?: () => void;
     assetPickerOpen?: boolean;
@@ -35,8 +35,8 @@
   <SlashMenu
     x={slashMenuPos.x}
     y={slashMenuPos.y}
-    {customBlocks}
-    {allowedBlocks}
+    {customNodes}
+    {allowedNodes}
     onselect={(command) => onslashcommand?.(command)}
     onclose={() => oncloseslashmenu?.()}
   />

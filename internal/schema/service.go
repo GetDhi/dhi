@@ -28,7 +28,7 @@ var defaultExtensionProvider ExtensionProvider
 
 type ExtensionProvider interface {
 	EnabledFieldTypes(ctx context.Context, spaceSlug string) ([]extensionspec.FieldType, error)
-	EnabledBlockTypes(ctx context.Context, spaceSlug string) ([]extensionspec.BlockType, error)
+	EnabledNodeTypes(ctx context.Context, spaceSlug string) ([]extensionspec.BlockType, error)
 	ListInstalledExtensions(ctx context.Context, spaceSlug string) ([]SpaceExtensionInstall, error)
 	ApplyInstalledExtensions(ctx context.Context, spaceSlug string, items []SpaceExtensionInstall) error
 }
@@ -53,11 +53,11 @@ func (s *Service) availableExtensions(ctx context.Context, spaceSlug string) (Av
 	if err != nil {
 		return AvailableExtensions{}, err
 	}
-	blockTypes, err := s.extensions.EnabledBlockTypes(ctx, spaceSlug)
+	nodeTypes, err := s.extensions.EnabledNodeTypes(ctx, spaceSlug)
 	if err != nil {
 		return AvailableExtensions{}, err
 	}
-	return AvailableExtensions{FieldTypes: fieldTypes, BlockTypes: blockTypes}, nil
+	return AvailableExtensions{FieldTypes: fieldTypes, NodeTypes: nodeTypes}, nil
 }
 
 func (s *Service) CreateSpace(ctx context.Context, userID string, input CreateSpaceInput) (Space, error) {

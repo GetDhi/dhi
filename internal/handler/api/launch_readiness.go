@@ -391,15 +391,15 @@ func (h *LaunchReadinessHandler) loadQueueSummary(ctx context.Context, access pe
 }
 
 func (h *LaunchReadinessHandler) loadExtensionSummary(ctx context.Context, spaceSlug string) (launchExtensionSummary, error) {
-	blockTypes, err := h.extensions.EnabledBlockTypes(ctx, spaceSlug)
+	nodeTypes, err := h.extensions.EnabledNodeTypes(ctx, spaceSlug)
 	if err != nil {
 		return launchExtensionSummary{}, err
 	}
-	summary := launchExtensionSummary{Total: len(blockTypes)}
-	for _, blockType := range blockTypes {
-		support := blockType.Support
+	summary := launchExtensionSummary{Total: len(nodeTypes)}
+	for _, nodeType := range nodeTypes {
+		support := nodeType.Support
 		if support == nil {
-			computed := extensionsupport.BlockSupport(blockType)
+			computed := extensionsupport.BlockSupport(nodeType)
 			support = &computed
 		}
 		switch support.Level {

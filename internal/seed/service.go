@@ -174,7 +174,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 			{Name: "campaign_accent", Label: "Campaign Accent", Type: "color_picker"},
 			{Name: "editor_score", Label: "Editor Score", Type: "rating", Config: map[string]any{"max": 10}},
 			{Name: "embed_snippet", Label: "Embed Snippet", Type: "code_snippet", Config: map[string]any{"language_hint": "html"}, ReadRoles: []string{"owner", "admin", "editor"}, WriteRoles: []string{"owner", "admin", "editor"}},
-			{Name: "body", Label: "Body", Type: "document", Required: true, Localized: true, AllowedBlocks: append([]string(nil), seedEditorialAllowedNodes...)},
+			{Name: "body", Label: "Body", Type: "document", Required: true, Localized: true, AllowedNodes: append([]string(nil), seedEditorialAllowedNodes...)},
 			{Name: "internal_notes", Label: "Internal Notes", Type: "text", ReadRoles: []string{"owner", "admin", "editor"}, WriteRoles: []string{"owner", "admin", "editor"}},
 		},
 	}, postSettings)
@@ -217,7 +217,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 			{Name: "visible_in_nav", Label: "Visible in Nav", Type: "boolean"},
 			{Name: "cover_image", Label: "Cover Image", Type: "asset"},
 			{Name: "featured_author", Label: "Featured Author", Type: "relation", Target: "authors"},
-			{Name: "body", Label: "Body", Type: "document", Required: true, Localized: true, AllowedBlocks: append([]string(nil), seedEditorialAllowedNodes...)},
+			{Name: "body", Label: "Body", Type: "document", Required: true, Localized: true, AllowedNodes: append([]string(nil), seedEditorialAllowedNodes...)},
 		},
 	}, pageSettings)
 	if err != nil {

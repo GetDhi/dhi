@@ -63,6 +63,27 @@ var builtinNodeTypes = map[string]struct{}{
 
 var extensionNodeDefinitions = map[string]extensionspec.BlockType{}
 
+func BuiltinNodeTypes() []string {
+	types := make([]string, 0, len(builtinNodeTypes))
+	for nodeType := range builtinNodeTypes {
+		types = append(types, nodeType)
+	}
+	sort.Strings(types)
+	return types
+}
+
+func SupportedNodeTypes() []string {
+	types := make([]string, 0, len(builtinNodeTypes)+len(extensionNodeDefinitions))
+	for nodeType := range builtinNodeTypes {
+		types = append(types, nodeType)
+	}
+	for nodeType := range extensionNodeDefinitions {
+		types = append(types, nodeType)
+	}
+	sort.Strings(types)
+	return types
+}
+
 func RegisterExtensionDefinitions(definitions []extensionspec.BlockType) {
 	next := map[string]extensionspec.BlockType{}
 	for _, definition := range definitions {
@@ -826,13 +847,7 @@ func extensionNodePlainText(definition extensionspec.BlockType, node Node) strin
 
 func allowedNodeSet(allowed []string) map[string]struct{} {
 	if len(allowed) == 0 {
-		allowed = make([]string, 0, len(builtinNodeTypes)+len(extensionNodeDefinitions))
-		for blockType := range builtinNodeTypes {
-			allowed = append(allowed, blockType)
-		}
-		for blockType := range extensionNodeDefinitions {
-			allowed = append(allowed, blockType)
-		}
+		allowed = SupportedNodeTypes()
 	}
 	set := make(map[string]struct{}, len(allowed))
 	for _, nodeType := range allowed {

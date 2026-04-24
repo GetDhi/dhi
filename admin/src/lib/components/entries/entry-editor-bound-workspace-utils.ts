@@ -63,9 +63,9 @@ export function createEntryEditorBoundWorkspaceUtils(options: BoundWorkspaceOpti
     return field.type === "document";
   }
 
-  function editorAllowedBlocks(field: CollectionField): string[] | undefined {
-    if (Array.isArray(field.allowed_blocks) && field.allowed_blocks.length > 0) {
-      return field.allowed_blocks;
+  function editorAllowedNodes(field: CollectionField): string[] | undefined {
+    if (Array.isArray(field.allowed_nodes) && field.allowed_nodes.length > 0) {
+      return field.allowed_nodes;
     }
     const whitelist = options.getEditorPolicyNodeWhitelist();
     return Array.isArray(whitelist) && whitelist.length > 0 ? whitelist : undefined;
@@ -215,7 +215,7 @@ export function createEntryEditorBoundWorkspaceUtils(options: BoundWorkspaceOpti
   return {
     entryTitle,
     isDocumentField,
-    editorAllowedBlocks,
+    editorAllowedNodes,
     sourceLiveDraftValue,
     sourceDraftValue,
     sourceDraftDirty,
