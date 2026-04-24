@@ -51,6 +51,137 @@ func TestNormalizeValueAcceptsCanonicalDocument(t *testing.T) {
 	}
 }
 
+func TestNormalizeValueAcceptsEmptyParagraph(t *testing.T) {
+	normalized, doc, err := NormalizeValue(map[string]any{
+		"type":    "doc",
+		"version": 1,
+		"children": []any{
+			map[string]any{
+				"type": "paragraph",
+			},
+		},
+	}, []string{"paragraph"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	children, ok := normalized["children"].([]any)
+	if !ok || len(children) != 1 {
+		if len(children) != 0 {
+			t.Fatalf("unexpected normalized children: %#v", normalized["children"])
+		}
+	}
+
+	if len(doc.Children) != 0 {
+		t.Fatalf("expected lone trailing empty paragraph to be trimmed, got %#v", doc.Children)
+	}
+}
+
+func TestNormalizeValueTrimsTrailingEmptyParagraphs(t *testing.T) {
+	_, doc, err := NormalizeValue(map[string]any{
+		"type":    "doc",
+		"version": 1,
+		"children": []any{
+			map[string]any{
+				"type": "paragraph",
+				"children": []any{
+					map[string]any{"type": "text", "text": "Hello world"},
+				},
+			},
+			map[string]any{
+				"type": "paragraph",
+			},
+		},
+	}, []string{"paragraph"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(doc.Children) != 1 {
+		t.Fatalf("expected trailing empty paragraph to be trimmed, got %#v", doc.Children)
+	}
+}
+
+func TestNormalizeValuePreservesInteriorEmptyParagraphs(t *testing.T) {
+	_, doc, err := NormalizeValue(map[string]any{
+		"type":    "doc",
+		"version": 1,
+		"children": []any{
+			map[string]any{
+				"type": "paragraph",
+				"children": []any{
+					map[string]any{"type": "text", "text": "Hello world"},
+				},
+			},
+			map[string]any{
+				"type": "paragraph",
+			},
+			map[string]any{
+				"type": "paragraph",
+				"children": []any{
+					map[string]any{"type": "text", "text": "Next paragraph"},
+				},
+			},
+		},
+	}, []string{"paragraph"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(doc.Children) != 3 {
+		t.Fatalf("expected interior empty paragraph to be preserved, got %#v", doc.Children)
+	}
+}
+
+func TestNormalizeValueTrimsTrailingEmptyGridColumnParagraphs(t *testing.T) {
+	_, doc, err := NormalizeValue(map[string]any{
+		"type":    "doc",
+		"version": 1,
+		"children": []any{
+			map[string]any{
+				"type": "grid",
+				"children": []any{
+					map[string]any{
+						"type": "gridColumn",
+						"children": []any{
+							map[string]any{
+								"type": "paragraph",
+								"children": []any{
+									map[string]any{"type": "text", "text": "Left"},
+								},
+							},
+							map[string]any{
+								"type": "paragraph",
+							},
+						},
+					},
+					map[string]any{
+						"type": "gridColumn",
+						"children": []any{
+							map[string]any{
+								"type": "paragraph",
+								"children": []any{
+									map[string]any{"type": "text", "text": "Right"},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}, []string{"grid", "paragraph"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(doc.Children) != 1 || len(doc.Children[0].Children) != 2 {
+		t.Fatalf("unexpected grid document: %#v", doc.Children)
+	}
+	if len(doc.Children[0].Children[0].Children) != 1 {
+		t.Fatalf("expected trailing empty paragraph in grid column to be trimmed, got %#v", doc.Children[0].Children[0].Children)
+	}
+}
+
 func TestRenderHTMLAndPlainText(t *testing.T) {
 	value := map[string]any{
 		"type":    "doc",

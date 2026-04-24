@@ -174,6 +174,7 @@ func normalizeDocument(value any, allowed []string) (Document, error) {
 		}
 		normalizedChildren = append(normalizedChildren, normalized)
 	}
+	normalizedChildren = trimTrailingEmptyParagraphs(normalizedChildren)
 
 	return Document{
 		Version:  normalizeVersion(raw["version"]),
@@ -224,9 +225,9 @@ func normalizeNode(node Node, allowed map[string]struct{}, depth int, parentType
 
 	switch nodeType {
 	case "paragraph":
-		text := strings.TrimSpace(textFromNodes(node.Children, node.Text))
-		if text == "" {
-			return Node{}, errors.New("paragraph text is required")
+		text := textFromNodes(node.Children, node.Text)
+		if strings.TrimSpace(text) == "" {
+			return Node{ID: id, Type: "paragraph"}, nil
 		}
 		return Node{ID: id, Type: "paragraph", Children: []Node{textNode(text)}}, nil
 	case "heading":
@@ -385,6 +386,7 @@ func normalizeNode(node Node, allowed map[string]struct{}, depth int, parentType
 				}
 				children = append(children, normalizedChild)
 			}
+			children = trimTrailingEmptyParagraphs(children)
 			columns = append(columns, Node{
 				ID:       columnID,
 				Type:     "gridColumn",
@@ -440,6 +442,18 @@ func renderNodes(ctx context.Context, nodes []Node, resolveAsset AssetResolver, 
 		out.WriteString(rendered)
 	}
 	return out.String(), nil
+}
+
+func trimTrailingEmptyParagraphs(nodes []Node) []Node {
+	end := len(nodes)
+	for end > 0 && isEmptyParagraph(nodes[end-1]) {
+		end--
+	}
+	return nodes[:end]
+}
+
+func isEmptyParagraph(node Node) bool {
+	return node.Type == "paragraph" && strings.TrimSpace(nodeText(node)) == ""
 }
 
 func renderNode(ctx context.Context, node Node, resolveAsset AssetResolver, depth int) (string, error) {
