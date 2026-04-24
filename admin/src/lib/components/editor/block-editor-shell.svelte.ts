@@ -26,6 +26,7 @@ import {
   replaceSelectedImageInEditor,
   insertAssetImageIntoEditor,
   type FocusSelectionRequest,
+  type SelectedGridHandle,
   type SelectedExtensionBlockHandle,
   updateSelectedExtensionNodeAttrs,
   updateSelectedImageAltInEditor,
@@ -52,6 +53,7 @@ type State = {
   selectedImage: BlockEditorSelectedImage | null;
   selectedExtensionBlock: BlockEditorSelectedExtensionBlock | null;
   selectedExtensionHandle: SelectedExtensionBlockHandle | null;
+  selectedGridHandle: SelectedGridHandle | null;
   tableSelected: boolean;
   gridSelected: boolean;
   selectedGridColumns: number;
@@ -73,6 +75,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     selectedImage: null,
     selectedExtensionBlock: null,
     selectedExtensionHandle: null,
+    selectedGridHandle: null,
     tableSelected: false,
     gridSelected: false,
     selectedGridColumns: 0,
@@ -100,6 +103,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     state.selectedImage = snapshot.selectedImage;
     state.selectedExtensionBlock = snapshot.selectedExtensionBlock;
     state.selectedExtensionHandle = snapshot.selectedExtensionHandle;
+    state.selectedGridHandle = snapshot.selectedGridHandle;
     state.tableSelected = snapshot.tableSelected;
     state.gridSelected = snapshot.gridSelected;
     state.selectedGridColumns = snapshot.selectedGridColumns;
@@ -283,7 +287,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     },
     gridAction(action: BlockEditorGridAction) {
       if (!state.editor) return;
-      if (!performGridAction(state.editor, action)) return;
+      if (!performGridAction(state.editor, action, state.selectedGridHandle)) return;
       syncEditorSurfaceState(state.editor);
     },
     tableAction(action: BlockEditorTableAction) {

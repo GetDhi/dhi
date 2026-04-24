@@ -53,6 +53,12 @@ export type GridSelectionContext = {
   columnIndex: number;
 };
 
+export type SelectedGridHandle = {
+  gridPos: number;
+  columnIndex: number;
+  columnCount: number;
+};
+
 export type ExtensionSelectionContext = {
   node: any;
   nodePos: number;
@@ -91,6 +97,7 @@ export type EditorSurfaceSnapshot = {
   selectedImage: BlockEditorSelectedImage | null;
   selectedExtensionBlock: BlockEditorSelectedExtensionBlock | null;
   selectedExtensionHandle: SelectedExtensionBlockHandle | null;
+  selectedGridHandle: SelectedGridHandle | null;
   tableSelected: boolean;
   gridSelected: boolean;
   selectedGridColumns: number;
@@ -459,15 +466,22 @@ export function replaceGridSelection(
     columns: JSONContent[],
     context: GridSelectionContext,
   ) => { columns: JSONContent[]; focusColumnIndex: number } | null,
+  contextOverride?: SelectedGridHandle | null,
 ) {
-  const context = getSelectedGridContext(ed);
+  const liveContext = getSelectedGridContext(ed);
+  const context = liveContext ?? (contextOverride
+    ? {
+        gridNode: ed.state.doc.nodeAt(contextOverride.gridPos),
+        gridPos: contextOverride.gridPos,
+        columnIndex: contextOverride.columnIndex,
+      }
+    : null);
   if (!context) return false;
+  if (!context.gridNode || context.gridNode.type.name !== "grid") return false;
 
-  const currentColumns = context.gridNode.content
-    .toArray()
-    .map((column: { toJSON: () => JSONContent }, index: number) =>
-      normalizeGridColumn(column.toJSON(), index)
-    );
+  const currentColumns = Array.from({ length: context.gridNode.childCount }, (_, index) =>
+    normalizeGridColumn(context.gridNode.child(index).toJSON(), index)
+  );
   const next = mutate(currentColumns, context);
   if (!next) return false;
 
@@ -492,8 +506,20 @@ export function replaceGridSelection(
 }
 
 export function deleteSelectedGrid(ed: Editor) {
-  const context = getSelectedGridContext(ed);
+  return deleteSelectedGridWithContext(ed, null);
+}
+
+export function deleteSelectedGridWithContext(ed: Editor, contextOverride?: SelectedGridHandle | null) {
+  const liveContext = getSelectedGridContext(ed);
+  const context = liveContext ?? (contextOverride
+    ? {
+        gridNode: ed.state.doc.nodeAt(contextOverride.gridPos),
+        gridPos: contextOverride.gridPos,
+        columnIndex: contextOverride.columnIndex,
+      }
+    : null);
   if (!context) return false;
+  if (!context.gridNode || context.gridNode.type.name !== "grid") return false;
   const tr = replaceNodeWithParagraphSelection(
     ed.state.tr,
     context.gridPos,
@@ -505,7 +531,11 @@ export function deleteSelectedGrid(ed: Editor) {
   return true;
 }
 
-export function performGridAction(ed: Editor, action: BlockEditorGridAction) {
+export function performGridAction(
+  ed: Editor,
+  action: BlockEditorGridAction,
+  contextOverride?: SelectedGridHandle | null,
+) {
   switch (action) {
     case "addColumn":
       return replaceGridSelection(ed, (columns, context) => {
@@ -519,7 +549,7 @@ export function performGridAction(ed: Editor, action: BlockEditorGridAction) {
           columns: nextColumns,
           focusColumnIndex: insertionIndex,
         };
-      });
+      }, contextOverride);
     case "removeColumn":
       return replaceGridSelection(ed, (columns, context) => {
         if (columns.length <= 2) {
@@ -531,9 +561,9 @@ export function performGridAction(ed: Editor, action: BlockEditorGridAction) {
           columns: nextColumns,
           focusColumnIndex: Math.max(0, removalIndex - 1),
         };
-      });
+      }, contextOverride);
     case "deleteGrid":
-      return deleteSelectedGrid(ed);
+      return deleteSelectedGridWithContext(ed, contextOverride);
   }
 }
 
@@ -603,6 +633,13 @@ export function readEditorSurfaceSnapshot(
     selectedImage: readSelectedImage(ed),
     selectedExtensionBlock: buildSelectedExtensionBlock(selectedExtensionHandle),
     selectedExtensionHandle,
+    selectedGridHandle: selectedGrid
+      ? {
+          gridPos: selectedGrid.gridPos,
+          columnIndex: selectedGrid.columnIndex,
+          columnCount: selectedGrid.gridNode.childCount ?? 0,
+        }
+      : null,
     tableSelected: !gridSelected && ed.isActive("table"),
     gridSelected,
     selectedGridColumns: selectedGrid?.gridNode.childCount ?? 0,
