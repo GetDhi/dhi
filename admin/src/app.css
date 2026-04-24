@@ -117,6 +117,7 @@
 }
 
 @layer base {
+
   html,
   body,
   #app {
@@ -193,11 +194,11 @@
     line-height: 1.85;
   }
 
-  .editor-document > :first-child {
+  .editor-document> :first-child {
     margin-top: 0;
   }
 
-  .editor-document > :last-child {
+  .editor-document> :last-child {
     margin-bottom: 0;
   }
 
@@ -242,8 +243,79 @@
     padding-left: 1.375rem;
   }
 
-  .editor-document li + li {
+  .editor-document ul {
+    list-style: disc;
+  }
+
+  .editor-document ol {
+    list-style: decimal;
+  }
+
+  .editor-document ul ul {
+    list-style: circle;
+  }
+
+  .editor-document ul ul ul {
+    list-style: square;
+  }
+
+  .editor-document ol ol {
+    list-style: lower-alpha;
+  }
+
+  .editor-document ol ol ol {
+    list-style: lower-roman;
+  }
+
+  .editor-document li>p,
+  .editor-document li>ul,
+  .editor-document li>ol {
+    margin-bottom: 0.4rem;
+  }
+
+  .editor-document li> :last-child {
+    margin-bottom: 0;
+  }
+
+  .editor-document li+li {
     margin-top: 0.375rem;
+  }
+
+  .editor-document ul[data-type="taskList"] {
+    list-style: none;
+    padding-left: 0;
+  }
+
+  .editor-document ul[data-type="taskList"]>li {
+    display: flex;
+    align-items: baseline;
+    gap: 0.7rem;
+    margin-top: 0.6rem;
+  }
+
+  .editor-document ul[data-type="taskList"]>li>label {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+  }
+
+  .editor-document ul[data-type="taskList"]>li>div {
+    min-width: 0;
+    flex: 1 1 auto;
+    line-height: 1.6;
+  }
+
+  .editor-document ul[data-type="taskList"]>li>div>p {
+    margin: 0;
+  }
+
+  .editor-document ul[data-type="taskList"]>li>div> :first-child {
+    margin-top: 0;
+  }
+
+  .editor-document ul[data-type="taskList"]>li>div> :last-child {
+    margin-bottom: 0;
   }
 
   .editor-document blockquote {
@@ -357,8 +429,8 @@
     background: color-mix(in oklch, var(--muted) 48%, transparent);
   }
 
-  .editor-document [data-grid-column] > :last-child,
-  .editor-document .dhi-block__grid-column > :last-child {
+  .editor-document [data-grid-column]> :last-child,
+  .editor-document .dhi-block__grid-column> :last-child {
     margin-bottom: 0;
   }
 
@@ -423,8 +495,7 @@
     color: var(--muted-foreground);
   }
 
-  .editor-document .ProseMirror-selectednode:is(
-    img,
+  .editor-document .ProseMirror-selectednode:is(img,
     table,
     .tableWrapper,
     .tableWrapper.is-selected,
@@ -433,8 +504,7 @@
     section,
     div[data-extension-block-placeholder="true"],
     .dhi-extension-block-placeholder,
-    p[data-extension-block-wrapper="button"]
-  ) {
+    p[data-extension-block-wrapper="button"]) {
     outline: none;
     box-shadow:
       0 0 0 2px color-mix(in oklch, var(--primary) 68%, white 12%),
