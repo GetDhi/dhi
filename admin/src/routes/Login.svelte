@@ -2,10 +2,11 @@
   import { authApi, type OAuthProviderConfig, type Organization } from "$lib/api/auth";
   import { auth } from "$lib/stores/auth.svelte";
   import { navigate } from "$lib/router";
+  import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Separator } from "$lib/components/ui/separator";
-  import { Copy, ShieldCheck } from "@lucide/svelte";
+  import { Building2, Clock3, Copy, ShieldCheck } from "@lucide/svelte";
   import { toast } from "$lib/stores/toast.svelte";
 
   let email = $state("");
@@ -21,6 +22,8 @@
   let loadingProviders = $state(false);
   let organizationsLoaded = $state(false);
   let loadedProvidersForOrg = $state<string | null>(null);
+  let recentOrganizations = $state<string[]>([]);
+  let recentOrganizationsLoaded = $state(false);
   let enrollmentToken = $state("");
   let loadingEnrollmentSetup = $state(false);
   let enrollmentSetup = $state<null | {
@@ -38,6 +41,25 @@
 
   let awaitingMFA = $derived(challengeToken.length > 0);
   let awaitingEnrollment = $derived(enrollmentToken.length > 0);
+  let organizationError = $derived(error.toLowerCase().includes("organization"));
+  let exampleOrganizationSlug = $derived(
+    organizations[0]?.slug ?? recentOrganizations[0] ?? "your-organization",
+  );
+  let suggestedOrganizations = $derived.by(() => {
+    const items: Array<{ slug: string; label: string; source: "discovered" | "recent" }> = [];
+    const seen = new Set<string>();
+    for (const organization of organizations) {
+      if (!organization.slug || seen.has(organization.slug)) continue;
+      seen.add(organization.slug);
+      items.push({ slug: organization.slug, label: organization.name, source: "discovered" });
+    }
+    for (const slug of recentOrganizations) {
+      if (!slug || seen.has(slug)) continue;
+      seen.add(slug);
+      items.push({ slug, label: slug, source: "recent" });
+    }
+    return items;
+  });
 
   $effect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -69,6 +91,15 @@
   });
 
   $effect(() => {
+    if (recentOrganizationsLoaded || typeof window === "undefined") return;
+    recentOrganizationsLoaded = true;
+    recentOrganizations = loadRecentOrganizations();
+    if (!organizationSlug && recentOrganizations.length > 0) {
+      organizationSlug = recentOrganizations[0];
+    }
+  });
+
+  $effect(() => {
     if (loadingProviders) return;
     if (awaitingMFA || awaitingEnrollment) return;
     if (!organizationsLoaded) return;
@@ -88,6 +119,7 @@
 
     try {
       const response = await auth.login(email, password, organizationSlug);
+      rememberOrganization(organizationSlug);
       if (response.mfa_required && response.challenge_token) {
         challengeToken = response.challenge_token;
         verificationCode = "";
@@ -158,6 +190,8 @@
       organizations = response.organizations;
       if (!organizationSlug && organizations.length === 1) {
         organizationSlug = organizations[0].slug;
+      } else if (!organizationSlug && organizations.length > 1) {
+        organizationSlug = organizations[0].slug;
       }
     } catch {
       organizations = [];
@@ -171,6 +205,30 @@
       ? `?flow=login&org=${encodeURIComponent(organizationSlug)}`
       : "?flow=login";
     window.location.href = `/api/v1/auth/oauth/${provider}/start${query}`;
+  }
+
+  function loadRecentOrganizations(): string[] {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = window.localStorage.getItem("dhi_recent_organizations");
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .map((value) => (typeof value === "string" ? value.trim() : ""))
+        .filter((value) => value.length > 0)
+        .slice(0, 5);
+    } catch {
+      return [];
+    }
+  }
+
+  function rememberOrganization(slug: string) {
+    const trimmed = slug.trim();
+    if (!trimmed || typeof window === "undefined") return;
+    const next = [trimmed, ...recentOrganizations.filter((value) => value !== trimmed)].slice(0, 5);
+    recentOrganizations = next;
+    window.localStorage.setItem("dhi_recent_organizations", JSON.stringify(next));
   }
 
   async function loadEnrollmentSetup(token = enrollmentToken) {
@@ -232,7 +290,7 @@
         {:else if awaitingMFA}
           Complete two-factor verification to continue.
         {:else}
-          Enter your credentials to continue.
+          Choose your organization, then continue with your email and password.
         {/if}
       </p>
     </div>
@@ -394,30 +452,35 @@
           </div>
         {/if}
 
-        <div class="space-y-2">
+        <div class="space-y-3">
           <label for="organization" class="text-sm font-medium">Organization</label>
-          {#if organizations.length > 0}
-            <Input
-              id="organization"
-              bind:value={organizationSlug}
-              list="organization-slugs"
-              placeholder="organization-slug"
-              required
-              autocomplete="organization"
-              autocapitalize="none"
-              spellcheck={false}
-            />
-            <datalist id="organization-slugs">
-              {#each organizations as organization}
-                <option value={organization.slug}>{organization.name}</option>
+          {#if suggestedOrganizations.length > 0}
+            <div class="grid gap-2">
+              {#each suggestedOrganizations.slice(0, 4) as organization}
+                <button
+                  type="button"
+                  class={`flex items-start justify-between gap-3 rounded-xl border px-3 py-3 text-left transition-colors hover:bg-muted/40 ${organizationSlug === organization.slug ? "border-primary/40 bg-primary/5 shadow-sm" : "bg-background"}`}
+                  onclick={() => {
+                    organizationSlug = organization.slug;
+                    error = "";
+                  }}
+                >
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                      <Building2 class="size-4 text-muted-foreground" />
+                      <p class="truncate text-sm font-medium text-foreground">{organization.label}</p>
+                    </div>
+                    <p class="mt-1 text-xs text-muted-foreground">{organization.slug}</p>
+                  </div>
+                  <Badge variant={organization.source === "discovered" ? "secondary" : "outline"}>
+                    {organization.source === "discovered" ? "Discovered" : "Recent"}
+                  </Badge>
+                </button>
               {/each}
-            </datalist>
-            {#if organizations.find((organization) => organization.slug === organizationSlug)?.name}
-              <p class="text-xs text-muted-foreground">
-                {organizations.find((organization) => organization.slug === organizationSlug)?.name}
-              </p>
-            {/if}
-          {:else}
+            </div>
+          {/if}
+
+          <div class="space-y-2">
             <Input
               id="organization"
               bind:value={organizationSlug}
@@ -426,11 +489,33 @@
               autocomplete="organization"
               autocapitalize="none"
               spellcheck={false}
+              class={organizationError ? "border-destructive focus-visible:ring-destructive" : ""}
             />
-            <p class="text-xs text-muted-foreground">
-              Enter the organization slug from your admin URL.
+            <p class="text-xs leading-5 text-muted-foreground">
+              {#if suggestedOrganizations.length > 0}
+                Pick one above or enter another organization slug manually.
+              {:else}
+                We could not auto-discover organizations on this host. Enter the slug from your admin URL, for example <code class="rounded bg-muted px-1 py-0.5 text-[11px]">{exampleOrganizationSlug}</code>.
+              {/if}
             </p>
-          {/if}
+            {#if recentOrganizations.length > 0 && suggestedOrganizations.length === 0}
+              <div class="flex flex-wrap gap-2">
+                {#each recentOrganizations as slug}
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/40"
+                    onclick={() => {
+                      organizationSlug = slug;
+                      error = "";
+                    }}
+                  >
+                    <Clock3 class="size-3" />
+                    {slug}
+                  </button>
+                {/each}
+              </div>
+            {/if}
+          </div>
         </div>
 
           <div class="space-y-2">
@@ -466,7 +551,7 @@
           />
         </div>
 
-          <Button type="submit" class="w-full" disabled={loading || organizationSlug.length === 0}>
+          <Button type="submit" class="w-full" disabled={loading || organizationSlug.trim().length === 0}>
             {loading ? "Signing in..." : "Sign in"}
           </Button>
       </form>

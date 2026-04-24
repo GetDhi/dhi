@@ -108,6 +108,45 @@
     sortedProposals.filter((proposal) => proposal.status === "not_submitted" || proposal.status === "rejected"),
   );
   let completedQueue = $derived(sortedProposals.filter((proposal) => proposal.status === "merged"));
+  let activeProposalSummary = $derived.by(() => {
+    if (!activeProposal) return null;
+    switch (activeProposal.status) {
+      case "not_submitted":
+        return {
+          title: "Proposal is still being prepared",
+          body: canEditActiveProposal
+            ? "Keep editing here until the change is ready, then submit it for review."
+            : "This proposal is still in progress and can only be edited by its contributor.",
+          tone: "muted",
+        };
+      case "submitted":
+        return {
+          title: "Proposal is waiting for review",
+          body: canMergeActiveProposal || canRejectActiveProposal
+            ? "Review the diff, then merge it into the main entry or send it back with guidance."
+            : "This proposal has been submitted and is waiting for an editor decision.",
+          tone: "info",
+        };
+      case "rejected":
+        return {
+          title: "Proposal was sent back",
+          body: activeProposal.rejection_reason?.trim()
+            ? activeProposal.rejection_reason
+            : "This proposal needs another pass before it can be reviewed again.",
+          tone: "warning",
+        };
+      case "merged":
+        return {
+          title: "Proposal was merged",
+          body: (activeProposal.merged_entry_version ?? 0) > 0
+            ? `Its changes are already part of main entry version ${activeProposal.merged_entry_version}.`
+            : "Its changes are already part of the main entry.",
+          tone: "success",
+        };
+      default:
+        return null;
+    }
+  });
 
   let changedFields = $derived.by(() => {
     if (!proposalDiff) return [];
@@ -339,7 +378,7 @@
     {#if workingQueue.length > 0}
       <div class="space-y-2">
         <div class="flex items-center justify-between gap-3">
-          <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Working set</p>
+          <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">{canReviewProposals ? "In progress" : "Your working set"}</p>
           <Badge variant="outline">{workingQueue.length}</Badge>
         </div>
         {#each workingQueue as proposal}
@@ -368,7 +407,7 @@
     {#if completedQueue.length > 0}
       <div class="space-y-2">
         <div class="flex items-center justify-between gap-3">
-          <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Completed</p>
+          <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Merged history</p>
           <Badge variant="outline">{completedQueue.length}</Badge>
         </div>
         {#each completedQueue as proposal}
@@ -461,6 +500,23 @@
         </div>
       </div>
 
+      {#if activeProposalSummary}
+        <div
+          class={`rounded-xl border px-3 py-3 text-sm ${
+            activeProposalSummary.tone === "warning"
+              ? "border-amber-300/60 bg-amber-50/60 text-foreground dark:border-amber-800 dark:bg-amber-950/20"
+              : activeProposalSummary.tone === "success"
+                ? "border-emerald-300/60 bg-emerald-50/60 text-foreground dark:border-emerald-800 dark:bg-emerald-950/20"
+                : activeProposalSummary.tone === "info"
+                  ? "border-sky-300/60 bg-sky-50/60 text-foreground dark:border-sky-800 dark:bg-sky-950/20"
+                  : "border-border bg-muted/20 text-foreground"
+          }`}
+        >
+          <p class="font-medium">{activeProposalSummary.title}</p>
+          <p class="mt-1 leading-6">{activeProposalSummary.body}</p>
+        </div>
+      {/if}
+
       {#if canEditActiveProposal}
         <div class="space-y-3">
           <div class="space-y-2">
@@ -498,13 +554,6 @@
           </div>
       </div>
 
-      {#if activeProposal.status === "rejected" && activeProposal.rejection_reason}
-        <div class="rounded-lg border border-amber-300/60 bg-amber-50/60 px-3 py-3 text-sm text-foreground dark:border-amber-800 dark:bg-amber-950/20">
-          <p class="font-medium">Rejection reason</p>
-          <p class="mt-1 leading-6">{activeProposal.rejection_reason}</p>
-        </div>
-      {/if}
-
       {#if activeProposal.outdated}
         <div class="rounded-lg border border-amber-300/60 bg-amber-50/60 px-3 py-3 text-sm text-foreground dark:border-amber-800 dark:bg-amber-950/20">
           <p class="font-medium">Proposal is outdated</p>
@@ -529,7 +578,7 @@
             {#if busyAction === "save"}
               <Loader2 class="mr-2 size-3.5 animate-spin" />
             {/if}
-            Save proposal
+            Save edits
           </Button>
         {/if}
         {#if canSubmitActiveProposal}
@@ -539,7 +588,7 @@
             {:else}
               <Send class="mr-2 size-3.5" />
             {/if}
-            Submit proposal
+            Submit for review
           </Button>
         {/if}
         {#if canMergeActiveProposal}
@@ -549,13 +598,13 @@
             {:else}
               <GitMerge class="mr-2 size-3.5" />
             {/if}
-            Merge
+            Merge into main entry
           </Button>
         {/if}
         {#if canRejectActiveProposal}
           <Button size="sm" variant="outline" onclick={() => (showRejectForm = !showRejectForm)} disabled={busyAction !== ""}>
             <ShieldAlert class="mr-2 size-3.5" />
-            Reject
+            Send back
           </Button>
         {/if}
         {#if canReopenActiveProposal}
@@ -565,7 +614,7 @@
             {:else}
               <RotateCcw class="mr-2 size-3.5" />
             {/if}
-            Reopen for edits
+            Reopen for editing
           </Button>
         {/if}
         </div>

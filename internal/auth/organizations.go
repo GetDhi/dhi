@@ -32,14 +32,47 @@ func (s *Service) SetupRequired(ctx context.Context) (bool, error) {
 
 func (s *Service) ListOrganizations(ctx context.Context, token string) ([]OrganizationSummary, error) {
 	if strings.TrimSpace(token) == "" {
-		org, err := s.defaultOrganization(ctx)
+		rows, err := s.db.QueryContext(ctx, `
+SELECT id, name, slug, description, created_at, updated_at
+FROM organizations
+ORDER BY CASE WHEN slug = 'default' THEN 1 ELSE 0 END, created_at ASC;
+`)
 		if err != nil {
-			if errors.Is(err, ErrOrganizationRequired) {
-				return []OrganizationSummary{}, nil
-			}
-			return nil, err
+			return nil, fmt.Errorf("list organizations: %w", err)
 		}
-		return []OrganizationSummary{org}, nil
+		defer rows.Close()
+
+		organizations := []OrganizationSummary{}
+		for rows.Next() {
+			var org OrganizationSummary
+			if err := rows.Scan(
+				&org.ID,
+				&org.Name,
+				&org.Slug,
+				&org.Description,
+				&org.CreatedAt,
+				&org.UpdatedAt,
+			); err != nil {
+				return nil, fmt.Errorf("scan organization: %w", err)
+			}
+			organizations = append(organizations, org)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("iterate organizations: %w", err)
+		}
+		if len(organizations) > 1 {
+			filtered := make([]OrganizationSummary, 0, len(organizations))
+			for _, org := range organizations {
+				if org.Slug == "default" {
+					continue
+				}
+				filtered = append(filtered, org)
+			}
+			if len(filtered) > 0 {
+				return filtered, nil
+			}
+		}
+		return organizations, nil
 	}
 
 	user, err := s.CurrentUser(ctx, token)
