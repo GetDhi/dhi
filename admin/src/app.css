@@ -195,6 +195,7 @@
   }
 
   .editor-document-shell {
+    position: relative;
     container-type: inline-size;
     container-name: editor-document-shell;
     min-width: 0;

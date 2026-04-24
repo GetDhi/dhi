@@ -74,25 +74,31 @@
     <EditorToolbar state={toolbarState} onaction={(action) => ontoolbaraction?.(action)} />
   {/if}
 
-  {#if !readOnly}
-    <BlockEditorInspector
-      {tableSelected}
-      {gridSelected}
-      {selectedGridColumns}
-      {selectedExtensionBlock}
-      {selectedImageAttrs}
-      ongridaction={(action) => ongridaction?.(action)}
-      ontableaction={(action) => ontableaction?.(action)}
-      onextensionattrchange={(key, value) => onextensionattrchange?.(key, value)}
-      onremoveextensionblock={() => onremoveextensionblock?.()}
-      onimagealtchange={(alt) => onimagealtchange?.(alt)}
-      onopenimagepicker={() => ontoolbaraction?.("insertImage")}
-      onremoveimage={() => onremoveimage?.()}
-    />
-  {/if}
-
   <div class="editor-document-shell">
     <div bind:this={editorElement} class={`relative ${readOnly ? "cursor-text" : ""}`}></div>
+
+    {#if !readOnly}
+      <div class="pointer-events-none absolute inset-0 z-20">
+        <div class="admin-sticky-offset sticky ml-auto flex w-full justify-end px-4 py-4">
+          <div class="pointer-events-auto w-full max-w-[22rem]">
+            <BlockEditorInspector
+              {tableSelected}
+              {gridSelected}
+              {selectedGridColumns}
+              {selectedExtensionBlock}
+              {selectedImageAttrs}
+              ongridaction={(action) => ongridaction?.(action)}
+              ontableaction={(action) => ontableaction?.(action)}
+              onextensionattrchange={(key, value) => onextensionattrchange?.(key, value)}
+              onremoveextensionblock={() => onremoveextensionblock?.()}
+              onimagealtchange={(alt) => onimagealtchange?.(alt)}
+              onopenimagepicker={() => ontoolbaraction?.("insertImage")}
+              onremoveimage={() => onremoveimage?.()}
+            />
+          </div>
+        </div>
+      </div>
+    {/if}
   </div>
 
   {#if !readOnly}
