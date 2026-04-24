@@ -105,7 +105,7 @@
     return {
       tone: "default" as const,
       label: "Launch ready",
-      summary: "The supported editor, workflow, collaboration, accessibility, and delivery checks are currently clear of blocking launch signals.",
+      summary: "The current publishing, proposal, accessibility, performance, and permission checks are clear of blocking launch signals.",
     };
   });
 
@@ -155,10 +155,10 @@
       href: "/export",
     },
     {
-      label: "Inspect collaboration health",
+      label: "Inspect editing activity",
       requirement: "read_admin",
       supported: !!capabilities?.read_admin,
-      description: "Review active document sessions, degraded runtime health, and recovery notices.",
+      description: "Review active editing sessions and any draft-state warnings before launch.",
       href: "/collaboration",
     },
     {
@@ -214,9 +214,9 @@
       </div>
       <h1 class="mt-3 text-2xl font-semibold tracking-tight">Launch Readiness</h1>
       <p class="mt-2 max-w-3xl text-sm text-muted-foreground">
-        This page turns the final launch gate into an operator surface. We are pulling a cached server-backed summary of
-        workflow, collaboration, accessibility, performance, and compatibility evidence from the editor platform instead
-        of checking boxes by hand.
+        This page turns the final launch gate into an operator surface. It pulls a cached server summary of publishing
+        readiness, proposal flow, accessibility, performance, and supporting editor signals so teams can review launch
+        risk in one place.
       </p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
@@ -282,7 +282,7 @@
         <div class="rounded-lg border bg-background/80 p-4">
           <div class="flex items-center gap-2 text-sm font-medium">
             <UsersRound class="size-4 text-muted-foreground" />
-            Collaboration runtime
+            Editing activity
           </div>
           <p class="mt-2 text-2xl font-semibold">
             {summary?.collaboration.document_realtime.active_count ?? 0}
@@ -294,11 +294,11 @@
         <div class="rounded-lg border bg-background/80 p-4">
           <div class="flex items-center gap-2 text-sm font-medium">
             <ShieldAlert class="size-4 text-muted-foreground" />
-            Server audit
+            Server summary
           </div>
           <p class="mt-2 text-2xl font-semibold">{summary?.meta.queue_query_count ?? 0}</p>
           <p class="mt-1 text-xs text-muted-foreground">
-            queue scans condensed behind one cached admin summary across {summary?.meta.collection_count ?? 0} collection{(summary?.meta.collection_count ?? 0) === 1 ? "" : "s"}
+            cached audit signals across {summary?.meta.collection_count ?? 0} collection{(summary?.meta.collection_count ?? 0) === 1 ? "" : "s"}
           </p>
         </div>
       </Card.Content>
@@ -321,7 +321,7 @@
         <Card.Header>
           <Card.Title>Acceptance matrix</Card.Title>
           <Card.Description>
-            Server-defined launch checks with explicit evidence, so the matrix comes from the platform contract instead of route-local heuristics.
+            Server-defined launch checks with explicit evidence from the platform instead of ad-hoc checklists.
           </Card.Description>
         </Card.Header>
         <Card.Content>
@@ -427,7 +427,7 @@
         <Card.Header>
           <Card.Title>Live launch risks</Card.Title>
           <Card.Description>
-            Queue-driven risks gathered from content status, localization, and collaboration health.
+            Risk signals gathered from content status, localization, and editor activity.
           </Card.Description>
         </Card.Header>
         <Card.Content class="space-y-4">
@@ -480,9 +480,9 @@
 
       <Card.Root>
         <Card.Header>
-          <Card.Title>Extension and collaboration health</Card.Title>
+          <Card.Title>Extensions and editing activity</Card.Title>
           <Card.Description>
-            Extra delivery and runtime context that usually surfaces late in launch week.
+            Extra delivery and editor context that often matters late in launch week.
           </Card.Description>
         </Card.Header>
         <Card.Content class="space-y-4">
@@ -510,11 +510,11 @@
           <div class="rounded-lg border p-4">
             <div class="flex items-center justify-between gap-3">
               <div>
-                <p class="font-medium">Realtime collaboration</p>
+                <p class="font-medium">Realtime editing</p>
                 <p class="mt-1 text-sm text-muted-foreground">
                   {summary?.collaboration.settings.realtime_enabled
-                    ? "CRDT sessions are enabled in collaboration settings."
-                    : "Realtime collaboration is disabled for this space."}
+                    ? "Realtime document sessions are enabled for this space."
+                    : "Realtime document sessions are disabled for this space."}
                 </p>
               </div>
               <Badge
@@ -613,7 +613,7 @@
 
     <div class="flex flex-col gap-2 text-sm text-muted-foreground md:flex-row md:items-center md:justify-between">
       <p>
-        Launch readiness is now grounded in explicit acceptance checks, live queue pressure, CRDT runtime health, accessibility evidence, performance evidence, and role capability gaps.
+        Launch readiness is grounded in explicit acceptance checks, publishing pressure, editor activity, accessibility evidence, performance evidence, and role capability gaps.
       </p>
       <Button variant="outline" size="sm" onclick={() => navigate("/settings")}>
         Review space settings

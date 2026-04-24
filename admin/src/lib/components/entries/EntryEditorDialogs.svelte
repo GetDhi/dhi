@@ -140,12 +140,12 @@
 <AlertDialog.Root open={showSharedDraftResetDialog} onOpenChange={(open) => onshowshareddraftresetdialogchange?.(open)}>
   <AlertDialog.Content>
     <AlertDialog.Header>
-      <AlertDialog.Title>Reset shared draft</AlertDialog.Title>
+      <AlertDialog.Title>Reset field draft</AlertDialog.Title>
       <AlertDialog.Description>
         {#if sharedDraftResetTargetLabel}
-          This will replace the current collaborative draft for <span class="font-medium text-foreground">{sharedDraftResetTargetLabel}</span> with the last saved entry content and update your local field to match.
+          This will replace the current saved field draft for <span class="font-medium text-foreground">{sharedDraftResetTargetLabel}</span> with the last saved entry content and update your local field to match.
         {:else}
-          This will replace the current collaborative draft with the last saved entry content.
+          This will replace the current saved field draft with the last saved entry content.
         {/if}
       </AlertDialog.Description>
     </AlertDialog.Header>
@@ -158,7 +158,7 @@
         onclick={() => onconfirmshareddraftreset?.()}
         disabled={sharedDraftResetSubmitting}
       >
-        {sharedDraftResetSubmitting ? "Resetting..." : "Reset shared draft"}
+        {sharedDraftResetSubmitting ? "Resetting..." : "Reset field draft"}
       </AlertDialog.Action>
     </AlertDialog.Footer>
   </AlertDialog.Content>

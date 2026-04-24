@@ -253,7 +253,7 @@ export function createEntryEditorController(options: EntryEditorControllerOption
         withDocumentSessionError(
           options.documentSessionMaps(),
           fieldName,
-          err instanceof Error ? err.message : "Failed to load shared draft state.",
+          err instanceof Error ? err.message : "Failed to load saved field draft.",
         ),
       );
     } finally {
@@ -307,7 +307,7 @@ export function createEntryEditorController(options: EntryEditorControllerOption
         withDocumentSessionError(
           options.documentSessionMaps(),
           fieldName,
-          err instanceof Error ? err.message : "Failed to sync shared draft state.",
+          err instanceof Error ? err.message : "Failed to sync saved field draft.",
         ),
       );
       return null;
@@ -392,13 +392,13 @@ export function createEntryEditorController(options: EntryEditorControllerOption
       options.applyDocumentSessionMaps(withDismissedPendingDocumentSessionState(options.documentSessionMaps(), field.name));
       const savedState = await saveDocumentSession(field, savedValue);
       if (!savedState) {
-        throw new Error("Failed to reset shared draft");
+        throw new Error("Failed to reset field draft");
       }
-      toast.success(`Reset shared draft for ${field.label} to the saved entry`);
+      toast.success(`Reset ${field.label} to the saved field draft`);
       options.setShowSharedDraftResetDialog(false);
       options.setSharedDraftResetTargetField(null);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to reset shared draft");
+      toast.error(err instanceof Error ? err.message : "Failed to reset field draft");
     } finally {
       options.setSharedDraftResetSubmitting(false);
     }
@@ -409,10 +409,10 @@ export function createEntryEditorController(options: EntryEditorControllerOption
     const pending = options.pendingDocumentSessionStateForField(field.name);
     const current = options.documentSessionStateForField(field.name);
     if (pending || current) {
-      toast.success(`Loaded persisted shared draft state for ${field.label}.`);
+      toast.success(`Loaded saved field draft for ${field.label}.`);
       return;
     }
-    toast.error(`No persisted shared draft state is available for ${field.label}.`);
+    toast.error(`No saved field draft is available for ${field.label}.`);
   }
 
   async function reloadFromServer(load: (requestKey: string) => Promise<void>, inspectLease: () => Promise<void>) {

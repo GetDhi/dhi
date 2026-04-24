@@ -47,9 +47,9 @@ func documentCollabRecoveryStatus(
 	}
 	switch {
 	case !hasCheckpoint:
-		return true, healthStatus == "pending" || healthStatus == "degraded" || healthStatus == "disabled", "A persisted shared draft exists for this field, but no CRDT checkpoint is available yet."
+		return true, healthStatus == "pending" || healthStatus == "degraded" || healthStatus == "disabled", "A saved field draft exists for this field, but no realtime checkpoint is available yet."
 	case persistedState.UpdatedAt.After(checkpoint.UpdatedAt):
-		return true, healthStatus == "stale" || healthStatus == "degraded", "The persisted shared draft is newer than the latest CRDT checkpoint for this field."
+		return true, healthStatus == "stale" || healthStatus == "degraded", "The saved field draft is newer than the latest realtime checkpoint for this field."
 	default:
 		return false, false, ""
 	}
@@ -262,10 +262,10 @@ func buildDocumentCollabBootstrap(collection schema.Collection, entry Entry, set
 			continue
 		}
 		healthStatus := "disabled"
-		healthMessage := "Realtime CRDT collaboration is disabled for this space."
+		healthMessage := "Realtime document editing is disabled for this space."
 		if settings.RealtimeEnabled {
 			healthStatus = "idle"
-			healthMessage = "No live CRDT checkpoint has been stored for this field yet."
+			healthMessage = "No live realtime checkpoint has been stored for this field yet."
 		}
 		documentFields = append(documentFields, EntryDocumentCollabField{
 			FieldName:     field.Name,

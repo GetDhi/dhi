@@ -21,7 +21,7 @@ export function collaborationUserColor(seed: string): string {
 export function documentSessionUpdatedLabel(state: DocumentSessionState | null): string {
   if (!state) return "";
   const who = state.updated_by_name?.trim() || "another collaborator";
-  return `Shared draft v${state.version} updated by ${who} on ${new Date(state.updated_at).toLocaleString()}`;
+  return `Saved field draft v${state.version} updated by ${who} on ${new Date(state.updated_at).toLocaleString()}`;
 }
 
 export function documentSessionHasUnsyncedLocalChanges(
@@ -133,7 +133,7 @@ export function documentCollabFieldStateScopeLabel(
 
 export function documentCollabFieldStateLabel(state: DocumentCollabFieldState): string {
   const actor = state.updated_by_name?.trim() || "another collaborator";
-  return `Shared draft v${state.version} · ${actor}`;
+  return `Field draft v${state.version} · ${actor}`;
 }
 
 export function documentSessionKeyForField(options: {
@@ -169,7 +169,7 @@ export function documentRuntimeRecoveredLocally(snapshot: DocumentCollabSessionS
 export function documentRuntimeStatusLabel(snapshot: DocumentCollabSessionSnapshot | null): string {
   switch (snapshot?.status) {
     case "active":
-      return snapshot.localRecoveryRestored ? "CRDT live + local recovery" : "CRDT live";
+      return snapshot.localRecoveryRestored ? "Live session + local recovery" : "Live session";
     case "connecting":
       return "Connecting live draft";
     case "reconnecting":
@@ -198,29 +198,29 @@ export function documentRuntimeStatusTone(
 }
 
 export function documentRuntimeStatusMessage(snapshot: DocumentCollabSessionSnapshot | null): string {
-  if (!snapshot) return "Live document runtime is preparing for this field.";
+  if (!snapshot) return "Realtime editing is preparing for this field.";
   if (snapshot.reason?.trim()) return snapshot.reason;
   switch (snapshot.status) {
     case "active":
       return snapshot.localRecoveryRestored
-        ? "This field restored a local CRDT recovery snapshot and is now back on the live shared draft."
+        ? "This field restored a local recovery snapshot and is now back on the live editing session."
         : snapshot.writable
-          ? "This field is connected to the live CRDT draft. Changes sync immediately with collaborators."
-          : "This field is connected to the live CRDT draft in read-only mode.";
+          ? "This field is connected to the live editing session. Changes sync immediately with collaborators."
+          : "This field is connected to the live editing session in read-only mode.";
     case "connecting":
-      return "Connecting this field to the live CRDT draft.";
+      return "Connecting this field to the live editing session.";
     case "reconnecting":
       return snapshot.localRecoveryRestored
-        ? "Reconnecting to the live CRDT draft with a locally recovered copy of the draft. Shared-draft fallback remains available while we recover."
-        : "Reconnecting to the live CRDT draft. Shared-draft fallback remains available while we recover.";
+        ? "Reconnecting to the live editing session with a locally recovered copy of the draft. The saved field draft remains available while we recover."
+        : "Reconnecting to the live editing session. The saved field draft remains available while we recover.";
     case "degraded":
       return snapshot.online
-        ? "Realtime CRDT sync is unavailable right now. This field is using the persisted shared-draft fallback."
-        : "Browser is offline. This field is relying on local CRDT recovery until connectivity returns.";
+        ? "Realtime sync is unavailable right now. This field is using the saved field draft instead."
+        : "Browser is offline. This field is relying on a local recovery copy until connectivity returns.";
     case "disabled":
-      return "Your admin session expired for live collaboration. Reauthenticate to resume CRDT editing; persisted fallback state remains available for recovery.";
+      return "Your editing session expired. Reauthenticate to resume realtime editing; the saved field draft remains available for recovery.";
     default:
-      return "Live document collaboration is currently unavailable.";
+      return "Realtime document editing is currently unavailable.";
   }
 }
 

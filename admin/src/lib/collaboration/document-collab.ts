@@ -240,7 +240,7 @@ export class DocumentCollabSession {
     if (this.destroyed) return;
     if (this.reconnectDisabled) return;
     if (!this.online) {
-      this.setStatus("degraded", "Browser is offline. Local CRDT recovery is preserved until the connection returns.", true);
+      this.setStatus("degraded", "Browser is offline. The local recovery copy is preserved until the connection returns.", true);
       return;
     }
     this.setStatus(this.lastSeq > 0 ? "reconnecting" : "connecting", this.reason, this.degraded);
@@ -266,22 +266,22 @@ export class DocumentCollabSession {
       if (this.socket !== socket || this.destroyed) return;
       this.socket = null;
       if (!this.online) {
-        this.setStatus("degraded", "Browser is offline. Local CRDT recovery is preserved until the connection returns.", true);
+        this.setStatus("degraded", "Browser is offline. The local recovery copy is preserved until the connection returns.", true);
         return;
       }
       const expiredSession = event.code === 1008 || event.reason.toLowerCase().includes("session expired");
       if (expiredSession || this.status === "disabled") {
         this.reconnectDisabled = true;
-        this.setStatus("disabled", this.reason || "Your admin session expired. Reauthenticate to resume live collaboration.", true);
+        this.setStatus("disabled", this.reason || "Your admin session expired. Reauthenticate to resume live editing.", true);
         return;
       }
-      this.setStatus("reconnecting", "Realtime collaboration disconnected. Falling back until the session reconnects.", true);
+      this.setStatus("reconnecting", "Realtime editing disconnected. Falling back until the session reconnects.", true);
       this.scheduleReconnect();
     };
 
     socket.onerror = () => {
       if (this.socket !== socket || this.destroyed) return;
-      this.setStatus("degraded", "Realtime collaboration is unavailable. Shared draft fallback is still available.", true);
+      this.setStatus("degraded", "Realtime editing is unavailable. The saved field draft is still available.", true);
     };
   }
 
@@ -301,7 +301,7 @@ export class DocumentCollabSession {
         this.writable = Boolean(message.writable);
         this.degraded = Boolean(message.degraded);
         this.reason = message.reason ?? (this.localRecoveryRestored
-          ? "Restored a local CRDT recovery snapshot and rejoined live collaboration."
+          ? "Restored a local recovery snapshot and rejoined live editing."
           : "");
         this.status = (message.status as DocumentCollabStatus) || "active";
         this.lastSeq = Math.max(this.lastSeq, message.last_seq ?? 0);
@@ -314,7 +314,7 @@ export class DocumentCollabSession {
         }
         this.setStatus(
           ((message.status as DocumentCollabStatus) || "degraded"),
-          message.reason ?? "Realtime collaboration is unavailable. Shared draft fallback is still available.",
+          message.reason ?? "Realtime editing is unavailable. The saved field draft is still available.",
           Boolean(message.degraded ?? true),
         );
         if ((message.status as DocumentCollabStatus) === "disabled" && this.socket) {
@@ -453,7 +453,7 @@ export class DocumentCollabSession {
       this.socket.close();
       this.socket = null;
     }
-    this.setStatus("degraded", "Browser is offline. Local CRDT recovery is preserved until the connection returns.", true);
+    this.setStatus("degraded", "Browser is offline. The local recovery copy is preserved until the connection returns.", true);
   };
 
   private send(message: Record<string, unknown>) {

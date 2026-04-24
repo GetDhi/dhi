@@ -351,7 +351,7 @@
   let realtimeHealthCards = $derived.by(() => [
     {
       label: "Healthy",
-      description: "Sessions with fresh CRDT checkpoints",
+      description: "Sessions with fresh realtime checkpoints",
       count: documentRealtimeSummary.healthy_count,
     },
     {
@@ -381,18 +381,18 @@
   );
   let documentStateCards = $derived.by(() => [
     {
-      label: "Persisted drafts",
-      description: "Collaborative draft states currently saved across visible collections",
+      label: "Saved field drafts",
+      description: "Field draft states currently saved across visible collections",
       count: documentStateSummary.persisted_count,
     },
     {
       label: "Collections with drafts",
-      description: "Collections that currently have at least one persisted collaborative draft",
+      description: "Collections that currently have at least one saved field draft",
       count: documentStateSummary.collections.length,
     },
     {
       label: "Recent draft updates",
-      description: "Latest shared-draft changes observed across the space",
+      description: "Latest field-draft changes observed across the space",
       count: documentStateSummary.recent.length,
     },
   ]);
@@ -763,7 +763,7 @@
             </div>
           {/if}
           {#if documentStateSummary.recent.length === 0}
-            <p class="text-xs text-muted-foreground">No persisted collaborative draft states are currently stored.</p>
+            <p class="text-xs text-muted-foreground">No saved collaborative field drafts are currently stored.</p>
           {:else}
             {#each documentStateSummary.recent.slice(0, 8) as notice}
               <div class="rounded-lg border px-3 py-3">
@@ -776,7 +776,7 @@
                       <Badge variant="outline" class="text-[10px]">v{notice.version}</Badge>
                     </div>
                     <p class="mt-1 text-[11px] text-muted-foreground">
-                      {notice.updated_by_name?.trim() || "A collaborator"} updated this shared draft {timeAgo(notice.updated_at)}.
+                      {notice.updated_by_name?.trim() || "A collaborator"} updated this field draft {timeAgo(notice.updated_at)}.
                     </p>
                   </div>
                   <Button variant="outline" size="sm" class="text-xs" onclick={() => openSharedDraftNotice(notice)}>

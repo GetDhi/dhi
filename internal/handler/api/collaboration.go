@@ -44,9 +44,9 @@ func documentRealtimeResumeStatus(lastSeq int64, checkpoint *collaboration.Docum
 	}
 	if lastSeq > 0 && serverSeq < lastSeq {
 		if serverSeq == 0 {
-			return "degraded", true, "The CRDT runtime could not find a durable checkpoint for your last known draft state. Local recovery may be needed until a fresh checkpoint is written.", serverSeq
+			return "degraded", true, "The realtime session could not find a durable checkpoint for your last known draft state. Local recovery may be needed until a fresh checkpoint is written.", serverSeq
 		}
-		return "degraded", true, "The CRDT runtime resumed behind your last known draft sequence. Local recovery may be safer until the runtime catches up.", serverSeq
+		return "degraded", true, "The realtime session resumed behind your last known draft sequence. Local recovery may be safer until the session catches up.", serverSeq
 	}
 	return "active", false, "", serverSeq
 }

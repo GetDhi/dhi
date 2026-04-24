@@ -129,20 +129,20 @@ func DocumentRealtimeHealth(active bool, checkpoint *DocumentRealtimeCheckpointS
 	now = now.UTC()
 	if checkpoint == nil {
 		if active {
-			return "pending", "Active collaborators have not written the first CRDT checkpoint yet."
+			return "pending", "Active collaborators have not written the first realtime checkpoint yet."
 		}
-		return "idle", "No live CRDT checkpoint has been stored for this field yet."
+		return "idle", "No live realtime checkpoint has been stored for this field yet."
 	}
 	age := now.Sub(checkpoint.UpdatedAt)
 	if age < 0 {
 		age = 0
 	}
 	if !active {
-		return "idle", fmt.Sprintf("Latest CRDT checkpoint saved %s.", formatRealtimeAge(age))
+		return "idle", fmt.Sprintf("Latest realtime checkpoint saved %s.", formatRealtimeAge(age))
 	}
 	switch {
 	case age <= 2*time.Minute:
-		return "healthy", fmt.Sprintf("CRDT checkpoint refreshed %s.", formatRealtimeAge(age))
+		return "healthy", fmt.Sprintf("Realtime checkpoint refreshed %s.", formatRealtimeAge(age))
 	case age <= 10*time.Minute:
 		return "stale", fmt.Sprintf("Checkpoint last refreshed %s while collaborators are still active.", formatRealtimeAge(age))
 	default:
