@@ -194,6 +194,12 @@
     line-height: 1.85;
   }
 
+  .editor-document-shell {
+    container-type: inline-size;
+    container-name: editor-document-shell;
+    min-width: 0;
+  }
+
   .editor-document> :first-child {
     margin-top: 0;
   }
@@ -373,13 +379,19 @@
   }
 
   .editor-document table {
-    width: 100%;
+    width: max-content;
+    min-width: 100%;
     border-collapse: collapse;
-    table-layout: fixed;
+    table-layout: auto;
   }
 
   .editor-document .tableWrapper {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
     border-radius: var(--radius-lg);
+    -webkit-overflow-scrolling: touch;
   }
 
   .editor-document .tableWrapper.is-selected,
@@ -391,8 +403,11 @@
   .editor-document td {
     border: 1px solid var(--border);
     padding: 0.75rem;
+    min-width: 9rem;
     vertical-align: top;
     text-align: left;
+    overflow-wrap: anywhere;
+    word-break: normal;
   }
 
   .editor-document [data-block-type="grid"],
@@ -427,6 +442,12 @@
     border: 1px solid color-mix(in oklch, var(--border) 88%, transparent);
     border-radius: var(--radius-lg);
     background: color-mix(in oklch, var(--muted) 48%, transparent);
+  }
+
+  .editor-document [data-grid-column] > *,
+  .editor-document .dhi-block__grid-column > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .editor-document [data-grid-column]> :last-child,
@@ -535,6 +556,32 @@
   .editor-document .tableWrapper.is-selected table,
   .editor-document table.is-selected {
     background: color-mix(in oklch, var(--primary) 4%, var(--background));
+  }
+
+  @container editor-document-shell (max-width: 58rem) {
+    .editor-document [data-block-type="grid"][data-grid-columns="4"],
+    .editor-document .dhi-block-grid[data-grid-columns="4"] {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @container editor-document-shell (max-width: 44rem) {
+    .editor-document [data-block-type="grid"],
+    .editor-document .dhi-block-grid {
+      grid-template-columns: minmax(0, 1fr) !important;
+      gap: 0.85rem;
+    }
+
+    .editor-document [data-grid-column],
+    .editor-document .dhi-block__grid-column {
+      padding: 0.85rem 0.9rem;
+    }
+
+    .editor-document th,
+    .editor-document td {
+      min-width: 8.5rem;
+      padding: 0.65rem 0.7rem;
+    }
   }
 
   .editor-document section.ProseMirror-selectednode,

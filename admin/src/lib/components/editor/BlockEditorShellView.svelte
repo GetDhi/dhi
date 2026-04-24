@@ -91,7 +91,9 @@
     />
   {/if}
 
-  <div bind:this={editorElement} class={`relative ${readOnly ? "cursor-text" : ""}`}></div>
+  <div class="editor-document-shell">
+    <div bind:this={editorElement} class={`relative ${readOnly ? "cursor-text" : ""}`}></div>
+  </div>
 
   {#if !readOnly}
     <BlockEditorOverlays
