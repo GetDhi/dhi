@@ -106,6 +106,10 @@
   function iconFor(action: BlockEditorToolbarAction) {
     return actionIcons[action];
   }
+
+  function keepEditorSelection(event: MouseEvent) {
+    event.preventDefault();
+  }
 </script>
 
 <div class="overflow-x-auto border-b">
@@ -121,6 +125,7 @@
       variant="ghost"
       size="sm"
       class="size-8 p-0"
+      onmousedown={keepEditorSelection}
       onclick={() => onaction?.(toolbarAction)}
       disabled={isDisabled(toolbarAction)}
       aria-label={actionLabels[toolbarAction]}
@@ -139,6 +144,7 @@
       variant="ghost"
       size="sm"
       class="size-8 p-0 {isActive(action) ? 'bg-muted' : ''}"
+      onmousedown={keepEditorSelection}
       onclick={() => onaction?.(action)}
       aria-label={actionLabels[action]}
     >
@@ -156,6 +162,7 @@
       variant="ghost"
       size="sm"
       class="size-8 p-0 {isActive(action) ? 'bg-muted' : ''}"
+      onmousedown={keepEditorSelection}
       onclick={() => onaction?.(action)}
       aria-label={actionLabels[action]}
     >
@@ -167,6 +174,7 @@
     variant="ghost"
     size="sm"
     class="size-8 p-0 {isActive('toggleLink') ? 'bg-muted' : ''}"
+    onmousedown={keepEditorSelection}
     onclick={() => onaction?.("toggleLink")}
     aria-label={isActive("toggleLink") ? "Remove link" : actionLabels.toggleLink}
   >
@@ -185,6 +193,7 @@
       variant="ghost"
       size="sm"
       class="size-8 p-0 {isActive(action) ? 'bg-muted' : ''}"
+      onmousedown={keepEditorSelection}
       onclick={() => onaction?.(action)}
       aria-label={actionLabels[action]}
     >
@@ -200,6 +209,7 @@
         variant="ghost"
         size="sm"
         class="size-8 p-0"
+        onmousedown={keepEditorSelection}
         onclick={() => onaction?.(action)}
         aria-label={actionLabels[action]}
       >

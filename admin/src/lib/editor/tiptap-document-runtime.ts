@@ -4,7 +4,7 @@ import Link from "@tiptap/extension-link";
 import Placeholder from "@tiptap/extension-placeholder";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
-import { Table } from "@tiptap/extension-table";
+import { Table, TableView } from "@tiptap/extension-table";
 import { TableRow } from "@tiptap/extension-table-row";
 import { TableCell } from "@tiptap/extension-table-cell";
 import { TableHeader } from "@tiptap/extension-table-header";
@@ -12,7 +12,7 @@ import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
 import Underline from "@tiptap/extension-underline";
-import { TextSelection } from "@tiptap/pm/state";
+import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { common, createLowlight } from "lowlight";
 import type { DocumentCollabSession } from "$lib/collaboration/document-collab";
@@ -245,13 +245,29 @@ export function buildDocumentEditorExtensions({
     ExtensionCalloutNode,
     ExtensionButtonNode,
     ExtensionPlaceholderNode,
-    Table.configure({ resizable: true }),
+    Table.configure({
+      resizable: true,
+      allowTableNodeSelection: true,
+      View: SelectableTableView,
+    }),
     TableRow,
     TableCell,
     TableHeader,
     CodeBlockLowlight.configure({ lowlight }),
     ...collaborationExtensions,
   ];
+}
+
+class SelectableTableView extends TableView {
+  selectNode() {
+    this.dom.classList.add("ProseMirror-selectednode", "is-selected");
+    this.table.classList.add("is-selected");
+  }
+
+  deselectNode() {
+    this.dom.classList.remove("ProseMirror-selectednode", "is-selected");
+    this.table.classList.remove("is-selected");
+  }
 }
 
 export function buildDocumentEditorProps(options: {
@@ -264,9 +280,34 @@ export function buildDocumentEditorProps(options: {
         "editor-document max-w-none min-h-[320px] px-8 py-8 focus:outline-none",
     },
     handleKeyDown: (_view: unknown, event: KeyboardEvent) => {
-      if (event.key !== "/") return false;
       const editor = options.getEditor();
-      if (!editor || !editor.state.selection.empty) return false;
+      if (!editor) return false;
+
+      if (event.key === "Enter" && insertParagraphAfterSelectedStructuralNode(editor)) {
+        event.preventDefault();
+        return true;
+      }
+
+      if (
+        (event.key === "Backspace" || event.key === "Delete") &&
+        replaceSelectedStructuralNodeWithParagraph(editor)
+      ) {
+        event.preventDefault();
+        return true;
+      }
+
+      if (event.key === "Backspace" && selectAdjacentStructuralNode(editor, "backward")) {
+        event.preventDefault();
+        return true;
+      }
+
+      if (event.key === "Delete" && selectAdjacentStructuralNode(editor, "forward")) {
+        event.preventDefault();
+        return true;
+      }
+
+      if (event.key !== "/") return false;
+      if (!editor.state.selection.empty) return false;
       const nextMenuPosition = readSlashMenuPosition(editor);
       if (nextMenuPosition) {
         setTimeout(() => {
@@ -279,6 +320,88 @@ export function buildDocumentEditorProps(options: {
       return false;
     },
   };
+}
+
+function isStructuralNodeName(nodeName: string) {
+  return [
+    "image",
+    "table",
+    "horizontalRule",
+    "grid",
+    "extensionCallout",
+    "extensionButton",
+    "extensionPlaceholder",
+  ].includes(nodeName);
+}
+
+function readSelectedStructuralNode(ed: Editor) {
+  const selection = ed.state.selection;
+  if (!(selection instanceof NodeSelection)) return null;
+  if (!isStructuralNodeName(selection.node.type.name)) return null;
+  return {
+    node: selection.node,
+    from: selection.from,
+    to: selection.to,
+  };
+}
+
+function insertParagraphAfterSelectedStructuralNode(ed: Editor) {
+  const selected = readSelectedStructuralNode(ed);
+  if (!selected) return false;
+  const paragraph = ed.state.schema.nodes.paragraph?.create();
+  if (!paragraph) return false;
+  let tr = ed.state.tr.insert(selected.to, paragraph);
+  const focusPos = Math.max(1, Math.min(selected.to + 1, tr.doc.content.size));
+  tr = tr.setSelection(TextSelection.near(tr.doc.resolve(focusPos)));
+  ed.view.dispatch(tr.scrollIntoView());
+  ed.commands.focus(undefined, { scrollIntoView: false });
+  return true;
+}
+
+function replaceSelectedStructuralNodeWithParagraph(ed: Editor) {
+  const selected = readSelectedStructuralNode(ed);
+  if (!selected) return false;
+  const tr = replaceNodeWithParagraphSelection(
+    ed.state.tr,
+    selected.from,
+    selected.node.nodeSize,
+    ed.state.schema,
+  );
+  ed.view.dispatch(tr.scrollIntoView());
+  ed.commands.focus(undefined, { scrollIntoView: false });
+  return true;
+}
+
+function selectAdjacentStructuralNode(
+  ed: Editor,
+  direction: "backward" | "forward",
+) {
+  const selection = ed.state.selection;
+  if (!selection.empty) return false;
+  const { $from } = selection;
+  if (!$from.parent.isTextblock) return false;
+  const parentDepth = $from.depth - 1;
+  if (parentDepth < 0) return false;
+  const parentNode = $from.node(parentDepth);
+  const indexInParent = $from.index(parentDepth);
+
+  if (direction === "backward") {
+    if ($from.parentOffset !== 0 || indexInParent === 0) return false;
+    const previousNode = parentNode.child(indexInParent - 1);
+    if (!isStructuralNodeName(previousNode.type.name)) return false;
+    const previousPos = $from.posAtIndex(indexInParent - 1, parentDepth);
+    ed.view.dispatch(ed.state.tr.setSelection(NodeSelection.create(ed.state.doc, previousPos)));
+    return true;
+  }
+
+  if ($from.parentOffset !== $from.parent.content.size || indexInParent >= parentNode.childCount) {
+    return false;
+  }
+  const nextNode = parentNode.child(indexInParent);
+  if (!isStructuralNodeName(nextNode.type.name)) return false;
+  const nextPos = $from.posAtIndex(indexInParent, parentDepth);
+  ed.view.dispatch(ed.state.tr.setSelection(NodeSelection.create(ed.state.doc, nextPos)));
+  return true;
 }
 
 export function getSelectedGridContext(ed: Editor): GridSelectionContext | null {
@@ -697,14 +820,17 @@ export function insertAssetImageIntoEditor(
   ed
     .chain()
     .focus()
-    .insertContent({
-      type: "image",
-      attrs: {
-        src: image.src,
-        alt: image.alt ?? "",
-        assetId: image.assetId ?? "",
+    .insertContent([
+      {
+        type: "image",
+        attrs: {
+          src: image.src,
+          alt: image.alt ?? "",
+          assetId: image.assetId ?? "",
+        },
       },
-    })
+      { type: "paragraph" },
+    ])
     .run();
 }
 

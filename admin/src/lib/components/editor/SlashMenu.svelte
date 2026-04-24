@@ -108,6 +108,10 @@
     menuTop = Math.min(Math.max(viewportPadding, belowTop), maxTop);
   }
 
+  function keepEditorSelection(event: MouseEvent) {
+    event.preventDefault();
+  }
+
   $effect(() => {
     void filtered;
     selectedIndex = 0;
@@ -230,6 +234,7 @@
           role="option"
           aria-selected={index === selectedIndex}
           data-command-index={index}
+          onmousedown={keepEditorSelection}
           onclick={() => onselect(command.id)}
           onmouseenter={() => (selectedIndex = index)}
         >

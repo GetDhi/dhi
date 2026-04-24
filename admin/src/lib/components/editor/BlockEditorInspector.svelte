@@ -36,6 +36,10 @@
     onopenimagepicker?: () => void;
     onremoveimage?: () => void;
   } = $props();
+
+  function keepEditorSelection(event: MouseEvent) {
+    event.preventDefault();
+  }
 </script>
 
 {#if tableSelected || gridSelected}
@@ -49,6 +53,7 @@
       </div>
       <button
         class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+        onmousedown={keepEditorSelection}
         onclick={() => ongridaction?.("addColumn")}
         disabled={selectedGridColumns >= 4}
       >
@@ -56,6 +61,7 @@
       </button>
       <button
         class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+        onmousedown={keepEditorSelection}
         onclick={() => ongridaction?.("removeColumn")}
         disabled={selectedGridColumns <= 2}
       >
@@ -63,6 +69,7 @@
       </button>
       <button
         class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium text-destructive hover:bg-destructive/10"
+        onmousedown={keepEditorSelection}
         onclick={() => ongridaction?.("deleteGrid")}
       >
         Remove grid
@@ -71,48 +78,56 @@
       <p class="mr-2 text-xs font-medium text-muted-foreground">Table controls</p>
       <button
         class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+        onmousedown={keepEditorSelection}
         onclick={() => ontableaction?.("addRowBefore")}
       >
         Row above
       </button>
       <button
         class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+        onmousedown={keepEditorSelection}
         onclick={() => ontableaction?.("addRowAfter")}
       >
         Row below
       </button>
       <button
         class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+        onmousedown={keepEditorSelection}
         onclick={() => ontableaction?.("addColumnBefore")}
       >
         Column left
       </button>
       <button
         class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+        onmousedown={keepEditorSelection}
         onclick={() => ontableaction?.("addColumnAfter")}
       >
         Column right
       </button>
       <button
         class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+        onmousedown={keepEditorSelection}
         onclick={() => ontableaction?.("toggleHeaderRow")}
       >
         Toggle header
       </button>
       <button
         class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+        onmousedown={keepEditorSelection}
         onclick={() => ontableaction?.("deleteRow")}
       >
         Delete row
       </button>
       <button
         class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+        onmousedown={keepEditorSelection}
         onclick={() => ontableaction?.("deleteColumn")}
       >
         Delete column
       </button>
       <button
         class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium text-destructive hover:bg-destructive/10"
+        onmousedown={keepEditorSelection}
         onclick={() => ontableaction?.("deleteTable")}
       >
         Remove table
@@ -132,6 +147,7 @@
       </div>
       <button
         class="inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-xs font-medium text-destructive hover:bg-destructive/10"
+        onmousedown={keepEditorSelection}
         onclick={() => onremoveextensionblock?.()}
       >
         Remove node
@@ -245,12 +261,14 @@
     </div>
     <button
       class="inline-flex h-9 items-center rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-accent hover:text-accent-foreground"
+      onmousedown={keepEditorSelection}
       onclick={() => onopenimagepicker?.()}
     >
       Replace image
     </button>
     <button
       class="inline-flex h-9 items-center rounded-md border border-input bg-background px-3 text-sm font-medium text-destructive hover:bg-destructive/10"
+      onmousedown={keepEditorSelection}
       onclick={() => onremoveimage?.()}
     >
       Remove
