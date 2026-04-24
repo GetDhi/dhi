@@ -35,6 +35,7 @@
     isNew = false,
     canUseSourceMode = false,
     documentEditingMode = "visual",
+    onsetdocumenteditingmode,
     documentSessionMode = "edit",
     hasLiveBaseline = false,
     liveCompareLoading = false,
@@ -94,6 +95,7 @@
     isNew?: boolean;
     canUseSourceMode?: boolean;
     documentEditingMode?: "visual" | "source";
+    onsetdocumenteditingmode?: (mode: "visual" | "source") => void;
     documentSessionMode?: "edit" | "view";
     hasLiveBaseline?: boolean;
     liveCompareLoading?: boolean;
@@ -204,6 +206,26 @@
               {/if}
             </div>
           </div>
+          {#if isDocumentField?.(field) && canUseSourceMode}
+            <div class="flex shrink-0 items-center rounded-lg border bg-background p-1">
+              <Button
+                variant={documentEditingMode === "visual" ? "secondary" : "ghost"}
+                size="sm"
+                class="h-8 rounded-md px-3 text-xs"
+                onclick={() => onsetdocumenteditingmode?.("visual")}
+              >
+                Visual
+              </Button>
+              <Button
+                variant={documentEditingMode === "source" ? "secondary" : "ghost"}
+                size="sm"
+                class="h-8 rounded-md px-3 text-xs"
+                onclick={() => onsetdocumenteditingmode?.("source")}
+              >
+                Source
+              </Button>
+            </div>
+          {/if}
         </div>
 
           {#if field.type === "text" || field.type === "email" || field.type === "url" || field.type === "slug"}

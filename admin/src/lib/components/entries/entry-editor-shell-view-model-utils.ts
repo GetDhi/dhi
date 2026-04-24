@@ -51,8 +51,8 @@ export function buildEntryEditorShellViewModel(options: any) {
 
     canUseSourceMode: options.canUseSourceMode,
     documentEditingMode: options.documentEditingMode,
-    documentSessionMode: options.documentSessionMode,
     onsetdocumenteditingmode: options.onsetdocumenteditingmode,
+    documentSessionMode: options.documentSessionMode,
     onsetdocumentsessionmode: options.onsetdocumentsessionmode,
     readySourceCount: options.readySourceCount,
     invalidSourceCount: options.invalidSourceCount,

@@ -4,18 +4,14 @@
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import {
     ArrowLeft,
-    Check,
-    Columns2,
     Copy,
     Loader2,
     Maximize2,
     MoreHorizontal,
     PanelLeft,
-    PencilLine,
     Save,
     Settings2,
     Trash2,
-    X,
   } from "@lucide/svelte";
 
   let {
@@ -34,11 +30,7 @@
     workspacePreset = "write",
     onback,
     ontoggleleftrail,
-    ontoggleleftrailcollapse,
     ontogglefullscreen,
-    canUseSourceMode = false,
-    documentEditingMode = "visual",
-    onsetdocumenteditingmode,
     onsetdocumentsessionmode,
     readySourceCount = 0,
     invalidSourceCount = 0,
@@ -80,11 +72,7 @@
     workspacePreset?: string;
     onback?: () => void;
     ontoggleleftrail?: () => void;
-    ontoggleleftrailcollapse?: () => void;
     ontogglefullscreen?: () => void;
-    canUseSourceMode?: boolean;
-    documentEditingMode?: "visual" | "source";
-    onsetdocumenteditingmode?: (mode: "visual" | "source") => void;
     onsetdocumentsessionmode?: (mode: "edit" | "view") => void;
     readySourceCount?: number;
     invalidSourceCount?: number;
@@ -147,9 +135,7 @@
     return parts.filter(Boolean).join(" · ");
   });
 
-  let showSourceRecovery = $derived(
-    documentEditingMode === "source" && (readySourceCount > 0 || invalidSourceCount > 0 || driftedSourceCount > 0),
-  );
+  let showSourceRecovery = $derived(readySourceCount > 0 || invalidSourceCount > 0 || driftedSourceCount > 0);
 
   let liveStatusMessage = $derived.by(() => {
     if (saving) return `${saveLabel} in progress.`;
@@ -215,7 +201,7 @@
 
     <div class="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
       <div class="flex flex-wrap items-center gap-2">
-        {#if hasDocumentFields && documentEditingMode === "visual" && canEditWorkspace}
+        {#if hasDocumentFields && canEditWorkspace}
           <div class="hidden items-center gap-1 rounded-lg border bg-background p-1 md:flex">
             <Button
               variant={documentSessionMode === "edit" ? "secondary" : "ghost"}
@@ -239,6 +225,15 @@
 
       <div class="flex shrink-0 items-center gap-2">
         <Button
+          variant={workspacePreset === "fullscreen" ? "secondary" : "ghost"}
+          size="icon-sm"
+          aria-label={workspacePreset === "fullscreen" ? "Exit focus mode" : "Enter focus mode"}
+          title={workspacePreset === "fullscreen" ? "Exit focus mode" : "Enter focus mode"}
+          onclick={() => ontogglefullscreen?.()}
+        >
+          <Maximize2 class="size-4" />
+        </Button>
+        <Button
           variant={rightRailOpen && activeRightPanel === "details" ? "secondary" : "ghost"}
           size="icon-sm"
           aria-label={rightRailOpen ? "Hide entry sidebar" : "Show entry sidebar"}
@@ -250,89 +245,12 @@
 
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
-            <Button variant="outline" size="icon-sm" aria-label="Editor options">
+            <Button variant="outline" size="icon-sm" aria-label="Entry actions">
               <MoreHorizontal class="size-4" />
             </Button>
           </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" class="w-56">
-            <DropdownMenu.Label>Editor</DropdownMenu.Label>
-            <DropdownMenu.Item onSelect={() => ontoggleleftrail?.()}>
-              <PanelLeft class="size-4" />
-              <span>{leftRailOpen ? "Hide navigation" : "Show navigation"}</span>
-            </DropdownMenu.Item>
-            {#if leftRailOpen}
-              <DropdownMenu.Item onSelect={() => ontoggleleftrailcollapse?.()}>
-                <Columns2 class="size-4" />
-                <span>{leftRailCollapsed ? "Expand navigation" : "Collapse navigation"}</span>
-              </DropdownMenu.Item>
-            {/if}
-
-          {#if canUseSourceMode}
-            <DropdownMenu.Sub>
-              <DropdownMenu.SubTrigger>
-                <Columns2 class="size-4" />
-                <span>Editing mode</span>
-              </DropdownMenu.SubTrigger>
-              <DropdownMenu.SubContent class="w-44">
-                <DropdownMenu.Item onSelect={() => onsetdocumenteditingmode?.("visual")}>
-                  {#if documentEditingMode === "visual"}
-                    <Check class="size-4" />
-                  {:else}
-                    <PencilLine class="size-4" />
-                  {/if}
-                  <span>Visual</span>
-                </DropdownMenu.Item>
-                <DropdownMenu.Item onSelect={() => onsetdocumenteditingmode?.("source")} disabled={documentSessionMode !== "edit"}>
-                  {#if documentEditingMode === "source"}
-                    <Check class="size-4" />
-                  {:else}
-                    <Columns2 class="size-4" />
-                  {/if}
-                  <span>Source</span>
-                </DropdownMenu.Item>
-              </DropdownMenu.SubContent>
-            </DropdownMenu.Sub>
-          {/if}
-
-          {#if hasDocumentFields && documentEditingMode === "visual" && canEditWorkspace}
-            <DropdownMenu.Sub>
-              <DropdownMenu.SubTrigger>
-                <PencilLine class="size-4" />
-                <span>Document mode</span>
-              </DropdownMenu.SubTrigger>
-              <DropdownMenu.SubContent class="w-44">
-                <DropdownMenu.Item onSelect={() => onsetdocumentsessionmode?.("edit")}>
-                  {#if documentSessionMode === "edit"}
-                    <Check class="size-4" />
-                  {:else}
-                    <PencilLine class="size-4" />
-                  {/if}
-                  <span>Edit</span>
-                </DropdownMenu.Item>
-                <DropdownMenu.Item onSelect={() => onsetdocumentsessionmode?.("view")}>
-                  {#if documentSessionMode === "view"}
-                    <Check class="size-4" />
-                  {:else}
-                    <Columns2 class="size-4" />
-                  {/if}
-                  <span>View</span>
-                </DropdownMenu.Item>
-              </DropdownMenu.SubContent>
-            </DropdownMenu.Sub>
-          {/if}
-
-          <DropdownMenu.Item onSelect={() => ontogglefullscreen?.()}>
-            {#if workspacePreset === "fullscreen"}
-              <Maximize2 class="size-4" />
-              <span>Exit focus mode</span>
-            {:else}
-              <Maximize2 class="size-4" />
-              <span>Enter focus mode</span>
-            {/if}
-          </DropdownMenu.Item>
-
+          <DropdownMenu.Content align="end" class="w-52">
           {#if showEntryActions}
-            <DropdownMenu.Separator />
             <DropdownMenu.Label>Entry</DropdownMenu.Label>
             <DropdownMenu.Item onSelect={() => onduplicate?.()} disabled={duplicating || !canCreateEntries}>
               <Copy class="size-4" />
@@ -342,6 +260,8 @@
               <Trash2 class="size-4" />
               <span>Delete entry</span>
             </DropdownMenu.Item>
+          {:else}
+            <div class="px-2 py-2 text-sm text-muted-foreground">No entry actions</div>
           {/if}
           </DropdownMenu.Content>
         </DropdownMenu.Root>

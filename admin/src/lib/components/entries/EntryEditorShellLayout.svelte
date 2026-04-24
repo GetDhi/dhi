@@ -125,11 +125,7 @@
       workspacePreset={props.workspacePreset}
       onback={props.onback}
       ontoggleleftrail={props.ontoggleleftrail}
-      ontoggleleftrailcollapse={props.ontoggleleftrailcollapse}
       ontogglefullscreen={props.ontogglefullscreen}
-      canUseSourceMode={props.canUseSourceMode}
-      documentEditingMode={props.documentEditingMode}
-      onsetdocumenteditingmode={props.onsetdocumenteditingmode}
       onsetdocumentsessionmode={props.onsetdocumentsessionmode}
       readySourceCount={props.readySourceCount}
       invalidSourceCount={props.invalidSourceCount}
@@ -191,6 +187,7 @@
           isNew={props.isNew}
           canUseSourceMode={props.canUseSourceMode}
           documentEditingMode={props.documentEditingMode}
+          onsetdocumenteditingmode={props.onsetdocumenteditingmode}
           documentSessionMode={props.documentSessionMode}
           hasLiveBaseline={props.hasLiveBaseline}
           liveCompareLoading={props.liveCompareLoading}
