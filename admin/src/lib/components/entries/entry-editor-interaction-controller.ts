@@ -144,6 +144,21 @@ type InteractionControllerOptions = {
 };
 
 export function createEntryEditorInteractionController(options: InteractionControllerOptions) {
+  function humanizeSaveError(err: unknown, fallback: string) {
+    if (!(err instanceof Error)) return fallback;
+
+    const nestedDepthMatch = err.message.match(
+      /field\s+([^\s]+)\s+invalid document value:.*nested node depth exceeds maximum of\s+(\d+)/i,
+    );
+    if (nestedDepthMatch) {
+      const [, fieldName, depth] = nestedDepthMatch;
+      const fieldLabel = options.fieldDefinition(fieldName)?.label ?? fieldName;
+      return `Nested content in ${fieldLabel} can only go ${depth} levels deep.`;
+    }
+
+    return err.message;
+  }
+
   function syncSourceDraft(fieldName: string, value: unknown) {
     const state = options.getSourceDraftState();
     const nextState = syncSourceDraftState({
@@ -413,7 +428,7 @@ export function createEntryEditorInteractionController(options: InteractionContr
       const staleConflict = ((err.data as { conflict?: SaveConflictError }).conflict ?? null);
       options.setStaleConflict(staleConflict);
     }
-    toast.error(err instanceof Error ? err.message : fallback);
+    toast.error(humanizeSaveError(err, fallback));
   }
 
   async function reloadFromServer() {

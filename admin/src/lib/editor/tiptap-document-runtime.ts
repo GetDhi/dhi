@@ -110,6 +110,8 @@ export type FocusSelectionRequest = {
 
 export type DocumentEditorUpdateOrigin = "local" | "remote";
 
+const MAX_LIST_NESTING_DEPTH = 4;
+
 export type CreateDocumentEditorOptions = {
   element: HTMLElement;
   content: string;
@@ -306,6 +308,11 @@ export function buildDocumentEditorProps(options: {
         return true;
       }
 
+      if (event.key === "Tab" && !event.shiftKey && wouldExceedListNestingDepth(editor)) {
+        event.preventDefault();
+        return true;
+      }
+
       if (event.key !== "/") return false;
       if (!editor.state.selection.empty) return false;
       const nextMenuPosition = readSlashMenuPosition(editor);
@@ -320,6 +327,23 @@ export function buildDocumentEditorProps(options: {
       return false;
     },
   };
+}
+
+function wouldExceedListNestingDepth(ed: Editor) {
+  const depth = currentListNestingDepth(ed);
+  return depth >= MAX_LIST_NESTING_DEPTH;
+}
+
+function currentListNestingDepth(ed: Editor) {
+  const { $from } = ed.state.selection;
+  let depth = 0;
+  for (let level = 0; level <= $from.depth; level += 1) {
+    const node = $from.node(level);
+    if (node.type.name === "listItem" || node.type.name === "taskItem") {
+      depth += 1;
+    }
+  }
+  return depth;
 }
 
 function isStructuralNodeName(nodeName: string) {
