@@ -59,7 +59,13 @@
 <BlockEditorShellView
   readOnly={readOnly}
   toolbarState={shell.toolbarState}
+  currentTextColor={shell.currentTextColor}
+  currentBackgroundColor={shell.currentBackgroundColor}
   ontoolbaraction={(action) => shell.handleToolbarAction(action)}
+  onsettextcolor={(color) => shell.setTextColor(color)}
+  oncleartextcolor={() => shell.clearTextColor()}
+  onsetbackgroundcolor={(color) => shell.setBackgroundColor(color)}
+  onclearbackgroundcolor={() => shell.clearBackgroundColor()}
   {allowedNodes}
   tableSelected={shell.tableSelected}
   gridSelected={shell.gridSelected}

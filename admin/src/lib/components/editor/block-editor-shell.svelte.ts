@@ -23,7 +23,13 @@ import {
   performTableAction,
   performGridAction,
   readEditorSurfaceSnapshot,
+  readCurrentBackgroundColor,
+  readCurrentTextColor,
   removeSelectedImageFromEditor,
+  setEditorBackgroundColor,
+  setEditorTextColor,
+  clearEditorBackgroundColor,
+  clearEditorTextColor,
   insertGridIntoEditor,
   replaceSelectedImageInEditor,
   insertAssetImageIntoEditor,
@@ -49,6 +55,8 @@ type State = {
   editorElement: HTMLDivElement | undefined;
   editable: boolean;
   characterCount: number;
+  currentTextColor: string | null;
+  currentBackgroundColor: string | null;
   wordCount: number;
   readingTime: string;
   toolbarState: BlockEditorToolbarState;
@@ -73,6 +81,8 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     editorElement: undefined,
     editable: true,
     characterCount: 0,
+    currentTextColor: null,
+    currentBackgroundColor: null,
     wordCount: 0,
     readingTime: "0 min",
     toolbarState: { active: {}, visible: {}, disabled: {} },
@@ -104,6 +114,8 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       options.getAllowedNodes(),
     );
     state.characterCount = snapshot.characterCount;
+    state.currentTextColor = readCurrentTextColor(ed);
+    state.currentBackgroundColor = readCurrentBackgroundColor(ed);
     state.wordCount = snapshot.wordCount;
     state.readingTime = snapshot.readingTime;
     state.toolbarState = snapshot.toolbarState;
@@ -156,6 +168,12 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     },
     get wordCount() {
       return state.wordCount;
+    },
+    get currentTextColor() {
+      return state.currentTextColor;
+    },
+    get currentBackgroundColor() {
+      return state.currentBackgroundColor;
     },
     get readingTime() {
       return state.readingTime;
@@ -348,6 +366,26 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       if (result.kind === "open_image_picker") {
         state.showAssetPicker = true;
       }
+      syncEditorSurfaceState(state.editor);
+    },
+    setTextColor(color: string) {
+      if (!state.editor) return;
+      setEditorTextColor(state.editor, color);
+      syncEditorSurfaceState(state.editor);
+    },
+    clearTextColor() {
+      if (!state.editor) return;
+      clearEditorTextColor(state.editor);
+      syncEditorSurfaceState(state.editor);
+    },
+    setBackgroundColor(color: string) {
+      if (!state.editor) return;
+      setEditorBackgroundColor(state.editor, color);
+      syncEditorSurfaceState(state.editor);
+    },
+    clearBackgroundColor() {
+      if (!state.editor) return;
+      clearEditorBackgroundColor(state.editor);
       syncEditorSurfaceState(state.editor);
     },
     handleSlashCommand(command: BlockEditorSlashCommandId) {

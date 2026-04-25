@@ -85,6 +85,7 @@ export type BlockEditorCommandDefinition = {
   label: string;
   description: string;
   blockType: string | null;
+  group: "basic" | "lists" | "media" | "layout" | "custom";
   icon:
     | "paragraph"
     | "heading1"
@@ -107,22 +108,22 @@ export type BlockEditorCommandDefinition = {
 };
 
 export const BUILTIN_BLOCK_EDITOR_COMMANDS: BlockEditorCommandDefinition[] = [
-  { id: "paragraph", label: "Paragraph", description: "Plain text block", blockType: "paragraph", icon: "paragraph" },
-  { id: "heading1", label: "Heading 1", description: "Large section heading", blockType: "heading", icon: "heading1" },
-  { id: "heading2", label: "Heading 2", description: "Medium section heading", blockType: "heading", icon: "heading2" },
-  { id: "heading3", label: "Heading 3", description: "Small section heading", blockType: "heading", icon: "heading3" },
-  { id: "bulletList", label: "Bullet List", description: "Unordered list", blockType: "list", icon: "bulletList" },
-  { id: "orderedList", label: "Numbered List", description: "Ordered list", blockType: "list", icon: "orderedList" },
-  { id: "taskList", label: "Task List", description: "Checklist with checkboxes", blockType: "list", icon: "taskList" },
-  { id: "blockquote", label: "Quote", description: "Blockquote", blockType: "quote", icon: "blockquote" },
-  { id: "codeBlock", label: "Code Block", description: "Syntax highlighted code", blockType: "code", icon: "codeBlock" },
-  { id: "horizontalRule", label: "Divider", description: "Horizontal rule", blockType: "divider", icon: "horizontalRule" },
-  { id: "image", label: "Image", description: "Embed an image", blockType: "image", icon: "image" },
-  { id: "table", label: "Table", description: "Insert a table", blockType: "table", icon: "table" },
-  { id: "grid", label: "Grid", description: "Responsive multi-column layout", blockType: "grid", icon: "grid" },
-  { id: "details", label: "Details", description: "Expandable summary and content block", blockType: "details", icon: "details" },
-  { id: "youtube", label: "YouTube", description: "Embed a YouTube video", blockType: "youtube", icon: "youtube" },
-  { id: "blockMath", label: "Math block", description: "Display LaTeX as block mathematics", blockType: "blockMath", icon: "blockMath" },
+  { id: "paragraph", label: "Paragraph", description: "Plain text block", blockType: "paragraph", group: "basic", icon: "paragraph" },
+  { id: "heading1", label: "Heading 1", description: "Large section heading", blockType: "heading", group: "basic", icon: "heading1" },
+  { id: "heading2", label: "Heading 2", description: "Medium section heading", blockType: "heading", group: "basic", icon: "heading2" },
+  { id: "heading3", label: "Heading 3", description: "Small section heading", blockType: "heading", group: "basic", icon: "heading3" },
+  { id: "blockquote", label: "Quote", description: "Quoted passage with optional citation", blockType: "quote", group: "basic", icon: "blockquote" },
+  { id: "details", label: "Details", description: "Expandable summary with nested content", blockType: "details", group: "basic", icon: "details" },
+  { id: "codeBlock", label: "Code Block", description: "Syntax highlighted code", blockType: "code", group: "basic", icon: "codeBlock" },
+  { id: "blockMath", label: "Math block", description: "Display LaTeX mathematics", blockType: "blockMath", group: "basic", icon: "blockMath" },
+  { id: "horizontalRule", label: "Divider", description: "Horizontal rule", blockType: "divider", group: "basic", icon: "horizontalRule" },
+  { id: "bulletList", label: "Bullet List", description: "Unordered list", blockType: "list", group: "lists", icon: "bulletList" },
+  { id: "orderedList", label: "Numbered List", description: "Ordered list", blockType: "list", group: "lists", icon: "orderedList" },
+  { id: "taskList", label: "Task List", description: "Checklist with checkboxes", blockType: "list", group: "lists", icon: "taskList" },
+  { id: "image", label: "Image", description: "Open the asset library or paste/drop image files to upload", blockType: "image", group: "media", icon: "image" },
+  { id: "youtube", label: "YouTube", description: "Embed a YouTube video", blockType: "youtube", group: "media", icon: "youtube" },
+  { id: "table", label: "Table", description: "Insert a table", blockType: "table", group: "layout", icon: "table" },
+  { id: "grid", label: "Grid", description: "Responsive multi-column layout", blockType: "grid", group: "layout", icon: "grid" },
 ];
 
 export const BLOCK_EDITOR_HEADING_ACTIONS: BlockEditorToolbarAction[] = [
@@ -241,6 +242,7 @@ export function buildBlockEditorCommandDefinitions(
         label: node.editor_label || node.name,
         description: node.description,
         blockType: node.key,
+        group: "custom",
         icon: node.style === "button" ? "button" : "callout",
       })),
   ];

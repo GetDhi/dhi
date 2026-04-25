@@ -1,7 +1,10 @@
 <script lang="ts">
 	import { Popover as PopoverPrimitive } from "bits-ui";
+  import type { Snippet } from "svelte";
 
-	let { ...restProps }: PopoverPrimitive.PortalProps = $props();
+	let { children, ...restProps }: PopoverPrimitive.PortalProps & { children?: Snippet } = $props();
 </script>
 
-<PopoverPrimitive.Portal {...restProps} />
+<PopoverPrimitive.Portal {...restProps}>
+  {@render children?.()}
+</PopoverPrimitive.Portal>

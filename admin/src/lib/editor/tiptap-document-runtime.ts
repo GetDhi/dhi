@@ -747,6 +747,16 @@ export function readSelectedImage(ed: Editor): BlockEditorSelectedImage | null {
   };
 }
 
+export function readCurrentTextColor(ed: Editor): string | null {
+  const color = String(ed.getAttributes("textStyle").color ?? "").trim();
+  return color || null;
+}
+
+export function readCurrentBackgroundColor(ed: Editor): string | null {
+  const backgroundColor = String(ed.getAttributes("textStyle").backgroundColor ?? "").trim();
+  return backgroundColor || null;
+}
+
 export function readSlashMenuPosition(ed: Editor): MenuPosition | null {
   if (!ed.state.selection.empty) return null;
   const { from } = ed.state.selection;
@@ -972,6 +982,22 @@ export function executeToolbarAction(
       insertGridIntoEditor(ed);
       return { kind: "handled" };
   }
+}
+
+export function setEditorTextColor(ed: Editor, color: string) {
+  ed.chain().focus().setColor(color).run();
+}
+
+export function clearEditorTextColor(ed: Editor) {
+  ed.chain().focus().unsetColor().run();
+}
+
+export function setEditorBackgroundColor(ed: Editor, color: string) {
+  ed.chain().focus().setBackgroundColor(color).run();
+}
+
+export function clearEditorBackgroundColor(ed: Editor) {
+  ed.chain().focus().unsetBackgroundColor().run();
 }
 
 export function deleteSelectedExtensionBlock(

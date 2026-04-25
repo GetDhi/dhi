@@ -40,7 +40,7 @@ export const BUILTIN_DOCUMENT_NODE_DEFINITIONS: BuiltinDocumentNodeDefinition[] 
 ];
 
 const BUILTIN_DOCUMENT_NODE_KEYS = new Set(
-  BUILTIN_DOCUMENT_NODE_DEFINITIONS.map((node) => node.key),
+  BUILTIN_DOCUMENT_NODE_DEFINITIONS.map((node) => node.key.toLowerCase()),
 );
 
 export function isBuiltinDocumentNodeType(value: string): boolean {
@@ -51,7 +51,7 @@ export function builtinDocumentNodeDefinition(
   value: string,
 ): BuiltinDocumentNodeDefinition | undefined {
   const key = value.trim().toLowerCase();
-  return BUILTIN_DOCUMENT_NODE_DEFINITIONS.find((node) => node.key === key);
+  return BUILTIN_DOCUMENT_NODE_DEFINITIONS.find((node) => node.key.toLowerCase() === key);
 }
 
 export function builtinDocumentNodeLabel(value: string): string {

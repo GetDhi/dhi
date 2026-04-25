@@ -50,6 +50,13 @@
   let menuTop = $state(12);
   let filter = $state("");
   let selectedIndex = $state(0);
+  const groupLabels = {
+    basic: "Basic",
+    lists: "Lists",
+    media: "Media & embeds",
+    layout: "Layout",
+    custom: "Custom nodes",
+  } satisfies Record<BlockEditorCommandDefinition["group"], string>;
 
   const commandIcons = {
     paragraph: Pilcrow,
@@ -83,9 +90,19 @@
       : commands,
   );
   let visibleCommands = $derived(
-    filtered.filter((command) => isBlockEditorCommandAllowed(command.id, allowedNodes)),
+    filtered.map((command) => ({
+      command,
+      allowed: isBlockEditorCommandAllowed(command.id, allowedNodes),
+    })),
   );
   let visibleCommandCount = $derived(visibleCommands.length);
+  let enabledCommandCount = $derived(visibleCommands.filter((item) => item.allowed).length);
+  let hasBlockedCommands = $derived(enabledCommandCount < visibleCommandCount);
+
+  function firstAllowedIndex(items: typeof visibleCommands) {
+    const index = items.findIndex((item) => item.allowed);
+    return index >= 0 ? index : 0;
+  }
 
   function iconFor(command: BlockEditorCommandDefinition) {
     return commandIcons[command.icon];
@@ -119,8 +136,8 @@
   }
 
   $effect(() => {
-    void filtered;
-    selectedIndex = 0;
+    visibleCommandCount;
+    selectedIndex = firstAllowedIndex(visibleCommands);
   });
 
   $effect(() => {
@@ -146,9 +163,9 @@
         return;
       }
       if (event.key === "Tab") {
-        if (!visibleCommands[selectedIndex]) return;
+        if (!visibleCommands[selectedIndex]?.allowed) return;
         event.preventDefault();
-        onselect(visibleCommands[selectedIndex].id);
+        onselect(visibleCommands[selectedIndex].command.id);
         return;
       }
       if (event.key === "ArrowDown") {
@@ -166,8 +183,8 @@
       }
       if (event.key === "Enter") {
         event.preventDefault();
-        if (visibleCommands[selectedIndex]) {
-          onselect(visibleCommands[selectedIndex].id);
+        if (visibleCommands[selectedIndex]?.allowed) {
+          onselect(visibleCommands[selectedIndex].command.id);
         }
         return;
       }
@@ -219,9 +236,14 @@
         </p>
       </div>
       <div class="rounded-full border border-border/70 bg-background px-2 py-1 text-[10px] font-medium text-muted-foreground">
-        {visibleCommands.length} match{visibleCommands.length === 1 ? "" : "es"}
+        {enabledCommandCount} available
       </div>
     </div>
+    {#if hasBlockedCommands}
+      <p class="mt-2 text-xs text-muted-foreground">
+        Some nodes are unavailable because this field does not allow them yet.
+      </p>
+    {/if}
   </div>
 
   <div bind:this={listRef} class="max-h-[min(24rem,calc(100vh-7rem))] overflow-y-auto p-1.5">
@@ -230,29 +252,59 @@
         No matching nodes
       </div>
     {:else}
-      {#each visibleCommands as command, index (command.id)}
+      {#each visibleCommands as item, index (item.command.id)}
+        {@const command = item.command}
         {@const Icon = iconFor(command)}
+        {@const showGroupLabel = index === 0 || visibleCommands[index - 1]?.command.group !== command.group}
+        {#if showGroupLabel}
+          <div class="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            {groupLabels[command.group]}
+          </div>
+        {/if}
         <button
-          class="flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition-colors {index ===
-          selectedIndex
-            ? 'bg-accent text-accent-foreground'
-            : 'hover:bg-accent/50'}"
+          class={`flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition-colors ${
+            index === selectedIndex
+              ? "bg-accent text-accent-foreground"
+              : item.allowed
+                ? "hover:bg-accent/50"
+                : "opacity-65"
+          }`}
           role="option"
           aria-selected={index === selectedIndex}
+          aria-disabled={!item.allowed}
           data-command-index={index}
           onmousedown={keepEditorSelection}
-          onclick={() => onselect(command.id)}
+          onclick={() => {
+            if (!item.allowed) return;
+            onselect(command.id);
+          }}
           onmouseenter={() => (selectedIndex = index)}
         >
           <span class={`mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border ${index === selectedIndex ? "border-transparent bg-background/70 text-foreground" : "border-border/70 bg-background text-muted-foreground"}`}>
             <Icon class="size-4 shrink-0" />
           </span>
           <span class="min-w-0">
-            <span class="font-medium">{command.label}</span>
-            <span class="mt-0.5 block text-xs leading-5 text-muted-foreground">{command.description}</span>
+            <span class="flex items-center gap-2">
+              <span class="font-medium">{command.label}</span>
+              {#if !item.allowed}
+                <span class="rounded-full border border-border/70 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                  Not enabled
+                </span>
+              {/if}
+            </span>
+            <span class="mt-0.5 block text-xs leading-5 text-muted-foreground">
+              {#if item.allowed}
+                {command.description}
+              {:else}
+                Enable this node in the document field or collection whitelist to use it here.
+              {/if}
+            </span>
           </span>
         </button>
       {/each}
     {/if}
+  </div>
+  <div class="border-t border-border/70 bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground">
+    Paste or drop image files anywhere in the document to upload them.
   </div>
 </div>

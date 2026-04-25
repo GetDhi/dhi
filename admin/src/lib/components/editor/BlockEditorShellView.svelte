@@ -18,6 +18,12 @@
     readOnly = false,
     toolbarState,
     ontoolbaraction,
+    currentTextColor = null,
+    currentBackgroundColor = null,
+    onsettextcolor,
+    oncleartextcolor,
+    onsetbackgroundcolor,
+    onclearbackgroundcolor,
     allowedNodes = undefined,
     tableSelected = false,
     gridSelected = false,
@@ -44,6 +50,12 @@
     readingTime = "0 min",
   }: {
     readOnly?: boolean;
+    currentTextColor?: string | null;
+    currentBackgroundColor?: string | null;
+    onsettextcolor?: (color: string) => void;
+    oncleartextcolor?: () => void;
+    onsetbackgroundcolor?: (color: string) => void;
+    onclearbackgroundcolor?: () => void;
     allowedNodes?: string[] | undefined;
     tableSelected?: boolean;
     gridSelected?: boolean;
@@ -103,7 +115,16 @@
       bind:clientHeight={stickyChromeHeight}
       class="admin-sticky-offset sticky z-20 border-b bg-background/95 shadow-sm backdrop-blur"
     >
-      <EditorToolbar state={toolbarState} onaction={(action) => ontoolbaraction?.(action)} />
+      <EditorToolbar
+        state={toolbarState}
+        {currentTextColor}
+        {currentBackgroundColor}
+        onaction={(action) => ontoolbaraction?.(action)}
+        onsettextcolor={(color) => onsettextcolor?.(color)}
+        oncleartextcolor={() => oncleartextcolor?.()}
+        onsetbackgroundcolor={(color) => onsetbackgroundcolor?.(color)}
+        onclearbackgroundcolor={() => onclearbackgroundcolor?.()}
+      />
     </div>
   {/if}
 
@@ -156,5 +177,5 @@
     />
   {/if}
 
-  <BlockEditorStatusBar {characterCount} {wordCount} {readingTime} />
+  <BlockEditorStatusBar {characterCount} {wordCount} {readingTime} showUploadHint={!readOnly} />
 </div>
