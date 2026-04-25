@@ -19,7 +19,7 @@
   </div>
   <div class="flex items-center gap-4">
     {#if showUploadHint}
-      <span class="hidden md:inline">Paste or drop images to upload</span>
+      <span class="hidden md:inline">Paste or drop files to upload</span>
     {/if}
     <span>{readingTime}</span>
   </div>

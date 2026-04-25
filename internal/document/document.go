@@ -59,6 +59,7 @@ var builtinNodeTypes = map[string]struct{}{
 	"divider":   {},
 	"table":     {},
 	"grid":      {},
+	"file":      {},
 	"details":   {},
 	"youtube":   {},
 	"blockmath": {},
@@ -134,7 +135,7 @@ func ReferencedAssetIDs(doc Document) []string {
 	var visit func(nodes []Node)
 	visit = func(nodes []Node) {
 		for _, node := range nodes {
-			if node.Type == "image" {
+			if node.Type == "image" || node.Type == "file" {
 				assetID := strings.TrimSpace(stringValue(node.Attrs["asset_id"]))
 				if assetID != "" {
 					if _, ok := seen[assetID]; !ok {
@@ -444,6 +445,36 @@ func normalizeNode(node Node, allowed map[string]struct{}, depth int, parentType
 				"asset_id": assetID,
 				"alt":      strings.TrimSpace(stringValue(node.Attrs["alt"])),
 				"caption":  strings.TrimSpace(stringValue(node.Attrs["caption"])),
+			},
+		}, nil
+	case "file":
+		assetID := strings.TrimSpace(stringValue(node.Attrs["asset_id"]))
+		if assetID == "" {
+			assetID = strings.TrimSpace(stringValue(node.Attrs["assetId"]))
+		}
+		if assetID == "" {
+			return Node{}, errors.New("file nodes require an asset_id")
+		}
+		label := strings.TrimSpace(stringValue(node.Attrs["label"]))
+		if label == "" {
+			label = "Download file"
+		}
+		contentType := strings.TrimSpace(stringValue(node.Attrs["content_type"]))
+		if contentType == "" {
+			contentType = strings.TrimSpace(stringValue(node.Attrs["contentType"]))
+		}
+		sizeBytes := intValue(node.Attrs["size_bytes"], 0)
+		if sizeBytes <= 0 {
+			sizeBytes = intValue(node.Attrs["sizeBytes"], 0)
+		}
+		return Node{
+			ID:   id,
+			Type: "file",
+			Attrs: map[string]any{
+				"asset_id":     assetID,
+				"label":        label,
+				"content_type": contentType,
+				"size_bytes":   sizeBytes,
 			},
 		}, nil
 	case "details":
@@ -777,6 +808,8 @@ func renderNode(ctx context.Context, node Node, resolveAsset AssetResolver, dept
 		}
 		figure += `</figure>`
 		return figure, nil
+	case "file":
+		return renderFile(ctx, node, resolveAsset)
 	case "list":
 		style := strings.TrimSpace(strings.ToLower(stringValue(node.Attrs["style"])))
 		items := node.Children
@@ -825,6 +858,10 @@ func plainTextNodes(nodes []Node) string {
 				parts = append(parts, caption)
 			} else if alt := strings.TrimSpace(stringValue(node.Attrs["alt"])); alt != "" {
 				parts = append(parts, alt)
+			}
+		case "file":
+			if label := strings.TrimSpace(stringValue(node.Attrs["label"])); label != "" {
+				parts = append(parts, label)
 			}
 		case "list":
 			for _, item := range node.Children {
@@ -1080,6 +1117,51 @@ func renderYouTube(node Node) string {
 func renderBlockMath(node Node) string {
 	latex := stringValue(node.Attrs["latex"])
 	return `<div data-type="block-math"` + renderNodeAttributes(node) + ` data-latex="` + html.EscapeString(latex) + `">` + html.EscapeString(latex) + `</div>`
+}
+
+func renderFile(ctx context.Context, node Node, resolveAsset AssetResolver) (string, error) {
+	if resolveAsset == nil {
+		return "", errors.New("file node rendering requires asset resolution")
+	}
+	assetID := strings.TrimSpace(stringValue(node.Attrs["asset_id"]))
+	if assetID == "" {
+		return "", errors.New("file nodes require an asset_id")
+	}
+	asset, err := resolveAsset(ctx, assetID)
+	if err != nil {
+		return "", err
+	}
+	label := strings.TrimSpace(stringValue(node.Attrs["label"]))
+	if label == "" {
+		label = asset.OriginalName
+	}
+	if label == "" {
+		label = "Download file"
+	}
+	contentType := strings.TrimSpace(stringValue(node.Attrs["content_type"]))
+	sizeBytes := intValue(node.Attrs["size_bytes"], 0)
+	metaParts := make([]string, 0, 2)
+	if contentType != "" {
+		metaParts = append(metaParts, html.EscapeString(contentType))
+	}
+	if sizeBytes > 0 {
+		metaParts = append(metaParts, html.EscapeString(formatAttachmentBytes(sizeBytes)))
+	}
+	meta := ""
+	if len(metaParts) > 0 {
+		meta = `<p class="dhi-file-attachment__meta">` + strings.Join(metaParts, " • ") + `</p>`
+	}
+	return `<div` + renderNodeAttributes(node) + ` data-asset-id="` + html.EscapeString(assetID) + `" data-file-label="` + html.EscapeString(label) + `" data-file-content-type="` + html.EscapeString(contentType) + `" data-file-size-bytes="` + strconv.Itoa(sizeBytes) + `"><a data-file-link="true" class="dhi-file-attachment__link" href="` + html.EscapeString(asset.URL) + `" download>` + html.EscapeString(label) + `</a>` + meta + `</div>`, nil
+}
+
+func formatAttachmentBytes(bytes int) string {
+	if bytes < 1024 {
+		return fmt.Sprintf("%d B", bytes)
+	}
+	if bytes < 1024*1024 {
+		return fmt.Sprintf("%.1f KB", float64(bytes)/1024)
+	}
+	return fmt.Sprintf("%.1f MB", float64(bytes)/(1024*1024))
 }
 
 func renderBlockContainerHTML(ctx context.Context, children []Node, resolveAsset AssetResolver, depth int) (string, error) {

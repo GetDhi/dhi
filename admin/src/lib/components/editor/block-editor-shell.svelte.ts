@@ -33,6 +33,7 @@ import {
   insertGridIntoEditor,
   replaceSelectedImageInEditor,
   insertAssetImageIntoEditor,
+  insertAssetFileIntoEditor,
   type FocusSelectionRequest,
   type SelectedGridHandle,
   type SelectedExtensionBlockHandle,
@@ -61,6 +62,7 @@ type State = {
   readingTime: string;
   toolbarState: BlockEditorToolbarState;
   showAssetPicker: boolean;
+  assetPickerFilter: "image" | "file";
   selectedImage: BlockEditorSelectedImage | null;
   selectedExtensionBlock: BlockEditorSelectedExtensionBlock | null;
   selectedExtensionHandle: SelectedExtensionBlockHandle | null;
@@ -87,6 +89,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     readingTime: "0 min",
     toolbarState: { active: {}, visible: {}, disabled: {} },
     showAssetPicker: false,
+    assetPickerFilter: "image",
     selectedImage: null,
     selectedExtensionBlock: null,
     selectedExtensionHandle: null,
@@ -187,6 +190,9 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     set showAssetPicker(value: boolean) {
       state.showAssetPicker = value;
     },
+    get assetPickerFilter() {
+      return state.assetPickerFilter;
+    },
     get selectedImage() {
       return state.selectedImage;
     },
@@ -252,6 +258,13 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     openImagePicker() {
       if (!isBlockAllowed("image")) return;
       state.showSlashMenu = false;
+      state.assetPickerFilter = "image";
+      state.showAssetPicker = true;
+    },
+    openFilePicker() {
+      if (!isBlockAllowed("file")) return;
+      state.showSlashMenu = false;
+      state.assetPickerFilter = "file";
       state.showAssetPicker = true;
     },
     insertAssetImage(asset: Asset) {
@@ -264,12 +277,21 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       });
       state.showAssetPicker = false;
     },
+    insertAssetFile(asset: Asset) {
+      if (!state.editor) return;
+      insertAssetFileIntoEditor(state.editor, {
+        href: assetUrl(asset),
+        label: asset.original_name,
+        assetId: asset.id,
+        contentType: asset.content_type,
+        sizeBytes: asset.size_bytes,
+      });
+      state.showAssetPicker = false;
+    },
     async handleAssetFiles(files: File[], pos?: number) {
       if (!state.editor || !app.currentSpace || files.length === 0) return;
-      const imageFiles = files.filter((file) => file.type.startsWith("image/"));
-      if (imageFiles.length === 0) return;
       let uploaded = 0;
-      for (const file of imageFiles) {
+      for (const file of files) {
         try {
           const res = await assetsApi.upload(app.currentSpace.slug, file);
           if (typeof pos === "number") {
@@ -277,18 +299,28 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
             const nextPos = Math.max(1, Math.min(pos, docSize));
             state.editor.chain().focus().setTextSelection(nextPos).run();
           }
-          insertAssetImageIntoEditor(state.editor, {
-            src: assetUrl(res.asset),
-            alt: res.asset.alt_text?.trim() || res.asset.original_name,
-            assetId: res.asset.id,
-          });
+          if (res.asset.content_type.startsWith("image/")) {
+            insertAssetImageIntoEditor(state.editor, {
+              src: assetUrl(res.asset),
+              alt: res.asset.alt_text?.trim() || res.asset.original_name,
+              assetId: res.asset.id,
+            });
+          } else {
+            insertAssetFileIntoEditor(state.editor, {
+              href: assetUrl(res.asset),
+              label: res.asset.original_name,
+              assetId: res.asset.id,
+              contentType: res.asset.content_type,
+              sizeBytes: res.asset.size_bytes,
+            });
+          }
           uploaded += 1;
         } catch {
           toast.error(`Failed to upload ${file.name}`);
         }
       }
       if (uploaded > 0) {
-        toast.success(`${uploaded} image${uploaded === 1 ? "" : "s"} inserted`);
+        toast.success(`${uploaded} file${uploaded === 1 ? "" : "s"} inserted`);
       }
     },
     replaceSelectedImage(asset: Asset) {
@@ -364,6 +396,11 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
         requestLinkValue: () => prompt("URL:"),
       });
       if (result.kind === "open_image_picker") {
+        state.assetPickerFilter = "image";
+        state.showAssetPicker = true;
+      }
+      if (result.kind === "open_file_picker") {
+        state.assetPickerFilter = "file";
         state.showAssetPicker = true;
       }
       syncEditorSurfaceState(state.editor);
@@ -397,6 +434,11 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       });
       switch (result.kind) {
         case "open_image_picker":
+          state.assetPickerFilter = "image";
+          state.showAssetPicker = true;
+          return;
+        case "open_file_picker":
+          state.assetPickerFilter = "file";
           state.showAssetPicker = true;
           return;
         case "handled":

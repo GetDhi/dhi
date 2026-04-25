@@ -44,6 +44,7 @@
     onslashcommand,
     oncloseslashmenu,
     assetPickerOpen = $bindable(false),
+    assetPickerFilter = "image",
     onselectasset,
     characterCount = 0,
     wordCount = 0,
@@ -76,6 +77,7 @@
     onslashcommand?: (command: BlockEditorSlashCommandId) => void;
     oncloseslashmenu?: () => void;
     assetPickerOpen?: boolean;
+    assetPickerFilter?: "image" | "file";
     onselectasset?: (asset: import("$lib/api/assets").Asset, mode: "replace" | "insert") => void;
     characterCount?: number;
     wordCount?: number;
@@ -170,6 +172,7 @@
       {customNodes}
       {allowedNodes}
       bind:assetPickerOpen
+      {assetPickerFilter}
       {selectedImageAttrs}
       onslashcommand={(command) => onslashcommand?.(command)}
       oncloseslashmenu={() => oncloseslashmenu?.()}

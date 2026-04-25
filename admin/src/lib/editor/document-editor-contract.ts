@@ -21,6 +21,7 @@ export type BlockEditorToolbarAction =
   | "underline"
   | "strike"
   | "highlight"
+  | "inlineMath"
   | "subscript"
   | "superscript"
   | "inlineCode"
@@ -38,6 +39,7 @@ export type BlockEditorToolbarAction =
   | "codeBlock"
   | "divider"
   | "insertImage"
+  | "insertFile"
   | "insertTable"
   | "insertGrid";
 
@@ -53,6 +55,7 @@ export type BlockEditorSlashCommandId =
   | "codeBlock"
   | "horizontalRule"
   | "image"
+  | "file"
   | "table"
   | "grid"
   | "details"
@@ -98,6 +101,7 @@ export type BlockEditorCommandDefinition = {
     | "codeBlock"
     | "horizontalRule"
     | "image"
+    | "file"
     | "table"
     | "grid"
     | "details"
@@ -121,6 +125,7 @@ export const BUILTIN_BLOCK_EDITOR_COMMANDS: BlockEditorCommandDefinition[] = [
   { id: "orderedList", label: "Numbered List", description: "Ordered list", blockType: "list", group: "lists", icon: "orderedList" },
   { id: "taskList", label: "Task List", description: "Checklist with checkboxes", blockType: "list", group: "lists", icon: "taskList" },
   { id: "image", label: "Image", description: "Open the asset library or paste/drop image files to upload", blockType: "image", group: "media", icon: "image" },
+  { id: "file", label: "Attachment", description: "Insert PDFs, documents, and downloadable files", blockType: "file", group: "media", icon: "file" },
   { id: "youtube", label: "YouTube", description: "Embed a YouTube video", blockType: "youtube", group: "media", icon: "youtube" },
   { id: "table", label: "Table", description: "Insert a table", blockType: "table", group: "layout", icon: "table" },
   { id: "grid", label: "Grid", description: "Responsive multi-column layout", blockType: "grid", group: "layout", icon: "grid" },
@@ -138,6 +143,7 @@ export const BLOCK_EDITOR_FORMAT_ACTIONS: BlockEditorToolbarAction[] = [
   "underline",
   "strike",
   "highlight",
+  "inlineMath",
   "subscript",
   "superscript",
   "inlineCode",
@@ -160,6 +166,7 @@ export const BLOCK_EDITOR_BLOCK_ACTIONS: BlockEditorToolbarAction[] = [
 
 export const BLOCK_EDITOR_INSERT_ACTIONS: BlockEditorToolbarAction[] = [
   "insertImage",
+  "insertFile",
   "insertTable",
   "insertGrid",
 ];
@@ -175,6 +182,7 @@ export function blockEditorCommandAllowedBlockType(
     case "underline":
     case "strike":
     case "highlight":
+    case "inlineMath":
     case "subscript":
     case "superscript":
     case "inlineCode":
@@ -201,6 +209,9 @@ export function blockEditorCommandAllowedBlockType(
     case "insertImage":
     case "image":
       return "image";
+    case "insertFile":
+    case "file":
+      return "file";
     case "insertTable":
     case "table":
       return "table";

@@ -238,6 +238,15 @@ function renderDocumentNode(
       const image = `<img src="/uploads/${escapeHtml(assetId)}" data-asset-id="${escapeHtml(assetId)}" alt="${escapeHtml(String(attrs.alt ?? ""))}">`;
       return `<figure${renderBlockAttrs(node, attrs)}>${image}${caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ""}</figure>`;
     }
+    case "file": {
+      const label = String(attrs.label ?? "").trim() || "Download file";
+      const assetId = String(attrs.asset_id ?? "").trim();
+      const href = String(attrs.href ?? "").trim() || (assetId ? `/uploads/${assetId}` : "");
+      const contentType = String(attrs.content_type ?? "").trim();
+      const sizeBytes = Number(attrs.size_bytes ?? 0);
+      const meta = [contentType, sizeBytes > 0 ? formatAttachmentBytes(sizeBytes) : ""].filter(Boolean).join(" • ");
+      return `<div class="dhi-file-attachment" data-block-type="file"${renderBlockAttrs(node, attrs)} data-asset-id="${escapeHtml(assetId)}" data-file-label="${escapeHtml(label)}" data-file-content-type="${escapeHtml(contentType)}" data-file-size-bytes="${escapeHtml(String(sizeBytes || 0))}"><a data-file-link="true" class="dhi-file-attachment__link" href="${escapeHtml(href)}" download>${escapeHtml(label)}</a>${meta ? `<p class="dhi-file-attachment__meta">${escapeHtml(meta)}</p>` : ""}</div>`;
+    }
     case "details": {
       const summary = (node.children ?? []).find((child) => child.type === "detailsSummary");
       const content = (node.children ?? []).find((child) => child.type === "detailsContent");
@@ -434,6 +443,23 @@ function htmlRootToDocumentNodes(root: ParentNode, customNodes: ExtensionNodeTyp
       continue;
     }
 
+    if (tag === "div" && child.getAttribute("data-block-type") === "file") {
+      const link = child.querySelector("a[data-file-link]");
+      if (link) {
+        nodes.push({
+          id: child.id || undefined,
+          type: "file",
+          attrs: {
+            asset_id: child.getAttribute("data-asset-id") ?? "",
+            label: child.getAttribute("data-file-label") || link.textContent?.trim() || "",
+            content_type: child.getAttribute("data-file-content-type") ?? "",
+            size_bytes: Number(child.getAttribute("data-file-size-bytes") ?? 0),
+          },
+        });
+      }
+      continue;
+    }
+
     if (tag === "details") {
       const summary = child.querySelector(":scope > summary");
       const content = child.querySelector(':scope > div[data-type="detailsContent"]');
@@ -564,6 +590,8 @@ function nodePlainText(node: CanonicalNode): string {
       return (node.children ?? []).map((child) => nodePlainText(child)).filter(Boolean).join(" ");
     case "image":
       return String(node.attrs?.caption ?? node.attrs?.alt ?? "").trim();
+    case "file":
+      return String(node.attrs?.label ?? "").trim();
     case "youtube":
       return String(node.attrs?.src ?? "").trim();
     case "blockMath":
@@ -745,4 +773,10 @@ function escapeHtml(value: string): string {
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
+}
+
+function formatAttachmentBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }

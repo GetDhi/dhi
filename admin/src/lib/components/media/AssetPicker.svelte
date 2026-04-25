@@ -30,7 +30,7 @@
     open?: boolean;
     onopenchange?: (open: boolean) => void;
     onselect: (asset: Asset) => void;
-    filter?: "image" | "video" | "audio" | "document";
+    filter?: "image" | "video" | "audio" | "document" | "file";
   } = $props();
 
   let assets: Asset[] = $state([]);
@@ -61,7 +61,22 @@
   let filteredAssets = $derived.by(() => {
     let result = assets;
     if (filterType) {
-      result = result.filter((a) => a.content_type.startsWith(`${filterType}/`));
+      if (filterType === "file") {
+        result = result.filter(
+          (a) =>
+            !a.content_type.startsWith("image/") &&
+            !a.content_type.startsWith("video/") &&
+            !a.content_type.startsWith("audio/"),
+        );
+      } else if (filterType === "document") {
+        result = result.filter(
+          (a) =>
+            a.content_type.startsWith("application/") ||
+            a.content_type.startsWith("text/"),
+        );
+      } else {
+        result = result.filter((a) => a.content_type.startsWith(`${filterType}/`));
+      }
     }
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
@@ -99,6 +114,7 @@
     if (filterType === "image") input.accept = "image/*";
     if (filterType === "video") input.accept = "video/*";
     if (filterType === "audio") input.accept = "audio/*";
+    if (filterType === "document" || filterType === "file") input.accept = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.rtf,.zip,.csv,.md,application/*,text/*";
     input.onchange = async () => {
       if (!input.files?.length) return;
       uploading = true;

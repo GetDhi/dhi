@@ -348,16 +348,65 @@
 
   .editor-document pre {
     overflow-x: auto;
-    border: 1px solid var(--border);
-    background: color-mix(in oklch, var(--muted) 80%, transparent);
+    border: 1px solid color-mix(in oklch, var(--border) 82%, transparent);
+    background:
+      linear-gradient(180deg, color-mix(in oklch, var(--foreground) 4%, var(--background)) 0%, color-mix(in oklch, var(--foreground) 2%, var(--background)) 100%);
+    color: color-mix(in oklch, var(--foreground) 88%, white 12%);
     border-radius: var(--radius-lg);
-    padding: 1rem 1.125rem;
+    padding: 1rem 1.125rem 1.05rem;
+    box-shadow:
+      inset 0 1px 0 color-mix(in oklch, white 60%, transparent),
+      0 1px 2px color-mix(in oklch, var(--foreground) 5%, transparent);
   }
 
   .editor-document pre code {
     border: none;
     background: transparent;
     padding: 0;
+    color: inherit;
+    text-shadow: none;
+  }
+
+  .editor-document pre code .hljs-comment,
+  .editor-document pre code .hljs-quote {
+    color: color-mix(in oklch, var(--muted-foreground) 88%, transparent);
+    font-style: italic;
+  }
+
+  .editor-document pre code .hljs-keyword,
+  .editor-document pre code .hljs-selector-tag,
+  .editor-document pre code .hljs-literal,
+  .editor-document pre code .hljs-section,
+  .editor-document pre code .hljs-link {
+    color: oklch(0.63 0.2 276);
+  }
+
+  .editor-document pre code .hljs-string,
+  .editor-document pre code .hljs-attr,
+  .editor-document pre code .hljs-template-tag,
+  .editor-document pre code .hljs-template-variable {
+    color: oklch(0.72 0.18 151);
+  }
+
+  .editor-document pre code .hljs-number,
+  .editor-document pre code .hljs-symbol,
+  .editor-document pre code .hljs-bullet,
+  .editor-document pre code .hljs-variable,
+  .editor-document pre code .hljs-operator {
+    color: oklch(0.74 0.16 60);
+  }
+
+  .editor-document pre code .hljs-title,
+  .editor-document pre code .hljs-title.function_,
+  .editor-document pre code .hljs-function,
+  .editor-document pre code .hljs-property {
+    color: oklch(0.7 0.18 230);
+  }
+
+  .editor-document pre code .hljs-type,
+  .editor-document pre code .hljs-class,
+  .editor-document pre code .hljs-built_in {
+    color: oklch(0.77 0.13 318);
   }
 
   .editor-document img {
@@ -379,38 +428,97 @@
     border-top: 1px solid var(--border);
   }
 
-  .editor-document details {
+  .editor-document details,
+  .editor-document [data-type="details"] {
     margin-bottom: 1.125rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    background: color-mix(in oklch, var(--muted) 44%, transparent);
+    border: 1px solid color-mix(in oklch, var(--border) 86%, transparent);
+    border-radius: var(--radius-xl);
+    background:
+      linear-gradient(180deg, color-mix(in oklch, var(--muted) 44%, transparent) 0%, color-mix(in oklch, var(--background) 96%, transparent) 100%);
     overflow: clip;
+    box-shadow:
+      inset 0 1px 0 color-mix(in oklch, white 68%, transparent),
+      0 1px 2px color-mix(in oklch, var(--foreground) 4%, transparent);
   }
 
-  .editor-document details > summary {
+  .editor-document [data-type="details"] {
+    position: relative;
+  }
+
+  .editor-document details > summary,
+  .editor-document [data-type="details"] .dhi-details__summary {
     cursor: pointer;
     list-style: none;
-    padding: 0.9rem 1rem;
-    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.875rem;
+    padding: 0.95rem 3.75rem 0.95rem 1.05rem;
+    font-weight: 650;
+    line-height: 1.45;
+    margin: 0;
   }
 
-  .editor-document details > summary::-webkit-details-marker {
+  .editor-document details > summary::-webkit-details-marker,
+  .editor-document [data-type="details"] .dhi-details__summary::-webkit-details-marker {
     display: none;
   }
 
+  .editor-document [data-type="details"] .dhi-details__summary {
+    display: block;
+    list-style: none;
+  }
+
+  .editor-document [data-type="details"] .dhi-details__toggle {
+    position: absolute;
+    top: 0.7rem;
+    right: 0.75rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    border: 1px solid color-mix(in oklch, var(--border) 82%, transparent);
+    border-radius: 9999px;
+    background: color-mix(in oklch, var(--background) 92%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in oklch, white 72%, transparent);
+  }
+
+  .editor-document [data-type="details"] .dhi-details__toggle-icon {
+    width: 0.72rem;
+    height: 0.72rem;
+    border-right: 1.8px solid color-mix(in oklch, var(--muted-foreground) 92%, transparent);
+    border-bottom: 1.8px solid color-mix(in oklch, var(--muted-foreground) 92%, transparent);
+    transform: rotate(45deg);
+    transition: transform 140ms ease;
+  }
+
   .editor-document details > summary::after {
-    content: "+";
-    float: right;
-    color: var(--muted-foreground);
+    content: "";
+    flex: 0 0 auto;
+    width: 0.72rem;
+    height: 0.72rem;
+    border-right: 1.8px solid color-mix(in oklch, var(--muted-foreground) 92%, transparent);
+    border-bottom: 1.8px solid color-mix(in oklch, var(--muted-foreground) 92%, transparent);
+    transform: rotate(45deg);
+    transition: transform 140ms ease;
   }
 
-  .editor-document details[open] > summary::after {
-    content: "\2212";
+  .editor-document details[open] > summary::after,
+  .editor-document [data-type="details"].is-open .dhi-details__toggle-icon {
+    transform: rotate(225deg);
   }
 
-  .editor-document details > [data-type="detailsContent"] {
-    border-top: 1px solid color-mix(in oklch, var(--border) 88%, transparent);
-    padding: 0.95rem 1rem 1rem;
+  .editor-document details > [data-type="detailsContent"],
+  .editor-document [data-type="details"] > div > [data-type="detailsContent"] {
+    border-top: 1px solid color-mix(in oklch, var(--border) 82%, transparent);
+    padding: 1rem 1.05rem 1.05rem;
+    background: color-mix(in oklch, var(--background) 96%, transparent);
+  }
+
+  .editor-document details > [data-type="detailsContent"] > :last-child,
+  .editor-document [data-type="details"] > div > [data-type="detailsContent"] > :last-child {
+    margin-bottom: 0;
   }
 
   .editor-document [data-youtube-video] {
@@ -432,10 +540,60 @@
     background: color-mix(in oklch, var(--muted) 38%, transparent);
     border-radius: var(--radius-lg);
     padding: 0.9rem 1rem;
+    display: flex;
+    justify-content: center;
+    text-align: center;
+  }
+
+  .editor-document [data-type="block-math"] .katex-display {
+    margin: 0;
   }
 
   .editor-document [data-type="inline-math"] {
     white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    border-radius: 0.45rem;
+    background: color-mix(in oklch, var(--muted) 54%, transparent);
+    padding: 0.04rem 0.28rem;
+  }
+
+  .editor-document .dhi-file-attachment,
+  .editor-document .dhi-block-file {
+    margin: 0 0 1.125rem;
+    border: 1px solid color-mix(in oklch, var(--border) 84%, transparent);
+    border-radius: var(--radius-lg);
+    background:
+      linear-gradient(180deg, color-mix(in oklch, var(--background) 98%, transparent) 0%, color-mix(in oklch, var(--muted) 28%, transparent) 100%);
+    padding: 0.95rem 1rem;
+    box-shadow:
+      inset 0 1px 0 color-mix(in oklch, white 70%, transparent),
+      0 1px 2px color-mix(in oklch, var(--foreground) 4%, transparent);
+  }
+
+  .editor-document .dhi-file-attachment__link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-weight: 650;
+    text-decoration: none;
+  }
+
+  .editor-document .dhi-file-attachment__link::before {
+    content: "";
+    width: 0.95rem;
+    height: 1.1rem;
+    border: 1.5px solid color-mix(in oklch, var(--foreground) 18%, transparent);
+    border-radius: 0.22rem;
+    background: linear-gradient(180deg, color-mix(in oklch, var(--muted) 68%, transparent) 0%, transparent 100%);
+    box-shadow: inset 0 1px 0 color-mix(in oklch, white 70%, transparent);
+  }
+
+  .editor-document .dhi-file-attachment__meta {
+    margin: 0.4rem 0 0;
+    color: var(--muted-foreground);
+    font-size: 0.85rem;
+    line-height: 1.55;
   }
 
   .editor-document table {
@@ -585,7 +743,9 @@
     section,
     div[data-extension-block-placeholder="true"],
     .dhi-extension-block-placeholder,
-    p[data-extension-block-wrapper="button"]) {
+    p[data-extension-block-wrapper="button"],
+    div[data-block-type="file"],
+    .dhi-file-attachment) {
     outline: none;
     box-shadow:
       0 0 0 2px color-mix(in oklch, var(--primary) 68%, white 12%),
@@ -602,6 +762,11 @@
   .editor-document div[data-extension-block-placeholder="true"].ProseMirror-selectednode,
   .editor-document .dhi-extension-block-placeholder.ProseMirror-selectednode,
   .editor-document p[data-extension-block-wrapper="button"].ProseMirror-selectednode {
+    border-radius: var(--radius-lg);
+  }
+
+  .editor-document div[data-block-type="file"].ProseMirror-selectednode,
+  .editor-document .dhi-file-attachment.ProseMirror-selectednode {
     border-radius: var(--radius-lg);
   }
 
@@ -649,6 +814,11 @@
   .editor-document div[data-extension-block-placeholder="true"].ProseMirror-selectednode,
   .editor-document .dhi-extension-block-placeholder.ProseMirror-selectednode,
   .editor-document p[data-extension-block-wrapper="button"].ProseMirror-selectednode {
+    background: color-mix(in oklch, var(--primary) 6%, var(--background));
+  }
+
+  .editor-document div[data-block-type="file"].ProseMirror-selectednode,
+  .editor-document .dhi-file-attachment.ProseMirror-selectednode {
     background: color-mix(in oklch, var(--primary) 6%, var(--background));
   }
 

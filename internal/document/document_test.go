@@ -455,6 +455,72 @@ func TestRenderHTMLSupportsInlineFormattingAndRichNodes(t *testing.T) {
 	}
 }
 
+func TestNormalizeValueAcceptsAttachmentFileNode(t *testing.T) {
+	_, doc, err := NormalizeValue(map[string]any{
+		"type": "doc",
+		"children": []any{
+			map[string]any{
+				"type": "file",
+				"attrs": map[string]any{
+					"assetId":     "asset-file-1",
+					"label":       "Guide.pdf",
+					"contentType": "application/pdf",
+					"sizeBytes":   2048,
+				},
+			},
+		},
+	}, []string{"file"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(doc.Children) != 1 {
+		t.Fatalf("expected 1 child, got %d", len(doc.Children))
+	}
+	if got := doc.Children[0].Attrs["asset_id"]; got != "asset-file-1" {
+		t.Fatalf("expected canonical asset_id, got %#v", doc.Children[0].Attrs)
+	}
+	if got := doc.Children[0].Attrs["content_type"]; got != "application/pdf" {
+		t.Fatalf("expected canonical content_type, got %#v", doc.Children[0].Attrs)
+	}
+}
+
+func TestRenderHTMLSupportsAttachmentFileNodes(t *testing.T) {
+	value := map[string]any{
+		"type": "doc",
+		"children": []any{
+			map[string]any{
+				"type": "file",
+				"attrs": map[string]any{
+					"asset_id":     "asset-file-1",
+					"label":        "Guide.pdf",
+					"content_type": "application/pdf",
+					"size_bytes":   2048,
+				},
+			},
+		},
+	}
+
+	rendered, err := RenderHTML(context.Background(), value, []string{"file"}, func(_ context.Context, assetID string) (AssetRef, error) {
+		return AssetRef{
+			URL:          "https://cdn.example.test/" + assetID,
+			OriginalName: "Guide.pdf",
+		}, nil
+	})
+	if err != nil {
+		t.Fatalf("unexpected render error: %v", err)
+	}
+	for _, expected := range []string{
+		`data-block-type="file"`,
+		`data-file-link="true"`,
+		`Guide.pdf`,
+		`application/pdf`,
+	} {
+		if !strings.Contains(rendered, expected) {
+			t.Fatalf("expected rendered output to include %q, got %q", expected, rendered)
+		}
+	}
+}
+
 func TestNormalizeValueAcceptsCanonicalGridDocument(t *testing.T) {
 	normalized, doc, err := NormalizeValue(map[string]any{
 		"type":    "doc",

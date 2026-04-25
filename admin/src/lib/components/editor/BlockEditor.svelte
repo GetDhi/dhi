@@ -86,9 +86,14 @@
   onslashcommand={(command) => shell.handleSlashCommand(command)}
   oncloseslashmenu={() => shell.closeSlashMenu()}
   bind:assetPickerOpen={shell.showAssetPicker}
+  assetPickerFilter={shell.assetPickerFilter}
   onselectasset={(asset, mode) => {
     if (mode === "replace") {
       shell.replaceSelectedImage(asset);
+      return;
+    }
+    if (shell.assetPickerFilter === "file") {
+      shell.insertAssetFile(asset);
       return;
     }
     shell.insertAssetImage(asset);

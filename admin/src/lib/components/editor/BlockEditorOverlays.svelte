@@ -16,6 +16,7 @@
     onslashcommand,
     oncloseslashmenu,
     assetPickerOpen = $bindable(false),
+    assetPickerFilter = "image",
     selectedImageAttrs = null,
     onselectasset,
   }: {
@@ -26,6 +27,7 @@
     onslashcommand?: (command: BlockEditorSlashCommandId) => void;
     oncloseslashmenu?: () => void;
     assetPickerOpen?: boolean;
+    assetPickerFilter?: "image" | "file";
     selectedImageAttrs?: BlockEditorSelectedImage | null;
     onselectasset?: (asset: Asset, mode: "replace" | "insert") => void;
   } = $props();
@@ -45,7 +47,7 @@
 <AssetPicker
   open={assetPickerOpen}
   onopenchange={(open) => (assetPickerOpen = open)}
-  filter="image"
+  filter={assetPickerFilter}
   onselect={(asset) => {
     onselectasset?.(asset, selectedImageAttrs ? "replace" : "insert");
   }}

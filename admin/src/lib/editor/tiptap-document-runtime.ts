@@ -40,6 +40,7 @@ import {
 } from "./document-editor-contract";
 import {
   CMSImage,
+  AttachmentFileNode,
   createGridContent,
   emptyGridColumn,
   ExtensionButtonNode,
@@ -94,12 +95,14 @@ export type SelectedExtensionBlockHandle = {
 export type SlashCommandExecutionResult =
   | { kind: "handled" }
   | { kind: "open_image_picker" }
+  | { kind: "open_file_picker" }
   | { kind: "blocked" }
   | { kind: "unhandled" };
 
 export type ToolbarActionExecutionResult =
   | { kind: "handled" }
   | { kind: "open_image_picker" }
+  | { kind: "open_file_picker" }
   | { kind: "blocked" };
 
 export type EditorSurfaceSnapshot = {
@@ -271,9 +274,26 @@ export function buildDocumentEditorExtensions({
       HTMLAttributes: { class: "text-primary underline underline-offset-4" },
     }),
     Underline,
-    Details.configure({ persist: true }),
-    DetailsSummary,
-    DetailsContent,
+    Details.configure({
+      persist: true,
+      HTMLAttributes: { class: "dhi-details" },
+      renderToggleButton: ({ element, isOpen }) => {
+        element.className = "dhi-details__toggle";
+        element.setAttribute("type", "button");
+        element.setAttribute(
+          "aria-label",
+          isOpen ? "Collapse details content" : "Expand details content",
+        );
+        element.setAttribute("aria-expanded", isOpen ? "true" : "false");
+        element.innerHTML = `<span class="dhi-details__toggle-icon" aria-hidden="true"></span>`;
+      },
+    }),
+    DetailsSummary.configure({
+      HTMLAttributes: { class: "dhi-details__summary" },
+    }),
+    DetailsContent.configure({
+      HTMLAttributes: { class: "dhi-details__content" },
+    }),
     Mathematics.configure({
       katexOptions: {
         throwOnError: false,
@@ -300,6 +320,7 @@ export function buildDocumentEditorExtensions({
     CMSImage.configure({
       HTMLAttributes: { class: "rounded-lg max-w-full" },
     }),
+    AttachmentFileNode,
     Placeholder.configure({ placeholder }),
     TaskList,
     TaskItem.configure({ nested: true }),
@@ -383,6 +404,43 @@ export function buildDocumentEditorProps(options: {
         }, 0);
       }
       return false;
+    },
+    handleClickOn: (
+      _view: unknown,
+      pos: number,
+      node: { type?: { name?: string }; attrs?: Record<string, unknown> },
+      _nodePos: number,
+      event: MouseEvent,
+    ) => {
+      const editor = options.getEditor();
+      if (!editor || !editor.isEditable) return false;
+
+      const nodeType = node.type?.name;
+      if (nodeType !== "inlineMath" && nodeType !== "blockMath") {
+        return false;
+      }
+
+      event.preventDefault();
+
+      const currentLatex = String(node.attrs?.latex ?? "");
+      const nextLatex = prompt("LaTeX:", currentLatex);
+      if (nextLatex === null) {
+        return true;
+      }
+
+      const normalizedLatex = nextLatex.trim();
+      if (!normalizedLatex) {
+        return true;
+      }
+
+      editor.commands.focus(undefined, { scrollIntoView: false });
+      if (nodeType === "inlineMath") {
+        editor.commands.updateInlineMath({ pos, latex: normalizedLatex });
+        return true;
+      }
+
+      editor.commands.updateBlockMath({ pos, latex: normalizedLatex });
+      return true;
     },
     handleClick: (_view: unknown, _pos: number, event: MouseEvent) => {
       return false;
@@ -843,6 +901,7 @@ export function readEditorToolbarState(
       underline: ed.isActive("underline"),
       strike: ed.isActive("strike"),
       highlight: ed.isActive("highlight"),
+      inlineMath: ed.isActive("inlineMath"),
       subscript: ed.isActive("subscript"),
       superscript: ed.isActive("superscript"),
       inlineCode: ed.isActive("code"),
@@ -873,6 +932,7 @@ export function readEditorToolbarState(
       alignRight: true,
       divider: isBlockEditorCommandAllowed("divider", allowedNodes),
       insertImage: isBlockEditorCommandAllowed("insertImage", allowedNodes),
+      insertFile: isBlockEditorCommandAllowed("insertFile", allowedNodes),
       insertTable: isBlockEditorCommandAllowed("insertTable", allowedNodes),
       insertGrid: isBlockEditorCommandAllowed("insertGrid", allowedNodes),
     },
@@ -916,6 +976,25 @@ export function executeToolbarAction(
     case "highlight":
       ed.chain().focus().toggleHighlight({ color: "#fef08a" }).run();
       return { kind: "handled" };
+    case "inlineMath": {
+      const { from, to } = ed.state.selection;
+      const selectedText = ed.state.doc.textBetween(from, to, "");
+      if (from !== to) {
+        const latex = selectedText.trim();
+        if (!latex) return { kind: "blocked" };
+        ed
+          .chain()
+          .focus()
+          .deleteSelection()
+          .insertInlineMath({ latex })
+          .run();
+        return { kind: "handled" };
+      }
+      const latex = prompt("Inline LaTeX:", "")?.trim() ?? "";
+      if (!latex) return { kind: "blocked" };
+      ed.chain().focus().insertInlineMath({ latex }).run();
+      return { kind: "handled" };
+    }
     case "subscript":
       ed.chain().focus().toggleSubscript().run();
       return { kind: "handled" };
@@ -975,6 +1054,8 @@ export function executeToolbarAction(
       return { kind: "handled" };
     case "insertImage":
       return { kind: "open_image_picker" };
+    case "insertFile":
+      return { kind: "open_file_picker" };
     case "insertTable":
       insertTableIntoEditor(ed);
       return { kind: "handled" };
@@ -1031,6 +1112,29 @@ export function insertAssetImageIntoEditor(
           src: image.src,
           alt: image.alt ?? "",
           assetId: image.assetId ?? "",
+        },
+      },
+      { type: "paragraph" },
+    ])
+    .run();
+}
+
+export function insertAssetFileIntoEditor(
+  ed: Editor,
+  file: { href: string; label: string; assetId?: string; contentType?: string; sizeBytes?: number },
+) {
+  ed
+    .chain()
+    .focus()
+    .insertContent([
+      {
+        type: "file",
+        attrs: {
+          href: file.href,
+          label: file.label,
+          assetId: file.assetId ?? "",
+          contentType: file.contentType ?? "",
+          sizeBytes: file.sizeBytes ?? 0,
         },
       },
       { type: "paragraph" },
@@ -1227,6 +1331,8 @@ export function executeSlashCommand(
       return { kind: "handled" };
     case "image":
       return allowCommand("image") ? { kind: "open_image_picker" } : { kind: "blocked" };
+    case "file":
+      return allowCommand("file") ? { kind: "open_file_picker" } : { kind: "blocked" };
     case "table":
       if (!allowCommand("table")) return { kind: "blocked" };
       insertTableIntoEditor(ed);

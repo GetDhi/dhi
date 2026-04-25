@@ -12,6 +12,7 @@
     CodeSquare,
     Minus,
     ImagePlus,
+    Paperclip,
     Table,
     Columns2,
     ChevronDown,
@@ -70,6 +71,7 @@
     codeBlock: CodeSquare,
     horizontalRule: Minus,
     image: ImagePlus,
+    file: Paperclip,
     table: Table,
     grid: Columns2,
     details: ChevronDown,
@@ -305,6 +307,6 @@
     {/if}
   </div>
   <div class="border-t border-border/70 bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground">
-    Paste or drop image files anywhere in the document to upload them.
+    Paste or drop files anywhere in the document to upload them.
   </div>
 </div>

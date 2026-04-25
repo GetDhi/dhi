@@ -12,6 +12,85 @@ export type ExtensionEditorNodeType =
   | "extensionButton"
   | "extensionPlaceholder";
 
+export const AttachmentFileNode = Node.create({
+  name: "file",
+  group: "block",
+  atom: true,
+  selectable: true,
+  draggable: true,
+  addAttributes() {
+    return {
+      assetId: {
+        default: "",
+        parseHTML: (element) => element.getAttribute("data-asset-id") || "",
+        renderHTML: (attributes) =>
+          attributes.assetId ? { "data-asset-id": String(attributes.assetId) } : {},
+      },
+      href: {
+        default: "",
+        parseHTML: (element) => element.querySelector("a[data-file-link]")?.getAttribute("href") || "",
+      },
+      label: {
+        default: "",
+        parseHTML: (element) => element.getAttribute("data-file-label") || element.querySelector("a[data-file-link]")?.textContent?.trim() || "",
+        renderHTML: (attributes) =>
+          attributes.label ? { "data-file-label": String(attributes.label) } : {},
+      },
+      contentType: {
+        default: "",
+        parseHTML: (element) => element.getAttribute("data-file-content-type") || "",
+        renderHTML: (attributes) =>
+          attributes.contentType ? { "data-file-content-type": String(attributes.contentType) } : {},
+      },
+      sizeBytes: {
+        default: 0,
+        parseHTML: (element) => Number(element.getAttribute("data-file-size-bytes") || 0),
+        renderHTML: (attributes) =>
+          attributes.sizeBytes ? { "data-file-size-bytes": String(attributes.sizeBytes) } : {},
+      },
+    };
+  },
+  parseHTML() {
+    return [{ tag: 'div[data-block-type="file"]' }];
+  },
+  renderHTML({ HTMLAttributes, node }) {
+    const contentType = String(node.attrs.contentType || "").trim();
+    const sizeBytes = Number(node.attrs.sizeBytes || 0);
+    const meta: string[] = [];
+    if (contentType) meta.push(contentType);
+    if (sizeBytes > 0) meta.push(formatAttachmentBytes(sizeBytes));
+    return [
+      "div",
+      mergeAttributes(
+        {
+          class: "dhi-file-attachment",
+          "data-block-type": "file",
+        },
+        HTMLAttributes,
+      ),
+      [
+        "a",
+        {
+          "data-file-link": "true",
+          class: "dhi-file-attachment__link",
+          href: String(node.attrs.href || ""),
+          download: "",
+        },
+        String(node.attrs.label || "Download file"),
+      ],
+      meta.length
+        ? ["p", { class: "dhi-file-attachment__meta" }, meta.join(" • ")]
+        : ["p", { class: "dhi-file-attachment__meta" }, ""],
+    ];
+  },
+});
+
+function formatAttachmentBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export const CMSImage = Image.extend({
   addAttributes() {
     return {

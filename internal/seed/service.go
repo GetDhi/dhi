@@ -37,6 +37,7 @@ var seedEditorialAllowedNodes = []string{
 	"table",
 	"grid",
 	"image",
+	"file",
 	"youtube",
 	"callout",
 	"button",
