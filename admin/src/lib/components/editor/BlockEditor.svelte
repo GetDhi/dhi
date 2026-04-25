@@ -88,5 +88,6 @@
     shell.insertAssetImage(asset);
   }}
   wordCount={shell.wordCount}
+  characterCount={shell.characterCount}
   readingTime={shell.readingTime}
 />

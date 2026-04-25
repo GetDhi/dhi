@@ -1,7 +1,9 @@
 import type { Editor } from "@tiptap/core";
 import type { Asset } from "$lib/api/assets";
-import { assetUrl } from "$lib/api/assets";
+import { assetUrl, assetsApi } from "$lib/api/assets";
 import type { ExtensionNodeType } from "$lib/api/extensions";
+import { app } from "$lib/stores/app.svelte";
+import { toast } from "$lib/stores/toast.svelte";
 import type {
   BlockEditorGridAction,
   BlockEditorSelectedExtensionBlock,
@@ -46,6 +48,7 @@ type State = {
   editor: Editor | undefined;
   editorElement: HTMLDivElement | undefined;
   editable: boolean;
+  characterCount: number;
   wordCount: number;
   readingTime: string;
   toolbarState: BlockEditorToolbarState;
@@ -69,6 +72,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     editor: undefined,
     editorElement: undefined,
     editable: true,
+    characterCount: 0,
     wordCount: 0,
     readingTime: "0 min",
     toolbarState: { active: {}, visible: {}, disabled: {} },
@@ -99,6 +103,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       options.getCustomBlocks(),
       options.getAllowedNodes(),
     );
+    state.characterCount = snapshot.characterCount;
     state.wordCount = snapshot.wordCount;
     state.readingTime = snapshot.readingTime;
     state.toolbarState = snapshot.toolbarState;
@@ -119,6 +124,9 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       content: options.getContent(),
       placeholder: options.getPlaceholder(),
       editable: !options.getReadOnly(),
+      onHandleAssetFiles: (files, pos) => {
+        void shell.handleAssetFiles(files, pos);
+      },
       onRequestSlashMenu: (position) => {
         state.slashMenuPos = position;
         state.showSlashMenu = true;
@@ -139,9 +147,12 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     syncEditorSurfaceState(next.editor);
   }
 
-  return {
+  const shell = {
     get editor() {
       return state.editor;
+    },
+    get characterCount() {
+      return state.characterCount;
     },
     get wordCount() {
       return state.wordCount;
@@ -234,6 +245,33 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
         assetId: asset.id,
       });
       state.showAssetPicker = false;
+    },
+    async handleAssetFiles(files: File[], pos?: number) {
+      if (!state.editor || !app.currentSpace || files.length === 0) return;
+      const imageFiles = files.filter((file) => file.type.startsWith("image/"));
+      if (imageFiles.length === 0) return;
+      let uploaded = 0;
+      for (const file of imageFiles) {
+        try {
+          const res = await assetsApi.upload(app.currentSpace.slug, file);
+          if (typeof pos === "number") {
+            const docSize = state.editor.state.doc.content.size;
+            const nextPos = Math.max(1, Math.min(pos, docSize));
+            state.editor.chain().focus().setTextSelection(nextPos).run();
+          }
+          insertAssetImageIntoEditor(state.editor, {
+            src: assetUrl(res.asset),
+            alt: res.asset.alt_text?.trim() || res.asset.original_name,
+            assetId: res.asset.id,
+          });
+          uploaded += 1;
+        } catch {
+          toast.error(`Failed to upload ${file.name}`);
+        }
+      }
+      if (uploaded > 0) {
+        toast.success(`${uploaded} image${uploaded === 1 ? "" : "s"} inserted`);
+      }
     },
     replaceSelectedImage(asset: Asset) {
       if (!state.editor) return;
@@ -333,4 +371,6 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       state.showSlashMenu = false;
     },
   };
+
+  return shell;
 }

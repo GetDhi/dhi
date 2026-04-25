@@ -34,6 +34,9 @@ export const BUILTIN_DOCUMENT_NODE_DEFINITIONS: BuiltinDocumentNodeDefinition[] 
   { key: "table", label: "Table", description: "Structured rows and columns with an optional header row." },
   { key: "grid", label: "Grid", description: "Responsive layout container with two to four columns of nested nodes." },
   { key: "image", label: "Image", description: "Media block referencing an uploaded asset with optional alt text and caption." },
+  { key: "details", label: "Details", description: "Expandable summary and nested content block." },
+  { key: "youtube", label: "YouTube", description: "Embedded YouTube video with saved dimensions and start time." },
+  { key: "blockMath", label: "Math block", description: "Display LaTeX mathematics as a standalone block." },
 ];
 
 const BUILTIN_DOCUMENT_NODE_KEYS = new Set(

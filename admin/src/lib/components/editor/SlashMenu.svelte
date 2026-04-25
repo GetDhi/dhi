@@ -14,6 +14,9 @@
     ImagePlus,
     Table,
     Columns2,
+    ChevronDown,
+    PlaySquare,
+    Sigma,
     MessageSquare,
     MousePointerClick,
   } from "@lucide/svelte";
@@ -62,6 +65,9 @@
     image: ImagePlus,
     table: Table,
     grid: Columns2,
+    details: ChevronDown,
+    youtube: PlaySquare,
+    blockMath: Sigma,
     callout: MessageSquare,
     button: MousePointerClick,
   } satisfies Record<BlockEditorCommandDefinition["icon"], typeof Pilcrow>;

@@ -28,6 +28,11 @@ type InlineTextAttrs = {
   strike?: boolean;
   code?: boolean;
   href?: string;
+  highlight?: string;
+  color?: string;
+  backgroundColor?: string;
+  subscript?: boolean;
+  superscript?: boolean;
 };
 
 export type DocumentRenderSurface =
@@ -164,18 +169,18 @@ function renderDocumentNode(
 
   switch (node.type) {
     case "paragraph":
-      return `<p>${renderInlineChildren(node.children ?? [], node.text ?? "")}</p>`;
+      return `<p${renderBlockAttrs(node, attrs)}>${renderInlineChildren(node.children ?? [], node.text ?? "")}</p>`;
     case "heading": {
       const level = Math.min(6, Math.max(1, Number(attrs.level) || 2));
-      return `<h${level}>${renderInlineChildren(node.children ?? [], node.text ?? "")}</h${level}>`;
+      return `<h${level}${renderBlockAttrs(node, attrs)}>${renderInlineChildren(node.children ?? [], node.text ?? "")}</h${level}>`;
     }
     case "quote": {
       const text = `<p>${renderInlineChildren(node.children ?? [], node.text ?? "")}</p>`;
       const citation = String(attrs.citation ?? "").trim();
-      return `<blockquote>${text}${citation ? `<footer>${escapeHtml(citation)}</footer>` : ""}</blockquote>`;
+      return `<blockquote${renderBlockAttrs(node, attrs)}>${text}${citation ? `<footer>${escapeHtml(citation)}</footer>` : ""}</blockquote>`;
     }
     case "code":
-      return `<pre><code>${escapeHtml(nodeText(node))}</code></pre>`;
+      return `<pre${renderBlockAttrs(node, attrs)}><code>${escapeHtml(nodeText(node))}</code></pre>`;
     case "list": {
       const style = String(attrs.style ?? "unordered");
       const items = (node.children ?? []).filter((child) => child.type === "listItem");
@@ -192,10 +197,10 @@ function renderDocumentNode(
       }
       const tag = style === "ordered" ? "ol" : "ul";
       const listItems = items.map((item) => `<li>${renderListItemChildren(item, customNodes, surface)}</li>`).join("");
-      return `<${tag}>${listItems}</${tag}>`;
+      return `<${tag}${renderBlockAttrs(node, attrs)}>${listItems}</${tag}>`;
     }
     case "divider":
-      return "<hr>";
+      return `<hr${renderBlockAttrs(node, attrs)}>`;
     case "table": {
       const rows = (node.children ?? []).filter((child) => child.type === "tableRow");
       const hasHeader = Boolean(attrs.has_header);
@@ -213,7 +218,7 @@ function renderDocumentNode(
           .map((cell) => `<td>${renderTableCellChildren(cell, customNodes, surface)}</td>`)
           .join("")}</tr>`)
         .join("")}</tbody>`;
-      return `<table>${thead}${tbody}</table>`;
+      return `<table${renderBlockAttrs(node, attrs)}>${thead}${tbody}</table>`;
     }
     case "grid": {
       const columns = (node.children ?? []).filter((child) => child.type === "gridColumn");
@@ -225,13 +230,29 @@ function renderDocumentNode(
           return `<div class="dhi-block__grid-column" data-grid-column="${index}">${fallback}</div>`;
         })
         .join("");
-      return `<section class="dhi-block dhi-block-grid" data-block-type="grid" data-grid-columns="${normalizedColumns.length}">${renderedColumns}</section>`;
+      return `<section class="dhi-block dhi-block-grid" data-block-type="grid" data-grid-columns="${normalizedColumns.length}"${renderBlockAttrs(node, attrs)}>${renderedColumns}</section>`;
     }
     case "image": {
       const assetId = String(attrs.asset_id ?? "").trim();
       const caption = String(attrs.caption ?? "").trim();
       const image = `<img src="/uploads/${escapeHtml(assetId)}" data-asset-id="${escapeHtml(assetId)}" alt="${escapeHtml(String(attrs.alt ?? ""))}">`;
-      return `<figure>${image}${caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ""}</figure>`;
+      return `<figure${renderBlockAttrs(node, attrs)}>${image}${caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ""}</figure>`;
+    }
+    case "details": {
+      const summary = (node.children ?? []).find((child) => child.type === "detailsSummary");
+      const content = (node.children ?? []).find((child) => child.type === "detailsContent");
+      const open = Boolean(attrs.open);
+      const openAttr = open ? ' open=""' : "";
+      return `<details${renderBlockAttrs(node, attrs)}${openAttr}><summary>${renderInlineChildren(summary?.children ?? [], summary?.text ?? "")}</summary><div data-type="detailsContent">${renderDocumentNodes(content?.children ?? [], customNodes, surface)}</div></details>`;
+    }
+    case "blockMath":
+      return `<div data-type="block-math"${renderBlockAttrs(node, attrs)} data-latex="${escapeHtml(String(attrs.latex ?? ""))}">${escapeHtml(String(attrs.latex ?? ""))}</div>`;
+    case "youtube": {
+      const width = Number(attrs.width) || 640;
+      const height = Number(attrs.height) || 480;
+      const start = Number(attrs.start) || 0;
+      const src = String(attrs.src ?? "").trim();
+      return `<div data-youtube-video${renderBlockAttrs(node, attrs)}><iframe src="${escapeHtml(src)}" width="${width}" height="${height}" data-start="${start}" allowfullscreen="true"></iframe></div>`;
     }
     case "text":
       return "";
@@ -252,6 +273,19 @@ function renderDocumentNode(
   }
 }
 
+function renderBlockAttrs(node: CanonicalNode, attrs: Record<string, unknown>) {
+  const parts: string[] = [];
+  const id = String(node.id ?? "").trim();
+  if (id) {
+    parts.push(` id="${escapeHtml(id)}"`);
+  }
+  const textAlign = String(attrs.textAlign ?? attrs.text_align ?? "").trim();
+  if (textAlign) {
+    parts.push(` style="text-align:${escapeHtml(textAlign)}"`);
+  }
+  return parts.join("");
+}
+
 function htmlRootToDocumentNodes(root: ParentNode, customNodes: ExtensionNodeType[] = []): CanonicalNode[] {
   const nodes: CanonicalNode[] = [];
 
@@ -260,8 +294,12 @@ function htmlRootToDocumentNodes(root: ParentNode, customNodes: ExtensionNodeTyp
 
     if (/^h[1-6]$/.test(tag)) {
       nodes.push({
+        id: child.id || undefined,
         type: "heading",
-        attrs: { level: Number(tag.slice(1)) },
+        attrs: {
+          level: Number(tag.slice(1)),
+          textAlign: child instanceof HTMLElement ? child.style.textAlign || undefined : undefined,
+        },
         children: parseInlineChildren(child),
       });
       continue;
@@ -269,9 +307,11 @@ function htmlRootToDocumentNodes(root: ParentNode, customNodes: ExtensionNodeTyp
 
     if (tag === "blockquote") {
       nodes.push({
+        id: child.id || undefined,
         type: "quote",
         attrs: {
           citation: child.querySelector("footer")?.textContent ?? "",
+          textAlign: child instanceof HTMLElement ? child.style.textAlign || undefined : undefined,
         },
         children: parseInlineChildren(child.querySelector("p") ?? child),
       });
@@ -281,6 +321,7 @@ function htmlRootToDocumentNodes(root: ParentNode, customNodes: ExtensionNodeTyp
     if (tag === "pre") {
       const code = child.querySelector("code");
       nodes.push({
+        id: child.id || undefined,
         type: "code",
         attrs: { language: "" },
         children: [textNode(code?.textContent ?? child.textContent ?? "")],
@@ -310,6 +351,7 @@ function htmlRootToDocumentNodes(root: ParentNode, customNodes: ExtensionNodeTyp
         .filter(Boolean) as CanonicalNode[];
       if (items.length) {
         nodes.push({
+          id: child.id || undefined,
           type: "list",
           attrs: { style: checklist ? "checklist" : tag === "ol" ? "ordered" : "unordered" },
           children: items,
@@ -319,13 +361,14 @@ function htmlRootToDocumentNodes(root: ParentNode, customNodes: ExtensionNodeTyp
     }
 
     if (tag === "hr") {
-      nodes.push({ type: "divider" });
+      nodes.push({ id: child.id || undefined, type: "divider" });
       continue;
     }
 
     if (tag === "section" && child.getAttribute("data-block-type") === "grid") {
       const columns = [...child.querySelectorAll(":scope > [data-grid-column]")];
       nodes.push({
+        id: child.id || undefined,
         type: "grid",
         children: columns.map((column, index) => ({
           id: `grid-column-${index + 1}`,
@@ -363,6 +406,7 @@ function htmlRootToDocumentNodes(root: ParentNode, customNodes: ExtensionNodeTyp
         .filter((row) => row.children.length > 0);
       if (rows.length) {
         nodes.push({
+          id: child.id || undefined,
           type: "table",
           attrs: { has_header: child.querySelector("thead") !== null },
           children: rows,
@@ -375,6 +419,7 @@ function htmlRootToDocumentNodes(root: ParentNode, customNodes: ExtensionNodeTyp
       const img = child.querySelector("img");
       if (img) {
         nodes.push({
+          id: child.id || undefined,
           type: "image",
           attrs: {
             asset_id:
@@ -389,6 +434,57 @@ function htmlRootToDocumentNodes(root: ParentNode, customNodes: ExtensionNodeTyp
       continue;
     }
 
+    if (tag === "details") {
+      const summary = child.querySelector(":scope > summary");
+      const content = child.querySelector(':scope > div[data-type="detailsContent"]');
+      if (summary) {
+        nodes.push({
+          id: child.id || undefined,
+          type: "details",
+          attrs: { open: child.hasAttribute("open") },
+          children: [
+            {
+              type: "detailsSummary",
+              children: parseInlineChildren(summary),
+            },
+            {
+              type: "detailsContent",
+              children: htmlRootToDocumentNodes(content ?? child, customNodes),
+            },
+          ],
+        });
+      }
+      continue;
+    }
+
+    if (tag === "div" && child.getAttribute("data-youtube-video") !== null) {
+      const iframe = child.querySelector("iframe");
+      if (iframe) {
+        nodes.push({
+          id: child.id || undefined,
+          type: "youtube",
+          attrs: {
+            src: iframe.getAttribute("src") ?? "",
+            width: Number(iframe.getAttribute("width") ?? 640),
+            height: Number(iframe.getAttribute("height") ?? 480),
+            start: Number(iframe.getAttribute("data-start") ?? 0),
+          },
+        });
+      }
+      continue;
+    }
+
+    if (tag === "div" && child.getAttribute("data-type") === "block-math") {
+      nodes.push({
+        id: child.id || undefined,
+        type: "blockMath",
+        attrs: {
+          latex: child.getAttribute("data-latex") ?? "",
+        },
+      });
+      continue;
+    }
+
     const extensionNode = parseExtensionNodeElement(child);
     if (extensionNode) {
       nodes.push({
@@ -399,7 +495,13 @@ function htmlRootToDocumentNodes(root: ParentNode, customNodes: ExtensionNodeTyp
     }
 
     if (tag === "p") {
-      nodes.push({ type: "paragraph", children: parseInlineChildren(child) });
+      const element = child instanceof HTMLElement ? child : null;
+      nodes.push({
+        id: child.id || undefined,
+        type: "paragraph",
+        attrs: { textAlign: element?.style.textAlign || undefined },
+        children: parseInlineChildren(child),
+      });
       continue;
     }
 
@@ -439,6 +541,8 @@ function nodeText(node: CanonicalNode): string {
 
 function nodePlainText(node: CanonicalNode): string {
   switch (node.type) {
+    case "details":
+    case "detailsContent":
     case "heading":
     case "paragraph":
     case "quote":
@@ -460,6 +564,11 @@ function nodePlainText(node: CanonicalNode): string {
       return (node.children ?? []).map((child) => nodePlainText(child)).filter(Boolean).join(" ");
     case "image":
       return String(node.attrs?.caption ?? node.attrs?.alt ?? "").trim();
+    case "youtube":
+      return String(node.attrs?.src ?? "").trim();
+    case "blockMath":
+    case "inlineMath":
+      return String(node.attrs?.latex ?? "").trim();
     default:
       return Object.values(node.attrs ?? {})
         .map((item) => (typeof item === "string" ? item.trim() : ""))
@@ -469,7 +578,7 @@ function nodePlainText(node: CanonicalNode): string {
 }
 
 function isContentNode(type: string): boolean {
-  return type !== "text" && type !== "listItem" && type !== "tableRow" && type !== "tableCell" && type !== "gridColumn";
+  return !["text", "listItem", "tableRow", "tableCell", "gridColumn", "detailsSummary"].includes(type);
 }
 
 function textNode(text: string): CanonicalNode {
@@ -499,16 +608,31 @@ function renderInlineChildren(children: CanonicalNode[], fallback = ""): string 
 }
 
 function renderInlineNode(node: CanonicalNode): string {
+  if (node.type === "inlineMath") {
+    return `<span data-type="inline-math" data-latex="${escapeHtml(String(node.attrs?.latex ?? ""))}">${escapeHtml(String(node.attrs?.latex ?? ""))}</span>`;
+  }
   if (node.type !== "text") {
     return escapeHtml(nodeText(node));
   }
   let content = escapeHtml(node.text ?? "");
   const attrs = (node.attrs ?? {}) as InlineTextAttrs;
+  if (attrs.subscript) content = `<sub>${content}</sub>`;
+  if (attrs.superscript) content = `<sup>${content}</sup>`;
   if (attrs.code) content = `<code>${content}</code>`;
   if (attrs.bold) content = `<strong>${content}</strong>`;
   if (attrs.italic) content = `<em>${content}</em>`;
   if (attrs.underline) content = `<u>${content}</u>`;
   if (attrs.strike) content = `<s>${content}</s>`;
+  if (attrs.highlight) {
+    content = `<mark${attrs.highlight ? ` style="background-color:${escapeHtml(String(attrs.highlight))}"` : ""}>${content}</mark>`;
+  }
+  if (attrs.color || attrs.backgroundColor) {
+    const styles = [
+      attrs.color ? `color:${escapeHtml(String(attrs.color))}` : "",
+      attrs.backgroundColor ? `background-color:${escapeHtml(String(attrs.backgroundColor))}` : "",
+    ].filter(Boolean).join(";");
+    content = `<span style="${styles}">${content}</span>`;
+  }
   if (attrs.href) content = `<a href="${escapeHtml(String(attrs.href))}">${content}</a>`;
   return content;
 }
@@ -571,11 +695,25 @@ function parseInlineChildren(root: ParentNode, inheritedAttrs: InlineTextAttrs =
     if (tag === "em" || tag === "i") nextAttrs.italic = true;
     if (tag === "u") nextAttrs.underline = true;
     if (tag === "s" || tag === "strike" || tag === "del") nextAttrs.strike = true;
+    if (tag === "sub") nextAttrs.subscript = true;
+    if (tag === "sup") nextAttrs.superscript = true;
     if (tag === "code") nextAttrs.code = true;
+    if (tag === "mark") {
+      nextAttrs.highlight = child.style.backgroundColor || child.getAttribute("data-color") || "#fef08a";
+    }
     if (tag === "a") {
       const href = child.getAttribute("href")?.trim();
       if (href) nextAttrs.href = href;
     }
+    if (tag === "span" && child.getAttribute("data-type") === "inline-math") {
+      out.push({
+        type: "inlineMath",
+        attrs: { latex: child.getAttribute("data-latex") ?? "" },
+      });
+      continue;
+    }
+    if (child.style.color) nextAttrs.color = child.style.color;
+    if (child.style.backgroundColor) nextAttrs.backgroundColor = child.style.backgroundColor;
     const nested = parseInlineChildren(child, nextAttrs);
     if (nested.length) {
       out.push(...nested);
@@ -590,7 +728,13 @@ function parseInlineChildren(root: ParentNode, inheritedAttrs: InlineTextAttrs =
 function textFromChildren(children: CanonicalNode[], fallback = ""): string {
   if (!children.length) return fallback || "";
   const content = children
-    .map((child) => (child.type === "text" ? child.text ?? "" : textFromChildren(child.children ?? [], child.text ?? "")))
+    .map((child) =>
+      child.type === "text"
+        ? child.text ?? ""
+        : child.type === "inlineMath"
+          ? String(child.attrs?.latex ?? "")
+          : textFromChildren(child.children ?? [], child.text ?? "")
+    )
     .join("");
   return content || fallback;
 }

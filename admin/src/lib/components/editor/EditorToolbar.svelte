@@ -2,6 +2,7 @@
   import { Button } from "$lib/components/ui/button";
   import { Separator } from "$lib/components/ui/separator";
   import {
+    BLOCK_EDITOR_ALIGNMENT_ACTIONS,
     BLOCK_EDITOR_BLOCK_ACTIONS,
     BLOCK_EDITOR_FORMAT_ACTIONS,
     BLOCK_EDITOR_HEADING_ACTIONS,
@@ -14,6 +15,9 @@
     Italic,
     Underline,
     Strikethrough,
+    Highlighter,
+    Subscript,
+    Superscript,
     Code,
     Link,
     Heading1,
@@ -28,6 +32,9 @@
     ImagePlus,
     Table,
     Columns2,
+    AlignLeft,
+    AlignCenter,
+    AlignRight,
     Undo2,
     Redo2,
     Unlink,
@@ -48,8 +55,14 @@
     italic: Italic,
     underline: Underline,
     strike: Strikethrough,
+    highlight: Highlighter,
+    subscript: Subscript,
+    superscript: Superscript,
     inlineCode: Code,
     toggleLink: Link,
+    alignLeft: AlignLeft,
+    alignCenter: AlignCenter,
+    alignRight: AlignRight,
     heading1: Heading1,
     heading2: Heading2,
     heading3: Heading3,
@@ -71,8 +84,14 @@
     italic: "Italic",
     underline: "Underline",
     strike: "Strikethrough",
+    highlight: "Highlight",
+    subscript: "Subscript",
+    superscript: "Superscript",
     inlineCode: "Inline code",
     toggleLink: "Add link",
+    alignLeft: "Align left",
+    alignCenter: "Align center",
+    alignRight: "Align right",
     heading1: "Heading 1",
     heading2: "Heading 2",
     heading3: "Heading 3",
@@ -101,6 +120,7 @@
 
   let visibleHeadingActions = $derived(BLOCK_EDITOR_HEADING_ACTIONS.filter(isVisible));
   let visibleBlockActions = $derived(BLOCK_EDITOR_BLOCK_ACTIONS.filter(isVisible));
+  let visibleAlignmentActions = $derived(BLOCK_EDITOR_ALIGNMENT_ACTIONS.filter(isVisible));
   let visibleInsertActions = $derived(BLOCK_EDITOR_INSERT_ACTIONS.filter(isVisible));
 
   function iconFor(action: BlockEditorToolbarAction) {
@@ -184,6 +204,23 @@
       <Link class="size-4" />
     {/if}
   </Button>
+
+  {#if visibleAlignmentActions.length > 0}
+    <Separator orientation="vertical" class="mx-1 h-6" />
+    {#each visibleAlignmentActions as action (action)}
+      {@const Icon = iconFor(action)}
+      <Button
+        variant="ghost"
+        size="sm"
+        class="size-8 p-0 {isActive(action) ? 'bg-muted' : ''}"
+        onmousedown={keepEditorSelection}
+        onclick={() => onaction?.(action)}
+        aria-label={actionLabels[action]}
+      >
+        <Icon class="size-4" />
+      </Button>
+    {/each}
+  {/if}
 
   <Separator orientation="vertical" class="mx-1 h-6" />
 

@@ -340,6 +340,121 @@ func TestRenderHTMLAndPlainText(t *testing.T) {
 	}
 }
 
+func TestNormalizeValuePreservesInlineFormattingAttrs(t *testing.T) {
+	_, doc, err := NormalizeValue(map[string]any{
+		"type": "doc",
+		"children": []any{
+			map[string]any{
+				"type": "paragraph",
+				"children": []any{
+					map[string]any{
+						"type": "text",
+						"text": "Styled",
+						"attrs": map[string]any{
+							"bold":            true,
+							"italic":          true,
+							"highlight":       "#fef08a",
+							"color":           "#1d4ed8",
+							"backgroundColor": "#dcfce7",
+						},
+					},
+				},
+			},
+		},
+	}, []string{"paragraph"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	child := doc.Children[0].Children[0]
+	if child.Type != "text" {
+		t.Fatalf("expected text child, got %#v", child)
+	}
+	if got := child.Attrs["highlight"]; got != "#fef08a" {
+		t.Fatalf("expected highlight attr to survive, got %#v", child.Attrs)
+	}
+	if got := child.Attrs["color"]; got != "#1d4ed8" {
+		t.Fatalf("expected color attr to survive, got %#v", child.Attrs)
+	}
+}
+
+func TestRenderHTMLSupportsInlineFormattingAndRichNodes(t *testing.T) {
+	value := map[string]any{
+		"type": "doc",
+		"children": []any{
+			map[string]any{
+				"type": "paragraph",
+				"children": []any{
+					map[string]any{
+						"type": "text",
+						"text": "Formula",
+						"attrs": map[string]any{
+							"highlight": "#fef08a",
+							"subscript": true,
+						},
+					},
+					map[string]any{
+						"type":  "inlineMath",
+						"attrs": map[string]any{"latex": "x^2"},
+					},
+				},
+			},
+			map[string]any{
+				"type": "details",
+				"attrs": map[string]any{"open": true},
+				"children": []any{
+					map[string]any{
+						"type": "detailsSummary",
+						"children": []any{
+							map[string]any{"type": "text", "text": "More"},
+						},
+					},
+					map[string]any{
+						"type": "detailsContent",
+						"children": []any{
+							map[string]any{
+								"type": "paragraph",
+								"children": []any{
+									map[string]any{"type": "text", "text": "Expanded body"},
+								},
+							},
+						},
+					},
+				},
+			},
+			map[string]any{
+				"type": "youtube",
+				"attrs": map[string]any{
+					"src":    "https://www.youtube-nocookie.com/embed/demo",
+					"width":  640,
+					"height": 360,
+				},
+			},
+			map[string]any{
+				"type": "blockMath",
+				"attrs": map[string]any{"latex": "\\int_0^1 x dx"},
+			},
+		},
+	}
+
+	rendered, err := RenderHTML(context.Background(), value, []string{"paragraph", "details", "youtube", "blockMath"}, nil)
+	if err != nil {
+		t.Fatalf("unexpected render error: %v", err)
+	}
+	for _, expected := range []string{
+		"<mark",
+		"<sub>",
+		`data-type="inline-math"`,
+		"<details",
+		`data-youtube-video`,
+		`data-type="block-math"`,
+	} {
+		if !strings.Contains(rendered, expected) {
+			t.Fatalf("expected rendered output to include %q, got %q", expected, rendered)
+		}
+	}
+}
+
 func TestNormalizeValueAcceptsCanonicalGridDocument(t *testing.T) {
 	normalized, doc, err := NormalizeValue(map[string]any{
 		"type":    "doc",

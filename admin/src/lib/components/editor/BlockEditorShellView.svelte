@@ -39,6 +39,7 @@
     oncloseslashmenu,
     assetPickerOpen = $bindable(false),
     onselectasset,
+    characterCount = 0,
     wordCount = 0,
     readingTime = "0 min",
   }: {
@@ -64,6 +65,7 @@
     oncloseslashmenu?: () => void;
     assetPickerOpen?: boolean;
     onselectasset?: (asset: import("$lib/api/assets").Asset, mode: "replace" | "insert") => void;
+    characterCount?: number;
     wordCount?: number;
     readingTime?: string;
     toolbarState: BlockEditorToolbarState;
@@ -154,5 +156,5 @@
     />
   {/if}
 
-  <BlockEditorStatusBar {wordCount} {readingTime} />
+  <BlockEditorStatusBar {characterCount} {wordCount} {readingTime} />
 </div>

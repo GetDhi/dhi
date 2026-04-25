@@ -1,5 +1,16 @@
 import { Editor, type JSONContent } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
+import CharacterCount from "@tiptap/extension-character-count";
+import { BackgroundColor, Color, TextStyle } from "@tiptap/extension-text-style";
+import TextAlign from "@tiptap/extension-text-align";
+import Highlight from "@tiptap/extension-highlight";
+import Subscript from "@tiptap/extension-subscript";
+import Superscript from "@tiptap/extension-superscript";
+import { FileHandler } from "@tiptap/extension-file-handler";
+import { Details, DetailsContent, DetailsSummary } from "@tiptap/extension-details";
+import { Mathematics } from "@tiptap/extension-mathematics";
+import Youtube from "@tiptap/extension-youtube";
+import UniqueID from "@tiptap/extension-unique-id";
 import Link from "@tiptap/extension-link";
 import Placeholder from "@tiptap/extension-placeholder";
 import TaskList from "@tiptap/extension-task-list";
@@ -92,6 +103,7 @@ export type ToolbarActionExecutionResult =
   | { kind: "blocked" };
 
 export type EditorSurfaceSnapshot = {
+  characterCount: number;
   wordCount: number;
   readingTime: string;
   selectedImage: BlockEditorSelectedImage | null;
@@ -126,6 +138,7 @@ export type CreateDocumentEditorOptions = {
   placeholder: string;
   editable?: boolean;
   collaborationSession?: DocumentCollabSession | null;
+  onHandleAssetFiles?: (files: File[], pos?: number) => void;
   onRequestSlashMenu: (position: MenuPosition) => void;
   onUpdate: (payload: {
     editor: Editor;
@@ -151,6 +164,7 @@ export function createDocumentEditor(options: CreateDocumentEditorOptions) {
       placeholder: options.placeholder,
       lowlight,
       collaborationSession: options.collaborationSession,
+      onHandleAssetFiles: options.onHandleAssetFiles,
     }),
     content: normalizedContent || "",
     editorProps: buildDocumentEditorProps({
@@ -212,10 +226,12 @@ export function buildDocumentEditorExtensions({
   placeholder,
   lowlight,
   collaborationSession,
+  onHandleAssetFiles,
 }: {
   placeholder: string;
   lowlight: any;
   collaborationSession?: DocumentCollabSession | null;
+  onHandleAssetFiles?: (files: File[], pos?: number) => void;
 }) {
   const collaborationExtensions = collaborationSession
     ? [
@@ -239,11 +255,48 @@ export function buildDocumentEditorExtensions({
       undoRedo: collaborationSession ? false : undefined,
       heading: { levels: [1, 2, 3, 4, 5, 6] },
     }),
+    CharacterCount,
+    TextStyle,
+    Color,
+    BackgroundColor,
+    TextAlign.configure({
+      types: ["paragraph", "heading", "blockquote"],
+      defaultAlignment: "left",
+    }),
+    Highlight.configure({ multicolor: true }),
+    Subscript,
+    Superscript,
     Link.configure({
       openOnClick: false,
       HTMLAttributes: { class: "text-primary underline underline-offset-4" },
     }),
     Underline,
+    Details.configure({ persist: true }),
+    DetailsSummary,
+    DetailsContent,
+    Mathematics.configure({
+      katexOptions: {
+        throwOnError: false,
+        strict: "ignore",
+      },
+    }),
+    Youtube.configure({
+      controls: true,
+      modestBranding: true,
+      nocookie: true,
+    }),
+    UniqueID.configure({
+      attributeName: "id",
+      types: ["heading", "details", "youtube", "blockMath"],
+    }),
+    FileHandler.configure({
+      onPaste: (_editor, files) => {
+        onHandleAssetFiles?.(files);
+      },
+      onDrop: (_editor, files, pos) => {
+        onHandleAssetFiles?.(files, pos);
+      },
+    }),
     CMSImage.configure({
       HTMLAttributes: { class: "rounded-lg max-w-full" },
     }),
@@ -609,13 +662,21 @@ export function focusEditorSelection(ed: Editor, selection: FocusSelectionReques
 
 export function computeReadingStats(ed: Editor): { wordCount: number; readingTime: string } {
   const text = ed.state.doc.textContent;
-  const wordCount = text
-    .split(/\s+/)
-    .filter((word) => word.length > 0).length;
+  const wordCount =
+    typeof ed.storage.characterCount?.words === "function"
+      ? Number(ed.storage.characterCount.words())
+      : text.split(/\s+/).filter((word) => word.length > 0).length;
   return {
     wordCount,
     readingTime: `${Math.max(1, Math.ceil(wordCount / 200))} min read`,
   };
+}
+
+export function computeCharacterCount(ed: Editor): number {
+  if (typeof ed.storage.characterCount?.characters === "function") {
+    return Number(ed.storage.characterCount.characters());
+  }
+  return ed.state.doc.textContent.length;
 }
 
 export function readEditorSurfaceSnapshot(
@@ -629,6 +690,7 @@ export function readEditorSurfaceSnapshot(
   const selectedExtensionHandle = readSelectedExtensionHandle(ed, customNodes);
 
   return {
+    characterCount: computeCharacterCount(ed),
     wordCount: readingStats.wordCount,
     readingTime: readingStats.readingTime,
     selectedImage: readSelectedImage(ed),
@@ -770,8 +832,14 @@ export function readEditorToolbarState(
       italic: ed.isActive("italic"),
       underline: ed.isActive("underline"),
       strike: ed.isActive("strike"),
+      highlight: ed.isActive("highlight"),
+      subscript: ed.isActive("subscript"),
+      superscript: ed.isActive("superscript"),
       inlineCode: ed.isActive("code"),
       toggleLink: ed.isActive("link"),
+      alignLeft: ed.isActive({ textAlign: "left" }),
+      alignCenter: ed.isActive({ textAlign: "center" }),
+      alignRight: ed.isActive({ textAlign: "right" }),
       heading1: ed.isActive("heading", { level: 1 }),
       heading2: ed.isActive("heading", { level: 2 }),
       heading3: ed.isActive("heading", { level: 3 }),
@@ -790,6 +858,9 @@ export function readEditorToolbarState(
       taskList: isBlockEditorCommandAllowed("taskList", allowedNodes),
       blockquote: isBlockEditorCommandAllowed("blockquote", allowedNodes),
       codeBlock: isBlockEditorCommandAllowed("codeBlock", allowedNodes),
+      alignLeft: true,
+      alignCenter: true,
+      alignRight: true,
       divider: isBlockEditorCommandAllowed("divider", allowedNodes),
       insertImage: isBlockEditorCommandAllowed("insertImage", allowedNodes),
       insertTable: isBlockEditorCommandAllowed("insertTable", allowedNodes),
@@ -832,6 +903,15 @@ export function executeToolbarAction(
     case "strike":
       ed.chain().focus().toggleStrike().run();
       return { kind: "handled" };
+    case "highlight":
+      ed.chain().focus().toggleHighlight({ color: "#fef08a" }).run();
+      return { kind: "handled" };
+    case "subscript":
+      ed.chain().focus().toggleSubscript().run();
+      return { kind: "handled" };
+    case "superscript":
+      ed.chain().focus().toggleSuperscript().run();
+      return { kind: "handled" };
     case "inlineCode":
       ed.chain().focus().toggleCode().run();
       return { kind: "handled" };
@@ -847,6 +927,15 @@ export function executeToolbarAction(
         ed.chain().focus().setLink({ href: nextHref }).run();
         return { kind: "handled" };
       }
+    case "alignLeft":
+      ed.chain().focus().setTextAlign("left").run();
+      return { kind: "handled" };
+    case "alignCenter":
+      ed.chain().focus().setTextAlign("center").run();
+      return { kind: "handled" };
+    case "alignRight":
+      ed.chain().focus().setTextAlign("right").run();
+      return { kind: "handled" };
     case "heading1":
       ed.chain().focus().toggleHeading({ level: 1 }).run();
       return { kind: "handled" };
@@ -961,6 +1050,35 @@ export function insertGridIntoEditor(ed: Editor, columns = 2) {
     .focus()
     .insertContent([createGridContent(columns), { type: "paragraph" }])
     .run();
+}
+
+export function insertDetailsIntoEditor(ed: Editor) {
+  ed
+    .chain()
+    .focus()
+    .insertContent({
+      type: "details",
+      attrs: { open: true },
+      content: [
+        {
+          type: "detailsSummary",
+          content: [{ type: "text", text: "Details summary" }],
+        },
+        {
+          type: "detailsContent",
+          content: [{ type: "paragraph", content: [{ type: "text", text: "Add expandable content here." }] }],
+        },
+      ],
+    })
+    .run();
+}
+
+export function insertYoutubeIntoEditor(ed: Editor, src: string) {
+  return ed.chain().focus().setYoutubeVideo({ src }).createParagraphNear().run();
+}
+
+export function insertBlockMathIntoEditor(ed: Editor, latex: string) {
+  return ed.chain().focus().insertBlockMath({ latex }).createParagraphNear().run();
 }
 
 export function performTableAction(ed: Editor, action: BlockEditorTableAction) {
@@ -1091,6 +1209,22 @@ export function executeSlashCommand(
       if (!allowCommand("grid")) return { kind: "blocked" };
       insertGridIntoEditor(ed);
       return { kind: "handled" };
+    case "details":
+      if (!allowCommand("details")) return { kind: "blocked" };
+      insertDetailsIntoEditor(ed);
+      return { kind: "handled" };
+    case "youtube": {
+      if (!allowCommand("youtube")) return { kind: "blocked" };
+      const nextUrl = prompt("YouTube URL:")?.trim() ?? "";
+      if (!nextUrl) return { kind: "blocked" };
+      return insertYoutubeIntoEditor(ed, nextUrl) ? { kind: "handled" } : { kind: "blocked" };
+    }
+    case "blockMath": {
+      if (!allowCommand("blockMath")) return { kind: "blocked" };
+      const nextLatex = prompt("LaTeX:")?.trim() ?? "";
+      if (!nextLatex) return { kind: "blocked" };
+      return insertBlockMathIntoEditor(ed, nextLatex) ? { kind: "handled" } : { kind: "blocked" };
+    }
     default: {
       const customNode = options.customNodes.find((node) => node.key === command);
       if (!customNode) return { kind: "unhandled" };

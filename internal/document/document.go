@@ -59,6 +59,9 @@ var builtinNodeTypes = map[string]struct{}{
 	"divider":   {},
 	"table":     {},
 	"grid":      {},
+	"details":   {},
+	"youtube":   {},
+	"blockmath": {},
 }
 
 var extensionNodeDefinitions = map[string]extensionspec.BlockType{}
@@ -198,10 +201,11 @@ func normalizeNode(node Node, allowed map[string]struct{}, depth int, parentType
 	}
 
 	if nodeType == "text" {
-		return Node{
-			Type: "text",
-			Text: node.Text,
-		}, nil
+		return normalizeInlineNode(node)
+	}
+
+	if nodeType == "inlinemath" {
+		return normalizeInlineNode(node)
 	}
 
 	if _, ok := allowed[nodeType]; !ok {
@@ -225,13 +229,28 @@ func normalizeNode(node Node, allowed map[string]struct{}, depth int, parentType
 
 	switch nodeType {
 	case "paragraph":
-		text := textFromNodes(node.Children, node.Text)
-		if strings.TrimSpace(text) == "" {
-			return Node{ID: id, Type: "paragraph"}, nil
+		children, err := normalizeInlineChildren(node.Children, node.Text)
+		if err != nil {
+			return Node{}, err
 		}
-		return Node{ID: id, Type: "paragraph", Children: []Node{textNode(text)}}, nil
+		attrs := map[string]any{}
+		if textAlign := normalizeTextAlign(node.Attrs); textAlign != "" {
+			attrs["textAlign"] = textAlign
+		}
+		normalized := Node{ID: id, Type: "paragraph"}
+		if len(attrs) > 0 {
+			normalized.Attrs = attrs
+		}
+		if len(children) > 0 {
+			normalized.Children = children
+		}
+		return normalized, nil
 	case "heading":
-		text := strings.TrimSpace(textFromNodes(node.Children, node.Text))
+		children, err := normalizeInlineChildren(node.Children, node.Text)
+		if err != nil {
+			return Node{}, err
+		}
+		text := strings.TrimSpace(textFromNodes(children, node.Text))
 		if text == "" {
 			return Node{}, errors.New("heading text is required")
 		}
@@ -239,26 +258,38 @@ func normalizeNode(node Node, allowed map[string]struct{}, depth int, parentType
 		if level < 1 || level > 6 {
 			return Node{}, errors.New("heading level must be between 1 and 6")
 		}
+		attrs := map[string]any{
+			"level": level,
+		}
+		if textAlign := normalizeTextAlign(node.Attrs); textAlign != "" {
+			attrs["textAlign"] = textAlign
+		}
 		return Node{
-			ID:   id,
-			Type: "heading",
-			Attrs: map[string]any{
-				"level": level,
-			},
-			Children: []Node{textNode(text)},
+			ID:       id,
+			Type:     "heading",
+			Attrs:    attrs,
+			Children: children,
 		}, nil
 	case "quote":
-		text := strings.TrimSpace(textFromNodes(node.Children, node.Text))
+		children, err := normalizeInlineChildren(node.Children, node.Text)
+		if err != nil {
+			return Node{}, err
+		}
+		text := strings.TrimSpace(textFromNodes(children, node.Text))
 		if text == "" {
 			return Node{}, errors.New("quote text is required")
 		}
+		attrs := map[string]any{
+			"citation": strings.TrimSpace(stringValue(node.Attrs["citation"])),
+		}
+		if textAlign := normalizeTextAlign(node.Attrs); textAlign != "" {
+			attrs["textAlign"] = textAlign
+		}
 		return Node{
-			ID:   id,
-			Type: "quote",
-			Attrs: map[string]any{
-				"citation": strings.TrimSpace(stringValue(node.Attrs["citation"])),
-			},
-			Children: []Node{textNode(text)},
+			ID:       id,
+			Type:     "quote",
+			Attrs:    attrs,
+			Children: children,
 		}, nil
 	case "code":
 		code := textFromNodes(node.Children, node.Text)
@@ -415,6 +446,81 @@ func normalizeNode(node Node, allowed map[string]struct{}, depth int, parentType
 				"caption":  strings.TrimSpace(stringValue(node.Attrs["caption"])),
 			},
 		}, nil
+	case "details":
+		summaryRaw, contentRaw, err := normalizeDetailsChildren(node.Children)
+		if err != nil {
+			return Node{}, err
+		}
+		summaryChildren, err := normalizeInlineChildren(summaryRaw.Children, summaryRaw.Text)
+		if err != nil {
+			return Node{}, fmt.Errorf("details summary: %w", err)
+		}
+		if strings.TrimSpace(textFromNodes(summaryChildren, summaryRaw.Text)) == "" {
+			return Node{}, errors.New("details summary text is required")
+		}
+		contentChildren, err := normalizeBlockContainerChildren(contentRaw.Children, contentRaw.Text, allowed, depth+1, "detailsContent")
+		if err != nil {
+			return Node{}, fmt.Errorf("details content: %w", err)
+		}
+		return Node{
+			ID:   id,
+			Type: "details",
+			Attrs: map[string]any{
+				"open": boolValue(node.Attrs["open"]),
+			},
+			Children: []Node{
+				{
+					Type:     "detailsSummary",
+					Children: summaryChildren,
+				},
+				{
+					Type:     "detailsContent",
+					Children: contentChildren,
+				},
+			},
+		}, nil
+	case "blockmath":
+		latex := strings.TrimSpace(stringValue(node.Attrs["latex"]))
+		if latex == "" {
+			latex = strings.TrimSpace(node.Text)
+		}
+		if latex == "" {
+			return Node{}, errors.New("math block latex is required")
+		}
+		return Node{
+			ID:   id,
+			Type: "blockMath",
+			Attrs: map[string]any{
+				"latex": latex,
+			},
+		}, nil
+	case "youtube":
+		src := strings.TrimSpace(stringValue(node.Attrs["src"]))
+		if src == "" {
+			return Node{}, errors.New("youtube nodes require a src")
+		}
+		width := intValue(node.Attrs["width"], 640)
+		height := intValue(node.Attrs["height"], 480)
+		start := intValue(node.Attrs["start"], 0)
+		if width <= 0 {
+			width = 640
+		}
+		if height <= 0 {
+			height = 480
+		}
+		if start < 0 {
+			start = 0
+		}
+		return Node{
+			ID:   id,
+			Type: "youtube",
+			Attrs: map[string]any{
+				"src":    src,
+				"width":  width,
+				"height": height,
+				"start":  start,
+			},
+		}, nil
 	default:
 		definition, ok := extensionNodeDefinitions[nodeType]
 		if !ok {
@@ -481,6 +587,135 @@ func normalizeBlockContainerChildren(rawChildren []Node, fallbackText string, al
 	return trimTrailingEmptyParagraphs(children), nil
 }
 
+func normalizeInlineChildren(rawChildren []Node, fallbackText string) ([]Node, error) {
+	if len(rawChildren) == 0 {
+		if fallbackText == "" {
+			return nil, nil
+		}
+		return []Node{textNode(fallbackText)}, nil
+	}
+	children := make([]Node, 0, len(rawChildren))
+	for index, child := range rawChildren {
+		normalizedChild, err := normalizeInlineNode(child)
+		if err != nil {
+			return nil, fmt.Errorf("inline node %d: %w", index+1, err)
+		}
+		children = append(children, normalizedChild)
+	}
+	return children, nil
+}
+
+func normalizeInlineNode(node Node) (Node, error) {
+	nodeType := strings.TrimSpace(strings.ToLower(node.Type))
+	switch nodeType {
+	case "text":
+		attrs := normalizeInlineTextAttrs(node.Attrs)
+		normalized := Node{
+			Type: "text",
+			Text: node.Text,
+		}
+		if len(attrs) > 0 {
+			normalized.Attrs = attrs
+		}
+		return normalized, nil
+	case "inlinemath":
+		latex := strings.TrimSpace(stringValue(node.Attrs["latex"]))
+		if latex == "" {
+			latex = strings.TrimSpace(node.Text)
+		}
+		if latex == "" {
+			return Node{}, errors.New("inline math latex is required")
+		}
+		return Node{
+			Type: "inlineMath",
+			Attrs: map[string]any{
+				"latex": latex,
+			},
+		}, nil
+	default:
+		return Node{}, fmt.Errorf("inline content only supports text and inlineMath nodes, got %s", node.Type)
+	}
+}
+
+func normalizeInlineTextAttrs(attrs map[string]any) map[string]any {
+	if len(attrs) == 0 {
+		return nil
+	}
+	normalized := map[string]any{}
+	for _, key := range []string{"bold", "italic", "underline", "strike", "code", "subscript", "superscript"} {
+		if boolValue(attrs[key]) {
+			normalized[key] = true
+		}
+	}
+	if href := strings.TrimSpace(stringValue(attrs["href"])); href != "" {
+		normalized["href"] = href
+	}
+	if highlight := normalizeHighlightColor(attrs["highlight"]); highlight != "" {
+		normalized["highlight"] = highlight
+	}
+	if color := strings.TrimSpace(stringValue(attrs["color"])); color != "" {
+		normalized["color"] = color
+	}
+	if backgroundColor := strings.TrimSpace(stringValue(attrs["backgroundColor"])); backgroundColor != "" {
+		normalized["backgroundColor"] = backgroundColor
+	}
+	if len(normalized) == 0 {
+		return nil
+	}
+	return normalized
+}
+
+func normalizeHighlightColor(value any) string {
+	switch typed := value.(type) {
+	case bool:
+		if typed {
+			return "#fef08a"
+		}
+	case string:
+		if trimmed := strings.TrimSpace(typed); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+func normalizeTextAlign(attrs map[string]any) string {
+	value := strings.TrimSpace(strings.ToLower(stringValue(attrs["textAlign"])))
+	if value == "" {
+		value = strings.TrimSpace(strings.ToLower(stringValue(attrs["text_align"])))
+	}
+	switch value {
+	case "left", "center", "right", "justify":
+		return value
+	default:
+		return ""
+	}
+}
+
+func normalizeDetailsChildren(children []Node) (Node, Node, error) {
+	var summary Node
+	var content Node
+	for _, child := range children {
+		switch strings.TrimSpace(strings.ToLower(child.Type)) {
+		case "detailssummary":
+			summary = child
+		case "detailscontent":
+			content = child
+		case "":
+			continue
+		default:
+			return Node{}, Node{}, fmt.Errorf("details nodes may only contain detailsSummary and detailsContent nodes")
+		}
+	}
+	if summary.Type == "" {
+		return Node{}, Node{}, errors.New("details nodes require a detailsSummary child")
+	}
+	if content.Type == "" {
+		content = Node{Type: "detailsContent"}
+	}
+	return summary, content, nil
+}
+
 func trimTrailingEmptyParagraphs(nodes []Node) []Node {
 	end := len(nodes)
 	for end > 0 && isEmptyParagraph(nodes[end-1]) {
@@ -501,16 +736,15 @@ func renderNode(ctx context.Context, node Node, resolveAsset AssetResolver, dept
 	attrs := renderNodeAttributes(node)
 	switch node.Type {
 	case "paragraph":
-		return "<p" + attrs + ">" + html.EscapeString(nodeText(node)) + "</p>", nil
+		return "<p" + attrs + ">" + renderInlineChildren(node.Children, node.Text) + "</p>", nil
 	case "heading":
 		level := intValue(node.Attrs["level"], 2)
 		if level < 1 || level > 6 {
 			level = 2
 		}
-		text := html.EscapeString(nodeText(node))
-		return fmt.Sprintf("<h%d%s>%s</h%d>", level, attrs, text, level), nil
+		return fmt.Sprintf("<h%d%s>%s</h%d>", level, attrs, renderInlineChildren(node.Children, node.Text), level), nil
 	case "quote":
-		text := html.EscapeString(nodeText(node))
+		text := renderInlineChildren(node.Children, node.Text)
 		citation := strings.TrimSpace(stringValue(node.Attrs["citation"]))
 		if citation == "" {
 			return "<blockquote" + attrs + `><p class="dhi-block__quote-text">` + text + "</p></blockquote>", nil
@@ -548,18 +782,24 @@ func renderNode(ctx context.Context, node Node, resolveAsset AssetResolver, dept
 		items := node.Children
 		switch style {
 		case "ordered":
-			return renderList(node, "ol", items), nil
+			return renderList(ctx, node, "ol", items, resolveAsset, depth+1)
 		case "checklist":
-			return renderChecklist(node, items), nil
+			return renderChecklist(ctx, node, items, resolveAsset, depth+1)
 		default:
-			return renderList(node, "ul", items), nil
+			return renderList(ctx, node, "ul", items, resolveAsset, depth+1)
 		}
 	case "divider":
 		return "<hr" + attrs + ">", nil
 	case "table":
-		return renderTable(node), nil
+		return renderTable(ctx, node, resolveAsset, depth+1)
 	case "grid":
 		return renderGrid(ctx, node, resolveAsset, depth+1)
+	case "details":
+		return renderDetails(ctx, node, resolveAsset, depth+1)
+	case "youtube":
+		return renderYouTube(node), nil
+	case "blockMath":
+		return renderBlockMath(node), nil
 	default:
 		if definition, ok := extensionNodeDefinitions[node.Type]; ok {
 			return renderExtensionNode(definition, node), nil
@@ -574,6 +814,10 @@ func plainTextNodes(nodes []Node) string {
 		switch node.Type {
 		case "paragraph", "quote", "heading", "code":
 			if text := strings.TrimSpace(nodeText(node)); text != "" {
+				parts = append(parts, text)
+			}
+		case "details":
+			if text := strings.TrimSpace(plainTextNodes(node.Children)); text != "" {
 				parts = append(parts, text)
 			}
 		case "image":
@@ -603,6 +847,12 @@ func plainTextNodes(nodes []Node) string {
 		case "grid", "gridColumn":
 			if text := strings.TrimSpace(plainTextNodes(node.Children)); text != "" {
 				parts = append(parts, text)
+			}
+		case "youtube", "blockMath", "inlineMath":
+			if text := strings.TrimSpace(stringValue(node.Attrs["src"])); text != "" {
+				parts = append(parts, text)
+			} else if latex := strings.TrimSpace(stringValue(node.Attrs["latex"])); latex != "" {
+				parts = append(parts, latex)
 			}
 		default:
 			if definition, ok := extensionNodeDefinitions[node.Type]; ok {
@@ -672,6 +922,10 @@ func textFromNodes(children []Node, fallback string) string {
 			out.WriteString(child.Text)
 			continue
 		}
+		if strings.EqualFold(child.Type, "inlineMath") {
+			out.WriteString(stringValue(child.Attrs["latex"]))
+			continue
+		}
 		out.WriteString(textFromNodes(child.Children, child.Text))
 	}
 	if out.Len() == 0 {
@@ -682,24 +936,43 @@ func textFromNodes(children []Node, fallback string) string {
 
 func renderNodeAttributes(node Node) string {
 	classes := []string{"dhi-block", "dhi-block-" + node.Type}
-	return ` class="` + strings.Join(classes, " ") + `" data-block-id="` + html.EscapeString(node.ID) + `" data-block-type="` + html.EscapeString(node.Type) + `"`
+	parts := []string{
+		` class="` + strings.Join(classes, " ") + `"`,
+		` data-block-id="` + html.EscapeString(node.ID) + `"`,
+		` data-block-type="` + html.EscapeString(node.Type) + `"`,
+	}
+	if strings.TrimSpace(node.ID) != "" {
+		parts = append(parts, ` id="`+html.EscapeString(node.ID)+`"`)
+	}
+	if textAlign := normalizeTextAlign(node.Attrs); textAlign != "" {
+		parts = append(parts, ` style="text-align:`+html.EscapeString(textAlign)+`"`)
+	}
+	return strings.Join(parts, "")
 }
 
-func renderList(node Node, tag string, items []Node) string {
+func renderList(ctx context.Context, node Node, tag string, items []Node, resolveAsset AssetResolver, depth int) (string, error) {
 	var out strings.Builder
 	out.WriteString("<" + tag + renderNodeAttributes(node) + ` data-list-style="` + html.EscapeString(tag) + `">`)
 	for _, item := range items {
-		out.WriteString(`<li class="dhi-block__list-item">` + html.EscapeString(nodeText(item)) + "</li>")
+		content, err := renderBlockContainerHTML(ctx, item.Children, resolveAsset, depth)
+		if err != nil {
+			return "", err
+		}
+		out.WriteString(`<li class="dhi-block__list-item">` + content + "</li>")
 	}
 	out.WriteString("</" + tag + ">")
-	return out.String()
+	return out.String(), nil
 }
 
-func renderChecklist(node Node, items []Node) string {
+func renderChecklist(ctx context.Context, node Node, items []Node, resolveAsset AssetResolver, depth int) (string, error) {
 	var out strings.Builder
 	out.WriteString(`<ul` + renderNodeAttributes(node) + ` data-list-style="checklist">`)
 	for _, item := range items {
 		checked := boolValue(item.Attrs["checked"])
+		content, err := renderBlockContainerHTML(ctx, item.Children, resolveAsset, depth)
+		if err != nil {
+			return "", err
+		}
 		out.WriteString(`<li class="dhi-block__list-item" data-checked="`)
 		if checked {
 			out.WriteString("true")
@@ -708,17 +981,17 @@ func renderChecklist(node Node, items []Node) string {
 		}
 		out.WriteString(`"><label class="dhi-block__checklist-label"><input type="checkbox" disabled`)
 		if checked {
-			out.WriteString(` checked`)
+		out.WriteString(` checked`)
 		}
 		out.WriteString(`><span></span></label><span class="dhi-block__checklist-text">`)
-		out.WriteString(html.EscapeString(nodeText(item)))
+		out.WriteString(content)
 		out.WriteString(`</span></li>`)
 	}
 	out.WriteString("</ul>")
-	return out.String()
+	return out.String(), nil
 }
 
-func renderTable(node Node) string {
+func renderTable(ctx context.Context, node Node, resolveAsset AssetResolver, depth int) (string, error) {
 	rows := node.Children
 	hasHeader := boolValue(node.Attrs["has_header"])
 	var out strings.Builder
@@ -727,7 +1000,11 @@ func renderTable(node Node) string {
 	if hasHeader && len(rows) > 0 {
 		out.WriteString("<thead><tr>")
 		for _, cell := range rows[0].Children {
-			out.WriteString(`<th scope="col">` + html.EscapeString(nodeText(cell)) + "</th>")
+			content, err := renderBlockContainerHTML(ctx, cell.Children, resolveAsset, depth)
+			if err != nil {
+				return "", err
+			}
+			out.WriteString(`<th scope="col">` + content + "</th>")
 		}
 		out.WriteString("</tr></thead>")
 		startRow = 1
@@ -736,12 +1013,16 @@ func renderTable(node Node) string {
 	for _, row := range rows[startRow:] {
 		out.WriteString("<tr>")
 		for _, cell := range row.Children {
-			out.WriteString(`<td>` + html.EscapeString(nodeText(cell)) + "</td>")
+			content, err := renderBlockContainerHTML(ctx, cell.Children, resolveAsset, depth)
+			if err != nil {
+				return "", err
+			}
+			out.WriteString(`<td>` + content + "</td>")
 		}
 		out.WriteString("</tr>")
 	}
 	out.WriteString("</tbody></table></figure>")
-	return out.String()
+	return out.String(), nil
 }
 
 func renderGrid(ctx context.Context, node Node, resolveAsset AssetResolver, depth int) (string, error) {
@@ -761,6 +1042,122 @@ func renderGrid(ctx context.Context, node Node, resolveAsset AssetResolver, dept
 	}
 	out.WriteString(`</section>`)
 	return out.String(), nil
+}
+
+func renderDetails(ctx context.Context, node Node, resolveAsset AssetResolver, depth int) (string, error) {
+	var summary Node
+	var content Node
+	for _, child := range node.Children {
+		switch child.Type {
+		case "detailsSummary":
+			summary = child
+		case "detailsContent":
+			content = child
+		}
+	}
+	contentHTML, err := renderNodes(ctx, content.Children, resolveAsset, depth)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(contentHTML) == "" {
+		contentHTML = "<p></p>"
+	}
+	openAttr := ""
+	if boolValue(node.Attrs["open"]) {
+		openAttr = ` open=""`
+	}
+	return `<details` + renderNodeAttributes(node) + openAttr + `><summary>` + renderInlineChildren(summary.Children, summary.Text) + `</summary><div data-type="detailsContent">` + contentHTML + `</div></details>`, nil
+}
+
+func renderYouTube(node Node) string {
+	src := html.EscapeString(stringValue(node.Attrs["src"]))
+	width := intValue(node.Attrs["width"], 640)
+	height := intValue(node.Attrs["height"], 480)
+	start := intValue(node.Attrs["start"], 0)
+	return `<div data-youtube-video` + renderNodeAttributes(node) + `><iframe src="` + src + `" width="` + strconv.Itoa(width) + `" height="` + strconv.Itoa(height) + `" data-start="` + strconv.Itoa(start) + `" allowfullscreen="true"></iframe></div>`
+}
+
+func renderBlockMath(node Node) string {
+	latex := stringValue(node.Attrs["latex"])
+	return `<div data-type="block-math"` + renderNodeAttributes(node) + ` data-latex="` + html.EscapeString(latex) + `">` + html.EscapeString(latex) + `</div>`
+}
+
+func renderBlockContainerHTML(ctx context.Context, children []Node, resolveAsset AssetResolver, depth int) (string, error) {
+	if len(children) == 0 {
+		return "<p></p>", nil
+	}
+	content, err := renderNodes(ctx, children, resolveAsset, depth)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(content) == "" {
+		return "<p></p>", nil
+	}
+	return content, nil
+}
+
+func renderInlineChildren(children []Node, fallback string) string {
+	if len(children) == 0 {
+		if fallback == "" {
+			return ""
+		}
+		children = []Node{textNode(fallback)}
+	}
+	var out strings.Builder
+	for _, child := range children {
+		out.WriteString(renderInlineNode(child))
+	}
+	return out.String()
+}
+
+func renderInlineNode(node Node) string {
+	switch node.Type {
+	case "inlineMath":
+		latex := stringValue(node.Attrs["latex"])
+		return `<span data-type="inline-math" data-latex="` + html.EscapeString(latex) + `">` + html.EscapeString(latex) + `</span>`
+	case "text":
+		content := html.EscapeString(node.Text)
+		if boolValue(node.Attrs["subscript"]) {
+			content = "<sub>" + content + "</sub>"
+		}
+		if boolValue(node.Attrs["superscript"]) {
+			content = "<sup>" + content + "</sup>"
+		}
+		if boolValue(node.Attrs["code"]) {
+			content = "<code>" + content + "</code>"
+		}
+		if boolValue(node.Attrs["bold"]) {
+			content = "<strong>" + content + "</strong>"
+		}
+		if boolValue(node.Attrs["italic"]) {
+			content = "<em>" + content + "</em>"
+		}
+		if boolValue(node.Attrs["underline"]) {
+			content = "<u>" + content + "</u>"
+		}
+		if boolValue(node.Attrs["strike"]) {
+			content = "<s>" + content + "</s>"
+		}
+		if highlight := strings.TrimSpace(stringValue(node.Attrs["highlight"])); highlight != "" {
+			content = `<mark style="background-color:` + html.EscapeString(highlight) + `">` + content + `</mark>`
+		}
+		if color := strings.TrimSpace(stringValue(node.Attrs["color"])); color != "" || strings.TrimSpace(stringValue(node.Attrs["backgroundColor"])) != "" {
+			styles := []string{}
+			if color != "" {
+				styles = append(styles, "color:"+html.EscapeString(color))
+			}
+			if backgroundColor := strings.TrimSpace(stringValue(node.Attrs["backgroundColor"])); backgroundColor != "" {
+				styles = append(styles, "background-color:"+html.EscapeString(backgroundColor))
+			}
+			content = `<span style="` + strings.Join(styles, ";") + `">` + content + `</span>`
+		}
+		if href := strings.TrimSpace(stringValue(node.Attrs["href"])); href != "" {
+			content = `<a href="` + html.EscapeString(href) + `">` + content + `</a>`
+		}
+		return content
+	default:
+		return html.EscapeString(nodeText(node))
+	}
 }
 
 func renderExtensionNode(definition extensionspec.BlockType, node Node) string {

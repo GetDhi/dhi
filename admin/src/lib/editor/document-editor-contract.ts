@@ -20,8 +20,14 @@ export type BlockEditorToolbarAction =
   | "italic"
   | "underline"
   | "strike"
+  | "highlight"
+  | "subscript"
+  | "superscript"
   | "inlineCode"
   | "toggleLink"
+  | "alignLeft"
+  | "alignCenter"
+  | "alignRight"
   | "heading1"
   | "heading2"
   | "heading3"
@@ -49,6 +55,9 @@ export type BlockEditorSlashCommandId =
   | "image"
   | "table"
   | "grid"
+  | "details"
+  | "youtube"
+  | "blockMath"
   | string;
 
 export type BlockEditorSelectedImage = {
@@ -90,6 +99,9 @@ export type BlockEditorCommandDefinition = {
     | "image"
     | "table"
     | "grid"
+    | "details"
+    | "youtube"
+    | "blockMath"
     | "callout"
     | "button";
 };
@@ -108,6 +120,9 @@ export const BUILTIN_BLOCK_EDITOR_COMMANDS: BlockEditorCommandDefinition[] = [
   { id: "image", label: "Image", description: "Embed an image", blockType: "image", icon: "image" },
   { id: "table", label: "Table", description: "Insert a table", blockType: "table", icon: "table" },
   { id: "grid", label: "Grid", description: "Responsive multi-column layout", blockType: "grid", icon: "grid" },
+  { id: "details", label: "Details", description: "Expandable summary and content block", blockType: "details", icon: "details" },
+  { id: "youtube", label: "YouTube", description: "Embed a YouTube video", blockType: "youtube", icon: "youtube" },
+  { id: "blockMath", label: "Math block", description: "Display LaTeX as block mathematics", blockType: "blockMath", icon: "blockMath" },
 ];
 
 export const BLOCK_EDITOR_HEADING_ACTIONS: BlockEditorToolbarAction[] = [
@@ -121,7 +136,16 @@ export const BLOCK_EDITOR_FORMAT_ACTIONS: BlockEditorToolbarAction[] = [
   "italic",
   "underline",
   "strike",
+  "highlight",
+  "subscript",
+  "superscript",
   "inlineCode",
+];
+
+export const BLOCK_EDITOR_ALIGNMENT_ACTIONS: BlockEditorToolbarAction[] = [
+  "alignLeft",
+  "alignCenter",
+  "alignRight",
 ];
 
 export const BLOCK_EDITOR_BLOCK_ACTIONS: BlockEditorToolbarAction[] = [
@@ -149,8 +173,14 @@ export function blockEditorCommandAllowedBlockType(
     case "italic":
     case "underline":
     case "strike":
+    case "highlight":
+    case "subscript":
+    case "superscript":
     case "inlineCode":
     case "toggleLink":
+    case "alignLeft":
+    case "alignCenter":
+    case "alignRight":
       return null;
     case "heading1":
     case "heading2":
@@ -176,6 +206,12 @@ export function blockEditorCommandAllowedBlockType(
     case "insertGrid":
     case "grid":
       return "grid";
+    case "details":
+      return "details";
+    case "youtube":
+      return "youtube";
+    case "blockMath":
+      return "blockMath";
     case "paragraph":
       return "paragraph";
     default:
