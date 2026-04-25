@@ -10,6 +10,7 @@
     BlockEditorToolbarState,
   } from "$lib/editor/document-editor-contract";
   import EditorToolbar from "./EditorToolbar.svelte";
+  import EditorBubbleMenu from "./EditorBubbleMenu.svelte";
   import BlockEditorInspector from "./BlockEditorInspector.svelte";
   import BlockEditorOverlays from "./BlockEditorOverlays.svelte";
   import BlockEditorStatusBar from "./BlockEditorStatusBar.svelte";
@@ -38,6 +39,7 @@
     onimagealtchange,
     onremoveimage,
     editorElement = $bindable<HTMLDivElement | undefined>(undefined),
+    bubbleMenuElement = $bindable<HTMLDivElement | undefined>(undefined),
     slashMenuOpen = false,
     slashMenuPos = { x: 0, y: 0 },
     customNodes = [],
@@ -71,6 +73,7 @@
     onimagealtchange?: (alt: string) => void;
     onremoveimage?: () => void;
     editorElement?: HTMLDivElement | undefined;
+    bubbleMenuElement?: HTMLDivElement | undefined;
     slashMenuOpen?: boolean;
     slashMenuPos?: { x: number; y: number };
     customNodes?: ExtensionNodeType[];
@@ -132,6 +135,12 @@
 
   <div class="editor-document-shell">
     <div bind:this={editorElement} class={`relative ${readOnly ? "cursor-text" : ""}`}></div>
+
+    <EditorBubbleMenu
+      bind:element={bubbleMenuElement}
+      state={toolbarState}
+      onaction={(action) => ontoolbaraction?.(action)}
+    />
 
     {#if !readOnly}
       <div class="pointer-events-none absolute inset-0 z-20">

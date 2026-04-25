@@ -7,6 +7,7 @@ import Highlight from "@tiptap/extension-highlight";
 import Subscript from "@tiptap/extension-subscript";
 import Superscript from "@tiptap/extension-superscript";
 import { FileHandler } from "@tiptap/extension-file-handler";
+import BubbleMenu from "@tiptap/extension-bubble-menu";
 import { Details, DetailsContent, DetailsSummary } from "@tiptap/extension-details";
 import { Mathematics } from "@tiptap/extension-mathematics";
 import Youtube from "@tiptap/extension-youtube";
@@ -137,6 +138,7 @@ const MAX_LIST_NESTING_DEPTH = 4;
 
 export type CreateDocumentEditorOptions = {
   element: HTMLElement;
+  bubbleMenuElement?: HTMLElement | null;
   content: string;
   placeholder: string;
   editable?: boolean;
@@ -164,6 +166,7 @@ export function createDocumentEditor(options: CreateDocumentEditorOptions) {
     element: options.element,
     editable: options.editable ?? true,
     extensions: buildDocumentEditorExtensions({
+      bubbleMenuElement: options.bubbleMenuElement,
       placeholder: options.placeholder,
       lowlight,
       collaborationSession: options.collaborationSession,
@@ -226,11 +229,13 @@ export function syncDocumentEditorContent(
 }
 
 export function buildDocumentEditorExtensions({
+  bubbleMenuElement,
   placeholder,
   lowlight,
   collaborationSession,
   onHandleAssetFiles,
 }: {
+  bubbleMenuElement?: HTMLElement | null;
   placeholder: string;
   lowlight: any;
   collaborationSession?: DocumentCollabSession | null;
@@ -259,6 +264,22 @@ export function buildDocumentEditorExtensions({
       heading: { levels: [1, 2, 3, 4, 5, 6] },
     }),
     CharacterCount,
+    BubbleMenu.configure({
+      element: bubbleMenuElement ?? null,
+      options: {
+        placement: "top",
+        offset: 10,
+      },
+      shouldShow: ({ editor, state, from, to }) => {
+        if (!bubbleMenuElement || !editor.isEditable) return false;
+        if (state.selection.empty || from === to) return false;
+        if (state.selection instanceof NodeSelection) return false;
+        const text = state.doc.textBetween(from, to, " ");
+        if (!text.trim()) return false;
+        if (editor.isActive("image") || editor.isActive("table")) return false;
+        return true;
+      },
+    }),
     TextStyle,
     Color,
     BackgroundColor,

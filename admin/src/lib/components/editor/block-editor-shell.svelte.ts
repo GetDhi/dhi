@@ -54,6 +54,7 @@ type BlockEditorShellOptions = {
 type State = {
   editor: Editor | undefined;
   editorElement: HTMLDivElement | undefined;
+  bubbleMenuElement: HTMLDivElement | undefined;
   editable: boolean;
   characterCount: number;
   currentTextColor: string | null;
@@ -81,6 +82,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
   const state: State = $state({
     editor: undefined,
     editorElement: undefined,
+    bubbleMenuElement: undefined,
     editable: true,
     characterCount: 0,
     currentTextColor: null,
@@ -136,6 +138,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     if (!state.editorElement) return;
     const next = createDocumentEditor({
       element: state.editorElement,
+      bubbleMenuElement: state.bubbleMenuElement,
       content: options.getContent(),
       placeholder: options.getPlaceholder(),
       editable: !options.getReadOnly(),
@@ -217,8 +220,17 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     get slashMenuPos() {
       return state.slashMenuPos;
     },
-    mount(element: HTMLDivElement | undefined) {
+    mount(element: HTMLDivElement | undefined, bubbleMenuElement?: HTMLDivElement | undefined) {
       state.editorElement = element;
+      state.bubbleMenuElement = bubbleMenuElement;
+      createEditor();
+    },
+    syncBubbleMenuElement(element: HTMLDivElement | undefined) {
+      if (state.bubbleMenuElement === element) return;
+      state.bubbleMenuElement = element;
+      if (!state.editorElement) return;
+      state.editor?.destroy();
+      state.editor = undefined;
       createEditor();
     },
     destroy() {

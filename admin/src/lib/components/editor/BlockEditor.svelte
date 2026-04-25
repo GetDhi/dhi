@@ -23,6 +23,7 @@
   } = $props();
 
   let editorElement: HTMLDivElement | undefined = $state();
+  let bubbleMenuElement: HTMLDivElement | undefined = $state();
   const shell = createBlockEditorShell({
     getContent: () => content,
     getPlaceholder: () => placeholder,
@@ -34,7 +35,7 @@
   });
 
   onMount(() => {
-    shell.mount(editorElement);
+    shell.mount(editorElement, bubbleMenuElement);
     return () => {
       shell.destroy();
     };
@@ -53,6 +54,11 @@
   $effect(() => {
     focusSelection;
     shell.applyFocusSelection();
+  });
+
+  $effect(() => {
+    bubbleMenuElement;
+    shell.syncBubbleMenuElement(bubbleMenuElement);
   });
 </script>
 
@@ -80,6 +86,7 @@
   onimagealtchange={(alt) => shell.updateSelectedImageAlt(alt)}
   onremoveimage={() => shell.removeSelectedImage()}
   bind:editorElement
+  bind:bubbleMenuElement
   slashMenuOpen={shell.showSlashMenu}
   slashMenuPos={shell.slashMenuPos}
   {customNodes}
