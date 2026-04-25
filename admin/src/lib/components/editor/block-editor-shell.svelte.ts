@@ -31,9 +31,12 @@ import {
   clearEditorBackgroundColor,
   clearEditorTextColor,
   insertGridIntoEditor,
+  insertEmojiIntoEditor,
   replaceSelectedImageInEditor,
   insertAssetImageIntoEditor,
+  insertAssetAudioIntoEditor,
   insertAssetFileIntoEditor,
+  toggleEditorInvisibleCharacters,
   type FocusSelectionRequest,
   type SelectedGridHandle,
   type SelectedExtensionBlockHandle,
@@ -63,7 +66,8 @@ type State = {
   readingTime: string;
   toolbarState: BlockEditorToolbarState;
   showAssetPicker: boolean;
-  assetPickerFilter: "image" | "file";
+  assetPickerFilter: "image" | "audio" | "file";
+  invisibleCharactersVisible: boolean;
   selectedImage: BlockEditorSelectedImage | null;
   selectedExtensionBlock: BlockEditorSelectedExtensionBlock | null;
   selectedExtensionHandle: SelectedExtensionBlockHandle | null;
@@ -92,6 +96,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     toolbarState: { active: {}, visible: {}, disabled: {} },
     showAssetPicker: false,
     assetPickerFilter: "image",
+    invisibleCharactersVisible: false,
     selectedImage: null,
     selectedExtensionBlock: null,
     selectedExtensionHandle: null,
@@ -132,6 +137,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     state.tableSelected = snapshot.tableSelected;
     state.gridSelected = snapshot.gridSelected;
     state.selectedGridColumns = snapshot.selectedGridColumns;
+    state.invisibleCharactersVisible = snapshot.invisibleCharactersVisible;
   }
 
   function createEditor() {
@@ -195,6 +201,9 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     },
     get assetPickerFilter() {
       return state.assetPickerFilter;
+    },
+    get invisibleCharactersVisible() {
+      return state.invisibleCharactersVisible;
     },
     get selectedImage() {
       return state.selectedImage;
@@ -279,6 +288,12 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       state.assetPickerFilter = "file";
       state.showAssetPicker = true;
     },
+    openAudioPicker() {
+      if (!isBlockAllowed("audio")) return;
+      state.showSlashMenu = false;
+      state.assetPickerFilter = "audio";
+      state.showAssetPicker = true;
+    },
     insertAssetImage(asset: Asset) {
       if (!state.editor) return;
       const alt = asset.alt_text?.trim() || asset.original_name;
@@ -293,6 +308,17 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       if (!state.editor) return;
       insertAssetFileIntoEditor(state.editor, {
         href: assetUrl(asset),
+        label: asset.original_name,
+        assetId: asset.id,
+        contentType: asset.content_type,
+        sizeBytes: asset.size_bytes,
+      });
+      state.showAssetPicker = false;
+    },
+    insertAssetAudio(asset: Asset) {
+      if (!state.editor) return;
+      insertAssetAudioIntoEditor(state.editor, {
+        src: assetUrl(asset),
         label: asset.original_name,
         assetId: asset.id,
         contentType: asset.content_type,
@@ -316,6 +342,14 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
               src: assetUrl(res.asset),
               alt: res.asset.alt_text?.trim() || res.asset.original_name,
               assetId: res.asset.id,
+            });
+          } else if (res.asset.content_type.startsWith("audio/")) {
+            insertAssetAudioIntoEditor(state.editor, {
+              src: assetUrl(res.asset),
+              label: res.asset.original_name,
+              assetId: res.asset.id,
+              contentType: res.asset.content_type,
+              sizeBytes: res.asset.size_bytes,
             });
           } else {
             insertAssetFileIntoEditor(state.editor, {
@@ -411,6 +445,10 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
         state.assetPickerFilter = "image";
         state.showAssetPicker = true;
       }
+      if (result.kind === "open_audio_picker") {
+        state.assetPickerFilter = "audio";
+        state.showAssetPicker = true;
+      }
       if (result.kind === "open_file_picker") {
         state.assetPickerFilter = "file";
         state.showAssetPicker = true;
@@ -437,6 +475,16 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       clearEditorBackgroundColor(state.editor);
       syncEditorSurfaceState(state.editor);
     },
+    insertEmoji(shortcode: string) {
+      if (!state.editor) return;
+      if (!insertEmojiIntoEditor(state.editor, shortcode)) return;
+      syncEditorSurfaceState(state.editor);
+    },
+    toggleInvisibleCharacters() {
+      if (!state.editor) return;
+      toggleEditorInvisibleCharacters(state.editor);
+      syncEditorSurfaceState(state.editor);
+    },
     handleSlashCommand(command: BlockEditorSlashCommandId) {
       state.showSlashMenu = false;
       if (!state.editor) return;
@@ -447,6 +495,10 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       switch (result.kind) {
         case "open_image_picker":
           state.assetPickerFilter = "image";
+          state.showAssetPicker = true;
+          return;
+        case "open_audio_picker":
+          state.assetPickerFilter = "audio";
           state.showAssetPicker = true;
           return;
         case "open_file_picker":

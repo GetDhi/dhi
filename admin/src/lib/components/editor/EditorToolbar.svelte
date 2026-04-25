@@ -35,6 +35,7 @@
     Paperclip,
     Table,
     Columns2,
+    PlaySquare,
     AlignLeft,
     AlignCenter,
     AlignRight,
@@ -53,6 +54,7 @@
     oncleartextcolor,
     onsetbackgroundcolor,
     onclearbackgroundcolor,
+    oninsertemoji,
   }: {
     state: BlockEditorToolbarState;
     currentTextColor?: string | null;
@@ -62,6 +64,7 @@
     oncleartextcolor?: () => void;
     onsetbackgroundcolor?: (color: string) => void;
     onclearbackgroundcolor?: () => void;
+    oninsertemoji?: (shortcode: string) => void;
   } = $props();
 
   const textColorSwatches = [
@@ -82,7 +85,19 @@
     { label: "Blush", value: "#ffe4e6" },
   ];
 
+  const emojiChoices = [
+    { label: "Smile", shortcode: "smile", value: "😄" },
+    { label: "Sparkles", shortcode: "sparkles", value: "✨" },
+    { label: "Rocket", shortcode: "rocket", value: "🚀" },
+    { label: "Fire", shortcode: "fire", value: "🔥" },
+    { label: "Bulb", shortcode: "bulb", value: "💡" },
+    { label: "Books", shortcode: "books", value: "📚" },
+    { label: "Check", shortcode: "white_check_mark", value: "✅" },
+    { label: "Warning", shortcode: "warning", value: "⚠️" },
+  ];
+
   let colorPopoverOpen = $state(false);
+  let emojiPopoverOpen = $state(false);
 
   const actionIcons = {
     undo: Undo2,
@@ -110,10 +125,11 @@
     codeBlock: CodeSquare,
     divider: Minus,
     insertImage: ImagePlus,
+    insertTwitch: PlaySquare,
     insertFile: Paperclip,
     insertTable: Table,
     insertGrid: Columns2,
-  } satisfies Record<BlockEditorToolbarAction, typeof Bold>;
+  } satisfies Partial<Record<BlockEditorToolbarAction, typeof Bold>>;
 
   const actionLabels = {
     undo: "Undo",
@@ -123,6 +139,7 @@
     underline: "Underline",
     strike: "Strikethrough",
     highlight: "Highlight",
+    mention: "Mention",
     inlineMath: "Inline math",
     subscript: "Subscript",
     superscript: "Superscript",
@@ -141,7 +158,9 @@
     codeBlock: "Code block",
     divider: "Divider",
     insertImage: "Insert image",
+    insertAudio: "Insert audio",
     insertFile: "Insert file",
+    insertTwitch: "Insert Twitch embed",
     insertTable: "Insert table",
     insertGrid: "Insert grid",
   } satisfies Record<BlockEditorToolbarAction, string>;
@@ -164,7 +183,8 @@
   let visibleInsertActions = $derived(BLOCK_EDITOR_INSERT_ACTIONS.filter(isVisible));
 
   function iconFor(action: BlockEditorToolbarAction) {
-    return actionIcons[action];
+    const icon = actionIcons[action as keyof typeof actionIcons];
+    return icon ?? Bold;
   }
 
   function keepEditorSelection(event: MouseEvent) {
@@ -179,6 +199,11 @@
   function applyBackgroundColor(color: string) {
     onsetbackgroundcolor?.(color);
     colorPopoverOpen = false;
+  }
+
+  function insertEmoji(shortcode: string) {
+    oninsertemoji?.(shortcode);
+    emojiPopoverOpen = false;
   }
 </script>
 
@@ -227,7 +252,6 @@
   {/if}
 
   {#each BLOCK_EDITOR_FORMAT_ACTIONS as action (action)}
-    {@const Icon = iconFor(action)}
     <Button
       variant="ghost"
       size="sm"
@@ -236,7 +260,12 @@
       onclick={() => onaction?.(action)}
       aria-label={actionLabels[action]}
     >
-      <Icon class="size-4" />
+      {#if action === "mention"}
+        <span class="text-sm font-semibold">@</span>
+      {:else}
+        {@const Icon = iconFor(action)}
+        <Icon class="size-4" />
+      {/if}
     </Button>
   {/each}
 
@@ -341,6 +370,42 @@
     </Popover.Content>
   </Popover.Root>
 
+  <Popover.Root bind:open={emojiPopoverOpen}>
+    <Popover.Trigger>
+      <Button
+        variant="ghost"
+        size="sm"
+        class="size-8 p-0"
+        onmousedown={keepEditorSelection}
+        aria-label="Insert emoji"
+      >
+        <span class="text-base leading-none">😊</span>
+      </Button>
+    </Popover.Trigger>
+    <Popover.Content class="w-56 p-3" align="start">
+      <div class="space-y-3">
+        <div>
+          <p class="text-sm font-medium">Emoji</p>
+          <p class="text-xs text-muted-foreground">Insert a common emoji, or keep typing shortcodes like <code>:sparkles:</code>.</p>
+        </div>
+        <div class="grid grid-cols-4 gap-2">
+          {#each emojiChoices as emoji}
+            <button
+              type="button"
+              class="flex h-10 items-center justify-center rounded-xl border border-border/70 bg-background text-lg transition-colors hover:bg-muted"
+              aria-label={`Insert ${emoji.label}`}
+              title={emoji.label}
+              onmousedown={keepEditorSelection}
+              onclick={() => insertEmoji(emoji.shortcode)}
+            >
+              {emoji.value}
+            </button>
+          {/each}
+        </div>
+      </div>
+    </Popover.Content>
+  </Popover.Root>
+
   {#if visibleAlignmentActions.length > 0}
     <Separator orientation="vertical" class="mx-1 h-6" />
     {#each visibleAlignmentActions as action (action)}
@@ -377,7 +442,6 @@
   {#if visibleInsertActions.length > 0}
     <Separator orientation="vertical" class="mx-1 h-6" />
     {#each visibleInsertActions as action (action)}
-      {@const Icon = iconFor(action)}
       <Button
         variant="ghost"
         size="sm"
@@ -386,7 +450,12 @@
         onclick={() => onaction?.(action)}
         aria-label={actionLabels[action]}
       >
-        <Icon class="size-4" />
+        {#if action === "insertAudio"}
+          <span class="text-sm leading-none">♪</span>
+        {:else}
+          {@const Icon = iconFor(action)}
+          <Icon class="size-4" />
+        {/if}
       </Button>
     {/each}
   {/if}

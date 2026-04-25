@@ -1,17 +1,26 @@
 import { Editor, type JSONContent } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
+import Audio from "@tiptap/extension-audio";
 import CharacterCount from "@tiptap/extension-character-count";
 import { BackgroundColor, Color, TextStyle } from "@tiptap/extension-text-style";
 import TextAlign from "@tiptap/extension-text-align";
 import Highlight from "@tiptap/extension-highlight";
+import Mention from "@tiptap/extension-mention";
+import Emoji from "@tiptap/extension-emoji";
 import Subscript from "@tiptap/extension-subscript";
 import Superscript from "@tiptap/extension-superscript";
 import { FileHandler } from "@tiptap/extension-file-handler";
 import BubbleMenu from "@tiptap/extension-bubble-menu";
 import { Details, DetailsContent, DetailsSummary } from "@tiptap/extension-details";
 import { Mathematics } from "@tiptap/extension-mathematics";
+import Typography from "@tiptap/extension-typography";
+import InvisibleCharacters from "@tiptap/extension-invisible-characters";
 import Youtube from "@tiptap/extension-youtube";
+import Twitch from "@tiptap/extension-twitch";
 import UniqueID from "@tiptap/extension-unique-id";
+import { Focus, Selection } from "@tiptap/extensions";
+import { NodeRange } from "@tiptap/extension-node-range";
+import { DragHandle } from "@tiptap/extension-drag-handle";
 import Link from "@tiptap/extension-link";
 import Placeholder from "@tiptap/extension-placeholder";
 import TaskList from "@tiptap/extension-task-list";
@@ -96,6 +105,7 @@ export type SelectedExtensionBlockHandle = {
 export type SlashCommandExecutionResult =
   | { kind: "handled" }
   | { kind: "open_image_picker" }
+  | { kind: "open_audio_picker" }
   | { kind: "open_file_picker" }
   | { kind: "blocked" }
   | { kind: "unhandled" };
@@ -103,6 +113,7 @@ export type SlashCommandExecutionResult =
 export type ToolbarActionExecutionResult =
   | { kind: "handled" }
   | { kind: "open_image_picker" }
+  | { kind: "open_audio_picker" }
   | { kind: "open_file_picker" }
   | { kind: "blocked" };
 
@@ -118,6 +129,7 @@ export type EditorSurfaceSnapshot = {
   tableSelected: boolean;
   gridSelected: boolean;
   selectedGridColumns: number;
+  invisibleCharactersVisible: boolean;
   toolbarState: BlockEditorToolbarState;
 };
 
@@ -283,11 +295,34 @@ export function buildDocumentEditorExtensions({
     TextStyle,
     Color,
     BackgroundColor,
+    Typography,
+    Selection.configure({
+      className: "dhi-editor-selection-preview",
+    }),
+    Focus.configure({
+      className: "dhi-has-focus",
+      mode: "deepest",
+    }),
+    InvisibleCharacters.configure({
+      visible: false,
+    }),
     TextAlign.configure({
       types: ["paragraph", "heading", "blockquote"],
       defaultAlignment: "left",
     }),
     Highlight.configure({ multicolor: true }),
+    Mention.configure({
+      HTMLAttributes: { class: "dhi-mention" },
+      suggestion: {
+        allow: () => false,
+      },
+    }),
+    Emoji.configure({
+      HTMLAttributes: { class: "dhi-emoji" },
+      suggestion: {
+        allow: () => false,
+      },
+    }),
     Subscript,
     Superscript,
     Link.configure({
@@ -321,14 +356,53 @@ export function buildDocumentEditorExtensions({
         strict: "ignore",
       },
     }),
+    Audio.extend({
+      addAttributes() {
+        return {
+          ...this.parent?.(),
+          assetId: {
+            default: "",
+            parseHTML: (element) => element.getAttribute("data-asset-id") || "",
+            renderHTML: (attributes) =>
+              attributes.assetId ? { "data-asset-id": String(attributes.assetId) } : {},
+          },
+          contentType: {
+            default: "",
+            parseHTML: (element) => element.getAttribute("data-content-type") || "",
+            renderHTML: (attributes) =>
+              attributes.contentType ? { "data-content-type": String(attributes.contentType) } : {},
+          },
+          sizeBytes: {
+            default: 0,
+            parseHTML: (element) => Number(element.getAttribute("data-size-bytes") || 0),
+            renderHTML: (attributes) =>
+              attributes.sizeBytes ? { "data-size-bytes": String(attributes.sizeBytes) } : {},
+          },
+          label: {
+            default: "",
+            parseHTML: (element) => element.getAttribute("data-label") || "",
+            renderHTML: (attributes) =>
+              attributes.label ? { "data-label": String(attributes.label) } : {},
+          },
+        };
+      },
+    }).configure({
+      controls: true,
+      preload: "metadata",
+      HTMLAttributes: { class: "dhi-audio-embed" },
+    }),
     Youtube.configure({
       controls: true,
       modestBranding: true,
       nocookie: true,
     }),
+    Twitch.configure({
+      parent: typeof window !== "undefined" ? window.location.hostname || "localhost" : "localhost",
+      HTMLAttributes: { class: "dhi-twitch-embed" },
+    }),
     UniqueID.configure({
       attributeName: "id",
-      types: ["heading", "details", "youtube", "blockMath"],
+      types: ["heading", "details", "audio", "youtube", "twitch", "blockMath"],
     }),
     FileHandler.configure({
       onPaste: (_editor, files) => {
@@ -359,6 +433,22 @@ export function buildDocumentEditorExtensions({
     TableCell,
     TableHeader,
     CodeBlockLowlight.configure({ lowlight }),
+    NodeRange,
+    DragHandle.configure({
+      nested: true,
+      computePositionConfig: {
+        placement: "left-start",
+        strategy: "fixed",
+      },
+      render() {
+        const element = document.createElement("button");
+        element.type = "button";
+        element.className = "dhi-drag-handle";
+        element.setAttribute("aria-label", "Drag block");
+        element.innerHTML = `<span></span><span></span><span></span>`;
+        return element;
+      },
+    }),
     ...collaborationExtensions,
   ];
 }
@@ -437,31 +527,55 @@ export function buildDocumentEditorProps(options: {
       if (!editor || !editor.isEditable) return false;
 
       const nodeType = node.type?.name;
-      if (nodeType !== "inlineMath" && nodeType !== "blockMath") {
-        return false;
-      }
+      if (nodeType === "inlineMath" || nodeType === "blockMath") {
+        event.preventDefault();
 
-      event.preventDefault();
+        const currentLatex = String(node.attrs?.latex ?? "");
+        const nextLatex = prompt("LaTeX:", currentLatex);
+        if (nextLatex === null) {
+          return true;
+        }
 
-      const currentLatex = String(node.attrs?.latex ?? "");
-      const nextLatex = prompt("LaTeX:", currentLatex);
-      if (nextLatex === null) {
+        const normalizedLatex = nextLatex.trim();
+        if (!normalizedLatex) {
+          return true;
+        }
+
+        editor.commands.focus(undefined, { scrollIntoView: false });
+        if (nodeType === "inlineMath") {
+          editor.commands.updateInlineMath({ pos, latex: normalizedLatex });
+          return true;
+        }
+
+        editor.commands.updateBlockMath({ pos, latex: normalizedLatex });
         return true;
       }
 
-      const normalizedLatex = nextLatex.trim();
-      if (!normalizedLatex) {
+      if (nodeType === "mention") {
+        event.preventDefault();
+        const currentLabel = String(node.attrs?.label ?? node.attrs?.id ?? "").trim();
+        const nextLabel = prompt("Mention label:", currentLabel);
+        if (nextLabel === null) {
+          return true;
+        }
+        const normalizedLabel = nextLabel.trim();
+        if (!normalizedLabel) {
+          return true;
+        }
+        const currentNode = editor.state.doc.nodeAt(pos);
+        if (!currentNode) return true;
+        const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
+          ...currentNode.attrs,
+          id: slugifyMentionID(normalizedLabel),
+          label: normalizedLabel,
+          mentionSuggestionChar: String(currentNode.attrs.mentionSuggestionChar ?? "@"),
+        });
+        editor.view.dispatch(tr.scrollIntoView());
+        editor.commands.focus(undefined, { scrollIntoView: false });
         return true;
       }
 
-      editor.commands.focus(undefined, { scrollIntoView: false });
-      if (nodeType === "inlineMath") {
-        editor.commands.updateInlineMath({ pos, latex: normalizedLatex });
-        return true;
-      }
-
-      editor.commands.updateBlockMath({ pos, latex: normalizedLatex });
-      return true;
+      return false;
     },
     handleClick: (_view: unknown, _pos: number, event: MouseEvent) => {
       return false;
@@ -486,12 +600,24 @@ function currentListNestingDepth(ed: Editor) {
   return depth;
 }
 
+function slugifyMentionID(value: string) {
+  const normalized = value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return normalized || "mention";
+}
+
 function isStructuralNodeName(nodeName: string) {
   return [
     "image",
+    "audio",
     "table",
     "horizontalRule",
     "grid",
+    "twitch",
+    "youtube",
     "extensionCallout",
     "extensionButton",
     "extensionPlaceholder",
@@ -786,6 +912,7 @@ export function readEditorSurfaceSnapshot(
     tableSelected: !gridSelected && ed.isActive("table"),
     gridSelected,
     selectedGridColumns: selectedGrid?.gridNode.childCount ?? 0,
+    invisibleCharactersVisible: readInvisibleCharactersVisible(ed),
     toolbarState: readEditorToolbarState(ed, allowedNodes),
   };
 }
@@ -834,6 +961,11 @@ export function readCurrentTextColor(ed: Editor): string | null {
 export function readCurrentBackgroundColor(ed: Editor): string | null {
   const backgroundColor = String(ed.getAttributes("textStyle").backgroundColor ?? "").trim();
   return backgroundColor || null;
+}
+
+export function readInvisibleCharactersVisible(ed: Editor): boolean {
+  const visibility = ed.storage.invisibleCharacters?.visibility;
+  return typeof visibility === "function" ? Boolean(visibility()) : false;
 }
 
 export function readSlashMenuPosition(ed: Editor): MenuPosition | null {
@@ -922,6 +1054,7 @@ export function readEditorToolbarState(
       underline: ed.isActive("underline"),
       strike: ed.isActive("strike"),
       highlight: ed.isActive("highlight"),
+      mention: ed.isActive("mention"),
       inlineMath: ed.isActive("inlineMath"),
       subscript: ed.isActive("subscript"),
       superscript: ed.isActive("superscript"),
@@ -953,7 +1086,9 @@ export function readEditorToolbarState(
       alignRight: true,
       divider: isBlockEditorCommandAllowed("divider", allowedNodes),
       insertImage: isBlockEditorCommandAllowed("insertImage", allowedNodes),
+      insertAudio: isBlockEditorCommandAllowed("insertAudio", allowedNodes),
       insertFile: isBlockEditorCommandAllowed("insertFile", allowedNodes),
+      insertTwitch: isBlockEditorCommandAllowed("insertTwitch", allowedNodes),
       insertTable: isBlockEditorCommandAllowed("insertTable", allowedNodes),
       insertGrid: isBlockEditorCommandAllowed("insertGrid", allowedNodes),
     },
@@ -997,6 +1132,32 @@ export function executeToolbarAction(
     case "highlight":
       ed.chain().focus().toggleHighlight({ color: "#fef08a" }).run();
       return { kind: "handled" };
+    case "mention": {
+      const { from, to } = ed.state.selection;
+      const selectedText = ed.state.doc.textBetween(from, to, " ").trim();
+      const label = selectedText || prompt("Mention label:", "")?.trim() || "";
+      if (!label) return { kind: "blocked" };
+      if (from !== to) {
+        ed.chain().focus().deleteSelection().insertContent({
+          type: "mention",
+          attrs: {
+            id: slugifyMentionID(label),
+            label,
+            mentionSuggestionChar: "@",
+          },
+        }).run();
+        return { kind: "handled" };
+      }
+      ed.chain().focus().insertContent({
+        type: "mention",
+        attrs: {
+          id: slugifyMentionID(label),
+          label,
+          mentionSuggestionChar: "@",
+        },
+      }).run();
+      return { kind: "handled" };
+    }
     case "inlineMath": {
       const { from, to } = ed.state.selection;
       const selectedText = ed.state.doc.textBetween(from, to, "");
@@ -1075,8 +1236,15 @@ export function executeToolbarAction(
       return { kind: "handled" };
     case "insertImage":
       return { kind: "open_image_picker" };
+    case "insertAudio":
+      return { kind: "open_audio_picker" };
     case "insertFile":
       return { kind: "open_file_picker" };
+    case "insertTwitch": {
+      const nextUrl = prompt("Twitch URL:", "")?.trim() ?? "";
+      if (!nextUrl) return { kind: "blocked" };
+      return insertTwitchIntoEditor(ed, nextUrl) ? { kind: "handled" } : { kind: "blocked" };
+    }
     case "insertTable":
       insertTableIntoEditor(ed);
       return { kind: "handled" };
@@ -1100,6 +1268,16 @@ export function setEditorBackgroundColor(ed: Editor, color: string) {
 
 export function clearEditorBackgroundColor(ed: Editor) {
   ed.chain().focus().unsetBackgroundColor().run();
+}
+
+export function toggleEditorInvisibleCharacters(ed: Editor) {
+  ed.chain().focus().toggleInvisibleCharacters().run();
+}
+
+export function insertEmojiIntoEditor(ed: Editor, shortcode: string) {
+  const normalized = shortcode.trim().replace(/^:+|:+$/g, "");
+  if (!normalized) return false;
+  return ed.chain().focus().setEmoji(normalized).run();
 }
 
 export function deleteSelectedExtensionBlock(
@@ -1156,6 +1334,29 @@ export function insertAssetFileIntoEditor(
           assetId: file.assetId ?? "",
           contentType: file.contentType ?? "",
           sizeBytes: file.sizeBytes ?? 0,
+        },
+      },
+      { type: "paragraph" },
+    ])
+    .run();
+}
+
+export function insertAssetAudioIntoEditor(
+  ed: Editor,
+  audio: { src: string; label?: string; assetId?: string; contentType?: string; sizeBytes?: number },
+) {
+  ed
+    .chain()
+    .focus()
+    .insertContent([
+      {
+        type: "audio",
+        attrs: {
+          src: audio.src,
+          label: audio.label ?? "",
+          assetId: audio.assetId ?? "",
+          contentType: audio.contentType ?? "",
+          sizeBytes: audio.sizeBytes ?? 0,
         },
       },
       { type: "paragraph" },
@@ -1226,6 +1427,10 @@ export function insertDetailsIntoEditor(ed: Editor) {
 
 export function insertYoutubeIntoEditor(ed: Editor, src: string) {
   return ed.chain().focus().setYoutubeVideo({ src }).createParagraphNear().run();
+}
+
+export function insertTwitchIntoEditor(ed: Editor, src: string) {
+  return ed.chain().focus().setTwitchVideo({ src }).createParagraphNear().run();
 }
 
 export function insertBlockMathIntoEditor(ed: Editor, latex: string) {
@@ -1352,6 +1557,8 @@ export function executeSlashCommand(
       return { kind: "handled" };
     case "image":
       return allowCommand("image") ? { kind: "open_image_picker" } : { kind: "blocked" };
+    case "audio":
+      return allowCommand("audio") ? { kind: "open_audio_picker" } : { kind: "blocked" };
     case "file":
       return allowCommand("file") ? { kind: "open_file_picker" } : { kind: "blocked" };
     case "table":
@@ -1371,6 +1578,12 @@ export function executeSlashCommand(
       const nextUrl = prompt("YouTube URL:")?.trim() ?? "";
       if (!nextUrl) return { kind: "blocked" };
       return insertYoutubeIntoEditor(ed, nextUrl) ? { kind: "handled" } : { kind: "blocked" };
+    }
+    case "twitch": {
+      if (!allowCommand("twitch")) return { kind: "blocked" };
+      const nextUrl = prompt("Twitch URL:")?.trim() ?? "";
+      if (!nextUrl) return { kind: "blocked" };
+      return insertTwitchIntoEditor(ed, nextUrl) ? { kind: "handled" } : { kind: "blocked" };
     }
     case "blockMath": {
       if (!allowCommand("blockMath")) return { kind: "blocked" };

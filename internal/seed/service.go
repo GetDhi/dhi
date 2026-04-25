@@ -37,8 +37,10 @@ var seedEditorialAllowedNodes = []string{
 	"table",
 	"grid",
 	"image",
+	"audio",
 	"file",
 	"youtube",
+	"twitch",
 	"callout",
 	"button",
 }

@@ -72,6 +72,7 @@
   oncleartextcolor={() => shell.clearTextColor()}
   onsetbackgroundcolor={(color) => shell.setBackgroundColor(color)}
   onclearbackgroundcolor={() => shell.clearBackgroundColor()}
+  oninsertemoji={(shortcode) => shell.insertEmoji(shortcode)}
   {allowedNodes}
   tableSelected={shell.tableSelected}
   gridSelected={shell.gridSelected}
@@ -99,6 +100,10 @@
       shell.replaceSelectedImage(asset);
       return;
     }
+    if (shell.assetPickerFilter === "audio") {
+      shell.insertAssetAudio(asset);
+      return;
+    }
     if (shell.assetPickerFilter === "file") {
       shell.insertAssetFile(asset);
       return;
@@ -108,4 +113,6 @@
   wordCount={shell.wordCount}
   characterCount={shell.characterCount}
   readingTime={shell.readingTime}
+  invisibleCharactersVisible={shell.invisibleCharactersVisible}
+  ontoggleinvisiblecharacters={() => shell.toggleInvisibleCharacters()}
 />

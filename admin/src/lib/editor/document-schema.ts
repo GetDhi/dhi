@@ -238,6 +238,19 @@ function renderDocumentNode(
       const image = `<img src="/uploads/${escapeHtml(assetId)}" data-asset-id="${escapeHtml(assetId)}" alt="${escapeHtml(String(attrs.alt ?? ""))}">`;
       return `<figure${renderBlockAttrs(node, attrs)}>${image}${caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ""}</figure>`;
     }
+    case "audio": {
+      const src = String(attrs.src ?? "").trim() || (String(attrs.asset_id ?? "").trim() ? `/uploads/${String(attrs.asset_id ?? "").trim()}` : "");
+      const assetId = String(attrs.asset_id ?? "").trim();
+      const contentType = String(attrs.content_type ?? "").trim();
+      const sizeBytes = Number(attrs.size_bytes ?? 0);
+      const label = String(attrs.label ?? "").trim();
+      const controls = attrs.controls !== false ? ' controls=""' : "";
+      const autoplay = attrs.autoplay ? ' autoplay=""' : "";
+      const loop = attrs.loop ? ' loop=""' : "";
+      const muted = attrs.muted ? ' muted=""' : "";
+      const preload = String(attrs.preload ?? "metadata").trim();
+      return `<div class="dhi-audio-embed" data-audio-player=""${renderBlockAttrs(node, attrs)} data-asset-id="${escapeHtml(assetId)}" data-content-type="${escapeHtml(contentType)}" data-size-bytes="${escapeHtml(String(sizeBytes || 0))}" data-label="${escapeHtml(label)}"><audio class="dhi-audio-embed__player" src="${escapeHtml(src)}"${controls}${autoplay}${loop}${muted}${preload ? ` preload="${escapeHtml(preload)}"` : ""}></audio>${label ? `<p class="dhi-audio-embed__label">${escapeHtml(label)}</p>` : ""}</div>`;
+    }
     case "file": {
       const label = String(attrs.label ?? "").trim() || "Download file";
       const assetId = String(attrs.asset_id ?? "").trim();
@@ -262,6 +275,15 @@ function renderDocumentNode(
       const start = Number(attrs.start) || 0;
       const src = String(attrs.src ?? "").trim();
       return `<div data-youtube-video${renderBlockAttrs(node, attrs)}><iframe src="${escapeHtml(src)}" width="${width}" height="${height}" data-start="${start}" allowfullscreen="true"></iframe></div>`;
+    }
+    case "twitch": {
+      const width = Number(attrs.width) || 640;
+      const height = Number(attrs.height) || 480;
+      const src = String(attrs.src ?? "").trim();
+      const autoplay = attrs.autoplay ? "true" : "false";
+      const muted = attrs.muted ? "true" : "false";
+      const time = String(attrs.time ?? "").trim();
+      return `<div data-twitch-video${renderBlockAttrs(node, attrs)}><iframe src="${escapeHtml(src)}" width="${width}" height="${height}" data-autoplay="${autoplay}" data-muted="${muted}"${time ? ` data-time="${escapeHtml(time)}"` : ""} allowfullscreen="true"></iframe></div>`;
     }
     case "text":
       return "";
@@ -460,6 +482,30 @@ function htmlRootToDocumentNodes(root: ParentNode, customNodes: ExtensionNodeTyp
       continue;
     }
 
+    if ((tag === "div" && child.getAttribute("data-audio-player") !== null) || tag === "audio") {
+      const audio = tag === "audio" ? child : child.querySelector("audio");
+      if (audio) {
+        const wrapper = tag === "audio" ? child : child;
+        nodes.push({
+          id: wrapper.id || undefined,
+          type: "audio",
+          attrs: {
+            src: audio.getAttribute("src") ?? "",
+            asset_id: wrapper.getAttribute("data-asset-id") ?? audio.getAttribute("data-asset-id") ?? "",
+            content_type: wrapper.getAttribute("data-content-type") ?? "",
+            size_bytes: Number(wrapper.getAttribute("data-size-bytes") ?? 0),
+            label: wrapper.getAttribute("data-label") ?? wrapper.querySelector(".dhi-audio-embed__label")?.textContent?.trim() ?? "",
+            controls: audio.hasAttribute("controls"),
+            autoplay: audio.hasAttribute("autoplay"),
+            loop: audio.hasAttribute("loop"),
+            muted: audio.hasAttribute("muted"),
+            preload: audio.getAttribute("preload") ?? "metadata",
+          },
+        });
+      }
+      continue;
+    }
+
     if (tag === "details") {
       const summary = child.querySelector(":scope > summary");
       const content = child.querySelector(':scope > div[data-type="detailsContent"]');
@@ -494,6 +540,25 @@ function htmlRootToDocumentNodes(root: ParentNode, customNodes: ExtensionNodeTyp
             width: Number(iframe.getAttribute("width") ?? 640),
             height: Number(iframe.getAttribute("height") ?? 480),
             start: Number(iframe.getAttribute("data-start") ?? 0),
+          },
+        });
+      }
+      continue;
+    }
+
+    if (tag === "div" && child.getAttribute("data-twitch-video") !== null) {
+      const iframe = child.querySelector("iframe");
+      if (iframe) {
+        nodes.push({
+          id: child.id || undefined,
+          type: "twitch",
+          attrs: {
+            src: iframe.getAttribute("src") ?? "",
+            width: Number(iframe.getAttribute("width") ?? 640),
+            height: Number(iframe.getAttribute("height") ?? 480),
+            autoplay: iframe.getAttribute("data-autoplay") === "true",
+            muted: iframe.getAttribute("data-muted") === "true",
+            time: iframe.getAttribute("data-time") ?? "",
           },
         });
       }
@@ -590,9 +655,12 @@ function nodePlainText(node: CanonicalNode): string {
       return (node.children ?? []).map((child) => nodePlainText(child)).filter(Boolean).join(" ");
     case "image":
       return String(node.attrs?.caption ?? node.attrs?.alt ?? "").trim();
+    case "audio":
+      return String(node.attrs?.label ?? node.attrs?.src ?? "").trim();
     case "file":
       return String(node.attrs?.label ?? "").trim();
     case "youtube":
+    case "twitch":
       return String(node.attrs?.src ?? "").trim();
     case "blockMath":
     case "inlineMath":
@@ -638,6 +706,17 @@ function renderInlineChildren(children: CanonicalNode[], fallback = ""): string 
 function renderInlineNode(node: CanonicalNode): string {
   if (node.type === "inlineMath") {
     return `<span data-type="inline-math" data-latex="${escapeHtml(String(node.attrs?.latex ?? ""))}">${escapeHtml(String(node.attrs?.latex ?? ""))}</span>`;
+  }
+  if (node.type === "mention") {
+    const char = String(node.attrs?.mentionSuggestionChar ?? "@");
+    const label = String(node.attrs?.label ?? node.attrs?.id ?? "").trim();
+    const id = String(node.attrs?.id ?? "").trim();
+    return `<span class="dhi-mention" data-type="mention" data-id="${escapeHtml(id)}" data-label="${escapeHtml(label)}" data-mention-suggestion-char="${escapeHtml(char)}">${escapeHtml(`${char}${label || id}`)}</span>`;
+  }
+  if (node.type === "emoji") {
+    const name = String(node.attrs?.name ?? "").trim();
+    const emoji = String(node.attrs?.emoji ?? "").trim() || `:${name}:`;
+    return `<span class="dhi-emoji" data-type="emoji" data-name="${escapeHtml(name)}">${escapeHtml(emoji)}</span>`;
   }
   if (node.type !== "text") {
     return escapeHtml(nodeText(node));
@@ -740,6 +819,27 @@ function parseInlineChildren(root: ParentNode, inheritedAttrs: InlineTextAttrs =
       });
       continue;
     }
+    if (tag === "span" && child.getAttribute("data-type") === "mention") {
+      out.push({
+        type: "mention",
+        attrs: {
+          id: child.getAttribute("data-id") ?? "",
+          label: child.getAttribute("data-label") ?? (child.textContent?.trim().replace(/^[@#]/, "") || ""),
+          mentionSuggestionChar: child.getAttribute("data-mention-suggestion-char") ?? "@",
+        },
+      });
+      continue;
+    }
+    if (tag === "span" && child.getAttribute("data-type") === "emoji") {
+      out.push({
+        type: "emoji",
+        attrs: {
+          name: child.getAttribute("data-name") ?? "",
+          emoji: child.textContent?.trim() ?? "",
+        },
+      });
+      continue;
+    }
     if (child.style.color) nextAttrs.color = child.style.color;
     if (child.style.backgroundColor) nextAttrs.backgroundColor = child.style.backgroundColor;
     const nested = parseInlineChildren(child, nextAttrs);
@@ -761,6 +861,10 @@ function textFromChildren(children: CanonicalNode[], fallback = ""): string {
         ? child.text ?? ""
         : child.type === "inlineMath"
           ? String(child.attrs?.latex ?? "")
+          : child.type === "mention"
+            ? `${String(child.attrs?.mentionSuggestionChar ?? "@")}${String(child.attrs?.label ?? child.attrs?.id ?? "")}`
+            : child.type === "emoji"
+              ? String(child.attrs?.emoji ?? child.text ?? `:${String(child.attrs?.name ?? "")}:`)
           : textFromChildren(child.children ?? [], child.text ?? "")
     )
     .join("");

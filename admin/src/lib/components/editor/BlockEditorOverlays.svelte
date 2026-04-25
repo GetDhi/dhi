@@ -27,7 +27,7 @@
     onslashcommand?: (command: BlockEditorSlashCommandId) => void;
     oncloseslashmenu?: () => void;
     assetPickerOpen?: boolean;
-    assetPickerFilter?: "image" | "file";
+    assetPickerFilter?: "image" | "audio" | "file";
     selectedImageAttrs?: BlockEditorSelectedImage | null;
     onselectasset?: (asset: Asset, mode: "replace" | "insert") => void;
   } = $props();

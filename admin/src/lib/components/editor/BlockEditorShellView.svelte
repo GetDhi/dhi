@@ -25,6 +25,7 @@
     oncleartextcolor,
     onsetbackgroundcolor,
     onclearbackgroundcolor,
+    oninsertemoji,
     allowedNodes = undefined,
     tableSelected = false,
     gridSelected = false,
@@ -51,6 +52,8 @@
     characterCount = 0,
     wordCount = 0,
     readingTime = "0 min",
+    invisibleCharactersVisible = false,
+    ontoggleinvisiblecharacters,
   }: {
     readOnly?: boolean;
     currentTextColor?: string | null;
@@ -59,6 +62,7 @@
     oncleartextcolor?: () => void;
     onsetbackgroundcolor?: (color: string) => void;
     onclearbackgroundcolor?: () => void;
+    oninsertemoji?: (shortcode: string) => void;
     allowedNodes?: string[] | undefined;
     tableSelected?: boolean;
     gridSelected?: boolean;
@@ -80,11 +84,13 @@
     onslashcommand?: (command: BlockEditorSlashCommandId) => void;
     oncloseslashmenu?: () => void;
     assetPickerOpen?: boolean;
-    assetPickerFilter?: "image" | "file";
+    assetPickerFilter?: "image" | "audio" | "file";
     onselectasset?: (asset: import("$lib/api/assets").Asset, mode: "replace" | "insert") => void;
     characterCount?: number;
     wordCount?: number;
     readingTime?: string;
+    invisibleCharactersVisible?: boolean;
+    ontoggleinvisiblecharacters?: () => void;
     toolbarState: BlockEditorToolbarState;
     ontoolbaraction?: (action: BlockEditorToolbarAction) => void;
   } = $props();
@@ -129,6 +135,7 @@
         oncleartextcolor={() => oncleartextcolor?.()}
         onsetbackgroundcolor={(color) => onsetbackgroundcolor?.(color)}
         onclearbackgroundcolor={() => onclearbackgroundcolor?.()}
+        oninsertemoji={(shortcode) => oninsertemoji?.(shortcode)}
       />
     </div>
   {/if}
@@ -189,5 +196,12 @@
     />
   {/if}
 
-  <BlockEditorStatusBar {characterCount} {wordCount} {readingTime} showUploadHint={!readOnly} />
+  <BlockEditorStatusBar
+    {characterCount}
+    {wordCount}
+    {readingTime}
+    showUploadHint={!readOnly}
+    {invisibleCharactersVisible}
+    ontoggleinvisiblecharacters={() => ontoggleinvisiblecharacters?.()}
+  />
 </div>

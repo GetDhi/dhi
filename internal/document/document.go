@@ -60,8 +60,10 @@ var builtinNodeTypes = map[string]struct{}{
 	"table":     {},
 	"grid":      {},
 	"file":      {},
+	"audio":     {},
 	"details":   {},
 	"youtube":   {},
+	"twitch":    {},
 	"blockmath": {},
 }
 
@@ -135,7 +137,7 @@ func ReferencedAssetIDs(doc Document) []string {
 	var visit func(nodes []Node)
 	visit = func(nodes []Node) {
 		for _, node := range nodes {
-			if node.Type == "image" || node.Type == "file" {
+			if node.Type == "image" || node.Type == "file" || node.Type == "audio" {
 				assetID := strings.TrimSpace(stringValue(node.Attrs["asset_id"]))
 				if assetID != "" {
 					if _, ok := seen[assetID]; !ok {
@@ -447,6 +449,44 @@ func normalizeNode(node Node, allowed map[string]struct{}, depth int, parentType
 				"caption":  strings.TrimSpace(stringValue(node.Attrs["caption"])),
 			},
 		}, nil
+	case "audio":
+		src := strings.TrimSpace(stringValue(node.Attrs["src"]))
+		assetID := strings.TrimSpace(stringValue(node.Attrs["asset_id"]))
+		if assetID == "" {
+			assetID = strings.TrimSpace(stringValue(node.Attrs["assetId"]))
+		}
+		if src == "" && assetID == "" {
+			return Node{}, errors.New("audio nodes require a src or asset_id")
+		}
+		label := strings.TrimSpace(stringValue(node.Attrs["label"]))
+		contentType := strings.TrimSpace(stringValue(node.Attrs["content_type"]))
+		if contentType == "" {
+			contentType = strings.TrimSpace(stringValue(node.Attrs["contentType"]))
+		}
+		sizeBytes := intValue(node.Attrs["size_bytes"], 0)
+		if sizeBytes <= 0 {
+			sizeBytes = intValue(node.Attrs["sizeBytes"], 0)
+		}
+		preload := strings.TrimSpace(stringValue(node.Attrs["preload"]))
+		if preload == "" {
+			preload = "metadata"
+		}
+		return Node{
+			ID:   id,
+			Type: "audio",
+			Attrs: map[string]any{
+				"src":          src,
+				"asset_id":     assetID,
+				"label":        label,
+				"content_type": contentType,
+				"size_bytes":   sizeBytes,
+				"controls":     !hasExplicitFalse(node.Attrs, "controls"),
+				"autoplay":     boolValue(node.Attrs["autoplay"]),
+				"loop":         boolValue(node.Attrs["loop"]),
+				"muted":        boolValue(node.Attrs["muted"]),
+				"preload":      preload,
+			},
+		}, nil
 	case "file":
 		assetID := strings.TrimSpace(stringValue(node.Attrs["asset_id"]))
 		if assetID == "" {
@@ -550,6 +590,31 @@ func normalizeNode(node Node, allowed map[string]struct{}, depth int, parentType
 				"width":  width,
 				"height": height,
 				"start":  start,
+			},
+		}, nil
+	case "twitch":
+		src := strings.TrimSpace(stringValue(node.Attrs["src"]))
+		if src == "" {
+			return Node{}, errors.New("twitch nodes require a src")
+		}
+		width := intValue(node.Attrs["width"], 640)
+		height := intValue(node.Attrs["height"], 480)
+		if width <= 0 {
+			width = 640
+		}
+		if height <= 0 {
+			height = 480
+		}
+		return Node{
+			ID:   id,
+			Type: "twitch",
+			Attrs: map[string]any{
+				"src":      src,
+				"width":    width,
+				"height":   height,
+				"autoplay": boolValue(node.Attrs["autoplay"]),
+				"muted":    boolValue(node.Attrs["muted"]),
+				"time":     strings.TrimSpace(stringValue(node.Attrs["time"])),
 			},
 		}, nil
 	default:
@@ -663,8 +728,48 @@ func normalizeInlineNode(node Node) (Node, error) {
 				"latex": latex,
 			},
 		}, nil
+	case "mention":
+		label := strings.TrimSpace(stringValue(node.Attrs["label"]))
+		id := strings.TrimSpace(stringValue(node.Attrs["id"]))
+		if label == "" {
+			label = strings.TrimSpace(node.Text)
+		}
+		if label == "" && id == "" {
+			return Node{}, errors.New("mention label is required")
+		}
+		if id == "" {
+			id = slugifyMentionID(label)
+		}
+		char := strings.TrimSpace(stringValue(node.Attrs["mentionSuggestionChar"]))
+		if char == "" {
+			char = "@"
+		}
+		return Node{
+			Type: "mention",
+			Attrs: map[string]any{
+				"id":                    id,
+				"label":                 label,
+				"mentionSuggestionChar": char,
+			},
+		}, nil
+	case "emoji":
+		name := strings.TrimSpace(stringValue(node.Attrs["name"]))
+		emoji := strings.TrimSpace(stringValue(node.Attrs["emoji"]))
+		if name == "" {
+			name = strings.Trim(strings.TrimSpace(node.Text), ":")
+		}
+		if name == "" && emoji == "" {
+			return Node{}, errors.New("emoji name is required")
+		}
+		return Node{
+			Type: "emoji",
+			Attrs: map[string]any{
+				"name":  name,
+				"emoji": emoji,
+			},
+		}, nil
 	default:
-		return Node{}, fmt.Errorf("inline content only supports text and inlineMath nodes, got %s", node.Type)
+		return Node{}, fmt.Errorf("inline content only supports text, inlineMath, mention, and emoji nodes, got %s", node.Type)
 	}
 }
 
@@ -721,6 +826,30 @@ func normalizeTextAlign(attrs map[string]any) string {
 	default:
 		return ""
 	}
+}
+
+func hasExplicitFalse(attrs map[string]any, key string) bool {
+	value, ok := attrs[key]
+	if !ok {
+		return false
+	}
+	if boolTyped, ok := value.(bool); ok {
+		return !boolTyped
+	}
+	if stringTyped, ok := value.(string); ok {
+		return strings.EqualFold(strings.TrimSpace(stringTyped), "false")
+	}
+	return false
+}
+
+func slugifyMentionID(value string) string {
+	normalized := strings.ToLower(strings.TrimSpace(value))
+	normalized = regexp.MustCompile(`[^a-z0-9]+`).ReplaceAllString(normalized, "-")
+	normalized = strings.Trim(normalized, "-")
+	if normalized == "" {
+		return "mention"
+	}
+	return normalized
 }
 
 func normalizeDetailsChildren(children []Node) (Node, Node, error) {
@@ -808,6 +937,8 @@ func renderNode(ctx context.Context, node Node, resolveAsset AssetResolver, dept
 		}
 		figure += `</figure>`
 		return figure, nil
+	case "audio":
+		return renderAudio(ctx, node, resolveAsset)
 	case "file":
 		return renderFile(ctx, node, resolveAsset)
 	case "list":
@@ -831,6 +962,8 @@ func renderNode(ctx context.Context, node Node, resolveAsset AssetResolver, dept
 		return renderDetails(ctx, node, resolveAsset, depth+1)
 	case "youtube":
 		return renderYouTube(node), nil
+	case "twitch":
+		return renderTwitch(node), nil
 	case "blockMath":
 		return renderBlockMath(node), nil
 	default:
@@ -859,6 +992,12 @@ func plainTextNodes(nodes []Node) string {
 			} else if alt := strings.TrimSpace(stringValue(node.Attrs["alt"])); alt != "" {
 				parts = append(parts, alt)
 			}
+		case "audio":
+			if label := strings.TrimSpace(stringValue(node.Attrs["label"])); label != "" {
+				parts = append(parts, label)
+			} else if src := strings.TrimSpace(stringValue(node.Attrs["src"])); src != "" {
+				parts = append(parts, src)
+			}
 		case "file":
 			if label := strings.TrimSpace(stringValue(node.Attrs["label"])); label != "" {
 				parts = append(parts, label)
@@ -885,7 +1024,7 @@ func plainTextNodes(nodes []Node) string {
 			if text := strings.TrimSpace(plainTextNodes(node.Children)); text != "" {
 				parts = append(parts, text)
 			}
-		case "youtube", "blockMath", "inlineMath":
+		case "youtube", "twitch", "blockMath", "inlineMath":
 			if text := strings.TrimSpace(stringValue(node.Attrs["src"])); text != "" {
 				parts = append(parts, text)
 			} else if latex := strings.TrimSpace(stringValue(node.Attrs["latex"])); latex != "" {
@@ -962,6 +1101,28 @@ func textFromNodes(children []Node, fallback string) string {
 		if strings.EqualFold(child.Type, "inlineMath") {
 			out.WriteString(stringValue(child.Attrs["latex"]))
 			continue
+		}
+		if strings.EqualFold(child.Type, "mention") {
+			char := stringValue(child.Attrs["mentionSuggestionChar"])
+			if strings.TrimSpace(char) == "" {
+				char = "@"
+			}
+			label := strings.TrimSpace(stringValue(child.Attrs["label"]))
+			if label == "" {
+				label = strings.TrimSpace(stringValue(child.Attrs["id"]))
+			}
+			out.WriteString(char + label)
+			continue
+		}
+		if strings.EqualFold(child.Type, "emoji") {
+			if emoji := strings.TrimSpace(stringValue(child.Attrs["emoji"])); emoji != "" {
+				out.WriteString(emoji)
+				continue
+			}
+			if name := strings.TrimSpace(stringValue(child.Attrs["name"])); name != "" {
+				out.WriteString(":" + name + ":")
+				continue
+			}
 		}
 		out.WriteString(textFromNodes(child.Children, child.Text))
 	}
@@ -1114,9 +1275,89 @@ func renderYouTube(node Node) string {
 	return `<div data-youtube-video` + renderNodeAttributes(node) + `><iframe src="` + src + `" width="` + strconv.Itoa(width) + `" height="` + strconv.Itoa(height) + `" data-start="` + strconv.Itoa(start) + `" allowfullscreen="true"></iframe></div>`
 }
 
+func renderTwitch(node Node) string {
+	src := html.EscapeString(stringValue(node.Attrs["src"]))
+	width := intValue(node.Attrs["width"], 640)
+	height := intValue(node.Attrs["height"], 480)
+	autoplay := "false"
+	if boolValue(node.Attrs["autoplay"]) {
+		autoplay = "true"
+	}
+	muted := "false"
+	if boolValue(node.Attrs["muted"]) {
+		muted = "true"
+	}
+	timeValue := strings.TrimSpace(stringValue(node.Attrs["time"]))
+	timeAttr := ""
+	if timeValue != "" {
+		timeAttr = ` data-time="` + html.EscapeString(timeValue) + `"`
+	}
+	return `<div data-twitch-video` + renderNodeAttributes(node) + `><iframe src="` + src + `" width="` + strconv.Itoa(width) + `" height="` + strconv.Itoa(height) + `" data-autoplay="` + autoplay + `" data-muted="` + muted + `"` + timeAttr + ` allowfullscreen="true"></iframe></div>`
+}
+
 func renderBlockMath(node Node) string {
 	latex := stringValue(node.Attrs["latex"])
 	return `<div data-type="block-math"` + renderNodeAttributes(node) + ` data-latex="` + html.EscapeString(latex) + `">` + html.EscapeString(latex) + `</div>`
+}
+
+func renderAudio(ctx context.Context, node Node, resolveAsset AssetResolver) (string, error) {
+	src := strings.TrimSpace(stringValue(node.Attrs["src"]))
+	assetID := strings.TrimSpace(stringValue(node.Attrs["asset_id"]))
+	if assetID != "" && resolveAsset != nil {
+		asset, err := resolveAsset(ctx, assetID)
+		if err != nil {
+			return "", err
+		}
+		src = asset.URL
+	}
+	if src == "" {
+		return "", errors.New("audio nodes require a resolvable src")
+	}
+	label := strings.TrimSpace(stringValue(node.Attrs["label"]))
+	if label == "" && assetID != "" && resolveAsset != nil {
+		if asset, err := resolveAsset(ctx, assetID); err == nil {
+			label = asset.OriginalName
+		}
+	}
+	contentType := strings.TrimSpace(stringValue(node.Attrs["content_type"]))
+	sizeBytes := intValue(node.Attrs["size_bytes"], 0)
+	metaParts := make([]string, 0, 2)
+	if contentType != "" {
+		metaParts = append(metaParts, html.EscapeString(contentType))
+	}
+	if sizeBytes > 0 {
+		metaParts = append(metaParts, html.EscapeString(formatAttachmentBytes(sizeBytes)))
+	}
+	meta := ""
+	if len(metaParts) > 0 {
+		meta = `<p class="dhi-audio-embed__meta">` + strings.Join(metaParts, " • ") + `</p>`
+	}
+	controls := ""
+	if !hasExplicitFalse(node.Attrs, "controls") {
+		controls = ` controls=""`
+	}
+	autoplay := ""
+	if boolValue(node.Attrs["autoplay"]) {
+		autoplay = ` autoplay=""`
+	}
+	loop := ""
+	if boolValue(node.Attrs["loop"]) {
+		loop = ` loop=""`
+	}
+	muted := ""
+	if boolValue(node.Attrs["muted"]) {
+		muted = ` muted=""`
+	}
+	preload := strings.TrimSpace(stringValue(node.Attrs["preload"]))
+	preloadAttr := ""
+	if preload != "" {
+		preloadAttr = ` preload="` + html.EscapeString(preload) + `"`
+	}
+	labelHTML := ""
+	if label != "" {
+		labelHTML = `<p class="dhi-audio-embed__label">` + html.EscapeString(label) + `</p>`
+	}
+	return `<div class="dhi-audio-embed"` + renderNodeAttributes(node) + ` data-audio-player="" data-asset-id="` + html.EscapeString(assetID) + `" data-content-type="` + html.EscapeString(contentType) + `" data-size-bytes="` + strconv.Itoa(sizeBytes) + `" data-label="` + html.EscapeString(label) + `"><audio class="dhi-audio-embed__player" src="` + html.EscapeString(src) + `"` + controls + autoplay + loop + muted + preloadAttr + `></audio>` + labelHTML + meta + `</div>`, nil
 }
 
 func renderFile(ctx context.Context, node Node, resolveAsset AssetResolver) (string, error) {
@@ -1197,6 +1438,24 @@ func renderInlineNode(node Node) string {
 	case "inlineMath":
 		latex := stringValue(node.Attrs["latex"])
 		return `<span data-type="inline-math" data-latex="` + html.EscapeString(latex) + `">` + html.EscapeString(latex) + `</span>`
+	case "mention":
+		char := strings.TrimSpace(stringValue(node.Attrs["mentionSuggestionChar"]))
+		if char == "" {
+			char = "@"
+		}
+		id := strings.TrimSpace(stringValue(node.Attrs["id"]))
+		label := strings.TrimSpace(stringValue(node.Attrs["label"]))
+		if label == "" {
+			label = id
+		}
+		return `<span class="dhi-mention" data-type="mention" data-id="` + html.EscapeString(id) + `" data-label="` + html.EscapeString(label) + `" data-mention-suggestion-char="` + html.EscapeString(char) + `">` + html.EscapeString(char+label) + `</span>`
+	case "emoji":
+		name := strings.TrimSpace(stringValue(node.Attrs["name"]))
+		emoji := strings.TrimSpace(stringValue(node.Attrs["emoji"]))
+		if emoji == "" {
+			emoji = ":" + name + ":"
+		}
+		return `<span class="dhi-emoji" data-type="emoji" data-name="` + html.EscapeString(name) + `">` + html.EscapeString(emoji) + `</span>`
 	case "text":
 		content := html.EscapeString(node.Text)
 		if boolValue(node.Attrs["subscript"]) {

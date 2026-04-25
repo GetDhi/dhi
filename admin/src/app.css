@@ -525,13 +525,50 @@
     margin-bottom: 1.125rem;
   }
 
-  .editor-document [data-youtube-video] iframe {
+  .editor-document [data-twitch-video] {
+    margin-bottom: 1.125rem;
+  }
+
+  .editor-document [data-youtube-video] iframe,
+  .editor-document [data-twitch-video] iframe {
     display: block;
     width: 100%;
     max-width: 100%;
     aspect-ratio: 16 / 9;
     border: 0;
     border-radius: var(--radius-lg);
+  }
+
+  .editor-document [data-audio-player],
+  .editor-document .dhi-audio-embed {
+    margin: 0 0 1.125rem;
+    border: 1px solid color-mix(in oklch, var(--border) 84%, transparent);
+    border-radius: var(--radius-lg);
+    background:
+      linear-gradient(180deg, color-mix(in oklch, var(--background) 98%, transparent) 0%, color-mix(in oklch, var(--muted) 28%, transparent) 100%);
+    padding: 0.9rem 1rem;
+    box-shadow:
+      inset 0 1px 0 color-mix(in oklch, white 70%, transparent),
+      0 1px 2px color-mix(in oklch, var(--foreground) 4%, transparent);
+  }
+
+  .editor-document .dhi-audio-embed__player,
+  .editor-document audio.dhi-audio-embed {
+    display: block;
+    width: 100%;
+  }
+
+  .editor-document .dhi-audio-embed__label,
+  .editor-document .dhi-audio-embed__meta {
+    margin: 0.55rem 0 0;
+    font-size: 0.85rem;
+    line-height: 1.55;
+    color: var(--muted-foreground);
+  }
+
+  .editor-document .dhi-audio-embed__label {
+    color: var(--foreground);
+    font-weight: 600;
   }
 
   .editor-document [data-type="block-math"] {
@@ -556,6 +593,27 @@
     border-radius: 0.45rem;
     background: color-mix(in oklch, var(--muted) 54%, transparent);
     padding: 0.04rem 0.28rem;
+  }
+
+  .editor-document .dhi-mention,
+  .editor-document span[data-type="mention"] {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    border-radius: 999px;
+    background: color-mix(in oklch, var(--primary) 12%, transparent);
+    color: color-mix(in oklch, var(--primary) 82%, var(--foreground));
+    padding: 0.06rem 0.45rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .editor-document .dhi-emoji,
+  .editor-document span[data-type="emoji"] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.1em;
   }
 
   .editor-document .dhi-file-attachment,
@@ -744,6 +802,9 @@
     div[data-extension-block-placeholder="true"],
     .dhi-extension-block-placeholder,
     p[data-extension-block-wrapper="button"],
+    audio,
+    div[data-audio-player],
+    div[data-twitch-video],
     div[data-block-type="file"],
     .dhi-file-attachment) {
     outline: none;
@@ -753,6 +814,7 @@
   }
 
   .editor-document img.ProseMirror-selectednode,
+  .editor-document audio.ProseMirror-selectednode,
   .editor-document table.ProseMirror-selectednode,
   .editor-document .tableWrapper.ProseMirror-selectednode,
   .editor-document .tableWrapper.is-selected,
@@ -766,6 +828,9 @@
   }
 
   .editor-document div[data-block-type="file"].ProseMirror-selectednode,
+  .editor-document audio.ProseMirror-selectednode,
+  .editor-document div[data-audio-player].ProseMirror-selectednode,
+  .editor-document div[data-twitch-video].ProseMirror-selectednode,
   .editor-document .dhi-file-attachment.ProseMirror-selectednode {
     border-radius: var(--radius-lg);
   }
@@ -818,8 +883,49 @@
   }
 
   .editor-document div[data-block-type="file"].ProseMirror-selectednode,
+  .editor-document audio.ProseMirror-selectednode,
+  .editor-document div[data-audio-player].ProseMirror-selectednode,
+  .editor-document div[data-twitch-video].ProseMirror-selectednode,
   .editor-document .dhi-file-attachment.ProseMirror-selectednode {
     background: color-mix(in oklch, var(--primary) 6%, var(--background));
+  }
+
+  .editor-document .dhi-has-focus:not(.ProseMirror-textblock) {
+    border-radius: calc(var(--radius-lg) - 0.15rem);
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--primary) 24%, transparent);
+  }
+
+  .editor-document .dhi-editor-selection-preview {
+    background: color-mix(in oklch, var(--primary) 18%, transparent);
+  }
+
+  .dhi-drag-handle {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.16rem;
+    width: 1.35rem;
+    height: 1.9rem;
+    border: 1px solid color-mix(in oklch, var(--border) 84%, transparent);
+    border-radius: 999px;
+    background: color-mix(in oklch, var(--background) 92%, transparent);
+    box-shadow: 0 10px 24px color-mix(in oklch, var(--foreground) 10%, transparent);
+    color: var(--muted-foreground);
+    cursor: grab;
+  }
+
+  .dhi-drag-handle:active {
+    cursor: grabbing;
+  }
+
+  .dhi-drag-handle span {
+    display: block;
+    width: 0.18rem;
+    height: 0.18rem;
+    border-radius: 999px;
+    background: currentColor;
+    opacity: 0.9;
   }
 
   @media (max-width: 1100px) {

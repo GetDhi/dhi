@@ -30,6 +30,7 @@
     | "italic"
     | "underline"
     | "highlight"
+    | "mention"
     | "inlineCode"
     | "inlineMath"
     | "toggleLink";
@@ -39,6 +40,7 @@
     "italic",
     "underline",
     "highlight",
+    "mention",
     "inlineCode",
     "inlineMath",
     "toggleLink",
@@ -52,13 +54,14 @@
     inlineCode: Code,
     inlineMath: Sigma,
     toggleLink: Link,
-  } satisfies Record<BubbleMenuAction, typeof Bold>;
+  } satisfies Partial<Record<BubbleMenuAction, typeof Bold>>;
 
   const actionLabels = {
     bold: "Bold",
     italic: "Italic",
     underline: "Underline",
     highlight: "Highlight",
+    mention: "Mention",
     inlineCode: "Inline code",
     inlineMath: "Inline math",
     toggleLink: "Add link",
@@ -86,7 +89,6 @@
   class="dhi-editor-bubble-menu flex items-center gap-1 rounded-2xl border border-border/80 bg-background/96 px-1.5 py-1.5 shadow-2xl backdrop-blur"
 >
   {#each actions.filter(isVisible) as action (action)}
-    {@const Icon = action === "toggleLink" && isActive("toggleLink") ? Unlink : actionIcons[action]}
     <Button
       variant="ghost"
       size="sm"
@@ -96,7 +98,12 @@
       disabled={isDisabled(action)}
       aria-label={action === "toggleLink" && isActive("toggleLink") ? "Remove link" : actionLabels[action]}
     >
-      <Icon class="size-4" />
+      {#if action === "mention"}
+        <span class="text-sm font-semibold">@</span>
+      {:else}
+        {@const Icon = action === "toggleLink" && isActive("toggleLink") ? Unlink : actionIcons[action]}
+        <Icon class="size-4" />
+      {/if}
     </Button>
   {/each}
 </div>

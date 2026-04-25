@@ -670,3 +670,101 @@ func TestNormalizeValueAcceptsExtensionNodesWithoutBlockBridge(t *testing.T) {
 		t.Fatalf("unexpected extension attrs: %#v", doc.Children[0].Attrs)
 	}
 }
+
+func TestNormalizeValueAcceptsAudioNodes(t *testing.T) {
+	_, doc, err := NormalizeValue(map[string]any{
+		"type": "doc",
+		"children": []any{
+			map[string]any{
+				"type": "audio",
+				"attrs": map[string]any{
+					"src":         "https://cdn.example.test/audio/lesson.mp3",
+					"assetId":     "asset-audio-1",
+					"label":       "Lesson audio",
+					"contentType": "audio/mpeg",
+					"sizeBytes":   4096,
+				},
+			},
+		},
+	}, []string{"audio"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(doc.Children) != 1 || doc.Children[0].Type != "audio" {
+		t.Fatalf("unexpected audio document: %#v", doc.Children)
+	}
+	if got := doc.Children[0].Attrs["asset_id"]; got != "asset-audio-1" {
+		t.Fatalf("expected canonical asset_id, got %#v", doc.Children[0].Attrs)
+	}
+	if ids := ReferencedAssetIDs(doc); len(ids) != 1 || ids[0] != "asset-audio-1" {
+		t.Fatalf("unexpected referenced asset ids: %#v", ids)
+	}
+}
+
+func TestRenderHTMLSupportsMentionEmojiAudioAndTwitch(t *testing.T) {
+	value := map[string]any{
+		"type": "doc",
+		"children": []any{
+			map[string]any{
+				"type": "paragraph",
+				"children": []any{
+					map[string]any{
+						"type": "mention",
+						"attrs": map[string]any{
+							"id":                    "john-cook",
+							"label":                 "John Cook",
+							"mentionSuggestionChar": "@",
+						},
+					},
+					map[string]any{
+						"type": "text",
+						"text": " says hi ",
+					},
+					map[string]any{
+						"type": "emoji",
+						"attrs": map[string]any{
+							"name":  "wave",
+							"emoji": "👋",
+						},
+					},
+				},
+			},
+			map[string]any{
+				"type": "audio",
+				"attrs": map[string]any{
+					"asset_id":     "asset-audio-1",
+					"label":        "Lesson audio",
+					"content_type": "audio/mpeg",
+				},
+			},
+			map[string]any{
+				"type": "twitch",
+				"attrs": map[string]any{
+					"src":    "https://player.twitch.tv/?video=v123&parent=localhost",
+					"width":  640,
+					"height": 360,
+				},
+			},
+		},
+	}
+
+	rendered, err := RenderHTML(context.Background(), value, []string{"paragraph", "audio", "twitch"}, func(_ context.Context, assetID string) (AssetRef, error) {
+		return AssetRef{
+			URL:          "https://cdn.example.test/" + assetID + ".mp3",
+			OriginalName: "Lesson audio.mp3",
+		}, nil
+	})
+	if err != nil {
+		t.Fatalf("unexpected render error: %v", err)
+	}
+	for _, expected := range []string{
+		`data-type="mention"`,
+		`data-type="emoji"`,
+		`data-audio-player=""`,
+		`data-twitch-video`,
+	} {
+		if !strings.Contains(rendered, expected) {
+			t.Fatalf("expected rendered output to include %q, got %q", expected, rendered)
+		}
+	}
+}
