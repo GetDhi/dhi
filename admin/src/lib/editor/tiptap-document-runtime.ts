@@ -2,7 +2,14 @@ import { Editor, type JSONContent } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import Audio from "@tiptap/extension-audio";
 import CharacterCount from "@tiptap/extension-character-count";
-import { BackgroundColor, Color, TextStyle } from "@tiptap/extension-text-style";
+import {
+  BackgroundColor,
+  Color,
+  FontFamily,
+  FontSize,
+  LineHeight,
+  TextStyle,
+} from "@tiptap/extension-text-style";
 import TextAlign from "@tiptap/extension-text-align";
 import Highlight from "@tiptap/extension-highlight";
 import Mention from "@tiptap/extension-mention";
@@ -300,6 +307,9 @@ export function buildDocumentEditorExtensions({
       },
     }),
     TextStyle,
+    FontFamily,
+    FontSize,
+    LineHeight,
     Color,
     BackgroundColor,
     Typography,
@@ -979,6 +989,21 @@ export function readCurrentTextColor(ed: Editor): string | null {
   return color || null;
 }
 
+export function readCurrentFontFamily(ed: Editor): string | null {
+  const fontFamily = String(ed.getAttributes("textStyle").fontFamily ?? "").trim();
+  return fontFamily || null;
+}
+
+export function readCurrentFontSize(ed: Editor): string | null {
+  const fontSize = String(ed.getAttributes("textStyle").fontSize ?? "").trim();
+  return fontSize || null;
+}
+
+export function readCurrentLineHeight(ed: Editor): string | null {
+  const lineHeight = String(ed.getAttributes("textStyle").lineHeight ?? "").trim();
+  return lineHeight || null;
+}
+
 export function readCurrentBackgroundColor(ed: Editor): string | null {
   const backgroundColor = String(ed.getAttributes("textStyle").backgroundColor ?? "").trim();
   return backgroundColor || null;
@@ -1335,6 +1360,30 @@ export function setEditorBackgroundColor(ed: Editor, color: string) {
 
 export function clearEditorBackgroundColor(ed: Editor) {
   ed.chain().focus().unsetBackgroundColor().run();
+}
+
+export function setEditorFontFamily(ed: Editor, fontFamily: string) {
+  ed.chain().focus().setFontFamily(fontFamily).run();
+}
+
+export function clearEditorFontFamily(ed: Editor) {
+  ed.chain().focus().unsetFontFamily().run();
+}
+
+export function setEditorFontSize(ed: Editor, fontSize: string) {
+  ed.chain().focus().setFontSize(fontSize).run();
+}
+
+export function clearEditorFontSize(ed: Editor) {
+  ed.chain().focus().unsetFontSize().run();
+}
+
+export function setEditorLineHeight(ed: Editor, lineHeight: string) {
+  ed.chain().focus().setLineHeight(lineHeight).run();
+}
+
+export function clearEditorLineHeight(ed: Editor) {
+  ed.chain().focus().unsetLineHeight().run();
 }
 
 export function toggleEditorInvisibleCharacters(ed: Editor) {

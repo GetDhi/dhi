@@ -67,11 +67,20 @@
   toolbarState={shell.toolbarState}
   currentTextColor={shell.currentTextColor}
   currentBackgroundColor={shell.currentBackgroundColor}
+  currentFontFamily={shell.currentFontFamily}
+  currentFontSize={shell.currentFontSize}
+  currentLineHeight={shell.currentLineHeight}
   ontoolbaraction={(action) => shell.handleToolbarAction(action)}
   onsettextcolor={(color) => shell.setTextColor(color)}
   oncleartextcolor={() => shell.clearTextColor()}
   onsetbackgroundcolor={(color) => shell.setBackgroundColor(color)}
   onclearbackgroundcolor={() => shell.clearBackgroundColor()}
+  onsetfontfamily={(fontFamily) => shell.setFontFamily(fontFamily)}
+  onclearfontfamily={() => shell.clearFontFamily()}
+  onsetfontsize={(fontSize) => shell.setFontSize(fontSize)}
+  onclearfontsize={() => shell.clearFontSize()}
+  onsetlineheight={(lineHeight) => shell.setLineHeight(lineHeight)}
+  onclearlineheight={() => shell.clearLineHeight()}
   oninsertemoji={(shortcode) => shell.insertEmoji(shortcode)}
   {allowedNodes}
   tableSelected={shell.tableSelected}

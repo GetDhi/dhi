@@ -24,10 +24,19 @@ import {
   performGridAction,
   readEditorSurfaceSnapshot,
   readCurrentBackgroundColor,
+  readCurrentFontFamily,
+  readCurrentFontSize,
+  readCurrentLineHeight,
   readCurrentTextColor,
   removeSelectedImageFromEditor,
   setEditorBackgroundColor,
+  setEditorFontFamily,
+  setEditorFontSize,
+  setEditorLineHeight,
   setEditorTextColor,
+  clearEditorFontFamily,
+  clearEditorFontSize,
+  clearEditorLineHeight,
   clearEditorBackgroundColor,
   clearEditorTextColor,
   insertGridIntoEditor,
@@ -62,6 +71,9 @@ type State = {
   characterCount: number;
   currentTextColor: string | null;
   currentBackgroundColor: string | null;
+  currentFontFamily: string | null;
+  currentFontSize: string | null;
+  currentLineHeight: string | null;
   wordCount: number;
   readingTime: string;
   toolbarState: BlockEditorToolbarState;
@@ -91,6 +103,9 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     characterCount: 0,
     currentTextColor: null,
     currentBackgroundColor: null,
+    currentFontFamily: null,
+    currentFontSize: null,
+    currentLineHeight: null,
     wordCount: 0,
     readingTime: "0 min",
     toolbarState: { active: {}, visible: {}, disabled: {} },
@@ -126,6 +141,9 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     state.characterCount = snapshot.characterCount;
     state.currentTextColor = readCurrentTextColor(ed);
     state.currentBackgroundColor = readCurrentBackgroundColor(ed);
+    state.currentFontFamily = readCurrentFontFamily(ed);
+    state.currentFontSize = readCurrentFontSize(ed);
+    state.currentLineHeight = readCurrentLineHeight(ed);
     state.wordCount = snapshot.wordCount;
     state.readingTime = snapshot.readingTime;
     state.toolbarState = snapshot.toolbarState;
@@ -186,6 +204,15 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     },
     get currentBackgroundColor() {
       return state.currentBackgroundColor;
+    },
+    get currentFontFamily() {
+      return state.currentFontFamily;
+    },
+    get currentFontSize() {
+      return state.currentFontSize;
+    },
+    get currentLineHeight() {
+      return state.currentLineHeight;
     },
     get readingTime() {
       return state.readingTime;
@@ -473,6 +500,36 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     clearBackgroundColor() {
       if (!state.editor) return;
       clearEditorBackgroundColor(state.editor);
+      syncEditorSurfaceState(state.editor);
+    },
+    setFontFamily(fontFamily: string) {
+      if (!state.editor) return;
+      setEditorFontFamily(state.editor, fontFamily);
+      syncEditorSurfaceState(state.editor);
+    },
+    clearFontFamily() {
+      if (!state.editor) return;
+      clearEditorFontFamily(state.editor);
+      syncEditorSurfaceState(state.editor);
+    },
+    setFontSize(fontSize: string) {
+      if (!state.editor) return;
+      setEditorFontSize(state.editor, fontSize);
+      syncEditorSurfaceState(state.editor);
+    },
+    clearFontSize() {
+      if (!state.editor) return;
+      clearEditorFontSize(state.editor);
+      syncEditorSurfaceState(state.editor);
+    },
+    setLineHeight(lineHeight: string) {
+      if (!state.editor) return;
+      setEditorLineHeight(state.editor, lineHeight);
+      syncEditorSurfaceState(state.editor);
+    },
+    clearLineHeight() {
+      if (!state.editor) return;
+      clearEditorLineHeight(state.editor);
       syncEditorSurfaceState(state.editor);
     },
     insertEmoji(shortcode: string) {

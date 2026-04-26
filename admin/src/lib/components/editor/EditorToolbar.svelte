@@ -40,6 +40,7 @@
     AlignCenter,
     AlignRight,
     Palette,
+    Type,
     Undo2,
     Redo2,
     Unlink,
@@ -50,20 +51,38 @@
     onaction,
     currentTextColor = null,
     currentBackgroundColor = null,
+    currentFontFamily = null,
+    currentFontSize = null,
+    currentLineHeight = null,
     onsettextcolor,
     oncleartextcolor,
     onsetbackgroundcolor,
     onclearbackgroundcolor,
+    onsetfontfamily,
+    onclearfontfamily,
+    onsetfontsize,
+    onclearfontsize,
+    onsetlineheight,
+    onclearlineheight,
     oninsertemoji,
   }: {
     state: BlockEditorToolbarState;
     currentTextColor?: string | null;
     currentBackgroundColor?: string | null;
+    currentFontFamily?: string | null;
+    currentFontSize?: string | null;
+    currentLineHeight?: string | null;
     onaction?: (action: BlockEditorToolbarAction) => void;
     onsettextcolor?: (color: string) => void;
     oncleartextcolor?: () => void;
     onsetbackgroundcolor?: (color: string) => void;
     onclearbackgroundcolor?: () => void;
+    onsetfontfamily?: (fontFamily: string) => void;
+    onclearfontfamily?: () => void;
+    onsetfontsize?: (fontSize: string) => void;
+    onclearfontsize?: () => void;
+    onsetlineheight?: (lineHeight: string) => void;
+    onclearlineheight?: () => void;
     oninsertemoji?: (shortcode: string) => void;
   } = $props();
 
@@ -96,6 +115,30 @@
     { label: "Warning", shortcode: "warning", value: "⚠️" },
   ];
 
+  const fontFamilyOptions = [
+    { label: "Default", value: null, preview: "Theme default" },
+    { label: "Serif", value: `Georgia, "Times New Roman", serif`, preview: "Editorial serif" },
+    { label: "Mono", value: `ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace`, preview: "Technical mono" },
+  ];
+
+  const fontSizeOptions = [
+    { label: "Default", value: null },
+    { label: "S", value: "14px" },
+    { label: "M", value: "16px" },
+    { label: "L", value: "18px" },
+    { label: "XL", value: "20px" },
+    { label: "2XL", value: "24px" },
+  ];
+
+  const lineHeightOptions = [
+    { label: "Default", value: null },
+    { label: "Tight", value: "1.4" },
+    { label: "Normal", value: "1.6" },
+    { label: "Relaxed", value: "1.8" },
+    { label: "Loose", value: "2" },
+  ];
+
+  let typographyPopoverOpen = $state(false);
   let colorPopoverOpen = $state(false);
   let emojiPopoverOpen = $state(false);
 
@@ -183,10 +226,11 @@
   let visibleAlignmentActions = $derived(BLOCK_EDITOR_ALIGNMENT_ACTIONS.filter(isVisible));
   let visibleInsertActions = $derived(BLOCK_EDITOR_INSERT_ACTIONS.filter(isVisible));
   let showLinkControl = $derived(isVisible("toggleLink"));
+  let showTypographyControl = $derived(visibleFormatActions.length > 0);
   let showColorControl = $derived(visibleFormatActions.length > 0);
   let showEmojiControl = $derived(visibleFormatActions.length > 0);
   let showInlineSection = $derived(
-    visibleFormatActions.length > 0 || showLinkControl || showColorControl || showEmojiControl,
+    visibleFormatActions.length > 0 || showLinkControl || showTypographyControl || showColorControl || showEmojiControl,
   );
 
   function iconFor(action: BlockEditorToolbarAction) {
@@ -206,6 +250,30 @@
   function applyBackgroundColor(color: string) {
     onsetbackgroundcolor?.(color);
     colorPopoverOpen = false;
+  }
+
+  function applyFontFamily(fontFamily: string | null) {
+    if (fontFamily) {
+      onsetfontfamily?.(fontFamily);
+    } else {
+      onclearfontfamily?.();
+    }
+  }
+
+  function applyFontSize(fontSize: string | null) {
+    if (fontSize) {
+      onsetfontsize?.(fontSize);
+    } else {
+      onclearfontsize?.();
+    }
+  }
+
+  function applyLineHeight(lineHeight: string | null) {
+    if (lineHeight) {
+      onsetlineheight?.(lineHeight);
+    } else {
+      onclearlineheight?.();
+    }
   }
 
   function insertEmoji(shortcode: string) {
@@ -292,6 +360,114 @@
           <Link class="size-4" />
         {/if}
       </Button>
+    {/if}
+
+    {#if showTypographyControl}
+      <Popover.Root bind:open={typographyPopoverOpen}>
+        <Popover.Trigger>
+          <Button
+            variant="ghost"
+            size="sm"
+            class={`relative size-8 p-0 ${(currentFontFamily || currentFontSize || currentLineHeight) ? "bg-muted" : ""}`}
+            onmousedown={keepEditorSelection}
+            aria-label="Typography"
+          >
+            <Type class="size-4" />
+            {#if currentFontFamily || currentFontSize || currentLineHeight}
+              <span class="absolute -bottom-0.5 left-1/2 h-1.5 w-4 -translate-x-1/2 rounded-full bg-primary/30"></span>
+            {/if}
+          </Button>
+        </Popover.Trigger>
+        <Popover.Content class="w-80 space-y-4 p-3" align="start">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <p class="text-sm font-medium">Font family</p>
+                <p class="text-xs text-muted-foreground">A restrained set of editorial accents for inline emphasis.</p>
+              </div>
+              <button
+                type="button"
+                class="text-xs text-muted-foreground hover:text-foreground"
+                onmousedown={keepEditorSelection}
+                onclick={() => applyFontFamily(null)}
+              >
+                Clear
+              </button>
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+              {#each fontFamilyOptions as option}
+                <button
+                  type="button"
+                  class={`rounded-xl border px-3 py-2 text-left transition-colors hover:bg-muted ${currentFontFamily === option.value || (!currentFontFamily && option.value === null) ? "border-foreground bg-muted" : "border-border/70 bg-background"}`}
+                  onmousedown={keepEditorSelection}
+                  onclick={() => applyFontFamily(option.value)}
+                >
+                  <span class="block text-sm font-medium">{option.label}</span>
+                  <span class="block text-xs text-muted-foreground">{option.preview}</span>
+                </button>
+              {/each}
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <p class="text-sm font-medium">Font size</p>
+                <p class="text-xs text-muted-foreground">A compact scale for emphasis without turning content into a layout canvas.</p>
+              </div>
+              <button
+                type="button"
+                class="text-xs text-muted-foreground hover:text-foreground"
+                onmousedown={keepEditorSelection}
+                onclick={() => applyFontSize(null)}
+              >
+                Clear
+              </button>
+            </div>
+            <div class="grid grid-cols-6 gap-2">
+              {#each fontSizeOptions as option}
+                <button
+                  type="button"
+                  class={`rounded-xl border px-2 py-2 text-center text-sm transition-colors hover:bg-muted ${currentFontSize === option.value || (!currentFontSize && option.value === null) ? "border-foreground bg-muted" : "border-border/70 bg-background"}`}
+                  onmousedown={keepEditorSelection}
+                  onclick={() => applyFontSize(option.value)}
+                >
+                  {option.label}
+                </button>
+              {/each}
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <p class="text-sm font-medium">Line height</p>
+                <p class="text-xs text-muted-foreground">Give selected text a tighter or looser rhythm when it really helps readability.</p>
+              </div>
+              <button
+                type="button"
+                class="text-xs text-muted-foreground hover:text-foreground"
+                onmousedown={keepEditorSelection}
+                onclick={() => applyLineHeight(null)}
+              >
+                Clear
+              </button>
+            </div>
+            <div class="grid grid-cols-5 gap-2">
+              {#each lineHeightOptions as option}
+                <button
+                  type="button"
+                  class={`rounded-xl border px-2 py-2 text-center text-sm transition-colors hover:bg-muted ${currentLineHeight === option.value || (!currentLineHeight && option.value === null) ? "border-foreground bg-muted" : "border-border/70 bg-background"}`}
+                  onmousedown={keepEditorSelection}
+                  onclick={() => applyLineHeight(option.value)}
+                >
+                  {option.label}
+                </button>
+              {/each}
+            </div>
+          </div>
+        </Popover.Content>
+      </Popover.Root>
     {/if}
 
     {#if showColorControl}

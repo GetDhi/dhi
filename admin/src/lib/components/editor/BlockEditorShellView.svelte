@@ -21,10 +21,19 @@
     ontoolbaraction,
     currentTextColor = null,
     currentBackgroundColor = null,
+    currentFontFamily = null,
+    currentFontSize = null,
+    currentLineHeight = null,
     onsettextcolor,
     oncleartextcolor,
     onsetbackgroundcolor,
     onclearbackgroundcolor,
+    onsetfontfamily,
+    onclearfontfamily,
+    onsetfontsize,
+    onclearfontsize,
+    onsetlineheight,
+    onclearlineheight,
     oninsertemoji,
     allowedNodes = undefined,
     tableSelected = false,
@@ -58,10 +67,19 @@
     readOnly?: boolean;
     currentTextColor?: string | null;
     currentBackgroundColor?: string | null;
+    currentFontFamily?: string | null;
+    currentFontSize?: string | null;
+    currentLineHeight?: string | null;
     onsettextcolor?: (color: string) => void;
     oncleartextcolor?: () => void;
     onsetbackgroundcolor?: (color: string) => void;
     onclearbackgroundcolor?: () => void;
+    onsetfontfamily?: (fontFamily: string) => void;
+    onclearfontfamily?: () => void;
+    onsetfontsize?: (fontSize: string) => void;
+    onclearfontsize?: () => void;
+    onsetlineheight?: (lineHeight: string) => void;
+    onclearlineheight?: () => void;
     oninsertemoji?: (shortcode: string) => void;
     allowedNodes?: string[] | undefined;
     tableSelected?: boolean;
@@ -130,11 +148,20 @@
         state={toolbarState}
         {currentTextColor}
         {currentBackgroundColor}
+        {currentFontFamily}
+        {currentFontSize}
+        {currentLineHeight}
         onaction={(action) => ontoolbaraction?.(action)}
         onsettextcolor={(color) => onsettextcolor?.(color)}
         oncleartextcolor={() => oncleartextcolor?.()}
         onsetbackgroundcolor={(color) => onsetbackgroundcolor?.(color)}
         onclearbackgroundcolor={() => onclearbackgroundcolor?.()}
+        onsetfontfamily={(fontFamily) => onsetfontfamily?.(fontFamily)}
+        onclearfontfamily={() => onclearfontfamily?.()}
+        onsetfontsize={(fontSize) => onsetfontsize?.(fontSize)}
+        onclearfontsize={() => onclearfontsize?.()}
+        onsetlineheight={(lineHeight) => onsetlineheight?.(lineHeight)}
+        onclearlineheight={() => onclearlineheight?.()}
         oninsertemoji={(shortcode) => oninsertemoji?.(shortcode)}
       />
     </div>

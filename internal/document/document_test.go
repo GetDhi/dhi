@@ -187,7 +187,7 @@ func TestNormalizeValuePreservesListItemParagraphChildren(t *testing.T) {
 		"type": "doc",
 		"children": []any{
 			map[string]any{
-				"type": "list",
+				"type":  "list",
 				"attrs": map[string]any{"style": "unordered"},
 				"children": []any{
 					map[string]any{
@@ -257,7 +257,7 @@ func TestNormalizeValueRejectsFlatTextListItemChildren(t *testing.T) {
 		"type": "doc",
 		"children": []any{
 			map[string]any{
-				"type": "list",
+				"type":  "list",
 				"attrs": map[string]any{"style": "unordered"},
 				"children": []any{
 					map[string]any{
@@ -356,6 +356,9 @@ func TestNormalizeValuePreservesInlineFormattingAttrs(t *testing.T) {
 							"highlight":       "#fef08a",
 							"color":           "#1d4ed8",
 							"backgroundColor": "#dcfce7",
+							"fontFamily":      `Georgia, "Times New Roman", serif`,
+							"fontSize":        "18px",
+							"lineHeight":      "1.8",
 						},
 					},
 				},
@@ -375,6 +378,15 @@ func TestNormalizeValuePreservesInlineFormattingAttrs(t *testing.T) {
 	}
 	if got := child.Attrs["color"]; got != "#1d4ed8" {
 		t.Fatalf("expected color attr to survive, got %#v", child.Attrs)
+	}
+	if got := child.Attrs["fontFamily"]; got != `Georgia, "Times New Roman", serif` {
+		t.Fatalf("expected fontFamily attr to survive, got %#v", child.Attrs)
+	}
+	if got := child.Attrs["fontSize"]; got != "18px" {
+		t.Fatalf("expected fontSize attr to survive, got %#v", child.Attrs)
+	}
+	if got := child.Attrs["lineHeight"]; got != "1.8" {
+		t.Fatalf("expected lineHeight attr to survive, got %#v", child.Attrs)
 	}
 }
 
@@ -400,7 +412,7 @@ func TestRenderHTMLSupportsInlineFormattingAndRichNodes(t *testing.T) {
 				},
 			},
 			map[string]any{
-				"type": "details",
+				"type":  "details",
 				"attrs": map[string]any{"open": true},
 				"children": []any{
 					map[string]any{
@@ -431,7 +443,7 @@ func TestRenderHTMLSupportsInlineFormattingAndRichNodes(t *testing.T) {
 				},
 			},
 			map[string]any{
-				"type": "blockMath",
+				"type":  "blockMath",
 				"attrs": map[string]any{"latex": "\\int_0^1 x dx"},
 			},
 		},

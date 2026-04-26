@@ -31,6 +31,9 @@ type InlineTextAttrs = {
   highlight?: string;
   color?: string;
   backgroundColor?: string;
+  fontFamily?: string;
+  fontSize?: string;
+  lineHeight?: string;
   subscript?: boolean;
   superscript?: boolean;
 };
@@ -733,10 +736,13 @@ function renderInlineNode(node: CanonicalNode): string {
   if (attrs.highlight) {
     content = `<mark${attrs.highlight ? ` style="background-color:${escapeHtml(String(attrs.highlight))}"` : ""}>${content}</mark>`;
   }
-  if (attrs.color || attrs.backgroundColor) {
+  if (attrs.color || attrs.backgroundColor || attrs.fontFamily || attrs.fontSize || attrs.lineHeight) {
     const styles = [
       attrs.color ? `color:${escapeHtml(String(attrs.color))}` : "",
       attrs.backgroundColor ? `background-color:${escapeHtml(String(attrs.backgroundColor))}` : "",
+      attrs.fontFamily ? `font-family:${escapeHtml(String(attrs.fontFamily))}` : "",
+      attrs.fontSize ? `font-size:${escapeHtml(String(attrs.fontSize))}` : "",
+      attrs.lineHeight ? `line-height:${escapeHtml(String(attrs.lineHeight))}` : "",
     ].filter(Boolean).join(";");
     content = `<span style="${styles}">${content}</span>`;
   }
@@ -842,6 +848,9 @@ function parseInlineChildren(root: ParentNode, inheritedAttrs: InlineTextAttrs =
     }
     if (child.style.color) nextAttrs.color = child.style.color;
     if (child.style.backgroundColor) nextAttrs.backgroundColor = child.style.backgroundColor;
+    if (child.style.fontFamily) nextAttrs.fontFamily = child.style.fontFamily;
+    if (child.style.fontSize) nextAttrs.fontSize = child.style.fontSize;
+    if (child.style.lineHeight) nextAttrs.lineHeight = child.style.lineHeight;
     const nested = parseInlineChildren(child, nextAttrs);
     if (nested.length) {
       out.push(...nested);

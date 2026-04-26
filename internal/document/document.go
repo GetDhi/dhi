@@ -795,6 +795,15 @@ func normalizeInlineTextAttrs(attrs map[string]any) map[string]any {
 	if backgroundColor := strings.TrimSpace(stringValue(attrs["backgroundColor"])); backgroundColor != "" {
 		normalized["backgroundColor"] = backgroundColor
 	}
+	if fontFamily := normalizeInlineFontFamily(attrs["fontFamily"]); fontFamily != "" {
+		normalized["fontFamily"] = fontFamily
+	}
+	if fontSize := normalizeInlineFontSize(attrs["fontSize"]); fontSize != "" {
+		normalized["fontSize"] = fontSize
+	}
+	if lineHeight := normalizeInlineLineHeight(attrs["lineHeight"]); lineHeight != "" {
+		normalized["lineHeight"] = lineHeight
+	}
 	if len(normalized) == 0 {
 		return nil
 	}
@@ -811,6 +820,42 @@ func normalizeHighlightColor(value any) string {
 		if trimmed := strings.TrimSpace(typed); trimmed != "" {
 			return trimmed
 		}
+	}
+	return ""
+}
+
+func normalizeInlineFontFamily(value any) string {
+	fontFamily := strings.TrimSpace(stringValue(value))
+	if fontFamily == "" {
+		return ""
+	}
+	if strings.ContainsAny(fontFamily, ";<>") {
+		return ""
+	}
+	return fontFamily
+}
+
+func normalizeInlineFontSize(value any) string {
+	fontSize := strings.TrimSpace(strings.ToLower(stringValue(value)))
+	if fontSize == "" {
+		return ""
+	}
+	if regexp.MustCompile(`^\d+(\.\d+)?(px|rem|em|%)$`).MatchString(fontSize) {
+		return fontSize
+	}
+	return ""
+}
+
+func normalizeInlineLineHeight(value any) string {
+	lineHeight := strings.TrimSpace(strings.ToLower(stringValue(value)))
+	if lineHeight == "" {
+		return ""
+	}
+	if regexp.MustCompile(`^\d+(\.\d+)?$`).MatchString(lineHeight) {
+		return lineHeight
+	}
+	if regexp.MustCompile(`^\d+(\.\d+)?(px|rem|em|%)$`).MatchString(lineHeight) {
+		return lineHeight
 	}
 	return ""
 }
@@ -1179,7 +1224,7 @@ func renderChecklist(ctx context.Context, node Node, items []Node, resolveAsset 
 		}
 		out.WriteString(`"><label class="dhi-block__checklist-label"><input type="checkbox" disabled`)
 		if checked {
-		out.WriteString(` checked`)
+			out.WriteString(` checked`)
 		}
 		out.WriteString(`><span></span></label><span class="dhi-block__checklist-text">`)
 		out.WriteString(content)
@@ -1482,7 +1527,11 @@ func renderInlineNode(node Node) string {
 		if highlight := strings.TrimSpace(stringValue(node.Attrs["highlight"])); highlight != "" {
 			content = `<mark style="background-color:` + html.EscapeString(highlight) + `">` + content + `</mark>`
 		}
-		if color := strings.TrimSpace(stringValue(node.Attrs["color"])); color != "" || strings.TrimSpace(stringValue(node.Attrs["backgroundColor"])) != "" {
+		if color := strings.TrimSpace(stringValue(node.Attrs["color"])); color != "" ||
+			strings.TrimSpace(stringValue(node.Attrs["backgroundColor"])) != "" ||
+			normalizeInlineFontFamily(node.Attrs["fontFamily"]) != "" ||
+			normalizeInlineFontSize(node.Attrs["fontSize"]) != "" ||
+			normalizeInlineLineHeight(node.Attrs["lineHeight"]) != "" {
 			styles := []string{}
 			if color != "" {
 				styles = append(styles, "color:"+html.EscapeString(color))
@@ -1490,7 +1539,18 @@ func renderInlineNode(node Node) string {
 			if backgroundColor := strings.TrimSpace(stringValue(node.Attrs["backgroundColor"])); backgroundColor != "" {
 				styles = append(styles, "background-color:"+html.EscapeString(backgroundColor))
 			}
-			content = `<span style="` + strings.Join(styles, ";") + `">` + content + `</span>`
+			if fontFamily := normalizeInlineFontFamily(node.Attrs["fontFamily"]); fontFamily != "" {
+				styles = append(styles, "font-family:"+html.EscapeString(fontFamily))
+			}
+			if fontSize := normalizeInlineFontSize(node.Attrs["fontSize"]); fontSize != "" {
+				styles = append(styles, "font-size:"+html.EscapeString(fontSize))
+			}
+			if lineHeight := normalizeInlineLineHeight(node.Attrs["lineHeight"]); lineHeight != "" {
+				styles = append(styles, "line-height:"+html.EscapeString(lineHeight))
+			}
+			if len(styles) > 0 {
+				content = `<span style="` + strings.Join(styles, ";") + `">` + content + `</span>`
+			}
 		}
 		if href := strings.TrimSpace(stringValue(node.Attrs["href"])); href != "" {
 			content = `<a href="` + html.EscapeString(href) + `">` + content + `</a>`
