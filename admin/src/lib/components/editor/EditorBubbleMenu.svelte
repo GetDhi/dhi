@@ -82,14 +82,18 @@
   function keepEditorSelection(event: MouseEvent) {
     event.preventDefault();
   }
+
+  let visibleActions = $derived(actions.filter(isVisible));
 </script>
 
 <div
   bind:this={element}
   class="dhi-editor-bubble-menu flex items-center gap-1 rounded-2xl border border-border/80 bg-background/96 px-1.5 py-1.5 shadow-2xl backdrop-blur"
   style="visibility:hidden;opacity:0;position:fixed;left:0;top:0"
+  data-has-actions={visibleActions.length > 0 ? "true" : "false"}
+  aria-hidden={visibleActions.length > 0 ? "false" : "true"}
 >
-  {#each actions.filter(isVisible) as action (action)}
+  {#each visibleActions as action (action)}
     <Button
       variant="ghost"
       size="sm"

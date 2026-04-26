@@ -178,9 +178,16 @@
   }
 
   let visibleHeadingActions = $derived(BLOCK_EDITOR_HEADING_ACTIONS.filter(isVisible));
+  let visibleFormatActions = $derived(BLOCK_EDITOR_FORMAT_ACTIONS.filter(isVisible));
   let visibleBlockActions = $derived(BLOCK_EDITOR_BLOCK_ACTIONS.filter(isVisible));
   let visibleAlignmentActions = $derived(BLOCK_EDITOR_ALIGNMENT_ACTIONS.filter(isVisible));
   let visibleInsertActions = $derived(BLOCK_EDITOR_INSERT_ACTIONS.filter(isVisible));
+  let showLinkControl = $derived(isVisible("toggleLink"));
+  let showColorControl = $derived(visibleFormatActions.length > 0);
+  let showEmojiControl = $derived(visibleFormatActions.length > 0);
+  let showInlineSection = $derived(
+    visibleFormatActions.length > 0 || showLinkControl || showColorControl || showEmojiControl,
+  );
 
   function iconFor(action: BlockEditorToolbarAction) {
     const icon = actionIcons[action as keyof typeof actionIcons];
@@ -251,160 +258,168 @@
     <Separator orientation="vertical" class="mx-1 h-6" />
   {/if}
 
-  {#each BLOCK_EDITOR_FORMAT_ACTIONS as action (action)}
-    <Button
-      variant="ghost"
-      size="sm"
-      class="size-8 p-0 {isActive(action) ? 'bg-muted' : ''}"
-      onmousedown={keepEditorSelection}
-      onclick={() => onaction?.(action)}
-      aria-label={actionLabels[action]}
-    >
-      {#if action === "mention"}
-        <span class="text-sm font-semibold">@</span>
-      {:else}
-        {@const Icon = iconFor(action)}
-        <Icon class="size-4" />
-      {/if}
-    </Button>
-  {/each}
-
-  <Button
-    variant="ghost"
-    size="sm"
-    class="size-8 p-0 {isActive('toggleLink') ? 'bg-muted' : ''}"
-    onmousedown={keepEditorSelection}
-    onclick={() => onaction?.("toggleLink")}
-    aria-label={isActive("toggleLink") ? "Remove link" : actionLabels.toggleLink}
-  >
-    {#if isActive("toggleLink")}
-      <Unlink class="size-4" />
-    {:else}
-      <Link class="size-4" />
-    {/if}
-  </Button>
-
-  <Popover.Root bind:open={colorPopoverOpen}>
-    <Popover.Trigger>
+  {#if showInlineSection}
+    {#each visibleFormatActions as action (action)}
       <Button
         variant="ghost"
         size="sm"
-        class={`relative size-8 p-0 ${(currentTextColor || currentBackgroundColor) ? "bg-muted" : ""}`}
+        class="size-8 p-0 {isActive(action) ? 'bg-muted' : ''}"
         onmousedown={keepEditorSelection}
-        aria-label="Text and background color"
+        onclick={() => onaction?.(action)}
+        aria-label={actionLabels[action]}
       >
-        <Palette class="size-4" />
-        {#if currentTextColor || currentBackgroundColor}
-          <span class="absolute -bottom-0.5 left-1/2 h-1.5 w-4 -translate-x-1/2 rounded-full border border-background/80"
-            style={`background: linear-gradient(90deg, ${currentTextColor ?? "transparent"} 0 50%, ${currentBackgroundColor ?? "transparent"} 50% 100%);`}
-          ></span>
+        {#if action === "mention"}
+          <span class="text-sm font-semibold">@</span>
+        {:else}
+          {@const Icon = iconFor(action)}
+          <Icon class="size-4" />
         {/if}
       </Button>
-    </Popover.Trigger>
-    <Popover.Content class="w-64 space-y-4 p-3" align="start">
-      <div class="space-y-2">
-        <div class="flex items-center justify-between gap-3">
-          <div>
-            <p class="text-sm font-medium">Text color</p>
-            <p class="text-xs text-muted-foreground">Apply a restrained palette without turning content into page design.</p>
-          </div>
-          <button
-            type="button"
-            class="text-xs text-muted-foreground hover:text-foreground"
-            onmousedown={keepEditorSelection}
-            onclick={() => {
-              oncleartextcolor?.();
-              colorPopoverOpen = false;
-            }}
-          >
-            Clear
-          </button>
-        </div>
-        <div class="grid grid-cols-6 gap-2">
-          {#each textColorSwatches as swatch}
-            <button
-              type="button"
-              class={`flex aspect-square items-center justify-center rounded-full border transition-transform hover:scale-105 ${currentTextColor === swatch.value ? "border-foreground ring-2 ring-primary/20" : "border-border/70"}`}
-              style={`background:${swatch.value};`}
-              aria-label={`Set text color ${swatch.label}`}
-              title={swatch.label}
-              onmousedown={keepEditorSelection}
-              onclick={() => applyTextColor(swatch.value)}
-            ></button>
-          {/each}
-        </div>
-      </div>
+    {/each}
 
-      <div class="space-y-2">
-        <div class="flex items-center justify-between gap-3">
-          <div>
-            <p class="text-sm font-medium">Background color</p>
-            <p class="text-xs text-muted-foreground">Soft fill for selected text when highlight is too opinionated.</p>
-          </div>
-          <button
-            type="button"
-            class="text-xs text-muted-foreground hover:text-foreground"
-            onmousedown={keepEditorSelection}
-            onclick={() => {
-              onclearbackgroundcolor?.();
-              colorPopoverOpen = false;
-            }}
-          >
-            Clear
-          </button>
-        </div>
-        <div class="grid grid-cols-6 gap-2">
-          {#each backgroundColorSwatches as swatch}
-            <button
-              type="button"
-              class={`flex aspect-square items-center justify-center rounded-full border transition-transform hover:scale-105 ${currentBackgroundColor === swatch.value ? "border-foreground ring-2 ring-primary/20" : "border-border/70"}`}
-              style={`background:${swatch.value};`}
-              aria-label={`Set background color ${swatch.label}`}
-              title={swatch.label}
-              onmousedown={keepEditorSelection}
-              onclick={() => applyBackgroundColor(swatch.value)}
-            ></button>
-          {/each}
-        </div>
-      </div>
-    </Popover.Content>
-  </Popover.Root>
-
-  <Popover.Root bind:open={emojiPopoverOpen}>
-    <Popover.Trigger>
+    {#if showLinkControl}
       <Button
         variant="ghost"
         size="sm"
-        class="size-8 p-0"
+        class="size-8 p-0 {isActive('toggleLink') ? 'bg-muted' : ''}"
         onmousedown={keepEditorSelection}
-        aria-label="Insert emoji"
+        onclick={() => onaction?.("toggleLink")}
+        aria-label={isActive("toggleLink") ? "Remove link" : actionLabels.toggleLink}
       >
-        <span class="text-base leading-none">😊</span>
+        {#if isActive("toggleLink")}
+          <Unlink class="size-4" />
+        {:else}
+          <Link class="size-4" />
+        {/if}
       </Button>
-    </Popover.Trigger>
-    <Popover.Content class="w-56 p-3" align="start">
-      <div class="space-y-3">
-        <div>
-          <p class="text-sm font-medium">Emoji</p>
-          <p class="text-xs text-muted-foreground">Insert a common emoji, or keep typing shortcodes like <code>:sparkles:</code>.</p>
-        </div>
-        <div class="grid grid-cols-4 gap-2">
-          {#each emojiChoices as emoji}
-            <button
-              type="button"
-              class="flex h-10 items-center justify-center rounded-xl border border-border/70 bg-background text-lg transition-colors hover:bg-muted"
-              aria-label={`Insert ${emoji.label}`}
-              title={emoji.label}
-              onmousedown={keepEditorSelection}
-              onclick={() => insertEmoji(emoji.shortcode)}
-            >
-              {emoji.value}
-            </button>
-          {/each}
-        </div>
-      </div>
-    </Popover.Content>
-  </Popover.Root>
+    {/if}
+
+    {#if showColorControl}
+      <Popover.Root bind:open={colorPopoverOpen}>
+        <Popover.Trigger>
+          <Button
+            variant="ghost"
+            size="sm"
+            class={`relative size-8 p-0 ${(currentTextColor || currentBackgroundColor) ? "bg-muted" : ""}`}
+            onmousedown={keepEditorSelection}
+            aria-label="Text and background color"
+          >
+            <Palette class="size-4" />
+            {#if currentTextColor || currentBackgroundColor}
+              <span class="absolute -bottom-0.5 left-1/2 h-1.5 w-4 -translate-x-1/2 rounded-full border border-background/80"
+                style={`background: linear-gradient(90deg, ${currentTextColor ?? "transparent"} 0 50%, ${currentBackgroundColor ?? "transparent"} 50% 100%);`}
+              ></span>
+            {/if}
+          </Button>
+        </Popover.Trigger>
+        <Popover.Content class="w-64 space-y-4 p-3" align="start">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <p class="text-sm font-medium">Text color</p>
+                <p class="text-xs text-muted-foreground">Apply a restrained palette without turning content into page design.</p>
+              </div>
+              <button
+                type="button"
+                class="text-xs text-muted-foreground hover:text-foreground"
+                onmousedown={keepEditorSelection}
+                onclick={() => {
+                  oncleartextcolor?.();
+                  colorPopoverOpen = false;
+                }}
+              >
+                Clear
+              </button>
+            </div>
+            <div class="grid grid-cols-6 gap-2">
+              {#each textColorSwatches as swatch}
+                <button
+                  type="button"
+                  class={`flex aspect-square items-center justify-center rounded-full border transition-transform hover:scale-105 ${currentTextColor === swatch.value ? "border-foreground ring-2 ring-primary/20" : "border-border/70"}`}
+                  style={`background:${swatch.value};`}
+                  aria-label={`Set text color ${swatch.label}`}
+                  title={swatch.label}
+                  onmousedown={keepEditorSelection}
+                  onclick={() => applyTextColor(swatch.value)}
+                ></button>
+              {/each}
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <p class="text-sm font-medium">Background color</p>
+                <p class="text-xs text-muted-foreground">Soft fill for selected text when highlight is too opinionated.</p>
+              </div>
+              <button
+                type="button"
+                class="text-xs text-muted-foreground hover:text-foreground"
+                onmousedown={keepEditorSelection}
+                onclick={() => {
+                  onclearbackgroundcolor?.();
+                  colorPopoverOpen = false;
+                }}
+              >
+                Clear
+              </button>
+            </div>
+            <div class="grid grid-cols-6 gap-2">
+              {#each backgroundColorSwatches as swatch}
+                <button
+                  type="button"
+                  class={`flex aspect-square items-center justify-center rounded-full border transition-transform hover:scale-105 ${currentBackgroundColor === swatch.value ? "border-foreground ring-2 ring-primary/20" : "border-border/70"}`}
+                  style={`background:${swatch.value};`}
+                  aria-label={`Set background color ${swatch.label}`}
+                  title={swatch.label}
+                  onmousedown={keepEditorSelection}
+                  onclick={() => applyBackgroundColor(swatch.value)}
+                ></button>
+              {/each}
+            </div>
+          </div>
+        </Popover.Content>
+      </Popover.Root>
+    {/if}
+
+    {#if showEmojiControl}
+      <Popover.Root bind:open={emojiPopoverOpen}>
+        <Popover.Trigger>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="size-8 p-0"
+            onmousedown={keepEditorSelection}
+            aria-label="Insert emoji"
+          >
+            <span class="text-base leading-none">😊</span>
+          </Button>
+        </Popover.Trigger>
+        <Popover.Content class="w-56 p-3" align="start">
+          <div class="space-y-3">
+            <div>
+              <p class="text-sm font-medium">Emoji</p>
+              <p class="text-xs text-muted-foreground">Insert a common emoji, or keep typing shortcodes like <code>:sparkles:</code>.</p>
+            </div>
+            <div class="grid grid-cols-4 gap-2">
+              {#each emojiChoices as emoji}
+                <button
+                  type="button"
+                  class="flex h-10 items-center justify-center rounded-xl border border-border/70 bg-background text-lg transition-colors hover:bg-muted"
+                  aria-label={`Insert ${emoji.label}`}
+                  title={emoji.label}
+                  onmousedown={keepEditorSelection}
+                  onclick={() => insertEmoji(emoji.shortcode)}
+                >
+                  {emoji.value}
+                </button>
+              {/each}
+            </div>
+          </div>
+        </Popover.Content>
+      </Popover.Root>
+    {/if}
+  {/if}
 
   {#if visibleAlignmentActions.length > 0}
     <Separator orientation="vertical" class="mx-1 h-6" />

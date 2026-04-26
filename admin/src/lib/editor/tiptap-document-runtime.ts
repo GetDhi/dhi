@@ -290,6 +290,7 @@ export function buildDocumentEditorExtensions({
       },
       shouldShow: ({ editor, state, from, to }) => {
         if (!bubbleMenuElement || !editor.isEditable) return false;
+        if (bubbleMenuElement.dataset.hasActions !== "true") return false;
         if (state.selection.empty || from === to) return false;
         if (state.selection instanceof NodeSelection) return false;
         const text = state.doc.textBetween(from, to, " ");
@@ -1067,6 +1068,25 @@ export function readEditorToolbarState(
   ed: Editor,
   allowedNodes?: string[],
 ): BlockEditorToolbarState {
+  const focusContext = readToolbarFocusContext(ed);
+  const selectedNodeType = focusContext.nodeSelectionType;
+  const hasNodeSelection = Boolean(selectedNodeType);
+  const isMediaLikeNodeSelection =
+    hasNodeSelection &&
+    !["paragraph", "heading", "blockquote", "codeBlock", "listItem", "taskItem"].includes(
+      selectedNodeType!,
+    );
+  const inCodeLikeBlock =
+    focusContext.ancestorTypes.has("codeBlock") || focusContext.ancestorTypes.has("blockMath");
+  const inListItem =
+    focusContext.ancestorTypes.has("listItem") || focusContext.ancestorTypes.has("taskItem");
+  const textFormattingVisible = !hasNodeSelection && !inCodeLikeBlock;
+  const blockTransformVisible = !isMediaLikeNodeSelection;
+  const alignmentVisible =
+    textFormattingVisible &&
+    !inListItem &&
+    (ed.isActive("paragraph") || ed.isActive("heading") || ed.isActive("blockquote"));
+
   return {
     active: {
       bold: ed.isActive("bold"),
@@ -1093,18 +1113,30 @@ export function readEditorToolbarState(
       codeBlock: ed.isActive("codeBlock"),
     },
     visible: {
-      heading1: isBlockEditorCommandAllowed("heading1", allowedNodes),
-      heading2: isBlockEditorCommandAllowed("heading2", allowedNodes),
-      heading3: isBlockEditorCommandAllowed("heading3", allowedNodes),
-      bulletList: isBlockEditorCommandAllowed("bulletList", allowedNodes),
-      orderedList: isBlockEditorCommandAllowed("orderedList", allowedNodes),
-      taskList: isBlockEditorCommandAllowed("taskList", allowedNodes),
-      blockquote: isBlockEditorCommandAllowed("blockquote", allowedNodes),
-      codeBlock: isBlockEditorCommandAllowed("codeBlock", allowedNodes),
-      alignLeft: true,
-      alignCenter: true,
-      alignRight: true,
-      divider: isBlockEditorCommandAllowed("divider", allowedNodes),
+      bold: textFormattingVisible,
+      italic: textFormattingVisible,
+      underline: textFormattingVisible,
+      strike: textFormattingVisible,
+      highlight: textFormattingVisible,
+      mention: textFormattingVisible,
+      inlineMath: textFormattingVisible,
+      subscript: textFormattingVisible,
+      superscript: textFormattingVisible,
+      inlineCode: textFormattingVisible,
+      toggleLink: textFormattingVisible,
+      heading1: blockTransformVisible && isBlockEditorCommandAllowed("heading1", allowedNodes),
+      heading2: blockTransformVisible && isBlockEditorCommandAllowed("heading2", allowedNodes),
+      heading3: blockTransformVisible && isBlockEditorCommandAllowed("heading3", allowedNodes),
+      bulletList: blockTransformVisible && isBlockEditorCommandAllowed("bulletList", allowedNodes),
+      orderedList:
+        blockTransformVisible && isBlockEditorCommandAllowed("orderedList", allowedNodes),
+      taskList: blockTransformVisible && isBlockEditorCommandAllowed("taskList", allowedNodes),
+      blockquote: blockTransformVisible && isBlockEditorCommandAllowed("blockquote", allowedNodes),
+      codeBlock: blockTransformVisible && isBlockEditorCommandAllowed("codeBlock", allowedNodes),
+      alignLeft: alignmentVisible,
+      alignCenter: alignmentVisible,
+      alignRight: alignmentVisible,
+      divider: blockTransformVisible && isBlockEditorCommandAllowed("divider", allowedNodes),
       insertImage: isBlockEditorCommandAllowed("insertImage", allowedNodes),
       insertAudio: isBlockEditorCommandAllowed("insertAudio", allowedNodes),
       insertFile: isBlockEditorCommandAllowed("insertFile", allowedNodes),
@@ -1116,6 +1148,21 @@ export function readEditorToolbarState(
       undo: !ed.can().undo(),
       redo: !ed.can().redo(),
     },
+  };
+}
+
+function readToolbarFocusContext(ed: Editor): {
+  nodeSelectionType: string | null;
+  ancestorTypes: Set<string>;
+} {
+  const selection = ed.state.selection;
+  const ancestorTypes = new Set<string>();
+  for (let depth = 0; depth <= selection.$from.depth; depth += 1) {
+    ancestorTypes.add(selection.$from.node(depth).type.name);
+  }
+  return {
+    nodeSelectionType: selection instanceof NodeSelection ? selection.node.type.name : null,
+    ancestorTypes,
   };
 }
 
