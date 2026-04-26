@@ -16,6 +16,7 @@
   import BlockEditorStatusBar from "./BlockEditorStatusBar.svelte";
   import BlockEditorComposerDialog from "./BlockEditorComposerDialog.svelte";
   import type { EditorDialogRequest } from "$lib/editor/tiptap-document-runtime";
+  import type { VimEditorMode } from "$lib/editor/tiptap-document-runtime";
 
   let {
     readOnly = false,
@@ -67,7 +68,10 @@
     characterCount = 0,
     wordCount = 0,
     readingTime = "0 min",
+    vimEnabled = false,
+    vimMode = "insert",
     invisibleCharactersVisible = false,
+    ontogglevimmode,
     ontoggleinvisiblecharacters,
   }: {
     readOnly?: boolean;
@@ -117,7 +121,10 @@
     characterCount?: number;
     wordCount?: number;
     readingTime?: string;
+    vimEnabled?: boolean;
+    vimMode?: VimEditorMode;
     invisibleCharactersVisible?: boolean;
+    ontogglevimmode?: () => void;
     ontoggleinvisiblecharacters?: () => void;
     toolbarState: BlockEditorToolbarState;
     ontoolbaraction?: (action: BlockEditorToolbarAction) => void;
@@ -245,8 +252,11 @@
     {characterCount}
     {wordCount}
     {readingTime}
+    {vimEnabled}
+    {vimMode}
     showUploadHint={!readOnly}
     {invisibleCharactersVisible}
+    ontogglevimmode={() => ontogglevimmode?.()}
     ontoggleinvisiblecharacters={() => ontoggleinvisiblecharacters?.()}
   />
 </div>

@@ -78,6 +78,12 @@ import {
   extensionNodeSupportLevel,
   resolveExtensionNodeType,
 } from "./extension-nodes";
+import {
+  DhiVimMode,
+  readVimModeState,
+  toggleEditorVimMode,
+  type VimEditorMode,
+} from "./tiptap-vim";
 
 export type GridSelectionContext = {
   gridNode: any;
@@ -173,6 +179,8 @@ export type EditorSurfaceSnapshot = {
   characterCount: number;
   wordCount: number;
   readingTime: string;
+  vimMode: VimEditorMode;
+  vimEnabled: boolean;
   selectedImage: BlockEditorSelectedImage | null;
   selectedExtensionBlock: BlockEditorSelectedExtensionBlock | null;
   selectedExtensionHandle: SelectedExtensionBlockHandle | null;
@@ -255,6 +263,9 @@ export function createDocumentEditor(options: CreateDocumentEditorOptions) {
     onSelectionUpdate: ({ editor: ed }) => {
       options.onSelectionUpdate(ed);
     },
+    onTransaction: ({ editor: ed }) => {
+      options.onSelectionUpdate(ed);
+    },
   });
 
   return {
@@ -333,6 +344,7 @@ export function buildDocumentEditorExtensions({
       heading: { levels: [1, 2, 3, 4, 5, 6] },
     }),
     CharacterCount,
+    DhiVimMode,
     BubbleMenu.configure({
       element: bubbleMenuElement ?? null,
       updateDelay: 0,
@@ -1293,6 +1305,8 @@ export function readEditorSurfaceSnapshot(
     characterCount: computeCharacterCount(ed),
     wordCount: readingStats.wordCount,
     readingTime: readingStats.readingTime,
+    vimMode: readVimModeState(ed).mode,
+    vimEnabled: readVimModeState(ed).enabled,
     selectedImage: readSelectedImage(ed),
     selectedExtensionBlock: buildSelectedExtensionBlock(selectedExtensionHandle),
     selectedExtensionHandle,
@@ -1311,6 +1325,8 @@ export function readEditorSurfaceSnapshot(
     toolbarState: readEditorToolbarState(ed, allowedNodes),
   };
 }
+
+export { toggleEditorVimMode, type VimEditorMode };
 
 function readInspectorSelectionKey(
   ed: Editor,

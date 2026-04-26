@@ -67,6 +67,8 @@ import {
   type SelectedExtensionBlockHandle,
   updateSelectedExtensionNodeAttrs,
   updateSelectedImageAltInEditor,
+  toggleEditorVimMode,
+  type VimEditorMode,
 } from "$lib/editor/tiptap-document-runtime";
 
 type BlockEditorShellOptions = {
@@ -92,6 +94,8 @@ type State = {
   currentLineHeight: string | null;
   wordCount: number;
   readingTime: string;
+  vimEnabled: boolean;
+  vimMode: VimEditorMode;
   toolbarState: BlockEditorToolbarState;
   showAssetPicker: boolean;
   assetPickerFilter: "image" | "audio" | "file";
@@ -125,6 +129,8 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     currentLineHeight: null,
     wordCount: 0,
     readingTime: "0 min",
+    vimEnabled: false,
+    vimMode: "insert",
     toolbarState: { active: {}, visible: {}, disabled: {} },
     showAssetPicker: false,
     assetPickerFilter: "image",
@@ -164,6 +170,8 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     state.currentLineHeight = readCurrentLineHeight(ed);
     state.wordCount = snapshot.wordCount;
     state.readingTime = snapshot.readingTime;
+    state.vimEnabled = snapshot.vimEnabled;
+    state.vimMode = snapshot.vimMode;
     state.toolbarState = snapshot.toolbarState;
     state.selectedImage = snapshot.selectedImage;
     state.selectedExtensionBlock = snapshot.selectedExtensionBlock;
@@ -238,6 +246,12 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     },
     get readingTime() {
       return state.readingTime;
+    },
+    get vimEnabled() {
+      return state.vimEnabled;
+    },
+    get vimMode() {
+      return state.vimMode;
     },
     get toolbarState() {
       return state.toolbarState;
@@ -567,6 +581,11 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     toggleInvisibleCharacters() {
       if (!state.editor) return;
       toggleEditorInvisibleCharacters(state.editor);
+      syncEditorSurfaceState(state.editor);
+    },
+    toggleVimMode() {
+      if (!state.editor) return;
+      toggleEditorVimMode(state.editor);
       syncEditorSurfaceState(state.editor);
     },
     handleSlashCommand(command: BlockEditorSlashCommandId) {

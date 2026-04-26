@@ -130,6 +130,9 @@
   wordCount={shell.wordCount}
   characterCount={shell.characterCount}
   readingTime={shell.readingTime}
+  vimEnabled={shell.vimEnabled}
+  vimMode={shell.vimMode}
   invisibleCharactersVisible={shell.invisibleCharactersVisible}
+  ontogglevimmode={() => shell.toggleVimMode()}
   ontoggleinvisiblecharacters={() => shell.toggleInvisibleCharacters()}
 />
