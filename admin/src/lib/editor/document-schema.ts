@@ -311,16 +311,18 @@ function renderDocumentNode(
       const height = Number(attrs.height) || 480;
       const start = Number(attrs.start) || 0;
       const src = String(attrs.src ?? "").trim();
-      return `<div data-youtube-video${renderBlockAttrs(node, attrs)}><iframe src="${escapeHtml(src)}" width="${width}" height="${height}" data-start="${start}" allowfullscreen="true"></iframe></div>`;
+      const sourceUrl = String(attrs.sourceUrl ?? src).trim();
+      return `<div data-youtube-video${renderBlockAttrs(node, attrs)}><iframe src="${escapeHtml(src)}" data-source-url="${escapeHtml(sourceUrl)}" width="${width}" height="${height}" data-start="${start}" allowfullscreen="true"></iframe></div>`;
     }
     case "twitch": {
       const width = Number(attrs.width) || 640;
       const height = Number(attrs.height) || 480;
       const src = String(attrs.src ?? "").trim();
+      const sourceUrl = String(attrs.sourceUrl ?? src).trim();
       const autoplay = attrs.autoplay ? "true" : "false";
       const muted = attrs.muted ? "true" : "false";
       const time = String(attrs.time ?? "").trim();
-      return `<div data-twitch-video${renderBlockAttrs(node, attrs)}><iframe src="${escapeHtml(src)}" width="${width}" height="${height}" data-autoplay="${autoplay}" data-muted="${muted}"${time ? ` data-time="${escapeHtml(time)}"` : ""} allowfullscreen="true"></iframe></div>`;
+      return `<div data-twitch-video${renderBlockAttrs(node, attrs)}><iframe src="${escapeHtml(src)}" data-source-url="${escapeHtml(sourceUrl)}" width="${width}" height="${height}" data-autoplay="${autoplay}" data-muted="${muted}"${time ? ` data-time="${escapeHtml(time)}"` : ""} allowfullscreen="true"></iframe></div>`;
     }
     case "text":
       return "";
@@ -604,6 +606,7 @@ function htmlRootToDocumentNodes(root: ParentNode, customNodes: ExtensionNodeTyp
           type: "youtube",
           attrs: {
             src: iframe.getAttribute("src") ?? "",
+            sourceUrl: iframe.getAttribute("data-source-url") ?? iframe.getAttribute("src") ?? "",
             width: Number(iframe.getAttribute("width") ?? 640),
             height: Number(iframe.getAttribute("height") ?? 480),
             start: Number(iframe.getAttribute("data-start") ?? 0),
@@ -621,6 +624,7 @@ function htmlRootToDocumentNodes(root: ParentNode, customNodes: ExtensionNodeTyp
           type: "twitch",
           attrs: {
             src: iframe.getAttribute("src") ?? "",
+            sourceUrl: iframe.getAttribute("data-source-url") ?? iframe.getAttribute("src") ?? "",
             width: Number(iframe.getAttribute("width") ?? 640),
             height: Number(iframe.getAttribute("height") ?? 480),
             autoplay: iframe.getAttribute("data-autoplay") === "true",

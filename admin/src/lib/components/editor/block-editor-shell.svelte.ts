@@ -41,12 +41,28 @@ import {
   clearEditorTextColor,
   insertGridIntoEditor,
   insertEmojiIntoEditor,
+  insertYoutubeIntoEditor,
+  insertTwitchIntoEditor,
+  insertEmbedIntoEditor,
+  insertMermaidIntoEditor,
+  insertBlockMathIntoEditor,
   replaceSelectedImageInEditor,
   insertAssetImageIntoEditor,
   insertAssetAudioIntoEditor,
   insertAssetFileIntoEditor,
   toggleEditorInvisibleCharacters,
+  insertMentionIntoEditor,
+  updateMentionInEditor,
+  insertInlineMathIntoEditor,
+  updateInlineMathInEditor,
+  updateBlockMathInEditor,
+  updateEmbedInEditor,
+  updateMermaidInEditor,
+  updateYoutubeInEditor,
+  updateTwitchInEditor,
+  setEditorLink,
   type FocusSelectionRequest,
+  type EditorDialogRequest,
   type SelectedGridHandle,
   type SelectedExtensionBlockHandle,
   updateSelectedExtensionNodeAttrs,
@@ -90,6 +106,7 @@ type State = {
   selectedGridColumns: number;
   showSlashMenu: boolean;
   slashMenuPos: { x: number; y: number };
+  dialogRequest: EditorDialogRequest | null;
   internalContent: string;
   appliedFocusSelectionKey: string;
 };
@@ -122,6 +139,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     selectedGridColumns: 0,
     showSlashMenu: false,
     slashMenuPos: { x: 0, y: 0 },
+    dialogRequest: null,
     internalContent: "",
     appliedFocusSelectionKey: "",
   });
@@ -172,6 +190,10 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       onRequestSlashMenu: (position) => {
         state.slashMenuPos = position;
         state.showSlashMenu = true;
+      },
+      onRequestDialog: (request) => {
+        state.showSlashMenu = false;
+        state.dialogRequest = request;
       },
       onUpdate: ({ editor: ed, html, origin }) => {
         state.internalContent = html;
@@ -255,6 +277,9 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
     },
     get slashMenuPos() {
       return state.slashMenuPos;
+    },
+    get dialogRequest() {
+      return state.dialogRequest;
     },
     mount(element: HTMLDivElement | undefined, bubbleMenuElement?: HTMLDivElement | undefined) {
       state.editorElement = element;
@@ -466,7 +491,6 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       if (!state.editor) return;
       const result = executeToolbarAction(state.editor, action, {
         allowedNodes: options.getAllowedNodes(),
-        requestLinkValue: () => prompt("URL:"),
       });
       if (result.kind === "open_image_picker") {
         state.assetPickerFilter = "image";
@@ -479,6 +503,9 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       if (result.kind === "open_file_picker") {
         state.assetPickerFilter = "file";
         state.showAssetPicker = true;
+      }
+      if (result.kind === "request_dialog") {
+        state.dialogRequest = result.request;
       }
       syncEditorSurfaceState(state.editor);
     },
@@ -562,11 +589,83 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
           state.assetPickerFilter = "file";
           state.showAssetPicker = true;
           return;
+        case "request_dialog":
+          state.dialogRequest = result.request;
+          return;
         case "handled":
         case "blocked":
         case "unhandled":
           return;
       }
+    },
+    closeDialog() {
+      state.dialogRequest = null;
+    },
+    submitDialog(payload: { value: string; provider?: string }) {
+      if (!state.editor || !state.dialogRequest) return;
+      const request = state.dialogRequest;
+      const nextValue = payload.value.trim();
+      let handled = false;
+
+      switch (request.kind) {
+        case "link":
+          handled = setEditorLink(state.editor, nextValue);
+          break;
+        case "mention":
+          handled = request.mode === "edit" && typeof request.pos === "number"
+            ? updateMentionInEditor(state.editor, request.pos, nextValue)
+            : insertMentionIntoEditor(state.editor, nextValue);
+          break;
+        case "inlineMath":
+          handled = request.mode === "edit" && typeof request.pos === "number"
+            ? updateInlineMathInEditor(state.editor, request.pos, nextValue)
+            : insertInlineMathIntoEditor(state.editor, nextValue);
+          break;
+        case "blockMath":
+          handled = request.mode === "edit" && typeof request.pos === "number"
+            ? updateBlockMathInEditor(state.editor, request.pos, nextValue)
+            : insertBlockMathIntoEditor(state.editor, nextValue);
+          break;
+        case "embed":
+          handled = request.mode === "edit" && typeof request.pos === "number"
+            ? updateEmbedInEditor(state.editor, request.pos, nextValue)
+            : insertEmbedIntoEditor(state.editor, nextValue);
+          break;
+        case "mermaid":
+          handled = request.mode === "edit" && typeof request.pos === "number"
+            ? updateMermaidInEditor(state.editor, request.pos, nextValue)
+            : insertMermaidIntoEditor(state.editor, nextValue);
+          break;
+        case "youtube":
+          handled = request.mode === "edit" && typeof request.pos === "number"
+            ? updateYoutubeInEditor(state.editor, request.pos, nextValue)
+            : insertYoutubeIntoEditor(state.editor, nextValue);
+          break;
+        case "twitch":
+          handled = request.mode === "edit" && typeof request.pos === "number"
+            ? updateTwitchInEditor(state.editor, request.pos, nextValue)
+            : insertTwitchIntoEditor(state.editor, nextValue);
+          break;
+      }
+
+      if (!handled) {
+        toast.error(`Couldn't ${request.mode === "edit" ? "update" : "insert"} ${request.kind}.`);
+        return;
+      }
+
+      state.dialogRequest = null;
+      syncEditorSurfaceState(state.editor);
+    },
+    removeDialogValue() {
+      if (!state.editor || !state.dialogRequest) return;
+      const request = state.dialogRequest;
+      let handled = false;
+      if (request.kind === "link") {
+        handled = state.editor.chain().focus().extendMarkRange("link").unsetLink().run();
+      }
+      if (!handled) return;
+      state.dialogRequest = null;
+      syncEditorSurfaceState(state.editor);
     },
     closeSlashMenu() {
       state.showSlashMenu = false;

@@ -1,4 +1,4 @@
-import { Editor, type JSONContent } from "@tiptap/core";
+import { Editor, mergeAttributes, type JSONContent } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import Audio from "@tiptap/extension-audio";
 import CharacterCount from "@tiptap/extension-character-count";
@@ -22,8 +22,8 @@ import { Details, DetailsContent, DetailsSummary } from "@tiptap/extension-detai
 import { Mathematics } from "@tiptap/extension-mathematics";
 import Typography from "@tiptap/extension-typography";
 import InvisibleCharacters from "@tiptap/extension-invisible-characters";
-import Youtube from "@tiptap/extension-youtube";
-import Twitch from "@tiptap/extension-twitch";
+import Youtube, { getEmbedUrlFromYoutubeUrl } from "@tiptap/extension-youtube";
+import Twitch, { getEmbedUrlFromTwitchUrl } from "@tiptap/extension-twitch";
 import UniqueID from "@tiptap/extension-unique-id";
 import { Focus, Selection } from "@tiptap/extensions";
 import { NodeRange } from "@tiptap/extension-node-range";
@@ -117,6 +117,7 @@ export type SlashCommandExecutionResult =
   | { kind: "open_image_picker" }
   | { kind: "open_audio_picker" }
   | { kind: "open_file_picker" }
+  | { kind: "request_dialog"; request: EditorDialogRequest }
   | { kind: "blocked" }
   | { kind: "unhandled" };
 
@@ -125,7 +126,48 @@ export type ToolbarActionExecutionResult =
   | { kind: "open_image_picker" }
   | { kind: "open_audio_picker" }
   | { kind: "open_file_picker" }
+  | { kind: "request_dialog"; request: EditorDialogRequest }
   | { kind: "blocked" };
+
+export type EditorDialogRequest =
+  | {
+    kind: "link";
+    mode: "insert" | "edit";
+    currentValue: string;
+    selectionText?: string;
+  }
+  | {
+    kind: "mention";
+    mode: "insert" | "edit";
+    currentValue: string;
+    pos?: number;
+    selectionText?: string;
+  }
+  | {
+    kind: "inlineMath" | "blockMath";
+    mode: "insert" | "edit";
+    currentValue: string;
+    pos?: number;
+  }
+  | {
+    kind: "embed";
+    mode: "insert" | "edit";
+    currentValue: string;
+    provider?: string;
+    pos?: number;
+  }
+  | {
+    kind: "mermaid";
+    mode: "insert" | "edit";
+    currentValue: string;
+    pos?: number;
+  }
+  | {
+    kind: "youtube" | "twitch";
+    mode: "insert" | "edit";
+    currentValue: string;
+    pos?: number;
+  };
 
 export type EditorSurfaceSnapshot = {
   characterCount: number;
@@ -167,6 +209,7 @@ export type CreateDocumentEditorOptions = {
   collaborationSession?: DocumentCollabSession | null;
   onHandleAssetFiles?: (files: File[], pos?: number) => void;
   onRequestSlashMenu: (position: MenuPosition) => void;
+  onRequestDialog?: (request: EditorDialogRequest) => void;
   onUpdate: (payload: {
     editor: Editor;
     html: string;
@@ -193,11 +236,13 @@ export function createDocumentEditor(options: CreateDocumentEditorOptions) {
       lowlight,
       collaborationSession: options.collaborationSession,
       onHandleAssetFiles: options.onHandleAssetFiles,
+      onRequestDialog: options.onRequestDialog,
     }),
     content: normalizedContent || "",
     editorProps: buildDocumentEditorProps({
       getEditor: () => editor,
       onRequestSlashMenu: options.onRequestSlashMenu,
+      onRequestDialog: options.onRequestDialog,
     }),
     onUpdate: ({ editor: ed, transaction }) => {
       const html = ed.getHTML();
@@ -256,12 +301,14 @@ export function buildDocumentEditorExtensions({
   lowlight,
   collaborationSession,
   onHandleAssetFiles,
+  onRequestDialog,
 }: {
   bubbleMenuElement?: HTMLElement | null;
   placeholder: string;
   lowlight: any;
   collaborationSession?: DocumentCollabSession | null;
   onHandleAssetFiles?: (files: File[], pos?: number) => void;
+  onRequestDialog?: (request: EditorDialogRequest) => void;
 }) {
   const collaborationExtensions = collaborationSession
     ? [
@@ -411,12 +458,140 @@ export function buildDocumentEditorExtensions({
       preload: "metadata",
       HTMLAttributes: { class: "dhi-audio-embed" },
     }),
-    Youtube.configure({
+    Youtube.extend({
+      addAttributes() {
+        return {
+          ...this.parent?.(),
+          sourceUrl: {
+            default: null,
+            parseHTML: (element) => element.getAttribute("data-source-url") || element.getAttribute("src") || null,
+            renderHTML: (attributes) =>
+              attributes.sourceUrl ? { "data-source-url": String(attributes.sourceUrl) } : {},
+          },
+        };
+      },
+      renderHTML({ HTMLAttributes }) {
+        const sourceUrl = String(HTMLAttributes.sourceUrl || HTMLAttributes.src || "");
+        return [
+          "div",
+          { "data-youtube-video": "" },
+          [
+            "iframe",
+            mergeAttributes(
+              this.options.HTMLAttributes,
+              {
+                width: this.options.width,
+                height: this.options.height,
+                allowfullscreen: this.options.allowFullscreen,
+              },
+              HTMLAttributes,
+              {
+                src: String(HTMLAttributes.src || ""),
+                "data-source-url": sourceUrl,
+              },
+            ),
+          ],
+        ];
+      },
+      addNodeView() {
+        return ({ node, getPos }) => createEditableMediaEmbedNodeView({
+          node,
+          getPos,
+          providerLabel: "YouTube",
+          requestKind: "youtube",
+          onRequestDialog,
+          buildFrameAttrs: (attrs) => {
+            const currentSrc = String(attrs.src || "");
+            const sourceUrl = String(attrs.sourceUrl || currentSrc || "");
+            const embedUrl = getEmbedUrlFromYoutubeUrl({
+              url: sourceUrl,
+              controls: true,
+              modestBranding: true,
+              nocookie: true,
+              startAt: Number(attrs.start || 0),
+              rel: 1,
+            }) || currentSrc || sourceUrl;
+            return {
+              class: "dhi-embed__frame",
+              src: embedUrl,
+              width: String(attrs.width || 640),
+              height: String(attrs.height || 360),
+              allowfullscreen: "true",
+            };
+          },
+        });
+      },
+    }).configure({
       controls: true,
       modestBranding: true,
       nocookie: true,
     }),
-    Twitch.configure({
+    Twitch.extend({
+      addAttributes() {
+        return {
+          ...this.parent?.(),
+          sourceUrl: {
+            default: null,
+            parseHTML: (element) => element.getAttribute("data-source-url") || element.getAttribute("src") || null,
+            renderHTML: (attributes) =>
+              attributes.sourceUrl ? { "data-source-url": String(attributes.sourceUrl) } : {},
+          },
+        };
+      },
+      renderHTML({ HTMLAttributes }) {
+        const sourceUrl = String(HTMLAttributes.sourceUrl || HTMLAttributes.src || "");
+        return [
+          "div",
+          { "data-twitch-video": "" },
+          [
+            "iframe",
+            mergeAttributes(
+              this.options.HTMLAttributes,
+              {
+                width: this.options.width,
+                height: this.options.height,
+                allowfullscreen: this.options.allowFullscreen,
+                scrolling: "no",
+                frameborder: "0",
+              },
+              HTMLAttributes,
+              {
+                src: String(HTMLAttributes.src || ""),
+                "data-source-url": sourceUrl,
+              },
+            ),
+          ],
+        ];
+      },
+      addNodeView() {
+        return ({ node, getPos }) => createEditableMediaEmbedNodeView({
+          node,
+          getPos,
+          providerLabel: "Twitch",
+          requestKind: "twitch",
+          onRequestDialog,
+          buildFrameAttrs: (attrs) => {
+            const currentSrc = String(attrs.src || "");
+            const sourceUrl = String(attrs.sourceUrl || currentSrc || "");
+            const src = getEmbedUrlFromTwitchUrl({
+              url: sourceUrl,
+              allowFullscreen: true,
+              autoplay: Boolean(attrs.autoplay),
+              muted: Boolean(attrs.muted),
+              time: String(attrs.time || ""),
+              parent: typeof window !== "undefined" ? window.location.hostname || "localhost" : "localhost",
+            }) || currentSrc || sourceUrl;
+            return {
+              class: "dhi-embed__frame dhi-twitch-embed",
+              src,
+              width: String(attrs.width || 640),
+              height: String(attrs.height || 360),
+              allowfullscreen: "true",
+            };
+          },
+        });
+      },
+    }).configure({
       parent: typeof window !== "undefined" ? window.location.hostname || "localhost" : "localhost",
       HTMLAttributes: { class: "dhi-twitch-embed" },
     }),
@@ -489,6 +664,77 @@ export function buildDocumentEditorExtensions({
   ];
 }
 
+function createEditableMediaEmbedNodeView({
+  node,
+  getPos,
+  providerLabel,
+  requestKind,
+  onRequestDialog,
+  buildFrameAttrs,
+}: {
+  node: any;
+  getPos: (() => number | undefined) | boolean;
+  providerLabel: string;
+  requestKind: "youtube" | "twitch";
+  onRequestDialog?: (request: EditorDialogRequest) => void;
+  buildFrameAttrs: (attrs: Record<string, unknown>) => Record<string, string>;
+}) {
+  const dom = document.createElement("div");
+  dom.className = "dhi-embed";
+  dom.setAttribute("data-block-type", requestKind);
+
+  const headerButton = document.createElement("button");
+  headerButton.type = "button";
+  headerButton.className = "dhi-embed__header dhi-embed__header-button";
+
+  const provider = document.createElement("span");
+  provider.className = "dhi-embed__provider";
+  provider.textContent = providerLabel;
+
+  const url = document.createElement("span");
+  url.className = "dhi-embed__url";
+
+  headerButton.append(provider, url);
+
+  const iframe = document.createElement("iframe");
+
+  const render = (attrs: Record<string, unknown>) => {
+    url.textContent = String(attrs.sourceUrl || attrs.src || "");
+    const frameAttrs = buildFrameAttrs(attrs);
+    for (const [key, value] of Object.entries(frameAttrs)) {
+      iframe.setAttribute(key, value);
+    }
+  };
+
+  render(node.attrs);
+
+  headerButton.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (typeof getPos !== "function") return;
+    const pos = getPos();
+    if (typeof pos !== "number") return;
+    onRequestDialog?.({
+      kind: requestKind,
+      mode: "edit",
+      currentValue: String(node.attrs.sourceUrl || node.attrs.src || ""),
+      pos,
+    });
+  });
+
+  dom.append(headerButton, iframe);
+
+  return {
+    dom,
+    update(updatedNode: any) {
+      if (updatedNode.type.name !== requestKind) return false;
+      node = updatedNode;
+      render(updatedNode.attrs);
+      return true;
+    },
+  };
+}
+
 class SelectableTableView extends TableView {
   selectNode() {
     this.dom.classList.add("ProseMirror-selectednode", "is-selected");
@@ -504,6 +750,7 @@ class SelectableTableView extends TableView {
 export function buildDocumentEditorProps(options: {
   getEditor: () => Editor | undefined;
   onRequestSlashMenu: (position: MenuPosition) => void;
+  onRequestDialog?: (request: EditorDialogRequest) => void;
 }) {
   return {
     attributes: {
@@ -542,6 +789,11 @@ export function buildDocumentEditorProps(options: {
         return true;
       }
 
+      if (event.key === " " && maybeConvertPendingMentionOnSpace(editor)) {
+        event.preventDefault();
+        return true;
+      }
+
       if (event.key !== "/") return false;
       if (!editor.state.selection.empty) return false;
       const nextMenuPosition = readSlashMenuPosition(editor);
@@ -556,7 +808,7 @@ export function buildDocumentEditorProps(options: {
       _view: unknown,
       pos: number,
       node: { type?: { name?: string }; attrs?: Record<string, unknown> },
-      _nodePos: number,
+      nodePos: number,
       event: MouseEvent,
     ) => {
       const editor = options.getEditor();
@@ -565,95 +817,83 @@ export function buildDocumentEditorProps(options: {
       const nodeType = node.type?.name;
       if (nodeType === "inlineMath" || nodeType === "blockMath") {
         event.preventDefault();
-
-        const currentLatex = String(node.attrs?.latex ?? "");
-        const nextLatex = prompt("LaTeX:", currentLatex);
-        if (nextLatex === null) {
-          return true;
-        }
-
-        const normalizedLatex = nextLatex.trim();
-        if (!normalizedLatex) {
-          return true;
-        }
-
-        editor.commands.focus(undefined, { scrollIntoView: false });
-        if (nodeType === "inlineMath") {
-          editor.commands.updateInlineMath({ pos, latex: normalizedLatex });
-          return true;
-        }
-
-        editor.commands.updateBlockMath({ pos, latex: normalizedLatex });
+        options.onRequestDialog?.({
+          kind: nodeType,
+          mode: "edit",
+          currentValue: String(node.attrs?.latex ?? ""),
+          pos: nodePos,
+        });
         return true;
       }
 
       if (nodeType === "mermaid") {
         event.preventDefault();
-        const currentCode = String(node.attrs?.code ?? "");
-        const nextCode = prompt("Mermaid source:", currentCode);
-        if (nextCode === null) return true;
-        const normalizedCode = nextCode.trim();
-        if (!normalizedCode) return true;
-        const currentNode = editor.state.doc.nodeAt(pos);
-        if (!currentNode) return true;
-        const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
-          ...currentNode.attrs,
-          code: normalizedCode,
+        options.onRequestDialog?.({
+          kind: "mermaid",
+          mode: "edit",
+          currentValue: String(node.attrs?.code ?? ""),
+          pos: nodePos,
         });
-        editor.view.dispatch(tr.scrollIntoView());
-        editor.commands.focus(undefined, { scrollIntoView: false });
         return true;
       }
 
       if (nodeType === "embed") {
         event.preventDefault();
         const currentUrl = String(node.attrs?.url ?? "");
-        const nextUrl = prompt(
-          "Embed URL (supported: CodePen, GitHub Gist):",
-          currentUrl,
-        );
-        if (nextUrl === null) return true;
-        const normalizedEmbed = normalizeEmbedInput(nextUrl);
-        if (!normalizedEmbed) return true;
-        const currentNode = editor.state.doc.nodeAt(pos);
-        if (!currentNode) return true;
-        const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
-          ...currentNode.attrs,
-          ...normalizedEmbed,
+        const normalizedEmbed = normalizeEmbedInput(currentUrl);
+        options.onRequestDialog?.({
+          kind: "embed",
+          mode: "edit",
+          currentValue: currentUrl,
+          provider: normalizedEmbed?.provider ?? String(node.attrs?.provider ?? ""),
+          pos: nodePos,
         });
-        editor.view.dispatch(tr.scrollIntoView());
-        editor.commands.focus(undefined, { scrollIntoView: false });
         return true;
       }
 
       if (nodeType === "mention") {
         event.preventDefault();
-        const currentLabel = String(node.attrs?.label ?? node.attrs?.id ?? "").trim();
-        const nextLabel = prompt("Mention label:", currentLabel);
-        if (nextLabel === null) {
-          return true;
-        }
-        const normalizedLabel = nextLabel.trim();
-        if (!normalizedLabel) {
-          return true;
-        }
-        const currentNode = editor.state.doc.nodeAt(pos);
-        if (!currentNode) return true;
-        const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
-          ...currentNode.attrs,
-          id: slugifyMentionID(normalizedLabel),
-          label: normalizedLabel,
-          mentionSuggestionChar: String(currentNode.attrs.mentionSuggestionChar ?? "@"),
+        options.onRequestDialog?.({
+          kind: "mention",
+          mode: "edit",
+          currentValue: String(node.attrs?.label ?? node.attrs?.id ?? "").trim(),
+          pos: nodePos,
         });
-        editor.view.dispatch(tr.scrollIntoView());
-        editor.commands.focus(undefined, { scrollIntoView: false });
+        return true;
+      }
+
+      if (nodeType === "youtube" || nodeType === "twitch") {
+        event.preventDefault();
+        options.onRequestDialog?.({
+          kind: nodeType,
+          mode: "edit",
+          currentValue: String(node.attrs?.sourceUrl ?? node.attrs?.src ?? ""),
+          pos: nodePos,
+        });
         return true;
       }
 
       return false;
     },
-    handleClick: (_view: unknown, _pos: number, event: MouseEvent) => {
-      return false;
+    handleClick: (_view: unknown, pos: number, event: MouseEvent) => {
+      const editor = options.getEditor();
+      if (!editor || !editor.isEditable) return false;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      const anchor = target?.closest("a[href]");
+      if (!anchor) return false;
+      const linkRange = readLinkRangeAtPos(editor, pos);
+      if (!linkRange) return false;
+      event.preventDefault();
+      editor.view.dispatch(
+        editor.state.tr.setSelection(TextSelection.create(editor.state.doc, linkRange.from, linkRange.to)),
+      );
+      options.onRequestDialog?.({
+        kind: "link",
+        mode: "edit",
+        currentValue: linkRange.href,
+        selectionText: linkRange.text,
+      });
+      return true;
     },
   };
 }
@@ -673,6 +913,84 @@ function currentListNestingDepth(ed: Editor) {
     }
   }
   return depth;
+}
+
+function maybeConvertPendingMentionOnSpace(ed: Editor) {
+  const selection = ed.state.selection;
+  if (!selection.empty) return false;
+  if (ed.isActive("codeBlock") || ed.isActive("blockMath") || ed.isActive("inlineMath")) return false;
+  const { $from } = selection;
+  if (!$from.parent.isTextblock) return false;
+  const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, "\ufffc");
+  const match = textBefore.match(/(?:^|\s)@([a-zA-Z0-9][\w-]*)$/);
+  if (!match) return false;
+  const label = match[1]?.trim();
+  if (!label) return false;
+  const fullMatch = match[0];
+  const atIndex = fullMatch.lastIndexOf("@");
+  if (atIndex < 0) return false;
+  const startOffset = textBefore.length - fullMatch.length + atIndex;
+  const from = $from.start() + startOffset;
+  const to = selection.from;
+  return ed
+    .chain()
+    .focus()
+    .deleteRange({ from, to })
+    .insertContent([
+      {
+        type: "mention",
+        attrs: {
+          id: slugifyMentionID(label),
+          label,
+          mentionSuggestionChar: "@",
+        },
+      },
+      { type: "text", text: " " },
+    ])
+    .run();
+}
+
+function readSelectionText(ed: Editor) {
+  const { from, to } = ed.state.selection;
+  return ed.state.doc.textBetween(from, to, " ").trim();
+}
+
+function readLinkRangeAtPos(ed: Editor, pos: number) {
+  const $pos = ed.state.doc.resolve(Math.max(0, Math.min(pos, ed.state.doc.content.size)));
+  const parent = $pos.parent;
+  const after = parent.childAfter($pos.parentOffset);
+  const before = parent.childBefore($pos.parentOffset);
+  const candidate = after.node && after.node.isText ? after : before;
+  if (!candidate.node || !candidate.node.isText) return null;
+  const mark = candidate.node.marks.find((item) => item.type.name === "link");
+  if (!mark) return null;
+
+  let index = after.node === candidate.node ? $pos.index() : Math.max(0, $pos.index() - 1);
+  let from = $pos.start() + candidate.offset;
+  let to = from + candidate.node.nodeSize;
+
+  while (index > 0) {
+    const previous = parent.child(index - 1);
+    const previousMark = previous.marks.find((item) => item.type.name === "link");
+    if (!previousMark || previousMark.attrs.href !== mark.attrs.href) break;
+    from -= previous.nodeSize;
+    index -= 1;
+  }
+
+  while (index + 1 < parent.childCount) {
+    const next = parent.child(index + 1);
+    const nextMark = next.marks.find((item) => item.type.name === "link");
+    if (!nextMark || nextMark.attrs.href !== mark.attrs.href) break;
+    to += next.nodeSize;
+    index += 1;
+  }
+
+  return {
+    from,
+    to,
+    href: String(mark.attrs.href ?? ""),
+    text: ed.state.doc.textBetween(from, to, " "),
+  };
 }
 
 function slugifyMentionID(value: string) {
@@ -1243,7 +1561,6 @@ export function executeToolbarAction(
   action: BlockEditorToolbarAction,
   options: {
     allowedNodes?: string[];
-    requestLinkValue?: (currentHref: string) => string | null | undefined;
   } = {},
 ): ToolbarActionExecutionResult {
   if (!isBlockEditorCommandAllowed(action, options.allowedNodes)) {
@@ -1274,28 +1591,15 @@ export function executeToolbarAction(
     case "mention": {
       const { from, to } = ed.state.selection;
       const selectedText = ed.state.doc.textBetween(from, to, " ").trim();
-      const label = selectedText || prompt("Mention label:", "")?.trim() || "";
-      if (!label) return { kind: "blocked" };
-      if (from !== to) {
-        ed.chain().focus().deleteSelection().insertContent({
-          type: "mention",
-          attrs: {
-            id: slugifyMentionID(label),
-            label,
-            mentionSuggestionChar: "@",
-          },
-        }).run();
-        return { kind: "handled" };
-      }
-      ed.chain().focus().insertContent({
-        type: "mention",
-        attrs: {
-          id: slugifyMentionID(label),
-          label,
-          mentionSuggestionChar: "@",
+      return {
+        kind: "request_dialog",
+        request: {
+          kind: "mention",
+          mode: "insert",
+          currentValue: selectedText,
+          selectionText: selectedText || undefined,
         },
-      }).run();
-      return { kind: "handled" };
+      };
     }
     case "inlineMath": {
       const { from, to } = ed.state.selection;
@@ -1311,10 +1615,14 @@ export function executeToolbarAction(
           .run();
         return { kind: "handled" };
       }
-      const latex = prompt("Inline LaTeX:", "")?.trim() ?? "";
-      if (!latex) return { kind: "blocked" };
-      ed.chain().focus().insertInlineMath({ latex }).run();
-      return { kind: "handled" };
+      return {
+        kind: "request_dialog",
+        request: {
+          kind: "inlineMath",
+          mode: "insert",
+          currentValue: "",
+        },
+      };
     }
     case "subscript":
       ed.chain().focus().toggleSubscript().run();
@@ -1330,13 +1638,15 @@ export function executeToolbarAction(
         ed.chain().focus().unsetLink().run();
         return { kind: "handled" };
       }
-      {
-        const currentHref = String(ed.getAttributes("link").href ?? "");
-        const nextHref = options.requestLinkValue?.(currentHref)?.trim() ?? "";
-        if (!nextHref) return { kind: "blocked" };
-        ed.chain().focus().setLink({ href: nextHref }).run();
-        return { kind: "handled" };
-      }
+      return {
+        kind: "request_dialog",
+        request: {
+          kind: "link",
+          mode: "insert",
+          currentValue: String(ed.getAttributes("link").href ?? ""),
+          selectionText: readSelectionText(ed) || undefined,
+        },
+      };
     case "alignLeft":
       ed.chain().focus().setTextAlign("left").run();
       return { kind: "handled" };
@@ -1379,16 +1689,24 @@ export function executeToolbarAction(
       return { kind: "open_audio_picker" };
     case "insertFile":
       return { kind: "open_file_picker" };
-    case "insertEmbed": {
-      const nextUrl = prompt("Embed URL (supported: CodePen, GitHub Gist):", "")?.trim() ?? "";
-      if (!nextUrl) return { kind: "blocked" };
-      return insertEmbedIntoEditor(ed, nextUrl) ? { kind: "handled" } : { kind: "blocked" };
-    }
-    case "insertTwitch": {
-      const nextUrl = prompt("Twitch URL:", "")?.trim() ?? "";
-      if (!nextUrl) return { kind: "blocked" };
-      return insertTwitchIntoEditor(ed, nextUrl) ? { kind: "handled" } : { kind: "blocked" };
-    }
+    case "insertEmbed":
+      return {
+        kind: "request_dialog",
+        request: {
+          kind: "embed",
+          mode: "insert",
+          currentValue: "",
+        },
+      };
+    case "insertTwitch":
+      return {
+        kind: "request_dialog",
+        request: {
+          kind: "twitch",
+          mode: "insert",
+          currentValue: "",
+        },
+      };
     case "insertTable":
       insertTableIntoEditor(ed);
       return { kind: "handled" };
@@ -1594,11 +1912,100 @@ export function insertDetailsIntoEditor(ed: Editor) {
 }
 
 export function insertYoutubeIntoEditor(ed: Editor, src: string) {
-  return ed.chain().focus().setYoutubeVideo({ src }).createParagraphNear().run();
+  const normalizedSrc = src.trim();
+  const embedSrc = getEmbedUrlFromYoutubeUrl({
+    url: normalizedSrc,
+    controls: true,
+    modestBranding: true,
+    nocookie: true,
+    rel: 1,
+  });
+  if (!embedSrc) {
+    return false;
+  }
+  return ed.chain().focus().insertContent([
+    {
+      type: "youtube",
+      attrs: {
+        src: embedSrc,
+        sourceUrl: normalizedSrc,
+      },
+    },
+    { type: "paragraph" },
+  ]).run();
+}
+
+export function updateYoutubeInEditor(ed: Editor, pos: number, src: string) {
+  const normalizedSrc = src.trim();
+  const embedSrc = getEmbedUrlFromYoutubeUrl({
+    url: normalizedSrc,
+    controls: true,
+    modestBranding: true,
+    nocookie: true,
+    rel: 1,
+  });
+  if (!embedSrc) {
+    return false;
+  }
+  const currentNode = ed.state.doc.nodeAt(pos);
+  if (!currentNode) return false;
+  const tr = ed.state.tr.setNodeMarkup(pos, undefined, {
+    ...currentNode.attrs,
+    src: embedSrc,
+    sourceUrl: normalizedSrc,
+  });
+  ed.view.dispatch(tr.scrollIntoView());
+  ed.commands.focus(undefined, { scrollIntoView: false });
+  return true;
 }
 
 export function insertTwitchIntoEditor(ed: Editor, src: string) {
-  return ed.chain().focus().setTwitchVideo({ src }).createParagraphNear().run();
+  const normalizedSrc = src.trim();
+  const embedSrc = getEmbedUrlFromTwitchUrl({
+    url: normalizedSrc,
+    allowFullscreen: true,
+    autoplay: false,
+    muted: false,
+    parent: typeof window !== "undefined" ? window.location.hostname || "localhost" : "localhost",
+  });
+  if (!embedSrc) {
+    return false;
+  }
+  return ed.chain().focus().insertContent([
+    {
+      type: "twitch",
+      attrs: {
+        src: embedSrc,
+        sourceUrl: normalizedSrc,
+      },
+    },
+    { type: "paragraph" },
+  ]).run();
+}
+
+export function updateTwitchInEditor(ed: Editor, pos: number, src: string) {
+  const normalizedSrc = src.trim();
+  const embedSrc = getEmbedUrlFromTwitchUrl({
+    url: normalizedSrc,
+    allowFullscreen: true,
+    autoplay: Boolean(ed.state.doc.nodeAt(pos)?.attrs?.autoplay),
+    muted: Boolean(ed.state.doc.nodeAt(pos)?.attrs?.muted),
+    time: String(ed.state.doc.nodeAt(pos)?.attrs?.time || ""),
+    parent: typeof window !== "undefined" ? window.location.hostname || "localhost" : "localhost",
+  });
+  if (!embedSrc) {
+    return false;
+  }
+  const currentNode = ed.state.doc.nodeAt(pos);
+  if (!currentNode) return false;
+  const tr = ed.state.tr.setNodeMarkup(pos, undefined, {
+    ...currentNode.attrs,
+    src: embedSrc,
+    sourceUrl: normalizedSrc,
+  });
+  ed.view.dispatch(tr.scrollIntoView());
+  ed.commands.focus(undefined, { scrollIntoView: false });
+  return true;
 }
 
 export function insertEmbedIntoEditor(ed: Editor, input: string) {
@@ -1615,6 +2022,20 @@ export function insertEmbedIntoEditor(ed: Editor, input: string) {
       { type: "paragraph" },
     ])
     .run();
+}
+
+export function updateEmbedInEditor(ed: Editor, pos: number, input: string) {
+  const normalized = normalizeEmbedInput(input);
+  if (!normalized) return false;
+  const currentNode = ed.state.doc.nodeAt(pos);
+  if (!currentNode) return false;
+  const tr = ed.state.tr.setNodeMarkup(pos, undefined, {
+    ...currentNode.attrs,
+    ...normalized,
+  });
+  ed.view.dispatch(tr.scrollIntoView());
+  ed.commands.focus(undefined, { scrollIntoView: false });
+  return true;
 }
 
 export function insertMermaidIntoEditor(ed: Editor, code: string) {
@@ -1636,8 +2057,102 @@ export function insertMermaidIntoEditor(ed: Editor, code: string) {
     .run();
 }
 
+export function updateMermaidInEditor(ed: Editor, pos: number, code: string) {
+  const normalizedCode = code.trim();
+  if (!normalizedCode) return false;
+  const currentNode = ed.state.doc.nodeAt(pos);
+  if (!currentNode) return false;
+  const tr = ed.state.tr.setNodeMarkup(pos, undefined, {
+    ...currentNode.attrs,
+    code: normalizedCode,
+  });
+  ed.view.dispatch(tr.scrollIntoView());
+  ed.commands.focus(undefined, { scrollIntoView: false });
+  return true;
+}
+
+export function insertMentionIntoEditor(ed: Editor, label: string) {
+  const normalizedLabel = label.trim();
+  if (!normalizedLabel) return false;
+  const { from, to } = ed.state.selection;
+  if (from !== to) {
+    return ed.chain().focus().deleteSelection().insertContent({
+      type: "mention",
+      attrs: {
+        id: slugifyMentionID(normalizedLabel),
+        label: normalizedLabel,
+        mentionSuggestionChar: "@",
+      },
+    }).run();
+  }
+  return ed.chain().focus().insertContent({
+    type: "mention",
+    attrs: {
+      id: slugifyMentionID(normalizedLabel),
+      label: normalizedLabel,
+      mentionSuggestionChar: "@",
+    },
+  }).run();
+}
+
+export function updateMentionInEditor(ed: Editor, pos: number, label: string) {
+  const normalizedLabel = label.trim();
+  if (!normalizedLabel) return false;
+  const currentNode = ed.state.doc.nodeAt(pos);
+  if (!currentNode) return false;
+  const tr = ed.state.tr.setNodeMarkup(pos, undefined, {
+    ...currentNode.attrs,
+    id: slugifyMentionID(normalizedLabel),
+    label: normalizedLabel,
+    mentionSuggestionChar: String(currentNode.attrs.mentionSuggestionChar ?? "@"),
+  });
+  ed.view.dispatch(tr.scrollIntoView());
+  ed.commands.focus(undefined, { scrollIntoView: false });
+  return true;
+}
+
+export function insertInlineMathIntoEditor(ed: Editor, latex: string) {
+  const normalizedLatex = latex.trim();
+  if (!normalizedLatex) return false;
+  return ed.chain().focus().insertInlineMath({ latex: normalizedLatex }).run();
+}
+
+export function updateInlineMathInEditor(ed: Editor, pos: number, latex: string) {
+  const normalizedLatex = latex.trim();
+  if (!normalizedLatex) return false;
+  const currentNode = ed.state.doc.nodeAt(pos);
+  if (!currentNode || currentNode.type.name !== "inlineMath") return false;
+  const tr = ed.state.tr.setNodeMarkup(pos, currentNode.type, {
+    ...currentNode.attrs,
+    latex: normalizedLatex,
+  });
+  ed.view.dispatch(tr.scrollIntoView());
+  ed.commands.focus(undefined, { scrollIntoView: false });
+  return true;
+}
+
 export function insertBlockMathIntoEditor(ed: Editor, latex: string) {
   return ed.chain().focus().insertBlockMath({ latex }).createParagraphNear().run();
+}
+
+export function updateBlockMathInEditor(ed: Editor, pos: number, latex: string) {
+  const normalizedLatex = latex.trim();
+  if (!normalizedLatex) return false;
+  const currentNode = ed.state.doc.nodeAt(pos);
+  if (!currentNode || currentNode.type.name !== "blockMath") return false;
+  const tr = ed.state.tr.setNodeMarkup(pos, currentNode.type, {
+    ...currentNode.attrs,
+    latex: normalizedLatex,
+  });
+  ed.view.dispatch(tr.scrollIntoView());
+  ed.commands.focus(undefined, { scrollIntoView: false });
+  return true;
+}
+
+export function setEditorLink(ed: Editor, href: string) {
+  const normalizedHref = href.trim();
+  if (!normalizedHref) return false;
+  return ed.chain().focus().setLink({ href: normalizedHref }).run();
 }
 
 export function performTableAction(ed: Editor, action: BlockEditorTableAction) {
@@ -1764,12 +2279,17 @@ export function executeSlashCommand(
       return allowCommand("audio") ? { kind: "open_audio_picker" } : { kind: "blocked" };
     case "file":
       return allowCommand("file") ? { kind: "open_file_picker" } : { kind: "blocked" };
-    case "embed": {
-      if (!allowCommand("embed")) return { kind: "blocked" };
-      const nextUrl = prompt("Embed URL (supported: CodePen, GitHub Gist):")?.trim() ?? "";
-      if (!nextUrl) return { kind: "blocked" };
-      return insertEmbedIntoEditor(ed, nextUrl) ? { kind: "handled" } : { kind: "blocked" };
-    }
+    case "embed":
+      return allowCommand("embed")
+        ? {
+          kind: "request_dialog",
+          request: {
+            kind: "embed",
+            mode: "insert",
+            currentValue: "",
+          },
+        }
+        : { kind: "blocked" };
     case "table":
       if (!allowCommand("table")) return { kind: "blocked" };
       insertTableIntoEditor(ed);
@@ -1782,30 +2302,50 @@ export function executeSlashCommand(
       if (!allowCommand("details")) return { kind: "blocked" };
       insertDetailsIntoEditor(ed);
       return { kind: "handled" };
-    case "youtube": {
-      if (!allowCommand("youtube")) return { kind: "blocked" };
-      const nextUrl = prompt("YouTube URL:")?.trim() ?? "";
-      if (!nextUrl) return { kind: "blocked" };
-      return insertYoutubeIntoEditor(ed, nextUrl) ? { kind: "handled" } : { kind: "blocked" };
-    }
-    case "twitch": {
-      if (!allowCommand("twitch")) return { kind: "blocked" };
-      const nextUrl = prompt("Twitch URL:")?.trim() ?? "";
-      if (!nextUrl) return { kind: "blocked" };
-      return insertTwitchIntoEditor(ed, nextUrl) ? { kind: "handled" } : { kind: "blocked" };
-    }
-    case "blockMath": {
-      if (!allowCommand("blockMath")) return { kind: "blocked" };
-      const nextLatex = prompt("LaTeX:")?.trim() ?? "";
-      if (!nextLatex) return { kind: "blocked" };
-      return insertBlockMathIntoEditor(ed, nextLatex) ? { kind: "handled" } : { kind: "blocked" };
-    }
-    case "mermaid": {
-      if (!allowCommand("mermaid")) return { kind: "blocked" };
-      const nextCode = prompt("Mermaid source:")?.trim() ?? "";
-      if (!nextCode) return { kind: "blocked" };
-      return insertMermaidIntoEditor(ed, nextCode) ? { kind: "handled" } : { kind: "blocked" };
-    }
+    case "youtube":
+      return allowCommand("youtube")
+        ? {
+          kind: "request_dialog",
+          request: {
+            kind: "youtube",
+            mode: "insert",
+            currentValue: "",
+          },
+        }
+        : { kind: "blocked" };
+    case "twitch":
+      return allowCommand("twitch")
+        ? {
+          kind: "request_dialog",
+          request: {
+            kind: "twitch",
+            mode: "insert",
+            currentValue: "",
+          },
+        }
+        : { kind: "blocked" };
+    case "blockMath":
+      return allowCommand("blockMath")
+        ? {
+          kind: "request_dialog",
+          request: {
+            kind: "blockMath",
+            mode: "insert",
+            currentValue: "",
+          },
+        }
+        : { kind: "blocked" };
+    case "mermaid":
+      return allowCommand("mermaid")
+        ? {
+          kind: "request_dialog",
+          request: {
+            kind: "mermaid",
+            mode: "insert",
+            currentValue: "",
+          },
+        }
+        : { kind: "blocked" };
     default: {
       const customNode = options.customNodes.find((node) => node.key === command);
       if (!customNode) return { kind: "unhandled" };

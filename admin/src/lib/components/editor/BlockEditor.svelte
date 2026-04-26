@@ -119,6 +119,14 @@
     }
     shell.insertAssetImage(asset);
   }}
+  dialogRequest={shell.dialogRequest}
+  ondialogopenchange={(open) => {
+    if (!open) {
+      shell.closeDialog();
+    }
+  }}
+  onsubmitdialog={(payload) => shell.submitDialog(payload)}
+  onremovedialogvalue={() => shell.removeDialogValue()}
   wordCount={shell.wordCount}
   characterCount={shell.characterCount}
   readingTime={shell.readingTime}

@@ -605,6 +605,10 @@ func normalizeNode(node Node, allowed map[string]struct{}, depth int, parentType
 		if src == "" {
 			return Node{}, errors.New("youtube nodes require a src")
 		}
+		sourceURL := strings.TrimSpace(stringValue(node.Attrs["sourceUrl"]))
+		if sourceURL == "" {
+			sourceURL = src
+		}
 		width := intValue(node.Attrs["width"], 640)
 		height := intValue(node.Attrs["height"], 480)
 		start := intValue(node.Attrs["start"], 0)
@@ -621,16 +625,21 @@ func normalizeNode(node Node, allowed map[string]struct{}, depth int, parentType
 			ID:   id,
 			Type: "youtube",
 			Attrs: map[string]any{
-				"src":    src,
-				"width":  width,
-				"height": height,
-				"start":  start,
+				"src":       src,
+				"sourceUrl": sourceURL,
+				"width":     width,
+				"height":    height,
+				"start":     start,
 			},
 		}, nil
 	case "twitch":
 		src := strings.TrimSpace(stringValue(node.Attrs["src"]))
 		if src == "" {
 			return Node{}, errors.New("twitch nodes require a src")
+		}
+		sourceURL := strings.TrimSpace(stringValue(node.Attrs["sourceUrl"]))
+		if sourceURL == "" {
+			sourceURL = src
 		}
 		width := intValue(node.Attrs["width"], 640)
 		height := intValue(node.Attrs["height"], 480)
@@ -644,12 +653,13 @@ func normalizeNode(node Node, allowed map[string]struct{}, depth int, parentType
 			ID:   id,
 			Type: "twitch",
 			Attrs: map[string]any{
-				"src":      src,
-				"width":    width,
-				"height":   height,
-				"autoplay": boolValue(node.Attrs["autoplay"]),
-				"muted":    boolValue(node.Attrs["muted"]),
-				"time":     strings.TrimSpace(stringValue(node.Attrs["time"])),
+				"src":       src,
+				"sourceUrl": sourceURL,
+				"width":     width,
+				"height":    height,
+				"autoplay":  boolValue(node.Attrs["autoplay"]),
+				"muted":     boolValue(node.Attrs["muted"]),
+				"time":      strings.TrimSpace(stringValue(node.Attrs["time"])),
 			},
 		}, nil
 	default:
@@ -1361,14 +1371,22 @@ func renderDetails(ctx context.Context, node Node, resolveAsset AssetResolver, d
 
 func renderYouTube(node Node) string {
 	src := html.EscapeString(stringValue(node.Attrs["src"]))
+	sourceURL := html.EscapeString(stringValue(node.Attrs["sourceUrl"]))
+	if sourceURL == "" {
+		sourceURL = src
+	}
 	width := intValue(node.Attrs["width"], 640)
 	height := intValue(node.Attrs["height"], 480)
 	start := intValue(node.Attrs["start"], 0)
-	return `<div data-youtube-video` + renderNodeAttributes(node) + `><iframe src="` + src + `" width="` + strconv.Itoa(width) + `" height="` + strconv.Itoa(height) + `" data-start="` + strconv.Itoa(start) + `" allowfullscreen="true"></iframe></div>`
+	return `<div data-youtube-video` + renderNodeAttributes(node) + `><iframe src="` + src + `" data-source-url="` + sourceURL + `" width="` + strconv.Itoa(width) + `" height="` + strconv.Itoa(height) + `" data-start="` + strconv.Itoa(start) + `" allowfullscreen="true"></iframe></div>`
 }
 
 func renderTwitch(node Node) string {
 	src := html.EscapeString(stringValue(node.Attrs["src"]))
+	sourceURL := html.EscapeString(stringValue(node.Attrs["sourceUrl"]))
+	if sourceURL == "" {
+		sourceURL = src
+	}
 	width := intValue(node.Attrs["width"], 640)
 	height := intValue(node.Attrs["height"], 480)
 	autoplay := "false"
@@ -1384,7 +1402,7 @@ func renderTwitch(node Node) string {
 	if timeValue != "" {
 		timeAttr = ` data-time="` + html.EscapeString(timeValue) + `"`
 	}
-	return `<div data-twitch-video` + renderNodeAttributes(node) + `><iframe src="` + src + `" width="` + strconv.Itoa(width) + `" height="` + strconv.Itoa(height) + `" data-autoplay="` + autoplay + `" data-muted="` + muted + `"` + timeAttr + ` allowfullscreen="true"></iframe></div>`
+	return `<div data-twitch-video` + renderNodeAttributes(node) + `><iframe src="` + src + `" data-source-url="` + sourceURL + `" width="` + strconv.Itoa(width) + `" height="` + strconv.Itoa(height) + `" data-autoplay="` + autoplay + `" data-muted="` + muted + `"` + timeAttr + ` allowfullscreen="true"></iframe></div>`
 }
 
 func renderEmbed(node Node) (string, error) {

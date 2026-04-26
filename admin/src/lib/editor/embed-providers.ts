@@ -34,6 +34,15 @@ export function supportedEmbedProviderLabel(provider: SupportedEmbedProvider): s
   }
 }
 
+export function supportedEmbedProviderExample(provider: SupportedEmbedProvider): string {
+  switch (provider) {
+    case "codepen":
+      return "https://codepen.io/team/codepen/pen/PNaGbb";
+    case "github_gist":
+      return "https://gist.github.com/octocat/9257657?file=hello_world.rb";
+  }
+}
+
 export function normalizeEmbedInput(input: string): NormalizedEmbed | null {
   const url = input.trim();
   if (!url) return null;

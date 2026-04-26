@@ -14,6 +14,8 @@
   import BlockEditorInspector from "./BlockEditorInspector.svelte";
   import BlockEditorOverlays from "./BlockEditorOverlays.svelte";
   import BlockEditorStatusBar from "./BlockEditorStatusBar.svelte";
+  import BlockEditorComposerDialog from "./BlockEditorComposerDialog.svelte";
+  import type { EditorDialogRequest } from "$lib/editor/tiptap-document-runtime";
 
   let {
     readOnly = false,
@@ -58,6 +60,10 @@
     assetPickerOpen = $bindable(false),
     assetPickerFilter = "image",
     onselectasset,
+    dialogRequest = null,
+    ondialogopenchange,
+    onsubmitdialog,
+    onremovedialogvalue,
     characterCount = 0,
     wordCount = 0,
     readingTime = "0 min",
@@ -104,6 +110,10 @@
     assetPickerOpen?: boolean;
     assetPickerFilter?: "image" | "audio" | "file";
     onselectasset?: (asset: import("$lib/api/assets").Asset, mode: "replace" | "insert") => void;
+    dialogRequest?: EditorDialogRequest | null;
+    ondialogopenchange?: (open: boolean) => void;
+    onsubmitdialog?: (payload: { value: string; provider?: string }) => void;
+    onremovedialogvalue?: () => void;
     characterCount?: number;
     wordCount?: number;
     readingTime?: string;
@@ -220,6 +230,14 @@
       onslashcommand={(command) => onslashcommand?.(command)}
       oncloseslashmenu={() => oncloseslashmenu?.()}
       onselectasset={(asset, mode) => onselectasset?.(asset, mode)}
+    />
+
+    <BlockEditorComposerDialog
+      open={Boolean(dialogRequest)}
+      request={dialogRequest}
+      onopenchange={(open) => ondialogopenchange?.(open)}
+      onsubmit={(payload) => onsubmitdialog?.(payload)}
+      onremove={() => onremovedialogvalue?.()}
     />
   {/if}
 
