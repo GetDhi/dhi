@@ -39,8 +39,10 @@ var seedEditorialAllowedNodes = []string{
 	"image",
 	"audio",
 	"file",
+	"embed",
 	"youtube",
 	"twitch",
+	"mermaid",
 	"callout",
 	"button",
 }

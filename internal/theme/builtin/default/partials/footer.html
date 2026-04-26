@@ -219,6 +219,38 @@
       }).catch(() => {});
     });
   });
+
+  async function renderMermaidBlocks() {
+    const blocks = Array.from(document.querySelectorAll("[data-block-type='mermaid'][data-mermaid-code]"));
+    if (!blocks.length) return;
+    try {
+      const module = await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
+      const mermaid = module.default;
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: "strict",
+        theme: "neutral",
+      });
+
+      for (const block of blocks) {
+        const code = block.getAttribute("data-mermaid-code") || "";
+        const renderSlot = block.querySelector("[data-mermaid-render]") || block;
+        if (!code.trim()) continue;
+        try {
+          const id = `dhi-mermaid-${Math.random().toString(36).slice(2, 10)}`;
+          const { svg, bindFunctions } = await mermaid.render(id, code);
+          renderSlot.innerHTML = `<div class="dhi-mermaid__diagram">${svg}</div>`;
+          bindFunctions?.(renderSlot);
+        } catch (error) {
+          renderSlot.innerHTML = `<pre class="dhi-mermaid__error">${error instanceof Error ? error.message : "Unable to render Mermaid diagram."}</pre>`;
+        }
+      }
+    } catch (error) {
+      console.error("Failed to initialize Mermaid for theme preview", error);
+    }
+  }
+
+  void renderMermaidBlocks();
 })();
 </script>
 {{ end }}

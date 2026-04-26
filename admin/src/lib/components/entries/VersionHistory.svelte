@@ -9,6 +9,7 @@
   import type { ExtensionNodeType } from "$lib/api/extensions";
   import type { CollectionField } from "$lib/api/spaces";
   import { documentToHtml, normalizeDocumentValue } from "$lib/editor/document-schema";
+  import { enhanceMermaidHtml } from "$lib/editor/mermaid-preview";
   import {
     documentCompatibilitySurfaceTitle,
     documentExtensionCompatibilitySummary,
@@ -787,7 +788,7 @@
                       {documentCompatibilitySurfaceTitle("diff")}: {diffCompatibilitySummary(before)}
                     </p>
                   {/if}
-                  <div class="editor-document rounded-md border bg-background p-3">
+                  <div class="editor-document rounded-md border bg-background p-3" use:enhanceMermaidHtml={renderRichValue(before)}>
                     {@html renderRichValue(before)}
                   </div>
                 </div>
@@ -798,7 +799,7 @@
                       {documentCompatibilitySurfaceTitle("diff")}: {diffCompatibilitySummary(after)}
                     </p>
                   {/if}
-                  <div class="editor-document rounded-md border bg-background p-3">
+                  <div class="editor-document rounded-md border bg-background p-3" use:enhanceMermaidHtml={renderRichValue(after)}>
                     {@html renderRichValue(after)}
                   </div>
                 </div>
@@ -831,7 +832,7 @@
                   {documentCompatibilitySurfaceTitle("diff")}: {diffCompatibilitySummary(value)}
                 </p>
               {/if}
-              <div class="editor-document rounded-md border bg-background p-3">
+              <div class="editor-document rounded-md border bg-background p-3" use:enhanceMermaidHtml={renderRichValue(value)}>
                 {@html renderRichValue(value)}
               </div>
             {:else}
@@ -855,7 +856,7 @@
                   {documentCompatibilitySurfaceTitle("diff")}: {diffCompatibilitySummary(value)}
                 </p>
               {/if}
-              <div class="editor-document rounded-md border bg-background p-3">
+              <div class="editor-document rounded-md border bg-background p-3" use:enhanceMermaidHtml={renderRichValue(value)}>
                 {@html renderRichValue(value)}
               </div>
             {:else}

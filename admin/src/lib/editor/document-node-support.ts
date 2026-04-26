@@ -36,9 +36,11 @@ export const BUILTIN_DOCUMENT_NODE_DEFINITIONS: BuiltinDocumentNodeDefinition[] 
   { key: "image", label: "Image", description: "Media block referencing an uploaded asset with optional alt text and caption." },
   { key: "audio", label: "Audio", description: "Embedded audio player backed by an uploaded asset or remote source URL." },
   { key: "file", label: "Attachment", description: "Downloadable file card that references an uploaded asset." },
+  { key: "embed", label: "Embed", description: "Provider-aware external embed block for approved services such as CodePen and GitHub Gist." },
   { key: "details", label: "Details", description: "Expandable summary and nested content block." },
   { key: "youtube", label: "YouTube", description: "Embedded YouTube video with saved dimensions and start time." },
   { key: "twitch", label: "Twitch", description: "Embedded Twitch video, clip, or channel player." },
+  { key: "mermaid", label: "Mermaid", description: "Diagram block rendered from Mermaid source text." },
   { key: "blockMath", label: "Math block", description: "Display LaTeX mathematics as a standalone block." },
 ];
 

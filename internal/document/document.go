@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -18,7 +19,9 @@ import (
 )
 
 var (
-	ErrInvalid = errors.New("invalid document value")
+	ErrInvalid      = errors.New("invalid document value")
+	codePenURLRe    = regexp.MustCompile(`^https?:\/\/(?:www\.)?codepen\.io\/`)
+	githubGistURLRe = regexp.MustCompile(`^https?:\/\/(?:www\.)?gist\.github\.com\/([^/]+)\/([a-z0-9]+)(?:\/?(?:\?file=([^#]+))?)?`)
 )
 
 const (
@@ -61,9 +64,11 @@ var builtinNodeTypes = map[string]struct{}{
 	"grid":      {},
 	"file":      {},
 	"audio":     {},
+	"embed":     {},
 	"details":   {},
 	"youtube":   {},
 	"twitch":    {},
+	"mermaid":   {},
 	"blockmath": {},
 }
 
@@ -517,6 +522,16 @@ func normalizeNode(node Node, allowed map[string]struct{}, depth int, parentType
 				"size_bytes":   sizeBytes,
 			},
 		}, nil
+	case "embed":
+		normalized, err := normalizeEmbedNodeAttrs(node.Attrs)
+		if err != nil {
+			return Node{}, err
+		}
+		return Node{
+			ID:    id,
+			Type:  "embed",
+			Attrs: normalized,
+		}, nil
 	case "details":
 		summaryRaw, contentRaw, err := normalizeDetailsChildren(node.Children)
 		if err != nil {
@@ -563,6 +578,26 @@ func normalizeNode(node Node, allowed map[string]struct{}, depth int, parentType
 			Type: "blockMath",
 			Attrs: map[string]any{
 				"latex": latex,
+			},
+		}, nil
+	case "mermaid":
+		code := strings.TrimSpace(stringValue(node.Attrs["code"]))
+		if code == "" {
+			code = strings.TrimSpace(node.Text)
+		}
+		if code == "" {
+			return Node{}, errors.New("mermaid nodes require diagram source")
+		}
+		title := strings.TrimSpace(stringValue(node.Attrs["title"]))
+		if title == "" {
+			title = "Mermaid diagram"
+		}
+		return Node{
+			ID:   id,
+			Type: "mermaid",
+			Attrs: map[string]any{
+				"code":  code,
+				"title": title,
 			},
 		}, nil
 	case "youtube":
@@ -986,6 +1021,8 @@ func renderNode(ctx context.Context, node Node, resolveAsset AssetResolver, dept
 		return renderAudio(ctx, node, resolveAsset)
 	case "file":
 		return renderFile(ctx, node, resolveAsset)
+	case "embed":
+		return renderEmbed(node)
 	case "list":
 		style := strings.TrimSpace(strings.ToLower(stringValue(node.Attrs["style"])))
 		items := node.Children
@@ -1009,6 +1046,8 @@ func renderNode(ctx context.Context, node Node, resolveAsset AssetResolver, dept
 		return renderYouTube(node), nil
 	case "twitch":
 		return renderTwitch(node), nil
+	case "mermaid":
+		return renderMermaid(node), nil
 	case "blockMath":
 		return renderBlockMath(node), nil
 	default:
@@ -1046,6 +1085,14 @@ func plainTextNodes(nodes []Node) string {
 		case "file":
 			if label := strings.TrimSpace(stringValue(node.Attrs["label"])); label != "" {
 				parts = append(parts, label)
+			}
+		case "embed":
+			if text := strings.TrimSpace(stringValue(node.Attrs["url"])); text != "" {
+				parts = append(parts, text)
+			}
+		case "mermaid":
+			if title := strings.TrimSpace(stringValue(node.Attrs["title"])); title != "" {
+				parts = append(parts, title)
 			}
 		case "list":
 			for _, item := range node.Children {
@@ -1340,6 +1387,56 @@ func renderTwitch(node Node) string {
 	return `<div data-twitch-video` + renderNodeAttributes(node) + `><iframe src="` + src + `" width="` + strconv.Itoa(width) + `" height="` + strconv.Itoa(height) + `" data-autoplay="` + autoplay + `" data-muted="` + muted + `"` + timeAttr + ` allowfullscreen="true"></iframe></div>`
 }
 
+func renderEmbed(node Node) (string, error) {
+	normalized, err := normalizeEmbedNodeAttrs(node.Attrs)
+	if err != nil {
+		return "", err
+	}
+	provider := stringValue(normalized["provider"])
+	providerLabel := embedProviderLabel(provider)
+	height := intValue(normalized["height"], 420)
+	if height < 240 {
+		height = 240
+	}
+	title := strings.TrimSpace(stringValue(normalized["title"]))
+	if title == "" {
+		title = providerLabel
+	}
+	payload, err := embedRenderPayload(normalized)
+	if err != nil {
+		return "", err
+	}
+	frameAttrs := []string{
+		`class="dhi-embed__frame"`,
+		`title="` + html.EscapeString(title) + `"`,
+		`loading="lazy"`,
+		`referrerpolicy="no-referrer-when-downgrade"`,
+		`style="height:` + strconv.Itoa(height) + `px"`,
+	}
+	if payload.src != "" {
+		frameAttrs = append(frameAttrs, `src="`+html.EscapeString(payload.src)+`"`)
+	}
+	if payload.srcdoc != "" {
+		frameAttrs = append(frameAttrs, `srcdoc="`+html.EscapeString(payload.srcdoc)+`"`)
+	}
+	if payload.allow != "" {
+		frameAttrs = append(frameAttrs, `allow="`+html.EscapeString(payload.allow)+`"`, `allowfullscreen="true"`)
+	}
+	if payload.sandbox != "" {
+		frameAttrs = append(frameAttrs, `sandbox="`+html.EscapeString(payload.sandbox)+`"`)
+	}
+	return `<div class="dhi-embed"` + renderNodeAttributes(node) + ` data-embed-provider="` + html.EscapeString(provider) + `" data-embed-url="` + html.EscapeString(stringValue(normalized["url"])) + `" data-embed-title="` + html.EscapeString(title) + `" data-embed-height="` + strconv.Itoa(height) + `"><div class="dhi-embed__header"><span class="dhi-embed__provider">` + html.EscapeString(providerLabel) + `</span><span class="dhi-embed__url">` + html.EscapeString(stringValue(normalized["url"])) + `</span></div><iframe ` + strings.Join(frameAttrs, " ") + `></iframe></div>`, nil
+}
+
+func renderMermaid(node Node) string {
+	code := strings.TrimSpace(stringValue(node.Attrs["code"]))
+	title := strings.TrimSpace(stringValue(node.Attrs["title"]))
+	if title == "" {
+		title = "Mermaid diagram"
+	}
+	return `<div class="dhi-mermaid"` + renderNodeAttributes(node) + ` data-mermaid-code="` + html.EscapeString(code) + `" data-mermaid-title="` + html.EscapeString(title) + `"><div class="dhi-mermaid__header">` + html.EscapeString(title) + `</div><div class="dhi-mermaid__preview" data-mermaid-render="true"><pre class="dhi-mermaid__code" data-mermaid-source="true"><code>` + html.EscapeString(code) + `</code></pre></div></div>`
+}
+
 func renderBlockMath(node Node) string {
 	latex := stringValue(node.Attrs["latex"])
 	return `<div data-type="block-math"` + renderNodeAttributes(node) + ` data-latex="` + html.EscapeString(latex) + `">` + html.EscapeString(latex) + `</div>`
@@ -1438,6 +1535,184 @@ func renderFile(ctx context.Context, node Node, resolveAsset AssetResolver) (str
 		meta = `<p class="dhi-file-attachment__meta">` + strings.Join(metaParts, " • ") + `</p>`
 	}
 	return `<div` + renderNodeAttributes(node) + ` data-asset-id="` + html.EscapeString(assetID) + `" data-file-label="` + html.EscapeString(label) + `" data-file-content-type="` + html.EscapeString(contentType) + `" data-file-size-bytes="` + strconv.Itoa(sizeBytes) + `"><a data-file-link="true" class="dhi-file-attachment__link" href="` + html.EscapeString(asset.URL) + `" download>` + html.EscapeString(label) + `</a>` + meta + `</div>`, nil
+}
+
+type embedPayload struct {
+	src     string
+	srcdoc  string
+	allow   string
+	sandbox string
+}
+
+func normalizeEmbedNodeAttrs(attrs map[string]any) (map[string]any, error) {
+	url := strings.TrimSpace(stringValue(attrs["url"]))
+	if url == "" {
+		url = strings.TrimSpace(stringValue(attrs["src"]))
+	}
+	if url == "" {
+		return nil, errors.New("embed nodes require a url")
+	}
+	provider := strings.TrimSpace(strings.ToLower(stringValue(attrs["provider"])))
+	if provider == "" {
+		provider = detectEmbedProvider(url)
+	}
+	if provider == "" {
+		return nil, errors.New("unsupported embed provider")
+	}
+	switch provider {
+	case "codepen":
+		normalized, ok := normalizeCodePenURL(url)
+		if !ok {
+			return nil, errors.New("invalid CodePen URL")
+		}
+		url = normalized
+	case "github_gist":
+		normalized, ok := normalizeGitHubGistURL(url)
+		if !ok {
+			return nil, errors.New("invalid GitHub Gist URL")
+		}
+		url = normalized
+	default:
+		return nil, errors.New("unsupported embed provider")
+	}
+	height := intValue(attrs["height"], 0)
+	if height < 240 {
+		if provider == "github_gist" {
+			height = 380
+		} else {
+			height = 420
+		}
+	}
+	title := strings.TrimSpace(stringValue(attrs["title"]))
+	if title == "" {
+		title = embedProviderLabel(provider)
+	}
+	return map[string]any{
+		"provider": provider,
+		"url":      url,
+		"title":    title,
+		"height":   height,
+	}, nil
+}
+
+func detectEmbedProvider(url string) string {
+	switch {
+	case codePenURLRe.MatchString(url):
+		return "codepen"
+	case githubGistURLRe.MatchString(url):
+		return "github_gist"
+	default:
+		return ""
+	}
+}
+
+func normalizeCodePenURL(url string) (string, bool) {
+	accountPath, penID, ok := parseCodePenURL(url)
+	if !ok {
+		return "", false
+	}
+	return "https://codepen.io/" + accountPath + "/pen/" + penID, true
+}
+
+func normalizeGitHubGistURL(raw string) (string, bool) {
+	match := githubGistURLRe.FindStringSubmatch(strings.TrimSpace(raw))
+	if len(match) < 3 {
+		return "", false
+	}
+	if strings.TrimSpace(match[3]) != "" {
+		return "https://gist.github.com/" + match[1] + "/" + match[2] + "?file=" + url.QueryEscape(match[3]), true
+	}
+	return "https://gist.github.com/" + match[1] + "/" + match[2], true
+}
+
+func embedProviderLabel(provider string) string {
+	switch strings.TrimSpace(strings.ToLower(provider)) {
+	case "codepen":
+		return "CodePen"
+	case "github_gist":
+		return "GitHub Gist"
+	default:
+		return "Embed"
+	}
+}
+
+func embedRenderPayload(attrs map[string]any) (embedPayload, error) {
+	provider := strings.TrimSpace(strings.ToLower(stringValue(attrs["provider"])))
+	url := strings.TrimSpace(stringValue(attrs["url"]))
+	switch provider {
+	case "codepen":
+		return embedPayload{
+			src:     buildCodePenEmbedSrc(url),
+			allow:   "accelerometer; autoplay; camera; clipboard-write; encrypted-media; fullscreen; geolocation; gyroscope; microphone; midi; payment; picture-in-picture; xr-spatial-tracking",
+			sandbox: "allow-forms allow-modals allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-presentation allow-same-origin allow-scripts",
+		}, nil
+	case "github_gist":
+		return embedPayload{
+			srcdoc:  buildGitHubGistSrcDoc(url),
+			sandbox: "allow-popups allow-popups-to-escape-sandbox allow-scripts",
+		}, nil
+	default:
+		return embedPayload{}, errors.New("unsupported embed provider")
+	}
+}
+
+func buildCodePenEmbedSrc(url string) string {
+	accountPath, penID, ok := parseCodePenURL(url)
+	if !ok {
+		return url
+	}
+	return "https://codepen.io/" + accountPath + "/embed/" + penID + "?default-tab=result"
+}
+
+func parseCodePenURL(raw string) (string, string, bool) {
+	value := strings.TrimSpace(raw)
+	if !codePenURLRe.MatchString(value) {
+		return "", "", false
+	}
+	parsed, err := url.Parse(value)
+	if err != nil {
+		return "", "", false
+	}
+	host := strings.TrimSpace(strings.ToLower(parsed.Hostname()))
+	if host != "codepen.io" && host != "www.codepen.io" {
+		return "", "", false
+	}
+	parts := strings.FieldsFunc(parsed.Path, func(r rune) bool { return r == '/' })
+	if len(parts) < 3 {
+		return "", "", false
+	}
+	switch {
+	case parts[0] == "team" && len(parts) >= 4:
+		if !isCodePenMode(parts[2]) {
+			return "", "", false
+		}
+		return "team/" + parts[1], parts[3], true
+	case isCodePenMode(parts[1]):
+		return parts[0], parts[2], true
+	default:
+		return "", "", false
+	}
+}
+
+func isCodePenMode(value string) bool {
+	switch strings.TrimSpace(strings.ToLower(value)) {
+	case "pen", "full", "details", "embed", "debug":
+		return true
+	default:
+		return false
+	}
+}
+
+func buildGitHubGistSrcDoc(raw string) string {
+	match := githubGistURLRe.FindStringSubmatch(strings.TrimSpace(raw))
+	if len(match) < 3 {
+		return ""
+	}
+	scriptURL := "https://gist.github.com/" + match[1] + "/" + match[2] + ".js"
+	if strings.TrimSpace(match[3]) != "" {
+		scriptURL += "?file=" + url.QueryEscape(match[3])
+	}
+	return `<!doctype html><html><head><meta charset="utf-8"><base target="_blank"><style>html,body{margin:0;padding:0;background:transparent;color:inherit;font:14px/1.6 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.gist,.gist-file,.gist-data,.gist-meta{margin:0!important}.gist .gist-file{border:0!important;border-radius:0!important}</style></head><body><script src="` + scriptURL + `"></script></body></html>`
 }
 
 func formatAttachmentBytes(bytes int) string {

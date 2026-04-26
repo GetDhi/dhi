@@ -9,6 +9,7 @@
   import DocumentEditor from "$lib/components/editor/DocumentEditor.svelte";
   import { GripVertical, Plus, Save, X } from "@lucide/svelte";
   import { normalizeDocumentValue } from "$lib/editor/document-schema";
+  import { enhanceMermaidHtml } from "$lib/editor/mermaid-preview";
 
   type BadgeVariant = "default" | "secondary" | "outline";
   type Direction = "ltr" | "rtl";
@@ -345,7 +346,10 @@
                 </div>
               {:else if readOnly}
                 <div class="space-y-3">
-                  <div class="editor-document min-h-[320px] rounded-xl border bg-background px-6 py-6">
+                  <div
+                    class="editor-document min-h-[320px] rounded-xl border bg-background px-6 py-6"
+                    use:enhanceMermaidHtml={documentFieldHtml?.(field) ?? ""}
+                  >
                     {@html documentFieldHtml?.(field) ?? ""}
                   </div>
                 </div>

@@ -42,6 +42,7 @@ export type BlockEditorToolbarAction =
   | "insertImage"
   | "insertAudio"
   | "insertFile"
+  | "insertEmbed"
   | "insertTwitch"
   | "insertTable"
   | "insertGrid";
@@ -60,11 +61,13 @@ export type BlockEditorSlashCommandId =
   | "image"
   | "audio"
   | "file"
+  | "embed"
   | "twitch"
   | "table"
   | "grid"
   | "details"
   | "youtube"
+  | "mermaid"
   | "blockMath"
   | string;
 
@@ -108,11 +111,13 @@ export type BlockEditorCommandDefinition = {
     | "image"
     | "audio"
     | "file"
+    | "embed"
     | "table"
     | "grid"
     | "details"
     | "youtube"
     | "twitch"
+    | "mermaid"
     | "blockMath"
     | "callout"
     | "button";
@@ -134,10 +139,12 @@ export const BUILTIN_BLOCK_EDITOR_COMMANDS: BlockEditorCommandDefinition[] = [
   { id: "image", label: "Image", description: "Open the asset library or paste/drop image files to upload", blockType: "image", group: "media", icon: "image" },
   { id: "audio", label: "Audio", description: "Insert an uploaded audio file or hosted audio URL", blockType: "audio", group: "media", icon: "audio" },
   { id: "file", label: "Attachment", description: "Insert PDFs, documents, and downloadable files", blockType: "file", group: "media", icon: "file" },
+  { id: "embed", label: "Embed", description: "Embed a supported external provider such as CodePen or GitHub Gist", blockType: "embed", group: "media", icon: "embed" },
   { id: "youtube", label: "YouTube", description: "Embed a YouTube video", blockType: "youtube", group: "media", icon: "youtube" },
   { id: "twitch", label: "Twitch", description: "Embed a Twitch video, clip, or channel", blockType: "twitch", group: "media", icon: "twitch" },
   { id: "table", label: "Table", description: "Insert a table", blockType: "table", group: "layout", icon: "table" },
   { id: "grid", label: "Grid", description: "Responsive multi-column layout", blockType: "grid", group: "layout", icon: "grid" },
+  { id: "mermaid", label: "Mermaid", description: "Diagram block rendered from Mermaid source", blockType: "mermaid", group: "layout", icon: "mermaid" },
 ];
 
 export const BLOCK_EDITOR_HEADING_ACTIONS: BlockEditorToolbarAction[] = [
@@ -178,6 +185,7 @@ export const BLOCK_EDITOR_INSERT_ACTIONS: BlockEditorToolbarAction[] = [
   "insertImage",
   "insertAudio",
   "insertFile",
+  "insertEmbed",
   "insertTwitch",
   "insertTable",
   "insertGrid",
@@ -228,6 +236,9 @@ export function blockEditorCommandAllowedBlockType(
     case "insertFile":
     case "file":
       return "file";
+    case "insertEmbed":
+    case "embed":
+      return "embed";
     case "insertTwitch":
     case "twitch":
       return "twitch";
@@ -241,6 +252,8 @@ export function blockEditorCommandAllowedBlockType(
       return "details";
     case "youtube":
       return "youtube";
+    case "mermaid":
+      return "mermaid";
     case "blockMath":
       return "blockMath";
     case "paragraph":

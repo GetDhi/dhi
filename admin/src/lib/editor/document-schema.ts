@@ -1,5 +1,10 @@
 import type { ExtensionNodeType } from "$lib/api/extensions";
 import {
+  buildEmbedRenderPayload,
+  normalizeEmbedAttrs,
+  supportedEmbedProviderLabel,
+} from "./embed-providers";
+import {
   extensionNodeSupportInfo,
   extensionNodeSupportMode,
   parseExtensionNodeElement,
@@ -263,12 +268,41 @@ function renderDocumentNode(
       const meta = [contentType, sizeBytes > 0 ? formatAttachmentBytes(sizeBytes) : ""].filter(Boolean).join(" • ");
       return `<div class="dhi-file-attachment" data-block-type="file"${renderBlockAttrs(node, attrs)} data-asset-id="${escapeHtml(assetId)}" data-file-label="${escapeHtml(label)}" data-file-content-type="${escapeHtml(contentType)}" data-file-size-bytes="${escapeHtml(String(sizeBytes || 0))}"><a data-file-link="true" class="dhi-file-attachment__link" href="${escapeHtml(href)}" download>${escapeHtml(label)}</a>${meta ? `<p class="dhi-file-attachment__meta">${escapeHtml(meta)}</p>` : ""}</div>`;
     }
+    case "embed": {
+      const normalized = normalizeEmbedAttrs(attrs);
+      const providerLabel = normalized
+        ? supportedEmbedProviderLabel(normalized.provider)
+        : supportedEmbedProviderLabel("codepen");
+      const payload = normalized ? buildEmbedRenderPayload(normalized) : null;
+      const title = escapeHtml(payload?.title || String(attrs.title ?? providerLabel));
+      const frameStyle = `height:${Math.max(240, Number(payload?.height || attrs.height || 420))}px`;
+      const frameAttrs = [
+        `class="dhi-embed__frame"`,
+        `title="${title}"`,
+        `loading="lazy"`,
+        `referrerpolicy="no-referrer-when-downgrade"`,
+        `style="${escapeHtml(frameStyle)}"`,
+        payload?.src ? `src="${escapeHtml(payload.src)}"` : "",
+        payload?.srcdoc ? `srcdoc="${escapeHtml(payload.srcdoc)}"` : "",
+        payload?.allow ? `allow="${escapeHtml(payload.allow)}"` : "",
+        payload?.sandbox ? `sandbox="${escapeHtml(payload.sandbox)}"` : "",
+        payload?.allow ? `allowfullscreen="true"` : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      return `<div class="dhi-embed" data-block-type="embed"${renderBlockAttrs(node, attrs)} data-embed-provider="${escapeHtml(String(attrs.provider ?? normalized?.provider ?? "codepen"))}" data-embed-url="${escapeHtml(String(attrs.url ?? normalized?.url ?? ""))}" data-embed-title="${title}" data-embed-height="${escapeHtml(String(payload?.height || attrs.height || 420))}"><div class="dhi-embed__header"><span class="dhi-embed__provider">${escapeHtml(providerLabel)}</span><span class="dhi-embed__url">${escapeHtml(String(attrs.url ?? normalized?.url ?? ""))}</span></div><iframe ${frameAttrs}></iframe></div>`;
+    }
     case "details": {
       const summary = (node.children ?? []).find((child) => child.type === "detailsSummary");
       const content = (node.children ?? []).find((child) => child.type === "detailsContent");
       const open = Boolean(attrs.open);
       const openAttr = open ? ' open=""' : "";
       return `<details${renderBlockAttrs(node, attrs)}${openAttr}><summary>${renderInlineChildren(summary?.children ?? [], summary?.text ?? "")}</summary><div data-type="detailsContent">${renderDocumentNodes(content?.children ?? [], customNodes, surface)}</div></details>`;
+    }
+    case "mermaid": {
+      const code = String(attrs.code ?? "").trim();
+      const title = String(attrs.title ?? "Mermaid diagram").trim() || "Mermaid diagram";
+      return `<div class="dhi-mermaid" data-block-type="mermaid"${renderBlockAttrs(node, attrs)} data-mermaid-code="${escapeHtml(code)}" data-mermaid-title="${escapeHtml(title)}"><div class="dhi-mermaid__header">${escapeHtml(title)}</div><div class="dhi-mermaid__preview" data-mermaid-render="true"><pre class="dhi-mermaid__code" data-mermaid-source="true"><code>${escapeHtml(code)}</code></pre></div></div>`;
     }
     case "blockMath":
       return `<div data-type="block-math"${renderBlockAttrs(node, attrs)} data-latex="${escapeHtml(String(attrs.latex ?? ""))}">${escapeHtml(String(attrs.latex ?? ""))}</div>`;
@@ -485,6 +519,20 @@ function htmlRootToDocumentNodes(root: ParentNode, customNodes: ExtensionNodeTyp
       continue;
     }
 
+    if (tag === "div" && child.getAttribute("data-block-type") === "embed") {
+      nodes.push({
+        id: child.id || undefined,
+        type: "embed",
+        attrs: {
+          provider: child.getAttribute("data-embed-provider") ?? "",
+          url: child.getAttribute("data-embed-url") ?? "",
+          title: child.getAttribute("data-embed-title") ?? "",
+          height: Number(child.getAttribute("data-embed-height") ?? 420),
+        },
+      });
+      continue;
+    }
+
     if ((tag === "div" && child.getAttribute("data-audio-player") !== null) || tag === "audio") {
       const audio = tag === "audio" ? child : child.querySelector("audio");
       if (audio) {
@@ -529,6 +577,22 @@ function htmlRootToDocumentNodes(root: ParentNode, customNodes: ExtensionNodeTyp
           ],
         });
       }
+      continue;
+    }
+
+    if (tag === "div" && child.getAttribute("data-block-type") === "mermaid") {
+      const code =
+        child.getAttribute("data-mermaid-code") ??
+        child.querySelector("[data-mermaid-source] code")?.textContent ??
+        "";
+      nodes.push({
+        id: child.id || undefined,
+        type: "mermaid",
+        attrs: {
+          code,
+          title: child.getAttribute("data-mermaid-title") ?? "Mermaid diagram",
+        },
+      });
       continue;
     }
 
@@ -662,6 +726,10 @@ function nodePlainText(node: CanonicalNode): string {
       return String(node.attrs?.label ?? node.attrs?.src ?? "").trim();
     case "file":
       return String(node.attrs?.label ?? "").trim();
+    case "embed":
+      return String(node.attrs?.url ?? "").trim();
+    case "mermaid":
+      return String(node.attrs?.title ?? "Mermaid diagram").trim();
     case "youtube":
     case "twitch":
       return String(node.attrs?.src ?? "").trim();

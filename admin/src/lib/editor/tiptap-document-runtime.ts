@@ -45,6 +45,7 @@ import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { common, createLowlight } from "lowlight";
 import type { DocumentCollabSession } from "$lib/collaboration/document-collab";
 import type { ExtensionNodeType } from "$lib/api/extensions";
+import { normalizeEmbedInput } from "./embed-providers";
 import {
   isBlockEditorCommandAllowed,
   type BlockEditorGridAction,
@@ -59,12 +60,14 @@ import {
   CMSImage,
   AttachmentFileNode,
   createGridContent,
+  EmbedNode,
   emptyGridColumn,
   ExtensionButtonNode,
   ExtensionCalloutNode,
   ExtensionPlaceholderNode,
   GridColumnNode,
   GridNode,
+  MermaidNode,
   normalizeLegacyGridMarkup,
   normalizeGridColumn,
   replaceNodeWithParagraphSelection,
@@ -419,7 +422,7 @@ export function buildDocumentEditorExtensions({
     }),
     UniqueID.configure({
       attributeName: "id",
-      types: ["heading", "details", "audio", "youtube", "twitch", "blockMath"],
+      types: ["heading", "details", "audio", "embed", "youtube", "twitch", "mermaid", "blockMath"],
     }),
     FileHandler.configure({
       onPaste: (_editor, files) => {
@@ -433,6 +436,8 @@ export function buildDocumentEditorExtensions({
       HTMLAttributes: { class: "rounded-lg max-w-full" },
     }),
     AttachmentFileNode,
+    EmbedNode,
+    MermaidNode,
     Placeholder.configure({ placeholder }),
     TaskList,
     TaskItem.configure({ nested: true }),
@@ -582,6 +587,45 @@ export function buildDocumentEditorProps(options: {
         return true;
       }
 
+      if (nodeType === "mermaid") {
+        event.preventDefault();
+        const currentCode = String(node.attrs?.code ?? "");
+        const nextCode = prompt("Mermaid source:", currentCode);
+        if (nextCode === null) return true;
+        const normalizedCode = nextCode.trim();
+        if (!normalizedCode) return true;
+        const currentNode = editor.state.doc.nodeAt(pos);
+        if (!currentNode) return true;
+        const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
+          ...currentNode.attrs,
+          code: normalizedCode,
+        });
+        editor.view.dispatch(tr.scrollIntoView());
+        editor.commands.focus(undefined, { scrollIntoView: false });
+        return true;
+      }
+
+      if (nodeType === "embed") {
+        event.preventDefault();
+        const currentUrl = String(node.attrs?.url ?? "");
+        const nextUrl = prompt(
+          "Embed URL (supported: CodePen, GitHub Gist):",
+          currentUrl,
+        );
+        if (nextUrl === null) return true;
+        const normalizedEmbed = normalizeEmbedInput(nextUrl);
+        if (!normalizedEmbed) return true;
+        const currentNode = editor.state.doc.nodeAt(pos);
+        if (!currentNode) return true;
+        const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
+          ...currentNode.attrs,
+          ...normalizedEmbed,
+        });
+        editor.view.dispatch(tr.scrollIntoView());
+        editor.commands.focus(undefined, { scrollIntoView: false });
+        return true;
+      }
+
       if (nodeType === "mention") {
         event.preventDefault();
         const currentLabel = String(node.attrs?.label ?? node.attrs?.id ?? "").trim();
@@ -644,9 +688,11 @@ function isStructuralNodeName(nodeName: string) {
   return [
     "image",
     "audio",
+    "embed",
     "table",
     "horizontalRule",
     "grid",
+    "mermaid",
     "twitch",
     "youtube",
     "extensionCallout",
@@ -1165,6 +1211,7 @@ export function readEditorToolbarState(
       insertImage: isBlockEditorCommandAllowed("insertImage", allowedNodes),
       insertAudio: isBlockEditorCommandAllowed("insertAudio", allowedNodes),
       insertFile: isBlockEditorCommandAllowed("insertFile", allowedNodes),
+      insertEmbed: isBlockEditorCommandAllowed("insertEmbed", allowedNodes),
       insertTwitch: isBlockEditorCommandAllowed("insertTwitch", allowedNodes),
       insertTable: isBlockEditorCommandAllowed("insertTable", allowedNodes),
       insertGrid: isBlockEditorCommandAllowed("insertGrid", allowedNodes),
@@ -1332,6 +1379,11 @@ export function executeToolbarAction(
       return { kind: "open_audio_picker" };
     case "insertFile":
       return { kind: "open_file_picker" };
+    case "insertEmbed": {
+      const nextUrl = prompt("Embed URL (supported: CodePen, GitHub Gist):", "")?.trim() ?? "";
+      if (!nextUrl) return { kind: "blocked" };
+      return insertEmbedIntoEditor(ed, nextUrl) ? { kind: "handled" } : { kind: "blocked" };
+    }
     case "insertTwitch": {
       const nextUrl = prompt("Twitch URL:", "")?.trim() ?? "";
       if (!nextUrl) return { kind: "blocked" };
@@ -1549,6 +1601,41 @@ export function insertTwitchIntoEditor(ed: Editor, src: string) {
   return ed.chain().focus().setTwitchVideo({ src }).createParagraphNear().run();
 }
 
+export function insertEmbedIntoEditor(ed: Editor, input: string) {
+  const normalized = normalizeEmbedInput(input);
+  if (!normalized) return false;
+  return ed
+    .chain()
+    .focus()
+    .insertContent([
+      {
+        type: "embed",
+        attrs: normalized,
+      },
+      { type: "paragraph" },
+    ])
+    .run();
+}
+
+export function insertMermaidIntoEditor(ed: Editor, code: string) {
+  const normalizedCode = code.trim();
+  if (!normalizedCode) return false;
+  return ed
+    .chain()
+    .focus()
+    .insertContent([
+      {
+        type: "mermaid",
+        attrs: {
+          code: normalizedCode,
+          title: "Mermaid diagram",
+        },
+      },
+      { type: "paragraph" },
+    ])
+    .run();
+}
+
 export function insertBlockMathIntoEditor(ed: Editor, latex: string) {
   return ed.chain().focus().insertBlockMath({ latex }).createParagraphNear().run();
 }
@@ -1677,6 +1764,12 @@ export function executeSlashCommand(
       return allowCommand("audio") ? { kind: "open_audio_picker" } : { kind: "blocked" };
     case "file":
       return allowCommand("file") ? { kind: "open_file_picker" } : { kind: "blocked" };
+    case "embed": {
+      if (!allowCommand("embed")) return { kind: "blocked" };
+      const nextUrl = prompt("Embed URL (supported: CodePen, GitHub Gist):")?.trim() ?? "";
+      if (!nextUrl) return { kind: "blocked" };
+      return insertEmbedIntoEditor(ed, nextUrl) ? { kind: "handled" } : { kind: "blocked" };
+    }
     case "table":
       if (!allowCommand("table")) return { kind: "blocked" };
       insertTableIntoEditor(ed);
@@ -1706,6 +1799,12 @@ export function executeSlashCommand(
       const nextLatex = prompt("LaTeX:")?.trim() ?? "";
       if (!nextLatex) return { kind: "blocked" };
       return insertBlockMathIntoEditor(ed, nextLatex) ? { kind: "handled" } : { kind: "blocked" };
+    }
+    case "mermaid": {
+      if (!allowCommand("mermaid")) return { kind: "blocked" };
+      const nextCode = prompt("Mermaid source:")?.trim() ?? "";
+      if (!nextCode) return { kind: "blocked" };
+      return insertMermaidIntoEditor(ed, nextCode) ? { kind: "handled" } : { kind: "blocked" };
     }
     default: {
       const customNode = options.customNodes.find((node) => node.key === command);

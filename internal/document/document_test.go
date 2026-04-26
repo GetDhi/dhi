@@ -533,6 +533,93 @@ func TestRenderHTMLSupportsAttachmentFileNodes(t *testing.T) {
 	}
 }
 
+func TestNormalizeValueAcceptsEmbedAndMermaidNodes(t *testing.T) {
+	_, doc, err := NormalizeValue(map[string]any{
+		"type": "doc",
+		"children": []any{
+			map[string]any{
+				"type": "embed",
+				"attrs": map[string]any{
+					"url": "https://codepen.io/team/codepen/pen/PNaGbb",
+				},
+			},
+			map[string]any{
+				"type": "mermaid",
+				"attrs": map[string]any{
+					"code": "graph TD;\nA-->B;",
+				},
+			},
+		},
+	}, []string{"embed", "mermaid"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(doc.Children) != 2 {
+		t.Fatalf("expected 2 children, got %d", len(doc.Children))
+	}
+	if got := doc.Children[0].Attrs["provider"]; got != "codepen" {
+		t.Fatalf("expected codepen provider, got %#v", doc.Children[0].Attrs)
+	}
+	if got := strings.TrimSpace(stringValue(doc.Children[1].Attrs["code"])); got != "graph TD;\nA-->B;" {
+		t.Fatalf("unexpected mermaid attrs: %#v", doc.Children[1].Attrs)
+	}
+}
+
+func TestNormalizeValueRejectsUnsupportedEmbedProvider(t *testing.T) {
+	_, _, err := NormalizeValue(map[string]any{
+		"type": "doc",
+		"children": []any{
+			map[string]any{
+				"type": "embed",
+				"attrs": map[string]any{
+					"url": "https://example.com/not-supported",
+				},
+			},
+		},
+	}, []string{"embed"})
+	if err == nil {
+		t.Fatal("expected unsupported embed provider to fail")
+	}
+	if !strings.Contains(err.Error(), "unsupported embed provider") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestRenderHTMLSupportsEmbedAndMermaid(t *testing.T) {
+	value := map[string]any{
+		"type": "doc",
+		"children": []any{
+			map[string]any{
+				"type": "embed",
+				"attrs": map[string]any{
+					"url": "https://gist.github.com/octocat/1a2b3c4d?file=demo.js",
+				},
+			},
+			map[string]any{
+				"type": "mermaid",
+				"attrs": map[string]any{
+					"code": "graph TD;\nA-->B;",
+				},
+			},
+		},
+	}
+
+	rendered, err := RenderHTML(context.Background(), value, []string{"embed", "mermaid"}, nil)
+	if err != nil {
+		t.Fatalf("unexpected render error: %v", err)
+	}
+	for _, expected := range []string{
+		`data-block-type="embed"`,
+		`data-embed-provider="github_gist"`,
+		`class="dhi-mermaid"`,
+		`data-mermaid-code="graph TD;`,
+	} {
+		if !strings.Contains(rendered, expected) {
+			t.Fatalf("expected rendered output to include %q, got %q", expected, rendered)
+		}
+	}
+}
+
 func TestNormalizeValueAcceptsCanonicalGridDocument(t *testing.T) {
 	normalized, doc, err := NormalizeValue(map[string]any{
 		"type":    "doc",

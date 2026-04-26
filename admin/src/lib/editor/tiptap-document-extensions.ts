@@ -3,9 +3,15 @@ import type { JSONContent } from "@tiptap/core";
 import Image from "@tiptap/extension-image";
 import { TextSelection } from "@tiptap/pm/state";
 import {
+  buildEmbedRenderPayload,
+  normalizeEmbedAttrs,
+  supportedEmbedProviderLabel,
+} from "$lib/editor/embed-providers";
+import {
   extensionPlaceholderDescription,
   type ExtensionNodeSupportLevel,
 } from "$lib/editor/extension-nodes";
+import { renderMermaidCode } from "$lib/editor/mermaid-preview";
 
 export type ExtensionEditorNodeType =
   | "extensionCallout"
@@ -82,6 +88,179 @@ export const AttachmentFileNode = Node.create({
         ? ["p", { class: "dhi-file-attachment__meta" }, meta.join(" • ")]
         : ["p", { class: "dhi-file-attachment__meta" }, ""],
     ];
+  },
+});
+
+export const EmbedNode = Node.create({
+  name: "embed",
+  group: "block",
+  atom: true,
+  selectable: true,
+  draggable: true,
+  addAttributes() {
+    return {
+      provider: {
+        default: "codepen",
+        parseHTML: (element) => element.getAttribute("data-embed-provider") || "codepen",
+        renderHTML: (attributes) =>
+          attributes.provider ? { "data-embed-provider": String(attributes.provider) } : {},
+      },
+      url: {
+        default: "",
+        parseHTML: (element) => element.getAttribute("data-embed-url") || "",
+        renderHTML: (attributes) =>
+          attributes.url ? { "data-embed-url": String(attributes.url) } : {},
+      },
+      title: {
+        default: "",
+        parseHTML: (element) => element.getAttribute("data-embed-title") || "",
+        renderHTML: (attributes) =>
+          attributes.title ? { "data-embed-title": String(attributes.title) } : {},
+      },
+      height: {
+        default: 420,
+        parseHTML: (element) => Number(element.getAttribute("data-embed-height") || 420),
+        renderHTML: (attributes) =>
+          attributes.height ? { "data-embed-height": String(attributes.height) } : {},
+      },
+    };
+  },
+  parseHTML() {
+    return [{ tag: 'div[data-block-type="embed"]' }];
+  },
+  renderHTML({ HTMLAttributes, node }) {
+    const normalized = normalizeEmbedAttrs(node.attrs);
+    const providerLabel = normalized
+      ? supportedEmbedProviderLabel(normalized.provider)
+      : supportedEmbedProviderLabel("codepen");
+    const payload = normalized ? buildEmbedRenderPayload(normalized) : null;
+    const iframeAttrs = payload
+      ? mergeAttributes(
+        {
+          class: "dhi-embed__frame",
+          title: payload.title || providerLabel,
+          loading: "lazy",
+          referrerpolicy: "no-referrer-when-downgrade",
+          style: `height:${Math.max(240, Number(payload.height || 420))}px`,
+        },
+        payload.src ? { src: payload.src } : {},
+        payload.srcdoc ? { srcdoc: payload.srcdoc } : {},
+        payload.allow ? { allow: payload.allow } : {},
+        payload.sandbox ? { sandbox: payload.sandbox } : {},
+        payload.allow ? { allowfullscreen: "true" } : {},
+      )
+      : {
+        class: "dhi-embed__frame",
+        title: providerLabel,
+        style: `height:${Math.max(240, Number(node.attrs.height || 420))}px`,
+      };
+    return [
+      "div",
+      mergeAttributes(
+        {
+          class: "dhi-embed",
+          "data-block-type": "embed",
+        },
+        HTMLAttributes,
+      ),
+      [
+        "div",
+        { class: "dhi-embed__header" },
+        ["span", { class: "dhi-embed__provider" }, providerLabel],
+        ["span", { class: "dhi-embed__url" }, String(node.attrs.url || "")],
+      ],
+      ["iframe", iframeAttrs],
+    ];
+  },
+});
+
+export const MermaidNode = Node.create({
+  name: "mermaid",
+  group: "block",
+  atom: true,
+  selectable: true,
+  draggable: true,
+  addAttributes() {
+    return {
+      code: {
+        default: "",
+        parseHTML: (element) =>
+          element.getAttribute("data-mermaid-code") ||
+          element.querySelector("[data-mermaid-source] code")?.textContent ||
+          "",
+        renderHTML: (attributes) =>
+          attributes.code ? { "data-mermaid-code": String(attributes.code) } : {},
+      },
+      title: {
+        default: "Mermaid diagram",
+        parseHTML: (element) => element.getAttribute("data-mermaid-title") || "Mermaid diagram",
+        renderHTML: (attributes) =>
+          attributes.title ? { "data-mermaid-title": String(attributes.title) } : {},
+      },
+    };
+  },
+  parseHTML() {
+    return [{ tag: 'div[data-block-type="mermaid"]' }];
+  },
+  renderHTML({ HTMLAttributes, node }) {
+    const code = String(node.attrs.code || "");
+    const title = String(node.attrs.title || "Mermaid diagram");
+    return [
+      "div",
+      mergeAttributes(
+        {
+          class: "dhi-mermaid",
+          "data-block-type": "mermaid",
+        },
+        HTMLAttributes,
+      ),
+      ["div", { class: "dhi-mermaid__header" }, title],
+      [
+        "div",
+        { class: "dhi-mermaid__preview", "data-mermaid-render": "true" },
+        [
+          "pre",
+          { class: "dhi-mermaid__code", "data-mermaid-source": "true" },
+          ["code", {}, code],
+        ],
+      ],
+    ];
+  },
+  addNodeView() {
+    return ({ node }) => {
+      const dom = document.createElement("div");
+      dom.className = "dhi-mermaid";
+      dom.setAttribute("data-block-type", "mermaid");
+
+      const header = document.createElement("div");
+      header.className = "dhi-mermaid__header";
+      header.textContent = String(node.attrs.title || "Mermaid diagram");
+
+      const preview = document.createElement("div");
+      preview.className = "dhi-mermaid__preview";
+      preview.setAttribute("data-mermaid-render", "true");
+
+      dom.append(header, preview);
+
+      const render = () =>
+        renderMermaidCode(preview, String(node.attrs.code || ""), {
+          emptyLabel: "Add Mermaid diagram source.",
+        });
+
+      void render();
+
+      return {
+        dom,
+        update(updatedNode) {
+          if (updatedNode.type.name !== "mermaid") return false;
+          header.textContent = String(updatedNode.attrs.title || "Mermaid diagram");
+          void renderMermaidCode(preview, String(updatedNode.attrs.code || ""), {
+            emptyLabel: "Add Mermaid diagram source.",
+          });
+          return true;
+        },
+      };
+    };
   },
 });
 
