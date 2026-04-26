@@ -255,18 +255,18 @@ export function buildDocumentEditorExtensions({
 }) {
   const collaborationExtensions = collaborationSession
     ? [
-        Collaboration.configure({
-          document: collaborationSession.doc,
-          field: "default",
-        }),
-        CollaborationCursor.configure({
-          provider: collaborationSession.yProvider,
-          user: collaborationSession.awareness.getLocalState()?.user ?? {
-            name: "Collaborator",
-            color: "#2563eb",
-          },
-        }),
-      ]
+      Collaboration.configure({
+        document: collaborationSession.doc,
+        field: "default",
+      }),
+      CollaborationCursor.configure({
+        provider: collaborationSession.yProvider,
+        user: collaborationSession.awareness.getLocalState()?.user ?? {
+          name: "Collaborator",
+          color: "#2563eb",
+        },
+      }),
+    ]
     : [];
 
   return [
@@ -278,7 +278,13 @@ export function buildDocumentEditorExtensions({
     CharacterCount,
     BubbleMenu.configure({
       element: bubbleMenuElement ?? null,
+      updateDelay: 0,
+      appendTo:
+        typeof document !== "undefined"
+          ? () => document.body
+          : undefined,
       options: {
+        strategy: "fixed",
         placement: "top",
         offset: 10,
       },
@@ -435,7 +441,6 @@ export function buildDocumentEditorExtensions({
     CodeBlockLowlight.configure({ lowlight }),
     NodeRange,
     DragHandle.configure({
-      nested: true,
       computePositionConfig: {
         placement: "left-start",
         strategy: "fixed",
@@ -445,7 +450,22 @@ export function buildDocumentEditorExtensions({
         element.type = "button";
         element.className = "dhi-drag-handle";
         element.setAttribute("aria-label", "Drag block");
-        element.innerHTML = `<span></span><span></span><span></span>`;
+        element.innerHTML = `
+          <svg
+            class="dhi-drag-handle__icon"
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            aria-hidden="true"
+          >
+            <circle cx="9" cy="12" r="1"></circle>
+            <circle cx="9" cy="5" r="1"></circle>
+            <circle cx="9" cy="19" r="1"></circle>
+            <circle cx="15" cy="12" r="1"></circle>
+            <circle cx="15" cy="5" r="1"></circle>
+            <circle cx="15" cy="19" r="1"></circle>
+          </svg>
+        `;
         return element;
       },
     }),
@@ -730,10 +750,10 @@ export function replaceGridSelection(
   const liveContext = getSelectedGridContext(ed);
   const context = liveContext ?? (contextOverride
     ? {
-        gridNode: ed.state.doc.nodeAt(contextOverride.gridPos),
-        gridPos: contextOverride.gridPos,
-        columnIndex: contextOverride.columnIndex,
-      }
+      gridNode: ed.state.doc.nodeAt(contextOverride.gridPos),
+      gridPos: contextOverride.gridPos,
+      columnIndex: contextOverride.columnIndex,
+    }
     : null);
   if (!context) return false;
   if (!context.gridNode || context.gridNode.type.name !== "grid") return false;
@@ -772,10 +792,10 @@ export function deleteSelectedGridWithContext(ed: Editor, contextOverride?: Sele
   const liveContext = getSelectedGridContext(ed);
   const context = liveContext ?? (contextOverride
     ? {
-        gridNode: ed.state.doc.nodeAt(contextOverride.gridPos),
-        gridPos: contextOverride.gridPos,
-        columnIndex: contextOverride.columnIndex,
-      }
+      gridNode: ed.state.doc.nodeAt(contextOverride.gridPos),
+      gridPos: contextOverride.gridPos,
+      columnIndex: contextOverride.columnIndex,
+    }
     : null);
   if (!context) return false;
   if (!context.gridNode || context.gridNode.type.name !== "grid") return false;
@@ -903,10 +923,10 @@ export function readEditorSurfaceSnapshot(
     selectedExtensionHandle,
     selectedGridHandle: selectedGrid
       ? {
-          gridPos: selectedGrid.gridPos,
-          columnIndex: selectedGrid.columnIndex,
-          columnCount: selectedGrid.gridNode.childCount ?? 0,
-        }
+        gridPos: selectedGrid.gridPos,
+        columnIndex: selectedGrid.columnIndex,
+        columnCount: selectedGrid.gridNode.childCount ?? 0,
+      }
       : null,
     inspectorSelectionKey: readInspectorSelectionKey(ed, selectedGrid, selectedExtensionHandle),
     tableSelected: !gridSelected && ed.isActive("table"),

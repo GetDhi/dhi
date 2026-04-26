@@ -87,6 +87,7 @@
 <div
   bind:this={element}
   class="dhi-editor-bubble-menu flex items-center gap-1 rounded-2xl border border-border/80 bg-background/96 px-1.5 py-1.5 shadow-2xl backdrop-blur"
+  style="visibility:hidden;opacity:0;position:fixed;left:0;top:0"
 >
   {#each actions.filter(isVisible) as action (action)}
     <Button

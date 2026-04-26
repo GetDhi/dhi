@@ -445,7 +445,7 @@
     position: relative;
   }
 
-  .editor-document details > summary,
+  .editor-document details>summary,
   .editor-document [data-type="details"] .dhi-details__summary {
     cursor: pointer;
     list-style: none;
@@ -459,7 +459,7 @@
     margin: 0;
   }
 
-  .editor-document details > summary::-webkit-details-marker,
+  .editor-document details>summary::-webkit-details-marker,
   .editor-document [data-type="details"] .dhi-details__summary::-webkit-details-marker {
     display: none;
   }
@@ -493,7 +493,7 @@
     transition: transform 140ms ease;
   }
 
-  .editor-document details > summary::after {
+  .editor-document details>summary::after {
     content: "";
     flex: 0 0 auto;
     width: 0.72rem;
@@ -504,20 +504,20 @@
     transition: transform 140ms ease;
   }
 
-  .editor-document details[open] > summary::after,
+  .editor-document details[open]>summary::after,
   .editor-document [data-type="details"].is-open .dhi-details__toggle-icon {
     transform: rotate(225deg);
   }
 
-  .editor-document details > [data-type="detailsContent"],
-  .editor-document [data-type="details"] > div > [data-type="detailsContent"] {
+  .editor-document details>[data-type="detailsContent"],
+  .editor-document [data-type="details"]>div>[data-type="detailsContent"] {
     border-top: 1px solid color-mix(in oklch, var(--border) 82%, transparent);
     padding: 1rem 1.05rem 1.05rem;
     background: color-mix(in oklch, var(--background) 96%, transparent);
   }
 
-  .editor-document details > [data-type="detailsContent"] > :last-child,
-  .editor-document [data-type="details"] > div > [data-type="detailsContent"] > :last-child {
+  .editor-document details>[data-type="detailsContent"]> :last-child,
+  .editor-document [data-type="details"]>div>[data-type="detailsContent"]> :last-child {
     margin-bottom: 0;
   }
 
@@ -720,8 +720,8 @@
     background: color-mix(in oklch, var(--muted) 48%, transparent);
   }
 
-  .editor-document [data-grid-column] > *,
-  .editor-document .dhi-block__grid-column > * {
+  .editor-document [data-grid-column]>*,
+  .editor-document .dhi-block__grid-column>* {
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -849,6 +849,7 @@
   }
 
   @container editor-document-shell (max-width: 58rem) {
+
     .editor-document [data-block-type="grid"][data-grid-columns="4"],
     .editor-document .dhi-block-grid[data-grid-columns="4"] {
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -856,6 +857,7 @@
   }
 
   @container editor-document-shell (max-width: 44rem) {
+
     .editor-document [data-block-type="grid"],
     .editor-document .dhi-block-grid {
       grid-template-columns: minmax(0, 1fr) !important;
@@ -908,31 +910,32 @@
 
   .dhi-drag-handle {
     display: inline-flex;
-    flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 0.16rem;
-    width: 1.35rem;
-    height: 1.9rem;
+    width: 2rem;
+    height: 2rem;
     border: 1px solid color-mix(in oklch, var(--border) 84%, transparent);
     border-radius: 999px;
-    background: color-mix(in oklch, var(--background) 92%, transparent);
-    box-shadow: 0 10px 24px color-mix(in oklch, var(--foreground) 10%, transparent);
-    color: var(--muted-foreground);
+    background: color-mix(in oklch, var(--background) 96%, transparent);
+    box-shadow: 0 8px 18px color-mix(in oklch, var(--foreground) 8%, transparent);
+    /* color: var(--accent-foreground); */
     cursor: grab;
+    opacity: 0.9;
   }
 
   .dhi-drag-handle:active {
     cursor: grabbing;
   }
 
-  .dhi-drag-handle span {
+  .dhi-drag-handle__icon {
     display: block;
-    width: 0.18rem;
-    height: 0.18rem;
-    border-radius: 999px;
-    background: currentColor;
-    opacity: 0.9;
+    width: 1.3rem;
+    height: 1.2rem;
+    color: currentColor;
+  }
+
+  .dhi-drag-handle__icon circle {
+    fill: currentColor;
   }
 
   @media (max-width: 1100px) {

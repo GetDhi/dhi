@@ -148,6 +148,8 @@ export const GridNode = Node.create({
   content: "gridColumn{2,4}",
   isolating: true,
   defining: true,
+  selectable: true,
+  draggable: true,
   parseHTML() {
     return [{ tag: 'section[data-block-type="grid"]' }];
   },
