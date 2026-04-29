@@ -16,8 +16,16 @@
     type UpdateCollectionInput,
     type CollectionCommentSettings,
     type CollectionEditorSettings,
+    type CollectionEditorLayout,
+    type CollectionEditorLayoutSection,
+    type CollectionEditorLayoutZone,
+    type CollectionEditorLayoutWidth,
     type CollectionSettings,
   } from "$lib/api/spaces";
+  import {
+    buildEntryEditorLayoutModel,
+    defaultFieldWidth,
+  } from "$lib/components/entries/entry-editor-layout-utils";
   import { Button } from "$lib/components/ui/button";
   import { Badge } from "$lib/components/ui/badge";
   import { Input } from "$lib/components/ui/input";
@@ -90,6 +98,7 @@
     translation_completion_policy: "optional",
     node_whitelist: [],
   });
+  let editorLayout = $state<CollectionEditorLayout>({ sections: [] });
 
   // Field editor state
   let showFieldEditor = $state(false);
@@ -186,6 +195,22 @@
       description: "Keep only the latest published snapshot. Draft vs published compare still works, but older restores do not.",
     },
   ] as const;
+  const EDITOR_LAYOUT_PLACEMENTS: Array<{
+    value: CollectionEditorLayoutZone;
+    label: string;
+  }> = [
+    { value: "main", label: "Main canvas" },
+    { value: "rail", label: "Details rail" },
+    { value: "advanced", label: "Advanced" },
+  ];
+  const EDITOR_LAYOUT_WIDTHS: Array<{
+    value: CollectionEditorLayoutWidth;
+    label: string;
+  }> = [
+    { value: "full", label: "Full" },
+    { value: "half", label: "Half" },
+  ];
+
   function emptyField(): CollectionField {
     return {
       name: "",
@@ -196,6 +221,135 @@
       cardinality: "many_to_one",
       config: {},
     };
+  }
+
+  function fieldDisplayName(field: CollectionField): string {
+    return field.label || field.name;
+  }
+
+  function fieldTypeLabel(field: CollectionField): string {
+    return FIELD_TYPES.find((item) => item.value === field.type)?.label ?? field.type;
+  }
+
+  function defaultEditorLayoutForFields(sourceFields: CollectionField[]): CollectionEditorLayout {
+    return normalizeEditorLayout(null, sourceFields);
+  }
+
+  function normalizeEditorLayout(
+    layout: CollectionEditorLayout | null | undefined,
+    sourceFields: CollectionField[],
+  ): CollectionEditorLayout {
+    if (sourceFields.length === 0) return { sections: [] };
+
+    const model = buildEntryEditorLayoutModel({
+      fields: sourceFields,
+      layout,
+    });
+    const assignment = new Map<string, {
+      zone: CollectionEditorLayoutZone;
+      width: CollectionEditorLayoutWidth;
+    }>();
+
+    for (const section of [
+      ...model.mainSections,
+      ...model.railSections,
+      ...model.advancedSections,
+    ]) {
+      for (const item of section.fields) {
+        assignment.set(item.field.name, {
+          zone: section.zone,
+          width: item.width,
+        });
+      }
+    }
+
+    return layoutFromAssignments(sourceFields.map((field) => {
+      const current = assignment.get(field.name);
+      return {
+        field,
+        zone: current?.zone ?? "main",
+        width: current?.width ?? defaultFieldWidth(field),
+      };
+    }));
+  }
+
+  function layoutFromAssignments(assignments: Array<{
+    field: CollectionField;
+    zone: CollectionEditorLayoutZone;
+    width: CollectionEditorLayoutWidth;
+  }>): CollectionEditorLayout {
+    const groups: Record<CollectionEditorLayoutZone, CollectionEditorLayoutSection> = {
+      main: { label: "Content", zone: "main", fields: [] },
+      rail: { label: "Details", zone: "rail", fields: [] },
+      advanced: { label: "Advanced", zone: "advanced", fields: [] },
+    };
+
+    for (const item of assignments) {
+      groups[item.zone].fields.push({
+        name: item.field.name,
+        width: item.zone === "main" ? item.width : undefined,
+      });
+    }
+
+    return {
+      sections: (["main", "rail", "advanced"] as const)
+        .map((zone) => groups[zone])
+        .filter((section) => section.fields.length > 0),
+    };
+  }
+
+  function editorLayoutAssignment(fieldName: string): {
+    zone: CollectionEditorLayoutZone;
+    width: CollectionEditorLayoutWidth;
+  } {
+    for (const section of editorLayout.sections ?? []) {
+      const found = section.fields.find((item) => item.name === fieldName);
+      if (!found) continue;
+      const zone = section.zone === "rail" || section.zone === "advanced" ? section.zone : "main";
+      return {
+        zone,
+        width: zone === "main" && found.width === "half" ? "half" : "full",
+      };
+    }
+    const field = fields.find((item) => item.name === fieldName);
+    return {
+      zone: "main",
+      width: field ? defaultFieldWidth(field) : "full",
+    };
+  }
+
+  function updateEditorLayoutField(
+    fieldName: string,
+    patch: Partial<{ zone: CollectionEditorLayoutZone; width: CollectionEditorLayoutWidth }>,
+  ) {
+    const nextAssignments = fields.map((field) => {
+      const current = editorLayoutAssignment(field.name);
+      const nextZone = field.name === fieldName ? patch.zone ?? current.zone : current.zone;
+      const nextWidth = field.name === fieldName
+        ? patch.width ?? current.width
+        : current.width;
+      return {
+        field,
+        zone: nextZone,
+        width: nextZone === "main" ? nextWidth : "full",
+      };
+    });
+    editorLayout = layoutFromAssignments(nextAssignments);
+    hasChanges = true;
+  }
+
+  function renameEditorLayoutField(oldName: string, newName: string) {
+    if (!oldName || !newName || oldName === newName) return;
+    editorLayout = {
+      sections: (editorLayout.sections ?? []).map((section) => ({
+        ...section,
+        fields: section.fields.map((field) => field.name === oldName ? { ...field, name: newName } : field),
+      })),
+    };
+  }
+
+  function syncEditorLayoutToFields(nextFields = fields) {
+    editorLayout = normalizeEditorLayout(editorLayout, nextFields);
   }
 
   // Load collection data
@@ -224,6 +378,7 @@
       ];
       versioningMode = res.collection.settings?.versioning?.mode ?? "timeline_plus_live";
       editorSettings = normalizeEditorSettings(res.collection.settings?.editor);
+      editorLayout = normalizeEditorLayout(res.collection.settings?.editor_layout, fields);
       commentSettings = res.collection.settings?.comments ?? commentSettings;
       const site = (spaceRes.space.site ?? {}) as Partial<SiteSettings>;
       spaceLocalizationEnabled = site.localization?.enabled ?? false;
@@ -304,10 +459,13 @@
     }
 
     if (editingIndex >= 0) {
+      const previousName = fields[editingIndex]?.name ?? "";
       fields[editingIndex] = { ...fieldDraft };
+      renameEditorLayoutField(previousName, fieldDraft.name);
     } else {
       fields.push({ ...fieldDraft });
     }
+    syncEditorLayoutToFields(fields);
 
     hasChanges = true;
     showFieldEditor = false;
@@ -316,6 +474,7 @@
   function removeField(index: number) {
     fields.splice(index, 1);
     fields = fields;
+    syncEditorLayoutToFields(fields);
     hasChanges = true;
   }
 
@@ -326,6 +485,7 @@
     fields[index] = fields[newIndex];
     fields[newIndex] = temp;
     fields = fields;
+    syncEditorLayoutToFields(fields);
     hasChanges = true;
   }
 
@@ -344,6 +504,7 @@
     const [movedField] = nextFields.splice(fromIndex, 1);
     nextFields.splice(toIndex, 0, movedField);
     fields = nextFields;
+    syncEditorLayoutToFields(fields);
     hasChanges = true;
   }
 
@@ -399,7 +560,7 @@
             mode: versioningMode,
           },
           editor: editorSettings,
-          editor_layout: collection.settings?.editor_layout,
+          editor_layout: normalizeEditorLayout(editorLayout, fields),
           list_view: collection.settings?.list_view ?? {
             general: {
               primary_field: "",
@@ -457,6 +618,7 @@
       ];
       versioningMode = res.collection.settings?.versioning?.mode ?? "timeline_plus_live";
       editorSettings = normalizeEditorSettings(res.collection.settings?.editor);
+      editorLayout = normalizeEditorLayout(res.collection.settings?.editor_layout, fields);
       await app.loadCollections();
       hasChanges = false;
       toast.success("Collection schema saved");
@@ -1062,6 +1224,110 @@
                     </Badge>
                   {/each}
                 </div>
+              </div>
+            {/if}
+          </div>
+
+          <div class="space-y-3 rounded-lg border p-4">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p class="text-sm font-medium">Editor layout</p>
+                <p class="mt-1 text-xs text-muted-foreground">
+                  Choose where each field appears in the entry editor. Main canvas supports full or half width only.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onclick={() => {
+                  editorLayout = defaultEditorLayoutForFields(fields);
+                  hasChanges = true;
+                }}
+                disabled={fields.length === 0}
+              >
+                Reset defaults
+              </Button>
+            </div>
+
+            {#if fields.length === 0}
+              <p class="rounded-md border border-dashed px-3 py-4 text-sm text-muted-foreground">
+                Add fields before configuring editor layout.
+              </p>
+            {:else}
+              <div class="overflow-x-auto">
+                <table class="w-full min-w-[620px] text-left text-sm">
+                  <thead class="border-b text-xs text-muted-foreground">
+                    <tr>
+                      <th class="py-2 pr-4 font-medium">Field</th>
+                      <th class="px-4 py-2 font-medium">Placement</th>
+                      <th class="px-4 py-2 font-medium">Width</th>
+                      <th class="py-2 pl-4 font-medium">Type</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y">
+                    {#each fields as field}
+                      {@const assignment = editorLayoutAssignment(field.name)}
+                      <tr>
+                        <td class="py-3 pr-4">
+                          <div class="min-w-0">
+                            <p class="truncate font-medium text-foreground">{fieldDisplayName(field)}</p>
+                            <p class="truncate font-mono text-xs text-muted-foreground">{field.name}</p>
+                          </div>
+                        </td>
+                        <td class="px-4 py-3">
+                          <Select.Root
+                            type="single"
+                            value={assignment.zone}
+                            onValueChange={(value) => {
+                              if (value) {
+                                updateEditorLayoutField(field.name, {
+                                  zone: value as CollectionEditorLayoutZone,
+                                });
+                              }
+                            }}
+                          >
+                            <Select.Trigger class="w-44">
+                              {EDITOR_LAYOUT_PLACEMENTS.find((item) => item.value === assignment.zone)?.label ?? "Main canvas"}
+                            </Select.Trigger>
+                            <Select.Content>
+                              {#each EDITOR_LAYOUT_PLACEMENTS as placement}
+                                <Select.Item value={placement.value}>{placement.label}</Select.Item>
+                              {/each}
+                            </Select.Content>
+                          </Select.Root>
+                        </td>
+                        <td class="px-4 py-3">
+                          <Select.Root
+                            type="single"
+                            value={assignment.width}
+                            onValueChange={(value) => {
+                              if (value) {
+                                updateEditorLayoutField(field.name, {
+                                  width: value as CollectionEditorLayoutWidth,
+                                });
+                              }
+                            }}
+                          >
+                            <Select.Trigger class="w-32" disabled={assignment.zone !== "main"}>
+                              {assignment.zone === "main"
+                                ? EDITOR_LAYOUT_WIDTHS.find((item) => item.value === assignment.width)?.label ?? "Full"
+                                : "-"}
+                            </Select.Trigger>
+                            <Select.Content>
+                              {#each EDITOR_LAYOUT_WIDTHS as widthOption}
+                                <Select.Item value={widthOption.value}>{widthOption.label}</Select.Item>
+                              {/each}
+                            </Select.Content>
+                          </Select.Root>
+                        </td>
+                        <td class="py-3 pl-4 text-xs text-muted-foreground">
+                          {fieldTypeLabel(field)}
+                        </td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
               </div>
             {/if}
           </div>
