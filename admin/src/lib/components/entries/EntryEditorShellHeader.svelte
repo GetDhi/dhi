@@ -22,7 +22,6 @@
     isNew = false,
     entryTitle = "",
     leftRailOpen = false,
-    leftRailCollapsed = false,
     rightRailOpen = false,
     activeRightPanel = "details",
     hasDocumentFields = false,
@@ -55,7 +54,6 @@
     showSaveAction = true,
     workspaceLabel = "",
     workspaceStatus = "",
-    workspaceStatusTone = "outline",
   }: {
     collectionLabel?: string;
     collectionName?: string;
@@ -64,7 +62,6 @@
     isNew?: boolean;
     entryTitle?: string;
     leftRailOpen?: boolean;
-    leftRailCollapsed?: boolean;
     rightRailOpen?: boolean;
     activeRightPanel?: "details";
     hasDocumentFields?: boolean;
@@ -97,7 +94,6 @@
     showSaveAction?: boolean;
     workspaceLabel?: string;
     workspaceStatus?: string;
-    workspaceStatusTone?: "default" | "secondary" | "outline";
   } = $props();
 
   let displayTitle = $derived(
@@ -114,23 +110,15 @@
     return "Saved";
   });
 
-  let saveStateVariant = $derived.by<"default" | "secondary" | "outline">(() => {
-    if (saving) return "secondary";
-    if (hasUnsavedChanges) return "default";
-    return "outline";
-  });
-
   let secondaryLine = $derived.by(() => {
     const parts = [collectionLabel || collectionName];
-    if (liveState) {
-      parts.push(liveState);
-    }
     if (leaseBlockedByName) {
       parts.push(`${leaseBlockedByName} editing`);
     } else if (softWarningByName) {
       parts.push(`${softWarningByName} also editing`);
-    } else {
-      parts.push(saveStateLabel);
+    }
+    if (workspaceStatus) {
+      parts.push(workspaceStatus);
     }
     return parts.filter(Boolean).join(" · ");
   });
@@ -149,36 +137,21 @@
 <div class="border-b bg-background">
   <p class="sr-only" role="status" aria-live="polite" aria-atomic="true">{liveStatusMessage}</p>
 
-  <div class="flex flex-col gap-3 px-1 py-3">
+  <div class="flex flex-col gap-2.5 px-1 py-3">
     <div class="flex items-center justify-between gap-3">
-      <div class="flex min-w-0 items-start gap-2">
+      <div class="flex min-w-0 items-center gap-2">
         <Button variant="ghost" size="icon-sm" aria-label="Back to entries" onclick={() => onback?.()}>
           <ArrowLeft class="size-4" />
         </Button>
-        <Button
-          variant={leftRailOpen ? "secondary" : "ghost"}
-          size="icon-sm"
-          aria-label={leftRailOpen ? "Hide navigation rail" : "Show navigation rail"}
-          title={leftRailOpen ? "Hide navigation rail" : "Show navigation rail"}
-          onclick={() => ontoggleleftrail?.()}
-        >
-          <PanelLeft class="size-4" />
-        </Button>
 
         <div class="min-w-0 pl-1">
-          <div class="flex min-w-0 flex-wrap items-center gap-2.5">
+          <div class="flex min-w-0 items-center gap-2.5">
             <h1 class={`truncate font-semibold tracking-tight ${loading ? "text-muted-foreground" : ""} ${isNew ? "text-lg" : "text-xl"}`}>
               {displayTitle}
             </h1>
-            <Badge variant={saveStateVariant} class="text-[10px]">
+            <span class={`shrink-0 text-xs ${hasUnsavedChanges || saving ? "font-medium text-foreground" : "text-muted-foreground"}`}>
               {saveStateLabel}
-            </Badge>
-            {#if workspaceLabel}
-              <Badge variant="outline" class="text-[10px]">{workspaceLabel}</Badge>
-            {/if}
-            {#if workspaceStatus}
-              <Badge variant={workspaceStatusTone} class="text-[10px]">{workspaceStatus}</Badge>
-            {/if}
+            </span>
           </div>
           <p class="mt-0.5 truncate text-xs text-muted-foreground">{secondaryLine}</p>
         </div>
@@ -200,7 +173,25 @@
     </div>
 
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        {#if workspaceLabel}
+          <span>{workspaceLabel}</span>
+        {/if}
+        {#if liveState}
+          <span>{liveState}</span>
+        {/if}
+      </div>
+
+      <div class="flex shrink-0 items-center gap-2">
+        <Button
+          variant={leftRailOpen ? "secondary" : "ghost"}
+          size="icon-sm"
+          aria-label={leftRailOpen ? "Hide navigation rail" : "Show navigation rail"}
+          title={leftRailOpen ? "Hide navigation rail" : "Show navigation rail"}
+          onclick={() => ontoggleleftrail?.()}
+        >
+          <PanelLeft class="size-4" />
+        </Button>
         {#if hasDocumentFields && canEditWorkspace}
           <div class="hidden items-center gap-1 rounded-lg border bg-background p-1 md:flex">
             <Button
@@ -221,9 +212,6 @@
             </Button>
           </div>
         {/if}
-      </div>
-
-      <div class="flex shrink-0 items-center gap-2">
         <Button
           variant={workspacePreset === "fullscreen" ? "secondary" : "ghost"}
           size="icon-sm"

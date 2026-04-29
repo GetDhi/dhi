@@ -1,13 +1,15 @@
 <script lang="ts">
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
-  import { AlignLeft, Languages, PanelLeft } from "@lucide/svelte";
+  import { AlignLeft, Languages } from "@lucide/svelte";
   import type { TranslationInfo } from "$lib/api/content";
 
   type OutlineHeading = {
     id: string;
     level: number;
     text: string;
+    fieldName?: string;
+    fieldLabel?: string;
   };
 
   type LocaleOption = {
@@ -16,7 +18,14 @@
     direction?: "ltr" | "rtl";
   };
 
-  type LeftRailTab = "overview" | "outline" | "locales";
+  type NavigationItem = {
+    id: string;
+    label: string;
+    kind: "section" | "field";
+    fieldName?: string;
+  };
+
+  type LeftRailTab = "outline" | "locales";
 
   let {
     editorSummary = "",
@@ -24,6 +33,7 @@
     collectionLocalized = false,
     localizationActive = false,
     editorOutline = [],
+    navigationItems = [],
     availableLocales = [],
     translations = [],
     currentLocale = "",
@@ -37,6 +47,7 @@
     collectionLocalized?: boolean;
     localizationActive?: boolean;
     editorOutline?: OutlineHeading[];
+    navigationItems?: NavigationItem[];
     availableLocales?: LocaleOption[];
     translations?: TranslationInfo[];
     currentLocale?: string;
@@ -46,19 +57,36 @@
     onselectlocale?: (locale: string) => void;
   } = $props();
 
-  let activeTab = $state<LeftRailTab>("overview");
+  let activeTab = $state<LeftRailTab>("outline");
+  let activeAnchor = $state("");
 
   let visibleTabs = $derived.by(() => {
-    const tabs: Array<{ id: LeftRailTab; label: string; icon: typeof PanelLeft }> = [
-      { id: "overview", label: "Overview", icon: PanelLeft },
-    ];
-    if (editorOutline.length > 0) {
+    const tabs: Array<{ id: LeftRailTab; label: string; icon: typeof AlignLeft }> = [];
+    if (editorOutline.length > 0 || navigationItems.length > 0 || !localizationActive) {
       tabs.push({ id: "outline", label: "Outline", icon: AlignLeft });
     }
     if (localizationActive) {
       tabs.push({ id: "locales", label: "Locales", icon: Languages });
     }
     return tabs;
+  });
+
+  let outlineGroups = $derived.by(() => {
+    const fieldNames = new Set(editorOutline.map((heading) => heading.fieldName).filter(Boolean));
+    if (fieldNames.size < 2) {
+      return [{ label: "", headings: editorOutline }];
+    }
+    const groups: Array<{ label: string; headings: OutlineHeading[] }> = [];
+    for (const heading of editorOutline) {
+      const label = heading.fieldLabel || heading.fieldName || "Document";
+      const current = groups[groups.length - 1];
+      if (current?.label === label) {
+        current.headings.push(heading);
+      } else {
+        groups.push({ label, headings: [heading] });
+      }
+    }
+    return groups;
   });
 
   function selectTab(tab: LeftRailTab) {
@@ -68,15 +96,74 @@
     }
   }
 
-  function scrollToAnchor(id: string) {
-    const target = document.getElementById(id) ?? document.querySelector(`[data-heading-id="${id}"]`);
+  function headingKey(heading: OutlineHeading) {
+    return `heading:${heading.fieldName ?? ""}:${heading.id}`;
+  }
+
+  function navKey(item: NavigationItem) {
+    return `nav:${item.id}`;
+  }
+
+  function findHeadingElement(heading: OutlineHeading): Element | null {
+    const fieldSection = heading.fieldName ? document.getElementById(`field-section-${heading.fieldName}`) : null;
+    if (!heading.id) return fieldSection;
+    const selector = `#${CSS.escape(heading.id)}`;
+    return fieldSection?.querySelector(selector) ?? document.getElementById(heading.id) ?? fieldSection;
+  }
+
+  function scrollToHeading(heading: OutlineHeading) {
+    const target = findHeadingElement(heading);
     target?.scrollIntoView({ block: "start", behavior: "smooth" });
+    activeAnchor = headingKey(heading);
+  }
+
+  function scrollToNavItem(item: NavigationItem) {
+    const target = document.getElementById(item.id);
+    target?.scrollIntoView({ block: "start", behavior: "smooth" });
+    activeAnchor = navKey(item);
   }
 
   $effect(() => {
     if (!visibleTabs.some((tab) => tab.id === activeTab)) {
-      activeTab = visibleTabs[0]?.id ?? "overview";
+      activeTab = visibleTabs[0]?.id ?? "outline";
     }
+  });
+
+  $effect(() => {
+    const targets = [
+      ...editorOutline.map((heading) => ({
+        key: headingKey(heading),
+        element: findHeadingElement(heading),
+      })),
+      ...navigationItems.map((item) => ({
+        key: navKey(item),
+        element: document.getElementById(item.id),
+      })),
+    ].filter((item): item is { key: string; element: Element } => Boolean(item.element));
+
+    if (targets.length === 0 || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+        const match = visible ? targets.find((item) => item.element === visible.target) : null;
+        if (match) {
+          activeAnchor = match.key;
+        }
+      },
+      {
+        rootMargin: "-20% 0px -70% 0px",
+        threshold: [0, 1],
+      },
+    );
+
+    for (const item of targets) {
+      observer.observe(item.element);
+    }
+
+    return () => observer.disconnect();
   });
 </script>
 
@@ -99,66 +186,56 @@
 
   {#if !collapsed}
     <div class="min-w-0 flex-1 overflow-y-auto p-4">
-      {#if activeTab === "overview"}
-        <div class="space-y-5">
-          <section class="space-y-2">
-            <div class="flex items-center justify-between gap-3">
-              <h2 class="text-sm font-semibold text-foreground">Current locale</h2>
-              <Badge variant="outline">{currentLocaleLabel}</Badge>
-            </div>
-            {#if collectionLocalized}
-              <p class="text-xs leading-5 text-muted-foreground">
-                {localizationActive
-                  ? "Localized fields follow the active locale while shared fields stay aligned with the base entry."
-                  : "Localization is configured for this collection, but the editor is not currently in locale-switching mode."}
-              </p>
-            {/if}
-          </section>
-
-          <section class="space-y-2">
-            <div class="flex items-center justify-between gap-3">
-              <h2 class="text-sm font-semibold text-foreground">Outline</h2>
-              <Badge variant="secondary">{editorOutline.length}</Badge>
-            </div>
-            {#if editorOutline.length > 0}
-              <div class="space-y-1">
-                {#each editorOutline.slice(0, 6) as heading}
-                  <button
-                    type="button"
-                    class="block w-full truncate rounded px-1.5 py-1 text-left text-sm text-foreground/90 hover:bg-muted/50"
-                    style={`padding-inline-start: ${Math.max(0, (heading.level - 1) * 0.75)}rem;`}
-                    onclick={() => scrollToAnchor(heading.id)}
-                  >
-                    {heading.text}
-                  </button>
-                {/each}
-              </div>
-            {/if}
-          </section>
-        </div>
-      {:else if activeTab === "outline"}
+      {#if activeTab === "outline"}
         <div class="space-y-4">
           <div class="flex items-center justify-between gap-3">
             <h2 class="text-sm font-semibold text-foreground">Outline</h2>
-            <Badge variant="secondary">{editorOutline.length}</Badge>
+            <Badge variant="secondary">{editorOutline.length + navigationItems.length}</Badge>
           </div>
+
           {#if editorOutline.length > 0}
-            <div class="space-y-1">
-              {#each editorOutline as heading}
+            <div class="space-y-3">
+              {#each outlineGroups as group}
+                <div class="space-y-1">
+                  {#if group.label}
+                    <p class="truncate px-2 text-xs font-medium text-muted-foreground">{group.label}</p>
+                  {/if}
+                  {#each group.headings as heading}
+                    <button
+                      type="button"
+                      class={`block w-full truncate rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted/50 ${activeAnchor === headingKey(heading) ? "bg-muted text-foreground" : "text-foreground/85"}`}
+                      style={`padding-inline-start: ${0.75 + Math.max(0, (heading.level - 1) * 0.75)}rem;`}
+                      aria-current={activeAnchor === headingKey(heading) ? "location" : undefined}
+                      onclick={() => scrollToHeading(heading)}
+                    >
+                      {heading.text}
+                    </button>
+                  {/each}
+                </div>
+              {/each}
+            </div>
+          {/if}
+
+          {#if navigationItems.length > 0}
+            <div class="space-y-1 border-t pt-3">
+              {#each navigationItems as item}
                 <button
                   type="button"
-                  class="block w-full truncate rounded-md px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted/50"
-                  style={`padding-inline-start: ${0.75 + Math.max(0, (heading.level - 1) * 0.75)}rem;`}
-                  onclick={() => scrollToAnchor(heading.id)}
+                  class={`block w-full truncate rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted/50 ${activeAnchor === navKey(item) ? "bg-muted text-foreground" : item.kind === "section" ? "font-medium text-foreground" : "text-foreground/85"}`}
+                  style={`padding-inline-start: ${item.kind === "field" ? 1.25 : 0.5}rem;`}
+                  aria-current={activeAnchor === navKey(item) ? "location" : undefined}
+                  onclick={() => scrollToNavItem(item)}
                 >
-                  {heading.text}
+                  {item.label}
                 </button>
               {/each}
             </div>
-          {:else}
-            <div class="rounded-md border border-dashed px-3 py-4 text-sm text-muted-foreground">
-              Add headings in document fields to build a navigable outline.
-            </div>
+          {/if}
+
+          {#if editorOutline.length === 0 && navigationItems.length === 0}
+            <p class="rounded-md border border-dashed px-3 py-4 text-sm text-muted-foreground">
+              No headings or sections available.
+            </p>
           {/if}
         </div>
       {:else if activeTab === "locales"}
@@ -167,6 +244,12 @@
             <h2 class="text-sm font-semibold text-foreground">Locales</h2>
             <Badge variant="secondary">{availableLocales.length}</Badge>
           </div>
+          {#if collectionLocalized}
+            <div class="flex items-center justify-between gap-3 rounded-md border px-3 py-2">
+              <span class="text-sm text-muted-foreground">Current</span>
+              <Badge variant="outline">{currentLocaleLabel}</Badge>
+            </div>
+          {/if}
           <div class="space-y-2">
             {#each availableLocales as locale}
               {@const translation = translations.find((item) => item.locale === locale.code)}

@@ -38,6 +38,47 @@
     fields: props.visibleFields ?? [],
     layout: props.editorLayout ?? null,
   }));
+  let leftRailAutoOpenKey = $state("");
+  let leftRailUseful = $derived(
+    (props.editorOutline?.length ?? 0) > 0 ||
+      layoutModel.mainSections.length > 1 ||
+      Boolean(props.localizationActive),
+  );
+  let leftRailAutoKey = $derived(
+    [
+      props.collectionName ?? "",
+      layoutModel.mainSections.map((section) => section.id).join(","),
+      props.localizationActive ? "localized" : "base",
+      props.editorOutline?.length ?? 0,
+    ].join(":"),
+  );
+  let navigationItems = $derived.by(() => {
+    const showSectionRows = layoutModel.mainSections.length > 1;
+    return layoutModel.mainSections.flatMap((section) => {
+      const items: Array<{
+        id: string;
+        label: string;
+        kind: "section" | "field";
+        fieldName?: string;
+      }> = [];
+      if (showSectionRows) {
+        items.push({
+          id: `editor-section-${section.id}`,
+          label: section.label || "Content",
+          kind: "section",
+        });
+      }
+      for (const item of section.fields) {
+        items.push({
+          id: `field-section-${item.field.name}`,
+          label: item.field.label || item.field.name,
+          kind: "field",
+          fieldName: item.field.name,
+        });
+      }
+      return items;
+    });
+  });
   let railFieldProps = $derived({
     formData: props.formData,
     extensionNodeTypes: props.extensionNodeTypes,
@@ -82,6 +123,17 @@
     customFieldNumberLimit: props.customFieldNumberLimit,
     customFieldConfigFields: props.customFieldConfigFields,
   });
+
+  $effect(() => {
+    if (props.loading || props.compactMode || immersiveMode || !leftRailUseful) {
+      return;
+    }
+    if (leftRailAutoOpenKey === leftRailAutoKey) return;
+    leftRailAutoOpenKey = leftRailAutoKey;
+    if (!props.leftRailOpen) {
+      props.onshowleftrail?.();
+    }
+  });
 </script>
 
 {#snippet LeftRailContent(compact = false)}
@@ -97,6 +149,7 @@
       collectionLocalized={props.collectionLocalized}
       localizationActive={props.localizationActive}
       editorOutline={props.editorOutline}
+      navigationItems={navigationItems}
       availableLocales={props.availableLocales}
       translations={props.translations}
       currentLocale={props.currentLocale}
@@ -175,7 +228,6 @@
       isNew={props.isNew}
       entryTitle={props.entryTitle}
       leftRailOpen={props.leftRailOpen}
-      leftRailCollapsed={props.leftRailCollapsed}
       rightRailOpen={props.rightRailOpen}
       activeRightPanel={props.activeRightPanel}
       hasDocumentFields={props.hasDocumentFields}
@@ -208,7 +260,6 @@
       showSaveAction={props.showSaveAction}
       workspaceLabel={props.workspaceLabel}
       workspaceStatus={props.workspaceStatus}
-      workspaceStatusTone={props.workspaceStatusTone}
     />
   </section>
 

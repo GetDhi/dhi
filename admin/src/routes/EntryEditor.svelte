@@ -84,6 +84,7 @@ import {
 } from "$lib/components/entries/entry-editor-view-model-utils";
 import { buildEntryEditorShellViewModel } from "$lib/components/entries/entry-editor-shell-view-model-utils";
 import { type EntryEditorWorkspacePreset } from "$lib/components/entries/entry-editor-workspace-presets";
+import { fieldDisplayLabel } from "$lib/components/entries/entry-editor-layout-utils";
 import { collaborationActivityLabel as collaboratorActivityLabel } from "$lib/collaboration/presence";
 import {
   DocumentCollabSession,
@@ -237,7 +238,15 @@ import {
   let activePresenceDocumentField = $derived.by(() =>
     documentFields.find((field) => field.name === activeDocumentPresenceField) ?? primaryDocumentField ?? null,
   );
-  let editorOutline = $derived(primaryDocumentField ? documentOutline(formData[primaryDocumentField.name]) : []);
+  let editorOutline = $derived.by(() =>
+    documentFields.flatMap((field) =>
+      documentOutline(formData[field.name]).map((heading) => ({
+        ...heading,
+        fieldName: field.name,
+        fieldLabel: fieldDisplayLabel(field),
+      })),
+    ),
+  );
   let editorSummary = $derived(primaryDocumentField ? documentSummary(formData[primaryDocumentField.name]) : "No document content yet");
   let collectionLocalized = $derived(collection?.schema?.localized ?? false);
   let translationView = $derived.by(() => buildTranslationViewModel({

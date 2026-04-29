@@ -114,6 +114,15 @@
   let mainSections = $derived(layoutModel.mainSections);
   let advancedSections = $derived(layoutModel.advancedSections);
   let hasAdvancedFields = $derived(advancedSections.some((section) => section.fields.length > 0));
+  let advancedDetails: HTMLDetailsElement | null = $state(null);
+  let advancedNeedsAttention = $derived.by(() => {
+    const advancedFieldNames = new Set(
+      advancedSections.flatMap((section) => section.fields.map((item) => item.field.name)),
+    );
+    if (compareFocusedField && advancedFieldNames.has(compareFocusedField)) return true;
+    if (highlightedField && advancedFieldNames.has(highlightedField)) return true;
+    return Object.keys(sourceErrors).some((fieldName) => advancedFieldNames.has(fieldName));
+  });
 
   const fieldProps = $derived({
     formData,
@@ -159,6 +168,12 @@
     customFieldNumberLimit,
     customFieldConfigFields,
   });
+
+  $effect(() => {
+    if (advancedNeedsAttention && advancedDetails) {
+      advancedDetails.open = true;
+    }
+  });
 </script>
 
 {#snippet SectionFields(section: EntryEditorLayoutSection, advanced = false)}
@@ -202,7 +217,7 @@
     </div>
 
     {#if hasAdvancedFields}
-      <details class="group border-t pt-4">
+      <details bind:this={advancedDetails} class="group border-t pt-4">
         <summary class="flex cursor-pointer list-none items-center justify-between gap-3 py-2 text-sm font-medium text-foreground">
           <span>Advanced fields</span>
           <span class="text-xs text-muted-foreground group-open:hidden">Show</span>
