@@ -385,14 +385,14 @@
 {/if}
 
 {#if showPanel || embedded}
-  <Card.Root class={embedded ? "border-0 shadow-none" : ""}>
-    <Card.Content class="space-y-4 pt-4">
+  <Card.Root class={embedded ? "border-0 bg-transparent py-0 shadow-none ring-0" : ""}>
+    <Card.Content class={embedded ? "space-y-4 px-0 pt-0" : "space-y-4 pt-4"}>
       {#if loading}
         <div class="flex items-center justify-center py-4">
           <Loader2 class="size-4 animate-spin text-muted-foreground" />
         </div>
       {:else}
-        <section class="space-y-3 rounded-lg border bg-muted/15 p-4">
+        <section class={embedded ? "space-y-3 border-b pb-4" : "space-y-3 rounded-lg border bg-muted/15 p-4"}>
           <div class="flex items-start justify-between gap-3">
             <div class="space-y-1">
               <div class="flex items-center gap-2">
@@ -411,8 +411,8 @@
           </div>
 
           {#if publishedSnapshot}
-            <div class="grid gap-3 sm:grid-cols-2">
-              <div class="rounded-lg border bg-background p-3 text-xs">
+            <div class={embedded ? "grid gap-2" : "grid gap-3 sm:grid-cols-2"}>
+              <div class="rounded-md border bg-background p-3 text-xs">
                 <div class="flex items-center justify-between gap-3">
                   <span class="text-muted-foreground">Version</span>
                   <span class="font-medium text-foreground">v{publishedSnapshot.version}</span>
@@ -431,7 +431,7 @@
                 </div>
               </div>
 
-              <div class="rounded-lg border bg-background p-3 text-xs">
+              <div class="rounded-md border bg-background p-3 text-xs">
                 <div class="flex items-center justify-between gap-3">
                   <span class="text-muted-foreground">Current draft</span>
                   <span class="font-medium text-foreground">
@@ -488,7 +488,7 @@
               </div>
             {/if}
           {:else}
-            <div class="rounded-lg border border-dashed bg-background px-3 py-4 text-xs leading-5 text-muted-foreground">
+            <div class="rounded-md border border-dashed bg-background px-3 py-4 text-xs leading-5 text-muted-foreground">
               This entry has not been published yet, so there is no live snapshot to compare against or restore.
             </div>
           {/if}
@@ -517,7 +517,7 @@
           </div>
 
           {#if historyVersions.length === 0}
-            <div class="rounded-lg border border-dashed bg-background px-3 py-4 text-xs leading-5 text-muted-foreground">
+            <div class="rounded-md border border-dashed bg-background px-3 py-4 text-xs leading-5 text-muted-foreground">
               {historyEmptyMessage()}
             </div>
           {:else}
@@ -526,7 +526,7 @@
                 {#each historyVersions as ver}
                   <button
                     type="button"
-                    class="flex w-full items-center gap-2 rounded-lg border px-3 py-2.5 text-left text-xs transition-colors {selectedVersion?.version === ver.version ? 'border-primary/25 bg-primary/[0.04]' : 'border-transparent hover:border-border hover:bg-muted/30'}"
+                    class="flex w-full items-center gap-2 rounded-md border px-3 py-2.5 text-left text-xs transition-colors {selectedVersion?.version === ver.version ? 'border-primary/25 bg-primary/[0.04]' : 'border-transparent hover:border-border hover:bg-muted/30'}"
                     onclick={() => (selectedVersion = ver)}
                   >
                     <div class="min-w-0 flex-1">
@@ -599,7 +599,7 @@
               </div>
 
               {#if selectedVersion}
-                <div class="rounded-lg border bg-muted/15 p-3 text-xs">
+                <div class="rounded-md border bg-muted/15 p-3 text-xs">
                   <p class="font-medium">Selected saved version</p>
                   <div class="mt-3 space-y-2 text-muted-foreground">
                     <div class="flex justify-between gap-3">

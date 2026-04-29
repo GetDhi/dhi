@@ -1121,6 +1121,10 @@ import {
     setLeftRailOpen,
     getRightRailOpen: () => rightRailOpen,
     setRightRailOpen,
+    getActiveRightPanel: () => activeRightPanel,
+    setActiveRightPanel: (panel) => {
+      activeRightPanel = panel;
+    },
     getWorkspacePreset: () => workspacePreset,
     getDocumentEditingMode: () => documentEditingMode,
     setDocumentEditingMode: (mode) => {

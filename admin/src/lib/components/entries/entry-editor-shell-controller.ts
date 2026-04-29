@@ -19,6 +19,7 @@ import {
 } from "$lib/components/entries/entry-editor-workspace-presets";
 import type { DocumentCollabSession, DocumentCollabSessionSnapshot } from "$lib/collaboration/document-collab";
 type CommentMode = "inherit" | "disabled" | "open" | "closed";
+type RightPanelId = "details" | "comments" | "proposals" | "versions" | "activity";
 
 type LoadedEditorState = {
   formData: Record<string, unknown>;
@@ -130,6 +131,8 @@ type ShellControllerOptions = {
   setLeftRailOpen: (open: boolean) => void;
   getRightRailOpen: () => boolean;
   setRightRailOpen: (open: boolean) => void;
+  getActiveRightPanel: () => RightPanelId;
+  setActiveRightPanel: (panel: RightPanelId) => void;
   getWorkspacePreset: () => EntryEditorWorkspacePreset;
   getDocumentEditingMode: () => EntryEditorDocumentEditingMode;
   setDocumentEditingMode: (mode: EntryEditorDocumentEditingMode) => void;
@@ -495,11 +498,13 @@ export function createEntryEditorShellController(options: ShellControllerOptions
         workspacePreset: EntryEditorWorkspacePreset;
         leftRailOpen: boolean;
         rightRailOpen: boolean;
+        activeRightPanel: RightPanelId;
         documentEditingMode: EntryEditorDocumentEditingMode;
       }>;
       applyWorkspacePreset(parsed.workspacePreset ?? options.getEditorDefaultWorkspace());
       if (typeof parsed.leftRailOpen === "boolean") options.setLeftRailOpen(parsed.leftRailOpen);
       if (typeof parsed.rightRailOpen === "boolean") options.setRightRailOpen(parsed.rightRailOpen);
+      if (isRightPanelId(parsed.activeRightPanel)) options.setActiveRightPanel(parsed.activeRightPanel);
       if ((parsed.documentEditingMode === "visual" || parsed.documentEditingMode === "source") &&
         (parsed.documentEditingMode !== "source" || options.getCanUseSourceMode())) {
         options.setDocumentEditingMode(parsed.documentEditingMode);
@@ -516,13 +521,22 @@ export function createEntryEditorShellController(options: ShellControllerOptions
     storage.setItem(
       shellStorageKey,
       JSON.stringify({
-        schemaVersion: 2,
+        schemaVersion: 3,
         workspacePreset: options.getWorkspacePreset(),
         leftRailOpen: options.getLeftRailOpen(),
         rightRailOpen: options.getRightRailOpen(),
+        activeRightPanel: options.getActiveRightPanel(),
         documentEditingMode: options.getDocumentEditingMode(),
       }),
     );
+  }
+
+  function isRightPanelId(value: unknown): value is RightPanelId {
+    return value === "details" ||
+      value === "comments" ||
+      value === "proposals" ||
+      value === "versions" ||
+      value === "activity";
   }
 
   function enforceWorkspaceAvailability() {
