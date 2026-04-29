@@ -4,10 +4,7 @@
   import * as Card from "$lib/components/ui/card";
   import { Separator } from "$lib/components/ui/separator";
   import { AlertCircle, Check, Columns2, Globe, Languages, Plus } from "@lucide/svelte";
-  import VersionHistory from "$lib/components/entries/VersionHistory.svelte";
-  import type { EntryVersion, TranslationInfo } from "$lib/api/content";
-  import type { CollectionField } from "$lib/api/spaces";
-  import type { ExtensionNodeType } from "$lib/api/extensions";
+  import type { TranslationInfo } from "$lib/api/content";
 
   type LocaleOption = {
     code: string;
@@ -42,14 +39,6 @@
     onpromptcreatetranslation,
     onopendrafttranslation,
     onopencomparepicker,
-    collectionName = "",
-    entryId = "",
-    currentVersion = 0,
-    currentSnapshot = null,
-    versioningMode = "timeline_plus_live",
-    fields = [],
-    customNodes = [],
-    onrestored,
   }: {
     localizationActive?: boolean;
     currentLocale?: string;
@@ -77,14 +66,6 @@
     onpromptcreatetranslation?: (locale: string) => void;
     onopendrafttranslation?: (entryId: string) => void;
     onopencomparepicker?: () => void;
-    collectionName?: string;
-    entryId?: string;
-    currentVersion?: number;
-    currentSnapshot?: EntryVersion | null;
-    versioningMode?: "none" | "snapshot_latest" | "timeline" | "timeline_plus_live";
-    fields?: CollectionField[];
-    customNodes?: ExtensionNodeType[];
-    onrestored?: () => void;
   } = $props();
 </script>
 
@@ -254,14 +235,3 @@
     </Card.Content>
   </Card.Root>
 {/if}
-
-<VersionHistory
-  {collectionName}
-  {entryId}
-  {currentVersion}
-  {currentSnapshot}
-  {versioningMode}
-  {fields}
-  {customNodes}
-  onrestored={onrestored}
-/>

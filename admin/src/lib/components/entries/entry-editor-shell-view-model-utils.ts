@@ -27,6 +27,7 @@ export function buildEntryEditorShellViewModel(options: any) {
 
     collectionLabel: options.collection?.label ?? options.collectionName,
     collectionName: options.collectionName,
+    entryId: options.entryId,
     liveState: options.liveState,
     loading: options.loading,
     isNew: options.isNew,
@@ -95,6 +96,8 @@ export function buildEntryEditorShellViewModel(options: any) {
     extensionNodeTypes: options.extensionNodeTypes,
     formData: options.formData,
     status: options.status,
+    commentMode: options.commentMode,
+    onsetcommentmode: options.onsetcommentmode,
     previewSlug: options.formPreviewSlug,
     previewLocale: options.previewLocale,
     getLocaleLabel: options.getLocaleLabel,
@@ -138,6 +141,10 @@ export function buildEntryEditorShellViewModel(options: any) {
     onOpenSchemaBuilder: options.onOpenSchemaBuilder,
 
     entry: options.entry,
+    versioningMode: options.versioningMode,
+    currentSnapshot: options.currentSnapshot,
+    versionFields: options.fields ?? options.visibleFields ?? [],
+    entryCollaborators: options.entryCollaborators ?? [],
     availableStatuses: options.availableStatuses,
     publishReadyForLive: options.publishReadyForLive,
     publishGateMessage: options.publishGateMessage,

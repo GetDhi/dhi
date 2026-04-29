@@ -6,7 +6,6 @@
   import type { Entry } from "$lib/api/content";
   import type { RuntimeStatus } from "$lib/api/system";
   import EntryEditorLocalizationRail from "$lib/components/entries/EntryEditorLocalizationRail.svelte";
-  import EntryEditorProposalRail from "$lib/components/entries/EntryEditorProposalRail.svelte";
   import EntryEditorField from "$lib/components/entries/EntryEditorField.svelte";
   import type { EntryEditorLayoutSection } from "$lib/components/entries/entry-editor-layout-utils";
 
@@ -31,8 +30,6 @@
     onupdatescheduledat,
     onhandleschedule,
     proposalEnabled = false,
-    proposalMode = "disabled",
-    proposalRailProps = {},
     localizationRailProps = {},
     proposalWorkspaceActive = false,
     canReviewProposals = false,
@@ -54,8 +51,6 @@
     onupdatescheduledat?: (value: string) => void;
     onhandleschedule?: () => void;
     proposalEnabled?: boolean;
-    proposalMode?: "disabled" | "trusted_only" | "open";
-    proposalRailProps?: Record<string, unknown>;
     localizationRailProps?: Record<string, unknown>;
     proposalWorkspaceActive?: boolean;
     canReviewProposals?: boolean;
@@ -69,13 +64,6 @@
 </script>
 
 <div class="space-y-5">
-  {#if proposalEnabled}
-    <section class="space-y-3 border-b pb-5">
-      <h3 class="text-sm font-semibold text-foreground">Proposal</h3>
-      <EntryEditorProposalRail proposalMode={proposalMode} {...proposalRailProps} />
-    </section>
-  {/if}
-
   <section class="space-y-3 border-b pb-5">
     <h3 class="text-sm font-semibold text-foreground">Publishing</h3>
     <div class="flex items-center gap-2">

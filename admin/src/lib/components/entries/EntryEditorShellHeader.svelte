@@ -14,6 +14,8 @@
     Trash2,
   } from "@lucide/svelte";
 
+  type RightPanelId = "details" | "comments" | "proposals" | "versions" | "activity";
+
   let {
     collectionLabel = "",
     collectionName = "",
@@ -63,7 +65,7 @@
     entryTitle?: string;
     leftRailOpen?: boolean;
     rightRailOpen?: boolean;
-    activeRightPanel?: "details";
+    activeRightPanel?: RightPanelId;
     hasDocumentFields?: boolean;
     documentSessionMode?: "edit" | "view";
     workspacePreset?: string;
@@ -124,6 +126,9 @@
   });
 
   let showSourceRecovery = $derived(readySourceCount > 0 || invalidSourceCount > 0 || driftedSourceCount > 0);
+  let rightPanelToggleLabel = $derived(
+    rightRailOpen ? `Hide ${activeRightPanel} sidebar` : "Show editor sidebar",
+  );
 
   let liveStatusMessage = $derived.by(() => {
     if (saving) return `${saveLabel} in progress.`;
@@ -222,10 +227,10 @@
           <Maximize2 class="size-4" />
         </Button>
         <Button
-          variant={rightRailOpen && activeRightPanel === "details" ? "secondary" : "ghost"}
+          variant={rightRailOpen ? "secondary" : "ghost"}
           size="icon-sm"
-          aria-label={rightRailOpen ? "Hide entry sidebar" : "Show entry sidebar"}
-          title={rightRailOpen ? "Hide entry sidebar" : "Show entry sidebar"}
+          aria-label={rightPanelToggleLabel}
+          title={rightPanelToggleLabel}
           onclick={() => ontogglerightrail?.()}
         >
           <Settings2 class="size-4" />

@@ -1,17 +1,80 @@
 <script lang="ts">
-  import { Loader2, Settings2 } from "@lucide/svelte";
+  import {
+    Activity,
+    GitMerge,
+    History,
+    Loader2,
+    MessageSquare,
+    Settings2,
+  } from "@lucide/svelte";
+  import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
+  import * as Select from "$lib/components/ui/select";
   import * as Sheet from "$lib/components/ui/sheet";
   import EntryEditorAlerts from "$lib/components/entries/EntryEditorAlerts.svelte";
   import EntryEditorCanvas from "$lib/components/entries/EntryEditorCanvas.svelte";
   import EntryEditorGovernanceRail from "$lib/components/entries/EntryEditorGovernanceRail.svelte";
   import EntryEditorLeftRail from "$lib/components/entries/EntryEditorLeftRail.svelte";
+  import EntryEditorProposalRail from "$lib/components/entries/EntryEditorProposalRail.svelte";
   import EntryEditorShellHeader from "$lib/components/entries/EntryEditorShellHeader.svelte";
+  import VersionHistory from "$lib/components/entries/VersionHistory.svelte";
   import { buildEntryEditorLayoutModel } from "$lib/components/entries/entry-editor-layout-utils";
+
+  type RightPanelId = "details" | "comments" | "proposals" | "versions" | "activity";
+
+  const RIGHT_PANELS: Array<{
+    id: RightPanelId;
+    label: string;
+    description: string;
+    ariaLabel: string;
+  }> = [
+    {
+      id: "details",
+      label: "Details",
+      description: "Publishing, scheduling, metadata, and localization.",
+      ariaLabel: "Entry details",
+    },
+    {
+      id: "comments",
+      label: "Comments",
+      description: "Public comment policy for this entry.",
+      ariaLabel: "Comment settings",
+    },
+    {
+      id: "proposals",
+      label: "Proposals",
+      description: "Draft proposals, review, and merge decisions.",
+      ariaLabel: "Entry proposals",
+    },
+    {
+      id: "versions",
+      label: "Versions",
+      description: "Published snapshot, saved history, compare, and restore.",
+      ariaLabel: "Version history",
+    },
+    {
+      id: "activity",
+      label: "Activity",
+      description: "Presence and recent entry state.",
+      ariaLabel: "Entry activity",
+    },
+  ];
+
+  const COMMENT_MODE_OPTIONS = [
+    { value: "inherit", label: "Use site default" },
+    { value: "open", label: "Open" },
+    { value: "closed", label: "Closed" },
+    { value: "disabled", label: "Disabled" },
+  ];
 
   let props = $props();
   let immersiveMode = $derived(props.workspacePreset === "fullscreen");
   let canvasWidthClass = $derived(props.canvasWidthClass ?? "mx-auto w-full max-w-4xl");
+  let activeRightPanel = $derived.by((): RightPanelId => {
+    const panel = props.activeRightPanel as RightPanelId | undefined;
+    return RIGHT_PANELS.some((item) => item.id === panel) ? panel! : "details";
+  });
+  let rightPanel = $derived(RIGHT_PANELS.find((item) => item.id === activeRightPanel) ?? RIGHT_PANELS[0]);
 
   let desktopGridStyle = $derived.by(() => {
     if (props.compactMode) {
@@ -32,8 +95,8 @@
     return `grid-template-columns: ${columns.join(" ")};`;
   });
 
-  let rightPanelTitle = $derived("Entry");
-  let rightPanelDescription = $derived("Publishing controls and entry settings.");
+  let rightPanelTitle = $derived(rightPanel.label);
+  let rightPanelDescription = $derived(rightPanel.description);
   let layoutModel = $derived(buildEntryEditorLayoutModel({
     fields: props.visibleFields ?? [],
     layout: props.editorLayout ?? null,
@@ -134,6 +197,35 @@
       props.onshowleftrail?.();
     }
   });
+
+  let currentCommentModeLabel = $derived(
+    COMMENT_MODE_OPTIONS.find((option) => option.value === (props.commentMode ?? "inherit"))?.label ?? "Use site default",
+  );
+
+  function selectRightPanel(panel: RightPanelId) {
+    props.onselectrightpanel?.(panel);
+  }
+
+  function formatDateTime(value: string | null | undefined): string {
+    if (!value) return "Not set";
+    return new Date(value).toLocaleString(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+
+  function collaboratorName(user: Record<string, unknown>): string {
+    return String(user.name || user.email || user.id || "Collaborator");
+  }
+
+  function collaboratorInitials(user: Record<string, unknown>): string {
+    const name = collaboratorName(user);
+    const parts = name.split(/\s+/).filter(Boolean);
+    const source = parts.length > 1 ? `${parts[0][0]}${parts[1][0]}` : name.slice(0, 2);
+    return source.toUpperCase();
+  }
 </script>
 
 {#snippet LeftRailContent(compact = false)}
@@ -161,25 +253,153 @@
   </aside>
 {/snippet}
 
-{#snippet RightDock()}
-  <aside aria-label="Editor utility dock" class="border-l bg-background">
-    <div class="flex flex-col items-center gap-2 px-1 py-2">
-      <Button
-        variant={props.rightRailOpen && props.activeRightPanel === "details" ? "secondary" : "ghost"}
-        size="icon-sm"
-        class="w-full"
-        aria-label={props.rightRailOpen ? "Hide entry sidebar" : "Show entry sidebar"}
-        title={props.rightRailOpen ? "Hide entry sidebar" : "Show entry sidebar"}
-        onclick={() => props.onselectrightpanel?.("details")}
-      >
-        <Settings2 class="size-4" />
-      </Button>
+{#snippet RightDock(compact = false)}
+  <aside aria-label="Editor utility dock" class={compact ? "bg-background" : "border-l bg-background"}>
+    <div class={compact ? "flex items-center gap-1 px-3 py-2" : "flex flex-col items-center gap-1 px-1 py-2"}>
+      {#each RIGHT_PANELS as item}
+        <Button
+          variant={props.rightRailOpen && activeRightPanel === item.id ? "secondary" : "ghost"}
+          size="icon-sm"
+          class={compact ? "shrink-0" : "w-full"}
+          aria-label={item.ariaLabel}
+          title={item.label}
+          onclick={() => selectRightPanel(item.id)}
+        >
+          {#if item.id === "details"}
+            <Settings2 class="size-4" />
+          {:else if item.id === "comments"}
+            <MessageSquare class="size-4" />
+          {:else if item.id === "proposals"}
+            <GitMerge class="size-4" />
+          {:else if item.id === "versions"}
+            <History class="size-4" />
+          {:else}
+            <Activity class="size-4" />
+          {/if}
+        </Button>
+      {/each}
     </div>
   </aside>
 {/snippet}
 
+{#snippet CommentsPanel()}
+  <div class="space-y-5">
+    <section class="space-y-3 border-b pb-5">
+      <h3 class="text-sm font-semibold text-foreground">Public comments</h3>
+      <div class="rounded-md border bg-muted/20 p-3 text-xs leading-5 text-muted-foreground">
+        Current policy: <span class="font-medium text-foreground">{currentCommentModeLabel}</span>
+      </div>
+      <Select.Root
+        type="single"
+        value={props.commentMode ?? "inherit"}
+        onValueChange={(value) => {
+          if (value) props.onsetcommentmode?.(value);
+        }}
+      >
+        <Select.Trigger class="w-full" disabled={!props.canEditCurrentEntry || props.proposalWorkspaceActive}>
+          {currentCommentModeLabel}
+        </Select.Trigger>
+        <Select.Content>
+          {#each COMMENT_MODE_OPTIONS as option}
+            <Select.Item value={option.value}>{option.label}</Select.Item>
+          {/each}
+        </Select.Content>
+      </Select.Root>
+      {#if props.proposalWorkspaceActive}
+        <p class="text-xs leading-5 text-muted-foreground">
+          Comment policy belongs to the main entry workspace.
+        </p>
+      {:else if !props.canEditCurrentEntry}
+        <p class="text-xs leading-5 text-muted-foreground">
+          Your role can view this setting but cannot change it.
+        </p>
+      {/if}
+    </section>
+  </div>
+{/snippet}
+
+{#snippet ProposalsPanel()}
+  {#if props.proposalEnabled}
+    <EntryEditorProposalRail proposalMode={props.proposalMode} {...(props.proposalRailProps ?? {})} />
+  {:else}
+    <div class="rounded-md border border-dashed bg-muted/20 px-3 py-4 text-sm leading-6 text-muted-foreground">
+      Proposals are not enabled for this collection.
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet VersionsPanel()}
+  {#if props.isNew || !(props.entry?.id ?? props.entryId)}
+    <div class="rounded-md border border-dashed bg-muted/20 px-3 py-4 text-sm leading-6 text-muted-foreground">
+      Version history starts after the entry is created.
+    </div>
+  {:else}
+    <VersionHistory
+      collectionName={props.collectionName}
+      entryId={props.entry?.id ?? props.entryId}
+      currentVersion={props.entry?.current_version ?? 0}
+      currentSnapshot={props.currentSnapshot}
+      versioningMode={props.versioningMode}
+      fields={props.versionFields ?? props.visibleFields ?? []}
+      customNodes={props.extensionNodeTypes ?? []}
+      embedded
+      defaultOpen
+      onrestored={props.onrestored}
+    />
+  {/if}
+{/snippet}
+
+{#snippet ActivityPanel()}
+  <div class="space-y-5">
+    <section class="space-y-3 border-b pb-5">
+      <h3 class="text-sm font-semibold text-foreground">Presence</h3>
+      {#if (props.entryCollaborators?.length ?? 0) > 0}
+        <div class="space-y-2">
+          {#each props.entryCollaborators as user}
+            <div class="flex items-center gap-3 rounded-md border bg-background px-3 py-2 text-sm">
+              <div class="flex size-7 shrink-0 items-center justify-center rounded-full border bg-muted text-[10px] font-medium">
+                {collaboratorInitials(user)}
+              </div>
+              <div class="min-w-0">
+                <p class="truncate font-medium text-foreground">{collaboratorName(user)}</p>
+                <p class="truncate text-xs text-muted-foreground">{user.email ?? "Editing this entry"}</p>
+              </div>
+            </div>
+          {/each}
+        </div>
+      {:else}
+        <div class="rounded-md border border-dashed bg-muted/20 px-3 py-4 text-sm leading-6 text-muted-foreground">
+          No other collaborators are currently on this entry.
+        </div>
+      {/if}
+    </section>
+
+    <section class="space-y-3">
+      <h3 class="text-sm font-semibold text-foreground">Entry state</h3>
+      <div class="space-y-2 text-xs">
+        <div class="flex items-center justify-between gap-3 border-b pb-2">
+          <span class="text-muted-foreground">Status</span>
+          <Badge variant={props.status === "published" ? "default" : "secondary"}>{props.status}</Badge>
+        </div>
+        <div class="flex items-center justify-between gap-3 border-b pb-2">
+          <span class="text-muted-foreground">Current version</span>
+          <span class="font-medium text-foreground">v{props.entry?.current_version ?? 0}</span>
+        </div>
+        <div class="flex items-center justify-between gap-3 border-b pb-2">
+          <span class="text-muted-foreground">Scheduled</span>
+          <span class="text-right text-foreground">{formatDateTime(props.entry?.scheduled_at)}</span>
+        </div>
+        <div class="flex items-center justify-between gap-3">
+          <span class="text-muted-foreground">Published</span>
+          <span class="text-right text-foreground">{formatDateTime(props.entry?.published_at)}</span>
+        </div>
+      </div>
+    </section>
+  </div>
+{/snippet}
+
 {#snippet RightPanelBody()}
-  {#if props.activeRightPanel === "details"}
+  {#if activeRightPanel === "details"}
     <EntryEditorGovernanceRail
       status={props.status}
       liveState={props.liveState}
@@ -196,14 +416,20 @@
       onupdatescheduledat={props.onupdatescheduledat}
       onhandleschedule={props.onhandleschedule}
       proposalEnabled={props.proposalEnabled}
-      proposalMode={props.proposalMode}
-      proposalRailProps={props.proposalRailProps}
       localizationRailProps={props.localizationRailProps}
       proposalWorkspaceActive={props.proposalWorkspaceActive}
       canReviewProposals={props.canReviewProposals}
       railSections={layoutModel.railSections}
       railFieldProps={railFieldProps}
     />
+  {:else if activeRightPanel === "comments"}
+    {@render CommentsPanel()}
+  {:else if activeRightPanel === "proposals"}
+    {@render ProposalsPanel()}
+  {:else if activeRightPanel === "versions"}
+    {@render VersionsPanel()}
+  {:else if activeRightPanel === "activity"}
+    {@render ActivityPanel()}
   {/if}
 {/snippet}
 
@@ -333,7 +559,7 @@
             class="sticky overflow-y-auto"
             style="top: calc(var(--admin-sticky-offset, 0.75rem) + 5.25rem); max-height: calc(100vh - var(--admin-sticky-offset, 0.75rem) - 6.25rem);"
           >
-            <div class="border-l bg-background pl-4">
+            <div class="min-h-full border-l bg-background pl-4">
               <div class="mb-4 border-b pb-3">
                 <h2 class="text-sm font-semibold text-foreground">{rightPanelTitle}</h2>
                 <p class="mt-1 text-xs leading-5 text-muted-foreground">{rightPanelDescription}</p>
@@ -366,6 +592,9 @@
             <Sheet.Title>{rightPanelTitle}</Sheet.Title>
             <Sheet.Description>{rightPanelDescription}</Sheet.Description>
           </Sheet.Header>
+          <div class="border-b">
+            {@render RightDock(true)}
+          </div>
           <div class="px-5 py-4">
             {@render RightPanelBody()}
           </div>

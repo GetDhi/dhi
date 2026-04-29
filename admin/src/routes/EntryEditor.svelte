@@ -184,7 +184,7 @@ import {
 
   // RTL locales
   const RTL_LOCALES = new Set(["ar", "he", "fa", "ur"]);
-  type EntryEditorRightPanel = "details";
+  type EntryEditorRightPanel = "details" | "comments" | "proposals" | "versions" | "activity";
   let workspacePreset = $state<EntryEditorWorkspacePreset>("write");
   let leftRailOpen = $state(false);
   let leftRailCollapsed = $state(false);
@@ -1813,7 +1813,10 @@ import {
     liveState,
     effectiveEntryLockingMode,
     visibleFields,
+    fields,
     fieldsCount: fields.length,
+    versioningMode,
+    currentSnapshot: currentDraftSnapshot,
     documentFields,
     formPreviewSlug: typeof formData.slug === "string" ? formData.slug : entry?.slug || "",
     previewLocale: currentLocale || entry?.locale || defaultLocale,

@@ -45,6 +45,8 @@
     versioningMode = "timeline_plus_live",
     fields = [],
     customNodes = [],
+    embedded = false,
+    defaultOpen = false,
     onrestored,
   }: {
     collectionName: string;
@@ -54,6 +56,8 @@
     versioningMode?: VersioningMode;
     fields?: CollectionField[];
     customNodes?: ExtensionNodeType[];
+    embedded?: boolean;
+    defaultOpen?: boolean;
     onrestored?: () => void;
   } = $props();
 
@@ -61,6 +65,7 @@
   let publishedSnapshot = $state<EntryVersion | null>(null);
   let loading = $state(false);
   let showPanel = $state(false);
+  let defaultOpenApplied = $state(false);
   let selectedVersion = $state<EntryVersion | null>(null);
   let surfaceLoaded = $state(false);
 
@@ -101,6 +106,18 @@
     if (!selectedVersion || !historyVersions.some((version) => version.version === selectedVersion?.version)) {
       selectedVersion = historyVersions[0];
     }
+  });
+
+  $effect(() => {
+    if ((embedded || defaultOpen) && !surfaceLoaded && !loading) {
+      void loadHistorySurface();
+    }
+  });
+
+  $effect(() => {
+    if (defaultOpenApplied || (!defaultOpen && !embedded)) return;
+    defaultOpenApplied = true;
+    showPanel = true;
   });
 
   function compareValueKey(value: unknown): string {
@@ -352,21 +369,23 @@
   }
 </script>
 
-<Button variant="outline" size="sm" class="h-auto w-full justify-start px-3 py-3" onclick={togglePanel}>
-  <History class="mr-2 size-4 shrink-0" />
-  <div class="min-w-0 flex-1 text-left">
-    <div class="text-sm font-medium text-foreground">{historyTitle}</div>
-    <div class="text-xs text-muted-foreground">{toggleSummary}</div>
-  </div>
-  <ChevronRight
-    class="ml-3 size-4 shrink-0 transition-transform {showPanel
-      ? 'rotate-90'
-      : ''}"
-  />
-</Button>
+{#if !embedded}
+  <Button variant="outline" size="sm" class="h-auto w-full justify-start px-3 py-3" onclick={togglePanel}>
+    <History class="mr-2 size-4 shrink-0" />
+    <div class="min-w-0 flex-1 text-left">
+      <div class="text-sm font-medium text-foreground">{historyTitle}</div>
+      <div class="text-xs text-muted-foreground">{toggleSummary}</div>
+    </div>
+    <ChevronRight
+      class="ml-3 size-4 shrink-0 transition-transform {showPanel
+        ? 'rotate-90'
+        : ''}"
+    />
+  </Button>
+{/if}
 
-{#if showPanel}
-  <Card.Root>
+{#if showPanel || embedded}
+  <Card.Root class={embedded ? "border-0 shadow-none" : ""}>
     <Card.Content class="space-y-4 pt-4">
       {#if loading}
         <div class="flex items-center justify-center py-4">
@@ -502,7 +521,7 @@
               {historyEmptyMessage()}
             </div>
           {:else}
-            <div class="grid gap-3 lg:grid-cols-[minmax(0,1fr)_17rem]">
+            <div class="grid gap-3">
               <div class="space-y-1">
                 {#each historyVersions as ver}
                   <button
