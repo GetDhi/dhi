@@ -235,6 +235,24 @@
     return normalizeEditorLayout(null, sourceFields);
   }
 
+  function defaultLayoutSectionLabel(zone: CollectionEditorLayoutZone): string {
+    switch (zone) {
+      case "rail":
+        return "Details";
+      case "advanced":
+        return "Advanced";
+      default:
+        return "Content";
+    }
+  }
+
+  function normalizeLayoutSectionLabel(
+    value: string | null | undefined,
+    zone: CollectionEditorLayoutZone,
+  ): string {
+    return value?.trim() || defaultLayoutSectionLabel(zone);
+  }
+
   function normalizeEditorLayout(
     layout: CollectionEditorLayout | null | undefined,
     sourceFields: CollectionField[],
@@ -248,6 +266,7 @@
     const assignment = new Map<string, {
       zone: CollectionEditorLayoutZone;
       width: CollectionEditorLayoutWidth;
+      sectionLabel: string;
     }>();
 
     for (const section of [
@@ -259,6 +278,7 @@
         assignment.set(item.field.name, {
           zone: section.zone,
           width: item.width,
+          sectionLabel: normalizeLayoutSectionLabel(section.label, section.zone),
         });
       }
     }
@@ -269,6 +289,7 @@
         field,
         zone: current?.zone ?? "main",
         width: current?.width ?? defaultFieldWidth(field),
+        sectionLabel: current?.sectionLabel ?? defaultLayoutSectionLabel(current?.zone ?? "main"),
       };
     }));
   }
@@ -277,30 +298,39 @@
     field: CollectionField;
     zone: CollectionEditorLayoutZone;
     width: CollectionEditorLayoutWidth;
+    sectionLabel: string;
   }>): CollectionEditorLayout {
-    const groups: Record<CollectionEditorLayoutZone, CollectionEditorLayoutSection> = {
-      main: { label: "Content", zone: "main", fields: [] },
-      rail: { label: "Details", zone: "rail", fields: [] },
-      advanced: { label: "Advanced", zone: "advanced", fields: [] },
-    };
+    const sections: CollectionEditorLayoutSection[] = [];
+    const groups = new Map<string, CollectionEditorLayoutSection>();
 
     for (const item of assignments) {
-      groups[item.zone].fields.push({
+      const label = normalizeLayoutSectionLabel(item.sectionLabel, item.zone);
+      const key = `${item.zone}:${label.toLowerCase()}`;
+      let section = groups.get(key);
+      if (!section) {
+        section = {
+          label,
+          zone: item.zone,
+          fields: [],
+        };
+        groups.set(key, section);
+        sections.push(section);
+      }
+      section.fields.push({
         name: item.field.name,
         width: item.zone === "main" ? item.width : undefined,
       });
     }
 
     return {
-      sections: (["main", "rail", "advanced"] as const)
-        .map((zone) => groups[zone])
-        .filter((section) => section.fields.length > 0),
+      sections,
     };
   }
 
   function editorLayoutAssignment(fieldName: string): {
     zone: CollectionEditorLayoutZone;
     width: CollectionEditorLayoutWidth;
+    sectionLabel: string;
   } {
     for (const section of editorLayout.sections ?? []) {
       const found = section.fields.find((item) => item.name === fieldName);
@@ -309,18 +339,24 @@
       return {
         zone,
         width: zone === "main" && found.width === "half" ? "half" : "full",
+        sectionLabel: normalizeLayoutSectionLabel(section.label, zone),
       };
     }
     const field = fields.find((item) => item.name === fieldName);
     return {
       zone: "main",
       width: field ? defaultFieldWidth(field) : "full",
+      sectionLabel: "Content",
     };
   }
 
   function updateEditorLayoutField(
     fieldName: string,
-    patch: Partial<{ zone: CollectionEditorLayoutZone; width: CollectionEditorLayoutWidth }>,
+    patch: Partial<{
+      zone: CollectionEditorLayoutZone;
+      width: CollectionEditorLayoutWidth;
+      sectionLabel: string;
+    }>,
   ) {
     const nextAssignments = fields.map((field) => {
       const current = editorLayoutAssignment(field.name);
@@ -328,10 +364,14 @@
       const nextWidth = field.name === fieldName
         ? patch.width ?? current.width
         : current.width;
+      const nextSectionLabel = field.name === fieldName
+        ? patch.sectionLabel ?? (patch.zone && patch.zone !== current.zone ? defaultLayoutSectionLabel(nextZone) : current.sectionLabel)
+        : current.sectionLabel;
       return {
         field,
         zone: nextZone,
         width: nextZone === "main" ? nextWidth : "full",
+        sectionLabel: normalizeLayoutSectionLabel(nextSectionLabel, nextZone),
       };
     });
     editorLayout = layoutFromAssignments(nextAssignments);
@@ -353,17 +393,38 @@
   }
 
   let editorLayoutGroups = $derived.by(() => {
-    const groups: Record<CollectionEditorLayoutZone, CollectionField[]> = {
+    const groups: Record<CollectionEditorLayoutZone, Array<{
+      label: string;
+      fields: CollectionField[];
+    }>> = {
       main: [],
       rail: [],
       advanced: [],
     };
+    const sectionLookup: Record<CollectionEditorLayoutZone, Map<string, {
+      label: string;
+      fields: CollectionField[];
+    }>> = {
+      main: new Map(),
+      rail: new Map(),
+      advanced: new Map(),
+    };
     for (const field of fields) {
-      groups[editorLayoutAssignment(field.name).zone].push(field);
+      const assignment = editorLayoutAssignment(field.name);
+      const label = normalizeLayoutSectionLabel(assignment.sectionLabel, assignment.zone);
+      const key = label.toLowerCase();
+      let section = sectionLookup[assignment.zone].get(key);
+      if (!section) {
+        section = { label, fields: [] };
+        sectionLookup[assignment.zone].set(key, section);
+        groups[assignment.zone].push(section);
+      }
+      section.fields.push(field);
     }
     return EDITOR_LAYOUT_PLACEMENTS.map((placement) => ({
       ...placement,
-      fields: groups[placement.value],
+      sections: groups[placement.value],
+      count: groups[placement.value].reduce((total, section) => total + section.fields.length, 0),
     }));
   });
 
@@ -1284,87 +1345,109 @@
                               : "Lower-priority fields collapsed below the canvas."}
                         </p>
                       </div>
-                      <Badge variant="secondary" class="text-[10px]">{group.fields.length}</Badge>
+                      <Badge variant="secondary" class="text-[10px]">{group.count}</Badge>
                     </div>
 
-                    {#if group.fields.length === 0}
+                    {#if group.count === 0}
                       <p class="px-3 py-4 text-sm text-muted-foreground">
                         No fields assigned.
                       </p>
                     {:else}
-                      <div class="overflow-x-auto">
-                        <table class="w-full min-w-[620px] text-left text-sm">
-                          <thead class="border-b text-xs text-muted-foreground">
-                            <tr>
-                              <th class="py-2 pl-3 pr-4 font-medium">Field</th>
-                              <th class="px-4 py-2 font-medium">Placement</th>
-                              <th class="px-4 py-2 font-medium">Width</th>
-                              <th class="py-2 pl-4 pr-3 font-medium">Type</th>
-                            </tr>
-                          </thead>
-                          <tbody class="divide-y">
-                            {#each group.fields as field}
-                              {@const assignment = editorLayoutAssignment(field.name)}
-                              <tr>
-                                <td class="py-3 pl-3 pr-4">
-                                  <div class="min-w-0">
-                                    <p class="truncate font-medium text-foreground">{fieldDisplayName(field)}</p>
-                                    <p class="truncate font-mono text-xs text-muted-foreground">{field.name}</p>
-                                  </div>
-                                </td>
-                                <td class="px-4 py-3">
-                                  <Select.Root
-                                    type="single"
-                                    value={assignment.zone}
-                                    onValueChange={(value) => {
-                                      if (value) {
-                                        updateEditorLayoutField(field.name, {
-                                          zone: value as CollectionEditorLayoutZone,
-                                        });
-                                      }
-                                    }}
-                                  >
-                                    <Select.Trigger class="w-44">
-                                      {EDITOR_LAYOUT_PLACEMENTS.find((item) => item.value === assignment.zone)?.label ?? "Main canvas"}
-                                    </Select.Trigger>
-                                    <Select.Content>
-                                      {#each EDITOR_LAYOUT_PLACEMENTS as placement}
-                                        <Select.Item value={placement.value}>{placement.label}</Select.Item>
-                                      {/each}
-                                    </Select.Content>
-                                  </Select.Root>
-                                </td>
-                                <td class="px-4 py-3">
-                                  <Select.Root
-                                    type="single"
-                                    value={assignment.width}
-                                    onValueChange={(value) => {
-                                      if (value) {
-                                        updateEditorLayoutField(field.name, {
-                                          width: value as CollectionEditorLayoutWidth,
-                                        });
-                                      }
-                                    }}
-                                  >
-                                    <Select.Trigger class="w-32" disabled={assignment.zone !== "main"}>
-                                      {assignment.zone === "main"
-                                        ? EDITOR_LAYOUT_WIDTHS.find((item) => item.value === assignment.width)?.label ?? "Full"
-                                        : "-"}
-                                    </Select.Trigger>
-                                    <Select.Content>
-                                      {#each EDITOR_LAYOUT_WIDTHS as widthOption}
-                                        <Select.Item value={widthOption.value}>{widthOption.label}</Select.Item>
-                                      {/each}
-                                    </Select.Content>
-                                  </Select.Root>
-                                </td>
-                                <td class="py-3 pl-4 pr-3 text-xs text-muted-foreground">
-                                  {fieldTypeLabel(field)}
-                                </td>
-                              </tr>
-                            {/each}
-                          </tbody>
-                        </table>
+                      <div class="divide-y">
+                        {#each group.sections as section}
+                          <div>
+                            <div class="bg-muted/30 px-3 py-2 text-xs font-medium text-muted-foreground">
+                              {section.label}
+                            </div>
+                            <div class="overflow-x-auto">
+                              <table class="w-full min-w-[760px] text-left text-sm">
+                                <thead class="border-b text-xs text-muted-foreground">
+                                  <tr>
+                                    <th class="py-2 pl-3 pr-4 font-medium">Field</th>
+                                    <th class="px-4 py-2 font-medium">Placement</th>
+                                    <th class="px-4 py-2 font-medium">Section</th>
+                                    <th class="px-4 py-2 font-medium">Width</th>
+                                    <th class="py-2 pl-4 pr-3 font-medium">Type</th>
+                                  </tr>
+                                </thead>
+                                <tbody class="divide-y">
+                                  {#each section.fields as field}
+                                    {@const assignment = editorLayoutAssignment(field.name)}
+                                    <tr>
+                                      <td class="py-3 pl-3 pr-4">
+                                        <div class="min-w-0">
+                                          <p class="truncate font-medium text-foreground">{fieldDisplayName(field)}</p>
+                                          <p class="truncate font-mono text-xs text-muted-foreground">{field.name}</p>
+                                        </div>
+                                      </td>
+                                      <td class="px-4 py-3">
+                                        <Select.Root
+                                          type="single"
+                                          value={assignment.zone}
+                                          onValueChange={(value) => {
+                                            if (value) {
+                                              updateEditorLayoutField(field.name, {
+                                                zone: value as CollectionEditorLayoutZone,
+                                              });
+                                            }
+                                          }}
+                                        >
+                                          <Select.Trigger class="w-44">
+                                            {EDITOR_LAYOUT_PLACEMENTS.find((item) => item.value === assignment.zone)?.label ?? "Main canvas"}
+                                          </Select.Trigger>
+                                          <Select.Content>
+                                            {#each EDITOR_LAYOUT_PLACEMENTS as placement}
+                                              <Select.Item value={placement.value}>{placement.label}</Select.Item>
+                                            {/each}
+                                          </Select.Content>
+                                        </Select.Root>
+                                      </td>
+                                      <td class="px-4 py-3">
+                                        <Input
+                                          class="w-48"
+                                          value={assignment.sectionLabel}
+                                          onchange={(event) => {
+                                            updateEditorLayoutField(field.name, {
+                                              sectionLabel: event.currentTarget.value,
+                                            });
+                                          }}
+                                          placeholder={defaultLayoutSectionLabel(assignment.zone)}
+                                        />
+                                      </td>
+                                      <td class="px-4 py-3">
+                                        <Select.Root
+                                          type="single"
+                                          value={assignment.width}
+                                          onValueChange={(value) => {
+                                            if (value) {
+                                              updateEditorLayoutField(field.name, {
+                                                width: value as CollectionEditorLayoutWidth,
+                                              });
+                                            }
+                                          }}
+                                        >
+                                          <Select.Trigger class="w-32" disabled={assignment.zone !== "main"}>
+                                            {assignment.zone === "main"
+                                              ? EDITOR_LAYOUT_WIDTHS.find((item) => item.value === assignment.width)?.label ?? "Full"
+                                              : "-"}
+                                          </Select.Trigger>
+                                          <Select.Content>
+                                            {#each EDITOR_LAYOUT_WIDTHS as widthOption}
+                                              <Select.Item value={widthOption.value}>{widthOption.label}</Select.Item>
+                                            {/each}
+                                          </Select.Content>
+                                        </Select.Root>
+                                      </td>
+                                      <td class="py-3 pl-4 pr-3 text-xs text-muted-foreground">
+                                        {fieldTypeLabel(field)}
+                                      </td>
+                                    </tr>
+                                  {/each}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        {/each}
                       </div>
                     {/if}
                   </section>
