@@ -4,7 +4,7 @@
   import { Input } from "$lib/components/ui/input";
   import { Separator } from "$lib/components/ui/separator";
   import type { EntryDiff, EntryProposal, EntryProposalEvent } from "$lib/api/content";
-  import { Check, FilePlus2, GitMerge, Loader2, RotateCcw, Send, ShieldAlert, XCircle } from "@lucide/svelte";
+  import { Check, FileDiff, FilePlus2, GitMerge, GitPullRequest, Loader2, RotateCcw, Send, ShieldAlert, XCircle } from "@lucide/svelte";
 
   let {
     proposalMode = "disabled",
@@ -77,6 +77,7 @@
   let createNote = $state("");
   let showRejectForm = $state(false);
   let rejectReason = $state("");
+  let mergeStrategy = $state<"squash_entry" | "squash_draft" | "suggestion">("squash_entry");
 
   const statusOrder: Record<string, number> = {
     submitted: 0,
@@ -155,6 +156,11 @@
     const removed = Object.keys(proposalDiff.removed ?? {}).map((field) => ({ field, kind: "Removed" }));
     return [...modified, ...added, ...removed];
   });
+  let diffStats = $derived.by(() => ({
+    added: Object.keys(proposalDiff?.added ?? {}).length,
+    modified: Object.keys(proposalDiff?.modified ?? {}).length,
+    removed: Object.keys(proposalDiff?.removed ?? {}).length,
+  }));
 
   $effect(() => {
     if (!activeProposal) {
@@ -298,49 +304,59 @@
         ? "Work on the main entry directly, or branch into a proposal when you want review."
         : "Read the main entry, then switch into your proposal workspace to prepare changes.",
   );
+  let mergeChecks = $derived.by(() => [
+    {
+      label: activeProposal?.outdated ? "Proposal is behind the main entry" : "Proposal is based on the current entry version",
+      passed: !activeProposal?.outdated,
+    },
+    {
+      label: proposalDiffError ? "Diff could not be loaded" : "Changed fields are available for review",
+      passed: !proposalDiffError,
+    },
+    {
+      label: canMergeActiveProposal ? "Your role can merge this proposal" : "Merge permission is not available",
+      passed: canMergeActiveProposal,
+    },
+  ]);
 </script>
 
 <div class="space-y-5">
   <section class="space-y-3">
-    <div class="rounded-lg border bg-muted/15 p-4">
+    <div class="rounded-md border bg-muted/15 p-3">
       <div class="flex items-start justify-between gap-3">
-        <div>
+        <div class="min-w-0">
           <div class="flex items-center gap-2">
+            <GitPullRequest class="size-4 text-muted-foreground" />
             <h3 class="text-sm font-semibold text-foreground">Proposals</h3>
             <Badge variant="outline">{modeLabel}</Badge>
           </div>
           <p class="mt-2 text-xs leading-5 text-muted-foreground">{queueHeadline}</p>
         </div>
       </div>
-
-      <div class="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-        <div class={`rounded-lg border px-3 py-3 ${summaryCardToneClass("submitted")}`}>
-          <p class="text-[11px] font-medium text-muted-foreground">Needs review</p>
-          <p class="mt-1 text-lg font-semibold text-foreground">{counts.submitted}</p>
-          <p class="mt-1 text-xs text-muted-foreground">Submitted proposals waiting for a decision.</p>
+      <div class="mt-3 grid grid-cols-4 divide-x rounded-md border bg-background text-center text-xs">
+        <div class="px-2 py-2">
+          <p class="font-semibold text-foreground">{counts.submitted}</p>
+          <p class="mt-0.5 text-[10px] text-muted-foreground">review</p>
         </div>
-        <div class={`rounded-lg border px-3 py-3 ${summaryCardToneClass("not_submitted")}`}>
-          <p class="text-[11px] font-medium text-muted-foreground">In progress</p>
-          <p class="mt-1 text-lg font-semibold text-foreground">{counts.notSubmitted}</p>
-          <p class="mt-1 text-xs text-muted-foreground">Draft proposal workspaces still being prepared.</p>
+        <div class="px-2 py-2">
+          <p class="font-semibold text-foreground">{counts.notSubmitted}</p>
+          <p class="mt-0.5 text-[10px] text-muted-foreground">draft</p>
         </div>
-        <div class={`rounded-lg border px-3 py-3 ${summaryCardToneClass("rejected")}`}>
-          <p class="text-[11px] font-medium text-muted-foreground">Sent back</p>
-          <p class="mt-1 text-lg font-semibold text-foreground">{counts.rejected}</p>
-          <p class="mt-1 text-xs text-muted-foreground">Proposals that need another revision before review.</p>
+        <div class="px-2 py-2">
+          <p class="font-semibold text-foreground">{counts.rejected}</p>
+          <p class="mt-0.5 text-[10px] text-muted-foreground">sent back</p>
         </div>
-        <div class={`rounded-lg border px-3 py-3 ${summaryCardToneClass("merged")}`}>
-          <p class="text-[11px] font-medium text-muted-foreground">Merged</p>
-          <p class="mt-1 text-lg font-semibold text-foreground">{counts.merged}</p>
-          <p class="mt-1 text-xs text-muted-foreground">Completed proposals already merged into the entry.</p>
+        <div class="px-2 py-2">
+          <p class="font-semibold text-foreground">{counts.merged}</p>
+          <p class="mt-0.5 text-[10px] text-muted-foreground">merged</p>
         </div>
       </div>
     </div>
 
     <div class="flex items-center justify-between gap-3">
       <div>
-        <h3 class="text-sm font-semibold text-foreground">Proposals</h3>
-        <p class="mt-1 text-xs leading-5 text-muted-foreground">Choose the main entry or jump into a proposal workspace below.</p>
+        <h3 class="text-sm font-semibold text-foreground">Queue</h3>
+        <p class="mt-1 text-xs leading-5 text-muted-foreground">Choose main or open a proposal workspace.</p>
       </div>
     </div>
 
@@ -526,6 +542,32 @@
         </div>
       </div>
 
+      <div class="rounded-md border bg-muted/10 p-3">
+        <div class="flex items-center justify-between gap-3">
+          <p class="flex items-center gap-2 text-sm font-medium text-foreground">
+            <FileDiff class="size-4 text-muted-foreground" />
+            Review checks
+          </p>
+          {#if proposalDiff}
+            <Badge variant="outline" class="text-[10px]">
+              +{diffStats.added} / ~{diffStats.modified} / -{diffStats.removed}
+            </Badge>
+          {/if}
+        </div>
+        <div class="mt-3 space-y-2">
+          {#each mergeChecks as check}
+            <div class="flex items-start gap-2 text-xs">
+              {#if check.passed}
+                <Check class="mt-0.5 size-3.5 shrink-0 text-foreground" />
+              {:else}
+                <ShieldAlert class="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+              {/if}
+              <span class={check.passed ? "text-foreground" : "text-muted-foreground"}>{check.label}</span>
+            </div>
+          {/each}
+        </div>
+      </div>
+
       {#if activeProposalSummary}
         <div
           class={`rounded-lg border px-3 py-3 text-sm ${
@@ -598,6 +640,44 @@
             <p class="text-xs text-muted-foreground">This workspace is currently read-only.</p>
           {/if}
         </div>
+        {#if canMergeActiveProposal}
+          <div class="mb-3 space-y-2">
+            <p class="text-xs font-medium text-muted-foreground">Merge strategy</p>
+            <button
+              type="button"
+              class={`flex w-full items-start gap-2 rounded-md border px-3 py-2 text-left text-xs ${mergeStrategy === "squash_entry" ? "border-primary bg-primary/[0.04]" : "bg-background"}`}
+              onclick={() => (mergeStrategy = "squash_entry")}
+            >
+              <span class={`mt-0.5 size-3 rounded-full border ${mergeStrategy === "squash_entry" ? "border-primary bg-primary" : ""}`}></span>
+              <span>
+                <span class="block font-medium text-foreground">Squash into entry</span>
+                <span class="mt-0.5 block text-muted-foreground">Create one new main-entry version and keep the current publish state.</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              class={`flex w-full items-start gap-2 rounded-md border px-3 py-2 text-left text-xs ${mergeStrategy === "squash_draft" ? "border-primary bg-primary/[0.04]" : "bg-background"}`}
+              onclick={() => (mergeStrategy = "squash_draft")}
+            >
+              <span class={`mt-0.5 size-3 rounded-full border ${mergeStrategy === "squash_draft" ? "border-primary bg-primary" : ""}`}></span>
+              <span>
+                <span class="block font-medium text-foreground">Squash to draft</span>
+                <span class="mt-0.5 block text-muted-foreground">Stage the proposal without changing live content. Requires draft-merge support.</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              class={`flex w-full items-start gap-2 rounded-md border px-3 py-2 text-left text-xs ${mergeStrategy === "suggestion" ? "border-primary bg-primary/[0.04]" : "bg-background"}`}
+              onclick={() => (mergeStrategy = "suggestion")}
+            >
+              <span class={`mt-0.5 size-3 rounded-full border ${mergeStrategy === "suggestion" ? "border-primary bg-primary" : ""}`}></span>
+              <span>
+                <span class="block font-medium text-foreground">Open as suggestions</span>
+                <span class="mt-0.5 block text-muted-foreground">Keep inline suggestions for manual application.</span>
+              </span>
+            </button>
+          </div>
+        {/if}
         <div class="flex flex-wrap gap-2">
         {#if canEditActiveProposal}
           <Button size="sm" variant="outline" onclick={() => void onsaveproposal?.()} disabled={busyAction !== "" || !proposalDraftDirty}>
@@ -618,13 +698,13 @@
           </Button>
         {/if}
         {#if canMergeActiveProposal}
-          <Button size="sm" onclick={() => void onmergeproposal?.()} disabled={busyAction !== "" || activeProposal.outdated}>
+          <Button size="sm" onclick={() => void onmergeproposal?.()} disabled={busyAction !== "" || activeProposal.outdated || mergeStrategy !== "squash_entry"}>
             {#if busyAction === "merge"}
               <Loader2 class="mr-2 size-3.5 animate-spin" />
             {:else}
               <GitMerge class="mr-2 size-3.5" />
             {/if}
-            Merge into main entry
+            Merge proposal
           </Button>
         {/if}
         {#if canRejectActiveProposal}

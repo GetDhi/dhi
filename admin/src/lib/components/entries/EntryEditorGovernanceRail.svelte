@@ -2,7 +2,7 @@
   import { Button } from "$lib/components/ui/button";
   import { Badge } from "$lib/components/ui/badge";
   import { Input } from "$lib/components/ui/input";
-  import { Calendar } from "@lucide/svelte";
+  import { Calendar, Clock3, GitBranch, Rocket } from "@lucide/svelte";
   import type { Entry } from "$lib/api/content";
   import type { RuntimeStatus } from "$lib/api/system";
   import EntryEditorLocalizationRail from "$lib/components/entries/EntryEditorLocalizationRail.svelte";
@@ -65,14 +65,33 @@
 
 <div class="space-y-5">
   <section class="space-y-3 border-b pb-5">
-    <h3 class="text-sm font-semibold text-foreground">Publishing</h3>
-    <div class="flex items-center gap-2">
-      <Badge variant={status === "published" ? "default" : "secondary"}>
-        {status}
-      </Badge>
-      <Badge variant="outline">
-        {liveState}
-      </Badge>
+    <div class="flex items-center justify-between gap-3">
+      <h3 class="text-sm font-semibold text-foreground">Workflow</h3>
+      <Badge variant={status === "published" ? "default" : "outline"}>{status}</Badge>
+    </div>
+
+    <div class="divide-y rounded-md border text-xs">
+      <div class="flex items-center justify-between gap-3 px-3 py-2.5">
+        <span class="flex items-center gap-2 text-muted-foreground">
+          <Rocket class="size-3.5" />
+          Live state
+        </span>
+        <span class="font-medium text-foreground">{liveState || "Not live"}</span>
+      </div>
+      <div class="flex items-center justify-between gap-3 px-3 py-2.5">
+        <span class="flex items-center gap-2 text-muted-foreground">
+          <GitBranch class="size-3.5" />
+          Version
+        </span>
+        <span class="font-medium text-foreground">v{entry?.current_version ?? 0}</span>
+      </div>
+      <div class="flex items-center justify-between gap-3 px-3 py-2.5">
+        <span class="flex items-center gap-2 text-muted-foreground">
+          <Clock3 class="size-3.5" />
+          Published
+        </span>
+        <span class="text-right text-foreground">{entry?.published_at ? new Date(entry.published_at).toLocaleString() : "Not published"}</span>
+      </div>
     </div>
 
     {#if entry?.published_at}

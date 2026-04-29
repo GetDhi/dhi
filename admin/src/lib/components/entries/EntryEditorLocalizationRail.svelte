@@ -1,9 +1,8 @@
 <script lang="ts">
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
-  import * as Card from "$lib/components/ui/card";
   import { Separator } from "$lib/components/ui/separator";
-  import { AlertCircle, Check, Columns2, Globe, Languages, Plus } from "@lucide/svelte";
+  import { AlertCircle, Check, Columns2, Globe, Languages, Plus, Sparkles } from "@lucide/svelte";
   import type { TranslationInfo } from "$lib/api/content";
 
   type LocaleOption = {
@@ -67,52 +66,66 @@
     onopendrafttranslation?: (entryId: string) => void;
     onopencomparepicker?: () => void;
   } = $props();
+
+  function localeStatus(locale: LocaleOption): "source" | "in sync" | "draft" | "missing" {
+    if (locale.code === defaultLocale) return "source";
+    const status = getTranslationStatus?.(locale.code) ?? "missing";
+    if (status === "translated") return "in sync";
+    return status;
+  }
+
+  function localePercent(locale: LocaleOption): number {
+    const status = localeStatus(locale);
+    if (status === "source" || status === "in sync") return 100;
+    if (status === "draft") return 62;
+    return 0;
+  }
+
+  function localeBadgeVariant(status: string): "default" | "secondary" | "outline" {
+    if (status === "source" || status === "in sync") return "default";
+    if (status === "draft") return "secondary";
+    return "outline";
+  }
 </script>
 
 {#if localizationActive}
-  <Card.Root>
-    <Card.Header>
-      <Card.Title class="flex items-center gap-2 text-sm">
-        <Languages class="size-4" />
-        Translations
-      </Card.Title>
-    </Card.Header>
-    <Card.Content class="space-y-2">
-      <div class="flex items-center gap-2 text-xs text-muted-foreground">
-        <span>Current:</span>
-        <Badge variant="outline">{getLocaleLabel?.(currentLocale) ?? currentLocale}</Badge>
+  <div class="space-y-4">
+    <section class="space-y-3 border-b pb-5">
+      <div class="flex items-center justify-between gap-3">
+        <h3 class="flex items-center gap-2 text-sm font-semibold text-foreground">
+          <Languages class="size-4" />
+          Localization
+        </h3>
+        <Badge variant={translationReadyForLive ? "default" : "outline"}>{translationProgressLabel}</Badge>
       </div>
-      <div class="rounded-md border bg-muted/30 p-3">
-        <div class="flex flex-wrap items-center gap-2">
-          <Badge variant={missingLocales.length === 0 && nonLiveTranslationCount === 0 ? "default" : "outline"}>
-            {translationProgressLabel}
-          </Badge>
-          {#if missingLocales.length > 0}
-            <Badge variant="outline">{missingLocales.length} missing</Badge>
-          {/if}
-          {#if nonLiveTranslationCount > 0}
-            <Badge variant="secondary">{nonLiveTranslationCount} not live</Badge>
-          {/if}
-          {#if translationCompletionPolicy !== "optional"}
-            <Badge variant={translationReadyForLive ? "default" : "outline"}>
-              {translationCompletionPolicy === "require_all_locales_live" ? "Live gate" : "Coverage gate"}
-            </Badge>
-          {/if}
+
+      <div class="rounded-md border bg-muted/20 p-3">
+        <div class="flex items-center justify-between gap-3">
+          <span class="text-xs text-muted-foreground">Current locale</span>
+          <Badge variant="outline">{getLocaleLabel?.(currentLocale) ?? currentLocale}</Badge>
+        </div>
+        <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-muted">
+          <div
+            class="h-full rounded-full bg-primary"
+            style={`width: ${availableLocales.length > 0 ? Math.round(((availableLocales.length - missingLocales.length) / availableLocales.length) * 100) : 0}%;`}
+          ></div>
         </div>
         <p class="mt-2 text-[11px] leading-5 text-muted-foreground">
           {translationHealthMessage}
         </p>
       </div>
-      <div class="rounded-md border bg-muted/20 p-3 text-[11px] leading-5 text-muted-foreground">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="font-medium text-foreground">Field scope</span>
-          <Badge variant="default">{localizedFieldsCount} localized</Badge>
-          <Badge variant="secondary">{sharedFieldsCount} shared</Badge>
+
+      <div class="grid grid-cols-2 gap-2 text-xs">
+        <div class="rounded-md border px-3 py-2">
+          <p class="text-muted-foreground">Localized fields</p>
+          <p class="mt-1 font-medium text-foreground">{localizedFieldsCount}</p>
         </div>
-        <p class="mt-2">
-          Shared fields always follow the {getLocaleLabel?.(defaultLocale) ?? defaultLocale} locale. Translation compare focuses on localized fields so editors can spot real language drift quickly.
-        </p>
+        <div class="rounded-md border px-3 py-2">
+          <p class="text-muted-foreground">Shared fields</p>
+          <p class="mt-1 font-medium text-foreground">{sharedFieldsCount}</p>
+        </div>
       </div>
+
       {#if currentLocale !== defaultLocale && baseLocaleTranslation}
         <div class="rounded-md border bg-muted/20 p-3 text-[11px] leading-5 text-muted-foreground">
           <div class="flex flex-wrap items-center gap-2">
@@ -133,7 +146,7 @@
               onclick={() => onopentranslationcompare?.()}
               disabled={loadingSideBySide}
             >
-              <Columns2 class="mr-1 size-3" />
+              <Columns2 class="size-3" />
               Compare with base locale
             </Button>
             <Button
@@ -142,50 +155,64 @@
               class="w-full text-xs"
               onclick={() => onopenbaselocale?.()}
             >
-              <Globe class="mr-1 size-3" />
+              <Globe class="size-3" />
               Open base locale
             </Button>
           </div>
         </div>
       {/if}
-      <Separator />
-      <div class="space-y-1.5">
-        {#each availableLocales.filter((l) => l.code !== currentLocale) as locale}
-          {@const tStatus = getTranslationStatus?.(locale.code) ?? "missing"}
+    </section>
+
+    <section class="space-y-3 border-b pb-5">
+      <div class="flex items-center justify-between gap-3">
+        <h3 class="text-sm font-semibold text-foreground">Locale status</h3>
+        {#if nonLiveTranslationCount > 0}
+          <Badge variant="secondary">{nonLiveTranslationCount} not live</Badge>
+        {/if}
+      </div>
+
+      <div class="divide-y rounded-md border">
+        {#each availableLocales as locale}
+          {@const status = localeStatus(locale)}
+          {@const percent = localePercent(locale)}
           {@const translation = translations.find((t) => t.locale === locale.code)}
-          <div class="flex items-center justify-between text-xs">
-            <span class="flex items-center gap-1.5">
-              {locale.label}
-              <code class="text-[10px] text-muted-foreground">{locale.code}</code>
-            </span>
-            {#if tStatus === "translated"}
-              <Badge variant="default" class="text-[9px]">
-                <Check class="mr-0.5 size-2.5" />
-                Live
-              </Badge>
-            {:else if tStatus === "draft"}
-              <button
-                class="cursor-pointer"
-                onclick={() => translation && onopendrafttranslation?.(translation.entry_id)}
-              >
-                <Badge variant="secondary" class="text-[9px]">Draft</Badge>
-              </button>
-            {:else}
-              <button
-                class="cursor-pointer"
-                onclick={() => onpromptcreatetranslation?.(locale.code)}
-              >
-                <Badge variant="outline" class="text-[9px] text-orange-500">
-                  <AlertCircle class="mr-0.5 size-2.5" />
-                  Missing
+          <div class="grid grid-cols-[minmax(0,1fr)_4.25rem] gap-3 px-3 py-2.5 text-xs">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="truncate font-medium text-foreground">{locale.label}</span>
+                <code class="shrink-0 font-mono text-[10px] text-muted-foreground">{locale.code}</code>
+              </div>
+              <div class="mt-2 h-1 overflow-hidden rounded-full bg-muted">
+                <div class="h-full bg-primary" style={`width: ${percent}%;`}></div>
+              </div>
+              <p class="mt-1 font-mono text-[10px] text-muted-foreground">{percent}%</p>
+            </div>
+            <div class="flex items-start justify-end">
+              {#if status === "draft" && translation}
+                <button onclick={() => onopendrafttranslation?.(translation.entry_id)}>
+                  <Badge variant={localeBadgeVariant(status)} class="text-[10px]">{status}</Badge>
+                </button>
+              {:else if status === "missing"}
+                <button onclick={() => onpromptcreatetranslation?.(locale.code)}>
+                  <Badge variant="outline" class="text-[10px]">
+                    <AlertCircle class="size-3" />
+                    {status}
+                  </Badge>
+                </button>
+              {:else}
+                <Badge variant={localeBadgeVariant(status)} class="text-[10px]">
+                  {#if status === "in sync"}<Check class="size-3" />{/if}
+                  {status}
                 </Badge>
-              </button>
-            {/if}
+              {/if}
+            </div>
           </div>
         {/each}
       </div>
+    </section>
+
+    <section class="space-y-3">
       {#if missingLocales.length > 0}
-        <Separator />
         <div class="grid gap-2">
           <Button
             variant="outline"
@@ -193,7 +220,7 @@
             class="w-full text-xs"
             onclick={() => onpromptcreatetranslation?.(firstMissingTranslationLocale || missingLocales[0]?.code || "")}
           >
-            <Plus class="mr-1 size-3" />
+            <Plus class="size-3" />
             {firstMissingTranslationLocale ? `Create ${firstMissingTranslationLocale} translation` : "Create translation"}
           </Button>
           {#if firstDraftTranslation}
@@ -203,20 +230,19 @@
               class="w-full text-xs"
               onclick={() => onopendrafttranslation?.(firstDraftTranslation.entry_id)}
             >
-              <Languages class="mr-1 size-3" />
+              <Languages class="size-3" />
               Open draft translation
             </Button>
           {/if}
         </div>
       {:else if firstDraftTranslation}
-        <Separator />
         <Button
           variant="outline"
           size="sm"
           class="w-full text-xs"
           onclick={() => onopendrafttranslation?.(firstDraftTranslation.entry_id)}
         >
-          <Languages class="mr-1 size-3" />
+          <Languages class="size-3" />
           Open draft translation
         </Button>
       {/if}
@@ -228,10 +254,16 @@
           class="w-full text-xs"
           onclick={() => onopencomparepicker?.()}
         >
-          <Columns2 class="mr-1 size-3" />
+          <Columns2 class="size-3" />
           Compare with another locale
         </Button>
       {/if}
-    </Card.Content>
-  </Card.Root>
+      {#if missingLocales.length > 0}
+        <Button variant="ghost" size="sm" class="w-full text-xs" onclick={() => onpromptcreatetranslation?.(firstMissingTranslationLocale || missingLocales[0]?.code || "")}>
+          <Sparkles class="size-3" />
+          Prepare missing locale
+        </Button>
+      {/if}
+    </section>
+  </div>
 {/if}

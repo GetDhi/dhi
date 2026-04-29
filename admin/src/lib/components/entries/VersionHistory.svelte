@@ -28,6 +28,7 @@
     ChevronRight,
     Milestone,
     Rocket,
+    FileDiff,
   } from "@lucide/svelte";
 
   type VersioningMode = "none" | "snapshot_latest" | "timeline" | "timeline_plus_live";
@@ -367,6 +368,26 @@
     }
     return "No saved versions yet.";
   }
+
+  function diffFieldCountFor(version: EntryVersion | null): number {
+    if (!version || !currentSnapshot) return Object.keys(version?.data ?? {}).length;
+    const next = buildDiff(version, currentSnapshot);
+    return Object.keys(next.added ?? {}).length
+      + Object.keys(next.modified ?? {}).length
+      + Object.keys(next.removed ?? {}).length
+      + (next.status ? 1 : 0)
+      + (next.slug ? 1 : 0)
+      + (next.locale ? 1 : 0)
+      + (next.comment_mode ? 1 : 0)
+      + (next.scheduled_at ? 1 : 0)
+      + (next.published_at ? 1 : 0);
+  }
+
+  function versionSummary(version: EntryVersion): string {
+    const count = diffFieldCountFor(version);
+    if (currentSnapshot && isSameSnapshot(version, currentSnapshot)) return "Current draft";
+    return `${count} change${count === 1 ? "" : "s"} from current`;
+  }
 </script>
 
 {#if !embedded}
@@ -499,7 +520,7 @@
             <div class="space-y-1">
               <div class="flex items-center gap-2">
                 <Milestone class="size-4 text-muted-foreground" />
-                <p class="text-sm font-medium">{fieldHistoryLabel}</p>
+                <p class="text-sm font-medium">Timeline</p>
               </div>
               <p class="text-xs leading-5 text-muted-foreground">
                 {#if versioningMode === "timeline_plus_live"}
@@ -522,13 +543,14 @@
             </div>
           {:else}
             <div class="grid gap-3">
-              <div class="space-y-1">
+              <div class="relative space-y-1 pl-3 before:absolute before:bottom-2 before:left-[0.38rem] before:top-2 before:w-px before:bg-border">
                 {#each historyVersions as ver}
                   <button
                     type="button"
-                    class="flex w-full items-center gap-2 rounded-md border px-3 py-2.5 text-left text-xs transition-colors {selectedVersion?.version === ver.version ? 'border-primary/25 bg-primary/[0.04]' : 'border-transparent hover:border-border hover:bg-muted/30'}"
+                    class="relative flex w-full items-center gap-3 rounded-md border px-3 py-2.5 text-left text-xs transition-colors {selectedVersion?.version === ver.version ? 'border-primary/25 bg-primary/[0.04]' : 'border-transparent hover:border-border hover:bg-muted/30'}"
                     onclick={() => (selectedVersion = ver)}
                   >
+                    <span class={`absolute -left-[0.62rem] top-4 size-2 rounded-full border bg-background ${ver.status === "published" ? "border-primary bg-primary" : selectedVersion?.version === ver.version ? "border-primary" : "border-border"}`}></span>
                     <div class="min-w-0 flex-1">
                       <div class="flex items-center gap-1.5">
                         <span class="font-medium">v{ver.version}</span>
@@ -546,8 +568,8 @@
                           <span class="text-[10px] text-primary">current draft</span>
                         {/if}
                       </div>
-                      <p class="text-muted-foreground">
-                        {formatDate(ver.created_at)}
+                      <p class="mt-0.5 truncate text-muted-foreground">
+                        {formatDate(ver.created_at)} · {versionSummary(ver)}
                       </p>
                     </div>
                     <div class="flex gap-0.5">
@@ -600,7 +622,13 @@
 
               {#if selectedVersion}
                 <div class="rounded-md border bg-muted/15 p-3 text-xs">
-                  <p class="font-medium">Selected saved version</p>
+                  <div class="flex items-center justify-between gap-3">
+                    <p class="font-medium">Selected version</p>
+                    <Badge variant="outline" class="text-[10px]">
+                      <FileDiff class="size-3" />
+                      {diffFieldCountFor(selectedVersion)} changed
+                    </Badge>
+                  </div>
                   <div class="mt-3 space-y-2 text-muted-foreground">
                     <div class="flex justify-between gap-3">
                       <span>Version</span>

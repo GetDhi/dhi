@@ -58,8 +58,8 @@
   }> = [
     {
       id: "details",
-      label: "Details",
-      description: "Publishing, scheduling, metadata, and localization.",
+      label: "Workflow",
+      description: "Publishing, schedule, metadata, and localization readiness.",
       ariaLabel: "Entry details",
     },
     {
@@ -76,8 +76,8 @@
     },
     {
       id: "versions",
-      label: "Versions",
-      description: "Published snapshot, saved history, compare, and restore.",
+      label: "History",
+      description: "Timeline, compare, and restore.",
       ariaLabel: "Version history",
     },
     {
@@ -117,7 +117,7 @@
     if (!immersiveMode) {
       columns.push("3rem");
       if (props.rightRailOpen) {
-        columns.push("22rem");
+        columns.push(activeRightPanel === "proposals" || activeRightPanel === "versions" ? "26rem" : "22rem");
       }
     }
     return `grid-template-columns: ${columns.join(" ")};`;
@@ -658,9 +658,17 @@
       collectionLabel={props.collectionLabel}
       collectionName={props.collectionName}
       liveState={props.liveState}
+      status={props.status}
       loading={props.loading}
       isNew={props.isNew}
       entryTitle={props.entryTitle}
+      currentLocaleLabel={props.currentLocaleLabel}
+      localizationActive={props.localizationActive}
+      availableLocales={props.availableLocales}
+      currentLocale={props.currentLocale}
+      defaultLocale={props.defaultLocale}
+      getTranslationStatus={props.getTranslationStatus}
+      onselectlocale={props.onselectlocale}
       leftRailOpen={props.leftRailOpen}
       rightRailOpen={props.rightRailOpen}
       activeRightPanel={props.activeRightPanel}
@@ -694,6 +702,9 @@
       showSaveAction={props.showSaveAction}
       workspaceLabel={props.workspaceLabel}
       workspaceStatus={props.workspaceStatus}
+      availableStatuses={props.availableStatuses}
+      publishReadyForLive={props.publishReadyForLive}
+      onchangestatus={props.onchangestatus}
     />
   </section>
 

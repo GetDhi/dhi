@@ -4,25 +4,45 @@
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import {
     ArrowLeft,
+    ChevronDown,
     Copy,
+    Eye,
+    Globe2,
     Loader2,
     Maximize2,
     MoreHorizontal,
     PanelLeft,
+    PanelRight,
     Save,
-    Settings2,
     Trash2,
   } from "@lucide/svelte";
 
   type RightPanelId = "details" | "comments" | "proposals" | "versions" | "activity";
+  type EntryStatusOption = {
+    value: string;
+    label: string;
+  };
+  type LocaleOption = {
+    code: string;
+    label: string;
+    direction?: "ltr" | "rtl";
+  };
 
   let {
     collectionLabel = "",
     collectionName = "",
     liveState = "",
+    status = "draft",
     loading = false,
     isNew = false,
     entryTitle = "",
+    currentLocaleLabel = "",
+    localizationActive = false,
+    availableLocales = [],
+    currentLocale = "",
+    defaultLocale = "",
+    getTranslationStatus,
+    onselectlocale,
     leftRailOpen = false,
     rightRailOpen = false,
     activeRightPanel = "details",
@@ -56,13 +76,24 @@
     showSaveAction = true,
     workspaceLabel = "",
     workspaceStatus = "",
+    availableStatuses = [],
+    publishReadyForLive = true,
+    onchangestatus,
   }: {
     collectionLabel?: string;
     collectionName?: string;
     liveState?: string;
+    status?: string;
     loading?: boolean;
     isNew?: boolean;
     entryTitle?: string;
+    currentLocaleLabel?: string;
+    localizationActive?: boolean;
+    availableLocales?: LocaleOption[];
+    currentLocale?: string;
+    defaultLocale?: string;
+    getTranslationStatus?: (locale: string) => "translated" | "draft" | "missing";
+    onselectlocale?: (locale: string) => void;
     leftRailOpen?: boolean;
     rightRailOpen?: boolean;
     activeRightPanel?: RightPanelId;
@@ -96,6 +127,9 @@
     showSaveAction?: boolean;
     workspaceLabel?: string;
     workspaceStatus?: string;
+    availableStatuses?: EntryStatusOption[];
+    publishReadyForLive?: boolean;
+    onchangestatus?: (nextStatus: string) => void;
   } = $props();
 
   let displayTitle = $derived(
@@ -114,6 +148,9 @@
 
   let secondaryLine = $derived.by(() => {
     const parts = [collectionLabel || collectionName];
+    if (!isNew && entryTitle) {
+      parts.push(entryTitle);
+    }
     if (leaseBlockedByName) {
       parts.push(`${leaseBlockedByName} editing`);
     } else if (softWarningByName) {
@@ -129,6 +166,20 @@
   let rightPanelToggleLabel = $derived(
     rightRailOpen ? `Hide ${activeRightPanel} sidebar` : "Show editor sidebar",
   );
+  let statusActions = $derived(
+    availableStatuses.filter((item) => item.value !== status && item.value !== "scheduled"),
+  );
+  let primaryStatusAction = $derived(
+    statusActions.find((item) => item.value === "published") ?? statusActions[0] ?? null,
+  );
+  let statusActionLabel = $derived(
+    status === "published" ? "Published" : primaryStatusAction?.value === "published" ? "Publish" : "Status",
+  );
+  let localeStatusLabel = $derived.by(() => {
+    if (!localizationActive) return "";
+    if ((currentLocale || defaultLocale) === defaultLocale) return "source";
+    return getTranslationStatus?.(currentLocale) ?? "missing";
+  });
 
   let liveStatusMessage = $derived.by(() => {
     if (saving) return `${saveLabel} in progress.`;
@@ -137,12 +188,16 @@
     if (softWarningByName) return `${softWarningByName} is also editing this entry.`;
     return `Editing ${displayTitle}.`;
   });
+
+  function statusDisplay(value: string): string {
+    return value.replace(/_/g, " ");
+  }
 </script>
 
 <div class="border-b bg-background">
   <p class="sr-only" role="status" aria-live="polite" aria-atomic="true">{liveStatusMessage}</p>
 
-  <div class="flex flex-col gap-2.5 px-1 py-3">
+  <div class="flex flex-col gap-2.5 px-1 py-2.5">
     <div class="flex items-center justify-between gap-3">
       <div class="flex min-w-0 items-center gap-2">
         <Button variant="ghost" size="icon-sm" aria-label="Back to entries" onclick={() => onback?.()}>
@@ -150,19 +205,38 @@
         </Button>
 
         <div class="min-w-0 pl-1">
-          <div class="flex min-w-0 items-center gap-2.5">
-            <h1 class={`truncate font-semibold tracking-tight ${loading ? "text-muted-foreground" : ""} ${isNew ? "text-lg" : "text-xl"}`}>
+          <div class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+            <span class="truncate">{collectionLabel || collectionName || "Content"}</span>
+            {#if !isNew}
+              <span>/</span>
+              <span class="truncate text-foreground">{entryTitle || "Untitled entry"}</span>
+            {/if}
+          </div>
+          <div class="mt-0.5 flex min-w-0 items-center gap-2.5">
+            <h1 class={`truncate text-lg font-semibold tracking-tight ${loading ? "text-muted-foreground" : ""}`}>
               {displayTitle}
             </h1>
-            <span class={`shrink-0 text-xs ${hasUnsavedChanges || saving ? "font-medium text-foreground" : "text-muted-foreground"}`}>
+            <Badge variant={hasUnsavedChanges || saving ? "outline" : "secondary"} class="shrink-0">
               {saveStateLabel}
-            </span>
+            </Badge>
           </div>
-          <p class="mt-0.5 truncate text-xs text-muted-foreground">{secondaryLine}</p>
         </div>
       </div>
 
-      <div class="flex shrink-0 items-center gap-2">
+      <div class="flex shrink-0 items-center gap-1.5">
+        <Badge variant={status === "published" ? "default" : "outline"} class="hidden sm:inline-flex">
+          {statusDisplay(status)}
+        </Badge>
+        {#if hasDocumentFields}
+          <Button
+            variant={documentSessionMode === "view" ? "secondary" : "outline"}
+            size="sm"
+            onclick={() => onsetdocumentsessionmode?.("view")}
+          >
+            <Eye class="size-4" />
+            Preview
+          </Button>
+        {/if}
         {#if showSaveAction}
           <Button onclick={() => onsave?.()} disabled={saveDisabled} variant={hasUnsavedChanges ? "default" : "outline"}>
             {#if saving}
@@ -174,16 +248,50 @@
             {/if}
           </Button>
         {/if}
+        {#if !isNew && availableStatuses.length > 0}
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger>
+              <Button
+                variant={primaryStatusAction?.value === "published" ? "default" : "outline"}
+                disabled={!canEditWorkspace || !primaryStatusAction || (primaryStatusAction.value === "published" && !publishReadyForLive)}
+              >
+                {statusActionLabel}
+                <ChevronDown class="size-4" />
+              </Button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content align="end" class="w-52">
+              <DropdownMenu.Label>Change status</DropdownMenu.Label>
+              {#each statusActions as statusOption}
+                <DropdownMenu.Item
+                  disabled={!canEditWorkspace || ((statusOption.value === "published" || statusOption.value === "scheduled") && !publishReadyForLive)}
+                  onSelect={() => onchangestatus?.(statusOption.value)}
+                >
+                  <span>{statusOption.label}</span>
+                </DropdownMenu.Item>
+              {/each}
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
+        {/if}
       </div>
     </div>
 
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <span class="truncate">{secondaryLine}</span>
+        {#if liveState}
+          <span>·</span>
+          <span>{liveState}</span>
+        {/if}
         {#if workspaceLabel}
+          <span>·</span>
           <span>{workspaceLabel}</span>
         {/if}
-        {#if liveState}
-          <span>{liveState}</span>
+        {#if localizationActive}
+          <span>·</span>
+          <span>{currentLocaleLabel || currentLocale}</span>
+          {#if localeStatusLabel}
+            <span>({localeStatusLabel})</span>
+          {/if}
         {/if}
       </div>
 
@@ -217,6 +325,29 @@
             </Button>
           </div>
         {/if}
+        {#if localizationActive && availableLocales.length > 0}
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger>
+              <Button variant="outline" size="sm" class="h-8 gap-1.5">
+                <Globe2 class="size-4" />
+                <span class="max-w-24 truncate">{currentLocale || defaultLocale}</span>
+              </Button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content align="end" class="w-56">
+              <DropdownMenu.Label>Locale</DropdownMenu.Label>
+              {#each availableLocales as locale}
+                {@const translationStatus = locale.code === defaultLocale ? "source" : (getTranslationStatus?.(locale.code) ?? "missing")}
+                <DropdownMenu.Item onSelect={() => onselectlocale?.(locale.code)}>
+                  <span class="min-w-0 flex-1 truncate">{locale.label}</span>
+                  <span class="ml-2 font-mono text-[10px] text-muted-foreground">{locale.code}</span>
+                  <Badge variant={locale.code === currentLocale ? "secondary" : "outline"} class="ml-1 text-[10px]">
+                    {translationStatus}
+                  </Badge>
+                </DropdownMenu.Item>
+              {/each}
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
+        {/if}
         <Button
           variant={workspacePreset === "fullscreen" ? "secondary" : "ghost"}
           size="icon-sm"
@@ -233,7 +364,7 @@
           title={rightPanelToggleLabel}
           onclick={() => ontogglerightrail?.()}
         >
-          <Settings2 class="size-4" />
+          <PanelRight class="size-4" />
         </Button>
 
         <DropdownMenu.Root>

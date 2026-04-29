@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
-  import { AlignLeft, Languages } from "@lucide/svelte";
+  import { AlignLeft, CheckCircle2, Circle, FileText, Hash, Languages } from "@lucide/svelte";
   import type { TranslationInfo } from "$lib/api/content";
 
   type OutlineHeading = {
@@ -88,6 +88,13 @@
     }
     return groups;
   });
+  let sectionNavigation = $derived(navigationItems.filter((item) => item.kind === "section"));
+  let fieldNavigation = $derived(navigationItems.filter((item) => item.kind === "field"));
+  let outlineCompletion = $derived.by(() => {
+    const total = Math.max(editorOutline.length + fieldNavigation.length, 1);
+    const visited = activeAnchor ? 1 : 0;
+    return Math.max(0, Math.min(100, Math.round(((editorOutline.length + visited) / total) * 100)));
+  });
 
   function selectTab(tab: LeftRailTab) {
     activeTab = tab;
@@ -102,6 +109,21 @@
 
   function navKey(item: NavigationItem) {
     return `nav:${item.id}`;
+  }
+
+  function translationStatus(locale: string): "source" | "translated" | "draft" | "missing" {
+    if (!collectionLocalized) return "source";
+    const translation = translations.find((item) => item.locale === locale);
+    if (translation?.status === "published" || translation?.status === "scheduled") return "translated";
+    if (translation) return "draft";
+    return "missing";
+  }
+
+  function localeStatusText(locale: string): string {
+    if (locale === currentLocale) return "current";
+    const status = translationStatus(locale);
+    if (status === "translated") return "live";
+    return status;
   }
 
   function findHeadingElement(heading: OutlineHeading): Element | null {
@@ -168,7 +190,7 @@
 </script>
 
 <div class={`flex overflow-hidden bg-background ${sheetMode ? "min-h-0" : "min-h-[calc(100vh-11rem)] border-r"}`}>
-  <div class="flex w-12 shrink-0 flex-col items-center gap-2 border-r bg-muted/20 px-1.5 py-3">
+  <div class="flex w-11 shrink-0 flex-col items-center gap-1.5 border-r bg-muted/20 px-1.5 py-3">
     {#each visibleTabs as tab}
       {@const Icon = tab.icon}
       <Button
@@ -185,30 +207,81 @@
   </div>
 
   {#if !collapsed}
-    <div class="min-w-0 flex-1 overflow-y-auto p-4">
+    <div class="min-w-0 flex-1 overflow-y-auto">
       {#if activeTab === "outline"}
-        <div class="space-y-4">
-          <div class="flex items-center justify-between gap-3">
-            <h2 class="text-sm font-semibold text-foreground">Outline</h2>
-            <Badge variant="secondary">{editorOutline.length + navigationItems.length}</Badge>
+        <div class="flex flex-col">
+          <div class="border-b px-3 py-3">
+            <div class="flex items-start gap-3">
+              <div class="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full border bg-background text-xs font-semibold text-foreground">
+                {outlineCompletion}%
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center justify-between gap-3">
+                  <h2 class="truncate text-sm font-semibold text-foreground">{editorSummary || "Entry outline"}</h2>
+                  <Badge variant="outline" class="shrink-0">{fieldNavigation.length} fields</Badge>
+                </div>
+                <p class="mt-1 truncate text-xs text-muted-foreground">
+                  {collectionLocalized && localizationActive ? currentLocaleLabel : "Structure and fields"}
+                </p>
+              </div>
+            </div>
           </div>
 
+          {#if sectionNavigation.length > 0}
+            <div class="border-b px-2 py-2">
+              {#each sectionNavigation as item}
+                <button
+                  type="button"
+                  class={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-medium hover:bg-muted/50 ${activeAnchor === navKey(item) ? "bg-muted text-foreground" : "text-muted-foreground"}`}
+                  aria-current={activeAnchor === navKey(item) ? "location" : undefined}
+                  onclick={() => scrollToNavItem(item)}
+                >
+                  <FileText class="size-3.5 shrink-0" />
+                  <span class="truncate">{item.label}</span>
+                </button>
+              {/each}
+            </div>
+          {/if}
+
+          {#if fieldNavigation.length > 0}
+            <div class="border-b px-2 py-2">
+              <p class="px-2 pb-1.5 text-[11px] font-medium text-muted-foreground">Fields</p>
+              {#each fieldNavigation as item}
+                <button
+                  type="button"
+                  class={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted/50 ${activeAnchor === navKey(item) ? "bg-muted text-foreground" : "text-foreground/85"}`}
+                  aria-current={activeAnchor === navKey(item) ? "location" : undefined}
+                  onclick={() => scrollToNavItem(item)}
+                >
+                  {#if activeAnchor === navKey(item)}
+                    <CheckCircle2 class="size-3.5 shrink-0 text-foreground" />
+                  {:else}
+                    <Circle class="size-3.5 shrink-0 text-muted-foreground" />
+                  {/if}
+                  <span class="truncate">{item.label}</span>
+                </button>
+              {/each}
+            </div>
+          {/if}
+
           {#if editorOutline.length > 0}
-            <div class="space-y-3">
+            <div class="px-2 py-2">
+              <p class="px-2 pb-1.5 text-[11px] font-medium text-muted-foreground">Document</p>
               {#each outlineGroups as group}
-                <div class="space-y-1">
+                <div class="mb-2">
                   {#if group.label}
-                    <p class="truncate px-2 text-xs font-medium text-muted-foreground">{group.label}</p>
+                    <p class="truncate px-2 py-1 text-[11px] text-muted-foreground">{group.label}</p>
                   {/if}
                   {#each group.headings as heading}
                     <button
                       type="button"
-                      class={`block w-full truncate rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted/50 ${activeAnchor === headingKey(heading) ? "bg-muted text-foreground" : "text-foreground/85"}`}
-                      style={`padding-inline-start: ${0.75 + Math.max(0, (heading.level - 1) * 0.75)}rem;`}
+                      class={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted/50 ${activeAnchor === headingKey(heading) ? "bg-muted text-foreground" : "text-foreground/85"}`}
+                      style={`padding-inline-start: ${0.5 + Math.max(0, (heading.level - 1) * 0.65)}rem;`}
                       aria-current={activeAnchor === headingKey(heading) ? "location" : undefined}
                       onclick={() => scrollToHeading(heading)}
                     >
-                      {heading.text}
+                      <Hash class="size-3 shrink-0 text-muted-foreground" />
+                      <span class="truncate">{heading.text}</span>
                     </button>
                   {/each}
                 </div>
@@ -216,51 +289,40 @@
             </div>
           {/if}
 
-          {#if navigationItems.length > 0}
-            <div class="space-y-1 border-t pt-3">
-              {#each navigationItems as item}
-                <button
-                  type="button"
-                  class={`block w-full truncate rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted/50 ${activeAnchor === navKey(item) ? "bg-muted text-foreground" : item.kind === "section" ? "font-medium text-foreground" : "text-foreground/85"}`}
-                  style={`padding-inline-start: ${item.kind === "field" ? 1.25 : 0.5}rem;`}
-                  aria-current={activeAnchor === navKey(item) ? "location" : undefined}
-                  onclick={() => scrollToNavItem(item)}
-                >
-                  {item.label}
-                </button>
-              {/each}
-            </div>
-          {/if}
-
           {#if editorOutline.length === 0 && navigationItems.length === 0}
-            <p class="rounded-md border border-dashed px-3 py-4 text-sm text-muted-foreground">
+            <p class="m-3 rounded-md border border-dashed px-3 py-4 text-sm text-muted-foreground">
               No headings or sections available.
             </p>
           {/if}
         </div>
       {:else if activeTab === "locales"}
-        <div class="space-y-4">
-          <div class="flex items-center justify-between gap-3">
-            <h2 class="text-sm font-semibold text-foreground">Locales</h2>
-            <Badge variant="secondary">{availableLocales.length}</Badge>
+        <div class="flex flex-col">
+          <div class="border-b px-3 py-3">
+            <div class="flex items-center justify-between gap-3">
+              <h2 class="text-sm font-semibold text-foreground">Locales</h2>
+              <Badge variant="secondary">{availableLocales.length}</Badge>
+            </div>
+            <p class="mt-1 text-xs text-muted-foreground">Switch translation workspace.</p>
           </div>
           {#if collectionLocalized}
-            <div class="flex items-center justify-between gap-3 rounded-md border px-3 py-2">
+            <div class="m-3 flex items-center justify-between gap-3 rounded-md border px-3 py-2">
               <span class="text-sm text-muted-foreground">Current</span>
               <Badge variant="outline">{currentLocaleLabel}</Badge>
             </div>
           {/if}
-          <div class="space-y-2">
+          <div class="px-2 pb-3">
             {#each availableLocales as locale}
-              {@const translation = translations.find((item) => item.locale === locale.code)}
               <button
-                class={`flex w-full items-center justify-between rounded-md border px-3 py-2 text-left text-sm transition-colors hover:bg-muted/40 ${locale.code === currentLocale ? "border-primary bg-primary/5" : "border-border"}`}
+                class={`flex w-full items-center justify-between gap-3 rounded-md px-2 py-2 text-left text-sm transition-colors hover:bg-muted/40 ${locale.code === currentLocale ? "bg-muted text-foreground" : "text-foreground/85"}`}
                 onclick={() => onselectlocale?.(locale.code)}
               >
-                <span class="truncate">{locale.label}</span>
-                <span class="ml-3 text-xs text-muted-foreground">
-                  {locale.code === currentLocale ? "Current" : translation ? translation.status : "Missing"}
+                <span class="min-w-0">
+                  <span class="block truncate font-medium">{locale.label}</span>
+                  <span class="block font-mono text-[10px] text-muted-foreground">{locale.code}</span>
                 </span>
+                <Badge variant={locale.code === currentLocale ? "secondary" : "outline"} class="shrink-0 text-[10px]">
+                  {localeStatusText(locale.code)}
+                </Badge>
               </button>
             {/each}
           </div>
