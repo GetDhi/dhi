@@ -162,14 +162,14 @@
 </script>
 
 {#snippet SectionFields(section: EntryEditorLayoutSection, advanced = false)}
-  <section id={`editor-section-${section.id}`} class={advanced ? "space-y-1" : "space-y-5"}>
+  <section id={`editor-section-${section.id}`} class={advanced ? "space-y-1" : "space-y-4"}>
     {#if section.label && (advanced || mainSections.length > 1)}
-      <div class="border-b pb-3">
+      <div class="border-b pb-2.5">
         <h2 class="text-sm font-semibold text-foreground">{section.label}</h2>
       </div>
     {/if}
 
-    <div class="grid gap-x-5 gap-y-6 lg:grid-cols-2">
+    <div class="grid gap-x-5 gap-y-5 lg:grid-cols-2">
       {#each section.fields as item}
         <EntryEditorField
           field={item.field}
@@ -182,7 +182,7 @@
   </section>
 {/snippet}
 
-<div class="min-w-0 space-y-8">
+<div class="min-w-0 space-y-7">
   {#if visibleFields.length === 0}
     <p class="py-8 text-center text-sm text-muted-foreground">
       {#if totalSchemaFieldCount === 0}
@@ -195,14 +195,14 @@
       {/if}
     </p>
   {:else}
-    <div class="space-y-8">
+    <div class="space-y-7">
       {#each mainSections as section}
         {@render SectionFields(section)}
       {/each}
     </div>
 
     {#if hasAdvancedFields}
-      <details class="group border-t pt-5">
+      <details class="group border-t pt-4">
         <summary class="flex cursor-pointer list-none items-center justify-between gap-3 py-2 text-sm font-medium text-foreground">
           <span>Advanced fields</span>
           <span class="text-xs text-muted-foreground group-open:hidden">Show</span>

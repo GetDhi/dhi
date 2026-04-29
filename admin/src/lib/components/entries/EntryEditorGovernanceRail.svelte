@@ -68,7 +68,7 @@
   );
 </script>
 
-<div class="space-y-6">
+<div class="space-y-5">
   {#if proposalEnabled}
     <section class="space-y-3 border-b pb-5">
       <h3 class="text-sm font-semibold text-foreground">Proposal</h3>
@@ -178,18 +178,20 @@
 
   {#if railSections.length > 0}
     {#each railSections as section}
-      <section class="space-y-1 border-b pb-5">
+      <section class="space-y-2 border-b pb-5">
         {#if section.label}
-          <h3 class="pb-1 text-sm font-semibold text-foreground">{section.label}</h3>
+          <h3 class="text-sm font-semibold text-foreground">{section.label}</h3>
         {/if}
-        {#each section.fields as item}
-          <EntryEditorField
-            field={item.field}
-            zone="rail"
-            width="full"
-            {...railFieldProps}
-          />
-        {/each}
+        <div class="divide-y">
+          {#each section.fields as item}
+            <EntryEditorField
+              field={item.field}
+              zone="rail"
+              width="full"
+              {...railFieldProps}
+            />
+          {/each}
+        </div>
       </section>
     {/each}
   {/if}

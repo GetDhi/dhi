@@ -11,6 +11,7 @@
 
   let props = $props();
   let immersiveMode = $derived(props.workspacePreset === "fullscreen");
+  let canvasWidthClass = $derived(props.canvasWidthClass ?? "mx-auto w-full max-w-4xl");
 
   let desktopGridStyle = $derived.by(() => {
     if (props.compactMode) {
@@ -84,7 +85,12 @@
 </script>
 
 {#snippet LeftRailContent(compact = false)}
-  <aside id="entry-editor-left-rail" aria-label="Entry navigation rail">
+  <aside
+    id="entry-editor-left-rail"
+    aria-label="Entry navigation rail"
+    class={compact ? "" : "sticky overflow-y-auto"}
+    style={compact ? undefined : "top: calc(var(--admin-sticky-offset, 0.75rem) + 5.25rem); max-height: calc(100vh - var(--admin-sticky-offset, 0.75rem) - 6.25rem);"}
+  >
     <EntryEditorLeftRail
       editorSummary={props.editorSummary}
       currentLocaleLabel={props.currentLocaleLabel}
@@ -95,6 +101,7 @@
       translations={props.translations}
       currentLocale={props.currentLocale}
       collapsed={compact ? false : props.leftRailCollapsed}
+      sheetMode={compact}
       onrequestexpand={props.onshowleftrail}
       onselectlocale={props.onselectleftlocale}
     />
@@ -147,7 +154,7 @@
   {/if}
 {/snippet}
 
-<div class={`mx-auto flex w-full flex-col gap-5 px-4 pb-8 pt-0 ${props.shellContainerClass}`}>
+<div class={`mx-auto flex w-full flex-col gap-4 px-3 pb-10 pt-0 sm:px-4 lg:px-6 ${props.shellContainerClass}`}>
   <section aria-label="Entry editor alerts">
     <EntryEditorAlerts
       leaseBlockedBy={props.leaseBlockedBy}
@@ -210,12 +217,12 @@
       <Loader2 class="size-6 animate-spin text-muted-foreground" />
     </div>
   {:else}
-    <div class="grid items-start gap-5" style={desktopGridStyle}>
+    <div class="grid items-start gap-6" style={desktopGridStyle}>
       {#if !props.compactMode && props.leftRailOpen && !immersiveMode}
         {@render LeftRailContent()}
       {/if}
 
-      <section id="entry-editor-main" aria-label="Entry editor canvas">
+      <section id="entry-editor-main" aria-label="Entry editor canvas" class={`min-w-0 ${canvasWidthClass}`}>
         <EntryEditorCanvas
           visibleFields={props.visibleFields}
           totalSchemaFieldCount={props.totalSchemaFieldCount}
@@ -269,7 +276,12 @@
       {#if !props.compactMode && !immersiveMode}
         {@render RightDock()}
         {#if props.rightRailOpen}
-          <aside id="entry-editor-right-rail" aria-label={rightPanelTitle}>
+          <aside
+            id="entry-editor-right-rail"
+            aria-label={rightPanelTitle}
+            class="sticky overflow-y-auto"
+            style="top: calc(var(--admin-sticky-offset, 0.75rem) + 5.25rem); max-height: calc(100vh - var(--admin-sticky-offset, 0.75rem) - 6.25rem);"
+          >
             <div class="border-l bg-background pl-4">
               <div class="mb-4 border-b pb-3">
                 <h2 class="text-sm font-semibold text-foreground">{rightPanelTitle}</h2>
@@ -284,12 +296,12 @@
 
     {#if props.compactMode && props.leftRailOpen}
       <Sheet.Root open={props.leftRailOpen} onOpenChange={(open) => props.onsetleftrailopen?.(open)}>
-        <Sheet.Content side="left" class="w-full max-w-[92vw] overflow-y-auto p-0 sm:max-w-lg">
+        <Sheet.Content side="left" class="w-full overflow-y-auto p-0 sm:max-w-md">
           <Sheet.Header class="border-b px-5 py-4 text-left">
             <Sheet.Title>Navigation</Sheet.Title>
-            <Sheet.Description>Outline, locales, and workspace context stay close without crowding the editor.</Sheet.Description>
+            <Sheet.Description>Outline, locales, and entry context.</Sheet.Description>
           </Sheet.Header>
-          <div class="px-4 py-4">
+          <div class="min-h-0">
             {@render LeftRailContent(true)}
           </div>
         </Sheet.Content>
@@ -298,12 +310,12 @@
 
     {#if props.compactMode && props.rightRailOpen}
       <Sheet.Root open={props.rightRailOpen} onOpenChange={(open) => props.onsetrightrailopen?.(open)}>
-        <Sheet.Content side="right" class="w-full max-w-[94vw] overflow-y-auto p-0 sm:max-w-xl">
+        <Sheet.Content side="right" class="w-full overflow-y-auto p-0 sm:max-w-lg">
           <Sheet.Header class="border-b px-5 py-4 text-left">
             <Sheet.Title>{rightPanelTitle}</Sheet.Title>
             <Sheet.Description>{rightPanelDescription}</Sheet.Description>
           </Sheet.Header>
-          <div class="px-4 py-4">
+          <div class="px-5 py-4">
             {@render RightPanelBody()}
           </div>
         </Sheet.Content>

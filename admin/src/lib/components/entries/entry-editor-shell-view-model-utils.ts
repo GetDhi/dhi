@@ -16,6 +16,7 @@ export function buildEntryEditorShellViewModel(options: any) {
 
   const shellLayoutProps = {
     shellContainerClass: options.shellContainerClass,
+    canvasWidthClass: options.canvasWidthClass,
     compactMode: options.compactMode,
     leaseBlockedBy: options.leaseBlockedBy,
     softWarningBy: options.softWarningBy,

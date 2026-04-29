@@ -118,7 +118,7 @@
   let fieldShellClass = $derived.by(() => {
     const highlightClass = highlighted ? "border-primary/50 ring-1 ring-primary/20" : "";
     if (isRail) {
-      return `scroll-mt-28 space-y-3 border-b border-border/70 py-4 transition-colors last:border-b-0 ${highlightClass}`;
+      return `scroll-mt-28 space-y-3 py-4 transition-colors ${highlightClass}`;
     }
     if (isAdvanced) {
       return `scroll-mt-28 space-y-4 border-b border-border/70 py-5 transition-colors last:border-b-0 ${highlightClass}`;

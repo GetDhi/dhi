@@ -28,6 +28,7 @@
     translations = [],
     currentLocale = "",
     collapsed = false,
+    sheetMode = false,
     onrequestexpand,
     onselectlocale,
   }: {
@@ -40,6 +41,7 @@
     translations?: TranslationInfo[];
     currentLocale?: string;
     collapsed?: boolean;
+    sheetMode?: boolean;
     onrequestexpand?: () => void;
     onselectlocale?: (locale: string) => void;
   } = $props();
@@ -78,7 +80,7 @@
   });
 </script>
 
-<div class="flex min-h-[calc(100vh-11rem)] overflow-hidden border-r bg-background">
+<div class={`flex overflow-hidden bg-background ${sheetMode ? "min-h-0" : "min-h-[calc(100vh-11rem)] border-r"}`}>
   <div class="flex w-12 shrink-0 flex-col items-center gap-2 border-r bg-muted/20 px-1.5 py-3">
     {#each visibleTabs as tab}
       {@const Icon = tab.icon}

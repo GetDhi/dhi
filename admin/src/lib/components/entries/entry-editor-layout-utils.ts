@@ -85,10 +85,9 @@ function fieldRefName(ref: { name?: string } | string): string {
 }
 
 function fieldRefWidth(ref: { width?: string } | string, field: CollectionField): EntryEditorFieldWidth {
-  if (typeof ref !== "string" && ref.width === "half") {
-    return defaultFieldWidth(field) === "full" ? "full" : "half";
-  }
-  return "full";
+  if (typeof ref !== "string" && ref.width === "half") return "half";
+  if (typeof ref !== "string" && ref.width === "full") return "full";
+  return defaultFieldWidth(field);
 }
 
 export function defaultFieldWidth(field: CollectionField): EntryEditorFieldWidth {
