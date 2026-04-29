@@ -155,11 +155,11 @@
   });
 </script>
 
-<div class="rounded-lg border bg-background">
+<div class="border bg-background">
   {#if !readOnly}
     <div
       bind:clientHeight={stickyChromeHeight}
-      class="admin-sticky-offset sticky z-20 border-b bg-background/95 shadow-sm backdrop-blur"
+      class="admin-sticky-offset sticky z-20 border-b bg-background/95 backdrop-blur"
     >
       <EditorToolbar
         state={toolbarState}

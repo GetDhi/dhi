@@ -1,4 +1,7 @@
 <script lang="ts">
+  import * as Popover from "$lib/components/ui/popover";
+  import { Button } from "$lib/components/ui/button";
+  import { Settings2 } from "@lucide/svelte";
   import type { VimEditorMode } from "$lib/editor/tiptap-document-runtime";
 
   let {
@@ -30,28 +33,39 @@
     <span>{wordCount} words</span>
   </div>
   <div class="flex items-center gap-4">
-    <button
-      type="button"
-      class={`rounded-full border px-2.5 py-1 transition-colors ${vimEnabled ? "border-primary/40 bg-primary/10 text-foreground" : "border-border/70 hover:bg-muted hover:text-foreground"}`}
-      onclick={() => ontogglevimmode?.()}
-    >
-      {vimEnabled ? "Disable Vim" : "Enable Vim"}
-    </button>
     {#if vimEnabled}
-      <span class="rounded-full border border-primary/30 bg-primary/8 px-2.5 py-1 font-medium tracking-[0.14em] text-foreground">
+      <span class="font-medium text-foreground">
         {vimMode === "normal" ? "NORMAL" : "INSERT"}
       </span>
     {/if}
-    <button
-      type="button"
-      class={`rounded-full border px-2.5 py-1 transition-colors ${invisibleCharactersVisible ? "border-primary/40 bg-primary/10 text-foreground" : "border-border/70 hover:bg-muted hover:text-foreground"}`}
-      onclick={() => ontoggleinvisiblecharacters?.()}
-    >
-      {invisibleCharactersVisible ? "Hide invisibles" : "Show invisibles"}
-    </button>
     {#if showUploadHint}
       <span class="hidden md:inline">Paste or drop files to upload</span>
     {/if}
     <span>{readingTime}</span>
+    <Popover.Root>
+      <Popover.Trigger>
+        <Button variant="ghost" size="icon-sm" aria-label="Editor options">
+          <Settings2 class="size-3.5" />
+        </Button>
+      </Popover.Trigger>
+      <Popover.Content align="end" class="w-52 p-2">
+        <button
+          type="button"
+          class="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted hover:text-foreground"
+          onclick={() => ontogglevimmode?.()}
+        >
+          <span>Vim mode</span>
+          <span class="text-muted-foreground">{vimEnabled ? "On" : "Off"}</span>
+        </button>
+        <button
+          type="button"
+          class="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted hover:text-foreground"
+          onclick={() => ontoggleinvisiblecharacters?.()}
+        >
+          <span>Invisible characters</span>
+          <span class="text-muted-foreground">{invisibleCharactersVisible ? "On" : "Off"}</span>
+        </button>
+      </Popover.Content>
+    </Popover.Root>
   </div>
 </div>

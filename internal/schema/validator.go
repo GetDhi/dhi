@@ -598,6 +598,7 @@ func ValidateCollectionSettings(input CollectionSettings) (CollectionSettings, e
 		return CollectionSettings{}, err
 	}
 	settings.Editor = editor
+	settings.EditorLayout = normalizeCollectionEditorLayout(input.EditorLayout)
 
 	form, err := validateCollectionFormSettings(input.Form)
 	if err != nil {
@@ -615,6 +616,49 @@ func ValidateCollectionSettings(input CollectionSettings) (CollectionSettings, e
 	settings.ListView = normalizeCollectionListViewSettings(input.ListView, CollectionSchema{})
 
 	return settings, nil
+}
+
+func normalizeCollectionEditorLayout(input CollectionEditorLayout) CollectionEditorLayout {
+	out := CollectionEditorLayout{Sections: []CollectionEditorLayoutSection{}}
+	for _, rawSection := range input.Sections {
+		zone := strings.TrimSpace(strings.ToLower(rawSection.Zone))
+		if zone != "rail" && zone != "advanced" {
+			zone = "main"
+		}
+		fields := []CollectionEditorLayoutField{}
+		seen := map[string]struct{}{}
+		for _, rawField := range rawSection.Fields {
+			name := normalizeIdentifier(rawField.Name)
+			if name == "" {
+				continue
+			}
+			if _, exists := seen[name]; exists {
+				continue
+			}
+			seen[name] = struct{}{}
+			width := strings.TrimSpace(strings.ToLower(rawField.Width))
+			if zone == "main" && width == "half" {
+				width = "half"
+			} else if zone == "main" {
+				width = "full"
+			} else {
+				width = ""
+			}
+			fields = append(fields, CollectionEditorLayoutField{
+				Name:  name,
+				Width: width,
+			})
+		}
+		if len(fields) == 0 {
+			continue
+		}
+		out.Sections = append(out.Sections, CollectionEditorLayoutSection{
+			Label:  strings.TrimSpace(rawSection.Label),
+			Zone:   zone,
+			Fields: fields,
+		})
+	}
+	return out
 }
 
 func normalizeCollectionListViewSettings(input CollectionListViewSettings, schema CollectionSchema) CollectionListViewSettings {

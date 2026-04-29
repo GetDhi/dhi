@@ -66,6 +66,11 @@
     }
   }
 
+  function scrollToAnchor(id: string) {
+    const target = document.getElementById(id) ?? document.querySelector(`[data-heading-id="${id}"]`);
+    target?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+
   $effect(() => {
     if (!visibleTabs.some((tab) => tab.id === activeTab)) {
       activeTab = visibleTabs[0]?.id ?? "overview";
@@ -73,8 +78,8 @@
   });
 </script>
 
-<div class="flex min-h-[calc(100vh-15rem)] overflow-hidden rounded-xl border bg-card">
-  <div class="flex w-14 shrink-0 flex-col items-center gap-2 border-r bg-muted/20 px-2 py-3">
+<div class="flex min-h-[calc(100vh-11rem)] overflow-hidden border-r bg-background">
+  <div class="flex w-12 shrink-0 flex-col items-center gap-2 border-r bg-muted/20 px-1.5 py-3">
     {#each visibleTabs as tab}
       {@const Icon = tab.icon}
       <Button
@@ -95,11 +100,6 @@
       {#if activeTab === "overview"}
         <div class="space-y-5">
           <section class="space-y-2">
-            <h2 class="text-sm font-semibold text-foreground">Entry</h2>
-            <p class="text-sm leading-6 text-foreground">{editorSummary || "Start drafting to build a live outline and field summary."}</p>
-          </section>
-
-          <section class="space-y-2">
             <div class="flex items-center justify-between gap-3">
               <h2 class="text-sm font-semibold text-foreground">Current locale</h2>
               <Badge variant="outline">{currentLocaleLabel}</Badge>
@@ -118,18 +118,17 @@
               <h2 class="text-sm font-semibold text-foreground">Outline</h2>
               <Badge variant="secondary">{editorOutline.length}</Badge>
             </div>
-            <p class="text-xs leading-5 text-muted-foreground">
-              Use this rail to move through longer documents without scanning the whole canvas.
-            </p>
             {#if editorOutline.length > 0}
               <div class="space-y-1">
                 {#each editorOutline.slice(0, 6) as heading}
-                  <div
-                    class="truncate text-sm text-foreground/90"
+                  <button
+                    type="button"
+                    class="block w-full truncate rounded px-1.5 py-1 text-left text-sm text-foreground/90 hover:bg-muted/50"
                     style={`padding-inline-start: ${Math.max(0, (heading.level - 1) * 0.75)}rem;`}
+                    onclick={() => scrollToAnchor(heading.id)}
                   >
                     {heading.text}
-                  </div>
+                  </button>
                 {/each}
               </div>
             {/if}
@@ -144,12 +143,14 @@
           {#if editorOutline.length > 0}
             <div class="space-y-1">
               {#each editorOutline as heading}
-                <div
-                  class="truncate rounded-md px-2 py-1.5 text-sm text-foreground hover:bg-muted/50"
+                <button
+                  type="button"
+                  class="block w-full truncate rounded-md px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted/50"
                   style={`padding-inline-start: ${0.75 + Math.max(0, (heading.level - 1) * 0.75)}rem;`}
+                  onclick={() => scrollToAnchor(heading.id)}
                 >
                   {heading.text}
-                </div>
+                </button>
               {/each}
             </div>
           {:else}

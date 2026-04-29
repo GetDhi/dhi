@@ -146,11 +146,11 @@
   });
 </script>
 
-<div class="rounded-lg border bg-card">
+<div class="border-b bg-background">
   <p class="sr-only" role="status" aria-live="polite" aria-atomic="true">{liveStatusMessage}</p>
 
-  <div class="flex flex-col gap-4 p-4">
-    <div class="flex items-start justify-between gap-3">
+  <div class="flex flex-col gap-3 px-1 py-3">
+    <div class="flex items-center justify-between gap-3">
       <div class="flex min-w-0 items-start gap-2">
         <Button variant="ghost" size="icon-sm" aria-label="Back to entries" onclick={() => onback?.()}>
           <ArrowLeft class="size-4" />
@@ -167,7 +167,7 @@
 
         <div class="min-w-0 pl-1">
           <div class="flex min-w-0 flex-wrap items-center gap-2.5">
-            <h1 class={`truncate font-semibold tracking-tight ${loading ? "text-muted-foreground" : ""} ${isNew ? "text-xl" : "text-2xl"}`}>
+            <h1 class={`truncate font-semibold tracking-tight ${loading ? "text-muted-foreground" : ""} ${isNew ? "text-lg" : "text-xl"}`}>
               {displayTitle}
             </h1>
             <Badge variant={saveStateVariant} class="text-[10px]">
@@ -180,7 +180,7 @@
               <Badge variant={workspaceStatusTone} class="text-[10px]">{workspaceStatus}</Badge>
             {/if}
           </div>
-          <p class="mt-1 truncate text-sm text-muted-foreground">{secondaryLine}</p>
+          <p class="mt-0.5 truncate text-xs text-muted-foreground">{secondaryLine}</p>
         </div>
       </div>
 
@@ -199,7 +199,7 @@
       </div>
     </div>
 
-    <div class="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
+    <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-2">
         {#if hasDocumentFields && canEditWorkspace}
           <div class="hidden items-center gap-1 rounded-lg border bg-background p-1 md:flex">

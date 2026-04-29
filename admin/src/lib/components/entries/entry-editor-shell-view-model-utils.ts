@@ -90,6 +90,7 @@ export function buildEntryEditorShellViewModel(options: any) {
 
     visibleFields: options.visibleFields,
     totalSchemaFieldCount: options.fieldsCount,
+    editorLayout: options.collection?.settings?.editor_layout ?? null,
     extensionNodeTypes: options.extensionNodeTypes,
     formData: options.formData,
     status: options.status,

@@ -399,6 +399,7 @@
             mode: versioningMode,
           },
           editor: editorSettings,
+          editor_layout: collection.settings?.editor_layout,
           list_view: collection.settings?.list_view ?? {
             general: {
               primary_field: "",

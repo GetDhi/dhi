@@ -121,9 +121,25 @@ type CollectionSettings struct {
 	AdditionalStatuses []CollectionStatus         `json:"additional_statuses,omitempty"`
 	Versioning         CollectionVersioningRules  `json:"versioning"`
 	Editor             CollectionEditorSettings   `json:"editor"`
+	EditorLayout       CollectionEditorLayout     `json:"editor_layout,omitempty"`
 	ListView           CollectionListViewSettings `json:"list_view"`
 	Form               CollectionFormSettings     `json:"form"`
 	Comments           CollectionCommentSettings  `json:"comments"`
+}
+
+type CollectionEditorLayout struct {
+	Sections []CollectionEditorLayoutSection `json:"sections,omitempty"`
+}
+
+type CollectionEditorLayoutSection struct {
+	Label  string                        `json:"label,omitempty"`
+	Zone   string                        `json:"zone"`
+	Fields []CollectionEditorLayoutField `json:"fields"`
+}
+
+type CollectionEditorLayoutField struct {
+	Name  string `json:"name"`
+	Width string `json:"width,omitempty"`
 }
 
 type CollectionViewGeneralSettings struct {

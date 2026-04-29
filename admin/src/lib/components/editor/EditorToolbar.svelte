@@ -44,6 +44,7 @@
     Undo2,
     Redo2,
     Unlink,
+    PlusCircle,
   } from "@lucide/svelte";
 
   let {
@@ -225,15 +226,23 @@
 
   let visibleHeadingActions = $derived(BLOCK_EDITOR_HEADING_ACTIONS.filter(isVisible));
   let visibleFormatActions = $derived(BLOCK_EDITOR_FORMAT_ACTIONS.filter(isVisible));
+  let visiblePrimaryFormatActions = $derived(visibleFormatActions.filter((action) => action === "bold" || action === "italic"));
+  let visibleTextMenuActions = $derived([
+    ...visibleFormatActions.filter((action) => action !== "bold" && action !== "italic"),
+    ...BLOCK_EDITOR_ALIGNMENT_ACTIONS.filter(isVisible),
+  ]);
   let visibleBlockActions = $derived(BLOCK_EDITOR_BLOCK_ACTIONS.filter(isVisible));
-  let visibleAlignmentActions = $derived(BLOCK_EDITOR_ALIGNMENT_ACTIONS.filter(isVisible));
-  let visibleInsertActions = $derived(BLOCK_EDITOR_INSERT_ACTIONS.filter(isVisible));
+  let visibleListActions = $derived(visibleBlockActions.filter((action) => action === "bulletList" || action === "orderedList" || action === "taskList"));
+  let visibleInsertMenuActions = $derived([
+    ...visibleBlockActions.filter((action) => action !== "bulletList" && action !== "orderedList" && action !== "taskList"),
+    ...BLOCK_EDITOR_INSERT_ACTIONS.filter(isVisible),
+  ]);
   let showLinkControl = $derived(isVisible("toggleLink"));
   let showTypographyControl = $derived(visibleFormatActions.length > 0);
   let showColorControl = $derived(visibleFormatActions.length > 0);
   let showEmojiControl = $derived(visibleFormatActions.length > 0);
   let showInlineSection = $derived(
-    visibleFormatActions.length > 0 || showLinkControl || showTypographyControl || showColorControl || showEmojiControl,
+    visiblePrimaryFormatActions.length > 0 || showLinkControl || showTypographyControl || showColorControl || showEmojiControl,
   );
 
   function iconFor(action: BlockEditorToolbarAction) {
@@ -330,7 +339,7 @@
   {/if}
 
   {#if showInlineSection}
-    {#each visibleFormatActions as action (action)}
+    {#each visiblePrimaryFormatActions as action (action)}
       <Button
         variant="ghost"
         size="sm"
@@ -339,12 +348,8 @@
         onclick={() => onaction?.(action)}
         aria-label={actionLabels[action]}
       >
-        {#if action === "mention"}
-          <span class="text-sm font-semibold">@</span>
-        {:else}
-          {@const Icon = iconFor(action)}
-          <Icon class="size-4" />
-        {/if}
+        {@const Icon = iconFor(action)}
+        <Icon class="size-4" />
       </Button>
     {/each}
 
@@ -373,7 +378,7 @@
             size="sm"
             class={`relative size-8 p-0 ${(currentFontFamily || currentFontSize || currentLineHeight) ? "bg-muted" : ""}`}
             onmousedown={keepEditorSelection}
-            aria-label="Typography"
+            aria-label="Text formatting"
           >
             <Type class="size-4" />
             {#if currentFontFamily || currentFontSize || currentLineHeight}
@@ -382,6 +387,30 @@
           </Button>
         </Popover.Trigger>
         <Popover.Content class="w-80 space-y-4 p-3" align="start">
+          {#if visibleTextMenuActions.length > 0}
+            <div class="space-y-2">
+              <p class="text-sm font-medium">Text</p>
+              <div class="grid grid-cols-4 gap-2">
+                {#each visibleTextMenuActions as action (action)}
+                  <button
+                    type="button"
+                    class={`flex h-9 items-center justify-center rounded-md border text-sm transition-colors hover:bg-muted ${isActive(action) ? "border-foreground bg-muted" : "border-border/70 bg-background"}`}
+                    onmousedown={keepEditorSelection}
+                    onclick={() => onaction?.(action)}
+                    aria-label={actionLabels[action]}
+                    title={actionLabels[action]}
+                  >
+                    {#if action === "mention"}
+                      <span class="font-semibold">@</span>
+                    {:else}
+                      {@const Icon = iconFor(action)}
+                      <Icon class="size-4" />
+                    {/if}
+                  </button>
+                {/each}
+              </div>
+            </div>
+          {/if}
           <div class="space-y-2">
             <div class="flex items-center justify-between gap-3">
               <div>
@@ -600,26 +629,11 @@
     {/if}
   {/if}
 
-  {#if visibleAlignmentActions.length > 0}
+  {#if visibleListActions.length > 0}
     <Separator orientation="vertical" class="mx-1 h-6" />
-    {#each visibleAlignmentActions as action (action)}
-      {@const Icon = iconFor(action)}
-      <Button
-        variant="ghost"
-        size="sm"
-        class="size-8 p-0 {isActive(action) ? 'bg-muted' : ''}"
-        onmousedown={keepEditorSelection}
-        onclick={() => onaction?.(action)}
-        aria-label={actionLabels[action]}
-      >
-        <Icon class="size-4" />
-      </Button>
-    {/each}
   {/if}
 
-  <Separator orientation="vertical" class="mx-1 h-6" />
-
-  {#each visibleBlockActions as action (action)}
+  {#each visibleListActions as action (action)}
     {@const Icon = iconFor(action)}
     <Button
       variant="ghost"
@@ -633,25 +647,43 @@
     </Button>
   {/each}
 
-  {#if visibleInsertActions.length > 0}
+  {#if visibleInsertMenuActions.length > 0}
     <Separator orientation="vertical" class="mx-1 h-6" />
-    {#each visibleInsertActions as action (action)}
-      <Button
-        variant="ghost"
-        size="sm"
-        class="size-8 p-0"
-        onmousedown={keepEditorSelection}
-        onclick={() => onaction?.(action)}
-        aria-label={actionLabels[action]}
-      >
-        {#if action === "insertAudio"}
-          <span class="text-sm leading-none">♪</span>
-        {:else}
-          {@const Icon = iconFor(action)}
-          <Icon class="size-4" />
-        {/if}
-      </Button>
-    {/each}
+    <Popover.Root>
+      <Popover.Trigger>
+        <Button
+          variant="ghost"
+          size="sm"
+          class="h-8 gap-1.5 px-2 text-xs"
+          onmousedown={keepEditorSelection}
+          aria-label="Insert"
+        >
+          <PlusCircle class="size-4" />
+          Insert
+        </Button>
+      </Popover.Trigger>
+      <Popover.Content class="w-56 p-2" align="start">
+        <div class="grid gap-1">
+          {#each visibleInsertMenuActions as action (action)}
+            <button
+              type="button"
+              class="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted"
+              onmousedown={keepEditorSelection}
+              onclick={() => onaction?.(action)}
+            >
+              {#if action === "insertAudio"}
+                <span class="flex size-4 items-center justify-center text-sm leading-none">♪</span>
+              {:else}
+                {@const Icon = iconFor(action)}
+                <Icon class="size-4" />
+              {/if}
+              <span>{actionLabels[action]}</span>
+            </button>
+          {/each}
+        </div>
+      </Popover.Content>
+    </Popover.Root>
   {/if}
+
   </div>
 </div>

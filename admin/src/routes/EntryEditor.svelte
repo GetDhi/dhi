@@ -185,7 +185,7 @@ import {
   const RTL_LOCALES = new Set(["ar", "he", "fa", "ur"]);
   type EntryEditorRightPanel = "details";
   let workspacePreset = $state<EntryEditorWorkspacePreset>("write");
-  let leftRailOpen = $state(true);
+  let leftRailOpen = $state(false);
   let leftRailCollapsed = $state(false);
   let rightRailOpen = $state(true);
   let activeRightPanel = $state<EntryEditorRightPanel>("details");

@@ -35,6 +35,7 @@ export interface CollectionSettings {
     mode: "none" | "snapshot_latest" | "timeline" | "timeline_plus_live";
   };
   editor: CollectionEditorSettings;
+  editor_layout?: CollectionEditorLayout;
   list_view: CollectionListViewSettings;
   form: {
     managed: boolean;
@@ -118,6 +119,24 @@ export interface CollectionEditorSettings {
   proposal_mode: "disabled" | "trusted_only" | "open";
   translation_completion_policy: "optional" | "require_all_locales_present" | "require_all_locales_live";
   node_whitelist?: string[];
+}
+
+export type CollectionEditorLayoutZone = "main" | "rail" | "advanced";
+export type CollectionEditorLayoutWidth = "full" | "half";
+
+export interface CollectionEditorLayoutField {
+  name: string;
+  width?: CollectionEditorLayoutWidth;
+}
+
+export interface CollectionEditorLayoutSection {
+  label?: string;
+  zone: CollectionEditorLayoutZone;
+  fields: CollectionEditorLayoutField[];
+}
+
+export interface CollectionEditorLayout {
+  sections?: CollectionEditorLayoutSection[];
 }
 
 export interface CommentPolicy {

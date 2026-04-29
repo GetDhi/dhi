@@ -7,6 +7,7 @@
   import EntryEditorGovernanceRail from "$lib/components/entries/EntryEditorGovernanceRail.svelte";
   import EntryEditorLeftRail from "$lib/components/entries/EntryEditorLeftRail.svelte";
   import EntryEditorShellHeader from "$lib/components/entries/EntryEditorShellHeader.svelte";
+  import { buildEntryEditorLayoutModel } from "$lib/components/entries/entry-editor-layout-utils";
 
   let props = $props();
   let immersiveMode = $derived(props.workspacePreset === "fullscreen");
@@ -32,6 +33,54 @@
 
   let rightPanelTitle = $derived("Entry");
   let rightPanelDescription = $derived("Publishing controls and entry settings.");
+  let layoutModel = $derived(buildEntryEditorLayoutModel({
+    fields: props.visibleFields ?? [],
+    layout: props.editorLayout ?? null,
+  }));
+  let railFieldProps = $derived({
+    formData: props.formData,
+    extensionNodeTypes: props.extensionNodeTypes,
+    localizationActive: props.localizationActive,
+    collectionLocalized: props.collectionLocalized,
+    currentLocale: props.currentLocale,
+    getLocaleLabel: props.getLocaleLabel,
+    compareFocusedField: props.compareFocusedField,
+    highlightedField: props.highlightedField,
+    canUseSourceMode: props.canUseSourceMode,
+    documentEditingMode: props.documentEditingMode,
+    onsetdocumenteditingmode: props.onsetdocumenteditingmode,
+    documentSessionMode: props.documentSessionMode,
+    sourceErrors: props.sourceErrors,
+    fieldReadOnly: props.fieldReadOnly,
+    fieldScopeVariant: props.fieldScopeVariant,
+    fieldScopeLabel: props.fieldScopeLabel,
+    fieldAccessLabel: props.fieldAccessLabel,
+    fieldAccessVariant: props.fieldAccessVariant,
+    fieldInputDirection: props.fieldInputDirection,
+    setField: props.setField,
+    isDocumentField: props.isDocumentField,
+    sourceDraftReadyToCommit: props.sourceDraftReadyToCommit,
+    sourceDraftNeedsRecovery: props.sourceDraftNeedsRecovery,
+    sourceDraftDirty: props.sourceDraftDirty,
+    commitSourceDraft: props.commitSourceDraft,
+    resetSourceDraftToLive: props.resetSourceDraftToLive,
+    sourceDraftValue: props.sourceDraftValue,
+    updateSourceDraft: props.updateSourceDraft,
+    touchDocumentPresenceField: props.touchDocumentPresenceField,
+    setDocumentField: props.setDocumentField,
+    syncSourceDraft: props.syncSourceDraft,
+    editorAllowedNodes: props.editorAllowedNodes,
+    documentFieldHtml: props.documentFieldHtml,
+    fieldJsonValue: props.fieldJsonValue,
+    relationValues: props.relationValues,
+    relationAllowsMultiple: props.relationAllowsMultiple,
+    openRelationPicker: props.openRelationPicker,
+    openAssetPicker: props.openAssetPicker,
+    customFieldInputKind: props.customFieldInputKind,
+    customFieldPlaceholder: props.customFieldPlaceholder,
+    customFieldNumberLimit: props.customFieldNumberLimit,
+    customFieldConfigFields: props.customFieldConfigFields,
+  });
 </script>
 
 {#snippet LeftRailContent(compact = false)}
@@ -53,8 +102,8 @@
 {/snippet}
 
 {#snippet RightDock()}
-  <aside aria-label="Editor utility dock" class="rounded-xl border bg-card">
-    <div class="flex flex-col items-center gap-2 p-2">
+  <aside aria-label="Editor utility dock" class="border-l bg-background">
+    <div class="flex flex-col items-center gap-2 px-1 py-2">
       <Button
         variant={props.rightRailOpen && props.activeRightPanel === "details" ? "secondary" : "ghost"}
         size="icon-sm"
@@ -92,11 +141,13 @@
       localizationRailProps={props.localizationRailProps}
       proposalWorkspaceActive={props.proposalWorkspaceActive}
       canReviewProposals={props.canReviewProposals}
+      railSections={layoutModel.railSections}
+      railFieldProps={railFieldProps}
     />
   {/if}
 {/snippet}
 
-<div class={`mx-auto flex w-full flex-col gap-6 px-4 pb-8 pt-4 ${props.shellContainerClass}`}>
+<div class={`mx-auto flex w-full flex-col gap-5 px-4 pb-8 pt-0 ${props.shellContainerClass}`}>
   <section aria-label="Entry editor alerts">
     <EntryEditorAlerts
       leaseBlockedBy={props.leaseBlockedBy}
@@ -108,7 +159,7 @@
     />
   </section>
 
-  <section aria-label="Entry editor header">
+  <section aria-label="Entry editor header" class="admin-sticky-offset sticky z-30 bg-background/95 backdrop-blur">
     <EntryEditorShellHeader
       collectionLabel={props.collectionLabel}
       collectionName={props.collectionName}
@@ -159,7 +210,7 @@
       <Loader2 class="size-6 animate-spin text-muted-foreground" />
     </div>
   {:else}
-    <div class="grid items-start gap-6" style={desktopGridStyle}>
+    <div class="grid items-start gap-5" style={desktopGridStyle}>
       {#if !props.compactMode && props.leftRailOpen && !immersiveMode}
         {@render LeftRailContent()}
       {/if}
@@ -168,15 +219,8 @@
         <EntryEditorCanvas
           visibleFields={props.visibleFields}
           totalSchemaFieldCount={props.totalSchemaFieldCount}
-          collectionName={props.collectionName}
-          collectionLabel={props.collectionLabel}
-          entryId={props.entry?.id ?? ""}
+          editorLayout={props.editorLayout}
           formData={props.formData}
-          status={props.status}
-          liveState={props.liveState}
-          previewSlug={props.previewSlug}
-          previewLocale={props.previewLocale}
-          defaultLocale={props.defaultLocale}
           extensionNodeTypes={props.extensionNodeTypes}
           localizationActive={props.localizationActive}
           collectionLocalized={props.collectionLocalized}
@@ -184,14 +228,10 @@
           getLocaleLabel={props.getLocaleLabel}
           compareFocusedField={props.compareFocusedField}
           highlightedField={props.highlightedField}
-          isNew={props.isNew}
           canUseSourceMode={props.canUseSourceMode}
           documentEditingMode={props.documentEditingMode}
           onsetdocumenteditingmode={props.onsetdocumenteditingmode}
           documentSessionMode={props.documentSessionMode}
-          hasLiveBaseline={props.hasLiveBaseline}
-          liveCompareLoading={props.liveCompareLoading}
-          canEditCurrentEntry={props.canEditCurrentEntry}
           sourceErrors={props.sourceErrors}
           fieldReadOnly={props.fieldReadOnly}
           fieldScopeVariant={props.fieldScopeVariant}
@@ -206,7 +246,6 @@
           sourceDraftDirty={props.sourceDraftDirty}
           commitSourceDraft={props.commitSourceDraft}
           resetSourceDraftToLive={props.resetSourceDraftToLive}
-          openDraftToLiveCompare={props.openDraftToLiveCompare}
           sourceDraftValue={props.sourceDraftValue}
           updateSourceDraft={props.updateSourceDraft}
           touchDocumentPresenceField={props.touchDocumentPresenceField}
@@ -214,7 +253,6 @@
           syncSourceDraft={props.syncSourceDraft}
           editorAllowedNodes={props.editorAllowedNodes}
           documentFieldHtml={props.documentFieldHtml}
-          documentFieldLocale={props.documentFieldLocale}
           fieldJsonValue={props.fieldJsonValue}
           relationValues={props.relationValues}
           relationAllowsMultiple={props.relationAllowsMultiple}
@@ -232,8 +270,8 @@
         {@render RightDock()}
         {#if props.rightRailOpen}
           <aside id="entry-editor-right-rail" aria-label={rightPanelTitle}>
-            <div class="rounded-xl border bg-card p-4">
-              <div class="mb-4">
+            <div class="border-l bg-background pl-4">
+              <div class="mb-4 border-b pb-3">
                 <h2 class="text-sm font-semibold text-foreground">{rightPanelTitle}</h2>
                 <p class="mt-1 text-xs leading-5 text-muted-foreground">{rightPanelDescription}</p>
               </div>
