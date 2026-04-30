@@ -184,7 +184,7 @@ import {
 
   // RTL locales
   const RTL_LOCALES = new Set(["ar", "he", "fa", "ur"]);
-  type EntryEditorRightPanel = "details" | "comments" | "proposals" | "versions" | "activity";
+  type EntryEditorRightPanel = "details" | "comments" | "proposals" | "versions" | "localization" | "activity";
   let workspacePreset = $state<EntryEditorWorkspacePreset>("write");
   let leftRailOpen = $state(false);
   let leftRailCollapsed = $state(false);

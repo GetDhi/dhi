@@ -17,7 +17,7 @@
     Trash2,
   } from "@lucide/svelte";
 
-  type RightPanelId = "details" | "comments" | "proposals" | "versions" | "activity";
+  type RightPanelId = "details" | "comments" | "proposals" | "versions" | "localization" | "activity";
   type EntryStatusOption = {
     value: string;
     label: string;

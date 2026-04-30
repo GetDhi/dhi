@@ -1,14 +1,23 @@
 <script lang="ts">
   import {
     Activity,
+    Check,
+    FileDiff,
     GitMerge,
+    GitPullRequest,
     History,
+    Languages,
     Loader2,
     MessageSquare,
+    RotateCcw,
+    Send,
     Settings2,
+    ShieldAlert,
+    XCircle,
   } from "@lucide/svelte";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
+  import { Input } from "$lib/components/ui/input";
   import * as Select from "$lib/components/ui/select";
   import * as Sheet from "$lib/components/ui/sheet";
   import * as Tooltip from "$lib/components/ui/tooltip";
@@ -16,12 +25,13 @@
   import EntryEditorCanvas from "$lib/components/entries/EntryEditorCanvas.svelte";
   import EntryEditorGovernanceRail from "$lib/components/entries/EntryEditorGovernanceRail.svelte";
   import EntryEditorLeftRail from "$lib/components/entries/EntryEditorLeftRail.svelte";
-  import EntryEditorProposalRail from "$lib/components/entries/EntryEditorProposalRail.svelte";
+  import EntryEditorLocalizationScreen from "$lib/components/entries/EntryEditorLocalizationScreen.svelte";
+  import EntryEditorProposalScreen from "$lib/components/entries/EntryEditorProposalScreen.svelte";
   import EntryEditorShellHeader from "$lib/components/entries/EntryEditorShellHeader.svelte";
   import VersionHistory from "$lib/components/entries/VersionHistory.svelte";
   import { buildEntryEditorLayoutModel } from "$lib/components/entries/entry-editor-layout-utils";
 
-  type RightPanelId = "details" | "comments" | "proposals" | "versions" | "activity";
+  type RightPanelId = "details" | "comments" | "proposals" | "versions" | "localization" | "activity";
   type ProposalLike = {
     id?: string;
     title?: string;
@@ -81,6 +91,12 @@
       ariaLabel: "Version history",
     },
     {
+      id: "localization",
+      label: "Localization",
+      description: "Translate, compare, and track locale readiness.",
+      ariaLabel: "Localization workspace",
+    },
+    {
       id: "activity",
       label: "Activity",
       description: "Presence and recent entry state.",
@@ -96,6 +112,12 @@
   ];
 
   let props = $props();
+  let showProposalCreate = $state(false);
+  let proposalCreateTitle = $state("");
+  let proposalCreateNote = $state("");
+  let showProposalReject = $state(false);
+  let proposalRejectReason = $state("");
+  let proposalMergeStrategy = $state<"squash_publish" | "squash_draft" | "suggestions">("squash_publish");
   let immersiveMode = $derived(props.workspacePreset === "fullscreen");
   let canvasWidthClass = $derived(props.canvasWidthClass ?? "mx-auto w-full max-w-4xl");
   let activeRightPanel = $derived.by((): RightPanelId => {
@@ -103,6 +125,7 @@
     return RIGHT_PANELS.some((item) => item.id === panel) ? panel! : "details";
   });
   let rightPanel = $derived(RIGHT_PANELS.find((item) => item.id === activeRightPanel) ?? RIGHT_PANELS[0]);
+  let fullWorkspacePanel = $derived(activeRightPanel === "proposals" || activeRightPanel === "versions" || activeRightPanel === "localization");
 
   let desktopGridStyle = $derived.by(() => {
     if (props.compactMode) {
@@ -117,7 +140,7 @@
     if (!immersiveMode) {
       columns.push("3rem");
       if (props.rightRailOpen) {
-        columns.push(activeRightPanel === "proposals" || activeRightPanel === "versions" ? "26rem" : "22rem");
+        columns.push(activeRightPanel === "proposals" ? "20rem" : activeRightPanel === "versions" || activeRightPanel === "localization" ? "21rem" : "22rem");
       }
     }
     return `grid-template-columns: ${columns.join(" ")};`;
@@ -131,6 +154,7 @@
   }));
   let leftRailAutoOpenKey = $state("");
   let leftRailUseful = $derived(
+    fullWorkspacePanel ||
     (props.editorOutline?.length ?? 0) > 0 ||
       layoutModel.mainSections.length > 1 ||
       Boolean(props.localizationActive),
@@ -138,6 +162,7 @@
   let leftRailAutoKey = $derived(
     [
       props.collectionName ?? "",
+      activeRightPanel,
       layoutModel.mainSections.map((section) => section.id).join(","),
       props.localizationActive ? "localized" : "base",
       props.editorOutline?.length ?? 0,
@@ -351,6 +376,40 @@
     return "Proposal updated";
   }
 
+  function proposalStatusLabel(status: string | undefined): string {
+    if (!status) return "open";
+    if (status === "not_submitted") return "open";
+    return status.replace(/_/g, " ");
+  }
+
+  function proposalStatusVariant(status: string | undefined): "default" | "secondary" | "outline" {
+    if (status === "submitted") return "default";
+    if (status === "rejected" || status === "not_submitted") return "secondary";
+    return "outline";
+  }
+
+  function proposalCreatorLabel(proposal: ProposalLike): string {
+    return proposal.created_by_name?.trim() || "Collaborator";
+  }
+
+  async function createProposalFromRail() {
+    const title = proposalCreateTitle.trim();
+    if (!title) return;
+    await props.proposalRailProps?.oncreateproposal?.({
+      title,
+      note: proposalCreateNote.trim(),
+    });
+    proposalCreateTitle = "";
+    proposalCreateNote = "";
+    showProposalCreate = false;
+  }
+
+  async function rejectProposalFromRail() {
+    await props.proposalRailProps?.onrejectproposal?.(proposalRejectReason.trim());
+    proposalRejectReason = "";
+    showProposalReject = false;
+  }
+
   function dockBadge(panel: RightPanelId): string {
     if (panel === "details") {
       if (!props.publishReadyForLive && props.publishGateMessage) return "!";
@@ -371,6 +430,11 @@
       const version = props.entry?.current_version ?? 0;
       return version > 0 ? `v${version}` : "";
     }
+    if (panel === "localization") {
+      if (!props.localizationActive) return "";
+      const missing = props.localizationRailProps?.missingLocales;
+      return Array.isArray(missing) && missing.length > 0 ? String(missing.length) : "";
+    }
     if (panel === "activity") {
       return collaboratorCount > 0 ? String(collaboratorCount) : "";
     }
@@ -387,6 +451,148 @@
   }
 </script>
 
+{#snippet ProposalLeftRail(compact = false)}
+  <div class={`flex min-h-[calc(100vh-11rem)] flex-col bg-background ${compact ? "" : "border-r"}`}>
+    <div class="border-b px-3 py-3">
+      <div class="flex items-center justify-between gap-3">
+        <h2 class="flex items-center gap-2 text-sm font-semibold text-foreground">
+          <GitPullRequest class="size-4" />
+          Proposals
+        </h2>
+        <Badge variant="outline">{proposalItems.length}</Badge>
+      </div>
+      <div class="mt-3 grid grid-cols-3 divide-x rounded-md border text-center text-[11px]">
+        <div class="px-2 py-2"><strong>{submittedProposalCount}</strong><span class="mt-0.5 block text-muted-foreground">review</span></div>
+        <div class="px-2 py-2"><strong>{proposalItems.filter((proposal) => proposal.status === "not_submitted").length}</strong><span class="mt-0.5 block text-muted-foreground">open</span></div>
+        <div class="px-2 py-2"><strong>{proposalItems.filter((proposal) => proposal.status === "merged").length}</strong><span class="mt-0.5 block text-muted-foreground">merged</span></div>
+      </div>
+    </div>
+
+    <div class="border-b p-2">
+      <button
+        type="button"
+        class={`flex w-full items-start justify-between gap-3 rounded-md px-3 py-2 text-left text-sm ${!props.proposalRailProps?.activeProposal ? "bg-muted text-foreground" : "hover:bg-muted/60"}`}
+        onclick={() => props.proposalRailProps?.onactivateentry?.()}
+      >
+        <span>
+          <span class="block font-medium">Main entry</span>
+          <span class="mt-1 block text-xs text-muted-foreground">{props.canEditCurrentEntry ? "Canonical workspace" : "Read-only source"}</span>
+        </span>
+      </button>
+    </div>
+
+    <div class="min-h-0 flex-1 overflow-y-auto p-2">
+      {#each proposalItems as proposal}
+        <button
+          type="button"
+          class={`mb-1 flex w-full items-start justify-between gap-3 rounded-md px-3 py-2 text-left text-sm ${props.proposalRailProps?.activeProposal?.id === proposal.id ? "bg-muted text-foreground" : "hover:bg-muted/60"}`}
+          onclick={() => proposal.id && props.proposalRailProps?.onselectproposal?.(proposal.id)}
+        >
+          <span class="min-w-0">
+            <span class="block truncate font-medium">#{(proposal.id ?? "").slice(0, 4)} {proposal.title || "Untitled proposal"}</span>
+            <span class="mt-1 block truncate text-xs text-muted-foreground">{proposalCreatorLabel(proposal)} · {formatDateTime(proposal.updated_at)}</span>
+          </span>
+          <Badge variant={proposalStatusVariant(proposal.status)} class="shrink-0 text-[10px]">{proposalStatusLabel(proposal.status)}</Badge>
+        </button>
+      {/each}
+      {#if proposalItems.length === 0}
+        <p class="rounded-md border border-dashed px-3 py-4 text-sm text-muted-foreground">No proposals yet.</p>
+      {/if}
+    </div>
+
+    {#if props.proposalRailProps?.canCreateProposal}
+      <div class="border-t p-3">
+        {#if showProposalCreate}
+          <div class="space-y-2">
+            <Input placeholder="Proposal title" value={proposalCreateTitle} oninput={(event) => (proposalCreateTitle = event.currentTarget.value)} />
+            <textarea
+              class="min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              placeholder="Optional note"
+              value={proposalCreateNote}
+              oninput={(event) => (proposalCreateNote = event.currentTarget.value)}
+            ></textarea>
+            <div class="flex justify-end gap-2">
+              <Button size="sm" variant="outline" onclick={() => (showProposalCreate = false)}>Cancel</Button>
+              <Button size="sm" onclick={() => void createProposalFromRail()} disabled={!proposalCreateTitle.trim() || props.proposalRailProps?.busyAction === "create"}>Create</Button>
+            </div>
+          </div>
+        {:else}
+          <Button variant="outline" class="w-full" onclick={() => (showProposalCreate = true)}>
+            Start proposal
+          </Button>
+        {/if}
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet HistoryLeftRail(compact = false)}
+  <div class={`flex min-h-[calc(100vh-11rem)] flex-col bg-background ${compact ? "" : "border-r"}`}>
+    <div class="border-b px-3 py-3">
+      <div class="flex items-center justify-between gap-3">
+        <h2 class="flex items-center gap-2 text-sm font-semibold text-foreground">
+          <History class="size-4" />
+          History
+        </h2>
+        <Badge variant="outline">v{props.entry?.current_version ?? 0}</Badge>
+      </div>
+      <p class="mt-1 text-xs text-muted-foreground">Timeline, compare, restore.</p>
+    </div>
+    <div class="p-2">
+      <button class="mb-1 flex w-full items-center justify-between rounded-md bg-muted px-3 py-2 text-left text-sm">
+        <span>Timeline</span>
+        <span class="text-xs text-muted-foreground">current</span>
+      </button>
+      <button class="mb-1 flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm hover:bg-muted/60">
+        <span>Published snapshot</span>
+        <span class="text-xs text-muted-foreground">{props.entry?.published_at ? "live" : "none"}</span>
+      </button>
+      <button class="mb-1 flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm hover:bg-muted/60">
+        <span>Current draft</span>
+        <span class="text-xs text-muted-foreground">v{props.entry?.current_version ?? 0}</span>
+      </button>
+    </div>
+  </div>
+{/snippet}
+
+{#snippet LocalizationLeftRail(compact = false)}
+  <div class={`flex min-h-[calc(100vh-11rem)] flex-col bg-background ${compact ? "" : "border-r"}`}>
+    <div class="border-b px-3 py-3">
+      <div class="flex items-center justify-between gap-3">
+        <h2 class="flex items-center gap-2 text-sm font-semibold text-foreground">
+          <Languages class="size-4" />
+          Locales
+        </h2>
+        <Badge variant="outline">{props.availableLocales?.length ?? 0}</Badge>
+      </div>
+      <p class="mt-1 text-xs text-muted-foreground">{props.localizationRailProps?.translationProgressLabel ?? ""}</p>
+    </div>
+    <div class="min-h-0 flex-1 overflow-y-auto p-2">
+      {#each props.availableLocales ?? [] as locale}
+        {@const tStatus = locale.code === props.defaultLocale ? "source" : (props.getTranslationStatus?.(locale.code) ?? "missing")}
+        <button
+          type="button"
+          class={`mb-1 flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm ${locale.code === props.currentLocale ? "bg-muted text-foreground" : "hover:bg-muted/60"}`}
+          onclick={() => props.onselectlocale?.(locale.code)}
+        >
+          <span class="min-w-0">
+            <span class="block truncate font-medium">{locale.label}</span>
+            <span class="block font-mono text-[10px] text-muted-foreground">{locale.code}</span>
+          </span>
+          <Badge variant={tStatus === "missing" ? "outline" : tStatus === "draft" ? "secondary" : "default"} class="text-[10px]">{tStatus}</Badge>
+        </button>
+      {/each}
+    </div>
+    {#if (props.localizationRailProps?.missingLocales?.length ?? 0) > 0}
+      <div class="border-t p-3">
+        <Button variant="outline" class="w-full" onclick={() => props.localizationRailProps?.onpromptcreatetranslation?.(props.localizationRailProps?.missingLocales?.[0]?.code ?? "")}>
+          Add translation
+        </Button>
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
 {#snippet LeftRailContent(compact = false)}
   <aside
     id="entry-editor-left-rail"
@@ -394,21 +600,29 @@
     class={compact ? "" : "sticky overflow-y-auto"}
     style={compact ? undefined : "top: calc(var(--admin-sticky-offset, 0.75rem) + 5.25rem); max-height: calc(100vh - var(--admin-sticky-offset, 0.75rem) - 6.25rem);"}
   >
-    <EntryEditorLeftRail
-      editorSummary={props.editorSummary}
-      currentLocaleLabel={props.currentLocaleLabel}
-      collectionLocalized={props.collectionLocalized}
-      localizationActive={props.localizationActive}
-      editorOutline={props.editorOutline}
-      navigationItems={navigationItems}
-      availableLocales={props.availableLocales}
-      translations={props.translations}
-      currentLocale={props.currentLocale}
-      collapsed={compact ? false : props.leftRailCollapsed}
-      sheetMode={compact}
-      onrequestexpand={props.onshowleftrail}
-      onselectlocale={props.onselectleftlocale}
-    />
+    {#if activeRightPanel === "proposals"}
+      {@render ProposalLeftRail(compact)}
+    {:else if activeRightPanel === "versions"}
+      {@render HistoryLeftRail(compact)}
+    {:else if activeRightPanel === "localization"}
+      {@render LocalizationLeftRail(compact)}
+    {:else}
+      <EntryEditorLeftRail
+        editorSummary={props.editorSummary}
+        currentLocaleLabel={props.currentLocaleLabel}
+        collectionLocalized={props.collectionLocalized}
+        localizationActive={props.localizationActive}
+        editorOutline={props.editorOutline}
+        navigationItems={navigationItems}
+        availableLocales={props.availableLocales}
+        translations={props.translations}
+        currentLocale={props.currentLocale}
+        collapsed={compact ? false : props.leftRailCollapsed}
+        sheetMode={compact}
+        onrequestexpand={props.onshowleftrail}
+        onselectlocale={props.onselectleftlocale}
+      />
+    {/if}
   </aside>
 {/snippet}
 
@@ -436,6 +650,8 @@
                   <GitMerge class="size-4" />
                 {:else if item.id === "versions"}
                   <History class="size-4" />
+                {:else if item.id === "localization"}
+                  <Languages class="size-4" />
                 {:else}
                   <Activity class="size-4" />
                 {/if}
@@ -501,34 +717,139 @@
 {/snippet}
 
 {#snippet ProposalsPanel()}
-  {#if props.proposalEnabled}
-    <EntryEditorProposalRail proposalMode={props.proposalMode} {...(props.proposalRailProps ?? {})} />
-  {:else}
+  {@const activeProposal = props.proposalRailProps?.activeProposal}
+  {#if !props.proposalEnabled}
     <div class="rounded-md border border-dashed bg-muted/20 px-3 py-4 text-sm leading-6 text-muted-foreground">
       Proposals are not enabled for this collection.
+    </div>
+  {:else if activeProposal}
+    <div class="space-y-5">
+      <section class="space-y-2 border-b pb-5">
+        <h3 class="text-sm font-semibold text-foreground">Review</h3>
+        <div class="rounded-md border px-3 py-3 text-sm">
+          <p class="font-medium">{activeProposal.title}</p>
+          <p class="mt-1 text-xs text-muted-foreground">Created {formatDateTime(activeProposal.created_at)}</p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <Badge variant={proposalStatusVariant(activeProposal.status)}>{proposalStatusLabel(activeProposal.status)}</Badge>
+            <Badge variant="outline">v{activeProposal.base_entry_version} → v{activeProposal.current_entry_version}</Badge>
+            {#if activeProposal.outdated}<Badge variant="secondary">conflicts</Badge>{/if}
+          </div>
+        </div>
+      </section>
+
+      <section class="space-y-2 border-b pb-5">
+        <h3 class="text-xs font-medium text-muted-foreground">Merge strategy</h3>
+        {#each [
+          ["squash_publish", "Squash & publish", "Single new main-entry version."],
+          ["squash_draft", "Squash to draft", "Stage changes without publishing."],
+          ["suggestions", "Open as suggestions", "Keep changes for manual apply."],
+        ] as option}
+          <button
+            type="button"
+            class={`flex w-full gap-2 rounded-md border px-3 py-2 text-left text-xs ${proposalMergeStrategy === option[0] ? "border-primary bg-primary/[0.04]" : "bg-background"}`}
+            onclick={() => (proposalMergeStrategy = option[0] as "squash_publish" | "squash_draft" | "suggestions")}
+          >
+            <span class={`mt-0.5 size-3 rounded-full border ${proposalMergeStrategy === option[0] ? "border-primary bg-primary" : ""}`}></span>
+            <span><span class="block font-medium text-foreground">{option[1]}</span><span class="mt-0.5 block text-muted-foreground">{option[2]}</span></span>
+          </button>
+        {/each}
+      </section>
+
+      {#if props.proposalRailProps?.canEditActiveProposal}
+        <section class="space-y-2 border-b pb-5">
+          <h3 class="text-xs font-medium text-muted-foreground">Proposal details</h3>
+          <Input value={props.proposalRailProps?.proposalDraftTitle ?? ""} oninput={(event) => props.proposalRailProps?.onproposaltitlechange?.(event.currentTarget.value)} />
+          <textarea
+            class="min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            value={props.proposalRailProps?.proposalDraftNote ?? ""}
+            oninput={(event) => props.proposalRailProps?.onproposalnotechange?.(event.currentTarget.value)}
+          ></textarea>
+          <Button variant="outline" size="sm" class="w-full" onclick={() => void props.proposalRailProps?.onsaveproposal?.()} disabled={!props.proposalRailProps?.proposalDraftDirty || props.proposalRailProps?.busyAction !== ""}>Save proposal</Button>
+        </section>
+      {/if}
+
+      <section class="grid gap-2">
+        {#if props.proposalRailProps?.canSubmitActiveProposal}
+          <Button size="sm" onclick={() => void props.proposalRailProps?.onsubmitproposal?.()} disabled={props.proposalRailProps?.busyAction !== ""}>
+            {#if props.proposalRailProps?.busyAction === "submit"}<Loader2 class="size-4 animate-spin" />{:else}<Send class="size-4" />{/if}
+            Submit for review
+          </Button>
+        {/if}
+        {#if props.proposalRailProps?.canMergeActiveProposal}
+          <Button size="sm" onclick={() => void props.proposalRailProps?.onmergeproposal?.()} disabled={props.proposalRailProps?.busyAction !== "" || activeProposal.outdated || proposalMergeStrategy !== "squash_publish"}>
+            {#if props.proposalRailProps?.busyAction === "merge"}<Loader2 class="size-4 animate-spin" />{:else}<GitMerge class="size-4" />{/if}
+            Merge proposal
+          </Button>
+        {/if}
+        {#if props.proposalRailProps?.canRejectActiveProposal}
+          <Button size="sm" variant="outline" onclick={() => (showProposalReject = !showProposalReject)} disabled={props.proposalRailProps?.busyAction !== ""}>
+            <XCircle class="size-4" />
+            Reject
+          </Button>
+        {/if}
+        {#if props.proposalRailProps?.canReopenActiveProposal}
+          <Button size="sm" variant="outline" onclick={() => void props.proposalRailProps?.onreopenproposal?.()} disabled={props.proposalRailProps?.busyAction !== ""}>
+            <RotateCcw class="size-4" />
+            Reopen
+          </Button>
+        {/if}
+      </section>
+
+      {#if showProposalReject}
+        <section class="space-y-2">
+          <textarea
+            class="min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            placeholder="Reason"
+            value={proposalRejectReason}
+            oninput={(event) => (proposalRejectReason = event.currentTarget.value)}
+          ></textarea>
+          <Button size="sm" variant="outline" class="w-full" onclick={() => void rejectProposalFromRail()} disabled={props.proposalRailProps?.busyAction === "reject"}>Confirm rejection</Button>
+        </section>
+      {/if}
+    </div>
+  {:else}
+    <div class="rounded-md border border-dashed bg-muted/20 px-3 py-4 text-sm leading-6 text-muted-foreground">
+      Select a proposal from the left rail to review and merge.
     </div>
   {/if}
 {/snippet}
 
 {#snippet VersionsPanel()}
-  {#if props.isNew || !(props.entry?.id ?? props.entryId)}
-    <div class="rounded-md border border-dashed bg-muted/20 px-3 py-4 text-sm leading-6 text-muted-foreground">
-      Version history starts after the entry is created.
-    </div>
-  {:else}
-    <VersionHistory
-      collectionName={props.collectionName}
-      entryId={props.entry?.id ?? props.entryId}
-      currentVersion={props.entry?.current_version ?? 0}
-      currentSnapshot={props.currentSnapshot}
-      versioningMode={props.versioningMode}
-      fields={props.versionFields ?? props.visibleFields ?? []}
-      customNodes={props.extensionNodeTypes ?? []}
-      embedded
-      defaultOpen
-      onrestored={props.onrestored}
-    />
-  {/if}
+  <div class="space-y-5">
+    <section class="space-y-2 border-b pb-5">
+      <h3 class="text-sm font-semibold text-foreground">Comparing</h3>
+      <div class="rounded-md border px-3 py-3 text-xs">
+        <div class="flex items-center justify-between gap-3">
+          <span class="text-muted-foreground">Current draft</span>
+          <span class="font-medium text-foreground">v{props.entry?.current_version ?? 0}</span>
+        </div>
+        <div class="mt-2 flex items-center justify-between gap-3">
+          <span class="text-muted-foreground">Status</span>
+          <span>{props.status}</span>
+        </div>
+        <div class="mt-2 flex items-center justify-between gap-3">
+          <span class="text-muted-foreground">Published</span>
+          <span class="text-right">{formatDateTime(props.entry?.published_at)}</span>
+        </div>
+      </div>
+    </section>
+    <section class="space-y-2 border-b pb-5">
+      <h3 class="text-sm font-semibold text-foreground">Restore policy</h3>
+      <p class="text-xs leading-5 text-muted-foreground">
+        Restoring creates a new version on top. Existing versions remain available for compare and rollback.
+      </p>
+    </section>
+    <section class="grid gap-2">
+      <Button variant="outline" size="sm" disabled>
+        <FileDiff class="size-4" />
+        Pick a version to compare
+      </Button>
+      <Button variant="outline" size="sm" disabled>
+        <RotateCcw class="size-4" />
+        Restore selected version
+      </Button>
+    </section>
+  </div>
 {/snippet}
 
 {#snippet ActivityPanel()}
@@ -636,8 +957,157 @@
     {@render ProposalsPanel()}
   {:else if activeRightPanel === "versions"}
     {@render VersionsPanel()}
+  {:else if activeRightPanel === "localization"}
+    <div class="space-y-5">
+      <section class="space-y-2 border-b pb-5">
+        <h3 class="text-sm font-semibold text-foreground">Translation state</h3>
+        <div class="rounded-md border px-3 py-3 text-xs">
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-muted-foreground">Current locale</span>
+            <Badge variant="outline">{props.currentLocaleLabel}</Badge>
+          </div>
+          <div class="mt-2 flex items-center justify-between gap-3">
+            <span class="text-muted-foreground">Coverage</span>
+            <span class="font-medium">{props.localizationRailProps?.translationProgressLabel ?? ""}</span>
+          </div>
+          <p class="mt-3 leading-5 text-muted-foreground">{props.localizationRailProps?.translationHealthMessage ?? ""}</p>
+        </div>
+      </section>
+      <section class="grid gap-2 border-b pb-5">
+        <Button variant="outline" size="sm" onclick={() => props.localizationRailProps?.onopentranslationcompare?.()} disabled={props.localizationRailProps?.loadingSideBySide}>
+          {#if props.localizationRailProps?.loadingSideBySide}<Loader2 class="size-4 animate-spin" />{:else}<FileDiff class="size-4" />{/if}
+          Compare with source
+        </Button>
+        {#if (props.localizationRailProps?.missingLocales?.length ?? 0) > 0}
+          <Button size="sm" onclick={() => props.localizationRailProps?.onpromptcreatetranslation?.(props.localizationRailProps?.missingLocales?.[0]?.code ?? "")}>
+            Add missing translation
+          </Button>
+        {/if}
+      </section>
+      <section class="space-y-2">
+        <h3 class="text-sm font-semibold text-foreground">Field scope</h3>
+        <div class="grid grid-cols-2 gap-2 text-xs">
+          <div class="rounded-md border px-3 py-2">
+            <p class="text-muted-foreground">Localized</p>
+            <p class="mt-1 font-medium text-foreground">{props.localizationRailProps?.localizedFieldsCount ?? 0}</p>
+          </div>
+          <div class="rounded-md border px-3 py-2">
+            <p class="text-muted-foreground">Shared</p>
+            <p class="mt-1 font-medium text-foreground">{props.localizationRailProps?.sharedFieldsCount ?? 0}</p>
+          </div>
+        </div>
+      </section>
+    </div>
   {:else if activeRightPanel === "activity"}
     {@render ActivityPanel()}
+  {/if}
+{/snippet}
+
+{#snippet MainWorkspace()}
+  {#if activeRightPanel === "proposals" && props.proposalEnabled}
+    <EntryEditorProposalScreen {...(props.proposalRailProps ?? {})} />
+  {:else if activeRightPanel === "versions"}
+    {#if props.isNew || !(props.entry?.id ?? props.entryId)}
+      <div class="rounded-md border border-dashed bg-muted/20 px-4 py-10 text-center text-sm leading-6 text-muted-foreground">
+        Version history starts after the entry is created.
+      </div>
+    {:else}
+      <div class="min-h-[calc(100vh-13rem)] rounded-md border bg-background px-5 py-5">
+        <div class="mb-5 flex flex-wrap items-start justify-between gap-3 border-b pb-4">
+          <div>
+            <h1 class="text-xl font-semibold tracking-tight">History · {props.entryTitle || "Untitled entry"}</h1>
+            <p class="mt-1 text-sm text-muted-foreground">Timeline, compare, and restore for this entry.</p>
+          </div>
+          <Badge variant="outline">v{props.entry?.current_version ?? 0}</Badge>
+        </div>
+        <VersionHistory
+          collectionName={props.collectionName}
+          entryId={props.entry?.id ?? props.entryId}
+          currentVersion={props.entry?.current_version ?? 0}
+          currentSnapshot={props.currentSnapshot}
+          versioningMode={props.versioningMode}
+          fields={props.versionFields ?? props.visibleFields ?? []}
+          customNodes={props.extensionNodeTypes ?? []}
+          embedded
+          defaultOpen
+          onrestored={props.onrestored}
+        />
+      </div>
+    {/if}
+  {:else if activeRightPanel === "localization" && props.localizationActive}
+    <EntryEditorLocalizationScreen
+      collectionName={props.collectionName}
+      entryId={props.entry?.id ?? props.entryId}
+      entry={props.entry}
+      visibleFields={props.visibleFields}
+      formData={props.formData}
+      currentLocale={props.currentLocale}
+      defaultLocale={props.defaultLocale}
+      availableLocales={props.availableLocales}
+      translations={props.translations}
+      missingLocales={props.localizationRailProps?.missingLocales ?? []}
+      getLocaleLabel={props.getLocaleLabel}
+      getTranslationStatus={props.getTranslationStatus}
+      translationProgressLabel={props.localizationRailProps?.translationProgressLabel ?? ""}
+      translationHealthMessage={props.localizationRailProps?.translationHealthMessage ?? ""}
+      baseLocaleTranslation={props.localizationRailProps?.baseLocaleTranslation ?? null}
+      loadingSideBySide={props.localizationRailProps?.loadingSideBySide ?? false}
+      railFieldProps={railFieldProps}
+      customNodes={props.extensionNodeTypes ?? []}
+      onselectlocale={props.onselectlocale}
+      onpromptcreatetranslation={props.localizationRailProps?.onpromptcreatetranslation}
+      onopendrafttranslation={props.localizationRailProps?.onopendrafttranslation}
+      onopentranslationcompare={props.localizationRailProps?.onopentranslationcompare}
+    />
+  {:else}
+    <EntryEditorCanvas
+      visibleFields={props.visibleFields}
+      totalSchemaFieldCount={props.totalSchemaFieldCount}
+      editorLayout={props.editorLayout}
+      formData={props.formData}
+      extensionNodeTypes={props.extensionNodeTypes}
+      localizationActive={props.localizationActive}
+      collectionLocalized={props.collectionLocalized}
+      currentLocale={props.currentLocale}
+      getLocaleLabel={props.getLocaleLabel}
+      compareFocusedField={props.compareFocusedField}
+      highlightedField={props.highlightedField}
+      canUseSourceMode={props.canUseSourceMode}
+      documentEditingMode={props.documentEditingMode}
+      onsetdocumenteditingmode={props.onsetdocumenteditingmode}
+      documentSessionMode={props.documentSessionMode}
+      sourceErrors={props.sourceErrors}
+      fieldReadOnly={props.fieldReadOnly}
+      fieldScopeVariant={props.fieldScopeVariant}
+      fieldScopeLabel={props.fieldScopeLabel}
+      fieldAccessLabel={props.fieldAccessLabel}
+      fieldAccessVariant={props.fieldAccessVariant}
+      fieldInputDirection={props.fieldInputDirection}
+      setField={props.setField}
+      isDocumentField={props.isDocumentField}
+      sourceDraftReadyToCommit={props.sourceDraftReadyToCommit}
+      sourceDraftNeedsRecovery={props.sourceDraftNeedsRecovery}
+      sourceDraftDirty={props.sourceDraftDirty}
+      commitSourceDraft={props.commitSourceDraft}
+      resetSourceDraftToLive={props.resetSourceDraftToLive}
+      sourceDraftValue={props.sourceDraftValue}
+      updateSourceDraft={props.updateSourceDraft}
+      touchDocumentPresenceField={props.touchDocumentPresenceField}
+      setDocumentField={props.setDocumentField}
+      syncSourceDraft={props.syncSourceDraft}
+      editorAllowedNodes={props.editorAllowedNodes}
+      documentFieldHtml={props.documentFieldHtml}
+      fieldJsonValue={props.fieldJsonValue}
+      relationValues={props.relationValues}
+      relationAllowsMultiple={props.relationAllowsMultiple}
+      openRelationPicker={props.openRelationPicker}
+      openAssetPicker={props.openAssetPicker}
+      customFieldInputKind={props.customFieldInputKind}
+      customFieldPlaceholder={props.customFieldPlaceholder}
+      customFieldNumberLimit={props.customFieldNumberLimit}
+      customFieldConfigFields={props.customFieldConfigFields}
+      onOpenSchemaBuilder={props.onOpenSchemaBuilder}
+    />
   {/if}
 {/snippet}
 
@@ -718,55 +1188,8 @@
         {@render LeftRailContent()}
       {/if}
 
-      <section id="entry-editor-main" aria-label="Entry editor canvas" class={`min-w-0 ${canvasWidthClass}`}>
-        <EntryEditorCanvas
-          visibleFields={props.visibleFields}
-          totalSchemaFieldCount={props.totalSchemaFieldCount}
-          editorLayout={props.editorLayout}
-          formData={props.formData}
-          extensionNodeTypes={props.extensionNodeTypes}
-          localizationActive={props.localizationActive}
-          collectionLocalized={props.collectionLocalized}
-          currentLocale={props.currentLocale}
-          getLocaleLabel={props.getLocaleLabel}
-          compareFocusedField={props.compareFocusedField}
-          highlightedField={props.highlightedField}
-          canUseSourceMode={props.canUseSourceMode}
-          documentEditingMode={props.documentEditingMode}
-          onsetdocumenteditingmode={props.onsetdocumenteditingmode}
-          documentSessionMode={props.documentSessionMode}
-          sourceErrors={props.sourceErrors}
-          fieldReadOnly={props.fieldReadOnly}
-          fieldScopeVariant={props.fieldScopeVariant}
-          fieldScopeLabel={props.fieldScopeLabel}
-          fieldAccessLabel={props.fieldAccessLabel}
-          fieldAccessVariant={props.fieldAccessVariant}
-          fieldInputDirection={props.fieldInputDirection}
-          setField={props.setField}
-          isDocumentField={props.isDocumentField}
-          sourceDraftReadyToCommit={props.sourceDraftReadyToCommit}
-          sourceDraftNeedsRecovery={props.sourceDraftNeedsRecovery}
-          sourceDraftDirty={props.sourceDraftDirty}
-          commitSourceDraft={props.commitSourceDraft}
-          resetSourceDraftToLive={props.resetSourceDraftToLive}
-          sourceDraftValue={props.sourceDraftValue}
-          updateSourceDraft={props.updateSourceDraft}
-          touchDocumentPresenceField={props.touchDocumentPresenceField}
-          setDocumentField={props.setDocumentField}
-          syncSourceDraft={props.syncSourceDraft}
-          editorAllowedNodes={props.editorAllowedNodes}
-          documentFieldHtml={props.documentFieldHtml}
-          fieldJsonValue={props.fieldJsonValue}
-          relationValues={props.relationValues}
-          relationAllowsMultiple={props.relationAllowsMultiple}
-          openRelationPicker={props.openRelationPicker}
-          openAssetPicker={props.openAssetPicker}
-          customFieldInputKind={props.customFieldInputKind}
-          customFieldPlaceholder={props.customFieldPlaceholder}
-          customFieldNumberLimit={props.customFieldNumberLimit}
-          customFieldConfigFields={props.customFieldConfigFields}
-          onOpenSchemaBuilder={props.onOpenSchemaBuilder}
-        />
+      <section id="entry-editor-main" aria-label="Entry editor canvas" class={`min-w-0 ${fullWorkspacePanel ? "w-full max-w-none" : canvasWidthClass}`}>
+        {@render MainWorkspace()}
       </section>
 
       {#if !props.compactMode && !immersiveMode}

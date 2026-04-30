@@ -19,7 +19,7 @@ import {
 } from "$lib/components/entries/entry-editor-workspace-presets";
 import type { DocumentCollabSession, DocumentCollabSessionSnapshot } from "$lib/collaboration/document-collab";
 type CommentMode = "inherit" | "disabled" | "open" | "closed";
-type RightPanelId = "details" | "comments" | "proposals" | "versions" | "activity";
+type RightPanelId = "details" | "comments" | "proposals" | "versions" | "localization" | "activity";
 
 type LoadedEditorState = {
   formData: Record<string, unknown>;
@@ -536,6 +536,7 @@ export function createEntryEditorShellController(options: ShellControllerOptions
       value === "comments" ||
       value === "proposals" ||
       value === "versions" ||
+      value === "localization" ||
       value === "activity";
   }
 
