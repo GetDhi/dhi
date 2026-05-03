@@ -161,28 +161,9 @@
         ? `New ${collectionLabel || collectionName} entry`
         : entryTitle || "Untitled entry",
   );
-
-  let saveStateLabel = $derived.by(() => {
-    if (saving) return "Saving";
-    if (hasUnsavedChanges) return "Unsaved";
-    return "Saved";
-  });
-
-  let secondaryLine = $derived.by(() => {
-    const parts = [collectionLabel || collectionName];
-    if (!isNew && entryTitle) {
-      parts.push(entryTitle);
-    }
-    if (leaseBlockedByName) {
-      parts.push(`${leaseBlockedByName} editing`);
-    } else if (softWarningByName) {
-      parts.push(`${softWarningByName} also editing`);
-    }
-    if (workspaceStatus) {
-      parts.push(workspaceStatus);
-    }
-    return parts.filter(Boolean).join(" · ");
-  });
+  let showEntrySurfaceActions = $derived(workspaceSurface === "entry");
+  let showProposalSurfaceActions = $derived(workspaceSurface === "proposal_review");
+  let showLocalizationSurfaceActions = $derived(workspaceSurface === "localization");
 
   let showSourceRecovery = $derived(readySourceCount > 0 || invalidSourceCount > 0 || driftedSourceCount > 0);
   let statusActions = $derived(
@@ -194,10 +175,25 @@
   let statusActionLabel = $derived(
     status === "published" ? "Published" : primaryStatusAction?.value === "published" ? "Publish" : "Status",
   );
+  let showStatusActionMenu = $derived(showEntrySurfaceActions && !isNew && availableStatuses.length > 0);
   let localeStatusLabel = $derived.by(() => {
     if (!localizationActive) return "";
     if ((currentLocale || defaultLocale) === defaultLocale) return "source";
     return getTranslationStatus?.(currentLocale) ?? "missing";
+  });
+  let localeMetaLabel = $derived.by(() => {
+    if (!localizationActive) return "";
+    const label = currentLocaleLabel || currentLocale || defaultLocale;
+    return localeStatusLabel ? `${label} (${localeStatusLabel})` : label;
+  });
+  let metaItems = $derived.by(() => {
+    const items: string[] = [];
+    if (liveState) items.push(liveState);
+    if (workspaceLabel) items.push(workspaceStatus ? `${workspaceLabel}: ${workspaceStatus}` : workspaceLabel);
+    if (localeMetaLabel) items.push(localeMetaLabel);
+    if (leaseBlockedByName) items.push(`${leaseBlockedByName} editing`);
+    else if (softWarningByName) items.push(`${softWarningByName} also editing`);
+    return items;
   });
 
   let liveStatusMessage = $derived.by(() => {
@@ -207,10 +203,6 @@
     if (softWarningByName) return `${softWarningByName} is also editing this entry.`;
     return `Editing ${displayTitle}.`;
   });
-  let showEntrySurfaceActions = $derived(workspaceSurface === "entry");
-  let showProposalSurfaceActions = $derived(workspaceSurface === "proposal_review");
-  let showLocalizationSurfaceActions = $derived(workspaceSurface === "localization");
-
   function statusDisplay(value: string): string {
     return value.replace(/_/g, " ");
   }
@@ -219,7 +211,7 @@
 <div class="border-b bg-background">
   <p class="sr-only" role="status" aria-live="polite" aria-atomic="true">{liveStatusMessage}</p>
 
-  <div class="flex flex-col gap-2.5 px-1 py-2.5">
+  <div class="flex flex-col gap-2 px-1 py-2">
     <div class="flex items-center justify-between gap-3">
       <div class="flex min-w-0 items-center gap-2">
         <Button variant="ghost" size="icon-sm" aria-label="Back to entries" onclick={() => onback?.()}>
@@ -227,20 +219,15 @@
         </Button>
 
         <div class="min-w-0 pl-1">
-          <div class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <div class="flex min-w-0 items-center gap-1.5 text-sm">
             <span class="truncate">{collectionLabel || collectionName || "Content"}</span>
             {#if !isNew}
-              <span>/</span>
-              <span class="truncate text-foreground">{entryTitle || "Untitled entry"}</span>
+              <span class="text-muted-foreground">/</span>
+              <span class={`truncate font-medium text-foreground ${loading ? "text-muted-foreground" : ""}`}>{entryTitle || "Untitled entry"}</span>
+            {:else}
+              <span class="text-muted-foreground">/</span>
+              <span class={`truncate font-medium text-foreground ${loading ? "text-muted-foreground" : ""}`}>{displayTitle}</span>
             {/if}
-          </div>
-          <div class="mt-0.5 flex min-w-0 items-center gap-2.5">
-            <h1 class={`truncate text-lg font-semibold tracking-tight ${loading ? "text-muted-foreground" : ""}`}>
-              {displayTitle}
-            </h1>
-            <Badge variant={hasUnsavedChanges || saving ? "outline" : "secondary"} class="shrink-0">
-              {saveStateLabel}
-            </Badge>
           </div>
         </div>
       </div>
@@ -251,7 +238,7 @@
             {showProposalSurfaceActions ? "Proposal" : "Translation"}
           </Badge>
         {/if}
-        {#if showEntrySurfaceActions}
+        {#if showEntrySurfaceActions && !showStatusActionMenu}
           <Badge variant={status === "published" ? "default" : "outline"} class="hidden sm:inline-flex">
             {statusDisplay(status)}
           </Badge>
@@ -325,7 +312,7 @@
             Reject
           </Button>
         {/if}
-        {#if showEntrySurfaceActions && !isNew && availableStatuses.length > 0}
+        {#if showStatusActionMenu}
           <DropdownMenu.Root>
             <DropdownMenu.Trigger>
               <Button
@@ -354,22 +341,10 @@
 
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <span class="truncate">{secondaryLine}</span>
-        {#if liveState}
-          <span>·</span>
-          <span>{liveState}</span>
-        {/if}
-        {#if workspaceLabel}
-          <span>·</span>
-          <span>{workspaceLabel}</span>
-        {/if}
-        {#if localizationActive}
-          <span>·</span>
-          <span>{currentLocaleLabel || currentLocale}</span>
-          {#if localeStatusLabel}
-            <span>({localeStatusLabel})</span>
-          {/if}
-        {/if}
+        {#each metaItems as item, index}
+          {#if index > 0}<span>·</span>{/if}
+          <span class="truncate">{item}</span>
+        {/each}
       </div>
 
       <div class="flex shrink-0 items-center gap-2">
@@ -419,8 +394,8 @@
         <Button
           variant={workspacePreset === "fullscreen" ? "secondary" : "ghost"}
           size="icon-sm"
-          aria-label={workspacePreset === "fullscreen" ? "Exit focus mode" : "Enter focus mode"}
-          title={workspacePreset === "fullscreen" ? "Exit focus mode" : "Enter focus mode"}
+          aria-label="Focus canvas"
+          title="Focus canvas"
           onclick={() => ontogglefullscreen?.()}
         >
           <Maximize2 class="size-4" />

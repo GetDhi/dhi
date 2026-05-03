@@ -126,6 +126,16 @@
   );
   let collectionName = $derived(contentSegments[0] ?? "");
   let entryId = $derived(contentSegments[1] ?? "");
+  let adminSidebarOpen = $state(true);
+  let editorSidebarCollapsedFor = $state("");
+  let editorRouteKey = $derived(collectionName && entryId ? `${collectionName}:${entryId}` : "");
+
+  $effect(() => {
+    if (!editorRouteKey) return;
+    if (editorSidebarCollapsedFor === editorRouteKey) return;
+    editorSidebarCollapsedFor = editorRouteKey;
+    adminSidebarOpen = false;
+  });
 
   let schemaCollectionName = $derived(
     currentPath.startsWith("/settings/collections/")
@@ -381,13 +391,13 @@
   <ResetPassword token={resetToken} />
 {:else}
   <!-- Authenticated shell -->
-  <Sidebar.SidebarProvider>
+  <Sidebar.SidebarProvider bind:open={adminSidebarOpen}>
     <AppSidebar />
     <Sidebar.SidebarInset
       style="--admin-shell-offset: var(--admin-topbar-height); --admin-sticky-offset: calc(var(--admin-shell-offset) + var(--admin-sticky-gap));"
     >
       <Topbar onOpenSearch={() => (commandPaletteOpen = true)} />
-      <main class="min-w-0 flex-1 px-4 py-4 sm:px-6 sm:py-6">
+      <main class={editorRouteKey ? "min-w-0 flex-1 px-0 py-0" : "min-w-0 flex-1 px-4 py-4 sm:px-6 sm:py-6"}>
         {#if !routeAllowed}
           {#key currentPath}
             <div class="mx-auto max-w-xl rounded-xl border bg-card p-8 text-center shadow-sm">

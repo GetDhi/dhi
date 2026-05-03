@@ -123,7 +123,9 @@
   let proposalRejectReason = $state("");
   let proposalMergeStrategy = $state<"squash_publish" | "squash_draft" | "suggestions">("squash_publish");
   let activeLeftPanel = $state<LeftPanelId>("outline");
-  let immersiveMode = $derived(props.workspacePreset === "fullscreen");
+  let leftRailIntent = $state<"auto" | "manual">("auto");
+  let headerChrome: HTMLElement | null = $state(null);
+  let headerHeight = $state(76);
   let canvasWidthClass = $derived(props.canvasWidthClass ?? "mx-auto w-full max-w-4xl");
   let activeRightPanel = $derived.by((): RightPanelId => {
     const panel = props.activeRightPanel as RightPanelId | undefined;
@@ -170,19 +172,15 @@
     }
 
     const columns: string[] = [];
-    if (!immersiveMode) {
-      columns.push("3rem");
-      if (props.leftRailOpen) {
-        columns.push("18rem");
-      }
+    columns.push("3rem");
+    if (props.leftRailOpen) {
+      columns.push("18rem");
     }
     columns.push("minmax(0,1fr)");
-    if (!immersiveMode) {
-      if (props.rightRailOpen) {
-        columns.push(rightRailWidth);
-      }
-      columns.push("3rem");
+    if (props.rightRailOpen) {
+      columns.push(rightRailWidth);
     }
+    columns.push("3rem");
     return `grid-template-columns: ${columns.join(" ")};`;
   });
 
@@ -268,6 +266,24 @@
     if (!visibleLeftPanels.some((panel) => panel.id === activeLeftPanel)) {
       activeLeftPanel = visibleLeftPanels[0]?.id ?? "outline";
     }
+  });
+
+  $effect(() => {
+    if (props.workspacePreset === "fullscreen" && !props.leftRailOpen && !props.rightRailOpen) {
+      leftRailIntent = "auto";
+    }
+  });
+
+  $effect(() => {
+    const element = headerChrome;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const updateHeaderHeight = () => {
+      headerHeight = Math.ceil(element.getBoundingClientRect().height);
+    };
+    updateHeaderHeight();
+    const observer = new ResizeObserver(updateHeaderHeight);
+    observer.observe(element);
+    return () => observer.disconnect();
   });
 
   let currentCommentModeLabel = $derived(
@@ -359,24 +375,29 @@
   function selectRightPanel(panel: RightPanelId) {
     if (props.rightRailOpen && activeRightPanel === panel) {
       props.onsetrightrailopen?.(false);
+      if (leftRailIntent === "auto") {
+        props.onsetleftrailopen?.(false);
+      }
       return;
     }
     props.onselectrightpanel?.(panel);
     if (panel === "proposals") {
       props.onsetworkspacesurface?.("proposal_review");
       activeLeftPanel = "proposals";
-      props.onsetleftrailopen?.(true);
+      if (leftRailIntent === "auto") props.onsetleftrailopen?.(true);
     } else if (panel === "localization") {
       props.onsetworkspacesurface?.("localization");
       activeLeftPanel = "locales";
-      props.onsetleftrailopen?.(true);
+      if (leftRailIntent === "auto") props.onsetleftrailopen?.(true);
     } else {
       props.onsetworkspacesurface?.("entry");
+      if (leftRailIntent === "auto") props.onsetleftrailopen?.(false);
     }
     props.onsetrightrailopen?.(true);
   }
 
   function selectLeftPanel(panel: LeftPanelId) {
+    leftRailIntent = "manual";
     if (props.leftRailOpen && activeLeftPanel === panel) {
       props.onsetleftrailopen?.(false);
       return;
@@ -389,6 +410,7 @@
     props.proposalRailProps?.onactivateentry?.();
     props.onsetworkspacesurface?.("entry");
     props.onselectrightpanel?.("details");
+    if (leftRailIntent === "auto") props.onsetleftrailopen?.(false);
   }
 
   function openCreateProposalDialog() {
@@ -617,7 +639,7 @@
   <aside
     aria-label="Editor navigation dock"
     class={compact ? "bg-background" : "sticky border-r bg-background"}
-    style={compact ? undefined : "top: calc(var(--admin-sticky-offset, 0.75rem) + 5.25rem); max-height: calc(100vh - var(--admin-sticky-offset, 0.75rem) - 6.25rem);"}
+    style={compact ? undefined : "top: var(--entry-editor-rail-top); max-height: var(--entry-editor-rail-max);"}
   >
     <div class={compact ? "flex items-center gap-1 overflow-x-auto px-3 py-2" : "flex flex-col items-center gap-1 px-1 py-2"}>
       {#each visibleLeftPanels as item}
@@ -660,7 +682,7 @@
     id="entry-editor-left-rail"
     aria-label="Entry navigation rail"
     class={compact ? "" : "sticky overflow-y-auto"}
-    style={compact ? undefined : "top: calc(var(--admin-sticky-offset, 0.75rem) + 5.25rem); max-height: calc(100vh - var(--admin-sticky-offset, 0.75rem) - 6.25rem);"}
+    style={compact ? undefined : "top: var(--entry-editor-rail-top); max-height: var(--entry-editor-rail-max);"}
   >
     {#if activeLeftPanel === "proposals"}
       {@render ProposalLeftRail(compact)}
@@ -677,6 +699,7 @@
         availableLocales={props.availableLocales}
         translations={props.translations}
         currentLocale={props.currentLocale}
+        defaultLocale={props.defaultLocale}
         collapsed={false}
         sheetMode={compact}
         showInternalToolbar={compact}
@@ -696,6 +719,7 @@
         availableLocales={props.availableLocales}
         translations={props.translations}
         currentLocale={props.currentLocale}
+        defaultLocale={props.defaultLocale}
         collapsed={false}
         sheetMode={compact}
         showInternalToolbar={compact}
@@ -712,7 +736,7 @@
   <aside
     aria-label="Editor utility dock"
     class={compact ? "bg-background" : "sticky border-l bg-background"}
-    style={compact ? undefined : "top: calc(var(--admin-sticky-offset, 0.75rem) + 5.25rem); max-height: calc(100vh - var(--admin-sticky-offset, 0.75rem) - 6.25rem);"}
+    style={compact ? undefined : "top: var(--entry-editor-rail-top); max-height: var(--entry-editor-rail-max);"}
   >
     <div class={compact ? "flex items-center gap-1 overflow-x-auto px-3 py-2" : "flex flex-col items-center gap-1 px-1 py-2"}>
       {#each visibleRightPanels as item}
@@ -1152,7 +1176,10 @@
   {/if}
 {/snippet}
 
-<div class={`mx-auto flex w-full flex-col gap-4 px-3 pb-10 pt-0 sm:px-4 lg:px-6 ${props.shellContainerClass}`}>
+<div
+  class={`mx-auto flex w-full flex-col gap-3 px-0 pb-10 pt-0 ${props.shellContainerClass}`}
+  style={`--entry-editor-header-height: ${headerHeight}px; --entry-editor-rail-top: calc(var(--admin-sticky-offset, 0.75rem) + var(--entry-editor-header-height)); --entry-editor-rail-max: calc(100vh - var(--entry-editor-rail-top) - 0.75rem);`}
+>
   <section aria-label="Entry editor alerts">
     <EntryEditorAlerts
       leaseBlockedBy={props.leaseBlockedBy}
@@ -1164,7 +1191,7 @@
     />
   </section>
 
-  <section aria-label="Entry editor header" class="admin-sticky-offset sticky z-30 bg-background/95 backdrop-blur">
+  <section bind:this={headerChrome} aria-label="Entry editor header" class="admin-sticky-offset sticky z-30 bg-background/95 backdrop-blur">
     <EntryEditorShellHeader
       collectionLabel={props.collectionLabel}
       collectionName={props.collectionName}
@@ -1229,7 +1256,7 @@
     />
   </section>
 
-  {#if props.compactMode && !immersiveMode && !props.loading}
+  {#if props.compactMode && !props.loading}
     <section aria-label="Editor rail docks" class="sticky z-20 flex items-center justify-between border-b bg-background/95 backdrop-blur">
       {@render LeftDock(true)}
       {@render RightDock(true)}
@@ -1242,7 +1269,7 @@
     </div>
   {:else}
     <div class="grid items-start gap-0" style={desktopGridStyle}>
-      {#if !props.compactMode && !immersiveMode}
+      {#if !props.compactMode}
         {@render LeftDock()}
         {#if props.leftRailOpen}
           {@render LeftRailContent()}
@@ -1253,13 +1280,13 @@
         {@render MainWorkspace()}
       </section>
 
-      {#if !props.compactMode && !immersiveMode}
+      {#if !props.compactMode}
         {#if props.rightRailOpen}
           <aside
             id="entry-editor-right-rail"
             aria-label={rightPanelTitle}
             class="sticky min-w-0 overflow-y-auto overflow-x-hidden"
-            style="top: calc(var(--admin-sticky-offset, 0.75rem) + 5.25rem); max-height: calc(100vh - var(--admin-sticky-offset, 0.75rem) - 6.25rem);"
+            style="top: var(--entry-editor-rail-top); max-height: var(--entry-editor-rail-max);"
           >
             <div class="min-h-full min-w-0 border-l bg-background px-4">
               <div class="mb-4 border-b pb-3">

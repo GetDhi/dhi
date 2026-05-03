@@ -126,14 +126,14 @@ export function buildWorkspaceViewModel(params: {
   compactMode: boolean;
   editorPolicy: EditorPolicy;
 }) {
-  const defaultWorkspacePreset: EntryEditorWorkspacePreset = "write";
+  const defaultWorkspacePreset: EntryEditorWorkspacePreset = "fullscreen";
   const normalizedWorkspacePreset: EntryEditorWorkspacePreset = params.workspacePreset === "fullscreen"
     ? "fullscreen"
     : "write";
   const shellStorageKey = params.spaceSlug && params.collectionName
     ? `dhi:editor-shell:${params.spaceSlug}:${params.collectionName}`
     : "";
-  const shellContainerClass = normalizedWorkspacePreset === "fullscreen" ? "max-w-[1880px]" : "max-w-[1720px]";
+  const shellContainerClass = "max-w-none";
   const canUseSourceMode = (params.editorPolicy.source_modes ?? []).includes("source");
   const canvasWidthClass = buildEntryEditorCanvasWidthClass({
     preset: normalizedWorkspacePreset,
@@ -150,7 +150,7 @@ export function buildWorkspaceViewModel(params: {
     availableWorkspacePresets: [],
     defaultWorkspacePreset,
     workspacePreset: normalizedWorkspacePreset,
-    workspacePresetFocus: normalizedWorkspacePreset === "fullscreen" ? "Immersive" : "Editor",
+    workspacePresetFocus: normalizedWorkspacePreset === "fullscreen" ? "Focused" : "Editor",
     compactMode: params.compactMode,
     shellStorageKey,
     shellContainerClass,

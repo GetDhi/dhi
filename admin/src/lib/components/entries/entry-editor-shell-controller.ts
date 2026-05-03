@@ -495,16 +495,11 @@ export function createEntryEditorShellController(options: ShellControllerOptions
     try {
       const parsed = JSON.parse(raw) as Partial<{
         schemaVersion: number;
-        workspacePreset: EntryEditorWorkspacePreset;
-        leftRailOpen: boolean;
-        rightRailOpen: boolean;
-        activeRightPanel: RightPanelId;
         documentEditingMode: EntryEditorDocumentEditingMode;
       }>;
-      applyWorkspacePreset(parsed.workspacePreset ?? options.getEditorDefaultWorkspace());
-      if (typeof parsed.leftRailOpen === "boolean") options.setLeftRailOpen(parsed.leftRailOpen);
-      if (typeof parsed.rightRailOpen === "boolean") options.setRightRailOpen(parsed.rightRailOpen);
-      if (isRightPanelId(parsed.activeRightPanel)) options.setActiveRightPanel(parsed.activeRightPanel);
+      applyWorkspacePreset(options.getEditorDefaultWorkspace());
+      options.setLeftRailOpen(false);
+      options.setRightRailOpen(false);
       if ((parsed.documentEditingMode === "visual" || parsed.documentEditingMode === "source") &&
         (parsed.documentEditingMode !== "source" || options.getCanUseSourceMode())) {
         options.setDocumentEditingMode(parsed.documentEditingMode);
@@ -521,23 +516,10 @@ export function createEntryEditorShellController(options: ShellControllerOptions
     storage.setItem(
       shellStorageKey,
       JSON.stringify({
-        schemaVersion: 3,
-        workspacePreset: options.getWorkspacePreset(),
-        leftRailOpen: options.getLeftRailOpen(),
-        rightRailOpen: options.getRightRailOpen(),
-        activeRightPanel: options.getActiveRightPanel(),
+        schemaVersion: 4,
         documentEditingMode: options.getDocumentEditingMode(),
       }),
     );
-  }
-
-  function isRightPanelId(value: unknown): value is RightPanelId {
-    return value === "details" ||
-      value === "comments" ||
-      value === "proposals" ||
-      value === "versions" ||
-      value === "localization" ||
-      value === "activity";
   }
 
   function enforceWorkspaceAvailability() {

@@ -186,10 +186,10 @@ import {
   const RTL_LOCALES = new Set(["ar", "he", "fa", "ur"]);
   type EntryEditorRightPanel = "details" | "comments" | "proposals" | "versions" | "localization" | "activity";
   type EntryEditorWorkspaceSurface = "entry" | "proposal_review" | "localization";
-  let workspacePreset = $state<EntryEditorWorkspacePreset>("write");
+  let workspacePreset = $state<EntryEditorWorkspacePreset>("fullscreen");
   let leftRailOpen = $state(false);
   let leftRailCollapsed = $state(false);
-  let rightRailOpen = $state(true);
+  let rightRailOpen = $state(false);
   let activeRightPanel = $state<EntryEditorRightPanel>("details");
   let workspaceSurface = $state<EntryEditorWorkspaceSurface>("entry");
   let documentSessionMode = $state<"edit" | "view">("edit");
@@ -321,6 +321,10 @@ import {
   let canvasWidthClass = $derived(workspaceView.canvasWidthClass);
   let editorGridClass = $derived(workspaceView.editorGridClass);
 
+  function syncWorkspacePresetFromRails(nextLeftOpen = leftRailOpen, nextRightOpen = rightRailOpen) {
+    workspacePreset = nextLeftOpen || nextRightOpen ? "write" : "fullscreen";
+  }
+
   function setLeftRailOpen(next: boolean, options?: { collapsed?: boolean }) {
     leftRailOpen = next;
     if (typeof options?.collapsed === "boolean") {
@@ -329,6 +333,7 @@ import {
     if (next && compactMode) {
       rightRailOpen = false;
     }
+    syncWorkspacePresetFromRails(leftRailOpen, rightRailOpen);
   }
 
   function setRightRailOpen(next: boolean) {
@@ -336,6 +341,7 @@ import {
     if (next && compactMode) {
       leftRailOpen = false;
     }
+    syncWorkspacePresetFromRails(leftRailOpen, rightRailOpen);
   }
 
   function toggleLeftRailCollapsed() {
@@ -369,11 +375,12 @@ import {
 
   function applyShellWorkspacePreset(preset: EntryEditorWorkspacePreset) {
     handleWorkspacePresetChange(preset);
-    if (preset !== "fullscreen") {
-      activeRightPanel = "details";
-      workspaceSurface = "entry";
+    if (preset === "fullscreen") {
+      leftRailOpen = false;
+      rightRailOpen = false;
     }
     leftRailCollapsed = false;
+    syncWorkspacePresetFromRails();
   }
 
   $effect(() => {
@@ -385,6 +392,7 @@ import {
     compactModePrimed = true;
     leftRailOpen = false;
     rightRailOpen = false;
+    syncWorkspacePresetFromRails();
   });
   let canOverrideLocks = $derived(Boolean(app.currentSpace?.capabilities?.override_locks));
   function documentSessionMaps() {
@@ -614,13 +622,13 @@ import {
   let hasDocumentFields = $derived(documentFields.length > 0);
   let effectiveDocumentSessionMode = $derived(canEditWorkspace ? documentSessionMode : "view");
   let workspaceDirty = $derived(workspaceHasUnsavedChanges());
-  let workspaceSaveLabel = $derived(proposalWorkspaceActive ? "Save proposal" : (isNew ? "Create" : "Save"));
+  let workspaceSaveLabel = $derived(!isNew && !workspaceDirty ? "Saved" : proposalWorkspaceActive ? "Save proposal" : (isNew ? "Create" : "Save"));
   let showWorkspaceSaveAction = $derived(isNew || canEditWorkspace);
   let workspaceSaveDisabled = $derived.by(() => {
     if (proposalWorkspaceActive) {
-      return !canEditActiveProposal || saving || proposalBusyAction !== "" || proposalDetailsLoading || !!staleConflict || !!leaseBlockedBy;
+      return !canEditActiveProposal || !workspaceDirty || saving || proposalBusyAction !== "" || proposalDetailsLoading || !!staleConflict || !!leaseBlockedBy;
     }
-    return !canEditCurrentEntry || saving || !!staleConflict || !!leaseBlockedBy;
+    return !canEditCurrentEntry || (!isNew && !workspaceDirty) || saving || !!staleConflict || !!leaseBlockedBy;
   });
   let workspaceLabel = $derived(proposalWorkspaceActive ? "Proposal" : "Main entry");
   let workspaceStatus = $derived(proposalWorkspaceActive && activeProposal ? proposalStatusLabel(activeProposal.status) : "");
@@ -2147,7 +2155,7 @@ import {
     ontogglerightrail: () => setRightRailOpen(!rightRailOpen),
     onselectrightpanel: setActiveRightPanel,
     onsetworkspacesurface: setWorkspaceSurface,
-    ontogglefullscreen: () => applyShellWorkspacePreset(workspacePreset === "fullscreen" ? "write" : "fullscreen"),
+    ontogglefullscreen: () => applyShellWorkspacePreset("fullscreen"),
     onsetdocumentsessionmode: setDocumentSessionMode,
     readySourceCount: readySourceFields().length,
     invalidSourceCount: invalidSourceFields().length,
