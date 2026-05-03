@@ -18,6 +18,7 @@
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
+  import * as Dialog from "$lib/components/ui/dialog";
   import * as Select from "$lib/components/ui/select";
   import * as Sheet from "$lib/components/ui/sheet";
   import * as Tooltip from "$lib/components/ui/tooltip";
@@ -32,6 +33,7 @@
   import { buildEntryEditorLayoutModel } from "$lib/components/entries/entry-editor-layout-utils";
 
   type RightPanelId = "details" | "comments" | "proposals" | "versions" | "localization" | "activity";
+  type WorkspaceSurface = "entry" | "proposal_review" | "localization";
   type ProposalLike = {
     id?: string;
     title?: string;
@@ -124,8 +126,13 @@
     const panel = props.activeRightPanel as RightPanelId | undefined;
     return RIGHT_PANELS.some((item) => item.id === panel) ? panel! : "details";
   });
+  let workspaceSurface = $derived.by((): WorkspaceSurface => {
+    const surface = props.workspaceSurface as WorkspaceSurface | undefined;
+    if (surface === "proposal_review" || surface === "localization") return surface;
+    return "entry";
+  });
   let rightPanel = $derived(RIGHT_PANELS.find((item) => item.id === activeRightPanel) ?? RIGHT_PANELS[0]);
-  let fullWorkspacePanel = $derived(activeRightPanel === "proposals" || activeRightPanel === "versions" || activeRightPanel === "localization");
+  let fullWorkspacePanel = $derived(workspaceSurface === "proposal_review" || workspaceSurface === "localization");
 
   let desktopGridStyle = $derived.by(() => {
     if (props.compactMode) {
@@ -162,6 +169,7 @@
   let leftRailAutoKey = $derived(
     [
       props.collectionName ?? "",
+      workspaceSurface,
       activeRightPanel,
       layoutModel.mainSections.map((section) => section.id).join(","),
       props.localizationActive ? "localized" : "base",
@@ -339,6 +347,25 @@
 
   function selectRightPanel(panel: RightPanelId) {
     props.onselectrightpanel?.(panel);
+    if (panel === "proposals") {
+      props.onsetworkspacesurface?.("proposal_review");
+    } else if (panel === "localization") {
+      props.onsetworkspacesurface?.("localization");
+    } else {
+      props.onsetworkspacesurface?.("entry");
+    }
+  }
+
+  function activateMainEntryFromProposal() {
+    props.proposalRailProps?.onactivateentry?.();
+    props.onsetworkspacesurface?.("entry");
+    props.onselectrightpanel?.("details");
+  }
+
+  function openCreateProposalDialog() {
+    proposalCreateTitle = "";
+    proposalCreateNote = "";
+    showProposalCreate = true;
   }
 
   function formatDateTime(value: string | null | undefined): string {
@@ -402,6 +429,8 @@
     proposalCreateTitle = "";
     proposalCreateNote = "";
     showProposalCreate = false;
+    props.onsetworkspacesurface?.("entry");
+    props.onselectrightpanel?.("proposals");
   }
 
   async function rejectProposalFromRail() {
@@ -472,7 +501,7 @@
       <button
         type="button"
         class={`flex w-full items-start justify-between gap-3 rounded-md px-3 py-2 text-left text-sm ${!props.proposalRailProps?.activeProposal ? "bg-muted text-foreground" : "hover:bg-muted/60"}`}
-        onclick={() => props.proposalRailProps?.onactivateentry?.()}
+        onclick={activateMainEntryFromProposal}
       >
         <span>
           <span class="block font-medium">Main entry</span>
@@ -502,56 +531,11 @@
 
     {#if props.proposalRailProps?.canCreateProposal}
       <div class="border-t p-3">
-        {#if showProposalCreate}
-          <div class="space-y-2">
-            <Input placeholder="Proposal title" value={proposalCreateTitle} oninput={(event) => (proposalCreateTitle = event.currentTarget.value)} />
-            <textarea
-              class="min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-              placeholder="Optional note"
-              value={proposalCreateNote}
-              oninput={(event) => (proposalCreateNote = event.currentTarget.value)}
-            ></textarea>
-            <div class="flex justify-end gap-2">
-              <Button size="sm" variant="outline" onclick={() => (showProposalCreate = false)}>Cancel</Button>
-              <Button size="sm" onclick={() => void createProposalFromRail()} disabled={!proposalCreateTitle.trim() || props.proposalRailProps?.busyAction === "create"}>Create</Button>
-            </div>
-          </div>
-        {:else}
-          <Button variant="outline" class="w-full" onclick={() => (showProposalCreate = true)}>
-            Start proposal
-          </Button>
-        {/if}
+        <Button variant="outline" class="w-full" onclick={openCreateProposalDialog}>
+          Start proposal
+        </Button>
       </div>
     {/if}
-  </div>
-{/snippet}
-
-{#snippet HistoryLeftRail(compact = false)}
-  <div class={`flex min-h-[calc(100vh-11rem)] flex-col bg-background ${compact ? "" : "border-r"}`}>
-    <div class="border-b px-3 py-3">
-      <div class="flex items-center justify-between gap-3">
-        <h2 class="flex items-center gap-2 text-sm font-semibold text-foreground">
-          <History class="size-4" />
-          History
-        </h2>
-        <Badge variant="outline">v{props.entry?.current_version ?? 0}</Badge>
-      </div>
-      <p class="mt-1 text-xs text-muted-foreground">Timeline, compare, restore.</p>
-    </div>
-    <div class="p-2">
-      <button class="mb-1 flex w-full items-center justify-between rounded-md bg-muted px-3 py-2 text-left text-sm">
-        <span>Timeline</span>
-        <span class="text-xs text-muted-foreground">current</span>
-      </button>
-      <button class="mb-1 flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm hover:bg-muted/60">
-        <span>Published snapshot</span>
-        <span class="text-xs text-muted-foreground">{props.entry?.published_at ? "live" : "none"}</span>
-      </button>
-      <button class="mb-1 flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm hover:bg-muted/60">
-        <span>Current draft</span>
-        <span class="text-xs text-muted-foreground">v{props.entry?.current_version ?? 0}</span>
-      </button>
-    </div>
   </div>
 {/snippet}
 
@@ -600,11 +584,9 @@
     class={compact ? "" : "sticky overflow-y-auto"}
     style={compact ? undefined : "top: calc(var(--admin-sticky-offset, 0.75rem) + 5.25rem); max-height: calc(100vh - var(--admin-sticky-offset, 0.75rem) - 6.25rem);"}
   >
-    {#if activeRightPanel === "proposals"}
+    {#if workspaceSurface === "proposal_review"}
       {@render ProposalLeftRail(compact)}
-    {:else if activeRightPanel === "versions"}
-      {@render HistoryLeftRail(compact)}
-    {:else if activeRightPanel === "localization"}
+    {:else if workspaceSurface === "localization"}
       {@render LocalizationLeftRail(compact)}
     {:else}
       <EntryEditorLeftRail
@@ -815,41 +797,24 @@
 {/snippet}
 
 {#snippet VersionsPanel()}
-  <div class="space-y-5">
-    <section class="space-y-2 border-b pb-5">
-      <h3 class="text-sm font-semibold text-foreground">Comparing</h3>
-      <div class="rounded-md border px-3 py-3 text-xs">
-        <div class="flex items-center justify-between gap-3">
-          <span class="text-muted-foreground">Current draft</span>
-          <span class="font-medium text-foreground">v{props.entry?.current_version ?? 0}</span>
-        </div>
-        <div class="mt-2 flex items-center justify-between gap-3">
-          <span class="text-muted-foreground">Status</span>
-          <span>{props.status}</span>
-        </div>
-        <div class="mt-2 flex items-center justify-between gap-3">
-          <span class="text-muted-foreground">Published</span>
-          <span class="text-right">{formatDateTime(props.entry?.published_at)}</span>
-        </div>
-      </div>
-    </section>
-    <section class="space-y-2 border-b pb-5">
-      <h3 class="text-sm font-semibold text-foreground">Restore policy</h3>
-      <p class="text-xs leading-5 text-muted-foreground">
-        Restoring creates a new version on top. Existing versions remain available for compare and rollback.
-      </p>
-    </section>
-    <section class="grid gap-2">
-      <Button variant="outline" size="sm" disabled>
-        <FileDiff class="size-4" />
-        Pick a version to compare
-      </Button>
-      <Button variant="outline" size="sm" disabled>
-        <RotateCcw class="size-4" />
-        Restore selected version
-      </Button>
-    </section>
-  </div>
+  {#if props.isNew || !(props.entry?.id ?? props.entryId)}
+    <div class="rounded-md border border-dashed bg-muted/20 px-3 py-4 text-sm leading-6 text-muted-foreground">
+      Version history starts after the entry is saved.
+    </div>
+  {:else}
+    <VersionHistory
+      collectionName={props.collectionName}
+      entryId={props.entry?.id ?? props.entryId}
+      currentVersion={props.entry?.current_version ?? 0}
+      currentSnapshot={props.currentSnapshot}
+      versioningMode={props.versioningMode}
+      fields={props.versionFields ?? []}
+      customNodes={props.extensionNodeTypes ?? []}
+      embedded
+      defaultOpen
+      onrestored={props.onrestored}
+    />
+  {/if}
 {/snippet}
 
 {#snippet ActivityPanel()}
@@ -1004,37 +969,9 @@
 {/snippet}
 
 {#snippet MainWorkspace()}
-  {#if activeRightPanel === "proposals" && props.proposalEnabled}
+  {#if workspaceSurface === "proposal_review" && props.proposalEnabled}
     <EntryEditorProposalScreen {...(props.proposalRailProps ?? {})} />
-  {:else if activeRightPanel === "versions"}
-    {#if props.isNew || !(props.entry?.id ?? props.entryId)}
-      <div class="rounded-md border border-dashed bg-muted/20 px-4 py-10 text-center text-sm leading-6 text-muted-foreground">
-        Version history starts after the entry is created.
-      </div>
-    {:else}
-      <div class="min-h-[calc(100vh-13rem)] rounded-md border bg-background px-5 py-5">
-        <div class="mb-5 flex flex-wrap items-start justify-between gap-3 border-b pb-4">
-          <div>
-            <h1 class="text-xl font-semibold tracking-tight">History · {props.entryTitle || "Untitled entry"}</h1>
-            <p class="mt-1 text-sm text-muted-foreground">Timeline, compare, and restore for this entry.</p>
-          </div>
-          <Badge variant="outline">v{props.entry?.current_version ?? 0}</Badge>
-        </div>
-        <VersionHistory
-          collectionName={props.collectionName}
-          entryId={props.entry?.id ?? props.entryId}
-          currentVersion={props.entry?.current_version ?? 0}
-          currentSnapshot={props.currentSnapshot}
-          versioningMode={props.versioningMode}
-          fields={props.versionFields ?? props.visibleFields ?? []}
-          customNodes={props.extensionNodeTypes ?? []}
-          embedded
-          defaultOpen
-          onrestored={props.onrestored}
-        />
-      </div>
-    {/if}
-  {:else if activeRightPanel === "localization" && props.localizationActive}
+  {:else if workspaceSurface === "localization" && props.localizationActive}
     <EntryEditorLocalizationScreen
       collectionName={props.collectionName}
       entryId={props.entry?.id ?? props.entryId}
@@ -1170,6 +1107,8 @@
       saveLabel={props.saveLabel}
       onsave={props.onsave}
       showSaveAction={props.showSaveAction}
+      showProposalAction={props.proposalEnabled && props.proposalRailProps?.canCreateProposal}
+      onstartproposal={openCreateProposalDialog}
       workspaceLabel={props.workspaceLabel}
       workspaceStatus={props.workspaceStatus}
       availableStatuses={props.availableStatuses}
@@ -1244,4 +1183,46 @@
       </Sheet.Root>
     {/if}
   {/if}
+
+  <Dialog.Root bind:open={showProposalCreate}>
+    <Dialog.Content class="sm:max-w-md">
+      <Dialog.Header>
+        <Dialog.Title>Start proposal</Dialog.Title>
+        <Dialog.Description>
+          Create a proposal workspace from the current entry version.
+        </Dialog.Description>
+      </Dialog.Header>
+      <div class="space-y-3">
+        <div class="space-y-2">
+          <label for="proposal-title" class="text-sm font-medium">Title</label>
+          <Input
+            id="proposal-title"
+            placeholder="Summarize the change"
+            value={proposalCreateTitle}
+            oninput={(event) => (proposalCreateTitle = event.currentTarget.value)}
+          />
+        </div>
+        <div class="space-y-2">
+          <label for="proposal-note" class="text-sm font-medium">Note</label>
+          <textarea
+            id="proposal-note"
+            class="min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            placeholder="Optional context for reviewers"
+            value={proposalCreateNote}
+            oninput={(event) => (proposalCreateNote = event.currentTarget.value)}
+          ></textarea>
+        </div>
+        <div class="rounded-md border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+          Base version: v{props.entry?.current_version ?? 0}
+        </div>
+      </div>
+      <Dialog.Footer>
+        <Button variant="outline" onclick={() => (showProposalCreate = false)}>Cancel</Button>
+        <Button onclick={() => void createProposalFromRail()} disabled={!proposalCreateTitle.trim() || props.proposalRailProps?.busyAction === "create"}>
+          {#if props.proposalRailProps?.busyAction === "create"}<Loader2 class="size-4 animate-spin" />{/if}
+          Create proposal
+        </Button>
+      </Dialog.Footer>
+    </Dialog.Content>
+  </Dialog.Root>
 </div>

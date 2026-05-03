@@ -41,6 +41,7 @@ export function buildEntryEditorShellViewModel(options: any) {
     leftRailCollapsed: options.leftRailCollapsed,
     rightRailOpen: options.rightRailOpen,
     activeRightPanel: options.activeRightPanel,
+    workspaceSurface: options.workspaceSurface ?? "entry",
     hasDocumentFields: options.hasDocumentFields,
     onsetleftrailopen: options.onsetleftrailopen,
     onsetrightrailopen: options.onsetrightrailopen,
@@ -51,6 +52,7 @@ export function buildEntryEditorShellViewModel(options: any) {
     onshowleftrail: options.onshowleftrail,
     ontogglerightrail: options.ontogglerightrail,
     onselectrightpanel: options.onselectrightpanel,
+    onsetworkspacesurface: options.onsetworkspacesurface,
     ontogglefullscreen: options.ontogglefullscreen,
 
     canUseSourceMode: options.canUseSourceMode,

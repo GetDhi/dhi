@@ -185,11 +185,13 @@ import {
   // RTL locales
   const RTL_LOCALES = new Set(["ar", "he", "fa", "ur"]);
   type EntryEditorRightPanel = "details" | "comments" | "proposals" | "versions" | "localization" | "activity";
+  type EntryEditorWorkspaceSurface = "entry" | "proposal_review" | "localization";
   let workspacePreset = $state<EntryEditorWorkspacePreset>("write");
   let leftRailOpen = $state(false);
   let leftRailCollapsed = $state(false);
   let rightRailOpen = $state(true);
   let activeRightPanel = $state<EntryEditorRightPanel>("details");
+  let workspaceSurface = $state<EntryEditorWorkspaceSurface>("entry");
   let documentSessionMode = $state<"edit" | "view">("edit");
   let entryProposals = $state<EntryProposal[]>([]);
   let activeProposalId = $state("");
@@ -346,13 +348,30 @@ import {
 
   function setActiveRightPanel(panel: EntryEditorRightPanel) {
     activeRightPanel = panel;
+    workspaceSurface = panel === "proposals"
+      ? "proposal_review"
+      : panel === "localization"
+        ? "localization"
+        : "entry";
     setRightRailOpen(true);
+  }
+
+  function setWorkspaceSurface(surface: EntryEditorWorkspaceSurface) {
+    workspaceSurface = surface;
+    if (surface === "proposal_review") {
+      activeRightPanel = "proposals";
+      setRightRailOpen(true);
+    } else if (surface === "localization") {
+      activeRightPanel = "localization";
+      setRightRailOpen(true);
+    }
   }
 
   function applyShellWorkspacePreset(preset: EntryEditorWorkspacePreset) {
     handleWorkspacePresetChange(preset);
     if (preset !== "fullscreen") {
       activeRightPanel = "details";
+      workspaceSurface = "entry";
     }
     leftRailCollapsed = false;
   }
@@ -1124,6 +1143,11 @@ import {
     getActiveRightPanel: () => activeRightPanel,
     setActiveRightPanel: (panel) => {
       activeRightPanel = panel;
+      workspaceSurface = panel === "proposals"
+        ? "proposal_review"
+        : panel === "localization"
+          ? "localization"
+          : "entry";
     },
     getWorkspacePreset: () => workspacePreset,
     getDocumentEditingMode: () => documentEditingMode,
@@ -1832,6 +1856,7 @@ import {
     leftRailCollapsed,
     rightRailOpen,
     activeRightPanel,
+    workspaceSurface,
     hasDocumentFields,
     editorGridClass,
     documentEditingMode,
@@ -2121,6 +2146,7 @@ import {
     onshowleftrail: () => setLeftRailOpen(true, { collapsed: false }),
     ontogglerightrail: () => setRightRailOpen(!rightRailOpen),
     onselectrightpanel: setActiveRightPanel,
+    onsetworkspacesurface: setWorkspaceSurface,
     ontogglefullscreen: () => applyShellWorkspacePreset(workspacePreset === "fullscreen" ? "write" : "fullscreen"),
     onsetdocumentsessionmode: setDocumentSessionMode,
     readySourceCount: readySourceFields().length,

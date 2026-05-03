@@ -74,6 +74,8 @@
     saveLabel = "Save",
     onsave,
     showSaveAction = true,
+    showProposalAction = false,
+    onstartproposal,
     workspaceLabel = "",
     workspaceStatus = "",
     availableStatuses = [],
@@ -125,6 +127,8 @@
     saveLabel?: string;
     onsave?: () => void;
     showSaveAction?: boolean;
+    showProposalAction?: boolean;
+    onstartproposal?: () => void;
     workspaceLabel?: string;
     workspaceStatus?: string;
     availableStatuses?: EntryStatusOption[];
@@ -246,6 +250,11 @@
               <Save class="mr-2 size-4" />
               {saveLabel}
             {/if}
+          </Button>
+        {/if}
+        {#if showProposalAction}
+          <Button variant="outline" onclick={() => onstartproposal?.()}>
+            Start proposal
           </Button>
         {/if}
         {#if !isNew && availableStatuses.length > 0}
