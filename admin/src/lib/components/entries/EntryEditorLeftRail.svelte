@@ -39,6 +39,9 @@
     currentLocale = "",
     collapsed = false,
     sheetMode = false,
+    showInternalToolbar = true,
+    activeTab: controlledActiveTab,
+    onactivetabchange,
     onrequestexpand,
     onselectlocale,
   }: {
@@ -53,6 +56,9 @@
     currentLocale?: string;
     collapsed?: boolean;
     sheetMode?: boolean;
+    showInternalToolbar?: boolean;
+    activeTab?: LeftRailTab;
+    onactivetabchange?: (tab: LeftRailTab) => void;
     onrequestexpand?: () => void;
     onselectlocale?: (locale: string) => void;
   } = $props();
@@ -98,6 +104,7 @@
 
   function selectTab(tab: LeftRailTab) {
     activeTab = tab;
+    onactivetabchange?.(tab);
     if (collapsed) {
       onrequestexpand?.();
     }
@@ -146,8 +153,15 @@
   }
 
   $effect(() => {
+    if (controlledActiveTab && controlledActiveTab !== activeTab) {
+      activeTab = controlledActiveTab;
+    }
+  });
+
+  $effect(() => {
     if (!visibleTabs.some((tab) => tab.id === activeTab)) {
       activeTab = visibleTabs[0]?.id ?? "outline";
+      onactivetabchange?.(activeTab);
     }
   });
 
@@ -190,21 +204,23 @@
 </script>
 
 <div class={`flex overflow-hidden bg-background ${sheetMode ? "min-h-0" : "min-h-[calc(100vh-11rem)] border-r"}`}>
-  <div class="flex w-11 shrink-0 flex-col items-center gap-1.5 border-r bg-muted/20 px-1.5 py-3">
-    {#each visibleTabs as tab}
-      {@const Icon = tab.icon}
-      <Button
-        variant={activeTab === tab.id ? "secondary" : "ghost"}
-        size="icon-sm"
-        class="w-full"
-        aria-label={tab.label}
-        title={tab.label}
-        onclick={() => selectTab(tab.id)}
-      >
-        <Icon class="size-4" />
-      </Button>
-    {/each}
-  </div>
+  {#if showInternalToolbar}
+    <div class="flex w-11 shrink-0 flex-col items-center gap-1.5 border-r bg-muted/20 px-1.5 py-3">
+      {#each visibleTabs as tab}
+        {@const Icon = tab.icon}
+        <Button
+          variant={activeTab === tab.id ? "secondary" : "ghost"}
+          size="icon-sm"
+          class="w-full"
+          aria-label={tab.label}
+          title={tab.label}
+          onclick={() => selectTab(tab.id)}
+        >
+          <Icon class="size-4" />
+        </Button>
+      {/each}
+    </div>
+  {/if}
 
   {#if !collapsed}
     <div class="min-w-0 flex-1 overflow-y-auto">

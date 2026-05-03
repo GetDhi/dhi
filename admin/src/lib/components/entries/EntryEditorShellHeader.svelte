@@ -7,17 +7,19 @@
     ChevronDown,
     Copy,
     Eye,
+    FileDiff,
+    GitMerge,
     Globe2,
     Loader2,
     Maximize2,
     MoreHorizontal,
-    PanelLeft,
-    PanelRight,
     Save,
+    Send,
     Trash2,
+    XCircle,
   } from "@lucide/svelte";
 
-  type RightPanelId = "details" | "comments" | "proposals" | "versions" | "localization" | "activity";
+  type WorkspaceSurface = "entry" | "proposal_review" | "localization";
   type EntryStatusOption = {
     value: string;
     label: string;
@@ -43,14 +45,10 @@
     defaultLocale = "",
     getTranslationStatus,
     onselectlocale,
-    leftRailOpen = false,
-    rightRailOpen = false,
-    activeRightPanel = "details",
     hasDocumentFields = false,
     documentSessionMode = "edit",
     workspacePreset = "write",
     onback,
-    ontoggleleftrail,
     ontogglefullscreen,
     onsetdocumentsessionmode,
     readySourceCount = 0,
@@ -59,7 +57,6 @@
     oncommitreadysource,
     onresetsource,
     canEditWorkspace = false,
-    ontogglerightrail,
     leaseBlockedByName = "",
     softWarningByName = "",
     hasUnsavedChanges = false,
@@ -76,6 +73,19 @@
     showSaveAction = true,
     showProposalAction = false,
     onstartproposal,
+    canSubmitProposal = false,
+    canMergeProposal = false,
+    canRejectProposal = false,
+    proposalActionBusy = false,
+    onsubmitproposal,
+    onmergeproposal,
+    onrejectproposal,
+    showLocalizationCompare = false,
+    localizationCompareLoading = false,
+    oncomparelocalization,
+    showLocalizationAdd = false,
+    onaddlocalization,
+    workspaceSurface = "entry",
     workspaceLabel = "",
     workspaceStatus = "",
     availableStatuses = [],
@@ -96,14 +106,10 @@
     defaultLocale?: string;
     getTranslationStatus?: (locale: string) => "translated" | "draft" | "missing";
     onselectlocale?: (locale: string) => void;
-    leftRailOpen?: boolean;
-    rightRailOpen?: boolean;
-    activeRightPanel?: RightPanelId;
     hasDocumentFields?: boolean;
     documentSessionMode?: "edit" | "view";
     workspacePreset?: string;
     onback?: () => void;
-    ontoggleleftrail?: () => void;
     ontogglefullscreen?: () => void;
     onsetdocumentsessionmode?: (mode: "edit" | "view") => void;
     readySourceCount?: number;
@@ -112,7 +118,6 @@
     oncommitreadysource?: () => void;
     onresetsource?: () => void;
     canEditWorkspace?: boolean;
-    ontogglerightrail?: () => void;
     leaseBlockedByName?: string;
     softWarningByName?: string;
     hasUnsavedChanges?: boolean;
@@ -129,6 +134,19 @@
     showSaveAction?: boolean;
     showProposalAction?: boolean;
     onstartproposal?: () => void;
+    canSubmitProposal?: boolean;
+    canMergeProposal?: boolean;
+    canRejectProposal?: boolean;
+    proposalActionBusy?: boolean;
+    onsubmitproposal?: () => void;
+    onmergeproposal?: () => void;
+    onrejectproposal?: () => void;
+    showLocalizationCompare?: boolean;
+    localizationCompareLoading?: boolean;
+    oncomparelocalization?: () => void;
+    showLocalizationAdd?: boolean;
+    onaddlocalization?: () => void;
+    workspaceSurface?: WorkspaceSurface;
     workspaceLabel?: string;
     workspaceStatus?: string;
     availableStatuses?: EntryStatusOption[];
@@ -167,9 +185,6 @@
   });
 
   let showSourceRecovery = $derived(readySourceCount > 0 || invalidSourceCount > 0 || driftedSourceCount > 0);
-  let rightPanelToggleLabel = $derived(
-    rightRailOpen ? `Hide ${activeRightPanel} sidebar` : "Show editor sidebar",
-  );
   let statusActions = $derived(
     availableStatuses.filter((item) => item.value !== status && item.value !== "scheduled"),
   );
@@ -192,6 +207,9 @@
     if (softWarningByName) return `${softWarningByName} is also editing this entry.`;
     return `Editing ${displayTitle}.`;
   });
+  let showEntrySurfaceActions = $derived(workspaceSurface === "entry");
+  let showProposalSurfaceActions = $derived(workspaceSurface === "proposal_review");
+  let showLocalizationSurfaceActions = $derived(workspaceSurface === "localization");
 
   function statusDisplay(value: string): string {
     return value.replace(/_/g, " ");
@@ -227,11 +245,18 @@
         </div>
       </div>
 
-      <div class="flex shrink-0 items-center gap-1.5">
-        <Badge variant={status === "published" ? "default" : "outline"} class="hidden sm:inline-flex">
-          {statusDisplay(status)}
-        </Badge>
-        {#if hasDocumentFields}
+      <div class="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+        {#if !showEntrySurfaceActions}
+          <Badge variant={showProposalSurfaceActions ? "secondary" : "outline"} class="hidden sm:inline-flex">
+            {showProposalSurfaceActions ? "Proposal" : "Translation"}
+          </Badge>
+        {/if}
+        {#if showEntrySurfaceActions}
+          <Badge variant={status === "published" ? "default" : "outline"} class="hidden sm:inline-flex">
+            {statusDisplay(status)}
+          </Badge>
+        {/if}
+        {#if showEntrySurfaceActions && hasDocumentFields}
           <Button
             variant={documentSessionMode === "view" ? "secondary" : "outline"}
             size="sm"
@@ -241,7 +266,27 @@
             Preview
           </Button>
         {/if}
-        {#if showSaveAction}
+        {#if showLocalizationSurfaceActions && showLocalizationCompare}
+          <Button
+            variant="outline"
+            size="sm"
+            onclick={() => oncomparelocalization?.()}
+            disabled={localizationCompareLoading}
+          >
+            {#if localizationCompareLoading}
+              <Loader2 class="size-4 animate-spin" />
+            {:else}
+              <FileDiff class="size-4" />
+            {/if}
+            Compare source
+          </Button>
+        {/if}
+        {#if showLocalizationSurfaceActions && showLocalizationAdd}
+          <Button size="sm" onclick={() => onaddlocalization?.()}>
+            Add translation
+          </Button>
+        {/if}
+        {#if showSaveAction && (showEntrySurfaceActions || showLocalizationSurfaceActions || canEditWorkspace)}
           <Button onclick={() => onsave?.()} disabled={saveDisabled} variant={hasUnsavedChanges ? "default" : "outline"}>
             {#if saving}
               <Loader2 class="mr-2 size-4 animate-spin" />
@@ -252,12 +297,35 @@
             {/if}
           </Button>
         {/if}
-        {#if showProposalAction}
+        {#if showEntrySurfaceActions && showProposalAction}
           <Button variant="outline" onclick={() => onstartproposal?.()}>
             Start proposal
           </Button>
         {/if}
-        {#if !isNew && availableStatuses.length > 0}
+        {#if showProposalSurfaceActions && showProposalAction}
+          <Button variant="outline" onclick={() => onstartproposal?.()}>
+            Start proposal
+          </Button>
+        {/if}
+        {#if showProposalSurfaceActions && canSubmitProposal}
+          <Button size="sm" onclick={() => onsubmitproposal?.()} disabled={proposalActionBusy}>
+            <Send class="size-4" />
+            Submit
+          </Button>
+        {/if}
+        {#if showProposalSurfaceActions && canMergeProposal}
+          <Button size="sm" onclick={() => onmergeproposal?.()} disabled={proposalActionBusy}>
+            <GitMerge class="size-4" />
+            Merge
+          </Button>
+        {/if}
+        {#if showProposalSurfaceActions && canRejectProposal}
+          <Button variant="outline" size="sm" onclick={() => onrejectproposal?.()} disabled={proposalActionBusy}>
+            <XCircle class="size-4" />
+            Reject
+          </Button>
+        {/if}
+        {#if showEntrySurfaceActions && !isNew && availableStatuses.length > 0}
           <DropdownMenu.Root>
             <DropdownMenu.Trigger>
               <Button
@@ -305,16 +373,7 @@
       </div>
 
       <div class="flex shrink-0 items-center gap-2">
-        <Button
-          variant={leftRailOpen ? "secondary" : "ghost"}
-          size="icon-sm"
-          aria-label={leftRailOpen ? "Hide navigation rail" : "Show navigation rail"}
-          title={leftRailOpen ? "Hide navigation rail" : "Show navigation rail"}
-          onclick={() => ontoggleleftrail?.()}
-        >
-          <PanelLeft class="size-4" />
-        </Button>
-        {#if hasDocumentFields && canEditWorkspace}
+        {#if hasDocumentFields && canEditWorkspace && !showProposalSurfaceActions}
           <div class="hidden items-center gap-1 rounded-lg border bg-background p-1 md:flex">
             <Button
               variant={documentSessionMode === "edit" ? "secondary" : "ghost"}
@@ -365,15 +424,6 @@
           onclick={() => ontogglefullscreen?.()}
         >
           <Maximize2 class="size-4" />
-        </Button>
-        <Button
-          variant={rightRailOpen ? "secondary" : "ghost"}
-          size="icon-sm"
-          aria-label={rightPanelToggleLabel}
-          title={rightPanelToggleLabel}
-          onclick={() => ontogglerightrail?.()}
-        >
-          <PanelRight class="size-4" />
         </Button>
 
         <DropdownMenu.Root>
@@ -433,5 +483,4 @@
       </div>
     </div>
   {/if}
-
 </div>

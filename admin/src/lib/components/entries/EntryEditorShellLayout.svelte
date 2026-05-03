@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     Activity,
+    AlignLeft,
     Check,
     FileDiff,
     GitMerge,
@@ -34,6 +35,7 @@
 
   type RightPanelId = "details" | "comments" | "proposals" | "versions" | "localization" | "activity";
   type WorkspaceSurface = "entry" | "proposal_review" | "localization";
+  type LeftPanelId = "outline" | "locales" | "proposals";
   type ProposalLike = {
     id?: string;
     title?: string;
@@ -120,6 +122,7 @@
   let showProposalReject = $state(false);
   let proposalRejectReason = $state("");
   let proposalMergeStrategy = $state<"squash_publish" | "squash_draft" | "suggestions">("squash_publish");
+  let activeLeftPanel = $state<LeftPanelId>("outline");
   let immersiveMode = $derived(props.workspacePreset === "fullscreen");
   let canvasWidthClass = $derived(props.canvasWidthClass ?? "mx-auto w-full max-w-4xl");
   let activeRightPanel = $derived.by((): RightPanelId => {
@@ -133,6 +136,33 @@
   });
   let rightPanel = $derived(RIGHT_PANELS.find((item) => item.id === activeRightPanel) ?? RIGHT_PANELS[0]);
   let fullWorkspacePanel = $derived(workspaceSurface === "proposal_review" || workspaceSurface === "localization");
+  let visibleRightPanels = $derived.by(() =>
+    RIGHT_PANELS.filter((panel) => {
+      if (panel.id === "proposals") return props.proposalEnabled;
+      if (panel.id === "versions") return !props.isNew && Boolean(props.entry?.id ?? props.entryId);
+      if (panel.id === "localization") return props.localizationActive;
+      return true;
+    }),
+  );
+  let visibleLeftPanels = $derived.by((): Array<{ id: LeftPanelId; label: string; ariaLabel: string }> => {
+    if (workspaceSurface === "proposal_review") {
+      return [{ id: "proposals", label: "Proposals", ariaLabel: "Proposal queue" }];
+    }
+    if (workspaceSurface === "localization") {
+      return [{ id: "locales", label: "Locales", ariaLabel: "Locale list" }];
+    }
+    const panels: Array<{ id: LeftPanelId; label: string; ariaLabel: string }> = [
+      { id: "outline", label: "Outline", ariaLabel: "Entry outline" },
+    ];
+    if (props.localizationActive) {
+      panels.push({ id: "locales", label: "Locales", ariaLabel: "Locale list" });
+    }
+    return panels;
+  });
+  let rightRailWidth = $derived.by(() => {
+    if (activeRightPanel === "proposals" || activeRightPanel === "versions" || activeRightPanel === "localization") return "24rem";
+    return "22rem";
+  });
 
   let desktopGridStyle = $derived.by(() => {
     if (props.compactMode) {
@@ -140,15 +170,18 @@
     }
 
     const columns: string[] = [];
-    if (!immersiveMode && props.leftRailOpen) {
-      columns.push(props.leftRailCollapsed ? "3.5rem" : "18rem");
+    if (!immersiveMode) {
+      columns.push("3rem");
+      if (props.leftRailOpen) {
+        columns.push("18rem");
+      }
     }
     columns.push("minmax(0,1fr)");
     if (!immersiveMode) {
-      columns.push("3rem");
       if (props.rightRailOpen) {
-        columns.push(activeRightPanel === "proposals" ? "20rem" : activeRightPanel === "versions" || activeRightPanel === "localization" ? "21rem" : "22rem");
+        columns.push(rightRailWidth);
       }
+      columns.push("3rem");
     }
     return `grid-template-columns: ${columns.join(" ")};`;
   });
@@ -159,23 +192,6 @@
     fields: props.visibleFields ?? [],
     layout: props.editorLayout ?? null,
   }));
-  let leftRailAutoOpenKey = $state("");
-  let leftRailUseful = $derived(
-    fullWorkspacePanel ||
-    (props.editorOutline?.length ?? 0) > 0 ||
-      layoutModel.mainSections.length > 1 ||
-      Boolean(props.localizationActive),
-  );
-  let leftRailAutoKey = $derived(
-    [
-      props.collectionName ?? "",
-      workspaceSurface,
-      activeRightPanel,
-      layoutModel.mainSections.map((section) => section.id).join(","),
-      props.localizationActive ? "localized" : "base",
-      props.editorOutline?.length ?? 0,
-    ].join(":"),
-  );
   let navigationItems = $derived.by(() => {
     const showSectionRows = layoutModel.mainSections.length > 1;
     return layoutModel.mainSections.flatMap((section) => {
@@ -249,13 +265,8 @@
   });
 
   $effect(() => {
-    if (props.loading || props.compactMode || immersiveMode || !leftRailUseful) {
-      return;
-    }
-    if (leftRailAutoOpenKey === leftRailAutoKey) return;
-    leftRailAutoOpenKey = leftRailAutoKey;
-    if (!props.leftRailOpen) {
-      props.onshowleftrail?.();
+    if (!visibleLeftPanels.some((panel) => panel.id === activeLeftPanel)) {
+      activeLeftPanel = visibleLeftPanels[0]?.id ?? "outline";
     }
   });
 
@@ -346,14 +357,32 @@
   });
 
   function selectRightPanel(panel: RightPanelId) {
+    if (props.rightRailOpen && activeRightPanel === panel) {
+      props.onsetrightrailopen?.(false);
+      return;
+    }
     props.onselectrightpanel?.(panel);
     if (panel === "proposals") {
       props.onsetworkspacesurface?.("proposal_review");
+      activeLeftPanel = "proposals";
+      props.onsetleftrailopen?.(true);
     } else if (panel === "localization") {
       props.onsetworkspacesurface?.("localization");
+      activeLeftPanel = "locales";
+      props.onsetleftrailopen?.(true);
     } else {
       props.onsetworkspacesurface?.("entry");
     }
+    props.onsetrightrailopen?.(true);
+  }
+
+  function selectLeftPanel(panel: LeftPanelId) {
+    if (props.leftRailOpen && activeLeftPanel === panel) {
+      props.onsetleftrailopen?.(false);
+      return;
+    }
+    activeLeftPanel = panel;
+    props.onsetleftrailopen?.(true);
   }
 
   function activateMainEntryFromProposal() {
@@ -437,6 +466,13 @@
     await props.proposalRailProps?.onrejectproposal?.(proposalRejectReason.trim());
     proposalRejectReason = "";
     showProposalReject = false;
+  }
+
+  function openProposalRejectReview() {
+    showProposalReject = true;
+    props.onselectrightpanel?.("proposals");
+    props.onsetworkspacesurface?.("proposal_review");
+    props.onsetrightrailopen?.(true);
   }
 
   function dockBadge(panel: RightPanelId): string {
@@ -577,6 +613,48 @@
   </div>
 {/snippet}
 
+{#snippet LeftDock(compact = false)}
+  <aside
+    aria-label="Editor navigation dock"
+    class={compact ? "bg-background" : "sticky border-r bg-background"}
+    style={compact ? undefined : "top: calc(var(--admin-sticky-offset, 0.75rem) + 5.25rem); max-height: calc(100vh - var(--admin-sticky-offset, 0.75rem) - 6.25rem);"}
+  >
+    <div class={compact ? "flex items-center gap-1 overflow-x-auto px-3 py-2" : "flex flex-col items-center gap-1 px-1 py-2"}>
+      {#each visibleLeftPanels as item}
+        <Tooltip.Root>
+          <Tooltip.Trigger>
+            {#snippet child({ props: triggerProps })}
+              <Button
+                {...triggerProps}
+                variant={props.leftRailOpen && activeLeftPanel === item.id ? "secondary" : "ghost"}
+                size="icon-sm"
+                class={`relative ${compact ? "shrink-0" : "w-full"}`}
+                aria-label={item.ariaLabel}
+                title={item.label}
+                onclick={() => selectLeftPanel(item.id)}
+              >
+                {#if item.id === "outline"}
+                  <AlignLeft class="size-4" />
+                {:else if item.id === "locales"}
+                  <Languages class="size-4" />
+                {:else}
+                  <GitPullRequest class="size-4" />
+                {/if}
+                {#if item.id === "proposals" && activeProposalCount > 0}
+                  <span class="absolute -right-0.5 -top-0.5 min-w-3.5 rounded-sm border bg-background px-0.5 text-[9px] font-medium leading-3 text-foreground">
+                    {activeProposalCount}
+                  </span>
+                {/if}
+              </Button>
+            {/snippet}
+          </Tooltip.Trigger>
+          <Tooltip.Content side={compact ? "bottom" : "right"}>{item.label}</Tooltip.Content>
+        </Tooltip.Root>
+      {/each}
+    </div>
+  </aside>
+{/snippet}
+
 {#snippet LeftRailContent(compact = false)}
   <aside
     id="entry-editor-left-rail"
@@ -584,10 +662,29 @@
     class={compact ? "" : "sticky overflow-y-auto"}
     style={compact ? undefined : "top: calc(var(--admin-sticky-offset, 0.75rem) + 5.25rem); max-height: calc(100vh - var(--admin-sticky-offset, 0.75rem) - 6.25rem);"}
   >
-    {#if workspaceSurface === "proposal_review"}
+    {#if activeLeftPanel === "proposals"}
       {@render ProposalLeftRail(compact)}
-    {:else if workspaceSurface === "localization"}
+    {:else if activeLeftPanel === "locales" && workspaceSurface === "localization"}
       {@render LocalizationLeftRail(compact)}
+    {:else if activeLeftPanel === "locales"}
+      <EntryEditorLeftRail
+        editorSummary={props.editorSummary}
+        currentLocaleLabel={props.currentLocaleLabel}
+        collectionLocalized={props.collectionLocalized}
+        localizationActive={props.localizationActive}
+        editorOutline={props.editorOutline}
+        navigationItems={navigationItems}
+        availableLocales={props.availableLocales}
+        translations={props.translations}
+        currentLocale={props.currentLocale}
+        collapsed={false}
+        sheetMode={compact}
+        showInternalToolbar={compact}
+        activeTab="locales"
+        onactivetabchange={(tab) => (activeLeftPanel = tab === "locales" ? "locales" : "outline")}
+        onrequestexpand={props.onshowleftrail}
+        onselectlocale={props.onselectleftlocale}
+      />
     {:else}
       <EntryEditorLeftRail
         editorSummary={props.editorSummary}
@@ -599,8 +696,11 @@
         availableLocales={props.availableLocales}
         translations={props.translations}
         currentLocale={props.currentLocale}
-        collapsed={compact ? false : props.leftRailCollapsed}
+        collapsed={false}
         sheetMode={compact}
+        showInternalToolbar={compact}
+        activeTab="outline"
+        onactivetabchange={(tab) => (activeLeftPanel = tab === "locales" ? "locales" : "outline")}
         onrequestexpand={props.onshowleftrail}
         onselectlocale={props.onselectleftlocale}
       />
@@ -609,9 +709,13 @@
 {/snippet}
 
 {#snippet RightDock(compact = false)}
-  <aside aria-label="Editor utility dock" class={compact ? "bg-background" : "border-l bg-background"}>
+  <aside
+    aria-label="Editor utility dock"
+    class={compact ? "bg-background" : "sticky border-l bg-background"}
+    style={compact ? undefined : "top: calc(var(--admin-sticky-offset, 0.75rem) + 5.25rem); max-height: calc(100vh - var(--admin-sticky-offset, 0.75rem) - 6.25rem);"}
+  >
     <div class={compact ? "flex items-center gap-1 overflow-x-auto px-3 py-2" : "flex flex-col items-center gap-1 px-1 py-2"}>
-      {#each RIGHT_PANELS as item}
+      {#each visibleRightPanels as item}
         <Tooltip.Root>
           <Tooltip.Trigger>
             {#snippet child({ props: triggerProps })}
@@ -1076,14 +1180,10 @@
       defaultLocale={props.defaultLocale}
       getTranslationStatus={props.getTranslationStatus}
       onselectlocale={props.onselectlocale}
-      leftRailOpen={props.leftRailOpen}
-      rightRailOpen={props.rightRailOpen}
-      activeRightPanel={props.activeRightPanel}
       hasDocumentFields={props.hasDocumentFields}
       documentSessionMode={props.documentSessionMode}
       workspacePreset={props.workspacePreset}
       onback={props.onback}
-      ontoggleleftrail={props.ontoggleleftrail}
       ontogglefullscreen={props.ontogglefullscreen}
       onsetdocumentsessionmode={props.onsetdocumentsessionmode}
       readySourceCount={props.readySourceCount}
@@ -1092,7 +1192,6 @@
       oncommitreadysource={props.oncommitreadysource}
       onresetsource={props.onresetsource}
       canEditWorkspace={props.canEditWorkspace}
-      ontogglerightrail={props.ontogglerightrail}
       leaseBlockedByName={props.leaseBlockedByName}
       softWarningByName={props.softWarningByName}
       hasUnsavedChanges={props.hasUnsavedChanges}
@@ -1109,6 +1208,19 @@
       showSaveAction={props.showSaveAction}
       showProposalAction={props.proposalEnabled && props.proposalRailProps?.canCreateProposal}
       onstartproposal={openCreateProposalDialog}
+      canSubmitProposal={props.proposalRailProps?.canSubmitActiveProposal}
+      canMergeProposal={props.proposalRailProps?.canMergeActiveProposal}
+      canRejectProposal={props.proposalRailProps?.canRejectActiveProposal}
+      proposalActionBusy={Boolean(props.proposalRailProps?.busyAction)}
+      onsubmitproposal={() => void props.proposalRailProps?.onsubmitproposal?.()}
+      onmergeproposal={() => void props.proposalRailProps?.onmergeproposal?.()}
+      onrejectproposal={openProposalRejectReview}
+      showLocalizationCompare={props.localizationActive}
+      localizationCompareLoading={props.localizationRailProps?.loadingSideBySide}
+      oncomparelocalization={() => props.localizationRailProps?.onopentranslationcompare?.()}
+      showLocalizationAdd={(props.localizationRailProps?.missingLocales?.length ?? 0) > 0}
+      onaddlocalization={() => props.localizationRailProps?.onpromptcreatetranslation?.(props.localizationRailProps?.missingLocales?.[0]?.code ?? "")}
+      workspaceSurface={workspaceSurface}
       workspaceLabel={props.workspaceLabel}
       workspaceStatus={props.workspaceStatus}
       availableStatuses={props.availableStatuses}
@@ -1117,30 +1229,39 @@
     />
   </section>
 
+  {#if props.compactMode && !immersiveMode && !props.loading}
+    <section aria-label="Editor rail docks" class="sticky z-20 flex items-center justify-between border-b bg-background/95 backdrop-blur">
+      {@render LeftDock(true)}
+      {@render RightDock(true)}
+    </section>
+  {/if}
+
   {#if props.loading}
     <div class="flex items-center justify-center py-16">
       <Loader2 class="size-6 animate-spin text-muted-foreground" />
     </div>
   {:else}
-    <div class="grid items-start gap-6" style={desktopGridStyle}>
-      {#if !props.compactMode && props.leftRailOpen && !immersiveMode}
-        {@render LeftRailContent()}
+    <div class="grid items-start gap-0" style={desktopGridStyle}>
+      {#if !props.compactMode && !immersiveMode}
+        {@render LeftDock()}
+        {#if props.leftRailOpen}
+          {@render LeftRailContent()}
+        {/if}
       {/if}
 
-      <section id="entry-editor-main" aria-label="Entry editor canvas" class={`min-w-0 ${fullWorkspacePanel ? "w-full max-w-none" : canvasWidthClass}`}>
+      <section id="entry-editor-main" aria-label="Entry editor canvas" class={`min-w-0 px-6 ${fullWorkspacePanel ? "w-full max-w-none" : canvasWidthClass}`}>
         {@render MainWorkspace()}
       </section>
 
       {#if !props.compactMode && !immersiveMode}
-        {@render RightDock()}
         {#if props.rightRailOpen}
           <aside
             id="entry-editor-right-rail"
             aria-label={rightPanelTitle}
-            class="sticky overflow-y-auto"
+            class="sticky min-w-0 overflow-y-auto overflow-x-hidden"
             style="top: calc(var(--admin-sticky-offset, 0.75rem) + 5.25rem); max-height: calc(100vh - var(--admin-sticky-offset, 0.75rem) - 6.25rem);"
           >
-            <div class="min-h-full border-l bg-background pl-4">
+            <div class="min-h-full min-w-0 border-l bg-background px-4">
               <div class="mb-4 border-b pb-3">
                 <h2 class="text-sm font-semibold text-foreground">{rightPanelTitle}</h2>
                 <p class="mt-1 text-xs leading-5 text-muted-foreground">{rightPanelDescription}</p>
@@ -1149,6 +1270,7 @@
             </div>
           </aside>
         {/if}
+        {@render RightDock()}
       {/if}
     </div>
 

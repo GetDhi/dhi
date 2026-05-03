@@ -476,11 +476,11 @@
               </div>
             </div>
 
-            <div class="flex flex-col gap-2 sm:flex-row">
+            <div class={embedded ? "flex flex-col gap-2" : "flex flex-col gap-2 sm:flex-row"}>
               <Button
                 variant="outline"
                 size="sm"
-                class="flex-1"
+                class="min-w-0 flex-1 justify-start whitespace-normal text-left"
                 onclick={comparePublishedSnapshotToCurrent}
                 disabled={!currentSnapshot}
               >
@@ -491,7 +491,7 @@
                 <Button
                   variant="outline"
                   size="sm"
-                  class="flex-1"
+                  class="min-w-0 flex-1 justify-start whitespace-normal text-left"
                   onclick={() => publishedSnapshot && openRestore(publishedSnapshot)}
                 >
                   <RotateCcw class="mr-2 size-3" />
@@ -572,7 +572,7 @@
                         {formatDate(ver.created_at)} · {versionSummary(ver)}
                       </p>
                     </div>
-                    <div class="flex gap-0.5">
+                    <div class="flex shrink-0 gap-0.5">
                       {#if currentSnapshot && !isSameSnapshot(ver, currentSnapshot)}
                         <Tooltip.Root>
                           <Tooltip.Trigger>
@@ -676,6 +676,7 @@
                       <Button
                         variant="outline"
                         size="sm"
+                        class="min-w-0 justify-start whitespace-normal text-left"
                         onclick={() => selectedVersion && compareVersionToCurrent(selectedVersion)}
                       >
                         <GitCompare class="mr-2 size-3" />
@@ -686,6 +687,7 @@
                       <Button
                         variant="outline"
                         size="sm"
+                        class="min-w-0 justify-start whitespace-normal text-left"
                         onclick={() => selectedVersion && openRestore(selectedVersion)}
                       >
                         <RotateCcw class="mr-2 size-3" />
