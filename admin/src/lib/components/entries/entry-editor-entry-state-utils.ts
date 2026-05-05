@@ -60,17 +60,18 @@ export function buildLoadedEntryEditorState(options: {
 }): EntryEditorLoadedState {
   const currentLocale = options.entry.locale || options.defaultLocale;
   const commentMode = options.entry.comment_mode ?? "inherit";
+  const scheduledAt = options.formatDateTimeLocal(options.entry.scheduled_at);
   return {
     formData: { ...options.entry.data },
     status: options.entry.status,
     commentMode,
-    scheduledAt: options.formatDateTimeLocal(options.entry.scheduled_at),
+    scheduledAt,
     currentLocale,
     lastSavedData: options.editorSnapshot(
       options.entry.data,
       options.entry.status,
       commentMode,
-      options.entry.scheduled_at,
+      scheduledAt || null,
       currentLocale,
     ),
   };
@@ -84,17 +85,18 @@ export function buildSavedEntryEditorState(options: {
 }): EntryEditorLoadedState {
   const nextLocale = options.entry.locale || options.currentLocale;
   const commentMode = options.entry.comment_mode ?? "inherit";
+  const scheduledAt = options.formatDateTimeLocal(options.entry.scheduled_at);
   return {
     formData: { ...options.entry.data },
     status: options.entry.status,
     commentMode,
-    scheduledAt: options.formatDateTimeLocal(options.entry.scheduled_at),
+    scheduledAt,
     currentLocale: nextLocale,
     lastSavedData: options.editorSnapshot(
       options.entry.data,
       options.entry.status,
       commentMode,
-      options.entry.scheduled_at,
+      scheduledAt || null,
       nextLocale,
     ),
   };

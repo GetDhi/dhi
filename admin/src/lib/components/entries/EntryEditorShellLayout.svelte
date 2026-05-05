@@ -114,6 +114,9 @@
     { value: "closed", label: "Closed" },
     { value: "disabled", label: "Disabled" },
   ];
+  const CANVAS_RULER_MIN_CONTENT_REM = 16;
+  const RULER_MARKS = Array.from({ length: 8 }, (_, index) => index + 1);
+  const RULER_SUBDIVISIONS_PER_MARK = 4;
 
   let props = $props();
   let showProposalCreate = $state(false);
@@ -126,7 +129,10 @@
   let leftRailIntent = $state<"auto" | "manual">("auto");
   let headerChrome: HTMLElement | null = $state(null);
   let headerHeight = $state(76);
-  let canvasWidthClass = $derived(props.canvasWidthClass ?? "mx-auto w-full max-w-4xl");
+  let canvasRulerElement: HTMLDivElement | null = $state(null);
+  let canvasLeftInsetRem = $state(0);
+  let canvasRightInsetRem = $state(0);
+  let canvasWidthClass = $derived(props.canvasWidthClass ?? "w-full max-w-none");
   let activeRightPanel = $derived.by((): RightPanelId => {
     const panel = props.activeRightPanel as RightPanelId | undefined;
     return RIGHT_PANELS.some((item) => item.id === panel) ? panel! : "details";
@@ -404,6 +410,96 @@
     }
     activeLeftPanel = panel;
     props.onsetleftrailopen?.(true);
+  }
+
+  function rootFontSizePx(): number {
+    if (typeof window === "undefined") return 16;
+    const parsed = Number.parseFloat(window.getComputedStyle(document.documentElement).fontSize);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 16;
+  }
+
+  function canvasRulerWidthRem(): number {
+    if (!canvasRulerElement) return CANVAS_RULER_MIN_CONTENT_REM;
+    return canvasRulerElement.getBoundingClientRect().width / rootFontSizePx();
+  }
+
+  function canvasRulerSnapStepRem(): number {
+    return canvasRulerWidthRem() / (RULER_MARKS.length * RULER_SUBDIVISIONS_PER_MARK);
+  }
+
+  function maxCanvasInset(kind: "left" | "right"): number {
+    const otherInset = kind === "left" ? canvasRightInsetRem : canvasLeftInsetRem;
+    return Math.max(0, canvasRulerWidthRem() - otherInset - CANVAS_RULER_MIN_CONTENT_REM);
+  }
+
+  function clampCanvasInset(kind: "left" | "right", value: number): number {
+    return Math.min(maxCanvasInset(kind), Math.max(0, value));
+  }
+
+  function quantizeCanvasInset(kind: "left" | "right", value: number): number {
+    const step = canvasRulerSnapStepRem();
+    if (step <= 0) return clampCanvasInset(kind, value);
+    return clampCanvasInset(kind, Math.round(clampCanvasInset(kind, value) / step) * step);
+  }
+
+  function setCanvasInsetFromPointer(kind: "left" | "right", clientX: number) {
+    if (!canvasRulerElement) return;
+    const rect = canvasRulerElement.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const distanceFromLeft = Math.min(rect.width, Math.max(0, clientX - rect.left));
+    const distanceFromRight = Math.min(rect.width, Math.max(0, rect.right - clientX));
+    const fontSize = rootFontSizePx();
+    if (kind === "left") {
+      canvasLeftInsetRem = quantizeCanvasInset("left", distanceFromLeft / fontSize);
+    } else {
+      canvasRightInsetRem = quantizeCanvasInset("right", distanceFromRight / fontSize);
+    }
+  }
+
+  function startCanvasInsetDrag(kind: "left" | "right", event: PointerEvent) {
+    event.preventDefault();
+    setCanvasInsetFromPointer(kind, event.clientX);
+    const pointerId = event.pointerId;
+    const target = event.currentTarget as HTMLElement;
+    target.setPointerCapture?.(pointerId);
+    const move = (moveEvent: PointerEvent) => {
+      setCanvasInsetFromPointer(kind, moveEvent.clientX);
+    };
+    const stop = () => {
+      target.releasePointerCapture?.(pointerId);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+  }
+
+  function nudgeCanvasInset(kind: "left" | "right", delta: number) {
+    if (kind === "left") {
+      canvasLeftInsetRem = quantizeCanvasInset("left", canvasLeftInsetRem + delta);
+    } else {
+      canvasRightInsetRem = quantizeCanvasInset("right", canvasRightInsetRem + delta);
+    }
+  }
+
+  function handleCanvasMarkerKeydown(kind: "left" | "right", event: KeyboardEvent) {
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      nudgeCanvasInset(kind, kind === "left" ? -canvasRulerSnapStepRem() : canvasRulerSnapStepRem());
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      nudgeCanvasInset(kind, kind === "left" ? canvasRulerSnapStepRem() : -canvasRulerSnapStepRem());
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      if (kind === "left") canvasLeftInsetRem = 0;
+      else canvasRightInsetRem = 0;
+    } else if (event.key === "End") {
+      event.preventDefault();
+      if (kind === "left") canvasLeftInsetRem = maxCanvasInset("left");
+      else canvasRightInsetRem = maxCanvasInset("right");
+    }
   }
 
   function activateMainEntryFromProposal() {
@@ -1096,6 +1192,69 @@
   {/if}
 {/snippet}
 
+{#snippet CanvasRuler()}
+  <div class="mb-3 hidden min-w-0 border-b bg-background/95 pb-2 md:block">
+    <div bind:this={canvasRulerElement} class="relative h-7 min-w-0 overflow-visible border-x bg-muted/20">
+      <div class="absolute inset-x-0 top-0 flex h-full">
+        {#each RULER_MARKS as mark}
+          <div class="relative flex-1 border-l border-border/70 first:border-l-0">
+            <span class="absolute left-1 top-0.5 font-mono text-[10px] text-muted-foreground">{mark}</span>
+            <span class="absolute bottom-0 left-1/2 h-2 border-l border-border"></span>
+            <span class="absolute bottom-0 left-1/4 h-1.5 border-l border-border/80"></span>
+            <span class="absolute bottom-0 left-3/4 h-1.5 border-l border-border/80"></span>
+          </div>
+        {/each}
+      </div>
+      <Tooltip.Root>
+        <Tooltip.Trigger>
+          {#snippet child({ props: triggerProps })}
+            <button
+              {...triggerProps}
+              type="button"
+              class="absolute top-0 z-10 h-5 w-5 -translate-x-1/2 cursor-ew-resize rounded-sm outline-none transition-[left] focus-visible:ring-2 focus-visible:ring-ring"
+              style={`left: ${canvasLeftInsetRem}rem;`}
+              aria-label="Left indent"
+              aria-valuemin="0"
+              aria-valuemax={maxCanvasInset("left")}
+              aria-valuenow={canvasLeftInsetRem}
+              role="slider"
+              onpointerdown={(event) => startCanvasInsetDrag("left", event)}
+              onkeydown={(event) => handleCanvasMarkerKeydown("left", event)}
+            >
+              <span class="absolute left-1/2 top-0 h-0 w-0 -translate-x-1/2 border-x-[5px] border-t-[9px] border-x-transparent border-t-primary"></span>
+              <span class="absolute left-1/2 top-[8px] h-3.5 border-l-2 border-primary"></span>
+            </button>
+          {/snippet}
+        </Tooltip.Trigger>
+        <Tooltip.Content>Left indent</Tooltip.Content>
+      </Tooltip.Root>
+      <Tooltip.Root>
+        <Tooltip.Trigger>
+          {#snippet child({ props: triggerProps })}
+            <button
+              {...triggerProps}
+              type="button"
+              class="absolute top-0 z-10 h-5 w-5 translate-x-1/2 cursor-ew-resize rounded-sm outline-none transition-[right] focus-visible:ring-2 focus-visible:ring-ring"
+              style={`right: ${canvasRightInsetRem}rem;`}
+              aria-label="Right margin"
+              aria-valuemin="0"
+              aria-valuemax={maxCanvasInset("right")}
+              aria-valuenow={canvasRightInsetRem}
+              role="slider"
+              onpointerdown={(event) => startCanvasInsetDrag("right", event)}
+              onkeydown={(event) => handleCanvasMarkerKeydown("right", event)}
+            >
+              <span class="absolute left-1/2 top-0 h-0 w-0 -translate-x-1/2 border-x-[5px] border-t-[9px] border-x-transparent border-t-primary"></span>
+              <span class="absolute left-1/2 top-[8px] h-3.5 border-l-2 border-primary"></span>
+            </button>
+          {/snippet}
+        </Tooltip.Trigger>
+        <Tooltip.Content>Right margin</Tooltip.Content>
+      </Tooltip.Root>
+    </div>
+  </div>
+{/snippet}
+
 {#snippet MainWorkspace()}
   {#if workspaceSurface === "proposal_review" && props.proposalEnabled}
     <EntryEditorProposalScreen {...(props.proposalRailProps ?? {})} />
@@ -1178,7 +1337,7 @@
 
 <div
   class={`mx-auto flex w-full flex-col gap-3 px-0 pb-10 pt-0 ${props.shellContainerClass}`}
-  style={`--entry-editor-header-height: ${headerHeight}px; --entry-editor-rail-top: calc(var(--admin-sticky-offset, 0.75rem) + var(--entry-editor-header-height)); --entry-editor-rail-max: calc(100vh - var(--entry-editor-rail-top) - 0.75rem);`}
+  style={`--entry-editor-header-height: ${headerHeight}px; --entry-editor-after-header-gap: 0.75rem; --entry-editor-rail-top: calc(var(--admin-sticky-offset, 0.75rem) + var(--entry-editor-header-height) + var(--entry-editor-after-header-gap)); --entry-editor-rail-max: calc(100vh - var(--entry-editor-rail-top) - 0.75rem);`}
 >
   <section aria-label="Entry editor alerts">
     <EntryEditorAlerts
@@ -1276,8 +1435,18 @@
         {/if}
       {/if}
 
-      <section id="entry-editor-main" aria-label="Entry editor canvas" class={`min-w-0 px-6 ${fullWorkspacePanel ? "w-full max-w-none" : canvasWidthClass}`}>
-        {@render MainWorkspace()}
+      <section
+        id="entry-editor-main"
+        aria-label="Entry editor canvas"
+        class={`min-w-0 px-6 ${fullWorkspacePanel ? "w-full max-w-none" : canvasWidthClass}`}
+        style={`--entry-editor-canvas-left-inset: ${canvasLeftInsetRem}rem; --entry-editor-canvas-right-inset: ${canvasRightInsetRem}rem;`}
+      >
+        {#if !fullWorkspacePanel}
+          {@render CanvasRuler()}
+        {/if}
+        <div class="min-w-0 transition-[padding] duration-150" style="padding-left: var(--entry-editor-canvas-left-inset); padding-right: var(--entry-editor-canvas-right-inset);">
+          {@render MainWorkspace()}
+        </div>
       </section>
 
       {#if !props.compactMode}

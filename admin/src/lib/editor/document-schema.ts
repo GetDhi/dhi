@@ -198,7 +198,8 @@ function renderDocumentNode(
             const checked = Boolean(item.attrs?.checked);
             const isChecked = checked ? "true" : "false";
             const checkedAttr = checked ? " checked" : "";
-            return `<li data-type="taskItem" data-checked="${isChecked}"><label contenteditable="false"><input type="checkbox"${checkedAttr}><span></span></label><div>${renderListItemChildren(item, customNodes, surface)}</div></li>`;
+            const readonlyAttr = surface === "editor" ? "" : ' disabled tabindex="-1"';
+            return `<li data-type="taskItem" data-checked="${isChecked}"><label contenteditable="false"><input type="checkbox"${checkedAttr}${readonlyAttr}><span></span></label><div>${renderListItemChildren(item, customNodes, surface)}</div></li>`;
           })
           .join("");
         return `<ul data-type="taskList">${listItems}</ul>`;

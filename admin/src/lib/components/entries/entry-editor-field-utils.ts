@@ -1,5 +1,6 @@
 import type { CollectionField } from "$lib/api/spaces";
 import type { CollectionScope, FieldAccessLevel } from "$lib/api/permissions";
+import { normalizeDocumentValue } from "$lib/editor/document-schema";
 
 export type LocaleOption = {
   code: string;
@@ -80,7 +81,9 @@ export function writableEntryData(
   const next: Record<string, unknown> = {};
   for (const field of writableFields) {
     if (field.name in data) {
-      next[field.name] = data[field.name];
+      next[field.name] = field.type === "document"
+        ? normalizeDocumentValue(data[field.name])
+        : data[field.name];
     }
   }
   return next;

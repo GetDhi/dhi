@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
   import {
@@ -76,6 +77,8 @@
   let diffTitle = $state("");
   let diffLeftLabel = $state("");
   let diffRightLabel = $state("");
+  let diffDialogContent: HTMLDivElement | null = $state(null);
+  let diffScrollBody: HTMLDivElement | null = $state(null);
 
   let showRestoreDialog = $state(false);
   let restoreVersion = $state(0);
@@ -130,6 +133,19 @@
     return compareValueKey(left) === compareValueKey(right);
   }
 
+  function normalizedDateValue(value: string | null | undefined): string | null {
+    if (!value) return null;
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) return null;
+    return parsed.toISOString();
+  }
+
+  function diffDateValue(left: string | null | undefined, right: string | null | undefined): [string | null, string | null] | undefined {
+    const normalizedLeft = normalizedDateValue(left);
+    const normalizedRight = normalizedDateValue(right);
+    return normalizedLeft !== normalizedRight ? [normalizedLeft, normalizedRight] : undefined;
+  }
+
   function buildDiff(left: DiffableSnapshot, right: DiffableSnapshot): EntryDiff {
     const added: Record<string, unknown> = {};
     const removed: Record<string, unknown> = {};
@@ -165,8 +181,8 @@
       locale: left.locale !== right.locale ? [left.locale, right.locale] : undefined,
       slug: left.slug !== right.slug ? [left.slug, right.slug] : undefined,
       comment_mode: left.comment_mode !== right.comment_mode ? [left.comment_mode, right.comment_mode] : undefined,
-      scheduled_at: left.scheduled_at !== right.scheduled_at ? [left.scheduled_at, right.scheduled_at] : undefined,
-      published_at: left.published_at !== right.published_at ? [left.published_at, right.published_at] : undefined,
+      scheduled_at: diffDateValue(left.scheduled_at, right.scheduled_at),
+      published_at: diffDateValue(left.published_at, right.published_at),
     };
   }
 
@@ -177,8 +193,8 @@
       && left.locale === right.locale
       && left.slug === right.slug
       && left.comment_mode === right.comment_mode
-      && left.scheduled_at === right.scheduled_at
-      && left.published_at === right.published_at
+      && !diffDateValue(left.scheduled_at, right.scheduled_at)
+      && !diffDateValue(left.published_at, right.published_at)
       && left.version === right.version;
   }
 
@@ -234,6 +250,15 @@
     diff = options.diff;
     diffLoading = false;
     showDiff = true;
+    resetDiffDialogScroll();
+  }
+
+  function resetDiffDialogScroll() {
+    void tick().then(() => {
+      diffDialogContent?.focus({ preventScroll: true });
+      if (diffDialogContent) diffDialogContent.scrollTop = 0;
+      if (diffScrollBody) diffScrollBody.scrollTop = 0;
+    });
   }
 
   function comparePublishedSnapshotToCurrent() {
@@ -706,7 +731,14 @@
 {/if}
 
 <Dialog.Root bind:open={showDiff}>
-  <Dialog.Content class="sm:max-w-2xl">
+  <Dialog.Content
+    bind:ref={diffDialogContent}
+    class="sm:max-w-2xl"
+    onOpenAutoFocus={(event) => {
+      event.preventDefault();
+      resetDiffDialogScroll();
+    }}
+  >
     <Dialog.Header>
       <Dialog.Title>{diffTitle || "Compare saved content"}</Dialog.Title>
     </Dialog.Header>
@@ -716,7 +748,7 @@
         <Loader2 class="size-5 animate-spin text-muted-foreground" />
       </div>
     {:else if diff}
-      <div class="max-h-96 space-y-3 overflow-y-auto">
+      <div bind:this={diffScrollBody} class="max-h-96 space-y-3 overflow-y-auto">
         <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <Badge variant="outline">{diffLeftLabel}</Badge>
           <span>to</span>

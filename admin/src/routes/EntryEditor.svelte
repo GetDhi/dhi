@@ -115,6 +115,7 @@ import {
   let scheduledAt = $state("");
   let duplicating = $state(false);
   let lastSavedData = $state("");
+  let workspaceEditedByUser = $state(false);
   let runtimeStatus = $state<RuntimeStatus | null>(null);
   let schedulerStatusLoading = $state(false);
   let extensionFieldTypes = $state<ExtensionFieldType[]>([]);
@@ -483,6 +484,7 @@ import {
     if (!field) return;
     if (fieldAccessLevel(field) !== "write") return;
     if (proposalWorkspaceActive && !canEditActiveProposal) return;
+    workspaceEditedByUser = true;
     setField(fieldName, value);
   }
   const boundCollabUtils = createEntryEditorBoundCollabUtils({
@@ -690,6 +692,7 @@ import {
   }
 
   function workspaceHasUnsavedChanges() {
+    if (!workspaceEditedByUser && !isNew) return false;
     if (proposalWorkspaceActive) {
       return workspaceHasUnsavedFieldChanges()
         || proposalDraftTitle.trim() !== (activeProposal?.title ?? "")
@@ -720,6 +723,7 @@ import {
     commentMode = target.comment_mode ?? "inherit";
     scheduledAt = formatDateTimeLocal(target.scheduled_at);
     lastSavedData = workspaceSnapshot(target.data ?? {});
+    workspaceEditedByUser = false;
   }
 
   async function loadEntryProposals(options?: { preserveSelection?: boolean; silent?: boolean }) {
@@ -1069,6 +1073,7 @@ import {
     },
     setLastSavedData: (snapshot) => {
       lastSavedData = snapshot;
+      workspaceEditedByUser = false;
     },
     applyDocumentSessionMaps,
     setTranslations: (nextTranslations) => {
@@ -1349,6 +1354,7 @@ import {
     },
     setLastSavedData: (snapshot) => {
       lastSavedData = snapshot;
+      workspaceEditedByUser = false;
     },
     editorSnapshot,
     getScheduledAtRaw: () => scheduledAt,
@@ -1492,6 +1498,7 @@ import {
     syncLeaseStateFromEntry,
     setLastSavedData: (snapshot) => {
       lastSavedData = snapshot;
+      workspaceEditedByUser = false;
     },
     setStaleConflict: (conflict) => {
       staleConflict = conflict;
@@ -1952,10 +1959,16 @@ import {
     onOpenSchemaBuilder: () => navigate(`/settings/collections/${collectionName}`),
     availableStatuses,
     onchangestatus: changeStatus,
-    onsetcommentmode: handleCommentModeChange,
+    onsetcommentmode: (mode: "inherit" | "disabled" | "open" | "closed") => {
+      workspaceEditedByUser = true;
+      handleCommentModeChange(mode);
+    },
     schedulerStatusLoading,
     runtimeStatus,
-    onupdatescheduledat: updateScheduledAtValue,
+    onupdatescheduledat: (value: string) => {
+      workspaceEditedByUser = true;
+      updateScheduledAtValue(value);
+    },
     onhandleschedule: handleSchedule,
     proposalEnabled: proposalModeEnabled,
     proposalMode: editorPolicy.proposal_mode,
@@ -1985,9 +1998,11 @@ import {
       onactivateentry: () => void activateMainEntryWorkspace(),
       onselectproposal: (proposalId: string) => void activateProposalWorkspace(proposalId),
       onproposaltitlechange: (value: string) => {
+        workspaceEditedByUser = true;
         proposalDraftTitle = value;
       },
       onproposalnotechange: (value: string) => {
+        workspaceEditedByUser = true;
         proposalDraftNote = value;
       },
       oncreateproposal: (payload: { title: string; note: string }) => void createProposalWorkspace(payload),
@@ -2177,6 +2192,7 @@ import {
 
   // Auto-fill slug fields when title changes
   $effect(() => {
+    if (!isNew) return;
     const titleField = fields.find((f) => f.name === "title" || f.name === "name");
     if (!titleField) return;
     const titleValue = String(formData[titleField.name] ?? "").trim();

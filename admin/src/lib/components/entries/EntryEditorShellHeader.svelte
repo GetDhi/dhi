@@ -176,6 +176,7 @@
     status === "published" ? "Published" : primaryStatusAction?.value === "published" ? "Publish" : "Status",
   );
   let showStatusActionMenu = $derived(showEntrySurfaceActions && !isNew && availableStatuses.length > 0);
+  let saveSettled = $derived(!isNew && !hasUnsavedChanges && saveDisabled);
   let localeStatusLabel = $derived.by(() => {
     if (!localizationActive) return "";
     if ((currentLocale || defaultLocale) === defaultLocale) return "source";
@@ -274,15 +275,26 @@
           </Button>
         {/if}
         {#if showSaveAction && (showEntrySurfaceActions || showLocalizationSurfaceActions || canEditWorkspace)}
-          <Button onclick={() => onsave?.()} disabled={saveDisabled} variant={hasUnsavedChanges ? "default" : "outline"}>
-            {#if saving}
-              <Loader2 class="mr-2 size-4 animate-spin" />
-              Saving...
-            {:else}
-              <Save class="mr-2 size-4" />
+          {#if saveSettled}
+            <span class="inline-flex h-9 items-center gap-1.5 rounded-md bg-muted/35 px-2.5 text-sm font-medium text-muted-foreground">
+              <Save class="size-4" />
               {saveLabel}
-            {/if}
-          </Button>
+            </span>
+          {:else}
+            <Button
+              onclick={() => onsave?.()}
+              disabled={saveDisabled}
+              variant={hasUnsavedChanges ? "default" : "outline"}
+            >
+              {#if saving}
+                <Loader2 class="mr-2 size-4 animate-spin" />
+                Saving...
+              {:else}
+                <Save class="mr-2 size-4" />
+                {saveLabel}
+              {/if}
+            </Button>
+          {/if}
         {/if}
         {#if showEntrySurfaceActions && showProposalAction}
           <Button variant="outline" onclick={() => onstartproposal?.()}>
