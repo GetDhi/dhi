@@ -36,6 +36,7 @@
     navigationItems = [],
     availableLocales = [],
     translations = [],
+    translationProgressLabel = "",
     currentLocale = "",
     defaultLocale = "",
     collapsed = false,
@@ -54,6 +55,7 @@
     navigationItems?: NavigationItem[];
     availableLocales?: LocaleOption[];
     translations?: TranslationInfo[];
+    translationProgressLabel?: string;
     currentLocale?: string;
     defaultLocale?: string;
     collapsed?: boolean;
@@ -120,20 +122,26 @@
     return `nav:${item.id}`;
   }
 
-  function translationStatus(locale: string): "source" | "translated" | "draft" | "missing" {
+  function translationStatus(locale: string): "source" | "live" | "draft" | "missing" {
     if (locale === defaultLocale) return "source";
     if (!collectionLocalized) return "source";
     const translation = translations.find((item) => item.locale === locale);
-    if (translation?.status === "published" || translation?.status === "scheduled") return "translated";
+    if (translation?.status === "published" || translation?.status === "scheduled") return "live";
     if (translation) return "draft";
     return "missing";
   }
 
-  function localeStatusText(locale: string): string {
+  function localeStatusVariant(status: string): "default" | "secondary" | "outline" {
+    if (status === "source" || status === "live") return "default";
+    if (status === "draft") return "secondary";
+    return "outline";
+  }
+
+  function localeProgress(locale: string): number {
     const status = translationStatus(locale);
-    if (status === "translated") return "live";
-    if (locale === currentLocale && status !== "source") return "current";
-    return status;
+    if (status === "source" || status === "live") return 100;
+    if (status === "draft") return 62;
+    return 0;
   }
 
   function findHeadingElement(heading: OutlineHeading): Element | null {
@@ -318,29 +326,34 @@
         <div class="flex flex-col">
           <div class="border-b px-3 py-3">
             <div class="flex items-center justify-between gap-3">
-              <h2 class="text-sm font-semibold text-foreground">Locales</h2>
+              <h2 class="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <Languages class="size-4" />
+                Locales
+              </h2>
               <Badge variant="secondary">{availableLocales.length}</Badge>
             </div>
-            <p class="mt-1 text-xs text-muted-foreground">Switch translation workspace.</p>
+            {#if translationProgressLabel}
+              <p class="mt-1 text-xs text-muted-foreground">{translationProgressLabel}</p>
+            {/if}
           </div>
-          {#if collectionLocalized}
-            <div class="m-3 flex items-center justify-between gap-3 rounded-md border px-3 py-2">
-              <span class="text-sm text-muted-foreground">Current</span>
-              <Badge variant="outline">{currentLocaleLabel}</Badge>
-            </div>
-          {/if}
           <div class="px-2 pb-3">
             {#each availableLocales as locale}
+              {@const status = translationStatus(locale.code)}
+              {@const progress = localeProgress(locale.code)}
               <button
-                class={`flex w-full items-center justify-between gap-3 rounded-md px-2 py-2 text-left text-sm transition-colors hover:bg-muted/40 ${locale.code === currentLocale ? "bg-muted text-foreground" : "text-foreground/85"}`}
+                class={`mb-1 grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-muted/40 ${locale.code === currentLocale ? "bg-muted text-foreground" : "text-foreground/85"}`}
                 onclick={() => onselectlocale?.(locale.code)}
               >
                 <span class="min-w-0">
                   <span class="block truncate font-medium">{locale.label}</span>
                   <span class="block font-mono text-[10px] text-muted-foreground">{locale.code}</span>
+                  <span class="mt-2 block h-1 overflow-hidden rounded-full bg-muted">
+                    <span class="block h-full bg-primary" style={`width: ${progress}%;`}></span>
+                  </span>
+                  <span class="mt-1 block font-mono text-[10px] text-muted-foreground">{progress}%</span>
                 </span>
-                <Badge variant={locale.code === currentLocale ? "secondary" : "outline"} class="shrink-0 text-[10px]">
-                  {localeStatusText(locale.code)}
+                <Badge variant={localeStatusVariant(status)} class="shrink-0 text-[10px]">
+                  {status}
                 </Badge>
               </button>
             {/each}

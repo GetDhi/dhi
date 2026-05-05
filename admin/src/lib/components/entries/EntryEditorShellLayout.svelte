@@ -648,6 +648,7 @@
     if (panel.id === "activity") return `${panel.label}: ${badge} active`;
     return `${panel.label}: ${badge}`;
   }
+
 </script>
 
 {#snippet ProposalLeftRail(compact = false)}
@@ -709,44 +710,6 @@
   </div>
 {/snippet}
 
-{#snippet LocalizationLeftRail(compact = false)}
-  <div class={`flex min-h-[calc(100vh-11rem)] flex-col bg-background ${compact ? "" : "border-r"}`}>
-    <div class="border-b px-3 py-3">
-      <div class="flex items-center justify-between gap-3">
-        <h2 class="flex items-center gap-2 text-sm font-semibold text-foreground">
-          <Languages class="size-4" />
-          Locales
-        </h2>
-        <Badge variant="outline">{props.availableLocales?.length ?? 0}</Badge>
-      </div>
-      <p class="mt-1 text-xs text-muted-foreground">{props.localizationRailProps?.translationProgressLabel ?? ""}</p>
-    </div>
-    <div class="min-h-0 flex-1 overflow-y-auto p-2">
-      {#each props.availableLocales ?? [] as locale}
-        {@const tStatus = locale.code === props.defaultLocale ? "source" : (props.getTranslationStatus?.(locale.code) ?? "missing")}
-        <button
-          type="button"
-          class={`mb-1 flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm ${locale.code === props.currentLocale ? "bg-muted text-foreground" : "hover:bg-muted/60"}`}
-          onclick={() => props.onselectlocale?.(locale.code)}
-        >
-          <span class="min-w-0">
-            <span class="block truncate font-medium">{locale.label}</span>
-            <span class="block font-mono text-[10px] text-muted-foreground">{locale.code}</span>
-          </span>
-          <Badge variant={tStatus === "missing" ? "outline" : tStatus === "draft" ? "secondary" : "default"} class="text-[10px]">{tStatus}</Badge>
-        </button>
-      {/each}
-    </div>
-    {#if (props.localizationRailProps?.missingLocales?.length ?? 0) > 0}
-      <div class="border-t p-3">
-        <Button variant="outline" class="w-full" onclick={() => props.localizationRailProps?.onpromptcreatetranslation?.(props.localizationRailProps?.missingLocales?.[0]?.code ?? "")}>
-          Add translation
-        </Button>
-      </div>
-    {/if}
-  </div>
-{/snippet}
-
 {#snippet LeftDock(compact = false)}
   <aside
     aria-label="Editor navigation dock"
@@ -798,8 +761,6 @@
   >
     {#if activeLeftPanel === "proposals"}
       {@render ProposalLeftRail(compact)}
-    {:else if activeLeftPanel === "locales" && workspaceSurface === "localization"}
-      {@render LocalizationLeftRail(compact)}
     {:else if activeLeftPanel === "locales"}
       <EntryEditorLeftRail
         editorSummary={props.editorSummary}
@@ -810,6 +771,7 @@
         navigationItems={navigationItems}
         availableLocales={props.availableLocales}
         translations={props.translations}
+        translationProgressLabel={props.localizationRailProps?.translationProgressLabel ?? ""}
         currentLocale={props.currentLocale}
         defaultLocale={props.defaultLocale}
         collapsed={false}
@@ -830,6 +792,7 @@
         navigationItems={navigationItems}
         availableLocales={props.availableLocales}
         translations={props.translations}
+        translationProgressLabel={props.localizationRailProps?.translationProgressLabel ?? ""}
         currentLocale={props.currentLocale}
         defaultLocale={props.defaultLocale}
         collapsed={false}
@@ -1239,7 +1202,7 @@
   {:else if activeRightPanel === "versions"}
     {@render VersionsPanel()}
   {:else if activeRightPanel === "localization"}
-    <EntryEditorLocalizationRail {...(props.localizationRailProps ?? {})} />
+    <EntryEditorLocalizationRail {...(props.localizationRailProps ?? {})} currentStatus={props.status} />
   {:else if activeRightPanel === "activity"}
     {@render ActivityPanel()}
   {/if}

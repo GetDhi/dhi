@@ -8,7 +8,7 @@
   import EntryEditorField from "$lib/components/entries/EntryEditorField.svelte";
   import { documentToHtml, normalizeDocumentValue } from "$lib/editor/document-schema";
   import { enhanceMermaidHtml } from "$lib/editor/mermaid-preview";
-  import { AlertCircle, Check, Columns2, Globe2, Loader2, Plus, Sparkles } from "@lucide/svelte";
+  import { Columns2, Globe2, Loader2, Plus, Sparkles } from "@lucide/svelte";
 
   type LocaleOption = {
     code: string;
@@ -103,13 +103,6 @@
     return status;
   }
 
-  function localePercent(locale: LocaleOption): number {
-    const status = localeStatus(locale);
-    if (status === "source" || status === "in sync") return 100;
-    if (status === "draft") return 62;
-    return 0;
-  }
-
   function formatSourceValue(field: CollectionField): string {
     const value = sourceData?.[field.name];
     if (value === undefined || value === null || value === "") return "(empty)";
@@ -192,40 +185,6 @@
         {/each}
       </div>
     </section>
-  </div>
-
-  <div class="border-t">
-    <div class="border-b px-5 py-2 text-[11px] font-medium text-muted-foreground">All locales · {entry?.slug ?? entryId}</div>
-    <div class="divide-y">
-      {#each availableLocales as locale}
-        {@const status = localeStatus(locale)}
-        {@const percent = localePercent(locale)}
-        {@const translation = translations.find((item) => item.locale === locale.code)}
-        <div class="grid grid-cols-[5rem_minmax(0,1fr)_7rem_6rem_5rem] items-center gap-3 px-5 py-3 text-xs">
-          <span class="font-mono text-muted-foreground">{locale.code}</span>
-          <span>
-            <span class="block font-medium text-foreground">{locale.label}</span>
-            <span class="text-muted-foreground">{status === "source" ? "source locale" : translation ? "translation available" : "no translator"}</span>
-          </span>
-          <span>
-            <span class="block h-1 overflow-hidden rounded-full bg-muted"><span class="block h-full bg-primary" style={`width: ${percent}%;`}></span></span>
-            <span class="mt-1 block font-mono text-[10px] text-muted-foreground">{percent}%</span>
-          </span>
-          <Badge variant={status === "missing" ? "outline" : status === "draft" ? "secondary" : "default"} class="text-[10px]">
-            {#if status === "in sync"}<Check class="size-3" />{/if}
-            {#if status === "missing"}<AlertCircle class="size-3" />{/if}
-            {status}
-          </Badge>
-          {#if status === "missing"}
-            <button class="text-left font-medium" onclick={() => onpromptcreatetranslation?.(locale.code)}>Create</button>
-          {:else if translation}
-            <button class="text-left font-medium" onclick={() => onopendrafttranslation?.(translation.entry_id)}>Open</button>
-          {:else}
-            <button class="text-left font-medium" onclick={() => onselectlocale?.(locale.code)}>Open</button>
-          {/if}
-        </div>
-      {/each}
-    </div>
   </div>
 
   <div class="flex flex-wrap items-center justify-between gap-3 border-t px-5 py-3">

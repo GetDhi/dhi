@@ -43,6 +43,15 @@ export function buildTranslationViewModel(params: {
   const localizedFields = params.visibleFields.filter((field) => field.localized);
   const sharedFields = params.visibleFields.filter((field) => !field.localized);
   const compareableTranslations = params.translations.filter((translation) => translation.locale !== params.currentLocale);
+  const currentEntryLocale = params.currentLocale || params.entry?.locale || params.defaultLocale;
+  const statusForLocale = (locale: string): string | null => {
+    if (locale === currentEntryLocale) return params.status;
+    return params.translations.find((translation) => translation.locale === locale)?.status ?? null;
+  };
+  const localeCountsAsLive = (locale: string): boolean => {
+    const status = statusForLocale(locale);
+    return status === "published" || status === "scheduled";
+  };
   const baseLocaleTranslation = params.entry
     ? ((params.currentLocale || params.entry.locale) === params.defaultLocale
       ? {
@@ -54,20 +63,23 @@ export function buildTranslationViewModel(params: {
       : params.translations.find((translation) => translation.locale === params.defaultLocale) ?? null)
     : null;
   const missingLocales = params.availableLocales
-    .filter((locale) => locale.code !== params.defaultLocale)
+    .filter((locale) => locale.code !== currentEntryLocale)
     .filter((locale) => !params.translations.some((translation) => translation.locale === locale.code));
   const translationCompletionPolicy: "optional" | "require_all_locales_present" | "require_all_locales_live" = params.editorPolicy.translation_completion_policy === "require_all_locales_present" ||
       params.editorPolicy.translation_completion_policy === "require_all_locales_live"
       ? params.editorPolicy.translation_completion_policy
       : "optional";
-  const publishedTranslationCount = (params.entry?.status === "published" ? 1 : 0) +
-    params.translations.filter((translation) => translation.status === "published").length;
-  const nonLiveTranslationCount = (params.entry && params.entry.status !== "published" && params.entry.status !== "scheduled" ? 1 : 0) +
-    params.translations.filter((translation) => translation.status !== "published" && translation.status !== "scheduled").length;
   const translationTargetCount = localizationActive ? params.availableLocales.length : 1;
+  const liveTranslationCount = localizationActive
+    ? params.availableLocales.filter((locale) => localeCountsAsLive(locale.code)).length
+    : (params.entry && localeCountsAsLive(currentEntryLocale) ? 1 : 0);
+  const publishedTranslationCount = liveTranslationCount;
+  const nonLiveTranslationCount = localizationActive
+    ? params.availableLocales.filter((locale) => statusForLocale(locale.code) !== null && !localeCountsAsLive(locale.code)).length
+    : (params.entry && !localeCountsAsLive(currentEntryLocale) ? 1 : 0);
   const firstDraftTranslation = params.translations.find((translation) => translation.status !== "published" && translation.status !== "scheduled") ?? null;
   const firstMissingTranslationLocale = missingLocales[0]?.code ?? "";
-  const translationProgressLabel = `${publishedTranslationCount}/${translationTargetCount} published`;
+  const translationProgressLabel = `${publishedTranslationCount}/${translationTargetCount} live`;
   const localizedRichFields = params.visibleFields.filter((field) => field.type === "document" && field.localized);
 
   let translationReadyForLive = true;
