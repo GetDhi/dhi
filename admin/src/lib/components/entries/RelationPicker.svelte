@@ -35,6 +35,8 @@
   let statusFilter = $state("active");
   let targetStatuses = $state<CollectionStatus[]>([]);
   let titleFieldName = $state("title");
+  let targetCollectionLocalized = $state(false);
+  let targetDefaultLocale = $state("");
 
   // Inline creation
   let showInlineCreate = $state(false);
@@ -61,6 +63,8 @@
         targetCollection,
       );
       targetStatuses = collectionRes.collection.settings?.additional_statuses ?? [];
+      targetCollectionLocalized = Boolean(collectionRes.collection.schema?.localized);
+      targetDefaultLocale = app.currentSpace.site?.localization?.default_locale || "en";
       titleFieldName =
         collectionRes.collection.schema?.fields?.find(
           (field) => field.name === "title" || field.name === "name",
@@ -73,11 +77,12 @@
           limit: 50,
           search: searchQuery || undefined,
           status: statusFilter !== "active" ? statusFilter : undefined,
+          locale: targetCollectionLocalized ? targetDefaultLocale : undefined,
         },
       );
-      entries = (res.entries ?? []).filter(
+      entries = uniqueLocaleEntries((res.entries ?? []).filter(
         (entry) => statusFilter !== "active" || entry.status !== "archived",
-      );
+      ));
     } catch {
       toast.error("Failed to load entries");
     } finally {
@@ -100,6 +105,19 @@
       next.add(id);
     }
     pickedIds = next;
+  }
+
+  function uniqueLocaleEntries(items: Entry[]): Entry[] {
+    if (!targetCollectionLocalized) return items;
+    const byTranslation = new Map<string, Entry>();
+    for (const item of items) {
+      const key = item.translation_key || item.id;
+      const current = byTranslation.get(key);
+      if (!current || item.locale === targetDefaultLocale) {
+        byTranslation.set(key, item);
+      }
+    }
+    return [...byTranslation.values()];
   }
 
   function getEntryTitle(entry: Entry): string {

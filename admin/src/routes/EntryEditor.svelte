@@ -126,6 +126,9 @@ import {
   let assetDisplayLoading = $state<Record<string, boolean>>({});
   let assetDisplayUnavailable = $state<Record<string, boolean>>({});
   let relationDisplayCache = $state<Record<string, EntryRelationDisplayItem[]>>({});
+  let relationEntryDisplayCache = $state<Record<string, EntryRelationDisplayItem>>({});
+  let relationEntryDisplayLoading = $state<Record<string, boolean>>({});
+  let relationEntryDisplayUnavailable = $state<Record<string, boolean>>({});
 
   // Localization state
   let localizationEnabled = $state(false);
@@ -283,6 +286,53 @@ import {
           assetDisplayLoading = {
             ...assetDisplayLoading,
             [assetId]: false,
+          };
+        });
+    }
+  });
+
+  $effect(() => {
+    const space = app.currentSpace?.slug ?? "";
+    if (!space) return;
+    const relationRefs = visibleFields
+      .filter((field) => field.type === "relation" && field.target)
+      .flatMap((field) => relationValues(field).map((entryId) => ({
+        field,
+        entryId,
+        key: relationDisplayCacheKey(field.target ?? "", entryId),
+      })))
+      .filter((item) => item.entryId);
+    const missing = relationRefs.filter((item) =>
+      !relationEntryDisplayCache[item.key]
+        && !relationEntryDisplayLoading[item.key]
+        && !relationEntryDisplayUnavailable[item.key],
+    );
+    if (missing.length === 0) return;
+
+    relationEntryDisplayLoading = {
+      ...relationEntryDisplayLoading,
+      ...Object.fromEntries(missing.map((item) => [item.key, true])),
+    };
+
+    for (const item of missing) {
+      const target = item.field.target ?? "";
+      void contentApi.get(space, target, item.entryId)
+        .then((response) => {
+          relationEntryDisplayCache = {
+            ...relationEntryDisplayCache,
+            [item.key]: entryRelationDisplayFromEntry(response.entry),
+          };
+        })
+        .catch(() => {
+          relationEntryDisplayUnavailable = {
+            ...relationEntryDisplayUnavailable,
+            [item.key]: true,
+          };
+        })
+        .finally(() => {
+          relationEntryDisplayLoading = {
+            ...relationEntryDisplayLoading,
+            [item.key]: false,
           };
         });
     }
@@ -534,6 +584,20 @@ import {
     return assetId ? Boolean(assetDisplayLoading[assetId]) : false;
   }
 
+  function relationDisplayCacheKey(target: string, entryId: string): string {
+    return `${target}:${entryId}`;
+  }
+
+  function entryRelationDisplayFromEntry(targetEntry: Entry): EntryRelationDisplayItem {
+    const rawLabel = targetEntry.data?.title ?? targetEntry.data?.name ?? targetEntry.data?.label ?? targetEntry.slug;
+    return {
+      entry_id: targetEntry.id,
+      label: rawLabel ? String(rawLabel) : targetEntry.id,
+      slug: targetEntry.slug,
+      status: targetEntry.status,
+    };
+  }
+
   function relationDisplayItems(field: CollectionField): EntryRelationDisplayItem[] {
     const ids = relationValues(field);
     const savedItems = entry?.relation_display?.[field.name] ?? [];
@@ -541,6 +605,12 @@ import {
     const byId = new Map<string, EntryRelationDisplayItem>();
     for (const item of savedItems) byId.set(item.entry_id, item);
     for (const item of cachedItems) byId.set(item.entry_id, item);
+    if (field.target) {
+      for (const id of ids) {
+        const hydrated = relationEntryDisplayCache[relationDisplayCacheKey(field.target, id)];
+        if (hydrated) byId.set(id, hydrated);
+      }
+    }
     return ids.map((id) => byId.get(id) ?? { entry_id: id, label: "" });
   }
 
