@@ -22,10 +22,12 @@
     contentApi,
     type EntryDiff,
     type Entry,
+    type EntryRelationDisplayItem,
     type EntryProposal,
     type EntryProposalEvent,
     type TranslationInfo,
   } from "$lib/api/content";
+  import { assetsApi, type Asset } from "$lib/api/assets";
   import { type RuntimeStatus } from "$lib/api/system";
   import { type Collection, type CollectionField, type CollectionSchema, type SiteSettings } from "$lib/api/spaces";
   import type { CollectionScope, FieldAccessLevel } from "$lib/api/permissions";
@@ -120,6 +122,10 @@ import {
   let schedulerStatusLoading = $state(false);
   let extensionFieldTypes = $state<ExtensionFieldType[]>([]);
   let extensionNodeTypes = $state<ExtensionNodeType[]>([]);
+  let assetDisplayCache = $state<Record<string, Asset>>({});
+  let assetDisplayLoading = $state<Record<string, boolean>>({});
+  let assetDisplayUnavailable = $state<Record<string, boolean>>({});
+  let relationDisplayCache = $state<Record<string, EntryRelationDisplayItem[]>>({});
 
   // Localization state
   let localizationEnabled = $state(false);
@@ -241,6 +247,47 @@ import {
   let activePresenceDocumentField = $derived.by(() =>
     documentFields.find((field) => field.name === activeDocumentPresenceField) ?? primaryDocumentField ?? null,
   );
+
+  $effect(() => {
+    const space = app.currentSpace?.slug ?? "";
+    if (!space) return;
+    const assetIds = visibleFields
+      .filter((field) => field.type === "asset")
+      .map((field) => String(formData[field.name] ?? "").trim())
+      .filter(Boolean);
+    const missing = Array.from(new Set(assetIds)).filter((assetId) =>
+      !assetDisplayCache[assetId] && !assetDisplayLoading[assetId] && !assetDisplayUnavailable[assetId],
+    );
+    if (missing.length === 0) return;
+
+    assetDisplayLoading = {
+      ...assetDisplayLoading,
+      ...Object.fromEntries(missing.map((assetId) => [assetId, true])),
+    };
+
+    for (const assetId of missing) {
+      void assetsApi.get(space, assetId)
+        .then((response) => {
+          assetDisplayCache = {
+            ...assetDisplayCache,
+            [assetId]: response.asset,
+          };
+        })
+        .catch(() => {
+          assetDisplayUnavailable = {
+            ...assetDisplayUnavailable,
+            [assetId]: true,
+          };
+        })
+        .finally(() => {
+          assetDisplayLoading = {
+            ...assetDisplayLoading,
+            [assetId]: false,
+          };
+        });
+    }
+  });
+
   let editorOutline = $derived.by(() =>
     documentFields.flatMap((field) =>
       documentOutline(formData[field.name]).map((heading) => ({
@@ -472,6 +519,53 @@ import {
     fieldDefinition,
     documentFieldLocale,
   } = boundFieldUtils;
+
+  function assetIdForField(field: CollectionField): string {
+    return String(formData[field.name] ?? "").trim();
+  }
+
+  function assetDisplayItem(field: CollectionField): Asset | null {
+    const assetId = assetIdForField(field);
+    return assetId ? assetDisplayCache[assetId] ?? null : null;
+  }
+
+  function assetDisplayLoadingForField(field: CollectionField): boolean {
+    const assetId = assetIdForField(field);
+    return assetId ? Boolean(assetDisplayLoading[assetId]) : false;
+  }
+
+  function relationDisplayItems(field: CollectionField): EntryRelationDisplayItem[] {
+    const ids = relationValues(field);
+    const savedItems = entry?.relation_display?.[field.name] ?? [];
+    const cachedItems = relationDisplayCache[field.name] ?? [];
+    const byId = new Map<string, EntryRelationDisplayItem>();
+    for (const item of savedItems) byId.set(item.entry_id, item);
+    for (const item of cachedItems) byId.set(item.entry_id, item);
+    return ids.map((id) => byId.get(id) ?? { entry_id: id, label: "" });
+  }
+
+  function handleRelationPickerDisplay(items: EntryRelationDisplayItem[]) {
+    if (!relationPickerField) return;
+    relationDisplayCache = {
+      ...relationDisplayCache,
+      [relationPickerField]: items,
+    };
+  }
+
+  function handleSelectedAsset(assetId: string, asset?: Asset) {
+    if (asset) {
+      assetDisplayCache = {
+        ...assetDisplayCache,
+        [asset.id]: asset,
+      };
+      assetDisplayUnavailable = {
+        ...assetDisplayUnavailable,
+        [asset.id]: false,
+      };
+    }
+    handleAssetPickerSelection(assetId);
+  }
+
   function workspaceFieldReadOnly(field: CollectionField): boolean {
     if (proposalWorkspaceActive) {
       return !canEditActiveProposal || fieldAccessLevel(field) !== "write";
@@ -1949,7 +2043,10 @@ import {
     fieldDocumentReadOnlyCompatibilityIssues,
     fieldJsonValue,
     relationValues,
+    relationDisplayItems,
     relationAllowsMultiple,
+    assetDisplayItem,
+    assetDisplayLoading: assetDisplayLoadingForField,
     openRelationPicker: handleOpenRelationPicker,
     openAssetPicker: handleOpenAssetPicker,
     customFieldInputKind,
@@ -2115,7 +2212,7 @@ import {
     onassetpickeropenchange: (open: boolean) => {
       assetPickerOpen = open;
     },
-    onselectasset: handleAssetPickerSelection,
+    onselectasset: handleSelectedAsset,
     relationPickerOpen,
     onrelationpickeropenchange: (open: boolean) => {
       relationPickerOpen = open;
@@ -2124,6 +2221,7 @@ import {
     relationPickerSelected,
     relationPickerMultiple: relationPickerIsMultiple,
     onchangerelation: handleRelationPickerSelection,
+    onchangerelationdisplay: handleRelationPickerDisplay,
     showTranslateDialog,
     onshowtranslatedialogchange: (open: boolean) => {
       showTranslateDialog = open;

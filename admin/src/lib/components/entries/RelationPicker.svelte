@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
-  import { contentApi, type Entry } from "$lib/api/content";
+  import { contentApi, type Entry, type EntryRelationDisplayItem } from "$lib/api/content";
   import { spacesApi, type CollectionStatus } from "$lib/api/spaces";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -15,6 +15,7 @@
     targetCollection,
     selected = [],
     onchange,
+    onchangedisplay,
     multiple = false,
   }: {
     open?: boolean;
@@ -22,6 +23,7 @@
     targetCollection: string;
     selected: string[];
     onchange: (ids: string[]) => void;
+    onchangedisplay?: (items: EntryRelationDisplayItem[]) => void;
     multiple?: boolean;
   } = $props();
 
@@ -107,7 +109,20 @@
   }
 
   function confirm() {
-    onchange([...pickedIds]);
+    const ids = [...pickedIds];
+    onchange(ids);
+    onchangedisplay?.(ids.map((id) => {
+      const entry = entries.find((item) => item.id === id);
+      if (!entry) {
+        return { entry_id: id, label: id };
+      }
+      return {
+        entry_id: entry.id,
+        label: getEntryTitle(entry),
+        slug: entry.slug,
+        status: entry.status,
+      };
+    }));
     onopenchange?.(false);
   }
 

@@ -268,7 +268,10 @@
     documentFieldHtml: props.documentFieldHtml,
     fieldJsonValue: props.fieldJsonValue,
     relationValues: props.relationValues,
+    relationDisplayItems: props.relationDisplayItems,
     relationAllowsMultiple: props.relationAllowsMultiple,
+    assetDisplayItem: props.assetDisplayItem,
+    assetDisplayLoading: props.assetDisplayLoading,
     openRelationPicker: props.openRelationPicker,
     openAssetPicker: props.openAssetPicker,
     customFieldInputKind: props.customFieldInputKind,
@@ -1377,7 +1380,10 @@
       documentFieldHtml={props.documentFieldHtml}
       fieldJsonValue={props.fieldJsonValue}
       relationValues={props.relationValues}
+      relationDisplayItems={props.relationDisplayItems}
       relationAllowsMultiple={props.relationAllowsMultiple}
+      assetDisplayItem={props.assetDisplayItem}
+      assetDisplayLoading={props.assetDisplayLoading}
       openRelationPicker={props.openRelationPicker}
       openAssetPicker={props.openAssetPicker}
       customFieldInputKind={props.customFieldInputKind}

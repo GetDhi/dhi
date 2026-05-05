@@ -7,6 +7,8 @@
   import * as Select from "$lib/components/ui/select";
   import AssetPicker from "$lib/components/media/AssetPicker.svelte";
   import RelationPicker from "$lib/components/entries/RelationPicker.svelte";
+  import type { Asset } from "$lib/api/assets";
+  import type { EntryRelationDisplayItem } from "$lib/api/content";
   import { Columns2, Globe, Languages, Loader2 } from "@lucide/svelte";
   import { documentCompatibilitySurfaceTitle } from "$lib/editor/document-compatibility";
   import type {
@@ -39,6 +41,7 @@
     relationPickerSelected = [],
     relationPickerMultiple = false,
     onchangerelation,
+    onchangerelationdisplay,
     showTranslateDialog = false,
     onshowtranslatedialogchange,
     translateTargetLocale = "",
@@ -81,13 +84,14 @@
     onconfirmshareddraftreset?: () => void;
     assetPickerOpen?: boolean;
     onassetpickeropenchange?: (open: boolean) => void;
-    onselectasset?: (assetId: string) => void;
+    onselectasset?: (assetId: string, asset?: Asset) => void;
     relationPickerOpen?: boolean;
     onrelationpickeropenchange?: (open: boolean) => void;
     relationPickerTarget?: string;
     relationPickerSelected?: string[];
     relationPickerMultiple?: boolean;
     onchangerelation?: (ids: string[]) => void;
+    onchangerelationdisplay?: (items: EntryRelationDisplayItem[]) => void;
     showTranslateDialog?: boolean;
     onshowtranslatedialogchange?: (open: boolean) => void;
     translateTargetLocale?: string;
@@ -167,7 +171,7 @@
 <AssetPicker
   open={assetPickerOpen}
   onopenchange={(open) => onassetpickeropenchange?.(open)}
-  onselect={(asset) => onselectasset?.(asset.id)}
+  onselect={(asset) => onselectasset?.(asset.id, asset)}
 />
 
 {#if relationPickerTarget}
@@ -178,6 +182,7 @@
     selected={relationPickerSelected}
     multiple={relationPickerMultiple}
     onchange={(ids) => onchangerelation?.(ids)}
+    onchangedisplay={(items) => onchangerelationdisplay?.(items)}
   />
 {/if}
 

@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { CollectionEditorLayout, CollectionField } from "$lib/api/spaces";
   import type { ExtensionNodeType, ExtensionSettingField } from "$lib/api/extensions";
+  import type { EntryRelationDisplayItem } from "$lib/api/content";
+  import type { Asset } from "$lib/api/assets";
   import EntryEditorField from "$lib/components/entries/EntryEditorField.svelte";
   import {
     buildEntryEditorLayoutModel,
@@ -49,7 +51,10 @@
     documentFieldHtml,
     fieldJsonValue,
     relationValues,
+    relationDisplayItems,
     relationAllowsMultiple,
+    assetDisplayItem,
+    assetDisplayLoading,
     openRelationPicker,
     openAssetPicker,
     customFieldInputKind,
@@ -96,7 +101,10 @@
     documentFieldHtml?: (field: CollectionField) => string;
     fieldJsonValue?: (field: CollectionField) => string;
     relationValues?: (field: CollectionField) => string[];
+    relationDisplayItems?: (field: CollectionField) => EntryRelationDisplayItem[];
     relationAllowsMultiple?: (field: CollectionField) => boolean;
+    assetDisplayItem?: (field: CollectionField) => Asset | null;
+    assetDisplayLoading?: (field: CollectionField) => boolean;
     openRelationPicker?: (field: CollectionField) => void;
     openAssetPicker?: (field: CollectionField) => void;
     customFieldInputKind?: (field: CollectionField) => string | null;
@@ -160,7 +168,10 @@
     documentFieldHtml,
     fieldJsonValue,
     relationValues,
+    relationDisplayItems,
     relationAllowsMultiple,
+    assetDisplayItem,
+    assetDisplayLoading,
     openRelationPicker,
     openAssetPicker,
     customFieldInputKind,

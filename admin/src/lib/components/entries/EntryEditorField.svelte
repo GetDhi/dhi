@@ -1,13 +1,15 @@
 <script lang="ts">
   import type { CollectionField } from "$lib/api/spaces";
   import type { ExtensionNodeType, ExtensionSettingField } from "$lib/api/extensions";
+  import type { EntryRelationDisplayItem } from "$lib/api/content";
+  import { assetSupportsTransforms, assetUrl, type Asset } from "$lib/api/assets";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
   import { Switch } from "$lib/components/ui/switch";
   import * as Select from "$lib/components/ui/select";
   import DocumentEditor from "$lib/components/editor/DocumentEditor.svelte";
-  import { GripVertical, Plus, Save, X } from "@lucide/svelte";
+  import { FileText, GripVertical, Image, Plus, Save, X } from "@lucide/svelte";
   import { normalizeDocumentValue } from "$lib/editor/document-schema";
   import { enhanceMermaidHtml } from "$lib/editor/mermaid-preview";
   import { fieldDisplayLabel, type EntryEditorFieldWidth, type EntryEditorFieldZone } from "./entry-editor-layout-utils";
@@ -54,7 +56,10 @@
     documentFieldHtml,
     fieldJsonValue,
     relationValues,
+    relationDisplayItems,
     relationAllowsMultiple,
+    assetDisplayItem,
+    assetDisplayLoading,
     openRelationPicker,
     openAssetPicker,
     customFieldInputKind,
@@ -100,7 +105,10 @@
     documentFieldHtml?: (field: CollectionField) => string;
     fieldJsonValue?: (field: CollectionField) => string;
     relationValues?: (field: CollectionField) => string[];
+    relationDisplayItems?: (field: CollectionField) => EntryRelationDisplayItem[];
     relationAllowsMultiple?: (field: CollectionField) => boolean;
+    assetDisplayItem?: (field: CollectionField) => Asset | null;
+    assetDisplayLoading?: (field: CollectionField) => boolean;
     openRelationPicker?: (field: CollectionField) => void;
     openAssetPicker?: (field: CollectionField) => void;
     customFieldInputKind?: (field: CollectionField) => string | null;
@@ -148,6 +156,39 @@
       default:
         return field.type.charAt(0).toUpperCase() + field.type.slice(1);
     }
+  }
+
+  function shortIdentifier(value: string): string {
+    const trimmed = value.trim();
+    if (trimmed.length <= 14) return trimmed;
+    return `${trimmed.slice(0, 10)}…${trimmed.slice(-4)}`;
+  }
+
+  function relationItemLabel(item: EntryRelationDisplayItem | undefined, fallbackId: string): string {
+    return item?.label?.trim() || item?.slug?.trim() || (fallbackId ? "Linked entry" : "Unresolved entry");
+  }
+
+  function relationItemMeta(item: EntryRelationDisplayItem | undefined, fallbackId: string): string {
+    const parts = [
+      item?.slug?.trim() && item.slug.trim() !== item.label?.trim() ? item.slug.trim() : "",
+      item?.status?.trim() ?? "",
+      fallbackId ? shortIdentifier(fallbackId) : "",
+    ].filter(Boolean);
+    return parts.join(" · ");
+  }
+
+  function formatBytes(value: number | undefined): string {
+    if (!value || value <= 0) return "";
+    if (value < 1024) return `${value} B`;
+    if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+    return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function assetTypeLabel(asset: Asset): string {
+    if (asset.content_type.startsWith("image/")) return "Image";
+    if (asset.content_type.startsWith("video/")) return "Video";
+    if (asset.content_type.startsWith("audio/")) return "Audio";
+    return asset.content_type || "File";
   }
 </script>
 
@@ -373,12 +414,20 @@
     ></textarea>
   {:else if field.type === "relation"}
     {@const ids = relationValues?.(field) ?? []}
+    {@const displays = relationDisplayItems?.(field) ?? []}
     {#if ids.length > 0 && ids[0]}
       <div class="space-y-1.5">
         {#each ids as relId, index}
-          <div class="flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-1.5">
+          {@const display = displays.find((item) => item.entry_id === relId) ?? displays[index]}
+          <div class="flex items-center gap-2 rounded-md border bg-muted/20 px-3 py-2">
             <GripVertical class={`size-3.5 shrink-0 text-muted-foreground ${readOnly ? "cursor-default opacity-60" : "cursor-grab"}`} />
-            <span class="flex-1 truncate font-mono text-xs">{relId}</span>
+            <span class="min-w-0 flex-1">
+              <span class="block truncate text-sm font-medium text-foreground">{relationItemLabel(display, relId)}</span>
+              <span class="block truncate text-xs text-muted-foreground">{relationItemMeta(display, relId)}</span>
+            </span>
+            {#if display?.missing}
+              <Badge variant="secondary" class="text-[10px]">Missing</Badge>
+            {/if}
             <Button
               variant="ghost"
               size="sm"
@@ -422,18 +471,57 @@
       <p class="text-xs text-muted-foreground">{field.cardinality ? field.cardinality.replace(/_/g, " ") : "many to one"} relation</p>
     {/if}
   {:else if field.type === "asset"}
-    <div class="flex items-center gap-2">
-      <Input
-        id={`field-${field.name}`}
-        value={String(formData[field.name] ?? "")}
-        oninput={(event) => setField?.(field.name, event.currentTarget.value)}
-        placeholder="Select or enter asset ID"
-        disabled={readOnly}
-        class={`flex-1 ${(fieldInputDirection?.(field) ?? "ltr") === "rtl" ? "text-right" : ""}`}
-        dir={fieldInputDirection?.(field) ?? "ltr"}
-      />
-      <Button variant="outline" size="sm" type="button" onclick={() => openAssetPicker?.(field)} disabled={readOnly}>
-        Browse
+    {@const assetId = String(formData[field.name] ?? "").trim()}
+    {@const asset = assetDisplayItem?.(field) ?? null}
+    <div class="space-y-2">
+      {#if assetId}
+        <div class="flex items-center gap-3 rounded-md border bg-muted/20 p-2">
+          {#if asset && asset.content_type.startsWith("image/")}
+            <img
+              src={assetSupportsTransforms(asset) ? assetUrl(asset, { preset: "thumb" }) : assetUrl(asset)}
+              alt={asset.alt_text || asset.original_name}
+              class="size-14 shrink-0 rounded border object-cover"
+              loading="lazy"
+            />
+          {:else}
+            <div class="flex size-14 shrink-0 items-center justify-center rounded border bg-background text-muted-foreground">
+              {#if asset?.content_type.startsWith("image/")}
+                <Image class="size-5" />
+              {:else}
+                <FileText class="size-5" />
+              {/if}
+            </div>
+          {/if}
+          <div class="min-w-0 flex-1">
+            <p class="truncate text-sm font-medium text-foreground">
+              {asset?.original_name || (assetDisplayLoading?.(field) ? "Loading asset…" : "Selected asset")}
+            </p>
+            <p class="truncate text-xs text-muted-foreground">
+              {#if asset}
+                {assetTypeLabel(asset)}{formatBytes(asset.size_bytes) ? ` · ${formatBytes(asset.size_bytes)}` : ""}
+              {:else}
+                {shortIdentifier(assetId)}
+              {/if}
+            </p>
+            {#if asset?.alt_text}
+              <p class="mt-0.5 truncate text-xs text-muted-foreground">Alt: {asset.alt_text}</p>
+            {/if}
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="size-7 p-0 text-muted-foreground hover:text-destructive"
+            onclick={() => setField?.(field.name, "")}
+            disabled={readOnly}
+            aria-label={`Clear ${label}`}
+          >
+            <X class="size-3.5" />
+          </Button>
+        </div>
+      {/if}
+      <Button variant="outline" size="sm" type="button" class="w-full" onclick={() => openAssetPicker?.(field)} disabled={readOnly}>
+        <Plus class="mr-1.5 size-3.5" />
+        {assetId ? "Replace media" : "Select media"}
       </Button>
     </div>
   {:else if field.type === "multiselect"}
