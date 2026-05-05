@@ -1307,7 +1307,11 @@
 
 {#snippet MainWorkspace()}
   {#if workspaceSurface === "proposal_review" && props.proposalEnabled}
-    <EntryEditorProposalScreen {...(props.proposalRailProps ?? {})} />
+    <EntryEditorProposalScreen
+      {...(props.proposalRailProps ?? {})}
+      visibleFields={props.visibleFields}
+      customNodes={props.extensionNodeTypes ?? []}
+    />
   {:else if workspaceSurface === "localization" && props.localizationActive}
     <EntryEditorLocalizationScreen
       collectionName={props.collectionName}

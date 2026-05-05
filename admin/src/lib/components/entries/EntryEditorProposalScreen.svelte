@@ -1,6 +1,11 @@
 <script lang="ts">
   import { Badge } from "$lib/components/ui/badge";
   import type { EntryDiff, EntryProposal, EntryProposalEvent } from "$lib/api/content";
+  import type { CollectionField } from "$lib/api/spaces";
+  import type { ExtensionNodeType } from "$lib/api/extensions";
+  import { documentToHtml, normalizeDocumentValue } from "$lib/editor/document-schema";
+  import { documentCompatibilitySurfaceTitle, documentExtensionCompatibilitySummary } from "$lib/editor/document-compatibility";
+  import { enhanceMermaidHtml } from "$lib/editor/mermaid-preview";
   import { Check, FileDiff, GitBranch, Loader2, MessageSquare, ShieldAlert } from "@lucide/svelte";
 
   let {
@@ -11,6 +16,8 @@
     proposalEventsError = "",
     detailsLoading = false,
     canReviewProposals = false,
+    visibleFields = [],
+    customNodes = [],
   }: {
     activeProposal?: EntryProposal | null;
     proposalDiff?: EntryDiff | null;
@@ -19,8 +26,11 @@
     proposalEventsError?: string;
     detailsLoading?: boolean;
     canReviewProposals?: boolean;
+    visibleFields?: CollectionField[];
+    customNodes?: ExtensionNodeType[];
   } = $props();
 
+  let fieldMap = $derived(new Map(visibleFields.map((field) => [field.name, field])));
   let changedFields = $derived.by(() => {
     if (!proposalDiff) return [] as Array<{ field: string; kind: "Added" | "Changed" | "Removed"; before?: unknown; after?: unknown }>;
     return [
@@ -56,6 +66,35 @@
     if (value === undefined || value === null || value === "") return "(empty)";
     if (typeof value === "object") return JSON.stringify(value, null, 2);
     return String(value);
+  }
+
+  function fieldDefinition(name: string): CollectionField | undefined {
+    return fieldMap.get(name);
+  }
+
+  function fieldLabel(name: string): string {
+    return fieldDefinition(name)?.label || name;
+  }
+
+  function looksLikeDocument(value: unknown): boolean {
+    return Boolean(
+      value
+        && typeof value === "object"
+        && (value as { type?: unknown; children?: unknown }).type === "doc"
+        && Array.isArray((value as { children?: unknown }).children),
+    );
+  }
+
+  function fieldIsRich(item: { field: string; before?: unknown; after?: unknown }): boolean {
+    return fieldDefinition(item.field)?.type === "document" || looksLikeDocument(item.before) || looksLikeDocument(item.after);
+  }
+
+  function renderRichValue(value: unknown): string {
+    return documentToHtml(normalizeDocumentValue(value), customNodes, "diff");
+  }
+
+  function diffCompatibilitySummary(value: unknown): string | null {
+    return documentExtensionCompatibilitySummary(value, customNodes, "diff");
   }
 </script>
 
@@ -119,17 +158,60 @@
             {#each changedFields as item}
               <div class="grid gap-3 px-4 py-3 text-sm xl:grid-cols-[12rem_minmax(0,1fr)]">
                 <div>
-                  <p class="font-medium text-foreground">{item.field}</p>
+                  <p class="font-medium text-foreground">{fieldLabel(item.field)}</p>
+                  {#if fieldLabel(item.field) !== item.field}
+                    <p class="mt-0.5 font-mono text-[11px] text-muted-foreground">{item.field}</p>
+                  {/if}
                   <Badge variant="outline" class="mt-2 text-[10px]">{item.kind}</Badge>
-                </div>
-                <div class="grid gap-2 lg:grid-cols-2">
-                  {#if item.kind !== "Added"}
-                    <pre class="max-h-56 overflow-auto rounded-md border bg-destructive/5 p-3 text-xs text-foreground">{formatValue(item.before)}</pre>
-                  {/if}
-                  {#if item.kind !== "Removed"}
-                    <pre class="max-h-56 overflow-auto rounded-md border bg-primary/5 p-3 text-xs text-foreground">{formatValue(item.after)}</pre>
+                  {#if fieldIsRich(item)}
+                    <Badge variant="secondary" class="mt-2 text-[10px]">Document</Badge>
                   {/if}
                 </div>
+                {#if fieldIsRich(item)}
+                  <div class="grid gap-3 lg:grid-cols-2">
+                    {#if item.kind !== "Added"}
+                      <div class="rounded-md border border-red-500/20 bg-red-500/5 p-3">
+                        <p class="mb-2 text-[11px] font-medium uppercase text-red-600 dark:text-red-400">Before</p>
+                        {#if diffCompatibilitySummary(item.before)}
+                          <p class="mb-2 text-[11px] leading-5 text-amber-700 dark:text-amber-300">
+                            {documentCompatibilitySurfaceTitle("diff")}: {diffCompatibilitySummary(item.before)}
+                          </p>
+                        {/if}
+                        <div class="editor-document min-h-28 rounded-md border bg-background p-3" use:enhanceMermaidHtml={renderRichValue(item.before)}>
+                          {@html renderRichValue(item.before)}
+                        </div>
+                      </div>
+                    {/if}
+                    {#if item.kind !== "Removed"}
+                      <div class="rounded-md border border-green-500/20 bg-green-500/5 p-3">
+                        <p class="mb-2 text-[11px] font-medium uppercase text-green-600 dark:text-green-400">After</p>
+                        {#if diffCompatibilitySummary(item.after)}
+                          <p class="mb-2 text-[11px] leading-5 text-amber-700 dark:text-amber-300">
+                            {documentCompatibilitySurfaceTitle("diff")}: {diffCompatibilitySummary(item.after)}
+                          </p>
+                        {/if}
+                        <div class="editor-document min-h-28 rounded-md border bg-background p-3" use:enhanceMermaidHtml={renderRichValue(item.after)}>
+                          {@html renderRichValue(item.after)}
+                        </div>
+                      </div>
+                    {/if}
+                  </div>
+                {:else}
+                  <div class="grid gap-2 lg:grid-cols-2">
+                    {#if item.kind !== "Added"}
+                      <div>
+                        <p class="mb-1 text-[11px] font-medium uppercase text-red-600 dark:text-red-400">Before</p>
+                        <pre class="max-h-56 overflow-auto whitespace-pre-wrap rounded-md border bg-destructive/5 p-3 text-xs text-foreground">{formatValue(item.before)}</pre>
+                      </div>
+                    {/if}
+                    {#if item.kind !== "Removed"}
+                      <div>
+                        <p class="mb-1 text-[11px] font-medium uppercase text-green-600 dark:text-green-400">After</p>
+                        <pre class="max-h-56 overflow-auto whitespace-pre-wrap rounded-md border bg-primary/5 p-3 text-xs text-foreground">{formatValue(item.after)}</pre>
+                      </div>
+                    {/if}
+                  </div>
+                {/if}
               </div>
             {/each}
           </div>
