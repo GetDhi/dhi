@@ -5,9 +5,6 @@
   import { Calendar, Clock3, GitBranch, Rocket } from "@lucide/svelte";
   import type { Entry } from "$lib/api/content";
   import type { RuntimeStatus } from "$lib/api/system";
-  import EntryEditorLocalizationRail from "$lib/components/entries/EntryEditorLocalizationRail.svelte";
-  import EntryEditorField from "$lib/components/entries/EntryEditorField.svelte";
-  import type { EntryEditorLayoutSection } from "$lib/components/entries/entry-editor-layout-utils";
 
   type EntryStatusOption = {
     value: string;
@@ -33,8 +30,6 @@
     localizationRailProps = {},
     proposalWorkspaceActive = false,
     canReviewProposals = false,
-    railSections = [],
-    railFieldProps = {},
   }: {
     status?: string;
     liveState?: string;
@@ -54,13 +49,13 @@
     localizationRailProps?: Record<string, unknown>;
     proposalWorkspaceActive?: boolean;
     canReviewProposals?: boolean;
-    railSections?: EntryEditorLayoutSection[];
-    railFieldProps?: Record<string, unknown>;
   } = $props();
 
   let statusActions = $derived(
     availableStatuses.filter((item) => item.value !== status && item.value !== "scheduled"),
   );
+  let localizationReadyForLive = $derived(Boolean(localizationRailProps.translationReadyForLive ?? true));
+  let localizationHealthMessage = $derived(String(localizationRailProps.translationHealthMessage ?? ""));
 </script>
 
 <div class="space-y-5">
@@ -139,6 +134,15 @@
           {publishGateMessage}
         </p>
       {/if}
+
+      {#if !localizationReadyForLive}
+        <div class="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs leading-5 text-amber-800 dark:text-amber-200">
+          <span class="font-medium">Localization blocks publishing.</span>
+          {#if localizationHealthMessage}
+            <span class="mt-1 block">{localizationHealthMessage}</span>
+          {/if}
+        </div>
+      {/if}
     {/if}
   </section>
 
@@ -183,29 +187,4 @@
     </section>
   {/if}
 
-  {#if railSections.length > 0}
-    {#each railSections as section}
-      <section class="space-y-2 border-b pb-5">
-        {#if section.label}
-          <h3 class="text-sm font-semibold text-foreground">{section.label}</h3>
-        {/if}
-        <div class="divide-y">
-          {#each section.fields as item}
-            <EntryEditorField
-              field={item.field}
-              zone="rail"
-              width="full"
-              {...railFieldProps}
-            />
-          {/each}
-        </div>
-      </section>
-    {/each}
-  {/if}
-
-  {#if !isNew && entry && !proposalWorkspaceActive}
-    <section class="space-y-3">
-      <EntryEditorLocalizationRail {...localizationRailProps} />
-    </section>
-  {/if}
 </div>

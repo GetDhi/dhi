@@ -4,6 +4,7 @@
     AlignLeft,
     Check,
     FileDiff,
+    FileText,
     GitMerge,
     GitPullRequest,
     History,
@@ -25,15 +26,17 @@
   import * as Tooltip from "$lib/components/ui/tooltip";
   import EntryEditorAlerts from "$lib/components/entries/EntryEditorAlerts.svelte";
   import EntryEditorCanvas from "$lib/components/entries/EntryEditorCanvas.svelte";
+  import EntryEditorField from "$lib/components/entries/EntryEditorField.svelte";
   import EntryEditorGovernanceRail from "$lib/components/entries/EntryEditorGovernanceRail.svelte";
   import EntryEditorLeftRail from "$lib/components/entries/EntryEditorLeftRail.svelte";
+  import EntryEditorLocalizationRail from "$lib/components/entries/EntryEditorLocalizationRail.svelte";
   import EntryEditorLocalizationScreen from "$lib/components/entries/EntryEditorLocalizationScreen.svelte";
   import EntryEditorProposalScreen from "$lib/components/entries/EntryEditorProposalScreen.svelte";
   import EntryEditorShellHeader from "$lib/components/entries/EntryEditorShellHeader.svelte";
   import VersionHistory from "$lib/components/entries/VersionHistory.svelte";
   import { buildEntryEditorLayoutModel } from "$lib/components/entries/entry-editor-layout-utils";
 
-  type RightPanelId = "details" | "comments" | "proposals" | "versions" | "localization" | "activity";
+  type RightPanelId = "workflow" | "details" | "comments" | "proposals" | "versions" | "localization" | "activity";
   type WorkspaceSurface = "entry" | "proposal_review" | "localization";
   type LeftPanelId = "outline" | "locales" | "proposals";
   type ProposalLike = {
@@ -71,9 +74,15 @@
     ariaLabel: string;
   }> = [
     {
-      id: "details",
+      id: "workflow",
       label: "Workflow",
-      description: "Publishing, schedule, metadata, and localization readiness.",
+      description: "Publishing lifecycle, readiness, and schedule.",
+      ariaLabel: "Workflow",
+    },
+    {
+      id: "details",
+      label: "Details",
+      description: "Entry identity, metadata, and schema-side fields.",
       ariaLabel: "Entry details",
     },
     {
@@ -135,7 +144,7 @@
   let canvasWidthClass = $derived(props.canvasWidthClass ?? "w-full max-w-none");
   let activeRightPanel = $derived.by((): RightPanelId => {
     const panel = props.activeRightPanel as RightPanelId | undefined;
-    return RIGHT_PANELS.some((item) => item.id === panel) ? panel! : "details";
+    return RIGHT_PANELS.some((item) => item.id === panel) ? panel! : "workflow";
   });
   let workspaceSurface = $derived.by((): WorkspaceSurface => {
     const surface = props.workspaceSurface as WorkspaceSurface | undefined;
@@ -295,6 +304,10 @@
   let currentCommentModeLabel = $derived(
     COMMENT_MODE_OPTIONS.find((option) => option.value === (props.commentMode ?? "inherit"))?.label ?? "Use site default",
   );
+  let collectionDisplayLabel = $derived(props.collectionLabel ?? props.collectionName ?? "Collection");
+  let entryIdentifier = $derived(props.entry?.id ?? props.entryId ?? "");
+  let entrySlug = $derived(String(props.entry?.slug ?? props.previewSlug ?? props.formData?.slug ?? ""));
+  let entryLocaleLabel = $derived(props.currentLocaleLabel ?? props.currentLocale ?? props.defaultLocale ?? "Not set");
   let proposalItems = $derived.by((): ProposalLike[] => {
     const proposals = props.proposalRailProps?.proposals;
     return Array.isArray(proposals) ? proposals as ProposalLike[] : [];
@@ -505,7 +518,7 @@
   function activateMainEntryFromProposal() {
     props.proposalRailProps?.onactivateentry?.();
     props.onsetworkspacesurface?.("entry");
-    props.onselectrightpanel?.("details");
+    props.onselectrightpanel?.("workflow");
     if (leftRailIntent === "auto") props.onsetleftrailopen?.(false);
   }
 
@@ -594,7 +607,7 @@
   }
 
   function dockBadge(panel: RightPanelId): string {
-    if (panel === "details") {
+    if (panel === "workflow") {
       if (!props.publishReadyForLive && props.publishGateMessage) return "!";
       if (props.entry?.scheduled_at || props.scheduledAt) return "S";
       return "";
@@ -627,7 +640,7 @@
   function dockTooltip(panel: typeof RIGHT_PANELS[number]): string {
     const badge = dockBadge(panel.id);
     if (!badge) return panel.label;
-    if (panel.id === "details" && badge === "!") return "Details needs attention";
+    if (panel.id === "workflow" && badge === "!") return "Workflow needs attention";
     if (panel.id === "proposals") return `${panel.label}: ${badge} active`;
     if (panel.id === "activity") return `${panel.label}: ${badge} active`;
     return `${panel.label}: ${badge}`;
@@ -848,8 +861,10 @@
                 title={dockTooltip(item)}
                 onclick={() => selectRightPanel(item.id)}
               >
-                {#if item.id === "details"}
+                {#if item.id === "workflow"}
                   <Settings2 class="size-4" />
+                {:else if item.id === "details"}
+                  <FileText class="size-4" />
                 {:else if item.id === "comments"}
                   <MessageSquare class="size-4" />
                 {:else if item.id === "proposals"}
@@ -874,6 +889,80 @@
       {/each}
     </div>
   </aside>
+{/snippet}
+
+{#snippet DetailsPanel()}
+  <div class="space-y-5">
+    <section class="space-y-3 border-b pb-5">
+      <div>
+        <h3 class="text-sm font-semibold text-foreground">Entry</h3>
+        <p class="mt-1 text-xs leading-5 text-muted-foreground">Identity and source metadata for this entry.</p>
+      </div>
+      <div class="divide-y rounded-md border text-xs">
+        <div class="grid grid-cols-[6rem_minmax(0,1fr)] gap-3 px-3 py-2.5">
+          <span class="text-muted-foreground">Collection</span>
+          <span class="truncate text-right font-medium text-foreground">{collectionDisplayLabel}</span>
+        </div>
+        {#if entryIdentifier}
+          <div class="grid grid-cols-[6rem_minmax(0,1fr)] gap-3 px-3 py-2.5">
+            <span class="text-muted-foreground">Entry ID</span>
+            <code class="truncate text-right font-mono text-[11px] text-foreground">{entryIdentifier}</code>
+          </div>
+        {/if}
+        <div class="grid grid-cols-[6rem_minmax(0,1fr)] gap-3 px-3 py-2.5">
+          <span class="text-muted-foreground">Slug</span>
+          <code class="truncate text-right font-mono text-[11px] text-foreground">{entrySlug || "Not set"}</code>
+        </div>
+        <div class="grid grid-cols-[6rem_minmax(0,1fr)] gap-3 px-3 py-2.5">
+          <span class="text-muted-foreground">Locale</span>
+          <span class="truncate text-right font-medium text-foreground">{entryLocaleLabel}</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="space-y-3 border-b pb-5">
+      <h3 class="text-sm font-semibold text-foreground">Record</h3>
+      <div class="divide-y rounded-md border text-xs">
+        <div class="flex items-center justify-between gap-3 px-3 py-2.5">
+          <span class="text-muted-foreground">Current version</span>
+          <span class="font-medium text-foreground">v{props.entry?.current_version ?? 0}</span>
+        </div>
+        <div class="grid grid-cols-[5rem_minmax(0,1fr)] gap-3 px-3 py-2.5">
+          <span class="text-muted-foreground">Created</span>
+          <span class="text-right text-foreground">{formatDateTime(props.entry?.created_at)}</span>
+        </div>
+        <div class="grid grid-cols-[5rem_minmax(0,1fr)] gap-3 px-3 py-2.5">
+          <span class="text-muted-foreground">Updated</span>
+          <span class="text-right text-foreground">{formatDateTime(props.entry?.updated_at)}</span>
+        </div>
+      </div>
+    </section>
+
+    {#if layoutModel.railSections.length > 0}
+      {#each layoutModel.railSections as section}
+        <section class="space-y-3 border-b pb-5 last:border-b-0 last:pb-0">
+          <div>
+            <h3 class="text-sm font-semibold text-foreground">{section.label || "Metadata"}</h3>
+            <p class="mt-1 text-xs leading-5 text-muted-foreground">Fields assigned to the entry details rail.</p>
+          </div>
+          <div class="space-y-4">
+            {#each section.fields as item}
+              <EntryEditorField
+                field={item.field}
+                zone="rail"
+                width="full"
+                {...railFieldProps}
+              />
+            {/each}
+          </div>
+        </section>
+      {/each}
+    {:else}
+      <section class="rounded-md border border-dashed bg-muted/20 px-3 py-4 text-sm leading-6 text-muted-foreground">
+        No schema fields are assigned to the details rail for this collection.
+      </section>
+    {/if}
+  </div>
 {/snippet}
 
 {#snippet CommentsPanel()}
@@ -1117,7 +1206,7 @@
 {/snippet}
 
 {#snippet RightPanelBody()}
-  {#if activeRightPanel === "details"}
+  {#if activeRightPanel === "workflow"}
     <EntryEditorGovernanceRail
       status={props.status}
       liveState={props.liveState}
@@ -1137,9 +1226,9 @@
       localizationRailProps={props.localizationRailProps}
       proposalWorkspaceActive={props.proposalWorkspaceActive}
       canReviewProposals={props.canReviewProposals}
-      railSections={layoutModel.railSections}
-      railFieldProps={railFieldProps}
     />
+  {:else if activeRightPanel === "details"}
+    {@render DetailsPanel()}
   {:else if activeRightPanel === "comments"}
     {@render CommentsPanel()}
   {:else if activeRightPanel === "proposals"}
@@ -1147,46 +1236,7 @@
   {:else if activeRightPanel === "versions"}
     {@render VersionsPanel()}
   {:else if activeRightPanel === "localization"}
-    <div class="space-y-5">
-      <section class="space-y-2 border-b pb-5">
-        <h3 class="text-sm font-semibold text-foreground">Translation state</h3>
-        <div class="rounded-md border px-3 py-3 text-xs">
-          <div class="flex items-center justify-between gap-3">
-            <span class="text-muted-foreground">Current locale</span>
-            <Badge variant="outline">{props.currentLocaleLabel}</Badge>
-          </div>
-          <div class="mt-2 flex items-center justify-between gap-3">
-            <span class="text-muted-foreground">Coverage</span>
-            <span class="font-medium">{props.localizationRailProps?.translationProgressLabel ?? ""}</span>
-          </div>
-          <p class="mt-3 leading-5 text-muted-foreground">{props.localizationRailProps?.translationHealthMessage ?? ""}</p>
-        </div>
-      </section>
-      <section class="grid gap-2 border-b pb-5">
-        <Button variant="outline" size="sm" onclick={() => props.localizationRailProps?.onopentranslationcompare?.()} disabled={props.localizationRailProps?.loadingSideBySide}>
-          {#if props.localizationRailProps?.loadingSideBySide}<Loader2 class="size-4 animate-spin" />{:else}<FileDiff class="size-4" />{/if}
-          Compare with source
-        </Button>
-        {#if (props.localizationRailProps?.missingLocales?.length ?? 0) > 0}
-          <Button size="sm" onclick={() => props.localizationRailProps?.onpromptcreatetranslation?.(props.localizationRailProps?.missingLocales?.[0]?.code ?? "")}>
-            Add missing translation
-          </Button>
-        {/if}
-      </section>
-      <section class="space-y-2">
-        <h3 class="text-sm font-semibold text-foreground">Field scope</h3>
-        <div class="grid grid-cols-2 gap-2 text-xs">
-          <div class="rounded-md border px-3 py-2">
-            <p class="text-muted-foreground">Localized</p>
-            <p class="mt-1 font-medium text-foreground">{props.localizationRailProps?.localizedFieldsCount ?? 0}</p>
-          </div>
-          <div class="rounded-md border px-3 py-2">
-            <p class="text-muted-foreground">Shared</p>
-            <p class="mt-1 font-medium text-foreground">{props.localizationRailProps?.sharedFieldsCount ?? 0}</p>
-          </div>
-        </div>
-      </section>
-    </div>
+    <EntryEditorLocalizationRail {...(props.localizationRailProps ?? {})} />
   {:else if activeRightPanel === "activity"}
     {@render ActivityPanel()}
   {/if}

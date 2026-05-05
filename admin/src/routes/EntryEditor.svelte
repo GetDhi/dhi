@@ -185,13 +185,13 @@ import {
 
   // RTL locales
   const RTL_LOCALES = new Set(["ar", "he", "fa", "ur"]);
-  type EntryEditorRightPanel = "details" | "comments" | "proposals" | "versions" | "localization" | "activity";
+  type EntryEditorRightPanel = "workflow" | "details" | "comments" | "proposals" | "versions" | "localization" | "activity";
   type EntryEditorWorkspaceSurface = "entry" | "proposal_review" | "localization";
   let workspacePreset = $state<EntryEditorWorkspacePreset>("fullscreen");
   let leftRailOpen = $state(false);
   let leftRailCollapsed = $state(false);
   let rightRailOpen = $state(false);
-  let activeRightPanel = $state<EntryEditorRightPanel>("details");
+  let activeRightPanel = $state<EntryEditorRightPanel>("workflow");
   let workspaceSurface = $state<EntryEditorWorkspaceSurface>("entry");
   let documentSessionMode = $state<"edit" | "view">("edit");
   let entryProposals = $state<EntryProposal[]>([]);
