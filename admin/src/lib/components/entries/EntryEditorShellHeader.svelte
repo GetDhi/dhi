@@ -75,6 +75,7 @@
     onstartproposal,
     canSubmitProposal = false,
     canMergeProposal = false,
+    mergeProposalDisabled = false,
     canRejectProposal = false,
     proposalActionBusy = false,
     onsubmitproposal,
@@ -136,6 +137,7 @@
     onstartproposal?: () => void;
     canSubmitProposal?: boolean;
     canMergeProposal?: boolean;
+    mergeProposalDisabled?: boolean;
     canRejectProposal?: boolean;
     proposalActionBusy?: boolean;
     onsubmitproposal?: () => void;
@@ -313,7 +315,7 @@
           </Button>
         {/if}
         {#if showProposalSurfaceActions && canMergeProposal}
-          <Button size="sm" onclick={() => onmergeproposal?.()} disabled={proposalActionBusy}>
+          <Button size="sm" onclick={() => onmergeproposal?.()} disabled={proposalActionBusy || mergeProposalDisabled}>
             <GitMerge class="size-4" />
             Merge
           </Button>

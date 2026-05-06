@@ -133,7 +133,6 @@
   let proposalCreateNote = $state("");
   let showProposalReject = $state(false);
   let proposalRejectReason = $state("");
-  let proposalMergeStrategy = $state<"squash_publish" | "squash_draft" | "suggestions">("squash_publish");
   let activeLeftPanel = $state<LeftPanelId>("outline");
   let leftRailIntent = $state<"auto" | "manual">("auto");
   let headerChrome: HTMLElement | null = $state(null);
@@ -993,27 +992,9 @@
           <div class="mt-3 flex flex-wrap gap-2">
             <Badge variant={proposalStatusVariant(activeProposal.status)}>{proposalStatusLabel(activeProposal.status)}</Badge>
             <Badge variant="outline">v{activeProposal.base_entry_version} → v{activeProposal.current_entry_version}</Badge>
-            {#if activeProposal.outdated}<Badge variant="secondary">conflicts</Badge>{/if}
+            {#if activeProposal.outdated}<Badge variant="secondary">behind main</Badge>{/if}
           </div>
         </div>
-      </section>
-
-      <section class="space-y-2 border-b pb-5">
-        <h3 class="text-xs font-medium text-muted-foreground">Merge strategy</h3>
-        {#each [
-          ["squash_publish", "Squash & publish", "Single new main-entry version."],
-          ["squash_draft", "Squash to draft", "Stage changes without publishing."],
-          ["suggestions", "Open as suggestions", "Keep changes for manual apply."],
-        ] as option}
-          <button
-            type="button"
-            class={`flex w-full gap-2 rounded-md border px-3 py-2 text-left text-xs ${proposalMergeStrategy === option[0] ? "border-primary bg-primary/[0.04]" : "bg-background"}`}
-            onclick={() => (proposalMergeStrategy = option[0] as "squash_publish" | "squash_draft" | "suggestions")}
-          >
-            <span class={`mt-0.5 size-3 rounded-full border ${proposalMergeStrategy === option[0] ? "border-primary bg-primary" : ""}`}></span>
-            <span><span class="block font-medium text-foreground">{option[1]}</span><span class="mt-0.5 block text-muted-foreground">{option[2]}</span></span>
-          </button>
-        {/each}
       </section>
 
       {#if props.proposalRailProps?.canEditActiveProposal}
@@ -1030,6 +1011,11 @@
       {/if}
 
       <section class="grid gap-2">
+        {#if props.proposalRailProps?.canMergeActiveProposal && activeProposal.outdated}
+          <div class="rounded-md border border-amber-300/60 bg-amber-50/60 px-3 py-2 text-xs leading-5 text-foreground dark:border-amber-800 dark:bg-amber-950/20">
+            Main entry changed after this proposal was opened. Review it against the latest entry before merging.
+          </div>
+        {/if}
         {#if props.proposalRailProps?.canSubmitActiveProposal}
           <Button size="sm" onclick={() => void props.proposalRailProps?.onsubmitproposal?.()} disabled={props.proposalRailProps?.busyAction !== ""}>
             {#if props.proposalRailProps?.busyAction === "submit"}<Loader2 class="size-4 animate-spin" />{:else}<Send class="size-4" />{/if}
@@ -1037,9 +1023,9 @@
           </Button>
         {/if}
         {#if props.proposalRailProps?.canMergeActiveProposal}
-          <Button size="sm" onclick={() => void props.proposalRailProps?.onmergeproposal?.()} disabled={props.proposalRailProps?.busyAction !== "" || activeProposal.outdated || proposalMergeStrategy !== "squash_publish"}>
+          <Button size="sm" onclick={() => void props.proposalRailProps?.onmergeproposal?.()} disabled={props.proposalRailProps?.busyAction !== "" || activeProposal.outdated}>
             {#if props.proposalRailProps?.busyAction === "merge"}<Loader2 class="size-4 animate-spin" />{:else}<GitMerge class="size-4" />{/if}
-            Merge proposal
+            Merge into main entry
           </Button>
         {/if}
         {#if props.proposalRailProps?.canRejectActiveProposal}
@@ -1067,6 +1053,35 @@
           <Button size="sm" variant="outline" class="w-full" onclick={() => void rejectProposalFromRail()} disabled={props.proposalRailProps?.busyAction === "reject"}>Confirm rejection</Button>
         </section>
       {/if}
+
+      <section class="space-y-2 border-t pt-5">
+        <div class="flex items-center justify-between gap-3">
+          <h3 class="text-xs font-medium text-muted-foreground">Timeline</h3>
+          <Badge variant="outline">{props.proposalRailProps?.proposalEvents?.length ?? 0}</Badge>
+        </div>
+        {#if props.proposalRailProps?.detailsLoading}
+          <div class="rounded-md border px-3 py-4 text-sm text-muted-foreground">Loading proposal timeline…</div>
+        {:else if props.proposalRailProps?.proposalEventsError}
+          <div class="rounded-md border border-dashed px-3 py-4 text-sm text-muted-foreground">{props.proposalRailProps.proposalEventsError}</div>
+        {:else if (props.proposalRailProps?.proposalEvents?.length ?? 0) > 0}
+          <div class="space-y-2">
+            {#each props.proposalRailProps?.proposalEvents ?? [] as event}
+              <div class="rounded-md border px-3 py-2 text-xs">
+                <div class="flex items-center justify-between gap-3">
+                  <p class="font-medium text-foreground">{event.actor_name || "Collaborator"}</p>
+                  <p class="text-muted-foreground">{formatDateTime(event.created_at)}</p>
+                </div>
+                <p class="mt-1 leading-5 text-muted-foreground">Moved proposal to {proposalStatusLabel(event.to_status)}</p>
+                {#if event.note}
+                  <p class="mt-2 leading-5 text-foreground">{event.note}</p>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        {:else}
+          <div class="rounded-md border px-3 py-4 text-sm text-muted-foreground">No proposal events yet.</div>
+        {/if}
+      </section>
     </div>
   {:else}
     <div class="rounded-md border border-dashed bg-muted/20 px-3 py-4 text-sm leading-6 text-muted-foreground">
@@ -1419,6 +1434,7 @@
       onstartproposal={openCreateProposalDialog}
       canSubmitProposal={props.proposalRailProps?.canSubmitActiveProposal}
       canMergeProposal={props.proposalRailProps?.canMergeActiveProposal}
+      mergeProposalDisabled={Boolean(props.proposalRailProps?.activeProposal?.outdated)}
       canRejectProposal={props.proposalRailProps?.canRejectActiveProposal}
       proposalActionBusy={Boolean(props.proposalRailProps?.busyAction)}
       onsubmitproposal={() => void props.proposalRailProps?.onsubmitproposal?.()}

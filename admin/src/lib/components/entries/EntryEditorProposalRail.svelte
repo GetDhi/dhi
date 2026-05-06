@@ -4,7 +4,7 @@
   import { Input } from "$lib/components/ui/input";
   import { Separator } from "$lib/components/ui/separator";
   import type { EntryDiff, EntryProposal, EntryProposalEvent } from "$lib/api/content";
-  import { Check, FileDiff, FilePlus2, GitMerge, GitPullRequest, Loader2, RotateCcw, Send, ShieldAlert, XCircle } from "@lucide/svelte";
+  import { FilePlus2, GitMerge, GitPullRequest, Loader2, RotateCcw, Send, ShieldAlert, XCircle } from "@lucide/svelte";
 
   let {
     proposalMode = "disabled",
@@ -77,7 +77,6 @@
   let createNote = $state("");
   let showRejectForm = $state(false);
   let rejectReason = $state("");
-  let mergeStrategy = $state<"squash_entry" | "squash_draft" | "suggestion">("squash_entry");
 
   const statusOrder: Record<string, number> = {
     submitted: 0,
@@ -156,12 +155,6 @@
     const removed = Object.keys(proposalDiff.removed ?? {}).map((field) => ({ field, kind: "Removed" }));
     return [...modified, ...added, ...removed];
   });
-  let diffStats = $derived.by(() => ({
-    added: Object.keys(proposalDiff?.added ?? {}).length,
-    modified: Object.keys(proposalDiff?.modified ?? {}).length,
-    removed: Object.keys(proposalDiff?.removed ?? {}).length,
-  }));
-
   $effect(() => {
     if (!activeProposal) {
       showRejectForm = false;
@@ -304,20 +297,6 @@
         ? "Work on the main entry directly, or branch into a proposal when you want review."
         : "Read the main entry, then switch into your proposal workspace to prepare changes.",
   );
-  let mergeChecks = $derived.by(() => [
-    {
-      label: activeProposal?.outdated ? "Proposal is behind the main entry" : "Proposal is based on the current entry version",
-      passed: !activeProposal?.outdated,
-    },
-    {
-      label: proposalDiffError ? "Diff could not be loaded" : "Changed fields are available for review",
-      passed: !proposalDiffError,
-    },
-    {
-      label: canMergeActiveProposal ? "Your role can merge this proposal" : "Merge permission is not available",
-      passed: canMergeActiveProposal,
-    },
-  ]);
 </script>
 
 <div class="space-y-5">
@@ -409,7 +388,7 @@
             <div class="shrink-0 space-y-2 text-right">
               <Badge variant={statusVariant(proposal.status)} class="text-[10px]">{statusLabel(proposal.status)}</Badge>
               {#if proposal.outdated}
-                <p class="text-[11px] text-amber-700">Outdated</p>
+                <p class="text-[11px] text-amber-700">Behind main</p>
               {/if}
             </div>
           </button>
@@ -524,7 +503,7 @@
               <p class="text-sm font-semibold text-foreground">{activeProposal.title}</p>
               <Badge variant={statusVariant(activeProposal.status)}>{statusLabel(activeProposal.status)}</Badge>
               {#if activeProposal.outdated}
-                <Badge variant="secondary">Outdated</Badge>
+                <Badge variant="secondary">Behind main</Badge>
               {/if}
             </div>
             <p class="mt-2 text-xs leading-5 text-muted-foreground">
@@ -539,32 +518,6 @@
           {#if detailsLoading}
             <Loader2 class="size-4 animate-spin text-muted-foreground" />
           {/if}
-        </div>
-      </div>
-
-      <div class="rounded-md border bg-muted/10 p-3">
-        <div class="flex items-center justify-between gap-3">
-          <p class="flex items-center gap-2 text-sm font-medium text-foreground">
-            <FileDiff class="size-4 text-muted-foreground" />
-            Review checks
-          </p>
-          {#if proposalDiff}
-            <Badge variant="outline" class="text-[10px]">
-              +{diffStats.added} / ~{diffStats.modified} / -{diffStats.removed}
-            </Badge>
-          {/if}
-        </div>
-        <div class="mt-3 space-y-2">
-          {#each mergeChecks as check}
-            <div class="flex items-start gap-2 text-xs">
-              {#if check.passed}
-                <Check class="mt-0.5 size-3.5 shrink-0 text-foreground" />
-              {:else}
-                <ShieldAlert class="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-              {/if}
-              <span class={check.passed ? "text-foreground" : "text-muted-foreground"}>{check.label}</span>
-            </div>
-          {/each}
         </div>
       </div>
 
@@ -622,13 +575,6 @@
           </div>
       </div>
 
-      {#if activeProposal.outdated}
-        <div class="rounded-lg border border-amber-300/60 bg-amber-50/60 px-3 py-3 text-sm text-foreground dark:border-amber-800 dark:bg-amber-950/20">
-          <p class="font-medium">Proposal is outdated</p>
-          <p class="mt-1 leading-6">The main entry changed after this proposal was created. Review it against the latest main entry before merging.</p>
-        </div>
-      {/if}
-
       <div class="rounded-lg border bg-muted/10 p-3">
         <div class="mb-3 flex items-center justify-between gap-3">
           <p class="text-sm font-medium text-foreground">Actions</p>
@@ -640,89 +586,56 @@
             <p class="text-xs text-muted-foreground">This workspace is currently read-only.</p>
           {/if}
         </div>
-        {#if canMergeActiveProposal}
-          <div class="mb-3 space-y-2">
-            <p class="text-xs font-medium text-muted-foreground">Merge strategy</p>
-            <button
-              type="button"
-              class={`flex w-full items-start gap-2 rounded-md border px-3 py-2 text-left text-xs ${mergeStrategy === "squash_entry" ? "border-primary bg-primary/[0.04]" : "bg-background"}`}
-              onclick={() => (mergeStrategy = "squash_entry")}
-            >
-              <span class={`mt-0.5 size-3 rounded-full border ${mergeStrategy === "squash_entry" ? "border-primary bg-primary" : ""}`}></span>
-              <span>
-                <span class="block font-medium text-foreground">Squash into entry</span>
-                <span class="mt-0.5 block text-muted-foreground">Create one new main-entry version and keep the current publish state.</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              class={`flex w-full items-start gap-2 rounded-md border px-3 py-2 text-left text-xs ${mergeStrategy === "squash_draft" ? "border-primary bg-primary/[0.04]" : "bg-background"}`}
-              onclick={() => (mergeStrategy = "squash_draft")}
-            >
-              <span class={`mt-0.5 size-3 rounded-full border ${mergeStrategy === "squash_draft" ? "border-primary bg-primary" : ""}`}></span>
-              <span>
-                <span class="block font-medium text-foreground">Squash to draft</span>
-                <span class="mt-0.5 block text-muted-foreground">Stage the proposal without changing live content. Requires draft-merge support.</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              class={`flex w-full items-start gap-2 rounded-md border px-3 py-2 text-left text-xs ${mergeStrategy === "suggestion" ? "border-primary bg-primary/[0.04]" : "bg-background"}`}
-              onclick={() => (mergeStrategy = "suggestion")}
-            >
-              <span class={`mt-0.5 size-3 rounded-full border ${mergeStrategy === "suggestion" ? "border-primary bg-primary" : ""}`}></span>
-              <span>
-                <span class="block font-medium text-foreground">Open as suggestions</span>
-                <span class="mt-0.5 block text-muted-foreground">Keep inline suggestions for manual application.</span>
-              </span>
-            </button>
-          </div>
-        {/if}
         <div class="flex flex-wrap gap-2">
-        {#if canEditActiveProposal}
-          <Button size="sm" variant="outline" onclick={() => void onsaveproposal?.()} disabled={busyAction !== "" || !proposalDraftDirty}>
-            {#if busyAction === "save"}
-              <Loader2 class="mr-2 size-3.5 animate-spin" />
-            {/if}
-            Save edits
-          </Button>
-        {/if}
-        {#if canSubmitActiveProposal}
-          <Button size="sm" onclick={() => void onsubmitproposal?.()} disabled={busyAction !== ""}>
-            {#if busyAction === "submit"}
-              <Loader2 class="mr-2 size-3.5 animate-spin" />
-            {:else}
-              <Send class="mr-2 size-3.5" />
-            {/if}
-            Submit for review
-          </Button>
-        {/if}
-        {#if canMergeActiveProposal}
-          <Button size="sm" onclick={() => void onmergeproposal?.()} disabled={busyAction !== "" || activeProposal.outdated || mergeStrategy !== "squash_entry"}>
-            {#if busyAction === "merge"}
-              <Loader2 class="mr-2 size-3.5 animate-spin" />
-            {:else}
-              <GitMerge class="mr-2 size-3.5" />
-            {/if}
-            Merge proposal
-          </Button>
-        {/if}
-        {#if canRejectActiveProposal}
-          <Button size="sm" variant="outline" onclick={() => (showRejectForm = !showRejectForm)} disabled={busyAction !== ""}>
-            <ShieldAlert class="mr-2 size-3.5" />
-            Send back
-          </Button>
-        {/if}
-        {#if canReopenActiveProposal}
-          <Button size="sm" variant="outline" onclick={() => void onreopenproposal?.()} disabled={busyAction !== ""}>
-            {#if busyAction === "reopen"}
-              <Loader2 class="mr-2 size-3.5 animate-spin" />
-            {:else}
-              <RotateCcw class="mr-2 size-3.5" />
-            {/if}
-            Reopen for editing
-          </Button>
-        {/if}
+          {#if canMergeActiveProposal && activeProposal.outdated}
+            <div class="basis-full rounded-md border border-amber-300/60 bg-amber-50/60 px-3 py-2 text-xs leading-5 text-foreground dark:border-amber-800 dark:bg-amber-950/20">
+              Main entry changed after this proposal was opened. Review it against the latest entry before merging.
+            </div>
+          {/if}
+          {#if canEditActiveProposal}
+            <Button size="sm" variant="outline" onclick={() => void onsaveproposal?.()} disabled={busyAction !== "" || !proposalDraftDirty}>
+              {#if busyAction === "save"}
+                <Loader2 class="mr-2 size-3.5 animate-spin" />
+              {/if}
+              Save edits
+            </Button>
+          {/if}
+          {#if canSubmitActiveProposal}
+            <Button size="sm" onclick={() => void onsubmitproposal?.()} disabled={busyAction !== ""}>
+              {#if busyAction === "submit"}
+                <Loader2 class="mr-2 size-3.5 animate-spin" />
+              {:else}
+                <Send class="mr-2 size-3.5" />
+              {/if}
+              Submit for review
+            </Button>
+          {/if}
+          {#if canMergeActiveProposal}
+            <Button size="sm" onclick={() => void onmergeproposal?.()} disabled={busyAction !== "" || activeProposal.outdated}>
+              {#if busyAction === "merge"}
+                <Loader2 class="mr-2 size-3.5 animate-spin" />
+              {:else}
+                <GitMerge class="mr-2 size-3.5" />
+              {/if}
+              Merge into main entry
+            </Button>
+          {/if}
+          {#if canRejectActiveProposal}
+            <Button size="sm" variant="outline" onclick={() => (showRejectForm = !showRejectForm)} disabled={busyAction !== ""}>
+              <ShieldAlert class="mr-2 size-3.5" />
+              Send back
+            </Button>
+          {/if}
+          {#if canReopenActiveProposal}
+            <Button size="sm" variant="outline" onclick={() => void onreopenproposal?.()} disabled={busyAction !== ""}>
+              {#if busyAction === "reopen"}
+                <Loader2 class="mr-2 size-3.5 animate-spin" />
+              {:else}
+                <RotateCcw class="mr-2 size-3.5" />
+              {/if}
+              Reopen for editing
+            </Button>
+          {/if}
         </div>
       </div>
 

@@ -1,31 +1,25 @@
 <script lang="ts">
   import { Badge } from "$lib/components/ui/badge";
-  import type { EntryDiff, EntryProposal, EntryProposalEvent } from "$lib/api/content";
+  import type { EntryDiff, EntryProposal } from "$lib/api/content";
   import type { CollectionField } from "$lib/api/spaces";
   import type { ExtensionNodeType } from "$lib/api/extensions";
   import { documentToHtml, normalizeDocumentValue } from "$lib/editor/document-schema";
   import { documentCompatibilitySurfaceTitle, documentExtensionCompatibilitySummary } from "$lib/editor/document-compatibility";
   import { enhanceMermaidHtml } from "$lib/editor/mermaid-preview";
-  import { Check, FileDiff, GitBranch, Loader2, MessageSquare, ShieldAlert } from "@lucide/svelte";
+  import { FileDiff, GitBranch, Loader2 } from "@lucide/svelte";
 
   let {
     activeProposal = null,
     proposalDiff = null,
     proposalDiffError = "",
-    proposalEvents = [],
-    proposalEventsError = "",
     detailsLoading = false,
-    canReviewProposals = false,
     visibleFields = [],
     customNodes = [],
   }: {
     activeProposal?: EntryProposal | null;
     proposalDiff?: EntryDiff | null;
     proposalDiffError?: string;
-    proposalEvents?: EntryProposalEvent[];
-    proposalEventsError?: string;
     detailsLoading?: boolean;
-    canReviewProposals?: boolean;
     visibleFields?: CollectionField[];
     customNodes?: ExtensionNodeType[];
   } = $props();
@@ -39,12 +33,6 @@
       ...Object.entries(proposalDiff.removed ?? {}).map(([field, before]) => ({ field, kind: "Removed" as const, before })),
     ];
   });
-
-  let reviewChecks = $derived.by(() => [
-    { label: "Schema is valid for changed fields", passed: !proposalDiffError },
-    { label: "No conflicts with main", passed: !activeProposal?.outdated },
-    { label: canReviewProposals ? "Reviewer permission available" : "Waiting for reviewer", passed: canReviewProposals },
-  ]);
 
   function statusLabel(status: string): string {
     if (status === "not_submitted") return "open";
@@ -116,7 +104,7 @@
         <span>opened {formatTime(activeProposal.created_at)}</span>
         <Badge variant={statusVariant(activeProposal.status)}>{statusLabel(activeProposal.status)}</Badge>
         {#if activeProposal.outdated}
-          <Badge variant="secondary">conflicts</Badge>
+          <Badge variant="secondary">behind main</Badge>
         {/if}
       </div>
       <h1 class="mt-2 text-xl font-semibold tracking-tight">{activeProposal.title}</h1>
@@ -126,21 +114,6 @@
     </div>
 
     <div class="space-y-4 px-6 py-4">
-      <div class="rounded-md border bg-muted/10 p-3">
-        <div class="grid gap-2 text-sm">
-          {#each reviewChecks as check}
-            <div class="flex items-center gap-2">
-              {#if check.passed}
-                <Check class="size-4" />
-              {:else}
-                <ShieldAlert class="size-4 text-muted-foreground" />
-              {/if}
-              <span class={check.passed ? "text-foreground" : "text-muted-foreground"}>{check.label}</span>
-            </div>
-          {/each}
-        </div>
-      </div>
-
       <section class="rounded-md border">
         <div class="flex items-center justify-between gap-3 border-b bg-muted/20 px-4 py-2">
           <h2 class="flex items-center gap-2 text-sm font-medium"><FileDiff class="size-4" /> Field diff</h2>
@@ -211,32 +184,6 @@
                       </div>
                     {/if}
                   </div>
-                {/if}
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </section>
-
-      <section class="rounded-md border">
-        <div class="flex items-center justify-between gap-3 border-b bg-muted/20 px-4 py-2">
-          <h2 class="flex items-center gap-2 text-sm font-medium"><MessageSquare class="size-4" /> Review activity</h2>
-          <Badge variant="outline">{proposalEvents.length}</Badge>
-        </div>
-        {#if proposalEventsError}
-          <p class="px-4 py-6 text-sm text-muted-foreground">{proposalEventsError}</p>
-        {:else if proposalEvents.length === 0}
-          <p class="px-4 py-6 text-sm text-muted-foreground">No proposal activity yet.</p>
-        {:else}
-          <div class="divide-y">
-            {#each proposalEvents as event}
-              <div class="px-4 py-3 text-sm">
-                <div class="flex items-center justify-between gap-3">
-                  <p class="font-medium">{event.actor_name || "Collaborator"} moved proposal to {statusLabel(event.to_status)}</p>
-                  <span class="text-xs text-muted-foreground">{formatTime(event.created_at)}</span>
-                </div>
-                {#if event.note}
-                  <p class="mt-1 text-muted-foreground">{event.note}</p>
                 {/if}
               </div>
             {/each}
