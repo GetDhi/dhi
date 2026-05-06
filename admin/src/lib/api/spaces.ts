@@ -117,6 +117,7 @@ export interface CollectionEditorSettings {
   source_modes: Array<"visual" | "source">;
   locking_policy: "inherit" | "lease_takeover" | "soft_warning" | "hard_lock";
   proposal_mode: "disabled" | "trusted_only" | "open";
+  proposal_base_snapshot_retention_days?: number | null;
   translation_completion_policy: "optional" | "require_all_locales_present" | "require_all_locales_live";
   node_whitelist?: string[];
 }
@@ -234,6 +235,9 @@ export interface SiteSettings {
     locales: { code: string; label: string; direction?: "ltr" | "rtl" }[];
   };
   collaboration: CollaborationSettings;
+  proposals?: {
+    base_snapshot_retention_days?: number | null;
+  };
   comments: CommentPolicy;
 }
 

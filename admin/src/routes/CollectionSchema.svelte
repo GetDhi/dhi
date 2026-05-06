@@ -95,6 +95,7 @@
     source_modes: ["visual"],
     locking_policy: "soft_warning",
     proposal_mode: "trusted_only",
+    proposal_base_snapshot_retention_days: null,
     translation_completion_policy: "optional",
     node_whitelist: [],
   });
@@ -802,6 +803,7 @@
       source_modes: ["visual"],
       locking_policy: "soft_warning",
       proposal_mode: "trusted_only",
+      proposal_base_snapshot_retention_days: null,
       translation_completion_policy: "optional",
       node_whitelist: [],
     };
@@ -809,9 +811,18 @@
       ...defaults,
       ...settings,
       proposal_mode: settings?.proposal_mode ?? defaults.proposal_mode,
+      proposal_base_snapshot_retention_days: settings?.proposal_base_snapshot_retention_days ?? null,
       source_modes: [...(settings?.source_modes ?? defaults.source_modes)],
       node_whitelist: [...(settings?.node_whitelist ?? defaults.node_whitelist ?? [])],
     };
+  }
+
+  function updateProposalRetentionOverride(value: string) {
+    const trimmed = value.trim();
+    updateEditorSetting(
+      "proposal_base_snapshot_retention_days",
+      trimmed === "" ? null : Math.max(0, Number(trimmed) || 0),
+    );
   }
 
   function parseWhitelist(value: string): string[] {
@@ -1215,6 +1226,25 @@
               <p class="text-xs text-muted-foreground">
                 Disabled keeps direct editing only. Trusted limits proposals to trusted signed-in roles. Open allows any signed-in member with proposal permissions to contribute without direct entry editing.
               </p>
+              {#if editorSettings.proposal_mode !== "disabled"}
+                <div class="mt-4 space-y-2 border-t pt-4">
+                  <p class="text-sm font-medium">Base snapshot retention</p>
+                  <div class="flex items-center gap-3">
+                    <Input
+                      type="number"
+                      min="0"
+                      value={editorSettings.proposal_base_snapshot_retention_days ?? ""}
+                      placeholder="Inherit"
+                      class="w-28"
+                      oninput={(event) => updateProposalRetentionOverride((event.currentTarget as HTMLInputElement).value)}
+                    />
+                    <span class="text-xs text-muted-foreground">days after merge or rejection</span>
+                  </div>
+                  <p class="text-xs leading-5 text-muted-foreground">
+                    Leave blank to inherit the space default. Use 0 only when this collection should keep decided proposal bases forever.
+                  </p>
+                </div>
+              {/if}
             </div>
 
             <div class="space-y-2 rounded-lg border p-4">

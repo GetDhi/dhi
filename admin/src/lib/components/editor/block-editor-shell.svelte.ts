@@ -192,6 +192,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       content: options.getContent(),
       placeholder: options.getPlaceholder(),
       editable: !options.getReadOnly(),
+      customNodes: options.getCustomBlocks(),
       onHandleAssetFiles: (files, pos) => {
         void shell.handleAssetFiles(files, pos);
       },

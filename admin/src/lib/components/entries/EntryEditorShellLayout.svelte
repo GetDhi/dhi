@@ -1310,6 +1310,7 @@
       {...(props.proposalRailProps ?? {})}
       visibleFields={props.visibleFields}
       customNodes={props.extensionNodeTypes ?? []}
+      fieldEditorProps={railFieldProps}
       conflictResolutions={props.proposalRailProps?.conflictResolutions ?? {}}
       onresolvefieldconflict={props.proposalRailProps?.onresolvefieldconflict}
     />

@@ -61,6 +61,7 @@
   let seoTitleSuffix = $state("");
   let seoDescription = $state("");
   let postsPerPage = $state(10);
+  let proposalBaseSnapshotRetentionDays = $state(90);
   let savingGeneral = $state(false);
   let uploadingLogo = $state(false);
 
@@ -229,6 +230,7 @@
       seoTitleSuffix = settings.seo?.title_suffix ?? "";
       seoDescription = settings.seo?.description ?? "";
       postsPerPage = settings.posts_per_page ?? 10;
+      proposalBaseSnapshotRetentionDays = Math.max(0, settings.proposals?.base_snapshot_retention_days ?? 90);
       navItems = settings.navigation ?? [];
       themeKey = settings.theme?.key ?? "default";
       accentColor =
@@ -348,6 +350,9 @@
         tagline,
         logo_url: logoUrl,
         posts_per_page: postsPerPage,
+        proposals: {
+          base_snapshot_retention_days: Math.max(0, Number(proposalBaseSnapshotRetentionDays) || 0),
+        },
         seo: {
           title_suffix: seoTitleSuffix,
           description: seoDescription,
@@ -895,6 +900,33 @@
                 {/if}
                 <p class="mt-2 text-xs text-muted-foreground">
                   Save the general settings after upload to publish this logo to the live site header.
+                </p>
+              </div>
+            </Card.Content>
+          </Card.Root>
+
+          <Card.Root>
+            <Card.Header>
+              <Card.Title>Proposal Retention</Card.Title>
+              <Card.Description>
+                Default audit retention for proposal conflict bases after merge or rejection
+              </Card.Description>
+            </Card.Header>
+            <Card.Content class="space-y-3">
+              <div class="space-y-2">
+                <label for="proposal-retention" class="text-sm font-medium">Base snapshot retention</label>
+                <div class="flex max-w-sm items-center gap-3">
+                  <Input
+                    id="proposal-retention"
+                    type="number"
+                    min="0"
+                    bind:value={proposalBaseSnapshotRetentionDays}
+                    class="w-28"
+                  />
+                  <span class="text-sm text-muted-foreground">days</span>
+                </div>
+                <p class="text-xs leading-5 text-muted-foreground">
+                  Used by collections that inherit the space default. Set to 0 to keep decided proposal base snapshots indefinitely.
                 </p>
               </div>
             </Card.Content>

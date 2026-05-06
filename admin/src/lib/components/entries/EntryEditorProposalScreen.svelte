@@ -6,6 +6,7 @@
   import { documentToHtml, normalizeDocumentValue } from "$lib/editor/document-schema";
   import { documentCompatibilitySurfaceTitle, documentExtensionCompatibilitySummary } from "$lib/editor/document-compatibility";
   import { enhanceMermaidHtml } from "$lib/editor/mermaid-preview";
+  import EntryEditorField from "$lib/components/entries/EntryEditorField.svelte";
   import { FileDiff, GitBranch, Loader2 } from "@lucide/svelte";
 
   let {
@@ -15,6 +16,7 @@
     detailsLoading = false,
     visibleFields = [],
     customNodes = [],
+    fieldEditorProps = {},
     conflictResolutions = {},
     onresolvefieldconflict,
   }: {
@@ -24,8 +26,9 @@
     detailsLoading?: boolean;
     visibleFields?: CollectionField[];
     customNodes?: ExtensionNodeType[];
-    conflictResolutions?: Record<string, "current" | "proposal">;
-    onresolvefieldconflict?: (field: string, choice: "current" | "proposal") => void;
+    fieldEditorProps?: Record<string, any>;
+    conflictResolutions?: Record<string, "current" | "proposal" | "custom">;
+    onresolvefieldconflict?: (field: string, choice: "current" | "proposal" | "custom") => void;
   } = $props();
 
   let fieldMap = $derived(new Map(visibleFields.map((field) => [field.name, field])));
@@ -230,7 +233,35 @@
                       >
                         Use proposal
                       </button>
+                      <button
+                        type="button"
+                        class={`rounded-md border px-3 py-1.5 text-xs font-medium ${conflictResolutions[item.field] === "custom" ? "bg-primary text-primary-foreground" : "bg-background"}`}
+                        onclick={() => onresolvefieldconflict?.(item.field, "custom")}
+                      >
+                        Edit final
+                      </button>
                     </div>
+                    {#if conflictResolutions[item.field] === "custom"}
+                      {@const editableField = fieldDefinition(item.field)}
+                      {#if editableField}
+                        <div class="mt-4 rounded-md border bg-background px-4 py-2">
+                          <EntryEditorField
+                            {...fieldEditorProps}
+                            field={editableField}
+                            zone="advanced"
+                            width="full"
+                            documentSessionMode="edit"
+                            fieldReadOnly={() => false}
+                            fieldScopeVariant={() => "secondary"}
+                            fieldScopeLabel={() => "Final value"}
+                          />
+                        </div>
+                      {:else}
+                        <p class="mt-3 text-xs text-muted-foreground">
+                          This field is no longer in the schema. Choose current main or proposal.
+                        </p>
+                      {/if}
+                    {/if}
                   </div>
                 {/if}
               </div>

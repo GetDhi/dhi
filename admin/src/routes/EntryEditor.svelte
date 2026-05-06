@@ -211,7 +211,7 @@ import {
   let proposalDiffError = $state("");
   let proposalEvents = $state<EntryProposalEvent[]>([]);
   let proposalEventsError = $state("");
-  let proposalConflictResolutions = $state<Record<string, "current" | "proposal">>({});
+  let proposalConflictResolutions = $state<Record<string, "current" | "proposal" | "custom">>({});
   let proposalsLoading = $state(false);
   let proposalDetailsLoading = $state(false);
   let proposalBusyAction = $state("");
@@ -1196,17 +1196,20 @@ import {
     }
   }
 
-  function setProposalConflictResolution(field: string, choice: "current" | "proposal") {
+  function setProposalConflictResolution(field: string, choice: "current" | "proposal" | "custom") {
     proposalConflictResolutions = { ...proposalConflictResolutions, [field]: choice };
   }
 
   async function resolveProposalConflictsWorkspace() {
     if (!app.currentSpace?.slug || !entry?.id || !activeProposal || !canResolveActiveProposalConflicts) return;
     const fields = activeProposal.conflicts?.map((conflict) => conflict.field).filter((field): field is string => Boolean(field)) ?? [];
-    const resolutions: EntryProposalConflictResolution[] = fields.flatMap((field) => {
+    const finalData = writableEntryData(formData);
+    const resolutions: EntryProposalConflictResolution[] = [];
+    for (const field of fields) {
       const choice = proposalConflictResolutions[field];
-      return choice ? [{ field, choice }] : [];
-    });
+      if (!choice) continue;
+      resolutions.push(choice === "custom" ? { field, choice, value: finalData[field] } : { field, choice });
+    }
     if (resolutions.length !== fields.length) {
       toast.error("Choose a resolution for every conflict");
       return;
@@ -2372,7 +2375,7 @@ import {
       onmergeproposal: () => void mergeProposalWorkspace(),
       onrebaseproposal: () => void rebaseProposalWorkspace(),
       onresolveproposalconflicts: () => void resolveProposalConflictsWorkspace(),
-      onresolvefieldconflict: (field: string, choice: "current" | "proposal") => setProposalConflictResolution(field, choice),
+      onresolvefieldconflict: (field: string, choice: "current" | "proposal" | "custom") => setProposalConflictResolution(field, choice),
       onrejectproposal: (reason: string) => void rejectProposalWorkspace(reason),
       onreopenproposal: () => void reopenProposalWorkspace(),
     },

@@ -21,8 +21,6 @@ const (
 	ProposalReviewReady        = "ready"
 	ProposalReviewNeedsRebase  = "needs_rebase"
 	ProposalReviewHasConflicts = "has_conflicts"
-
-	proposalBaseSnapshotRetention = 90 * 24 * time.Hour
 )
 
 type EntryProposal struct {
@@ -1263,15 +1261,34 @@ func anySlice(value any) []any {
 }
 
 func (s *Service) PruneDecidedProposalBaseSnapshots(ctx context.Context, now time.Time) (int64, error) {
-	cutoff := now.UTC().Add(-proposalBaseSnapshotRetention)
 	result, err := s.db.ExecContext(ctx, `
-UPDATE entry_proposals
+WITH retention_candidates AS (
+  SELECT p.id,
+         COALESCE(
+           CASE
+             WHEN c.settings #>> '{editor,proposal_base_snapshot_retention_days}' ~ '^[0-9]+$'
+             THEN (c.settings #>> '{editor,proposal_base_snapshot_retention_days}')::int
+           END,
+           CASE
+             WHEN sp.site_settings #>> '{proposals,base_snapshot_retention_days}' ~ '^[0-9]+$'
+             THEN (sp.site_settings #>> '{proposals,base_snapshot_retention_days}')::int
+           END,
+           90
+         ) AS retention_days
+  FROM entry_proposals p
+  JOIN collections c ON c.id = p.collection_id
+  JOIN spaces sp ON sp.id = p.space_id
+  WHERE p.status IN ('merged', 'rejected')
+    AND p.decided_at IS NOT NULL
+    AND p.base_data IS NOT NULL
+)
+UPDATE entry_proposals p
 SET base_data = NULL, conflicts = '[]'::jsonb, base_data_pruned_at = $1
-WHERE status IN ('merged', 'rejected')
-  AND decided_at IS NOT NULL
-  AND decided_at < $2
-  AND base_data IS NOT NULL;
-`, now.UTC(), cutoff)
+FROM retention_candidates candidate
+WHERE p.id = candidate.id
+  AND candidate.retention_days > 0
+  AND p.decided_at < $2::timestamptz - make_interval(days => candidate.retention_days);
+`, now.UTC(), now.UTC())
 	if err != nil {
 		return 0, fmt.Errorf("prune decided proposal base snapshots: %w", err)
 	}

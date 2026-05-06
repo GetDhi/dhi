@@ -207,6 +207,45 @@ export type FocusSelectionRequest = {
 export type DocumentEditorUpdateOrigin = "local" | "remote";
 
 const MAX_LIST_NESTING_DEPTH = 4;
+const CORE_UNIQUE_ID_NODE_TYPES = [
+  "paragraph",
+  "heading",
+  "blockquote",
+  "bulletList",
+  "orderedList",
+  "listItem",
+  "taskList",
+  "taskItem",
+  "codeBlock",
+  "horizontalRule",
+  "table",
+  "tableRow",
+  "tableCell",
+  "tableHeader",
+  "grid",
+  "gridColumn",
+  "details",
+  "detailsSummary",
+  "detailsContent",
+  "image",
+  "audio",
+  "file",
+  "embed",
+  "youtube",
+  "twitch",
+  "mermaid",
+  "blockMath",
+  "extensionButton",
+  "extensionCallout",
+  "extensionPlaceholder",
+];
+
+function documentUniqueIdNodeTypes(customNodes: ExtensionNodeType[] = []): string[] {
+  return Array.from(new Set([
+    ...CORE_UNIQUE_ID_NODE_TYPES,
+    ...customNodes.map((node) => node.key).filter(Boolean),
+  ]));
+}
 
 export type CreateDocumentEditorOptions = {
   element: HTMLElement;
@@ -215,6 +254,7 @@ export type CreateDocumentEditorOptions = {
   placeholder: string;
   editable?: boolean;
   collaborationSession?: DocumentCollabSession | null;
+  customNodes?: ExtensionNodeType[];
   onHandleAssetFiles?: (files: File[], pos?: number) => void;
   onRequestSlashMenu: (position: MenuPosition) => void;
   onRequestDialog?: (request: EditorDialogRequest) => void;
@@ -243,6 +283,7 @@ export function createDocumentEditor(options: CreateDocumentEditorOptions) {
       placeholder: options.placeholder,
       lowlight,
       collaborationSession: options.collaborationSession,
+      customNodes: options.customNodes ?? [],
       onHandleAssetFiles: options.onHandleAssetFiles,
       onRequestDialog: options.onRequestDialog,
     }),
@@ -311,6 +352,7 @@ export function buildDocumentEditorExtensions({
   placeholder,
   lowlight,
   collaborationSession,
+  customNodes = [],
   onHandleAssetFiles,
   onRequestDialog,
 }: {
@@ -318,6 +360,7 @@ export function buildDocumentEditorExtensions({
   placeholder: string;
   lowlight: any;
   collaborationSession?: DocumentCollabSession | null;
+  customNodes?: ExtensionNodeType[];
   onHandleAssetFiles?: (files: File[], pos?: number) => void;
   onRequestDialog?: (request: EditorDialogRequest) => void;
 }) {
@@ -609,23 +652,7 @@ export function buildDocumentEditorExtensions({
     }),
     UniqueID.configure({
       attributeName: "id",
-      types: [
-        "paragraph",
-        "heading",
-        "blockquote",
-        "bulletList",
-        "orderedList",
-        "listItem",
-        "taskList",
-        "taskItem",
-        "details",
-        "audio",
-        "embed",
-        "youtube",
-        "twitch",
-        "mermaid",
-        "blockMath",
-      ],
+      types: documentUniqueIdNodeTypes(customNodes),
     }),
     FileHandler.configure({
       onPaste: (_editor, files) => {

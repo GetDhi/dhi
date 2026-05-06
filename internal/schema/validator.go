@@ -32,6 +32,10 @@ var (
 	extensionFieldTypes   = map[string]extensionspec.FieldType{}
 )
 
+func intPtr(value int) *int {
+	return &value
+}
+
 func RegisterExtensionFieldTypes(definitions []extensionspec.FieldType) {
 	next := map[string]extensionspec.FieldType{}
 	for _, definition := range definitions {
@@ -142,6 +146,9 @@ func DefaultSiteSettings(spaceName string) SiteSettings {
 			EntryLockingMode: "soft_warning",
 			LeaseTimeoutSecs: 300,
 			IdleTimeoutSecs:  60,
+		},
+		Proposals: ProposalSettings{
+			BaseSnapshotRetentionDays: intPtr(90),
 		},
 		Comments: DefaultCommentPolicy(),
 	}
@@ -361,8 +368,24 @@ func ValidateSiteSettings(input SiteSettings, fallback SiteSettings) (SiteSettin
 		return SiteSettings{}, err
 	}
 	next.Comments = comments
+	next.Proposals = validateProposalSettings(input.Proposals, fallback.Proposals)
 
 	return next, nil
+}
+
+func validateProposalSettings(input ProposalSettings, fallback ProposalSettings) ProposalSettings {
+	next := fallback
+	if next.BaseSnapshotRetentionDays == nil || *next.BaseSnapshotRetentionDays < 0 {
+		next.BaseSnapshotRetentionDays = intPtr(90)
+	}
+	if input.BaseSnapshotRetentionDays != nil {
+		retention := *input.BaseSnapshotRetentionDays
+		if retention < 0 {
+			retention = 90
+		}
+		next.BaseSnapshotRetentionDays = &retention
+	}
+	return next
 }
 
 func validateCommentPolicy(input CommentPolicy, fallback CommentPolicy) (CommentPolicy, error) {
@@ -986,6 +1009,13 @@ func validateCollectionEditorSettings(input CollectionEditorSettings) (Collectio
 		}
 	default:
 		return CollectionEditorSettings{}, fmt.Errorf("unsupported proposal mode %q", input.ProposalMode)
+	}
+	if input.ProposalBaseSnapshotRetentionDays != nil {
+		retention := *input.ProposalBaseSnapshotRetentionDays
+		if retention < 0 {
+			return CollectionEditorSettings{}, errors.New("proposal base snapshot retention must be zero or greater")
+		}
+		settings.ProposalBaseSnapshotRetentionDays = &retention
 	}
 
 	switch policy := strings.TrimSpace(strings.ToLower(input.TranslationCompletionPolicy)); policy {

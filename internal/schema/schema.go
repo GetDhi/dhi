@@ -48,6 +48,7 @@ type SiteSettings struct {
 	Email         SiteEmail           `json:"email"`
 	Localization  LocalizationConfig  `json:"localization"`
 	Collaboration CollaborationConfig `json:"collaboration"`
+	Proposals     ProposalSettings    `json:"proposals"`
 	Comments      CommentPolicy       `json:"comments"`
 }
 
@@ -93,6 +94,10 @@ type CollaborationConfig struct {
 	EntryLockingMode string `json:"entry_locking_mode"`
 	LeaseTimeoutSecs int    `json:"lease_timeout_seconds"`
 	IdleTimeoutSecs  int    `json:"idle_timeout_seconds"`
+}
+
+type ProposalSettings struct {
+	BaseSnapshotRetentionDays *int `json:"base_snapshot_retention_days,omitempty"`
 }
 
 type LocaleInfo struct {
@@ -217,11 +222,12 @@ type CollectionVersioningRules struct {
 }
 
 type CollectionEditorSettings struct {
-	SourceModes                 []string `json:"source_modes,omitempty"`
-	LockingPolicy               string   `json:"locking_policy"`
-	ProposalMode                string   `json:"proposal_mode"`
-	TranslationCompletionPolicy string   `json:"translation_completion_policy"`
-	NodeWhitelist               []string `json:"node_whitelist,omitempty"`
+	SourceModes                       []string `json:"source_modes,omitempty"`
+	LockingPolicy                     string   `json:"locking_policy"`
+	ProposalMode                      string   `json:"proposal_mode"`
+	ProposalBaseSnapshotRetentionDays *int     `json:"proposal_base_snapshot_retention_days,omitempty"`
+	TranslationCompletionPolicy       string   `json:"translation_completion_policy"`
+	NodeWhitelist                     []string `json:"node_whitelist,omitempty"`
 }
 
 type CollectionFormSettings struct {
