@@ -216,7 +216,7 @@ export function createEntryEditorShellController(options: ShellControllerOptions
         clearEntryEditorTranslationCompareRequest();
       }
 
-      if (!options.getIsNew()) {
+      if (!options.getIsNew() && options.getEntryId()) {
         const entryRes = await contentApi.get(spaceSlug, options.getCollectionName(), options.getEntryId());
         options.setEntry(entryRes.entry);
         const loadedState = buildLoadedEntryEditorState({

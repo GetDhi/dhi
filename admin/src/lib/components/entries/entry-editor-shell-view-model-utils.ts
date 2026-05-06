@@ -43,6 +43,7 @@ export function buildEntryEditorShellViewModel(options: any) {
     rightRailOpen: options.rightRailOpen,
     activeRightPanel: options.activeRightPanel,
     workspaceSurface: options.workspaceSurface ?? "entry",
+    newEntryProposalMode: options.newEntryProposalMode ?? false,
     hasDocumentFields: options.hasDocumentFields,
     onsetleftrailopen: options.onsetleftrailopen,
     onsetrightrailopen: options.onsetrightrailopen,

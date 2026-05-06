@@ -649,18 +649,22 @@ func (h *ContentHandler) MergeEntryProposal(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	roleDef := h.resolveRoleDefinition(r, access)
-	existing, err := h.content.GetEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), "")
-	if err != nil {
-		respond.Error(w, statusForContentError(err), "failed to load entry")
-		return
-	}
-	if !canMutateEntry(access, roleDef, r.PathValue("collection"), existing, existing.Status) {
-		respond.Error(w, http.StatusForbidden, "content access denied")
-		return
-	}
-	if err := h.assertCollaborationMutationAllowed(r, access, r.PathValue("entry")); err != nil {
-		h.respondCollaborationConflict(w, err)
-		return
+	var existing content.Entry
+	if r.PathValue("entry") != "" {
+		var err error
+		existing, err = h.content.GetEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), "")
+		if err != nil {
+			respond.Error(w, statusForContentError(err), "failed to load entry")
+			return
+		}
+		if !canMutateEntry(access, roleDef, r.PathValue("collection"), existing, existing.Status) {
+			respond.Error(w, http.StatusForbidden, "content access denied")
+			return
+		}
+		if err := h.assertCollaborationMutationAllowed(r, access, r.PathValue("entry")); err != nil {
+			h.respondCollaborationConflict(w, err)
+			return
+		}
 	}
 
 	proposal, entry, err := h.content.MergeEntryProposal(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), r.PathValue("proposal"), access.Role)

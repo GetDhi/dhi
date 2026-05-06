@@ -32,6 +32,7 @@
   } = $props();
 
   let fieldMap = $derived(new Map(visibleFields.map((field) => [field.name, field])));
+  let isNewEntryProposal = $derived(activeProposal?.target_type === "new_entry" || !activeProposal?.entry_id);
   let changedFields = $derived.by(() => {
     if (!proposalDiff) return [] as Array<{ field: string; kind: "Added" | "Changed" | "Removed"; before?: unknown; after?: unknown }>;
     return [
@@ -134,8 +135,15 @@
       <section class="rounded-md border">
         <div class="flex items-center justify-between gap-3 border-b bg-muted/20 px-4 py-2">
           <div>
-            <h2 class="flex items-center gap-2 text-sm font-medium"><FileDiff class="size-4" /> Review against latest main</h2>
-            <p class="mt-0.5 text-xs text-muted-foreground">Compare the current main entry with the proposal result.</p>
+            <h2 class="flex items-center gap-2 text-sm font-medium">
+              <FileDiff class="size-4" />
+              {isNewEntryProposal ? "Review proposed entry" : "Review against latest main"}
+            </h2>
+            <p class="mt-0.5 text-xs text-muted-foreground">
+              {isNewEntryProposal
+                ? "This proposal will create a new entry if an editor accepts it."
+                : "Compare the current main entry with the proposal result."}
+            </p>
           </div>
           <div class="flex items-center gap-2">
             <Badge variant="outline">{changedFields.length} changed</Badge>

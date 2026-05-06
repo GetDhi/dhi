@@ -147,6 +147,13 @@ function buildQuery(params: ListEntriesParams): string {
   return str ? `?${str}` : "";
 }
 
+function proposalPath(collection: string, entryId: string, proposalId = ""): string {
+  const target = entryId
+    ? `/content/${collection}/${entryId}/proposals`
+    : `/content/${collection}/proposals/by-id`;
+  return proposalId ? `${target}/${proposalId}` : target;
+}
+
 export interface EntryVersion {
   id: string;
   entry_id: string;
@@ -208,9 +215,14 @@ export interface EntryProposal {
   collection_id: string;
   collection: string;
   entry_id: string;
+  target_type: "existing_entry" | "new_entry";
   title: string;
   note: string;
   status: EntryProposalStatus;
+  proposed_status: string;
+  proposed_locale: string;
+  proposed_scheduled_at?: string | null;
+  proposed_comment_mode: "inherit" | "disabled" | "open" | "closed";
   data: Record<string, unknown>;
   base_data?: Record<string, unknown>;
   base_entry_version: number;
@@ -419,7 +431,7 @@ export const contentApi = {
     proposalId: string,
   ) =>
     api.get<{ proposal: EntryProposal }>(
-      `/spaces/${space}/content/${collection}/${entryId}/proposals/${proposalId}`,
+      `/spaces/${space}${proposalPath(collection, entryId, proposalId)}`,
     ),
 
   createProposal: (
@@ -437,6 +449,24 @@ export const contentApi = {
       data,
     ),
 
+  createEntryProposal: (
+    space: string,
+    collection: string,
+    data: {
+      title: string;
+      note?: string;
+      data?: Record<string, unknown>;
+      status?: string;
+      locale?: string;
+      scheduled_at?: string | null;
+      comment_mode?: "inherit" | "disabled" | "open" | "closed";
+    },
+  ) =>
+    api.post<{ proposal: EntryProposal }>(
+      `/spaces/${space}/content/${collection}/proposals`,
+      data,
+    ),
+
   updateProposal: (
     space: string,
     collection: string,
@@ -446,10 +476,14 @@ export const contentApi = {
       title: string;
       note: string;
       data: Record<string, unknown>;
+      status: string;
+      locale: string;
+      scheduled_at: string | null;
+      comment_mode: "inherit" | "disabled" | "open" | "closed";
     }>,
   ) =>
     api.patch<{ proposal: EntryProposal }>(
-      `/spaces/${space}/content/${collection}/${entryId}/proposals/${proposalId}`,
+      `/spaces/${space}${proposalPath(collection, entryId, proposalId)}`,
       data,
     ),
 
@@ -461,7 +495,7 @@ export const contentApi = {
   ) =>
     api
       .get<{ diff: EntryDiff }>(
-        `/spaces/${space}/content/${collection}/${entryId}/proposals/${proposalId}/diff`,
+        `/spaces/${space}${proposalPath(collection, entryId, proposalId)}/diff`,
       )
       .then((res) => res.diff),
 
@@ -472,7 +506,7 @@ export const contentApi = {
     proposalId: string,
   ) =>
     api.get<{ events: EntryProposalEvent[] }>(
-      `/spaces/${space}/content/${collection}/${entryId}/proposals/${proposalId}/events`,
+      `/spaces/${space}${proposalPath(collection, entryId, proposalId)}/events`,
     ),
 
   submitProposal: (
@@ -482,7 +516,7 @@ export const contentApi = {
     proposalId: string,
   ) =>
     api.post<{ proposal: EntryProposal }>(
-      `/spaces/${space}/content/${collection}/${entryId}/proposals/${proposalId}/submit`,
+      `/spaces/${space}${proposalPath(collection, entryId, proposalId)}/submit`,
     ),
 
   mergeProposal: (
@@ -492,7 +526,7 @@ export const contentApi = {
     proposalId: string,
   ) =>
     api.post<{ proposal: EntryProposal; entry: Entry }>(
-      `/spaces/${space}/content/${collection}/${entryId}/proposals/${proposalId}/merge`,
+      `/spaces/${space}${proposalPath(collection, entryId, proposalId)}/merge`,
     ),
 
   rebaseProposal: (
@@ -502,7 +536,7 @@ export const contentApi = {
     proposalId: string,
   ) =>
     api.post<{ proposal: EntryProposal }>(
-      `/spaces/${space}/content/${collection}/${entryId}/proposals/${proposalId}/rebase`,
+      `/spaces/${space}${proposalPath(collection, entryId, proposalId)}/rebase`,
     ),
 
   resolveProposalConflicts: (
@@ -513,7 +547,7 @@ export const contentApi = {
     resolutions: EntryProposalConflictResolution[],
   ) =>
     api.post<{ proposal: EntryProposal }>(
-      `/spaces/${space}/content/${collection}/${entryId}/proposals/${proposalId}/conflicts/resolve`,
+      `/spaces/${space}${proposalPath(collection, entryId, proposalId)}/conflicts/resolve`,
       { resolutions },
     ),
 
@@ -525,7 +559,7 @@ export const contentApi = {
     reason?: string,
   ) =>
     api.post<{ proposal: EntryProposal }>(
-      `/spaces/${space}/content/${collection}/${entryId}/proposals/${proposalId}/reject`,
+      `/spaces/${space}${proposalPath(collection, entryId, proposalId)}/reject`,
       reason ? { reason } : undefined,
     ),
 
@@ -536,7 +570,7 @@ export const contentApi = {
     proposalId: string,
   ) =>
     api.post<{ proposal: EntryProposal }>(
-      `/spaces/${space}/content/${collection}/${entryId}/proposals/${proposalId}/reopen`,
+      `/spaces/${space}${proposalPath(collection, entryId, proposalId)}/reopen`,
     ),
 
   // Scheduling

@@ -167,10 +167,14 @@ export function canAccessCollectionPath(
   scopes?: CollectionScope[],
 ): boolean {
   if (!collectionName) return false;
-  const exists = collections.some((collection) => collection.name === collectionName);
-  if (!exists) return false;
+  const collection = collections.find((item) => item.name === collectionName);
+  if (!collection) return false;
   if (isCreateRoute) {
-    return canCreateCollectionEntries(capabilities, collectionName, scopes);
+    if (canCreateCollectionEntries(capabilities, collectionName, scopes)) return true;
+    return Boolean(
+      capabilities?.create_proposals &&
+        canReadCollectionEntries(capabilities, collectionName, scopes),
+    );
   }
   return canReadCollectionEntries(capabilities, collectionName, scopes);
 }

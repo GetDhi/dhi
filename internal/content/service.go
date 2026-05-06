@@ -2323,6 +2323,17 @@ func (s *Service) persistEntry(ctx context.Context, entry Entry, relations []rel
 	}
 	defer tx.Rollback()
 
+	if err := s.persistEntryTx(ctx, tx, entry, relations, mode); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit entry transaction: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) persistEntryTx(ctx context.Context, tx *sql.Tx, entry Entry, relations []relationWrite, mode string) error {
 	dataJSON, err := json.Marshal(entry.Data)
 	if err != nil {
 		return fmt.Errorf("marshal entry data: %w", err)
@@ -2342,10 +2353,6 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), $9, $10, $11, $12, $13, $14,
 
 	if err := s.insertEntryVersionTx(ctx, tx, entry, mode); err != nil {
 		return err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit entry transaction: %w", err)
 	}
 	return nil
 }

@@ -1916,7 +1916,7 @@ func seedList(style string, items []string, checked []bool) map[string]any {
 		children = append(children, map[string]any{
 			"type":     "listItem",
 			"attrs":    attrs,
-			"children": []any{seedTextNode(item)},
+			"children": []any{seedParagraph(item)},
 		})
 	}
 	return map[string]any{
@@ -1936,7 +1936,7 @@ func seedTable(hasHeader bool, rows [][]string) map[string]any {
 			cells = append(cells, map[string]any{
 				"id":       fmt.Sprintf("seed-cell-%d-%d", rowIndex+1, cellIndex+1),
 				"type":     "tableCell",
-				"children": []any{seedTextNode(cell)},
+				"children": []any{seedParagraph(cell)},
 			})
 		}
 		tableRows = append(tableRows, map[string]any{

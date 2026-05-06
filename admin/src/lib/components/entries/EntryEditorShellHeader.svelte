@@ -61,6 +61,8 @@
     leaseBlockedByName = "",
     softWarningByName = "",
     hasUnsavedChanges = false,
+    newEntryProposalMode = false,
+    proposalOnlyView = false,
     showEntryActions = false,
     duplicating = false,
     canCreateEntries = false,
@@ -127,6 +129,8 @@
     leaseBlockedByName?: string;
     softWarningByName?: string;
     hasUnsavedChanges?: boolean;
+    newEntryProposalMode?: boolean;
+    proposalOnlyView?: boolean;
     showEntryActions?: boolean;
     duplicating?: boolean;
     canCreateEntries?: boolean;
@@ -168,6 +172,8 @@
   let displayTitle = $derived(
     loading
       ? "Loading..."
+      : newEntryProposalMode
+        ? `New ${collectionLabel || collectionName} proposal`
       : isNew
         ? `New ${collectionLabel || collectionName} entry`
         : entryTitle || "Untitled entry",
@@ -175,6 +181,8 @@
   let showEntrySurfaceActions = $derived(workspaceSurface === "entry");
   let showProposalSurfaceActions = $derived(workspaceSurface === "proposal_review");
   let showLocalizationSurfaceActions = $derived(workspaceSurface === "localization");
+  let showNewEntryProposalActions = $derived(newEntryProposalMode && showEntrySurfaceActions);
+  let showHeaderLocaleControls = $derived(!proposalOnlyView && localizationActive && availableLocales.length > 0);
 
   let showSourceRecovery = $derived(readySourceCount > 0 || invalidSourceCount > 0 || driftedSourceCount > 0);
   let statusActions = $derived(
@@ -190,12 +198,14 @@
   let saveSettled = $derived(!isNew && !hasUnsavedChanges && saveDisabled);
   let localeStatusLabel = $derived.by(() => {
     if (!localizationActive) return "";
+    if (newEntryProposalMode) return "";
     if ((currentLocale || defaultLocale) === defaultLocale) return "source";
     return getTranslationStatus?.(currentLocale) ?? "missing";
   });
   let localeMetaLabel = $derived.by(() => {
     if (!localizationActive) return "";
     const label = currentLocaleLabel || currentLocale || defaultLocale;
+    if (newEntryProposalMode) return `Proposal locale: ${label}`;
     return localeStatusLabel ? `${label} (${localeStatusLabel})` : label;
   });
   let metaItems = $derived.by(() => {
@@ -245,6 +255,18 @@
       </div>
 
       <div class="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+        {#if showNewEntryProposalActions}
+          <Badge variant="outline" class="hidden sm:inline-flex">Draft proposal</Badge>
+          <Button onclick={() => onstartproposal?.()} disabled={saveDisabled || saving}>
+            {#if saving}
+              <Loader2 class="mr-2 size-4 animate-spin" />
+              Creating...
+            {:else}
+              <Send class="mr-2 size-4" />
+              Create proposal
+            {/if}
+          </Button>
+        {:else}
         {#if !showEntrySurfaceActions}
           <Badge variant={showProposalSurfaceActions ? "secondary" : "outline"} class="hidden sm:inline-flex">
             {showProposalSurfaceActions ? "Proposal" : "Translation"}
@@ -312,11 +334,6 @@
             Start proposal
           </Button>
         {/if}
-        {#if showProposalSurfaceActions && showProposalAction}
-          <Button variant="outline" onclick={() => onstartproposal?.()}>
-            Start proposal
-          </Button>
-        {/if}
         {#if showProposalSurfaceActions && canSubmitProposal}
           <Button size="sm" onclick={() => onsubmitproposal?.()} disabled={proposalActionBusy}>
             <Send class="size-4" />
@@ -326,7 +343,7 @@
         {#if showProposalSurfaceActions && canMergeProposal}
           <Button size="sm" onclick={() => onmergeproposal?.()} disabled={proposalActionBusy || mergeProposalDisabled}>
             <GitMerge class="size-4" />
-            Merge
+            {proposalOnlyView ? "Create entry" : "Merge"}
           </Button>
         {/if}
         {#if showProposalSurfaceActions && canRebaseProposal}
@@ -371,6 +388,7 @@
             </DropdownMenu.Content>
           </DropdownMenu.Root>
         {/if}
+        {/if}
       </div>
     </div>
 
@@ -383,7 +401,7 @@
       </div>
 
       <div class="flex shrink-0 items-center gap-2">
-        {#if hasDocumentFields && canEditWorkspace && !showProposalSurfaceActions}
+        {#if hasDocumentFields && canEditWorkspace && !showProposalSurfaceActions && !showNewEntryProposalActions}
           <div class="hidden items-center gap-1 rounded-lg border bg-background p-1 md:flex">
             <Button
               variant={documentSessionMode === "edit" ? "secondary" : "ghost"}
@@ -403,7 +421,7 @@
             </Button>
           </div>
         {/if}
-        {#if localizationActive && availableLocales.length > 0}
+        {#if showHeaderLocaleControls}
           <DropdownMenu.Root>
             <DropdownMenu.Trigger>
               <Button variant="outline" size="sm" class="h-8 gap-1.5">
@@ -414,13 +432,17 @@
             <DropdownMenu.Content align="end" class="w-56">
               <DropdownMenu.Label>Locale</DropdownMenu.Label>
               {#each availableLocales as locale}
-                {@const translationStatus = locale.code === defaultLocale ? "source" : (getTranslationStatus?.(locale.code) ?? "missing")}
+                {@const translationStatus = newEntryProposalMode
+                  ? (locale.code === (currentLocale || defaultLocale) ? "selected" : "")
+                  : (locale.code === defaultLocale ? "source" : (getTranslationStatus?.(locale.code) ?? "missing"))}
                 <DropdownMenu.Item onSelect={() => onselectlocale?.(locale.code)}>
                   <span class="min-w-0 flex-1 truncate">{locale.label}</span>
                   <span class="ml-2 font-mono text-[10px] text-muted-foreground">{locale.code}</span>
-                  <Badge variant={locale.code === currentLocale ? "secondary" : "outline"} class="ml-1 text-[10px]">
-                    {translationStatus}
-                  </Badge>
+                  {#if translationStatus}
+                    <Badge variant={locale.code === currentLocale ? "secondary" : "outline"} class="ml-1 text-[10px]">
+                      {translationStatus}
+                    </Badge>
+                  {/if}
                 </DropdownMenu.Item>
               {/each}
             </DropdownMenu.Content>
@@ -436,6 +458,8 @@
           <Maximize2 class="size-4" />
         </Button>
 
+        {#if !showNewEntryProposalActions}
+        {#if !proposalOnlyView}
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
             <Button variant="outline" size="icon-sm" aria-label="Entry actions">
@@ -458,6 +482,8 @@
           {/if}
           </DropdownMenu.Content>
         </DropdownMenu.Root>
+        {/if}
+        {/if}
       </div>
     </div>
   </div>

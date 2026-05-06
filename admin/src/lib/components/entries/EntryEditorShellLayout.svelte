@@ -42,6 +42,8 @@
   type LeftPanelId = "outline" | "locales" | "proposals";
   type ProposalLike = {
     id?: string;
+    entry_id?: string;
+    target_type?: string;
     title?: string;
     status?: string;
     created_at?: string;
@@ -145,26 +147,37 @@
   let canvasLeftInsetRem = $state(0);
   let canvasRightInsetRem = $state(0);
   let canvasWidthClass = $derived(props.canvasWidthClass ?? "w-full max-w-none");
-  let activeRightPanel = $derived.by((): RightPanelId => {
-    const panel = props.activeRightPanel as RightPanelId | undefined;
-    return RIGHT_PANELS.some((item) => item.id === panel) ? panel! : "workflow";
-  });
+  let newEntryProposalMode = $derived(Boolean(props.newEntryProposalMode));
+  let proposalOnlyView = $derived(
+    !props.entry?.id && Boolean(props.proposalRailProps?.activeProposal),
+  );
   let workspaceSurface = $derived.by((): WorkspaceSurface => {
     const surface = props.workspaceSurface as WorkspaceSurface | undefined;
     if (surface === "proposal_review" || surface === "localization") return surface;
     return "entry";
   });
-  let rightPanel = $derived(RIGHT_PANELS.find((item) => item.id === activeRightPanel) ?? RIGHT_PANELS[0]);
   let fullWorkspacePanel = $derived(workspaceSurface === "proposal_review" || workspaceSurface === "localization");
   let visibleRightPanels = $derived.by(() =>
     RIGHT_PANELS.filter((panel) => {
+      if (newEntryProposalMode) return panel.id === "details";
+      if (proposalOnlyView) {
+        return panel.id === "proposals" || panel.id === "comments";
+      }
       if (panel.id === "proposals") return props.proposalEnabled;
       if (panel.id === "versions") return !props.isNew && Boolean(props.entry?.id ?? props.entryId);
       if (panel.id === "localization") return props.localizationActive;
       return true;
     }),
   );
+  let activeRightPanel = $derived.by((): RightPanelId => {
+    const panel = props.activeRightPanel as RightPanelId | undefined;
+    return visibleRightPanels.some((item) => item.id === panel) ? panel! : (visibleRightPanels[0]?.id ?? "details");
+  });
+  let rightPanel = $derived(RIGHT_PANELS.find((item) => item.id === activeRightPanel) ?? RIGHT_PANELS[1]);
   let visibleLeftPanels = $derived.by((): Array<{ id: LeftPanelId; label: string; ariaLabel: string }> => {
+    if (newEntryProposalMode) {
+      return [{ id: "outline", label: "Outline", ariaLabel: "Entry outline" }];
+    }
     if (workspaceSurface === "proposal_review") {
       return [{ id: "proposals", label: "Proposals", ariaLabel: "Proposal queue" }];
     }
@@ -316,7 +329,12 @@
   let entryLocaleLabel = $derived(props.currentLocaleLabel ?? props.currentLocale ?? props.defaultLocale ?? "Not set");
   let proposalItems = $derived.by((): ProposalLike[] => {
     const proposals = props.proposalRailProps?.proposals;
-    return Array.isArray(proposals) ? proposals as ProposalLike[] : [];
+    if (!Array.isArray(proposals)) return [];
+    if (proposalOnlyView) {
+      const activeId = props.proposalRailProps?.activeProposal?.id;
+      return (proposals as ProposalLike[]).filter((proposal) => proposal.id === activeId);
+    }
+    return proposals as ProposalLike[];
   });
   let proposalEventItems = $derived.by((): ProposalEventLike[] => {
     const events = props.proposalRailProps?.proposalEvents;
@@ -326,6 +344,7 @@
   let activeProposalCount = $derived(
     proposalItems.filter((item) => item.status !== "merged" && item.status !== "rejected").length,
   );
+  let proposalHasMainEntry = $derived(Boolean(props.entry?.id ?? props.entryId));
   let collaboratorCount = $derived(props.entryCollaborators?.length ?? 0);
   let activityItems = $derived.by((): ActivityItem[] => {
     const items: ActivityItem[] = [];
@@ -406,7 +425,10 @@
       return;
     }
     props.onselectrightpanel?.(panel);
-    if (panel === "proposals") {
+    if (proposalOnlyView) {
+      activeLeftPanel = "proposals";
+      if (leftRailIntent === "auto") props.onsetleftrailopen?.(true);
+    } else if (panel === "proposals") {
       props.onsetworkspacesurface?.("proposal_review");
       activeLeftPanel = "proposals";
       if (leftRailIntent === "auto") props.onsetleftrailopen?.(true);
@@ -529,9 +551,16 @@
   }
 
   function openCreateProposalDialog() {
-    proposalCreateTitle = "";
+    proposalCreateTitle = newEntryProposalMode ? inferredNewProposalTitle() : "";
     proposalCreateNote = "";
     showProposalCreate = true;
+  }
+
+  function inferredNewProposalTitle(): string {
+    const data = props.formData as Record<string, unknown> | undefined;
+    const fallback = String(data?.title ?? data?.name ?? "").trim();
+    if (fallback) return fallback;
+    return `New ${props.collectionLabel || props.collectionName || "entry"} proposal`;
   }
 
   function formatDateTime(value: string | null | undefined): string {
@@ -595,8 +624,10 @@
     proposalCreateTitle = "";
     proposalCreateNote = "";
     showProposalCreate = false;
-    props.onsetworkspacesurface?.("entry");
-    props.onselectrightpanel?.("proposals");
+    if (!newEntryProposalMode) {
+      props.onsetworkspacesurface?.("entry");
+      props.onselectrightpanel?.("proposals");
+    }
   }
 
   async function rejectProposalFromRail() {
@@ -660,17 +691,20 @@
       <div class="flex items-center justify-between gap-3">
         <h2 class="flex items-center gap-2 text-sm font-semibold text-foreground">
           <GitPullRequest class="size-4" />
-          Proposals
+          {proposalOnlyView ? "Proposal" : "Proposals"}
         </h2>
         <Badge variant="outline">{proposalItems.length}</Badge>
       </div>
-      <div class="mt-3 grid grid-cols-3 divide-x rounded-md border text-center text-[11px]">
-        <div class="px-2 py-2"><strong>{submittedProposalCount}</strong><span class="mt-0.5 block text-muted-foreground">review</span></div>
-        <div class="px-2 py-2"><strong>{proposalItems.filter((proposal) => proposal.status === "not_submitted").length}</strong><span class="mt-0.5 block text-muted-foreground">open</span></div>
-        <div class="px-2 py-2"><strong>{proposalItems.filter((proposal) => proposal.status === "merged").length}</strong><span class="mt-0.5 block text-muted-foreground">merged</span></div>
-      </div>
+      {#if !proposalOnlyView}
+        <div class="mt-3 grid grid-cols-3 divide-x rounded-md border text-center text-[11px]">
+          <div class="px-2 py-2"><strong>{submittedProposalCount}</strong><span class="mt-0.5 block text-muted-foreground">review</span></div>
+          <div class="px-2 py-2"><strong>{proposalItems.filter((proposal) => proposal.status === "not_submitted").length}</strong><span class="mt-0.5 block text-muted-foreground">open</span></div>
+          <div class="px-2 py-2"><strong>{proposalItems.filter((proposal) => proposal.status === "merged").length}</strong><span class="mt-0.5 block text-muted-foreground">merged</span></div>
+        </div>
+      {/if}
     </div>
 
+    {#if proposalHasMainEntry}
     <div class="border-b p-2">
       <button
         type="button"
@@ -683,6 +717,7 @@
         </span>
       </button>
     </div>
+    {/if}
 
     <div class="min-h-0 flex-1 overflow-y-auto p-2">
       {#each proposalItems as proposal}
@@ -703,7 +738,7 @@
       {/if}
     </div>
 
-    {#if props.proposalRailProps?.canCreateProposal}
+    {#if props.proposalRailProps?.canCreateProposal && proposalHasMainEntry}
       <div class="border-t p-3">
         <Button variant="outline" class="w-full" onclick={openCreateProposalDialog}>
           Start proposal
@@ -1043,7 +1078,7 @@
         {#if props.proposalRailProps?.canMergeActiveProposal}
           <Button size="sm" onclick={() => void props.proposalRailProps?.onmergeproposal?.()} disabled={props.proposalRailProps?.busyAction !== ""}>
             {#if props.proposalRailProps?.busyAction === "merge"}<Loader2 class="size-4 animate-spin" />{:else}<GitMerge class="size-4" />{/if}
-            Merge into main entry
+            {proposalOnlyView ? "Create entry from proposal" : "Merge into main entry"}
           </Button>
         {/if}
         {#if props.proposalRailProps?.canRejectActiveProposal}
@@ -1440,6 +1475,8 @@
       leaseBlockedByName={props.leaseBlockedByName}
       softWarningByName={props.softWarningByName}
       hasUnsavedChanges={props.hasUnsavedChanges}
+      newEntryProposalMode={newEntryProposalMode}
+      proposalOnlyView={proposalOnlyView}
       showEntryActions={props.showEntryActions}
       duplicating={props.duplicating}
       canCreateEntries={props.canCreateEntries}
@@ -1451,7 +1488,7 @@
       saveLabel={props.saveLabel}
       onsave={props.onsave}
       showSaveAction={props.showSaveAction}
-      showProposalAction={props.proposalEnabled && props.proposalRailProps?.canCreateProposal}
+      showProposalAction={props.proposalEnabled && props.proposalRailProps?.canCreateProposal && !proposalOnlyView}
       onstartproposal={openCreateProposalDialog}
       canSubmitProposal={props.proposalRailProps?.canSubmitActiveProposal}
       canMergeProposal={props.proposalRailProps?.canMergeActiveProposal}
@@ -1569,22 +1606,24 @@
   <Dialog.Root bind:open={showProposalCreate}>
     <Dialog.Content class="sm:max-w-md">
       <Dialog.Header>
-        <Dialog.Title>Start proposal</Dialog.Title>
+        <Dialog.Title>{newEntryProposalMode ? "Create proposal" : "Start proposal"}</Dialog.Title>
         <Dialog.Description>
-          Create a proposal workspace from the current entry version.
+          {newEntryProposalMode
+            ? "Send this draft to editors for review. If approved, they will create the entry from your proposal."
+            : "Create a proposal workspace from the current entry version."}
         </Dialog.Description>
       </Dialog.Header>
-      <div class="space-y-3">
-        <div class="space-y-2">
+      <div class="flex flex-col gap-3">
+        <div class="flex flex-col gap-2">
           <label for="proposal-title" class="text-sm font-medium">Title</label>
           <Input
             id="proposal-title"
-            placeholder="Summarize the change"
+            placeholder={newEntryProposalMode ? "Name this proposed entry" : "Summarize the change"}
             value={proposalCreateTitle}
             oninput={(event) => (proposalCreateTitle = event.currentTarget.value)}
           />
         </div>
-        <div class="space-y-2">
+        <div class="flex flex-col gap-2">
           <label for="proposal-note" class="text-sm font-medium">Note</label>
           <textarea
             id="proposal-note"
@@ -1594,15 +1633,17 @@
             oninput={(event) => (proposalCreateNote = event.currentTarget.value)}
           ></textarea>
         </div>
-        <div class="rounded-md border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
-          Base version: v{props.entry?.current_version ?? 0}
-        </div>
+        {#if !newEntryProposalMode}
+          <div class="rounded-md border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+            Base version: v{props.entry?.current_version ?? 0}
+          </div>
+        {/if}
       </div>
       <Dialog.Footer>
         <Button variant="outline" onclick={() => (showProposalCreate = false)}>Cancel</Button>
         <Button onclick={() => void createProposalFromRail()} disabled={!proposalCreateTitle.trim() || props.proposalRailProps?.busyAction === "create"}>
           {#if props.proposalRailProps?.busyAction === "create"}<Loader2 class="size-4 animate-spin" />{/if}
-          Create proposal
+          {newEntryProposalMode ? "Submit proposal" : "Create proposal"}
         </Button>
       </Dialog.Footer>
     </Dialog.Content>

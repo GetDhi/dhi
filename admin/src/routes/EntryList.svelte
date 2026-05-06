@@ -77,6 +77,7 @@
     Rocket,
     Lock,
     Languages,
+    GitBranch,
     GitMerge,
     Send,
   } from "@lucide/svelte";
@@ -224,9 +225,9 @@
       field.type === "document" && field.localized,
     ),
   );
-  let canStartEntryFlow = $derived(canCreateEntries);
   let proposalModeEnabled = $derived((collection?.settings?.editor?.proposal_mode ?? "disabled") !== "disabled");
   let canCreateProposals = $derived(Boolean(app.currentSpace?.capabilities?.create_proposals) && proposalModeEnabled);
+  let canStartEntryFlow = $derived(canCreateEntries || canCreateProposals);
   let canReviewProposals = $derived(Boolean(app.currentSpace?.capabilities?.review_proposals) && proposalModeEnabled);
   let translationCompletionPolicy = $derived(
     collection?.settings?.editor?.translation_completion_policy ?? "optional",
@@ -240,6 +241,12 @@
     rejected: collectionProposals.filter((proposal) => proposal.status === "rejected").length,
     merged: collectionProposals.filter((proposal) => proposal.status === "merged").length,
   }));
+  let newEntryProposals = $derived(
+    collectionProposals
+      .filter((proposal) => proposal.target_type === "new_entry" || !proposal.entry_id)
+      .filter((proposal) => proposal.status === "submitted" || proposal.status === "not_submitted" || proposal.status === "rejected")
+      .slice(0, 5),
+  );
 
   let schemaFields = $derived<CollectionField[]>(
     collection?.schema?.fields ?? [],
@@ -3647,7 +3654,7 @@
         onclick={() => navigate(`/content/${collectionName}/new`)}
       >
         <Plus class="mr-2 size-4" />
-        New entry
+        {canCreateEntries ? "New entry" : "New proposal"}
       </Button>
     {/if}
   </div>
@@ -3693,6 +3700,23 @@
           <p class="mt-1 text-sm text-muted-foreground">
             Proposal work stays visible here while the main list stays focused on entries.
           </p>
+          {#if newEntryProposals.length > 0}
+            <div class="mt-3 flex flex-wrap gap-2">
+              {#each newEntryProposals as proposal}
+                <button
+                  type="button"
+                  class="inline-flex max-w-xs items-center gap-2 truncate rounded-md border bg-muted/30 px-2.5 py-1.5 text-xs hover:bg-muted"
+                  onclick={() => navigate(`/content/${collectionName}/proposals/${proposal.id}`)}
+                >
+                  <GitBranch class="size-3 shrink-0" />
+                  <span class="truncate">{proposal.title}</span>
+                  <Badge variant={proposal.status === "submitted" ? "default" : "secondary"} class="text-[10px]">
+                    {proposal.status === "not_submitted" ? "draft" : proposal.status}
+                  </Badge>
+                </button>
+              {/each}
+            </div>
+          {/if}
         </div>
         <div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
           <div class="rounded-lg border border-sky-200/80 bg-sky-50/70 px-3 py-3">

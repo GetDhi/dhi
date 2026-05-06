@@ -29,9 +29,14 @@ type EntryProposal struct {
 	CollectionID        string                  `json:"collection_id"`
 	Collection          string                  `json:"collection"`
 	EntryID             string                  `json:"entry_id"`
+	TargetType          string                  `json:"target_type"`
 	Title               string                  `json:"title"`
 	Note                string                  `json:"note"`
 	Status              string                  `json:"status"`
+	ProposedStatus      string                  `json:"proposed_status"`
+	ProposedLocale      string                  `json:"proposed_locale"`
+	ProposedScheduledAt *time.Time              `json:"proposed_scheduled_at,omitempty"`
+	ProposedCommentMode string                  `json:"proposed_comment_mode"`
 	Data                map[string]any          `json:"data"`
 	BaseData            map[string]any          `json:"base_data,omitempty"`
 	BaseEntryVersion    int                     `json:"base_entry_version"`
@@ -88,15 +93,23 @@ type ListEntryProposalsInput struct {
 }
 
 type CreateEntryProposalInput struct {
-	Title string         `json:"title"`
-	Note  string         `json:"note"`
-	Data  map[string]any `json:"data"`
+	Title       string         `json:"title"`
+	Note        string         `json:"note"`
+	Data        map[string]any `json:"data"`
+	Status      string         `json:"status"`
+	Locale      string         `json:"locale"`
+	ScheduledAt *time.Time     `json:"scheduled_at,omitempty"`
+	CommentMode string         `json:"comment_mode"`
 }
 
 type UpdateEntryProposalInput struct {
-	Title *string        `json:"title"`
-	Note  *string        `json:"note"`
-	Data  map[string]any `json:"data"`
+	Title       *string        `json:"title"`
+	Note        *string        `json:"note"`
+	Data        map[string]any `json:"data"`
+	Status      *string        `json:"status"`
+	Locale      *string        `json:"locale"`
+	ScheduledAt *time.Time     `json:"scheduled_at,omitempty"`
+	CommentMode *string        `json:"comment_mode"`
 }
 
 type RejectEntryProposalInput struct {
@@ -156,13 +169,15 @@ func (s *Service) ListEntryProposals(ctx context.Context, userID, spaceSlug, col
 	}
 
 	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
-SELECT p.id, p.space_id, p.collection_id, p.entry_id, p.title, p.note, p.status, p.data, p.base_data,
-       p.base_entry_version, p.base_entry_updated_at, e.current_version, p.review_state, p.conflicts, e.data,
+SELECT p.id, p.space_id, p.collection_id, COALESCE(p.entry_id, ''), p.target_type, p.title, p.note, p.status,
+       p.proposed_status, p.proposed_locale, p.proposed_scheduled_at, p.proposed_comment_mode,
+       p.data, p.base_data, p.base_entry_version, p.base_entry_updated_at,
+       COALESCE(e.current_version, 0), p.review_state, p.conflicts, COALESCE(e.data, '{}'::jsonb),
        COALESCE(p.created_by, ''), COALESCE(created_user.name, ''), COALESCE(p.submitted_by, ''), p.submitted_at,
        COALESCE(p.decided_by, ''), p.decided_at, COALESCE(p.rejection_reason, ''),
        COALESCE(p.merged_entry_version, 0), p.created_at, p.updated_at
 FROM entry_proposals p
-JOIN entries e ON e.id = p.entry_id
+LEFT JOIN entries e ON e.id = p.entry_id
 LEFT JOIN users created_user ON created_user.id = p.created_by
 WHERE %s
 ORDER BY p.updated_at DESC;
@@ -225,19 +240,56 @@ func (s *Service) CreateEntryProposal(ctx context.Context, userID, spaceSlug, co
 	if !roleDef.Capabilities.CreateProposals || !s.collectionActionAllowed(roleDef, cc.Collection.Name, "read") {
 		return EntryProposal{}, ErrForbidden
 	}
-	entry, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID, "")
-	if err != nil {
-		return EntryProposal{}, err
-	}
 	title := strings.TrimSpace(input.Title)
 	if title == "" {
 		return EntryProposal{}, fmt.Errorf("%w: proposal title is required", ErrInvalid)
 	}
+	entryID = strings.TrimSpace(entryID)
+	targetType := "new_entry"
+	var entry Entry
 	data := input.Data
-	if data == nil {
-		data = copyMap(entry.Data)
+	baseData := map[string]any{}
+	baseVersion := 0
+	baseUpdatedAt := time.Now().UTC()
+	currentVersion := 0
+	proposedStatus := "draft"
+	proposedLocale := strings.TrimSpace(input.Locale)
+	var proposedScheduledAt *time.Time
+	proposedCommentMode := "inherit"
+	if entryID != "" {
+		targetType = "existing_entry"
+		entry, err = s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID, "")
+		if err != nil {
+			return EntryProposal{}, err
+		}
+		if data == nil {
+			data = copyMap(entry.Data)
+		}
+		proposedStatus = entry.Status
+		proposedLocale = entry.Locale
+		proposedScheduledAt = entry.ScheduledAt
+		proposedCommentMode = entry.CommentMode
+		baseData = copyMap(entry.Data)
+		baseVersion = entry.CurrentVersion
+		baseUpdatedAt = entry.UpdatedAt
+		currentVersion = entry.CurrentVersion
+	} else {
+		if data == nil {
+			data = map[string]any{}
+		}
+		if strings.TrimSpace(input.CommentMode) != "" {
+			proposedCommentMode = strings.TrimSpace(input.CommentMode)
+		}
 	}
-	validatedData, _, _, _, _, _, err := s.validateEntryData(ctx, cc, data, entry.Locale, entry.Status, entry.ScheduledAt, roleDef, entry.ID)
+	validationRole := roleDef
+	if targetType == "new_entry" {
+		validationRole.CollectionScopes = nil
+	}
+	validatedData, _, _, locale, status, scheduledAt, err := s.validateEntryData(ctx, cc, data, proposedLocale, proposedStatus, proposedScheduledAt, validationRole, entry.ID)
+	if err != nil {
+		return EntryProposal{}, err
+	}
+	commentMode, err := normalizeEntryCommentMode(proposedCommentMode)
 	if err != nil {
 		return EntryProposal{}, err
 	}
@@ -247,20 +299,28 @@ func (s *Service) CreateEntryProposal(ctx context.Context, userID, spaceSlug, co
 		return EntryProposal{}, err
 	}
 	now := time.Now().UTC()
+	if targetType == "new_entry" {
+		baseUpdatedAt = now
+	}
 	proposal := EntryProposal{
 		ID:                  proposalID,
 		SpaceID:             cc.Space.ID,
 		CollectionID:        cc.Collection.ID,
 		Collection:          cc.Collection.Name,
-		EntryID:             entry.ID,
+		EntryID:             entryID,
+		TargetType:          targetType,
 		Title:               title,
 		Note:                strings.TrimSpace(input.Note),
 		Status:              ProposalStatusNotSubmitted,
+		ProposedStatus:      status,
+		ProposedLocale:      locale,
+		ProposedScheduledAt: scheduledAt,
+		ProposedCommentMode: commentMode,
 		Data:                validatedData,
-		BaseData:            copyMap(entry.Data),
-		BaseEntryVersion:    entry.CurrentVersion,
-		BaseEntryUpdatedAt:  entry.UpdatedAt,
-		CurrentEntryVersion: entry.CurrentVersion,
+		BaseData:            baseData,
+		BaseEntryVersion:    baseVersion,
+		BaseEntryUpdatedAt:  baseUpdatedAt,
+		CurrentEntryVersion: currentVersion,
 		CreatedBy:           userID,
 		CreatedAt:           now,
 		UpdatedAt:           now,
@@ -293,9 +353,12 @@ func (s *Service) UpdateEntryProposal(ctx context.Context, userID, spaceSlug, co
 	if proposal.Status != ProposalStatusNotSubmitted {
 		return EntryProposal{}, fmt.Errorf("%w: only not_submitted proposals can be edited", ErrConflict)
 	}
-	entry, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID, "")
-	if err != nil {
-		return EntryProposal{}, err
+	var entry Entry
+	if strings.TrimSpace(proposal.EntryID) != "" {
+		entry, err = s.GetEntry(ctx, userID, spaceSlug, collectionName, proposal.EntryID, "")
+		if err != nil {
+			return EntryProposal{}, err
+		}
 	}
 
 	if input.Title != nil {
@@ -309,11 +372,56 @@ func (s *Service) UpdateEntryProposal(ctx context.Context, userID, spaceSlug, co
 		proposal.Note = strings.TrimSpace(*input.Note)
 	}
 	if input.Data != nil {
-		validatedData, _, _, _, _, _, err := s.validateEntryData(ctx, cc, input.Data, entry.Locale, entry.Status, entry.ScheduledAt, roleDef, entry.ID)
+		nextLocale := proposal.ProposedLocale
+		nextStatus := proposal.ProposedStatus
+		nextScheduledAt := proposal.ProposedScheduledAt
+		if strings.TrimSpace(proposal.EntryID) != "" {
+			nextLocale = entry.Locale
+			nextStatus = entry.Status
+			nextScheduledAt = entry.ScheduledAt
+		} else {
+			nextStatus = "draft"
+			nextScheduledAt = nil
+		}
+		validationRole := roleDef
+		if strings.TrimSpace(proposal.EntryID) == "" {
+			validationRole.CollectionScopes = nil
+		}
+		validatedData, _, _, locale, status, scheduledAt, err := s.validateEntryData(ctx, cc, input.Data, nextLocale, nextStatus, nextScheduledAt, validationRole, entry.ID)
 		if err != nil {
 			return EntryProposal{}, err
 		}
 		proposal.Data = validatedData
+		if strings.TrimSpace(proposal.EntryID) == "" {
+			proposal.ProposedLocale = locale
+			proposal.ProposedStatus = status
+			proposal.ProposedScheduledAt = scheduledAt
+		}
+	}
+	if strings.TrimSpace(proposal.EntryID) == "" {
+		if input.Locale != nil {
+			nextLocale := proposal.ProposedLocale
+			if input.Locale != nil {
+				nextLocale = strings.TrimSpace(*input.Locale)
+			}
+			validationRole := roleDef
+			validationRole.CollectionScopes = nil
+			validatedData, _, _, locale, status, scheduledAt, err := s.validateEntryData(ctx, cc, proposal.Data, nextLocale, "draft", nil, validationRole, "")
+			if err != nil {
+				return EntryProposal{}, err
+			}
+			proposal.Data = validatedData
+			proposal.ProposedLocale = locale
+			proposal.ProposedStatus = status
+			proposal.ProposedScheduledAt = scheduledAt
+		}
+		if input.CommentMode != nil {
+			commentMode, err := normalizeEntryCommentMode(*input.CommentMode)
+			if err != nil {
+				return EntryProposal{}, err
+			}
+			proposal.ProposedCommentMode = commentMode
+		}
 	}
 	proposal.UpdatedAt = time.Now().UTC()
 	if err := s.updateEntryProposal(ctx, proposal); err != nil {
@@ -511,16 +619,96 @@ func (s *Service) MergeEntryProposal(ctx context.Context, userID, spaceSlug, col
 	}
 	defer tx.Rollback()
 
-	entry, err := s.loadEntryForUpdateTx(ctx, tx, cc.Collection.Name, cc.Space.ID, cc.Collection.ID, entryID)
-	if err != nil {
-		return EntryProposal{}, Entry{}, err
-	}
 	proposal, err := s.loadEntryProposalForUpdateTx(ctx, tx, cc.Collection.Name, cc.Space.ID, cc.Collection.ID, entryID, proposalID)
 	if err != nil {
 		return EntryProposal{}, Entry{}, err
 	}
 	if proposal.Status != ProposalStatusSubmitted {
 		return EntryProposal{}, Entry{}, fmt.Errorf("%w: only submitted proposals can be merged", ErrConflict)
+	}
+	if proposal.TargetType == "new_entry" || strings.TrimSpace(proposal.EntryID) == "" {
+		validatedData, relations, slug, locale, status, scheduledAt, err := s.validateEntryData(ctx, cc, proposal.Data, proposal.ProposedLocale, "draft", nil, roleDef, "")
+		if err != nil {
+			return EntryProposal{}, Entry{}, err
+		}
+		translationKey, err := randomID("trk")
+		if err != nil {
+			return EntryProposal{}, Entry{}, err
+		}
+		if err := s.requireTranslationCompletionState(ctx, cc, "", translationKey, locale, status); err != nil {
+			return EntryProposal{}, Entry{}, err
+		}
+		baseEntry, err := s.resolveBaseEntry(ctx, cc, Entry{TranslationKey: translationKey, Locale: locale})
+		if err != nil {
+			return EntryProposal{}, Entry{}, err
+		}
+		validatedData, err = s.applyLocalizationRules(ctx, cc, Entry{
+			TranslationKey: translationKey,
+			Locale:         locale,
+		}, baseEntry, validatedData)
+		if err != nil {
+			return EntryProposal{}, Entry{}, err
+		}
+		entryID, err := randomID("ent")
+		if err != nil {
+			return EntryProposal{}, Entry{}, err
+		}
+		now := time.Now().UTC()
+		commentMode, err := normalizeEntryCommentMode(proposal.ProposedCommentMode)
+		if err != nil {
+			return EntryProposal{}, Entry{}, err
+		}
+		entry := Entry{
+			ID:             entryID,
+			SpaceID:        cc.Space.ID,
+			CollectionID:   cc.Collection.ID,
+			Collection:     cc.Collection.Name,
+			TranslationKey: translationKey,
+			Data:           validatedData,
+			Status:         status,
+			Locale:         locale,
+			Slug:           slug,
+			CreatedBy:      userID,
+			UpdatedBy:      userID,
+			CurrentVersion: 1,
+			CommentMode:    commentMode,
+			ScheduledAt:    scheduledAt,
+			CreatedAt:      now,
+			UpdatedAt:      now,
+		}
+		if status == "published" {
+			entry.PublishedAt = &now
+		}
+		if err := s.persistEntryTx(ctx, tx, entry, relations, versioningMode(cc.Collection)); err != nil {
+			return EntryProposal{}, Entry{}, err
+		}
+		proposal.EntryID = entry.ID
+		if err := s.transitionEntryProposalTx(ctx, tx, proposal, userID, ProposalStatusMerged, "", entry.CurrentVersion); err != nil {
+			return EntryProposal{}, Entry{}, err
+		}
+		if err := tx.Commit(); err != nil {
+			return EntryProposal{}, Entry{}, fmt.Errorf("commit new entry proposal merge: %w", err)
+		}
+		proposal.Status = ProposalStatusMerged
+		proposal.DecidedBy = userID
+		proposal.DecidedAt = &entry.UpdatedAt
+		proposal.MergedEntryVersion = entry.CurrentVersion
+		proposal.UpdatedAt = entry.UpdatedAt
+		proposal.CurrentEntryVersion = entry.CurrentVersion
+		entry, err = s.decorateEntryLocalization(ctx, cc, entry)
+		if err != nil {
+			return EntryProposal{}, Entry{}, err
+		}
+		entryBatch := []Entry{entry}
+		if err := s.attachEntryStateBundle(ctx, userID, cc.Collection, entryBatch); err != nil {
+			return EntryProposal{}, Entry{}, err
+		}
+		entry = entryBatch[0]
+		return proposal, s.filterEntryForRole(cc, entry, roleDef), nil
+	}
+	entry, err := s.loadEntryForUpdateTx(ctx, tx, cc.Collection.Name, cc.Space.ID, cc.Collection.ID, entryID)
+	if err != nil {
+		return EntryProposal{}, Entry{}, err
 	}
 	proposal = proposal.withReviewState(entry.Data)
 	if proposal.ReviewState != ProposalReviewReady {
@@ -581,11 +769,17 @@ func (s *Service) MergeEntryProposal(ctx context.Context, userID, spaceSlug, col
 }
 
 func (s *Service) EntryProposalDiff(ctx context.Context, userID, spaceSlug, collectionName, entryID, proposalID, role string) (EntryDiff, error) {
-	entry, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID, role)
+	proposal, err := s.GetEntryProposal(ctx, userID, spaceSlug, collectionName, entryID, proposalID, role)
 	if err != nil {
 		return EntryDiff{}, err
 	}
-	proposal, err := s.GetEntryProposal(ctx, userID, spaceSlug, collectionName, entryID, proposalID, role)
+	if proposal.TargetType == "new_entry" || strings.TrimSpace(proposal.EntryID) == "" {
+		return buildEntryDiff(
+			EntryVersion{Version: 0, Data: map[string]any{}, Status: "draft", Locale: proposal.ProposedLocale, CommentMode: proposal.ProposedCommentMode, ScheduledAt: nil},
+			EntryVersion{Version: 0, Data: proposal.Data, Status: proposal.ProposedStatus, Locale: proposal.ProposedLocale, CommentMode: proposal.ProposedCommentMode, ScheduledAt: proposal.ProposedScheduledAt},
+		), nil
+	}
+	entry, err := s.GetEntry(ctx, userID, spaceSlug, collectionName, entryID, role)
 	if err != nil {
 		return EntryDiff{}, err
 	}
@@ -601,10 +795,10 @@ func (s *Service) ListEntryProposalEvents(ctx context.Context, userID, spaceSlug
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `
-SELECT e.id, e.proposal_id, e.entry_id, e.space_id, e.collection_id, COALESCE(e.actor_user_id, ''), COALESCE(actor_user.name, ''), COALESCE(e.from_status, ''), e.to_status, COALESCE(e.note, ''), e.created_at
+SELECT e.id, e.proposal_id, COALESCE(e.entry_id, ''), e.space_id, e.collection_id, COALESCE(e.actor_user_id, ''), COALESCE(actor_user.name, ''), COALESCE(e.from_status, ''), e.to_status, COALESCE(e.note, ''), e.created_at
 FROM entry_proposal_events e
 LEFT JOIN users actor_user ON actor_user.id = e.actor_user_id
-WHERE e.proposal_id = $1 AND e.entry_id = $2 AND e.space_id = $3 AND e.collection_id = $4
+WHERE e.proposal_id = $1 AND (($2 = '' AND e.entry_id IS NULL) OR e.entry_id = $2) AND e.space_id = $3 AND e.collection_id = $4
 ORDER BY e.created_at DESC;
 `, proposal.ID, proposal.EntryID, proposal.SpaceID, proposal.CollectionID)
 	if err != nil {
@@ -704,9 +898,9 @@ func (s *Service) insertEntryProposal(ctx context.Context, proposal EntryProposa
 	defer tx.Rollback()
 
 	_, err = tx.ExecContext(ctx, `
-INSERT INTO entry_proposals (id, space_id, collection_id, entry_id, title, note, status, data, base_data, base_entry_version, base_entry_updated_at, review_state, conflicts, created_by, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NULLIF($14, ''), $15, $16);
-`, proposal.ID, proposal.SpaceID, proposal.CollectionID, proposal.EntryID, proposal.Title, proposal.Note, proposal.Status, dataJSON, baseDataJSON, proposal.BaseEntryVersion, proposal.BaseEntryUpdatedAt, normalizeProposalReviewState(proposal.ReviewState), conflictsJSON, proposal.CreatedBy, proposal.CreatedAt, proposal.UpdatedAt)
+INSERT INTO entry_proposals (id, space_id, collection_id, entry_id, target_type, title, note, status, proposed_status, proposed_locale, proposed_scheduled_at, proposed_comment_mode, data, base_data, base_entry_version, base_entry_updated_at, review_state, conflicts, created_by, created_at, updated_at)
+VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NULLIF($19, ''), $20, $21);
+`, proposal.ID, proposal.SpaceID, proposal.CollectionID, proposal.EntryID, proposal.TargetType, proposal.Title, proposal.Note, proposal.Status, proposal.ProposedStatus, proposal.ProposedLocale, proposal.ProposedScheduledAt, proposal.ProposedCommentMode, dataJSON, baseDataJSON, proposal.BaseEntryVersion, proposal.BaseEntryUpdatedAt, normalizeProposalReviewState(proposal.ReviewState), conflictsJSON, proposal.CreatedBy, proposal.CreatedAt, proposal.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("insert entry proposal: %w", err)
 	}
@@ -716,7 +910,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NULLIF($14, ''),
 	}
 	_, err = tx.ExecContext(ctx, `
 INSERT INTO entry_proposal_events (id, proposal_id, entry_id, space_id, collection_id, actor_user_id, from_status, to_status, note, created_at)
-VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), NULL, $7, '', $8);
+VALUES ($1, $2, NULLIF($3, ''), $4, $5, NULLIF($6, ''), NULL, $7, '', $8);
 `, eventID, proposal.ID, proposal.EntryID, proposal.SpaceID, proposal.CollectionID, proposal.CreatedBy, proposal.Status, proposal.CreatedAt)
 	if err != nil {
 		return fmt.Errorf("insert proposal creation event: %w", err)
@@ -738,9 +932,11 @@ func (s *Service) updateEntryProposal(ctx context.Context, proposal EntryProposa
 	}
 	_, err = s.db.ExecContext(ctx, `
 UPDATE entry_proposals
-SET title = $2, note = $3, data = $4, review_state = $5, conflicts = $6, updated_at = $7
+SET title = $2, note = $3, data = $4, review_state = $5, conflicts = $6,
+    proposed_status = $7, proposed_locale = $8, proposed_scheduled_at = $9, proposed_comment_mode = $10,
+    updated_at = $11
 WHERE id = $1;
-`, proposal.ID, proposal.Title, proposal.Note, dataJSON, normalizeProposalReviewState(proposal.ReviewState), conflictsJSON, proposal.UpdatedAt)
+`, proposal.ID, proposal.Title, proposal.Note, dataJSON, normalizeProposalReviewState(proposal.ReviewState), conflictsJSON, proposal.ProposedStatus, proposal.ProposedLocale, proposal.ProposedScheduledAt, proposal.ProposedCommentMode, proposal.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("update entry proposal: %w", err)
 	}
@@ -810,9 +1006,9 @@ WHERE id = $1;
 	case ProposalStatusMerged:
 		_, err = tx.ExecContext(ctx, `
 UPDATE entry_proposals
-SET status = $2, decided_by = NULLIF($3, ''), decided_at = $4, merged_entry_version = $5, updated_at = $4
+SET status = $2, decided_by = NULLIF($3, ''), decided_at = $4, merged_entry_version = $5, entry_id = COALESCE(NULLIF($6, ''), entry_id), updated_at = $4
 WHERE id = $1;
-`, proposal.ID, toStatus, actorID, now, mergedEntryVersion)
+`, proposal.ID, toStatus, actorID, now, mergedEntryVersion, proposal.EntryID)
 	case ProposalStatusNotSubmitted:
 		_, err = tx.ExecContext(ctx, `
 UPDATE entry_proposals
@@ -827,7 +1023,7 @@ WHERE id = $1;
 	}
 	_, err = tx.ExecContext(ctx, `
 INSERT INTO entry_proposal_events (id, proposal_id, entry_id, space_id, collection_id, actor_user_id, from_status, to_status, note, created_at)
-VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), NULLIF($7, ''), $8, $9, $10);
+VALUES ($1, $2, NULLIF($3, ''), $4, $5, NULLIF($6, ''), NULLIF($7, ''), $8, $9, $10);
 `, eventID, proposal.ID, proposal.EntryID, proposal.SpaceID, proposal.CollectionID, actorID, proposal.Status, toStatus, strings.TrimSpace(note), now)
 	if err != nil {
 		return fmt.Errorf("insert proposal event: %w", err)
@@ -837,15 +1033,17 @@ VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), NULLIF($7, ''), $8, $9, $10);
 
 func (s *Service) loadEntryProposal(ctx context.Context, collectionName, spaceID, collectionID, entryID, proposalID string) (EntryProposal, error) {
 	row := s.db.QueryRowContext(ctx, `
-SELECT p.id, p.space_id, p.collection_id, p.entry_id, p.title, p.note, p.status, p.data, p.base_data,
-       p.base_entry_version, p.base_entry_updated_at, e.current_version, p.review_state, p.conflicts, e.data,
+SELECT p.id, p.space_id, p.collection_id, COALESCE(p.entry_id, ''), p.target_type, p.title, p.note, p.status,
+       p.proposed_status, p.proposed_locale, p.proposed_scheduled_at, p.proposed_comment_mode,
+       p.data, p.base_data, p.base_entry_version, p.base_entry_updated_at,
+       COALESCE(e.current_version, 0), p.review_state, p.conflicts, COALESCE(e.data, '{}'::jsonb),
        COALESCE(p.created_by, ''), COALESCE(created_user.name, ''), COALESCE(p.submitted_by, ''), p.submitted_at,
        COALESCE(p.decided_by, ''), p.decided_at, COALESCE(p.rejection_reason, ''),
        COALESCE(p.merged_entry_version, 0), p.created_at, p.updated_at
 FROM entry_proposals p
-JOIN entries e ON e.id = p.entry_id
+LEFT JOIN entries e ON e.id = p.entry_id
 LEFT JOIN users created_user ON created_user.id = p.created_by
-WHERE p.id = $1 AND p.entry_id = $2 AND p.space_id = $3 AND p.collection_id = $4;
+WHERE p.id = $1 AND (($2 = '' AND p.entry_id IS NULL) OR p.entry_id = $2) AND p.space_id = $3 AND p.collection_id = $4;
 `, proposalID, entryID, spaceID, collectionID)
 	proposal, currentData, err := scanEntryProposalWithCurrentData(row, collectionName)
 	if err != nil {
@@ -856,15 +1054,17 @@ WHERE p.id = $1 AND p.entry_id = $2 AND p.space_id = $3 AND p.collection_id = $4
 
 func (s *Service) loadEntryProposalForUpdateTx(ctx context.Context, tx *sql.Tx, collectionName, spaceID, collectionID, entryID, proposalID string) (EntryProposal, error) {
 	row := tx.QueryRowContext(ctx, `
-SELECT p.id, p.space_id, p.collection_id, p.entry_id, p.title, p.note, p.status, p.data, p.base_data,
-       p.base_entry_version, p.base_entry_updated_at, e.current_version, p.review_state, p.conflicts, e.data,
+SELECT p.id, p.space_id, p.collection_id, COALESCE(p.entry_id, ''), p.target_type, p.title, p.note, p.status,
+       p.proposed_status, p.proposed_locale, p.proposed_scheduled_at, p.proposed_comment_mode,
+       p.data, p.base_data, p.base_entry_version, p.base_entry_updated_at,
+       COALESCE(e.current_version, 0), p.review_state, p.conflicts, COALESCE(e.data, '{}'::jsonb),
        COALESCE(p.created_by, ''), COALESCE(created_user.name, ''), COALESCE(p.submitted_by, ''), p.submitted_at,
        COALESCE(p.decided_by, ''), p.decided_at, COALESCE(p.rejection_reason, ''),
        COALESCE(p.merged_entry_version, 0), p.created_at, p.updated_at
 FROM entry_proposals p
-JOIN entries e ON e.id = p.entry_id
+LEFT JOIN entries e ON e.id = p.entry_id
 LEFT JOIN users created_user ON created_user.id = p.created_by
-WHERE p.id = $1 AND p.entry_id = $2 AND p.space_id = $3 AND p.collection_id = $4
+WHERE p.id = $1 AND (($2 = '' AND p.entry_id IS NULL) OR p.entry_id = $2) AND p.space_id = $3 AND p.collection_id = $4
 FOR UPDATE OF p;
 `, proposalID, entryID, spaceID, collectionID)
 	proposal, currentData, err := scanEntryProposalWithCurrentData(row, collectionName)
@@ -902,9 +1102,14 @@ func scanEntryProposalWithCurrentData(row rowScanner, collectionName string) (En
 		&proposal.SpaceID,
 		&proposal.CollectionID,
 		&proposal.EntryID,
+		&proposal.TargetType,
 		&proposal.Title,
 		&proposal.Note,
 		&proposal.Status,
+		&proposal.ProposedStatus,
+		&proposal.ProposedLocale,
+		&proposal.ProposedScheduledAt,
+		&proposal.ProposedCommentMode,
 		&dataJSON,
 		&baseDataJSON,
 		&proposal.BaseEntryVersion,
@@ -957,9 +1162,33 @@ func scanEntryProposalWithCurrentData(row rowScanner, collectionName string) (En
 		}
 	}
 	proposal.Collection = collectionName
+	proposal.TargetType = normalizeProposalTargetType(proposal.TargetType, proposal.EntryID)
+	if strings.TrimSpace(proposal.ProposedStatus) == "" {
+		proposal.ProposedStatus = "draft"
+	}
+	if strings.TrimSpace(proposal.ProposedLocale) == "" {
+		proposal.ProposedLocale = "en"
+	}
+	if strings.TrimSpace(proposal.ProposedCommentMode) == "" {
+		proposal.ProposedCommentMode = "inherit"
+	}
 	proposal.ReviewState = normalizeProposalReviewState(proposal.ReviewState)
 	proposal.Outdated = proposal.ReviewState != ProposalReviewReady && proposal.Status == ProposalStatusSubmitted
 	return proposal, currentData, nil
+}
+
+func normalizeProposalTargetType(targetType, entryID string) string {
+	switch strings.TrimSpace(strings.ToLower(targetType)) {
+	case "new_entry":
+		return "new_entry"
+	case "existing_entry":
+		return "existing_entry"
+	default:
+		if strings.TrimSpace(entryID) == "" {
+			return "new_entry"
+		}
+		return "existing_entry"
+	}
 }
 
 func normalizeProposalReviewState(state string) string {
@@ -974,6 +1203,12 @@ func normalizeProposalReviewState(state string) string {
 }
 
 func (proposal EntryProposal) withReviewState(currentData map[string]any) EntryProposal {
+	if proposal.TargetType == "new_entry" || strings.TrimSpace(proposal.EntryID) == "" {
+		proposal.ReviewState = ProposalReviewReady
+		proposal.Conflicts = nil
+		proposal.Outdated = false
+		return proposal
+	}
 	if proposal.Status != ProposalStatusSubmitted {
 		proposal.ReviewState = ProposalReviewReady
 		proposal.Conflicts = nil

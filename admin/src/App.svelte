@@ -126,6 +126,11 @@
   );
   let collectionName = $derived(contentSegments[0] ?? "");
   let entryId = $derived(contentSegments[1] ?? "");
+  let proposalId = $derived(
+    contentSegments[1] === "proposals"
+      ? contentSegments[2] ?? ""
+      : "",
+  );
   let adminSidebarOpen = $state(true);
   let editorSidebarCollapsedFor = $state("");
   let editorRouteKey = $derived(collectionName && entryId ? `${collectionName}:${entryId}` : "");
@@ -184,6 +189,13 @@
     }
     if (currentPath === "/") {
       return { key: currentPath, loader: () => import("./routes/Dashboard.svelte"), props: {} };
+    }
+    if (collectionName && proposalId) {
+      return {
+        key: currentPath,
+        loader: () => import("./routes/EntryEditor.svelte"),
+        props: { collectionName, entryId: "", proposalId },
+      };
     }
     if (collectionName && entryId) {
       return {

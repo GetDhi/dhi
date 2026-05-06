@@ -97,9 +97,11 @@ import {
   let {
     collectionName = "",
     entryId = "",
-  }: { collectionName: string; entryId: string } = $props();
+    proposalId = "",
+  }: { collectionName: string; entryId: string; proposalId?: string } = $props();
 
   let isNew = $derived(entryId === "new");
+  let isProposalRoute = $derived(Boolean(proposalId) && !entryId);
 
   let collection = $state<Collection | null>(null);
   let entry = $state<Entry | null>(null);
@@ -222,6 +224,7 @@ import {
   let compactMode = $derived(compactShellViewport.current);
   let compactModePrimed = $state(false);
   let workspacePrefsLoaded = $state(false);
+  let newEntryProposalChromePrimed = $state(false);
 
   let fields = $derived<CollectionField[]>(collection?.schema?.fields ?? []);
   let currentRoleName = $derived((app.currentSpace?.role ?? "").trim().toLowerCase());
@@ -454,7 +457,9 @@ import {
 
   function setActiveRightPanel(panel: EntryEditorRightPanel) {
     activeRightPanel = panel;
-    workspaceSurface = panel === "proposals"
+    workspaceSurface = !entry?.id && activeProposal
+      ? "proposal_review"
+      : panel === "proposals"
       ? "proposal_review"
       : panel === "localization"
         ? "localization"
@@ -690,6 +695,9 @@ import {
   }
 
   function workspaceFieldReadOnly(field: CollectionField): boolean {
+    if (newEntryProposalMode) {
+      return fieldAccessLevel(field) === "hidden";
+    }
     if (proposalWorkspaceActive) {
       return !canEditActiveProposal || fieldAccessLevel(field) !== "write";
     }
@@ -699,10 +707,40 @@ import {
   function workspaceSetField(fieldName: string, value: unknown) {
     const field = fields.find((item) => item.name === fieldName);
     if (!field) return;
+    if (newEntryProposalMode) {
+      if (fieldAccessLevel(field) === "hidden") return;
+      workspaceEditedByUser = true;
+      formData = {
+        ...formData,
+        [fieldName]: value,
+      };
+      return;
+    }
     if (fieldAccessLevel(field) !== "write") return;
     if (proposalWorkspaceActive && !canEditActiveProposal) return;
     workspaceEditedByUser = true;
     setField(fieldName, value);
+  }
+
+  function workspaceFieldAccessLabel(field: CollectionField): string | null {
+    if (newEntryProposalMode && fieldAccessLevel(field) !== "hidden") return null;
+    return fieldAccessLabel(field);
+  }
+
+  function workspaceFieldAccessVariant(field: CollectionField): "outline" | "secondary" {
+    if (newEntryProposalMode && fieldAccessLevel(field) !== "hidden") return "secondary";
+    return fieldAccessVariant(field);
+  }
+
+  function proposedNewEntryData(): Record<string, unknown> {
+    const next: Record<string, unknown> = {};
+    for (const field of visibleFields) {
+      if (!(field.name in formData)) continue;
+      next[field.name] = field.type === "document"
+        ? normalizeDocumentValue(formData[field.name])
+        : formData[field.name];
+    }
+    return next;
   }
   const boundCollabUtils = createEntryEditorBoundCollabUtils({
     getCollectionName: () => collectionName,
@@ -824,7 +862,7 @@ import {
   let currentUserOwnsEntry = $derived(permissionView.currentUserOwnsEntry);
   let canEditCurrentEntry = $derived(permissionView.canEditCurrentEntry);
   let canDeleteCurrentEntry = $derived(permissionView.canDeleteCurrentEntry);
-  let proposalModeEnabled = $derived(!isNew && (editorPolicy.proposal_mode ?? "disabled") !== "disabled");
+  let proposalModeEnabled = $derived((editorPolicy.proposal_mode ?? "disabled") !== "disabled");
   let canCreateProposals = $derived(Boolean(app.currentSpace?.capabilities?.create_proposals) && proposalModeEnabled);
   let canSubmitProposals = $derived(Boolean(app.currentSpace?.capabilities?.submit_proposals) && proposalModeEnabled);
   let canReviewProposals = $derived(Boolean(app.currentSpace?.capabilities?.review_proposals) && proposalModeEnabled);
@@ -839,19 +877,23 @@ import {
   let canRebaseActiveProposal = $derived(Boolean(activeProposal) && activeProposal?.status === "submitted" && activeProposal?.review_state === "needs_rebase" && canMergeProposals);
   let canResolveActiveProposalConflicts = $derived(Boolean(activeProposal) && activeProposal?.status === "submitted" && activeProposal?.review_state === "has_conflicts" && canMergeProposals);
   let canRejectActiveProposal = $derived(Boolean(activeProposal) && activeProposal?.status === "submitted" && canRejectProposals);
-  let canEditWorkspace = $derived(proposalWorkspaceActive ? canEditActiveProposal : canEditCurrentEntry);
+  let newEntryProposalMode = $derived(isNew && !canCreateEntries && canCreateProposals);
+  let canEditWorkspace = $derived(proposalWorkspaceActive ? canEditActiveProposal : (canEditCurrentEntry || newEntryProposalMode));
   let hasDocumentFields = $derived(documentFields.length > 0);
   let effectiveDocumentSessionMode = $derived(canEditWorkspace ? documentSessionMode : "view");
   let workspaceDirty = $derived(workspaceHasUnsavedChanges());
-  let workspaceSaveLabel = $derived(!isNew && !workspaceDirty ? "Saved" : proposalWorkspaceActive ? "Save proposal" : (isNew ? "Create" : "Save"));
+  let workspaceSaveLabel = $derived(!isNew && !workspaceDirty ? "Saved" : proposalWorkspaceActive ? "Save proposal" : (newEntryProposalMode ? "Create proposal" : isNew ? "Create" : "Save"));
   let showWorkspaceSaveAction = $derived(isNew || canEditWorkspace);
   let workspaceSaveDisabled = $derived.by(() => {
     if (proposalWorkspaceActive) {
       return !canEditActiveProposal || !workspaceDirty || saving || proposalBusyAction !== "" || proposalDetailsLoading || !!staleConflict || !!leaseBlockedBy;
     }
+    if (newEntryProposalMode) {
+      return saving || proposalBusyAction !== "" || !!staleConflict || !!leaseBlockedBy;
+    }
     return !canEditCurrentEntry || (!isNew && !workspaceDirty) || saving || !!staleConflict || !!leaseBlockedBy;
   });
-  let workspaceLabel = $derived(proposalWorkspaceActive ? "Proposal" : "Main entry");
+  let workspaceLabel = $derived(newEntryProposalMode ? "Proposal draft" : (proposalWorkspaceActive ? "Proposal" : "Main entry"));
   let workspaceStatus = $derived(proposalWorkspaceActive && activeProposal ? proposalStatusLabel(activeProposal.status) : "");
   let workspaceStatusTone = $derived(proposalWorkspaceActive && activeProposal ? proposalStatusTone(activeProposal.status) : "outline");
 
@@ -946,8 +988,12 @@ import {
     workspaceEditedByUser = false;
   }
 
+  function proposalEntryId(proposal: EntryProposal | null = activeProposal): string {
+    return proposal?.entry_id || entry?.id || "";
+  }
+
   async function loadEntryProposals(options?: { preserveSelection?: boolean; silent?: boolean }) {
-    if (!app.currentSpace?.slug || !entry?.id || !proposalModeEnabled) {
+    if (!app.currentSpace?.slug || !proposalModeEnabled || (isProposalRoute && !proposalId)) {
       entryProposals = [];
       activeProposalId = "";
       activeProposal = null;
@@ -962,7 +1008,9 @@ import {
       proposalsLoading = true;
     }
     try {
-      const response = await contentApi.listEntryProposals(app.currentSpace.slug, collectionName, entry.id);
+      const response = entry?.id
+        ? await contentApi.listEntryProposals(app.currentSpace.slug, collectionName, entry.id)
+        : await contentApi.listCollectionProposals(app.currentSpace.slug, collectionName);
       entryProposals = response.proposals ?? [];
       if (!options?.preserveSelection || !activeProposalId) {
         return;
@@ -986,7 +1034,7 @@ import {
     proposalId: string,
     options?: { force?: boolean; preserveDrafts?: boolean },
   ) {
-    if (!proposalId || !app.currentSpace?.slug || !entry?.id) return;
+    if (!proposalId || !app.currentSpace?.slug) return;
     if (!options?.force && activeProposalId === proposalId) return;
     if (!options?.force && !confirmWorkspaceSwitch()) return;
     proposalDetailsLoading = true;
@@ -996,7 +1044,8 @@ import {
       proposalEvents = [];
       proposalEventsError = "";
       proposalConflictResolutions = {};
-      const proposalResponse = await contentApi.getProposal(app.currentSpace.slug, collectionName, entry.id, proposalId);
+      const entryForRoute = entry?.id ?? "";
+      const proposalResponse = await contentApi.getProposal(app.currentSpace.slug, collectionName, entryForRoute, proposalId);
       activeProposal = proposalResponse.proposal;
       activeProposalId = proposalResponse.proposal.id;
       proposalDraftTitle = proposalResponse.proposal.title;
@@ -1007,9 +1056,14 @@ import {
         formData = { ...(proposalResponse.proposal.data ?? {}) };
       }
       lastSavedData = workspaceSnapshot(proposalResponse.proposal.data ?? {});
+      status = proposalResponse.proposal.proposed_status ?? status;
+      currentLocale = proposalResponse.proposal.proposed_locale ?? currentLocale;
+      commentMode = proposalResponse.proposal.proposed_comment_mode ?? commentMode;
+      scheduledAt = formatDateTimeLocal(proposalResponse.proposal.proposed_scheduled_at ?? null);
+      const proposalRouteEntryId = proposalEntryId(proposalResponse.proposal);
       const [diffResult, eventsResult] = await Promise.allSettled([
-        contentApi.diffProposal(app.currentSpace.slug, collectionName, entry.id, proposalId),
-        contentApi.listProposalEvents(app.currentSpace.slug, collectionName, entry.id, proposalId),
+        contentApi.diffProposal(app.currentSpace.slug, collectionName, proposalRouteEntryId, proposalId),
+        contentApi.listProposalEvents(app.currentSpace.slug, collectionName, proposalRouteEntryId, proposalId),
       ]);
       if (diffResult.status === "fulfilled") {
         proposalDiff = diffResult.value;
@@ -1059,19 +1113,57 @@ import {
     }
   }
 
+  async function createNewEntryProposalWorkspace(payload?: { title: string; note: string }) {
+    if (!app.currentSpace?.slug || !canCreateProposals) return;
+    const titleField = fields.find((field) => field.name === "title" || field.name === "name");
+    const fallbackTitle = titleField ? String(formData[titleField.name] ?? "").trim() : "";
+    const title = payload?.title.trim() || fallbackTitle || `New ${collection?.label ?? collectionName} proposal`;
+    proposalBusyAction = "create";
+    saving = true;
+    try {
+      const response = await contentApi.createEntryProposal(app.currentSpace.slug, collectionName, {
+        title,
+        note: payload?.note.trim() ?? "",
+        data: proposedNewEntryData(),
+        status: "draft",
+        locale: currentLocale || defaultLocale,
+        scheduled_at: null,
+        comment_mode: commentMode,
+      });
+      if (canSubmitProposals) {
+        await contentApi.submitProposal(app.currentSpace.slug, collectionName, "", response.proposal.id);
+        toast.success("Proposal submitted for review");
+        navigate(`/content/${collectionName}`);
+      } else {
+        toast.success("Proposal draft created");
+        navigate(`/content/${collectionName}/proposals/${response.proposal.id}`);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to create proposal");
+    } finally {
+      saving = false;
+      proposalBusyAction = "";
+    }
+  }
+
   async function saveProposalWorkspace() {
-    if (!app.currentSpace?.slug || !entry?.id || !activeProposal || !canEditActiveProposal) return;
+    if (!app.currentSpace?.slug || !activeProposal || !canEditActiveProposal) return;
+    const entryForRoute = proposalEntryId();
     proposalBusyAction = "save";
     try {
       const response = await contentApi.updateProposal(
         app.currentSpace.slug,
         collectionName,
-        entry.id,
+        entryForRoute,
         activeProposal.id,
         {
           title: proposalDraftTitle.trim(),
           note: proposalDraftNote.trim(),
           data: writableEntryData(formData),
+          status,
+          locale: currentLocale || defaultLocale,
+          scheduled_at: serializedScheduledAt(),
+          comment_mode: commentMode,
         },
       );
       activeProposal = response.proposal;
@@ -1089,16 +1181,17 @@ import {
   }
 
   async function submitProposalWorkspace() {
-    if (!app.currentSpace?.slug || !entry?.id || !activeProposal || !canSubmitActiveProposal) return;
+    if (!app.currentSpace?.slug || !activeProposal || !canSubmitActiveProposal) return;
     if (workspaceHasUnsavedChanges()) {
       await saveProposalWorkspace();
       if (workspaceHasUnsavedChanges()) {
         return;
       }
     }
+    const entryForRoute = proposalEntryId();
     proposalBusyAction = "submit";
     try {
-      const response = await contentApi.submitProposal(app.currentSpace.slug, collectionName, entry.id, activeProposal.id);
+      const response = await contentApi.submitProposal(app.currentSpace.slug, collectionName, entryForRoute, activeProposal.id);
       activeProposal = response.proposal;
       proposalDraftTitle = response.proposal.title;
       proposalDraftNote = response.proposal.note ?? "";
@@ -1114,10 +1207,11 @@ import {
   }
 
   async function reopenProposalWorkspace() {
-    if (!app.currentSpace?.slug || !entry?.id || !activeProposal || !canReopenActiveProposal) return;
+    if (!app.currentSpace?.slug || !activeProposal || !canReopenActiveProposal) return;
+    const entryForRoute = proposalEntryId();
     proposalBusyAction = "reopen";
     try {
-      const response = await contentApi.reopenProposal(app.currentSpace.slug, collectionName, entry.id, activeProposal.id);
+      const response = await contentApi.reopenProposal(app.currentSpace.slug, collectionName, entryForRoute, activeProposal.id);
       activeProposal = response.proposal;
       proposalDraftTitle = response.proposal.title;
       proposalDraftNote = response.proposal.note ?? "";
@@ -1132,10 +1226,11 @@ import {
   }
 
   async function rejectProposalWorkspace(reason: string) {
-    if (!app.currentSpace?.slug || !entry?.id || !activeProposal || !canRejectActiveProposal) return;
+    if (!app.currentSpace?.slug || !activeProposal || !canRejectActiveProposal) return;
+    const entryForRoute = proposalEntryId();
     proposalBusyAction = "reject";
     try {
-      const response = await contentApi.rejectProposal(app.currentSpace.slug, collectionName, entry.id, activeProposal.id, reason.trim() || undefined);
+      const response = await contentApi.rejectProposal(app.currentSpace.slug, collectionName, entryForRoute, activeProposal.id, reason.trim() || undefined);
       activeProposal = response.proposal;
       proposalDraftTitle = response.proposal.title;
       proposalDraftNote = response.proposal.note ?? "";
@@ -1150,10 +1245,28 @@ import {
   }
 
   async function mergeProposalWorkspace() {
-    if (!app.currentSpace?.slug || !entry?.id || !activeProposal || !canMergeActiveProposal) return;
+    if (!app.currentSpace?.slug || !activeProposal || !canMergeActiveProposal) return;
+    const entryForRoute = proposalEntryId();
     proposalBusyAction = "merge";
     try {
-      const response = await contentApi.mergeProposal(app.currentSpace.slug, collectionName, entry.id, activeProposal.id);
+      const response = await contentApi.mergeProposal(app.currentSpace.slug, collectionName, entryForRoute, activeProposal.id);
+      if (!entryForRoute) {
+        activeProposalId = "";
+        activeProposal = null;
+        proposalDiff = null;
+        proposalDiffError = "";
+        proposalEvents = [];
+        proposalEventsError = "";
+        proposalConflictResolutions = {};
+        workspaceSurface = "entry";
+        activeRightPanel = "workflow";
+        setLeftRailOpen(false);
+        setRightRailOpen(false);
+        loading = true;
+        toast.success("Entry created from proposal");
+        navigate(`/content/${collectionName}/${response.entry.id}`);
+        return;
+      }
       applySavedEntry(response.entry);
       await loadEntryProposals({ preserveSelection: false, silent: true });
       applyEntryWorkspace(response.entry);
@@ -1243,6 +1356,10 @@ import {
   async function handleWorkspaceSave() {
     if (proposalWorkspaceActive) {
       await saveProposalWorkspace();
+      return;
+    }
+    if (newEntryProposalMode) {
+      await createNewEntryProposalWorkspace();
       return;
     }
     await handleSave();
@@ -1680,7 +1797,7 @@ import {
     setFormData: (data) => {
       formData = data;
     },
-    setField,
+    setField: workspaceSetField,
     getSourceDraftState: () => ({
       drafts: sourceDrafts,
       liveDrafts: sourceLiveDrafts,
@@ -1837,6 +1954,19 @@ import {
   } = entryEditorInteractionController;
 
   function workspaceSetDocumentField(field: CollectionField, value: unknown, config?: { userInitiated?: boolean }) {
+    if (newEntryProposalMode) {
+      if (fieldAccessLevel(field) === "hidden") return;
+      const stored = documentStoredValue(field, value);
+      if (documentValueSnapshot(formData[field.name]) === documentValueSnapshot(stored)) return;
+      if (config?.userInitiated) {
+        workspaceEditedByUser = true;
+      }
+      formData = {
+        ...formData,
+        [field.name]: stored,
+      };
+      return;
+    }
     if (fieldAccessLevel(field) !== "write") return;
     if (proposalWorkspaceActive && !canEditActiveProposal) return;
     const stored = documentStoredValue(field, value);
@@ -1865,6 +1995,11 @@ import {
 
   function switchLocale(locale: string, options?: { preserveLocalizationWorkspace?: boolean }) {
     if (locale === currentLocale) return;
+    if (newEntryProposalMode) {
+      currentLocale = locale || defaultLocale;
+      workspaceEditedByUser = true;
+      return;
+    }
     if (!confirmWorkspaceSwitch()) return;
     const translation = translationForLocale(locale);
     if (options?.preserveLocalizationWorkspace) {
@@ -2029,6 +2164,7 @@ import {
 
   $effect(() => {
     entryId;
+    proposalId;
     proposalSelectionPrimed = false;
     entryProposals = [];
     activeProposalId = "";
@@ -2046,19 +2182,33 @@ import {
     app.currentSpace?.slug;
     collectionName;
     entryId;
+    proposalId;
     untrack(syncLoadRequest);
   });
 
   $effect(() => {
     app.currentSpace?.slug;
     entry?.id;
+    proposalId;
     proposalModeEnabled;
-    if (!app.currentSpace?.slug || !entry?.id || !proposalModeEnabled) return;
+    if (!app.currentSpace?.slug || (!entry?.id && !proposalId) || !proposalModeEnabled) return;
     void loadEntryProposals({ preserveSelection: true });
   });
 
   $effect(() => {
+    app.currentSpace?.slug;
+    proposalId;
+    loading;
+    proposalModeEnabled;
+    if (!app.currentSpace?.slug || !proposalId || loading || !proposalModeEnabled) return;
+    if (activeProposalId === proposalId) return;
+    void activateProposalWorkspace(proposalId, { force: true, preserveDrafts: false });
+  });
+
+  $effect(() => {
     if (!proposalModeEnabled || proposalSelectionPrimed || loading) return;
+    if (newEntryProposalMode) return;
+    if (proposalId) return;
     if (entryProposals.length === 0) return;
     proposalSelectionPrimed = true;
     if (!canEditCurrentEntry) {
@@ -2077,6 +2227,20 @@ import {
         void activateProposalWorkspace(oldestSubmittedId, { force: true, preserveDrafts: false });
       }
     }
+  });
+
+  $effect(() => {
+    if (!newEntryProposalMode || loading || newEntryProposalChromePrimed) return;
+    newEntryProposalChromePrimed = true;
+    workspaceSurface = "entry";
+    activeRightPanel = "details";
+    if (leftRailOpen) setLeftRailOpen(false);
+    if (rightRailOpen) setRightRailOpen(false);
+  });
+
+  $effect(() => {
+    if (newEntryProposalMode) return;
+    newEntryProposalChromePrimed = false;
   });
 
   $effect(() => {
@@ -2204,7 +2368,7 @@ import {
     hasUnsavedChangesOverride: workspaceDirty,
     saveLabelOverride: workspaceSaveLabel,
     saveDisabledOverride: workspaceSaveDisabled,
-    showSaveAction: showWorkspaceSaveAction,
+    showSaveAction: showWorkspaceSaveAction && !newEntryProposalMode,
     workspaceLabel,
     workspaceStatus,
     workspaceStatusTone,
@@ -2230,6 +2394,7 @@ import {
     rightRailOpen,
     activeRightPanel,
     workspaceSurface,
+    newEntryProposalMode,
     hasDocumentFields,
     editorGridClass,
     documentEditingMode,
@@ -2243,8 +2408,8 @@ import {
     fieldReadOnly: workspaceFieldReadOnly,
     fieldScopeVariant,
     fieldScopeLabel,
-    fieldAccessLabel,
-    fieldAccessVariant,
+    fieldAccessLabel: workspaceFieldAccessLabel,
+    fieldAccessVariant: workspaceFieldAccessVariant,
     fieldOpenThreadCount: () => 0,
     fieldResolvedThreadCount: () => 0,
     fieldInputDirection,
@@ -2369,7 +2534,7 @@ import {
         workspaceEditedByUser = true;
         proposalDraftNote = value;
       },
-      oncreateproposal: (payload: { title: string; note: string }) => void createProposalWorkspace(payload),
+      oncreateproposal: (payload: { title: string; note: string }) => void (newEntryProposalMode ? createNewEntryProposalWorkspace(payload) : createProposalWorkspace(payload)),
       onsaveproposal: () => void saveProposalWorkspace(),
       onsubmitproposal: () => void submitProposalWorkspace(),
       onmergeproposal: () => void mergeProposalWorkspace(),
@@ -2528,7 +2693,7 @@ import {
     softWarningBy,
     leaseBlockedBy: effectiveLeaseBlockedBy,
     onreload: reloadWorkspace,
-    entryTitle: entryTitle(),
+    entryTitle: entry?.id ? entryTitle() : (activeProposal?.title ?? entryTitle()),
     onback: () => navigate(`/content/${collectionName}`),
     onsetleftrailopen: setLeftRailOpen,
     onsetrightrailopen: setRightRailOpen,
