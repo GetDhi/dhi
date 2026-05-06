@@ -452,6 +452,15 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("seed editor playground document: %w", err)
 	}
+	spanishSourceDoc, err := seedDocument(
+		seedHeading("Una receta escrita primero en español", 2),
+		seedParagraph("Esta entrada existe para probar que el idioma fuente pertenece al grupo de traducción, no al idioma por defecto del espacio."),
+		seedCallout("info", "Fuente en español", "English and Arabic are intentionally missing so the editor can show Español as the source locale."),
+		seedList("ordered", []string{"Cocer las patatas lentamente", "Mezclar con huevo batido", "Cuajar la tortilla hasta que quede jugosa"}, nil),
+	)
+	if err != nil {
+		return fmt.Errorf("seed spanish source document: %w", err)
+	}
 
 	if err := s.upsertEntry(ctx, userID, spaceID, authorCollectionID, now, "john-cook", map[string]any{
 		"name":           "John Cook",
@@ -732,6 +741,33 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		return err
 	}
 
+	if err := s.upsertLocalizedVersionedEntry(ctx, userID, spaceID, postCollectionID, now, "tortilla-de-patatas", "es", seedEntryID(postCollectionID, "tortilla-de-patatas"), []seedEntryVersion{
+		{
+			Status:      "draft",
+			CommentMode: "inherit",
+			CreatedAt:   now.Add(-7 * time.Minute),
+			Data: map[string]any{
+				"title":           "Tortilla de patatas para probar idioma fuente",
+				"slug":            "tortilla-de-patatas",
+				"excerpt":         "Una entrada sembrada primero en español para validar grupos de traducción con fuente no inglesa.",
+				"featured":        false,
+				"hero_image":      heroPastaAssetID,
+				"author":          johnAuthorEntryID,
+				"reference_link":  pantryLinkEntryID,
+				"campaign_accent": "#f97316",
+				"editor_score":    7.9,
+				"embed_snippet":   "<section data-source-locale=\"es\"></section>",
+				"internal_notes":  "Seed QA: this entry should show Español as source and English/Arabic as missing translations.",
+				"body":            spanishSourceDoc,
+			},
+		},
+	}); err != nil {
+		return err
+	}
+	if err := s.replaceEntryRelationsForLocale(ctx, spaceID, postCollectionID, "tortilla-de-patatas", "es", map[string]string{"author": johnAuthorEntryID, "reference_link": pantryLinkEntryID}); err != nil {
+		return err
+	}
+
 	if err := s.upsertEntry(ctx, userID, spaceID, pageCollectionID, now, "about", map[string]any{
 		"title":           "About John's Kitchen",
 		"slug":            "about",
@@ -893,6 +929,46 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 			{ID: seedID("pev", "johns-kitchen:cast-iron-flatbread:riley-rejected:create"), ActorUserID: contributorUserID, ToStatus: "not_submitted", CreatedAt: now.Add(-30 * time.Hour)},
 			{ID: seedID("pev", "johns-kitchen:cast-iron-flatbread:riley-rejected:submit"), ActorUserID: contributorUserID, FromStatus: "not_submitted", ToStatus: "submitted", CreatedAt: now.Add(-28 * time.Hour)},
 			{ID: seedID("pev", "johns-kitchen:cast-iron-flatbread:riley-rejected:reject"), ActorUserID: aliceEditorUserID, FromStatus: "submitted", ToStatus: "rejected", Note: "Good direction, but keep the opening more practical and less essay-like before resubmitting.", CreatedAt: now.Add(-26 * time.Hour)},
+		},
+	}); err != nil {
+		return err
+	}
+	if err := s.upsertSeedProposal(ctx, seedProposal{
+		ID:                  seedID("prp", "johns-kitchen:new-entry:spanish-source:riley-submitted"),
+		SpaceID:             spaceID,
+		CollectionID:        postCollectionID,
+		TargetType:          "new_entry",
+		Title:               "Proponer entrada fuente en español",
+		Note:                "New-entry proposal seeded in Spanish so reviewers can create an entry whose source locale is es.",
+		Status:              "submitted",
+		ProposedStatus:      "draft",
+		ProposedLocale:      "es",
+		ProposedCommentMode: "inherit",
+		Data: map[string]any{
+			"title":           "Garbanzos rápidos con limón",
+			"slug":            "garbanzos-rapidos-limon",
+			"excerpt":         "Una propuesta escrita primero en español para validar el flujo de creación desde propuestas.",
+			"featured":        false,
+			"hero_image":      heroPastaAssetID,
+			"author":          johnAuthorEntryID,
+			"reference_link":  pantryLinkEntryID,
+			"campaign_accent": "#16a34a",
+			"editor_score":    7.1,
+			"embed_snippet":   "<section data-proposal-source=\"es\"></section>",
+			"internal_notes":  "Seed QA: merging this proposal should create a main entry with source_locale es.",
+			"body":            spanishSourceDoc,
+		},
+		BaseData:           map[string]any{},
+		BaseEntryVersion:   0,
+		BaseEntryUpdatedAt: now.Add(-16 * time.Minute),
+		CreatedBy:          contributorUserID,
+		SubmittedBy:        contributorUserID,
+		SubmittedAt:        timePtr(now.Add(-12 * time.Minute)),
+		CreatedAt:          now.Add(-16 * time.Minute),
+		UpdatedAt:          now.Add(-12 * time.Minute),
+		Events: []seedProposalEvent{
+			{ID: seedID("pev", "johns-kitchen:new-entry:spanish-source:riley-submitted:create"), ActorUserID: contributorUserID, ToStatus: "not_submitted", CreatedAt: now.Add(-16 * time.Minute)},
+			{ID: seedID("pev", "johns-kitchen:new-entry:spanish-source:riley-submitted:submit"), ActorUserID: contributorUserID, FromStatus: "not_submitted", ToStatus: "submitted", CreatedAt: now.Add(-12 * time.Minute)},
 		},
 	}); err != nil {
 		return err
@@ -1066,27 +1142,32 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
 }
 
 type seedProposal struct {
-	ID                 string
-	SpaceID            string
-	CollectionID       string
-	EntryID            string
-	Title              string
-	Note               string
-	Status             string
-	Data               map[string]any
-	BaseData           map[string]any
-	BaseEntryVersion   int
-	BaseEntryUpdatedAt time.Time
-	CreatedBy          string
-	SubmittedBy        string
-	SubmittedAt        *time.Time
-	DecidedBy          string
-	DecidedAt          *time.Time
-	RejectionReason    string
-	MergedEntryVersion *int
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	Events             []seedProposalEvent
+	ID                  string
+	SpaceID             string
+	CollectionID        string
+	EntryID             string
+	TargetType          string
+	Title               string
+	Note                string
+	Status              string
+	ProposedStatus      string
+	ProposedLocale      string
+	ProposedCommentMode string
+	ProposedScheduledAt *time.Time
+	Data                map[string]any
+	BaseData            map[string]any
+	BaseEntryVersion    int
+	BaseEntryUpdatedAt  time.Time
+	CreatedBy           string
+	SubmittedBy         string
+	SubmittedAt         *time.Time
+	DecidedBy           string
+	DecidedAt           *time.Time
+	RejectionReason     string
+	MergedEntryVersion  *int
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	Events              []seedProposalEvent
 }
 
 type seedProposalEvent struct {
@@ -1099,6 +1180,22 @@ type seedProposalEvent struct {
 }
 
 func (s *Service) upsertSeedProposal(ctx context.Context, proposal seedProposal) error {
+	targetType := strings.TrimSpace(proposal.TargetType)
+	if targetType == "" {
+		targetType = "existing_entry"
+	}
+	proposedStatus := strings.TrimSpace(proposal.ProposedStatus)
+	if proposedStatus == "" {
+		proposedStatus = "draft"
+	}
+	proposedLocale := strings.TrimSpace(strings.ToLower(proposal.ProposedLocale))
+	if proposedLocale == "" {
+		proposedLocale = "en"
+	}
+	proposedCommentMode := strings.TrimSpace(proposal.ProposedCommentMode)
+	if proposedCommentMode == "" {
+		proposedCommentMode = "inherit"
+	}
 	dataJSON, err := json.Marshal(proposal.Data)
 	if err != nil {
 		return fmt.Errorf("marshal proposal %s: %w", proposal.ID, err)
@@ -1119,14 +1216,20 @@ func (s *Service) upsertSeedProposal(ctx context.Context, proposal seedProposal)
 
 	if _, err := tx.ExecContext(ctx, `
 INSERT INTO entry_proposals (
-  id, space_id, collection_id, entry_id, title, note, status, data, base_data, base_entry_version, base_entry_updated_at,
+  id, space_id, collection_id, entry_id, target_type, title, note, status, proposed_status, proposed_locale, proposed_scheduled_at, proposed_comment_mode, data, base_data, base_entry_version, base_entry_updated_at,
   created_by, submitted_by, submitted_at, decided_by, decided_at, rejection_reason, merged_entry_version, created_at, updated_at
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, ''), NULLIF($13, ''), $14, NULLIF($15, ''), $16, $17, $18, $19, $20)
+VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NULLIF($17, ''), NULLIF($18, ''), $19, NULLIF($20, ''), $21, $22, $23, $24, $25)
 ON CONFLICT (id) DO UPDATE SET
+  entry_id = EXCLUDED.entry_id,
+  target_type = EXCLUDED.target_type,
   title = EXCLUDED.title,
   note = EXCLUDED.note,
   status = EXCLUDED.status,
+  proposed_status = EXCLUDED.proposed_status,
+  proposed_locale = EXCLUDED.proposed_locale,
+  proposed_scheduled_at = EXCLUDED.proposed_scheduled_at,
+  proposed_comment_mode = EXCLUDED.proposed_comment_mode,
   data = EXCLUDED.data,
   base_data = EXCLUDED.base_data,
   base_entry_version = EXCLUDED.base_entry_version,
@@ -1140,7 +1243,7 @@ ON CONFLICT (id) DO UPDATE SET
   merged_entry_version = EXCLUDED.merged_entry_version,
   created_at = EXCLUDED.created_at,
   updated_at = EXCLUDED.updated_at;
-`, proposal.ID, proposal.SpaceID, proposal.CollectionID, proposal.EntryID, proposal.Title, proposal.Note, proposal.Status, dataJSON, baseDataJSON, proposal.BaseEntryVersion, proposal.BaseEntryUpdatedAt, proposal.CreatedBy, proposal.SubmittedBy, proposal.SubmittedAt, proposal.DecidedBy, proposal.DecidedAt, proposal.RejectionReason, proposal.MergedEntryVersion, proposal.CreatedAt, proposal.UpdatedAt); err != nil {
+`, proposal.ID, proposal.SpaceID, proposal.CollectionID, proposal.EntryID, targetType, proposal.Title, proposal.Note, proposal.Status, proposedStatus, proposedLocale, proposal.ProposedScheduledAt, proposedCommentMode, dataJSON, baseDataJSON, proposal.BaseEntryVersion, proposal.BaseEntryUpdatedAt, proposal.CreatedBy, proposal.SubmittedBy, proposal.SubmittedAt, proposal.DecidedBy, proposal.DecidedAt, proposal.RejectionReason, proposal.MergedEntryVersion, proposal.CreatedAt, proposal.UpdatedAt); err != nil {
 		return fmt.Errorf("upsert seed proposal %s: %w", proposal.ID, err)
 	}
 	if _, err := tx.ExecContext(ctx, `
@@ -1152,7 +1255,7 @@ WHERE proposal_id = $1;
 	for _, event := range proposal.Events {
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO entry_proposal_events (id, proposal_id, entry_id, space_id, collection_id, actor_user_id, from_status, to_status, note, created_at)
-VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), NULLIF($7, ''), $8, $9, $10);
+VALUES ($1, $2, NULLIF($3, ''), $4, $5, NULLIF($6, ''), NULLIF($7, ''), $8, $9, $10);
 `, event.ID, proposal.ID, proposal.EntryID, proposal.SpaceID, proposal.CollectionID, event.ActorUserID, event.FromStatus, event.ToStatus, event.Note, event.CreatedAt); err != nil {
 			return fmt.Errorf("insert proposal event %s: %w", event.ID, err)
 		}
@@ -1556,6 +1659,9 @@ SET data = EXCLUDED.data,
 	if err != nil {
 		return fmt.Errorf("upsert seed entry %s: %w", slug, err)
 	}
+	if err := s.upsertSeedTranslationGroup(ctx, spaceID, collectionID, translationKey, locale, entryID, versions[0].CreatedAt); err != nil {
+		return err
+	}
 
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM entry_versions WHERE entry_id = $1 AND version > $2;`, entryID, len(versions)); err != nil {
 		return fmt.Errorf("prune seed entry versions %s: %w", slug, err)
@@ -1603,6 +1709,30 @@ SET data = EXCLUDED.data,
 		if err != nil {
 			return fmt.Errorf("upsert seed entry version %s v%d: %w", slug, versionNumber, err)
 		}
+	}
+	return nil
+}
+
+func (s *Service) upsertSeedTranslationGroup(ctx context.Context, spaceID, collectionID, translationKey, sourceLocale, entryID string, now time.Time) error {
+	translationKey = strings.TrimSpace(translationKey)
+	if translationKey == "" {
+		return nil
+	}
+	sourceLocale = strings.TrimSpace(strings.ToLower(sourceLocale))
+	if sourceLocale == "" {
+		sourceLocale = "en"
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	if _, err := s.db.ExecContext(ctx, `
+INSERT INTO entry_translation_groups (space_id, collection_id, translation_key, source_locale, created_entry_id, created_at, updated_at)
+VALUES ($1, $2, $3, $4, NULLIF($5, ''), $6, $6)
+ON CONFLICT (space_id, collection_id, translation_key) DO UPDATE
+SET created_entry_id = COALESCE(entry_translation_groups.created_entry_id, EXCLUDED.created_entry_id),
+    updated_at = CASE WHEN entry_translation_groups.created_entry_id IS NULL THEN EXCLUDED.updated_at ELSE entry_translation_groups.updated_at END;
+`, spaceID, collectionID, translationKey, sourceLocale, strings.TrimSpace(entryID), now); err != nil {
+		return fmt.Errorf("upsert seed translation group %s: %w", translationKey, err)
 	}
 	return nil
 }
