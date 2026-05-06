@@ -471,6 +471,20 @@ import {
     }
   }
 
+  function showProposalWorkspaceChrome() {
+    workspaceSurface = "proposal_review";
+    activeRightPanel = "proposals";
+    if (compactMode) {
+      leftRailOpen = false;
+      rightRailOpen = true;
+    } else {
+      leftRailOpen = true;
+      leftRailCollapsed = false;
+      rightRailOpen = true;
+    }
+    syncWorkspacePresetFromRails();
+  }
+
   function showLocalizationWorkspaceChrome() {
     workspaceSurface = "localization";
     activeRightPanel = "localization";
@@ -980,6 +994,7 @@ import {
       activeProposalId = proposalResponse.proposal.id;
       proposalDraftTitle = proposalResponse.proposal.title;
       proposalDraftNote = proposalResponse.proposal.note ?? "";
+      showProposalWorkspaceChrome();
       if (!options?.preserveDrafts) {
         formData = { ...(proposalResponse.proposal.data ?? {}) };
       }
