@@ -1298,7 +1298,7 @@
       loadingSideBySide={props.localizationRailProps?.loadingSideBySide ?? false}
       railFieldProps={railFieldProps}
       customNodes={props.extensionNodeTypes ?? []}
-      onselectlocale={props.onselectlocale}
+      onselectlocale={props.onselectlocalizationlocale ?? props.onselectlocale}
       onpromptcreatetranslation={props.localizationRailProps?.onpromptcreatetranslation}
       onopendrafttranslation={props.localizationRailProps?.onopendrafttranslation}
       onopentranslationcompare={props.localizationRailProps?.onopentranslationcompare}

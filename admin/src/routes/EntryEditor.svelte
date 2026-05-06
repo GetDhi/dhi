@@ -471,6 +471,37 @@ import {
     }
   }
 
+  function showLocalizationWorkspaceChrome() {
+    workspaceSurface = "localization";
+    activeRightPanel = "localization";
+    if (compactMode) {
+      leftRailOpen = false;
+      rightRailOpen = true;
+    } else {
+      leftRailOpen = true;
+      leftRailCollapsed = false;
+      rightRailOpen = true;
+    }
+    syncWorkspacePresetFromRails();
+  }
+
+  function localizationWorkspaceReturnKey() {
+    return `dhi:entry-editor:localization-surface:${app.currentSpace?.slug ?? "space"}:${collectionName}`;
+  }
+
+  function rememberLocalizationWorkspaceForNavigation() {
+    if (typeof sessionStorage === "undefined") return;
+    sessionStorage.setItem(localizationWorkspaceReturnKey(), "1");
+  }
+
+  function consumeLocalizationWorkspaceForNavigation() {
+    if (typeof sessionStorage === "undefined") return false;
+    const key = localizationWorkspaceReturnKey();
+    if (sessionStorage.getItem(key) !== "1") return false;
+    sessionStorage.removeItem(key);
+    return true;
+  }
+
   function applyShellWorkspacePreset(preset: EntryEditorWorkspacePreset) {
     handleWorkspacePresetChange(preset);
     if (preset === "fullscreen") {
@@ -633,7 +664,13 @@ import {
         [asset.id]: false,
       };
     }
+    workspaceEditedByUser = true;
     handleAssetPickerSelection(assetId);
+  }
+
+  function handleWorkspaceRelationPickerSelection(ids: string[]) {
+    workspaceEditedByUser = true;
+    handleRelationPickerSelection(ids);
   }
 
   function workspaceFieldReadOnly(field: CollectionField): boolean {
@@ -1695,7 +1732,7 @@ import {
     setDocumentEditingMode,
     updateSourceDraft,
     resetSourceDraftToLive,
-    commitSourceDraft,
+    commitSourceDraft: rawCommitSourceDraft,
     commitReadySourceDrafts,
     resetAllSourceDraftsToLive,
     maybeOpenRequestedTranslationCompare,
@@ -1713,11 +1750,70 @@ import {
     promptCreateTranslation,
     openDocumentCollabFieldState,
     touchDocumentPresenceField,
-    handleLocaleSwitcherSelection,
-    handleLeftRailLocaleSelection,
     openLocaleCompareFromSwitcher,
     preferredCompareField,
   } = entryEditorInteractionController;
+
+  function workspaceSetDocumentField(field: CollectionField, value: unknown, config?: { userInitiated?: boolean }) {
+    if (fieldAccessLevel(field) !== "write") return;
+    if (proposalWorkspaceActive && !canEditActiveProposal) return;
+    const stored = documentStoredValue(field, value);
+    if (documentValueSnapshot(formData[field.name]) === documentValueSnapshot(stored)) return;
+    if (config?.userInitiated) {
+      workspaceEditedByUser = true;
+    }
+    setDocumentField(field, value);
+  }
+
+  function workspaceCommitSourceDraft(field: CollectionField) {
+    workspaceEditedByUser = true;
+    rawCommitSourceDraft(field);
+  }
+
+  function workspaceCommitReadySourceDrafts() {
+    if (readySourceFields().length > 0) {
+      workspaceEditedByUser = true;
+    }
+    commitReadySourceDrafts();
+  }
+
+  function translationForLocale(locale: string) {
+    return (entry?.translations ?? []).find((item) => item.locale === locale) ?? null;
+  }
+
+  function switchLocale(locale: string, options?: { preserveLocalizationWorkspace?: boolean }) {
+    if (locale === currentLocale) return;
+    if (!confirmWorkspaceSwitch()) return;
+    const translation = translationForLocale(locale);
+    if (options?.preserveLocalizationWorkspace) {
+      showLocalizationWorkspaceChrome();
+    }
+    if (translation) {
+      if (options?.preserveLocalizationWorkspace) {
+        rememberLocalizationWorkspaceForNavigation();
+      }
+      navigate(`/content/${collectionName}/${translation.entry_id}`);
+      return;
+    }
+    promptCreateTranslation(locale);
+  }
+
+  function handleHeaderLocaleSelection(locale: string) {
+    switchLocale(locale);
+  }
+
+  function handleLocalizationLocaleSelection(locale: string) {
+    switchLocale(locale, { preserveLocalizationWorkspace: true });
+  }
+
+  function handleLeftRailLocaleSelection(locale: string) {
+    if (workspaceSurface === "localization") {
+      handleLocalizationLocaleSelection(locale);
+      return;
+    }
+    handleHeaderLocaleSelection(locale);
+  }
+
   entryEditorPageController = createEntryEditorPageController({
     getSpaceSlug: () => app.currentSpace?.slug ?? "",
     getCollectionName: () => collectionName,
@@ -1951,6 +2047,21 @@ import {
     untrack(syncWorkspaceChrome);
   });
 
+  $effect(() => {
+    app.currentSpace?.slug;
+    collectionName;
+    entry?.id;
+    localizationActive;
+    loading;
+    workspacePrefsLoaded;
+    if (loading || !entry?.id || !localizationActive || !workspacePrefsLoaded) return;
+    untrack(() => {
+      if (consumeLocalizationWorkspaceForNavigation()) {
+        showLocalizationWorkspaceChrome();
+      }
+    });
+  });
+
   onDestroy(() => {
     if (fieldHighlightTimer) {
       clearTimeout(fieldHighlightTimer);
@@ -2060,7 +2171,7 @@ import {
     sourceDraftReadyToCommit,
     sourceDraftNeedsRecovery,
     sourceDraftDirty,
-    commitSourceDraft,
+    commitSourceDraft: workspaceCommitSourceDraft,
     resetSourceDraftToLive,
     openDraftToLiveCompare,
     documentRuntimeSession,
@@ -2075,7 +2186,7 @@ import {
     sourceDraftValue,
     updateSourceDraft,
     touchDocumentPresenceField,
-    setDocumentField,
+    setDocumentField: workspaceSetDocumentField,
     syncSourceDraft,
     editorAllowedNodes,
     documentFieldHtml,
@@ -2290,7 +2401,7 @@ import {
     relationPickerTarget,
     relationPickerSelected,
     relationPickerMultiple: relationPickerIsMultiple,
-    onchangerelation: handleRelationPickerSelection,
+    onchangerelation: handleWorkspaceRelationPickerSelection,
     onchangerelationdisplay: handleRelationPickerDisplay,
     showTranslateDialog,
     onshowtranslatedialogchange: (open: boolean) => {
@@ -2343,10 +2454,11 @@ import {
     readySourceCount: readySourceFields().length,
     invalidSourceCount: invalidSourceFields().length,
     driftedSourceCount: driftedSourceFields().length,
-    oncommitreadysource: commitReadySourceDrafts,
+    oncommitreadysource: workspaceCommitReadySourceDrafts,
     onresetsource: resetAllSourceDraftsToLive,
     onopenhistorypanel: undefined,
-    onselectlocale: handleLocaleSwitcherSelection,
+    onselectlocale: handleHeaderLocaleSelection,
+    onselectlocalizationlocale: handleLocalizationLocaleSelection,
     oncomparelocale: openLocaleCompareFromSwitcher,
     onselectfield: handleCompareFieldSelection,
     onopenfield: handleCompareFieldOpen,

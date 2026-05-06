@@ -99,7 +99,7 @@
     sourceDraftValue?: (field: CollectionField) => string;
     updateSourceDraft?: (field: CollectionField, value: string) => void;
     touchDocumentPresenceField?: (fieldName: string) => void;
-    setDocumentField?: (field: CollectionField, value: unknown) => void;
+    setDocumentField?: (field: CollectionField, value: unknown, config?: { userInitiated?: boolean }) => void;
     syncSourceDraft?: (fieldName: string, value: unknown) => void;
     editorAllowedNodes?: (field: CollectionField) => string[] | undefined;
     documentFieldHtml?: (field: CollectionField) => string;
@@ -341,9 +341,12 @@
           <DocumentEditor
             value={normalizeDocumentValue(formData[field.name])}
             readOnly={documentReadOnly}
-            onchange={(value) => {
-              touchDocumentPresenceField?.(field.name);
-              setDocumentField?.(field, value);
+            onchange={(value, origin, userInitiated) => {
+              const userDocumentChange = origin === "local" && Boolean(userInitiated);
+              if (userDocumentChange) {
+                touchDocumentPresenceField?.(field.name);
+              }
+              setDocumentField?.(field, value, { userInitiated: userDocumentChange });
               syncSourceDraft?.(field.name, value);
             }}
             placeholder="Start writing, or type / for commands..."

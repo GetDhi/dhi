@@ -36,6 +36,7 @@ export function buildEntryEditorShellViewModel(options: any) {
     currentLocaleLabel: options.getLocaleLabel(options.currentLocale || options.defaultLocale),
     getTranslationStatus: options.getTranslationStatus,
     onselectlocale: options.onselectlocale,
+    onselectlocalizationlocale: options.onselectlocalizationlocale,
 
     leftRailOpen: options.leftRailOpen,
     leftRailCollapsed: options.leftRailCollapsed,

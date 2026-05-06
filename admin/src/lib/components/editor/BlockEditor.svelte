@@ -15,7 +15,7 @@
   }: {
     content: string;
     readOnly?: boolean;
-    onchange?: (html: string, origin?: "local" | "remote") => void;
+    onchange?: (html: string, origin?: "local" | "remote", userInitiated?: boolean) => void;
     placeholder?: string;
     customNodes?: ExtensionNodeType[];
     allowedNodes?: string[];
@@ -31,7 +31,7 @@
     getCustomBlocks: () => customNodes,
     getAllowedNodes: () => allowedNodes,
     getFocusSelection: () => focusSelection,
-    onchange: (html, origin) => onchange?.(html, origin),
+    onchange: (html, origin, userInitiated) => onchange?.(html, origin, userInitiated),
   });
 
   onMount(() => {

@@ -76,6 +76,15 @@
   let sourceData = $derived(sourceEntry?.data ?? entry?.data ?? formData);
   let currentLocaleLabel = $derived(getLocaleLabel?.(currentLocale) ?? currentLocale);
   let sourceLocaleLabel = $derived(getLocaleLabel?.(defaultLocale) ?? defaultLocale);
+  let selectedLocaleIsSource = $derived(currentLocale === defaultLocale);
+  let targetFieldProps = $derived.by(() => {
+    if (!selectedLocaleIsSource) return railFieldProps;
+    return {
+      ...railFieldProps,
+      fieldReadOnly: () => false,
+      fieldAccessLabel: () => null,
+    };
+  });
   let staleCount = $derived(missingLocales.length + translations.filter((item) => item.status !== "published" && item.status !== "scheduled").length);
 
   $effect(() => {
@@ -179,7 +188,7 @@
               field={field}
               zone="main"
               width="full"
-              {...railFieldProps}
+              {...targetFieldProps}
             />
           </div>
         {/each}

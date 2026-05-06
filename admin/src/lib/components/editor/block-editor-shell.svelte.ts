@@ -78,7 +78,7 @@ type BlockEditorShellOptions = {
   getCustomBlocks: () => ExtensionNodeType[];
   getAllowedNodes: () => string[] | undefined;
   getFocusSelection: () => FocusSelectionRequest | null | undefined;
-  onchange?: (html: string, origin?: "local" | "remote") => void;
+  onchange?: (html: string, origin?: "local" | "remote", userInitiated?: boolean) => void;
 };
 
 type State = {
@@ -205,7 +205,7 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
       },
       onUpdate: ({ editor: ed, html, origin }) => {
         state.internalContent = html;
-        options.onchange?.(html, origin);
+        options.onchange?.(html, origin, origin === "local" && ed.view.hasFocus());
         syncEditorSurfaceState(ed);
       },
       onSelectionUpdate: (ed) => {
