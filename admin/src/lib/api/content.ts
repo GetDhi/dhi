@@ -178,6 +178,29 @@ export interface EntryDiff {
 }
 
 export type EntryProposalStatus = "not_submitted" | "submitted" | "merged" | "rejected";
+export type EntryProposalReviewState = "ready" | "needs_rebase" | "has_conflicts";
+
+export interface EntryProposalBlockConflict {
+  id?: string;
+  type: string;
+  base_path?: string;
+  main_path?: string;
+  proposal_path?: string;
+  message: string;
+}
+
+export interface EntryProposalConflict {
+  field: string;
+  type: "field" | "document" | string;
+  message: string;
+  blocks?: EntryProposalBlockConflict[];
+}
+
+export interface EntryProposalConflictResolution {
+  field: string;
+  choice: "current" | "proposal" | "custom";
+  value?: unknown;
+}
 
 export interface EntryProposal {
   id: string;
@@ -189,9 +212,12 @@ export interface EntryProposal {
   note: string;
   status: EntryProposalStatus;
   data: Record<string, unknown>;
+  base_data?: Record<string, unknown>;
   base_entry_version: number;
   base_entry_updated_at: string;
   current_entry_version: number;
+  review_state: EntryProposalReviewState;
+  conflicts?: EntryProposalConflict[];
   outdated: boolean;
   created_by?: string;
   created_by_name?: string;
@@ -467,6 +493,28 @@ export const contentApi = {
   ) =>
     api.post<{ proposal: EntryProposal; entry: Entry }>(
       `/spaces/${space}/content/${collection}/${entryId}/proposals/${proposalId}/merge`,
+    ),
+
+  rebaseProposal: (
+    space: string,
+    collection: string,
+    entryId: string,
+    proposalId: string,
+  ) =>
+    api.post<{ proposal: EntryProposal }>(
+      `/spaces/${space}/content/${collection}/${entryId}/proposals/${proposalId}/rebase`,
+    ),
+
+  resolveProposalConflicts: (
+    space: string,
+    collection: string,
+    entryId: string,
+    proposalId: string,
+    resolutions: EntryProposalConflictResolution[],
+  ) =>
+    api.post<{ proposal: EntryProposal }>(
+      `/spaces/${space}/content/${collection}/${entryId}/proposals/${proposalId}/conflicts/resolve`,
+      { resolutions },
     ),
 
   rejectProposal: (

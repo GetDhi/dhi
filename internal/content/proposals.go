@@ -17,32 +17,57 @@ const (
 	ProposalStatusSubmitted    = "submitted"
 	ProposalStatusMerged       = "merged"
 	ProposalStatusRejected     = "rejected"
+
+	ProposalReviewReady        = "ready"
+	ProposalReviewNeedsRebase  = "needs_rebase"
+	ProposalReviewHasConflicts = "has_conflicts"
+
+	proposalBaseSnapshotRetention = 90 * 24 * time.Hour
 )
 
 type EntryProposal struct {
-	ID                  string         `json:"id"`
-	SpaceID             string         `json:"space_id"`
-	CollectionID        string         `json:"collection_id"`
-	Collection          string         `json:"collection"`
-	EntryID             string         `json:"entry_id"`
-	Title               string         `json:"title"`
-	Note                string         `json:"note"`
-	Status              string         `json:"status"`
-	Data                map[string]any `json:"data"`
-	BaseEntryVersion    int            `json:"base_entry_version"`
-	BaseEntryUpdatedAt  time.Time      `json:"base_entry_updated_at"`
-	CurrentEntryVersion int            `json:"current_entry_version"`
-	Outdated            bool           `json:"outdated"`
-	CreatedBy           string         `json:"created_by,omitempty"`
-	CreatedByName       string         `json:"created_by_name,omitempty"`
-	SubmittedBy         string         `json:"submitted_by,omitempty"`
-	SubmittedAt         *time.Time     `json:"submitted_at,omitempty"`
-	DecidedBy           string         `json:"decided_by,omitempty"`
-	DecidedAt           *time.Time     `json:"decided_at,omitempty"`
-	RejectionReason     string         `json:"rejection_reason,omitempty"`
-	MergedEntryVersion  int            `json:"merged_entry_version,omitempty"`
-	CreatedAt           time.Time      `json:"created_at"`
-	UpdatedAt           time.Time      `json:"updated_at"`
+	ID                  string                  `json:"id"`
+	SpaceID             string                  `json:"space_id"`
+	CollectionID        string                  `json:"collection_id"`
+	Collection          string                  `json:"collection"`
+	EntryID             string                  `json:"entry_id"`
+	Title               string                  `json:"title"`
+	Note                string                  `json:"note"`
+	Status              string                  `json:"status"`
+	Data                map[string]any          `json:"data"`
+	BaseData            map[string]any          `json:"base_data,omitempty"`
+	BaseEntryVersion    int                     `json:"base_entry_version"`
+	BaseEntryUpdatedAt  time.Time               `json:"base_entry_updated_at"`
+	CurrentEntryVersion int                     `json:"current_entry_version"`
+	ReviewState         string                  `json:"review_state"`
+	Conflicts           []EntryProposalConflict `json:"conflicts,omitempty"`
+	Outdated            bool                    `json:"outdated"`
+	CreatedBy           string                  `json:"created_by,omitempty"`
+	CreatedByName       string                  `json:"created_by_name,omitempty"`
+	SubmittedBy         string                  `json:"submitted_by,omitempty"`
+	SubmittedAt         *time.Time              `json:"submitted_at,omitempty"`
+	DecidedBy           string                  `json:"decided_by,omitempty"`
+	DecidedAt           *time.Time              `json:"decided_at,omitempty"`
+	RejectionReason     string                  `json:"rejection_reason,omitempty"`
+	MergedEntryVersion  int                     `json:"merged_entry_version,omitempty"`
+	CreatedAt           time.Time               `json:"created_at"`
+	UpdatedAt           time.Time               `json:"updated_at"`
+}
+
+type EntryProposalConflict struct {
+	Field   string                       `json:"field"`
+	Type    string                       `json:"type"`
+	Message string                       `json:"message"`
+	Blocks  []EntryProposalBlockConflict `json:"blocks,omitempty"`
+}
+
+type EntryProposalBlockConflict struct {
+	ID           string `json:"id"`
+	Type         string `json:"type"`
+	BasePath     string `json:"base_path,omitempty"`
+	MainPath     string `json:"main_path,omitempty"`
+	ProposalPath string `json:"proposal_path,omitempty"`
+	Message      string `json:"message"`
 }
 
 type EntryProposalEvent struct {
@@ -80,9 +105,20 @@ type RejectEntryProposalInput struct {
 	Reason string `json:"reason"`
 }
 
+type ResolveEntryProposalConflictInput struct {
+	Resolutions []EntryProposalConflictResolution `json:"resolutions"`
+}
+
+type EntryProposalConflictResolution struct {
+	Field  string `json:"field"`
+	Choice string `json:"choice"`
+	Value  any    `json:"value,omitempty"`
+}
+
 type ProposalOutdatedError struct {
-	BaseEntryVersion    int `json:"base_entry_version"`
-	CurrentEntryVersion int `json:"current_entry_version"`
+	BaseEntryVersion    int    `json:"base_entry_version"`
+	CurrentEntryVersion int    `json:"current_entry_version"`
+	ReviewState         string `json:"review_state"`
 }
 
 func (e *ProposalOutdatedError) Error() string {
@@ -122,8 +158,8 @@ func (s *Service) ListEntryProposals(ctx context.Context, userID, spaceSlug, col
 	}
 
 	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
-SELECT p.id, p.space_id, p.collection_id, p.entry_id, p.title, p.note, p.status, p.data,
-       p.base_entry_version, p.base_entry_updated_at, e.current_version,
+SELECT p.id, p.space_id, p.collection_id, p.entry_id, p.title, p.note, p.status, p.data, p.base_data,
+       p.base_entry_version, p.base_entry_updated_at, e.current_version, p.review_state, p.conflicts, e.data,
        COALESCE(p.created_by, ''), COALESCE(created_user.name, ''), COALESCE(p.submitted_by, ''), p.submitted_at,
        COALESCE(p.decided_by, ''), p.decided_at, COALESCE(p.rejection_reason, ''),
        COALESCE(p.merged_entry_version, 0), p.created_at, p.updated_at
@@ -140,11 +176,13 @@ ORDER BY p.updated_at DESC;
 
 	proposals := []EntryProposal{}
 	for rows.Next() {
-		proposal, err := scanEntryProposal(rows, cc.Collection.Name)
+		proposal, currentData, err := scanEntryProposalWithCurrentData(rows, cc.Collection.Name)
 		if err != nil {
 			return nil, err
 		}
+		proposal = proposal.withReviewState(currentData)
 		proposal.Data = filterVersionDataForRole(cc, proposal.Data, roleDef)
+		proposal.BaseData = filterVersionDataForRole(cc, proposal.BaseData, roleDef)
 		proposals = append(proposals, proposal)
 	}
 	if err := rows.Err(); err != nil {
@@ -173,6 +211,7 @@ func (s *Service) GetEntryProposal(ctx context.Context, userID, spaceSlug, colle
 		return EntryProposal{}, ErrForbidden
 	}
 	proposal.Data = filterVersionDataForRole(cc, proposal.Data, roleDef)
+	proposal.BaseData = filterVersionDataForRole(cc, proposal.BaseData, roleDef)
 	return proposal, nil
 }
 
@@ -220,6 +259,7 @@ func (s *Service) CreateEntryProposal(ctx context.Context, userID, spaceSlug, co
 		Note:                strings.TrimSpace(input.Note),
 		Status:              ProposalStatusNotSubmitted,
 		Data:                validatedData,
+		BaseData:            copyMap(entry.Data),
 		BaseEntryVersion:    entry.CurrentVersion,
 		BaseEntryUpdatedAt:  entry.UpdatedAt,
 		CurrentEntryVersion: entry.CurrentVersion,
@@ -302,6 +342,158 @@ func (s *Service) ReopenEntryProposal(ctx context.Context, userID, spaceSlug, co
 	})
 }
 
+func (s *Service) RebaseEntryProposal(ctx context.Context, userID, spaceSlug, collectionName, entryID, proposalID, role string) (EntryProposal, error) {
+	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return EntryProposal{}, err
+	}
+	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
+	if err := requireProposalMode(cc.Collection.Settings.Editor.ProposalMode); err != nil {
+		return EntryProposal{}, err
+	}
+	if !roleDef.Capabilities.MergeProposals || !roleDef.Capabilities.ManageEntries || !s.collectionActionAllowed(roleDef, cc.Collection.Name, "update") {
+		return EntryProposal{}, ErrForbidden
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return EntryProposal{}, fmt.Errorf("begin proposal rebase: %w", err)
+	}
+	defer tx.Rollback()
+
+	entry, err := s.loadEntryForUpdateTx(ctx, tx, cc.Collection.Name, cc.Space.ID, cc.Collection.ID, entryID)
+	if err != nil {
+		return EntryProposal{}, err
+	}
+	proposal, err := s.loadEntryProposalForUpdateTx(ctx, tx, cc.Collection.Name, cc.Space.ID, cc.Collection.ID, entryID, proposalID)
+	if err != nil {
+		return EntryProposal{}, err
+	}
+	if proposal.Status != ProposalStatusSubmitted {
+		return EntryProposal{}, fmt.Errorf("%w: only submitted proposals can be rebased", ErrConflict)
+	}
+	proposal = proposal.withReviewState(entry.Data)
+	switch proposal.ReviewState {
+	case ProposalReviewReady:
+		return proposal, nil
+	case ProposalReviewHasConflicts:
+		if err := s.persistProposalReviewStateTx(ctx, tx, proposal); err != nil {
+			return EntryProposal{}, err
+		}
+		if err := tx.Commit(); err != nil {
+			return EntryProposal{}, fmt.Errorf("commit proposal conflict state: %w", err)
+		}
+		return proposal, nil
+	}
+
+	rebasedData := rebaseProposalData(proposal.BaseData, entry.Data, proposal.Data)
+	validatedData, _, _, _, _, _, err := s.validateEntryData(ctx, cc, rebasedData, entry.Locale, entry.Status, entry.ScheduledAt, roleDef, entry.ID)
+	if err != nil {
+		return EntryProposal{}, err
+	}
+	proposal.Data = validatedData
+	proposal.BaseData = copyMap(entry.Data)
+	proposal.BaseEntryVersion = entry.CurrentVersion
+	proposal.BaseEntryUpdatedAt = entry.UpdatedAt
+	proposal.CurrentEntryVersion = entry.CurrentVersion
+	proposal.ReviewState = ProposalReviewReady
+	proposal.Conflicts = nil
+	proposal.UpdatedAt = time.Now().UTC()
+	if err := s.updateEntryProposalRebaseTx(ctx, tx, proposal); err != nil {
+		return EntryProposal{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return EntryProposal{}, fmt.Errorf("commit proposal rebase: %w", err)
+	}
+	return proposal, nil
+}
+
+func (s *Service) ResolveEntryProposalConflicts(ctx context.Context, userID, spaceSlug, collectionName, entryID, proposalID string, input ResolveEntryProposalConflictInput, role string) (EntryProposal, error) {
+	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
+	if err != nil {
+		return EntryProposal{}, err
+	}
+	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
+	if err := requireProposalMode(cc.Collection.Settings.Editor.ProposalMode); err != nil {
+		return EntryProposal{}, err
+	}
+	if !roleDef.Capabilities.MergeProposals || !roleDef.Capabilities.ManageEntries || !s.collectionActionAllowed(roleDef, cc.Collection.Name, "update") {
+		return EntryProposal{}, ErrForbidden
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return EntryProposal{}, fmt.Errorf("begin proposal conflict resolution: %w", err)
+	}
+	defer tx.Rollback()
+
+	entry, err := s.loadEntryForUpdateTx(ctx, tx, cc.Collection.Name, cc.Space.ID, cc.Collection.ID, entryID)
+	if err != nil {
+		return EntryProposal{}, err
+	}
+	proposal, err := s.loadEntryProposalForUpdateTx(ctx, tx, cc.Collection.Name, cc.Space.ID, cc.Collection.ID, entryID, proposalID)
+	if err != nil {
+		return EntryProposal{}, err
+	}
+	if proposal.Status != ProposalStatusSubmitted {
+		return EntryProposal{}, fmt.Errorf("%w: only submitted proposals can be resolved", ErrConflict)
+	}
+	proposal = proposal.withReviewState(entry.Data)
+	if proposal.ReviewState != ProposalReviewHasConflicts {
+		return proposal, nil
+	}
+
+	resolved := copyMap(proposal.Data)
+	for _, resolution := range input.Resolutions {
+		field := strings.TrimSpace(resolution.Field)
+		if field == "" {
+			continue
+		}
+		switch strings.TrimSpace(strings.ToLower(resolution.Choice)) {
+		case "current", "current_main":
+			if value, ok := entry.Data[field]; ok {
+				resolved[field] = value
+			} else {
+				delete(resolved, field)
+			}
+		case "proposal":
+			if value, ok := proposal.Data[field]; ok {
+				resolved[field] = value
+			} else {
+				delete(resolved, field)
+			}
+		case "custom", "final":
+			if resolution.Value == nil {
+				delete(resolved, field)
+			} else {
+				resolved[field] = resolution.Value
+			}
+		default:
+			return EntryProposal{}, fmt.Errorf("%w: unsupported conflict resolution %s", ErrInvalid, resolution.Choice)
+		}
+	}
+
+	validatedData, _, _, _, _, _, err := s.validateEntryData(ctx, cc, resolved, entry.Locale, entry.Status, entry.ScheduledAt, roleDef, entry.ID)
+	if err != nil {
+		return EntryProposal{}, err
+	}
+	proposal.Data = validatedData
+	proposal.BaseData = copyMap(entry.Data)
+	proposal.BaseEntryVersion = entry.CurrentVersion
+	proposal.BaseEntryUpdatedAt = entry.UpdatedAt
+	proposal.CurrentEntryVersion = entry.CurrentVersion
+	proposal.ReviewState = ProposalReviewReady
+	proposal.Conflicts = nil
+	proposal.UpdatedAt = time.Now().UTC()
+	if err := s.updateEntryProposalRebaseTx(ctx, tx, proposal); err != nil {
+		return EntryProposal{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return EntryProposal{}, fmt.Errorf("commit proposal conflict resolution: %w", err)
+	}
+	return proposal, nil
+}
+
 func (s *Service) MergeEntryProposal(ctx context.Context, userID, spaceSlug, collectionName, entryID, proposalID, role string) (EntryProposal, Entry, error) {
 	cc, err := s.loadCollectionContext(ctx, userID, spaceSlug, collectionName)
 	if err != nil {
@@ -332,8 +524,9 @@ func (s *Service) MergeEntryProposal(ctx context.Context, userID, spaceSlug, col
 	if proposal.Status != ProposalStatusSubmitted {
 		return EntryProposal{}, Entry{}, fmt.Errorf("%w: only submitted proposals can be merged", ErrConflict)
 	}
-	if proposal.BaseEntryVersion != entry.CurrentVersion {
-		return EntryProposal{}, Entry{}, &ProposalOutdatedError{BaseEntryVersion: proposal.BaseEntryVersion, CurrentEntryVersion: entry.CurrentVersion}
+	proposal = proposal.withReviewState(entry.Data)
+	if proposal.ReviewState != ProposalReviewReady {
+		return EntryProposal{}, Entry{}, &ProposalOutdatedError{BaseEntryVersion: proposal.BaseEntryVersion, CurrentEntryVersion: entry.CurrentVersion, ReviewState: proposal.ReviewState}
 	}
 
 	validatedData, relations, slug, _, _, _, err := s.validateEntryData(ctx, cc, proposal.Data, entry.Locale, entry.Status, entry.ScheduledAt, roleDef, entry.ID)
@@ -498,6 +691,14 @@ func (s *Service) insertEntryProposal(ctx context.Context, proposal EntryProposa
 	if err != nil {
 		return fmt.Errorf("marshal proposal data: %w", err)
 	}
+	baseDataJSON, err := json.Marshal(proposal.BaseData)
+	if err != nil {
+		return fmt.Errorf("marshal proposal base data: %w", err)
+	}
+	conflictsJSON, err := json.Marshal(proposal.Conflicts)
+	if err != nil {
+		return fmt.Errorf("marshal proposal conflicts: %w", err)
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin insert entry proposal: %w", err)
@@ -505,9 +706,9 @@ func (s *Service) insertEntryProposal(ctx context.Context, proposal EntryProposa
 	defer tx.Rollback()
 
 	_, err = tx.ExecContext(ctx, `
-INSERT INTO entry_proposals (id, space_id, collection_id, entry_id, title, note, status, data, base_entry_version, base_entry_updated_at, created_by, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, ''), $12, $13);
-`, proposal.ID, proposal.SpaceID, proposal.CollectionID, proposal.EntryID, proposal.Title, proposal.Note, proposal.Status, dataJSON, proposal.BaseEntryVersion, proposal.BaseEntryUpdatedAt, proposal.CreatedBy, proposal.CreatedAt, proposal.UpdatedAt)
+INSERT INTO entry_proposals (id, space_id, collection_id, entry_id, title, note, status, data, base_data, base_entry_version, base_entry_updated_at, review_state, conflicts, created_by, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NULLIF($14, ''), $15, $16);
+`, proposal.ID, proposal.SpaceID, proposal.CollectionID, proposal.EntryID, proposal.Title, proposal.Note, proposal.Status, dataJSON, baseDataJSON, proposal.BaseEntryVersion, proposal.BaseEntryUpdatedAt, normalizeProposalReviewState(proposal.ReviewState), conflictsJSON, proposal.CreatedBy, proposal.CreatedAt, proposal.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("insert entry proposal: %w", err)
 	}
@@ -533,13 +734,58 @@ func (s *Service) updateEntryProposal(ctx context.Context, proposal EntryProposa
 	if err != nil {
 		return fmt.Errorf("marshal proposal data: %w", err)
 	}
+	conflictsJSON, err := json.Marshal(proposal.Conflicts)
+	if err != nil {
+		return fmt.Errorf("marshal proposal conflicts: %w", err)
+	}
 	_, err = s.db.ExecContext(ctx, `
 UPDATE entry_proposals
-SET title = $2, note = $3, data = $4, updated_at = $5
+SET title = $2, note = $3, data = $4, review_state = $5, conflicts = $6, updated_at = $7
 WHERE id = $1;
-`, proposal.ID, proposal.Title, proposal.Note, dataJSON, proposal.UpdatedAt)
+`, proposal.ID, proposal.Title, proposal.Note, dataJSON, normalizeProposalReviewState(proposal.ReviewState), conflictsJSON, proposal.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("update entry proposal: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) persistProposalReviewStateTx(ctx context.Context, tx *sql.Tx, proposal EntryProposal) error {
+	conflictsJSON, err := json.Marshal(proposal.Conflicts)
+	if err != nil {
+		return fmt.Errorf("marshal proposal conflicts: %w", err)
+	}
+	_, err = tx.ExecContext(ctx, `
+UPDATE entry_proposals
+SET review_state = $2, conflicts = $3, updated_at = $4
+WHERE id = $1;
+`, proposal.ID, normalizeProposalReviewState(proposal.ReviewState), conflictsJSON, time.Now().UTC())
+	if err != nil {
+		return fmt.Errorf("update proposal review state: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) updateEntryProposalRebaseTx(ctx context.Context, tx *sql.Tx, proposal EntryProposal) error {
+	dataJSON, err := json.Marshal(proposal.Data)
+	if err != nil {
+		return fmt.Errorf("marshal proposal data: %w", err)
+	}
+	baseDataJSON, err := json.Marshal(proposal.BaseData)
+	if err != nil {
+		return fmt.Errorf("marshal proposal base data: %w", err)
+	}
+	conflictsJSON, err := json.Marshal(proposal.Conflicts)
+	if err != nil {
+		return fmt.Errorf("marshal proposal conflicts: %w", err)
+	}
+	_, err = tx.ExecContext(ctx, `
+UPDATE entry_proposals
+SET data = $2, base_data = $3, base_entry_version = $4, base_entry_updated_at = $5,
+    review_state = $6, conflicts = $7, base_data_pruned_at = NULL, updated_at = $8
+WHERE id = $1;
+`, proposal.ID, dataJSON, baseDataJSON, proposal.BaseEntryVersion, proposal.BaseEntryUpdatedAt, normalizeProposalReviewState(proposal.ReviewState), conflictsJSON, proposal.UpdatedAt)
+	if err != nil {
+		return fmt.Errorf("update rebased proposal: %w", err)
 	}
 	return nil
 }
@@ -593,8 +839,8 @@ VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), NULLIF($7, ''), $8, $9, $10);
 
 func (s *Service) loadEntryProposal(ctx context.Context, collectionName, spaceID, collectionID, entryID, proposalID string) (EntryProposal, error) {
 	row := s.db.QueryRowContext(ctx, `
-SELECT p.id, p.space_id, p.collection_id, p.entry_id, p.title, p.note, p.status, p.data,
-       p.base_entry_version, p.base_entry_updated_at, e.current_version,
+SELECT p.id, p.space_id, p.collection_id, p.entry_id, p.title, p.note, p.status, p.data, p.base_data,
+       p.base_entry_version, p.base_entry_updated_at, e.current_version, p.review_state, p.conflicts, e.data,
        COALESCE(p.created_by, ''), COALESCE(created_user.name, ''), COALESCE(p.submitted_by, ''), p.submitted_at,
        COALESCE(p.decided_by, ''), p.decided_at, COALESCE(p.rejection_reason, ''),
        COALESCE(p.merged_entry_version, 0), p.created_at, p.updated_at
@@ -603,13 +849,17 @@ JOIN entries e ON e.id = p.entry_id
 LEFT JOIN users created_user ON created_user.id = p.created_by
 WHERE p.id = $1 AND p.entry_id = $2 AND p.space_id = $3 AND p.collection_id = $4;
 `, proposalID, entryID, spaceID, collectionID)
-	return scanEntryProposal(row, collectionName)
+	proposal, currentData, err := scanEntryProposalWithCurrentData(row, collectionName)
+	if err != nil {
+		return EntryProposal{}, err
+	}
+	return proposal.withReviewState(currentData), nil
 }
 
 func (s *Service) loadEntryProposalForUpdateTx(ctx context.Context, tx *sql.Tx, collectionName, spaceID, collectionID, entryID, proposalID string) (EntryProposal, error) {
 	row := tx.QueryRowContext(ctx, `
-SELECT p.id, p.space_id, p.collection_id, p.entry_id, p.title, p.note, p.status, p.data,
-       p.base_entry_version, p.base_entry_updated_at, e.current_version,
+SELECT p.id, p.space_id, p.collection_id, p.entry_id, p.title, p.note, p.status, p.data, p.base_data,
+       p.base_entry_version, p.base_entry_updated_at, e.current_version, p.review_state, p.conflicts, e.data,
        COALESCE(p.created_by, ''), COALESCE(created_user.name, ''), COALESCE(p.submitted_by, ''), p.submitted_at,
        COALESCE(p.decided_by, ''), p.decided_at, COALESCE(p.rejection_reason, ''),
        COALESCE(p.merged_entry_version, 0), p.created_at, p.updated_at
@@ -619,7 +869,11 @@ LEFT JOIN users created_user ON created_user.id = p.created_by
 WHERE p.id = $1 AND p.entry_id = $2 AND p.space_id = $3 AND p.collection_id = $4
 FOR UPDATE OF p;
 `, proposalID, entryID, spaceID, collectionID)
-	return scanEntryProposal(row, collectionName)
+	proposal, currentData, err := scanEntryProposalWithCurrentData(row, collectionName)
+	if err != nil {
+		return EntryProposal{}, err
+	}
+	return proposal.withReviewState(currentData), nil
 }
 
 func (s *Service) loadEntryForUpdateTx(ctx context.Context, tx *sql.Tx, collectionName, spaceID, collectionID, entryID string) (Entry, error) {
@@ -639,9 +893,12 @@ FOR UPDATE;
 	return entry, nil
 }
 
-func scanEntryProposal(row rowScanner, collectionName string) (EntryProposal, error) {
+func scanEntryProposalWithCurrentData(row rowScanner, collectionName string) (EntryProposal, map[string]any, error) {
 	var proposal EntryProposal
 	var dataJSON []byte
+	var baseDataJSON []byte
+	var conflictsJSON []byte
+	var currentDataJSON []byte
 	if err := row.Scan(
 		&proposal.ID,
 		&proposal.SpaceID,
@@ -651,9 +908,13 @@ func scanEntryProposal(row rowScanner, collectionName string) (EntryProposal, er
 		&proposal.Note,
 		&proposal.Status,
 		&dataJSON,
+		&baseDataJSON,
 		&proposal.BaseEntryVersion,
 		&proposal.BaseEntryUpdatedAt,
 		&proposal.CurrentEntryVersion,
+		&proposal.ReviewState,
+		&conflictsJSON,
+		&currentDataJSON,
 		&proposal.CreatedBy,
 		&proposal.CreatedByName,
 		&proposal.SubmittedBy,
@@ -666,21 +927,355 @@ func scanEntryProposal(row rowScanner, collectionName string) (EntryProposal, er
 		&proposal.UpdatedAt,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return EntryProposal{}, ErrNotFound
+			return EntryProposal{}, nil, ErrNotFound
 		}
-		return EntryProposal{}, err
+		return EntryProposal{}, nil, err
 	}
 	if len(dataJSON) > 0 {
 		if err := json.Unmarshal(dataJSON, &proposal.Data); err != nil {
-			return EntryProposal{}, fmt.Errorf("decode proposal data: %w", err)
+			return EntryProposal{}, nil, fmt.Errorf("decode proposal data: %w", err)
 		}
 	}
 	if proposal.Data == nil {
 		proposal.Data = map[string]any{}
 	}
+	if len(baseDataJSON) > 0 {
+		if err := json.Unmarshal(baseDataJSON, &proposal.BaseData); err != nil {
+			return EntryProposal{}, nil, fmt.Errorf("decode proposal base data: %w", err)
+		}
+	}
+	if proposal.BaseData == nil {
+		proposal.BaseData = map[string]any{}
+	}
+	if len(conflictsJSON) > 0 {
+		if err := json.Unmarshal(conflictsJSON, &proposal.Conflicts); err != nil {
+			return EntryProposal{}, nil, fmt.Errorf("decode proposal conflicts: %w", err)
+		}
+	}
+	currentData := map[string]any{}
+	if len(currentDataJSON) > 0 {
+		if err := json.Unmarshal(currentDataJSON, &currentData); err != nil {
+			return EntryProposal{}, nil, fmt.Errorf("decode proposal current entry data: %w", err)
+		}
+	}
 	proposal.Collection = collectionName
-	proposal.Outdated = proposal.BaseEntryVersion != proposal.CurrentEntryVersion && proposal.Status == ProposalStatusSubmitted
-	return proposal, nil
+	proposal.ReviewState = normalizeProposalReviewState(proposal.ReviewState)
+	proposal.Outdated = proposal.ReviewState != ProposalReviewReady && proposal.Status == ProposalStatusSubmitted
+	return proposal, currentData, nil
+}
+
+func normalizeProposalReviewState(state string) string {
+	switch strings.TrimSpace(strings.ToLower(state)) {
+	case ProposalReviewNeedsRebase:
+		return ProposalReviewNeedsRebase
+	case ProposalReviewHasConflicts:
+		return ProposalReviewHasConflicts
+	default:
+		return ProposalReviewReady
+	}
+}
+
+func (proposal EntryProposal) withReviewState(currentData map[string]any) EntryProposal {
+	if proposal.Status != ProposalStatusSubmitted {
+		proposal.ReviewState = ProposalReviewReady
+		proposal.Conflicts = nil
+		proposal.Outdated = false
+		return proposal
+	}
+	if proposal.BaseEntryVersion == proposal.CurrentEntryVersion {
+		proposal.ReviewState = ProposalReviewReady
+		proposal.Conflicts = nil
+		proposal.Outdated = false
+		return proposal
+	}
+	state, conflicts := computeProposalReviewState(proposal.BaseData, currentData, proposal.Data)
+	proposal.ReviewState = state
+	proposal.Conflicts = conflicts
+	proposal.Outdated = state != ProposalReviewReady
+	return proposal
+}
+
+func computeProposalReviewState(base, current, proposal map[string]any) (string, []EntryProposalConflict) {
+	conflicts := proposalConflicts(base, current, proposal)
+	if len(conflicts) > 0 {
+		return ProposalReviewHasConflicts, conflicts
+	}
+	return ProposalReviewNeedsRebase, nil
+}
+
+func proposalConflicts(base, current, proposal map[string]any) []EntryProposalConflict {
+	conflicts := []EntryProposalConflict{}
+	for _, field := range unionKeys(base, current, proposal) {
+		baseValue, baseHas := base[field]
+		currentValue, currentHas := current[field]
+		proposalValue, proposalHas := proposal[field]
+		currentChanged := !sameOptionalValue(baseValue, baseHas, currentValue, currentHas)
+		proposalChanged := !sameOptionalValue(baseValue, baseHas, proposalValue, proposalHas)
+		if !currentChanged || !proposalChanged {
+			continue
+		}
+		if isDocumentValue(baseValue) || isDocumentValue(currentValue) || isDocumentValue(proposalValue) {
+			blockConflicts := documentBlockConflicts(baseValue, currentValue, proposalValue)
+			if len(blockConflicts) == 0 {
+				continue
+			}
+			conflicts = append(conflicts, EntryProposalConflict{
+				Field:   field,
+				Type:    "document",
+				Message: "Current main and proposal changed the same document block.",
+				Blocks:  blockConflicts,
+			})
+			continue
+		}
+		conflicts = append(conflicts, EntryProposalConflict{
+			Field:   field,
+			Type:    "field",
+			Message: "Current main and proposal changed this field.",
+		})
+	}
+	return conflicts
+}
+
+func rebaseProposalData(base, current, proposal map[string]any) map[string]any {
+	rebased := copyMap(current)
+	for _, field := range unionKeys(base, proposal) {
+		baseValue, baseHas := base[field]
+		proposalValue, proposalHas := proposal[field]
+		if sameOptionalValue(baseValue, baseHas, proposalValue, proposalHas) {
+			continue
+		}
+		currentValue, currentHas := current[field]
+		currentChanged := !sameOptionalValue(baseValue, baseHas, currentValue, currentHas)
+		if currentChanged && (isDocumentValue(baseValue) || isDocumentValue(currentValue) || isDocumentValue(proposalValue)) {
+			if merged, ok := mergeDocumentValue(baseValue, currentValue, proposalValue); ok {
+				rebased[field] = merged
+				continue
+			}
+		}
+		if proposalHas {
+			rebased[field] = proposalValue
+		} else {
+			delete(rebased, field)
+		}
+	}
+	return rebased
+}
+
+func unionKeys(maps ...map[string]any) []string {
+	seen := map[string]struct{}{}
+	keys := []string{}
+	for _, valueMap := range maps {
+		for key := range valueMap {
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			keys = append(keys, key)
+		}
+	}
+	return keys
+}
+
+func sameOptionalValue(left any, leftHas bool, right any, rightHas bool) bool {
+	if leftHas != rightHas {
+		return false
+	}
+	if !leftHas && !rightHas {
+		return true
+	}
+	return valuesEqual(left, right)
+}
+
+func isDocumentValue(value any) bool {
+	node, ok := value.(map[string]any)
+	if !ok {
+		return false
+	}
+	return strings.TrimSpace(fmt.Sprint(node["type"])) == "doc"
+}
+
+type proposalDocumentBlock struct {
+	Key  string
+	ID   string
+	Type string
+	Path string
+	Node map[string]any
+}
+
+func documentBlockConflicts(baseValue, currentValue, proposalValue any) []EntryProposalBlockConflict {
+	baseBlocks := collectDocumentBlocks(baseValue)
+	currentBlocks := collectDocumentBlocks(currentValue)
+	proposalBlocks := collectDocumentBlocks(proposalValue)
+	conflicts := []EntryProposalBlockConflict{}
+	for key, baseBlock := range baseBlocks {
+		currentBlock, currentHas := currentBlocks[key]
+		proposalBlock, proposalHas := proposalBlocks[key]
+		currentChanged := !currentHas || !valuesEqual(baseBlock.Node, currentBlock.Node)
+		proposalChanged := !proposalHas || !valuesEqual(baseBlock.Node, proposalBlock.Node)
+		if currentChanged && proposalChanged {
+			conflicts = append(conflicts, EntryProposalBlockConflict{
+				ID:           baseBlock.ID,
+				Type:         baseBlock.Type,
+				BasePath:     baseBlock.Path,
+				MainPath:     currentBlock.Path,
+				ProposalPath: proposalBlock.Path,
+				Message:      "Both current main and proposal changed this block.",
+			})
+		}
+	}
+	for key, currentBlock := range currentBlocks {
+		if _, existed := baseBlocks[key]; existed {
+			continue
+		}
+		if proposalBlock, ok := proposalBlocks[key]; ok && !valuesEqual(currentBlock.Node, proposalBlock.Node) {
+			conflicts = append(conflicts, EntryProposalBlockConflict{
+				ID:           currentBlock.ID,
+				Type:         currentBlock.Type,
+				MainPath:     currentBlock.Path,
+				ProposalPath: proposalBlock.Path,
+				Message:      "Current main and proposal inserted different blocks with the same identity.",
+			})
+		}
+	}
+	return conflicts
+}
+
+func collectDocumentBlocks(value any) map[string]proposalDocumentBlock {
+	root, ok := value.(map[string]any)
+	if !ok {
+		return map[string]proposalDocumentBlock{}
+	}
+	out := map[string]proposalDocumentBlock{}
+	var walk func(node map[string]any, path string)
+	walk = func(node map[string]any, path string) {
+		nodeType := strings.TrimSpace(fmt.Sprint(node["type"]))
+		if nodeType != "" && nodeType != "doc" && nodeType != "text" {
+			id := nodeIdentity(node)
+			key := id
+			if key == "" {
+				key = path
+			}
+			out[key] = proposalDocumentBlock{Key: key, ID: id, Type: nodeType, Path: path, Node: node}
+		}
+		for index, child := range anySlice(node["children"]) {
+			childMap, ok := child.(map[string]any)
+			if !ok {
+				continue
+			}
+			childPath := fmt.Sprintf("%s/%d", path, index)
+			walk(childMap, childPath)
+		}
+	}
+	walk(root, "")
+	return out
+}
+
+func mergeDocumentValue(baseValue, currentValue, proposalValue any) (any, bool) {
+	if len(documentBlockConflicts(baseValue, currentValue, proposalValue)) > 0 {
+		return nil, false
+	}
+	currentDoc, ok := currentValue.(map[string]any)
+	if !ok {
+		return proposalValue, true
+	}
+	proposalDoc, ok := proposalValue.(map[string]any)
+	if !ok {
+		return proposalValue, true
+	}
+	baseBlocks := collectTopLevelDocumentBlocks(baseValue)
+	proposalBlocks := collectTopLevelDocumentBlocks(proposalValue)
+	mergedDoc := copyMap(currentDoc)
+	currentChildren := anySlice(currentDoc["children"])
+	nextChildren := make([]any, 0, len(currentChildren)+len(proposalBlocks))
+	usedProposalKeys := map[string]struct{}{}
+	for index, child := range currentChildren {
+		childMap, ok := child.(map[string]any)
+		if !ok {
+			nextChildren = append(nextChildren, child)
+			continue
+		}
+		key := nodeIdentity(childMap)
+		if key == "" {
+			key = fmt.Sprintf("%d", index)
+		}
+		baseBlock, hadBase := baseBlocks[key]
+		proposalBlock, hasProposal := proposalBlocks[key]
+		if hadBase && !hasProposal && !valuesEqual(baseBlock.Node, childMap) {
+			nextChildren = append(nextChildren, child)
+			continue
+		}
+		if hasProposal && (!hadBase || !valuesEqual(baseBlock.Node, proposalBlock.Node)) {
+			nextChildren = append(nextChildren, proposalBlock.Node)
+			usedProposalKeys[key] = struct{}{}
+			continue
+		}
+		nextChildren = append(nextChildren, child)
+	}
+	for key, proposalBlock := range proposalBlocks {
+		if _, used := usedProposalKeys[key]; used {
+			continue
+		}
+		if _, hadBase := baseBlocks[key]; !hadBase {
+			nextChildren = append(nextChildren, proposalBlock.Node)
+		}
+	}
+	mergedDoc["children"] = nextChildren
+	_ = proposalDoc
+	return mergedDoc, true
+}
+
+func collectTopLevelDocumentBlocks(value any) map[string]proposalDocumentBlock {
+	root, ok := value.(map[string]any)
+	if !ok {
+		return map[string]proposalDocumentBlock{}
+	}
+	out := map[string]proposalDocumentBlock{}
+	for index, child := range anySlice(root["children"]) {
+		childMap, ok := child.(map[string]any)
+		if !ok {
+			continue
+		}
+		id := nodeIdentity(childMap)
+		key := id
+		if key == "" {
+			key = fmt.Sprintf("%d", index)
+		}
+		out[key] = proposalDocumentBlock{Key: key, ID: id, Type: strings.TrimSpace(fmt.Sprint(childMap["type"])), Path: fmt.Sprintf("/%d", index), Node: childMap}
+	}
+	return out
+}
+
+func nodeIdentity(node map[string]any) string {
+	attrs, ok := node["attrs"].(map[string]any)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(fmt.Sprint(attrs["id"]))
+}
+
+func anySlice(value any) []any {
+	switch raw := value.(type) {
+	case []any:
+		return raw
+	default:
+		return nil
+	}
+}
+
+func (s *Service) PruneDecidedProposalBaseSnapshots(ctx context.Context, now time.Time) (int64, error) {
+	cutoff := now.UTC().Add(-proposalBaseSnapshotRetention)
+	result, err := s.db.ExecContext(ctx, `
+UPDATE entry_proposals
+SET base_data = NULL, conflicts = '[]'::jsonb, base_data_pruned_at = $1
+WHERE status IN ('merged', 'rejected')
+  AND decided_at IS NOT NULL
+  AND decided_at < $2
+  AND base_data IS NOT NULL;
+`, now.UTC(), cutoff)
+	if err != nil {
+		return 0, fmt.Errorf("prune decided proposal base snapshots: %w", err)
+	}
+	return result.RowsAffected()
 }
 
 func scanEntryProposalEvent(row rowScanner) (EntryProposalEvent, error) {

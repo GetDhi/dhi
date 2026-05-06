@@ -25,6 +25,7 @@
     type EntryRelationDisplayItem,
     type EntryProposal,
     type EntryProposalEvent,
+    type EntryProposalConflictResolution,
     type TranslationInfo,
   } from "$lib/api/content";
   import { assetsApi, type Asset } from "$lib/api/assets";
@@ -210,6 +211,7 @@ import {
   let proposalDiffError = $state("");
   let proposalEvents = $state<EntryProposalEvent[]>([]);
   let proposalEventsError = $state("");
+  let proposalConflictResolutions = $state<Record<string, "current" | "proposal">>({});
   let proposalsLoading = $state(false);
   let proposalDetailsLoading = $state(false);
   let proposalBusyAction = $state("");
@@ -833,7 +835,9 @@ import {
   let canEditActiveProposal = $derived(Boolean(activeProposal) && proposalCreatedByCurrentUser && activeProposal?.status === "not_submitted");
   let canSubmitActiveProposal = $derived(Boolean(activeProposal) && canEditActiveProposal && canSubmitProposals);
   let canReopenActiveProposal = $derived(Boolean(activeProposal) && proposalCreatedByCurrentUser && activeProposal?.status === "rejected" && canCreateProposals);
-  let canMergeActiveProposal = $derived(Boolean(activeProposal) && activeProposal?.status === "submitted" && canMergeProposals);
+  let canMergeActiveProposal = $derived(Boolean(activeProposal) && activeProposal?.status === "submitted" && activeProposal?.review_state === "ready" && canMergeProposals);
+  let canRebaseActiveProposal = $derived(Boolean(activeProposal) && activeProposal?.status === "submitted" && activeProposal?.review_state === "needs_rebase" && canMergeProposals);
+  let canResolveActiveProposalConflicts = $derived(Boolean(activeProposal) && activeProposal?.status === "submitted" && activeProposal?.review_state === "has_conflicts" && canMergeProposals);
   let canRejectActiveProposal = $derived(Boolean(activeProposal) && activeProposal?.status === "submitted" && canRejectProposals);
   let canEditWorkspace = $derived(proposalWorkspaceActive ? canEditActiveProposal : canEditCurrentEntry);
   let hasDocumentFields = $derived(documentFields.length > 0);
@@ -933,6 +937,7 @@ import {
     proposalDiffError = "";
     proposalEvents = [];
     proposalEventsError = "";
+    proposalConflictResolutions = {};
     formData = { ...(target.data ?? {}) };
     status = target.status;
     commentMode = target.comment_mode ?? "inherit";
@@ -950,6 +955,7 @@ import {
       proposalDiffError = "";
       proposalEvents = [];
       proposalEventsError = "";
+      proposalConflictResolutions = {};
       return;
     }
     if (!options?.silent) {
@@ -989,12 +995,14 @@ import {
       proposalDiffError = "";
       proposalEvents = [];
       proposalEventsError = "";
+      proposalConflictResolutions = {};
       const proposalResponse = await contentApi.getProposal(app.currentSpace.slug, collectionName, entry.id, proposalId);
       activeProposal = proposalResponse.proposal;
       activeProposalId = proposalResponse.proposal.id;
       proposalDraftTitle = proposalResponse.proposal.title;
       proposalDraftNote = proposalResponse.proposal.note ?? "";
       showProposalWorkspaceChrome();
+      proposalConflictResolutions = {};
       if (!options?.preserveDrafts) {
         formData = { ...(proposalResponse.proposal.data ?? {}) };
       }
@@ -1155,11 +1163,67 @@ import {
         err instanceof ApiError && err.data && typeof err.data === "object" && "code" in err.data
           ? String((err.data as { code?: string }).code ?? "")
           : "";
-      if (proposalErrorCode === "proposal_outdated") {
-        toast.error("This proposal was created from an older entry version. Review it again before merging.");
+      if (proposalErrorCode === "proposal_needs_rebase") {
+        toast.error("This proposal needs rebase or conflict resolution before merging.");
       } else {
         toast.error(err instanceof Error ? err.message : "Failed to merge proposal");
       }
+    } finally {
+      proposalBusyAction = "";
+    }
+  }
+
+  async function rebaseProposalWorkspace() {
+    if (!app.currentSpace?.slug || !entry?.id || !activeProposal || !canRebaseActiveProposal) return;
+    proposalBusyAction = "rebase";
+    try {
+      const response = await contentApi.rebaseProposal(app.currentSpace.slug, collectionName, entry.id, activeProposal.id);
+      activeProposal = response.proposal;
+      proposalDraftTitle = response.proposal.title;
+      proposalDraftNote = response.proposal.note ?? "";
+      lastSavedData = workspaceSnapshot(response.proposal.data ?? {});
+      await loadEntryProposals({ preserveSelection: true, silent: true });
+      await activateProposalWorkspace(response.proposal.id, { force: true, preserveDrafts: false });
+      if (response.proposal.review_state === "has_conflicts") {
+        toast.error("Proposal has conflicts to resolve before merge");
+      } else {
+        toast.success("Proposal rebased");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to rebase proposal");
+    } finally {
+      proposalBusyAction = "";
+    }
+  }
+
+  function setProposalConflictResolution(field: string, choice: "current" | "proposal") {
+    proposalConflictResolutions = { ...proposalConflictResolutions, [field]: choice };
+  }
+
+  async function resolveProposalConflictsWorkspace() {
+    if (!app.currentSpace?.slug || !entry?.id || !activeProposal || !canResolveActiveProposalConflicts) return;
+    const fields = activeProposal.conflicts?.map((conflict) => conflict.field).filter((field): field is string => Boolean(field)) ?? [];
+    const resolutions: EntryProposalConflictResolution[] = fields.flatMap((field) => {
+      const choice = proposalConflictResolutions[field];
+      return choice ? [{ field, choice }] : [];
+    });
+    if (resolutions.length !== fields.length) {
+      toast.error("Choose a resolution for every conflict");
+      return;
+    }
+    proposalBusyAction = "resolve";
+    try {
+      const response = await contentApi.resolveProposalConflicts(app.currentSpace.slug, collectionName, entry.id, activeProposal.id, resolutions);
+      activeProposal = response.proposal;
+      proposalDraftTitle = response.proposal.title;
+      proposalDraftNote = response.proposal.note ?? "";
+      proposalConflictResolutions = {};
+      lastSavedData = workspaceSnapshot(response.proposal.data ?? {});
+      await loadEntryProposals({ preserveSelection: true, silent: true });
+      await activateProposalWorkspace(response.proposal.id, { force: true, preserveDrafts: false });
+      toast.success("Conflicts resolved");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to resolve conflicts");
     } finally {
       proposalBusyAction = "";
     }
@@ -1968,8 +2032,9 @@ import {
     activeProposal = null;
     proposalDiff = null;
     proposalDiffError = "";
-    proposalEvents = [];
-    proposalEventsError = "";
+      proposalEvents = [];
+      proposalEventsError = "";
+      proposalConflictResolutions = {};
     proposalDraftTitle = "";
     proposalDraftNote = "";
   });
@@ -2283,8 +2348,11 @@ import {
       canEditActiveProposal,
       canSubmitActiveProposal,
       canMergeActiveProposal,
+      canRebaseActiveProposal,
+      canResolveActiveProposalConflicts,
       canRejectActiveProposal,
       canReopenActiveProposal,
+      conflictResolutions: proposalConflictResolutions,
       proposalDraftTitle,
       proposalDraftNote,
       proposalDraftDirty: workspaceDirty,
@@ -2302,6 +2370,9 @@ import {
       onsaveproposal: () => void saveProposalWorkspace(),
       onsubmitproposal: () => void submitProposalWorkspace(),
       onmergeproposal: () => void mergeProposalWorkspace(),
+      onrebaseproposal: () => void rebaseProposalWorkspace(),
+      onresolveproposalconflicts: () => void resolveProposalConflictsWorkspace(),
+      onresolvefieldconflict: (field: string, choice: "current" | "proposal") => setProposalConflictResolution(field, choice),
       onrejectproposal: (reason: string) => void rejectProposalWorkspace(reason),
       onreopenproposal: () => void reopenProposalWorkspace(),
     },

@@ -5,6 +5,7 @@
     Check,
     FileDiff,
     FileText,
+    GitBranch,
     GitMerge,
     GitPullRequest,
     History,
@@ -50,6 +51,9 @@
     created_by_name?: string;
     submitted_by?: string;
     decided_by?: string;
+    review_state?: string;
+    conflicts?: Array<{ field?: string }>;
+    outdated?: boolean;
   };
   type ProposalEventLike = {
     id?: string;
@@ -992,7 +996,8 @@
           <div class="mt-3 flex flex-wrap gap-2">
             <Badge variant={proposalStatusVariant(activeProposal.status)}>{proposalStatusLabel(activeProposal.status)}</Badge>
             <Badge variant="outline">v{activeProposal.base_entry_version} → v{activeProposal.current_entry_version}</Badge>
-            {#if activeProposal.outdated}<Badge variant="secondary">behind main</Badge>{/if}
+            {#if activeProposal.review_state === "needs_rebase"}<Badge variant="secondary">needs rebase</Badge>{/if}
+            {#if activeProposal.review_state === "has_conflicts"}<Badge variant="secondary">conflicts</Badge>{/if}
           </div>
         </div>
       </section>
@@ -1011,10 +1016,23 @@
       {/if}
 
       <section class="grid gap-2">
-        {#if props.proposalRailProps?.canMergeActiveProposal && activeProposal.outdated}
+        {#if props.proposalRailProps?.canRebaseActiveProposal}
           <div class="rounded-md border border-amber-300/60 bg-amber-50/60 px-3 py-2 text-xs leading-5 text-foreground dark:border-amber-800 dark:bg-amber-950/20">
-            Main entry changed after this proposal was opened. Review it against the latest entry before merging.
+            Main entry changed after this proposal started. Rebase it against the latest main entry before merging.
           </div>
+          <Button size="sm" onclick={() => void props.proposalRailProps?.onrebaseproposal?.()} disabled={props.proposalRailProps?.busyAction !== ""}>
+            {#if props.proposalRailProps?.busyAction === "rebase"}<Loader2 class="size-4 animate-spin" />{:else}<GitBranch class="size-4" />{/if}
+            Rebase proposal
+          </Button>
+        {/if}
+        {#if props.proposalRailProps?.canResolveActiveProposalConflicts}
+          <div class="rounded-md border border-amber-300/60 bg-amber-50/60 px-3 py-2 text-xs leading-5 text-foreground dark:border-amber-800 dark:bg-amber-950/20">
+            {activeProposal.conflicts?.length ?? 0} field conflict{(activeProposal.conflicts?.length ?? 0) === 1 ? "" : "s"} need reviewer decisions before merge.
+          </div>
+          <Button size="sm" onclick={() => void props.proposalRailProps?.onresolveproposalconflicts?.()} disabled={props.proposalRailProps?.busyAction !== ""}>
+            <FileDiff class="size-4" />
+            Save conflict resolutions
+          </Button>
         {/if}
         {#if props.proposalRailProps?.canSubmitActiveProposal}
           <Button size="sm" onclick={() => void props.proposalRailProps?.onsubmitproposal?.()} disabled={props.proposalRailProps?.busyAction !== ""}>
@@ -1023,7 +1041,7 @@
           </Button>
         {/if}
         {#if props.proposalRailProps?.canMergeActiveProposal}
-          <Button size="sm" onclick={() => void props.proposalRailProps?.onmergeproposal?.()} disabled={props.proposalRailProps?.busyAction !== "" || activeProposal.outdated}>
+          <Button size="sm" onclick={() => void props.proposalRailProps?.onmergeproposal?.()} disabled={props.proposalRailProps?.busyAction !== ""}>
             {#if props.proposalRailProps?.busyAction === "merge"}<Loader2 class="size-4 animate-spin" />{:else}<GitMerge class="size-4" />{/if}
             Merge into main entry
           </Button>
@@ -1292,6 +1310,8 @@
       {...(props.proposalRailProps ?? {})}
       visibleFields={props.visibleFields}
       customNodes={props.extensionNodeTypes ?? []}
+      conflictResolutions={props.proposalRailProps?.conflictResolutions ?? {}}
+      onresolvefieldconflict={props.proposalRailProps?.onresolvefieldconflict}
     />
   {:else if workspaceSurface === "localization" && props.localizationActive}
     <EntryEditorLocalizationScreen
@@ -1434,11 +1454,15 @@
       onstartproposal={openCreateProposalDialog}
       canSubmitProposal={props.proposalRailProps?.canSubmitActiveProposal}
       canMergeProposal={props.proposalRailProps?.canMergeActiveProposal}
-      mergeProposalDisabled={Boolean(props.proposalRailProps?.activeProposal?.outdated)}
+      mergeProposalDisabled={false}
+      canRebaseProposal={props.proposalRailProps?.canRebaseActiveProposal}
+      canResolveProposalConflicts={props.proposalRailProps?.canResolveActiveProposalConflicts}
       canRejectProposal={props.proposalRailProps?.canRejectActiveProposal}
       proposalActionBusy={Boolean(props.proposalRailProps?.busyAction)}
       onsubmitproposal={() => void props.proposalRailProps?.onsubmitproposal?.()}
       onmergeproposal={() => void props.proposalRailProps?.onmergeproposal?.()}
+      onrebaseproposal={() => void props.proposalRailProps?.onrebaseproposal?.()}
+      onresolveproposalconflicts={() => void props.proposalRailProps?.onresolveproposalconflicts?.()}
       onrejectproposal={openProposalRejectReview}
       showLocalizationCompare={props.localizationActive}
       localizationCompareLoading={props.localizationRailProps?.loadingSideBySide}

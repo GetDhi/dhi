@@ -1074,6 +1074,7 @@ type seedProposal struct {
 	Note               string
 	Status             string
 	Data               map[string]any
+	BaseData           map[string]any
 	BaseEntryVersion   int
 	BaseEntryUpdatedAt time.Time
 	CreatedBy          string
@@ -1102,6 +1103,14 @@ func (s *Service) upsertSeedProposal(ctx context.Context, proposal seedProposal)
 	if err != nil {
 		return fmt.Errorf("marshal proposal %s: %w", proposal.ID, err)
 	}
+	baseData := proposal.BaseData
+	if baseData == nil {
+		baseData = proposal.Data
+	}
+	baseDataJSON, err := json.Marshal(baseData)
+	if err != nil {
+		return fmt.Errorf("marshal proposal base %s: %w", proposal.ID, err)
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin seed proposal %s: %w", proposal.ID, err)
@@ -1110,15 +1119,16 @@ func (s *Service) upsertSeedProposal(ctx context.Context, proposal seedProposal)
 
 	if _, err := tx.ExecContext(ctx, `
 INSERT INTO entry_proposals (
-  id, space_id, collection_id, entry_id, title, note, status, data, base_entry_version, base_entry_updated_at,
+  id, space_id, collection_id, entry_id, title, note, status, data, base_data, base_entry_version, base_entry_updated_at,
   created_by, submitted_by, submitted_at, decided_by, decided_at, rejection_reason, merged_entry_version, created_at, updated_at
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, ''), NULLIF($12, ''), $13, NULLIF($14, ''), $15, $16, $17, $18, $19)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, ''), NULLIF($13, ''), $14, NULLIF($15, ''), $16, $17, $18, $19, $20)
 ON CONFLICT (id) DO UPDATE SET
   title = EXCLUDED.title,
   note = EXCLUDED.note,
   status = EXCLUDED.status,
   data = EXCLUDED.data,
+  base_data = EXCLUDED.base_data,
   base_entry_version = EXCLUDED.base_entry_version,
   base_entry_updated_at = EXCLUDED.base_entry_updated_at,
   created_by = EXCLUDED.created_by,
@@ -1130,7 +1140,7 @@ ON CONFLICT (id) DO UPDATE SET
   merged_entry_version = EXCLUDED.merged_entry_version,
   created_at = EXCLUDED.created_at,
   updated_at = EXCLUDED.updated_at;
-`, proposal.ID, proposal.SpaceID, proposal.CollectionID, proposal.EntryID, proposal.Title, proposal.Note, proposal.Status, dataJSON, proposal.BaseEntryVersion, proposal.BaseEntryUpdatedAt, proposal.CreatedBy, proposal.SubmittedBy, proposal.SubmittedAt, proposal.DecidedBy, proposal.DecidedAt, proposal.RejectionReason, proposal.MergedEntryVersion, proposal.CreatedAt, proposal.UpdatedAt); err != nil {
+`, proposal.ID, proposal.SpaceID, proposal.CollectionID, proposal.EntryID, proposal.Title, proposal.Note, proposal.Status, dataJSON, baseDataJSON, proposal.BaseEntryVersion, proposal.BaseEntryUpdatedAt, proposal.CreatedBy, proposal.SubmittedBy, proposal.SubmittedAt, proposal.DecidedBy, proposal.DecidedAt, proposal.RejectionReason, proposal.MergedEntryVersion, proposal.CreatedAt, proposal.UpdatedAt); err != nil {
 		return fmt.Errorf("upsert seed proposal %s: %w", proposal.ID, err)
 	}
 	if _, err := tx.ExecContext(ctx, `

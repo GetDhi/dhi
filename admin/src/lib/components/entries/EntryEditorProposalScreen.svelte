@@ -15,6 +15,8 @@
     detailsLoading = false,
     visibleFields = [],
     customNodes = [],
+    conflictResolutions = {},
+    onresolvefieldconflict,
   }: {
     activeProposal?: EntryProposal | null;
     proposalDiff?: EntryDiff | null;
@@ -22,6 +24,8 @@
     detailsLoading?: boolean;
     visibleFields?: CollectionField[];
     customNodes?: ExtensionNodeType[];
+    conflictResolutions?: Record<string, "current" | "proposal">;
+    onresolvefieldconflict?: (field: string, choice: "current" | "proposal") => void;
   } = $props();
 
   let fieldMap = $derived(new Map(visibleFields.map((field) => [field.name, field])));
@@ -84,6 +88,16 @@
   function diffCompatibilitySummary(value: unknown): string | null {
     return documentExtensionCompatibilitySummary(value, customNodes, "diff");
   }
+
+  function fieldConflict(field: string) {
+    return activeProposal?.conflicts?.find((conflict) => conflict.field === field);
+  }
+
+  function reviewStateLabel(state?: string): string {
+    if (state === "needs_rebase") return "needs rebase";
+    if (state === "has_conflicts") return "conflicts";
+    return "";
+  }
 </script>
 
 <div class="min-h-[calc(100vh-13rem)] rounded-md border bg-background">
@@ -103,8 +117,8 @@
         <span>Proposal #{activeProposal.id.slice(0, 6)}</span>
         <span>opened {formatTime(activeProposal.created_at)}</span>
         <Badge variant={statusVariant(activeProposal.status)}>{statusLabel(activeProposal.status)}</Badge>
-        {#if activeProposal.outdated}
-          <Badge variant="secondary">behind main</Badge>
+        {#if activeProposal.review_state && activeProposal.review_state !== "ready"}
+          <Badge variant="secondary">{reviewStateLabel(activeProposal.review_state)}</Badge>
         {/if}
       </div>
       <h1 class="mt-2 text-xl font-semibold tracking-tight">{activeProposal.title}</h1>
@@ -116,7 +130,10 @@
     <div class="space-y-4 px-6 py-4">
       <section class="rounded-md border">
         <div class="flex items-center justify-between gap-3 border-b bg-muted/20 px-4 py-2">
-          <h2 class="flex items-center gap-2 text-sm font-medium"><FileDiff class="size-4" /> Field diff</h2>
+          <div>
+            <h2 class="flex items-center gap-2 text-sm font-medium"><FileDiff class="size-4" /> Review against latest main</h2>
+            <p class="mt-0.5 text-xs text-muted-foreground">Compare the current main entry with the proposal result.</p>
+          </div>
           <div class="flex items-center gap-2">
             <Badge variant="outline">{changedFields.length} changed</Badge>
             {#if detailsLoading}<Loader2 class="size-4 animate-spin text-muted-foreground" />{/if}
@@ -129,6 +146,7 @@
         {:else}
           <div class="divide-y">
             {#each changedFields as item}
+              {@const conflict = fieldConflict(item.field)}
               <div class="grid gap-3 px-4 py-3 text-sm xl:grid-cols-[12rem_minmax(0,1fr)]">
                 <div>
                   <p class="font-medium text-foreground">{fieldLabel(item.field)}</p>
@@ -139,12 +157,21 @@
                   {#if fieldIsRich(item)}
                     <Badge variant="secondary" class="mt-2 text-[10px]">Document</Badge>
                   {/if}
+                  {#if conflict}
+                    <Badge variant="secondary" class="mt-2 text-[10px]">Conflict</Badge>
+                    <p class="mt-2 text-xs leading-5 text-muted-foreground">{conflict.message}</p>
+                    {#if conflict.blocks?.length}
+                      <p class="mt-1 text-[11px] leading-5 text-muted-foreground">
+                        {conflict.blocks.length} block conflict{conflict.blocks.length === 1 ? "" : "s"}
+                      </p>
+                    {/if}
+                  {/if}
                 </div>
                 {#if fieldIsRich(item)}
                   <div class="grid gap-3 lg:grid-cols-2">
                     {#if item.kind !== "Added"}
                       <div class="rounded-md border border-red-500/20 bg-red-500/5 p-3">
-                        <p class="mb-2 text-[11px] font-medium uppercase text-red-600 dark:text-red-400">Before</p>
+                        <p class="mb-2 text-[11px] font-medium uppercase text-red-600 dark:text-red-400">Current main</p>
                         {#if diffCompatibilitySummary(item.before)}
                           <p class="mb-2 text-[11px] leading-5 text-amber-700 dark:text-amber-300">
                             {documentCompatibilitySurfaceTitle("diff")}: {diffCompatibilitySummary(item.before)}
@@ -157,7 +184,7 @@
                     {/if}
                     {#if item.kind !== "Removed"}
                       <div class="rounded-md border border-green-500/20 bg-green-500/5 p-3">
-                        <p class="mb-2 text-[11px] font-medium uppercase text-green-600 dark:text-green-400">After</p>
+                        <p class="mb-2 text-[11px] font-medium uppercase text-green-600 dark:text-green-400">Proposal</p>
                         {#if diffCompatibilitySummary(item.after)}
                           <p class="mb-2 text-[11px] leading-5 text-amber-700 dark:text-amber-300">
                             {documentCompatibilitySurfaceTitle("diff")}: {diffCompatibilitySummary(item.after)}
@@ -173,16 +200,37 @@
                   <div class="grid gap-2 lg:grid-cols-2">
                     {#if item.kind !== "Added"}
                       <div>
-                        <p class="mb-1 text-[11px] font-medium uppercase text-red-600 dark:text-red-400">Before</p>
+                        <p class="mb-1 text-[11px] font-medium uppercase text-red-600 dark:text-red-400">Current main</p>
                         <pre class="max-h-56 overflow-auto whitespace-pre-wrap rounded-md border bg-destructive/5 p-3 text-xs text-foreground">{formatValue(item.before)}</pre>
                       </div>
                     {/if}
                     {#if item.kind !== "Removed"}
                       <div>
-                        <p class="mb-1 text-[11px] font-medium uppercase text-green-600 dark:text-green-400">After</p>
+                        <p class="mb-1 text-[11px] font-medium uppercase text-green-600 dark:text-green-400">Proposal</p>
                         <pre class="max-h-56 overflow-auto whitespace-pre-wrap rounded-md border bg-primary/5 p-3 text-xs text-foreground">{formatValue(item.after)}</pre>
                       </div>
                     {/if}
+                  </div>
+                {/if}
+                {#if conflict}
+                  <div class="xl:col-start-2 rounded-md border bg-muted/20 p-3">
+                    <p class="text-xs font-medium text-foreground">Resolve this field</p>
+                    <div class="mt-3 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        class={`rounded-md border px-3 py-1.5 text-xs font-medium ${conflictResolutions[item.field] === "current" ? "bg-primary text-primary-foreground" : "bg-background"}`}
+                        onclick={() => onresolvefieldconflict?.(item.field, "current")}
+                      >
+                        Use current main
+                      </button>
+                      <button
+                        type="button"
+                        class={`rounded-md border px-3 py-1.5 text-xs font-medium ${conflictResolutions[item.field] === "proposal" ? "bg-primary text-primary-foreground" : "bg-background"}`}
+                        onclick={() => onresolvefieldconflict?.(item.field, "proposal")}
+                      >
+                        Use proposal
+                      </button>
+                    </div>
                   </div>
                 {/if}
               </div>

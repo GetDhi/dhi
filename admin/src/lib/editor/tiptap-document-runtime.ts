@@ -609,7 +609,23 @@ export function buildDocumentEditorExtensions({
     }),
     UniqueID.configure({
       attributeName: "id",
-      types: ["heading", "details", "audio", "embed", "youtube", "twitch", "mermaid", "blockMath"],
+      types: [
+        "paragraph",
+        "heading",
+        "blockquote",
+        "bulletList",
+        "orderedList",
+        "listItem",
+        "taskList",
+        "taskItem",
+        "details",
+        "audio",
+        "embed",
+        "youtube",
+        "twitch",
+        "mermaid",
+        "blockMath",
+      ],
     }),
     FileHandler.configure({
       onPaste: (_editor, files) => {

@@ -8,6 +8,7 @@
     Copy,
     Eye,
     FileDiff,
+    GitBranch,
     GitMerge,
     Globe2,
     Loader2,
@@ -76,10 +77,14 @@
     canSubmitProposal = false,
     canMergeProposal = false,
     mergeProposalDisabled = false,
+    canRebaseProposal = false,
+    canResolveProposalConflicts = false,
     canRejectProposal = false,
     proposalActionBusy = false,
     onsubmitproposal,
     onmergeproposal,
+    onrebaseproposal,
+    onresolveproposalconflicts,
     onrejectproposal,
     showLocalizationCompare = false,
     localizationCompareLoading = false,
@@ -138,10 +143,14 @@
     canSubmitProposal?: boolean;
     canMergeProposal?: boolean;
     mergeProposalDisabled?: boolean;
+    canRebaseProposal?: boolean;
+    canResolveProposalConflicts?: boolean;
     canRejectProposal?: boolean;
     proposalActionBusy?: boolean;
     onsubmitproposal?: () => void;
     onmergeproposal?: () => void;
+    onrebaseproposal?: () => void;
+    onresolveproposalconflicts?: () => void;
     onrejectproposal?: () => void;
     showLocalizationCompare?: boolean;
     localizationCompareLoading?: boolean;
@@ -318,6 +327,18 @@
           <Button size="sm" onclick={() => onmergeproposal?.()} disabled={proposalActionBusy || mergeProposalDisabled}>
             <GitMerge class="size-4" />
             Merge
+          </Button>
+        {/if}
+        {#if showProposalSurfaceActions && canRebaseProposal}
+          <Button size="sm" onclick={() => onrebaseproposal?.()} disabled={proposalActionBusy}>
+            <GitBranch class="size-4" />
+            Rebase
+          </Button>
+        {/if}
+        {#if showProposalSurfaceActions && canResolveProposalConflicts}
+          <Button size="sm" onclick={() => onresolveproposalconflicts?.()} disabled={proposalActionBusy}>
+            <FileDiff class="size-4" />
+            Resolve
           </Button>
         {/if}
         {#if showProposalSurfaceActions && canRejectProposal}

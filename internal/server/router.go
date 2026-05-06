@@ -197,6 +197,8 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.HandleFunc("GET /api/v1/spaces/{space}/content/{collection}/{entry}/proposals/{proposal}/diff", contentHandler.DiffEntryProposal)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/content/{collection}/{entry}/proposals/{proposal}/events", contentHandler.ListEntryProposalEvents)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/content/{collection}/{entry}/proposals/{proposal}/submit", contentHandler.SubmitEntryProposal)
+	mux.HandleFunc("POST /api/v1/spaces/{space}/content/{collection}/{entry}/proposals/{proposal}/rebase", contentHandler.RebaseEntryProposal)
+	mux.HandleFunc("POST /api/v1/spaces/{space}/content/{collection}/{entry}/proposals/{proposal}/conflicts/resolve", contentHandler.ResolveEntryProposalConflicts)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/content/{collection}/{entry}/proposals/{proposal}/merge", contentHandler.MergeEntryProposal)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/content/{collection}/{entry}/proposals/{proposal}/reject", contentHandler.RejectEntryProposal)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/content/{collection}/{entry}/proposals/{proposal}/reopen", contentHandler.ReopenEntryProposal)

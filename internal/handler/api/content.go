@@ -675,6 +675,81 @@ func (h *ContentHandler) MergeEntryProposal(w http.ResponseWriter, r *http.Reque
 	h.emitEntryMutation(access.SpaceID, existing, entry)
 }
 
+func (h *ContentHandler) RebaseEntryProposal(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !access.Capabilities.MergeProposals || !access.Capabilities.ManageEntries || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+	roleDef := h.resolveRoleDefinition(r, access)
+	existing, err := h.content.GetEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), "")
+	if err != nil {
+		respond.Error(w, statusForContentError(err), "failed to load entry")
+		return
+	}
+	if !canMutateEntry(access, roleDef, r.PathValue("collection"), existing, existing.Status) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	proposal, err := h.content.RebaseEntryProposal(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), r.PathValue("proposal"), access.Role)
+	if err != nil {
+		h.respondContentMutationError(w, r, access, r.PathValue("entry"), err)
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{"proposal": proposal})
+	h.logProposalAudit(access, "entry.proposal_rebased", proposal, map[string]any{"status": proposal.Status, "review_state": proposal.ReviewState})
+	h.emitProposalEvent(access.SpaceID, "entry.proposal_rebased", proposal)
+}
+
+func (h *ContentHandler) ResolveEntryProposalConflicts(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !access.Capabilities.MergeProposals || !access.Capabilities.ManageEntries || !access.AllowsCollection(r.PathValue("collection")) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+	roleDef := h.resolveRoleDefinition(r, access)
+	existing, err := h.content.GetEntry(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), "")
+	if err != nil {
+		respond.Error(w, statusForContentError(err), "failed to load entry")
+		return
+	}
+	if !canMutateEntry(access, roleDef, r.PathValue("collection"), existing, existing.Status) {
+		respond.Error(w, http.StatusForbidden, "content access denied")
+		return
+	}
+
+	var input content.ResolveEntryProposalConflictInput
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil && !errors.Is(err, io.EOF) {
+		respond.Error(w, http.StatusBadRequest, "invalid proposal conflict resolution payload")
+		return
+	}
+	proposal, err := h.content.ResolveEntryProposalConflicts(r.Context(), access.UserID, r.PathValue("space"), r.PathValue("collection"), r.PathValue("entry"), r.PathValue("proposal"), input, access.Role)
+	if err != nil {
+		h.respondContentMutationError(w, r, access, r.PathValue("entry"), err)
+		return
+	}
+
+	respond.JSON(w, http.StatusOK, map[string]any{"proposal": proposal})
+	h.logProposalAudit(access, "entry.proposal_conflicts_resolved", proposal, map[string]any{"status": proposal.Status, "review_state": proposal.ReviewState})
+	h.emitProposalEvent(access.SpaceID, "entry.proposal_conflicts_resolved", proposal)
+}
+
 func (h *ContentHandler) DiffEntryProposal(w http.ResponseWriter, r *http.Request) {
 	actor, ok := requireActor(w, r, h.auth, h.permissions)
 	if !ok {
@@ -1120,6 +1195,8 @@ func (h *ContentHandler) emitProposalEvent(spaceID, name string, proposal conten
 				"title":                 proposal.Title,
 				"base_entry_version":    proposal.BaseEntryVersion,
 				"current_entry_version": proposal.CurrentEntryVersion,
+				"review_state":          proposal.ReviewState,
+				"conflict_count":        len(proposal.Conflicts),
 				"outdated":              proposal.Outdated,
 				"created_by":            proposal.CreatedBy,
 				"submitted_by":          proposal.SubmittedBy,
@@ -1186,11 +1263,12 @@ func (h *ContentHandler) respondContentMutationError(w http.ResponseWriter, r *h
 	var proposalOutdated *content.ProposalOutdatedError
 	if errors.As(err, &proposalOutdated) {
 		respond.JSON(w, http.StatusConflict, map[string]any{
-			"error": "proposal was created from an older entry version",
-			"code":  "proposal_outdated",
+			"error": "proposal needs rebase before it can be merged",
+			"code":  "proposal_needs_rebase",
 			"conflict": map[string]any{
 				"base_entry_version":    proposalOutdated.BaseEntryVersion,
 				"current_entry_version": proposalOutdated.CurrentEntryVersion,
+				"review_state":          proposalOutdated.ReviewState,
 			},
 		})
 		return
