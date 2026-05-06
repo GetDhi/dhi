@@ -16,6 +16,7 @@
     currentLocale = "",
     currentStatus = "",
     defaultLocale = "",
+    sourceLocale = "",
     getLocaleLabel,
     translationProgressLabel = "",
     missingLocales = [],
@@ -44,6 +45,7 @@
     currentLocale?: string;
     currentStatus?: string;
     defaultLocale?: string;
+    sourceLocale?: string;
     getLocaleLabel?: (code: string) => string;
     translationProgressLabel?: string;
     missingLocales?: LocaleOption[];
@@ -70,7 +72,7 @@
   } = $props();
 
   function localeStatus(locale: LocaleOption): "source" | "live" | "draft" | "missing" {
-    if (locale.code === defaultLocale) return "source";
+    if (locale.code === (sourceLocale || defaultLocale)) return "source";
     if (locale.code === currentLocale && currentStatus) {
       if (currentStatus === "published" || currentStatus === "scheduled") return "live";
       return "draft";
@@ -95,13 +97,13 @@
 
   let currentLocaleOption = $derived(
     availableLocales.find((locale) => locale.code === currentLocale)
-      ?? availableLocales.find((locale) => locale.code === defaultLocale)
+      ?? availableLocales.find((locale) => locale.code === (sourceLocale || defaultLocale))
       ?? null,
   );
   let currentLocaleStatus = $derived(currentLocaleOption ? localeStatus(currentLocaleOption) : "missing");
   let currentLocalePercent = $derived(currentLocaleOption ? localePercent(currentLocaleOption) : 0);
   let currentLocaleTranslation = $derived(translations.find((translation) => translation.locale === currentLocale) ?? null);
-  let sourceSelected = $derived(currentLocale === defaultLocale);
+  let sourceSelected = $derived(currentLocale === (sourceLocale || defaultLocale));
   let liveLocaleCount = $derived(availableLocales.filter((locale) => {
     const status = localeStatus(locale);
     return status === "source" || status === "live";
@@ -201,7 +203,7 @@
           <div class="rounded-md border bg-muted/20 p-3 text-[11px] leading-5 text-muted-foreground">
             <div class="flex flex-wrap items-center gap-2">
               <span class="font-medium text-foreground">Base locale</span>
-              <Badge variant="outline">{getLocaleLabel?.(defaultLocale) ?? defaultLocale}</Badge>
+              <Badge variant="outline">{getLocaleLabel?.(sourceLocale || defaultLocale) ?? (sourceLocale || defaultLocale)}</Badge>
               <Badge variant={baseLocaleTranslation.status === "published" || baseLocaleTranslation.status === "scheduled" ? "default" : "secondary"}>
                 {translationStatusLabel?.(baseLocaleTranslation.status) ?? baseLocaleTranslation.status}
               </Badge>

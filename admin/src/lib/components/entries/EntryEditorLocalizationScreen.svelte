@@ -24,6 +24,7 @@
     formData = {},
     currentLocale = "",
     defaultLocale = "",
+    sourceLocale = "",
     availableLocales = [],
     translations = [],
     missingLocales = [],
@@ -47,6 +48,7 @@
     formData?: Record<string, unknown>;
     currentLocale?: string;
     defaultLocale?: string;
+    sourceLocale?: string;
     availableLocales?: LocaleOption[];
     translations?: TranslationInfo[];
     missingLocales?: LocaleOption[];
@@ -69,14 +71,15 @@
   let sourceKey = $state("");
 
   let sourceEntryId = $derived(
-    currentLocale !== defaultLocale && baseLocaleTranslation?.entry_id
+    currentLocale !== (sourceLocale || defaultLocale) && baseLocaleTranslation?.entry_id
       ? baseLocaleTranslation.entry_id
       : entryId,
   );
   let sourceData = $derived(sourceEntry?.data ?? entry?.data ?? formData);
   let currentLocaleLabel = $derived(getLocaleLabel?.(currentLocale) ?? currentLocale);
-  let sourceLocaleLabel = $derived(getLocaleLabel?.(defaultLocale) ?? defaultLocale);
-  let selectedLocaleIsSource = $derived(currentLocale === defaultLocale);
+  let effectiveSourceLocale = $derived(sourceLocale || defaultLocale);
+  let sourceLocaleLabel = $derived(getLocaleLabel?.(effectiveSourceLocale) ?? effectiveSourceLocale);
+  let selectedLocaleIsSource = $derived(currentLocale === effectiveSourceLocale);
   let targetFieldProps = $derived.by(() => {
     if (!selectedLocaleIsSource) return railFieldProps;
     return {
@@ -106,7 +109,7 @@
   });
 
   function localeStatus(locale: LocaleOption): "source" | "in sync" | "draft" | "missing" {
-    if (locale.code === defaultLocale) return "source";
+    if (locale.code === effectiveSourceLocale) return "source";
     const status = getTranslationStatus?.(locale.code) ?? "missing";
     if (status === "translated") return "in sync";
     return status;
@@ -143,7 +146,7 @@
           add locale
         </Button>
       {/if}
-      <span class="ml-auto text-xs text-muted-foreground">source: <strong class="font-mono text-foreground">{defaultLocale}</strong></span>
+      <span class="ml-auto text-xs text-muted-foreground">source: <strong class="font-mono text-foreground">{effectiveSourceLocale}</strong></span>
     </div>
   </div>
 
@@ -151,7 +154,7 @@
     <section class="border-r bg-muted/10">
       <div class="flex items-center gap-2 border-b bg-muted/30 px-5 py-3 text-xs text-muted-foreground">
         <Globe2 class="size-4" />
-        <strong class="text-foreground">{defaultLocale}</strong>
+        <strong class="text-foreground">{effectiveSourceLocale}</strong>
         <span>· {sourceLocaleLabel} · read-only</span>
         {#if sourceLoading}<Loader2 class="ml-auto size-4 animate-spin" />{/if}
       </div>

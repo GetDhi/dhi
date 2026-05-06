@@ -37,6 +37,7 @@ export function buildTranslationViewModel(params: {
   translations: TranslationInfo[];
   currentLocale: string;
   defaultLocale: string;
+  sourceLocale: string;
   editorPolicy: EditorPolicy;
 }) {
   const localizationActive = params.localizationEnabled && params.collectionLocalized && params.availableLocales.length > 1;
@@ -44,6 +45,7 @@ export function buildTranslationViewModel(params: {
   const sharedFields = params.visibleFields.filter((field) => !field.localized);
   const compareableTranslations = params.translations.filter((translation) => translation.locale !== params.currentLocale);
   const currentEntryLocale = params.currentLocale || params.entry?.locale || params.defaultLocale;
+  const sourceLocale = params.sourceLocale || params.entry?.source_locale || params.defaultLocale;
   const statusForLocale = (locale: string): string | null => {
     if (locale === currentEntryLocale) return params.status;
     return params.translations.find((translation) => translation.locale === locale)?.status ?? null;
@@ -53,14 +55,14 @@ export function buildTranslationViewModel(params: {
     return status === "published" || status === "scheduled";
   };
   const baseLocaleTranslation = params.entry
-    ? ((params.currentLocale || params.entry.locale) === params.defaultLocale
+    ? ((params.currentLocale || params.entry.locale) === sourceLocale
       ? {
           entry_id: params.entry.id,
-          locale: params.defaultLocale,
+          locale: sourceLocale,
           status: params.status,
           slug: params.entry.slug,
         }
-      : params.translations.find((translation) => translation.locale === params.defaultLocale) ?? null)
+      : params.translations.find((translation) => translation.locale === sourceLocale) ?? null)
     : null;
   const missingLocales = params.availableLocales
     .filter((locale) => locale.code !== currentEntryLocale)

@@ -91,6 +91,7 @@ export function buildEntryEditorShellViewModel(options: any) {
     availableLocales: options.availableLocales,
     currentLocale: options.currentLocale,
     defaultLocale: options.defaultLocale,
+    sourceLocale: options.sourceLocale,
     collectionLocalized: options.collectionLocalized,
     editorOutline: options.editorOutline,
     translations: options.translations,

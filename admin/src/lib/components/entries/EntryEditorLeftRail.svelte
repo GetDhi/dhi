@@ -39,6 +39,7 @@
     translationProgressLabel = "",
     currentLocale = "",
     defaultLocale = "",
+    sourceLocale = "",
     collapsed = false,
     sheetMode = false,
     showInternalToolbar = true,
@@ -58,6 +59,7 @@
     translationProgressLabel?: string;
     currentLocale?: string;
     defaultLocale?: string;
+    sourceLocale?: string;
     collapsed?: boolean;
     sheetMode?: boolean;
     showInternalToolbar?: boolean;
@@ -123,7 +125,7 @@
   }
 
   function translationStatus(locale: string): "source" | "live" | "draft" | "missing" {
-    if (locale === defaultLocale) return "source";
+    if (locale === (sourceLocale || defaultLocale)) return "source";
     if (!collectionLocalized) return "source";
     const translation = translations.find((item) => item.locale === locale);
     if (translation?.status === "published" || translation?.status === "scheduled") return "live";

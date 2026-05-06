@@ -812,6 +812,7 @@
         translationProgressLabel={props.localizationRailProps?.translationProgressLabel ?? ""}
         currentLocale={props.currentLocale}
         defaultLocale={props.defaultLocale}
+        sourceLocale={props.sourceLocale}
         collapsed={false}
         sheetMode={compact}
         showInternalToolbar={compact}
@@ -833,6 +834,7 @@
         translationProgressLabel={props.localizationRailProps?.translationProgressLabel ?? ""}
         currentLocale={props.currentLocale}
         defaultLocale={props.defaultLocale}
+        sourceLocale={props.sourceLocale}
         collapsed={false}
         sheetMode={compact}
         showInternalToolbar={compact}
@@ -1270,7 +1272,7 @@
   {:else if activeRightPanel === "versions"}
     {@render VersionsPanel()}
   {:else if activeRightPanel === "localization"}
-    <EntryEditorLocalizationRail {...(props.localizationRailProps ?? {})} currentStatus={props.status} />
+    <EntryEditorLocalizationRail {...(props.localizationRailProps ?? {})} sourceLocale={props.sourceLocale} currentStatus={props.status} />
   {:else if activeRightPanel === "activity"}
     {@render ActivityPanel()}
   {/if}
@@ -1358,6 +1360,7 @@
       formData={props.formData}
       currentLocale={props.currentLocale}
       defaultLocale={props.defaultLocale}
+      sourceLocale={props.sourceLocale}
       availableLocales={props.availableLocales}
       translations={props.translations}
       missingLocales={props.localizationRailProps?.missingLocales ?? []}
@@ -1458,6 +1461,7 @@
       availableLocales={props.availableLocales}
       currentLocale={props.currentLocale}
       defaultLocale={props.defaultLocale}
+      sourceLocale={props.sourceLocale}
       getTranslationStatus={props.getTranslationStatus}
       onselectlocale={props.onselectlocale}
       hasDocumentFields={props.hasDocumentFields}

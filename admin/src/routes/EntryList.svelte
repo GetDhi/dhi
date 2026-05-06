@@ -2800,9 +2800,9 @@
   }
 
   function languageColumnDetail(entry: Entry): string | null {
-    const baseLocale = entry.default_locale || defaultLocale;
+    const baseLocale = entry.source_locale || entry.default_locale || defaultLocale;
     if (entry.locale === baseLocale) {
-      return "Default language";
+      return "Source language";
     }
     return `Based on ${sessionLocaleLabel(baseLocale)}`;
   }
@@ -2917,7 +2917,7 @@
   }
 
   function baseLocaleTranslation(entry: Entry): { entry_id: string; locale: string; status: string } | null {
-    const baseLocale = entry.default_locale || defaultLocale;
+    const baseLocale = entry.source_locale || entry.default_locale || defaultLocale;
     if (!localizationActive || !baseLocale || entry.locale === baseLocale) {
       return null;
     }

@@ -52,6 +52,7 @@ type Entry struct {
 	Status          string                            `json:"status"`
 	Locale          string                            `json:"locale"`
 	DefaultLocale   string                            `json:"default_locale,omitempty"`
+	SourceLocale    string                            `json:"source_locale,omitempty"`
 	Translations    []TranslationInfo                 `json:"translations,omitempty"`
 	MissingLocales  []string                          `json:"missing_locales,omitempty"`
 	Slug            string                            `json:"slug,omitempty"`
@@ -331,14 +332,18 @@ func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collection
 	if err := s.requireTranslationCompletionState(ctx, cc, "", translationKey, locale, status); err != nil {
 		return Entry{}, err
 	}
-	baseEntry, err := s.resolveBaseEntry(ctx, cc, Entry{TranslationKey: translationKey, Locale: locale})
+	sourceLocale, err := s.translationGroupSourceLocale(ctx, s.db, cc, translationKey, locale)
 	if err != nil {
 		return Entry{}, err
 	}
-	validatedData, err = s.applyLocalizationRules(ctx, cc, Entry{
+	baseEntry, err := s.resolveBaseEntry(ctx, s.db, cc, Entry{TranslationKey: translationKey, Locale: locale}, sourceLocale)
+	if err != nil {
+		return Entry{}, err
+	}
+	validatedData, err = s.applyLocalizationRules(ctx, s.db, cc, Entry{
 		TranslationKey: translationKey,
 		Locale:         locale,
-	}, baseEntry, validatedData)
+	}, baseEntry, validatedData, sourceLocale)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -377,6 +382,9 @@ func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collection
 	if err := s.persistEntry(ctx, entry, relations, versioningMode(cc.Collection)); err != nil {
 		return Entry{}, err
 	}
+	if err := s.ensureEntryTranslationGroup(ctx, s.db, cc, translationKey, sourceLocale, entry.ID, now); err != nil {
+		return Entry{}, err
+	}
 
 	entry, err = s.decorateEntryLocalization(ctx, cc, entry)
 	if err != nil {
@@ -410,6 +418,21 @@ func (s *Service) CreatePublicEntry(ctx context.Context, actorID, spaceSlug, col
 	if err := s.requireTranslationCompletionState(ctx, cc, "", translationKey, locale, status); err != nil {
 		return Entry{}, err
 	}
+	sourceLocale, err := s.translationGroupSourceLocale(ctx, s.db, cc, translationKey, locale)
+	if err != nil {
+		return Entry{}, err
+	}
+	baseEntry, err := s.resolveBaseEntry(ctx, s.db, cc, Entry{TranslationKey: translationKey, Locale: locale}, sourceLocale)
+	if err != nil {
+		return Entry{}, err
+	}
+	validatedData, err = s.applyLocalizationRules(ctx, s.db, cc, Entry{
+		TranslationKey: translationKey,
+		Locale:         locale,
+	}, baseEntry, validatedData, sourceLocale)
+	if err != nil {
+		return Entry{}, err
+	}
 
 	entryID, err := randomID("ent")
 	if err != nil {
@@ -441,6 +464,9 @@ func (s *Service) CreatePublicEntry(ctx context.Context, actorID, spaceSlug, col
 		entry.PublishedAt = &now
 	}
 	if err := s.persistEntry(ctx, entry, relations, versioningMode(cc.Collection)); err != nil {
+		return Entry{}, err
+	}
+	if err := s.ensureEntryTranslationGroup(ctx, s.db, cc, translationKey, sourceLocale, entry.ID, now); err != nil {
 		return Entry{}, err
 	}
 	entry, err = s.decorateEntryLocalization(ctx, cc, entry)
@@ -520,11 +546,15 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 		return Entry{}, err
 	}
 
-	baseEntry, err := s.resolveBaseEntry(ctx, cc, existing)
+	sourceLocale, err := s.translationGroupSourceLocale(ctx, s.db, cc, existing.TranslationKey, existing.Locale)
 	if err != nil {
 		return Entry{}, err
 	}
-	validatedData, err = s.applyLocalizationRules(ctx, cc, existing, baseEntry, validatedData)
+	baseEntry, err := s.resolveBaseEntry(ctx, s.db, cc, existing, sourceLocale)
+	if err != nil {
+		return Entry{}, err
+	}
+	validatedData, err = s.applyLocalizationRules(ctx, s.db, cc, existing, baseEntry, validatedData, sourceLocale)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -551,6 +581,11 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 
 	if err := s.updateEntry(ctx, previous, existing, relations, versioningMode(cc.Collection)); err != nil {
 		return Entry{}, err
+	}
+	if previous.Locale != existing.Locale {
+		if err := s.updateTranslationGroupSourceForEntry(ctx, s.db, cc, existing, existing.UpdatedAt); err != nil {
+			return Entry{}, err
+		}
 	}
 
 	if err := s.syncSharedFieldsAcrossTranslations(ctx, cc, existing); err != nil {
@@ -1108,18 +1143,132 @@ func normalizeLocale(value string) string {
 	return value
 }
 
-func (s *Service) resolveBaseEntry(ctx context.Context, cc CollectionContext, entry Entry) (Entry, error) {
+type dbQueryer interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+type dbExecutor interface {
+	dbQueryer
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func (s *Service) translationGroupSourceLocale(ctx context.Context, q dbQueryer, cc CollectionContext, translationKey, fallbackLocale string) (string, error) {
+	translationKey = strings.TrimSpace(translationKey)
+	fallbackLocale = normalizeLocale(fallbackLocale)
+	if fallbackLocale == "" {
+		fallbackLocale = localizationConfig(cc.Space).DefaultLocale
+	}
+	if translationKey == "" {
+		return fallbackLocale, nil
+	}
+
+	var sourceLocale string
+	err := q.QueryRowContext(ctx, `
+SELECT source_locale
+FROM entry_translation_groups
+WHERE space_id = $1 AND collection_id = $2 AND translation_key = $3;
+`, cc.Space.ID, cc.Collection.ID, translationKey).Scan(&sourceLocale)
+	if err == nil {
+		sourceLocale = normalizeLocale(sourceLocale)
+		if sourceLocale != "" {
+			return sourceLocale, nil
+		}
+		return fallbackLocale, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("load translation group source locale: %w", err)
+	}
+
+	err = q.QueryRowContext(ctx, `
+SELECT locale
+FROM entries
+WHERE space_id = $1 AND collection_id = $2 AND translation_key = $3
+ORDER BY created_at ASC, id ASC
+LIMIT 1;
+`, cc.Space.ID, cc.Collection.ID, translationKey).Scan(&sourceLocale)
+	if err == nil {
+		sourceLocale = normalizeLocale(sourceLocale)
+		if sourceLocale != "" {
+			return sourceLocale, nil
+		}
+		return fallbackLocale, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("infer translation group source locale: %w", err)
+	}
+	return fallbackLocale, nil
+}
+
+func (s *Service) ensureEntryTranslationGroup(ctx context.Context, db dbExecutor, cc CollectionContext, translationKey, sourceLocale, entryID string, now time.Time) error {
+	translationKey = strings.TrimSpace(translationKey)
+	if translationKey == "" {
+		return nil
+	}
+	sourceLocale = normalizeLocale(sourceLocale)
+	if sourceLocale == "" {
+		var err error
+		sourceLocale, err = s.translationGroupSourceLocale(ctx, db, cc, translationKey, "")
+		if err != nil {
+			return err
+		}
+	}
+	if sourceLocale == "" {
+		sourceLocale = localizationConfig(cc.Space).DefaultLocale
+	}
+
+	if _, err := db.ExecContext(ctx, `
+INSERT INTO entry_translation_groups (space_id, collection_id, translation_key, source_locale, created_entry_id, created_at, updated_at)
+VALUES ($1, $2, $3, $4, NULLIF($5, ''), $6, $6)
+ON CONFLICT (space_id, collection_id, translation_key) DO NOTHING;
+`, cc.Space.ID, cc.Collection.ID, translationKey, sourceLocale, strings.TrimSpace(entryID), now); err != nil {
+		return fmt.Errorf("ensure translation group: %w", err)
+	}
+	if strings.TrimSpace(entryID) == "" {
+		return nil
+	}
+	if _, err := db.ExecContext(ctx, `
+UPDATE entry_translation_groups
+SET created_entry_id = COALESCE(created_entry_id, $4), updated_at = CASE WHEN created_entry_id IS NULL THEN $5 ELSE updated_at END
+WHERE space_id = $1 AND collection_id = $2 AND translation_key = $3;
+`, cc.Space.ID, cc.Collection.ID, translationKey, entryID, now); err != nil {
+		return fmt.Errorf("update translation group entry: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) updateTranslationGroupSourceForEntry(ctx context.Context, db dbExecutor, cc CollectionContext, entry Entry, now time.Time) error {
+	if strings.TrimSpace(entry.TranslationKey) == "" || strings.TrimSpace(entry.ID) == "" {
+		return nil
+	}
+	if _, err := db.ExecContext(ctx, `
+UPDATE entry_translation_groups
+SET source_locale = $4, updated_at = $5
+WHERE space_id = $1 AND collection_id = $2 AND translation_key = $3 AND created_entry_id = $6;
+`, cc.Space.ID, cc.Collection.ID, entry.TranslationKey, normalizeLocale(entry.Locale), now, entry.ID); err != nil {
+		return fmt.Errorf("update translation group source locale: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) resolveBaseEntry(ctx context.Context, q dbQueryer, cc CollectionContext, entry Entry, sourceLocale string) (Entry, error) {
 	if entry.TranslationKey == "" {
 		return Entry{}, nil
 	}
-	config := localizationConfig(cc.Space)
-	row := s.db.QueryRowContext(ctx, `
+	sourceLocale = normalizeLocale(sourceLocale)
+	if sourceLocale == "" {
+		var err error
+		sourceLocale, err = s.translationGroupSourceLocale(ctx, q, cc, entry.TranslationKey, entry.Locale)
+		if err != nil {
+			return Entry{}, err
+		}
+	}
+	row := q.QueryRowContext(ctx, `
 SELECT id, space_id, collection_id, translation_key, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at, COALESCE(comment_mode, 'inherit')
 FROM entries
 WHERE space_id = $1 AND collection_id = $2 AND translation_key = $3
 ORDER BY CASE WHEN locale = $4 THEN 0 ELSE 1 END, created_at ASC
 LIMIT 1;
-`, cc.Space.ID, cc.Collection.ID, entry.TranslationKey, config.DefaultLocale)
+`, cc.Space.ID, cc.Collection.ID, entry.TranslationKey, sourceLocale)
 	base, err := scanEntry(row, cc.Collection.Name)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -1130,15 +1279,21 @@ LIMIT 1;
 	return base, nil
 }
 
-func (s *Service) applyLocalizationRules(ctx context.Context, cc CollectionContext, existing, base Entry, validated map[string]any) (map[string]any, error) {
+func (s *Service) applyLocalizationRules(ctx context.Context, q dbQueryer, cc CollectionContext, existing, base Entry, validated map[string]any, sourceLocale string) (map[string]any, error) {
 	if !cc.Collection.Schema.Localized || existing.TranslationKey == "" {
 		return validated, nil
 	}
-	config := localizationConfig(cc.Space)
 	if base.ID == "" {
 		return validated, nil
 	}
-	if existing.Locale == config.DefaultLocale || existing.ID == base.ID {
+	if sourceLocale == "" {
+		var err error
+		sourceLocale, err = s.translationGroupSourceLocale(ctx, q, cc, existing.TranslationKey, existing.Locale)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if existing.Locale == sourceLocale || existing.ID == base.ID {
 		return validated, nil
 	}
 
@@ -1160,8 +1315,11 @@ func (s *Service) syncSharedFieldsAcrossTranslations(ctx context.Context, cc Col
 	if !cc.Collection.Schema.Localized || entry.TranslationKey == "" {
 		return nil
 	}
-	config := localizationConfig(cc.Space)
-	if entry.Locale != config.DefaultLocale {
+	sourceLocale, err := s.translationGroupSourceLocale(ctx, s.db, cc, entry.TranslationKey, entry.Locale)
+	if err != nil {
+		return err
+	}
+	if entry.Locale != sourceLocale {
 		return nil
 	}
 
@@ -1239,11 +1397,17 @@ WHERE id = $1;
 func (s *Service) decorateEntryLocalization(ctx context.Context, cc CollectionContext, entry Entry) (Entry, error) {
 	config := localizationConfig(cc.Space)
 	entry.DefaultLocale = config.DefaultLocale
+	entry.SourceLocale = config.DefaultLocale
 	entry.Translations = []TranslationInfo{}
 	entry.MissingLocales = []string{}
 	if entry.TranslationKey == "" {
 		return entry, nil
 	}
+	sourceLocale, err := s.translationGroupSourceLocale(ctx, s.db, cc, entry.TranslationKey, entry.Locale)
+	if err != nil {
+		return Entry{}, err
+	}
+	entry.SourceLocale = sourceLocale
 
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id, locale, status, COALESCE(slug, '')

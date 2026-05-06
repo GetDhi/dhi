@@ -44,6 +44,7 @@
     availableLocales = [],
     currentLocale = "",
     defaultLocale = "",
+    sourceLocale = "",
     getTranslationStatus,
     onselectlocale,
     hasDocumentFields = false,
@@ -112,6 +113,7 @@
     availableLocales?: LocaleOption[];
     currentLocale?: string;
     defaultLocale?: string;
+    sourceLocale?: string;
     getTranslationStatus?: (locale: string) => "translated" | "draft" | "missing";
     onselectlocale?: (locale: string) => void;
     hasDocumentFields?: boolean;
@@ -198,14 +200,15 @@
   let saveSettled = $derived(!isNew && !hasUnsavedChanges && saveDisabled);
   let localeStatusLabel = $derived.by(() => {
     if (!localizationActive) return "";
-    if (newEntryProposalMode) return "";
-    if ((currentLocale || defaultLocale) === defaultLocale) return "source";
+    if (newEntryProposalMode || isNew) return "";
+    if ((currentLocale || defaultLocale) === (sourceLocale || defaultLocale)) return "source";
     return getTranslationStatus?.(currentLocale) ?? "missing";
   });
   let localeMetaLabel = $derived.by(() => {
     if (!localizationActive) return "";
     const label = currentLocaleLabel || currentLocale || defaultLocale;
     if (newEntryProposalMode) return `Proposal locale: ${label}`;
+    if (isNew) return `Entry locale: ${label}`;
     return localeStatusLabel ? `${label} (${localeStatusLabel})` : label;
   });
   let metaItems = $derived.by(() => {
@@ -432,9 +435,9 @@
             <DropdownMenu.Content align="end" class="w-56">
               <DropdownMenu.Label>Locale</DropdownMenu.Label>
               {#each availableLocales as locale}
-                {@const translationStatus = newEntryProposalMode
+                {@const translationStatus = (newEntryProposalMode || isNew)
                   ? (locale.code === (currentLocale || defaultLocale) ? "selected" : "")
-                  : (locale.code === defaultLocale ? "source" : (getTranslationStatus?.(locale.code) ?? "missing"))}
+                  : (locale.code === (sourceLocale || defaultLocale) ? "source" : (getTranslationStatus?.(locale.code) ?? "missing"))}
                 <DropdownMenu.Item onSelect={() => onselectlocale?.(locale.code)}>
                   <span class="min-w-0 flex-1 truncate">{locale.label}</span>
                   <span class="ml-2 font-mono text-[10px] text-muted-foreground">{locale.code}</span>

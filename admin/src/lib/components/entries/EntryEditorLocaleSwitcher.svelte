@@ -13,6 +13,7 @@
     availableLocales = [],
     currentLocale = "",
     defaultLocale = "",
+    sourceLocale = "",
     rtlLocales = new Set<string>(),
     getTranslationStatus,
     onselectlocale,
@@ -24,6 +25,7 @@
     availableLocales?: LocaleOption[];
     currentLocale?: string;
     defaultLocale?: string;
+    sourceLocale?: string;
     rtlLocales?: Set<string>;
     getTranslationStatus?: (locale: string) => "translated" | "draft" | "missing";
     onselectlocale?: (locale: string) => void;
@@ -41,8 +43,8 @@
       <div class="flex items-center gap-1.5 rounded-md bg-background px-3 py-1.5 text-sm font-medium shadow-sm">
         <span>{locale.label}</span>
         <code class="text-[10px] text-muted-foreground">{locale.code}</code>
-        {#if locale.code === defaultLocale}
-          <Badge variant="default" class="ml-1 text-[9px]">Default</Badge>
+        {#if locale.code === (sourceLocale || defaultLocale)}
+          <Badge variant="default" class="ml-1 text-[9px]">Source</Badge>
         {/if}
         {#if rtlLocales.has(locale.code)}
           <Badge variant="outline" class="text-[9px]">RTL</Badge>

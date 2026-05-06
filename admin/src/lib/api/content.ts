@@ -25,6 +25,7 @@ export interface Entry {
   status: string;
   locale: string;
   default_locale: string;
+  source_locale?: string;
   slug: string;
   created_by: string;
   updated_by: string;

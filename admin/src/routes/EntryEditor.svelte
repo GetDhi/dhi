@@ -139,6 +139,7 @@ import {
   let defaultLocale = $state("en");
   let translations = $state<TranslationInfo[]>([]);
   let currentLocale = $state("");
+  let sourceLocale = $derived(entry?.source_locale || (isNew ? (currentLocale || defaultLocale) : defaultLocale));
   let showTranslateDialog = $state(false);
   let translateTargetLocale = $state("");
   let translateCopySource = $state(true);
@@ -364,6 +365,7 @@ import {
     translations,
     currentLocale,
     defaultLocale,
+    sourceLocale,
     editorPolicy,
   }));
   let localizationActive = $derived(translationView.localizationActive);
@@ -1995,7 +1997,7 @@ import {
 
   function switchLocale(locale: string, options?: { preserveLocalizationWorkspace?: boolean }) {
     if (locale === currentLocale) return;
-    if (newEntryProposalMode) {
+    if (isNew || newEntryProposalMode) {
       currentLocale = locale || defaultLocale;
       workspaceEditedByUser = true;
       return;
@@ -2548,6 +2550,7 @@ import {
       localizationActive,
       currentLocale,
       defaultLocale,
+      sourceLocale,
       getLocaleLabel,
       translationProgressLabel,
       missingLocales,
@@ -2560,7 +2563,7 @@ import {
       baseLocaleTranslation,
       translationStatusLabel,
       loadingSideBySide,
-      onopentranslationcompare: () => void openTranslationCompare(defaultLocale),
+      onopentranslationcompare: () => void openTranslationCompare(sourceLocale),
       onopenbaselocale: () => navigate(`/content/${collectionName}/${baseLocaleTranslation!.entry_id}`),
       availableLocales,
       compareableTranslations,
@@ -2624,7 +2627,7 @@ import {
     onacceptremotedraft: () => activePresenceDocumentField && acceptRemoteDocumentSession(activePresenceDocumentField),
     ondismissremotedraft: () => activePresenceDocumentField && dismissRemoteDocumentSession(activePresenceDocumentField.name),
     onopendrafttolivecompare: () => void openDraftToLiveCompare(),
-    onopentranslationcompare: () => void openTranslationCompare(defaultLocale),
+    onopentranslationcompare: () => void openTranslationCompare(sourceLocale),
     onopenbaselocale: () => navigate(`/content/${collectionName}/${baseLocaleTranslation!.entry_id}`),
     onpromptcreatetranslation: promptCreateTranslation,
     onopendrafttranslation: handleOpenDraftTranslation,

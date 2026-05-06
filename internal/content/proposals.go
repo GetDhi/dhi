@@ -638,14 +638,18 @@ func (s *Service) MergeEntryProposal(ctx context.Context, userID, spaceSlug, col
 		if err := s.requireTranslationCompletionState(ctx, cc, "", translationKey, locale, status); err != nil {
 			return EntryProposal{}, Entry{}, err
 		}
-		baseEntry, err := s.resolveBaseEntry(ctx, cc, Entry{TranslationKey: translationKey, Locale: locale})
+		sourceLocale, err := s.translationGroupSourceLocale(ctx, tx, cc, translationKey, locale)
 		if err != nil {
 			return EntryProposal{}, Entry{}, err
 		}
-		validatedData, err = s.applyLocalizationRules(ctx, cc, Entry{
+		baseEntry, err := s.resolveBaseEntry(ctx, tx, cc, Entry{TranslationKey: translationKey, Locale: locale}, sourceLocale)
+		if err != nil {
+			return EntryProposal{}, Entry{}, err
+		}
+		validatedData, err = s.applyLocalizationRules(ctx, tx, cc, Entry{
 			TranslationKey: translationKey,
 			Locale:         locale,
-		}, baseEntry, validatedData)
+		}, baseEntry, validatedData, sourceLocale)
 		if err != nil {
 			return EntryProposal{}, Entry{}, err
 		}
@@ -680,6 +684,9 @@ func (s *Service) MergeEntryProposal(ctx context.Context, userID, spaceSlug, col
 			entry.PublishedAt = &now
 		}
 		if err := s.persistEntryTx(ctx, tx, entry, relations, versioningMode(cc.Collection)); err != nil {
+			return EntryProposal{}, Entry{}, err
+		}
+		if err := s.ensureEntryTranslationGroup(ctx, tx, cc, translationKey, sourceLocale, entry.ID, now); err != nil {
 			return EntryProposal{}, Entry{}, err
 		}
 		proposal.EntryID = entry.ID
@@ -722,11 +729,15 @@ func (s *Service) MergeEntryProposal(ctx context.Context, userID, spaceSlug, col
 	if err := s.requireTranslationCompletionState(ctx, cc, entry.ID, entry.TranslationKey, entry.Locale, entry.Status); err != nil {
 		return EntryProposal{}, Entry{}, err
 	}
-	baseEntry, err := s.resolveBaseEntry(ctx, cc, entry)
+	sourceLocale, err := s.translationGroupSourceLocale(ctx, tx, cc, entry.TranslationKey, entry.Locale)
 	if err != nil {
 		return EntryProposal{}, Entry{}, err
 	}
-	validatedData, err = s.applyLocalizationRules(ctx, cc, entry, baseEntry, validatedData)
+	baseEntry, err := s.resolveBaseEntry(ctx, tx, cc, entry, sourceLocale)
+	if err != nil {
+		return EntryProposal{}, Entry{}, err
+	}
+	validatedData, err = s.applyLocalizationRules(ctx, tx, cc, entry, baseEntry, validatedData, sourceLocale)
 	if err != nil {
 		return EntryProposal{}, Entry{}, err
 	}
