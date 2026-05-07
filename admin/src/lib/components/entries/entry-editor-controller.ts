@@ -438,6 +438,7 @@ export function createEntryEditorController(options: EntryEditorControllerOption
       const payload = {
         data: options.writableEntryData(options.getFormData()),
         status: options.getStatus(),
+        locale: options.getCurrentLocale() || options.getDefaultLocale(),
         comment_mode: options.getCommentMode(),
         scheduled_at: options.serializedScheduledAt(),
       };
@@ -540,6 +541,7 @@ export function createEntryEditorController(options: EntryEditorControllerOption
         collectionName: options.getCollectionName(),
         data: options.writableEntryData(options.getFormData()),
         commentMode: options.getCommentMode(),
+        locale: options.getCurrentLocale() || options.getDefaultLocale(),
       });
       toast.success("Entry duplicated");
       navigate(`/content/${options.getCollectionName()}/${duplicatedEntry.id}`);

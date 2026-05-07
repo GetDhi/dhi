@@ -689,6 +689,9 @@ func (s *Service) MergeEntryProposal(ctx context.Context, userID, spaceSlug, col
 		if err := s.ensureEntryTranslationGroup(ctx, tx, cc, translationKey, sourceLocale, entry.ID, now); err != nil {
 			return EntryProposal{}, Entry{}, err
 		}
+		if err := s.updateTranslationGroupSourceForEntry(ctx, tx, cc, entry, now); err != nil {
+			return EntryProposal{}, Entry{}, err
+		}
 		proposal.EntryID = entry.ID
 		if err := s.transitionEntryProposalTx(ctx, tx, proposal, userID, ProposalStatusMerged, "", entry.CurrentVersion); err != nil {
 			return EntryProposal{}, Entry{}, err

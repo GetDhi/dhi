@@ -1506,10 +1506,10 @@
       onrebaseproposal={() => void props.proposalRailProps?.onrebaseproposal?.()}
       onresolveproposalconflicts={() => void props.proposalRailProps?.onresolveproposalconflicts?.()}
       onrejectproposal={openProposalRejectReview}
-      showLocalizationCompare={props.localizationActive}
+      showLocalizationCompare={props.localizationActive && !props.isNew}
       localizationCompareLoading={props.localizationRailProps?.loadingSideBySide}
       oncomparelocalization={() => props.localizationRailProps?.onopentranslationcompare?.()}
-      showLocalizationAdd={(props.localizationRailProps?.missingLocales?.length ?? 0) > 0}
+      showLocalizationAdd={!props.isNew && (props.localizationRailProps?.missingLocales?.length ?? 0) > 0}
       onaddlocalization={() => props.localizationRailProps?.onpromptcreatetranslation?.(props.localizationRailProps?.missingLocales?.[0]?.code ?? "")}
       workspaceSurface={workspaceSurface}
       workspaceLabel={props.workspaceLabel}

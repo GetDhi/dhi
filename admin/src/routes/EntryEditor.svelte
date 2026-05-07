@@ -139,7 +139,14 @@ import {
   let defaultLocale = $state("en");
   let translations = $state<TranslationInfo[]>([]);
   let currentLocale = $state("");
-  let sourceLocale = $derived(entry?.source_locale || (isNew ? (currentLocale || defaultLocale) : defaultLocale));
+  let sourceLocale = $derived.by(() => {
+    if (isNew) return currentLocale || defaultLocale;
+    const rawSourceLocale = entry?.source_locale || entry?.locale || defaultLocale;
+    const currentEntryLocale = entry?.locale || currentLocale || defaultLocale;
+    if (rawSourceLocale === currentEntryLocale) return rawSourceLocale;
+    if (translations.some((translation) => translation.locale === rawSourceLocale)) return rawSourceLocale;
+    return currentEntryLocale;
+  });
   let showTranslateDialog = $state(false);
   let translateTargetLocale = $state("");
   let translateCopySource = $state(true);
@@ -2337,6 +2344,7 @@ import {
     scheduledAt,
     currentLocale,
     defaultLocale,
+    sourceLocale,
     collectionLocalized,
     localizationActive,
     availableLocales,

@@ -307,6 +307,7 @@ export const contentApi = {
     data: {
       data: Record<string, unknown>;
       status?: string;
+      locale?: string;
       comment_mode?: "inherit" | "disabled" | "open" | "closed";
       scheduled_at?: string | null;
     },
@@ -323,6 +324,7 @@ export const contentApi = {
     data: {
       data: Record<string, unknown>;
       status?: string;
+      locale?: string;
       comment_mode?: "inherit" | "disabled" | "open" | "closed";
       scheduled_at?: string | null;
       expected_version?: number;

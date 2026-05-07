@@ -8,6 +8,7 @@ export async function saveEntryAction(options: {
   payload: {
     data: Record<string, unknown>;
     status: string;
+    locale?: string;
     comment_mode: "inherit" | "disabled" | "open" | "closed";
     scheduled_at: string | null;
   };
@@ -79,11 +80,12 @@ export async function duplicateEntryAction(options: {
   collectionName: string;
   data: Record<string, unknown>;
   commentMode: "inherit" | "disabled" | "open" | "closed";
+  locale?: string;
 }): Promise<Entry> {
   const res = await contentApi.create(
     options.spaceSlug,
     options.collectionName,
-    { data: options.data, status: "draft", comment_mode: options.commentMode, scheduled_at: null },
+    { data: options.data, status: "draft", locale: options.locale, comment_mode: options.commentMode, scheduled_at: null },
   );
   return res.entry;
 }
