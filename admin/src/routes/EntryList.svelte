@@ -93,6 +93,8 @@
     | "missing_locales"
     | "unpublished_translations"
     | "fully_translated";
+  type ProposalFilter = "all" | "needs_review" | "open" | "in_progress" | "sent_back" | "merged" | "no_open";
+  type FieldFilterOperator = "contains" | "exact" | "min" | "max" | "on" | "before" | "after";
   type MetaColumnKey =
     | "id"
     | "slug"
@@ -145,6 +147,7 @@
   let searchTimeout: ReturnType<typeof setTimeout> | undefined;
   let currentStatus = $state("all");
   let currentTranslationQueue = $state<TranslationQueueFilter>("all");
+  let currentProposalFilter = $state<ProposalFilter>("all");
   let sortField = $state("");
   let sortOrder: "asc" | "desc" = $state("desc");
   let page = $state(1);
@@ -159,7 +162,9 @@
 
   // Field filters
   let fieldFilters = $state<Record<string, string>>({});
+  let fieldFilterOperators = $state<Record<string, FieldFilterOperator>>({});
   let showFiltersPanel = $state(false);
+  let listStateHydrated = $state(false);
 
   // Bulk selection
   let selectedIds: Set<string> = $state(new Set());
@@ -194,6 +199,7 @@
   let hasActiveFilters = $derived(
     currentStatus !== "all" ||
     currentTranslationQueue !== "all" ||
+    currentProposalFilter !== "all" ||
     searchQuery.trim() !== "" ||
     Object.keys(fieldFilters).length > 0 ||
     (localizationActive && activeLocale !== defaultLocale),
@@ -249,6 +255,7 @@
     schemaFields.filter(
       (f) =>
         f.type === "text" ||
+        f.type === "select" ||
         f.type === "boolean" ||
         f.type === "number" ||
         f.type === "date",
@@ -604,6 +611,20 @@
       { value: "unpublished_translations", label: "Unpublished translations" },
       { value: "fully_translated", label: "Fully translated" },
     ] as Array<{ value: TranslationQueueFilter; label: string }>;
+  });
+  let proposalFilterOptions = $derived.by(() => {
+    if (!proposalModeEnabled) {
+      return [{ value: "all", label: "All proposal states" }] as Array<{ value: ProposalFilter; label: string }>;
+    }
+    return [
+      { value: "all", label: "All proposal states" },
+      { value: "needs_review", label: "Needs review" },
+      { value: "open", label: "Has open proposals" },
+      { value: "in_progress", label: "In progress" },
+      { value: "sent_back", label: "Sent back" },
+      { value: "merged", label: "Merged" },
+      { value: "no_open", label: "No open proposals" },
+    ] as Array<{ value: ProposalFilter; label: string }>;
   });
   const STATUS_OPTIONS = $derived(collectionStatuses);
   let statusLabel = $derived(
@@ -1981,25 +2002,57 @@
 
   $effect(() => {
     if (app.currentSpace && collectionName) {
+      listStateHydrated = false;
       loadCollection();
     }
   });
 
   // Reload entries when filters change
   $effect(() => {
-    if (collection && app.currentSpace) {
+    if (collection && app.currentSpace && listStateHydrated) {
       // Access reactive deps
       void currentStatus;
       void sortField;
       void sortOrder;
+      void currentTranslationQueue;
+      void currentProposalFilter;
+      void activeLocale;
+      void limit;
       void page;
+      JSON.stringify(fieldFilters);
+      JSON.stringify(fieldFilterOperators);
       loadEntries();
+    }
+  });
+
+  $effect(() => {
+    if (collection && app.currentSpace && listStateHydrated) {
+      void currentStatus;
+      void currentTranslationQueue;
+      void currentProposalFilter;
+      void activeLocale;
+      void sortField;
+      void sortOrder;
+      void page;
+      void limit;
+      void viewMode;
+      void listSurface;
+      void searchQuery;
+      JSON.stringify(fieldFilters);
+      JSON.stringify(fieldFilterOperators);
+      syncListStateToUrl();
     }
   });
 
   $effect(() => {
     if (!translationQueueOptions.some((option) => option.value === currentTranslationQueue)) {
       currentTranslationQueue = "all";
+    }
+  });
+
+  $effect(() => {
+    if (!proposalFilterOptions.some((option) => option.value === currentProposalFilter)) {
+      currentProposalFilter = "all";
     }
   });
 
@@ -2046,6 +2099,8 @@
       await tick();
       initializeCollectionViewDrafts(colRes.collection);
       await loadUserViewPreference();
+      applyListStateFromUrl();
+      listStateHydrated = true;
     } catch {
       toast.error("Failed to load collection");
     }
@@ -2068,7 +2123,9 @@
       }
       if (Object.keys(fieldFilters).length > 0) {
         params.fieldFilters = fieldFilters;
+        params.fieldFilterOperators = fieldFilterOperators;
       }
+      if (currentProposalFilter !== "all") params.proposal_filter = currentProposalFilter;
 
       const [res, proposalsResponse] = await Promise.all([
         contentApi.list(
@@ -2101,6 +2158,170 @@
     } finally {
       proposalsSummaryLoading = false;
     }
+  }
+
+  function isViewMode(value: string): value is ViewMode {
+    return ALL_VIEW_MODES.includes(value as ViewMode);
+  }
+
+  function isTranslationQueueFilter(value: string): value is TranslationQueueFilter {
+    return ["all", "missing_locales", "unpublished_translations", "fully_translated"].includes(value);
+  }
+
+  function isProposalFilter(value: string): value is ProposalFilter {
+    return ["all", "needs_review", "open", "in_progress", "sent_back", "merged", "no_open"].includes(value);
+  }
+
+  function isFieldFilterOperator(value: string): value is FieldFilterOperator {
+    return ["contains", "exact", "min", "max", "on", "before", "after"].includes(value);
+  }
+
+  function defaultFieldFilterOperator(field: CollectionField): FieldFilterOperator {
+    if (field.type === "text") return field.name === "slug" ? "exact" : "contains";
+    if (field.type === "number") return "exact";
+    if (field.type === "date") return "on";
+    return "exact";
+  }
+
+  function fieldFilterOperatorOptions(field: CollectionField): Array<{ value: FieldFilterOperator; label: string }> {
+    if (field.type === "text") {
+      return [
+        { value: "contains", label: "Contains" },
+        { value: "exact", label: "Exact" },
+      ];
+    }
+    if (field.type === "number") {
+      return [
+        { value: "exact", label: "Equals" },
+        { value: "min", label: "At least" },
+        { value: "max", label: "At most" },
+      ];
+    }
+    if (field.type === "date") {
+      return [
+        { value: "on", label: "On" },
+        { value: "before", label: "Before" },
+        { value: "after", label: "After" },
+      ];
+    }
+    return [{ value: "exact", label: "Is" }];
+  }
+
+  function parsePositiveInt(value: string | null, fallback: number, maxValue?: number) {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed) || parsed < 1) return fallback;
+    return maxValue ? Math.min(maxValue, Math.floor(parsed)) : Math.floor(parsed);
+  }
+
+  function applyListStateFromUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const status = params.get("status");
+    if (status && collectionStatuses.some((item) => item.value === status)) {
+      currentStatus = status;
+    } else {
+      currentStatus = "all";
+    }
+    const translationQueue = params.get("translation_queue") ?? params.get("translation");
+    currentTranslationQueue = translationQueue && isTranslationQueueFilter(translationQueue) ? translationQueue : "all";
+    const proposalFilter = params.get("proposal_filter") ?? params.get("proposal");
+    currentProposalFilter = proposalFilter && isProposalFilter(proposalFilter) ? proposalFilter : "all";
+    const requestedLocale = params.get("locale");
+    activeLocale = requestedLocale && availableLocales.some((locale) => locale.code === requestedLocale)
+      ? requestedLocale
+      : defaultLocale;
+    sortField = params.get("sort") ?? "";
+    sortOrder = params.get("order") === "asc" ? "asc" : "desc";
+    searchQuery = params.get("search") ?? params.get("q") ?? "";
+    page = parsePositiveInt(params.get("page"), 1);
+    limit = parsePositiveInt(params.get("limit"), 20, 100);
+    const requestedView = params.get("view") ?? "";
+    if (requestedView && isViewMode(requestedView) && enabledViewModes.includes(requestedView)) {
+      viewMode = requestedView;
+    }
+    listSurface = params.get("surface") === "new_entry_proposals" ? "new_entry_proposals" : "entries";
+
+    const nextFieldFilters: Record<string, string> = {};
+    const nextFieldOperators: Record<string, FieldFilterOperator> = {};
+    const fieldsByName = new Map(filterableFields.map((field) => [field.name, field]));
+    for (const [key, value] of params.entries()) {
+      if (!key.startsWith("filter[") || !key.endsWith("]") || value.trim() === "") continue;
+      const fieldName = key.slice(7, -1);
+      const field = fieldsByName.get(fieldName);
+      if (!field) continue;
+      const operator = params.get(`filter_op[${fieldName}]`) ?? defaultFieldFilterOperator(field);
+      nextFieldFilters[fieldName] = value;
+      nextFieldOperators[fieldName] = isFieldFilterOperator(operator) ? operator : defaultFieldFilterOperator(field);
+    }
+    fieldFilters = nextFieldFilters;
+    fieldFilterOperators = nextFieldOperators;
+  }
+
+  function syncListStateToUrl() {
+    const params = listStateSearchParams();
+    const query = params.toString();
+    const nextUrl = `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
+    if (nextUrl !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+      window.history.replaceState(null, "", nextUrl);
+    }
+    rememberListReturnPath(listStateReturnPath());
+  }
+
+  function listStateSearchParams(): URLSearchParams {
+    const params = new URLSearchParams();
+    if (page > 1) params.set("page", String(page));
+    if (limit !== 20) params.set("limit", String(limit));
+    if (currentStatus !== "all") params.set("status", currentStatus);
+    if (currentTranslationQueue !== "all") params.set("translation_queue", currentTranslationQueue);
+    if (currentProposalFilter !== "all") params.set("proposal_filter", currentProposalFilter);
+    if (localizationActive && activeLocale && activeLocale !== defaultLocale) params.set("locale", activeLocale);
+    if (sortField) {
+      params.set("sort", sortField);
+      params.set("order", sortOrder);
+    }
+    if (searchQuery.trim()) params.set("search", searchQuery.trim());
+    if (viewMode !== collectionDefaultView) params.set("view", viewMode);
+    if (listSurface !== "entries") params.set("surface", listSurface);
+    for (const [field, value] of Object.entries(fieldFilters)) {
+      if (value.trim() === "") continue;
+      params.set(`filter[${field}]`, value.trim());
+      const operator = fieldFilterOperators[field];
+      if (operator) params.set(`filter_op[${field}]`, operator);
+    }
+    return params;
+  }
+
+  function listPathname(): string {
+    return window.location.pathname.startsWith("/admin")
+      ? window.location.pathname.slice("/admin".length) || "/"
+      : window.location.pathname;
+  }
+
+  function listStateReturnPath(): string {
+    const query = listStateSearchParams().toString();
+    return `${listPathname()}${query ? `?${query}` : ""}${window.location.hash}`;
+  }
+
+  function listReturnStorageKey(): string {
+    return `dhi:entry-list-return:${collectionName}`;
+  }
+
+  function rememberListReturnPath(path: string) {
+    try {
+      sessionStorage.setItem(listReturnStorageKey(), path);
+    } catch {
+      // Ignore private-mode/session storage failures; return_to still carries the state.
+    }
+  }
+
+  function currentListReturnPath(): string {
+    const path = listStateReturnPath();
+    rememberListReturnPath(path);
+    return path;
+  }
+
+  function withListReturn(path: string): string {
+    const separator = path.includes("?") ? "&" : "?";
+    return `${path}${separator}return_to=${encodeURIComponent(currentListReturnPath())}`;
   }
 
   function handleSearch(value: string) {
@@ -2381,7 +2602,7 @@
       case "published":
         return systemColumnValue(entry, columnKey);
       case "status":
-        return selectedLocaleMissing(entry) ? "Missing" : collectionStatusLabel(entry.status);
+        return collectionStatusLabel(entry.status);
       case "live":
         return liveStateDetail(entry) ?? liveStateLabel(entry);
       case "proposal":
@@ -2412,7 +2633,7 @@
     if (columnKey.startsWith("field:")) return "outline";
     switch (columnKey) {
       case "status":
-        return selectedLocaleMissing(entry) ? "outline" : statusVariant(entry.status);
+        return statusVariant(entry.status);
       case "live":
         return liveStateVariant(entry);
       case "proposal":
@@ -2863,13 +3084,13 @@
   function openBaseLocaleEntry(entry: Entry) {
     const baseTranslation = baseLocaleTranslation(entry);
     if (!baseTranslation) return;
-    navigate(`/content/${collectionName}/${baseTranslation.entry_id}`);
+    navigate(withListReturn(`/content/${collectionName}/${baseTranslation.entry_id}`));
   }
 
   function compareToBaseLocale(entry: Entry) {
     const baseTranslation = baseLocaleTranslation(entry);
     if (!baseTranslation) return;
-    navigate(`/content/${collectionName}/${entry.id}?compare_locale=${baseTranslation.locale}`);
+    navigate(withListReturn(`/content/${collectionName}/${entry.id}?compare_locale=${baseTranslation.locale}`));
   }
 
   async function createTranslationForLocale(entry: Entry, locale: string) {
@@ -2886,7 +3107,7 @@
       showCreateTranslationDialog = false;
       pendingTranslationEntry = null;
       pendingTranslationLocale = "";
-      navigate(`/content/${collectionName}/${res.entry.id}`);
+      navigate(withListReturn(`/content/${collectionName}/${res.entry.id}`));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to create translation");
     } finally {
@@ -2984,11 +3205,22 @@
       const next = { ...fieldFilters };
       delete next[fieldName];
       fieldFilters = next;
+      const nextOperators = { ...fieldFilterOperators };
+      delete nextOperators[fieldName];
+      fieldFilterOperators = nextOperators;
     } else {
+      const field = filterableFields.find((item) => item.name === fieldName);
       fieldFilters = { ...fieldFilters, [fieldName]: value };
+      if (!fieldFilterOperators[fieldName] && field) {
+        fieldFilterOperators = { ...fieldFilterOperators, [fieldName]: defaultFieldFilterOperator(field) };
+      }
     }
     page = 1;
-    loadEntries();
+  }
+
+  function updateFieldFilterOperator(fieldName: string, operator: FieldFilterOperator) {
+    fieldFilterOperators = { ...fieldFilterOperators, [fieldName]: operator };
+    page = 1;
   }
 
   async function deleteEntry(entry: Entry) {
@@ -3398,9 +3630,11 @@
     name: string;
     status: string;
     translationQueue?: TranslationQueueFilter;
+    proposalFilter?: ProposalFilter;
     searchQuery: string;
     activeLocale: string;
     fieldFilters: Record<string, string>;
+    fieldFilterOperators?: Record<string, FieldFilterOperator>;
     sortField: string;
     sortOrder: "asc" | "desc";
     viewMode: ViewMode;
@@ -3424,9 +3658,11 @@
       name: presetName.trim(),
       status: currentStatus,
       translationQueue: currentTranslationQueue,
+      proposalFilter: currentProposalFilter,
       searchQuery,
       activeLocale,
       fieldFilters: { ...fieldFilters },
+      fieldFilterOperators: { ...fieldFilterOperators },
       sortField,
       sortOrder,
       viewMode,
@@ -3445,15 +3681,16 @@
   function applyPreset(preset: FilterPreset) {
     currentStatus = preset.status;
     currentTranslationQueue = preset.translationQueue ?? "all";
+    currentProposalFilter = preset.proposalFilter ?? "all";
     searchQuery = preset.searchQuery;
     activeLocale = preset.activeLocale || defaultLocale;
     fieldFilters = { ...preset.fieldFilters };
+    fieldFilterOperators = { ...(preset.fieldFilterOperators ?? {}) };
     sortField = preset.sortField;
     sortOrder = preset.sortOrder;
     const nextView = preset.viewMode ?? collectionDefaultView;
     viewMode = enabledViewModes.includes(nextView) ? nextView : (enabledViewModes[0] ?? "table");
     page = 1;
-    loadEntries();
     toast.info(`Applied preset: ${preset.name}`);
   }
 
@@ -3467,6 +3704,7 @@
       | "search"
       | "status"
       | "translation_queue"
+      | "proposal"
       | "field_filters"
       | "locale";
     label: string;
@@ -3476,6 +3714,7 @@
   let activeFieldFilterCount = $derived(Object.keys(fieldFilters).length);
   let advancedFilterCount = $derived(
     Number(currentTranslationQueue !== "all") +
+    Number(currentProposalFilter !== "all") +
     activeFieldFilterCount +
     Number(localizationActive && activeLocale !== defaultLocale),
   );
@@ -3496,6 +3735,13 @@
         key: "translation_queue",
         label: translationQueueOptions.find((option) => option.value === currentTranslationQueue)?.label ?? currentTranslationQueue,
         icon: Globe,
+      });
+    }
+    if (currentProposalFilter !== "all") {
+      chips.push({
+        key: "proposal",
+        label: proposalFilterOptions.find((option) => option.value === currentProposalFilter)?.label ?? currentProposalFilter,
+        icon: GitBranch,
       });
     }
     if (activeFieldFilterCount > 0) {
@@ -3525,6 +3771,9 @@
       case "translation_queue":
         currentTranslationQueue = "all";
         break;
+      case "proposal":
+        currentProposalFilter = "all";
+        break;
       case "field_filters":
         fieldFilters = {};
         break;
@@ -3535,19 +3784,19 @@
         break;
     }
     page = 1;
-    loadEntries();
   }
 
   function resetAllFilters() {
     searchQuery = "";
     currentStatus = "all";
     currentTranslationQueue = "all";
+    currentProposalFilter = "all";
     fieldFilters = {};
+    fieldFilterOperators = {};
     if (localizationActive) {
       activeLocale = defaultLocale;
     }
     page = 1;
-    loadEntries();
   }
 </script>
 
@@ -3569,7 +3818,7 @@
     </div>
     {#if canStartEntryFlow}
       <Button
-        onclick={() => navigate(`/content/${collectionName}/new`)}
+        onclick={() => navigate(withListReturn(`/content/${collectionName}/new`))}
       >
         <Plus class="mr-2 size-4" />
         {canCreateEntries ? "New entry" : "New proposal"}
@@ -3608,7 +3857,7 @@
           <button
             type="button"
             class="grid w-full gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40 md:grid-cols-[minmax(0,1fr)_auto]"
-            onclick={() => navigate(`/content/${collectionName}/proposals/${proposal.id}`)}
+            onclick={() => navigate(withListReturn(`/content/${collectionName}/proposals/${proposal.id}`))}
           >
             <div class="min-w-0">
               <div class="flex min-w-0 flex-wrap items-center gap-2">
@@ -3888,7 +4137,6 @@
                   if (value) {
                     currentTranslationQueue = value as TranslationQueueFilter;
                     page = 1;
-                    loadEntries();
                   }
                 }}
               >
@@ -3897,6 +4145,31 @@
                 </Select.Trigger>
                 <Select.Content>
                   {#each translationQueueOptions as option}
+                    <Select.Item value={option.value}>{option.label}</Select.Item>
+                  {/each}
+                </Select.Content>
+              </Select.Root>
+            </div>
+          {/if}
+
+          {#if proposalModeEnabled}
+            <div class="space-y-2">
+              <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Proposals</p>
+              <Select.Root
+                type="single"
+                value={currentProposalFilter}
+                onValueChange={(value) => {
+                  if (value) {
+                    currentProposalFilter = value as ProposalFilter;
+                    page = 1;
+                  }
+                }}
+              >
+                <Select.Trigger class="h-10 w-full">
+                  {proposalFilterOptions.find((option) => option.value === currentProposalFilter)?.label ?? "All proposal states"}
+                </Select.Trigger>
+                <Select.Content>
+                  {#each proposalFilterOptions as option}
                     <Select.Item value={option.value}>{option.label}</Select.Item>
                   {/each}
                 </Select.Content>
@@ -3914,7 +4187,6 @@
                   if (v) {
                     activeLocale = v;
                     page = 1;
-                    loadEntries();
                   }
                 }}
               >
@@ -3949,9 +4221,23 @@
                     {field.label || field.name}
                   </p>
                   {#if field.type === "text"}
+                    <Select.Root
+                      type="single"
+                      value={fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)}
+                      onValueChange={(value) => value && updateFieldFilterOperator(field.name, value as FieldFilterOperator)}
+                    >
+                      <Select.Trigger class="h-9 w-full text-xs">
+                        {fieldFilterOperatorOptions(field).find((option) => option.value === (fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)))?.label}
+                      </Select.Trigger>
+                      <Select.Content>
+                        {#each fieldFilterOperatorOptions(field) as option}
+                          <Select.Item value={option.value}>{option.label}</Select.Item>
+                        {/each}
+                      </Select.Content>
+                    </Select.Root>
                     <Input
                       class="h-10"
-                      placeholder="Exact match"
+                      placeholder={field.name === "slug" ? "Slug" : "Text"}
                       value={fieldFilters[field.name] ?? ""}
                       oninput={(event) =>
                         updateFieldFilter(
@@ -3959,11 +4245,41 @@
                           (event.currentTarget as HTMLInputElement).value,
                         )}
                     />
+                  {:else if field.type === "select"}
+                    <Select.Root
+                      type="single"
+                      value={fieldFilters[field.name] ?? "__all__"}
+                      onValueChange={(value) => updateFieldFilter(field.name, value === "__all__" ? "" : value)}
+                    >
+                      <Select.Trigger class="h-10 w-full">
+                        {fieldFilters[field.name] || "All"}
+                      </Select.Trigger>
+                      <Select.Content>
+                        <Select.Item value="__all__">All</Select.Item>
+                        {#each field.options ?? [] as option}
+                          <Select.Item value={option}>{option}</Select.Item>
+                        {/each}
+                      </Select.Content>
+                    </Select.Root>
                   {:else if field.type === "number"}
+                    <Select.Root
+                      type="single"
+                      value={fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)}
+                      onValueChange={(value) => value && updateFieldFilterOperator(field.name, value as FieldFilterOperator)}
+                    >
+                      <Select.Trigger class="h-9 w-full text-xs">
+                        {fieldFilterOperatorOptions(field).find((option) => option.value === (fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)))?.label}
+                      </Select.Trigger>
+                      <Select.Content>
+                        {#each fieldFilterOperatorOptions(field) as option}
+                          <Select.Item value={option.value}>{option.label}</Select.Item>
+                        {/each}
+                      </Select.Content>
+                    </Select.Root>
                     <Input
                       class="h-10"
                       type="number"
-                      placeholder="Exact value"
+                      placeholder="Value"
                       value={fieldFilters[field.name] ?? ""}
                       oninput={(event) =>
                         updateFieldFilter(
@@ -3972,6 +4288,20 @@
                         )}
                     />
                   {:else if field.type === "date"}
+                    <Select.Root
+                      type="single"
+                      value={fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)}
+                      onValueChange={(value) => value && updateFieldFilterOperator(field.name, value as FieldFilterOperator)}
+                    >
+                      <Select.Trigger class="h-9 w-full text-xs">
+                        {fieldFilterOperatorOptions(field).find((option) => option.value === (fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)))?.label}
+                      </Select.Trigger>
+                      <Select.Content>
+                        {#each fieldFilterOperatorOptions(field) as option}
+                          <Select.Item value={option.value}>{option.label}</Select.Item>
+                        {/each}
+                      </Select.Content>
+                    </Select.Root>
                     <Input
                       class="h-10"
                       type="date"
@@ -4131,7 +4461,7 @@
       </p>
       {#if !hasActiveFilters}
         {#if canStartEntryFlow}
-          <Button onclick={() => navigate(`/content/${collectionName}/new`)}>
+          <Button onclick={() => navigate(withListReturn(`/content/${collectionName}/new`))}>
             <Plus class="mr-2 size-4" />
             Create entry
           </Button>
@@ -4258,7 +4588,7 @@
               <Table.Row
                 class={`cursor-pointer ${resolvedTableDensity === "compact" ? "leading-tight" : resolvedTableDensity === "comfortable" ? "leading-relaxed" : ""}`}
                 onclick={() =>
-                  navigate(`/content/${collectionName}/${entry.id}`)}
+                  navigate(withListReturn(`/content/${collectionName}/${entry.id}`))}
               >
                 <Table.Cell
                   class={`${tableBodyDensityClass()} ${tablePinnedCellClass("selection")} overflow-hidden`}
@@ -4296,8 +4626,8 @@
                     {:else if column.key === "slug"}
                       <span class="block overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground">{systemColumnValue(entry, "slug")}</span>
                     {:else if column.key === "status"}
-                      <Badge variant={selectedLocaleMissing(entry) ? "outline" : statusVariant(entry.status)}>
-                        {selectedLocaleMissing(entry) ? "Missing" : collectionStatusLabel(entry.status)}
+                      <Badge variant={statusVariant(entry.status)}>
+                        {collectionStatusLabel(entry.status)}
                       </Badge>
                     {:else if column.key === "created"}
                       <span class="block overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground">{systemColumnValue(entry, "created")}</span>
@@ -4436,7 +4766,7 @@
                       {/if}
                       {#if firstDraftTranslation(entry)}
                         <DropdownMenu.Item
-                          onclick={() => navigate(`/content/${collectionName}/${firstDraftTranslation(entry)?.entry_id}`)}
+                          onclick={() => navigate(withListReturn(`/content/${collectionName}/${firstDraftTranslation(entry)?.entry_id}`))}
                         >
                           <Languages class="size-4" />
                           <span>Open draft translation</span>
@@ -4484,7 +4814,7 @@
         <button
           class="flex w-full items-start gap-4 rounded-lg border px-4 py-3 text-left transition-colors hover:bg-muted/50"
           onclick={() =>
-            navigate(`/content/${collectionName}/${entry.id}`)}
+            navigate(withListReturn(`/content/${collectionName}/${entry.id}`))}
         >
           <div class="min-w-0 flex-1">
             <div class="flex min-w-0 items-center gap-2">
@@ -4541,7 +4871,7 @@
         <button
           class="rounded-lg border p-4 text-left transition-colors hover:bg-muted/50"
           onclick={() =>
-            navigate(`/content/${collectionName}/${entry.id}`)}
+            navigate(withListReturn(`/content/${collectionName}/${entry.id}`))}
         >
           <div class="mb-2 flex min-w-0 items-center gap-2">
             <p class="truncate font-medium">{getEntryTitle(entry)}</p>
@@ -4645,7 +4975,7 @@
                   variant="ghost"
                   size="sm"
                   class="size-6 p-0"
-                  onclick={() => navigate(`/content/${collectionName}/new`)}
+                  onclick={() => navigate(withListReturn(`/content/${collectionName}/new`))}
                 >
                   <Plus class="size-3" />
                 </Button>
@@ -4664,7 +4994,7 @@
                 >
                   <button
                     class="w-full text-left"
-                    onclick={() => navigate(`/content/${collectionName}/${entry.id}`)}
+                    onclick={() => navigate(withListReturn(`/content/${collectionName}/${entry.id}`))}
                   >
                     <div class="flex items-start justify-between gap-2">
                       <div class="min-w-0 flex-1">
@@ -4792,7 +5122,7 @@
                         <button
                           {...props}
                           class="rounded p-0.5 text-muted-foreground/30 hover:text-primary"
-                          onclick={() => navigate(`/content/${collectionName}/new`)}
+                          onclick={() => navigate(withListReturn(`/content/${collectionName}/new`))}
                         >
                           <Plus class="size-3" />
                         </button>
@@ -4810,7 +5140,7 @@
                         <button
                           {...props}
                           class="flex w-full items-center gap-1 truncate rounded px-1 py-0.5 text-left text-[10px] transition-colors hover:bg-accent {entry.status === 'published' ? 'bg-primary/10 text-primary' : entry.status === 'draft' ? 'bg-muted text-muted-foreground' : 'bg-muted/50 text-muted-foreground/70'} {entryMutationBlockedByLease(entry) ? 'ring-1 ring-amber-300 dark:ring-amber-700' : entryEditingByCurrentUser(entry) ? 'ring-1 ring-sky-300 dark:ring-sky-700' : ''}"
-                          onclick={() => navigate(`/content/${collectionName}/${entry.id}`)}
+                          onclick={() => navigate(withListReturn(`/content/${collectionName}/${entry.id}`))}
                         >
                           {#if entryMutationBlockedByLease(entry)}
                             <Lock class="size-2.5 shrink-0" />

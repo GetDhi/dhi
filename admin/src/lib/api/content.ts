@@ -121,11 +121,13 @@ export interface ListEntriesParams {
   status?: string;
   editing_queue?: "all" | "active" | "editing_by_me" | "locked_by_others";
   translation_queue?: "all" | "missing_locales" | "unpublished_translations" | "fully_translated";
+  proposal_filter?: "all" | "needs_review" | "open" | "in_progress" | "sent_back" | "merged" | "no_open";
   sort?: string;
   order?: "asc" | "desc";
   search?: string;
   locale?: string;
   fieldFilters?: Record<string, string>;
+  fieldFilterOperators?: Record<string, string>;
 }
 
 function buildQuery(params: ListEntriesParams): string {
@@ -135,6 +137,7 @@ function buildQuery(params: ListEntriesParams): string {
   if (params.status) qs.set("status", params.status);
   if (params.editing_queue && params.editing_queue !== "all") qs.set("editing_queue", params.editing_queue);
   if (params.translation_queue && params.translation_queue !== "all") qs.set("translation_queue", params.translation_queue);
+  if (params.proposal_filter && params.proposal_filter !== "all") qs.set("proposal_filter", params.proposal_filter);
   if (params.sort) qs.set("sort", params.sort);
   if (params.order) qs.set("order", params.order);
   if (params.search) qs.set("search", params.search);
@@ -142,6 +145,10 @@ function buildQuery(params: ListEntriesParams): string {
   for (const [field, value] of Object.entries(params.fieldFilters ?? {})) {
     if (value.trim() !== "") {
       qs.set(`filter[${field}]`, value);
+      const operator = params.fieldFilterOperators?.[field];
+      if (operator) {
+        qs.set(`filter_op[${field}]`, operator);
+      }
     }
   }
   const str = qs.toString();

@@ -103,6 +103,38 @@ import {
   let isNew = $derived(entryId === "new");
   let isProposalRoute = $derived(Boolean(proposalId) && !entryId);
 
+  function collectionReturnPath(): string {
+    const fallback = `/content/${collectionName}`;
+    const raw = new URLSearchParams(window.location.search).get("return_to");
+    const fromQuery = validCollectionReturnPath(raw, fallback);
+    if (fromQuery) return fromQuery;
+    try {
+      const stored = sessionStorage.getItem(`dhi:entry-list-return:${collectionName}`);
+      return validCollectionReturnPath(stored, fallback) ?? fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function validCollectionReturnPath(raw: string | null, fallback: string): string | null {
+    if (!raw) return null;
+    try {
+      const parsed = new URL(raw, window.location.origin);
+      const pathname = parsed.pathname.startsWith("/admin")
+        ? parsed.pathname.slice("/admin".length) || "/"
+        : parsed.pathname;
+      if (pathname !== fallback) return null;
+      return `${pathname}${parsed.search}${parsed.hash}`;
+    } catch {
+      return null;
+    }
+  }
+
+  function withCollectionReturn(path: string): string {
+    const separator = path.includes("?") ? "&" : "?";
+    return `${path}${separator}return_to=${encodeURIComponent(collectionReturnPath())}`;
+  }
+
   let collection = $state<Collection | null>(null);
   let entry = $state<Entry | null>(null);
   let formData: Record<string, unknown> = $state({});
@@ -1142,10 +1174,10 @@ import {
       if (canSubmitProposals) {
         await contentApi.submitProposal(app.currentSpace.slug, collectionName, "", response.proposal.id);
         toast.success("Proposal submitted for review");
-        navigate(`/content/${collectionName}`);
+        navigate(collectionReturnPath());
       } else {
         toast.success("Proposal draft created");
-        navigate(`/content/${collectionName}/proposals/${response.proposal.id}`);
+        navigate(withCollectionReturn(`/content/${collectionName}/proposals/${response.proposal.id}`));
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to create proposal");
@@ -1273,7 +1305,7 @@ import {
         setRightRailOpen(false);
         loading = true;
         toast.success("Entry created from proposal");
-        navigate(`/content/${collectionName}/${response.entry.id}`);
+        navigate(withCollectionReturn(`/content/${collectionName}/${response.entry.id}`));
         return;
       }
       applySavedEntry(response.entry);
@@ -2018,7 +2050,7 @@ import {
       if (options?.preserveLocalizationWorkspace) {
         rememberLocalizationWorkspaceForNavigation();
       }
-      navigate(`/content/${collectionName}/${translation.entry_id}`);
+      navigate(withCollectionReturn(`/content/${collectionName}/${translation.entry_id}`));
       return;
     }
     promptCreateTranslation(locale);
@@ -2572,7 +2604,7 @@ import {
       translationStatusLabel,
       loadingSideBySide,
       onopentranslationcompare: () => void openTranslationCompare(sourceLocale),
-      onopenbaselocale: () => navigate(`/content/${collectionName}/${baseLocaleTranslation!.entry_id}`),
+      onopenbaselocale: () => navigate(withCollectionReturn(`/content/${collectionName}/${baseLocaleTranslation!.entry_id}`)),
       availableLocales,
       compareableTranslations,
       translations,
@@ -2636,7 +2668,7 @@ import {
     ondismissremotedraft: () => activePresenceDocumentField && dismissRemoteDocumentSession(activePresenceDocumentField.name),
     onopendrafttolivecompare: () => void openDraftToLiveCompare(),
     onopentranslationcompare: () => void openTranslationCompare(sourceLocale),
-    onopenbaselocale: () => navigate(`/content/${collectionName}/${baseLocaleTranslation!.entry_id}`),
+    onopenbaselocale: () => navigate(withCollectionReturn(`/content/${collectionName}/${baseLocaleTranslation!.entry_id}`)),
     onpromptcreatetranslation: promptCreateTranslation,
     onopendrafttranslation: handleOpenDraftTranslation,
     onopencomparepicker: openTranslationComparePicker,
@@ -2705,7 +2737,7 @@ import {
     leaseBlockedBy: effectiveLeaseBlockedBy,
     onreload: reloadWorkspace,
     entryTitle: entry?.id ? entryTitle() : (activeProposal?.title ?? entryTitle()),
-    onback: () => navigate(`/content/${collectionName}`),
+    onback: () => navigate(collectionReturnPath()),
     onsetleftrailopen: setLeftRailOpen,
     onsetrightrailopen: setRightRailOpen,
     ontoggleleftrail: () => setLeftRailOpen(!leftRailOpen),

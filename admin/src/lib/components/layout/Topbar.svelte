@@ -26,6 +26,7 @@
   } = $props();
 
   let currentPath = $state(getPath());
+  let currentSearch = $state(window.location.search);
   let organizations = $state<Organization[]>([]);
   let organizationsLoaded = $state(false);
   let organizationsLoading = $state(false);
@@ -38,6 +39,7 @@
   $effect(() => {
     function onNav() {
       currentPath = getPath();
+      currentSearch = window.location.search;
     }
     window.addEventListener("popstate", onNav);
     return () => window.removeEventListener("popstate", onNav);
@@ -46,6 +48,34 @@
   interface Crumb {
     label: string;
     path?: string;
+  }
+
+  function contentCollectionReturnPath(collectionName: string): string | null {
+    const raw = new URLSearchParams(currentSearch).get("return_to");
+    const fromQuery = validContentCollectionReturnPath(collectionName, raw);
+    if (fromQuery) return fromQuery;
+    try {
+      return validContentCollectionReturnPath(
+        collectionName,
+        sessionStorage.getItem(`dhi:entry-list-return:${collectionName}`),
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  function validContentCollectionReturnPath(collectionName: string, raw: string | null): string | null {
+    if (!raw) return null;
+    try {
+      const parsed = new URL(raw, window.location.origin);
+      const pathname = parsed.pathname.startsWith("/admin")
+        ? parsed.pathname.slice("/admin".length) || "/"
+        : parsed.pathname;
+      if (pathname !== `/content/${collectionName}`) return null;
+      return `${pathname}${parsed.search}${parsed.hash}`;
+    } catch {
+      return null;
+    }
   }
 
   let breadcrumbs = $derived.by((): Crumb[] => {
@@ -63,7 +93,7 @@
       crumbs.push({ label: "Collections", path: "/settings/collections" });
       crumbs.push({
         label: col?.label || segments[1],
-        path: `/content/${segments[1]}`,
+        path: contentCollectionReturnPath(segments[1]) ?? `/content/${segments[1]}`,
       });
       if (segments[2]) {
         crumbs.push({

@@ -691,6 +691,9 @@ func (s *Service) ListEntries(ctx context.Context, userID, spaceSlug, collection
 	if translationQueue := strings.TrimSpace(strings.ToLower(query.Get("translation_queue"))); translationQueue != "" && translationQueue != "all" && cc.Collection.Schema.Localized {
 		applyTranslationQueueFilter(localizationConfig(cc.Space), translationQueue, &conditions, &args)
 	}
+	if proposalFilter := strings.TrimSpace(strings.ToLower(query.Get("proposal_filter"))); proposalFilter != "" && proposalFilter != "all" {
+		applyProposalEntryFilter(proposalFilter, &conditions, &args)
+	}
 	activeLocale := ""
 	if locale := normalizeLocale(query.Get("locale")); locale != "" {
 		activeLocale = locale
@@ -705,6 +708,7 @@ func (s *Service) ListEntries(ctx context.Context, userID, spaceSlug, collection
 	fieldDefs := collectionFieldMap(cc.Collection.Schema)
 	readableFields := readableFieldMap(cc.Collection, roleDef)
 	filterFields := parseFilters(query)
+	filterOps := parseFilterOperators(query)
 	for fieldName, fieldValue := range filterFields {
 		field, ok := fieldDefs[fieldName]
 		if !ok {
@@ -713,16 +717,50 @@ func (s *Service) ListEntries(ctx context.Context, userID, spaceSlug, collection
 		if !readableFields[fieldName] {
 			continue
 		}
+		operator := strings.TrimSpace(strings.ToLower(filterOps[fieldName]))
 		switch field.Type {
-		case "text", "date", "relation":
+		case "text":
+			if operator == "" {
+				operator = "contains"
+			}
+			args = append(args, fieldValue)
+			if operator == "exact" {
+				conditions = append(conditions, fmt.Sprintf("data->>'%s' = $%d", fieldName, len(args)))
+			} else {
+				conditions = append(conditions, fmt.Sprintf("data->>'%s' ILIKE '%%' || $%d || '%%'", fieldName, len(args)))
+			}
+		case "select", "relation":
 			args = append(args, fieldValue)
 			conditions = append(conditions, fmt.Sprintf("data->>'%s' = $%d", fieldName, len(args)))
+		case "date":
+			if operator == "" {
+				operator = "on"
+			}
+			if _, err := time.Parse("2006-01-02", fieldValue); err != nil {
+				continue
+			}
+			args = append(args, fieldValue)
+			switch operator {
+			case "before":
+				conditions = append(conditions, fmt.Sprintf("(data->>'%s')::date <= $%d::date", fieldName, len(args)))
+			case "after":
+				conditions = append(conditions, fmt.Sprintf("(data->>'%s')::date >= $%d::date", fieldName, len(args)))
+			default:
+				conditions = append(conditions, fmt.Sprintf("(data->>'%s')::date = $%d::date", fieldName, len(args)))
+			}
 		case "number":
 			if _, err := strconv.ParseFloat(fieldValue, 64); err != nil {
 				continue
 			}
 			args = append(args, fieldValue)
-			conditions = append(conditions, fmt.Sprintf("(data->>'%s')::numeric = $%d::numeric", fieldName, len(args)))
+			switch operator {
+			case "min":
+				conditions = append(conditions, fmt.Sprintf("(data->>'%s')::numeric >= $%d::numeric", fieldName, len(args)))
+			case "max":
+				conditions = append(conditions, fmt.Sprintf("(data->>'%s')::numeric <= $%d::numeric", fieldName, len(args)))
+			default:
+				conditions = append(conditions, fmt.Sprintf("(data->>'%s')::numeric = $%d::numeric", fieldName, len(args)))
+			}
 		case "boolean":
 			if _, err := strconv.ParseBool(fieldValue); err != nil {
 				continue
@@ -884,6 +922,49 @@ WHERE el.entry_id = entries.id AND el.expires_at > NOW() AND el.user_id = $%d
 SELECT 1 FROM entry_leases el
 WHERE el.entry_id = entries.id AND el.expires_at > NOW() AND el.user_id <> $%d
 )`, len(*args)))
+	}
+}
+
+func applyProposalEntryFilter(filter string, conditions *[]string, args *[]any) {
+	activeProposalClause := `EXISTS (
+SELECT 1 FROM entry_proposals ep
+WHERE ep.entry_id = entries.id
+  AND ep.target_type <> 'new_entry'
+  AND ep.status IN ('submitted', 'not_submitted')
+)`
+	switch filter {
+	case "needs_review":
+		*conditions = append(*conditions, `EXISTS (
+SELECT 1 FROM entry_proposals ep
+WHERE ep.entry_id = entries.id
+  AND ep.target_type <> 'new_entry'
+  AND ep.status = 'submitted'
+)`)
+	case "open":
+		*conditions = append(*conditions, activeProposalClause)
+	case "in_progress":
+		*conditions = append(*conditions, `EXISTS (
+SELECT 1 FROM entry_proposals ep
+WHERE ep.entry_id = entries.id
+  AND ep.target_type <> 'new_entry'
+  AND ep.status = 'not_submitted'
+)`)
+	case "sent_back":
+		*conditions = append(*conditions, `EXISTS (
+SELECT 1 FROM entry_proposals ep
+WHERE ep.entry_id = entries.id
+  AND ep.target_type <> 'new_entry'
+  AND ep.status = 'rejected'
+)`)
+	case "merged":
+		*conditions = append(*conditions, `EXISTS (
+SELECT 1 FROM entry_proposals ep
+WHERE ep.entry_id = entries.id
+  AND ep.target_type <> 'new_entry'
+  AND ep.status = 'merged'
+)`)
+	case "no_open":
+		*conditions = append(*conditions, "NOT "+activeProposalClause)
 	}
 }
 
@@ -3076,6 +3157,20 @@ func parseFilters(query url.Values) map[string]string {
 		}
 	}
 	return filters
+}
+
+func parseFilterOperators(query url.Values) map[string]string {
+	operators := map[string]string{}
+	for key, values := range query {
+		if len(values) == 0 {
+			continue
+		}
+		if strings.HasPrefix(key, "filter_op[") && strings.HasSuffix(key, "]") {
+			field := strings.TrimSuffix(strings.TrimPrefix(key, "filter_op["), "]")
+			operators[field] = strings.ToLower(strings.TrimSpace(values[0]))
+		}
+	}
+	return operators
 }
 
 func collectionFieldMap(schemaDef schema.CollectionSchema) map[string]schema.FieldDefinition {
