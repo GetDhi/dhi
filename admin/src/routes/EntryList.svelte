@@ -4357,6 +4357,7 @@
     </Sheet.Content>
   </Sheet.Root>
 
+  {#if listSurface === "entries"}
   <!-- Bulk actions bar -->
   {#if selectedCount > 0}
     <div
@@ -4728,7 +4729,7 @@
                     <DropdownMenu.Item
                       onclick={() =>
                         navigate(
-                          `/content/${collectionName}/${entry.id}`,
+                          withListReturn(`/content/${collectionName}/${entry.id}`),
                         )}
                     >
                       <Pencil class="size-4" />
@@ -5244,6 +5245,7 @@
         </Button>
       </div>
     </div>
+  {/if}
   {/if}
 </div>
 
