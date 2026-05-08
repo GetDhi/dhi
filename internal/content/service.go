@@ -677,7 +677,8 @@ func (s *Service) ListEntries(ctx context.Context, userID, spaceSlug, collection
 	limit := min(100, max(1, parseInt(query.Get("limit"), 20)))
 	offset := (page - 1) * limit
 
-	conditions := []string{"space_id = $1", "collection_id = $2"}
+	baseConditions := []string{"space_id = $1", "collection_id = $2"}
+	conditions := []string{}
 	args := []any{cc.Space.ID, cc.Collection.ID}
 
 	if status := strings.TrimSpace(query.Get("status")); status != "" {
@@ -692,8 +693,6 @@ func (s *Service) ListEntries(ctx context.Context, userID, spaceSlug, collection
 	}
 	activeLocale := ""
 	if locale := normalizeLocale(query.Get("locale")); locale != "" {
-		args = append(args, locale)
-		conditions = append(conditions, fmt.Sprintf("locale = $%d", len(args)))
 		activeLocale = locale
 	}
 	searchParamIndex := 0
@@ -733,28 +732,97 @@ func (s *Service) ListEntries(ctx context.Context, userID, spaceSlug, collection
 		}
 	}
 
-	whereClause := strings.Join(conditions, " AND ")
+	whereConditions := append([]string{}, baseConditions...)
+	whereConditions = append(whereConditions, conditions...)
+	whereClause := strings.Join(whereConditions, " AND ")
 	sortClause := buildSortClause(query.Get("sort"), query.Get("order"), fieldDefs, readableFields)
 	if searchParamIndex > 0 && strings.TrimSpace(query.Get("sort")) == "" {
 		sortClause = fmt.Sprintf("ts_rank(%s, websearch_to_tsquery('simple', $%d)) DESC, updated_at DESC", searchVectorForCollectionSQL("", cc.Collection, roleDef), searchParamIndex)
 	}
 
+	useLocaleProjection := cc.Collection.Schema.Localized && activeLocale != "" && translationQueueEnabled(localizationConfig(cc.Space))
 	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM entries WHERE %s;", whereClause)
+	listQuery := ""
+	listArgs := args
+	if useLocaleProjection {
+		args = append(args, activeLocale)
+		localeParam := len(args)
+		outerWhereClause := "TRUE"
+		if len(conditions) > 0 {
+			outerWhereClause = strings.Join(conditions, " AND ")
+		}
+		countQuery = fmt.Sprintf(`
+WITH ranked_entries AS (
+  SELECT e.*, ROW_NUMBER() OVER (
+    PARTITION BY COALESCE(NULLIF(e.translation_key, ''), e.id)
+    ORDER BY
+      CASE
+        WHEN e.locale = $%d THEN 0
+        WHEN e.locale = COALESCE(g.source_locale, '') THEN 1
+        ELSE 2
+      END,
+      e.created_at ASC,
+      e.id ASC
+  ) AS rn
+  FROM entries e
+  LEFT JOIN entry_translation_groups g
+    ON g.space_id = e.space_id
+   AND g.collection_id = e.collection_id
+   AND g.translation_key = e.translation_key
+  WHERE %s
+)
+SELECT COUNT(*) FROM ranked_entries entries WHERE rn = 1 AND %s;
+`, localeParam, strings.Join(prefixConditions(baseConditions, "e"), " AND "), outerWhereClause)
+	}
 	var total int
 	if err := s.db.QueryRowContext(ctx, countQuery, args...).Scan(&total); err != nil {
 		return ListResult{}, fmt.Errorf("count entries: %w", err)
 	}
 
 	args = append(args, limit, offset)
-	listQuery := fmt.Sprintf(`
+	listArgs = args
+	if useLocaleProjection {
+		outerWhereClause := "TRUE"
+		if len(conditions) > 0 {
+			outerWhereClause = strings.Join(conditions, " AND ")
+		}
+		listQuery = fmt.Sprintf(`
+WITH ranked_entries AS (
+  SELECT e.*, ROW_NUMBER() OVER (
+    PARTITION BY COALESCE(NULLIF(e.translation_key, ''), e.id)
+    ORDER BY
+      CASE
+        WHEN e.locale = $%d THEN 0
+        WHEN e.locale = COALESCE(g.source_locale, '') THEN 1
+        ELSE 2
+      END,
+      e.created_at ASC,
+      e.id ASC
+  ) AS rn
+  FROM entries e
+  LEFT JOIN entry_translation_groups g
+    ON g.space_id = e.space_id
+   AND g.collection_id = e.collection_id
+   AND g.translation_key = e.translation_key
+  WHERE %s
+)
+SELECT id, space_id, collection_id, translation_key, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at, COALESCE(comment_mode, 'inherit')
+FROM ranked_entries entries
+WHERE rn = 1 AND %s
+ORDER BY %s
+LIMIT $%d OFFSET $%d;
+`, len(args)-2, strings.Join(prefixConditions(baseConditions, "e"), " AND "), outerWhereClause, sortClause, len(args)-1, len(args))
+	} else {
+		listQuery = fmt.Sprintf(`
 SELECT id, space_id, collection_id, translation_key, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at, COALESCE(comment_mode, 'inherit')
 FROM entries
 WHERE %s
 ORDER BY %s
 LIMIT $%d OFFSET $%d;
 `, whereClause, sortClause, len(args)-1, len(args))
+	}
 
-	rows, err := s.db.QueryContext(ctx, listQuery, args...)
+	rows, err := s.db.QueryContext(ctx, listQuery, listArgs...)
 	if err != nil {
 		return ListResult{}, fmt.Errorf("list entries: %w", err)
 	}
@@ -817,6 +885,15 @@ SELECT 1 FROM entry_leases el
 WHERE el.entry_id = entries.id AND el.expires_at > NOW() AND el.user_id <> $%d
 )`, len(*args)))
 	}
+}
+
+func prefixConditions(conditions []string, alias string) []string {
+	prefixed := make([]string, 0, len(conditions))
+	for _, condition := range conditions {
+		prefixed = append(prefixed, strings.ReplaceAll(condition, "space_id", alias+".space_id"))
+		prefixed[len(prefixed)-1] = strings.ReplaceAll(prefixed[len(prefixed)-1], "collection_id", alias+".collection_id")
+	}
+	return prefixed
 }
 
 type relationWrite struct {

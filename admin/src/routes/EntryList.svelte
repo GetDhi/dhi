@@ -140,6 +140,7 @@
   let total = $state(0);
   let loading = $state(true);
   let viewMode: ViewMode = $state("table");
+  let listSurface: "entries" | "new_entry_proposals" = $state("entries");
   let searchQuery = $state("");
   let searchTimeout: ReturnType<typeof setTimeout> | undefined;
   let currentStatus = $state("all");
@@ -148,12 +149,6 @@
   let sortOrder: "asc" | "desc" = $state("desc");
   let page = $state(1);
   let limit = $state(20);
-  let translationQueueSummaryLoading = $state(false);
-  let translationQueueSummary = $state<Record<Exclude<TranslationQueueFilter, "all">, number>>({
-    missing_locales: 0,
-    unpublished_translations: 0,
-    fully_translated: 0,
-  });
   let collectionProposals = $state<EntryProposal[]>([]);
   let proposalsSummaryLoading = $state(false);
 
@@ -165,7 +160,6 @@
   // Field filters
   let fieldFilters = $state<Record<string, string>>({});
   let showFiltersPanel = $state(false);
-  let showWorkflowInsights = $state(false);
 
   // Bulk selection
   let selectedIds: Set<string> = $state(new Set());
@@ -245,7 +239,6 @@
     collectionProposals
       .filter((proposal) => proposal.target_type === "new_entry" || !proposal.entry_id)
       .filter((proposal) => proposal.status === "submitted" || proposal.status === "not_submitted" || proposal.status === "rejected")
-      .slice(0, 5),
   );
 
   let schemaFields = $derived<CollectionField[]>(
@@ -612,36 +605,6 @@
       { value: "fully_translated", label: "Fully translated" },
     ] as Array<{ value: TranslationQueueFilter; label: string }>;
   });
-  let translationQueueCards = $derived.by(() => {
-    if (!localizationActive) return [];
-    return [
-      {
-        key: "missing_locales" as const,
-        label: "Missing locales",
-        description: "Entries that still need one or more translations created",
-        count: translationQueueSummary.missing_locales,
-        tone: "outline" as const,
-        icon: Languages,
-      },
-      {
-        key: "unpublished_translations" as const,
-        label: "Unpublished translations",
-        description: "Entries with translations that are not live yet",
-        count: translationQueueSummary.unpublished_translations,
-        tone: "secondary" as const,
-        icon: Globe,
-      },
-      {
-        key: "fully_translated" as const,
-        label: "Fully translated",
-        description: "Entries published across every configured locale",
-        count: translationQueueSummary.fully_translated,
-        tone: "default" as const,
-        icon: Check,
-      },
-    ];
-  });
-
   const STATUS_OPTIONS = $derived(collectionStatuses);
   let statusLabel = $derived(
     collectionStatuses.find((status) => status.value === currentStatus)?.label ?? currentStatus,
@@ -2047,6 +2010,12 @@
   });
 
   $effect(() => {
+    if (listSurface === "new_entry_proposals" && newEntryProposals.length === 0) {
+      listSurface = "entries";
+    }
+  });
+
+  $effect(() => {
     const personalTabs = availableLayoutTabs("personal");
     if (!personalTabs.includes(personalLayoutTab)) {
       personalLayoutTab = "general";
@@ -2122,44 +2091,6 @@
       toast.error("Failed to load entries");
     } finally {
       loading = false;
-      await loadTranslationQueueSummary();
-    }
-  }
-
-  async function loadTranslationQueueSummary() {
-    if (!app.currentSpace || !localizationActive) return;
-    translationQueueSummaryLoading = true;
-    try {
-      const baseParams: ListEntriesParams = { page: 1, limit: 1 };
-      if (activeLocale) {
-        baseParams.locale = activeLocale;
-      }
-      const queues: Array<Exclude<TranslationQueueFilter, "all">> = [
-        "missing_locales",
-        "unpublished_translations",
-        "fully_translated",
-      ];
-      const responses = await Promise.all(
-        queues.map((queue) =>
-          contentApi.list(app.currentSpace!.slug, collectionName, {
-            ...baseParams,
-            translation_queue: queue,
-          }).then((res) => [queue, res.total] as const),
-        ),
-      );
-      const nextSummary: Record<Exclude<TranslationQueueFilter, "all">, number> = {
-        missing_locales: 0,
-        unpublished_translations: 0,
-        fully_translated: 0,
-      };
-      for (const [queue, summaryTotal] of responses) {
-        nextSummary[queue] = summaryTotal;
-      }
-      translationQueueSummary = nextSummary;
-    } catch {
-      // Keep the last known summary if refresh fails.
-    } finally {
-      translationQueueSummaryLoading = false;
     }
   }
 
@@ -2170,12 +2101,6 @@
     } finally {
       proposalsSummaryLoading = false;
     }
-  }
-
-  function applyTranslationQueue(queue: Exclude<TranslationQueueFilter, "all">) {
-    currentTranslationQueue = queue;
-    page = 1;
-    loadEntries();
   }
 
   function handleSearch(value: string) {
@@ -2456,7 +2381,7 @@
       case "published":
         return systemColumnValue(entry, columnKey);
       case "status":
-        return collectionStatusLabel(entry.status);
+        return selectedLocaleMissing(entry) ? "Missing" : collectionStatusLabel(entry.status);
       case "live":
         return liveStateDetail(entry) ?? liveStateLabel(entry);
       case "proposal":
@@ -2487,7 +2412,7 @@
     if (columnKey.startsWith("field:")) return "outline";
     switch (columnKey) {
       case "status":
-        return statusVariant(entry.status);
+        return selectedLocaleMissing(entry) ? "outline" : statusVariant(entry.status);
       case "live":
         return liveStateVariant(entry);
       case "proposal":
@@ -2755,15 +2680,26 @@
   }
 
   function publishedTranslationCount(entry: Entry): number {
-    let count = entry.status === "published" || entry.status === "scheduled" ? 1 : 0;
-    count += (entry.translations ?? []).filter((translation) => translation.status === "published" || translation.status === "scheduled").length;
-    return count;
+    return Array.from(translationStatusMap(entry).values())
+      .filter((status) => status === "published" || status === "scheduled").length;
   }
 
   function draftTranslationCount(entry: Entry): number {
-    let count = entry.status !== "published" && entry.status !== "scheduled" ? 1 : 0;
-    count += (entry.translations ?? []).filter((translation) => translation.status !== "published" && translation.status !== "scheduled").length;
-    return count;
+    return Array.from(translationStatusMap(entry).values())
+      .filter((status) => status !== "published" && status !== "scheduled").length;
+  }
+
+  function translationStatusMap(entry: Entry): Map<string, string> {
+    const statuses = new Map<string, string>();
+    if (entry.locale) {
+      statuses.set(entry.locale, entry.status);
+    }
+    for (const translation of entry.translations ?? []) {
+      if (translation.locale) {
+        statuses.set(translation.locale, translation.status);
+      }
+    }
+    return statuses;
   }
 
   function translationCoverageTarget(): number {
@@ -2777,7 +2713,7 @@
   }
 
   function translationHealthSummary(entry: Entry): string {
-    const missing = entry.missing_locales?.length ?? 0;
+    const missing = availableLocales.filter((locale) => !translationStatusMap(entry).has(locale.code)).length;
     const nonLive = draftTranslationCount(entry);
     if (missing > 0 && nonLive > 0) {
       return `${missing} missing, ${nonLive} not live`;
@@ -2792,7 +2728,7 @@
   }
 
   function translationHealthVariant(entry: Entry): "default" | "secondary" | "outline" {
-    const missing = entry.missing_locales?.length ?? 0;
+    const missing = availableLocales.filter((locale) => !translationStatusMap(entry).has(locale.code)).length;
     const nonLive = draftTranslationCount(entry);
     if (missing === 0 && nonLive === 0) return "default";
     if (missing > 0) return "outline";
@@ -2807,8 +2743,19 @@
     return `Based on ${sessionLocaleLabel(baseLocale)}`;
   }
 
+  function selectedLocaleMissing(entry: Entry): boolean {
+    return localizationActive && Boolean(activeLocale) && entry.locale !== activeLocale;
+  }
+
+  function sourceLocaleChip(entry: Entry): string {
+    return (entry.source_locale || entry.locale || entry.default_locale || defaultLocale).toUpperCase();
+  }
+
   function missingLocales(entry: Entry): string[] {
-    return entry.missing_locales ?? [];
+    const statuses = translationStatusMap(entry);
+    return availableLocales
+      .map((locale) => locale.code)
+      .filter((locale) => !statuses.has(locale));
   }
 
   function firstMissingLocale(entry: Entry): string | null {
@@ -2892,21 +2839,10 @@
       });
       if (signals.length >= 2) break;
     }
-    if (signals.length < 2 && proposalModeEnabled) {
-      const proposal = entryProposalMeta(entry);
-      if (proposal) {
-        signals.push({
-          label: proposal.primary,
-          variant: proposalBadgeVariant(entry),
-        });
-      }
-    }
     return signals;
   }
 
   function kanbanSupportingDetail(entry: Entry): string | null {
-    const proposal = entryProposalMeta(entry);
-    if (proposal?.secondary) return `Proposals: ${proposal.secondary}`;
     for (const fieldKey of resolvedKanbanVisibleFields) {
       if (fieldKey === "status" && resolvedKanbanGroupField === "status") continue;
       if (shouldShowKanbanFieldAsBadge(fieldKey)) continue;
@@ -3537,16 +3473,6 @@
     icon: typeof Search;
   };
 
-  type WorkflowHighlight = {
-    key: string;
-    label: string;
-    helper: string;
-    count: number;
-    tone: "default" | "secondary" | "outline";
-    icon: typeof Check;
-    onSelect: () => void;
-  };
-
   let activeFieldFilterCount = $derived(Object.keys(fieldFilters).length);
   let advancedFilterCount = $derived(
     Number(currentTranslationQueue !== "all") +
@@ -3588,14 +3514,6 @@
     }
     return chips;
   });
-  let publishingHighlights = $derived.by(() => {
-    const highlights: WorkflowHighlight[] = [];
-    return highlights.slice(0, 4);
-  });
-  let publishingInsightsCount = $derived(
-    translationQueueCards.filter((card) => card.count > 0).length,
-  );
-
   function clearActiveFilter(key: ActiveFilterChip["key"]) {
     switch (key) {
       case "search":
@@ -3659,99 +3577,64 @@
     {/if}
   </div>
 
-  {#if publishingHighlights.length > 0}
-    <div class="rounded-lg border bg-muted/15 px-4 py-4">
-      <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div class="min-w-0">
-          <p class="text-sm font-semibold">Start with what needs attention</p>
-          <p class="mt-1 text-sm text-muted-foreground">
-            The clearest publishing and translation signals stay visible here so the main list can remain calm.
-          </p>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          {#each publishingHighlights as item}
-            <Tooltip.Root>
-              <Tooltip.Trigger>
-                {#snippet child({ props })}
-                  <button
-                    {...props}
-                    class="inline-flex items-center gap-2 rounded-lg border bg-background px-3 py-2 text-sm font-medium transition-colors hover:bg-muted/40"
-                    onclick={item.onSelect}
-                  >
-                    <item.icon class="size-3.5" />
-                    <span>{item.label}</span>
-                    <Badge variant={item.tone}>{item.count}</Badge>
-                  </button>
-                {/snippet}
-              </Tooltip.Trigger>
-              <Tooltip.Content>{item.helper}</Tooltip.Content>
-            </Tooltip.Root>
-          {/each}
-        </div>
-      </div>
+  {#if proposalModeEnabled && newEntryProposals.length > 0}
+    <div class="inline-flex w-fit rounded-lg border bg-muted/20 p-1">
+      <button
+        type="button"
+        class={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${listSurface === "entries" ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+        onclick={() => (listSurface = "entries")}
+      >
+        Entries
+      </button>
+      <button
+        type="button"
+        class={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${listSurface === "new_entry_proposals" ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+        onclick={() => (listSurface = "new_entry_proposals")}
+      >
+        New-entry proposals
+        <Badge variant="secondary" class="ml-2 text-[10px]">{newEntryProposals.length}</Badge>
+      </button>
     </div>
   {/if}
 
-  {#if proposalModeEnabled && (proposalCounts.submitted > 0 || proposalCounts.notSubmitted > 0 || proposalCounts.rejected > 0 || proposalCounts.merged > 0 || canCreateProposals || canReviewProposals)}
-    <div class="rounded-lg border bg-background px-4 py-4">
-      <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div class="min-w-0">
-          <p class="text-sm font-semibold text-foreground">Proposal inbox</p>
-          <p class="mt-1 text-sm text-muted-foreground">
-            Proposal work stays visible here while the main list stays focused on entries.
-          </p>
-          {#if newEntryProposals.length > 0}
-            <div class="mt-3 flex flex-wrap gap-2">
-              {#each newEntryProposals as proposal}
-                <button
-                  type="button"
-                  class="inline-flex max-w-xs items-center gap-2 truncate rounded-md border bg-muted/30 px-2.5 py-1.5 text-xs hover:bg-muted"
-                  onclick={() => navigate(`/content/${collectionName}/proposals/${proposal.id}`)}
-                >
-                  <GitBranch class="size-3 shrink-0" />
-                  <span class="truncate">{proposal.title}</span>
-                  <Badge variant={proposal.status === "submitted" ? "default" : "secondary"} class="text-[10px]">
-                    {proposal.status === "not_submitted" ? "draft" : proposal.status}
-                  </Badge>
-                </button>
-              {/each}
+  {#if listSurface === "new_entry_proposals"}
+    <div class="rounded-lg border bg-background">
+      <div class="border-b px-4 py-3">
+        <p class="text-sm font-semibold">New-entry proposals</p>
+        <p class="mt-1 text-sm text-muted-foreground">Review proposed entries that are not attached to an existing entry yet.</p>
+      </div>
+      <div class="divide-y">
+        {#each newEntryProposals as proposal}
+          <button
+            type="button"
+            class="grid w-full gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40 md:grid-cols-[minmax(0,1fr)_auto]"
+            onclick={() => navigate(`/content/${collectionName}/proposals/${proposal.id}`)}
+          >
+            <div class="min-w-0">
+              <div class="flex min-w-0 flex-wrap items-center gap-2">
+                <p class="truncate font-medium text-foreground">{proposal.title}</p>
+                <Badge variant={proposal.status === "submitted" ? "default" : proposal.status === "rejected" ? "secondary" : "outline"} class="text-[10px]">
+                  {proposal.status === "not_submitted" ? "draft" : proposal.status}
+                </Badge>
+                {#if proposal.proposed_locale}
+                  <Badge variant="outline" class="text-[10px]">{proposal.proposed_locale.toUpperCase()}</Badge>
+                {/if}
+              </div>
+              {#if proposal.note}
+                <p class="mt-1 line-clamp-2 text-sm text-muted-foreground">{proposal.note}</p>
+              {/if}
+              <p class="mt-1 text-xs text-muted-foreground">
+                {proposal.created_by_name || "Contributor"} · updated {formatDate(proposal.updated_at)}
+              </p>
             </div>
-          {/if}
-        </div>
-        <div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-          <div class="rounded-lg border border-sky-200/80 bg-sky-50/70 px-3 py-3">
-            <div class="flex items-center gap-2 text-[11px] font-medium text-muted-foreground">
-              <Send class="size-3" />
-              Needs review
+            <div class="flex items-center justify-start md:justify-end">
+              <span class="text-sm font-medium text-foreground">Review</span>
             </div>
-            <p class="mt-1 text-lg font-semibold text-foreground">{proposalsSummaryLoading ? "…" : proposalCounts.submitted}</p>
-          </div>
-          <div class="rounded-lg border bg-background px-3 py-3">
-            <div class="flex items-center gap-2 text-[11px] font-medium text-muted-foreground">
-              <FileText class="size-3" />
-              In progress
-            </div>
-            <p class="mt-1 text-lg font-semibold text-foreground">{proposalsSummaryLoading ? "…" : proposalCounts.notSubmitted}</p>
-          </div>
-          <div class="rounded-lg border border-amber-200/80 bg-amber-50/70 px-3 py-3">
-            <div class="flex items-center gap-2 text-[11px] font-medium text-muted-foreground">
-              <AlertCircle class="size-3" />
-              Sent back
-            </div>
-            <p class="mt-1 text-lg font-semibold text-foreground">{proposalsSummaryLoading ? "…" : proposalCounts.rejected}</p>
-          </div>
-          <div class="rounded-lg border border-emerald-200/80 bg-emerald-50/70 px-3 py-3">
-            <div class="flex items-center gap-2 text-[11px] font-medium text-muted-foreground">
-              <GitMerge class="size-3" />
-              Merged
-            </div>
-            <p class="mt-1 text-lg font-semibold text-foreground">{proposalsSummaryLoading ? "…" : proposalCounts.merged}</p>
-          </div>
-        </div>
+          </button>
+        {/each}
       </div>
     </div>
-  {/if}
-
+  {:else}
   <div class="rounded-lg border bg-background px-3 py-3">
     <div class="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
       <div class="flex min-w-0 flex-1 flex-col gap-3 lg:flex-row lg:items-center">
@@ -3934,19 +3817,6 @@
       {/if}
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      <Button
-        variant={showWorkflowInsights ? "default" : "outline"}
-        size="sm"
-        onclick={() => (showWorkflowInsights = !showWorkflowInsights)}
-      >
-        <Columns3 class="mr-1.5 size-3.5" />
-        {showWorkflowInsights ? "Hide focus signals" : "Focus signals"}
-        {#if publishingInsightsCount > 0}
-          <Badge variant="secondary" class="ml-1.5 text-[10px]">
-            {publishingInsightsCount}
-          </Badge>
-        {/if}
-      </Button>
       <span class="text-xs text-muted-foreground">Per page</span>
       <Select.Root
         type="single"
@@ -3995,48 +3865,6 @@
     </div>
   {/if}
 
-  {#if showWorkflowInsights}
-    <div class="space-y-5 rounded-lg border bg-muted/10 p-4">
-      <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p class="text-sm font-semibold">Focus signals</p>
-          <p class="text-sm text-muted-foreground">
-            Translation health and publishing readiness live here instead of taking over the first screen.
-          </p>
-        </div>
-        {#if publishingInsightsCount === 0}
-          <Badge variant="outline">No active signals right now</Badge>
-        {/if}
-      </div>
-
-      {#if translationQueueCards.some((card) => card.count > 0 || currentTranslationQueue === card.key)}
-        <div class="space-y-3">
-          <div>
-            <p class="text-sm font-medium">Translation coverage</p>
-            <p class="text-sm text-muted-foreground">Locale progress and publishing readiness.</p>
-          </div>
-          <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {#each translationQueueCards.filter((card) => card.count > 0 || currentTranslationQueue === card.key) as card}
-              <button
-                class="rounded-lg border bg-background p-4 text-left transition-colors hover:bg-muted/40 {currentTranslationQueue === card.key ? 'border-primary bg-primary/5' : ''}"
-                onclick={() => applyTranslationQueue(card.key)}
-              >
-                <div class="flex items-start justify-between gap-3">
-                  <div>
-                    <p class="text-sm font-medium">{card.label}</p>
-                    <p class="mt-1 text-xs leading-5 text-muted-foreground">{card.description}</p>
-                  </div>
-                  <Badge variant={card.tone}>
-                    <card.icon class="mr-1 size-3" />
-                    {translationQueueSummaryLoading ? "…" : card.count}
-                  </Badge>
-                </div>
-              </button>
-            {/each}
-          </div>
-        </div>
-      {/if}
-    </div>
   {/if}
 
   <Sheet.Root open={showFiltersPanel} onOpenChange={(open) => (showFiltersPanel = open)}>
@@ -4451,18 +4279,13 @@
                   >
                     {#if column.key === "title"}
                       <div class="min-w-0 max-w-full">
-                        <p class="truncate font-medium text-foreground">{getEntryTitle(entry)}</p>
+                        <div class="flex min-w-0 items-center gap-2">
+                          <p class="truncate font-medium text-foreground">{getEntryTitle(entry)}</p>
+                          {#if selectedLocaleMissing(entry)}
+                            <Badge variant="outline" class="shrink-0 text-[10px]">source: {sourceLocaleChip(entry)}</Badge>
+                          {/if}
+                        </div>
                         <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{titleColumnSecondary(entry)}</p>
-                        {#if proposalModeEnabled && proposalSummary(entry).total > 0}
-                          <div class="mt-2 flex flex-wrap items-center gap-2">
-                            <Badge variant={proposalBadgeVariant(entry)} class="text-[10px]">
-                              {proposalPrimaryLabel(entry)}
-                            </Badge>
-                            {#if proposalSecondaryLabel(entry)}
-                              <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{proposalSecondaryLabel(entry)}</p>
-                            {/if}
-                          </div>
-                        {/if}
                       </div>
                     {:else if column.kind === "field"}
                       <span class="block overflow-hidden text-ellipsis whitespace-nowrap">
@@ -4473,8 +4296,8 @@
                     {:else if column.key === "slug"}
                       <span class="block overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground">{systemColumnValue(entry, "slug")}</span>
                     {:else if column.key === "status"}
-                      <Badge variant={statusVariant(entry.status)}>
-                        {collectionStatusLabel(entry.status)}
+                      <Badge variant={selectedLocaleMissing(entry) ? "outline" : statusVariant(entry.status)}>
+                        {selectedLocaleMissing(entry) ? "Missing" : collectionStatusLabel(entry.status)}
                       </Badge>
                     {:else if column.key === "created"}
                       <span class="block overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground">{systemColumnValue(entry, "created")}</span>
@@ -4664,7 +4487,12 @@
             navigate(`/content/${collectionName}/${entry.id}`)}
         >
           <div class="min-w-0 flex-1">
-            <p class="font-medium">{getEntryTitle(entry)}</p>
+            <div class="flex min-w-0 items-center gap-2">
+              <p class="truncate font-medium">{getEntryTitle(entry)}</p>
+              {#if selectedLocaleMissing(entry)}
+                <Badge variant="outline" class="shrink-0 text-[10px]">source: {sourceLocaleChip(entry)}</Badge>
+              {/if}
+            </div>
             {#if resolvedListSecondaryField}
               {#if columnTextValue(entry, `field:${resolvedListSecondaryField}`)}
                 <p class="mt-1 truncate text-sm text-muted-foreground">
@@ -4696,16 +4524,6 @@
                 </div>
               {/if}
             </div>
-            {#if entryProposalMeta(entry)}
-              <div class="mt-3 flex flex-wrap items-center gap-2">
-                <Badge variant={proposalBadgeVariant(entry)} class="text-[10px]">
-                  {entryProposalMeta(entry)?.primary}
-                </Badge>
-                {#if entryProposalMeta(entry)?.secondary}
-                  <p class="text-xs text-muted-foreground">{entryProposalMeta(entry)?.secondary}</p>
-                {/if}
-              </div>
-            {/if}
           </div>
         </button>
       {/each}
@@ -4725,7 +4543,12 @@
           onclick={() =>
             navigate(`/content/${collectionName}/${entry.id}`)}
         >
-          <p class="mb-2 font-medium">{getEntryTitle(entry)}</p>
+          <div class="mb-2 flex min-w-0 items-center gap-2">
+            <p class="truncate font-medium">{getEntryTitle(entry)}</p>
+            {#if selectedLocaleMissing(entry)}
+              <Badge variant="outline" class="shrink-0 text-[10px]">source: {sourceLocaleChip(entry)}</Badge>
+            {/if}
+          </div>
           {#if resolvedGridSecondaryField}
             {#if columnTextValue(entry, `field:${resolvedGridSecondaryField}`)}
               <p class="mb-2 truncate text-sm text-muted-foreground">
@@ -4757,16 +4580,6 @@
               </div>
             {/if}
           </div>
-          {#if entryProposalMeta(entry)}
-            <div class="mt-3 flex flex-wrap items-center gap-2">
-              <Badge variant={proposalBadgeVariant(entry)} class="text-[10px]">
-                {entryProposalMeta(entry)?.primary}
-              </Badge>
-              {#if entryProposalMeta(entry)?.secondary}
-                <p class="text-xs text-muted-foreground">{entryProposalMeta(entry)?.secondary}</p>
-              {/if}
-            </div>
-          {/if}
         </button>
       {/each}
     </div>
@@ -4855,7 +4668,12 @@
                   >
                     <div class="flex items-start justify-between gap-2">
                       <div class="min-w-0 flex-1">
-                        <p class="break-words text-sm font-medium leading-5">{getEntryTitle(entry)}</p>
+                        <div class="flex min-w-0 items-start gap-2">
+                          <p class="break-words text-sm font-medium leading-5">{getEntryTitle(entry)}</p>
+                          {#if selectedLocaleMissing(entry)}
+                            <Badge variant="outline" class="shrink-0 text-[9px]">source: {sourceLocaleChip(entry)}</Badge>
+                          {/if}
+                        </div>
                         {#if kanbanSecondaryText(entry)}
                           <p class="mt-1 truncate text-xs text-muted-foreground">
                             {kanbanSecondaryText(entry)}
