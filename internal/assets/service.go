@@ -49,9 +49,9 @@ type Asset struct {
 }
 
 type UpdateAssetInput struct {
-	OriginalName string `json:"original_name"`
-	AltText      string `json:"alt_text"`
-	FolderPath   string `json:"folder_path"`
+	OriginalName *string `json:"original_name"`
+	AltText      *string `json:"alt_text"`
+	FolderPath   *string `json:"folder_path"`
 }
 
 func NewService(db *sql.DB, cfg config.AssetsConfig) *Service {
@@ -60,6 +60,11 @@ func NewService(db *sql.DB, cfg config.AssetsConfig) *Service {
 
 func (s *Service) Upload(ctx context.Context, userID, spaceSlug string, file io.Reader, originalName, folderPath, requestedName string) (Asset, error) {
 	spaceID, err := s.lookupSpace(ctx, userID, spaceSlug)
+	if err != nil {
+		return Asset{}, err
+	}
+
+	folderPath, err = validateAssetFolderPath(folderPath)
 	if err != nil {
 		return Asset{}, err
 	}
@@ -111,13 +116,32 @@ func (s *Service) Upload(ctx context.Context, userID, spaceSlug string, file io.
 	}
 
 	now := time.Now().UTC()
-	folderPath = normalizeFolderPath(folderPath)
-	_, err = s.db.ExecContext(ctx, `
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		_ = os.Remove(absolutePath)
+		return Asset{}, err
+	}
+	defer tx.Rollback()
+	if err = lockFolderTree(ctx, tx, spaceID); err != nil {
+		_ = os.Remove(absolutePath)
+		return Asset{}, err
+	}
+	if err = requireFolder(ctx, tx, spaceID, folderPath); err != nil {
+		_ = os.Remove(absolutePath)
+		return Asset{}, err
+	}
+	_, err = tx.ExecContext(ctx, `
 INSERT INTO assets (id, space_id, filename, original_name, storage_path, content_type, size_bytes, width, height, alt_text, folder_path, created_by, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, '', $10, $11, $12, $12);
 `, assetID, spaceID, filename, safeOriginal, storagePath, contentType, len(data), width, height, folderPath, userID, now)
 	if err != nil {
+		_ = os.Remove(absolutePath)
 		return Asset{}, fmt.Errorf("insert asset: %w", err)
+	}
+
+	if err = tx.Commit(); err != nil {
+		_ = os.Remove(absolutePath)
+		return Asset{}, err
 	}
 
 	return Asset{
@@ -197,20 +221,45 @@ func (s *Service) Update(ctx context.Context, userID, spaceSlug, assetID string,
 		return Asset{}, err
 	}
 
-	originalName := strings.TrimSpace(input.OriginalName)
-	if originalName != "" {
-		originalName = sanitizeFilename(originalName)
-		if originalName == "" {
-			return Asset{}, errors.New("asset name is invalid")
+	var originalName *string
+	if input.OriginalName != nil {
+		name := sanitizeFilename(strings.TrimSpace(*input.OriginalName))
+		if name == "" {
+			return Asset{}, errors.New("asset name is required")
 		}
+		originalName = &name
 	}
-	altText := strings.TrimSpace(input.AltText)
-	folderPath := normalizeFolderPath(input.FolderPath)
+	var altText *string
+	if input.AltText != nil {
+		value := strings.TrimSpace(*input.AltText)
+		altText = &value
+	}
+	var folderPath *string
+	if input.FolderPath != nil {
+		value, err := validateAssetFolderPath(*input.FolderPath)
+		if err != nil {
+			return Asset{}, err
+		}
+		folderPath = &value
+	}
 	now := time.Now().UTC()
 
-	result, err := s.db.ExecContext(ctx, `
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Asset{}, err
+	}
+	defer tx.Rollback()
+	if err = lockFolderTree(ctx, tx, spaceID); err != nil {
+		return Asset{}, err
+	}
+	if folderPath != nil {
+		if err = requireFolder(ctx, tx, spaceID, *folderPath); err != nil {
+			return Asset{}, err
+		}
+	}
+	result, err := tx.ExecContext(ctx, `
 UPDATE assets
-SET original_name = COALESCE(NULLIF($3, ''), original_name), alt_text = $4, folder_path = $5, updated_at = $6
+SET original_name = COALESCE($3, original_name), alt_text = COALESCE($4, alt_text), folder_path = COALESCE($5, folder_path), updated_at = $6
 WHERE id = $1 AND space_id = $2;
 `, assetID, spaceID, originalName, altText, folderPath, now)
 	if err != nil {
@@ -218,6 +267,10 @@ WHERE id = $1 AND space_id = $2;
 	}
 	if affected, _ := result.RowsAffected(); affected == 0 {
 		return Asset{}, ErrNotFound
+	}
+
+	if err = tx.Commit(); err != nil {
+		return Asset{}, err
 	}
 
 	return s.Get(ctx, userID, spaceSlug, assetID)
@@ -385,43 +438,6 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
-}
-
-func normalizeFolderPath(value string) string {
-	value = strings.TrimSpace(strings.ReplaceAll(value, "\\", "/"))
-	value = strings.Trim(value, "/")
-	if value == "" {
-		return ""
-	}
-
-	parts := strings.Split(value, "/")
-	clean := make([]string, 0, len(parts))
-	for _, part := range parts {
-		part = strings.TrimSpace(part)
-		if part == "" || part == "." || part == ".." {
-			continue
-		}
-		part = strings.Map(func(r rune) rune {
-			switch {
-			case r >= 'a' && r <= 'z':
-				return r
-			case r >= 'A' && r <= 'Z':
-				return r + ('a' - 'A')
-			case r >= '0' && r <= '9':
-				return r
-			case r == '-' || r == '_' || r == '/':
-				return r
-			default:
-				return '-'
-			}
-		}, part)
-		part = strings.Trim(part, "-_/")
-		part = strings.Join(strings.FieldsFunc(part, func(r rune) bool { return r == '/' }), "")
-		if part != "" {
-			clean = append(clean, part)
-		}
-	}
-	return strings.Join(clean, "/")
 }
 
 func randomID(prefix string) (string, error) {

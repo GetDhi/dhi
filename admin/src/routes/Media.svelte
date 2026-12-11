@@ -1,4 +1,9 @@
 <script lang="ts">
+  import { onMount } from "svelte";
+  import { ToggleGroup } from "bits-ui";
+  import * as Sheet from "$lib/components/ui/sheet";
+  import * as Table from "$lib/components/ui/table";
+  import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
   import {
@@ -7,6 +12,7 @@
     assetSupportsTransforms,
     assetUrl,
     type Asset,
+    type MediaFolder,
     type AssetTransformPresetKey,
   } from "$lib/api/assets";
   import { Button } from "$lib/components/ui/button";
@@ -34,6 +40,12 @@
     ChevronRight,
     Home,
     Wand2,
+    Clock,
+    LayoutGrid,
+    List,
+    MoreHorizontal,
+    ArrowRightLeft,
+    Pencil,
     Link2,
   } from "@lucide/svelte";
 
@@ -69,9 +81,27 @@
   let bulkMoving = $state(false);
 
   // Folders
-  let currentFolder = $state("all");
+  let currentFolder = $state("");
+  let browserView = $state<"folders" | "recent">("folders");
+  let layout = $state("grid");
+  let sort = $state("newest");
+  let folders = $state<MediaFolder[]>([]);
+  let loadToken = 0;
+  let loadedSpace = "";
+  let loadError = $state("");
+  const canManage = $derived(Boolean(app.currentSpace?.capabilities?.manage_assets));
+  const searching = $derived(searchQuery.trim().length > 0);
+  let showFolderDialog = $state(false);
+  let editingFolder = $state<MediaFolder | null>(null);
+  let folderParent = $state("");
+  let folderBusy = $state(false);
+  let deleteFolderTarget = $state<MediaFolder | null>(null);
+  let showFolderDelete = $state(false);
+  let showMoveDialog = $state(false);
+  let moveTarget = $state("");
+  let moveIDs = $state<string[]>([]);
+  let showBulkDeleteDialog = $state(false);
   let newFolderPath = $state("");
-  let customFolders = $state<string[]>([]);
 
   // Upload dialog
   let showUploadDialog = $state(false);
@@ -87,105 +117,238 @@
     { value: "audio", label: "Audio" },
   ];
 
-  $effect(() => {
-    if (app.currentSpace) {
-      loadAssets();
-    }
-  });
-
-  async function loadAssets() {
-    if (!app.currentSpace) return;
-    loading = true;
+  onMount(() => {
+    readLocation();
     try {
-      const res = await assetsApi.list(app.currentSpace.slug);
-      assets = res.assets ?? [];
+      layout = localStorage.getItem("dhi:media-layout") === "list" ? "list" : "grid";
     } catch {
-      toast.error("Failed to load media");
-    } finally {
-      loading = false;
+      /* Use grid when storage is unavailable. */
+    }
+    const changed = () => readLocation();
+    window.addEventListener("popstate", changed);
+    return () => window.removeEventListener("popstate", changed);
+  });
+  function readLocation() {
+    const params = new URLSearchParams(window.location.search);
+    browserView = params.get("view") === "recent" ? "recent" : "folders";
+    if (browserView === "recent") sort = "newest";
+    currentFolder = browserView === "recent" ? "" : (params.get("folder") ?? "");
+    searchQuery = params.get("q") ?? "";
+    selectedIds = new Set();
+  }
+  function saveLocation() {
+    const url = new URL(window.location.href);
+    for (const key of ["view", "folder", "q"]) url.searchParams.delete(key);
+    if (browserView === "recent") url.searchParams.set("view", "recent");
+    else if (currentFolder) url.searchParams.set("folder", currentFolder);
+    if (searchQuery.trim()) url.searchParams.set("q", searchQuery.trim());
+    if (url.href !== window.location.href) window.history.pushState(null, "", url);
+  }
+  function changeLayout(value: string) {
+    if (!value) return;
+    layout = value;
+    try {
+      localStorage.setItem("dhi:media-layout", value);
+    } catch {
+      /* Keep the layout for this visit. */
     }
   }
-
-  let filteredAssets = $derived.by(() => {
-    let result = assets;
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      result = result.filter(
-        (a) =>
-          a.original_name.toLowerCase().includes(q) ||
-          a.filename.toLowerCase().includes(q),
+  $effect(() => {
+    if (app.currentSpace) {
+      const id = app.currentSpace.id;
+      if (loadedSpace && loadedSpace !== id) {
+        currentFolder = "";
+        browserView = "folders";
+        searchQuery = "";
+        selectedIds = new Set();
+        showDetail = false;
+        showFolderDialog = false;
+        showMoveDialog = false;
+        showUploadDialog = false;
+        saveLocation();
+      }
+      loadedSpace = id;
+      void loadAssets();
+    }
+  });
+  async function loadAssets() {
+    const space = app.currentSpace;
+    if (!space) return;
+    const token = ++loadToken;
+    loading = true;
+    loadError = "";
+    try {
+      const [fileResponse, folderResponse] = await Promise.all([
+        assetsApi.list(space.slug),
+        assetsApi.folders(space.slug),
+      ]);
+      if (token !== loadToken || app.currentSpace?.id !== space.id) return;
+      assets = fileResponse.assets ?? [];
+      folders = folderResponse.folders ?? [];
+      selectedIds = new Set(
+        [...selectedIds].filter((id) => assets.some((asset) => asset.id === id)),
       );
+      if (currentFolder && !folders.some((folder) => folder.path === currentFolder)) openFolder("");
+    } catch (err) {
+      if (token !== loadToken || app.currentSpace?.id !== space.id) return;
+      loadError = err instanceof Error ? err.message : "Could not load media";
+    } finally {
+      if (token === loadToken) loading = false;
     }
-    if (activeFilter !== "all") {
-      result = result.filter((a) => getFileCategory(a.content_type) === activeFilter);
-    }
-    if (currentFolder === "root") {
-      result = result.filter((a) => !a.folder_path);
-    } else if (currentFolder !== "all") {
-      result = result.filter((a) => a.folder_path === currentFolder);
-    }
+  }
+  const filteredAssets = $derived.by(() => {
+    let result = [...assets];
+    if (searching) {
+      const q = searchQuery.trim().toLocaleLowerCase();
+      result = result.filter(
+        (asset) =>
+          asset.original_name.toLocaleLowerCase().includes(q) ||
+          asset.alt_text?.toLocaleLowerCase().includes(q),
+      );
+    } else if (browserView === "recent") {
+      result.sort(
+        (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || a.id.localeCompare(b.id),
+      );
+      result = result.slice(0, 50);
+    } else result = result.filter((asset) => (asset.folder_path ?? "") === currentFolder);
+    if (activeFilter !== "all")
+      result = result.filter((asset) => getFileCategory(asset.content_type) === activeFilter);
+    const order = browserView === "recent" && !searching ? "newest" : sort;
+    result.sort((a, b) =>
+      order === "name"
+        ? a.original_name.localeCompare(b.original_name)
+        : order === "size"
+          ? b.size_bytes - a.size_bytes
+          : order === "oldest"
+            ? Date.parse(a.created_at) - Date.parse(b.created_at)
+            : Date.parse(b.created_at) - Date.parse(a.created_at) || a.id.localeCompare(b.id),
+    );
     return result;
   });
-
-  let allFolderPaths = $derived.by(() => {
-    const seen = new Set<string>();
-    const out: string[] = [];
-
-    const register = (folderPath?: string) => {
-      const normalized = normalizeFolderPath(folderPath ?? "");
-      if (!normalized) return;
-
-      let cursor = "";
-      for (const segment of normalized.split("/")) {
-        cursor = cursor ? `${cursor}/${segment}` : segment;
-        if (seen.has(cursor)) continue;
-        seen.add(cursor);
-        out.push(cursor);
-      }
-    };
-
-    for (const folder of customFolders) register(folder);
-    for (const asset of assets) register(asset.folder_path);
-
-    return out.sort((left, right) => left.localeCompare(right));
-  });
-
-  let childFolders = $derived.by(() => {
-    const base = currentFolder === "all" || currentFolder === "root" ? "" : currentFolder;
-    const children = new Map<string, { path: string; label: string; directCount: number; totalCount: number }>();
-
-    for (const folder of allFolderPaths) {
-      const parent = getParentFolder(folder);
-      if (parent !== base) continue;
-
-      const label = folder.split("/").at(-1) ?? folder;
-      children.set(folder, {
-        path: folder,
-        label,
-        directCount: assets.filter((asset) => asset.folder_path === folder).length,
-        totalCount: assets.filter((asset) => isAssetInFolderTree(asset, folder)).length,
-      });
-    }
-
-    return [...children.values()].sort((left, right) => left.label.localeCompare(right.label));
-  });
-
-  let breadcrumbs = $derived.by(() => {
-    if (currentFolder === "all") {
-      return [{ key: "all", label: "All Files" }];
-    }
-
-    const out = [{ key: "root", label: "Root" }];
-    if (currentFolder === "root") return out;
-
+  const allFolderPaths = $derived(
+    folders.map((folder) => folder.path).sort((a, b) => a.localeCompare(b)),
+  );
+  const childFolders = $derived(
+    browserView === "folders" && !searching
+      ? folders
+          .filter((folder) => getParentFolder(folder.path) === currentFolder)
+          .sort((a, b) => a.path.localeCompare(b.path))
+      : [],
+  );
+  const breadcrumbs = $derived.by(() => {
+    const out = [{ key: "", label: "Media" }];
+    if (browserView === "recent") return out;
     let cursor = "";
-    for (const segment of currentFolder.split("/")) {
+    for (const segment of currentFolder.split("/").filter(Boolean)) {
       cursor = cursor ? `${cursor}/${segment}` : segment;
       out.push({ key: cursor, label: segment });
     }
     return out;
   });
-
+  function folderName(folder: MediaFolder) {
+    return folder.path.split("/").at(-1) ?? folder.path;
+  }
+  function folderFileCount(folder: MediaFolder) {
+    return assets.filter((asset) => isAssetInFolderTree(asset, folder.path)).length;
+  }
+  function openNewFolder() {
+    editingFolder = null;
+    newFolderPath = "";
+    folderParent = currentFolder;
+    showFolderDialog = true;
+  }
+  function editFolder(folder: MediaFolder) {
+    editingFolder = folder;
+    newFolderPath = folderName(folder);
+    folderParent = getParentFolder(folder.path);
+    showFolderDialog = true;
+  }
+  async function saveFolder() {
+    const space = app.currentSpace;
+    if (!space || !canManage || folderBusy) return;
+    folderBusy = true;
+    try {
+      const response = editingFolder
+        ? await assetsApi.updateFolder(
+            space.slug,
+            editingFolder.id,
+            newFolderPath.trim(),
+            folderParent,
+          )
+        : await assetsApi.createFolder(space.slug, newFolderPath.trim(), folderParent);
+      if (app.currentSpace?.id !== space.id) return;
+      if (
+        editingFolder &&
+        (currentFolder === editingFolder.path || currentFolder.startsWith(editingFolder.path + "/"))
+      ) {
+        currentFolder = response.folder.path + currentFolder.slice(editingFolder.path.length);
+        saveLocation();
+      }
+      showFolderDialog = false;
+      await loadAssets();
+      toast.success(editingFolder ? "Folder updated" : "Folder created");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save folder");
+    } finally {
+      folderBusy = false;
+    }
+  }
+  async function removeFolder() {
+    const folder = deleteFolderTarget,
+      space = app.currentSpace;
+    if (!folder || !space || folderBusy) return;
+    folderBusy = true;
+    try {
+      await assetsApi.deleteFolder(space.slug, folder.id);
+      if (app.currentSpace?.id !== space.id) return;
+      showFolderDelete = false;
+      await loadAssets();
+      toast.success("Folder deleted");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not delete folder");
+    } finally {
+      folderBusy = false;
+    }
+  }
+  function openMove(ids: string[]) {
+    moveIDs = ids;
+    moveTarget = currentFolder;
+    showMoveDialog = true;
+  }
+  async function moveFiles() {
+    const space = app.currentSpace;
+    if (!space || bulkMoving) return;
+    bulkMoving = true;
+    try {
+      await assetsApi.move(space.slug, moveIDs, moveTarget);
+      if (app.currentSpace?.id !== space.id) return;
+      showMoveDialog = false;
+      selectedIds = new Set();
+      await loadAssets();
+      toast.success("Files moved");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not move files");
+    } finally {
+      bulkMoving = false;
+    }
+  }
+  function openRecent() {
+    bulkMode = false;
+    sort = "newest";
+    browserView = "recent";
+    currentFolder = "";
+    searchQuery = "";
+    selectedIds = new Set();
+    saveLocation();
+  }
+  function searchFiles(value: string) {
+    searchQuery = value;
+    selectedIds = new Set();
+    const url = new URL(window.location.href);
+    if (value.trim()) url.searchParams.set("q", value);
+    else url.searchParams.delete("q");
+    window.history.replaceState(null, "", url);
+  }
   function getFileCategory(contentType: string): string {
     if (contentType.startsWith("image/")) return "image";
     if (contentType.startsWith("video/")) return "video";
@@ -228,17 +391,13 @@
     });
   });
 
-  let activeUploadTargetLabel = $derived.by(() => {
-    if (uploadFolderPath === "" || uploadFolderPath === "root") return "Root";
-    return uploadFolderPath;
-  });
-
   let currentFolderUploadTarget = $derived.by(() => {
-    if (currentFolder === "all" || currentFolder === "root") return "";
+    if (browserView === "recent") return "";
     return currentFolder;
   });
 
   function openUploadDialog(files: FileList | File[]) {
+    if (!canManage || uploading) return;
     const fileArr = Array.from(files);
     if (fileArr.length === 0) return;
 
@@ -249,22 +408,25 @@
   }
 
   async function performUpload(files: File[], folderPath: string, originalName?: string) {
-    if (!app.currentSpace || files.length === 0) return;
+    if (!app.currentSpace || files.length === 0) return files;
     uploading = true;
     uploadProgress = 0;
 
     let uploaded = 0;
-    const uploadFolder = normalizeFolderPath(folderPath);
+    const failed: File[] = [];
+    const uploadFolder = folderPath;
+    const space = app.currentSpace;
     const trimmedOverride = originalName?.trim();
     for (const file of files) {
       try {
-        await assetsApi.upload(app.currentSpace.slug, file, {
+        await assetsApi.upload(space.slug, file, {
           folderPath: uploadFolder,
           originalName: files.length === 1 ? trimmedOverride : undefined,
         });
         uploaded++;
         uploadProgress = Math.round((uploaded / files.length) * 100);
       } catch {
+        failed.push(file);
         toast.error(`Failed to upload ${file.name}`);
       }
     }
@@ -274,12 +436,14 @@
       toast.success(`${uploaded} file${uploaded > 1 ? "s" : ""} uploaded`);
       await loadAssets();
     }
+    return failed;
   }
 
   async function confirmUpload() {
     if (pendingFiles.length === 0) return;
-    await performUpload(pendingFiles, uploadFolderPath, uploadNameOverride);
-    pendingFiles = [];
+    const failed = await performUpload(pendingFiles, uploadFolderPath, uploadNameOverride);
+    pendingFiles = failed;
+    if (failed.length > 0) return;
     uploadFolderPath = currentFolderUploadTarget;
     uploadNameOverride = "";
     showUploadDialog = false;
@@ -298,8 +462,8 @@
   function handleDrop(e: DragEvent) {
     e.preventDefault();
     dragOver = false;
-    if (e.dataTransfer?.files) {
-      void performUpload(Array.from(e.dataTransfer.files), currentFolderUploadTarget);
+    if (canManage && !uploading && e.dataTransfer?.files) {
+      openUploadDialog(e.dataTransfer.files);
     }
   }
 
@@ -329,7 +493,7 @@
       selectedAsset = null;
       await loadAssets();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to delete asset");
+      toast.error(deletionError(err));
     } finally {
       deleting = false;
     }
@@ -340,6 +504,24 @@
     if (next.has(id)) next.delete(id);
     else next.add(id);
     selectedIds = next;
+  }
+
+  const allVisibleSelected = $derived(
+    filteredAssets.length > 0 && filteredAssets.every((asset) => selectedIds.has(asset.id)),
+  );
+  function toggleSelectAll() {
+    selectedIds = allVisibleSelected ? new Set() : new Set(filteredAssets.map((asset) => asset.id));
+  }
+  function activateRow(event: MouseEvent, activate: () => void) {
+    if ((event.target as Element).closest('button, a, input, [role="menu"]')) return;
+    activate();
+  }
+  function deletionError(error: unknown) {
+    const message = error instanceof Error ? error.message : "Could not delete file";
+    const references = message.match(/referenced by (\d+) (entries|entry)/);
+    return references
+      ? `Used by ${references[1]} ${references[2]}. Remove those references before deleting.`
+      : message;
   }
 
   async function handleBulkDelete() {
@@ -354,7 +536,7 @@
           await assetsApi.delete(app.currentSpace.slug, id);
         } catch (err) {
           failedIds.add(id);
-          failures.push(err instanceof Error ? err.message : `Failed to delete asset ${id}`);
+          failures.push(deletionError(err));
         }
       }
 
@@ -368,29 +550,14 @@
 
       toast.error(failures[0]);
       if (failures.length < selectedIds.size) {
-        toast.success(`Deleted ${selectedIds.size - failures.length} asset${selectedIds.size - failures.length === 1 ? "" : "s"}`);
+        toast.success(
+          `Deleted ${selectedIds.size - failures.length} asset${selectedIds.size - failures.length === 1 ? "" : "s"}`,
+        );
       }
       selectedIds = failedIds;
     } finally {
       bulkDeleting = false;
     }
-  }
-
-  function normalizeFolderPath(value: string): string {
-    return value
-      .trim()
-      .replaceAll("\\", "/")
-      .replace(/^\/+|\/+$/g, "")
-      .split("/")
-      .map((part) =>
-        part
-          .trim()
-          .toLowerCase()
-          .replace(/[^a-z0-9_-]+/g, "-")
-          .replace(/^-+|-+$/g, ""),
-      )
-      .filter(Boolean)
-      .join("/");
   }
 
   function getParentFolder(folderPath: string): string {
@@ -404,25 +571,11 @@
     return value === folderPath || value?.startsWith(`${folderPath}/`) === true;
   }
 
-  function getFolderCreateTarget(): string {
-    if (currentFolder === "all" || currentFolder === "root") return "";
-    return currentFolder;
-  }
-
-  function resolveNewFolderPath(input: string): string {
-    const normalized = normalizeFolderPath(input);
-    if (!normalized) return "";
-
-    const base = getFolderCreateTarget();
-    if (!base || normalized.includes("/")) return normalized;
-    return `${base}/${normalized}`;
-  }
-
   async function saveAssetMetadata() {
     if (!selectedAsset || !app.currentSpace) return;
     savingAlt = true;
     try {
-      const normalizedFolder = normalizeFolderPath(editFolderPath);
+      const normalizedFolder = editFolderPath;
       const res = await assetsApi.update(app.currentSpace.slug, selectedAsset.id, {
         original_name: editOriginalName.trim(),
         alt_text: editAltText.trim(),
@@ -432,9 +585,6 @@
       editOriginalName = res.asset.original_name;
       editAltText = res.asset.alt_text ?? "";
       editFolderPath = res.asset.folder_path ?? "";
-      if (normalizedFolder) {
-        customFolders = Array.from(new Set([...customFolders, normalizedFolder]));
-      }
       await loadAssets();
       toast.success("Asset details saved");
     } catch (err) {
@@ -442,42 +592,6 @@
     } finally {
       savingAlt = false;
     }
-  }
-
-  async function moveSelectedToFolder(folderPath: string) {
-    if (!app.currentSpace || selectedIds.size === 0) return;
-    bulkMoving = true;
-    try {
-      const normalizedFolder = normalizeFolderPath(folderPath);
-      await Promise.all(
-        [...selectedIds].map((id) =>
-          assetsApi.update(app.currentSpace!.slug, id, { folder_path: normalizedFolder }),
-        ),
-      );
-      if (normalizedFolder) {
-        customFolders = Array.from(new Set([...customFolders, normalizedFolder]));
-      }
-      toast.success(`Moved ${selectedIds.size} asset${selectedIds.size === 1 ? "" : "s"}`);
-      await loadAssets();
-      selectedIds = new Set();
-      bulkMode = false;
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to move selected assets");
-    } finally {
-      bulkMoving = false;
-    }
-  }
-
-  function createFolder() {
-    const normalized = resolveNewFolderPath(newFolderPath);
-    if (!normalized) {
-      toast.error("Folder name is required");
-      return;
-    }
-    customFolders = Array.from(new Set([...customFolders, normalized]));
-    currentFolder = normalized;
-    newFolderPath = "";
-    toast.success(`Folder "${normalized}" ready`);
   }
 
   function openDetail(asset: Asset) {
@@ -492,338 +606,466 @@
   }
 
   function openFolder(folderPath: string) {
-    currentFolder = folderPath || "root";
+    bulkMode = false;
+    currentFolder = folderPath;
+    browserView = "folders";
+    searchQuery = "";
+    selectedIds = new Set();
+    showDetail = false;
+    saveLocation();
   }
 </script>
 
+{#snippet FolderActions(folder: MediaFolder)}
+  {#if canManage}
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger
+        aria-label={`Actions for folder ${folderName(folder)}`}
+        class="inline-flex size-8 shrink-0 items-center justify-center rounded-md hover:bg-muted"
+      >
+        <MoreHorizontal class="size-4" />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Content align="end">
+        <DropdownMenu.Group>
+          <DropdownMenu.Item onclick={() => editFolder(folder)}>
+            <Pencil class="size-4" />Rename or move
+          </DropdownMenu.Item>
+          <DropdownMenu.Item
+            onclick={() => {
+              deleteFolderTarget = folder;
+              showFolderDelete = true;
+            }}
+          >
+            <Trash2 class="size-4" />Delete folder
+          </DropdownMenu.Item>
+        </DropdownMenu.Group>
+      </DropdownMenu.Content>
+    </DropdownMenu.Root>
+  {/if}
+{/snippet}
+
+{#snippet FileActions(asset: Asset)}
+  <DropdownMenu.Root>
+    <DropdownMenu.Trigger
+      aria-label={`Actions for ${asset.original_name}`}
+      class="inline-flex size-8 shrink-0 items-center justify-center rounded-md hover:bg-muted"
+    >
+      <MoreHorizontal class="size-4" />
+    </DropdownMenu.Trigger>
+    <DropdownMenu.Content align="end">
+      <DropdownMenu.Group>
+        <DropdownMenu.Item onclick={() => openDetail(asset)}>
+          <Info class="size-4" />Details
+        </DropdownMenu.Item>
+        <DropdownMenu.Item onclick={() => openFolder(asset.folder_path ?? "")}>
+          <FolderOpen class="size-4" />Show in folder
+        </DropdownMenu.Item>
+        <DropdownMenu.Item onclick={() => copyUrl(asset)}>
+          <Copy class="size-4" />Copy URL
+        </DropdownMenu.Item>
+        {#if canManage}
+          <DropdownMenu.Item onclick={() => openMove([asset.id])}>
+            <ArrowRightLeft class="size-4" />Move
+          </DropdownMenu.Item>
+          <DropdownMenu.Item onclick={() => openDetail(asset)}>
+            <Pencil class="size-4" />Rename
+          </DropdownMenu.Item>
+          <DropdownMenu.Item
+            onclick={() => {
+              selectedAsset = asset;
+              showDeleteDialog = true;
+            }}
+          >
+            <Trash2 class="size-4" />Delete
+          </DropdownMenu.Item>
+        {/if}
+      </DropdownMenu.Group>
+    </DropdownMenu.Content>
+  </DropdownMenu.Root>
+{/snippet}
+
 <div
-  class="space-y-6"
+  class="flex flex-col gap-5"
   ondragover={(e) => {
-    e.preventDefault();
-    dragOver = true;
+    if (canManage && e.dataTransfer?.types.includes("Files")) {
+      e.preventDefault();
+      dragOver = true;
+    }
   }}
-  ondragleave={() => (dragOver = false)}
+  ondragleave={(e) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node)) dragOver = false;
+  }}
   ondrop={handleDrop}
   role="region"
   aria-label="Media library"
 >
-  <!-- Header -->
-  <div class="flex items-center justify-between">
+  <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
       <h1 class="text-2xl font-semibold tracking-tight">Media</h1>
       <p class="text-sm text-muted-foreground">
-        {assets.length} file{assets.length !== 1 ? "s" : ""}
+        {assets.length} file{assets.length === 1 ? "" : "s"} in this space
       </p>
     </div>
     <div class="flex items-center gap-2">
-      <Button
-        variant={bulkMode ? "default" : "outline"}
-        size="sm"
-        onclick={() => {
-          bulkMode = !bulkMode;
-          if (!bulkMode) selectedIds = new Set();
-        }}
-      >
-        <CheckSquare class="mr-1.5 size-4" />
-        Select
-      </Button>
-      <Button onclick={handleUploadClick} disabled={uploading}>
-        {#if uploading}
-          <Loader2 class="mr-2 size-4 animate-spin" />
-          Uploading {uploadProgress}%
-        {:else}
-          <Upload class="mr-2 size-4" />
-          Upload
-        {/if}
+      {#if canManage && browserView === "folders" && !searching}<Button
+          variant="outline"
+          onclick={openNewFolder}
+          disabled={loading || uploading}
+        >
+          <FolderPlus data-icon="inline-start" />New folder
+        </Button>{/if}
+      <Button onclick={handleUploadClick} disabled={!canManage || uploading || loading}>
+        <Upload data-icon="inline-start" />{uploading ? `Uploading ${uploadProgress}%` : "Upload"}
       </Button>
     </div>
   </div>
-
-  <!-- Toolbar -->
   <div class="flex flex-wrap items-center gap-3">
-    <div class="relative flex-1 sm:max-w-xs">
+    <div class="relative min-w-48 flex-1 sm:max-w-sm">
       <Search
-        class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-      />
-      <Input
-        placeholder="Search files..."
+        class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+      /><Input
+        aria-label="Search media"
+        placeholder="Search media across this space…"
         class="pl-9"
         value={searchQuery}
-        oninput={(e) => (searchQuery = e.currentTarget.value)}
+        oninput={(e) => searchFiles(e.currentTarget.value)}
       />
     </div>
-    <div class="flex rounded-lg border p-1">
-      {#each FILE_FILTERS as filter}
-        <button
-          class="rounded-md px-3 py-1 text-sm transition-colors {activeFilter ===
-          filter.value
-            ? 'bg-primary text-primary-foreground'
-            : 'text-muted-foreground hover:text-foreground'}"
-          onclick={() => (activeFilter = filter.value)}
+    <select
+      aria-label="File type"
+      bind:value={activeFilter}
+      onchange={() => (selectedIds = new Set())}
+      class="h-9 rounded-md border border-input bg-background px-3 text-sm"
+    >
+      <option value="all">
+        All file types
+      </option>{#each FILE_FILTERS.filter((filter) => filter.value !== "all") as filter}<option
+          value={filter.value}
         >
           {filter.label}
-        </button>
-      {/each}
-    </div>
-  </div>
-
-  <!-- Folder browser -->
-  <div class="space-y-3 rounded-lg border bg-muted/30 p-3">
-    <div class="flex flex-wrap items-center gap-2">
-      <FolderOpen class="size-4 shrink-0 text-muted-foreground" />
-      {#each breadcrumbs as crumb, index}
-        <button
-          class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm transition-colors {currentFolder === crumb.key
-            ? 'bg-background font-medium shadow-sm'
-            : 'text-muted-foreground hover:text-foreground'}"
-          onclick={() => (currentFolder = crumb.key)}
-        >
-          {#if index === 0 && crumb.key === "all"}
-            <Home class="size-3.5" />
-          {/if}
-          {crumb.label}
-        </button>
-        {#if index < breadcrumbs.length - 1}
-          <ChevronRight class="size-3.5 text-muted-foreground" />
-        {/if}
-      {/each}
-      {#if currentFolder !== "all"}
-        <Button variant="ghost" size="sm" class="h-7" onclick={() => (currentFolder = "all")}>
-          View all
-        </Button>
-      {/if}
-    </div>
-
-    <div class="flex flex-wrap items-center gap-2">
-      <Button
-        variant={currentFolder === "root" ? "default" : "outline"}
-        size="sm"
-        onclick={() => (currentFolder = "root")}
+        </option>{/each}
+    </select>
+    {#if browserView !== "recent" || searching}<select
+        aria-label="Sort files"
+        bind:value={sort}
+        class="h-9 rounded-md border border-input bg-background px-3 text-sm"
       >
-        Root
-        <span class="ml-1 text-[10px] text-muted-foreground">
-          {assets.filter((asset) => !asset.folder_path).length}
-        </span>
-      </Button>
-      {#if childFolders.length > 0}
-        {#each childFolders as folder}
+        <option value="newest">Newest first</option><option value="oldest">
+          Oldest first
+        </option><option value="name">Name A–Z</option><option value="size">Largest first</option>
+      </select>{/if}
+    <ToggleGroup.Root
+      type="single"
+      value={layout}
+      onValueChange={changeLayout}
+      aria-label="View layout"
+      class="ml-auto flex gap-1 rounded-md border p-1"
+    >
+      <ToggleGroup.Item
+        value="grid"
+        aria-label="Grid view"
+        class="inline-flex size-7 items-center justify-center rounded data-[state=on]:bg-muted"
+      >
+        <LayoutGrid class="size-4" />
+      </ToggleGroup.Item>
+      <ToggleGroup.Item
+        value="list"
+        aria-label="List view"
+        class="inline-flex size-7 items-center justify-center rounded data-[state=on]:bg-muted"
+      >
+        <List class="size-4" />
+      </ToggleGroup.Item>
+    </ToggleGroup.Root>
+  </div>
+  <div class="flex min-h-12 flex-wrap items-center justify-between gap-2 border-b pb-3">
+    {#if bulkMode}
+      <div class="flex items-center gap-2" role="region" aria-label="Selected files">
+        <span class="text-sm font-medium" aria-live="polite">{selectedIds.size} selected</span>
+        <Button variant="ghost" size="sm" onclick={toggleSelectAll}>
+          {allVisibleSelected ? "Unselect all" : "Select all"}
+        </Button>
+      </div>
+    {:else}<nav aria-label="Media path" class="flex min-w-0 flex-wrap items-center gap-1 text-sm">
+        {#each breadcrumbs as crumb, index}
+          {#if index > 0}<ChevronRight class="size-3.5 text-muted-foreground" />{/if}
           <button
-            class="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm transition-colors hover:border-primary/40 hover:text-foreground"
-            onclick={() => openFolder(folder.path)}
+            class="rounded px-1 py-1 hover:bg-muted"
+            aria-current={browserView === "folders" && index === breadcrumbs.length - 1
+              ? "page"
+              : undefined}
+            onclick={() => openFolder(crumb.key)}
           >
-            <FolderOpen class="size-3.5 text-muted-foreground" />
-            <span>{folder.label}</span>
-            <span class="text-[10px] text-muted-foreground">
-              {folder.directCount} direct
-            </span>
-            <span class="text-[10px] text-muted-foreground">
-              {folder.totalCount} total
-            </span>
+            {#if index === 0}<span class="font-medium">Media</span>{:else}{crumb.label}{/if}
           </button>
         {/each}
-      {:else if currentFolder !== "all"}
-        <p class="text-xs text-muted-foreground">No child folders here yet.</p>
-      {/if}
-    </div>
-
-    <div class="flex flex-wrap items-center gap-2">
-      <Input
-        class="h-8 w-44 text-xs"
-        placeholder={currentFolder === "all" || currentFolder === "root" ? "new-folder" : "child-folder"}
-        bind:value={newFolderPath}
-        onkeydown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            createFolder();
-          }
-        }}
-      />
-      <Button variant="outline" size="sm" class="h-8" onclick={createFolder}>
-        <FolderPlus class="mr-1.5 size-3.5" />
-        Create folder
-      </Button>
-      <p class="text-xs text-muted-foreground">
-        Use a simple name to create a child folder here, or a slash path to create nested folders directly.
-      </p>
+        {#if browserView === "recent"}<ChevronRight class="size-3.5 text-muted-foreground" /><span
+            aria-current="page"
+            class="font-medium"
+          >
+            Recent
+          </span>{/if}
+        {#if searching}<ChevronRight class="size-3.5 text-muted-foreground" /><span
+            class="text-muted-foreground"
+          >
+            Search results across this space
+          </span>{/if}
+      </nav>{/if}
+    <div class="flex items-center gap-2">
+      {#if bulkMode}
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => openMove([...selectedIds])}
+          disabled={bulkMoving || selectedIds.size === 0}
+        >
+          <ArrowRightLeft data-icon="inline-start" />Move
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => (showBulkDeleteDialog = true)}
+          disabled={bulkDeleting || selectedIds.size === 0}
+        >
+          <Trash2 data-icon="inline-start" />Delete
+        </Button>
+      {:else}
+        <Button
+          variant={browserView === "recent" ? "secondary" : "ghost"}
+          size="sm"
+          onclick={openRecent}
+        >
+          <Clock data-icon="inline-start" />Recent
+        </Button>{/if}
+      {#if canManage}<Button
+          variant={bulkMode ? "secondary" : "ghost"}
+          size="sm"
+          onclick={() => {
+            bulkMode = !bulkMode;
+            selectedIds = new Set();
+          }}
+          disabled={loading || (!bulkMode && filteredAssets.length === 0)}
+        >
+          <CheckSquare data-icon="inline-start" />{bulkMode ? "Done" : "Select"}
+        </Button>{/if}
     </div>
   </div>
-
-  <!-- Bulk actions bar -->
-  {#if bulkMode && selectedIds.size > 0}
-    <div class="flex items-center gap-3 rounded-lg border bg-muted/50 px-4 py-2">
-      <span class="text-sm font-medium">{selectedIds.size} selected</span>
-      <Button
-        variant="outline"
-        size="sm"
-        onclick={() => moveSelectedToFolder(currentFolder === "all" || currentFolder === "root" ? "" : currentFolder)}
-        disabled={bulkMoving}
-      >
-        <FolderOpen class="mr-1.5 size-3.5" />
-        {bulkMoving
-          ? "Moving..."
-          : currentFolder === "all"
-            ? "Move to root"
-            : currentFolder === "root"
-              ? "Move to root"
-              : `Move to ${currentFolder}`}
-      </Button>
-      <Button
-        variant="destructive"
-        size="sm"
-        onclick={handleBulkDelete}
-        disabled={bulkDeleting}
-      >
-        <Trash2 class="mr-1.5 size-3.5" />
-        {bulkDeleting ? "Deleting..." : "Delete selected"}
-      </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        onclick={() => (selectedIds = new Set())}
-      >
-        Clear
-      </Button>
-    </div>
-  {/if}
-
-  <!-- Upload progress -->
-  {#if uploading}
-    <div class="rounded-lg border bg-muted/50 p-4">
-      <div class="mb-2 flex items-center justify-between text-sm">
-        <span>Uploading...</span>
-        <span>{uploadProgress}%</span>
-      </div>
-      <div class="h-2 overflow-hidden rounded-full bg-muted">
-        <div
-          class="h-full rounded-full bg-primary transition-all"
-          style="width: {uploadProgress}%"
-        ></div>
-      </div>
-    </div>
-  {/if}
-
-  <!-- Drag overlay -->
-  {#if dragOver}
-    <div
-      class="fixed inset-0 z-40 flex items-center justify-center bg-background/80 backdrop-blur-sm"
+  {#if uploading}<p role="status" class="text-sm text-muted-foreground">
+      Uploading {uploadProgress}% — keep this page open.
+    </p>{/if}
+  {#if dragOver}<div
+      class="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-background/90"
     >
-      <div
-        class="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed border-primary p-12"
-      >
-        <Upload class="size-12 text-primary" />
-        <p class="text-lg font-semibold">Drop files to upload to {currentFolderUploadTarget || "root"}</p>
-        <p class="text-sm text-muted-foreground">
-          Drag-and-drop uploads immediately into the folder you are viewing.
-        </p>
+      <div class="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed p-12">
+        <Upload class="size-10" />
+        <p class="text-lg font-medium">Drop files to upload</p>
       </div>
-    </div>
-  {/if}
-
-  <!-- Content -->
+    </div>{/if}
   {#if loading}
-    <div class="grid gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-      {#each Array(8) as _}
-        <div class="aspect-square animate-pulse rounded-lg bg-muted"></div>
-      {/each}
+    <div class="flex justify-center py-16" role="status">
+      <Loader2 class="size-6 animate-spin text-muted-foreground" /><span class="sr-only">
+        Loading media
+      </span>
     </div>
-  {:else if filteredAssets.length === 0}
+  {:else if loadError}
+    <div role="alert" class="flex flex-col items-center gap-3 rounded-lg border py-12">
+      <p>{loadError}</p>
+      <Button variant="outline" onclick={loadAssets}>Try again</Button>
+    </div>
+  {:else if childFolders.length === 0 && filteredAssets.length === 0}
     <div
-      class="flex flex-col items-center justify-center rounded-lg border border-dashed py-16"
+      class="flex flex-col items-center gap-3 rounded-lg border border-dashed px-4 py-16 text-center"
     >
-      <FileIcon class="mb-4 size-12 text-muted-foreground/50" />
-      <h2 class="mb-1 text-lg font-semibold">
-        {#if searchQuery || activeFilter !== "all"}
-          No files match your filters
-        {:else}
-          No media yet
-        {/if}
+      <FolderOpen class="size-10 text-muted-foreground" />
+      <h2 class="font-medium">
+        {searching || activeFilter !== "all"
+          ? "No matching files"
+          : browserView === "recent"
+            ? "No recent uploads"
+            : "This folder is empty"}
       </h2>
-      <p class="mb-6 max-w-sm text-center text-sm text-muted-foreground">
-        {#if searchQuery || activeFilter !== "all"}
-          Try adjusting your search or filter.
-        {:else if currentFolder !== "all"}
-          This folder does not have any files yet. Upload here or move assets into it.
-        {:else}
-          Upload files by clicking the button or dragging them here.
-        {/if}
-      </p>
-      {#if !searchQuery && activeFilter === "all"}
-        <Button variant="outline" onclick={handleUploadClick}>
-          <Upload class="mr-2 size-4" />
+      {#if canManage && !searching && activeFilter === "all"}<Button
+          variant="outline"
+          onclick={handleUploadClick}
+        >
           Upload files
-        </Button>
-      {/if}
+        </Button>{/if}
+    </div>
+  {:else if layout === "list"}
+    <div class="w-full overflow-x-auto">
+      <Table.Root class="[&_th]:static">
+        <Table.Header>
+          <Table.Row>
+            {#if bulkMode}<Table.Head class="w-10">
+                <span class="sr-only">Selection</span>
+              </Table.Head>{/if}<Table.Head>Name</Table.Head><Table.Head>
+              Type
+            </Table.Head><Table.Head>Size</Table.Head><Table.Head>Uploaded</Table.Head><Table.Head>
+              Location
+            </Table.Head><Table.Head><span class="sr-only">Actions</span></Table.Head>
+          </Table.Row>
+        </Table.Header>
+        <Table.Body>
+          {#each childFolders as folder (folder.id)}<Table.Row
+              class="cursor-pointer"
+              onclick={(event) => activateRow(event, () => openFolder(folder.path))}
+            >
+              {#if bulkMode}<Table.Cell></Table.Cell>{/if}<Table.Cell>
+                <button
+                  class="flex items-center gap-3 text-left font-medium hover:underline"
+                  onclick={() => openFolder(folder.path)}
+                >
+                  <FolderOpen class="size-5 shrink-0 text-muted-foreground" />{folderName(folder)}
+                </button>
+              </Table.Cell><Table.Cell>Folder</Table.Cell><Table.Cell class="text-muted-foreground">
+                {folderFileCount(folder)} file{folderFileCount(folder) === 1 ? "" : "s"}
+              </Table.Cell><Table.Cell class="text-muted-foreground">—</Table.Cell><Table.Cell
+                class="text-muted-foreground"
+              >
+                {getParentFolder(folder.path) || "Media"}
+              </Table.Cell><Table.Cell class="w-10">{@render FolderActions(folder)}</Table.Cell>
+            </Table.Row>{/each}
+          {#each filteredAssets as asset (asset.id)}<Table.Row
+              class="cursor-pointer"
+              data-state={selectedIds.has(asset.id) ? "selected" : undefined}
+              onclick={(event) =>
+                activateRow(event, () =>
+                  bulkMode ? toggleBulkSelect(asset.id) : openDetail(asset),
+                )}
+            >
+              {#if bulkMode}<Table.Cell>
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${asset.original_name}`}
+                    checked={selectedIds.has(asset.id)}
+                    onchange={() => toggleBulkSelect(asset.id)}
+                  />
+                </Table.Cell>{/if}<Table.Cell>
+                <button
+                  class="flex min-w-0 items-center gap-3 text-left font-medium hover:underline"
+                  onclick={() => (bulkMode ? toggleBulkSelect(asset.id) : openDetail(asset))}
+                >
+                  {#if isImage(asset)}<img
+                      src={assetSupportsTransforms(asset)
+                        ? assetUrl(asset, { preset: "thumb" })
+                        : assetUrl(asset)}
+                      alt=""
+                      class="size-9 shrink-0 rounded border bg-muted object-contain"
+                      loading="lazy"
+                    />{:else}{@const Icon = getFileIcon(asset.content_type)}<Icon
+                      class="size-8 shrink-0 text-muted-foreground"
+                    />{/if}<span class="max-w-64 truncate">{asset.original_name}</span>
+                </button>
+              </Table.Cell><Table.Cell class="text-muted-foreground">
+                {getFileCategory(asset.content_type)}
+              </Table.Cell><Table.Cell class="whitespace-nowrap text-muted-foreground">
+                {formatBytes(asset.size_bytes)}
+              </Table.Cell><Table.Cell class="whitespace-nowrap text-muted-foreground">
+                {new Date(asset.created_at).toLocaleDateString()}
+              </Table.Cell><Table.Cell>
+                <button
+                  class="max-w-52 truncate text-left text-sm text-muted-foreground hover:text-foreground hover:underline"
+                  onclick={() => openFolder(asset.folder_path ?? "")}
+                >
+                  {asset.folder_path
+                    ? `Media / ${asset.folder_path.split("/").join(" / ")}`
+                    : "Media"}
+                </button>
+              </Table.Cell><Table.Cell class="w-10">{@render FileActions(asset)}</Table.Cell>
+            </Table.Row>{/each}
+        </Table.Body>
+      </Table.Root>
     </div>
   {:else}
-    <div class="grid gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-      {#each filteredAssets as asset (asset.id)}
-        <button
-          class="group relative overflow-hidden rounded-lg border text-left transition-all hover:ring-2 hover:ring-primary {bulkMode && selectedIds.has(asset.id) ? 'ring-2 ring-primary' : ''}"
-          onclick={() => {
-            if (bulkMode) {
-              toggleBulkSelect(asset.id);
-            } else {
-              openDetail(asset);
-            }
-          }}
-        >
-          {#if bulkMode}
-            <div class="absolute left-2 top-2 z-10">
-              <div class="flex size-5 items-center justify-center rounded border bg-background {selectedIds.has(asset.id) ? 'border-primary bg-primary' : 'border-input'}">
-                {#if selectedIds.has(asset.id)}
-                  <CheckSquare class="size-3 text-primary-foreground" />
-                {/if}
-              </div>
-            </div>
-          {/if}
-          {#if isImage(asset)}
-            <div class="aspect-square bg-muted">
-              <img
-                src={assetSupportsTransforms(asset)
-                  ? assetUrl(asset, { preset: "thumb" })
-                  : assetUrl(asset)}
-                alt={asset.original_name}
-                class="size-full object-cover"
-                loading="lazy"
-              />
-            </div>
-          {:else}
-            {@const Icon = getFileIcon(asset.content_type)}
-            <div
-              class="flex aspect-square items-center justify-center bg-muted"
+    {#if childFolders.length > 0}
+      <div class="flex flex-col gap-3">
+        <h2 class="text-sm font-medium text-muted-foreground">Folders</h2>
+        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {#each childFolders as folder (folder.id)}<div
+              class="flex items-center gap-2 rounded-lg border p-3"
             >
-              <Icon class="size-10 text-muted-foreground" />
-            </div>
-          {/if}
-          <div class="p-2">
-            <p class="truncate text-xs font-medium">
-              {asset.original_name}
-            </p>
-            <div class="flex items-center justify-between gap-2">
-              <p class="text-[10px] text-muted-foreground">
-                {formatBytes(asset.size_bytes)}
-              </p>
-              {#if asset.folder_path}
-                <Badge variant="outline" class="max-w-[90px] truncate text-[9px]">
-                  {asset.folder_path}
-                </Badge>
-              {/if}
-            </div>
-          </div>
-        </button>
-      {/each}
-    </div>
+              <button
+                class="flex min-w-0 flex-1 items-center gap-3 text-left"
+                onclick={() => openFolder(folder.path)}
+              >
+                <FolderOpen class="size-6 shrink-0 text-muted-foreground" /><span class="min-w-0">
+                  <span class="block truncate text-sm font-medium">{folderName(folder)}</span><span
+                    class="block text-xs text-muted-foreground"
+                  >
+                    {folderFileCount(folder)} file{folderFileCount(folder) === 1 ? "" : "s"}
+                  </span>
+                </span>
+              </button>{@render FolderActions(folder)}
+            </div>{/each}
+        </div>
+      </div>
+    {/if}
+    {#if filteredAssets.length > 0}<div class="flex flex-col gap-3">
+        {#if childFolders.length > 0}<h2 class="text-sm font-medium text-muted-foreground">
+            Files
+          </h2>{/if}
+        <div class="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+          {#each filteredAssets as asset (asset.id)}<article
+              class="group min-w-0 overflow-hidden rounded-lg border bg-background {selectedIds.has(
+                asset.id,
+              )
+                ? 'ring-2 ring-primary'
+                : ''}"
+            >
+              <div class="relative">
+                {#if bulkMode}<input
+                    type="checkbox"
+                    class="absolute left-2 top-2 size-4"
+                    aria-label={`Select ${asset.original_name}`}
+                    checked={selectedIds.has(asset.id)}
+                    onchange={() => toggleBulkSelect(asset.id)}
+                  />{/if}<button
+                  aria-label={`Open ${asset.original_name}`}
+                  class="flex aspect-[4/3] w-full items-center justify-center bg-muted/40 p-3"
+                  onclick={() => (bulkMode ? toggleBulkSelect(asset.id) : openDetail(asset))}
+                >
+                  {#if isImage(asset)}<img
+                      src={assetSupportsTransforms(asset)
+                        ? assetUrl(asset, { preset: "thumb" })
+                        : assetUrl(asset)}
+                      alt={asset.alt_text || asset.original_name}
+                      class="size-full object-contain"
+                      loading="lazy"
+                    />{:else}{@const Icon = getFileIcon(asset.content_type)}<Icon
+                      class="size-12 text-muted-foreground"
+                    />{/if}
+                </button>
+              </div>
+              <div class="flex items-start gap-1 px-3 py-2">
+                <button
+                  class="min-w-0 flex-1 text-left"
+                  onclick={() => (bulkMode ? toggleBulkSelect(asset.id) : openDetail(asset))}
+                >
+                  <span class="block truncate text-sm font-medium" title={asset.original_name}>
+                    {asset.original_name}
+                  </span><span class="block text-xs text-muted-foreground">
+                    {formatBytes(asset.size_bytes)}{#if browserView === "recent" || searching}
+                      · {new Date(asset.created_at).toLocaleDateString()}{/if}
+                  </span>
+                </button>{@render FileActions(asset)}
+              </div>
+            </article>{/each}
+        </div>
+      </div>{/if}
   {/if}
 </div>
 
 <!-- Asset detail dialog -->
-<Dialog.Root bind:open={showDetail}>
-  <Dialog.Content class="sm:max-w-lg">
-    <Dialog.Header>
-      <Dialog.Title class="truncate">
+<Sheet.Root bind:open={showDetail}>
+  <Sheet.Content
+    side="right"
+    class="overflow-y-auto p-5 data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
+    aria-describedby={undefined}
+  >
+    <Sheet.Header class="p-0 pr-10">
+      <Sheet.Title class="truncate">
         {selectedAsset?.original_name ?? "Asset"}
-      </Dialog.Title>
-    </Dialog.Header>
+      </Sheet.Title>
+    </Sheet.Header>
 
     {#if selectedAsset}
       <div class="space-y-4">
@@ -838,9 +1080,7 @@
           </div>
         {:else}
           {@const Icon = getFileIcon(selectedAsset.content_type)}
-          <div
-            class="flex items-center justify-center rounded-lg border bg-muted py-12"
-          >
+          <div class="flex items-center justify-center rounded-lg border bg-muted py-12">
             <Icon class="size-16 text-muted-foreground" />
           </div>
         {/if}
@@ -852,6 +1092,7 @@
             <Input
               id="original-name"
               placeholder="hero-banner.jpg"
+              disabled={!canManage}
               bind:value={editOriginalName}
             />
           </div>
@@ -862,6 +1103,7 @@
               <Input
                 id="alt-text"
                 placeholder="Describe this image for accessibility"
+                disabled={!canManage}
                 bind:value={editAltText}
                 class="flex-1"
               />
@@ -870,21 +1112,24 @@
 
           <div class="space-y-2">
             <label for="folder-path" class="text-sm font-medium">Folder</label>
-            <Input
+            <select
               id="folder-path"
-              placeholder="product-shots/homepage"
+              aria-label="File folder"
+              class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
               bind:value={editFolderPath}
-            />
-            <p class="text-xs text-muted-foreground">
-              Use nested paths with slashes. Leave empty to keep the asset in root.
-            </p>
+              disabled={!canManage}
+            >
+              <option value="">Media</option>{#each allFolderPaths as path}<option value={path}>
+                  Media / {path.split("/").join(" / ")}
+                </option>{/each}
+            </select>
           </div>
 
           <Button
             variant="outline"
             size="sm"
             onclick={saveAssetMetadata}
-            disabled={savingAlt}
+            disabled={savingAlt || !canManage}
           >
             {#if savingAlt}
               <Loader2 class="mr-2 size-4 animate-spin" />
@@ -899,18 +1144,8 @@
         <!-- Metadata -->
         <div class="space-y-2 text-sm">
           <div class="flex justify-between">
-            <span class="text-muted-foreground">File name</span>
-            <span class="truncate pl-4 font-medium">
-              {selectedAsset.original_name}
-            </span>
-          </div>
-          <div class="flex justify-between">
             <span class="text-muted-foreground">Type</span>
             <span>{selectedAsset.content_type}</span>
-          </div>
-          <div class="flex justify-between">
-            <span class="text-muted-foreground">Folder</span>
-            <span>{selectedAsset.folder_path || "Root"}</span>
           </div>
           <div class="flex justify-between">
             <span class="text-muted-foreground">Size</span>
@@ -936,19 +1171,7 @@
           </div>
         </div>
 
-        <!-- Usage info -->
-        <div class="rounded-lg border bg-muted/30 p-3">
-          <div class="flex items-center gap-2 text-sm font-medium">
-            <Info class="size-4 text-muted-foreground" />
-            Usage
-          </div>
-          <p class="mt-1 text-xs text-muted-foreground">
-            Delete protection is now enforced on the backend. If an entry still references this
-            asset, deletion will be blocked until the content is updated.
-          </p>
-        </div>
-
-        {#if isImage(selectedAsset)}
+        {#if assetSupportsTransforms(selectedAsset)}
           {@const assetForTransforms = selectedAsset}
           <div class="space-y-3 rounded-lg border bg-muted/20 p-3">
             <div class="flex items-center gap-2 text-sm font-medium">
@@ -956,106 +1179,111 @@
               Image transforms
             </div>
 
-            {#if assetSupportsTransforms(assetForTransforms)}
-              <div class="grid gap-3 sm:grid-cols-2">
-                {#each ASSET_TRANSFORM_PRESETS as preset}
-                  <div class="overflow-hidden rounded-lg border bg-background">
-                    <div class="aspect-[4/3] bg-muted">
-                      <img
-                        src={assetUrl(assetForTransforms, { preset: preset.key })}
-                        alt={`${assetForTransforms.original_name} ${preset.label}`}
-                        class="size-full object-cover"
-                        loading="lazy"
-                      />
+            <div class="grid gap-3 sm:grid-cols-2">
+              {#each ASSET_TRANSFORM_PRESETS as preset}
+                <div class="min-w-0 overflow-hidden rounded-lg border bg-background">
+                  <div class="aspect-[4/3] bg-muted">
+                    <img
+                      src={assetUrl(assetForTransforms, { preset: preset.key })}
+                      alt={`${assetForTransforms.original_name} ${preset.label}`}
+                      class="size-full object-cover"
+                      loading="lazy"
+                    />
+                  </div>
+                  <div class="space-y-2 p-3">
+                    <div class="flex items-center justify-between">
+                      <div>
+                        <p class="text-sm font-medium">{preset.label}</p>
+                        <p class="text-xs text-muted-foreground">{preset.width}px wide</p>
+                      </div>
+                      <Badge variant={transformPreset === preset.key ? "default" : "outline"}>
+                        {preset.key}
+                      </Badge>
                     </div>
-                    <div class="space-y-2 p-3">
-                      <div class="flex items-center justify-between">
-                        <div>
-                          <p class="text-sm font-medium">{preset.label}</p>
-                          <p class="text-xs text-muted-foreground">{preset.width}px wide</p>
-                        </div>
-                        <Badge variant={transformPreset === preset.key ? "default" : "outline"}>
-                          {preset.key}
-                        </Badge>
-                      </div>
-                      <div class="flex gap-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          class="flex-1"
-                          onclick={() => {
-                            transformPreset = preset.key;
-                            transformWidth = String(preset.width);
-                          }}
-                        >
-                          Preview
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onclick={() => copyTransformUrl(assetUrl(assetForTransforms, { preset: preset.key }))}
-                        >
-                          <Link2 class="size-3.5" />
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onclick={() => openUrl(assetUrl(assetForTransforms, { preset: preset.key }))}
-                        >
-                          <ExternalLink class="size-3.5" />
-                        </Button>
-                      </div>
+                    <div class="flex items-center gap-1">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        class="min-w-0 flex-1"
+                        onclick={() => {
+                          transformPreset = preset.key;
+                          transformWidth = String(preset.width);
+                        }}
+                      >
+                        Preview
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="icon-sm"
+                        aria-label={`Copy ${preset.label} URL`}
+                        title="Copy URL"
+                        onclick={() =>
+                          copyTransformUrl(assetUrl(assetForTransforms, { preset: preset.key }))}
+                      >
+                        <Link2 class="size-3.5" />
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="icon-sm"
+                        aria-label={`Open ${preset.label} in new tab`}
+                        title="Open in new tab"
+                        onclick={() =>
+                          openUrl(assetUrl(assetForTransforms, { preset: preset.key }))}
+                      >
+                        <ExternalLink class="size-3.5" />
+                      </Button>
                     </div>
                   </div>
-                {/each}
-              </div>
+                </div>
+              {/each}
+            </div>
 
-              <div class="space-y-3 rounded-lg border bg-background p-3">
-                <div class="flex flex-wrap items-end gap-3">
-                  <div class="space-y-1">
-                    <label for="custom-width" class="text-xs font-medium text-muted-foreground">
-                      Custom width
-                    </label>
-                    <Input id="custom-width" class="w-28" bind:value={transformWidth} />
-                  </div>
-                  <div class="space-y-1">
-                    <label for="custom-format" class="text-xs font-medium text-muted-foreground">
-                      Output format
-                    </label>
-                    <select
-                      id="custom-format"
-                      bind:value={transformFormat}
-                      class="flex h-10 rounded-md border border-input bg-background px-3 py-2 text-sm"
-                    >
-                      <option value="original">Original format</option>
-                      <option value="jpeg">JPEG</option>
-                      <option value="png">PNG</option>
-                    </select>
-                  </div>
-                  <Button variant="outline" size="sm" onclick={() => copyTransformUrl(customTransformUrl)}>
-                    Copy custom URL
-                  </Button>
-                  <Button variant="outline" size="sm" onclick={() => openUrl(customTransformUrl)}>
-                    Open custom
-                  </Button>
+            <div class="space-y-3 rounded-lg border bg-background p-3">
+              <div class="flex flex-wrap items-end gap-3">
+                <div class="space-y-1">
+                  <label for="custom-width" class="text-xs font-medium text-muted-foreground">
+                    Custom width
+                  </label>
+                  <Input id="custom-width" class="w-28" bind:value={transformWidth} />
                 </div>
-                <div class="overflow-hidden rounded-lg border bg-muted">
-                  <img
-                    src={customTransformUrl}
-                    alt={`${assetForTransforms.original_name} custom transform`}
-                    class="mx-auto max-h-56 object-contain"
-                    loading="lazy"
-                  />
+                <div class="space-y-1">
+                  <label for="custom-format" class="text-xs font-medium text-muted-foreground">
+                    Output format
+                  </label>
+                  <select
+                    id="custom-format"
+                    bind:value={transformFormat}
+                    class="flex h-10 rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  >
+                    <option value="original">Original format</option>
+                    <option value="jpeg">JPEG</option>
+                    <option value="png">PNG</option>
+                  </select>
                 </div>
-                <p class="text-xs text-muted-foreground">
-                  Presets and width-based variants use stable query URLs while the original upload remains immutable.
-                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onclick={() => copyTransformUrl(customTransformUrl)}
+                >
+                  Copy custom URL
+                </Button>
+                <Button variant="outline" size="sm" onclick={() => openUrl(customTransformUrl)}>
+                  Open custom
+                </Button>
               </div>
-            {:else}
+              <div class="overflow-hidden rounded-lg border bg-muted">
+                <img
+                  src={customTransformUrl}
+                  alt={`${assetForTransforms.original_name} custom transform`}
+                  class="mx-auto max-h-56 object-contain"
+                  loading="lazy"
+                />
+              </div>
               <p class="text-xs text-muted-foreground">
-                Transforms are available for JPEG and PNG uploads. SVG, GIF, video, and audio files keep their original delivery path.
+                Presets and width-based variants use stable query URLs while the original upload
+                remains immutable.
               </p>
-            {/if}
+            </div>
           </div>
         {/if}
 
@@ -1083,6 +1311,8 @@
             variant="outline"
             size="sm"
             class="text-destructive hover:text-destructive"
+            aria-label="Delete file"
+            disabled={!canManage}
             onclick={() => (showDeleteDialog = true)}
           >
             <Trash2 class="size-4" />
@@ -1090,16 +1320,13 @@
         </div>
       </div>
     {/if}
-  </Dialog.Content>
-</Dialog.Root>
+  </Sheet.Content>
+</Sheet.Root>
 
 <Dialog.Root bind:open={showUploadDialog}>
-  <Dialog.Content class="sm:max-w-lg">
+  <Dialog.Content class="sm:max-w-lg" aria-describedby={undefined}>
     <Dialog.Header>
       <Dialog.Title>Upload files</Dialog.Title>
-      <Dialog.Description>
-        Review the destination folder before uploading. You can also rename a single file here.
-      </Dialog.Description>
     </Dialog.Header>
 
     <div class="space-y-4">
@@ -1107,37 +1334,26 @@
         <p class="text-sm font-medium">
           {pendingFiles.length} file{pendingFiles.length === 1 ? "" : "s"} ready to upload
         </p>
-        <p class="mt-1 text-xs text-muted-foreground">
-          Destination: {activeUploadTargetLabel}
-        </p>
       </div>
 
       <div class="space-y-2">
         <label for="upload-folder-path" class="text-sm font-medium">Target folder</label>
-        <Input
+        <select
           id="upload-folder-path"
-          placeholder="product-shots/homepage"
+          class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
           bind:value={uploadFolderPath}
-        />
-        <p class="text-xs text-muted-foreground">
-          Leave empty to upload into root. The current open folder is preselected for convenience.
-        </p>
+          disabled={uploading}
+        >
+          <option value="">Media</option>{#each allFolderPaths as path}<option value={path}>
+              Media / {path.split("/").join(" / ")}
+            </option>{/each}
+        </select>
       </div>
 
       {#if pendingFiles.length === 1}
         <div class="space-y-2">
           <label for="upload-name-override" class="text-sm font-medium">File name</label>
-          <Input
-            id="upload-name-override"
-            bind:value={uploadNameOverride}
-          />
-          <p class="text-xs text-muted-foreground">
-            Rename the asset before upload if you want cleaner media names.
-          </p>
-        </div>
-      {:else if pendingFiles.length > 1}
-        <div class="rounded-lg border bg-muted/20 p-3 text-xs text-muted-foreground">
-          Batch uploads keep each file’s current name so we don’t accidentally rename the wrong asset.
+          <Input id="upload-name-override" bind:value={uploadNameOverride} />
         </div>
       {/if}
 
@@ -1190,18 +1406,148 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Delete asset</AlertDialog.Title>
       <AlertDialog.Description>
-        Are you sure you want to delete "{selectedAsset?.original_name}"? This
-        cannot be undone.
+        Are you sure you want to delete "{selectedAsset?.original_name}"? This cannot be undone.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action
-        variant="destructive"
-        onclick={handleDelete}
-        disabled={deleting}
-      >
+      <AlertDialog.Action variant="destructive" onclick={handleDelete} disabled={deleting}>
         {deleting ? "Deleting..." : "Delete"}
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>
+
+<Dialog.Root bind:open={showFolderDialog}>
+  <Dialog.Content class="sm:max-w-md">
+    <Dialog.Header>
+      <Dialog.Title>
+        {editingFolder ? "Edit folder" : "New folder"}
+      </Dialog.Title><Dialog.Description>
+        {editingFolder
+          ? "Contents move with the folder."
+          : `Location: ${currentFolder ? `Media / ${currentFolder}` : "Media"}`}
+      </Dialog.Description>
+    </Dialog.Header>
+    <form
+      class="flex flex-col gap-4"
+      onsubmit={(e) => {
+        e.preventDefault();
+        void saveFolder();
+      }}
+    >
+      <div class="flex flex-col gap-2">
+        <label for="new-media-folder" class="text-sm font-medium">Folder name</label><Input
+          id="new-media-folder"
+          bind:value={newFolderPath}
+          required
+          maxlength={255}
+          placeholder="Folder name"
+          disabled={folderBusy}
+        />
+      </div>
+      {#if editingFolder}<div class="flex flex-col gap-2">
+          <label for="folder-parent" class="text-sm font-medium">Location</label><select
+            id="folder-parent"
+            class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+            bind:value={folderParent}
+            disabled={folderBusy}
+          >
+            <option value="">
+              Media
+            </option>{#each allFolderPaths.filter((path) => path !== editingFolder?.path && !path.startsWith((editingFolder?.path ?? "") + "/")) as path}<option
+                value={path}
+              >
+                Media / {path.split("/").join(" / ")}
+              </option>{/each}
+          </select>
+        </div>{/if}
+      <Dialog.Footer>
+        <Button
+          type="button"
+          variant="outline"
+          onclick={() => (showFolderDialog = false)}
+          disabled={folderBusy}
+        >
+          Cancel
+        </Button><Button type="submit" disabled={folderBusy || !newFolderPath.trim()}>
+          {folderBusy ? "Saving…" : editingFolder ? "Save folder" : "Create folder"}
+        </Button>
+      </Dialog.Footer>
+    </form>
+  </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root bind:open={showMoveDialog}>
+  <Dialog.Content class="sm:max-w-md">
+    <Dialog.Header>
+      <Dialog.Title>
+        Move {moveIDs.length === 1 ? "file" : `${moveIDs.length} files`}
+      </Dialog.Title><Dialog.Description>
+        File URLs and content references stay the same.
+      </Dialog.Description>
+    </Dialog.Header>
+    <div class="flex flex-col gap-2">
+      <label for="move-destination" class="text-sm font-medium">Destination folder</label><select
+        id="move-destination"
+        class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+        bind:value={moveTarget}
+        disabled={bulkMoving}
+      >
+        <option value="">Media</option>{#each allFolderPaths as path}<option value={path}>
+            Media / {path.split("/").join(" / ")}
+          </option>{/each}
+      </select>
+    </div>
+    <Dialog.Footer>
+      <Button variant="outline" onclick={() => (showMoveDialog = false)} disabled={bulkMoving}>
+        Cancel
+      </Button><Button onclick={moveFiles} disabled={bulkMoving}>
+        {bulkMoving ? "Moving…" : "Move files"}
+      </Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
+
+<AlertDialog.Root bind:open={showFolderDelete}>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Delete folder</AlertDialog.Title><AlertDialog.Description>
+        {#if deleteFolderTarget && (folderFileCount(deleteFolderTarget) > 0 || folders.some( (folder) => folder.path.startsWith(deleteFolderTarget!.path + "/") ))}This
+          folder still contains files or subfolders. Move or delete its contents first.{:else}Delete
+          “{deleteFolderTarget ? folderName(deleteFolderTarget) : ""}”?{/if}
+      </AlertDialog.Description>
+    </AlertDialog.Header><AlertDialog.Footer>
+      <AlertDialog.Cancel disabled={folderBusy}>Cancel</AlertDialog.Cancel><Button
+        variant="destructive"
+        onclick={removeFolder}
+        disabled={folderBusy ||
+          !deleteFolderTarget ||
+          folderFileCount(deleteFolderTarget) > 0 ||
+          folders.some((folder) => folder.path.startsWith(deleteFolderTarget!.path + "/"))}
+      >
+        {folderBusy ? "Deleting…" : "Delete folder"}
+      </Button>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>
+
+<AlertDialog.Root bind:open={showBulkDeleteDialog}>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Delete selected files</AlertDialog.Title><AlertDialog.Description>
+        Delete {selectedIds.size} selected file{selectedIds.size === 1 ? "" : "s"}? This cannot be
+        undone.
+      </AlertDialog.Description>
+    </AlertDialog.Header><AlertDialog.Footer>
+      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel><AlertDialog.Action
+        variant="destructive"
+        onclick={() => {
+          showBulkDeleteDialog = false;
+          void handleBulkDelete();
+        }}
+      >
+        Delete files
       </AlertDialog.Action>
     </AlertDialog.Footer>
   </AlertDialog.Content>

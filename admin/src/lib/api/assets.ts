@@ -17,6 +17,14 @@ export interface Asset {
   updated_at: string;
 }
 
+export interface MediaFolder {
+  id: string;
+  space_id: string;
+  path: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface UpdateAssetInput {
   original_name?: string;
   alt_text?: string;
@@ -62,8 +70,23 @@ export function assetSupportsTransforms(asset: Asset): boolean {
 }
 
 export const assetsApi = {
-  list: (space: string) =>
-    api.get<{ assets: Asset[] }>(`/spaces/${space}/assets`),
+  folders: (space: string) =>
+    api.get<{ folders: MediaFolder[] }>(`/spaces/${space}/assets/folders`),
+  createFolder: (space: string, name: string, parentPath: string) =>
+    api.post<{ folder: MediaFolder }>(`/spaces/${space}/assets/folders`, {
+      name,
+      parent_path: parentPath,
+    }),
+  updateFolder: (space: string, id: string, name: string, parentPath: string) =>
+    api.patch<{ folder: MediaFolder }>(`/spaces/${space}/assets/folders/${id}`, {
+      name,
+      parent_path: parentPath,
+    }),
+  deleteFolder: (space: string, id: string) =>
+    api.delete<void>(`/spaces/${space}/assets/folders/${id}`),
+  move: (space: string, ids: string[], folderPath: string) =>
+    api.post<void>(`/spaces/${space}/assets/move`, { asset_ids: ids, folder_path: folderPath }),
+  list: (space: string) => api.get<{ assets: Asset[] }>(`/spaces/${space}/assets`),
 
   get: (space: string, assetId: string) =>
     api.get<{ asset: Asset }>(`/spaces/${space}/assets/${assetId}`),
@@ -84,10 +107,7 @@ export const assetsApi = {
     if (options?.originalName) {
       formData.append("original_name", options.originalName);
     }
-    return api.upload<{ asset: Asset }>(
-      `/spaces/${space}/assets`,
-      formData,
-    );
+    return api.upload<{ asset: Asset }>(`/spaces/${space}/assets`, formData);
   },
 
   update: (space: string, assetId: string, data: UpdateAssetInput) =>
