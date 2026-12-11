@@ -57,7 +57,6 @@ export function canAccessPath(capabilities: Capabilities | undefined, path: stri
     path === "/" ||
     path === "/profile" ||
     path === "/analytics" ||
-    path === "/launch-readiness" ||
     path === "/forms" ||
     path === "/extensions" ||
     path === "/dev-tools"

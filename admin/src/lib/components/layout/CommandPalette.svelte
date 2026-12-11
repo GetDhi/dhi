@@ -33,7 +33,6 @@
     Link2,
     FolderKanban,
     Loader2,
-    Rocket,
   } from "@lucide/svelte";
   let {
     open = $bindable(false),
@@ -242,15 +241,6 @@
         icon: Inbox,
         path: "/forms",
         action: () => go("/forms"),
-        category: "Navigation",
-      },
-      {
-        id: "launch-readiness",
-        label: "Launch Readiness",
-        description: "Final launch audit across publishing, export, and capability risk",
-        icon: Rocket,
-        path: "/launch-readiness",
-        action: () => go("/launch-readiness"),
         category: "Navigation",
       },
       {

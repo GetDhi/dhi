@@ -28,6 +28,38 @@
   let domainReady = $state(false);
   let metricsLoading = $state(false);
   let metricsRequestedKey = $state("");
+  let metricsLoadedKey = $state("");
+  let dismissedSpaces = $state<Record<string, boolean>>({});
+  let dismissalLoadedFor = $state("");
+  const checklistStorageKey = $derived(
+    app.currentSpace ? `dhi:getting-started:dismissed:${app.currentSpace.id}` : "",
+  );
+  $effect(() => {
+    const key = checklistStorageKey;
+    if (!key) {
+      dismissalLoadedFor = "";
+      return;
+    }
+    let dismissed = false;
+    try {
+      dismissed = localStorage.getItem(key) === "true";
+    } catch {
+      /* Storage may be disabled. */
+    }
+    untrack(() => {
+      dismissedSpaces[key] = dismissedSpaces[key] || dismissed;
+      dismissalLoadedFor = key;
+    });
+  });
+  function dismissGettingStarted() {
+    if (!checklistStorageKey) return;
+    dismissedSpaces[checklistStorageKey] = true;
+    try {
+      localStorage.setItem(checklistStorageKey, "true");
+    } catch {
+      /* Keep dismissal for this session. */
+    }
+  }
 
   const capabilities = $derived(app.currentSpace?.capabilities);
   const canReadAdmin = $derived(!!capabilities?.read_admin);
@@ -35,40 +67,72 @@
   const canManageMembers = $derived(!!capabilities?.manage_members);
   const canManageDomains = $derived(!!capabilities?.manage_domains);
 
-  const launchChecklist = $derived.by(() => [
-    {
-      id: "collections",
-      title: "Model your content",
-      description: app.collections.length > 0 ? "Collections are already in place." : "Create your first collection so editors have somewhere to publish.",
-      done: app.collections.length > 0,
-      action: "Collections",
-      href: app.collections.length > 0 ? "/settings/collections" : "/settings/collections/new",
-    },
-    {
-      id: "branding",
-      title: "Add site branding",
-      description: app.currentSpace?.site?.site_name ? "Review your site name, logo, and SEO defaults." : "Set your site name, logo, and metadata before launch.",
-      done: Boolean(app.currentSpace?.site?.site_name),
-      action: "Settings",
-      href: "/settings",
-    },
-    {
-      id: "content",
-      title: "Publish initial content",
-      description: app.collections.length > 0 ? "Create entries in one of your collections to populate the site." : "Collections come first. Then you can create entries.",
-      done: initialContentReady,
-      action: app.collections.length > 0 ? "Open content" : "Create collection",
-      href: app.collections.length > 0 ? `/content/${app.collections[0]?.name}` : "/settings/collections/new",
-    },
-    {
-      id: "domain",
-      title: "Connect a custom domain",
-      description: "Configure DNS, verify ownership, and make the live URL production-ready.",
-      done: domainReady,
-      action: "Domains",
-      href: "/settings",
-    },
-  ]);
+  const gettingStartedChecklist = $derived.by(() =>
+    [
+      {
+        id: "collections",
+        applicable: canManageCollections,
+        optional: false,
+        title: "Model your content",
+        description:
+          app.collections.length > 0
+            ? "Collections are already in place."
+            : "Create your first collection so editors have somewhere to publish.",
+        done: app.collections.length > 0,
+        action: "Collections",
+        href: app.collections.length > 0 ? "/settings/collections" : "/settings/collections/new",
+      },
+      {
+        id: "branding",
+        applicable: Boolean(capabilities?.manage_site),
+        optional: false,
+        title: "Add site branding",
+        description: app.currentSpace?.site?.site_name
+          ? "Review your site name, logo, and SEO defaults."
+          : "Set your site name, logo, and metadata before launch.",
+        done: Boolean(app.currentSpace?.site?.site_name),
+        action: "Settings",
+        href: "/settings",
+      },
+      {
+        id: "content",
+        applicable: Boolean(capabilities?.publish_entries),
+        optional: false,
+        title: "Publish initial content",
+        description: initialContentReady
+          ? "Published content is in place."
+          : app.collections.length > 0
+            ? "Publish an entry in one of your collections."
+            : "Create a collection, then publish your first entry.",
+        done: initialContentReady,
+        action: app.collections.length > 0 ? "Open content" : "Create collection",
+        href:
+          app.collections.length > 0
+            ? `/content/${app.collections[0]?.name}`
+            : "/settings/collections/new",
+      },
+      {
+        id: "domain",
+        applicable: canManageDomains,
+        optional: true,
+        title: "Connect a custom domain",
+        description: "Optional: use your own domain for the public site.",
+        done: domainReady,
+        action: "Domains",
+        href: "/settings",
+      },
+    ].filter((item) => item.applicable),
+  );
+  const requiredSteps = $derived(gettingStartedChecklist.filter((item) => !item.optional));
+  const completedSteps = $derived(requiredSteps.filter((item) => item.done).length);
+  const showGettingStarted = $derived(
+    dismissalLoadedFor === checklistStorageKey &&
+      !dismissedSpaces[checklistStorageKey] &&
+      !app.collectionsLoading &&
+      metricsLoadedKey === metricsRequestedKey &&
+      requiredSteps.length > 0 &&
+      completedSteps < requiredSteps.length,
+  );
 
   $effect(() => {
     const spaceSlug = app.currentSpace?.slug ?? "";
@@ -78,10 +142,11 @@
     }
     const nextKey = [
       spaceSlug,
-      app.collections.length,
+      app.collections.map((collection) => collection.id).join(","),
       canReadAdmin ? "1" : "0",
       canManageMembers ? "1" : "0",
       canManageDomains ? "1" : "0",
+      capabilities?.publish_entries ? "1" : "0",
     ].join(":");
     if (metricsRequestedKey === nextKey) return;
     metricsRequestedKey = nextKey;
@@ -91,85 +156,37 @@
   });
 
   async function loadDashboardMetrics(requestKey: string) {
-    if (!app.currentSpace) return;
+    const space = app.currentSpace;
+    if (!space) return;
+    const collections = [...app.collections];
     metricsLoading = true;
-    try {
-      const tasks: Promise<void>[] = [];
-
-      if (canReadAdmin) {
-        tasks.push(
-          assetsApi
-            .list(app.currentSpace.slug)
-            .then((res) => {
-              mediaCount = res.assets?.length ?? 0;
-            })
-            .catch(() => {
-              mediaCount = null;
-            }),
-        );
-      } else {
-        mediaCount = null;
-      }
-
-      if (canManageMembers) {
-        tasks.push(
-          permissionsApi
-            .listMembers(app.currentSpace.slug)
-            .then((res) => {
-              memberCount = res.members?.length ?? 0;
-            })
-            .catch(() => {
-              memberCount = null;
-            }),
-        );
-      } else {
-        memberCount = null;
-      }
-
-      if (app.collections.length > 0) {
-        tasks.push(
-          contentApi
-            .list(app.currentSpace.slug, app.collections[0].name, { page: 1, limit: 1 })
-            .then((res) => {
-              initialContentReady = (res.total ?? 0) > 0;
-            })
-            .catch(() => {
-              initialContentReady = false;
-            }),
-        );
-      } else {
-        initialContentReady = false;
-      }
-
-      if (canManageDomains) {
-        tasks.push(
-          spacesApi
-            .listDomains(app.currentSpace.slug)
-            .then((res) => {
-              domainReady = (res.domains ?? []).some((domain) => !!domain.verified_at);
-            })
-            .catch(() => {
-              domainReady = false;
-            }),
-        );
-      } else {
-        domainReady = false;
-      }
-
-      await Promise.all(tasks);
-    } finally {
-      metricsLoading = false;
-      const currentKey = [
-        app.currentSpace?.slug ?? "",
-        app.collections.length,
-        canReadAdmin ? "1" : "0",
-        canManageMembers ? "1" : "0",
-        canManageDomains ? "1" : "0",
-      ].join(":");
-      if (metricsRequestedKey === requestKey && currentKey !== requestKey) {
-        metricsRequestedKey = "";
-      }
-    }
+    const [assets, members, content, domains] = await Promise.allSettled([
+      canReadAdmin ? assetsApi.list(space.slug) : Promise.resolve(null),
+      canManageMembers ? permissionsApi.listMembers(space.slug) : Promise.resolve(null),
+      capabilities?.publish_entries
+        ? Promise.all(
+            collections.map((collection) =>
+              contentApi.list(space.slug, collection.name, {
+                page: 1,
+                limit: 1,
+                status: "published",
+              }),
+            ),
+          )
+        : Promise.resolve([]),
+      canManageDomains ? spacesApi.listDomains(space.slug) : Promise.resolve(null),
+    ]);
+    // Ignore results from a space or collection list that is no longer active.
+    if (metricsRequestedKey !== requestKey || app.currentSpace?.id !== space.id) return;
+    mediaCount = assets.status === "fulfilled" ? (assets.value?.assets?.length ?? null) : null;
+    memberCount = members.status === "fulfilled" ? (members.value?.members?.length ?? null) : null;
+    initialContentReady =
+      content.status === "fulfilled" && content.value.some((res) => (res.total ?? 0) > 0);
+    domainReady =
+      domains.status === "fulfilled" &&
+      Boolean(domains.value?.domains?.some((domain) => domain.verified_at));
+    metricsLoading = false;
+    metricsLoadedKey = requestKey;
   }
 </script>
 
@@ -187,9 +204,7 @@
       </p>
     </div>
     {#if app.currentSpace}
-      <Button onclick={() => navigate(`/settings`)}>
-        Space settings
-      </Button>
+      <Button onclick={() => navigate(`/settings`)}>Space settings</Button>
     {/if}
   </div>
 
@@ -319,16 +334,11 @@
       {:else}
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {#each app.collections as collection}
-            <button
-              class="text-left"
-              onclick={() => navigate(`/content/${collection.name}`)}
-            >
+            <button class="text-left" onclick={() => navigate(`/content/${collection.name}`)}>
               <Card.Root class="transition-colors hover:bg-muted/50">
                 <Card.Content class="py-6">
                   <div class="flex items-center gap-3">
-                    <div
-                      class="flex size-8 items-center justify-center rounded-md bg-primary/10"
-                    >
+                    <div class="flex size-8 items-center justify-center rounded-md bg-primary/10">
                       <FileText class="size-4 text-primary" />
                     </div>
                     <div>
@@ -348,55 +358,61 @@
       {/if}
     </div>
 
-    <!-- Launch checklist -->
-    <div class="space-y-4">
-      <div class="flex items-center justify-between">
-        <h2 class="text-lg font-semibold">Launch Checklist</h2>
-        <Badge variant="outline" class="text-[10px]">
-          {launchChecklist.filter((item) => item.done).length}/{launchChecklist.length} done
-        </Badge>
-      </div>
+    {#if showGettingStarted}
+      <div class="space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-lg font-semibold">Getting started</h2>
+          <div class="flex items-center gap-3">
+            <Badge variant="outline" class="text-[10px]">
+              {completedSteps}/{requiredSteps.length} done
+            </Badge>
+            <Button variant="ghost" size="sm" onclick={dismissGettingStarted}>Dismiss</Button>
+          </div>
+        </div>
 
-      <Card.Root>
-        <Card.Content class="space-y-3 p-4">
-          {#each launchChecklist as item}
-            <div class="flex items-start gap-3 rounded-lg border p-4">
-              <div class={`mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full ${item.done ? "bg-green-500/10 text-green-600" : "bg-muted text-muted-foreground"}`}>
-                {#if item.done}
-                  <CheckCircle2 class="size-4" />
-                {:else if item.id === "branding"}
-                  <Settings class="size-4" />
-                {:else if item.id === "domain"}
-                  <Globe class="size-4" />
-                {:else if item.id === "content"}
-                  <Upload class="size-4" />
-                {:else}
-                  <FileText class="size-4" />
-                {/if}
-              </div>
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-2">
-                  <p class="font-medium">{item.title}</p>
+        <Card.Root>
+          <Card.Content class="space-y-3 p-4">
+            {#each gettingStartedChecklist as item (item.id)}
+              <div class="flex items-start gap-3 rounded-lg border p-4">
+                <div
+                  class={`mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full ${item.done ? "bg-green-500/10 text-green-600" : "bg-muted text-muted-foreground"}`}
+                >
                   {#if item.done}
-                    <Badge variant="outline" class="text-[10px]">Done</Badge>
-                  {:else if item.id === "domain" && !canManageDomains}
-                    <Badge variant="secondary" class="text-[10px]">No access</Badge>
+                    <CheckCircle2 class="size-4" />
+                  {:else if item.id === "branding"}
+                    <Settings class="size-4" />
+                  {:else if item.id === "domain"}
+                    <Globe class="size-4" />
+                  {:else if item.id === "content"}
+                    <Upload class="size-4" />
+                  {:else}
+                    <FileText class="size-4" />
                   {/if}
                 </div>
-                <p class="mt-1 text-sm text-muted-foreground">{item.description}</p>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-2">
+                    <p class="font-medium">{item.title}</p>
+                    {#if item.optional}<Badge variant="secondary" class="text-[10px]">
+                        Optional
+                      </Badge>{/if}
+                    {#if item.done}
+                      <Badge variant="outline" class="text-[10px]">Done</Badge>
+                    {/if}
+                  </div>
+                  <p class="mt-1 text-sm text-muted-foreground">{item.description}</p>
+                </div>
+                <Button
+                  variant={item.done ? "outline" : "default"}
+                  size="sm"
+                  onclick={() => navigate(item.href)}
+                >
+                  {item.action}
+                </Button>
               </div>
-              <Button
-                variant={item.done ? "outline" : "default"}
-                size="sm"
-                onclick={() => navigate(item.href)}
-                disabled={item.id === "domain" && !canManageDomains}
-              >
-                {item.action}
-              </Button>
-            </div>
-          {/each}
-        </Card.Content>
-      </Card.Root>
-    </div>
+            {/each}
+          </Card.Content>
+        </Card.Root>
+      </div>
+    {/if}
   {/if}
 </div>
