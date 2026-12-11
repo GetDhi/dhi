@@ -12,7 +12,6 @@ import (
 
 	"dhi/internal/assets"
 	"dhi/internal/automation"
-	"dhi/internal/collaboration"
 	"dhi/internal/communications"
 	"dhi/internal/config"
 	"dhi/internal/content"
@@ -74,13 +73,11 @@ func main() {
 	}
 	schema.SetDefaultExtensionProvider(extensionsService)
 	assetService := assets.NewService(db, cfg.Assets)
-	collaborationService := collaboration.NewService(db, cfg.Database.URL, nil)
-	contentService := content.NewService(db, assetService, permissionsService, collaborationService, extensionsService)
+	contentService := content.NewService(db, assetService, permissionsService, extensionsService)
 	automationService := automation.NewService(db, mailService, extensionsService)
 	communicationsService := communications.NewService(db, automationService, contentService, mailService)
 
 	go runScheduledPublishing(ctx, logger, contentService)
-	go runProposalBaseSnapshotRetention(ctx, logger, contentService)
 	go runScheduledFlows(ctx, logger, automationService)
 	go runScheduledNewsletters(ctx, logger, communicationsService)
 
@@ -103,33 +100,6 @@ func main() {
 	}
 
 	logger.Info("server stopped")
-}
-
-func runProposalBaseSnapshotRetention(ctx context.Context, logger *slog.Logger, contentService *content.Service) {
-	pollInterval := 24 * time.Hour
-	ticker := time.NewTicker(pollInterval)
-	defer ticker.Stop()
-
-	run := func() {
-		pruned, err := contentService.PruneDecidedProposalBaseSnapshots(ctx, time.Now().UTC())
-		if err != nil {
-			logger.Error("prune decided proposal base snapshots", "error", err)
-			return
-		}
-		if pruned > 0 {
-			logger.Info("pruned decided proposal base snapshots", "count", pruned)
-		}
-	}
-
-	run()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			run()
-		}
-	}
 }
 
 func runScheduledPublishing(ctx context.Context, logger *slog.Logger, contentService *content.Service) {

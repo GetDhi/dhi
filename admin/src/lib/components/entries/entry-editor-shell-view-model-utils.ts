@@ -1,30 +1,27 @@
 export function buildEntryEditorShellViewModel(options: any) {
   const derivedUnsavedChanges = Boolean(
     !options.isNew &&
-      options.lastSavedData &&
-      options.lastSavedData !== options.editorSnapshot(
+    options.lastSavedData &&
+    options.lastSavedData !==
+      options.editorSnapshot(
         options.formData,
         options.status,
         options.commentMode,
-        options.scheduledAt || null,
+        options.scheduledAt,
         options.currentLocale,
       ),
   );
   const hasUnsavedChanges = options.hasUnsavedChangesOverride ?? derivedUnsavedChanges;
-  const saveDisabled = options.saveDisabledOverride ?? (!options.canEditCurrentEntry || options.saving || !!options.leaseBlockedBy || !!options.staleConflict);
+  const saveDisabled =
+    options.saveDisabledOverride ??
+    (!options.canEditCurrentEntry || options.saving || !!options.staleConflict);
   const saveLabel = options.saveLabelOverride ?? (options.isNew ? "Create" : "Save");
-
   const shellLayoutProps = {
     shellContainerClass: options.shellContainerClass,
     canvasWidthClass: options.canvasWidthClass,
     compactMode: options.compactMode,
-    leaseBlockedBy: options.leaseBlockedBy,
-    softWarningBy: options.softWarningBy,
     staleConflict: options.staleConflict,
-    canOverrideLocks: options.canOverrideLocks,
-    onshowtakeoverconfirm: () => options.onshowtakeoverconfirmchange(true),
     onreload: options.onreload,
-
     collectionLabel: options.collection?.label ?? options.collectionName,
     collectionName: options.collectionName,
     entryId: options.entryId,
@@ -37,13 +34,11 @@ export function buildEntryEditorShellViewModel(options: any) {
     getTranslationStatus: options.getTranslationStatus,
     onselectlocale: options.onselectlocale,
     onselectlocalizationlocale: options.onselectlocalizationlocale,
-
     leftRailOpen: options.leftRailOpen,
     leftRailCollapsed: options.leftRailCollapsed,
     rightRailOpen: options.rightRailOpen,
     activeRightPanel: options.activeRightPanel,
     workspaceSurface: options.workspaceSurface ?? "entry",
-    newEntryProposalMode: options.newEntryProposalMode ?? false,
     hasDocumentFields: options.hasDocumentFields,
     onsetleftrailopen: options.onsetleftrailopen,
     onsetrightrailopen: options.onsetrightrailopen,
@@ -56,23 +51,21 @@ export function buildEntryEditorShellViewModel(options: any) {
     onselectrightpanel: options.onselectrightpanel,
     onsetworkspacesurface: options.onsetworkspacesurface,
     ontogglefullscreen: options.ontogglefullscreen,
-
     canUseSourceMode: options.canUseSourceMode,
     documentEditingMode: options.documentEditingMode,
     onsetdocumenteditingmode: options.onsetdocumenteditingmode,
-    documentSessionMode: options.documentSessionMode,
-    onsetdocumentsessionmode: options.onsetdocumentsessionmode,
+    documentInteractionMode: options.documentInteractionMode,
+    onsetdocumentinteractionmode: options.onsetdocumentinteractionmode,
     readySourceCount: options.readySourceCount,
     invalidSourceCount: options.invalidSourceCount,
     driftedSourceCount: options.driftedSourceCount,
     oncommitreadysource: options.oncommitreadysource,
     onresetsource: options.onresetsource,
     canEditWorkspace: options.canEditWorkspace ?? options.canEditCurrentEntry,
-
-    leaseBlockedByName: options.leaseBlockedBy?.user_name ?? "",
-    softWarningByName: options.softWarningBy?.name ?? "",
     hasUnsavedChanges,
-    showEntryActions: Boolean(!options.isNew && (options.canCreateEntries || options.canDeleteCurrentEntry)),
+    showEntryActions: Boolean(
+      !options.isNew && (options.canCreateEntries || options.canDeleteCurrentEntry),
+    ),
     duplicating: options.duplicating,
     canCreateEntries: options.canCreateEntries,
     canDeleteCurrentEntry: options.canDeleteCurrentEntry,
@@ -82,11 +75,11 @@ export function buildEntryEditorShellViewModel(options: any) {
     saveDisabled,
     saveLabel,
     onsave: options.onsave,
-    showSaveAction: options.showSaveAction ?? Boolean(options.canEditWorkspace ?? options.canEditCurrentEntry),
+    showSaveAction:
+      options.showSaveAction ?? Boolean(options.canEditWorkspace ?? options.canEditCurrentEntry),
     workspaceLabel: options.workspaceLabel ?? "",
     workspaceStatus: options.workspaceStatus ?? "",
     workspaceStatusTone: options.workspaceStatusTone ?? "outline",
-
     localizationActive: options.localizationActive,
     availableLocales: options.availableLocales,
     currentLocale: options.currentLocale,
@@ -96,7 +89,6 @@ export function buildEntryEditorShellViewModel(options: any) {
     editorOutline: options.editorOutline,
     translations: options.translations,
     onselectleftlocale: options.onselectleftlocale,
-
     visibleFields: options.visibleFields,
     totalSchemaFieldCount: options.fieldsCount,
     editorLayout: options.collection?.settings?.editor_layout ?? null,
@@ -130,7 +122,6 @@ export function buildEntryEditorShellViewModel(options: any) {
     openDraftToLiveCompare: options.openDraftToLiveCompare,
     sourceDraftValue: options.sourceDraftValue,
     updateSourceDraft: options.updateSourceDraft,
-    touchDocumentPresenceField: options.touchDocumentPresenceField,
     setDocumentField: options.setDocumentField,
     syncSourceDraft: options.syncSourceDraft,
     editorAllowedNodes: options.editorAllowedNodes,
@@ -149,12 +140,10 @@ export function buildEntryEditorShellViewModel(options: any) {
     customFieldNumberLimit: options.customFieldNumberLimit,
     customFieldConfigFields: options.customFieldConfigFields,
     onOpenSchemaBuilder: options.onOpenSchemaBuilder,
-
     entry: options.entry,
     versioningMode: options.versioningMode,
     currentSnapshot: options.currentSnapshot,
     versionFields: options.fields ?? options.visibleFields ?? [],
-    entryCollaborators: options.entryCollaborators ?? [],
     availableStatuses: options.availableStatuses,
     publishReadyForLive: options.publishReadyForLive,
     publishGateMessage: options.publishGateMessage,
@@ -164,25 +153,13 @@ export function buildEntryEditorShellViewModel(options: any) {
     scheduledAt: options.scheduledAt,
     onupdatescheduledat: options.onupdatescheduledat,
     onhandleschedule: options.onhandleschedule,
-    proposalEnabled: options.proposalEnabled ?? false,
-    proposalMode: options.proposalMode ?? "disabled",
-    proposalRailProps: options.proposalRailProps ?? {},
     localizationRailProps: options.localizationRailProps ?? {},
-    proposalWorkspaceActive: options.proposalWorkspaceActive ?? false,
-    canReviewProposals: options.canReviewProposals ?? false,
   };
-
   const dialogProps = {
     showDeleteDialog: options.showDeleteDialog,
     onshowdeletedialogchange: options.onshowdeletedialogchange,
     deleting: options.deleting,
     ondelete: options.ondelete,
-    showSharedDraftResetDialog: options.showSharedDraftResetDialog,
-    onshowshareddraftresetdialogchange: options.onshowshareddraftresetdialogchange,
-    sharedDraftResetTargetLabel: options.sharedDraftResetTargetLabel,
-    sharedDraftResetSubmitting: options.sharedDraftResetSubmitting,
-    oncloseshareddraftreset: options.oncloseshareddraftreset,
-    onconfirmshareddraftreset: options.onconfirmshareddraftreset,
     assetPickerOpen: options.assetPickerOpen,
     onassetpickeropenchange: options.onassetpickeropenchange,
     onselectasset: options.onselectasset,
@@ -217,13 +194,7 @@ export function buildEntryEditorShellViewModel(options: any) {
     translationStatusLabel: options.translationStatusLabel,
     loadingSideBySide: options.loadingSideBySide,
     onopentranslationcompare: options.onopentranslationcompare,
-    showTakeoverConfirm: options.showTakeoverConfirm,
-    onshowtakeoverconfirmchange: options.onshowtakeoverconfirmchange,
-    takeoverUserName: options.takeoverUserName,
-    canOverrideLocks: options.canOverrideLocks,
-    ontakeoverediting: options.ontakeoverediting,
   };
-
   return {
     shellLayoutProps,
     dialogProps,

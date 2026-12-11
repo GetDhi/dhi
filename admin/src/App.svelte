@@ -4,7 +4,6 @@
   import { auth } from "$lib/stores/auth.svelte";
   import { canAccessCollectionPath, canAccessPath } from "$lib/access";
   import { app } from "$lib/stores/app.svelte";
-  import { collaboration } from "$lib/stores/collaboration.svelte";
   import { navigate, getPath } from "$lib/router";
   import * as Sidebar from "$lib/components/ui/sidebar";
   import AppSidebar from "$lib/components/layout/AppSidebar.svelte";
@@ -12,26 +11,21 @@
   import Topbar from "$lib/components/layout/Topbar.svelte";
   import CommandPalette from "$lib/components/layout/CommandPalette.svelte";
   import ToastContainer from "$lib/components/layout/ToastContainer.svelte";
-
   // Route components
   import Login from "./routes/Login.svelte";
   import Setup from "./routes/Setup.svelte";
   import ForgotPassword from "./routes/ForgotPassword.svelte";
   import ResetPassword from "./routes/ResetPassword.svelte";
-
   let commandPaletteOpen = $state(false);
   let authInitStarted = $state(false);
   let spacesLoadStartedForUser = $state("");
-  let collaborationSignature = $state("");
   let activeRouteComponent = $state<Component<any> | null>(null);
   let activeRouteProps = $state<Record<string, unknown>>({});
   let activeRouteKey = $state("");
   let routeLoadStartedKey = $state("");
   let routeLoadError = $state("");
   let activeRouteToken = 0;
-
   let currentPath = $state(getPath());
-
   // Listen for route changes
   $effect(() => {
     function onNav() {
@@ -40,7 +34,6 @@
     window.addEventListener("popstate", onNav);
     return () => window.removeEventListener("popstate", onNav);
   });
-
   // Initialize auth on startup
   $effect(() => {
     if (auth.initialized) {
@@ -55,10 +48,9 @@
       });
     });
   });
-
   // Load spaces when authenticated
   $effect(() => {
-    const userKey = auth.isAuthenticated ? auth.user?.id ?? "authenticated" : "";
+    const userKey = auth.isAuthenticated ? (auth.user?.id ?? "authenticated") : "";
     if (!userKey) {
       spacesLoadStartedForUser = "";
       return;
@@ -74,80 +66,51 @@
       });
     });
   });
-
   $effect(() => {
     if (!auth.isAuthenticated && !app.spacesLoading && app.spaces.length === 0) {
       spacesLoadStartedForUser = "";
     }
   });
-
   // Derived route info
   let isPublicRoute = $derived(
     ["/login", "/setup", "/forgot-password"].includes(currentPath) ||
       currentPath.startsWith("/reset-password"),
   );
-
   let needsRedirect = $derived.by(() => {
     if (!auth.initialized) return null;
     if (auth.setupRequired && currentPath !== "/setup") return "/setup";
-    if (
-      !auth.isAuthenticated &&
-      !auth.setupRequired &&
-      !isPublicRoute
-    )
-      return "/login";
-    if (
-      auth.isAuthenticated &&
-      (currentPath === "/login" || currentPath === "/setup")
-    )
-      return "/";
+    if (!auth.isAuthenticated && !auth.setupRequired && !isPublicRoute) return "/login";
+    if (auth.isAuthenticated && (currentPath === "/login" || currentPath === "/setup")) return "/";
     return null;
   });
-
   // Perform redirects
   $effect(() => {
     if (needsRedirect) {
       navigate(needsRedirect);
     }
   });
-
   // Extract route params
   let resetToken = $derived(
-    currentPath.startsWith("/reset-password/")
-      ? currentPath.split("/")[2] ?? ""
-      : "",
+    currentPath.startsWith("/reset-password/") ? (currentPath.split("/")[2] ?? "") : "",
   );
-
   // Parse /content/:collection and /content/:collection/:entryId
   let contentSegments = $derived(
-    currentPath.startsWith("/content/")
-      ? currentPath.split("/").slice(2)
-      : [],
+    currentPath.startsWith("/content/") ? currentPath.split("/").slice(2) : [],
   );
   let collectionName = $derived(contentSegments[0] ?? "");
   let entryId = $derived(contentSegments[1] ?? "");
-  let proposalId = $derived(
-    contentSegments[1] === "proposals"
-      ? contentSegments[2] ?? ""
-      : "",
-  );
   let adminSidebarOpen = $state(true);
   let editorSidebarCollapsedFor = $state("");
   let editorRouteKey = $derived(collectionName && entryId ? `${collectionName}:${entryId}` : "");
-
   $effect(() => {
     if (!editorRouteKey) return;
     if (editorSidebarCollapsedFor === editorRouteKey) return;
     editorSidebarCollapsedFor = editorRouteKey;
     adminSidebarOpen = false;
   });
-
   let schemaCollectionName = $derived(
-    currentPath.startsWith("/settings/collections/")
-      ? currentPath.split("/")[3] ?? ""
-      : "",
+    currentPath.startsWith("/settings/collections/") ? (currentPath.split("/")[3] ?? "") : "",
   );
-
   let isContentCreateRoute = $derived(entryId === "new");
   let routeAllowed = $derived.by(() => {
     const capabilities = app.currentSpace?.capabilities;
@@ -164,7 +127,6 @@
     }
     return canAccessPath(capabilities, currentPath);
   });
-
   function routeLabel(path: string): string {
     if (path === "/") return "Dashboard";
     if (path === "/media") return "Media Library";
@@ -173,30 +135,23 @@
     if (path === "/comments") return "Comments";
     if (path === "/forms") return "Forms";
     if (path === "/analytics") return "Analytics";
-    if (path === "/collaboration") return "Collaboration";
+
     if (path.startsWith("/content/") && entryId) return "Editing entry";
     if (path.startsWith("/content/")) return `${collectionName} collection`;
     return path.replace(/^\//, "") || "Admin";
   }
-
-  type RouteLoader = () => Promise<{ default: Component<any> }>;
-
+  type RouteLoader = () => Promise<{
+    default: Component<any>;
+  }>;
   let routeTarget = $derived.by(() => {
     if (!auth.initialized || needsRedirect || !auth.isAuthenticated) return null;
-
     if (currentPath === "/profile") {
       return { key: currentPath, loader: () => import("./routes/Profile.svelte"), props: {} };
     }
     if (currentPath === "/") {
       return { key: currentPath, loader: () => import("./routes/Dashboard.svelte"), props: {} };
     }
-    if (collectionName && proposalId) {
-      return {
-        key: currentPath,
-        loader: () => import("./routes/EntryEditor.svelte"),
-        props: { collectionName, entryId: "", proposalId },
-      };
-    }
+
     if (collectionName && entryId) {
       return {
         key: currentPath,
@@ -264,7 +219,11 @@
       return { key: currentPath, loader: () => import("./routes/Security.svelte"), props: {} };
     }
     if (currentPath === "/settings/organization") {
-      return { key: currentPath, loader: () => import("./routes/OrganizationSettings.svelte"), props: {} };
+      return {
+        key: currentPath,
+        loader: () => import("./routes/OrganizationSettings.svelte"),
+        props: {},
+      };
     }
     if (currentPath === "/settings") {
       return { key: currentPath, loader: () => import("./routes/Settings.svelte"), props: {} };
@@ -276,14 +235,16 @@
       return { key: currentPath, loader: () => import("./routes/Analytics.svelte"), props: {} };
     }
     if (currentPath === "/launch-readiness") {
-      return { key: currentPath, loader: () => import("./routes/LaunchReadiness.svelte"), props: {} };
+      return {
+        key: currentPath,
+        loader: () => import("./routes/LaunchReadiness.svelte"),
+        props: {},
+      };
     }
     if (currentPath === "/forms") {
       return { key: currentPath, loader: () => import("./routes/Forms.svelte"), props: {} };
     }
-    if (currentPath === "/collaboration") {
-      return { key: currentPath, loader: () => import("./routes/Collaboration.svelte"), props: {} };
-    }
+
     if (currentPath === "/extensions") {
       return { key: currentPath, loader: () => import("./routes/Extensions.svelte"), props: {} };
     }
@@ -295,8 +256,12 @@
     }
     return null;
   });
-
-  async function loadRouteComponent(loader: RouteLoader, key: string, props: Record<string, unknown>, token: number) {
+  async function loadRouteComponent(
+    loader: RouteLoader,
+    key: string,
+    props: Record<string, unknown>,
+    token: number,
+  ) {
     try {
       const module = await loader();
       if (token !== activeRouteToken || activeRouteKey !== key) return;
@@ -314,7 +279,6 @@
       }
     }
   }
-
   $effect(() => {
     if (!routeTarget) {
       activeRouteComponent = null;
@@ -324,15 +288,12 @@
       routeLoadError = "";
       return;
     }
-
     if (activeRouteKey === routeTarget.key && activeRouteComponent) {
       activeRouteProps = routeTarget.props;
       routeLoadError = "";
       return;
     }
-
     if (routeLoadStartedKey === routeTarget.key) return;
-
     activeRouteToken += 1;
     const token = activeRouteToken;
     activeRouteKey = routeTarget.key;
@@ -340,43 +301,11 @@
     activeRouteComponent = null;
     routeLoadError = "";
     routeLoadStartedKey = routeTarget.key;
-
     const loader = routeTarget.loader;
     const key = routeTarget.key;
     const props = routeTarget.props;
     untrack(() => {
       void loadRouteComponent(loader, key, props, token);
-    });
-  });
-
-  $effect(() => {
-    const spaceSlug = auth.isAuthenticated ? (app.currentSpace?.slug ?? "") : "";
-    if (!spaceSlug) {
-      collaborationSignature = "";
-      untrack(() => collaboration.disconnect());
-      return;
-    }
-
-    const nextSignature = [
-      spaceSlug,
-      currentPath,
-      collectionName,
-      entryId,
-      currentPath.startsWith("/content/") && entryId ? "editing" : "online",
-    ].join(":");
-
-    if (collaborationSignature === nextSignature) return;
-    collaborationSignature = nextSignature;
-
-    untrack(() => {
-      collaboration.ensureConnected(spaceSlug);
-      collaboration.setLocation({
-        path: currentPath,
-        label: routeLabel(currentPath),
-        collection: collectionName || undefined,
-        entryId: entryId && entryId !== "new" ? entryId : undefined,
-        status: currentPath.startsWith("/content/") && entryId ? "editing" : "online",
-      });
     });
   });
 </script>
@@ -409,14 +338,18 @@
       style="--admin-shell-offset: var(--admin-topbar-height); --admin-sticky-offset: calc(var(--admin-shell-offset) + var(--admin-sticky-gap));"
     >
       <Topbar onOpenSearch={() => (commandPaletteOpen = true)} />
-      <main class={editorRouteKey ? "min-w-0 flex-1 px-0 py-0" : "min-w-0 flex-1 px-4 py-4 sm:px-6 sm:py-6"}>
+      <main
+        class={editorRouteKey
+          ? "min-w-0 flex-1 px-0 py-0"
+          : "min-w-0 flex-1 px-4 py-4 sm:px-6 sm:py-6"}
+      >
         {#if !routeAllowed}
           {#key currentPath}
             <div class="mx-auto max-w-xl rounded-xl border bg-card p-8 text-center shadow-sm">
               <h1 class="text-2xl font-semibold tracking-tight">Access denied</h1>
               <p class="mt-2 text-sm text-muted-foreground">
-                Your current role does not have permission to open this section.
-                Ask a space owner or admin to adjust your access if you need it.
+                Your current role does not have permission to open this section. Ask a space owner
+                or admin to adjust your access if you need it.
               </p>
             </div>
           {/key}
@@ -445,9 +378,7 @@
         {:else}
           <div class="space-y-4">
             <h1 class="text-2xl font-semibold">Not found</h1>
-            <p class="text-muted-foreground">
-              This page doesn't exist.
-            </p>
+            <p class="text-muted-foreground">This page doesn't exist.</p>
           </div>
         {/if}
       </main>

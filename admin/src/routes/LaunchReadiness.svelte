@@ -29,7 +29,6 @@
     Workflow,
     Wrench,
   } from "@lucide/svelte";
-
   interface CapabilityAuditRow {
     label: string;
     requirement: string;
@@ -37,16 +36,13 @@
     description: string;
     href: string;
   }
-
   let loading = $state(false);
   let refreshNonce = $state(0);
   let requestKey = $state("");
   let error = $state("");
   let summary = $state<LaunchReadinessSummary | null>(null);
-
   const capabilities = $derived(app.currentSpace?.capabilities);
   const currentSpaceSlug = $derived(app.currentSpace?.slug ?? "");
-
   $effect(() => {
     const nextKey = `${currentSpaceSlug}:${refreshNonce}`;
     if (!currentSpaceSlug) {
@@ -62,7 +58,6 @@
       void loadLaunchReadiness(nextKey, currentSpaceSlug);
     });
   });
-
   async function loadLaunchReadiness(targetKey: string, spaceSlug: string) {
     loading = true;
     error = "";
@@ -72,22 +67,20 @@
       summary = response.summary;
     } catch (loadError) {
       if (requestKey !== targetKey) return;
-      error = loadError instanceof Error ? loadError.message : "Failed to load launch-readiness data.";
+      error =
+        loadError instanceof Error ? loadError.message : "Failed to load launch-readiness data.";
     } finally {
       if (requestKey === targetKey) {
         loading = false;
       }
     }
   }
-
   function statById(id: string): LaunchQueueSummary | undefined {
     return summary?.queues.find((stat) => stat.id === id);
   }
-
   const readinessSignals = $derived.by(() => {
     const blockers = summary?.acceptance.filter((item) => item.status === "blocked").length ?? 0;
     const warnings = summary?.acceptance.filter((item) => item.status === "attention").length ?? 0;
-
     if (blockers > 0) {
       return {
         tone: "destructive" as const,
@@ -105,34 +98,12 @@
     return {
       tone: "default" as const,
       label: "Launch ready",
-      summary: "The current publishing, proposal, accessibility, performance, and permission checks are clear of blocking launch signals.",
+      summary:
+        "The current publishing, accessibility, performance, and permission checks are clear of blocking launch signals.",
     };
   });
-
   const acceptanceRows = $derived(summary?.acceptance ?? []);
-
   const capabilityAudit = $derived.by<CapabilityAuditRow[]>(() => [
-    {
-      label: "Review proposals",
-      requirement: "review_proposals",
-      supported: !!capabilities?.review_proposals,
-      description: "Inspect submitted proposal work before it can change the main entry.",
-      href: "/launch-readiness",
-    },
-    {
-      label: "Merge proposals",
-      requirement: "merge_proposals + entry edit access",
-      supported: !!(capabilities?.merge_proposals && capabilities?.manage_entries),
-      description: "Apply accepted proposal work into the main entry when the collection allows it.",
-      href: "/launch-readiness",
-    },
-    {
-      label: "Reject proposals",
-      requirement: "reject_proposals",
-      supported: !!capabilities?.reject_proposals,
-      description: "Send proposals back with an optional reason instead of merging them.",
-      href: "/launch-readiness",
-    },
     {
       label: "Publish and schedule launch content",
       requirement: "publish_entries / schedule_entries",
@@ -155,13 +126,6 @@
       href: "/export",
     },
     {
-      label: "Inspect editing activity",
-      requirement: "read_admin",
-      supported: !!capabilities?.read_admin,
-      description: "Review active editing sessions and any draft-state warnings before launch.",
-      href: "/collaboration",
-    },
-    {
       label: "Check audit and automation trails",
       requirement: "view_audit_logs / manage_automation",
       supported: !!(capabilities?.view_audit_logs || capabilities?.manage_automation),
@@ -169,19 +133,11 @@
       href: "/automation/audit-log",
     },
   ]);
-
-  const blockedCapabilities = $derived.by(() =>
-    capabilityAudit.filter((item) => !item.supported),
-  );
-
-  const supportedCapabilities = $derived.by(() =>
-    capabilityAudit.filter((item) => item.supported),
-  );
-
+  const blockedCapabilities = $derived.by(() => capabilityAudit.filter((item) => !item.supported));
+  const supportedCapabilities = $derived.by(() => capabilityAudit.filter((item) => item.supported));
   function refresh() {
     refreshNonce += 1;
   }
-
   function toneVariant(
     tone: "supported" | "attention" | "blocked",
   ): "default" | "secondary" | "destructive" {
@@ -194,7 +150,6 @@
         return "destructive";
     }
   }
-
   function readinessVariant() {
     if (readinessSignals.tone === "default") return "default";
     if (readinessSignals.tone === "secondary") return "secondary";
@@ -214,18 +169,13 @@
       </div>
       <h1 class="mt-3 text-2xl font-semibold tracking-tight">Launch Readiness</h1>
       <p class="mt-2 max-w-3xl text-sm text-muted-foreground">
-        This page turns the final launch gate into an operator surface. It pulls a cached server summary of publishing
-        readiness, proposal flow, accessibility, performance, and supporting editor signals so teams can review launch
-        risk in one place.
+        This page turns the final launch gate into an operator surface. It pulls a cached server
+        summary of publishing readiness, accessibility, performance, and supporting editor signals
+        so teams can review launch risk in one place.
       </p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      <Button variant="outline" onclick={() => navigate("/collaboration")}>
-        Collaboration
-      </Button>
-      <Button variant="outline" onclick={() => navigate("/extensions")}>
-        Extensions
-      </Button>
+      <Button variant="outline" onclick={() => navigate("/extensions")}>Extensions</Button>
       <Button variant="outline" onclick={refresh} disabled={loading}>
         {#if loading}
           <Loader2 class="mr-2 size-4 animate-spin" />
@@ -240,9 +190,7 @@
   {#if !app.currentSpace}
     <Card.Root>
       <Card.Content class="py-10 text-center">
-        <p class="text-sm text-muted-foreground">
-          Select a space before running launch readiness.
-        </p>
+        <p class="text-sm text-muted-foreground">Select a space before running launch readiness.</p>
       </Card.Content>
     </Card.Root>
   {:else}
@@ -279,18 +227,7 @@
             draft entries or missing translations that need attention before launch
           </p>
         </div>
-        <div class="rounded-lg border bg-background/80 p-4">
-          <div class="flex items-center gap-2 text-sm font-medium">
-            <UsersRound class="size-4 text-muted-foreground" />
-            Editing activity
-          </div>
-          <p class="mt-2 text-2xl font-semibold">
-            {summary?.collaboration.document_realtime.active_count ?? 0}
-          </p>
-          <p class="mt-1 text-xs text-muted-foreground">
-            active document session{(summary?.collaboration.document_realtime.active_count ?? 0) === 1 ? "" : "s"} • {(summary?.collaboration.document_realtime.degraded_count ?? 0)} degraded
-          </p>
-        </div>
+
         <div class="rounded-lg border bg-background/80 p-4">
           <div class="flex items-center gap-2 text-sm font-medium">
             <ShieldAlert class="size-4 text-muted-foreground" />
@@ -298,7 +235,10 @@
           </div>
           <p class="mt-2 text-2xl font-semibold">{summary?.meta.queue_query_count ?? 0}</p>
           <p class="mt-1 text-xs text-muted-foreground">
-            cached audit signals across {summary?.meta.collection_count ?? 0} collection{(summary?.meta.collection_count ?? 0) === 1 ? "" : "s"}
+            cached audit signals across {summary?.meta.collection_count ?? 0} collection{(summary
+              ?.meta.collection_count ?? 0) === 1
+              ? ""
+              : "s"}
           </p>
         </div>
       </Card.Content>
@@ -321,7 +261,8 @@
         <Card.Header>
           <Card.Title>Acceptance matrix</Card.Title>
           <Card.Description>
-            Server-defined launch checks with explicit evidence from the platform instead of ad-hoc checklists.
+            Server-defined launch checks with explicit evidence from the platform instead of ad-hoc
+            checklists.
           </Card.Description>
         </Card.Header>
         <Card.Content>
@@ -367,7 +308,11 @@
                   </Table.Cell>
                   <Table.Cell class="align-top">
                     <Badge variant={toneVariant(row.status)}>
-                      {row.status === "supported" ? "Supported" : row.status === "attention" ? "Attention" : "Blocked"}
+                      {row.status === "supported"
+                        ? "Supported"
+                        : row.status === "attention"
+                          ? "Attention"
+                          : "Blocked"}
                     </Badge>
                   </Table.Cell>
                 </Table.Row>
@@ -381,7 +326,8 @@
         <Card.Header>
           <Card.Title>Accessibility and performance outcomes</Card.Title>
           <Card.Description>
-            These checks are part of the server-backed launch summary, not just narrative copy on the route.
+            These checks are part of the server-backed launch summary, not just narrative copy on
+            the route.
           </Card.Description>
         </Card.Header>
         <Card.Content class="space-y-4">
@@ -415,122 +361,11 @@
               Final launch audit
             </div>
             <p class="mt-2 text-sm text-muted-foreground">
-              Generated {summary?.meta.generated_at ? new Date(summary.meta.generated_at).toLocaleString() : "just now"} from a {summary?.meta.source === "server_aggregate" ? "server aggregate" : "launch summary"} with a {summary?.meta.cache_state === "hit" ? "warm" : "fresh"} cache.
-            </p>
-          </div>
-        </Card.Content>
-      </Card.Root>
-    </div>
-
-    <div class="grid gap-6 xl:grid-cols-[1.15fr_1fr]">
-      <Card.Root>
-        <Card.Header>
-          <Card.Title>Live launch risks</Card.Title>
-          <Card.Description>
-            Risk signals gathered from content status, localization, and editor activity.
-          </Card.Description>
-        </Card.Header>
-        <Card.Content class="space-y-4">
-          {#each summary?.queues ?? [] as stat}
-            <div class="rounded-lg border p-4">
-              <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-                <div class="space-y-1">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <p class="font-medium">{stat.label}</p>
-                    <Badge variant={stat.total > 0 ? "secondary" : "outline"}>
-                      {stat.total}
-                    </Badge>
-                    {#if stat.errored_collections.length > 0}
-                      <Badge variant="outline">
-                        {stat.errored_collections.length} unavailable
-                      </Badge>
-                    {/if}
-                  </div>
-                  <p class="text-sm text-muted-foreground">{stat.description}</p>
-                </div>
-                {#if stat.affected_collections[0]}
-                  <Button variant="outline" size="sm" onclick={() => navigate(stat.affected_collections[0].href)}>
-                    Open {stat.affected_collections[0].label}
-                  </Button>
-                {/if}
-              </div>
-
-              {#if stat.affected_collections.length > 0}
-                <div class="mt-3 flex flex-wrap gap-2">
-                  {#each stat.affected_collections.slice(0, 6) as collection}
-                    <button
-                      type="button"
-                      class="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs text-muted-foreground transition hover:border-primary hover:text-foreground"
-                      onclick={() => navigate(collection.href)}
-                    >
-                      <span class="font-medium text-foreground">{collection.label}</span>
-                      <span>{collection.total}</span>
-                    </button>
-                  {/each}
-                </div>
-              {:else}
-                <p class="mt-3 text-xs text-muted-foreground">
-                  No affected collections right now.
-                </p>
-              {/if}
-            </div>
-          {/each}
-        </Card.Content>
-      </Card.Root>
-
-      <Card.Root>
-        <Card.Header>
-          <Card.Title>Extensions and editing activity</Card.Title>
-          <Card.Description>
-            Extra delivery and editor context that often matters late in launch week.
-          </Card.Description>
-        </Card.Header>
-        <Card.Content class="space-y-4">
-          <div class="rounded-lg border p-4">
-            <div class="flex items-center justify-between gap-3">
-              <div>
-                <p class="font-medium">Extension surfaces</p>
-                <p class="mt-1 text-sm text-muted-foreground">
-                  {(summary?.extensions.total ?? 0) > 0
-                    ? `${summary?.extensions.complete ?? 0} complete • ${summary?.extensions.partial ?? 0} partial • ${summary?.extensions.unsupported ?? 0} unsupported`
-                    : "No extension node types installed"}
-                </p>
-              </div>
-              <Badge variant={(summary?.extensions.unsupported ?? 0) > 0 ? "destructive" : (summary?.extensions.partial ?? 0) > 0 ? "secondary" : "default"}>
-                {summary?.extensions.total || 0} node type{(summary?.extensions.total || 0) === 1 ? "" : "s"}
-              </Badge>
-            </div>
-            <p class="mt-3 text-xs text-muted-foreground">
-              {(summary?.extensions.total ?? 0) > 0
-                ? `${summary?.extensions.fallback_surface_count ?? 0} placeholder surfaces and ${summary?.extensions.missing_surface_count ?? 0} missing surfaces remain in the extension matrix.`
-                : "Built-in document nodes are carrying the current content model without extension node additions."}
-            </p>
-          </div>
-
-          <div class="rounded-lg border p-4">
-            <div class="flex items-center justify-between gap-3">
-              <div>
-                <p class="font-medium">Realtime editing</p>
-                <p class="mt-1 text-sm text-muted-foreground">
-                  {summary?.collaboration.settings.realtime_enabled
-                    ? "Realtime document sessions are enabled for this space."
-                    : "Realtime document sessions are disabled for this space."}
-                </p>
-              </div>
-              <Badge
-                variant={
-                  !summary?.collaboration.settings.realtime_enabled || (summary?.collaboration.document_realtime.degraded_count ?? 0) > 0
-                    ? "destructive"
-                    : (summary?.collaboration.document_realtime.stale_count ?? 0) > 0
-                      ? "secondary"
-                      : "default"
-                }
-              >
-                {(summary?.collaboration.document_realtime.active_count ?? 0)} active
-              </Badge>
-            </div>
-            <p class="mt-3 text-xs text-muted-foreground">
-              {(summary?.collaboration.document_realtime.healthy_count ?? 0)} healthy • {(summary?.collaboration.document_realtime.pending_count ?? 0)} pending • {(summary?.collaboration.document_realtime.stale_count ?? 0)} stale • {(summary?.collaboration.document_realtime.degraded_count ?? 0)} degraded
+              Generated {summary?.meta.generated_at
+                ? new Date(summary.meta.generated_at).toLocaleString()
+                : "just now"} from a {summary?.meta.source === "server_aggregate"
+                ? "server aggregate"
+                : "launch summary"} with a {summary?.meta.cache_state === "hit" ? "warm" : "fresh"} cache.
             </p>
           </div>
         </Card.Content>
@@ -556,9 +391,7 @@
                   </div>
                   <p class="mt-1 text-sm text-muted-foreground">{item.description}</p>
                 </div>
-                <Button variant="ghost" size="sm" onclick={() => navigate(item.href)}>
-                  Open
-                </Button>
+                <Button variant="ghost" size="sm" onclick={() => navigate(item.href)}>Open</Button>
               </div>
             </div>
           {/each}
@@ -579,7 +412,9 @@
         </Card.Header>
         <Card.Content class="space-y-3">
           {#each blockedCapabilities as item}
-            <div class="rounded-lg border border-amber-200 bg-amber-50/50 p-4 dark:border-amber-900 dark:bg-amber-950/20">
+            <div
+              class="rounded-lg border border-amber-200 bg-amber-50/50 p-4 dark:border-amber-900 dark:bg-amber-950/20"
+            >
               <div class="flex items-start gap-2">
                 <CircleAlert class="mt-0.5 size-4 text-amber-600 dark:text-amber-400" />
                 <div>
@@ -593,7 +428,9 @@
             </div>
           {/each}
           {#if blockedCapabilities.length === 0}
-            <div class="rounded-lg border border-emerald-200 bg-emerald-50/60 p-4 dark:border-emerald-900 dark:bg-emerald-950/20">
+            <div
+              class="rounded-lg border border-emerald-200 bg-emerald-50/60 p-4 dark:border-emerald-900 dark:bg-emerald-950/20"
+            >
               <div class="flex items-start gap-2">
                 <ShieldCheck class="mt-0.5 size-4 text-emerald-600 dark:text-emerald-400" />
                 <div>
@@ -611,9 +448,12 @@
 
     <Separator />
 
-    <div class="flex flex-col gap-2 text-sm text-muted-foreground md:flex-row md:items-center md:justify-between">
+    <div
+      class="flex flex-col gap-2 text-sm text-muted-foreground md:flex-row md:items-center md:justify-between"
+    >
       <p>
-        Launch readiness is grounded in explicit acceptance checks, publishing pressure, editor activity, accessibility evidence, performance evidence, and role capability gaps.
+        Launch readiness is grounded in explicit acceptance checks, publishing pressure, editor
+        activity, accessibility evidence, performance evidence, and role capability gaps.
       </p>
       <Button variant="outline" size="sm" onclick={() => navigate("/settings")}>
         Review space settings

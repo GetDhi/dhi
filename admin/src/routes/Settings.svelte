@@ -45,13 +45,10 @@
     RefreshCw,
     ShieldAlert,
   } from "@lucide/svelte";
-
   import { assetsApi } from "$lib/api/assets";
   import * as Select from "$lib/components/ui/select";
-
   let activeTab = $state("general");
   let loading = $state(true);
-
   // General settings
   let siteName = $state("");
   let tagline = $state("");
@@ -61,17 +58,24 @@
   let seoTitleSuffix = $state("");
   let seoDescription = $state("");
   let postsPerPage = $state(10);
-  let proposalBaseSnapshotRetentionDays = $state(90);
   let savingGeneral = $state(false);
   let uploadingLogo = $state(false);
-
   const TIMEZONES = [
-    "UTC", "America/New_York", "America/Chicago", "America/Denver",
-    "America/Los_Angeles", "Europe/London", "Europe/Paris", "Europe/Berlin",
-    "Asia/Tokyo", "Asia/Shanghai", "Asia/Kolkata", "Asia/Dubai",
-    "Australia/Sydney", "Pacific/Auckland",
+    "UTC",
+    "America/New_York",
+    "America/Chicago",
+    "America/Denver",
+    "America/Los_Angeles",
+    "Europe/London",
+    "Europe/Paris",
+    "Europe/Berlin",
+    "Asia/Tokyo",
+    "Asia/Shanghai",
+    "Asia/Kolkata",
+    "Asia/Dubai",
+    "Australia/Sydney",
+    "Pacific/Auckland",
   ];
-
   const DATE_FORMATS = [
     { value: "MMM D, YYYY", label: "Jan 1, 2025" },
     { value: "DD/MM/YYYY", label: "01/01/2025" },
@@ -79,7 +83,6 @@
     { value: "YYYY-MM-DD", label: "2025-01-01 (ISO)" },
     { value: "D MMMM YYYY", label: "1 January 2025" },
   ];
-
   // Appearance
   let themeKey = $state("default");
   let accentColor = $state("#6366f1");
@@ -98,12 +101,13 @@
   let themeCommentsCancelReplyLabel = $state("Cancel reply");
   let themeCommentsClosedTitle = $state("Comments are closed");
   let themeCommentsSuccessPending = $state("Comment submitted. It will appear once approved.");
-  let themeCommentsSuccessApproved = $state("Comment posted. Refresh the page if it does not appear immediately.");
+  let themeCommentsSuccessApproved = $state(
+    "Comment posted. Refresh the page if it does not appear immediately.",
+  );
   let navItems = $state<NavigationItem[]>([]);
   let savingAppearance = $state(false);
   let adminTableDensity = $state<"compact" | "default" | "comfortable">("default");
   let savingAdminPreferences = $state(false);
-
   const LIVE_THEME_OPTIONS = [
     {
       key: "default",
@@ -111,7 +115,6 @@
       description: "Clean, minimal publishing theme for blogs, pages, and links",
     },
   ];
-
   const PLANNED_THEME_OPTIONS = [
     {
       key: "editorial",
@@ -134,7 +137,6 @@
       description: "Product-focused theme planned for a later theme pass",
     },
   ];
-
   const ACCENT_PRESETS = [
     { color: "#6366f1", label: "Indigo" },
     { color: "#3b82f6", label: "Blue" },
@@ -147,7 +149,6 @@
     { color: "#f97316", label: "Orange" },
     { color: "#64748b", label: "Slate" },
   ];
-
   // Domains
   let domains = $state<Domain[]>([]);
   let domainsLoading = $state(false);
@@ -159,11 +160,9 @@
   let deletingDomain = $state<Domain | null>(null);
   let deleteDomainPending = $state(false);
   let showDeleteDomain = $state(false);
-
   // Domain verification
   let verifyingDomain = $state<string | null>(null);
   let refreshingDomain = $state<string | null>(null);
-
   // Import/Export
   let exporting = $state(false);
   let duplicating = $state(false);
@@ -182,7 +181,6 @@
   let transfering = $state(false);
   let loadingTransferPreview = $state(false);
   let showTransferConfirm = $state(false);
-
   // Email
   let smtpHost = $state("");
   let smtpFrom = $state("");
@@ -192,7 +190,6 @@
   let smtpFooterHtml = $state("");
   let savingEmail = $state(false);
   let savingComments = $state(false);
-
   let commentsEnabled = $state(true);
   let commentModerationMode = $state<"premoderated" | "auto_approve">("premoderated");
   let commentRepliesEnabled = $state(true);
@@ -207,19 +204,16 @@
   let commentPublishedOnly = $state(true);
   let commentEmitAutomationEvents = $state(true);
   let commentNotificationEmailEnabled = $state(false);
-
   $effect(() => {
     if (app.currentSpace) {
       loadSettings();
     }
   });
-
   $effect(() => {
     if (!organizationsLoaded && !organizationsLoading) {
       void loadOrganizations();
     }
   });
-
   async function loadSettings() {
     loading = true;
     try {
@@ -230,45 +224,33 @@
       seoTitleSuffix = settings.seo?.title_suffix ?? "";
       seoDescription = settings.seo?.description ?? "";
       postsPerPage = settings.posts_per_page ?? 10;
-      proposalBaseSnapshotRetentionDays = Math.max(0, settings.proposals?.base_snapshot_retention_days ?? 90);
       navItems = settings.navigation ?? [];
       themeKey = settings.theme?.key ?? "default";
-      accentColor =
-        (settings.theme?.settings?.accent_color as string) ?? "#6366f1";
+      accentColor = (settings.theme?.settings?.accent_color as string) ?? "#6366f1";
       themeShowSidebar = !!settings.theme?.settings?.show_sidebar;
       themeFooterText = (settings.theme?.settings?.footer_text as string) ?? "";
       themeCommentsLayout =
-        ((settings.theme?.settings?.comments_layout as "split" | "stacked") ??
-          "split");
-      themeCommentsShowCount =
-        settings.theme?.settings?.comments_show_count !== false;
-      themeCommentsEyebrow =
-        (settings.theme?.settings?.comments_eyebrow as string) ?? "Discussion";
-      themeCommentsTitle =
-        (settings.theme?.settings?.comments_title as string) ?? "Comments";
+        (settings.theme?.settings?.comments_layout as "split" | "stacked") ?? "split";
+      themeCommentsShowCount = settings.theme?.settings?.comments_show_count !== false;
+      themeCommentsEyebrow = (settings.theme?.settings?.comments_eyebrow as string) ?? "Discussion";
+      themeCommentsTitle = (settings.theme?.settings?.comments_title as string) ?? "Comments";
       themeCommentsEmptyTitle =
-        (settings.theme?.settings?.comments_empty_title as string) ??
-        "No approved comments yet";
+        (settings.theme?.settings?.comments_empty_title as string) ?? "No approved comments yet";
       themeCommentsEmptyBody =
         (settings.theme?.settings?.comments_empty_body as string) ??
         "Be the first reader to join the conversation.";
       themeCommentsFormEyebrow =
-        (settings.theme?.settings?.comments_form_eyebrow as string) ??
-        "Join in";
+        (settings.theme?.settings?.comments_form_eyebrow as string) ?? "Join in";
       themeCommentsFormTitle =
-        (settings.theme?.settings?.comments_form_title as string) ??
-        "Leave a comment";
+        (settings.theme?.settings?.comments_form_title as string) ?? "Leave a comment";
       themeCommentsSubmitLabel =
-        (settings.theme?.settings?.comments_submit_label as string) ??
-        "Submit comment";
+        (settings.theme?.settings?.comments_submit_label as string) ?? "Submit comment";
       themeCommentsReplyLabel =
         (settings.theme?.settings?.comments_reply_label as string) ?? "Reply";
       themeCommentsCancelReplyLabel =
-        (settings.theme?.settings?.comments_cancel_reply_label as string) ??
-        "Cancel reply";
+        (settings.theme?.settings?.comments_cancel_reply_label as string) ?? "Cancel reply";
       themeCommentsClosedTitle =
-        (settings.theme?.settings?.comments_closed_title as string) ??
-        "Comments are closed";
+        (settings.theme?.settings?.comments_closed_title as string) ?? "Comments are closed";
       themeCommentsSuccessPending =
         (settings.theme?.settings?.comments_success_pending as string) ??
         "Comment submitted. It will appear once approved.";
@@ -276,8 +258,8 @@
         (settings.theme?.settings?.comments_success_approved as string) ??
         "Comment posted. Refresh the page if it does not appear immediately.";
       adminTableDensity =
-        auth.user?.preferences?.admin?.table_density === "compact"
-          || auth.user?.preferences?.admin?.table_density === "comfortable"
+        auth.user?.preferences?.admin?.table_density === "compact" ||
+        auth.user?.preferences?.admin?.table_density === "comfortable"
           ? auth.user.preferences.admin.table_density
           : "default";
       logoUrl = settings.logo_url ?? "";
@@ -311,7 +293,6 @@
       loading = false;
     }
   }
-
   async function loadOrganizations() {
     organizationsLoading = true;
     try {
@@ -324,7 +305,6 @@
       organizationsLoaded = true;
     }
   }
-
   async function handleLogoUpload(e: Event) {
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
@@ -340,7 +320,6 @@
       uploadingLogo = false;
     }
   }
-
   async function saveGeneral() {
     if (!app.currentSpace) return;
     savingGeneral = true;
@@ -350,9 +329,6 @@
         tagline,
         logo_url: logoUrl,
         posts_per_page: postsPerPage,
-        proposals: {
-          base_snapshot_retention_days: Math.max(0, Number(proposalBaseSnapshotRetentionDays) || 0),
-        },
         seo: {
           title_suffix: seoTitleSuffix,
           description: seoDescription,
@@ -360,33 +336,21 @@
       });
       toast.success("Settings saved");
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to save settings",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to save settings");
     } finally {
       savingGeneral = false;
     }
   }
-
   // Navigation helpers
   function addNavItem() {
     navItems = [...navItems, { label: "", url: "" }];
   }
-
   function removeNavItem(index: number) {
     navItems = navItems.filter((_, i) => i !== index);
   }
-
-  function updateNavItem(
-    index: number,
-    field: "label" | "url",
-    value: string,
-  ) {
-    navItems = navItems.map((item, i) =>
-      i === index ? { ...item, [field]: value } : item,
-    );
+  function updateNavItem(index: number, field: "label" | "url", value: string) {
+    navItems = navItems.map((item, i) => (i === index ? { ...item, [field]: value } : item));
   }
-
   async function saveAppearance() {
     if (!app.currentSpace) return;
     savingAppearance = true;
@@ -418,14 +382,11 @@
       });
       toast.success("Appearance saved");
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to save appearance",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to save appearance");
     } finally {
       savingAppearance = false;
     }
   }
-
   async function saveAdminPreferences() {
     savingAdminPreferences = true;
     try {
@@ -439,14 +400,11 @@
       auth.setUser(user);
       toast.success("Admin preferences saved");
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to save admin preferences",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to save admin preferences");
     } finally {
       savingAdminPreferences = false;
     }
   }
-
   function defaultCommentPolicy(): CommentPolicy {
     return {
       enabled: true,
@@ -465,7 +423,6 @@
       notification_email_enabled: false,
     };
   }
-
   function currentCommentPolicy(): CommentPolicy {
     return {
       enabled: commentsEnabled,
@@ -484,7 +441,6 @@
       notification_email_enabled: commentNotificationEmailEnabled,
     };
   }
-
   async function saveComments() {
     if (!app.currentSpace) return;
     savingComments = true;
@@ -494,14 +450,11 @@
       });
       toast.success("Comment defaults saved");
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to save comment defaults",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to save comment defaults");
     } finally {
       savingComments = false;
     }
   }
-
   // Domains
   async function loadDomains() {
     if (!app.currentSpace) return;
@@ -515,7 +468,6 @@
       domainsLoading = false;
     }
   }
-
   async function handleAddDomain() {
     if (!app.currentSpace || !newDomain) return;
     addingDomain = true;
@@ -539,21 +491,17 @@
       newDomainPrimary = false;
       await loadDomains();
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to add domain",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to add domain");
     } finally {
       addingDomain = false;
     }
   }
-
   function openEditDomain(domain: Domain) {
     editingDomain = domain;
     newDomain = domain.domain;
     newDomainPrimary = domain.is_primary;
     showAddDomain = true;
   }
-
   async function verifyDomain(domain: Domain) {
     if (!app.currentSpace) return;
     verifyingDomain = domain.id;
@@ -568,7 +516,6 @@
       verifyingDomain = null;
     }
   }
-
   async function refreshDomainHealth(domain: Domain) {
     if (!app.currentSpace) return;
     refreshingDomain = domain.id;
@@ -583,7 +530,6 @@
       refreshingDomain = null;
     }
   }
-
   async function deleteDomain() {
     if (!app.currentSpace || !deletingDomain) return;
     deleteDomainPending = true;
@@ -599,7 +545,6 @@
       deleteDomainPending = false;
     }
   }
-
   // Export
   async function handleExport() {
     if (!app.currentSpace) return;
@@ -622,7 +567,6 @@
       exporting = false;
     }
   }
-
   function duplicateSlugify(value: string) {
     return value
       .toLowerCase()
@@ -630,7 +574,6 @@
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "");
   }
-
   async function duplicateCurrentSpace() {
     if (!app.currentSpace) return;
     duplicating = true;
@@ -649,7 +592,6 @@
       duplicating = false;
     }
   }
-
   async function prepareTransfer() {
     if (!app.currentSpace || !transferTargetOrgSlug) return;
     loadingTransferPreview = true;
@@ -665,7 +607,6 @@
       loadingTransferPreview = false;
     }
   }
-
   async function confirmTransfer() {
     if (!app.currentSpace || !transferTargetOrgSlug) return;
     transfering = true;
@@ -684,7 +625,6 @@
       showTransferConfirm = false;
     }
   }
-
   // Import
   function handleFileSelect(e: Event) {
     const input = e.target as HTMLInputElement;
@@ -693,7 +633,6 @@
     importValidation = null;
     showImportConfirm = false;
   }
-
   async function handleImport() {
     if (!importPreview || !importValidation?.valid) return;
     importing = true;
@@ -706,14 +645,11 @@
       importValidation = null;
       await app.loadSpaces();
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to import space",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to import space");
     } finally {
       importing = false;
     }
   }
-
   async function analyzeImport() {
     if (!importFile) return;
     importing = true;
@@ -725,14 +661,11 @@
       importValidation = res.validation;
       showImportConfirm = true;
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to analyze import file",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to analyze import file");
     } finally {
       importing = false;
     }
   }
-
   function domainStatusTone(status: Domain["health_status"]): string {
     switch (status) {
       case "healthy":
@@ -745,11 +678,9 @@
         return "text-muted-foreground";
     }
   }
-
   function clearLogo() {
     logoUrl = "";
   }
-
   async function saveEmail() {
     if (!app.currentSpace) return;
     savingEmail = true;
@@ -765,14 +696,11 @@
       });
       toast.success("Email settings saved");
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to save email settings",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to save email settings");
     } finally {
       savingEmail = false;
     }
   }
-
   // Load domains when switching to domains tab
   $effect(() => {
     if (activeTab === "domains" && app.currentSpace && domains.length === 0) {
@@ -816,37 +744,21 @@
           <Card.Root>
             <Card.Header>
               <Card.Title>Site Identity</Card.Title>
-              <Card.Description>
-                Basic information about your site
-              </Card.Description>
+              <Card.Description>Basic information about your site</Card.Description>
             </Card.Header>
             <Card.Content class="space-y-4">
               <div class="grid gap-4 sm:grid-cols-2">
                 <div class="space-y-2">
-                  <label for="site-name" class="text-sm font-medium"
-                    >Site Name</label
-                  >
-                  <Input
-                    id="site-name"
-                    placeholder="My Site"
-                    bind:value={siteName}
-                  />
+                  <label for="site-name" class="text-sm font-medium">Site Name</label>
+                  <Input id="site-name" placeholder="My Site" bind:value={siteName} />
                 </div>
                 <div class="space-y-2">
-                  <label for="tagline" class="text-sm font-medium"
-                    >Tagline</label
-                  >
-                  <Input
-                    id="tagline"
-                    placeholder="A short description"
-                    bind:value={tagline}
-                  />
+                  <label for="tagline" class="text-sm font-medium">Tagline</label>
+                  <Input id="tagline" placeholder="A short description" bind:value={tagline} />
                 </div>
               </div>
               <div class="space-y-2">
-                <label for="posts-per-page" class="text-sm font-medium"
-                  >Posts per page</label
-                >
+                <label for="posts-per-page" class="text-sm font-medium">Posts per page</label>
                 <Input
                   id="posts-per-page"
                   type="number"
@@ -863,9 +775,7 @@
           <Card.Root>
             <Card.Header>
               <Card.Title>Logo</Card.Title>
-              <Card.Description>
-                Upload a logo used in the public site header
-              </Card.Description>
+              <Card.Description>Upload a logo used in the public site header</Card.Description>
             </Card.Header>
             <Card.Content class="space-y-3">
               {#if logoUrl}
@@ -875,13 +785,7 @@
                     alt="Site logo"
                     class="h-12 rounded border object-contain"
                   />
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onclick={clearLogo}
-                  >
-                    Remove
-                  </Button>
+                  <Button variant="outline" size="sm" onclick={clearLogo}>Remove</Button>
                 </div>
               {/if}
               <div>
@@ -899,34 +803,8 @@
                   </p>
                 {/if}
                 <p class="mt-2 text-xs text-muted-foreground">
-                  Save the general settings after upload to publish this logo to the live site header.
-                </p>
-              </div>
-            </Card.Content>
-          </Card.Root>
-
-          <Card.Root>
-            <Card.Header>
-              <Card.Title>Proposal Retention</Card.Title>
-              <Card.Description>
-                Default audit retention for proposal conflict bases after merge or rejection
-              </Card.Description>
-            </Card.Header>
-            <Card.Content class="space-y-3">
-              <div class="space-y-2">
-                <label for="proposal-retention" class="text-sm font-medium">Base snapshot retention</label>
-                <div class="flex max-w-sm items-center gap-3">
-                  <Input
-                    id="proposal-retention"
-                    type="number"
-                    min="0"
-                    bind:value={proposalBaseSnapshotRetentionDays}
-                    class="w-28"
-                  />
-                  <span class="text-sm text-muted-foreground">days</span>
-                </div>
-                <p class="text-xs leading-5 text-muted-foreground">
-                  Used by collections that inherit the space default. Set to 0 to keep decided proposal base snapshots indefinitely.
+                  Save the general settings after upload to publish this logo to the live site
+                  header.
                 </p>
               </div>
             </Card.Content>
@@ -947,7 +825,9 @@
                   <Select.Root
                     type="single"
                     value={timezone}
-                    onValueChange={(v) => { if (v) timezone = v; }}
+                    onValueChange={(v) => {
+                      if (v) timezone = v;
+                    }}
                   >
                     <Select.Trigger class="w-full">
                       {timezone}
@@ -964,7 +844,9 @@
                   <Select.Root
                     type="single"
                     value={dateFormat}
-                    onValueChange={(v) => { if (v) dateFormat = v; }}
+                    onValueChange={(v) => {
+                      if (v) dateFormat = v;
+                    }}
                   >
                     <Select.Trigger class="w-full">
                       {DATE_FORMATS.find((f) => f.value === dateFormat)?.label ?? dateFormat}
@@ -979,8 +861,9 @@
               </div>
               <div class="rounded-lg border border-dashed p-3">
                 <p class="text-xs text-muted-foreground">
-                  These regional controls stay visible for the future product surface, but they are not persisted yet.
-                  Save on this page currently applies site identity, logo, SEO, navigation, and theme only.
+                  These regional controls stay visible for the future product surface, but they are
+                  not persisted yet. Save on this page currently applies site identity, logo, SEO,
+                  navigation, and theme only.
                 </p>
               </div>
             </Card.Content>
@@ -989,28 +872,18 @@
           <Card.Root>
             <Card.Header>
               <Card.Title>SEO</Card.Title>
-              <Card.Description>
-                Search engine optimization defaults
-              </Card.Description>
+              <Card.Description>Search engine optimization defaults</Card.Description>
             </Card.Header>
             <Card.Content class="space-y-4">
               <div class="space-y-2">
-                <label for="seo-suffix" class="text-sm font-medium"
-                  >Title suffix</label
-                >
-                <Input
-                  id="seo-suffix"
-                  placeholder="| My Site"
-                  bind:value={seoTitleSuffix}
-                />
+                <label for="seo-suffix" class="text-sm font-medium">Title suffix</label>
+                <Input id="seo-suffix" placeholder="| My Site" bind:value={seoTitleSuffix} />
                 <p class="text-xs text-muted-foreground">
                   Appended to page titles, e.g. "My Post | My Site"
                 </p>
               </div>
               <div class="space-y-2">
-                <label for="seo-desc" class="text-sm font-medium"
-                  >Meta description</label
-                >
+                <label for="seo-desc" class="text-sm font-medium">Meta description</label>
                 <Input
                   id="seo-desc"
                   placeholder="Default meta description for your site"
@@ -1045,16 +918,17 @@
                   Theme
                 </div>
               </Card.Title>
-              <Card.Description>
-                Choose a theme for your public-facing site
-              </Card.Description>
+              <Card.Description>Choose a theme for your public-facing site</Card.Description>
             </Card.Header>
             <Card.Content>
               <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {#each LIVE_THEME_OPTIONS as theme}
                   <button
                     type="button"
-                    class="relative rounded-lg border-2 p-4 text-left transition-colors hover:bg-muted/50 {themeKey === theme.key ? 'border-primary bg-primary/5' : 'border-transparent bg-muted/30'}"
+                    class="relative rounded-lg border-2 p-4 text-left transition-colors hover:bg-muted/50 {themeKey ===
+                    theme.key
+                      ? 'border-primary bg-primary/5'
+                      : 'border-transparent bg-muted/30'}"
                     onclick={() => (themeKey = theme.key)}
                   >
                     {#if themeKey === theme.key}
@@ -1073,13 +947,16 @@
                 <div>
                   <p class="text-sm font-medium">Planned theme directions</p>
                   <p class="text-xs text-muted-foreground">
-                    These designs remain visible in the admin as future-facing roadmap work, but they are not selectable until real theme packages ship.
+                    These designs remain visible in the admin as future-facing roadmap work, but
+                    they are not selectable until real theme packages ship.
                   </p>
                 </div>
                 <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {#each PLANNED_THEME_OPTIONS as theme}
                     <div class="rounded-lg border bg-muted/20 p-4 opacity-75">
-                      <div class="mb-2 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                      <div
+                        class="mb-2 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground"
+                      >
                         Planned
                       </div>
                       <p class="font-medium">{theme.label}</p>
@@ -1111,7 +988,10 @@
                           type="button"
                           {...props}
                           aria-label={preset.label}
-                          class="group relative flex size-10 items-center justify-center rounded-full border-2 transition-transform hover:scale-110 {accentColor === preset.color ? 'border-foreground' : 'border-transparent'}"
+                          class="group relative flex size-10 items-center justify-center rounded-full border-2 transition-transform hover:scale-110 {accentColor ===
+                          preset.color
+                            ? 'border-foreground'
+                            : 'border-transparent'}"
                           style="background-color: {preset.color}"
                           onclick={() => (accentColor = preset.color)}
                         >
@@ -1126,9 +1006,7 @@
                 {/each}
               </div>
               <div class="flex items-center gap-3">
-                <label for="custom-color" class="text-sm font-medium"
-                  >Custom</label
-                >
+                <label for="custom-color" class="text-sm font-medium">Custom</label>
                 <div class="flex items-center gap-2">
                   <input
                     id="custom-color"
@@ -1138,8 +1016,7 @@
                   />
                   <Input
                     value={accentColor}
-                    oninput={(e) =>
-                      (accentColor = (e.target as HTMLInputElement).value)}
+                    oninput={(e) => (accentColor = (e.target as HTMLInputElement).value)}
                     class="w-28 font-mono text-sm"
                     placeholder="#6366f1"
                   />
@@ -1159,7 +1036,8 @@
               <div class="space-y-2">
                 <span class="text-sm font-medium">Entry table density</span>
                 <p class="text-xs text-muted-foreground">
-                  Sets your default scan density for entry tables across the admin. Individual collections can still override it for you if needed.
+                  Sets your default scan density for entry tables across the admin. Individual
+                  collections can still override it for you if needed.
                 </p>
                 <Select.Root
                   type="single"
@@ -1201,7 +1079,8 @@
             <Card.Header>
               <Card.Title>Comment Component</Card.Title>
               <Card.Description>
-                Configure the built-in comment partial for themes that want a production-ready drop-in without custom frontend work.
+                Configure the built-in comment partial for themes that want a production-ready
+                drop-in without custom frontend work.
               </Card.Description>
             </Card.Header>
             <Card.Content class="space-y-4">
@@ -1232,9 +1111,7 @@
                     }}
                   >
                     <Select.Trigger class="w-full">
-                      {themeCommentsLayout === "stacked"
-                        ? "Stacked"
-                        : "Split"}
+                      {themeCommentsLayout === "stacked" ? "Stacked" : "Split"}
                     </Select.Trigger>
                     <Select.Content>
                       <Select.Item value="split">Split</Select.Item>
@@ -1313,17 +1190,17 @@
                 </label>
                 <label class="space-y-2 md:col-span-2">
                   <span class="text-sm font-medium">Theme footer text</span>
-                  <Input
-                    bind:value={themeFooterText}
-                    placeholder="Published with Dhi."
-                  />
+                  <Input bind:value={themeFooterText} placeholder="Published with Dhi." />
                 </label>
               </div>
 
               <div class="rounded-lg border border-dashed p-4">
                 <p class="text-sm font-medium">Variable contract</p>
                 <p class="mt-1 text-xs text-muted-foreground">
-                  The comment partial first looks for `--comment-*` variables, then common theme variables like `--primary`, `--secondary`, `--accent`, and `--border`, and finally falls back to its built-in light and dark defaults. Theme developers can map their own design tokens into the comment namespace without rewriting the component.
+                  The comment partial first looks for `--comment-*` variables, then common theme
+                  variables like `--primary`, `--secondary`, `--accent`, and `--border`, and finally
+                  falls back to its built-in light and dark defaults. Theme developers can map their
+                  own design tokens into the comment namespace without rewriting the component.
                 </p>
               </div>
             </Card.Content>
@@ -1333,9 +1210,7 @@
           <Card.Root>
             <Card.Header>
               <Card.Title>Navigation Menu</Card.Title>
-              <Card.Description>
-                Define the links shown in your site's navigation
-              </Card.Description>
+              <Card.Description>Define the links shown in your site's navigation</Card.Description>
             </Card.Header>
             <Card.Content class="space-y-3">
               {#if navItems.length === 0}
@@ -1345,29 +1220,18 @@
               {:else}
                 {#each navItems as item, i}
                   <div class="flex items-center gap-2">
-                    <GripVertical
-                      class="size-4 shrink-0 cursor-grab text-muted-foreground"
-                    />
+                    <GripVertical class="size-4 shrink-0 cursor-grab text-muted-foreground" />
                     <Input
                       placeholder="Label"
                       value={item.label}
                       oninput={(e) =>
-                        updateNavItem(
-                          i,
-                          "label",
-                          (e.target as HTMLInputElement).value,
-                        )}
+                        updateNavItem(i, "label", (e.target as HTMLInputElement).value)}
                       class="flex-1"
                     />
                     <Input
                       placeholder="/path or https://..."
                       value={item.url}
-                      oninput={(e) =>
-                        updateNavItem(
-                          i,
-                          "url",
-                          (e.target as HTMLInputElement).value,
-                        )}
+                      oninput={(e) => updateNavItem(i, "url", (e.target as HTMLInputElement).value)}
                       class="flex-1"
                     />
                     <Button
@@ -1381,12 +1245,7 @@
                   </div>
                 {/each}
               {/if}
-              <Button
-                variant="outline"
-                size="sm"
-                onclick={addNavItem}
-                class="mt-2"
-              >
+              <Button variant="outline" size="sm" onclick={addNavItem} class="mt-2">
                 <Plus class="mr-2 size-4" />
                 Add item
               </Button>
@@ -1414,9 +1273,7 @@
               <div class="flex items-center justify-between">
                 <div>
                   <Card.Title>Custom Domains</Card.Title>
-                  <Card.Description>
-                    Connect your own domain to this space
-                  </Card.Description>
+                  <Card.Description>Connect your own domain to this space</Card.Description>
                 </div>
                 <Button
                   size="sm"
@@ -1435,34 +1292,24 @@
             <Card.Content>
               {#if domainsLoading}
                 <div class="flex items-center justify-center py-8">
-                  <Loader2
-                    class="size-5 animate-spin text-muted-foreground"
-                  />
+                  <Loader2 class="size-5 animate-spin text-muted-foreground" />
                 </div>
               {:else if domains.length === 0}
-                <div
-                  class="flex flex-col items-center justify-center py-8 text-center"
-                >
+                <div class="flex flex-col items-center justify-center py-8 text-center">
                   <Globe class="mb-3 size-10 text-muted-foreground/50" />
-                  <p class="text-sm text-muted-foreground">
-                    No custom domains configured.
-                  </p>
+                  <p class="text-sm text-muted-foreground">No custom domains configured.</p>
                 </div>
               {:else}
                 <div class="space-y-3">
                   {#each domains as domain}
-                    <div
-                      class="flex items-start justify-between rounded-lg border p-4"
-                    >
+                    <div class="flex items-start justify-between rounded-lg border p-4">
                       <div class="flex items-center gap-3">
                         <Globe class="size-5 text-muted-foreground" />
                         <div>
                           <div class="flex items-center gap-2">
                             <p class="font-medium">{domain.domain}</p>
                             {#if domain.is_primary}
-                              <Badge variant="default" class="text-[10px]"
-                                >Primary</Badge
-                              >
+                              <Badge variant="default" class="text-[10px]">Primary</Badge>
                             {/if}
                           </div>
                           <div class="flex items-center gap-2 text-xs text-muted-foreground">
@@ -1477,7 +1324,9 @@
                                 Pending verification
                               </span>
                             {/if}
-                            <span class={`flex items-center gap-1 ${domainStatusTone(domain.health_status)}`}>
+                            <span
+                              class={`flex items-center gap-1 ${domainStatusTone(domain.health_status)}`}
+                            >
                               <ShieldAlert class="size-3" />
                               {domain.health_status}
                             </span>
@@ -1525,13 +1374,23 @@
                             Health
                           {/if}
                         </Button>
-                        <Button variant="ghost" size="sm" class="size-8 p-0" onclick={() => openEditDomain(domain)}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          class="size-8 p-0"
+                          onclick={() => openEditDomain(domain)}
+                        >
                           <Pencil class="size-4" />
                         </Button>
-                        <Button variant="ghost" size="sm" class="size-8 p-0 text-destructive" onclick={() => {
-                          deletingDomain = domain;
-                          showDeleteDomain = true;
-                        }}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          class="size-8 p-0 text-destructive"
+                          onclick={() => {
+                            deletingDomain = domain;
+                            showDeleteDomain = true;
+                          }}
+                        >
                           <Trash2 class="size-4" />
                         </Button>
                       </div>
@@ -1551,15 +1410,24 @@
                 </div>
               </Card.Title>
               <Card.Description>
-                Move this space to another organization after reviewing every remapped member and historical user reference.
+                Move this space to another organization after reviewing every remapped member and
+                historical user reference.
               </Card.Description>
             </Card.Header>
             <Card.Content class="space-y-3">
               <div class="space-y-2">
                 <label for="transfer-org" class="text-sm font-medium">Target organization</label>
-                <Select.Root type="single" value={transferTargetOrgSlug} onValueChange={(value) => { if (value) transferTargetOrgSlug = value; }}>
+                <Select.Root
+                  type="single"
+                  value={transferTargetOrgSlug}
+                  onValueChange={(value) => {
+                    if (value) transferTargetOrgSlug = value;
+                  }}
+                >
                   <Select.Trigger id="transfer-org" class="w-full">
-                    {organizations.find((organization) => organization.slug === transferTargetOrgSlug)?.name ?? "Select organization"}
+                    {organizations.find(
+                      (organization) => organization.slug === transferTargetOrgSlug,
+                    )?.name ?? "Select organization"}
                   </Select.Trigger>
                   <Select.Content>
                     {#each organizations.filter((organization) => organization.id !== auth.user?.organization?.id) as organization}
@@ -1569,7 +1437,8 @@
                 </Select.Root>
               </div>
               <div class="rounded-md border bg-muted/30 px-3 py-3 text-sm text-muted-foreground">
-                Transfer is a high-impact operation. The move only succeeds if every carried user reference can be matched by email in the target organization.
+                Transfer is a high-impact operation. The move only succeeds if every carried user
+                reference can be matched by email in the target organization.
               </div>
               <Button
                 onclick={prepareTransfer}
@@ -1594,24 +1463,24 @@
             </Card.Header>
             <Card.Content>
               <div class="rounded-lg bg-muted/50 p-4">
-                <p class="mb-2 text-sm font-medium">
-                  Point your domain to Dhi
-                </p>
+                <p class="mb-2 text-sm font-medium">Point your domain to Dhi</p>
                 <div class="space-y-2 text-sm text-muted-foreground">
                   <p>
-                    Add a <code class="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">CNAME</code> record pointing to your Dhi instance:
+                    Add a <code class="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
+                      CNAME
+                    </code> record pointing to your Dhi instance:
                   </p>
                   <div
                     class="flex items-center gap-4 rounded border bg-background px-3 py-2 font-mono text-xs"
                   >
                     <span class="text-muted-foreground">CNAME</span>
                     <span>→</span>
-                    <span class="font-medium"
-                      >{window.location.hostname}</span
-                    >
+                    <span class="font-medium">{window.location.hostname}</span>
                   </div>
                   <p>
-                    Or use an <code class="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">A</code> record if your DNS provider doesn't support CNAME at the apex.
+                    Or use an <code class="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
+                      A
+                    </code> record if your DNS provider doesn't support CNAME at the apex.
                   </p>
                 </div>
               </div>
@@ -1632,8 +1501,7 @@
                 </div>
               </Card.Title>
               <Card.Description>
-                Download this space as a JSON file including collections,
-                entries, and settings.
+                Download this space as a JSON file including collections, entries, and settings.
               </Card.Description>
             </Card.Header>
             <Card.Content>
@@ -1676,7 +1544,9 @@
               </div>
               <Button
                 onclick={duplicateCurrentSpace}
-                disabled={duplicating || duplicateName.trim().length === 0 || duplicateSlug.trim().length === 0}
+                disabled={duplicating ||
+                  duplicateName.trim().length === 0 ||
+                  duplicateSlug.trim().length === 0}
                 class="w-full"
               >
                 {#if duplicating}
@@ -1699,7 +1569,8 @@
                 </div>
               </Card.Title>
               <Card.Description>
-                Review the file first, then import it into a new space with clear validation feedback.
+                Review the file first, then import it into a new space with clear validation
+                feedback.
               </Card.Description>
             </Card.Header>
             <Card.Content class="space-y-3">
@@ -1744,7 +1615,8 @@
             <Card.Header>
               <Card.Title>Comment Defaults</Card.Title>
               <Card.Description>
-                Set the default public comment behavior for this space. Collections can inherit this policy or override it.
+                Set the default public comment behavior for this space. Collections can inherit this
+                policy or override it.
               </Card.Description>
             </Card.Header>
             <Card.Content class="space-y-4">
@@ -1753,18 +1625,28 @@
                   <div class="flex items-start justify-between gap-4">
                     <div>
                       <p class="text-sm font-medium">Enable comments</p>
-                      <p class="text-xs text-muted-foreground">Turn comments on or off by default for collections in this space.</p>
+                      <p class="text-xs text-muted-foreground">
+                        Turn comments on or off by default for collections in this space.
+                      </p>
                     </div>
-                    <Switch checked={commentsEnabled} onCheckedChange={(checked) => (commentsEnabled = checked)} />
+                    <Switch
+                      checked={commentsEnabled}
+                      onCheckedChange={(checked) => (commentsEnabled = checked)}
+                    />
                   </div>
                 </div>
                 <div class="rounded-lg border p-4">
                   <div class="flex items-start justify-between gap-4">
                     <div>
                       <p class="text-sm font-medium">Replies</p>
-                      <p class="text-xs text-muted-foreground">Allow threaded replies unless a collection overrides this.</p>
+                      <p class="text-xs text-muted-foreground">
+                        Allow threaded replies unless a collection overrides this.
+                      </p>
                     </div>
-                    <Switch checked={commentRepliesEnabled} onCheckedChange={(checked) => (commentRepliesEnabled = checked)} />
+                    <Switch
+                      checked={commentRepliesEnabled}
+                      onCheckedChange={(checked) => (commentRepliesEnabled = checked)}
+                    />
                   </div>
                 </div>
                 <div class="space-y-2 rounded-lg border p-4">
@@ -1774,16 +1656,12 @@
                     value={commentModerationMode}
                     onValueChange={(value) => {
                       if (value) {
-                        commentModerationMode = value as
-                          | "premoderated"
-                          | "auto_approve";
+                        commentModerationMode = value as "premoderated" | "auto_approve";
                       }
                     }}
                   >
                     <Select.Trigger class="w-full">
-                      {commentModerationMode === "auto_approve"
-                        ? "Auto approve"
-                        : "Pre-moderated"}
+                      {commentModerationMode === "auto_approve" ? "Auto approve" : "Pre-moderated"}
                     </Select.Trigger>
                     <Select.Content>
                       <Select.Item value="premoderated">Pre-moderated</Select.Item>
@@ -1798,10 +1676,7 @@
                     value={commentRateLimit}
                     onValueChange={(value) => {
                       if (value) {
-                        commentRateLimit = value as
-                          | "relaxed"
-                          | "standard"
-                          | "strict";
+                        commentRateLimit = value as "relaxed" | "standard" | "strict";
                       }
                     }}
                   >
@@ -1820,7 +1695,13 @@
               <div class="grid gap-4 md:grid-cols-3">
                 <label class="space-y-2 rounded-lg border p-4">
                   <span class="text-sm font-medium">Max nesting depth</span>
-                  <Input type="number" min="1" max="8" bind:value={commentMaxNestingDepth} disabled={!commentRepliesEnabled} />
+                  <Input
+                    type="number"
+                    min="1"
+                    max="8"
+                    bind:value={commentMaxNestingDepth}
+                    disabled={!commentRepliesEnabled}
+                  />
                 </label>
                 <label class="space-y-2 rounded-lg border p-4">
                   <span class="text-sm font-medium">Max links per comment</span>
@@ -1834,13 +1715,105 @@
               </div>
 
               <div class="grid gap-4 md:grid-cols-2">
-                <div class="rounded-lg border p-4"><div class="flex items-start justify-between gap-4"><div><p class="text-sm font-medium">Allow anonymous comments</p><p class="text-xs text-muted-foreground">Visitors can comment without a CMS session.</p></div><Switch checked={commentAnonymousAllowed} disabled={commentRequireLogin} onCheckedChange={(checked) => (commentAnonymousAllowed = checked)} /></div></div>
-                <div class="rounded-lg border p-4"><div class="flex items-start justify-between gap-4"><div><p class="text-sm font-medium">Require email</p><p class="text-xs text-muted-foreground">Collect email addresses for public commenters.</p></div><Switch checked={commentEmailRequired} onCheckedChange={(checked) => (commentEmailRequired = checked)} /></div></div>
-                <div class="rounded-lg border p-4"><div class="flex items-start justify-between gap-4"><div><p class="text-sm font-medium">Spam heuristics</p><p class="text-xs text-muted-foreground">Block duplicate bodies and suspicious repeated submissions.</p></div><Switch checked={commentSpamCheckEnabled} onCheckedChange={(checked) => (commentSpamCheckEnabled = checked)} /></div></div>
-                <div class="rounded-lg border p-4"><div class="flex items-start justify-between gap-4"><div><p class="text-sm font-medium">Require login</p><p class="text-xs text-muted-foreground">Only authenticated CMS users can comment.</p></div><Switch checked={commentRequireLogin} onCheckedChange={(checked) => (commentRequireLogin = checked)} /></div></div>
-                <div class="rounded-lg border p-4"><div class="flex items-start justify-between gap-4"><div><p class="text-sm font-medium">Published entries only</p><p class="text-xs text-muted-foreground">Restrict public comments to published content.</p></div><Switch checked={commentPublishedOnly} onCheckedChange={(checked) => (commentPublishedOnly = checked)} /></div></div>
-                <div class="rounded-lg border p-4"><div class="flex items-start justify-between gap-4"><div><p class="text-sm font-medium">Automation events</p><p class="text-xs text-muted-foreground">Emit comment events for flows and webhooks.</p></div><Switch checked={commentEmitAutomationEvents} onCheckedChange={(checked) => (commentEmitAutomationEvents = checked)} /></div></div>
-                <div class="rounded-lg border p-4"><div class="flex items-start justify-between gap-4"><div><p class="text-sm font-medium">Notification email</p><p class="text-xs text-muted-foreground">Send a new-comment email to the space reply-to or sender address.</p></div><Switch checked={commentNotificationEmailEnabled} onCheckedChange={(checked) => (commentNotificationEmailEnabled = checked)} /></div></div>
+                <div class="rounded-lg border p-4">
+                  <div class="flex items-start justify-between gap-4">
+                    <div>
+                      <p class="text-sm font-medium">Allow anonymous comments</p>
+                      <p class="text-xs text-muted-foreground">
+                        Visitors can comment without a CMS session.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={commentAnonymousAllowed}
+                      disabled={commentRequireLogin}
+                      onCheckedChange={(checked) => (commentAnonymousAllowed = checked)}
+                    />
+                  </div>
+                </div>
+                <div class="rounded-lg border p-4">
+                  <div class="flex items-start justify-between gap-4">
+                    <div>
+                      <p class="text-sm font-medium">Require email</p>
+                      <p class="text-xs text-muted-foreground">
+                        Collect email addresses for public commenters.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={commentEmailRequired}
+                      onCheckedChange={(checked) => (commentEmailRequired = checked)}
+                    />
+                  </div>
+                </div>
+                <div class="rounded-lg border p-4">
+                  <div class="flex items-start justify-between gap-4">
+                    <div>
+                      <p class="text-sm font-medium">Spam heuristics</p>
+                      <p class="text-xs text-muted-foreground">
+                        Block duplicate bodies and suspicious repeated submissions.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={commentSpamCheckEnabled}
+                      onCheckedChange={(checked) => (commentSpamCheckEnabled = checked)}
+                    />
+                  </div>
+                </div>
+                <div class="rounded-lg border p-4">
+                  <div class="flex items-start justify-between gap-4">
+                    <div>
+                      <p class="text-sm font-medium">Require login</p>
+                      <p class="text-xs text-muted-foreground">
+                        Only authenticated CMS users can comment.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={commentRequireLogin}
+                      onCheckedChange={(checked) => (commentRequireLogin = checked)}
+                    />
+                  </div>
+                </div>
+                <div class="rounded-lg border p-4">
+                  <div class="flex items-start justify-between gap-4">
+                    <div>
+                      <p class="text-sm font-medium">Published entries only</p>
+                      <p class="text-xs text-muted-foreground">
+                        Restrict public comments to published content.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={commentPublishedOnly}
+                      onCheckedChange={(checked) => (commentPublishedOnly = checked)}
+                    />
+                  </div>
+                </div>
+                <div class="rounded-lg border p-4">
+                  <div class="flex items-start justify-between gap-4">
+                    <div>
+                      <p class="text-sm font-medium">Automation events</p>
+                      <p class="text-xs text-muted-foreground">
+                        Emit comment events for flows and webhooks.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={commentEmitAutomationEvents}
+                      onCheckedChange={(checked) => (commentEmitAutomationEvents = checked)}
+                    />
+                  </div>
+                </div>
+                <div class="rounded-lg border p-4">
+                  <div class="flex items-start justify-between gap-4">
+                    <div>
+                      <p class="text-sm font-medium">Notification email</p>
+                      <p class="text-xs text-muted-foreground">
+                        Send a new-comment email to the space reply-to or sender address.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={commentNotificationEmailEnabled}
+                      onCheckedChange={(checked) => (commentNotificationEmailEnabled = checked)}
+                    />
+                  </div>
+                </div>
               </div>
 
               <div class="flex justify-end">
@@ -1871,13 +1844,15 @@
                 </div>
               </Card.Title>
               <Card.Description>
-                Configure the sender identity and footer used for newsletters and other space-level email flows
+                Configure the sender identity and footer used for newsletters and other space-level
+                email flows
               </Card.Description>
             </Card.Header>
             <Card.Content class="space-y-4">
               <div class="rounded-lg border border-dashed p-3">
                 <p class="text-xs text-muted-foreground">
-                  SMTP transport still comes from server configuration. These settings are persisted per space and control how outgoing email identifies itself.
+                  SMTP transport still comes from server configuration. These settings are persisted
+                  per space and control how outgoing email identifies itself.
                 </p>
               </div>
               <div class="grid gap-4 sm:grid-cols-2">
@@ -1928,9 +1903,7 @@
                   class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   placeholder="You are receiving this because you subscribed to updates from this space."
                 ></textarea>
-                <p class="text-xs text-muted-foreground">
-                  Appended to plain-text email bodies.
-                </p>
+                <p class="text-xs text-muted-foreground">Appended to plain-text email bodies.</p>
               </div>
               <div class="space-y-2">
                 <label for="smtp-footer-html" class="text-sm font-medium">Footer HTML</label>
@@ -1949,7 +1922,8 @@
           </Card.Root>
 
           <p class="text-xs text-muted-foreground">
-            SMTP credentials remain server-managed, but sender identity, reply-to, and footer content now persist per space and are used by newsletters and subscription emails.
+            SMTP credentials remain server-managed, but sender identity, reply-to, and footer
+            content now persist per space and are used by newsletters and subscription emails.
           </p>
 
           <div class="flex justify-end">
@@ -1987,19 +1961,10 @@
     >
       <div class="space-y-2">
         <label for="domain-name" class="text-sm font-medium">Domain</label>
-        <Input
-          id="domain-name"
-          placeholder="blog.example.com"
-          bind:value={newDomain}
-          required
-        />
+        <Input id="domain-name" placeholder="blog.example.com" bind:value={newDomain} required />
       </div>
       <label class="flex items-center gap-2">
-        <input
-          type="checkbox"
-          bind:checked={newDomainPrimary}
-          class="size-4 rounded border"
-        />
+        <input type="checkbox" bind:checked={newDomainPrimary} class="size-4 rounded border" />
         <span class="text-sm">Set as primary domain</span>
       </label>
       <Dialog.Footer>
@@ -2011,10 +1976,18 @@
             editingDomain = null;
             newDomain = "";
             newDomainPrimary = false;
-          }}>Cancel</Button
+          }}
         >
+          Cancel
+        </Button>
         <Button type="submit" disabled={addingDomain || !newDomain}>
-          {addingDomain ? (editingDomain ? "Saving..." : "Adding...") : (editingDomain ? "Save domain" : "Add domain")}
+          {addingDomain
+            ? editingDomain
+              ? "Saving..."
+              : "Adding..."
+            : editingDomain
+              ? "Save domain"
+              : "Add domain"}
         </Button>
       </Dialog.Footer>
     </form>
@@ -2027,7 +2000,8 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Import space</AlertDialog.Title>
       <AlertDialog.Description>
-        This will create a new space from the reviewed export file. Existing spaces are not affected.
+        This will create a new space from the reviewed export file. Existing spaces are not
+        affected.
       </AlertDialog.Description>
     </AlertDialog.Header>
     {#if importValidation}
@@ -2082,7 +2056,8 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Transfer this space?</AlertDialog.Title>
       <AlertDialog.Description>
-        This moves the space into {transferPreview?.target_organization_name ?? "the selected organization"} and remaps every member and carried user reference by email.
+        This moves the space into {transferPreview?.target_organization_name ??
+          "the selected organization"} and remaps every member and carried user reference by email.
       </AlertDialog.Description>
     </AlertDialog.Header>
 
@@ -2091,7 +2066,9 @@
         <div class="flex items-center justify-between text-sm">
           <span class="font-medium">Transfer review</span>
           <Badge variant={transferPreview.unresolved_count === 0 ? "outline" : "destructive"}>
-            {transferPreview.unresolved_count === 0 ? "Ready" : `${transferPreview.unresolved_count} unresolved`}
+            {transferPreview.unresolved_count === 0
+              ? "Ready"
+              : `${transferPreview.unresolved_count} unresolved`}
           </Badge>
         </div>
         {#each transferPreview.member_mappings as mapping}
@@ -2143,10 +2120,14 @@
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>
-      <AlertDialog.Cancel onclick={() => {
-        deletingDomain = null;
-        showDeleteDomain = false;
-      }}>Cancel</AlertDialog.Cancel>
+      <AlertDialog.Cancel
+        onclick={() => {
+          deletingDomain = null;
+          showDeleteDomain = false;
+        }}
+      >
+        Cancel
+      </AlertDialog.Cancel>
       <AlertDialog.Action onclick={deleteDomain} disabled={deleteDomainPending}>
         {deleteDomainPending ? "Removing..." : "Remove"}
       </AlertDialog.Action>

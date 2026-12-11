@@ -1,5 +1,4 @@
 import { api } from "./client";
-
 // Members
 export interface Member {
   user_id: string;
@@ -14,13 +13,11 @@ export interface Member {
   mfa_requirement_source?: string;
   mfa_override: "inherit" | "required" | "not_required";
 }
-
 export interface MFAPolicy {
   mode: "optional" | "admins_and_above" | "selected_roles" | "all_members";
   required_roles: string[];
   updated_at: string;
 }
-
 // Roles
 export interface Capabilities {
   manage_site: boolean;
@@ -31,12 +28,6 @@ export interface Capabilities {
   manage_roles: boolean;
   manage_assets: boolean;
   manage_entries: boolean;
-  create_proposals: boolean;
-  submit_proposals: boolean;
-  review_proposals: boolean;
-  merge_proposals: boolean;
-  reject_proposals: boolean;
-  override_locks: boolean;
   publish_entries: boolean;
   schedule_entries: boolean;
   restore_versions: boolean;
@@ -48,7 +39,6 @@ export interface Capabilities {
   export_data: boolean;
   read_admin: boolean;
 }
-
 export interface Role {
   name: string;
   label: string;
@@ -57,22 +47,18 @@ export interface Role {
   collection_scopes?: CollectionScope[];
   is_system: boolean;
 }
-
 export interface CollectionPermissions {
   create: boolean;
   read: boolean;
   update: boolean;
   delete: boolean;
 }
-
 export type FieldAccessLevel = "hidden" | "read" | "write";
-
 export interface CollectionScope {
   collection: string;
   permissions: CollectionPermissions;
   field_access?: Record<string, FieldAccessLevel>;
 }
-
 // API Keys
 export interface ApiKey {
   id: string;
@@ -87,42 +73,57 @@ export interface ApiKey {
   created_at: string;
   token?: string; // only returned on creation
 }
-
 export const permissionsApi = {
   // Members
   listMembers: (space: string) =>
-    api.get<{ members: Member[] }>(`/spaces/${space}/members`),
-
+    api.get<{
+      members: Member[];
+    }>(`/spaces/${space}/members`),
   mfaPolicy: (space: string) =>
-    api.get<{ policy: MFAPolicy }>(`/spaces/${space}/mfa-policy`),
-
+    api.get<{
+      policy: MFAPolicy;
+    }>(`/spaces/${space}/mfa-policy`),
   updateMFAPolicy: (
     space: string,
-    data: { mode: MFAPolicy["mode"]; required_roles: string[] },
-  ) => api.put<{ policy: MFAPolicy }>(`/spaces/${space}/mfa-policy`, data),
-
-  addMember: (space: string, data: { email: string; role: string }) =>
-    api.post<{ member: Member }>(`/spaces/${space}/members`, data),
-
+    data: {
+      mode: MFAPolicy["mode"];
+      required_roles: string[];
+    },
+  ) =>
+    api.put<{
+      policy: MFAPolicy;
+    }>(`/spaces/${space}/mfa-policy`, data),
+  addMember: (
+    space: string,
+    data: {
+      email: string;
+      role: string;
+    },
+  ) =>
+    api.post<{
+      member: Member;
+    }>(`/spaces/${space}/members`, data),
   updateMemberRole: (
     space: string,
     userId: string,
-    data: { role: string },
+    data: {
+      role: string;
+    },
   ) => api.patch<void>(`/spaces/${space}/members/${userId}`, data),
-
   updateMemberMFAOverride: (
     space: string,
     userId: string,
-    data: { override: Member["mfa_override"] },
+    data: {
+      override: Member["mfa_override"];
+    },
   ) => api.patch<void>(`/spaces/${space}/members/${userId}/mfa-override`, data),
-
   removeMember: (space: string, userId: string) =>
     api.delete<void>(`/spaces/${space}/members/${userId}`),
-
   // Roles
   listRoles: (space: string) =>
-    api.get<{ roles: Role[] }>(`/spaces/${space}/roles`),
-
+    api.get<{
+      roles: Role[];
+    }>(`/spaces/${space}/roles`),
   createRole: (
     space: string,
     data: {
@@ -132,8 +133,10 @@ export const permissionsApi = {
       capabilities: Capabilities;
       collection_scopes?: CollectionScope[];
     },
-  ) => api.post<{ role: Role }>(`/spaces/${space}/roles`, data),
-
+  ) =>
+    api.post<{
+      role: Role;
+    }>(`/spaces/${space}/roles`, data),
   updateRole: (
     space: string,
     roleName: string,
@@ -143,23 +146,27 @@ export const permissionsApi = {
       capabilities: Capabilities;
       collection_scopes?: CollectionScope[];
     },
-  ) => api.put<{ role: Role }>(`/spaces/${space}/roles/${roleName}`, data),
-
+  ) =>
+    api.put<{
+      role: Role;
+    }>(`/spaces/${space}/roles/${roleName}`, data),
   updateRoleScopes: (
     space: string,
     roleName: string,
     data: {
       collection_scopes: CollectionScope[];
     },
-  ) => api.put<{ role: Role }>(`/spaces/${space}/roles/${roleName}/scopes`, data),
-
+  ) =>
+    api.put<{
+      role: Role;
+    }>(`/spaces/${space}/roles/${roleName}/scopes`, data),
   deleteRole: (space: string, roleName: string) =>
     api.delete<void>(`/spaces/${space}/roles/${roleName}`),
-
   // API Keys
   listApiKeys: (space: string) =>
-    api.get<{ api_keys: ApiKey[] }>(`/spaces/${space}/api-keys`),
-
+    api.get<{
+      api_keys: ApiKey[];
+    }>(`/spaces/${space}/api-keys`),
   createApiKey: (
     space: string,
     data: {
@@ -169,8 +176,10 @@ export const permissionsApi = {
       allowed_collections?: string[];
       expires_at?: string;
     },
-  ) => api.post<{ api_key: ApiKey }>(`/spaces/${space}/api-keys`, data),
-
+  ) =>
+    api.post<{
+      api_key: ApiKey;
+    }>(`/spaces/${space}/api-keys`, data),
   revokeApiKey: (space: string, keyId: string) =>
     api.delete<void>(`/spaces/${space}/api-keys/${keyId}`),
 };

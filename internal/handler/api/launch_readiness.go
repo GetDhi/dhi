@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"dhi/internal/auth"
-	"dhi/internal/collaboration"
 	"dhi/internal/content"
 	"dhi/internal/document"
 	"dhi/internal/extensions"
@@ -23,32 +22,29 @@ import (
 )
 
 type LaunchReadinessHandler struct {
-	auth          *auth.Service
-	content       *content.Service
-	collaboration *collaboration.Service
-	permissions   *permissions.Service
-	schema        *schema.Service
-	extensions    *extensions.Service
-	cacheMu       sync.RWMutex
-	cache         map[string]cachedLaunchReadiness
+	auth        *auth.Service
+	content     *content.Service
+	permissions *permissions.Service
+	schema      *schema.Service
+	extensions  *extensions.Service
+	cacheMu     sync.RWMutex
+	cache       map[string]cachedLaunchReadiness
 }
 
 func NewLaunchReadinessHandler(
 	authService *auth.Service,
 	contentService *content.Service,
-	collaborationService *collaboration.Service,
 	permissionsService *permissions.Service,
 	schemaService *schema.Service,
 	extensionsService *extensions.Service,
 ) *LaunchReadinessHandler {
 	return &LaunchReadinessHandler{
-		auth:          authService,
-		content:       contentService,
-		collaboration: collaborationService,
-		permissions:   permissionsService,
-		schema:        schemaService,
-		extensions:    extensionsService,
-		cache:         map[string]cachedLaunchReadiness{},
+		auth:        authService,
+		content:     contentService,
+		permissions: permissionsService,
+		schema:      schemaService,
+		extensions:  extensionsService,
+		cache:       map[string]cachedLaunchReadiness{},
 	}
 }
 
@@ -123,7 +119,6 @@ type launchReadinessMeta struct {
 type launchReadinessSummary struct {
 	Meta          launchReadinessMeta    `json:"meta"`
 	Queues        []launchQueueSummary   `json:"queues"`
-	Collaboration collaboration.Snapshot `json:"collaboration"`
 	Extensions    launchExtensionSummary `json:"extensions"`
 	Acceptance    []launchReadinessCheck `json:"acceptance"`
 	Accessibility launchReadinessCheck   `json:"accessibility"`
@@ -192,12 +187,6 @@ func (h *LaunchReadinessHandler) Summary(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	collaborationSnapshot, err := h.collaboration.Snapshot(r.Context(), access.SpaceSlug, collectionNames(collections))
-	if err != nil {
-		respond.Error(w, http.StatusInternalServerError, "failed to load collaboration snapshot")
-		return
-	}
-
 	extensionSummary, err := h.loadExtensionSummary(r.Context(), access.SpaceSlug)
 	if err != nil {
 		respond.Error(w, http.StatusInternalServerError, "failed to load extension launch summary")
@@ -213,13 +202,12 @@ func (h *LaunchReadinessHandler) Summary(w http.ResponseWriter, r *http.Request)
 			CollectionCount: len(collections),
 			QueueQueryCount: len(launchQueueSpecs) * len(collections),
 		},
-		Queues:        queueSummary,
-		Collaboration: collaborationSnapshot,
-		Extensions:    extensionSummary,
+		Queues:     queueSummary,
+		Extensions: extensionSummary,
 	}
-	summary.Acceptance = buildLaunchAcceptanceChecks(queueSummary, collaborationSnapshot, extensionSummary)
+	summary.Acceptance = buildLaunchAcceptanceChecks(queueSummary, extensionSummary)
 	summary.Accessibility = buildLaunchAccessibilityCheck()
-	summary.Performance = buildLaunchPerformanceCheck(summary.Meta, collaborationSnapshot)
+	summary.Performance = buildLaunchPerformanceCheck(summary.Meta)
 
 	h.storeCachedSummary(cacheKey, summary)
 
@@ -462,7 +450,6 @@ func launchQueueHref(id, collectionName string) string {
 
 func buildLaunchAcceptanceChecks(
 	queues []launchQueueSummary,
-	collaborationSnapshot collaboration.Snapshot,
 	extensionSummary launchExtensionSummary,
 ) []launchReadinessCheck {
 	queueTotals := make(map[string]int, len(queues))
@@ -477,14 +464,6 @@ func buildLaunchAcceptanceChecks(
 	publishingStatus := launchCheckSupported
 	if draftEntries > 0 || missingLocales > 0 {
 		publishingStatus = launchCheckAttention
-	}
-
-	collaborationStatus := launchCheckSupported
-	if !collaborationSnapshot.Settings.RealtimeEnabled || collaborationSnapshot.DocumentRealtime.DegradedCount > 0 {
-		collaborationStatus = launchCheckBlocked
-	} else if collaborationSnapshot.DocumentRealtime.StaleCount > 0 ||
-		collaborationSnapshot.DocumentRealtime.PendingCount > 0 {
-		collaborationStatus = launchCheckAttention
 	}
 
 	extensionStatus := launchCheckSupported
@@ -538,20 +517,6 @@ func buildLaunchAcceptanceChecks(
 			ActionHref:  "/content",
 		},
 		{
-			ID:       "collaboration_runtime",
-			Label:    "Collaboration runtime",
-			Category: "collaboration",
-			Status:   collaborationStatus,
-			Summary:  "Realtime collaboration health remains observable without leaking recovery UI into the core content model.",
-			Evidence: []string{
-				itoa(collaborationSnapshot.DocumentRealtime.ActiveCount) + " active realtime session(s)",
-				itoa(collaborationSnapshot.DocumentRealtime.HealthyCount) + " healthy • " + itoa(collaborationSnapshot.DocumentRealtime.PendingCount) + " pending • " + itoa(collaborationSnapshot.DocumentRealtime.StaleCount) + " stale • " + itoa(collaborationSnapshot.DocumentRealtime.DegradedCount) + " degraded",
-				"Collaboration health is tracked separately from entry publishing readiness",
-			},
-			ActionLabel: "Collaboration",
-			ActionHref:  "/collaboration",
-		},
-		{
 			ID:       "compact_authoring",
 			Label:    "Compact authoring shell",
 			Category: "shell",
@@ -575,14 +540,14 @@ func buildLaunchAccessibilityCheck() launchReadinessCheck {
 		Summary:  "The shell now exposes explicit navigation and status affordances for keyboard and assistive-technology users.",
 		Evidence: []string{
 			"Named landmarks for the left rail, canvas, and right rail",
-			"Polite live region for save, lease, and publishing state changes in the shell header",
+			"Polite live region for save and publishing state changes in the shell header",
 			"Editor toolbar, sheet controls, and picker surfaces expose explicit labels",
 			"Reduced-motion guardrails disable non-essential animation and long transitions",
 		},
 	}
 }
 
-func buildLaunchPerformanceCheck(meta launchReadinessMeta, collaborationSnapshot collaboration.Snapshot) launchReadinessCheck {
+func buildLaunchPerformanceCheck(meta launchReadinessMeta) launchReadinessCheck {
 	queryCount := meta.QueueQueryCount
 	if queryCount < 1 {
 		queryCount = 0
@@ -597,7 +562,6 @@ func buildLaunchPerformanceCheck(meta launchReadinessMeta, collaborationSnapshot
 			"One admin request replaces up to " + itoa(queryCount) + " queue scans worth of browser fan-out for this space",
 			"Server aggregate is cached for " + itoa(meta.CacheTTLSeconds) + " seconds per user/role scope",
 			"Authoring build output is split across editor, code, UI, and icon vendor bundles",
-			itoa(collaborationSnapshot.DocumentRealtime.ActiveCount) + " live collaboration session(s) currently represented in runtime health",
 		},
 	}
 }

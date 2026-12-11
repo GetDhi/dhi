@@ -1,19 +1,6 @@
-import type { DocumentSessionState } from "$lib/api/collaboration";
 import type { Entry, EntryVersion, TranslationInfo } from "$lib/api/content";
 import type { FieldAccessLevel } from "$lib/api/permissions";
 import type { CollectionField } from "$lib/api/spaces";
-import {
-  documentSessionUpdatedLabel as labelDocumentSessionUpdated,
-} from "$lib/components/entries/entry-editor-collab-utils";
-import {
-  documentSessionHasUnsyncedLocalChanges as hasUnsyncedDocumentSessionChanges,
-  documentSessionLoadingField as readDocumentSessionLoadingField,
-  documentSessionStateForField as readDocumentSessionStateForField,
-  documentSessionSyncError as readDocumentSessionSyncError,
-  documentSessionSyncing as readDocumentSessionSyncing,
-  pendingDocumentSessionStateForField as readPendingDocumentSessionStateForField,
-  type DocumentSessionStateMaps,
-} from "$lib/components/entries/entry-editor-document-session-utils";
 import { inferEntryTitle } from "$lib/components/entries/entry-editor-entry-state-utils";
 import {
   buildEditorSnapshot,
@@ -30,9 +17,7 @@ import {
   sourceLiveDraftValue as readSourceLiveDraftValue,
   translationStatusLabel as labelTranslationStatus,
 } from "$lib/components/entries/entry-editor-source-utils";
-
 type CommentMode = "inherit" | "disabled" | "open" | "closed";
-
 type BoundWorkspaceOptions = {
   getEntry: () => Entry | null;
   getDocumentFields: () => CollectionField[];
@@ -49,20 +34,16 @@ type BoundWorkspaceOptions = {
   getSourceLiveDrafts: () => Record<string, string>;
   getSourceErrors: () => Record<string, string>;
   getSourceLiveDrift: () => Record<string, boolean>;
-  getDocumentSessionMaps: () => DocumentSessionStateMaps;
   fieldDefinition: (fieldName: string) => CollectionField | null;
 };
-
 export function createEntryEditorBoundWorkspaceUtils(options: BoundWorkspaceOptions) {
   function entryTitle(): string {
     const entry = options.getEntry();
     return entry ? inferEntryTitle(entry) : "";
   }
-
   function isDocumentField(field: CollectionField): boolean {
     return field.type === "document";
   }
-
   function editorAllowedNodes(field: CollectionField): string[] | undefined {
     if (Array.isArray(field.allowed_nodes) && field.allowed_nodes.length > 0) {
       return field.allowed_nodes;
@@ -70,11 +51,13 @@ export function createEntryEditorBoundWorkspaceUtils(options: BoundWorkspaceOpti
     const whitelist = options.getEditorPolicyNodeWhitelist();
     return Array.isArray(whitelist) && whitelist.length > 0 ? whitelist : undefined;
   }
-
   function sourceLiveDraftValue(field: CollectionField): string {
-    return readSourceLiveDraftValue(field.name, options.getSourceLiveDrafts(), options.getFormData());
+    return readSourceLiveDraftValue(
+      field.name,
+      options.getSourceLiveDrafts(),
+      options.getFormData(),
+    );
   }
-
   function sourceDraftValue(field: CollectionField): string {
     return readSourceDraftValue(
       field.name,
@@ -83,7 +66,6 @@ export function createEntryEditorBoundWorkspaceUtils(options: BoundWorkspaceOpti
       options.getFormData(),
     );
   }
-
   function sourceDraftDirty(field: CollectionField): boolean {
     return isSourceDraftDirty(
       field.name,
@@ -92,7 +74,6 @@ export function createEntryEditorBoundWorkspaceUtils(options: BoundWorkspaceOpti
       options.getFormData(),
     );
   }
-
   function sourceDraftReadyToCommit(field: CollectionField): boolean {
     return canCommitSourceDraft(
       options.fieldAccessLevel(field) === "write",
@@ -100,32 +81,27 @@ export function createEntryEditorBoundWorkspaceUtils(options: BoundWorkspaceOpti
       options.getSourceErrors()[field.name],
     );
   }
-
   function sourceDraftNeedsRecovery(field: CollectionField): boolean {
     return isSourceDraftInRecovery(field.name, options.getSourceLiveDrift());
   }
-
   function writableSourceFields(): CollectionField[] {
-    return options.getDocumentFields().filter((field) => options.fieldAccessLevel(field) === "write");
+    return options
+      .getDocumentFields()
+      .filter((field) => options.fieldAccessLevel(field) === "write");
   }
-
   function readySourceFields(): CollectionField[] {
     return writableSourceFields().filter((field) => sourceDraftReadyToCommit(field));
   }
-
   function invalidSourceFields(): CollectionField[] {
     const errors = options.getSourceErrors();
     return writableSourceFields().filter((field) => Boolean(errors[field.name]));
   }
-
   function driftedSourceFields(): CollectionField[] {
     return writableSourceFields().filter((field) => sourceDraftNeedsRecovery(field));
   }
-
   function serializedScheduledAt(): string | null {
     return serializeScheduledAtValue(options.getScheduledAt());
   }
-
   function currentDraftCompareSnapshot(): EntryVersion | null {
     return buildCurrentDraftCompareSnapshot({
       entry: options.getEntry(),
@@ -136,15 +112,12 @@ export function createEntryEditorBoundWorkspaceUtils(options: BoundWorkspaceOpti
       scheduledAt: serializedScheduledAt(),
     });
   }
-
   function translationStatusLabel(statusValue: string): string {
     return labelTranslationStatus(statusValue);
   }
-
   function entryToCompareSnapshot(source: Entry): EntryVersion {
     return buildEntryToCompareSnapshot(source);
   }
-
   function editorSnapshot(
     data: Record<string, unknown>,
     entryStatus: string,
@@ -161,57 +134,19 @@ export function createEntryEditorBoundWorkspaceUtils(options: BoundWorkspaceOpti
       writableEntryData: options.writableEntryData,
     });
   }
-
-  function documentSessionStateForField(fieldName: string): DocumentSessionState | null {
-    return readDocumentSessionStateForField(options.getDocumentSessionMaps(), fieldName);
-  }
-
-  function pendingDocumentSessionStateForField(fieldName: string): DocumentSessionState | null {
-    return readPendingDocumentSessionStateForField(options.getDocumentSessionMaps(), fieldName);
-  }
-
-  function documentSessionSyncing(fieldName: string): boolean {
-    return readDocumentSessionSyncing(options.getDocumentSessionMaps(), fieldName);
-  }
-
-  function documentSessionLoadingField(fieldName: string): boolean {
-    return readDocumentSessionLoadingField(options.getDocumentSessionMaps(), fieldName);
-  }
-
-  function documentSessionSyncError(fieldName: string): string {
-    return readDocumentSessionSyncError(options.getDocumentSessionMaps(), fieldName);
-  }
-
   function documentFieldSnapshot(fieldName: string): string {
     return documentValueSnapshot(options.getFormData()[fieldName]);
   }
-
   function entryDocumentFieldSnapshot(fieldName: string): string {
     return documentValueSnapshot(options.getEntry()?.data?.[fieldName]);
   }
-
-  function documentSessionUpdatedLabel(state: DocumentSessionState | null): string {
-    return labelDocumentSessionUpdated(state);
-  }
-
-  function documentSessionHasUnsyncedLocalChanges(fieldName: string): boolean {
-    return hasUnsyncedDocumentSessionChanges(
-      options.getDocumentSessionMaps(),
-      fieldName,
-      documentFieldSnapshot(fieldName),
-    );
-  }
-
   function getTranslationStatus(locale: string): "translated" | "draft" | "missing" {
     const translation = options.getTranslations().find((item) => item.locale === locale);
     if (!translation) return "missing";
-    return translation.status === "published" || translation.status === "scheduled" ? "translated" : "draft";
+    return translation.status === "published" || translation.status === "scheduled"
+      ? "translated"
+      : "draft";
   }
-
-  function collaborationFieldLabel(fieldName: string): string {
-    return options.fieldDefinition(fieldName)?.label ?? fieldName;
-  }
-
   return {
     entryTitle,
     isDocumentField,
@@ -230,16 +165,8 @@ export function createEntryEditorBoundWorkspaceUtils(options: BoundWorkspaceOpti
     translationStatusLabel,
     entryToCompareSnapshot,
     editorSnapshot,
-    documentSessionStateForField,
-    pendingDocumentSessionStateForField,
-    documentSessionSyncing,
-    documentSessionLoadingField,
-    documentSessionSyncError,
     documentFieldSnapshot,
     entryDocumentFieldSnapshot,
-    documentSessionUpdatedLabel,
-    documentSessionHasUnsyncedLocalChanges,
     getTranslationStatus,
-    collaborationFieldLabel,
   };
 }

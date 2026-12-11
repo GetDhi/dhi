@@ -106,7 +106,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	if err := s.upsertCustomRoles(ctx, spaceID, now); err != nil {
 		return err
 	}
-	if err := s.seedCollaborators(ctx, organizationID, spaceID, now); err != nil {
+	if err := s.seedTeamMembers(ctx, organizationID, spaceID, now); err != nil {
 		return err
 	}
 	if err := s.upsertSpaceExtensions(ctx, spaceID, now); err != nil {
@@ -145,8 +145,6 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	postSettings.AdditionalStatuses = []schema.CollectionStatus{}
 	postSettings.Editor = schema.CollectionEditorSettings{
 		SourceModes:                 []string{"visual", "source"},
-		LockingPolicy:               "soft_warning",
-		ProposalMode:                "open",
 		TranslationCompletionPolicy: "optional",
 		NodeWhitelist:               append([]string(nil), seedEditorialAllowedNodes...),
 	}
@@ -193,8 +191,6 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	pageSettings := schema.DefaultCollectionSettings()
 	pageSettings.Editor = schema.CollectionEditorSettings{
 		SourceModes:                 []string{"visual", "source"},
-		LockingPolicy:               "soft_warning",
-		ProposalMode:                "disabled",
 		TranslationCompletionPolicy: "optional",
 		NodeWhitelist:               append([]string(nil), seedEditorialAllowedNodes...),
 	}
@@ -822,158 +818,6 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		return err
 	}
 
-	contributorUserID := seedID("usr", organizationID+":riley.contributor@example.com")
-	aliceEditorUserID := seedID("usr", organizationID+":alice.editor@example.com")
-	if err := s.upsertSeedProposal(ctx, seedProposal{
-		ID:           seedID("prp", "johns-kitchen:editorial-playground:riley-not-submitted"),
-		SpaceID:      spaceID,
-		CollectionID: postCollectionID,
-		EntryID:      seedEntryID(postCollectionID, "editorial-playground"),
-		Title:        "Tighten the playground intro",
-		Note:         "Preparing a cleaner contributor-facing intro before I submit it.",
-		Status:       "not_submitted",
-		Data: map[string]any{
-			"title":           "Editorial playground",
-			"slug":            "editorial-playground",
-			"excerpt":         "A contributor sandbox entry for testing proposal editing, review handoff, and reviewer merge flow.",
-			"featured":        false,
-			"hero_image":      heroPastaAssetID,
-			"author":          johnAuthorEntryID,
-			"reference_link":  knifeSkillsLinkEntryID,
-			"campaign_accent": "#2563eb",
-			"editor_score":    6.7,
-			"embed_snippet":   "<section data-manual-test=\"editorial-playground\"></section>",
-			"internal_notes":  "Open this entry for source mode, version history, localization, and publishing manual testing.",
-			"body":            editorPlaygroundDoc,
-		},
-		BaseEntryVersion:   1,
-		BaseEntryUpdatedAt: now.Add(-10 * time.Minute),
-		CreatedBy:          contributorUserID,
-		CreatedAt:          now.Add(-8 * time.Minute),
-		UpdatedAt:          now.Add(-6 * time.Minute),
-		Events: []seedProposalEvent{
-			{ID: seedID("pev", "johns-kitchen:editorial-playground:riley-not-submitted:create"), ActorUserID: contributorUserID, ToStatus: "not_submitted", CreatedAt: now.Add(-8 * time.Minute)},
-		},
-	}); err != nil {
-		return err
-	}
-	if err := s.upsertSeedProposal(ctx, seedProposal{
-		ID:           seedID("prp", "johns-kitchen:weeknight-pasta:riley-submitted"),
-		SpaceID:      spaceID,
-		CollectionID: postCollectionID,
-		EntryID:      seedEntryID(postCollectionID, "weeknight-pasta"),
-		Title:        "Add a short storage tip",
-		Note:         "Adds one practical note for leftovers without changing the overall recipe structure.",
-		Status:       "submitted",
-		Data: map[string]any{
-			"title":           "Weeknight lemon pasta",
-			"slug":            "weeknight-pasta",
-			"excerpt":         "A bright, quick pasta dinner with a short leftover tip for the next day.",
-			"featured":        true,
-			"hero_image":      heroPastaAssetID,
-			"author":          johnAuthorEntryID,
-			"reference_link":  pantryLinkEntryID,
-			"campaign_accent": "#f59e0b",
-			"editor_score":    9.2,
-			"embed_snippet":   "<section data-campaign=\"spring-weeknights\"></section>",
-			"internal_notes":  "Feature this in the homepage hero when we eventually add one.",
-			"body":            weeknightFinalDoc,
-		},
-		BaseEntryVersion:   2,
-		BaseEntryUpdatedAt: now.Add(-30 * time.Minute),
-		CreatedBy:          contributorUserID,
-		SubmittedBy:        contributorUserID,
-		SubmittedAt:        timePtr(now.Add(-18 * time.Minute)),
-		CreatedAt:          now.Add(-22 * time.Minute),
-		UpdatedAt:          now.Add(-18 * time.Minute),
-		Events: []seedProposalEvent{
-			{ID: seedID("pev", "johns-kitchen:weeknight-pasta:riley-submitted:create"), ActorUserID: contributorUserID, ToStatus: "not_submitted", CreatedAt: now.Add(-22 * time.Minute)},
-			{ID: seedID("pev", "johns-kitchen:weeknight-pasta:riley-submitted:submit"), ActorUserID: contributorUserID, FromStatus: "not_submitted", ToStatus: "submitted", CreatedAt: now.Add(-18 * time.Minute)},
-		},
-	}); err != nil {
-		return err
-	}
-	if err := s.upsertSeedProposal(ctx, seedProposal{
-		ID:           seedID("prp", "johns-kitchen:cast-iron-flatbread:riley-rejected"),
-		SpaceID:      spaceID,
-		CollectionID: postCollectionID,
-		EntryID:      seedEntryID(postCollectionID, "cast-iron-flatbread"),
-		Title:        "Reframe the rainy-day opening",
-		Note:         "I tried a more narrative opening, but it may be too soft for the section tone.",
-		Status:       "rejected",
-		Data: map[string]any{
-			"title":           "Cast-iron flatbread on a rainy day",
-			"slug":            "cast-iron-flatbread",
-			"excerpt":         "Soft flatbread, a hot pan, and a quieter opening for a rainy afternoon.",
-			"featured":        false,
-			"hero_image":      flatbreadAssetID,
-			"author":          noraAuthorEntryID,
-			"reference_link":  knifeSkillsLinkEntryID,
-			"campaign_accent": "#a16207",
-			"editor_score":    8.8,
-			"embed_snippet":   "<section data-gallery=\"flatbread-process\"></section>",
-			"internal_notes":  "Comments were closed after the seasonal campaign wrapped.",
-			"body":            flatbreadFinalDoc,
-		},
-		BaseEntryVersion:   2,
-		BaseEntryUpdatedAt: now.Add(-48 * time.Hour),
-		CreatedBy:          contributorUserID,
-		SubmittedBy:        contributorUserID,
-		SubmittedAt:        timePtr(now.Add(-28 * time.Hour)),
-		DecidedBy:          aliceEditorUserID,
-		DecidedAt:          timePtr(now.Add(-26 * time.Hour)),
-		RejectionReason:    "Good direction, but keep the opening more practical and less essay-like before resubmitting.",
-		CreatedAt:          now.Add(-30 * time.Hour),
-		UpdatedAt:          now.Add(-26 * time.Hour),
-		Events: []seedProposalEvent{
-			{ID: seedID("pev", "johns-kitchen:cast-iron-flatbread:riley-rejected:create"), ActorUserID: contributorUserID, ToStatus: "not_submitted", CreatedAt: now.Add(-30 * time.Hour)},
-			{ID: seedID("pev", "johns-kitchen:cast-iron-flatbread:riley-rejected:submit"), ActorUserID: contributorUserID, FromStatus: "not_submitted", ToStatus: "submitted", CreatedAt: now.Add(-28 * time.Hour)},
-			{ID: seedID("pev", "johns-kitchen:cast-iron-flatbread:riley-rejected:reject"), ActorUserID: aliceEditorUserID, FromStatus: "submitted", ToStatus: "rejected", Note: "Good direction, but keep the opening more practical and less essay-like before resubmitting.", CreatedAt: now.Add(-26 * time.Hour)},
-		},
-	}); err != nil {
-		return err
-	}
-	if err := s.upsertSeedProposal(ctx, seedProposal{
-		ID:                  seedID("prp", "johns-kitchen:new-entry:spanish-source:riley-submitted"),
-		SpaceID:             spaceID,
-		CollectionID:        postCollectionID,
-		TargetType:          "new_entry",
-		Title:               "Proponer entrada fuente en español",
-		Note:                "New-entry proposal seeded in Spanish so reviewers can create an entry whose source locale is es.",
-		Status:              "submitted",
-		ProposedStatus:      "draft",
-		ProposedLocale:      "es",
-		ProposedCommentMode: "inherit",
-		Data: map[string]any{
-			"title":           "Garbanzos rápidos con limón",
-			"slug":            "garbanzos-rapidos-limon",
-			"excerpt":         "Una propuesta escrita primero en español para validar el flujo de creación desde propuestas.",
-			"featured":        false,
-			"hero_image":      heroPastaAssetID,
-			"author":          johnAuthorEntryID,
-			"reference_link":  pantryLinkEntryID,
-			"campaign_accent": "#16a34a",
-			"editor_score":    7.1,
-			"embed_snippet":   "<section data-proposal-source=\"es\"></section>",
-			"internal_notes":  "Seed QA: merging this proposal should create a main entry with source_locale es.",
-			"body":            spanishSourceDoc,
-		},
-		BaseData:           map[string]any{},
-		BaseEntryVersion:   0,
-		BaseEntryUpdatedAt: now.Add(-16 * time.Minute),
-		CreatedBy:          contributorUserID,
-		SubmittedBy:        contributorUserID,
-		SubmittedAt:        timePtr(now.Add(-12 * time.Minute)),
-		CreatedAt:          now.Add(-16 * time.Minute),
-		UpdatedAt:          now.Add(-12 * time.Minute),
-		Events: []seedProposalEvent{
-			{ID: seedID("pev", "johns-kitchen:new-entry:spanish-source:riley-submitted:create"), ActorUserID: contributorUserID, ToStatus: "not_submitted", CreatedAt: now.Add(-16 * time.Minute)},
-			{ID: seedID("pev", "johns-kitchen:new-entry:spanish-source:riley-submitted:submit"), ActorUserID: contributorUserID, FromStatus: "not_submitted", ToStatus: "submitted", CreatedAt: now.Add(-12 * time.Minute)},
-		},
-	}); err != nil {
-		return err
-	}
-
 	if err := s.seedCommunications(ctx, userID, spaceID, postCollectionID, contactCollectionID, now); err != nil {
 		return err
 	}
@@ -984,7 +828,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) seedCollaborators(ctx context.Context, organizationID, spaceID string, now time.Time) error {
+func (s *Service) seedTeamMembers(ctx context.Context, organizationID, spaceID string, now time.Time) error {
 	type collaborator struct {
 		email string
 		name  string
@@ -1031,11 +875,9 @@ func (s *Service) upsertCustomRoles(ctx context.Context, spaceID string, now tim
 		seedID("rol", "johns-kitchen:contributor"),
 		"contributor",
 		"Contributor",
-		"Can open selected collections and submit proposals without directly editing the main entry.",
+		"Can read selected collections without editing entries.",
 		permissions.Capabilities{
-			CreateProposals: true,
-			SubmitProposals: true,
-			ReadAdmin:       true,
+			ReadAdmin: true,
 		},
 		[]permissions.CollectionScope{
 			{
@@ -1137,131 +979,6 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit custom role %s: %w", name, err)
-	}
-	return nil
-}
-
-type seedProposal struct {
-	ID                  string
-	SpaceID             string
-	CollectionID        string
-	EntryID             string
-	TargetType          string
-	Title               string
-	Note                string
-	Status              string
-	ProposedStatus      string
-	ProposedLocale      string
-	ProposedCommentMode string
-	ProposedScheduledAt *time.Time
-	Data                map[string]any
-	BaseData            map[string]any
-	BaseEntryVersion    int
-	BaseEntryUpdatedAt  time.Time
-	CreatedBy           string
-	SubmittedBy         string
-	SubmittedAt         *time.Time
-	DecidedBy           string
-	DecidedAt           *time.Time
-	RejectionReason     string
-	MergedEntryVersion  *int
-	CreatedAt           time.Time
-	UpdatedAt           time.Time
-	Events              []seedProposalEvent
-}
-
-type seedProposalEvent struct {
-	ID          string
-	ActorUserID string
-	FromStatus  string
-	ToStatus    string
-	Note        string
-	CreatedAt   time.Time
-}
-
-func (s *Service) upsertSeedProposal(ctx context.Context, proposal seedProposal) error {
-	targetType := strings.TrimSpace(proposal.TargetType)
-	if targetType == "" {
-		targetType = "existing_entry"
-	}
-	proposedStatus := strings.TrimSpace(proposal.ProposedStatus)
-	if proposedStatus == "" {
-		proposedStatus = "draft"
-	}
-	proposedLocale := strings.TrimSpace(strings.ToLower(proposal.ProposedLocale))
-	if proposedLocale == "" {
-		proposedLocale = "en"
-	}
-	proposedCommentMode := strings.TrimSpace(proposal.ProposedCommentMode)
-	if proposedCommentMode == "" {
-		proposedCommentMode = "inherit"
-	}
-	dataJSON, err := json.Marshal(proposal.Data)
-	if err != nil {
-		return fmt.Errorf("marshal proposal %s: %w", proposal.ID, err)
-	}
-	baseData := proposal.BaseData
-	if baseData == nil {
-		baseData = proposal.Data
-	}
-	baseDataJSON, err := json.Marshal(baseData)
-	if err != nil {
-		return fmt.Errorf("marshal proposal base %s: %w", proposal.ID, err)
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin seed proposal %s: %w", proposal.ID, err)
-	}
-	defer tx.Rollback()
-
-	if _, err := tx.ExecContext(ctx, `
-INSERT INTO entry_proposals (
-  id, space_id, collection_id, entry_id, target_type, title, note, status, proposed_status, proposed_locale, proposed_scheduled_at, proposed_comment_mode, data, base_data, base_entry_version, base_entry_updated_at,
-  created_by, submitted_by, submitted_at, decided_by, decided_at, rejection_reason, merged_entry_version, created_at, updated_at
-)
-VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NULLIF($17, ''), NULLIF($18, ''), $19, NULLIF($20, ''), $21, $22, $23, $24, $25)
-ON CONFLICT (id) DO UPDATE SET
-  entry_id = EXCLUDED.entry_id,
-  target_type = EXCLUDED.target_type,
-  title = EXCLUDED.title,
-  note = EXCLUDED.note,
-  status = EXCLUDED.status,
-  proposed_status = EXCLUDED.proposed_status,
-  proposed_locale = EXCLUDED.proposed_locale,
-  proposed_scheduled_at = EXCLUDED.proposed_scheduled_at,
-  proposed_comment_mode = EXCLUDED.proposed_comment_mode,
-  data = EXCLUDED.data,
-  base_data = EXCLUDED.base_data,
-  base_entry_version = EXCLUDED.base_entry_version,
-  base_entry_updated_at = EXCLUDED.base_entry_updated_at,
-  created_by = EXCLUDED.created_by,
-  submitted_by = EXCLUDED.submitted_by,
-  submitted_at = EXCLUDED.submitted_at,
-  decided_by = EXCLUDED.decided_by,
-  decided_at = EXCLUDED.decided_at,
-  rejection_reason = EXCLUDED.rejection_reason,
-  merged_entry_version = EXCLUDED.merged_entry_version,
-  created_at = EXCLUDED.created_at,
-  updated_at = EXCLUDED.updated_at;
-`, proposal.ID, proposal.SpaceID, proposal.CollectionID, proposal.EntryID, targetType, proposal.Title, proposal.Note, proposal.Status, proposedStatus, proposedLocale, proposal.ProposedScheduledAt, proposedCommentMode, dataJSON, baseDataJSON, proposal.BaseEntryVersion, proposal.BaseEntryUpdatedAt, proposal.CreatedBy, proposal.SubmittedBy, proposal.SubmittedAt, proposal.DecidedBy, proposal.DecidedAt, proposal.RejectionReason, proposal.MergedEntryVersion, proposal.CreatedAt, proposal.UpdatedAt); err != nil {
-		return fmt.Errorf("upsert seed proposal %s: %w", proposal.ID, err)
-	}
-	if _, err := tx.ExecContext(ctx, `
-DELETE FROM entry_proposal_events
-WHERE proposal_id = $1;
-`, proposal.ID); err != nil {
-		return fmt.Errorf("clear proposal events %s: %w", proposal.ID, err)
-	}
-	for _, event := range proposal.Events {
-		if _, err := tx.ExecContext(ctx, `
-INSERT INTO entry_proposal_events (id, proposal_id, entry_id, space_id, collection_id, actor_user_id, from_status, to_status, note, created_at)
-VALUES ($1, $2, NULLIF($3, ''), $4, $5, NULLIF($6, ''), NULLIF($7, ''), $8, $9, $10);
-`, event.ID, proposal.ID, proposal.EntryID, proposal.SpaceID, proposal.CollectionID, event.ActorUserID, event.FromStatus, event.ToStatus, event.Note, event.CreatedAt); err != nil {
-			return fmt.Errorf("insert proposal event %s: %w", event.ID, err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit seed proposal %s: %w", proposal.ID, err)
 	}
 	return nil
 }
@@ -1474,7 +1191,7 @@ func (s *Service) upsertSiteSettings(ctx context.Context, spaceID string, now ti
 		},
 		SEO: schema.SiteSEO{
 			TitleSuffix: "John's Kitchen",
-			Description: "John's Kitchen runs on Dhi with localized recipes, comments, forms, automation, and editorial collaboration.",
+			Description: "John's Kitchen runs on Dhi with localized recipes, comments, forms, automation, and publishing workflows.",
 		},
 		Theme: schema.SiteTheme{
 			Key: "default",
@@ -1513,14 +1230,6 @@ func (s *Service) upsertSiteSettings(ctx context.Context, spaceID string, now ti
 				{Code: "es", Label: "Español", Direction: "ltr"},
 				{Code: "ar", Label: "العربية", Direction: "rtl"},
 			},
-		},
-		Collaboration: schema.CollaborationConfig{
-			RealtimeEnabled:  true,
-			PresenceEnabled:  true,
-			ActivityEnabled:  true,
-			EntryLockingMode: "soft_warning",
-			LeaseTimeoutSecs: 300,
-			IdleTimeoutSecs:  60,
 		},
 		Comments: schema.CommentPolicy{
 			Enabled:                  true,

@@ -1,12 +1,7 @@
 <script lang="ts">
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
-  import {
-    permissionsApi,
-    type Member,
-    type MFAPolicy,
-    type Role,
-  } from "$lib/api/permissions";
+  import { permissionsApi, type Member, type MFAPolicy, type Role } from "$lib/api/permissions";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
@@ -17,18 +12,9 @@
   import * as AlertDialog from "$lib/components/ui/alert-dialog";
   import { Separator } from "$lib/components/ui/separator";
   import { navigate } from "$lib/router";
-  import {
-    UserPlus,
-    MoreHorizontal,
-    Trash2,
-    Shield,
-    Key,
-    Users,
-    Loader2,
-  } from "@lucide/svelte";
+  import { UserPlus, MoreHorizontal, Trash2, Shield, Key, Users, Loader2 } from "@lucide/svelte";
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import * as Card from "$lib/components/ui/card";
-
   // --- Members state ---
   let members: Member[] = $state([]);
   let roles: Role[] = $state([]);
@@ -41,30 +27,25 @@
   let apiKeyCount = $state<number | null>(null);
   let savingMFAPolicy = $state(false);
   let updatingMFAOverride = $state<string | null>(null);
-
   // Invite
   let showInvite = $state(false);
   let inviteEmail = $state("");
   let inviteRole = $state("");
   let inviting = $state(false);
-
   // Remove
   let removeTarget = $state<Member | null>(null);
   let showRemoveDialog = $state(false);
   let removing = $state(false);
-
   // Change role
   let roleChangeTarget = $state<Member | null>(null);
   let showRoleChange = $state(false);
   let newRole = $state("");
   let changingRole = $state(false);
-
   $effect(() => {
     if (app.currentSpace) {
       loadData();
     }
   });
-
   async function loadData() {
     if (!app.currentSpace) return;
     loading = true;
@@ -84,7 +65,11 @@
       } else {
         members = [];
       }
-      if (app.currentSpace.capabilities?.manage_roles || app.currentSpace.capabilities?.manage_members || app.currentSpace.capabilities?.manage_api_keys) {
+      if (
+        app.currentSpace.capabilities?.manage_roles ||
+        app.currentSpace.capabilities?.manage_members ||
+        app.currentSpace.capabilities?.manage_api_keys
+      ) {
         tasks.push(
           permissionsApi.listRoles(app.currentSpace.slug).then((rolesRes) => {
             roles = rolesRes.roles ?? [];
@@ -109,7 +94,6 @@
       loading = false;
     }
   }
-
   async function handleInvite() {
     if (!app.currentSpace || !inviteEmail || !inviteRole) return;
     inviting = true;
@@ -129,15 +113,11 @@
       inviting = false;
     }
   }
-
   async function handleRemove() {
     if (!app.currentSpace || !removeTarget) return;
     removing = true;
     try {
-      await permissionsApi.removeMember(
-        app.currentSpace.slug,
-        removeTarget.user_id,
-      );
+      await permissionsApi.removeMember(app.currentSpace.slug, removeTarget.user_id);
       toast.success("Member removed");
       showRemoveDialog = false;
       removeTarget = null;
@@ -148,16 +128,13 @@
       removing = false;
     }
   }
-
   async function handleRoleChange() {
     if (!app.currentSpace || !roleChangeTarget || !newRole) return;
     changingRole = true;
     try {
-      await permissionsApi.updateMemberRole(
-        app.currentSpace.slug,
-        roleChangeTarget.user_id,
-        { role: newRole },
-      );
+      await permissionsApi.updateMemberRole(app.currentSpace.slug, roleChangeTarget.user_id, {
+        role: newRole,
+      });
       toast.success("Role updated");
       showRoleChange = false;
       roleChangeTarget = null;
@@ -168,7 +145,6 @@
       changingRole = false;
     }
   }
-
   async function saveMFAPolicy() {
     if (!app.currentSpace) return;
     savingMFAPolicy = true;
@@ -186,7 +162,6 @@
       savingMFAPolicy = false;
     }
   }
-
   function toggleRequiredRole(roleName: string, checked: boolean) {
     const next = new Set(mfaPolicy.required_roles);
     if (checked) {
@@ -199,7 +174,6 @@
       required_roles: [...next],
     };
   }
-
   async function updateMemberMFAOverride(member: Member, override: Member["mfa_override"]) {
     if (!app.currentSpace) return;
     updatingMFAOverride = member.user_id;
@@ -215,7 +189,6 @@
       updatingMFAOverride = null;
     }
   }
-
   function formatDate(dateStr: string): string {
     return new Date(dateStr).toLocaleDateString(undefined, {
       month: "short",
@@ -223,11 +196,9 @@
       year: "numeric",
     });
   }
-
   function roleByName(name: string): Role | undefined {
     return roles.find((role) => role.name === name);
   }
-
   function formatMFAMode(mode: MFAPolicy["mode"]): string {
     switch (mode) {
       case "all_members":
@@ -240,7 +211,6 @@
         return "Optional";
     }
   }
-
   const capabilities = $derived(app.currentSpace?.capabilities);
   const canManageMembers = $derived(!!capabilities?.manage_members);
   const canManageRoles = $derived(!!capabilities?.manage_roles);
@@ -284,9 +254,7 @@
           <div class="flex items-start justify-between gap-3">
             <div class="space-y-1">
               <p class="text-sm font-medium">Members</p>
-              <p class="text-xs text-muted-foreground">
-                Team directory and access assignments
-              </p>
+              <p class="text-xs text-muted-foreground">Team directory and access assignments</p>
             </div>
             <Users class="size-4 text-primary" />
           </div>
@@ -316,9 +284,7 @@
             <div class="mt-4 text-2xl font-semibold">
               {loading ? "—" : roles.length}
             </div>
-            <p class="mt-1 text-xs text-muted-foreground">
-              Open role management
-            </p>
+            <p class="mt-1 text-xs text-muted-foreground">Open role management</p>
           </Card.Content>
         </Card.Root>
       </button>
@@ -340,9 +306,7 @@
             <div class="mt-4 text-2xl font-semibold">
               {loading || apiKeyCount === null ? "—" : apiKeyCount}
             </div>
-            <p class="mt-1 text-xs text-muted-foreground">
-              Open API key management
-            </p>
+            <p class="mt-1 text-xs text-muted-foreground">Open API key management</p>
           </Card.Content>
         </Card.Root>
       </button>
@@ -359,7 +323,8 @@
         <Shield class="mb-4 size-12 text-muted-foreground/50" />
         <h2 class="mb-1 text-lg font-semibold">Member access required</h2>
         <p class="mb-4 text-sm text-muted-foreground">
-          You can open roles and API keys from here if you have those capabilities, but viewing and managing members requires member administration access.
+          You can open roles and API keys from here if you have those capabilities, but viewing and
+          managing members requires member administration access.
         </p>
       </Card.Content>
     </Card.Root>
@@ -368,9 +333,7 @@
       <Card.Content class="flex flex-col items-center justify-center py-16">
         <Users class="mb-4 size-12 text-muted-foreground/50" />
         <h2 class="mb-1 text-lg font-semibold">No members</h2>
-        <p class="mb-6 text-sm text-muted-foreground">
-          Add team members to collaborate.
-        </p>
+        <p class="mb-6 text-sm text-muted-foreground">Add team members to collaborate.</p>
         <Button onclick={() => (showInvite = true)}>
           <UserPlus class="mr-2 size-4" />
           Add first member
@@ -416,11 +379,13 @@
             <p class="font-medium text-foreground">Current rule</p>
             <p class="mt-1">
               {#if mfaPolicy.mode === "selected_roles"}
-                Members in the selected roles must enroll in 2FA unless they have an explicit exception.
+                Members in the selected roles must enroll in 2FA unless they have an explicit
+                exception.
               {:else if mfaPolicy.mode === "admins_and_above"}
                 Owners and admins must enroll in 2FA unless they have an explicit exception.
               {:else if mfaPolicy.mode === "all_members"}
-                Every member in this space must enroll in 2FA unless they have an explicit exception.
+                Every member in this space must enroll in 2FA unless they have an explicit
+                exception.
               {:else}
                 2FA is optional unless a member has an explicit requirement override.
               {/if}
@@ -586,11 +551,15 @@
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
       <Dialog.Title>Add member</Dialog.Title>
-      <Dialog.Description>
-        Invite a user by email address.
-      </Dialog.Description>
+      <Dialog.Description>Invite a user by email address.</Dialog.Description>
     </Dialog.Header>
-    <form onsubmit={(e) => { e.preventDefault(); handleInvite(); }} class="space-y-4">
+    <form
+      onsubmit={(e) => {
+        e.preventDefault();
+        handleInvite();
+      }}
+      class="space-y-4"
+    >
       <div class="space-y-2">
         <label for="invite-email" class="text-sm font-medium">Email</label>
         <Input
@@ -603,7 +572,13 @@
       </div>
       <div class="space-y-2">
         <label for="invite-role" class="text-sm font-medium">Role</label>
-        <Select.Root type="single" value={inviteRole} onValueChange={(v) => { if (v) inviteRole = v; }}>
+        <Select.Root
+          type="single"
+          value={inviteRole}
+          onValueChange={(v) => {
+            if (v) inviteRole = v;
+          }}
+        >
           <Select.Trigger class="w-full">
             {roles.find((r) => r.name === inviteRole)?.label ?? "Select role"}
           </Select.Trigger>
@@ -623,7 +598,10 @@
       </div>
       <Dialog.Footer>
         <Button variant="outline" type="button" onclick={() => (showInvite = false)}>Cancel</Button>
-        <Button type="submit" disabled={!canManageMembers || inviting || !inviteEmail || !inviteRole}>
+        <Button
+          type="submit"
+          disabled={!canManageMembers || inviting || !inviteEmail || !inviteRole}
+        >
           {inviting ? "Adding..." : "Add member"}
         </Button>
       </Dialog.Footer>
@@ -640,7 +618,13 @@
         Update role for {roleChangeTarget?.name}
       </Dialog.Description>
     </Dialog.Header>
-    <Select.Root type="single" value={newRole} onValueChange={(v) => { if (v) newRole = v; }}>
+    <Select.Root
+      type="single"
+      value={newRole}
+      onValueChange={(v) => {
+        if (v) newRole = v;
+      }}
+    >
       <Select.Trigger class="w-full">
         {roles.find((r) => r.name === newRole)?.label ?? "Select role"}
       </Select.Trigger>
@@ -670,7 +654,8 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Remove member</AlertDialog.Title>
       <AlertDialog.Description>
-        Remove {removeTarget?.name} ({removeTarget?.email}) from this space? They will lose all access.
+        Remove {removeTarget?.name} ({removeTarget?.email}) from this space? They will lose all
+        access.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

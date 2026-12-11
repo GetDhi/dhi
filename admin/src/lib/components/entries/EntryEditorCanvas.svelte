@@ -8,10 +8,8 @@
     buildEntryEditorLayoutModel,
     type EntryEditorLayoutSection,
   } from "$lib/components/entries/entry-editor-layout-utils";
-
   type BadgeVariant = "default" | "secondary" | "outline";
   type Direction = "ltr" | "rtl";
-
   let {
     visibleFields = [],
     totalSchemaFieldCount = 0,
@@ -27,7 +25,7 @@
     canUseSourceMode = false,
     documentEditingMode = "visual",
     onsetdocumenteditingmode,
-    documentSessionMode = "edit",
+    documentInteractionMode = "edit",
     sourceErrors = {},
     fieldReadOnly,
     fieldScopeVariant,
@@ -44,7 +42,6 @@
     resetSourceDraftToLive,
     sourceDraftValue,
     updateSourceDraft,
-    touchDocumentPresenceField,
     setDocumentField,
     syncSourceDraft,
     editorAllowedNodes,
@@ -77,7 +74,7 @@
     canUseSourceMode?: boolean;
     documentEditingMode?: "visual" | "source";
     onsetdocumenteditingmode?: (mode: "visual" | "source") => void;
-    documentSessionMode?: "edit" | "view";
+    documentInteractionMode?: "edit" | "view";
     sourceErrors?: Record<string, string>;
     fieldReadOnly?: (field: CollectionField) => boolean;
     fieldScopeVariant?: (field: CollectionField) => BadgeVariant;
@@ -94,7 +91,6 @@
     resetSourceDraftToLive?: (field: CollectionField) => void;
     sourceDraftValue?: (field: CollectionField) => string;
     updateSourceDraft?: (field: CollectionField, value: string) => void;
-    touchDocumentPresenceField?: (fieldName: string) => void;
     setDocumentField?: (field: CollectionField, value: unknown) => void;
     syncSourceDraft?: (fieldName: string, value: unknown) => void;
     editorAllowedNodes?: (field: CollectionField) => string[] | undefined;
@@ -113,12 +109,12 @@
     customFieldConfigFields?: (field: CollectionField) => ExtensionSettingField[];
     onOpenSchemaBuilder?: () => void;
   } = $props();
-
-  let layoutModel = $derived(buildEntryEditorLayoutModel({
-    fields: visibleFields,
-    layout: editorLayout,
-  }));
-
+  let layoutModel = $derived(
+    buildEntryEditorLayoutModel({
+      fields: visibleFields,
+      layout: editorLayout,
+    }),
+  );
   let mainSections = $derived(layoutModel.mainSections);
   let advancedSections = $derived(layoutModel.advancedSections);
   let hasAdvancedFields = $derived(advancedSections.some((section) => section.fields.length > 0));
@@ -131,7 +127,6 @@
     if (highlightedField && advancedFieldNames.has(highlightedField)) return true;
     return Object.keys(sourceErrors).some((fieldName) => advancedFieldNames.has(fieldName));
   });
-
   const fieldProps = $derived({
     formData,
     extensionNodeTypes,
@@ -144,7 +139,7 @@
     canUseSourceMode,
     documentEditingMode,
     onsetdocumenteditingmode,
-    documentSessionMode,
+    documentInteractionMode,
     sourceErrors,
     fieldReadOnly,
     fieldScopeVariant,
@@ -161,7 +156,6 @@
     resetSourceDraftToLive,
     sourceDraftValue,
     updateSourceDraft,
-    touchDocumentPresenceField,
     setDocumentField,
     syncSourceDraft,
     editorAllowedNodes,
@@ -179,7 +173,6 @@
     customFieldNumberLimit,
     customFieldConfigFields,
   });
-
   $effect(() => {
     if (advancedNeedsAttention && advancedDetails) {
       advancedDetails.open = true;
@@ -229,7 +222,9 @@
 
     {#if hasAdvancedFields}
       <details bind:this={advancedDetails} class="group border-t pt-4">
-        <summary class="flex cursor-pointer list-none items-center justify-between gap-3 py-2 text-sm font-medium text-foreground">
+        <summary
+          class="flex cursor-pointer list-none items-center justify-between gap-3 py-2 text-sm font-medium text-foreground"
+        >
           <span>Advanced fields</span>
           <span class="text-xs text-muted-foreground group-open:hidden">Show</span>
           <span class="hidden text-xs text-muted-foreground group-open:inline">Hide</span>

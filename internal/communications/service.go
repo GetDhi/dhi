@@ -1004,6 +1004,7 @@ SELECT id, space_id, collection_id, translation_key, data, status, locale, COALE
 FROM entries
 WHERE space_id = $1 AND collection_id = $2 AND slug = $3 AND locale = $4`
 	if publishedOnly {
+		query = strings.Replace(query, "FROM entries", "FROM published_entries", 1)
 		query += ` AND status = 'published'`
 	}
 	query += `

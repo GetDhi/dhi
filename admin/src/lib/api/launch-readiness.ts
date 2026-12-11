@@ -1,13 +1,10 @@
 import { api } from "./client";
-import type { CollaborationSnapshot } from "./collaboration";
-
 export interface LaunchQueueCollectionSummary {
   name: string;
   label: string;
   total: number;
   href: string;
 }
-
 export interface LaunchQueueSummary {
   id: string;
   label: string;
@@ -16,7 +13,6 @@ export interface LaunchQueueSummary {
   affected_collections: LaunchQueueCollectionSummary[];
   errored_collections: string[];
 }
-
 export interface LaunchExtensionSummary {
   total: number;
   complete: number;
@@ -25,7 +21,6 @@ export interface LaunchExtensionSummary {
   fallback_surface_count: number;
   missing_surface_count: number;
 }
-
 export interface LaunchReadinessMeta {
   generated_at: string;
   source: string;
@@ -34,7 +29,6 @@ export interface LaunchReadinessMeta {
   collection_count: number;
   queue_query_count: number;
 }
-
 export interface LaunchReadinessCheck {
   id: string;
   label: string;
@@ -45,18 +39,17 @@ export interface LaunchReadinessCheck {
   action_label?: string;
   action_href?: string;
 }
-
 export interface LaunchReadinessSummary {
   meta: LaunchReadinessMeta;
   queues: LaunchQueueSummary[];
-  collaboration: CollaborationSnapshot;
   extensions: LaunchExtensionSummary;
   acceptance: LaunchReadinessCheck[];
   accessibility: LaunchReadinessCheck;
   performance: LaunchReadinessCheck;
 }
-
 export const launchReadinessApi = {
   summary: (space: string) =>
-    api.get<{ summary: LaunchReadinessSummary }>(`/spaces/${space}/launch-readiness`),
+    api.get<{
+      summary: LaunchReadinessSummary;
+    }>(`/spaces/${space}/launch-readiness`),
 };

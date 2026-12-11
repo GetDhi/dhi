@@ -19,7 +19,7 @@
   }: {
     value?: unknown;
     readOnly?: boolean;
-    onchange?: (value: CanonicalDocument, origin?: "local" | "remote", userInitiated?: boolean) => void;
+    onchange?: (value: CanonicalDocument, origin?: "local", userInitiated?: boolean) => void;
     placeholder?: string;
     customNodes?: ExtensionNodeType[];
     allowedNodes?: string[];
@@ -37,5 +37,6 @@
   {customNodes}
   {allowedNodes}
   {focusSelection}
-  onchange={(html, origin, userInitiated) => onchange?.(editorHtmlToDocument(html, customNodes), origin, userInitiated)}
+  onchange={(html, origin, userInitiated) =>
+    onchange?.(editorHtmlToDocument(html, customNodes), origin, userInitiated)}
 />

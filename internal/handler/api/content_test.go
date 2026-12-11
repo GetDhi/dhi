@@ -30,7 +30,7 @@ func TestCanRestoreEntryVersionRequiresRestoreCapability(t *testing.T) {
 	}
 }
 
-func TestCanRestoreEntryVersionRequiresPublishPermissionForPublishedTarget(t *testing.T) {
+func TestCanRestorePublishedVersionAsDraftWithoutPublishPermission(t *testing.T) {
 	access := permissions.SpaceAccess{
 		UserID: "author_1",
 		Role:   permissions.RoleAuthor,
@@ -43,8 +43,8 @@ func TestCanRestoreEntryVersionRequiresPublishPermissionForPublishedTarget(t *te
 	existing := content.Entry{CreatedBy: "author_1"}
 	target := content.EntryVersion{Status: "published"}
 
-	if canRestoreEntryVersion(access, roleDef, "posts", existing, target) {
-		t.Fatal("expected restore to be denied when restoring a published version without publish permission")
+	if !canRestoreEntryVersion(access, roleDef, "posts", existing, target) {
+		t.Fatal("expected an author to restore a published snapshot into their own draft")
 	}
 }
 

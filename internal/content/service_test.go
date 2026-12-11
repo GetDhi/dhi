@@ -316,34 +316,6 @@ func TestVersionConflictErrorMatchesErrConflict(t *testing.T) {
 	}
 }
 
-func TestApplyEditingQueueFilter(t *testing.T) {
-	conditions := []string{"space_id = $1"}
-	args := []any{"space_1"}
-
-	applyEditingQueueFilter("locked_by_others", "user_1", &conditions, &args)
-	if len(args) != 2 || args[1] != "user_1" {
-		t.Fatalf("unexpected args: %#v", args)
-	}
-	if !strings.Contains(conditions[len(conditions)-1], "el.user_id <> $2") {
-		t.Fatalf("unexpected condition: %q", conditions[len(conditions)-1])
-	}
-
-	applyEditingQueueFilter("editing_by_me", "user_1", &conditions, &args)
-	if len(args) != 3 || args[2] != "user_1" {
-		t.Fatalf("unexpected args after second filter: %#v", args)
-	}
-	if !strings.Contains(conditions[len(conditions)-1], "el.user_id = $3") {
-		t.Fatalf("unexpected condition: %q", conditions[len(conditions)-1])
-	}
-
-	beforeConditions := len(conditions)
-	beforeArgs := len(args)
-	applyEditingQueueFilter("unknown", "user_1", &conditions, &args)
-	if len(conditions) != beforeConditions || len(args) != beforeArgs {
-		t.Fatal("unknown editing queue should not change conditions or args")
-	}
-}
-
 func TestApplyTranslationQueueFilter(t *testing.T) {
 	config := schema.LocalizationConfig{
 		Enabled:       true,
@@ -529,5 +501,31 @@ func TestLocalizationConfigCollapsesLocalesWhenDisabled(t *testing.T) {
 	}
 	if config.Locales[0].Code != "en" {
 		t.Fatalf("expected default locale to remain, got %#v", config.Locales[0])
+	}
+}
+
+func TestPreservePublishedSnapshotForRestoredDraft(t *testing.T) {
+	now := time.Now().UTC()
+	tests := []struct {
+		name      string
+		previous  Entry
+		status    string
+		restoring bool
+		want      bool
+	}{
+		{"restore live entry into draft", Entry{Status: "published", PublishedAt: &now}, "draft", true, true},
+		{"restore never published entry", Entry{Status: "draft"}, "draft", true, false},
+		{"restore explicitly unpublished entry", Entry{Status: "draft"}, "draft", true, false},
+		{"continue editing restored draft", Entry{Status: "draft", PublishedAt: &now}, "draft", false, true},
+		{"schedule restored draft", Entry{Status: "draft", PublishedAt: &now}, "scheduled", false, true},
+		{"ordinary unpublish", Entry{Status: "published", PublishedAt: &now}, "draft", false, false},
+		{"archive restored draft", Entry{Status: "draft", PublishedAt: &now}, "archived", false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := preservePublishedSnapshot(tt.previous, tt.status, tt.restoring); got != tt.want {
+				t.Fatalf("got %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

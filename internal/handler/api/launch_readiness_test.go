@@ -3,8 +3,6 @@ package api
 import (
 	"testing"
 	"time"
-
-	"dhi/internal/collaboration"
 )
 
 func TestBuildLaunchAcceptanceChecks_ClassifiesBlockedStates(t *testing.T) {
@@ -12,14 +10,6 @@ func TestBuildLaunchAcceptanceChecks_ClassifiesBlockedStates(t *testing.T) {
 		[]launchQueueSummary{
 			{ID: "draft_entries", Total: 2},
 			{ID: "missing_locales", Total: 1},
-		},
-		collaboration.Snapshot{
-			Settings: collaboration.Settings{
-				RealtimeEnabled: false,
-			},
-			DocumentRealtime: collaboration.DocumentRealtimeSummary{
-				DegradedCount: 1,
-			},
 		},
 		launchExtensionSummary{
 			Total:       2,
@@ -35,9 +25,6 @@ func TestBuildLaunchAcceptanceChecks_ClassifiesBlockedStates(t *testing.T) {
 
 	if byID["publishing_readiness"].Status != launchCheckAttention {
 		t.Fatalf("expected publishing readiness to need attention, got %s", byID["publishing_readiness"].Status)
-	}
-	if byID["collaboration_runtime"].Status != launchCheckBlocked {
-		t.Fatalf("expected collaboration runtime to be blocked, got %s", byID["collaboration_runtime"].Status)
 	}
 	if byID["extension_blocks"].Status != launchCheckBlocked {
 		t.Fatalf("expected extension blocks to be blocked, got %s", byID["extension_blocks"].Status)

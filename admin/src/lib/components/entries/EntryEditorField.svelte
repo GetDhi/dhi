@@ -12,11 +12,13 @@
   import { FileText, GripVertical, Image, Plus, Save, X } from "@lucide/svelte";
   import { normalizeDocumentValue } from "$lib/editor/document-schema";
   import { enhanceMermaidHtml } from "$lib/editor/mermaid-preview";
-  import { fieldDisplayLabel, type EntryEditorFieldWidth, type EntryEditorFieldZone } from "./entry-editor-layout-utils";
-
+  import {
+    fieldDisplayLabel,
+    type EntryEditorFieldWidth,
+    type EntryEditorFieldZone,
+  } from "./entry-editor-layout-utils";
   type BadgeVariant = "default" | "secondary" | "outline";
   type Direction = "ltr" | "rtl";
-
   let {
     field,
     zone = "main",
@@ -32,7 +34,7 @@
     canUseSourceMode = false,
     documentEditingMode = "visual",
     onsetdocumenteditingmode,
-    documentSessionMode = "edit",
+    documentInteractionMode = "edit",
     sourceErrors = {},
     fieldReadOnly,
     fieldScopeVariant,
@@ -49,7 +51,6 @@
     resetSourceDraftToLive,
     sourceDraftValue,
     updateSourceDraft,
-    touchDocumentPresenceField,
     setDocumentField,
     syncSourceDraft,
     editorAllowedNodes,
@@ -81,7 +82,7 @@
     canUseSourceMode?: boolean;
     documentEditingMode?: "visual" | "source";
     onsetdocumenteditingmode?: (mode: "visual" | "source") => void;
-    documentSessionMode?: "edit" | "view";
+    documentInteractionMode?: "edit" | "view";
     sourceErrors?: Record<string, string>;
     fieldReadOnly?: (field: CollectionField) => boolean;
     fieldScopeVariant?: (field: CollectionField) => BadgeVariant;
@@ -98,8 +99,13 @@
     resetSourceDraftToLive?: (field: CollectionField) => void;
     sourceDraftValue?: (field: CollectionField) => string;
     updateSourceDraft?: (field: CollectionField, value: string) => void;
-    touchDocumentPresenceField?: (fieldName: string) => void;
-    setDocumentField?: (field: CollectionField, value: unknown, config?: { userInitiated?: boolean }) => void;
+    setDocumentField?: (
+      field: CollectionField,
+      value: unknown,
+      config?: {
+        userInitiated?: boolean;
+      },
+    ) => void;
     syncSourceDraft?: (fieldName: string, value: unknown) => void;
     editorAllowedNodes?: (field: CollectionField) => string[] | undefined;
     documentFieldHtml?: (field: CollectionField) => string;
@@ -116,9 +122,8 @@
     customFieldNumberLimit?: (field: CollectionField) => number;
     customFieldConfigFields?: (field: CollectionField) => ExtensionSettingField[];
   } = $props();
-
   let readOnly = $derived(fieldReadOnly?.(field) ?? false);
-  let documentReadOnly = $derived(readOnly || documentSessionMode === "view");
+  let documentReadOnly = $derived(readOnly || documentInteractionMode === "view");
   let highlighted = $derived(compareFocusedField === field.name || highlightedField === field.name);
   let label = $derived(fieldDisplayLabel(field));
   let isRail = $derived(zone === "rail");
@@ -133,7 +138,6 @@
     }
     return `scroll-mt-28 space-y-4 border-b border-border/70 pb-6 transition-colors ${width === "half" ? "lg:col-span-1" : "lg:col-span-2"} ${highlightClass}`;
   });
-
   function fieldTypeLabel(field: CollectionField): string {
     const customKind = customFieldInputKind?.(field);
     if (customKind === "code") return "Code";
@@ -157,18 +161,25 @@
         return field.type.charAt(0).toUpperCase() + field.type.slice(1);
     }
   }
-
   function shortIdentifier(value: string): string {
     const trimmed = value.trim();
     if (trimmed.length <= 14) return trimmed;
     return `${trimmed.slice(0, 10)}…${trimmed.slice(-4)}`;
   }
-
-  function relationItemLabel(item: EntryRelationDisplayItem | undefined, fallbackId: string): string {
-    return item?.label?.trim() || item?.slug?.trim() || (fallbackId ? "Linked entry" : "Unresolved entry");
+  function relationItemLabel(
+    item: EntryRelationDisplayItem | undefined,
+    fallbackId: string,
+  ): string {
+    return (
+      item?.label?.trim() ||
+      item?.slug?.trim() ||
+      (fallbackId ? "Linked entry" : "Unresolved entry")
+    );
   }
-
-  function relationItemMeta(item: EntryRelationDisplayItem | undefined, fallbackId: string): string {
+  function relationItemMeta(
+    item: EntryRelationDisplayItem | undefined,
+    fallbackId: string,
+  ): string {
     const parts = [
       item?.slug?.trim() && item.slug.trim() !== item.label?.trim() ? item.slug.trim() : "",
       item?.status?.trim() ?? "",
@@ -176,14 +187,12 @@
     ].filter(Boolean);
     return parts.join(" · ");
   }
-
   function formatBytes(value: number | undefined): string {
     if (!value || value <= 0) return "";
     if (value < 1024) return `${value} B`;
     if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
     return `${(value / (1024 * 1024)).toFixed(1)} MB`;
   }
-
   function assetTypeLabel(asset: Asset): string {
     if (asset.content_type.startsWith("image/")) return "Image";
     if (asset.content_type.startsWith("video/")) return "Video";
@@ -296,7 +305,7 @@
                 </p>
               </div>
               <div class="flex flex-wrap items-center gap-2">
-                {#if !readOnly && documentSessionMode === "edit"}
+                {#if !readOnly && documentInteractionMode === "edit"}
                   <Button
                     variant="outline"
                     size="sm"
@@ -310,7 +319,11 @@
                     variant="outline"
                     size="sm"
                     onclick={() => resetSourceDraftToLive?.(field)}
-                    disabled={!(sourceDraftDirty?.(field) || sourceErrors[field.name] || sourceDraftNeedsRecovery?.(field))}
+                    disabled={!(
+                      sourceDraftDirty?.(field) ||
+                      sourceErrors[field.name] ||
+                      sourceDraftNeedsRecovery?.(field)
+                    )}
                   >
                     <X class="mr-2 size-3.5" />
                     Reset
@@ -326,8 +339,7 @@
             oninput={(event) => updateSourceDraft?.(field, event.currentTarget.value)}
             spellcheck="false"
             dir="ltr"
-            disabled={readOnly}
-          ></textarea>
+            disabled={readOnly}></textarea>
         </div>
       {:else if readOnly}
         <div
@@ -337,14 +349,15 @@
           {@html documentFieldHtml?.(field) ?? ""}
         </div>
       {:else}
-        <div class={`relative border bg-background ${isRail ? "rounded-md p-0" : "rounded-lg p-1"}`}>
+        <div
+          class={`relative border bg-background ${isRail ? "rounded-md p-0" : "rounded-lg p-1"}`}
+        >
           <DocumentEditor
             value={normalizeDocumentValue(formData[field.name])}
             readOnly={documentReadOnly}
             onchange={(value, origin, userInitiated) => {
               const userDocumentChange = origin === "local" && Boolean(userInitiated);
               if (userDocumentChange) {
-                touchDocumentPresenceField?.(field.name);
               }
               setDocumentField?.(field, value, { userInitiated: userDocumentChange });
               syncSourceDraft?.(field.name, value);
@@ -361,7 +374,11 @@
       id={`field-${field.name}`}
       type="number"
       value={String(formData[field.name] ?? "")}
-      oninput={(event) => setField?.(field.name, event.currentTarget.value === "" ? "" : Number(event.currentTarget.value))}
+      oninput={(event) =>
+        setField?.(
+          field.name,
+          event.currentTarget.value === "" ? "" : Number(event.currentTarget.value),
+        )}
       placeholder={field.placeholder || label}
       required={field.required}
       disabled={readOnly}
@@ -370,7 +387,11 @@
     />
   {:else if field.type === "boolean"}
     <div class="flex min-h-9 items-center gap-3">
-      <Switch checked={Boolean(formData[field.name])} onCheckedChange={(value) => setField?.(field.name, value)} disabled={readOnly} />
+      <Switch
+        checked={Boolean(formData[field.name])}
+        onCheckedChange={(value) => setField?.(field.name, value)}
+        disabled={readOnly}
+      />
       <span class="text-sm text-muted-foreground">{formData[field.name] ? "Yes" : "No"}</span>
     </div>
   {:else if field.type === "datetime" || field.type === "date"}
@@ -385,7 +406,11 @@
       class={(fieldInputDirection?.(field) ?? "ltr") === "rtl" ? "text-right" : ""}
     />
   {:else if field.type === "select"}
-    <Select.Root type="single" value={String(formData[field.name] ?? "")} onValueChange={(value) => setField?.(field.name, value)}>
+    <Select.Root
+      type="single"
+      value={String(formData[field.name] ?? "")}
+      onValueChange={(value) => setField?.(field.name, value)}
+    >
       <Select.Trigger class="w-full" disabled={readOnly}>
         {String(formData[field.name] || `Select ${label}`)}
       </Select.Trigger>
@@ -413,8 +438,7 @@
         }
       }}
       placeholder={'{"key": "value"}'}
-      disabled={readOnly}
-    ></textarea>
+      disabled={readOnly}></textarea>
   {:else if field.type === "relation"}
     {@const ids = relationValues?.(field) ?? []}
     {@const displays = relationDisplayItems?.(field) ?? []}
@@ -423,10 +447,16 @@
         {#each ids as relId, index}
           {@const display = displays.find((item) => item.entry_id === relId) ?? displays[index]}
           <div class="flex items-center gap-2 rounded-md border bg-muted/20 px-3 py-2">
-            <GripVertical class={`size-3.5 shrink-0 text-muted-foreground ${readOnly ? "cursor-default opacity-60" : "cursor-grab"}`} />
+            <GripVertical
+              class={`size-3.5 shrink-0 text-muted-foreground ${readOnly ? "cursor-default opacity-60" : "cursor-grab"}`}
+            />
             <span class="min-w-0 flex-1">
-              <span class="block truncate text-sm font-medium text-foreground">{relationItemLabel(display, relId)}</span>
-              <span class="block truncate text-xs text-muted-foreground">{relationItemMeta(display, relId)}</span>
+              <span class="block truncate text-sm font-medium text-foreground">
+                {relationItemLabel(display, relId)}
+              </span>
+              <span class="block truncate text-xs text-muted-foreground">
+                {relationItemMeta(display, relId)}
+              </span>
             </span>
             {#if display?.missing}
               <Badge variant="secondary" class="text-[10px]">Missing</Badge>
@@ -469,9 +499,13 @@
           : "Select entry"}
     </Button>
     {#if !field.target}
-      <p class="text-xs text-muted-foreground">No target collection configured for this relation field.</p>
+      <p class="text-xs text-muted-foreground">
+        No target collection configured for this relation field.
+      </p>
     {:else}
-      <p class="text-xs text-muted-foreground">{field.cardinality ? field.cardinality.replace(/_/g, " ") : "many to one"} relation</p>
+      <p class="text-xs text-muted-foreground">
+        {field.cardinality ? field.cardinality.replace(/_/g, " ") : "many to one"} relation
+      </p>
     {/if}
   {:else if field.type === "asset"}
     {@const assetId = String(formData[field.name] ?? "").trim()}
@@ -481,13 +515,17 @@
         <div class="flex items-center gap-3 rounded-md border bg-muted/20 p-2">
           {#if asset && asset.content_type.startsWith("image/")}
             <img
-              src={assetSupportsTransforms(asset) ? assetUrl(asset, { preset: "thumb" }) : assetUrl(asset)}
+              src={assetSupportsTransforms(asset)
+                ? assetUrl(asset, { preset: "thumb" })
+                : assetUrl(asset)}
               alt={asset.alt_text || asset.original_name}
               class="size-14 shrink-0 rounded border object-cover"
               loading="lazy"
             />
           {:else}
-            <div class="flex size-14 shrink-0 items-center justify-center rounded border bg-background text-muted-foreground">
+            <div
+              class="flex size-14 shrink-0 items-center justify-center rounded border bg-background text-muted-foreground"
+            >
               {#if asset?.content_type.startsWith("image/")}
                 <Image class="size-5" />
               {:else}
@@ -497,11 +535,14 @@
           {/if}
           <div class="min-w-0 flex-1">
             <p class="truncate text-sm font-medium text-foreground">
-              {asset?.original_name || (assetDisplayLoading?.(field) ? "Loading asset…" : "Selected asset")}
+              {asset?.original_name ||
+                (assetDisplayLoading?.(field) ? "Loading asset…" : "Selected asset")}
             </p>
             <p class="truncate text-xs text-muted-foreground">
               {#if asset}
-                {assetTypeLabel(asset)}{formatBytes(asset.size_bytes) ? ` · ${formatBytes(asset.size_bytes)}` : ""}
+                {assetTypeLabel(asset)}{formatBytes(asset.size_bytes)
+                  ? ` · ${formatBytes(asset.size_bytes)}`
+                  : ""}
               {:else}
                 {shortIdentifier(assetId)}
               {/if}
@@ -522,7 +563,14 @@
           </Button>
         </div>
       {/if}
-      <Button variant="outline" size="sm" type="button" class="w-full" onclick={() => openAssetPicker?.(field)} disabled={readOnly}>
+      <Button
+        variant="outline"
+        size="sm"
+        type="button"
+        class="w-full"
+        onclick={() => openAssetPicker?.(field)}
+        disabled={readOnly}
+      >
         <Plus class="mr-1.5 size-3.5" />
         {assetId ? "Replace media" : "Select media"}
       </Button>
@@ -530,8 +578,17 @@
   {:else if field.type === "multiselect"}
     <Input
       id={`field-${field.name}`}
-      value={Array.isArray(formData[field.name]) ? (formData[field.name] as string[]).join(", ") : String(formData[field.name] ?? "")}
-      oninput={(event) => setField?.(field.name, event.currentTarget.value.split(",").map((item) => item.trim()).filter(Boolean))}
+      value={Array.isArray(formData[field.name])
+        ? (formData[field.name] as string[]).join(", ")
+        : String(formData[field.name] ?? "")}
+      oninput={(event) =>
+        setField?.(
+          field.name,
+          event.currentTarget.value
+            .split(",")
+            .map((item) => item.trim())
+            .filter(Boolean),
+        )}
       placeholder="Comma-separated values"
       disabled={readOnly}
       dir={fieldInputDirection?.(field) ?? "ltr"}
@@ -562,7 +619,9 @@
       onValueChange={(value) => setField?.(field.name, value ? Number(value) : "")}
     >
       <Select.Trigger class="w-full" disabled={readOnly}>
-        {formData[field.name] ? `${formData[field.name]} / ${customFieldNumberLimit?.(field) ?? 5}` : `Select ${label}`}
+        {formData[field.name]
+          ? `${formData[field.name]} / ${customFieldNumberLimit?.(field) ?? 5}`
+          : `Select ${label}`}
       </Select.Trigger>
       <Select.Content>
         {#each Array.from({ length: customFieldNumberLimit?.(field) ?? 5 }, (_, index) => index + 1) as rating}
@@ -580,8 +639,7 @@
       placeholder={customFieldPlaceholder?.(field) ?? label}
       value={String(formData[field.name] ?? "")}
       oninput={(event) => setField?.(field.name, event.currentTarget.value)}
-      disabled={readOnly}
-    ></textarea>
+      disabled={readOnly}></textarea>
     {#if (customFieldConfigFields?.(field) ?? []).find((item) => item.key === "language_hint")}
       <p class="text-xs text-muted-foreground">
         Language hint: {String(field.config?.language_hint || "not set")}
@@ -595,8 +653,7 @@
       placeholder={customFieldPlaceholder?.(field) ?? label}
       value={String(formData[field.name] ?? "")}
       oninput={(event) => setField?.(field.name, event.currentTarget.value)}
-      disabled={readOnly}
-    ></textarea>
+      disabled={readOnly}></textarea>
   {:else}
     <Input
       id={`field-${field.name}`}

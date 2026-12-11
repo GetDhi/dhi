@@ -78,7 +78,7 @@ type BlockEditorShellOptions = {
   getCustomBlocks: () => ExtensionNodeType[];
   getAllowedNodes: () => string[] | undefined;
   getFocusSelection: () => FocusSelectionRequest | null | undefined;
-  onchange?: (html: string, origin?: "local" | "remote", userInitiated?: boolean) => void;
+  onchange?: (html: string, origin?: "local", userInitiated?: boolean) => void;
 };
 
 type State = {
@@ -632,39 +632,46 @@ export function createBlockEditorShell(options: BlockEditorShellOptions) {
           handled = setEditorLink(state.editor, nextValue);
           break;
         case "mention":
-          handled = request.mode === "edit" && typeof request.pos === "number"
-            ? updateMentionInEditor(state.editor, request.pos, nextValue)
-            : insertMentionIntoEditor(state.editor, nextValue);
+          handled =
+            request.mode === "edit" && typeof request.pos === "number"
+              ? updateMentionInEditor(state.editor, request.pos, nextValue)
+              : insertMentionIntoEditor(state.editor, nextValue);
           break;
         case "inlineMath":
-          handled = request.mode === "edit" && typeof request.pos === "number"
-            ? updateInlineMathInEditor(state.editor, request.pos, nextValue)
-            : insertInlineMathIntoEditor(state.editor, nextValue);
+          handled =
+            request.mode === "edit" && typeof request.pos === "number"
+              ? updateInlineMathInEditor(state.editor, request.pos, nextValue)
+              : insertInlineMathIntoEditor(state.editor, nextValue);
           break;
         case "blockMath":
-          handled = request.mode === "edit" && typeof request.pos === "number"
-            ? updateBlockMathInEditor(state.editor, request.pos, nextValue)
-            : insertBlockMathIntoEditor(state.editor, nextValue);
+          handled =
+            request.mode === "edit" && typeof request.pos === "number"
+              ? updateBlockMathInEditor(state.editor, request.pos, nextValue)
+              : insertBlockMathIntoEditor(state.editor, nextValue);
           break;
         case "embed":
-          handled = request.mode === "edit" && typeof request.pos === "number"
-            ? updateEmbedInEditor(state.editor, request.pos, nextValue)
-            : insertEmbedIntoEditor(state.editor, nextValue);
+          handled =
+            request.mode === "edit" && typeof request.pos === "number"
+              ? updateEmbedInEditor(state.editor, request.pos, nextValue)
+              : insertEmbedIntoEditor(state.editor, nextValue);
           break;
         case "mermaid":
-          handled = request.mode === "edit" && typeof request.pos === "number"
-            ? updateMermaidInEditor(state.editor, request.pos, nextValue)
-            : insertMermaidIntoEditor(state.editor, nextValue);
+          handled =
+            request.mode === "edit" && typeof request.pos === "number"
+              ? updateMermaidInEditor(state.editor, request.pos, nextValue)
+              : insertMermaidIntoEditor(state.editor, nextValue);
           break;
         case "youtube":
-          handled = request.mode === "edit" && typeof request.pos === "number"
-            ? updateYoutubeInEditor(state.editor, request.pos, nextValue)
-            : insertYoutubeIntoEditor(state.editor, nextValue);
+          handled =
+            request.mode === "edit" && typeof request.pos === "number"
+              ? updateYoutubeInEditor(state.editor, request.pos, nextValue)
+              : insertYoutubeIntoEditor(state.editor, nextValue);
           break;
         case "twitch":
-          handled = request.mode === "edit" && typeof request.pos === "number"
-            ? updateTwitchInEditor(state.editor, request.pos, nextValue)
-            : insertTwitchIntoEditor(state.editor, nextValue);
+          handled =
+            request.mode === "edit" && typeof request.pos === "number"
+              ? updateTwitchInEditor(state.editor, request.pos, nextValue)
+              : insertTwitchIntoEditor(state.editor, nextValue);
           break;
       }
 

@@ -15,7 +15,7 @@
   }: {
     content: string;
     readOnly?: boolean;
-    onchange?: (html: string, origin?: "local" | "remote", userInitiated?: boolean) => void;
+    onchange?: (html: string, origin?: "local", userInitiated?: boolean) => void;
     placeholder?: string;
     customNodes?: ExtensionNodeType[];
     allowedNodes?: string[];
@@ -63,7 +63,7 @@
 </script>
 
 <BlockEditorShellView
-  readOnly={readOnly}
+  {readOnly}
   toolbarState={shell.toolbarState}
   currentTextColor={shell.currentTextColor}
   currentBackgroundColor={shell.currentBackgroundColor}

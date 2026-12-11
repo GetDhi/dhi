@@ -19,8 +19,7 @@
     Trash2,
     XCircle,
   } from "@lucide/svelte";
-
-  type WorkspaceSurface = "entry" | "proposal_review" | "localization";
+  type WorkspaceSurface = "entry" | "localization";
   type EntryStatusOption = {
     value: string;
     label: string;
@@ -30,7 +29,6 @@
     label: string;
     direction?: "ltr" | "rtl";
   };
-
   let {
     collectionLabel = "",
     collectionName = "",
@@ -48,22 +46,18 @@
     getTranslationStatus,
     onselectlocale,
     hasDocumentFields = false,
-    documentSessionMode = "edit",
+    documentInteractionMode = "edit",
+    onsetdocumentinteractionmode,
     workspacePreset = "write",
     onback,
     ontogglefullscreen,
-    onsetdocumentsessionmode,
     readySourceCount = 0,
     invalidSourceCount = 0,
     driftedSourceCount = 0,
     oncommitreadysource,
     onresetsource,
     canEditWorkspace = false,
-    leaseBlockedByName = "",
-    softWarningByName = "",
     hasUnsavedChanges = false,
-    newEntryProposalMode = false,
-    proposalOnlyView = false,
     showEntryActions = false,
     duplicating = false,
     canCreateEntries = false,
@@ -75,20 +69,6 @@
     saveLabel = "Save",
     onsave,
     showSaveAction = true,
-    showProposalAction = false,
-    onstartproposal,
-    canSubmitProposal = false,
-    canMergeProposal = false,
-    mergeProposalDisabled = false,
-    canRebaseProposal = false,
-    canResolveProposalConflicts = false,
-    canRejectProposal = false,
-    proposalActionBusy = false,
-    onsubmitproposal,
-    onmergeproposal,
-    onrebaseproposal,
-    onresolveproposalconflicts,
-    onrejectproposal,
     showLocalizationCompare = false,
     localizationCompareLoading = false,
     oncomparelocalization,
@@ -117,22 +97,18 @@
     getTranslationStatus?: (locale: string) => "translated" | "draft" | "missing";
     onselectlocale?: (locale: string) => void;
     hasDocumentFields?: boolean;
-    documentSessionMode?: "edit" | "view";
+    documentInteractionMode?: "edit" | "view";
+    onsetdocumentinteractionmode?: (mode: "edit" | "view") => void;
     workspacePreset?: string;
     onback?: () => void;
     ontogglefullscreen?: () => void;
-    onsetdocumentsessionmode?: (mode: "edit" | "view") => void;
     readySourceCount?: number;
     invalidSourceCount?: number;
     driftedSourceCount?: number;
     oncommitreadysource?: () => void;
     onresetsource?: () => void;
     canEditWorkspace?: boolean;
-    leaseBlockedByName?: string;
-    softWarningByName?: string;
     hasUnsavedChanges?: boolean;
-    newEntryProposalMode?: boolean;
-    proposalOnlyView?: boolean;
     showEntryActions?: boolean;
     duplicating?: boolean;
     canCreateEntries?: boolean;
@@ -144,20 +120,6 @@
     saveLabel?: string;
     onsave?: () => void;
     showSaveAction?: boolean;
-    showProposalAction?: boolean;
-    onstartproposal?: () => void;
-    canSubmitProposal?: boolean;
-    canMergeProposal?: boolean;
-    mergeProposalDisabled?: boolean;
-    canRebaseProposal?: boolean;
-    canResolveProposalConflicts?: boolean;
-    canRejectProposal?: boolean;
-    proposalActionBusy?: boolean;
-    onsubmitproposal?: () => void;
-    onmergeproposal?: () => void;
-    onrebaseproposal?: () => void;
-    onresolveproposalconflicts?: () => void;
-    onrejectproposal?: () => void;
     showLocalizationCompare?: boolean;
     localizationCompareLoading?: boolean;
     oncomparelocalization?: () => void;
@@ -170,23 +132,19 @@
     publishReadyForLive?: boolean;
     onchangestatus?: (nextStatus: string) => void;
   } = $props();
-
   let displayTitle = $derived(
     loading
       ? "Loading..."
-      : newEntryProposalMode
-        ? `New ${collectionLabel || collectionName} proposal`
       : isNew
         ? `New ${collectionLabel || collectionName} entry`
         : entryTitle || "Untitled entry",
   );
   let showEntrySurfaceActions = $derived(workspaceSurface === "entry");
-  let showProposalSurfaceActions = $derived(workspaceSurface === "proposal_review");
   let showLocalizationSurfaceActions = $derived(workspaceSurface === "localization");
-  let showNewEntryProposalActions = $derived(newEntryProposalMode && showEntrySurfaceActions);
-  let showHeaderLocaleControls = $derived(!proposalOnlyView && localizationActive && availableLocales.length > 0);
-
-  let showSourceRecovery = $derived(readySourceCount > 0 || invalidSourceCount > 0 || driftedSourceCount > 0);
+  let showHeaderLocaleControls = $derived(localizationActive && availableLocales.length > 0);
+  let showSourceRecovery = $derived(
+    readySourceCount > 0 || invalidSourceCount > 0 || driftedSourceCount > 0,
+  );
   let statusActions = $derived(
     availableStatuses.filter((item) => item.value !== status && item.value !== "scheduled"),
   );
@@ -194,38 +152,42 @@
     statusActions.find((item) => item.value === "published") ?? statusActions[0] ?? null,
   );
   let statusActionLabel = $derived(
-    status === "published" ? "Published" : primaryStatusAction?.value === "published" ? "Publish" : "Status",
+    status === "published"
+      ? "Published"
+      : primaryStatusAction?.value === "published"
+        ? "Publish"
+        : "Status",
   );
-  let showStatusActionMenu = $derived(showEntrySurfaceActions && !isNew && availableStatuses.length > 0);
+  let showStatusActionMenu = $derived(
+    showEntrySurfaceActions && !isNew && availableStatuses.length > 0,
+  );
   let saveSettled = $derived(!isNew && !hasUnsavedChanges && saveDisabled);
   let localeStatusLabel = $derived.by(() => {
     if (!localizationActive) return "";
-    if (newEntryProposalMode || isNew) return "";
+    if (isNew) return "";
     if ((currentLocale || defaultLocale) === (sourceLocale || defaultLocale)) return "source";
     return getTranslationStatus?.(currentLocale) ?? "missing";
   });
   let localeMetaLabel = $derived.by(() => {
     if (!localizationActive) return "";
     const label = currentLocaleLabel || currentLocale || defaultLocale;
-    if (newEntryProposalMode) return `Proposal locale: ${label}`;
+
     if (isNew) return `Entry locale: ${label}`;
     return localeStatusLabel ? `${label} (${localeStatusLabel})` : label;
   });
   let metaItems = $derived.by(() => {
     const items: string[] = [];
     if (liveState) items.push(liveState);
-    if (workspaceLabel) items.push(workspaceStatus ? `${workspaceLabel}: ${workspaceStatus}` : workspaceLabel);
+    if (workspaceLabel)
+      items.push(workspaceStatus ? `${workspaceLabel}: ${workspaceStatus}` : workspaceLabel);
     if (localeMetaLabel) items.push(localeMetaLabel);
-    if (leaseBlockedByName) items.push(`${leaseBlockedByName} editing`);
-    else if (softWarningByName) items.push(`${softWarningByName} also editing`);
+
     return items;
   });
-
   let liveStatusMessage = $derived.by(() => {
     if (saving) return `${saveLabel} in progress.`;
     if (hasUnsavedChanges) return "There are unsaved changes.";
-    if (leaseBlockedByName) return `${leaseBlockedByName} is editing this entry.`;
-    if (softWarningByName) return `${softWarningByName} is also editing this entry.`;
+
     return `Editing ${displayTitle}.`;
   });
   function statusDisplay(value: string): string {
@@ -239,7 +201,12 @@
   <div class="flex flex-col gap-2 px-1 py-2">
     <div class="flex items-center justify-between gap-3">
       <div class="flex min-w-0 items-center gap-2">
-        <Button variant="ghost" size="icon-sm" aria-label="Back to entries" onclick={() => onback?.()}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Back to entries"
+          onclick={() => onback?.()}
+        >
           <ArrowLeft class="size-4" />
         </Button>
 
@@ -248,47 +215,36 @@
             <span class="truncate">{collectionLabel || collectionName || "Content"}</span>
             {#if !isNew}
               <span class="text-muted-foreground">/</span>
-              <span class={`truncate font-medium text-foreground ${loading ? "text-muted-foreground" : ""}`}>{entryTitle || "Untitled entry"}</span>
+              <span
+                class={`truncate font-medium text-foreground ${loading ? "text-muted-foreground" : ""}`}
+              >
+                {entryTitle || "Untitled entry"}
+              </span>
             {:else}
               <span class="text-muted-foreground">/</span>
-              <span class={`truncate font-medium text-foreground ${loading ? "text-muted-foreground" : ""}`}>{displayTitle}</span>
+              <span
+                class={`truncate font-medium text-foreground ${loading ? "text-muted-foreground" : ""}`}
+              >
+                {displayTitle}
+              </span>
             {/if}
           </div>
         </div>
       </div>
 
       <div class="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
-        {#if showNewEntryProposalActions}
-          <Badge variant="outline" class="hidden sm:inline-flex">Draft proposal</Badge>
-          <Button onclick={() => onstartproposal?.()} disabled={saveDisabled || saving}>
-            {#if saving}
-              <Loader2 class="mr-2 size-4 animate-spin" />
-              Creating...
-            {:else}
-              <Send class="mr-2 size-4" />
-              Create proposal
-            {/if}
-          </Button>
-        {:else}
         {#if !showEntrySurfaceActions}
-          <Badge variant={showProposalSurfaceActions ? "secondary" : "outline"} class="hidden sm:inline-flex">
-            {showProposalSurfaceActions ? "Proposal" : "Translation"}
+          <Badge variant="outline" class="hidden sm:inline-flex">
+            {"Translation"}
           </Badge>
         {/if}
         {#if showEntrySurfaceActions && !showStatusActionMenu}
-          <Badge variant={status === "published" ? "default" : "outline"} class="hidden sm:inline-flex">
+          <Badge
+            variant={status === "published" ? "default" : "outline"}
+            class="hidden sm:inline-flex"
+          >
             {statusDisplay(status)}
           </Badge>
-        {/if}
-        {#if showEntrySurfaceActions && hasDocumentFields}
-          <Button
-            variant={documentSessionMode === "view" ? "secondary" : "outline"}
-            size="sm"
-            onclick={() => onsetdocumentsessionmode?.("view")}
-          >
-            <Eye class="size-4" />
-            Preview
-          </Button>
         {/if}
         {#if showLocalizationSurfaceActions && showLocalizationCompare}
           <Button
@@ -306,13 +262,13 @@
           </Button>
         {/if}
         {#if showLocalizationSurfaceActions && showLocalizationAdd}
-          <Button size="sm" onclick={() => onaddlocalization?.()}>
-            Add translation
-          </Button>
+          <Button size="sm" onclick={() => onaddlocalization?.()}>Add translation</Button>
         {/if}
         {#if showSaveAction && (showEntrySurfaceActions || showLocalizationSurfaceActions || canEditWorkspace)}
           {#if saveSettled}
-            <span class="inline-flex h-9 items-center gap-1.5 rounded-md bg-muted/35 px-2.5 text-sm font-medium text-muted-foreground">
+            <span
+              class="inline-flex h-9 items-center gap-1.5 rounded-md bg-muted/35 px-2.5 text-sm font-medium text-muted-foreground"
+            >
               <Save class="size-4" />
               {saveLabel}
             </span>
@@ -332,47 +288,15 @@
             </Button>
           {/if}
         {/if}
-        {#if showEntrySurfaceActions && showProposalAction}
-          <Button variant="outline" onclick={() => onstartproposal?.()}>
-            Start proposal
-          </Button>
-        {/if}
-        {#if showProposalSurfaceActions && canSubmitProposal}
-          <Button size="sm" onclick={() => onsubmitproposal?.()} disabled={proposalActionBusy}>
-            <Send class="size-4" />
-            Submit
-          </Button>
-        {/if}
-        {#if showProposalSurfaceActions && canMergeProposal}
-          <Button size="sm" onclick={() => onmergeproposal?.()} disabled={proposalActionBusy || mergeProposalDisabled}>
-            <GitMerge class="size-4" />
-            {proposalOnlyView ? "Create entry" : "Merge"}
-          </Button>
-        {/if}
-        {#if showProposalSurfaceActions && canRebaseProposal}
-          <Button size="sm" onclick={() => onrebaseproposal?.()} disabled={proposalActionBusy}>
-            <GitBranch class="size-4" />
-            Rebase
-          </Button>
-        {/if}
-        {#if showProposalSurfaceActions && canResolveProposalConflicts}
-          <Button size="sm" onclick={() => onresolveproposalconflicts?.()} disabled={proposalActionBusy}>
-            <FileDiff class="size-4" />
-            Resolve
-          </Button>
-        {/if}
-        {#if showProposalSurfaceActions && canRejectProposal}
-          <Button variant="outline" size="sm" onclick={() => onrejectproposal?.()} disabled={proposalActionBusy}>
-            <XCircle class="size-4" />
-            Reject
-          </Button>
-        {/if}
+
         {#if showStatusActionMenu}
           <DropdownMenu.Root>
             <DropdownMenu.Trigger>
               <Button
                 variant={primaryStatusAction?.value === "published" ? "default" : "outline"}
-                disabled={!canEditWorkspace || !primaryStatusAction || (primaryStatusAction.value === "published" && !publishReadyForLive)}
+                disabled={!canEditWorkspace ||
+                  !primaryStatusAction ||
+                  (primaryStatusAction.value === "published" && !publishReadyForLive)}
               >
                 {statusActionLabel}
                 <ChevronDown class="size-4" />
@@ -382,7 +306,9 @@
               <DropdownMenu.Label>Change status</DropdownMenu.Label>
               {#each statusActions as statusOption}
                 <DropdownMenu.Item
-                  disabled={!canEditWorkspace || ((statusOption.value === "published" || statusOption.value === "scheduled") && !publishReadyForLive)}
+                  disabled={!canEditWorkspace ||
+                    ((statusOption.value === "published" || statusOption.value === "scheduled") &&
+                      !publishReadyForLive)}
                   onSelect={() => onchangestatus?.(statusOption.value)}
                 >
                   <span>{statusOption.label}</span>
@@ -390,7 +316,6 @@
               {/each}
             </DropdownMenu.Content>
           </DropdownMenu.Root>
-        {/if}
         {/if}
       </div>
     </div>
@@ -404,21 +329,21 @@
       </div>
 
       <div class="flex shrink-0 items-center gap-2">
-        {#if hasDocumentFields && canEditWorkspace && !showProposalSurfaceActions && !showNewEntryProposalActions}
+        {#if hasDocumentFields && canEditWorkspace}
           <div class="hidden items-center gap-1 rounded-lg border bg-background p-1 md:flex">
             <Button
-              variant={documentSessionMode === "edit" ? "secondary" : "ghost"}
+              variant={documentInteractionMode === "edit" ? "secondary" : "ghost"}
               size="sm"
               class="h-8 rounded-md px-3 text-xs"
-              onclick={() => onsetdocumentsessionmode?.("edit")}
+              onclick={() => onsetdocumentinteractionmode?.("edit")}
             >
               Edit
             </Button>
             <Button
-              variant={documentSessionMode === "view" ? "secondary" : "ghost"}
+              variant={documentInteractionMode === "view" ? "secondary" : "ghost"}
               size="sm"
               class="h-8 rounded-md px-3 text-xs"
-              onclick={() => onsetdocumentsessionmode?.("view")}
+              onclick={() => onsetdocumentinteractionmode?.("view")}
             >
               View
             </Button>
@@ -435,14 +360,22 @@
             <DropdownMenu.Content align="end" class="w-56">
               <DropdownMenu.Label>Locale</DropdownMenu.Label>
               {#each availableLocales as locale}
-                {@const translationStatus = (newEntryProposalMode || isNew)
-                  ? (locale.code === (currentLocale || defaultLocale) ? "selected" : "")
-                  : (locale.code === (sourceLocale || defaultLocale) ? "source" : (getTranslationStatus?.(locale.code) ?? "missing"))}
+                {@const translationStatus = isNew
+                  ? locale.code === currentLocale
+                    ? "source"
+                    : "missing"
+                  : (getTranslationStatus?.(locale.code) ?? "missing")}
+
                 <DropdownMenu.Item onSelect={() => onselectlocale?.(locale.code)}>
                   <span class="min-w-0 flex-1 truncate">{locale.label}</span>
-                  <span class="ml-2 font-mono text-[10px] text-muted-foreground">{locale.code}</span>
+                  <span class="ml-2 font-mono text-[10px] text-muted-foreground">
+                    {locale.code}
+                  </span>
                   {#if translationStatus}
-                    <Badge variant={locale.code === currentLocale ? "secondary" : "outline"} class="ml-1 text-[10px]">
+                    <Badge
+                      variant={locale.code === currentLocale ? "secondary" : "outline"}
+                      class="ml-1 text-[10px]"
+                    >
                       {translationStatus}
                     </Badge>
                   {/if}
@@ -461,8 +394,6 @@
           <Maximize2 class="size-4" />
         </Button>
 
-        {#if !showNewEntryProposalActions}
-        {#if !proposalOnlyView}
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
             <Button variant="outline" size="icon-sm" aria-label="Entry actions">
@@ -470,23 +401,28 @@
             </Button>
           </DropdownMenu.Trigger>
           <DropdownMenu.Content align="end" class="w-52">
-          {#if showEntryActions}
-            <DropdownMenu.Label>Entry</DropdownMenu.Label>
-            <DropdownMenu.Item onSelect={() => onduplicate?.()} disabled={duplicating || !canCreateEntries}>
-              <Copy class="size-4" />
-              <span>{duplicating ? "Duplicating..." : "Duplicate"}</span>
-            </DropdownMenu.Item>
-            <DropdownMenu.Item class="text-destructive" disabled={!canDeleteCurrentEntry} onSelect={() => onshowdelete?.()}>
-              <Trash2 class="size-4" />
-              <span>Delete entry</span>
-            </DropdownMenu.Item>
-          {:else}
-            <div class="px-2 py-2 text-sm text-muted-foreground">No entry actions</div>
-          {/if}
+            {#if showEntryActions}
+              <DropdownMenu.Label>Entry</DropdownMenu.Label>
+              <DropdownMenu.Item
+                onSelect={() => onduplicate?.()}
+                disabled={duplicating || !canCreateEntries}
+              >
+                <Copy class="size-4" />
+                <span>{duplicating ? "Duplicating..." : "Duplicate"}</span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                class="text-destructive"
+                disabled={!canDeleteCurrentEntry}
+                onSelect={() => onshowdelete?.()}
+              >
+                <Trash2 class="size-4" />
+                <span>Delete entry</span>
+              </DropdownMenu.Item>
+            {:else}
+              <div class="px-2 py-2 text-sm text-muted-foreground">No entry actions</div>
+            {/if}
           </DropdownMenu.Content>
         </DropdownMenu.Root>
-        {/if}
-        {/if}
       </div>
     </div>
   </div>
@@ -507,14 +443,21 @@
           {/if}
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onclick={() => oncommitreadysource?.()} disabled={readySourceCount === 0}>
+          <Button
+            variant="outline"
+            size="sm"
+            onclick={() => oncommitreadysource?.()}
+            disabled={readySourceCount === 0}
+          >
             Commit ready JSON
           </Button>
           <Button
             variant="outline"
             size="sm"
             onclick={() => onresetsource?.()}
-            disabled={readySourceCount === 0 && invalidSourceCount === 0 && driftedSourceCount === 0}
+            disabled={readySourceCount === 0 &&
+              invalidSourceCount === 0 &&
+              driftedSourceCount === 0}
           >
             Reset to live draft
           </Button>

@@ -175,7 +175,7 @@ func (s *Service) SearchPublishedEntries(ctx context.Context, spaceSlug, locale,
 
 	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
 SELECT c.name, e.id, e.space_id, e.collection_id, e.translation_key, e.data, e.status, e.locale, COALESCE(e.slug, ''), e.created_by, e.updated_by, e.published_at, e.created_at, e.updated_at, e.current_version, e.scheduled_at
-FROM entries e
+FROM published_entries e
 JOIN collections c ON c.id = e.collection_id
 WHERE e.space_id = $1
   AND e.status = 'published'

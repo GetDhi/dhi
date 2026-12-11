@@ -17,7 +17,6 @@ import (
 	"unicode"
 
 	"dhi/internal/assets"
-	"dhi/internal/collaboration"
 	"dhi/internal/document"
 	"dhi/internal/extensionspec"
 	"dhi/internal/permissions"
@@ -32,7 +31,6 @@ var ErrConflict = errors.New("conflict")
 type Service struct {
 	db          *sql.DB
 	assets      *assets.Service
-	collab      *collaboration.Service
 	permissions *permissions.Service
 	extensions  ExtensionProvider
 }
@@ -62,8 +60,6 @@ type Entry struct {
 	CommentMode     string                            `json:"comment_mode"`
 	ScheduledAt     *time.Time                        `json:"scheduled_at,omitempty"`
 	PublishedAt     *time.Time                        `json:"published_at,omitempty"`
-	EditingState    *EntryEditingState                `json:"editing_state,omitempty"`
-	DocumentCollab  *EntryDocumentCollab              `json:"document_collaboration,omitempty"`
 	CreatedAt       time.Time                         `json:"created_at"`
 	UpdatedAt       time.Time                         `json:"updated_at"`
 	Rendered        map[string]string                 `json:"rendered,omitempty"`
@@ -77,70 +73,6 @@ type EntryRelationDisplay struct {
 	Slug    string `json:"slug,omitempty"`
 	Status  string `json:"status,omitempty"`
 	Missing bool   `json:"missing,omitempty"`
-}
-
-type EntryDocumentCollab struct {
-	Enabled             bool                         `json:"enabled"`
-	RealtimeEnabled     bool                         `json:"realtime_enabled"`
-	PresenceEnabled     bool                         `json:"presence_enabled"`
-	CrdtEnabled         bool                         `json:"crdt_enabled,omitempty"`
-	FallbackAvailable   bool                         `json:"fallback_available,omitempty"`
-	Transport           string                       `json:"transport,omitempty"`
-	RuntimeStatus       string                       `json:"runtime_status,omitempty"`
-	SupportedModes      []string                     `json:"supported_modes,omitempty"`
-	DocumentFields      []EntryDocumentCollabField   `json:"document_fields,omitempty"`
-	ActiveSessionCount  int                          `json:"active_session_count"`
-	SharedSessionCount  int                          `json:"shared_session_count"`
-	PersistedStateCount int                          `json:"persisted_state_count"`
-	DivergedFieldCount  int                          `json:"diverged_field_count"`
-	HealthyFieldCount   int                          `json:"healthy_field_count"`
-	PendingFieldCount   int                          `json:"pending_field_count"`
-	StaleFieldCount     int                          `json:"stale_field_count"`
-	DegradedFieldCount  int                          `json:"degraded_field_count"`
-	FieldSessions       []EntryDocumentCollabSession `json:"field_sessions,omitempty"`
-	FieldStates         []EntryDocumentCollabState   `json:"field_states,omitempty"`
-}
-
-type EntryDocumentCollabField struct {
-	FieldName               string     `json:"field_name"`
-	SessionKey              string     `json:"session_key"`
-	Localizable             bool       `json:"localizable"`
-	Locale                  string     `json:"locale,omitempty"`
-	HasActiveSession        bool       `json:"has_active_session,omitempty"`
-	ParticipantCount        int        `json:"participant_count,omitempty"`
-	LastActivityAt          *time.Time `json:"last_activity_at,omitempty"`
-	CheckpointLastSeq       int64      `json:"checkpoint_last_seq,omitempty"`
-	CheckpointUpdatedAt     *time.Time `json:"checkpoint_updated_at,omitempty"`
-	HealthStatus            string     `json:"health_status,omitempty"`
-	HealthMessage           string     `json:"health_message,omitempty"`
-	PersistedStateVersion   int        `json:"persisted_state_version,omitempty"`
-	PersistedStateUpdatedAt *time.Time `json:"persisted_state_updated_at,omitempty"`
-	RecoveryAvailable       bool       `json:"recovery_available,omitempty"`
-	RecoveryRecommended     bool       `json:"recovery_recommended,omitempty"`
-	RecoveryMessage         string     `json:"recovery_message,omitempty"`
-}
-
-type EntryDocumentCollabSession struct {
-	Key              string    `json:"key"`
-	FieldName        string    `json:"field_name"`
-	Locale           string    `json:"locale,omitempty"`
-	Workspace        string    `json:"workspace,omitempty"`
-	ActivityKind     string    `json:"activity_kind,omitempty"`
-	Shared           bool      `json:"shared"`
-	ParticipantCount int       `json:"participant_count"`
-	LastSeen         time.Time `json:"last_seen"`
-}
-
-type EntryDocumentCollabState struct {
-	Key               string    `json:"key"`
-	FieldName         string    `json:"field_name"`
-	Locale            string    `json:"locale,omitempty"`
-	Shared            bool      `json:"shared"`
-	Version           int       `json:"version"`
-	UpdatedBy         string    `json:"updated_by,omitempty"`
-	UpdatedByName     string    `json:"updated_by_name,omitempty"`
-	UpdatedAt         time.Time `json:"updated_at"`
-	DivergedFromEntry bool      `json:"diverged_from_entry"`
 }
 
 type EntryVersion struct {
@@ -189,13 +121,15 @@ type CollectionContext struct {
 }
 
 type PutEntryInput struct {
-	Data            map[string]any `json:"data"`
-	Status          string         `json:"status"`
-	Locale          string         `json:"locale"`
-	TranslationKey  string         `json:"translation_key"`
-	CommentMode     string         `json:"comment_mode"`
-	ScheduledAt     *time.Time     `json:"scheduled_at"`
-	ExpectedVersion *int           `json:"expected_version,omitempty"`
+	// Internal restore control; API clients cannot set this field.
+	PreservePublishedSnapshot bool           `json:"-"`
+	Data                      map[string]any `json:"data"`
+	Status                    string         `json:"status"`
+	Locale                    string         `json:"locale"`
+	TranslationKey            string         `json:"translation_key"`
+	CommentMode               string         `json:"comment_mode"`
+	ScheduledAt               *time.Time     `json:"scheduled_at"`
+	ExpectedVersion           *int           `json:"expected_version,omitempty"`
 }
 
 type PatchEntryInput struct {
@@ -241,12 +175,12 @@ func (e *VersionConflictError) Is(target error) bool {
 	return target == ErrConflict
 }
 
-func NewService(db *sql.DB, assetService *assets.Service, permissionsService *permissions.Service, collaborationService *collaboration.Service, providers ...ExtensionProvider) *Service {
+func NewService(db *sql.DB, assetService *assets.Service, permissionsService *permissions.Service, providers ...ExtensionProvider) *Service {
 	var provider ExtensionProvider
 	if len(providers) > 0 {
 		provider = providers[0]
 	}
-	return &Service{db: db, assets: assetService, collab: collaborationService, permissions: permissionsService, extensions: provider}
+	return &Service{db: db, assets: assetService, permissions: permissionsService, extensions: provider}
 }
 
 func normalizeEntryCommentMode(value string) (string, error) {
@@ -390,11 +324,6 @@ func (s *Service) CreateEntry(ctx context.Context, userID, spaceSlug, collection
 	if err != nil {
 		return Entry{}, err
 	}
-	entryBatch := []Entry{entry}
-	if err := s.attachEntryStateBundle(ctx, userID, cc.Collection, entryBatch); err != nil {
-		return Entry{}, err
-	}
-	entry = entryBatch[0]
 	return entry, nil
 }
 
@@ -473,11 +402,7 @@ func (s *Service) CreatePublicEntry(ctx context.Context, actorID, spaceSlug, col
 	if err != nil {
 		return Entry{}, err
 	}
-	entryBatch := []Entry{entry}
-	if err := s.attachEntryStateBundle(ctx, actorID, cc.Collection, entryBatch); err != nil {
-		return Entry{}, err
-	}
-	return entryBatch[0], nil
+	return entry, nil
 }
 
 func (s *Service) GetEntry(ctx context.Context, userID, spaceSlug, collectionName, entryID, role string) (Entry, error) {
@@ -503,11 +428,6 @@ WHERE e.id = $1 AND e.space_id = $2 AND e.collection_id = $3;
 	if err != nil {
 		return Entry{}, err
 	}
-	entryBatch := []Entry{entry}
-	if err := s.attachEntryStateBundle(ctx, userID, cc.Collection, entryBatch); err != nil {
-		return Entry{}, err
-	}
-	entry = entryBatch[0]
 	roleDef := s.resolveRoleDefinition(ctx, cc.Space.ID, role)
 	if !s.collectionActionAllowed(roleDef, cc.Collection.Name, "read") {
 		return Entry{}, ErrForbidden
@@ -574,7 +494,7 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 	if status == "published" && existing.PublishedAt == nil {
 		existing.PublishedAt = &existing.UpdatedAt
 	}
-	if status != "published" {
+	if status != "published" && !preservePublishedSnapshot(previous, status, input.PreservePublishedSnapshot) {
 		existing.PublishedAt = nil
 	}
 	existing.CurrentVersion++
@@ -596,11 +516,6 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, spaceSlug, collection
 	if err != nil {
 		return Entry{}, err
 	}
-	entryBatch := []Entry{existing}
-	if err := s.attachEntryStateBundle(ctx, userID, cc.Collection, entryBatch); err != nil {
-		return Entry{}, err
-	}
-	existing = entryBatch[0]
 	return s.filterEntryForRole(cc, existing, roleDef), nil
 }
 
@@ -685,14 +600,8 @@ func (s *Service) ListEntries(ctx context.Context, userID, spaceSlug, collection
 		args = append(args, status)
 		conditions = append(conditions, fmt.Sprintf("status = $%d", len(args)))
 	}
-	if editingQueue := strings.TrimSpace(strings.ToLower(query.Get("editing_queue"))); editingQueue != "" && editingQueue != "all" {
-		applyEditingQueueFilter(editingQueue, userID, &conditions, &args)
-	}
 	if translationQueue := strings.TrimSpace(strings.ToLower(query.Get("translation_queue"))); translationQueue != "" && translationQueue != "all" && cc.Collection.Schema.Localized {
 		applyTranslationQueueFilter(localizationConfig(cc.Space), translationQueue, &conditions, &args)
-	}
-	if proposalFilter := strings.TrimSpace(strings.ToLower(query.Get("proposal_filter"))); proposalFilter != "" && proposalFilter != "all" {
-		applyProposalEntryFilter(proposalFilter, &conditions, &args)
 	}
 	activeLocale := ""
 	if locale := normalizeLocale(query.Get("locale")); locale != "" {
@@ -881,9 +790,6 @@ LIMIT $%d OFFSET $%d;
 	if err := rows.Err(); err != nil {
 		return ListResult{}, fmt.Errorf("iterate entries: %w", err)
 	}
-	if err := s.attachEntryStateBundle(ctx, userID, cc.Collection, entries); err != nil {
-		return ListResult{}, err
-	}
 	if err := s.attachEntryRelationDisplay(ctx, cc.Space.ID, cc.Collection, entries); err != nil {
 		return ListResult{}, err
 	}
@@ -901,71 +807,6 @@ LIMIT $%d OFFSET $%d;
 		result.Entries[i] = s.filterEntryForRole(cc, result.Entries[i], roleDef)
 	}
 	return result, nil
-}
-
-func applyEditingQueueFilter(queue, userID string, conditions *[]string, args *[]any) {
-	switch queue {
-	case "active":
-		*conditions = append(*conditions, `EXISTS (
-SELECT 1 FROM entry_leases el
-WHERE el.entry_id = entries.id AND el.expires_at > NOW()
-)`)
-	case "editing_by_me":
-		*args = append(*args, userID)
-		*conditions = append(*conditions, fmt.Sprintf(`EXISTS (
-SELECT 1 FROM entry_leases el
-WHERE el.entry_id = entries.id AND el.expires_at > NOW() AND el.user_id = $%d
-)`, len(*args)))
-	case "locked_by_others":
-		*args = append(*args, userID)
-		*conditions = append(*conditions, fmt.Sprintf(`EXISTS (
-SELECT 1 FROM entry_leases el
-WHERE el.entry_id = entries.id AND el.expires_at > NOW() AND el.user_id <> $%d
-)`, len(*args)))
-	}
-}
-
-func applyProposalEntryFilter(filter string, conditions *[]string, args *[]any) {
-	activeProposalClause := `EXISTS (
-SELECT 1 FROM entry_proposals ep
-WHERE ep.entry_id = entries.id
-  AND ep.target_type <> 'new_entry'
-  AND ep.status IN ('submitted', 'not_submitted')
-)`
-	switch filter {
-	case "needs_review":
-		*conditions = append(*conditions, `EXISTS (
-SELECT 1 FROM entry_proposals ep
-WHERE ep.entry_id = entries.id
-  AND ep.target_type <> 'new_entry'
-  AND ep.status = 'submitted'
-)`)
-	case "open":
-		*conditions = append(*conditions, activeProposalClause)
-	case "in_progress":
-		*conditions = append(*conditions, `EXISTS (
-SELECT 1 FROM entry_proposals ep
-WHERE ep.entry_id = entries.id
-  AND ep.target_type <> 'new_entry'
-  AND ep.status = 'not_submitted'
-)`)
-	case "sent_back":
-		*conditions = append(*conditions, `EXISTS (
-SELECT 1 FROM entry_proposals ep
-WHERE ep.entry_id = entries.id
-  AND ep.target_type <> 'new_entry'
-  AND ep.status = 'rejected'
-)`)
-	case "merged":
-		*conditions = append(*conditions, `EXISTS (
-SELECT 1 FROM entry_proposals ep
-WHERE ep.entry_id = entries.id
-  AND ep.target_type <> 'new_entry'
-  AND ep.status = 'merged'
-)`)
-	case "no_open":
-		*conditions = append(*conditions, "NOT "+activeProposalClause)
-	}
 }
 
 func prefixConditions(conditions []string, alias string) []string {
@@ -1647,7 +1488,7 @@ func (s *Service) GetPublishedEntryBySlug(ctx context.Context, spaceSlug, collec
 
 	row := s.db.QueryRowContext(ctx, `
 SELECT id, space_id, collection_id, translation_key, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at, COALESCE(comment_mode, 'inherit')
-FROM entries
+FROM published_entries
 WHERE space_id = $1 AND collection_id = $2 AND slug = $3 AND status = 'published' AND locale = $4;
 `, cc.Space.ID, cc.Collection.ID, slug, resolvedLocale)
 
@@ -1689,7 +1530,7 @@ func (s *Service) ListPublishedEntries(ctx context.Context, spaceSlug, collectio
 	var total int
 	if err := s.db.QueryRowContext(ctx, `
 SELECT COUNT(*)
-FROM entries
+FROM published_entries
 WHERE space_id = $1 AND collection_id = $2 AND status = 'published' AND locale = $3;
 `, cc.Space.ID, cc.Collection.ID, resolvedLocale).Scan(&total); err != nil {
 		return ListResult{}, fmt.Errorf("count published entries: %w", err)
@@ -1697,7 +1538,7 @@ WHERE space_id = $1 AND collection_id = $2 AND status = 'published' AND locale =
 
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id, space_id, collection_id, translation_key, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at, COALESCE(comment_mode, 'inherit')
-FROM entries
+FROM published_entries
 WHERE space_id = $1 AND collection_id = $2 AND status = 'published' AND locale = $3
 ORDER BY published_at DESC NULLS LAST, created_at DESC
 LIMIT $4 OFFSET $5;
@@ -1893,12 +1734,13 @@ func (s *Service) RestoreEntryVersion(ctx context.Context, userID, spaceSlug, co
 		return Entry{}, err
 	}
 	return s.UpdateEntry(ctx, userID, spaceSlug, collectionName, entryID, PutEntryInput{
-		Data:            target.Data,
-		Status:          target.Status,
-		Locale:          target.Locale,
-		CommentMode:     target.CommentMode,
-		ScheduledAt:     target.ScheduledAt,
-		ExpectedVersion: expectedVersion,
+		PreservePublishedSnapshot: true,
+		Data:                      target.Data,
+		Status:                    "draft",
+		Locale:                    target.Locale,
+		CommentMode:               target.CommentMode,
+		ScheduledAt:               nil,
+		ExpectedVersion:           expectedVersion,
 	}, role)
 }
 
@@ -3311,4 +3153,10 @@ func randomID(prefix string) (string, error) {
 		return "", fmt.Errorf("generate %s id: %w", prefix, err)
 	}
 	return fmt.Sprintf("%s_%s", prefix, hex.EncodeToString(buf)), nil
+}
+
+// Preserve a live snapshot while editing or scheduling a restored draft. A normal
+// published-to-draft transition retains its existing unpublish behavior.
+func preservePublishedSnapshot(previous Entry, status string, restoring bool) bool {
+	return previous.PublishedAt != nil && (status == "draft" || status == "scheduled") && (restoring || previous.Status != "published")
 }

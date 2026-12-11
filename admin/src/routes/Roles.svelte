@@ -31,11 +31,9 @@
     ChevronDown,
     ChevronRight,
   } from "@lucide/svelte";
-
   let roles: Role[] = $state([]);
   let collections: Collection[] = $state([]);
   let loading = $state(true);
-
   // Editor
   let showEditor = $state(false);
   let editing = $state<Role | null>(null);
@@ -44,24 +42,26 @@
   let roleDescription = $state("");
   let capabilities = $state<Capabilities>(emptyCapabilities());
   let saving = $state(false);
-
   let collectionPerms = $state<
-    Record<string, { create: boolean; read: boolean; update: boolean; delete: boolean }>
+    Record<
+      string,
+      {
+        create: boolean;
+        read: boolean;
+        update: boolean;
+        delete: boolean;
+      }
+    >
   >({});
-
   let fieldPerms = $state<Record<string, Record<string, FieldAccessLevel>>>({});
-
   // Expanded collection rows in field-level editor
   let expandedCollections = $state<Set<string>>(new Set());
-
   // Delete
   let deleteTarget = $state<Role | null>(null);
   let showDeleteDialog = $state(false);
   let deleting = $state(false);
-
   // Active tab in editor
   let editorTab = $state("general");
-
   const CAPABILITY_LABELS: Record<keyof Capabilities, string> = {
     manage_site: "Manage site settings",
     manage_domains: "Manage domains",
@@ -71,12 +71,6 @@
     manage_roles: "Manage roles",
     manage_assets: "Manage assets",
     manage_entries: "Manage entries",
-    create_proposals: "Create proposals",
-    submit_proposals: "Submit proposals",
-    review_proposals: "Review proposals",
-    merge_proposals: "Merge proposals",
-    reject_proposals: "Reject proposals",
-    override_locks: "Override active editing locks",
     publish_entries: "Publish entries",
     schedule_entries: "Schedule entries",
     restore_versions: "Restore versions",
@@ -88,7 +82,6 @@
     export_data: "Export space data",
     read_admin: "Access admin panel",
   };
-
   function emptyCapabilities(): Capabilities {
     return {
       manage_site: false,
@@ -99,12 +92,6 @@
       manage_roles: false,
       manage_assets: false,
       manage_entries: false,
-      create_proposals: false,
-      submit_proposals: false,
-      review_proposals: false,
-      merge_proposals: false,
-      reject_proposals: false,
-      override_locks: false,
       publish_entries: false,
       schedule_entries: false,
       restore_versions: false,
@@ -117,7 +104,6 @@
       read_admin: true,
     };
   }
-
   function initCollectionPerms() {
     const perms: typeof collectionPerms = {};
     for (const col of collections) {
@@ -130,7 +116,6 @@
     }
     collectionPerms = perms;
   }
-
   function initFieldPerms() {
     const perms: typeof fieldPerms = {};
     for (const col of collections) {
@@ -141,7 +126,6 @@
     }
     fieldPerms = perms;
   }
-
   function loadScopeState(role: Role | null) {
     initCollectionPerms();
     initFieldPerms();
@@ -164,17 +148,13 @@
       };
     }
   }
-
   $effect(() => {
     if (app.currentSpace) loadData();
   });
-
   async function loadData() {
     loading = true;
     try {
-      const [rolesRes] = await Promise.all([
-        permissionsApi.listRoles(app.currentSpace!.slug),
-      ]);
+      const [rolesRes] = await Promise.all([permissionsApi.listRoles(app.currentSpace!.slug)]);
       roles = rolesRes.roles ?? [];
       collections = app.collections;
     } catch {
@@ -183,7 +163,6 @@
       loading = false;
     }
   }
-
   function openCreate() {
     editing = null;
     roleName = "";
@@ -195,7 +174,6 @@
     expandedCollections = new Set();
     showEditor = true;
   }
-
   function openEdit(role: Role) {
     editing = role;
     roleName = role.name;
@@ -207,7 +185,6 @@
     expandedCollections = new Set();
     showEditor = true;
   }
-
   function toggleCollectionExpand(name: string) {
     const next = new Set(expandedCollections);
     if (next.has(name)) {
@@ -217,7 +194,6 @@
     }
     expandedCollections = next;
   }
-
   function setFieldPerm(collection: string, field: string, level: FieldAccessLevel) {
     fieldPerms = {
       ...fieldPerms,
@@ -227,14 +203,12 @@
       },
     };
   }
-
   function buildCollectionScopes(): CollectionScope[] {
     return collections.map((col) => {
       const fields = fieldPerms[col.name] ?? {};
       const fieldAccess = Object.fromEntries(
         Object.entries(fields).filter(([, level]) => level !== "write"),
       ) as Record<string, FieldAccessLevel>;
-
       return {
         collection: col.name,
         permissions: collectionPerms[col.name] ?? {
@@ -247,7 +221,6 @@
       };
     });
   }
-
   function setCollectionPerm(
     collection: string,
     action: "create" | "read" | "update" | "delete",
@@ -261,7 +234,6 @@
       },
     };
   }
-
   async function handleSave() {
     if (!app.currentSpace) return;
     saving = true;
@@ -269,23 +241,17 @@
       const collectionScopes = buildCollectionScopes();
       if (editing) {
         if (editing.is_system) {
-          await permissionsApi.updateRoleScopes(
-            app.currentSpace.slug,
-            editing.name,
-            { collection_scopes: collectionScopes },
-          );
+          await permissionsApi.updateRoleScopes(app.currentSpace.slug, editing.name, {
+            collection_scopes: collectionScopes,
+          });
           toast.success("Role access updated");
         } else {
-          await permissionsApi.updateRole(
-            app.currentSpace.slug,
-            editing.name,
-            {
-              label: roleLabel,
-              description: roleDescription,
-              capabilities,
-              collection_scopes: collectionScopes,
-            },
-          );
+          await permissionsApi.updateRole(app.currentSpace.slug, editing.name, {
+            label: roleLabel,
+            description: roleDescription,
+            capabilities,
+            collection_scopes: collectionScopes,
+          });
           toast.success("Role updated");
         }
       } else {
@@ -312,7 +278,6 @@
       saving = false;
     }
   }
-
   async function handleDelete() {
     if (!app.currentSpace || !deleteTarget) return;
     deleting = true;
@@ -328,21 +293,14 @@
       deleting = false;
     }
   }
-
   const FIELD_PERM_OPTIONS = [
     { value: "hidden", label: "Hidden" },
     { value: "read", label: "Read" },
     { value: "write", label: "Write" },
   ] as const;
-
   let saveLabel = $derived(
-    editing
-      ? editing.is_system
-        ? "Save access rules"
-        : "Update"
-      : "Create",
+    editing ? (editing.is_system ? "Save access rules" : "Update") : "Create",
   );
-
   const canManageRoles = $derived(!!app.currentSpace?.capabilities?.manage_roles);
   const canManageApiKeys = $derived(!!app.currentSpace?.capabilities?.manage_api_keys);
 </script>
@@ -354,9 +312,7 @@
     </Button>
     <div class="flex-1">
       <h1 class="text-2xl font-semibold tracking-tight">Roles</h1>
-      <p class="text-sm text-muted-foreground">
-        Define access levels and permissions
-      </p>
+      <p class="text-sm text-muted-foreground">Define access levels and permissions</p>
     </div>
     {#if canManageRoles}
       <Button onclick={openCreate}>
@@ -367,12 +323,8 @@
   </div>
 
   <div class="flex flex-wrap gap-2">
-    <Button variant="outline" size="sm" onclick={() => navigate("/members")}>
-      Members
-    </Button>
-    <Button variant="default" size="sm" disabled>
-      Roles
-    </Button>
+    <Button variant="outline" size="sm" onclick={() => navigate("/members")}>Members</Button>
+    <Button variant="default" size="sm" disabled>Roles</Button>
     {#if canManageApiKeys}
       <Button variant="outline" size="sm" onclick={() => navigate("/members/api-keys")}>
         API Keys
@@ -391,9 +343,7 @@
           <Card.Content class="pt-6">
             <div class="flex items-start justify-between">
               <div class="flex items-center gap-3">
-                <div
-                  class="flex size-10 items-center justify-center rounded-lg bg-primary/10"
-                >
+                <div class="flex size-10 items-center justify-center rounded-lg bg-primary/10">
                   <Shield class="size-5 text-primary" />
                 </div>
                 <div>
@@ -405,12 +355,7 @@
                 {#if role.is_system}
                   <Badge variant="secondary">System</Badge>
                 {/if}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  class="size-8 p-0"
-                  onclick={() => openEdit(role)}
-                >
+                <Button variant="ghost" size="sm" class="size-8 p-0" onclick={() => openEdit(role)}>
                   <Pencil class="size-4" />
                 </Button>
                 {#if !role.is_system}
@@ -443,7 +388,10 @@
               {/each}
             </div>
             <p class="mt-3 text-xs text-muted-foreground">
-              {role.collection_scopes?.length ?? 0} collection scope{(role.collection_scopes?.length ?? 0) !== 1 ? "s" : ""}
+              {role.collection_scopes?.length ?? 0} collection scope{(role.collection_scopes
+                ?.length ?? 0) !== 1
+                ? "s"
+                : ""}
               configured
             </p>
           </Card.Content>
@@ -501,9 +449,7 @@
             </div>
           </div>
           <div class="space-y-2">
-            <label for="role-desc" class="text-sm font-medium"
-              >Description</label
-            >
+            <label for="role-desc" class="text-sm font-medium">Description</label>
             <Input
               id="role-desc"
               placeholder="What can this role do?"
@@ -517,7 +463,8 @@
           {#if editing?.is_system}
             <div class="rounded-lg border border-dashed p-3">
               <p class="text-xs text-muted-foreground">
-                System role identity and global capabilities stay managed by the platform. You can still tailor collection and field access in the other tabs.
+                System role identity and global capabilities stay managed by the platform. You can
+                still tailor collection and field access in the other tabs.
               </p>
             </div>
           {/if}
@@ -539,11 +486,9 @@
           </div>
 
           <Dialog.Footer>
-            <Button
-              variant="outline"
-              type="button"
-              onclick={() => (showEditor = false)}>Cancel</Button
-            >
+            <Button variant="outline" type="button" onclick={() => (showEditor = false)}>
+              Cancel
+            </Button>
             <Button type="submit" disabled={saving || !roleLabel}>
               {saving ? "Saving..." : saveLabel}
             </Button>
@@ -570,17 +515,29 @@
               <table class="w-full text-sm">
                 <thead>
                   <tr class="border-b bg-muted/50">
-                    <th class="sticky top-0 z-10 bg-muted/95 px-4 py-2 text-left font-medium backdrop-blur">Collection</th>
-                    <th class="sticky top-0 z-10 w-16 bg-muted/95 px-3 py-2 text-center font-medium backdrop-blur">
+                    <th
+                      class="sticky top-0 z-10 bg-muted/95 px-4 py-2 text-left font-medium backdrop-blur"
+                    >
+                      Collection
+                    </th>
+                    <th
+                      class="sticky top-0 z-10 w-16 bg-muted/95 px-3 py-2 text-center font-medium backdrop-blur"
+                    >
                       Create
                     </th>
-                    <th class="sticky top-0 z-10 w-16 bg-muted/95 px-3 py-2 text-center font-medium backdrop-blur">
+                    <th
+                      class="sticky top-0 z-10 w-16 bg-muted/95 px-3 py-2 text-center font-medium backdrop-blur"
+                    >
                       Read
                     </th>
-                    <th class="sticky top-0 z-10 w-16 bg-muted/95 px-3 py-2 text-center font-medium backdrop-blur">
+                    <th
+                      class="sticky top-0 z-10 w-16 bg-muted/95 px-3 py-2 text-center font-medium backdrop-blur"
+                    >
                       Update
                     </th>
-                    <th class="sticky top-0 z-10 w-16 bg-muted/95 px-3 py-2 text-center font-medium backdrop-blur">
+                    <th
+                      class="sticky top-0 z-10 w-16 bg-muted/95 px-3 py-2 text-center font-medium backdrop-blur"
+                    >
                       Delete
                     </th>
                   </tr>
@@ -601,29 +558,25 @@
                         <td class="px-3 py-2 text-center">
                           <Checkbox
                             checked={perms.create}
-                            onCheckedChange={(v) =>
-                              setCollectionPerm(col.name, "create", !!v)}
+                            onCheckedChange={(v) => setCollectionPerm(col.name, "create", !!v)}
                           />
                         </td>
                         <td class="px-3 py-2 text-center">
                           <Checkbox
                             checked={perms.read}
-                            onCheckedChange={(v) =>
-                              setCollectionPerm(col.name, "read", !!v)}
+                            onCheckedChange={(v) => setCollectionPerm(col.name, "read", !!v)}
                           />
                         </td>
                         <td class="px-3 py-2 text-center">
                           <Checkbox
                             checked={perms.update}
-                            onCheckedChange={(v) =>
-                              setCollectionPerm(col.name, "update", !!v)}
+                            onCheckedChange={(v) => setCollectionPerm(col.name, "update", !!v)}
                           />
                         </td>
                         <td class="px-3 py-2 text-center">
                           <Checkbox
                             checked={perms.delete}
-                            onCheckedChange={(v) =>
-                              setCollectionPerm(col.name, "delete", !!v)}
+                            onCheckedChange={(v) => setCollectionPerm(col.name, "delete", !!v)}
                           />
                         </td>
                       </tr>
@@ -639,15 +592,10 @@
           {/if}
 
           <Dialog.Footer>
-            <Button
-              variant="outline"
-              type="button"
-              onclick={() => (showEditor = false)}>Cancel</Button
-            >
-            <Button
-              disabled={saving || !roleLabel}
-              onclick={handleSave}
-            >
+            <Button variant="outline" type="button" onclick={() => (showEditor = false)}>
+              Cancel
+            </Button>
+            <Button disabled={saving || !roleLabel} onclick={handleSave}>
               {saving ? "Saving..." : saveLabel}
             </Button>
           </Dialog.Footer>
@@ -660,8 +608,7 @@
           <div>
             <p class="text-sm font-medium">Field-Level Access</p>
             <p class="text-xs text-muted-foreground">
-              Control visibility and editability of individual fields per
-              collection
+              Control visibility and editability of individual fields per collection
             </p>
           </div>
 
@@ -698,21 +645,26 @@
                       <table class="w-full text-sm">
                         <thead>
                           <tr class="border-b bg-muted/30">
-                            <th class="sticky top-0 z-10 bg-muted/95 px-4 py-2 text-left font-medium backdrop-blur">
+                            <th
+                              class="sticky top-0 z-10 bg-muted/95 px-4 py-2 text-left font-medium backdrop-blur"
+                            >
                               Field
                             </th>
-                            <th class="sticky top-0 z-10 bg-muted/95 px-4 py-2 text-left font-medium backdrop-blur">
+                            <th
+                              class="sticky top-0 z-10 bg-muted/95 px-4 py-2 text-left font-medium backdrop-blur"
+                            >
                               Type
                             </th>
-                            <th class="sticky top-0 z-10 w-32 bg-muted/95 px-4 py-2 text-left font-medium backdrop-blur">
+                            <th
+                              class="sticky top-0 z-10 w-32 bg-muted/95 px-4 py-2 text-left font-medium backdrop-blur"
+                            >
                               Access
                             </th>
                           </tr>
                         </thead>
                         <tbody>
                           {#each fields as field}
-                            {@const currentLevel =
-                              fieldPerms[col.name]?.[field.name] ?? "write"}
+                            {@const currentLevel = fieldPerms[col.name]?.[field.name] ?? "write"}
                             <tr class="border-b last:border-0">
                               <td class="px-4 py-2">
                                 <p class="font-medium">{field.label}</p>
@@ -721,9 +673,7 @@
                                 </p>
                               </td>
                               <td class="px-4 py-2">
-                                <Badge variant="outline" class="text-[10px]"
-                                  >{field.type}</Badge
-                                >
+                                <Badge variant="outline" class="text-[10px]">{field.type}</Badge>
                               </td>
                               <td class="px-4 py-2">
                                 <Select.Root
@@ -739,9 +689,8 @@
                                   }}
                                 >
                                   <Select.Trigger class="h-8 w-full text-xs">
-                                    {FIELD_PERM_OPTIONS.find(
-                                      (o) => o.value === currentLevel,
-                                    )?.label ?? currentLevel}
+                                    {FIELD_PERM_OPTIONS.find((o) => o.value === currentLevel)
+                                      ?.label ?? currentLevel}
                                   </Select.Trigger>
                                   <Select.Content>
                                     {#each FIELD_PERM_OPTIONS as opt}
@@ -769,20 +718,16 @@
             </div>
 
             <p class="text-xs text-muted-foreground">
-              Hidden fields are removed from role-visible entry payloads. Read allows visibility without edits, and write allows full editing.
+              Hidden fields are removed from role-visible entry payloads. Read allows visibility
+              without edits, and write allows full editing.
             </p>
           {/if}
 
           <Dialog.Footer>
-            <Button
-              variant="outline"
-              type="button"
-              onclick={() => (showEditor = false)}>Cancel</Button
-            >
-            <Button
-              disabled={saving || !roleLabel}
-              onclick={handleSave}
-            >
+            <Button variant="outline" type="button" onclick={() => (showEditor = false)}>
+              Cancel
+            </Button>
+            <Button disabled={saving || !roleLabel} onclick={handleSave}>
               {saving ? "Saving..." : saveLabel}
             </Button>
           </Dialog.Footer>
@@ -798,17 +743,12 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Delete role</AlertDialog.Title>
       <AlertDialog.Description>
-        Delete the "{deleteTarget?.label}" role? Members with this role will lose
-        access.
+        Delete the "{deleteTarget?.label}" role? Members with this role will lose access.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action
-        variant="destructive"
-        onclick={handleDelete}
-        disabled={deleting}
-      >
+      <AlertDialog.Action variant="destructive" onclick={handleDelete} disabled={deleting}>
         {deleting ? "Deleting..." : "Delete"}
       </AlertDialog.Action>
     </AlertDialog.Footer>

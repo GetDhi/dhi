@@ -5,12 +5,10 @@
   import { Calendar, Clock3, GitBranch, Rocket } from "@lucide/svelte";
   import type { Entry } from "$lib/api/content";
   import type { RuntimeStatus } from "$lib/api/system";
-
   type EntryStatusOption = {
     value: string;
     label: string;
   };
-
   let {
     status = "draft",
     liveState = "",
@@ -26,10 +24,7 @@
     scheduledAt = "",
     onupdatescheduledat,
     onhandleschedule,
-    proposalEnabled = false,
     localizationRailProps = {},
-    proposalWorkspaceActive = false,
-    canReviewProposals = false,
   }: {
     status?: string;
     liveState?: string;
@@ -45,17 +40,17 @@
     scheduledAt?: string;
     onupdatescheduledat?: (value: string) => void;
     onhandleschedule?: () => void;
-    proposalEnabled?: boolean;
     localizationRailProps?: Record<string, unknown>;
-    proposalWorkspaceActive?: boolean;
-    canReviewProposals?: boolean;
   } = $props();
-
   let statusActions = $derived(
     availableStatuses.filter((item) => item.value !== status && item.value !== "scheduled"),
   );
-  let localizationReadyForLive = $derived(Boolean(localizationRailProps.translationReadyForLive ?? true));
-  let localizationHealthMessage = $derived(String(localizationRailProps.translationHealthMessage ?? ""));
+  let localizationReadyForLive = $derived(
+    Boolean(localizationRailProps.translationReadyForLive ?? true),
+  );
+  let localizationHealthMessage = $derived(
+    String(localizationRailProps.translationHealthMessage ?? ""),
+  );
 </script>
 
 <div class="space-y-5">
@@ -85,7 +80,9 @@
           <Clock3 class="size-3.5" />
           Published
         </span>
-        <span class="text-right text-foreground">{entry?.published_at ? new Date(entry.published_at).toLocaleString() : "Not published"}</span>
+        <span class="text-right text-foreground">
+          {entry?.published_at ? new Date(entry.published_at).toLocaleString() : "Not published"}
+        </span>
       </div>
     </div>
 
@@ -94,24 +91,14 @@
         Live since {new Date(entry.published_at).toLocaleString()}
       </p>
     {:else if status !== "published"}
-      <p class="text-xs text-muted-foreground">
-        This entry is not currently live.
-      </p>
+      <p class="text-xs text-muted-foreground">This entry is not currently live.</p>
     {/if}
 
     {#if !isNew}
-      {#if proposalWorkspaceActive}
-        <p class="text-xs leading-5 text-muted-foreground">
-          Switch back to the main entry to change status or schedule publication.
-        </p>
-      {:else if !canEditCurrentEntry}
+      {#if !canEditCurrentEntry}
         <p class="text-xs leading-5 text-muted-foreground">
           This workspace is read-only for your role.
-          {proposalEnabled
-            ? canReviewProposals
-              ? " Open a submitted proposal to review or merge changes."
-              : " Create a proposal when you want to suggest changes."
-            : ""}
+          {""}
         </p>
       {:else}
         <div class="grid gap-2">
@@ -121,7 +108,9 @@
               variant={statusOption.value === "published" ? "default" : "outline"}
               class="w-full justify-center"
               onclick={() => onchangestatus?.(statusOption.value)}
-              disabled={!canEditCurrentEntry || ((statusOption.value === "published" || statusOption.value === "scheduled") && !publishReadyForLive)}
+              disabled={!canEditCurrentEntry ||
+                ((statusOption.value === "published" || statusOption.value === "scheduled") &&
+                  !publishReadyForLive)}
             >
               {statusOption.label}
             </Button>
@@ -136,7 +125,9 @@
       {/if}
 
       {#if !localizationReadyForLive}
-        <div class="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs leading-5 text-amber-800 dark:text-amber-200">
+        <div
+          class="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs leading-5 text-amber-800 dark:text-amber-200"
+        >
           <span class="font-medium">Localization blocks publishing.</span>
           {#if localizationHealthMessage}
             <span class="mt-1 block">{localizationHealthMessage}</span>
@@ -146,7 +137,7 @@
     {/if}
   </section>
 
-  {#if !isNew && entry && !proposalWorkspaceActive && canEditCurrentEntry}
+  {#if !isNew && entry && canEditCurrentEntry}
     <section class="space-y-3 border-b pb-5">
       <h3 class="text-sm font-semibold text-foreground">Schedule</h3>
       {#if runtimeStatus?.scheduled_publishing.enabled && !schedulerStatusLoading}
@@ -186,5 +177,4 @@
       </div>
     </section>
   {/if}
-
 </div>

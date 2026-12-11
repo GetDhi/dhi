@@ -26,12 +26,6 @@ type Capabilities struct {
 	ManageRoles       bool `json:"manage_roles"`
 	ManageAssets      bool `json:"manage_assets"`
 	ManageEntries     bool `json:"manage_entries"`
-	CreateProposals   bool `json:"create_proposals"`
-	SubmitProposals   bool `json:"submit_proposals"`
-	ReviewProposals   bool `json:"review_proposals"`
-	MergeProposals    bool `json:"merge_proposals"`
-	RejectProposals   bool `json:"reject_proposals"`
-	OverrideLocks     bool `json:"override_locks"`
 	PublishEntries    bool `json:"publish_entries"`
 	ScheduleEntries   bool `json:"schedule_entries"`
 	RestoreVersions   bool `json:"restore_versions"`
@@ -146,12 +140,6 @@ func capabilitiesFor(role string) Capabilities {
 			ManageRoles:       true,
 			ManageAssets:      true,
 			ManageEntries:     true,
-			CreateProposals:   true,
-			SubmitProposals:   true,
-			ReviewProposals:   true,
-			MergeProposals:    true,
-			RejectProposals:   true,
-			OverrideLocks:     true,
 			PublishEntries:    true,
 			ScheduleEntries:   true,
 			RestoreVersions:   true,
@@ -172,12 +160,6 @@ func capabilitiesFor(role string) Capabilities {
 			ManageAPIKeys:     true,
 			ManageAssets:      true,
 			ManageEntries:     true,
-			CreateProposals:   true,
-			SubmitProposals:   true,
-			ReviewProposals:   true,
-			MergeProposals:    true,
-			RejectProposals:   true,
-			OverrideLocks:     true,
 			PublishEntries:    true,
 			ScheduleEntries:   true,
 			RestoreVersions:   true,
@@ -193,11 +175,6 @@ func capabilitiesFor(role string) Capabilities {
 		return Capabilities{
 			ManageAssets:     true,
 			ManageEntries:    true,
-			CreateProposals:  true,
-			SubmitProposals:  true,
-			ReviewProposals:  true,
-			MergeProposals:   true,
-			RejectProposals:  true,
 			PublishEntries:   true,
 			ScheduleEntries:  true,
 			RestoreVersions:  true,
@@ -208,8 +185,6 @@ func capabilitiesFor(role string) Capabilities {
 		return Capabilities{
 			ManageAssets:    true,
 			ManageEntries:   true,
-			CreateProposals: true,
-			SubmitProposals: true,
 			ScheduleEntries: false,
 			ReadAdmin:       true,
 		}
@@ -258,31 +233,6 @@ func CanCreateEntries(role string) bool {
 
 func CanPublishEntries(role string) bool {
 	return CapabilitiesFor(role).PublishEntries
-}
-
-func CanCreateProposals(role string) bool {
-	return CapabilitiesFor(role).CreateProposals
-}
-
-func CanSubmitProposals(role string) bool {
-	return CapabilitiesFor(role).SubmitProposals
-}
-
-func CanReviewProposals(role string) bool {
-	return CapabilitiesFor(role).ReviewProposals
-}
-
-func CanMergeProposals(role string) bool {
-	capabilities := CapabilitiesFor(role)
-	return capabilities.MergeProposals && capabilities.ManageEntries
-}
-
-func CanRejectProposals(role string) bool {
-	return CapabilitiesFor(role).RejectProposals
-}
-
-func CanOverrideLocks(role string) bool {
-	return CapabilitiesFor(role).OverrideLocks
 }
 
 func CanScheduleEntries(role string) bool {
@@ -491,12 +441,6 @@ func CapabilitySuperset(actor, target Capabilities) bool {
 		(!target.ManageRoles || actor.ManageRoles) &&
 		(!target.ManageAssets || actor.ManageAssets) &&
 		(!target.ManageEntries || actor.ManageEntries) &&
-		(!target.CreateProposals || actor.CreateProposals) &&
-		(!target.SubmitProposals || actor.SubmitProposals) &&
-		(!target.ReviewProposals || actor.ReviewProposals) &&
-		(!target.MergeProposals || actor.MergeProposals) &&
-		(!target.RejectProposals || actor.RejectProposals) &&
-		(!target.OverrideLocks || actor.OverrideLocks) &&
 		(!target.PublishEntries || actor.PublishEntries) &&
 		(!target.ScheduleEntries || actor.ScheduleEntries) &&
 		(!target.RestoreVersions || actor.RestoreVersions) &&

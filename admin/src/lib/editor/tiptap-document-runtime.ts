@@ -37,13 +37,9 @@ import { TableRow } from "@tiptap/extension-table-row";
 import { TableCell } from "@tiptap/extension-table-cell";
 import { TableHeader } from "@tiptap/extension-table-header";
 import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
-import Collaboration from "@tiptap/extension-collaboration";
-import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
 import Underline from "@tiptap/extension-underline";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
-import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { common, createLowlight } from "lowlight";
-import type { DocumentCollabSession } from "$lib/collaboration/document-collab";
 import type { ExtensionNodeType } from "$lib/api/extensions";
 import { normalizeEmbedInput } from "./embed-providers";
 import {
@@ -84,32 +80,27 @@ import {
   toggleEditorVimMode,
   type VimEditorMode,
 } from "./tiptap-vim";
-
 export type GridSelectionContext = {
   gridNode: any;
   gridPos: number;
   columnIndex: number;
 };
-
 export type SelectedGridHandle = {
   gridPos: number;
   columnIndex: number;
   columnCount: number;
 };
-
 export type ExtensionSelectionContext = {
   node: any;
   nodePos: number;
   nodeType: ExtensionEditorNodeType;
 };
-
 export type EditorViewportRect = {
   top: number;
   bottom: number;
   left: number;
   right: number;
 };
-
 export type SelectedExtensionBlockHandle = {
   nodeType: ExtensionEditorNodeType;
   nodePos: number;
@@ -117,64 +108,88 @@ export type SelectedExtensionBlockHandle = {
   definition: ExtensionNodeType | null;
   supportLevel?: "complete" | "partial" | "unsupported";
 };
-
 export type SlashCommandExecutionResult =
-  | { kind: "handled" }
-  | { kind: "open_image_picker" }
-  | { kind: "open_audio_picker" }
-  | { kind: "open_file_picker" }
-  | { kind: "request_dialog"; request: EditorDialogRequest }
-  | { kind: "blocked" }
-  | { kind: "unhandled" };
-
+  | {
+      kind: "handled";
+    }
+  | {
+      kind: "open_image_picker";
+    }
+  | {
+      kind: "open_audio_picker";
+    }
+  | {
+      kind: "open_file_picker";
+    }
+  | {
+      kind: "request_dialog";
+      request: EditorDialogRequest;
+    }
+  | {
+      kind: "blocked";
+    }
+  | {
+      kind: "unhandled";
+    };
 export type ToolbarActionExecutionResult =
-  | { kind: "handled" }
-  | { kind: "open_image_picker" }
-  | { kind: "open_audio_picker" }
-  | { kind: "open_file_picker" }
-  | { kind: "request_dialog"; request: EditorDialogRequest }
-  | { kind: "blocked" };
-
+  | {
+      kind: "handled";
+    }
+  | {
+      kind: "open_image_picker";
+    }
+  | {
+      kind: "open_audio_picker";
+    }
+  | {
+      kind: "open_file_picker";
+    }
+  | {
+      kind: "request_dialog";
+      request: EditorDialogRequest;
+    }
+  | {
+      kind: "blocked";
+    };
 export type EditorDialogRequest =
   | {
-    kind: "link";
-    mode: "insert" | "edit";
-    currentValue: string;
-    selectionText?: string;
-  }
+      kind: "link";
+      mode: "insert" | "edit";
+      currentValue: string;
+      selectionText?: string;
+    }
   | {
-    kind: "mention";
-    mode: "insert" | "edit";
-    currentValue: string;
-    pos?: number;
-    selectionText?: string;
-  }
+      kind: "mention";
+      mode: "insert" | "edit";
+      currentValue: string;
+      pos?: number;
+      selectionText?: string;
+    }
   | {
-    kind: "inlineMath" | "blockMath";
-    mode: "insert" | "edit";
-    currentValue: string;
-    pos?: number;
-  }
+      kind: "inlineMath" | "blockMath";
+      mode: "insert" | "edit";
+      currentValue: string;
+      pos?: number;
+    }
   | {
-    kind: "embed";
-    mode: "insert" | "edit";
-    currentValue: string;
-    provider?: string;
-    pos?: number;
-  }
+      kind: "embed";
+      mode: "insert" | "edit";
+      currentValue: string;
+      provider?: string;
+      pos?: number;
+    }
   | {
-    kind: "mermaid";
-    mode: "insert" | "edit";
-    currentValue: string;
-    pos?: number;
-  }
+      kind: "mermaid";
+      mode: "insert" | "edit";
+      currentValue: string;
+      pos?: number;
+    }
   | {
-    kind: "youtube" | "twitch";
-    mode: "insert" | "edit";
-    currentValue: string;
-    pos?: number;
-  };
-
+      kind: "youtube" | "twitch";
+      mode: "insert" | "edit";
+      currentValue: string;
+      pos?: number;
+    };
 export type EditorSurfaceSnapshot = {
   characterCount: number;
   wordCount: number;
@@ -192,20 +207,16 @@ export type EditorSurfaceSnapshot = {
   invisibleCharactersVisible: boolean;
   toolbarState: BlockEditorToolbarState;
 };
-
 export type MenuPosition = {
   x: number;
   y: number;
 };
-
 export type FocusSelectionRequest = {
   from: number;
   to: number;
   requestKey: string;
 };
-
-export type DocumentEditorUpdateOrigin = "local" | "remote";
-
+export type DocumentEditorUpdateOrigin = "local";
 const MAX_LIST_NESTING_DEPTH = 4;
 const CORE_UNIQUE_ID_NODE_TYPES = [
   "paragraph",
@@ -239,42 +250,31 @@ const CORE_UNIQUE_ID_NODE_TYPES = [
   "extensionCallout",
   "extensionPlaceholder",
 ];
-
 function documentUniqueIdNodeTypes(customNodes: ExtensionNodeType[] = []): string[] {
-  return Array.from(new Set([
-    ...CORE_UNIQUE_ID_NODE_TYPES,
-    ...customNodes.map((node) => node.key).filter(Boolean),
-  ]));
+  return Array.from(
+    new Set([...CORE_UNIQUE_ID_NODE_TYPES, ...customNodes.map((node) => node.key).filter(Boolean)]),
+  );
 }
-
 export type CreateDocumentEditorOptions = {
   element: HTMLElement;
   bubbleMenuElement?: HTMLElement | null;
   content: string;
   placeholder: string;
   editable?: boolean;
-  collaborationSession?: DocumentCollabSession | null;
   customNodes?: ExtensionNodeType[];
   onHandleAssetFiles?: (files: File[], pos?: number) => void;
   onRequestSlashMenu: (position: MenuPosition) => void;
   onRequestDialog?: (request: EditorDialogRequest) => void;
-  onUpdate: (payload: {
-    editor: Editor;
-    html: string;
-    origin: DocumentEditorUpdateOrigin;
-  }) => void;
+  onUpdate: (payload: { editor: Editor; html: string; origin: DocumentEditorUpdateOrigin }) => void;
   onSelectionUpdate: (editor: Editor) => void;
 };
-
 export function normalizeDocumentEditorContent(content: string) {
   return normalizeLegacyGridMarkup(content || "");
 }
-
 export function createDocumentEditor(options: CreateDocumentEditorOptions) {
   const lowlight = createLowlight(common);
   const normalizedContent = normalizeDocumentEditorContent(options.content);
   let editor: Editor;
-
   editor = new Editor({
     element: options.element,
     editable: options.editable ?? true,
@@ -282,7 +282,6 @@ export function createDocumentEditor(options: CreateDocumentEditorOptions) {
       bubbleMenuElement: options.bubbleMenuElement,
       placeholder: options.placeholder,
       lowlight,
-      collaborationSession: options.collaborationSession,
       customNodes: options.customNodes ?? [],
       onHandleAssetFiles: options.onHandleAssetFiles,
       onRequestDialog: options.onRequestDialog,
@@ -295,10 +294,7 @@ export function createDocumentEditor(options: CreateDocumentEditorOptions) {
     }),
     onUpdate: ({ editor: ed, transaction }) => {
       const html = ed.getHTML();
-      const origin: DocumentEditorUpdateOrigin =
-        options.collaborationSession && transaction.getMeta(ySyncPluginKey)
-          ? "remote"
-          : "local";
+      const origin: DocumentEditorUpdateOrigin = "local";
       options.onUpdate({ editor: ed, html, origin });
     },
     onSelectionUpdate: ({ editor: ed }) => {
@@ -308,13 +304,11 @@ export function createDocumentEditor(options: CreateDocumentEditorOptions) {
       options.onSelectionUpdate(ed);
     },
   });
-
   return {
     editor,
     normalizedContent,
   };
 }
-
 export function syncDocumentEditorContent(
   editor: Editor,
   content: string,
@@ -346,12 +340,10 @@ export function syncDocumentEditorContent(
     normalizedContent,
   };
 }
-
 export function buildDocumentEditorExtensions({
   bubbleMenuElement,
   placeholder,
   lowlight,
-  collaborationSession,
   customNodes = [],
   onHandleAssetFiles,
   onRequestDialog,
@@ -359,31 +351,14 @@ export function buildDocumentEditorExtensions({
   bubbleMenuElement?: HTMLElement | null;
   placeholder: string;
   lowlight: any;
-  collaborationSession?: DocumentCollabSession | null;
   customNodes?: ExtensionNodeType[];
   onHandleAssetFiles?: (files: File[], pos?: number) => void;
   onRequestDialog?: (request: EditorDialogRequest) => void;
 }) {
-  const collaborationExtensions = collaborationSession
-    ? [
-      Collaboration.configure({
-        document: collaborationSession.doc,
-        field: "default",
-      }),
-      CollaborationCursor.configure({
-        provider: collaborationSession.yProvider,
-        user: collaborationSession.awareness.getLocalState()?.user ?? {
-          name: "Collaborator",
-          color: "#2563eb",
-        },
-      }),
-    ]
-    : [];
-
   return [
     StarterKit.configure({
       codeBlock: false,
-      undoRedo: collaborationSession ? false : undefined,
+      undoRedo: undefined,
       heading: { levels: [1, 2, 3, 4, 5, 6] },
     }),
     CharacterCount,
@@ -391,10 +366,7 @@ export function buildDocumentEditorExtensions({
     BubbleMenu.configure({
       element: bubbleMenuElement ?? null,
       updateDelay: 0,
-      appendTo:
-        typeof document !== "undefined"
-          ? () => document.body
-          : undefined,
+      appendTo: typeof document !== "undefined" ? () => document.body : undefined,
       options: {
         strategy: "fixed",
         placement: "top",
@@ -519,7 +491,8 @@ export function buildDocumentEditorExtensions({
           ...this.parent?.(),
           sourceUrl: {
             default: null,
-            parseHTML: (element) => element.getAttribute("data-source-url") || element.getAttribute("src") || null,
+            parseHTML: (element) =>
+              element.getAttribute("data-source-url") || element.getAttribute("src"),
             renderHTML: (attributes) =>
               attributes.sourceUrl ? { "data-source-url": String(attributes.sourceUrl) } : {},
           },
@@ -549,32 +522,36 @@ export function buildDocumentEditorExtensions({
         ];
       },
       addNodeView() {
-        return ({ node, getPos }) => createEditableMediaEmbedNodeView({
-          node,
-          getPos,
-          providerLabel: "YouTube",
-          requestKind: "youtube",
-          onRequestDialog,
-          buildFrameAttrs: (attrs) => {
-            const currentSrc = String(attrs.src || "");
-            const sourceUrl = String(attrs.sourceUrl || currentSrc || "");
-            const embedUrl = getEmbedUrlFromYoutubeUrl({
-              url: sourceUrl,
-              controls: true,
-              modestBranding: true,
-              nocookie: true,
-              startAt: Number(attrs.start || 0),
-              rel: 1,
-            }) || currentSrc || sourceUrl;
-            return {
-              class: "dhi-embed__frame",
-              src: embedUrl,
-              width: String(attrs.width || 640),
-              height: String(attrs.height || 360),
-              allowfullscreen: "true",
-            };
-          },
-        });
+        return ({ node, getPos }) =>
+          createEditableMediaEmbedNodeView({
+            node,
+            getPos,
+            providerLabel: "YouTube",
+            requestKind: "youtube",
+            onRequestDialog,
+            buildFrameAttrs: (attrs) => {
+              const currentSrc = String(attrs.src || "");
+              const sourceUrl = String(attrs.sourceUrl || currentSrc || "");
+              const embedUrl =
+                getEmbedUrlFromYoutubeUrl({
+                  url: sourceUrl,
+                  controls: true,
+                  modestBranding: true,
+                  nocookie: true,
+                  startAt: Number(attrs.start || 0),
+                  rel: 1,
+                }) ||
+                currentSrc ||
+                sourceUrl;
+              return {
+                class: "dhi-embed__frame",
+                src: embedUrl,
+                width: String(attrs.width || 640),
+                height: String(attrs.height || 360),
+                allowfullscreen: "true",
+              };
+            },
+          });
       },
     }).configure({
       controls: true,
@@ -587,7 +564,8 @@ export function buildDocumentEditorExtensions({
           ...this.parent?.(),
           sourceUrl: {
             default: null,
-            parseHTML: (element) => element.getAttribute("data-source-url") || element.getAttribute("src") || null,
+            parseHTML: (element) =>
+              element.getAttribute("data-source-url") || element.getAttribute("src"),
             renderHTML: (attributes) =>
               attributes.sourceUrl ? { "data-source-url": String(attributes.sourceUrl) } : {},
           },
@@ -619,32 +597,39 @@ export function buildDocumentEditorExtensions({
         ];
       },
       addNodeView() {
-        return ({ node, getPos }) => createEditableMediaEmbedNodeView({
-          node,
-          getPos,
-          providerLabel: "Twitch",
-          requestKind: "twitch",
-          onRequestDialog,
-          buildFrameAttrs: (attrs) => {
-            const currentSrc = String(attrs.src || "");
-            const sourceUrl = String(attrs.sourceUrl || currentSrc || "");
-            const src = getEmbedUrlFromTwitchUrl({
-              url: sourceUrl,
-              allowFullscreen: true,
-              autoplay: Boolean(attrs.autoplay),
-              muted: Boolean(attrs.muted),
-              time: String(attrs.time || ""),
-              parent: typeof window !== "undefined" ? window.location.hostname || "localhost" : "localhost",
-            }) || currentSrc || sourceUrl;
-            return {
-              class: "dhi-embed__frame dhi-twitch-embed",
-              src,
-              width: String(attrs.width || 640),
-              height: String(attrs.height || 360),
-              allowfullscreen: "true",
-            };
-          },
-        });
+        return ({ node, getPos }) =>
+          createEditableMediaEmbedNodeView({
+            node,
+            getPos,
+            providerLabel: "Twitch",
+            requestKind: "twitch",
+            onRequestDialog,
+            buildFrameAttrs: (attrs) => {
+              const currentSrc = String(attrs.src || "");
+              const sourceUrl = String(attrs.sourceUrl || currentSrc || "");
+              const src =
+                getEmbedUrlFromTwitchUrl({
+                  url: sourceUrl,
+                  allowFullscreen: true,
+                  autoplay: Boolean(attrs.autoplay),
+                  muted: Boolean(attrs.muted),
+                  time: String(attrs.time || ""),
+                  parent:
+                    typeof window !== "undefined"
+                      ? window.location.hostname || "localhost"
+                      : "localhost",
+                }) ||
+                currentSrc ||
+                sourceUrl;
+              return {
+                class: "dhi-embed__frame dhi-twitch-embed",
+                src,
+                width: String(attrs.width || 640),
+                height: String(attrs.height || 360),
+                allowfullscreen: "true",
+              };
+            },
+          });
       },
     }).configure({
       parent: typeof window !== "undefined" ? window.location.hostname || "localhost" : "localhost",
@@ -715,10 +700,8 @@ export function buildDocumentEditorExtensions({
         return element;
       },
     }),
-    ...collaborationExtensions,
   ];
 }
-
 function createEditableMediaEmbedNodeView({
   node,
   getPos,
@@ -737,22 +720,16 @@ function createEditableMediaEmbedNodeView({
   const dom = document.createElement("div");
   dom.className = "dhi-embed";
   dom.setAttribute("data-block-type", requestKind);
-
   const headerButton = document.createElement("button");
   headerButton.type = "button";
   headerButton.className = "dhi-embed__header dhi-embed__header-button";
-
   const provider = document.createElement("span");
   provider.className = "dhi-embed__provider";
   provider.textContent = providerLabel;
-
   const url = document.createElement("span");
   url.className = "dhi-embed__url";
-
   headerButton.append(provider, url);
-
   const iframe = document.createElement("iframe");
-
   const render = (attrs: Record<string, unknown>) => {
     url.textContent = String(attrs.sourceUrl || attrs.src || "");
     const frameAttrs = buildFrameAttrs(attrs);
@@ -760,9 +737,7 @@ function createEditableMediaEmbedNodeView({
       iframe.setAttribute(key, value);
     }
   };
-
   render(node.attrs);
-
   headerButton.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
@@ -776,9 +751,7 @@ function createEditableMediaEmbedNodeView({
       pos,
     });
   });
-
   dom.append(headerButton, iframe);
-
   return {
     dom,
     update(updatedNode: any) {
@@ -789,19 +762,16 @@ function createEditableMediaEmbedNodeView({
     },
   };
 }
-
 class SelectableTableView extends TableView {
   selectNode() {
     this.dom.classList.add("ProseMirror-selectednode", "is-selected");
     this.table.classList.add("is-selected");
   }
-
   deselectNode() {
     this.dom.classList.remove("ProseMirror-selectednode", "is-selected");
     this.table.classList.remove("is-selected");
   }
 }
-
 export function buildDocumentEditorProps(options: {
   getEditor: () => Editor | undefined;
   onRequestSlashMenu: (position: MenuPosition) => void;
@@ -809,18 +779,15 @@ export function buildDocumentEditorProps(options: {
 }) {
   return {
     attributes: {
-      class:
-        "editor-document max-w-none min-h-[320px] px-8 py-8 focus:outline-none",
+      class: "editor-document max-w-none min-h-[320px] px-8 py-8 focus:outline-none",
     },
     handleKeyDown: (_view: unknown, event: KeyboardEvent) => {
       const editor = options.getEditor();
       if (!editor) return false;
-
       if (event.key === "Enter" && insertParagraphAfterSelectedStructuralNode(editor)) {
         event.preventDefault();
         return true;
       }
-
       if (
         (event.key === "Backspace" || event.key === "Delete") &&
         replaceSelectedStructuralNodeWithParagraph(editor)
@@ -828,27 +795,22 @@ export function buildDocumentEditorProps(options: {
         event.preventDefault();
         return true;
       }
-
       if (event.key === "Backspace" && selectAdjacentStructuralNode(editor, "backward")) {
         event.preventDefault();
         return true;
       }
-
       if (event.key === "Delete" && selectAdjacentStructuralNode(editor, "forward")) {
         event.preventDefault();
         return true;
       }
-
       if (event.key === "Tab" && !event.shiftKey && wouldExceedListNestingDepth(editor)) {
         event.preventDefault();
         return true;
       }
-
       if (event.key === " " && maybeConvertPendingMentionOnSpace(editor)) {
         event.preventDefault();
         return true;
       }
-
       if (event.key !== "/") return false;
       if (!editor.state.selection.empty) return false;
       const nextMenuPosition = readSlashMenuPosition(editor);
@@ -862,13 +824,17 @@ export function buildDocumentEditorProps(options: {
     handleClickOn: (
       _view: unknown,
       pos: number,
-      node: { type?: { name?: string }; attrs?: Record<string, unknown> },
+      node: {
+        type?: {
+          name?: string;
+        };
+        attrs?: Record<string, unknown>;
+      },
       nodePos: number,
       event: MouseEvent,
     ) => {
       const editor = options.getEditor();
       if (!editor || !editor.isEditable) return false;
-
       const nodeType = node.type?.name;
       if (nodeType === "inlineMath" || nodeType === "blockMath") {
         event.preventDefault();
@@ -880,7 +846,6 @@ export function buildDocumentEditorProps(options: {
         });
         return true;
       }
-
       if (nodeType === "mermaid") {
         event.preventDefault();
         options.onRequestDialog?.({
@@ -891,7 +856,6 @@ export function buildDocumentEditorProps(options: {
         });
         return true;
       }
-
       if (nodeType === "embed") {
         event.preventDefault();
         const currentUrl = String(node.attrs?.url ?? "");
@@ -905,7 +869,6 @@ export function buildDocumentEditorProps(options: {
         });
         return true;
       }
-
       if (nodeType === "mention") {
         event.preventDefault();
         options.onRequestDialog?.({
@@ -916,7 +879,6 @@ export function buildDocumentEditorProps(options: {
         });
         return true;
       }
-
       if (nodeType === "youtube" || nodeType === "twitch") {
         event.preventDefault();
         options.onRequestDialog?.({
@@ -927,7 +889,6 @@ export function buildDocumentEditorProps(options: {
         });
         return true;
       }
-
       return false;
     },
     handleClick: (_view: unknown, pos: number, event: MouseEvent) => {
@@ -940,7 +901,9 @@ export function buildDocumentEditorProps(options: {
       if (!linkRange) return false;
       event.preventDefault();
       editor.view.dispatch(
-        editor.state.tr.setSelection(TextSelection.create(editor.state.doc, linkRange.from, linkRange.to)),
+        editor.state.tr.setSelection(
+          TextSelection.create(editor.state.doc, linkRange.from, linkRange.to),
+        ),
       );
       options.onRequestDialog?.({
         kind: "link",
@@ -952,12 +915,10 @@ export function buildDocumentEditorProps(options: {
     },
   };
 }
-
 function wouldExceedListNestingDepth(ed: Editor) {
   const depth = currentListNestingDepth(ed);
   return depth >= MAX_LIST_NESTING_DEPTH;
 }
-
 function currentListNestingDepth(ed: Editor) {
   const { $from } = ed.state.selection;
   let depth = 0;
@@ -969,11 +930,11 @@ function currentListNestingDepth(ed: Editor) {
   }
   return depth;
 }
-
 function maybeConvertPendingMentionOnSpace(ed: Editor) {
   const selection = ed.state.selection;
   if (!selection.empty) return false;
-  if (ed.isActive("codeBlock") || ed.isActive("blockMath") || ed.isActive("inlineMath")) return false;
+  if (ed.isActive("codeBlock") || ed.isActive("blockMath") || ed.isActive("inlineMath"))
+    return false;
   const { $from } = selection;
   if (!$from.parent.isTextblock) return false;
   const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, "\ufffc");
@@ -1004,12 +965,10 @@ function maybeConvertPendingMentionOnSpace(ed: Editor) {
     ])
     .run();
 }
-
 function readSelectionText(ed: Editor) {
   const { from, to } = ed.state.selection;
   return ed.state.doc.textBetween(from, to, " ").trim();
 }
-
 function readLinkRangeAtPos(ed: Editor, pos: number) {
   const $pos = ed.state.doc.resolve(Math.max(0, Math.min(pos, ed.state.doc.content.size)));
   const parent = $pos.parent;
@@ -1019,11 +978,9 @@ function readLinkRangeAtPos(ed: Editor, pos: number) {
   if (!candidate.node || !candidate.node.isText) return null;
   const mark = candidate.node.marks.find((item) => item.type.name === "link");
   if (!mark) return null;
-
   let index = after.node === candidate.node ? $pos.index() : Math.max(0, $pos.index() - 1);
   let from = $pos.start() + candidate.offset;
   let to = from + candidate.node.nodeSize;
-
   while (index > 0) {
     const previous = parent.child(index - 1);
     const previousMark = previous.marks.find((item) => item.type.name === "link");
@@ -1031,7 +988,6 @@ function readLinkRangeAtPos(ed: Editor, pos: number) {
     from -= previous.nodeSize;
     index -= 1;
   }
-
   while (index + 1 < parent.childCount) {
     const next = parent.child(index + 1);
     const nextMark = next.marks.find((item) => item.type.name === "link");
@@ -1039,7 +995,6 @@ function readLinkRangeAtPos(ed: Editor, pos: number) {
     to += next.nodeSize;
     index += 1;
   }
-
   return {
     from,
     to,
@@ -1047,7 +1002,6 @@ function readLinkRangeAtPos(ed: Editor, pos: number) {
     text: ed.state.doc.textBetween(from, to, " "),
   };
 }
-
 function slugifyMentionID(value: string) {
   const normalized = value
     .trim()
@@ -1056,7 +1010,6 @@ function slugifyMentionID(value: string) {
     .replace(/^-+|-+$/g, "");
   return normalized || "mention";
 }
-
 function isStructuralNodeName(nodeName: string) {
   return [
     "image",
@@ -1073,7 +1026,6 @@ function isStructuralNodeName(nodeName: string) {
     "extensionPlaceholder",
   ].includes(nodeName);
 }
-
 function readSelectedStructuralNode(ed: Editor) {
   const selection = ed.state.selection;
   if (!(selection instanceof NodeSelection)) return null;
@@ -1084,7 +1036,6 @@ function readSelectedStructuralNode(ed: Editor) {
     to: selection.to,
   };
 }
-
 function insertParagraphAfterSelectedStructuralNode(ed: Editor) {
   const selected = readSelectedStructuralNode(ed);
   if (!selected) return false;
@@ -1097,7 +1048,6 @@ function insertParagraphAfterSelectedStructuralNode(ed: Editor) {
   ed.commands.focus(undefined, { scrollIntoView: false });
   return true;
 }
-
 function replaceSelectedStructuralNodeWithParagraph(ed: Editor) {
   const selected = readSelectedStructuralNode(ed);
   if (!selected) return false;
@@ -1111,11 +1061,7 @@ function replaceSelectedStructuralNodeWithParagraph(ed: Editor) {
   ed.commands.focus(undefined, { scrollIntoView: false });
   return true;
 }
-
-function selectAdjacentStructuralNode(
-  ed: Editor,
-  direction: "backward" | "forward",
-) {
+function selectAdjacentStructuralNode(ed: Editor, direction: "backward" | "forward") {
   const selection = ed.state.selection;
   if (!selection.empty) return false;
   const { $from } = selection;
@@ -1124,7 +1070,6 @@ function selectAdjacentStructuralNode(
   if (parentDepth < 0) return false;
   const parentNode = $from.node(parentDepth);
   const indexInParent = $from.index(parentDepth);
-
   if (direction === "backward") {
     if ($from.parentOffset !== 0 || indexInParent === 0) return false;
     const previousNode = parentNode.child(indexInParent - 1);
@@ -1133,7 +1078,6 @@ function selectAdjacentStructuralNode(
     ed.view.dispatch(ed.state.tr.setSelection(NodeSelection.create(ed.state.doc, previousPos)));
     return true;
   }
-
   if ($from.parentOffset !== $from.parent.content.size || indexInParent >= parentNode.childCount) {
     return false;
   }
@@ -1143,11 +1087,9 @@ function selectAdjacentStructuralNode(
   ed.view.dispatch(ed.state.tr.setSelection(NodeSelection.create(ed.state.doc, nextPos)));
   return true;
 }
-
 export function getSelectedGridContext(ed: Editor): GridSelectionContext | null {
   const resolvedFrom = ed.state.selection.$from;
   let selectedColumnIndex = 0;
-
   for (let depth = resolvedFrom.depth; depth > 0; depth -= 1) {
     const node = resolvedFrom.node(depth);
     if (node.type.name === "table") {
@@ -1165,35 +1107,36 @@ export function getSelectedGridContext(ed: Editor): GridSelectionContext | null 
       };
     }
   }
-
   return null;
 }
-
 export function replaceGridSelection(
   ed: Editor,
   mutate: (
     columns: JSONContent[],
     context: GridSelectionContext,
-  ) => { columns: JSONContent[]; focusColumnIndex: number } | null,
+  ) => {
+    columns: JSONContent[];
+    focusColumnIndex: number;
+  } | null,
   contextOverride?: SelectedGridHandle | null,
 ) {
   const liveContext = getSelectedGridContext(ed);
-  const context = liveContext ?? (contextOverride
-    ? {
-      gridNode: ed.state.doc.nodeAt(contextOverride.gridPos),
-      gridPos: contextOverride.gridPos,
-      columnIndex: contextOverride.columnIndex,
-    }
-    : null);
+  const context =
+    liveContext ??
+    (contextOverride
+      ? {
+          gridNode: ed.state.doc.nodeAt(contextOverride.gridPos),
+          gridPos: contextOverride.gridPos,
+          columnIndex: contextOverride.columnIndex,
+        }
+      : null);
   if (!context) return false;
   if (!context.gridNode || context.gridNode.type.name !== "grid") return false;
-
   const currentColumns = Array.from({ length: context.gridNode.childCount }, (_, index) =>
-    normalizeGridColumn(context.gridNode.child(index).toJSON(), index)
+    normalizeGridColumn(context.gridNode.child(index).toJSON(), index),
   );
   const next = mutate(currentColumns, context);
   if (!next) return false;
-
   const replacement = ed.state.schema.nodeFromJSON({
     type: "grid",
     content: next.columns.map((column, index) => normalizeGridColumn(column, index)),
@@ -1213,20 +1156,23 @@ export function replaceGridSelection(
   ed.commands.focus();
   return true;
 }
-
 export function deleteSelectedGrid(ed: Editor) {
   return deleteSelectedGridWithContext(ed, null);
 }
-
-export function deleteSelectedGridWithContext(ed: Editor, contextOverride?: SelectedGridHandle | null) {
+export function deleteSelectedGridWithContext(
+  ed: Editor,
+  contextOverride?: SelectedGridHandle | null,
+) {
   const liveContext = getSelectedGridContext(ed);
-  const context = liveContext ?? (contextOverride
-    ? {
-      gridNode: ed.state.doc.nodeAt(contextOverride.gridPos),
-      gridPos: contextOverride.gridPos,
-      columnIndex: contextOverride.columnIndex,
-    }
-    : null);
+  const context =
+    liveContext ??
+    (contextOverride
+      ? {
+          gridNode: ed.state.doc.nodeAt(contextOverride.gridPos),
+          gridPos: contextOverride.gridPos,
+          columnIndex: contextOverride.columnIndex,
+        }
+      : null);
   if (!context) return false;
   if (!context.gridNode || context.gridNode.type.name !== "grid") return false;
   const tr = replaceNodeWithParagraphSelection(
@@ -1239,7 +1185,6 @@ export function deleteSelectedGridWithContext(ed: Editor, contextOverride?: Sele
   ed.commands.focus();
   return true;
 }
-
 export function performGridAction(
   ed: Editor,
   action: BlockEditorGridAction,
@@ -1247,35 +1192,42 @@ export function performGridAction(
 ) {
   switch (action) {
     case "addColumn":
-      return replaceGridSelection(ed, (columns, context) => {
-        if (columns.length >= 4) {
-          return null;
-        }
-        const insertionIndex = Math.min(columns.length, context.columnIndex + 1);
-        const nextColumns = [...columns];
-        nextColumns.splice(insertionIndex, 0, emptyGridColumn(insertionIndex));
-        return {
-          columns: nextColumns,
-          focusColumnIndex: insertionIndex,
-        };
-      }, contextOverride);
+      return replaceGridSelection(
+        ed,
+        (columns, context) => {
+          if (columns.length >= 4) {
+            return null;
+          }
+          const insertionIndex = Math.min(columns.length, context.columnIndex + 1);
+          const nextColumns = [...columns];
+          nextColumns.splice(insertionIndex, 0, emptyGridColumn(insertionIndex));
+          return {
+            columns: nextColumns,
+            focusColumnIndex: insertionIndex,
+          };
+        },
+        contextOverride,
+      );
     case "removeColumn":
-      return replaceGridSelection(ed, (columns, context) => {
-        if (columns.length <= 2) {
-          return null;
-        }
-        const removalIndex = Math.max(0, Math.min(context.columnIndex, columns.length - 1));
-        const nextColumns = columns.filter((_, index) => index !== removalIndex);
-        return {
-          columns: nextColumns,
-          focusColumnIndex: Math.max(0, removalIndex - 1),
-        };
-      }, contextOverride);
+      return replaceGridSelection(
+        ed,
+        (columns, context) => {
+          if (columns.length <= 2) {
+            return null;
+          }
+          const removalIndex = Math.max(0, Math.min(context.columnIndex, columns.length - 1));
+          const nextColumns = columns.filter((_, index) => index !== removalIndex);
+          return {
+            columns: nextColumns,
+            focusColumnIndex: Math.max(0, removalIndex - 1),
+          };
+        },
+        contextOverride,
+      );
     case "deleteGrid":
       return deleteSelectedGridWithContext(ed, contextOverride);
   }
 }
-
 export function getSelectedExtensionContext(ed: Editor): ExtensionSelectionContext | null {
   const resolvedFrom = ed.state.selection.$from;
   const nodeAfter = resolvedFrom.nodeAfter;
@@ -1307,15 +1259,16 @@ export function getSelectedExtensionContext(ed: Editor): ExtensionSelectionConte
   }
   return null;
 }
-
 export function focusEditorSelection(ed: Editor, selection: FocusSelectionRequest) {
   const docSize = ed.state.doc.content.size;
   const from = Math.max(1, Math.min(selection.from, docSize));
   const to = Math.max(from, Math.min(selection.to, docSize));
   ed.chain().focus().setTextSelection({ from, to }).scrollIntoView().run();
 }
-
-export function computeReadingStats(ed: Editor): { wordCount: number; readingTime: string } {
+export function computeReadingStats(ed: Editor): {
+  wordCount: number;
+  readingTime: string;
+} {
   const text = ed.state.doc.textContent;
   const wordCount =
     typeof ed.storage.characterCount?.words === "function"
@@ -1326,14 +1279,12 @@ export function computeReadingStats(ed: Editor): { wordCount: number; readingTim
     readingTime: `${Math.max(1, Math.ceil(wordCount / 200))} min read`,
   };
 }
-
 export function computeCharacterCount(ed: Editor): number {
   if (typeof ed.storage.characterCount?.characters === "function") {
     return Number(ed.storage.characterCount.characters());
   }
   return ed.state.doc.textContent.length;
 }
-
 export function readEditorSurfaceSnapshot(
   ed: Editor,
   customNodes: ExtensionNodeType[],
@@ -1343,7 +1294,6 @@ export function readEditorSurfaceSnapshot(
   const selectedGrid = getSelectedGridContext(ed);
   const gridSelected = Boolean(selectedGrid);
   const selectedExtensionHandle = readSelectedExtensionHandle(ed, customNodes);
-
   return {
     characterCount: computeCharacterCount(ed),
     wordCount: readingStats.wordCount,
@@ -1355,10 +1305,10 @@ export function readEditorSurfaceSnapshot(
     selectedExtensionHandle,
     selectedGridHandle: selectedGrid
       ? {
-        gridPos: selectedGrid.gridPos,
-        columnIndex: selectedGrid.columnIndex,
-        columnCount: selectedGrid.gridNode.childCount ?? 0,
-      }
+          gridPos: selectedGrid.gridPos,
+          columnIndex: selectedGrid.columnIndex,
+          columnCount: selectedGrid.gridNode.childCount ?? 0,
+        }
       : null,
     inspectorSelectionKey: readInspectorSelectionKey(ed, selectedGrid, selectedExtensionHandle),
     tableSelected: !gridSelected && ed.isActive("table"),
@@ -1368,9 +1318,7 @@ export function readEditorSurfaceSnapshot(
     toolbarState: readEditorToolbarState(ed, allowedNodes),
   };
 }
-
 export { toggleEditorVimMode, type VimEditorMode };
-
 function readInspectorSelectionKey(
   ed: Editor,
   selectedGrid: GridSelectionContext | null,
@@ -1396,7 +1344,6 @@ function readInspectorSelectionKey(
   }
   return null;
 }
-
 export function readSelectedImage(ed: Editor): BlockEditorSelectedImage | null {
   if (!ed.isActive("image")) return null;
   const attrs = ed.getAttributes("image");
@@ -1406,37 +1353,30 @@ export function readSelectedImage(ed: Editor): BlockEditorSelectedImage | null {
     assetId: typeof attrs.assetId === "string" ? attrs.assetId : "",
   };
 }
-
 export function readCurrentTextColor(ed: Editor): string | null {
   const color = String(ed.getAttributes("textStyle").color ?? "").trim();
-  return color || null;
+  return color;
 }
-
 export function readCurrentFontFamily(ed: Editor): string | null {
   const fontFamily = String(ed.getAttributes("textStyle").fontFamily ?? "").trim();
-  return fontFamily || null;
+  return fontFamily;
 }
-
 export function readCurrentFontSize(ed: Editor): string | null {
   const fontSize = String(ed.getAttributes("textStyle").fontSize ?? "").trim();
-  return fontSize || null;
+  return fontSize;
 }
-
 export function readCurrentLineHeight(ed: Editor): string | null {
   const lineHeight = String(ed.getAttributes("textStyle").lineHeight ?? "").trim();
-  return lineHeight || null;
+  return lineHeight;
 }
-
 export function readCurrentBackgroundColor(ed: Editor): string | null {
   const backgroundColor = String(ed.getAttributes("textStyle").backgroundColor ?? "").trim();
-  return backgroundColor || null;
+  return backgroundColor;
 }
-
 export function readInvisibleCharactersVisible(ed: Editor): boolean {
   const visibility = ed.storage.invisibleCharacters?.visibility;
   return typeof visibility === "function" ? Boolean(visibility()) : false;
 }
-
 export function readSlashMenuPosition(ed: Editor): MenuPosition | null {
   if (!ed.state.selection.empty) return null;
   const { from } = ed.state.selection;
@@ -1450,16 +1390,14 @@ export function readSlashMenuPosition(ed: Editor): MenuPosition | null {
     y: coords.bottom + 4,
   };
 }
-
 export function readSelectedExtensionHandle(
   ed: Editor,
   customNodes: ExtensionNodeType[],
 ): SelectedExtensionBlockHandle | null {
   const context = getSelectedExtensionContext(ed);
   if (!context) return null;
-  const extensionKey = typeof context.node.attrs.extensionKey === "string"
-    ? context.node.attrs.extensionKey
-    : "";
+  const extensionKey =
+    typeof context.node.attrs.extensionKey === "string" ? context.node.attrs.extensionKey : "";
   const supportLevel =
     context.nodeType === "extensionPlaceholder"
       ? String(context.node.attrs.supportLevel || "unsupported")
@@ -1472,7 +1410,6 @@ export function readSelectedExtensionHandle(
     supportLevel: supportLevel as "complete" | "partial" | "unsupported",
   };
 }
-
 export function buildSelectedExtensionBlock(
   handle: SelectedExtensionBlockHandle | null,
 ): BlockEditorSelectedExtensionBlock | null {
@@ -1494,7 +1431,6 @@ export function buildSelectedExtensionBlock(
     supportLevel: handle.supportLevel,
   };
 }
-
 export function updateSelectedExtensionNodeAttrs(
   ed: Editor,
   nodePos: number,
@@ -1511,7 +1447,6 @@ export function updateSelectedExtensionNodeAttrs(
   ed.commands.focus();
   return true;
 }
-
 export function readEditorToolbarState(
   ed: Editor,
   allowedNodes?: string[],
@@ -1534,7 +1469,6 @@ export function readEditorToolbarState(
     textFormattingVisible &&
     !inListItem &&
     (ed.isActive("paragraph") || ed.isActive("heading") || ed.isActive("blockquote"));
-
   return {
     active: {
       bold: ed.isActive("bold"),
@@ -1599,7 +1533,6 @@ export function readEditorToolbarState(
     },
   };
 }
-
 function readToolbarFocusContext(ed: Editor): {
   nodeSelectionType: string | null;
   ancestorTypes: Set<string>;
@@ -1614,7 +1547,6 @@ function readToolbarFocusContext(ed: Editor): {
     ancestorTypes,
   };
 }
-
 export function executeToolbarAction(
   ed: Editor,
   action: BlockEditorToolbarAction,
@@ -1666,12 +1598,7 @@ export function executeToolbarAction(
       if (from !== to) {
         const latex = selectedText.trim();
         if (!latex) return { kind: "blocked" };
-        ed
-          .chain()
-          .focus()
-          .deleteSelection()
-          .insertInlineMath({ latex })
-          .run();
+        ed.chain().focus().deleteSelection().insertInlineMath({ latex }).run();
         return { kind: "handled" };
       }
       return {
@@ -1774,61 +1701,45 @@ export function executeToolbarAction(
       return { kind: "handled" };
   }
 }
-
 export function setEditorTextColor(ed: Editor, color: string) {
   ed.chain().focus().setColor(color).run();
 }
-
 export function clearEditorTextColor(ed: Editor) {
   ed.chain().focus().unsetColor().run();
 }
-
 export function setEditorBackgroundColor(ed: Editor, color: string) {
   ed.chain().focus().setBackgroundColor(color).run();
 }
-
 export function clearEditorBackgroundColor(ed: Editor) {
   ed.chain().focus().unsetBackgroundColor().run();
 }
-
 export function setEditorFontFamily(ed: Editor, fontFamily: string) {
   ed.chain().focus().setFontFamily(fontFamily).run();
 }
-
 export function clearEditorFontFamily(ed: Editor) {
   ed.chain().focus().unsetFontFamily().run();
 }
-
 export function setEditorFontSize(ed: Editor, fontSize: string) {
   ed.chain().focus().setFontSize(fontSize).run();
 }
-
 export function clearEditorFontSize(ed: Editor) {
   ed.chain().focus().unsetFontSize().run();
 }
-
 export function setEditorLineHeight(ed: Editor, lineHeight: string) {
   ed.chain().focus().setLineHeight(lineHeight).run();
 }
-
 export function clearEditorLineHeight(ed: Editor) {
   ed.chain().focus().unsetLineHeight().run();
 }
-
 export function toggleEditorInvisibleCharacters(ed: Editor) {
   ed.chain().focus().toggleInvisibleCharacters().run();
 }
-
 export function insertEmojiIntoEditor(ed: Editor, shortcode: string) {
   const normalized = shortcode.trim().replace(/^:+|:+$/g, "");
   if (!normalized) return false;
   return ed.chain().focus().setEmoji(normalized).run();
 }
-
-export function deleteSelectedExtensionBlock(
-  ed: Editor,
-  selection: SelectedExtensionBlockHandle,
-) {
+export function deleteSelectedExtensionBlock(ed: Editor, selection: SelectedExtensionBlockHandle) {
   const node = ed.state.doc.nodeAt(selection.nodePos);
   if (!node || node.type.name !== selection.nodeType) return false;
   const tr = replaceNodeWithParagraphSelection(
@@ -1841,13 +1752,15 @@ export function deleteSelectedExtensionBlock(
   ed.commands.focus();
   return true;
 }
-
 export function insertAssetImageIntoEditor(
   ed: Editor,
-  image: { src: string; alt?: string; assetId?: string },
+  image: {
+    src: string;
+    alt?: string;
+    assetId?: string;
+  },
 ) {
-  ed
-    .chain()
+  ed.chain()
     .focus()
     .insertContent([
       {
@@ -1862,13 +1775,17 @@ export function insertAssetImageIntoEditor(
     ])
     .run();
 }
-
 export function insertAssetFileIntoEditor(
   ed: Editor,
-  file: { href: string; label: string; assetId?: string; contentType?: string; sizeBytes?: number },
+  file: {
+    href: string;
+    label: string;
+    assetId?: string;
+    contentType?: string;
+    sizeBytes?: number;
+  },
 ) {
-  ed
-    .chain()
+  ed.chain()
     .focus()
     .insertContent([
       {
@@ -1885,13 +1802,17 @@ export function insertAssetFileIntoEditor(
     ])
     .run();
 }
-
 export function insertAssetAudioIntoEditor(
   ed: Editor,
-  audio: { src: string; label?: string; assetId?: string; contentType?: string; sizeBytes?: number },
+  audio: {
+    src: string;
+    label?: string;
+    assetId?: string;
+    contentType?: string;
+    sizeBytes?: number;
+  },
 ) {
-  ed
-    .chain()
+  ed.chain()
     .focus()
     .insertContent([
       {
@@ -1908,13 +1829,15 @@ export function insertAssetAudioIntoEditor(
     ])
     .run();
 }
-
 export function replaceSelectedImageInEditor(
   ed: Editor,
-  image: { src: string; alt?: string; assetId?: string },
+  image: {
+    src: string;
+    alt?: string;
+    assetId?: string;
+  },
 ) {
-  ed
-    .chain()
+  ed.chain()
     .focus()
     .updateAttributes("image", {
       src: image.src,
@@ -1923,35 +1846,27 @@ export function replaceSelectedImageInEditor(
     })
     .run();
 }
-
 export function updateSelectedImageAltInEditor(ed: Editor, alt: string) {
   ed.chain().focus().updateAttributes("image", { alt }).run();
 }
-
 export function removeSelectedImageFromEditor(ed: Editor) {
   ed.chain().focus().deleteSelection().run();
 }
-
 export function insertTableIntoEditor(ed: Editor) {
-  ed
-    .chain()
+  ed.chain()
     .focus()
     .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
     .createParagraphNear()
     .run();
 }
-
 export function insertGridIntoEditor(ed: Editor, columns = 2) {
-  ed
-    .chain()
+  ed.chain()
     .focus()
     .insertContent([createGridContent(columns), { type: "paragraph" }])
     .run();
 }
-
 export function insertDetailsIntoEditor(ed: Editor) {
-  ed
-    .chain()
+  ed.chain()
     .focus()
     .insertContent({
       type: "details",
@@ -1963,13 +1878,17 @@ export function insertDetailsIntoEditor(ed: Editor) {
         },
         {
           type: "detailsContent",
-          content: [{ type: "paragraph", content: [{ type: "text", text: "Add expandable content here." }] }],
+          content: [
+            {
+              type: "paragraph",
+              content: [{ type: "text", text: "Add expandable content here." }],
+            },
+          ],
         },
       ],
     })
     .run();
 }
-
 export function insertYoutubeIntoEditor(ed: Editor, src: string) {
   const normalizedSrc = src.trim();
   const embedSrc = getEmbedUrlFromYoutubeUrl({
@@ -1982,18 +1901,21 @@ export function insertYoutubeIntoEditor(ed: Editor, src: string) {
   if (!embedSrc) {
     return false;
   }
-  return ed.chain().focus().insertContent([
-    {
-      type: "youtube",
-      attrs: {
-        src: embedSrc,
-        sourceUrl: normalizedSrc,
+  return ed
+    .chain()
+    .focus()
+    .insertContent([
+      {
+        type: "youtube",
+        attrs: {
+          src: embedSrc,
+          sourceUrl: normalizedSrc,
+        },
       },
-    },
-    { type: "paragraph" },
-  ]).run();
+      { type: "paragraph" },
+    ])
+    .run();
 }
-
 export function updateYoutubeInEditor(ed: Editor, pos: number, src: string) {
   const normalizedSrc = src.trim();
   const embedSrc = getEmbedUrlFromYoutubeUrl({
@@ -2017,7 +1939,6 @@ export function updateYoutubeInEditor(ed: Editor, pos: number, src: string) {
   ed.commands.focus(undefined, { scrollIntoView: false });
   return true;
 }
-
 export function insertTwitchIntoEditor(ed: Editor, src: string) {
   const normalizedSrc = src.trim();
   const embedSrc = getEmbedUrlFromTwitchUrl({
@@ -2030,18 +1951,21 @@ export function insertTwitchIntoEditor(ed: Editor, src: string) {
   if (!embedSrc) {
     return false;
   }
-  return ed.chain().focus().insertContent([
-    {
-      type: "twitch",
-      attrs: {
-        src: embedSrc,
-        sourceUrl: normalizedSrc,
+  return ed
+    .chain()
+    .focus()
+    .insertContent([
+      {
+        type: "twitch",
+        attrs: {
+          src: embedSrc,
+          sourceUrl: normalizedSrc,
+        },
       },
-    },
-    { type: "paragraph" },
-  ]).run();
+      { type: "paragraph" },
+    ])
+    .run();
 }
-
 export function updateTwitchInEditor(ed: Editor, pos: number, src: string) {
   const normalizedSrc = src.trim();
   const embedSrc = getEmbedUrlFromTwitchUrl({
@@ -2066,7 +1990,6 @@ export function updateTwitchInEditor(ed: Editor, pos: number, src: string) {
   ed.commands.focus(undefined, { scrollIntoView: false });
   return true;
 }
-
 export function insertEmbedIntoEditor(ed: Editor, input: string) {
   const normalized = normalizeEmbedInput(input);
   if (!normalized) return false;
@@ -2082,7 +2005,6 @@ export function insertEmbedIntoEditor(ed: Editor, input: string) {
     ])
     .run();
 }
-
 export function updateEmbedInEditor(ed: Editor, pos: number, input: string) {
   const normalized = normalizeEmbedInput(input);
   if (!normalized) return false;
@@ -2096,7 +2018,6 @@ export function updateEmbedInEditor(ed: Editor, pos: number, input: string) {
   ed.commands.focus(undefined, { scrollIntoView: false });
   return true;
 }
-
 export function insertMermaidIntoEditor(ed: Editor, code: string) {
   const normalizedCode = code.trim();
   if (!normalizedCode) return false;
@@ -2115,7 +2036,6 @@ export function insertMermaidIntoEditor(ed: Editor, code: string) {
     ])
     .run();
 }
-
 export function updateMermaidInEditor(ed: Editor, pos: number, code: string) {
   const normalizedCode = code.trim();
   if (!normalizedCode) return false;
@@ -2129,31 +2049,38 @@ export function updateMermaidInEditor(ed: Editor, pos: number, code: string) {
   ed.commands.focus(undefined, { scrollIntoView: false });
   return true;
 }
-
 export function insertMentionIntoEditor(ed: Editor, label: string) {
   const normalizedLabel = label.trim();
   if (!normalizedLabel) return false;
   const { from, to } = ed.state.selection;
   if (from !== to) {
-    return ed.chain().focus().deleteSelection().insertContent({
+    return ed
+      .chain()
+      .focus()
+      .deleteSelection()
+      .insertContent({
+        type: "mention",
+        attrs: {
+          id: slugifyMentionID(normalizedLabel),
+          label: normalizedLabel,
+          mentionSuggestionChar: "@",
+        },
+      })
+      .run();
+  }
+  return ed
+    .chain()
+    .focus()
+    .insertContent({
       type: "mention",
       attrs: {
         id: slugifyMentionID(normalizedLabel),
         label: normalizedLabel,
         mentionSuggestionChar: "@",
       },
-    }).run();
-  }
-  return ed.chain().focus().insertContent({
-    type: "mention",
-    attrs: {
-      id: slugifyMentionID(normalizedLabel),
-      label: normalizedLabel,
-      mentionSuggestionChar: "@",
-    },
-  }).run();
+    })
+    .run();
 }
-
 export function updateMentionInEditor(ed: Editor, pos: number, label: string) {
   const normalizedLabel = label.trim();
   if (!normalizedLabel) return false;
@@ -2169,13 +2096,11 @@ export function updateMentionInEditor(ed: Editor, pos: number, label: string) {
   ed.commands.focus(undefined, { scrollIntoView: false });
   return true;
 }
-
 export function insertInlineMathIntoEditor(ed: Editor, latex: string) {
   const normalizedLatex = latex.trim();
   if (!normalizedLatex) return false;
   return ed.chain().focus().insertInlineMath({ latex: normalizedLatex }).run();
 }
-
 export function updateInlineMathInEditor(ed: Editor, pos: number, latex: string) {
   const normalizedLatex = latex.trim();
   if (!normalizedLatex) return false;
@@ -2189,11 +2114,9 @@ export function updateInlineMathInEditor(ed: Editor, pos: number, latex: string)
   ed.commands.focus(undefined, { scrollIntoView: false });
   return true;
 }
-
 export function insertBlockMathIntoEditor(ed: Editor, latex: string) {
   return ed.chain().focus().insertBlockMath({ latex }).createParagraphNear().run();
 }
-
 export function updateBlockMathInEditor(ed: Editor, pos: number, latex: string) {
   const normalizedLatex = latex.trim();
   if (!normalizedLatex) return false;
@@ -2207,13 +2130,11 @@ export function updateBlockMathInEditor(ed: Editor, pos: number, latex: string) 
   ed.commands.focus(undefined, { scrollIntoView: false });
   return true;
 }
-
 export function setEditorLink(ed: Editor, href: string) {
   const normalizedHref = href.trim();
   if (!normalizedHref) return false;
   return ed.chain().focus().setLink({ href: normalizedHref }).run();
 }
-
 export function performTableAction(ed: Editor, action: BlockEditorTableAction) {
   switch (action) {
     case "addRowBefore":
@@ -2242,14 +2163,12 @@ export function performTableAction(ed: Editor, action: BlockEditorTableAction) {
       return;
   }
 }
-
 export function insertCustomBlockIntoEditor(ed: Editor, block: ExtensionNodeType) {
   if (extensionNodeSupportLevel(block) !== "complete") return false;
   const defaults = extensionNodeDefaults(block);
   switch (block.style) {
     case "callout":
-      ed
-        .chain()
+      ed.chain()
         .focus()
         .insertContent([
           {
@@ -2266,8 +2185,7 @@ export function insertCustomBlockIntoEditor(ed: Editor, block: ExtensionNodeType
         .run();
       return true;
     case "button":
-      ed
-        .chain()
+      ed.chain()
         .focus()
         .insertContent([
           {
@@ -2287,7 +2205,6 @@ export function insertCustomBlockIntoEditor(ed: Editor, block: ExtensionNodeType
       return false;
   }
 }
-
 export function executeSlashCommand(
   ed: Editor,
   command: BlockEditorSlashCommandId,
@@ -2297,10 +2214,12 @@ export function executeSlashCommand(
   },
 ): SlashCommandExecutionResult {
   const { from } = ed.state.selection;
-  ed.chain().focus().deleteRange({ from: from - 1, to: from }).run();
+  ed.chain()
+    .focus()
+    .deleteRange({ from: from - 1, to: from })
+    .run();
   const allowCommand = (commandId: BlockEditorSlashCommandId) =>
     isBlockEditorCommandAllowed(commandId, options.allowedNodes);
-
   switch (command) {
     case "paragraph":
       ed.chain().focus().setParagraph().run();
@@ -2341,13 +2260,13 @@ export function executeSlashCommand(
     case "embed":
       return allowCommand("embed")
         ? {
-          kind: "request_dialog",
-          request: {
-            kind: "embed",
-            mode: "insert",
-            currentValue: "",
-          },
-        }
+            kind: "request_dialog",
+            request: {
+              kind: "embed",
+              mode: "insert",
+              currentValue: "",
+            },
+          }
         : { kind: "blocked" };
     case "table":
       if (!allowCommand("table")) return { kind: "blocked" };
@@ -2364,46 +2283,46 @@ export function executeSlashCommand(
     case "youtube":
       return allowCommand("youtube")
         ? {
-          kind: "request_dialog",
-          request: {
-            kind: "youtube",
-            mode: "insert",
-            currentValue: "",
-          },
-        }
+            kind: "request_dialog",
+            request: {
+              kind: "youtube",
+              mode: "insert",
+              currentValue: "",
+            },
+          }
         : { kind: "blocked" };
     case "twitch":
       return allowCommand("twitch")
         ? {
-          kind: "request_dialog",
-          request: {
-            kind: "twitch",
-            mode: "insert",
-            currentValue: "",
-          },
-        }
+            kind: "request_dialog",
+            request: {
+              kind: "twitch",
+              mode: "insert",
+              currentValue: "",
+            },
+          }
         : { kind: "blocked" };
     case "blockMath":
       return allowCommand("blockMath")
         ? {
-          kind: "request_dialog",
-          request: {
-            kind: "blockMath",
-            mode: "insert",
-            currentValue: "",
-          },
-        }
+            kind: "request_dialog",
+            request: {
+              kind: "blockMath",
+              mode: "insert",
+              currentValue: "",
+            },
+          }
         : { kind: "blocked" };
     case "mermaid":
       return allowCommand("mermaid")
         ? {
-          kind: "request_dialog",
-          request: {
-            kind: "mermaid",
-            mode: "insert",
-            currentValue: "",
-          },
-        }
+            kind: "request_dialog",
+            request: {
+              kind: "mermaid",
+              mode: "insert",
+              currentValue: "",
+            },
+          }
         : { kind: "blocked" };
     default: {
       const customNode = options.customNodes.find((node) => node.key === command);
@@ -2415,7 +2334,6 @@ export function executeSlashCommand(
     }
   }
 }
-
 function gridColumnFocusPos(gridPos: number, gridNode: any, columnIndex: number): number {
   let pos = gridPos + 1;
   for (let index = 0; index < columnIndex; index += 1) {

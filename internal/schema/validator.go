@@ -139,17 +139,6 @@ func DefaultSiteSettings(spaceName string) SiteSettings {
 				{Code: "en", Label: "English", Direction: "ltr"},
 			},
 		},
-		Collaboration: CollaborationConfig{
-			RealtimeEnabled:  true,
-			PresenceEnabled:  true,
-			ActivityEnabled:  true,
-			EntryLockingMode: "soft_warning",
-			LeaseTimeoutSecs: 300,
-			IdleTimeoutSecs:  60,
-		},
-		Proposals: ProposalSettings{
-			BaseSnapshotRetentionDays: intPtr(90),
-		},
 		Comments: DefaultCommentPolicy(),
 	}
 }
@@ -176,7 +165,7 @@ func DefaultCollectionSettings() CollectionSettings {
 				VisibleFields: []string{"status", "updated"},
 			},
 			Kanban: CollectionKanbanViewSettings{
-				VisibleFields: []string{"status", "activity"},
+				VisibleFields: []string{"status"},
 				GroupBy:       "status",
 				DateField:     "updated",
 			},
@@ -200,8 +189,6 @@ func DefaultCollectionSettings() CollectionSettings {
 func defaultCollectionEditorSettings() CollectionEditorSettings {
 	return CollectionEditorSettings{
 		SourceModes:                 []string{"visual"},
-		LockingPolicy:               "soft_warning",
-		ProposalMode:                "trusted_only",
 		TranslationCompletionPolicy: "optional",
 		NodeWhitelist:               []string{},
 	}
@@ -357,35 +344,13 @@ func ValidateSiteSettings(input SiteSettings, fallback SiteSettings) (SiteSettin
 	}
 	next.Localization = localization
 
-	collaboration, err := validateCollaboration(input.Collaboration, fallback.Collaboration)
-	if err != nil {
-		return SiteSettings{}, err
-	}
-	next.Collaboration = collaboration
-
 	comments, err := validateCommentPolicy(input.Comments, fallback.Comments)
 	if err != nil {
 		return SiteSettings{}, err
 	}
 	next.Comments = comments
-	next.Proposals = validateProposalSettings(input.Proposals, fallback.Proposals)
 
 	return next, nil
-}
-
-func validateProposalSettings(input ProposalSettings, fallback ProposalSettings) ProposalSettings {
-	next := fallback
-	if next.BaseSnapshotRetentionDays == nil || *next.BaseSnapshotRetentionDays < 0 {
-		next.BaseSnapshotRetentionDays = intPtr(90)
-	}
-	if input.BaseSnapshotRetentionDays != nil {
-		retention := *input.BaseSnapshotRetentionDays
-		if retention < 0 {
-			retention = 90
-		}
-		next.BaseSnapshotRetentionDays = &retention
-	}
-	return next
 }
 
 func validateCommentPolicy(input CommentPolicy, fallback CommentPolicy) (CommentPolicy, error) {
@@ -492,45 +457,6 @@ func EffectiveCommentPolicy(spacePolicy CommentPolicy, collectionSettings Collec
 		return collectionSettings.Policy
 	}
 	return spacePolicy
-}
-
-func validateCollaboration(input CollaborationConfig, fallback CollaborationConfig) (CollaborationConfig, error) {
-	next := fallback
-	if next.EntryLockingMode == "" {
-		next = DefaultSiteSettings("").Collaboration
-	}
-	if strings.TrimSpace(input.EntryLockingMode) == "" && input.LeaseTimeoutSecs == 0 && input.IdleTimeoutSecs == 0 {
-		return next, nil
-	}
-
-	next.RealtimeEnabled = input.RealtimeEnabled
-	next.PresenceEnabled = input.PresenceEnabled
-	next.ActivityEnabled = input.ActivityEnabled
-
-	if mode := strings.TrimSpace(input.EntryLockingMode); mode != "" {
-		switch mode {
-		case "lease_takeover", "soft_warning", "hard_lock":
-			next.EntryLockingMode = mode
-		default:
-			return CollaborationConfig{}, errors.New("collaboration entry locking mode must be lease_takeover, soft_warning, or hard_lock")
-		}
-	}
-
-	if input.LeaseTimeoutSecs > 0 {
-		next.LeaseTimeoutSecs = input.LeaseTimeoutSecs
-	}
-	if input.IdleTimeoutSecs > 0 {
-		next.IdleTimeoutSecs = input.IdleTimeoutSecs
-	}
-
-	if next.LeaseTimeoutSecs < 30 {
-		return CollaborationConfig{}, errors.New("lease timeout must be at least 30 seconds")
-	}
-	if next.IdleTimeoutSecs < 15 {
-		return CollaborationConfig{}, errors.New("idle timeout must be at least 15 seconds")
-	}
-
-	return next, nil
 }
 
 func ValidateCollectionSchema(input CollectionSchema) (CollectionSchema, error) {
@@ -893,7 +819,7 @@ func normalizeListViewColumnKey(value string, fieldNames map[string]struct{}) st
 		return ""
 	}
 	switch column {
-	case "title", "id", "slug", "status", "created", "scheduled", "published", "live", "proposal", "language", "translations", "activity", "views", "updated":
+	case "title", "id", "slug", "status", "created", "scheduled", "published", "live", "language", "translations", "views", "updated":
 		return column
 	}
 	if strings.HasPrefix(column, "field:") {
@@ -991,31 +917,6 @@ func validateCollectionEditorSettings(input CollectionEditorSettings) (Collectio
 	}
 	if len(settings.SourceModes) == 0 {
 		settings.SourceModes = append([]string(nil), defaults.SourceModes...)
-	}
-
-	switch policy := strings.TrimSpace(strings.ToLower(input.LockingPolicy)); policy {
-	case "", "inherit", "lease_takeover", "soft_warning", "hard_lock":
-		if policy != "" {
-			settings.LockingPolicy = policy
-		}
-	default:
-		return CollectionEditorSettings{}, fmt.Errorf("unsupported locking policy %q", input.LockingPolicy)
-	}
-
-	switch mode := strings.TrimSpace(strings.ToLower(input.ProposalMode)); mode {
-	case "", "disabled", "trusted_only", "open":
-		if mode != "" {
-			settings.ProposalMode = mode
-		}
-	default:
-		return CollectionEditorSettings{}, fmt.Errorf("unsupported proposal mode %q", input.ProposalMode)
-	}
-	if input.ProposalBaseSnapshotRetentionDays != nil {
-		retention := *input.ProposalBaseSnapshotRetentionDays
-		if retention < 0 {
-			return CollectionEditorSettings{}, errors.New("proposal base snapshot retention must be zero or greater")
-		}
-		settings.ProposalBaseSnapshotRetentionDays = &retention
 	}
 
 	switch policy := strings.TrimSpace(strings.ToLower(input.TranslationCompletionPolicy)); policy {

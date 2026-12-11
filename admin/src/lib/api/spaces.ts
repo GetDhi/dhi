@@ -1,7 +1,5 @@
 import { api } from "./client";
-
 import type { Capabilities, CollectionScope } from "./permissions";
-
 export interface Space {
   id: string;
   organization_id: string;
@@ -16,7 +14,6 @@ export interface Space {
   created_at: string;
   updated_at: string;
 }
-
 export interface Collection {
   id: string;
   space_id: string;
@@ -28,7 +25,6 @@ export interface Collection {
   created_at: string;
   updated_at: string;
 }
-
 export interface CollectionSettings {
   additional_statuses: CollectionStatus[];
   versioning: {
@@ -53,7 +49,6 @@ export interface CollectionSettings {
   };
   comments: CollectionCommentSettings;
 }
-
 export interface CollectionListViewSettings {
   general?: CollectionViewGeneralSettings;
   table?: CollectionTableViewSettings;
@@ -66,36 +61,30 @@ export interface CollectionListViewSettings {
   default_view?: "table" | "list" | "grid" | "kanban" | "calendar";
   enabled_views?: Array<"table" | "list" | "grid" | "kanban" | "calendar">;
 }
-
 export interface CollectionViewGeneralSettings {
   primary_field?: string;
   default_view?: "table" | "list" | "grid" | "kanban" | "calendar";
   enabled_views?: Array<"table" | "list" | "grid" | "kanban" | "calendar">;
 }
-
 export interface CollectionTableViewSettings {
   visible_columns?: string[];
   pinned_columns?: string[];
   column_widths?: Record<string, number>;
   density?: "compact" | "default" | "comfortable";
 }
-
 export interface CollectionLayoutViewSettings {
   secondary_field?: string;
   visible_fields?: string[];
 }
-
 export interface CollectionKanbanViewSettings {
   secondary_field?: string;
   visible_fields?: string[];
   group_by?: string;
   date_field?: string;
 }
-
 export interface CollectionCalendarViewSettings {
   date_field?: string;
 }
-
 export interface UserCollectionViewPreference {
   general?: UserCollectionViewGeneralPreference;
   table?: CollectionTableViewSettings;
@@ -107,39 +96,30 @@ export interface UserCollectionViewPreference {
   preferred_view?: "table" | "list" | "grid" | "kanban" | "calendar" | "";
   updated_at?: string;
 }
-
 export interface UserCollectionViewGeneralPreference {
   primary_field?: string;
   preferred_view?: "table" | "list" | "grid" | "kanban" | "calendar" | "";
 }
-
 export interface CollectionEditorSettings {
   source_modes: Array<"visual" | "source">;
-  locking_policy: "inherit" | "lease_takeover" | "soft_warning" | "hard_lock";
-  proposal_mode: "disabled" | "trusted_only" | "open";
-  proposal_base_snapshot_retention_days?: number | null;
-  translation_completion_policy: "optional" | "require_all_locales_present" | "require_all_locales_live";
+  translation_completion_policy:
+    "optional" | "require_all_locales_present" | "require_all_locales_live";
   node_whitelist?: string[];
 }
-
 export type CollectionEditorLayoutZone = "main" | "rail" | "advanced";
 export type CollectionEditorLayoutWidth = "full" | "half";
-
 export interface CollectionEditorLayoutField {
   name: string;
   width?: CollectionEditorLayoutWidth;
 }
-
 export interface CollectionEditorLayoutSection {
   label?: string;
   zone: CollectionEditorLayoutZone;
   fields: CollectionEditorLayoutField[];
 }
-
 export interface CollectionEditorLayout {
   sections?: CollectionEditorLayoutSection[];
 }
-
 export interface CommentPolicy {
   enabled: boolean;
   moderation_mode: "premoderated" | "auto_approve";
@@ -156,17 +136,14 @@ export interface CommentPolicy {
   emit_automation_events: boolean;
   notification_email_enabled: boolean;
 }
-
 export interface CollectionCommentSettings {
   mode: "inherit" | "custom";
   policy: CommentPolicy;
 }
-
 export interface CollectionStatus {
   value: string;
   label: string;
 }
-
 export interface CollectionField {
   name: string;
   type: string;
@@ -184,25 +161,21 @@ export interface CollectionField {
   write_roles?: string[];
   config?: Record<string, unknown>;
 }
-
 export interface CollectionSchema {
   localized: boolean;
   fields: CollectionField[];
 }
-
 export interface CreateCollectionInput {
   name: string;
   label: string;
   schema: CollectionSchema;
   settings?: CollectionSettings;
 }
-
 export interface UpdateCollectionInput {
   label: string;
   schema: CollectionSchema;
   settings: CollectionSettings;
 }
-
 export interface SiteSettings {
   site_name: string;
   tagline: string;
@@ -232,29 +205,18 @@ export interface SiteSettings {
   localization: {
     enabled: boolean;
     default_locale: string;
-    locales: { code: string; label: string; direction?: "ltr" | "rtl" }[];
-  };
-  collaboration: CollaborationSettings;
-  proposals?: {
-    base_snapshot_retention_days?: number | null;
+    locales: {
+      code: string;
+      label: string;
+      direction?: "ltr" | "rtl";
+    }[];
   };
   comments: CommentPolicy;
 }
-
-export interface CollaborationSettings {
-  realtime_enabled: boolean;
-  presence_enabled: boolean;
-  activity_feed_enabled: boolean;
-  entry_locking_mode: "lease_takeover" | "soft_warning" | "hard_lock";
-  lease_timeout_seconds: number;
-  idle_timeout_seconds: number;
-}
-
 export interface NavigationItem {
   label: string;
   url: string;
 }
-
 export interface Domain {
   id: string;
   space_id: string;
@@ -269,27 +231,32 @@ export interface Domain {
   created_at: string;
   updated_at: string;
 }
-
 export interface Template {
   key: string;
   label: string;
   description: string;
   site_name: string;
   navigation: NavigationItem[];
-  collections: { name: string; label: string; fields: string[] }[];
+  collections: {
+    name: string;
+    label: string;
+    fields: string[];
+  }[];
   sample_routes: string[];
   entry_count: number;
 }
-
 export interface SpaceTransferMeta {
   schema_version: number;
   exported_at: string;
   source_space?: string;
 }
-
 export interface SpaceExport {
   meta: SpaceTransferMeta;
-  space: { name: string; slug: string; description?: string };
+  space: {
+    name: string;
+    slug: string;
+    description?: string;
+  };
   site_settings: SiteSettings;
   extensions?: Array<{
     key: string;
@@ -307,7 +274,6 @@ export interface SpaceExport {
     slug: string;
   }>;
 }
-
 export interface ImportValidationResult {
   valid: boolean;
   errors?: string[];
@@ -320,7 +286,6 @@ export interface ImportValidationResult {
     slug: string;
   };
 }
-
 export interface SpaceTransferMemberMapping {
   source_user_id: string;
   email: string;
@@ -332,7 +297,6 @@ export interface SpaceTransferMemberMapping {
   target_name?: string;
   status: "ready" | "unresolved";
 }
-
 export interface SpaceTransferPreflight {
   source_organization_id: string;
   target_organization_id: string;
@@ -341,118 +305,140 @@ export interface SpaceTransferPreflight {
   member_mappings: SpaceTransferMemberMapping[];
   unresolved_count: number;
 }
-
 export const spacesApi = {
-  list: () => api.get<{ spaces: Space[] }>("/spaces"),
-
-  get: (slug: string) => api.get<{ space: Space }>(`/spaces/${slug}`),
-
+  list: () =>
+    api.get<{
+      spaces: Space[];
+    }>("/spaces"),
+  get: (slug: string) =>
+    api.get<{
+      space: Space;
+    }>(`/spaces/${slug}`),
   create: (data: { name: string; slug: string; template?: string }) =>
-    api.post<{ space: Space }>("/spaces", data),
-
+    api.post<{
+      space: Space;
+    }>("/spaces", data),
   createCollection: (spaceSlug: string, data: CreateCollectionInput) =>
-    api.post<{ collection: Collection }>(
-      `/spaces/${spaceSlug}/collections`,
-      data,
-    ),
-
+    api.post<{
+      collection: Collection;
+    }>(`/spaces/${spaceSlug}/collections`, data),
   getCollections: (spaceSlug: string) =>
-    api.get<{ collections: Collection[] }>(
-      `/spaces/${spaceSlug}/collections`,
-    ),
-
+    api.get<{
+      collections: Collection[];
+    }>(`/spaces/${spaceSlug}/collections`),
   getCollection: (spaceSlug: string, name: string) =>
-    api.get<{ collection: Collection }>(
-      `/spaces/${spaceSlug}/collections/${name}`,
-    ),
-
-  updateCollection: (
-    spaceSlug: string,
-    name: string,
-    data: UpdateCollectionInput,
-  ) =>
-    api.put<{ collection: Collection }>(
-      `/spaces/${spaceSlug}/collections/${name}`,
-      data,
-    ),
-
-  updateCollectionListView: (
-    spaceSlug: string,
-    name: string,
-    data: CollectionListViewSettings,
-  ) =>
-    api.put<{ list_view: CollectionListViewSettings; collection: Collection }>(
-      `/spaces/${spaceSlug}/collections/${name}/list-view`,
-      data,
-    ),
-
+    api.get<{
+      collection: Collection;
+    }>(`/spaces/${spaceSlug}/collections/${name}`),
+  updateCollection: (spaceSlug: string, name: string, data: UpdateCollectionInput) =>
+    api.put<{
+      collection: Collection;
+    }>(`/spaces/${spaceSlug}/collections/${name}`, data),
+  updateCollectionListView: (spaceSlug: string, name: string, data: CollectionListViewSettings) =>
+    api.put<{
+      list_view: CollectionListViewSettings;
+      collection: Collection;
+    }>(`/spaces/${spaceSlug}/collections/${name}/list-view`, data),
   getCollectionViewPreference: (spaceSlug: string, name: string) =>
-    api.get<{ preference: UserCollectionViewPreference }>(
-      `/spaces/${spaceSlug}/collections/${name}/view-preference`,
-    ),
-
+    api.get<{
+      preference: UserCollectionViewPreference;
+    }>(`/spaces/${spaceSlug}/collections/${name}/view-preference`),
   updateCollectionViewPreference: (
     spaceSlug: string,
     name: string,
     data: UserCollectionViewPreference,
   ) =>
-    api.put<{ preference: UserCollectionViewPreference }>(
-      `/spaces/${spaceSlug}/collections/${name}/view-preference`,
-      data,
-    ),
-
+    api.put<{
+      preference: UserCollectionViewPreference;
+    }>(`/spaces/${spaceSlug}/collections/${name}/view-preference`, data),
   clearCollectionViewPreference: (spaceSlug: string, name: string) =>
     api.delete<void>(`/spaces/${spaceSlug}/collections/${name}/view-preference`),
-
   deleteCollection: (spaceSlug: string, name: string) =>
     api.delete<void>(`/spaces/${spaceSlug}/collections/${name}`),
-
-  getTemplates: () => api.get<{ templates: Template[] }>("/templates"),
-
+  getTemplates: () =>
+    api.get<{
+      templates: Template[];
+    }>("/templates"),
   // Site settings
   updateSite: (spaceSlug: string, site: Partial<SiteSettings>) =>
-    api.patch<{ space: Space }>(`/spaces/${spaceSlug}/site`, { site }),
-
+    api.patch<{
+      space: Space;
+    }>(`/spaces/${spaceSlug}/site`, { site }),
   // Domains
   listDomains: (spaceSlug: string) =>
-    api.get<{ domains: Domain[] }>(`/spaces/${spaceSlug}/domains`),
-
+    api.get<{
+      domains: Domain[];
+    }>(`/spaces/${spaceSlug}/domains`),
   createDomain: (
     spaceSlug: string,
-    data: { domain: string; is_primary: boolean },
-  ) => api.post<{ domain: Domain }>(`/spaces/${spaceSlug}/domains`, data),
-
+    data: {
+      domain: string;
+      is_primary: boolean;
+    },
+  ) =>
+    api.post<{
+      domain: Domain;
+    }>(`/spaces/${spaceSlug}/domains`, data),
   updateDomain: (
     spaceSlug: string,
     domainId: string,
-    data: { domain: string; is_primary: boolean },
-  ) => api.put<{ domain: Domain }>(`/spaces/${spaceSlug}/domains/${domainId}`, data),
-
+    data: {
+      domain: string;
+      is_primary: boolean;
+    },
+  ) =>
+    api.put<{
+      domain: Domain;
+    }>(`/spaces/${spaceSlug}/domains/${domainId}`, data),
   deleteDomain: (spaceSlug: string, domainId: string) =>
     api.delete<void>(`/spaces/${spaceSlug}/domains/${domainId}`),
-
   verifyDomain: (spaceSlug: string, domainId: string) =>
-    api.post<{ domain: Domain }>(`/spaces/${spaceSlug}/domains/${domainId}/verify`, {}),
-
+    api.post<{
+      domain: Domain;
+    }>(`/spaces/${spaceSlug}/domains/${domainId}/verify`, {}),
   refreshDomainHealth: (spaceSlug: string, domainId: string) =>
-    api.post<{ domain: Domain }>(`/spaces/${spaceSlug}/domains/${domainId}/health`, {}),
-
+    api.post<{
+      domain: Domain;
+    }>(`/spaces/${spaceSlug}/domains/${domainId}/health`, {}),
   // Export / Import
   exportSpace: (spaceSlug: string) =>
-    api.get<{ export: SpaceExport }>(`/spaces/${spaceSlug}/export`),
-
+    api.get<{
+      export: SpaceExport;
+    }>(`/spaces/${spaceSlug}/export`),
   validateImportSpace: (data: SpaceExport) =>
-    api.post<{ validation: ImportValidationResult }>("/import/space/validate", data),
-
+    api.post<{
+      validation: ImportValidationResult;
+    }>("/import/space/validate", data),
   importSpace: (data: SpaceExport) =>
-    api.post<{ space: Space }>("/import/space", data),
-
-  duplicate: (spaceSlug: string, data: { name: string; slug: string }) =>
-    api.post<{ space: Space }>(`/spaces/${spaceSlug}/duplicate`, data),
-
-  transferPreflight: (spaceSlug: string, data: { target_organization_slug: string }) =>
-    api.post<{ transfer: SpaceTransferPreflight }>(`/spaces/${spaceSlug}/transfer/preflight`, data),
-
-  transfer: (spaceSlug: string, data: { target_organization_slug: string }) =>
-    api.post<{ space: Space }>(`/spaces/${spaceSlug}/transfer`, data),
+    api.post<{
+      space: Space;
+    }>("/import/space", data),
+  duplicate: (
+    spaceSlug: string,
+    data: {
+      name: string;
+      slug: string;
+    },
+  ) =>
+    api.post<{
+      space: Space;
+    }>(`/spaces/${spaceSlug}/duplicate`, data),
+  transferPreflight: (
+    spaceSlug: string,
+    data: {
+      target_organization_slug: string;
+    },
+  ) =>
+    api.post<{
+      transfer: SpaceTransferPreflight;
+    }>(`/spaces/${spaceSlug}/transfer/preflight`, data),
+  transfer: (
+    spaceSlug: string,
+    data: {
+      target_organization_slug: string;
+    },
+  ) =>
+    api.post<{
+      space: Space;
+    }>(`/spaces/${spaceSlug}/transfer`, data),
 };

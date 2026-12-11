@@ -36,9 +36,7 @@
     Building2,
     Rocket,
   } from "@lucide/svelte";
-
   let currentPath = $state(getPath());
-
   $effect(() => {
     function onNav() {
       currentPath = getPath();
@@ -46,51 +44,41 @@
     window.addEventListener("popstate", onNav);
     return () => window.removeEventListener("popstate", onNav);
   });
-
   function isActive(path: string) {
     if (path === "/") return currentPath === "/";
     return currentPath.startsWith(path);
   }
-
   function go(path: string) {
     navigate(path);
   }
-
   const caps = $derived(app.currentSpace?.capabilities);
-
   function can(path: string) {
     return canAccessPath(caps, path);
   }
-
   async function handleLogout() {
     await auth.logout();
     app.reset();
     navigate("/login");
   }
-
   const fixedNavItems = [
     { path: "/", label: "Dashboard", icon: LayoutDashboard },
     { path: "/media", label: "Media", icon: Image },
     { path: "/analytics", label: "Analytics", icon: BarChart3 },
   ];
-
   const communicationsNavItems = [
     { path: "/comments", label: "Comments", icon: MessageSquare },
     { path: "/subscribers", label: "Subscribers", icon: Mail },
     { path: "/newsletter", label: "Newsletter", icon: Newspaper },
     { path: "/forms", label: "Forms", icon: Inbox },
   ];
-
   const systemNavItems = [
     { path: "/members", label: "Members", icon: Users },
     { path: "/automation", label: "Automation", icon: Zap },
-    { path: "/collaboration", label: "Collaboration", icon: UsersRound },
     { path: "/settings/localization", label: "Languages", icon: Languages },
     { path: "/settings/security", label: "Security", icon: Shield },
     { path: "/settings/organization", label: "Organization", icon: Building2 },
     { path: "/settings", label: "Settings", icon: Settings },
   ];
-
   const developerNavItems = [
     { path: "/launch-readiness", label: "Launch Readiness", icon: Rocket },
     { path: "/extensions", label: "Extensions", icon: Puzzle },
@@ -106,10 +94,7 @@
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
             {#snippet child({ props })}
-              <Sidebar.SidebarMenuButton
-                {...props}
-                class="h-10"
-              >
+              <Sidebar.SidebarMenuButton {...props} class="h-10">
                 <div
                   class="flex size-6 items-center justify-center rounded-md bg-primary text-primary-foreground text-xs font-bold"
                 >
@@ -135,9 +120,7 @@
             <DropdownMenu.Label>Spaces</DropdownMenu.Label>
             <DropdownMenu.Separator />
             {#each app.spaces as space}
-              <DropdownMenu.Item
-                onclick={() => app.switchSpace(space)}
-              >
+              <DropdownMenu.Item onclick={() => app.switchSpace(space)}>
                 <div
                   class="flex size-5 items-center justify-center rounded bg-muted text-xs font-bold"
                 >
@@ -215,9 +198,7 @@
             </Sidebar.SidebarMenuItem>
           {/each}
         {:else if app.collections.length === 0}
-          <div class="px-3 py-2 text-xs text-muted-foreground">
-            No collections yet
-          </div>
+          <div class="px-3 py-2 text-xs text-muted-foreground">No collections yet</div>
         {:else}
           {#each app.collections as collection}
             <Sidebar.SidebarMenuItem>
@@ -263,10 +244,7 @@
       <Sidebar.SidebarMenu>
         {#each systemNavItems.filter((item) => can(item.path)) as item}
           <Sidebar.SidebarMenuItem>
-            <Sidebar.SidebarMenuButton
-              onclick={() => go(item.path)}
-              isActive={isActive(item.path)}
-            >
+            <Sidebar.SidebarMenuButton onclick={() => go(item.path)} isActive={isActive(item.path)}>
               <item.icon class="size-4" />
               <span>{item.label}</span>
             </Sidebar.SidebarMenuButton>
@@ -283,10 +261,7 @@
       <Sidebar.SidebarMenu>
         {#each developerNavItems.filter((item) => can(item.path)) as item}
           <Sidebar.SidebarMenuItem>
-            <Sidebar.SidebarMenuButton
-              onclick={() => go(item.path)}
-              isActive={isActive(item.path)}
-            >
+            <Sidebar.SidebarMenuButton onclick={() => go(item.path)} isActive={isActive(item.path)}>
               <item.icon class="size-4" />
               <span>{item.label}</span>
             </Sidebar.SidebarMenuButton>

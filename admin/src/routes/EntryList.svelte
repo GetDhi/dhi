@@ -11,11 +11,9 @@
   import {
     contentApi,
     type Entry,
-    type EntryProposal,
     type EntryRelationDisplayItem,
     type ListEntriesParams,
   } from "$lib/api/content";
-  import type { EntryEditingState } from "$lib/api/content";
   import {
     canCreateCollectionEntries,
     canDeleteCollectionEntries,
@@ -34,7 +32,6 @@
     type UserCollectionViewPreference,
   } from "$lib/api/spaces";
   import { documentExtensionCompatibilitySummary } from "$lib/editor/document-compatibility";
-
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
@@ -84,16 +81,14 @@
   import * as Dialog from "$lib/components/ui/dialog";
   import * as Switch from "$lib/components/ui/switch";
   import * as Tabs from "$lib/components/ui/tabs";
-
-  let { collectionName = "" }: { collectionName: string } = $props();
-
+  let {
+    collectionName = "",
+  }: {
+    collectionName: string;
+  } = $props();
   type ViewMode = "table" | "list" | "grid" | "kanban" | "calendar";
   type TranslationQueueFilter =
-    | "all"
-    | "missing_locales"
-    | "unpublished_translations"
-    | "fully_translated";
-  type ProposalFilter = "all" | "needs_review" | "open" | "in_progress" | "sent_back" | "merged" | "no_open";
+    "all" | "missing_locales" | "unpublished_translations" | "fully_translated";
   type FieldFilterOperator = "contains" | "exact" | "min" | "max" | "on" | "before" | "after";
   type MetaColumnKey =
     | "id"
@@ -103,10 +98,8 @@
     | "scheduled"
     | "published"
     | "live"
-    | "proposal"
     | "language"
     | "translations"
-    | "activity"
     | "views"
     | "updated";
   type TableColumnKey = "title" | `field:${string}` | MetaColumnKey;
@@ -131,7 +124,6 @@
     default_view: "table" as ViewMode,
     enabled_views: [...ALL_VIEW_MODES] as ViewMode[],
   };
-
   let collection = $state<Collection | null>(null);
   let extensionNodeTypes = $state<ExtensionNodeType[]>([]);
   let userViewPreference = $state<UserCollectionViewPreference | null>(null);
@@ -142,30 +134,24 @@
   let total = $state(0);
   let loading = $state(true);
   let viewMode: ViewMode = $state("table");
-  let listSurface: "entries" | "new_entry_proposals" = $state("entries");
+  let listSurface: "entries" = $state("entries");
   let searchQuery = $state("");
   let searchTimeout: ReturnType<typeof setTimeout> | undefined;
   let currentStatus = $state("all");
   let currentTranslationQueue = $state<TranslationQueueFilter>("all");
-  let currentProposalFilter = $state<ProposalFilter>("all");
   let sortField = $state("");
   let sortOrder: "asc" | "desc" = $state("desc");
   let page = $state(1);
   let limit = $state(20);
-  let collectionProposals = $state<EntryProposal[]>([]);
-  let proposalsSummaryLoading = $state(false);
-
   // Delete confirmation
   let deleteTarget: Entry | null = $state(null);
   let showDeleteDialog = $state(false);
   let deleting = $state(false);
-
   // Field filters
   let fieldFilters = $state<Record<string, string>>({});
   let fieldFilterOperators = $state<Record<string, FieldFilterOperator>>({});
   let showFiltersPanel = $state(false);
   let listStateHydrated = $state(false);
-
   // Bulk selection
   let selectedIds: Set<string> = $state(new Set());
   let bulkDeleting = $state(false);
@@ -184,10 +170,15 @@
   let viewSettingsTab = $state("personal");
   let personalLayoutTab = $state<LayoutSettingsTab>("general");
   let collectionLayoutTab = $state<LayoutSettingsTab>("general");
-
   // Localization
   let localizationEnabled = $state(false);
-  let availableLocales = $state<{ code: string; label: string; direction?: "ltr" | "rtl" }[]>([]);
+  let availableLocales = $state<
+    {
+      code: string;
+      label: string;
+      direction?: "ltr" | "rtl";
+    }[]
+  >([]);
   let defaultLocale = $state("en");
   let activeLocale = $state("");
   let collectionLocalized = $derived(collection?.schema?.localized ?? false);
@@ -198,59 +189,54 @@
   let selectedEntries = $derived(entries.filter((entry) => selectedIds.has(entry.id)));
   let hasActiveFilters = $derived(
     currentStatus !== "all" ||
-    currentTranslationQueue !== "all" ||
-    currentProposalFilter !== "all" ||
-    searchQuery.trim() !== "" ||
-    Object.keys(fieldFilters).length > 0 ||
-    (localizationActive && activeLocale !== defaultLocale),
+      currentTranslationQueue !== "all" ||
+      searchQuery.trim() !== "" ||
+      Object.keys(fieldFilters).length > 0 ||
+      (localizationActive && activeLocale !== defaultLocale),
   );
-
   let totalPages = $derived(Math.ceil(total / limit));
   let canCreateEntries = $derived(
-    canCreateCollectionEntries(app.currentSpace?.capabilities, collectionName, app.currentSpace?.current_role_scopes),
-  );
-  let canUpdateEntries = $derived(
-    canUpdateCollectionEntries(app.currentSpace?.capabilities, collectionName, app.currentSpace?.current_role_scopes),
-  );
-  let canDeleteEntries = $derived(
-    canDeleteCollectionEntries(app.currentSpace?.capabilities, collectionName, app.currentSpace?.current_role_scopes),
-  );
-  let canManageCollectionDefaults = $derived(Boolean(app.currentSpace?.capabilities?.manage_collections));
-  let canPublishEntries = $derived(Boolean(app.currentSpace?.capabilities?.publish_entries));
-  let canScheduleEntries = $derived(Boolean(app.currentSpace?.capabilities?.schedule_entries));
-  let canOverrideLocks = $derived(Boolean(app.currentSpace?.capabilities?.override_locks));
-  let canSendLive = $derived(canPublishEntries || canScheduleEntries);
-  let localizedRichFields = $derived(
-    (collection?.schema?.fields ?? []).filter((field) =>
-      field.type === "document" && field.localized,
+    canCreateCollectionEntries(
+      app.currentSpace?.capabilities,
+      collectionName,
+      app.currentSpace?.current_role_scopes,
     ),
   );
-  let proposalModeEnabled = $derived((collection?.settings?.editor?.proposal_mode ?? "disabled") !== "disabled");
-  let canCreateProposals = $derived(Boolean(app.currentSpace?.capabilities?.create_proposals) && proposalModeEnabled);
-  let canStartEntryFlow = $derived(canCreateEntries || canCreateProposals);
-  let canReviewProposals = $derived(Boolean(app.currentSpace?.capabilities?.review_proposals) && proposalModeEnabled);
+  let canUpdateEntries = $derived(
+    canUpdateCollectionEntries(
+      app.currentSpace?.capabilities,
+      collectionName,
+      app.currentSpace?.current_role_scopes,
+    ),
+  );
+  let canDeleteEntries = $derived(
+    canDeleteCollectionEntries(
+      app.currentSpace?.capabilities,
+      collectionName,
+      app.currentSpace?.current_role_scopes,
+    ),
+  );
+  let canManageCollectionDefaults = $derived(
+    Boolean(app.currentSpace?.capabilities?.manage_collections),
+  );
+  let canPublishEntries = $derived(Boolean(app.currentSpace?.capabilities?.publish_entries));
+  let canScheduleEntries = $derived(Boolean(app.currentSpace?.capabilities?.schedule_entries));
+  let canSendLive = $derived(canPublishEntries || canScheduleEntries);
+  let localizedRichFields = $derived(
+    (collection?.schema?.fields ?? []).filter(
+      (field) => field.type === "document" && field.localized,
+    ),
+  );
+  let canStartEntryFlow = $derived(canCreateEntries);
   let translationCompletionPolicy = $derived(
     collection?.settings?.editor?.translation_completion_policy ?? "optional",
   );
   let currentRoleName = $derived((app.currentSpace?.role ?? "").trim().toLowerCase());
-  let collectionHasAdditionalStatuses = $derived((collection?.settings?.additional_statuses?.length ?? 0) > 0);
+  let collectionHasAdditionalStatuses = $derived(
+    (collection?.settings?.additional_statuses?.length ?? 0) > 0,
+  );
   let formManagedCollection = $derived(Boolean(collection?.settings?.form?.managed));
-  let proposalCounts = $derived.by(() => ({
-    submitted: collectionProposals.filter((proposal) => proposal.status === "submitted").length,
-    notSubmitted: collectionProposals.filter((proposal) => proposal.status === "not_submitted").length,
-    rejected: collectionProposals.filter((proposal) => proposal.status === "rejected").length,
-    merged: collectionProposals.filter((proposal) => proposal.status === "merged").length,
-  }));
-  let newEntryProposals = $derived(
-    collectionProposals
-      .filter((proposal) => proposal.target_type === "new_entry" || !proposal.entry_id)
-      .filter((proposal) => proposal.status === "submitted" || proposal.status === "not_submitted" || proposal.status === "rejected")
-  );
-
-  let schemaFields = $derived<CollectionField[]>(
-    collection?.schema?.fields ?? [],
-  );
-
+  let schemaFields = $derived<CollectionField[]>(collection?.schema?.fields ?? []);
   let filterableFields = $derived(
     schemaFields.filter(
       (f) =>
@@ -261,7 +247,6 @@
         f.type === "date",
     ),
   );
-
   let metaColumnDefinitions = $derived<TableColumnDefinition[]>([
     {
       key: "id",
@@ -320,14 +305,6 @@
       defaultVisible: false,
     },
     {
-      key: "proposal",
-      label: "Proposals",
-      kind: "meta",
-      description: "Proposal activity and review state for this entry",
-      available: (collection?.settings?.editor?.proposal_mode ?? "disabled") !== "disabled",
-      defaultVisible: false,
-    },
-    {
       key: "language",
       label: "Language",
       kind: "meta",
@@ -341,14 +318,6 @@
       kind: "meta",
       description: "How many locales are live and whether any are missing",
       available: localizationActive,
-      defaultVisible: false,
-    },
-    {
-      key: "activity",
-      label: "Activity",
-      kind: "meta",
-      description: "Who is editing now and whether the entry is currently locked",
-      available: true,
       defaultVisible: false,
     },
     {
@@ -370,7 +339,11 @@
   ]);
   let automaticPrimaryField = $derived(resolveAutomaticPrimaryField(schemaFields));
   let normalizedCollectionViewSettings = $derived(
-    normalizeCollectionViewSettingsLocal(collection?.settings?.list_view, schemaFields, metaColumnDefinitions),
+    normalizeCollectionViewSettingsLocal(
+      collection?.settings?.list_view,
+      schemaFields,
+      metaColumnDefinitions,
+    ),
   );
   let normalizedUserViewPreference = $derived(
     normalizeUserViewPreferenceLocal(userViewPreference, schemaFields, metaColumnDefinitions),
@@ -382,7 +355,9 @@
   }>({
     ...FALLBACK_GENERAL_VIEW_SETTINGS,
     ...(normalizedCollectionViewSettings.general ?? {}),
-    enabled_views: resolveEnabledViewModes(normalizedCollectionViewSettings.general?.enabled_views ?? [...ALL_VIEW_MODES]),
+    enabled_views: resolveEnabledViewModes(
+      normalizedCollectionViewSettings.general?.enabled_views ?? [...ALL_VIEW_MODES],
+    ),
   });
   let userGeneralViewSettings = $derived<{
     primary_field: string;
@@ -402,17 +377,24 @@
   );
   let automaticPrimaryFieldLabel = $derived(
     automaticPrimaryField
-      ? (fieldDefinition(automaticPrimaryField)?.label || humanizeFieldName(automaticPrimaryField))
+      ? fieldDefinition(automaticPrimaryField)?.label || humanizeFieldName(automaticPrimaryField)
       : "Entry",
   );
   let titleColumnLabel = $derived(
     resolvedPrimaryField
-      ? (fieldDefinition(resolvedPrimaryField)?.label || humanizeFieldName(resolvedPrimaryField))
+      ? fieldDefinition(resolvedPrimaryField)?.label || humanizeFieldName(resolvedPrimaryField)
       : "Entry",
   );
-  let secondaryPreviewField = $derived(resolveSecondaryPreviewField(schemaFields, resolvedPrimaryField));
+  let secondaryPreviewField = $derived(
+    resolveSecondaryPreviewField(schemaFields, resolvedPrimaryField),
+  );
   let allTableColumnDefinitions = $derived(
-    buildTableColumnDefinitions(resolvedPrimaryField, titleColumnLabel, schemaFields, metaColumnDefinitions),
+    buildTableColumnDefinitions(
+      resolvedPrimaryField,
+      titleColumnLabel,
+      schemaFields,
+      metaColumnDefinitions,
+    ),
   );
   let configurableViewFields = $derived(
     allTableColumnDefinitions.filter((definition) => definition.key !== "title"),
@@ -420,21 +402,42 @@
   let collectionViewDraft = $state<CollectionListViewSettings>(defaultCollectionListViewSettings());
   let collectionDefaultTableColumnDefinitions = $derived(
     buildTableColumnDefinitions(
-      resolveConfiguredPrimaryField(collectionViewDraft.general?.primary_field ?? "", schemaFields) ?? automaticPrimaryField,
+      resolveConfiguredPrimaryField(
+        collectionViewDraft.general?.primary_field ?? "",
+        schemaFields,
+      ) ?? automaticPrimaryField,
       resolveConfiguredPrimaryField(collectionViewDraft.general?.primary_field ?? "", schemaFields)
-        ? (fieldDefinition(resolveConfiguredPrimaryField(collectionViewDraft.general?.primary_field ?? "", schemaFields)!)?.label
-          || humanizeFieldName(resolveConfiguredPrimaryField(collectionViewDraft.general?.primary_field ?? "", schemaFields)!))
+        ? fieldDefinition(
+            resolveConfiguredPrimaryField(
+              collectionViewDraft.general?.primary_field ?? "",
+              schemaFields,
+            )!,
+          )?.label ||
+            humanizeFieldName(
+              resolveConfiguredPrimaryField(
+                collectionViewDraft.general?.primary_field ?? "",
+                schemaFields,
+              )!,
+            )
         : automaticPrimaryFieldLabel,
       schemaFields,
       metaColumnDefinitions,
     ),
   );
-  let enabledViewModes = $derived(resolveEnabledViewModes(collectionGeneralViewSettings.enabled_views ?? [...ALL_VIEW_MODES]));
+  let enabledViewModes = $derived(
+    resolveEnabledViewModes(collectionGeneralViewSettings.enabled_views ?? [...ALL_VIEW_MODES]),
+  );
   let visibleTableColumnKeys = $derived(
-    resolveVisibleTableColumnKeys(normalizedCollectionViewSettings, normalizedUserViewPreference, allTableColumnDefinitions),
+    resolveVisibleTableColumnKeys(
+      normalizedCollectionViewSettings,
+      normalizedUserViewPreference,
+      allTableColumnDefinitions,
+    ),
   );
   let visibleTableColumns = $derived.by(() => {
-    const definitionByKey = new Map(allTableColumnDefinitions.map((definition) => [definition.key, definition] as const));
+    const definitionByKey = new Map(
+      allTableColumnDefinitions.map((definition) => [definition.key, definition] as const),
+    );
     return visibleTableColumnKeys
       .map((key) => definitionByKey.get(key))
       .filter((definition): definition is TableColumnDefinition => Boolean(definition));
@@ -448,7 +451,9 @@
   let globalTableDensity = $derived(
     normalizeTableDensity(auth.user?.preferences?.admin?.table_density) || "default",
   );
-  let resolvedTableDensity = $derived(resolveTableDensity(normalizedUserViewPreference, globalTableDensity));
+  let resolvedTableDensity = $derived(
+    resolveTableDensity(normalizedUserViewPreference, globalTableDensity),
+  );
   let resolvedPinnedTableColumnKeys = $derived(
     resolvePinnedTableColumnKeys(
       normalizedCollectionViewSettings,
@@ -458,7 +463,11 @@
     ),
   );
   let resolvedTableColumnWidthMap = $derived(
-    resolveTableColumnWidthMap(normalizedCollectionViewSettings, normalizedUserViewPreference, allTableColumnDefinitions),
+    resolveTableColumnWidthMap(
+      normalizedCollectionViewSettings,
+      normalizedUserViewPreference,
+      allTableColumnDefinitions,
+    ),
   );
   let activeTableColumnWidthMap = $derived.by(() => ({
     ...resolvedTableColumnWidthMap,
@@ -471,99 +480,154 @@
     orderedTableSettingsColumns(
       collectionDefaultTableColumnDefinitions,
       normalizeVisibleTableColumnKeys(
-        (collectionViewDraft.table?.visible_columns ?? defaultVisibleTableColumnKeys(collectionDefaultTableColumnDefinitions)) as TableColumnKey[],
+        (collectionViewDraft.table?.visible_columns ??
+          defaultVisibleTableColumnKeys(
+            collectionDefaultTableColumnDefinitions,
+          )) as TableColumnKey[],
         collectionDefaultTableColumnDefinitions,
       ),
     ),
   );
   let resolvedListSecondaryField = $derived(
-    resolveSecondaryFieldForView("list", normalizedCollectionViewSettings, normalizedUserViewPreference, schemaFields, resolvedPrimaryField),
+    resolveSecondaryFieldForView(
+      "list",
+      normalizedCollectionViewSettings,
+      normalizedUserViewPreference,
+      schemaFields,
+      resolvedPrimaryField,
+    ),
   );
   let resolvedListVisibleFields = $derived(
-    resolveViewVisibleFields("list", normalizedCollectionViewSettings, normalizedUserViewPreference, allTableColumnDefinitions),
+    resolveViewVisibleFields(
+      "list",
+      normalizedCollectionViewSettings,
+      normalizedUserViewPreference,
+      allTableColumnDefinitions,
+    ),
   );
   let resolvedGridSecondaryField = $derived(
-    resolveSecondaryFieldForView("grid", normalizedCollectionViewSettings, normalizedUserViewPreference, schemaFields, resolvedPrimaryField),
+    resolveSecondaryFieldForView(
+      "grid",
+      normalizedCollectionViewSettings,
+      normalizedUserViewPreference,
+      schemaFields,
+      resolvedPrimaryField,
+    ),
   );
   let resolvedGridVisibleFields = $derived(
-    resolveViewVisibleFields("grid", normalizedCollectionViewSettings, normalizedUserViewPreference, allTableColumnDefinitions),
+    resolveViewVisibleFields(
+      "grid",
+      normalizedCollectionViewSettings,
+      normalizedUserViewPreference,
+      allTableColumnDefinitions,
+    ),
   );
   let resolvedKanbanSecondaryField = $derived(
-    resolveSecondaryFieldForView("kanban", normalizedCollectionViewSettings, normalizedUserViewPreference, schemaFields, resolvedPrimaryField),
+    resolveSecondaryFieldForView(
+      "kanban",
+      normalizedCollectionViewSettings,
+      normalizedUserViewPreference,
+      schemaFields,
+      resolvedPrimaryField,
+    ),
   );
   let resolvedKanbanVisibleFields = $derived(
-    resolveViewVisibleFields("kanban", normalizedCollectionViewSettings, normalizedUserViewPreference, allTableColumnDefinitions),
+    resolveViewVisibleFields(
+      "kanban",
+      normalizedCollectionViewSettings,
+      normalizedUserViewPreference,
+      allTableColumnDefinitions,
+    ),
   );
   let resolvedKanbanGroupField = $derived(
-    resolveKanbanGroupField(normalizedCollectionViewSettings, normalizedUserViewPreference, schemaFields),
+    resolveKanbanGroupField(
+      normalizedCollectionViewSettings,
+      normalizedUserViewPreference,
+      schemaFields,
+    ),
   );
   let resolvedKanbanDateField = $derived(
-    resolveCalendarOrKanbanDateField("kanban", normalizedCollectionViewSettings, normalizedUserViewPreference, schemaFields),
+    resolveCalendarOrKanbanDateField(
+      "kanban",
+      normalizedCollectionViewSettings,
+      normalizedUserViewPreference,
+      schemaFields,
+    ),
   );
   let resolvedCalendarDateField = $derived(
-    resolveCalendarOrKanbanDateField("calendar", normalizedCollectionViewSettings, normalizedUserViewPreference, schemaFields),
+    resolveCalendarOrKanbanDateField(
+      "calendar",
+      normalizedCollectionViewSettings,
+      normalizedUserViewPreference,
+      schemaFields,
+    ),
   );
   let entryTableScroller = $state<HTMLDivElement | null>(null);
   let entryTableElement = $state<HTMLTableElement | null>(null);
   let entryTableMeasureHeaderRow = $state<HTMLTableRowElement | null>(null);
   let entryTableColumnWidths = $state<number[]>([]);
   let tableColumnWidthDrafts = $state<Record<string, number>>({});
-  let activeTableResize = $state<{ columnKey: TableColumnKey; startX: number; startWidth: number } | null>(null);
-  let draggingTableSettingsColumn = $state<{ mode: "personal" | "collection"; columnKey: TableColumnKey } | null>(null);
-  let tableSettingsOrderPreview = $state<{ personal: TableColumnKey[] | null; collection: TableColumnKey[] | null }>({
+  let activeTableResize = $state<{
+    columnKey: TableColumnKey;
+    startX: number;
+    startWidth: number;
+  } | null>(null);
+  let draggingTableSettingsColumn = $state<{
+    mode: "personal" | "collection";
+    columnKey: TableColumnKey;
+  } | null>(null);
+  let tableSettingsOrderPreview = $state<{
+    personal: TableColumnKey[] | null;
+    collection: TableColumnKey[] | null;
+  }>({
     personal: null,
     collection: null,
   });
   let entryTableScrollLeft = $state(0);
   let entryTableActionsColumnIndex = $derived(renderedTableColumns.length + 1);
-
   $effect(() => {
     if (viewMode !== "table") return;
     renderedTableColumns.length;
     entries.length;
-
     const table = entryTableElement;
     const measureRow = entryTableMeasureHeaderRow;
     if (!table || !measureRow) return;
-
     let cancelled = false;
-
     const syncWidths = () => {
       if (cancelled) return;
       entryTableColumnWidths = Array.from(measureRow.querySelectorAll("th")).map((cell) =>
         Math.ceil(cell.getBoundingClientRect().width),
       );
     };
-
     void tick().then(syncWidths);
-
     if (typeof ResizeObserver === "undefined") {
       return () => {
         cancelled = true;
       };
     }
-
     const observer = new ResizeObserver(() => syncWidths());
     observer.observe(table);
-
     return () => {
       cancelled = true;
       observer.disconnect();
     };
   });
-
   $effect(() => {
     if (!activeTableResize) return;
-
     const handlePointerMove = (event: MouseEvent) => {
       if (!activeTableResize) return;
-      const nextWidth = Math.min(720, Math.max(96, Math.round(activeTableResize.startWidth + (event.clientX - activeTableResize.startX))));
+      const nextWidth = Math.min(
+        720,
+        Math.max(
+          96,
+          Math.round(activeTableResize.startWidth + (event.clientX - activeTableResize.startX)),
+        ),
+      );
       tableColumnWidthDrafts = {
         ...tableColumnWidthDrafts,
         [activeTableResize.columnKey]: nextWidth,
       };
     };
-
     const handlePointerUp = () => {
       if (!activeTableResize) return;
       const { columnKey } = activeTableResize;
@@ -580,7 +644,6 @@
         };
       });
     };
-
     window.addEventListener("mousemove", handlePointerMove);
     window.addEventListener("mouseup", handlePointerUp);
     return () => {
@@ -588,43 +651,33 @@
       window.removeEventListener("mouseup", handlePointerUp);
     };
   });
-
   let collectionStatuses = $derived([
     { value: "all", label: "All" },
     { value: "draft", label: "Draft" },
     { value: "scheduled", label: "Scheduled" },
     { value: "published", label: "Published" },
     { value: "archived", label: "Archived" },
-    ...((collection?.settings?.additional_statuses ?? []).map((status) => ({
+    ...(collection?.settings?.additional_statuses ?? []).map((status) => ({
       value: status.value,
       label: status.label,
-    }))),
+    })),
   ]);
-
   let translationQueueOptions = $derived.by(() => {
     if (!localizationActive) {
-      return [{ value: "all", label: "All translation states" }] as Array<{ value: TranslationQueueFilter; label: string }>;
+      return [{ value: "all", label: "All translation states" }] as Array<{
+        value: TranslationQueueFilter;
+        label: string;
+      }>;
     }
     return [
       { value: "all", label: "All translation states" },
       { value: "missing_locales", label: "Missing locales" },
       { value: "unpublished_translations", label: "Unpublished translations" },
       { value: "fully_translated", label: "Fully translated" },
-    ] as Array<{ value: TranslationQueueFilter; label: string }>;
-  });
-  let proposalFilterOptions = $derived.by(() => {
-    if (!proposalModeEnabled) {
-      return [{ value: "all", label: "All proposal states" }] as Array<{ value: ProposalFilter; label: string }>;
-    }
-    return [
-      { value: "all", label: "All proposal states" },
-      { value: "needs_review", label: "Needs review" },
-      { value: "open", label: "Has open proposals" },
-      { value: "in_progress", label: "In progress" },
-      { value: "sent_back", label: "Sent back" },
-      { value: "merged", label: "Merged" },
-      { value: "no_open", label: "No open proposals" },
-    ] as Array<{ value: ProposalFilter; label: string }>;
+    ] as Array<{
+      value: TranslationQueueFilter;
+      label: string;
+    }>;
   });
   const STATUS_OPTIONS = $derived(collectionStatuses);
   let statusLabel = $derived(
@@ -632,7 +685,6 @@
   );
   let rangeStart = $derived(total === 0 ? 0 : (page - 1) * limit + 1);
   let rangeEnd = $derived(Math.min(total, page * limit));
-
   const VIEW_MODE_LABELS: Record<ViewMode, string> = {
     table: "Table",
     list: "List",
@@ -640,7 +692,6 @@
     kanban: "Kanban",
     calendar: "Calendar",
   };
-
   function humanizeFieldName(fieldName: string): string {
     return fieldName
       .replace(/[_-]+/g, " ")
@@ -648,7 +699,6 @@
       .trim()
       .replace(/\b\w/g, (match) => match.toUpperCase());
   }
-
   function resolveConfiguredPrimaryField(
     configured: string,
     fields: CollectionField[],
@@ -656,44 +706,40 @@
     if (!configured.trim()) return null;
     return fields.find((field) => field.name === configured)?.name ?? null;
   }
-
   function resolveAutomaticPrimaryField(fields: CollectionField[]): string {
     if (fields.length === 0) return "";
-
     const priorityNames = ["title", "name", "headline", "subject", "label"];
     for (const candidate of priorityNames) {
       const match = fields.find((field) => field.name === candidate);
       if (match) return match.name;
     }
-
     const priorityTypes = new Set(["text", "textarea", "slug", "select", "email", "url", "date"]);
     const preferred = fields.find((field) => priorityTypes.has(field.type));
     if (preferred) return preferred.name;
-
-    const fallback = fields.find((field) =>
-      field.type !== "document" &&
-      field.type !== "relation" &&
-      field.type !== "image" &&
-      field.type !== "file"
+    const fallback = fields.find(
+      (field) =>
+        field.type !== "document" &&
+        field.type !== "relation" &&
+        field.type !== "image" &&
+        field.type !== "file",
     );
     return fallback?.name ?? fields[0]?.name ?? "";
   }
-
-  function resolveSecondaryPreviewField(fields: CollectionField[], currentPrimaryField: string): string {
+  function resolveSecondaryPreviewField(
+    fields: CollectionField[],
+    currentPrimaryField: string,
+  ): string {
     const candidates = fields.filter((field) => field.name !== currentPrimaryField);
     if (candidates.length === 0) return "";
-
     const priorityNames = ["summary", "subtitle", "excerpt", "description", "category"];
     for (const candidate of priorityNames) {
       const match = candidates.find((field) => field.name === candidate);
       if (match) return match.name;
     }
-
     const priorityTypes = new Set(["text", "textarea", "slug", "select", "date"]);
     const preferred = candidates.find((field) => priorityTypes.has(field.type));
     return preferred?.name ?? candidates[0]?.name ?? "";
   }
-
   function buildTableColumnDefinitions(
     currentPrimaryField: string,
     primaryLabel: string,
@@ -709,7 +755,6 @@
       defaultVisible: true,
       alwaysVisible: true,
     };
-
     const fieldColumns: TableColumnDefinition[] = fields
       .filter((field) => field.name !== currentPrimaryField)
       .map((field) => ({
@@ -721,14 +766,12 @@
         available: true,
         defaultVisible: false,
       }));
-
     return [
       primaryColumn,
       ...fieldColumns,
       ...metaDefinitions.filter((definition) => definition.available),
     ];
   }
-
   function defaultCollectionListViewSettings(): CollectionListViewSettings {
     return {
       general: {
@@ -752,7 +795,7 @@
       },
       kanban: {
         secondary_field: "",
-        visible_fields: ["status", "activity"],
+        visible_fields: ["status"],
         group_by: "status",
         date_field: "updated",
       },
@@ -761,7 +804,6 @@
       },
     };
   }
-
   function defaultUserViewPreference(): UserCollectionViewPreference {
     return {
       general: {
@@ -775,44 +817,58 @@
       calendar: {},
     };
   }
-
   function cloneViewPreference<T>(value: T): T {
     return JSON.parse(JSON.stringify(value)) as T;
   }
-
   function viewPreferenceInput(value: UserCollectionViewPreference): UserCollectionViewPreference {
     return {
       general: value.general ? { ...value.general } : undefined,
       table: value.table
         ? {
             ...value.table,
-            visible_columns: value.table.visible_columns ? [...value.table.visible_columns] : undefined,
-            pinned_columns: value.table.pinned_columns ? [...value.table.pinned_columns] : undefined,
+            visible_columns: value.table.visible_columns
+              ? [...value.table.visible_columns]
+              : undefined,
+            pinned_columns: value.table.pinned_columns
+              ? [...value.table.pinned_columns]
+              : undefined,
             column_widths: value.table.column_widths ? { ...value.table.column_widths } : undefined,
           }
         : undefined,
-      list: value.list ? { ...value.list, visible_fields: value.list.visible_fields ? [...value.list.visible_fields] : undefined } : undefined,
-      grid: value.grid ? { ...value.grid, visible_fields: value.grid.visible_fields ? [...value.grid.visible_fields] : undefined } : undefined,
+      list: value.list
+        ? {
+            ...value.list,
+            visible_fields: value.list.visible_fields ? [...value.list.visible_fields] : undefined,
+          }
+        : undefined,
+      grid: value.grid
+        ? {
+            ...value.grid,
+            visible_fields: value.grid.visible_fields ? [...value.grid.visible_fields] : undefined,
+          }
+        : undefined,
       kanban: value.kanban
-        ? { ...value.kanban, visible_fields: value.kanban.visible_fields ? [...value.kanban.visible_fields] : undefined }
+        ? {
+            ...value.kanban,
+            visible_fields: value.kanban.visible_fields
+              ? [...value.kanban.visible_fields]
+              : undefined,
+          }
         : undefined,
       calendar: value.calendar ? { ...value.calendar } : undefined,
       visible_columns: value.visible_columns ? [...value.visible_columns] : undefined,
       preferred_view: value.preferred_view,
     };
   }
-
   function resolveEnabledViewModes(modes: ViewMode[]): ViewMode[] {
     const unique = Array.from(new Set(modes.filter((mode) => ALL_VIEW_MODES.includes(mode))));
     return unique.length > 0 ? unique : ["table"];
   }
-
   function defaultVisibleTableColumnKeys(definitions: TableColumnDefinition[]): TableColumnKey[] {
     return definitions
       .filter((definition) => definition.alwaysVisible || definition.defaultVisible)
       .map((definition) => definition.key);
   }
-
   function normalizeVisibleTableColumnKeys(
     keys: TableColumnKey[],
     definitions: TableColumnDefinition[],
@@ -820,7 +876,9 @@
     const allowed = new Set(definitions.map((definition) => definition.key));
     const seen = new Set<TableColumnKey>();
     const normalized: TableColumnKey[] = [];
-    const alwaysVisible = definitions.filter((definition) => definition.alwaysVisible).map((definition) => definition.key);
+    const alwaysVisible = definitions
+      .filter((definition) => definition.alwaysVisible)
+      .map((definition) => definition.key);
     for (const key of alwaysVisible) {
       if (!seen.has(key)) {
         seen.add(key);
@@ -837,7 +895,6 @@
     }
     return normalized;
   }
-
   function normalizeViewFieldKeys(
     keys: TableColumnKey[],
     definitions: TableColumnDefinition[],
@@ -850,14 +907,12 @@
       return true;
     });
   }
-
   function normalizeTableDensity(value: string | undefined | null): TableDensity | "" {
     if (value === "compact" || value === "default" || value === "comfortable") {
       return value;
     }
     return "";
   }
-
   function normalizePinnedTableColumnKeys(
     keys: TableColumnKey[],
     definitions: TableColumnDefinition[],
@@ -870,7 +925,6 @@
       return true;
     });
   }
-
   function normalizeTableColumnWidthMap(
     widths: Record<string, number> | undefined,
     definitions: TableColumnDefinition[],
@@ -887,51 +941,58 @@
     }
     return normalized;
   }
-
   function orderedTableSettingsColumns(
     definitions: TableColumnDefinition[],
     visibleKeys: TableColumnKey[],
   ): TableColumnDefinition[] {
     const visibleSet = new Set(visibleKeys);
-    const definitionByKey = new Map(definitions.map((definition) => [definition.key, definition] as const));
+    const definitionByKey = new Map(
+      definitions.map((definition) => [definition.key, definition] as const),
+    );
     const visible = visibleKeys
       .map((key) => definitionByKey.get(key))
       .filter((definition): definition is TableColumnDefinition => Boolean(definition));
     const hidden = definitions.filter((definition) => !visibleSet.has(definition.key));
     return [...visible, ...hidden];
   }
-
   function tableSettingsColumnsForMode(mode: "personal" | "collection"): TableColumnDefinition[] {
-    const definitions = mode === "personal" ? allTableColumnDefinitions : collectionDefaultTableColumnDefinitions;
-    const previewKeys = mode === "personal" ? tableSettingsOrderPreview.personal : tableSettingsOrderPreview.collection;
+    const definitions =
+      mode === "personal" ? allTableColumnDefinitions : collectionDefaultTableColumnDefinitions;
+    const previewKeys =
+      mode === "personal"
+        ? tableSettingsOrderPreview.personal
+        : tableSettingsOrderPreview.collection;
     if (previewKeys?.length) {
-      const definitionByKey = new Map(definitions.map((definition) => [definition.key, definition] as const));
+      const definitionByKey = new Map(
+        definitions.map((definition) => [definition.key, definition] as const),
+      );
       return previewKeys
         .map((key) => definitionByKey.get(key))
         .filter((definition): definition is TableColumnDefinition => Boolean(definition));
     }
     return mode === "personal" ? personalTableSettingsColumns : collectionTableSettingsColumns;
   }
-
   function defaultVisibleViewFieldKeys(view: "list" | "grid" | "kanban"): TableColumnKey[] {
     const defaults = defaultCollectionListViewSettings();
     if (view === "list") return (defaults.list?.visible_fields ?? []) as TableColumnKey[];
     if (view === "grid") return (defaults.grid?.visible_fields ?? []) as TableColumnKey[];
     return (defaults.kanban?.visible_fields ?? []) as TableColumnKey[];
   }
-
   function hasConfiguredFieldSelection(value: string[] | undefined | null): value is string[] {
     return Array.isArray(value);
   }
-
   function normalizeSecondaryField(fieldName: string, fields: CollectionField[]): string {
     return resolveConfiguredPrimaryField(fieldName, fields) ?? "";
   }
-
   function normalizeDateFieldKey(fieldKey: string, fields: CollectionField[]): DateFieldKey | "" {
     const value = fieldKey.trim();
     if (!value) return "";
-    if (value === "created" || value === "updated" || value === "scheduled" || value === "published") {
+    if (
+      value === "created" ||
+      value === "updated" ||
+      value === "scheduled" ||
+      value === "published"
+    ) {
       return value;
     }
     if (value.startsWith("field:")) {
@@ -943,7 +1004,6 @@
     }
     return "";
   }
-
   function normalizeKanbanGroupField(fieldKey: string, fields: CollectionField[]): KanbanGroupKey {
     const value = fieldKey.trim();
     if (value.startsWith("field:")) {
@@ -955,7 +1015,6 @@
     }
     return "status";
   }
-
   function availableDateFieldKeys(fields: CollectionField[]): DateFieldKey[] {
     return [
       "created",
@@ -967,11 +1026,9 @@
         .map((field) => `field:${field.name}` as DateFieldKey),
     ];
   }
-
   function dateFieldFallback(fields: CollectionField[]): DateFieldKey {
     return availableDateFieldKeys(fields)[0] ?? "created";
   }
-
   function normalizeCollectionViewSettingsLocal(
     input: CollectionListViewSettings | null | undefined,
     fields: CollectionField[],
@@ -983,7 +1040,8 @@
       ...defaults.general,
       ...settings.general,
       primary_field: settings.general?.primary_field ?? settings.primary_field ?? "",
-      default_view: settings.general?.default_view ?? settings.default_view ?? defaults.general?.default_view,
+      default_view:
+        settings.general?.default_view ?? settings.default_view ?? defaults.general?.default_view,
       enabled_views: settings.general?.enabled_views?.length
         ? settings.general.enabled_views
         : (settings.enabled_views ?? defaults.general?.enabled_views),
@@ -991,38 +1049,54 @@
     const normalizedPrimaryField = normalizeSecondaryField(general.primary_field ?? "", fields);
     const primaryForDefinitions = normalizedPrimaryField || resolveAutomaticPrimaryField(fields);
     const primaryLabel = primaryForDefinitions
-      ? (fields.find((field) => field.name === primaryForDefinitions)?.label || humanizeFieldName(primaryForDefinitions))
+      ? fields.find((field) => field.name === primaryForDefinitions)?.label ||
+        humanizeFieldName(primaryForDefinitions)
       : "Entry";
-    const definitions = buildTableColumnDefinitions(primaryForDefinitions, primaryLabel, fields, metaDefinitions);
-    const normalizedEnabledViews = resolveEnabledViewModes((general.enabled_views ?? []) as ViewMode[]);
-    const normalizedDefaultView = normalizedEnabledViews.includes((general.default_view as ViewMode) ?? "table")
+    const definitions = buildTableColumnDefinitions(
+      primaryForDefinitions,
+      primaryLabel,
+      fields,
+      metaDefinitions,
+    );
+    const normalizedEnabledViews = resolveEnabledViewModes(
+      (general.enabled_views ?? []) as ViewMode[],
+    );
+    const normalizedDefaultView = normalizedEnabledViews.includes(
+      (general.default_view as ViewMode) ?? "table",
+    )
       ? (general.default_view as ViewMode)
       : (normalizedEnabledViews[0] ?? "table");
-
     const normalizedTableColumns = Array.isArray(settings.table?.visible_columns)
-      ? normalizeVisibleTableColumnKeys(settings.table.visible_columns as TableColumnKey[], definitions)
+      ? normalizeVisibleTableColumnKeys(
+          settings.table.visible_columns as TableColumnKey[],
+          definitions,
+        )
       : Array.isArray(settings.visible_columns)
         ? normalizeVisibleTableColumnKeys(settings.visible_columns as TableColumnKey[], definitions)
         : defaultVisibleTableColumnKeys(definitions);
     const normalizedPinnedColumns = Array.isArray(settings.table?.pinned_columns)
-      ? normalizePinnedTableColumnKeys(settings.table.pinned_columns as TableColumnKey[], definitions)
-      : (defaults.table?.pinned_columns ?? []) as TableColumnKey[];
-    const normalizedColumnWidths = normalizeTableColumnWidthMap(settings.table?.column_widths, definitions)
-      ?? defaults.table?.column_widths
-      ?? {};
-    const normalizedDensity = normalizeTableDensity(settings.table?.density)
-      || defaults.table?.density
-      || "default";
+      ? normalizePinnedTableColumnKeys(
+          settings.table.pinned_columns as TableColumnKey[],
+          definitions,
+        )
+      : ((defaults.table?.pinned_columns ?? []) as TableColumnKey[]);
+    const normalizedColumnWidths =
+      normalizeTableColumnWidthMap(settings.table?.column_widths, definitions) ??
+      defaults.table?.column_widths ??
+      {};
+    const normalizedDensity =
+      normalizeTableDensity(settings.table?.density) || defaults.table?.density || "default";
     const normalizedListVisibleFields = hasConfiguredFieldSelection(settings.list?.visible_fields)
       ? normalizeViewFieldKeys(settings.list.visible_fields as TableColumnKey[], definitions)
       : normalizeViewFieldKeys(defaults.list?.visible_fields as TableColumnKey[], definitions);
     const normalizedGridVisibleFields = hasConfiguredFieldSelection(settings.grid?.visible_fields)
       ? normalizeViewFieldKeys(settings.grid.visible_fields as TableColumnKey[], definitions)
       : normalizeViewFieldKeys(defaults.grid?.visible_fields as TableColumnKey[], definitions);
-    const normalizedKanbanVisibleFields = hasConfiguredFieldSelection(settings.kanban?.visible_fields)
+    const normalizedKanbanVisibleFields = hasConfiguredFieldSelection(
+      settings.kanban?.visible_fields,
+    )
       ? normalizeViewFieldKeys(settings.kanban.visible_fields as TableColumnKey[], definitions)
       : normalizeViewFieldKeys(defaults.kanban?.visible_fields as TableColumnKey[], definitions);
-
     return {
       general: {
         primary_field: normalizedPrimaryField,
@@ -1046,16 +1120,21 @@
       kanban: {
         secondary_field: normalizeSecondaryField(settings.kanban?.secondary_field ?? "", fields),
         visible_fields: normalizedKanbanVisibleFields as string[],
-        group_by: normalizeKanbanGroupField(settings.kanban?.group_by ?? defaults.kanban?.group_by ?? "status", fields),
-        date_field: normalizeDateFieldKey(settings.kanban?.date_field ?? "", fields)
-          || (defaults.kanban?.date_field as DateFieldKey),
+        group_by: normalizeKanbanGroupField(
+          settings.kanban?.group_by ?? defaults.kanban?.group_by ?? "status",
+          fields,
+        ),
+        date_field:
+          normalizeDateFieldKey(settings.kanban?.date_field ?? "", fields) ||
+          (defaults.kanban?.date_field as DateFieldKey),
       },
       calendar: {
-        date_field: normalizeDateFieldKey(settings.calendar?.date_field ?? "", fields) || dateFieldFallback(fields),
+        date_field:
+          normalizeDateFieldKey(settings.calendar?.date_field ?? "", fields) ||
+          dateFieldFallback(fields),
       },
-    }
+    };
   }
-
   function normalizeUserViewPreferenceLocal(
     input: UserCollectionViewPreference | null | undefined,
     fields: CollectionField[],
@@ -1072,22 +1151,36 @@
     const normalizedPrimaryField = normalizeSecondaryField(general.primary_field ?? "", fields);
     const primaryForDefinitions = normalizedPrimaryField || resolveAutomaticPrimaryField(fields);
     const primaryLabel = primaryForDefinitions
-      ? (fields.find((field) => field.name === primaryForDefinitions)?.label || humanizeFieldName(primaryForDefinitions))
+      ? fields.find((field) => field.name === primaryForDefinitions)?.label ||
+        humanizeFieldName(primaryForDefinitions)
       : "Entry";
-    const definitions = buildTableColumnDefinitions(primaryForDefinitions, primaryLabel, fields, metaDefinitions);
+    const definitions = buildTableColumnDefinitions(
+      primaryForDefinitions,
+      primaryLabel,
+      fields,
+      metaDefinitions,
+    );
     const preferredView = ALL_VIEW_MODES.includes(general.preferred_view as ViewMode)
-      ? general.preferred_view as ViewMode
+      ? (general.preferred_view as ViewMode)
       : "";
-
     const normalizedTableColumns = Array.isArray(settings.table?.visible_columns)
-      ? normalizeVisibleTableColumnKeys(settings.table.visible_columns as TableColumnKey[], definitions)
+      ? normalizeVisibleTableColumnKeys(
+          settings.table.visible_columns as TableColumnKey[],
+          definitions,
+        )
       : Array.isArray(settings.visible_columns)
         ? normalizeVisibleTableColumnKeys(settings.visible_columns as TableColumnKey[], definitions)
         : undefined;
     const normalizedPinnedColumns = Array.isArray(settings.table?.pinned_columns)
-      ? normalizePinnedTableColumnKeys(settings.table.pinned_columns as TableColumnKey[], definitions)
+      ? normalizePinnedTableColumnKeys(
+          settings.table.pinned_columns as TableColumnKey[],
+          definitions,
+        )
       : undefined;
-    const normalizedColumnWidths = normalizeTableColumnWidthMap(settings.table?.column_widths, definitions);
+    const normalizedColumnWidths = normalizeTableColumnWidthMap(
+      settings.table?.column_widths,
+      definitions,
+    );
     const normalizedDensity = normalizeTableDensity(settings.table?.density);
     const normalizedListVisibleFields = hasConfiguredFieldSelection(settings.list?.visible_fields)
       ? normalizeViewFieldKeys(settings.list.visible_fields as TableColumnKey[], definitions)
@@ -1095,10 +1188,11 @@
     const normalizedGridVisibleFields = hasConfiguredFieldSelection(settings.grid?.visible_fields)
       ? normalizeViewFieldKeys(settings.grid.visible_fields as TableColumnKey[], definitions)
       : undefined;
-    const normalizedKanbanVisibleFields = hasConfiguredFieldSelection(settings.kanban?.visible_fields)
+    const normalizedKanbanVisibleFields = hasConfiguredFieldSelection(
+      settings.kanban?.visible_fields,
+    )
       ? normalizeViewFieldKeys(settings.kanban.visible_fields as TableColumnKey[], definitions)
       : undefined;
-
     return {
       ...settings,
       general: {
@@ -1112,12 +1206,8 @@
         ...(normalizedPinnedColumns !== undefined
           ? { pinned_columns: normalizedPinnedColumns as string[] }
           : {}),
-        ...(normalizedColumnWidths !== undefined
-          ? { column_widths: normalizedColumnWidths }
-          : {}),
-        ...(normalizedDensity
-          ? { density: normalizedDensity }
-          : {}),
+        ...(normalizedColumnWidths !== undefined ? { column_widths: normalizedColumnWidths } : {}),
+        ...(normalizedDensity ? { density: normalizedDensity } : {}),
       },
       list: {
         secondary_field: normalizeSecondaryField(settings.list?.secondary_field ?? "", fields),
@@ -1136,7 +1226,9 @@
         ...(normalizedKanbanVisibleFields !== undefined
           ? { visible_fields: normalizedKanbanVisibleFields as string[] }
           : {}),
-        group_by: settings.kanban?.group_by ? normalizeKanbanGroupField(settings.kanban.group_by, fields) : "",
+        group_by: settings.kanban?.group_by
+          ? normalizeKanbanGroupField(settings.kanban.group_by, fields)
+          : "",
         date_field: normalizeDateFieldKey(settings.kanban?.date_field ?? "", fields),
       },
       calendar: {
@@ -1148,7 +1240,6 @@
       preferred_view: preferredView,
     };
   }
-
   function resolveVisibleTableColumnKeys(
     collectionSettings: CollectionListViewSettings,
     userSettings: UserCollectionViewPreference,
@@ -1164,7 +1255,6 @@
     }
     return defaultVisibleTableColumnKeys(definitions);
   }
-
   function resolvePinnedTableColumnKeys(
     collectionSettings: CollectionListViewSettings,
     userSettings: UserCollectionViewPreference,
@@ -1174,15 +1264,19 @@
     const visibleSet = new Set(visibleKeys);
     const userPinned = userSettings.table?.pinned_columns;
     if (Array.isArray(userPinned)) {
-      return normalizePinnedTableColumnKeys(userPinned as TableColumnKey[], definitions).filter((key) => visibleSet.has(key));
+      return normalizePinnedTableColumnKeys(userPinned as TableColumnKey[], definitions).filter(
+        (key) => visibleSet.has(key),
+      );
     }
     const collectionPinned = collectionSettings.table?.pinned_columns;
     if (Array.isArray(collectionPinned)) {
-      return normalizePinnedTableColumnKeys(collectionPinned as TableColumnKey[], definitions).filter((key) => visibleSet.has(key));
+      return normalizePinnedTableColumnKeys(
+        collectionPinned as TableColumnKey[],
+        definitions,
+      ).filter((key) => visibleSet.has(key));
     }
     return [];
   }
-
   function resolveTableColumnWidthMap(
     collectionSettings: CollectionListViewSettings,
     userSettings: UserCollectionViewPreference,
@@ -1193,16 +1287,12 @@
       ...(normalizeTableColumnWidthMap(userSettings.table?.column_widths, definitions) ?? {}),
     };
   }
-
   function resolveTableDensity(
     userSettings: UserCollectionViewPreference,
     globalDensity: TableDensity,
   ): TableDensity {
-    return normalizeTableDensity(userSettings.table?.density)
-      || globalDensity
-      || "default";
+    return normalizeTableDensity(userSettings.table?.density) || globalDensity || "default";
   }
-
   function resolveSecondaryFieldForView(
     view: "list" | "grid" | "kanban",
     collectionSettings: CollectionListViewSettings,
@@ -1211,18 +1301,23 @@
     currentPrimaryField: string,
   ): string {
     const userField =
-      view === "list" ? userSettings.list?.secondary_field
-      : view === "grid" ? userSettings.grid?.secondary_field
-      : userSettings.kanban?.secondary_field;
+      view === "list"
+        ? userSettings.list?.secondary_field
+        : view === "grid"
+          ? userSettings.grid?.secondary_field
+          : userSettings.kanban?.secondary_field;
     const collectionField =
-      view === "list" ? collectionSettings.list?.secondary_field
-      : view === "grid" ? collectionSettings.grid?.secondary_field
-      : collectionSettings.kanban?.secondary_field;
-    return normalizeSecondaryField(userField ?? "", fields)
-      || normalizeSecondaryField(collectionField ?? "", fields)
-      || resolveSecondaryPreviewField(fields, currentPrimaryField);
+      view === "list"
+        ? collectionSettings.list?.secondary_field
+        : view === "grid"
+          ? collectionSettings.grid?.secondary_field
+          : collectionSettings.kanban?.secondary_field;
+    return (
+      normalizeSecondaryField(userField ?? "", fields) ||
+      normalizeSecondaryField(collectionField ?? "", fields) ||
+      resolveSecondaryPreviewField(fields, currentPrimaryField)
+    );
   }
-
   function resolveViewVisibleFields(
     view: "list" | "grid" | "kanban",
     collectionSettings: CollectionListViewSettings,
@@ -1230,62 +1325,72 @@
     definitions: TableColumnDefinition[],
   ): TableColumnKey[] {
     const userFields =
-      view === "list" ? userSettings.list?.visible_fields
-      : view === "grid" ? userSettings.grid?.visible_fields
-      : userSettings.kanban?.visible_fields;
+      view === "list"
+        ? userSettings.list?.visible_fields
+        : view === "grid"
+          ? userSettings.grid?.visible_fields
+          : userSettings.kanban?.visible_fields;
     if (hasConfiguredFieldSelection(userFields)) {
       return normalizeViewFieldKeys(userFields as TableColumnKey[], definitions);
     }
     const collectionFields =
-      view === "list" ? collectionSettings.list?.visible_fields
-      : view === "grid" ? collectionSettings.grid?.visible_fields
-      : collectionSettings.kanban?.visible_fields;
+      view === "list"
+        ? collectionSettings.list?.visible_fields
+        : view === "grid"
+          ? collectionSettings.grid?.visible_fields
+          : collectionSettings.kanban?.visible_fields;
     if (hasConfiguredFieldSelection(collectionFields)) {
       return normalizeViewFieldKeys(collectionFields as TableColumnKey[], definitions);
     }
     return normalizeViewFieldKeys(defaultVisibleViewFieldKeys(view), definitions);
   }
-
   function availableLayoutTabs(mode: "personal" | "collection"): LayoutSettingsTab[] {
-    const viewTabs = mode === "personal"
-      ? enabledViewModes
-      : resolveEnabledViewModes((collectionViewDraft.general?.enabled_views ?? [...ALL_VIEW_MODES]) as ViewMode[]);
+    const viewTabs =
+      mode === "personal"
+        ? enabledViewModes
+        : resolveEnabledViewModes(
+            (collectionViewDraft.general?.enabled_views ?? [...ALL_VIEW_MODES]) as ViewMode[],
+          );
     return ["general", ...viewTabs] as LayoutSettingsTab[];
   }
-
   function layoutSettingsTabLabel(tab: LayoutSettingsTab): string {
     return tab === "general" ? "General" : VIEW_MODE_LABELS[tab];
   }
-
   function resolveKanbanGroupField(
     collectionSettings: CollectionListViewSettings,
     userSettings: UserCollectionViewPreference,
     fields: CollectionField[],
   ): KanbanGroupKey {
     return normalizeKanbanGroupField(
-      userSettings.kanban?.group_by
-        || collectionSettings.kanban?.group_by
-        || "status",
+      userSettings.kanban?.group_by || collectionSettings.kanban?.group_by || "status",
       fields,
     );
   }
-
   function resolveCalendarOrKanbanDateField(
     view: "kanban" | "calendar",
     collectionSettings: CollectionListViewSettings,
     userSettings: UserCollectionViewPreference,
     fields: CollectionField[],
   ): DateFieldKey {
-    const userField = view === "kanban" ? userSettings.kanban?.date_field : userSettings.calendar?.date_field;
-    const collectionField = view === "kanban" ? collectionSettings.kanban?.date_field : collectionSettings.calendar?.date_field;
-    return normalizeDateFieldKey(userField ?? "", fields)
-      || normalizeDateFieldKey(collectionField ?? "", fields)
-      || dateFieldFallback(fields);
+    const userField =
+      view === "kanban" ? userSettings.kanban?.date_field : userSettings.calendar?.date_field;
+    const collectionField =
+      view === "kanban"
+        ? collectionSettings.kanban?.date_field
+        : collectionSettings.calendar?.date_field;
+    return (
+      normalizeDateFieldKey(userField ?? "", fields) ||
+      normalizeDateFieldKey(collectionField ?? "", fields) ||
+      dateFieldFallback(fields)
+    );
   }
-
   async function persistUserViewPreference(nextPreference: UserCollectionViewPreference) {
     if (!app.currentSpace || !collection) return;
-    const normalized = normalizeUserViewPreferenceLocal(nextPreference, schemaFields, metaColumnDefinitions);
+    const normalized = normalizeUserViewPreferenceLocal(
+      nextPreference,
+      schemaFields,
+      metaColumnDefinitions,
+    );
     try {
       const res = await spacesApi.updateCollectionViewPreference(
         app.currentSpace.slug,
@@ -1306,7 +1411,6 @@
       throw err;
     }
   }
-
   async function updateUserViewPreference(mutator: (draft: UserCollectionViewPreference) => void) {
     const previousPreference = userViewPreference ? cloneViewPreference(userViewPreference) : null;
     const previousHasOverride = hasUserViewOverride;
@@ -1322,18 +1426,23 @@
       hasUserViewOverride = previousHasOverride;
     }
   }
-
   async function loadUserViewPreference() {
     if (!app.currentSpace || !collection) return;
     loadingViewPreference = true;
     try {
-      const res = await spacesApi.getCollectionViewPreference(app.currentSpace.slug, collection.name);
+      const res = await spacesApi.getCollectionViewPreference(
+        app.currentSpace.slug,
+        collection.name,
+      );
       userViewPreference = res.preference ?? null;
       hasUserViewOverride = Boolean(res.preference?.updated_at);
-      const preferredView = (res.preference?.general?.preferred_view ?? res.preference?.preferred_view ?? "") as ViewMode | "";
-      viewMode = preferredView && enabledViewModes.includes(preferredView)
-        ? preferredView
-        : collectionDefaultView;
+      const preferredView = (res.preference?.general?.preferred_view ??
+        res.preference?.preferred_view ??
+        "") as ViewMode | "";
+      viewMode =
+        preferredView && enabledViewModes.includes(preferredView)
+          ? preferredView
+          : collectionDefaultView;
     } catch {
       userViewPreference = null;
       hasUserViewOverride = false;
@@ -1342,7 +1451,6 @@
       loadingViewPreference = false;
     }
   }
-
   function initializeCollectionViewDrafts(nextCollection: Collection) {
     collectionViewDraft = normalizeCollectionViewSettingsLocal(
       nextCollection.settings?.list_view,
@@ -1350,7 +1458,6 @@
       metaColumnDefinitions,
     );
   }
-
   async function resetUserViewPreference() {
     if (!app.currentSpace || !collection) return;
     try {
@@ -1364,7 +1471,6 @@
       toast.error(err instanceof Error ? err.message : "Failed to reset your view");
     }
   }
-
   function closeViewConfig() {
     if (collection) {
       initializeCollectionViewDrafts(collection);
@@ -1375,23 +1481,25 @@
     tableColumnWidthDrafts = {};
     showViewConfig = false;
   }
-
   function updateCollectionDraft(mutator: (draft: CollectionListViewSettings) => void) {
     const draft = cloneViewPreference(collectionViewDraft);
     mutator(draft);
-    collectionViewDraft = normalizeCollectionViewSettingsLocal(draft, schemaFields, metaColumnDefinitions);
+    collectionViewDraft = normalizeCollectionViewSettingsLocal(
+      draft,
+      schemaFields,
+      metaColumnDefinitions,
+    );
   }
-
   function currentTableOrderForMode(mode: "personal" | "collection"): TableColumnKey[] {
     if (mode === "personal") {
       return visibleTableColumnKeys;
     }
     return normalizeVisibleTableColumnKeys(
-      (collectionViewDraft.table?.visible_columns ?? defaultVisibleTableColumnKeys(collectionDefaultTableColumnDefinitions)) as TableColumnKey[],
+      (collectionViewDraft.table?.visible_columns ??
+        defaultVisibleTableColumnKeys(collectionDefaultTableColumnDefinitions)) as TableColumnKey[],
       collectionDefaultTableColumnDefinitions,
     );
   }
-
   function currentPinnedColumnsForMode(mode: "personal" | "collection"): TableColumnKey[] {
     if (mode === "personal") {
       return resolvedPinnedTableColumnKeys;
@@ -1401,21 +1509,23 @@
       collectionDefaultTableColumnDefinitions,
     );
   }
-
   function currentTableDensityForMode(mode: "personal" | "collection"): TableDensity {
     if (mode === "personal") {
       return resolvedTableDensity;
     }
     return normalizeTableDensity(collectionViewDraft.table?.density) || "default";
   }
-
   function currentPersonalTableDensityOverride(): TableDensity | "" {
     return normalizeTableDensity(normalizedUserViewPreference.table?.density);
   }
-
   async function setGlobalTableDensity(density: TableDensity) {
     if (!auth.user || savingGlobalTableDensity) return;
-    const previousUser = { ...auth.user, preferences: auth.user.preferences ? { ...auth.user.preferences, admin: { ...(auth.user.preferences.admin ?? {}) } } : undefined };
+    const previousUser = {
+      ...auth.user,
+      preferences: auth.user.preferences
+        ? { ...auth.user.preferences, admin: { ...(auth.user.preferences.admin ?? {}) } }
+        : undefined,
+    };
     auth.setUser({
       ...auth.user,
       preferences: {
@@ -1443,7 +1553,6 @@
       savingGlobalTableDensity = false;
     }
   }
-
   function setPersonalTableDensityOverride(density: TableDensity | "") {
     void updateUserViewPreference((draft) => {
       const nextTable = { ...(draft.table ?? {}) };
@@ -1452,22 +1561,29 @@
       draft.table = nextTable;
     });
   }
-
-  function currentTableColumnWidthForMode(mode: "personal" | "collection", column: TableColumnDefinition): number {
+  function currentTableColumnWidthForMode(
+    mode: "personal" | "collection",
+    column: TableColumnDefinition,
+  ): number {
     if (mode === "personal") {
       return activeTableColumnWidthMap[column.key] ?? tableColumnBaseWidth(column);
     }
-    return (collectionViewDraft.table?.column_widths?.[column.key] ?? tableColumnBaseWidth(column));
+    return collectionViewDraft.table?.column_widths?.[column.key] ?? tableColumnBaseWidth(column);
   }
-
-  function hasExplicitTableColumnWidthForMode(mode: "personal" | "collection", columnKey: TableColumnKey): boolean {
+  function hasExplicitTableColumnWidthForMode(
+    mode: "personal" | "collection",
+    columnKey: TableColumnKey,
+  ): boolean {
     if (mode === "personal") {
       return typeof normalizedUserViewPreference.table?.column_widths?.[columnKey] === "number";
     }
     return typeof collectionViewDraft.table?.column_widths?.[columnKey] === "number";
   }
-
-  function beginTableSettingsDrag(mode: "personal" | "collection", columnKey: TableColumnKey, event: DragEvent) {
+  function beginTableSettingsDrag(
+    mode: "personal" | "collection",
+    columnKey: TableColumnKey,
+    event: DragEvent,
+  ) {
     draggingTableSettingsColumn = { mode, columnKey };
     tableSettingsOrderPreview = {
       ...tableSettingsOrderPreview,
@@ -1476,13 +1592,14 @@
     event.dataTransfer?.setData("text/plain", columnKey);
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = "move";
-      const row = (event.currentTarget as HTMLElement | null)?.closest("[data-table-settings-row]") as HTMLElement | null;
+      const row = (event.currentTarget as HTMLElement | null)?.closest(
+        "[data-table-settings-row]",
+      ) as HTMLElement | null;
       if (row) {
         event.dataTransfer.setDragImage(row, 24, 24);
       }
     }
   }
-
   function allowTableSettingsDrop(
     mode: "personal" | "collection",
     columnKey: TableColumnKey,
@@ -1496,13 +1613,15 @@
     }
     previewTableSettingsDrop(mode, columnKey);
   }
-
   function previewTableSettingsDrop(mode: "personal" | "collection", targetKey: TableColumnKey) {
     if (!draggingTableSettingsColumn || draggingTableSettingsColumn.mode !== mode) return;
     const draggedKey = draggingTableSettingsColumn.columnKey;
     if (draggedKey === targetKey || draggedKey === "title" || targetKey === "title") return;
-    const preview = (mode === "personal" ? tableSettingsOrderPreview.personal : tableSettingsOrderPreview.collection)
-      ?? tableSettingsColumnsForMode(mode).map((column) => column.key);
+    const preview =
+      (mode === "personal"
+        ? tableSettingsOrderPreview.personal
+        : tableSettingsOrderPreview.collection) ??
+      tableSettingsColumnsForMode(mode).map((column) => column.key);
     const draggedIndex = preview.indexOf(draggedKey);
     const targetIndex = preview.indexOf(targetKey);
     if (draggedIndex === -1 || targetIndex === -1 || draggedIndex === targetIndex) return;
@@ -1514,7 +1633,6 @@
       [mode]: next,
     };
   }
-
   function dropTableSettingsColumn(
     mode: "personal" | "collection",
     targetKey: TableColumnKey,
@@ -1526,9 +1644,11 @@
     draggingTableSettingsColumn = null;
     persistTableSettingsOrder(mode);
   }
-
   function persistTableSettingsOrder(mode: "personal" | "collection") {
-    const preview = mode === "personal" ? tableSettingsOrderPreview.personal : tableSettingsOrderPreview.collection;
+    const preview =
+      mode === "personal"
+        ? tableSettingsOrderPreview.personal
+        : tableSettingsOrderPreview.collection;
     if (!preview?.length) {
       tableSettingsOrderPreview = { ...tableSettingsOrderPreview, [mode]: null };
       return;
@@ -1537,8 +1657,8 @@
     const currentVisible = new Set(currentVisibleOrder);
     const reorderedVisible = preview.filter((key) => currentVisible.has(key));
     if (
-      reorderedVisible.length === currentVisibleOrder.length
-      && reorderedVisible.every((key, index) => key === currentVisibleOrder[index])
+      reorderedVisible.length === currentVisibleOrder.length &&
+      reorderedVisible.every((key, index) => key === currentVisibleOrder[index])
     ) {
       tableSettingsOrderPreview = { ...tableSettingsOrderPreview, [mode]: null };
       return;
@@ -1547,7 +1667,10 @@
       void updateUserViewPreference((draft) => {
         draft.table = {
           ...(draft.table ?? {}),
-          visible_columns: normalizeVisibleTableColumnKeys(reorderedVisible, allTableColumnDefinitions),
+          visible_columns: normalizeVisibleTableColumnKeys(
+            reorderedVisible,
+            allTableColumnDefinitions,
+          ),
         };
       });
       tableSettingsOrderPreview = { ...tableSettingsOrderPreview, personal: null };
@@ -1556,12 +1679,14 @@
     updateCollectionDraft((draft) => {
       draft.table = {
         ...(draft.table ?? {}),
-        visible_columns: normalizeVisibleTableColumnKeys(reorderedVisible, collectionDefaultTableColumnDefinitions),
+        visible_columns: normalizeVisibleTableColumnKeys(
+          reorderedVisible,
+          collectionDefaultTableColumnDefinitions,
+        ),
       };
     });
     tableSettingsOrderPreview = { ...tableSettingsOrderPreview, collection: null };
   }
-
   function endTableSettingsDrag() {
     const dragging = draggingTableSettingsColumn;
     draggingTableSettingsColumn = null;
@@ -1571,9 +1696,13 @@
     }
     tableSettingsOrderPreview = { personal: null, collection: null };
   }
-
-  function togglePinnedTableColumn(mode: "personal" | "collection", columnKey: TableColumnKey, checked: boolean) {
-    const definitions = mode === "personal" ? allTableColumnDefinitions : collectionDefaultTableColumnDefinitions;
+  function togglePinnedTableColumn(
+    mode: "personal" | "collection",
+    columnKey: TableColumnKey,
+    checked: boolean,
+  ) {
+    const definitions =
+      mode === "personal" ? allTableColumnDefinitions : collectionDefaultTableColumnDefinitions;
     const current = new Set(currentPinnedColumnsForMode(mode));
     if (checked) current.add(columnKey);
     else current.delete(columnKey);
@@ -1588,7 +1717,6 @@
       draft.table = { ...(draft.table ?? {}), pinned_columns: normalized };
     });
   }
-
   function setTableDensity(mode: "personal" | "collection", density: TableDensity) {
     if (mode === "personal") {
       setPersonalTableDensityOverride(density);
@@ -1598,8 +1726,11 @@
       draft.table = { ...(draft.table ?? {}), density };
     });
   }
-
-  function setTableColumnWidth(mode: "personal" | "collection", columnKey: TableColumnKey, rawValue: string) {
+  function setTableColumnWidth(
+    mode: "personal" | "collection",
+    columnKey: TableColumnKey,
+    rawValue: string,
+  ) {
     const parsed = Math.round(Number(rawValue));
     if (!Number.isFinite(parsed)) return;
     const width = Math.min(720, Math.max(96, parsed));
@@ -1626,7 +1757,6 @@
       };
     });
   }
-
   function clearTableColumnWidth(mode: "personal" | "collection", columnKey: TableColumnKey) {
     if (mode === "personal") {
       const nextDrafts = { ...tableColumnWidthDrafts };
@@ -1651,7 +1781,6 @@
       };
     });
   }
-
   function resetUserTableColumnWidths() {
     tableColumnWidthDrafts = {};
     entryTableColumnWidths = [];
@@ -1659,13 +1788,11 @@
       draft.table = { ...(draft.table ?? {}), column_widths: {} };
     });
   }
-
   function resetCollectionTableColumnWidths() {
     updateCollectionDraft((draft) => {
       draft.table = { ...(draft.table ?? {}), column_widths: {} };
     });
   }
-
   function toggleCollectionDefaultColumn(columnKey: TableColumnKey, checked: boolean) {
     const current = new Set((collectionViewDraft.table?.visible_columns ?? []) as TableColumnKey[]);
     if (checked) current.add(columnKey);
@@ -1673,41 +1800,51 @@
     updateCollectionDraft((draft) => {
       draft.table = {
         ...(draft.table ?? {}),
-        visible_columns: normalizeVisibleTableColumnKeys(Array.from(current), collectionDefaultTableColumnDefinitions),
+        visible_columns: normalizeVisibleTableColumnKeys(
+          Array.from(current),
+          collectionDefaultTableColumnDefinitions,
+        ),
       };
     });
   }
-
-  function toggleCollectionVisibleFields(view: "list" | "grid" | "kanban", columnKey: TableColumnKey, checked: boolean) {
+  function toggleCollectionVisibleFields(
+    view: "list" | "grid" | "kanban",
+    columnKey: TableColumnKey,
+    checked: boolean,
+  ) {
     const source =
-      view === "list" ? (collectionViewDraft.list?.visible_fields ?? []) as TableColumnKey[]
-      : view === "grid" ? (collectionViewDraft.grid?.visible_fields ?? []) as TableColumnKey[]
-      : (collectionViewDraft.kanban?.visible_fields ?? []) as TableColumnKey[];
+      view === "list"
+        ? ((collectionViewDraft.list?.visible_fields ?? []) as TableColumnKey[])
+        : view === "grid"
+          ? ((collectionViewDraft.grid?.visible_fields ?? []) as TableColumnKey[])
+          : ((collectionViewDraft.kanban?.visible_fields ?? []) as TableColumnKey[]);
     const current = new Set(source);
     if (checked) current.add(columnKey);
     else current.delete(columnKey);
-    const normalized = normalizeViewFieldKeys(Array.from(current), collectionDefaultTableColumnDefinitions);
+    const normalized = normalizeViewFieldKeys(
+      Array.from(current),
+      collectionDefaultTableColumnDefinitions,
+    );
     updateCollectionDraft((draft) => {
       if (view === "list") draft.list = { ...(draft.list ?? {}), visible_fields: normalized };
       else if (view === "grid") draft.grid = { ...(draft.grid ?? {}), visible_fields: normalized };
       else draft.kanban = { ...(draft.kanban ?? {}), visible_fields: normalized };
     });
   }
-
   function setCollectionPrimaryField(nextField: string) {
     updateCollectionDraft((draft) => {
       draft.general = { ...(draft.general ?? {}), primary_field: nextField };
     });
   }
-
   function setCollectionDefaultView(nextView: ViewMode) {
     updateCollectionDraft((draft) => {
       draft.general = { ...(draft.general ?? {}), default_view: nextView };
     });
   }
-
   function toggleCollectionEnabledView(mode: ViewMode, checked: boolean) {
-    const current = new Set((collectionViewDraft.general?.enabled_views ?? [...ALL_VIEW_MODES]) as ViewMode[]);
+    const current = new Set(
+      (collectionViewDraft.general?.enabled_views ?? [...ALL_VIEW_MODES]) as ViewMode[],
+    );
     if (checked) current.add(mode);
     else current.delete(mode);
     const normalized = resolveEnabledViewModes(Array.from(current));
@@ -1721,7 +1858,6 @@
       };
     });
   }
-
   function setCollectionSecondaryField(view: "list" | "grid" | "kanban", nextField: string) {
     updateCollectionDraft((draft) => {
       if (view === "list") draft.list = { ...(draft.list ?? {}), secondary_field: nextField };
@@ -1729,20 +1865,17 @@
       else draft.kanban = { ...(draft.kanban ?? {}), secondary_field: nextField };
     });
   }
-
   function setCollectionKanbanGroupField(nextField: KanbanGroupKey) {
     updateCollectionDraft((draft) => {
       draft.kanban = { ...(draft.kanban ?? {}), group_by: nextField };
     });
   }
-
   function setCollectionDateField(view: "kanban" | "calendar", nextField: DateFieldKey) {
     updateCollectionDraft((draft) => {
       if (view === "kanban") draft.kanban = { ...(draft.kanban ?? {}), date_field: nextField };
       else draft.calendar = { ...(draft.calendar ?? {}), date_field: nextField };
     });
   }
-
   function setViewMode(nextView: ViewMode, persist = true) {
     if (!enabledViewModes.includes(nextView) || viewMode === nextView) return;
     viewMode = nextView;
@@ -1752,7 +1885,6 @@
       });
     }
   }
-
   function toggleTableColumn(columnKey: TableColumnKey, checked: boolean) {
     const current = new Set(visibleTableColumnKeys);
     if (checked) current.add(columnKey);
@@ -1760,11 +1892,13 @@
     void updateUserViewPreference((draft) => {
       draft.table = {
         ...(draft.table ?? {}),
-        visible_columns: normalizeVisibleTableColumnKeys(Array.from(current), allTableColumnDefinitions),
+        visible_columns: normalizeVisibleTableColumnKeys(
+          Array.from(current),
+          allTableColumnDefinitions,
+        ),
       };
     });
   }
-
   function tableColumnBaseWidth(column: TableColumnDefinition): number {
     if (column.key === "title") return 280;
     if (column.kind === "field") return 220;
@@ -1786,11 +1920,9 @@
         return 220;
     }
   }
-
   function tableColumnConfiguredWidth(column: TableColumnDefinition): number | undefined {
     return activeTableColumnWidthMap[column.key];
   }
-
   function tableMeasureColumnStyle(column: TableColumnDefinition): string {
     const width = tableColumnConfiguredWidth(column);
     if (width) {
@@ -1798,7 +1930,6 @@
     }
     return `min-width: ${tableColumnBaseWidth(column)}px;`;
   }
-
   function entryTableColumnWidthAt(index: number, column?: TableColumnDefinition): number {
     if (index === 0) return 40;
     if (index === entryTableActionsColumnIndex) return 44;
@@ -1808,12 +1939,10 @@
     if (measured) return measured;
     return column ? tableColumnBaseWidth(column) : 140;
   }
-
   function entryTableResolvedColumnStyle(index: number, column?: TableColumnDefinition): string {
     const width = entryTableColumnWidthAt(index, column);
     return `width: ${width}px; min-width: ${width}px; max-width: ${width}px;`;
   }
-
   function pinnedLeftOffset(columnIndex: number): number {
     let offset = entryTableColumnWidthAt(0);
     for (let index = 0; index < columnIndex; index += 1) {
@@ -1823,14 +1952,18 @@
     }
     return offset;
   }
-
   function isLastPinnedColumn(columnIndex: number): boolean {
     const column = renderedTableColumns[columnIndex];
     if (!column || !resolvedPinnedTableColumnKeys.includes(column.key)) return false;
-    return !renderedTableColumns.slice(columnIndex + 1).some((item) => resolvedPinnedTableColumnKeys.includes(item.key));
+    return !renderedTableColumns
+      .slice(columnIndex + 1)
+      .some((item) => resolvedPinnedTableColumnKeys.includes(item.key));
   }
-
-  function tablePinnedCellClass(position: "selection" | "column" | "actions", columnIndex?: number, header = false): string {
+  function tablePinnedCellClass(
+    position: "selection" | "column" | "actions",
+    columnIndex?: number,
+    header = false,
+  ): string {
     const base = header ? "bg-card/95" : "bg-card";
     if (position === "selection") {
       return `sticky left-0 ${base} z-20`;
@@ -1838,30 +1971,42 @@
     if (position === "actions") {
       return `sticky right-0 ${base} z-20 shadow-[-8px_0_12px_-12px_rgba(15,23,42,0.45)]`;
     }
-    if (columnIndex === undefined || !resolvedPinnedTableColumnKeys.includes(renderedTableColumns[columnIndex]?.key ?? "")) {
+    if (
+      columnIndex === undefined ||
+      !resolvedPinnedTableColumnKeys.includes(renderedTableColumns[columnIndex]?.key ?? "")
+    ) {
       return "";
     }
     return `sticky ${base} ${header ? "z-20" : "z-10"} ${isLastPinnedColumn(columnIndex) ? "shadow-[8px_0_12px_-12px_rgba(15,23,42,0.45)]" : ""}`;
   }
-
-  function tablePinnedCellStyle(position: "selection" | "column" | "actions", columnIndex?: number): string | undefined {
+  function tablePinnedCellStyle(
+    position: "selection" | "column" | "actions",
+    columnIndex?: number,
+  ): string | undefined {
     if (position === "selection") return "left: 0px;";
     if (position === "actions") return "right: 0px;";
-    if (columnIndex === undefined || !resolvedPinnedTableColumnKeys.includes(renderedTableColumns[columnIndex]?.key ?? "")) {
+    if (
+      columnIndex === undefined ||
+      !resolvedPinnedTableColumnKeys.includes(renderedTableColumns[columnIndex]?.key ?? "")
+    ) {
       return undefined;
     }
     return `left: ${pinnedLeftOffset(columnIndex)}px;`;
   }
-
-  function tablePinnedHeaderCompensation(position: "selection" | "column" | "actions", columnIndex?: number): string | undefined {
+  function tablePinnedHeaderCompensation(
+    position: "selection" | "column" | "actions",
+    columnIndex?: number,
+  ): string | undefined {
     if (position === "column") {
-      if (columnIndex === undefined || !resolvedPinnedTableColumnKeys.includes(renderedTableColumns[columnIndex]?.key ?? "")) {
+      if (
+        columnIndex === undefined ||
+        !resolvedPinnedTableColumnKeys.includes(renderedTableColumns[columnIndex]?.key ?? "")
+      ) {
         return undefined;
       }
     }
     return `transform: translateX(${entryTableScrollLeft}px);`;
   }
-
   function tableHeaderDensityClass(): string {
     switch (resolvedTableDensity) {
       case "compact":
@@ -1872,7 +2017,6 @@
         return "h-11 px-3 py-3 text-sm";
     }
   }
-
   function tableBodyDensityClass(): string {
     switch (resolvedTableDensity) {
       case "compact":
@@ -1883,7 +2027,6 @@
         return "px-3 py-3 text-sm";
     }
   }
-
   function tableSecondaryTextClass(): string {
     switch (resolvedTableDensity) {
       case "compact":
@@ -1894,18 +2037,15 @@
         return "text-[11px]";
     }
   }
-
   function tableCellOverflowClass(column: TableColumnDefinition): string {
     if (column.key === "title") return "min-w-0 max-w-full";
     if (column.kind === "field") return "min-w-0 max-w-full";
     return "min-w-0 max-w-full";
   }
-
   function joinInlineStyles(...styles: Array<string | undefined>): string | undefined {
     const parts = styles.filter(Boolean);
     return parts.length > 0 ? parts.join(" ") : undefined;
   }
-
   function beginTableColumnResize(event: MouseEvent, column: TableColumnDefinition, index: number) {
     event.preventDefault();
     event.stopPropagation();
@@ -1915,16 +2055,17 @@
       startWidth: entryTableColumnWidthAt(index + 1, column),
     };
   }
-
   function updateUserVisibleFields(
     view: "list" | "grid" | "kanban",
     columnKey: TableColumnKey,
     checked: boolean,
   ) {
     const current =
-      view === "list" ? new Set(resolvedListVisibleFields)
-      : view === "grid" ? new Set(resolvedGridVisibleFields)
-      : new Set(resolvedKanbanVisibleFields);
+      view === "list"
+        ? new Set(resolvedListVisibleFields)
+        : view === "grid"
+          ? new Set(resolvedGridVisibleFields)
+          : new Set(resolvedKanbanVisibleFields);
     if (checked) current.add(columnKey);
     else current.delete(columnKey);
     const normalized = normalizeViewFieldKeys(Array.from(current), allTableColumnDefinitions);
@@ -1938,7 +2079,6 @@
       }
     });
   }
-
   function setUserSecondaryField(view: "list" | "grid" | "kanban", nextField: string) {
     void updateUserViewPreference((draft) => {
       if (view === "list") {
@@ -1950,47 +2090,47 @@
       }
     });
   }
-
   function setUserPrimaryField(nextField: string) {
     void updateUserViewPreference((draft) => {
       draft.general = { ...(draft.general ?? {}), primary_field: nextField };
     });
   }
-
   function setUserKanbanGroupField(nextField: KanbanGroupKey) {
     void updateUserViewPreference((draft) => {
       draft.kanban = { ...(draft.kanban ?? {}), group_by: nextField };
     });
   }
-
   function setUserKanbanDateField(nextField: DateFieldKey) {
     void updateUserViewPreference((draft) => {
       draft.kanban = { ...(draft.kanban ?? {}), date_field: nextField };
     });
   }
-
   function setUserCalendarDateField(nextField: DateFieldKey) {
     void updateUserViewPreference((draft) => {
       draft.calendar = { ...(draft.calendar ?? {}), date_field: nextField };
     });
   }
-
   function resetCollectionViewDefaults() {
     collectionViewDraft = defaultCollectionListViewSettings();
   }
-
   async function saveCollectionViewSettings() {
     if (!app.currentSpace || !collection || !canManageCollectionDefaults) return;
     savingCollectionViewConfig = true;
     try {
-      const normalized = normalizeCollectionViewSettingsLocal(collectionViewDraft, schemaFields, metaColumnDefinitions);
-      const res = await spacesApi.updateCollectionListView(app.currentSpace.slug, collection.name, normalized);
+      const normalized = normalizeCollectionViewSettingsLocal(
+        collectionViewDraft,
+        schemaFields,
+        metaColumnDefinitions,
+      );
+      const res = await spacesApi.updateCollectionListView(
+        app.currentSpace.slug,
+        collection.name,
+        normalized,
+      );
       collection = res.collection;
       await tick();
       initializeCollectionViewDrafts(res.collection);
-      viewMode = enabledViewModes.includes(viewMode)
-        ? viewMode
-        : collectionDefaultView;
+      viewMode = enabledViewModes.includes(viewMode) ? viewMode : collectionDefaultView;
       showViewConfig = false;
       toast.success("Collection view defaults saved");
     } catch (err) {
@@ -1999,14 +2139,12 @@
       savingCollectionViewConfig = false;
     }
   }
-
   $effect(() => {
     if (app.currentSpace && collectionName) {
       listStateHydrated = false;
       loadCollection();
     }
   });
-
   // Reload entries when filters change
   $effect(() => {
     if (collection && app.currentSpace && listStateHydrated) {
@@ -2015,7 +2153,7 @@
       void sortField;
       void sortOrder;
       void currentTranslationQueue;
-      void currentProposalFilter;
+
       void activeLocale;
       void limit;
       void page;
@@ -2024,12 +2162,11 @@
       loadEntries();
     }
   });
-
   $effect(() => {
     if (collection && app.currentSpace && listStateHydrated) {
       void currentStatus;
       void currentTranslationQueue;
-      void currentProposalFilter;
+
       void activeLocale;
       void sortField;
       void sortOrder;
@@ -2043,31 +2180,16 @@
       syncListStateToUrl();
     }
   });
-
   $effect(() => {
     if (!translationQueueOptions.some((option) => option.value === currentTranslationQueue)) {
       currentTranslationQueue = "all";
     }
   });
-
-  $effect(() => {
-    if (!proposalFilterOptions.some((option) => option.value === currentProposalFilter)) {
-      currentProposalFilter = "all";
-    }
-  });
-
   $effect(() => {
     if (!enabledViewModes.includes(viewMode)) {
       viewMode = enabledViewModes[0] ?? "table";
     }
   });
-
-  $effect(() => {
-    if (listSurface === "new_entry_proposals" && newEntryProposals.length === 0) {
-      listSurface = "entries";
-    }
-  });
-
   $effect(() => {
     const personalTabs = availableLayoutTabs("personal");
     if (!personalTabs.includes(personalLayoutTab)) {
@@ -2078,7 +2200,6 @@
       collectionLayoutTab = "general";
     }
   });
-
   async function loadCollection() {
     try {
       const [colRes, spaceRes, extRes] = await Promise.all([
@@ -2090,7 +2211,6 @@
       extensionNodeTypes = (extRes.extensions ?? [])
         .filter((item) => item.installed && item.enabled)
         .flatMap((item) => item.node_types ?? []);
-
       const settings = (spaceRes.space.site ?? {}) as Partial<SiteSettings>;
       localizationEnabled = settings.localization?.enabled ?? false;
       availableLocales = settings.localization?.locales ?? [];
@@ -2105,7 +2225,6 @@
       toast.error("Failed to load collection");
     }
   }
-
   async function loadEntries() {
     if (!app.currentSpace) return;
     loading = true;
@@ -2125,24 +2244,13 @@
         params.fieldFilters = fieldFilters;
         params.fieldFilterOperators = fieldFilterOperators;
       }
-      if (currentProposalFilter !== "all") params.proposal_filter = currentProposalFilter;
-
-      const [res, proposalsResponse] = await Promise.all([
-        contentApi.list(
-          app.currentSpace.slug,
-          collectionName,
-          params,
-        ),
-        proposalModeEnabled
-          ? loadCollectionProposalsSummary(app.currentSpace.slug)
-          : Promise.resolve(null),
+      const [res] = await Promise.all([
+        contentApi.list(app.currentSpace.slug, collectionName, params),
+        Promise.resolve(null),
       ]);
       entries = res.entries ?? [];
       total = res.total ?? 0;
-      if (proposalsResponse) {
-        collectionProposals = proposalsResponse.proposals ?? [];
-      } else if (!proposalModeEnabled) {
-        collectionProposals = [];
+      {
       }
     } catch {
       toast.error("Failed to load entries");
@@ -2150,40 +2258,27 @@
       loading = false;
     }
   }
-
-  async function loadCollectionProposalsSummary(spaceSlug: string) {
-    proposalsSummaryLoading = true;
-    try {
-      return await contentApi.listCollectionProposals(spaceSlug, collectionName);
-    } finally {
-      proposalsSummaryLoading = false;
-    }
-  }
-
   function isViewMode(value: string): value is ViewMode {
     return ALL_VIEW_MODES.includes(value as ViewMode);
   }
-
   function isTranslationQueueFilter(value: string): value is TranslationQueueFilter {
-    return ["all", "missing_locales", "unpublished_translations", "fully_translated"].includes(value);
+    return ["all", "missing_locales", "unpublished_translations", "fully_translated"].includes(
+      value,
+    );
   }
-
-  function isProposalFilter(value: string): value is ProposalFilter {
-    return ["all", "needs_review", "open", "in_progress", "sent_back", "merged", "no_open"].includes(value);
-  }
-
   function isFieldFilterOperator(value: string): value is FieldFilterOperator {
     return ["contains", "exact", "min", "max", "on", "before", "after"].includes(value);
   }
-
   function defaultFieldFilterOperator(field: CollectionField): FieldFilterOperator {
     if (field.type === "text") return field.name === "slug" ? "exact" : "contains";
     if (field.type === "number") return "exact";
     if (field.type === "date") return "on";
     return "exact";
   }
-
-  function fieldFilterOperatorOptions(field: CollectionField): Array<{ value: FieldFilterOperator; label: string }> {
+  function fieldFilterOperatorOptions(field: CollectionField): Array<{
+    value: FieldFilterOperator;
+    label: string;
+  }> {
     if (field.type === "text") {
       return [
         { value: "contains", label: "Contains" },
@@ -2206,13 +2301,11 @@
     }
     return [{ value: "exact", label: "Is" }];
   }
-
   function parsePositiveInt(value: string | null, fallback: number, maxValue?: number) {
     const parsed = Number(value);
     if (!Number.isFinite(parsed) || parsed < 1) return fallback;
     return maxValue ? Math.min(maxValue, Math.floor(parsed)) : Math.floor(parsed);
   }
-
   function applyListStateFromUrl() {
     const params = new URLSearchParams(window.location.search);
     const status = params.get("status");
@@ -2222,13 +2315,13 @@
       currentStatus = "all";
     }
     const translationQueue = params.get("translation_queue") ?? params.get("translation");
-    currentTranslationQueue = translationQueue && isTranslationQueueFilter(translationQueue) ? translationQueue : "all";
-    const proposalFilter = params.get("proposal_filter") ?? params.get("proposal");
-    currentProposalFilter = proposalFilter && isProposalFilter(proposalFilter) ? proposalFilter : "all";
+    currentTranslationQueue =
+      translationQueue && isTranslationQueueFilter(translationQueue) ? translationQueue : "all";
     const requestedLocale = params.get("locale");
-    activeLocale = requestedLocale && availableLocales.some((locale) => locale.code === requestedLocale)
-      ? requestedLocale
-      : defaultLocale;
+    activeLocale =
+      requestedLocale && availableLocales.some((locale) => locale.code === requestedLocale)
+        ? requestedLocale
+        : defaultLocale;
     sortField = params.get("sort") ?? "";
     sortOrder = params.get("order") === "asc" ? "asc" : "desc";
     searchQuery = params.get("search") ?? params.get("q") ?? "";
@@ -2238,8 +2331,7 @@
     if (requestedView && isViewMode(requestedView) && enabledViewModes.includes(requestedView)) {
       viewMode = requestedView;
     }
-    listSurface = params.get("surface") === "new_entry_proposals" ? "new_entry_proposals" : "entries";
-
+    listSurface = "entries";
     const nextFieldFilters: Record<string, string> = {};
     const nextFieldOperators: Record<string, FieldFilterOperator> = {};
     const fieldsByName = new Map(filterableFields.map((field) => [field.name, field]));
@@ -2250,12 +2342,13 @@
       if (!field) continue;
       const operator = params.get(`filter_op[${fieldName}]`) ?? defaultFieldFilterOperator(field);
       nextFieldFilters[fieldName] = value;
-      nextFieldOperators[fieldName] = isFieldFilterOperator(operator) ? operator : defaultFieldFilterOperator(field);
+      nextFieldOperators[fieldName] = isFieldFilterOperator(operator)
+        ? operator
+        : defaultFieldFilterOperator(field);
     }
     fieldFilters = nextFieldFilters;
     fieldFilterOperators = nextFieldOperators;
   }
-
   function syncListStateToUrl() {
     const params = listStateSearchParams();
     const query = params.toString();
@@ -2265,15 +2358,14 @@
     }
     rememberListReturnPath(listStateReturnPath());
   }
-
   function listStateSearchParams(): URLSearchParams {
     const params = new URLSearchParams();
     if (page > 1) params.set("page", String(page));
     if (limit !== 20) params.set("limit", String(limit));
     if (currentStatus !== "all") params.set("status", currentStatus);
     if (currentTranslationQueue !== "all") params.set("translation_queue", currentTranslationQueue);
-    if (currentProposalFilter !== "all") params.set("proposal_filter", currentProposalFilter);
-    if (localizationActive && activeLocale && activeLocale !== defaultLocale) params.set("locale", activeLocale);
+    if (localizationActive && activeLocale && activeLocale !== defaultLocale)
+      params.set("locale", activeLocale);
     if (sortField) {
       params.set("sort", sortField);
       params.set("order", sortOrder);
@@ -2289,22 +2381,18 @@
     }
     return params;
   }
-
   function listPathname(): string {
     return window.location.pathname.startsWith("/admin")
       ? window.location.pathname.slice("/admin".length) || "/"
       : window.location.pathname;
   }
-
   function listStateReturnPath(): string {
     const query = listStateSearchParams().toString();
     return `${listPathname()}${query ? `?${query}` : ""}${window.location.hash}`;
   }
-
   function listReturnStorageKey(): string {
     return `dhi:entry-list-return:${collectionName}`;
   }
-
   function rememberListReturnPath(path: string) {
     try {
       sessionStorage.setItem(listReturnStorageKey(), path);
@@ -2312,18 +2400,15 @@
       // Ignore private-mode/session storage failures; return_to still carries the state.
     }
   }
-
   function currentListReturnPath(): string {
     const path = listStateReturnPath();
     rememberListReturnPath(path);
     return path;
   }
-
   function withListReturn(path: string): string {
     const separator = path.includes("?") ? "&" : "?";
     return `${path}${separator}return_to=${encodeURIComponent(currentListReturnPath())}`;
   }
-
   function handleSearch(value: string) {
     searchQuery = value;
     clearTimeout(searchTimeout);
@@ -2332,7 +2417,6 @@
       loadEntries();
     }, 300);
   }
-
   function toggleSort(field: string) {
     if (sortField === field) {
       sortOrder = sortOrder === "asc" ? "desc" : "asc";
@@ -2341,14 +2425,12 @@
       sortOrder = "asc";
     }
   }
-
   function toggleSelect(id: string) {
     const next = new Set(selectedIds);
     if (next.has(id)) next.delete(id);
     else next.add(id);
     selectedIds = next;
   }
-
   function toggleSelectAll() {
     if (selectedIds.size === entries.length) {
       selectedIds = new Set();
@@ -2356,11 +2438,9 @@
       selectedIds = new Set(entries.map((e) => e.id));
     }
   }
-
   function syncEntryTableScroll(event: Event) {
     entryTableScrollLeft = (event.currentTarget as HTMLDivElement).scrollLeft;
   }
-
   function getEntryTitle(entry: Entry): string {
     if (resolvedPrimaryField) {
       const value = getFieldValue(entry, resolvedPrimaryField);
@@ -2370,104 +2450,21 @@
     }
     return entry.slug || entry.id.slice(0, 8);
   }
-
-  function proposalsForEntry(entry: Entry): EntryProposal[] {
-    return collectionProposals.filter((proposal) => proposal.entry_id === entry.id);
-  }
-
-  function proposalSummary(entry: Entry) {
-    const proposals = proposalsForEntry(entry);
-    return {
-      total: proposals.length,
-      submitted: proposals.filter((proposal) => proposal.status === "submitted").length,
-      notSubmitted: proposals.filter((proposal) => proposal.status === "not_submitted").length,
-      rejected: proposals.filter((proposal) => proposal.status === "rejected").length,
-      merged: proposals.filter((proposal) => proposal.status === "merged").length,
-      outdated: proposals.filter((proposal) => proposal.outdated).length,
-      mine: proposals.filter((proposal) => proposal.created_by === (auth.user?.id ?? "")).length,
-    };
-  }
-
-  function proposalBadgeVariant(entry: Entry): "default" | "secondary" | "outline" {
-    const summary = proposalSummary(entry);
-    if (summary.submitted > 0) return "default";
-    if (summary.rejected > 0) return "secondary";
-    return "outline";
-  }
-
-  function proposalPrimaryLabel(entry: Entry): string {
-    const summary = proposalSummary(entry);
-    if (summary.submitted > 0) {
-      return "Needs review";
-    }
-    if (summary.notSubmitted > 0) {
-      return "In progress";
-    }
-    if (summary.rejected > 0) {
-      return "Sent back";
-    }
-    if (summary.merged > 0 && summary.merged === summary.total) {
-      return "Merged";
-    }
-    return summary.total > 0 ? `${summary.total} proposal${summary.total === 1 ? "" : "s"}` : "No proposals";
-  }
-
-  function proposalSecondaryLabel(entry: Entry): string | null {
-    const summary = proposalSummary(entry);
-    if (summary.total === 0) return null;
-    const parts: string[] = [];
-    if (summary.submitted > 0) {
-      parts.push(`${summary.submitted} submitted`);
-    }
-    if (summary.notSubmitted > 0) {
-      parts.push(`${summary.notSubmitted} in progress`);
-    }
-    if (summary.rejected > 0) {
-      parts.push(`${summary.rejected} sent back`);
-    }
-    if (summary.merged > 0 && summary.merged !== summary.total) {
-      parts.push(`${summary.merged} merged`);
-    }
-    if (summary.outdated > 0) {
-      parts.push(`${summary.outdated} outdated`);
-    }
-    if (summary.mine > 0) {
-      parts.push(summary.mine === 1 ? "1 yours" : `${summary.mine} yours`);
-    }
-    if (parts.length === 0) {
-      return null;
-    }
-    return parts.slice(0, 2).join(" • ");
-  }
-
-  function entryProposalMeta(entry: Entry): { primary: string; secondary: string | null } | null {
-    const summary = proposalSummary(entry);
-    if (!proposalModeEnabled || summary.total === 0) return null;
-    return {
-      primary: proposalPrimaryLabel(entry),
-      secondary: proposalSecondaryLabel(entry),
-    };
-  }
-
   function truncateDisplayText(value: string, maxLength: number): string {
     const normalized = value.trim();
     if (normalized.length <= maxLength) return normalized;
     if (maxLength <= 3) return normalized.slice(0, maxLength);
     return `${normalized.slice(0, maxLength - 3)}...`;
   }
-
   function rawRelationIDs(value: unknown): string[] {
     if (Array.isArray(value)) {
-      return value
-        .map((item) => String(item).trim())
-        .filter(Boolean);
+      return value.map((item) => String(item).trim()).filter(Boolean);
     }
     if (typeof value === "string" && value.trim()) {
       return [value.trim()];
     }
     return [];
   }
-
   function relationDisplayItems(entry: Entry, fieldName: string): EntryRelationDisplayItem[] {
     const hydrated = entry.relation_display?.[fieldName];
     if (hydrated?.length) return hydrated;
@@ -2476,7 +2473,6 @@
       label: entryId,
     }));
   }
-
   function relationDisplayTitle(entry: Entry, fieldName: string): string | null {
     const items = relationDisplayItems(entry, fieldName);
     if (items.length === 0) return null;
@@ -2485,21 +2481,20 @@
       .filter(Boolean)
       .join(", ");
   }
-
   function relationDisplaySummary(entry: Entry, fieldName: string): string {
     const items = relationDisplayItems(entry, fieldName);
     if (items.length === 0) return "—";
-
     const visibleCount = items.length > 1 ? Math.min(items.length, 2) : 1;
     const perItemLimit = visibleCount > 1 ? 18 : 40;
     const labels = items
       .slice(0, visibleCount)
-      .map((item) => truncateDisplayText(item.label?.trim() || item.slug?.trim() || item.entry_id, perItemLimit))
+      .map((item) =>
+        truncateDisplayText(item.label?.trim() || item.slug?.trim() || item.entry_id, perItemLimit),
+      )
       .filter(Boolean);
     const overflow = items.length - visibleCount;
     return overflow > 0 ? `${labels.join(", ")} +${overflow}` : labels.join(", ");
   }
-
   function fieldDisplayTitle(entry: Entry, fieldName: string): string | null {
     const field = fieldDefinition(fieldName);
     if (field?.type === "relation") {
@@ -2510,7 +2505,6 @@
     if (typeof value === "object") return JSON.stringify(value);
     return String(value);
   }
-
   function getFieldValue(entry: Entry, fieldName: string): string {
     const field = fieldDefinition(fieldName);
     if (field?.type === "relation") {
@@ -2522,7 +2516,6 @@
     if (typeof val === "object") return JSON.stringify(val).slice(0, 50);
     return String(val).slice(0, 80);
   }
-
   function sortFieldForColumn(column: TableColumnDefinition): string {
     if (column.kind === "title") {
       return resolvedPrimaryField || "";
@@ -2549,7 +2542,6 @@
         return "";
     }
   }
-
   function systemColumnValue(entry: Entry, columnKey: MetaColumnKey): string {
     switch (columnKey) {
       case "id":
@@ -2566,26 +2558,26 @@
         return "—";
     }
   }
-
   function columnDefinitionByKey(columnKey: TableColumnKey): TableColumnDefinition | null {
     return allTableColumnDefinitions.find((definition) => definition.key === columnKey) ?? null;
   }
-
   function dateFieldLabel(fieldKey: DateFieldKey): string {
     return dateFields.find((field) => field.name === fieldKey)?.label ?? fieldKey;
   }
-
   function dateFieldValue(entry: Entry, fieldKey: DateFieldKey): string | null {
     const rawValue =
-      fieldKey === "created" ? entry.created_at
-      : fieldKey === "updated" ? entry.updated_at
-      : fieldKey === "scheduled" ? entry.scheduled_at
-      : fieldKey === "published" ? entry.published_at
-      : entry.data[fieldKey.slice(6)];
+      fieldKey === "created"
+        ? entry.created_at
+        : fieldKey === "updated"
+          ? entry.updated_at
+          : fieldKey === "scheduled"
+            ? entry.scheduled_at
+            : fieldKey === "published"
+              ? entry.published_at
+              : entry.data[fieldKey.slice(6)];
     if (!rawValue) return null;
     return formatDate(String(rawValue));
   }
-
   function columnTextValue(entry: Entry, columnKey: TableColumnKey): string | null {
     if (columnKey === "title") {
       return getEntryTitle(entry);
@@ -2605,14 +2597,12 @@
         return collectionStatusLabel(entry.status);
       case "live":
         return liveStateDetail(entry) ?? liveStateLabel(entry);
-      case "proposal":
-        return proposalSummary(entry).total > 0 ? proposalPrimaryLabel(entry) : null;
       case "language":
         return sessionLocaleLabel(entry.locale);
       case "translations":
-        return localizationActive ? `${translationCoverageLabel(entry)} · ${translationHealthSummary(entry)}` : null;
-      case "activity":
-        return activityLabel(entry);
+        return localizationActive
+          ? `${translationCoverageLabel(entry)} · ${translationHealthSummary(entry)}`
+          : null;
       case "views":
         return formatViewCount(getViewCount(entry));
       case "updated":
@@ -2621,50 +2611,35 @@
         return null;
     }
   }
-
   function columnTextLine(entry: Entry, columnKey: TableColumnKey): string | null {
     const value = columnTextValue(entry, columnKey);
     if (!value) return null;
     const label = columnDefinitionByKey(columnKey)?.label ?? humanizeFieldName(String(columnKey));
     return `${label}: ${value}`;
   }
-
-  function columnBadgeVariant(entry: Entry, columnKey: TableColumnKey): "default" | "secondary" | "destructive" | "outline" {
+  function columnBadgeVariant(
+    entry: Entry,
+    columnKey: TableColumnKey,
+  ): "default" | "secondary" | "destructive" | "outline" {
     if (columnKey.startsWith("field:")) return "outline";
     switch (columnKey) {
       case "status":
         return statusVariant(entry.status);
       case "live":
         return liveStateVariant(entry);
-      case "proposal":
-        return proposalBadgeVariant(entry);
       case "translations":
         return translationHealthVariant(entry);
-      case "activity":
-        return entryMutationBlockedByLease(entry) ? "outline" : "secondary";
       default:
         return "outline";
     }
   }
-
   function shouldShowKanbanFieldAsBadge(columnKey: TableColumnKey): boolean {
-    return [
-      "status",
-      "live",
-      "proposal",
-      "translations",
-      "activity",
-      "language",
-    ].includes(columnKey);
+    return false;
   }
-
   function collectionStatusLabel(status: string): string {
     return collectionStatuses.find((item) => item.value === status)?.label ?? status;
   }
-
-  function statusVariant(
-    status: string,
-  ): "default" | "secondary" | "destructive" | "outline" {
+  function statusVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
     switch (status) {
       case "published":
         return "default";
@@ -2678,94 +2653,52 @@
         return "secondary";
     }
   }
-
   function titleColumnSecondary(entry: Entry): string {
     if (entry.slug?.trim()) return entry.slug;
     return entry.id.slice(0, 8);
   }
-
   function isSystemRole(role: string): boolean {
     return ["owner", "admin", "editor", "author", "viewer"].includes(role);
   }
-
   function canEditEntry(entry: Entry): boolean {
     if (!canUpdateEntries) return false;
     if (!isSystemRole(currentRoleName)) return true;
-    if (currentRoleName === "owner" || currentRoleName === "admin" || currentRoleName === "editor") {
+    if (
+      currentRoleName === "owner" ||
+      currentRoleName === "admin" ||
+      currentRoleName === "editor"
+    ) {
       return true;
     }
-    if (currentRoleName === "author" && Boolean(auth.user?.id) && entry.created_by === auth.user?.id) {
+    if (
+      currentRoleName === "author" &&
+      Boolean(auth.user?.id) &&
+      entry.created_by === auth.user?.id
+    ) {
       return true;
     }
     return false;
   }
 
-  function editingStateForEntry(entry: Entry): EntryEditingState | null {
-    return entry.editing_state ?? null;
-  }
-
   function fieldDefinition(fieldName: string): CollectionField | null {
     return schemaFields.find((field) => field.name === fieldName) ?? null;
   }
-
   function sessionLocaleLabel(locale?: string): string {
     if (!locale?.trim()) return "Shared";
     return availableLocales.find((item) => item.code === locale)?.label ?? locale.toUpperCase();
   }
 
-  function entryLockedByOther(entry: Entry): EntryEditingState | null {
-    const editingState = editingStateForEntry(entry);
-    if (!editingState?.active || !editingState.blocked_by_other) return null;
-    return editingState;
-  }
-
-  function entryEditingByCurrentUser(entry: Entry): boolean {
-    return Boolean(editingStateForEntry(entry)?.current_user);
-  }
-
-  function entryMutationBlockedByLease(entry: Entry): boolean {
-    return Boolean(entryLockedByOther(entry));
-  }
-
-  function leaseStatusLabel(entry: Entry): string | null {
-    const blocker = entryLockedByOther(entry);
-    if (blocker) return `Locked by ${blocker.user_name?.trim() || "another editor"}`;
-    if (entryEditingByCurrentUser(entry)) return "Editing now";
-    return null;
-  }
-
-  function leaseStatusHint(entry: Entry): string | null {
-    const blocker = entryLockedByOther(entry);
-    if (blocker) {
-      return canOverrideLocks
-        ? "Open the editor to take over this lease before changing publishing details."
-        : "Another editor is active here. Open the entry to coordinate before changing entry status."
-    }
-    if (entryEditingByCurrentUser(entry)) {
-      return "You currently hold the active editing lease for this entry."
-    }
-    return null;
-  }
-
-  function activityLabel(entry: Entry): string | null {
-    return leaseStatusLabel(entry);
-  }
-
-  function activityDetail(entry: Entry): string | null {
-    return leaseStatusHint(entry);
-  }
-
   function calendarEntryPreviewSummary(entry: Entry): string | null {
-    return activityDetail(entry)
-      ?? proposalSecondaryLabel(entry)
-      ?? (proposalSummary(entry).total > 0 ? proposalPrimaryLabel(entry) : null)
-      ?? liveStateDetail(entry)
-      ?? translationHealthSummary(entry)
-      ?? titleColumnSecondary(entry)
-      ?? null;
+    return (
+      liveStateDetail(entry) ??
+      translationHealthSummary(entry) ??
+      titleColumnSecondary(entry) ??
+      null
+    );
   }
-
-  function tooltipBadgeClass(variant: "default" | "secondary" | "destructive" | "outline" | "ghost" | "link"): string {
+  function tooltipBadgeClass(
+    variant: "default" | "secondary" | "destructive" | "outline" | "ghost" | "link",
+  ): string {
     switch (variant) {
       case "outline":
         return "border-background/35 text-background";
@@ -2775,28 +2708,35 @@
         return "";
     }
   }
-
   function canDeleteEntryAction(entry: Entry): boolean {
     if (!canDeleteEntries) return false;
     if (!isSystemRole(currentRoleName)) return true;
-    if (currentRoleName === "owner" || currentRoleName === "admin" || currentRoleName === "editor") {
+    if (
+      currentRoleName === "owner" ||
+      currentRoleName === "admin" ||
+      currentRoleName === "editor"
+    ) {
       return true;
     }
-    return currentRoleName === "author" && Boolean(auth.user?.id) && entry.created_by === auth.user?.id;
+    return (
+      currentRoleName === "author" && Boolean(auth.user?.id) && entry.created_by === auth.user?.id
+    );
   }
-
   function entryHasLiveBaseline(entry: Entry): boolean {
-    return Boolean(entry.published_at || entry.status === "published" || entry.status === "scheduled");
+    return Boolean(
+      entry.published_at || entry.status === "published" || entry.status === "scheduled",
+    );
   }
-
   function liveActionErrorMessage(err: unknown, fallback: string): string {
     if (!(err instanceof ApiError) || !err.data || typeof err.data !== "object") {
       return err instanceof Error ? err.message : fallback;
     }
-    const payload = err.data as { code?: string; error?: string };
+    const payload = err.data as {
+      code?: string;
+      error?: string;
+    };
     return typeof payload.error === "string" && payload.error.trim() ? payload.error : err.message;
   }
-
   function liveStateLabel(entry: Entry): string {
     if (entry.status === "published") return "Live";
     if (entry.status === "scheduled") return "Scheduled";
@@ -2804,7 +2744,6 @@
     if (entry.published_at) return "Has changes";
     return "Not live";
   }
-
   function liveStateDetail(entry: Entry): string | null {
     if (entry.status === "scheduled" && entry.scheduled_at) {
       return `Scheduled ${formatDate(entry.scheduled_at)}`;
@@ -2820,20 +2759,19 @@
     }
     return null;
   }
-
   function liveStateVariant(entry: Entry): "default" | "secondary" | "outline" {
     if (entry.status === "published") return "default";
     if (entry.status === "scheduled") return "outline";
     if (entry.status === "archived" || entry.published_at) return "outline";
     return "secondary";
   }
-
   function nonLiveTranslationCount(entry: Entry): number {
     let count = entry.status !== "published" && entry.status !== "scheduled" ? 1 : 0;
-    count += (entry.translations ?? []).filter((translation) => translation.status !== "published" && translation.status !== "scheduled").length;
+    count += (entry.translations ?? []).filter(
+      (translation) => translation.status !== "published" && translation.status !== "scheduled",
+    ).length;
     return count;
   }
-
   function translationReadyForLive(entry: Entry): boolean {
     if (!localizationActive) return true;
     switch (translationCompletionPolicy) {
@@ -2845,19 +2783,12 @@
         return true;
     }
   }
-
   function liveReady(entry: Entry): boolean {
     return translationReadyForLive(entry);
   }
-
   function isReadyToPublish(entry: Entry): boolean {
-    return (
-      liveReady(entry) &&
-      entry.status !== "published" &&
-      entry.status !== "scheduled"
-    );
+    return liveReady(entry) && entry.status !== "published" && entry.status !== "scheduled";
   }
-
   function liveReadinessLabel(entry: Entry): string {
     if (entry.status === "published") return "Already live";
     if (entry.status === "scheduled") return "Already scheduled";
@@ -2869,7 +2800,10 @@
           ? "Ready to schedule"
           : "Ready to publish";
     }
-    if (translationCompletionPolicy === "require_all_locales_present" && (entry.missing_locales?.length ?? 0) > 0) {
+    if (
+      translationCompletionPolicy === "require_all_locales_present" &&
+      (entry.missing_locales?.length ?? 0) > 0
+    ) {
       const missing = entry.missing_locales?.length ?? 0;
       return missing === 1 ? "Add 1 missing locale" : `Add ${missing} missing locales`;
     }
@@ -2885,13 +2819,11 @@
     }
     return "Ready when you are";
   }
-
   function liveReadinessVariant(entry: Entry): "default" | "secondary" | "destructive" | "outline" {
     if (isReadyToPublish(entry)) return "default";
     if (!translationReadyForLive(entry)) return "outline";
     return "secondary";
   }
-
   function translatedLocaleCount(entry: Entry): number {
     const locales = new Set((entry.translations ?? []).map((translation) => translation.locale));
     if (entry.locale) {
@@ -2899,17 +2831,16 @@
     }
     return locales.size;
   }
-
   function publishedTranslationCount(entry: Entry): number {
-    return Array.from(translationStatusMap(entry).values())
-      .filter((status) => status === "published" || status === "scheduled").length;
+    return Array.from(translationStatusMap(entry).values()).filter(
+      (status) => status === "published" || status === "scheduled",
+    ).length;
   }
-
   function draftTranslationCount(entry: Entry): number {
-    return Array.from(translationStatusMap(entry).values())
-      .filter((status) => status !== "published" && status !== "scheduled").length;
+    return Array.from(translationStatusMap(entry).values()).filter(
+      (status) => status !== "published" && status !== "scheduled",
+    ).length;
   }
-
   function translationStatusMap(entry: Entry): Map<string, string> {
     const statuses = new Map<string, string>();
     if (entry.locale) {
@@ -2922,19 +2853,18 @@
     }
     return statuses;
   }
-
   function translationCoverageTarget(): number {
     return localizationActive ? availableLocales.length : 1;
   }
-
   function translationCoverageLabel(entry: Entry): string {
     const published = publishedTranslationCount(entry);
     const total = translationCoverageTarget();
     return `${published}/${total} live`;
   }
-
   function translationHealthSummary(entry: Entry): string {
-    const missing = availableLocales.filter((locale) => !translationStatusMap(entry).has(locale.code)).length;
+    const missing = availableLocales.filter(
+      (locale) => !translationStatusMap(entry).has(locale.code),
+    ).length;
     const nonLive = draftTranslationCount(entry);
     if (missing > 0 && nonLive > 0) {
       return `${missing} missing, ${nonLive} not live`;
@@ -2947,15 +2877,15 @@
     }
     return "All locales live or scheduled";
   }
-
   function translationHealthVariant(entry: Entry): "default" | "secondary" | "outline" {
-    const missing = availableLocales.filter((locale) => !translationStatusMap(entry).has(locale.code)).length;
+    const missing = availableLocales.filter(
+      (locale) => !translationStatusMap(entry).has(locale.code),
+    ).length;
     const nonLive = draftTranslationCount(entry);
     if (missing === 0 && nonLive === 0) return "default";
     if (missing > 0) return "outline";
     return "secondary";
   }
-
   function languageColumnDetail(entry: Entry): string | null {
     const baseLocale = entry.source_locale || entry.default_locale || defaultLocale;
     if (entry.locale === baseLocale) {
@@ -2963,30 +2893,27 @@
     }
     return `Based on ${sessionLocaleLabel(baseLocale)}`;
   }
-
   function selectedLocaleMissing(entry: Entry): boolean {
     return localizationActive && Boolean(activeLocale) && entry.locale !== activeLocale;
   }
-
   function sourceLocaleChip(entry: Entry): string {
-    return (entry.source_locale || entry.locale || entry.default_locale || defaultLocale).toUpperCase();
+    return (
+      entry.source_locale ||
+      entry.locale ||
+      entry.default_locale ||
+      defaultLocale
+    ).toUpperCase();
   }
-
   function missingLocales(entry: Entry): string[] {
     const statuses = translationStatusMap(entry);
-    return availableLocales
-      .map((locale) => locale.code)
-      .filter((locale) => !statuses.has(locale));
+    return availableLocales.map((locale) => locale.code).filter((locale) => !statuses.has(locale));
   }
-
   function firstMissingLocale(entry: Entry): string | null {
     return missingLocales(entry)[0] ?? null;
   }
-
   function missingLocaleCount(entry: Entry): number {
     return missingLocales(entry).length;
   }
-
   function localeActionLabel(entry: Entry): string | null {
     const missing = missingLocales(entry);
     if (missing.length === 0) return null;
@@ -2995,32 +2922,38 @@
     }
     return "Create translation…";
   }
-
   function localizedDocumentCompatibilitySummary(entry: Entry): string | null {
     if (!localizedRichFields.length) return null;
     const parts: string[] = [];
     for (const field of localizedRichFields) {
-      const summary = documentExtensionCompatibilitySummary(entry.data?.[field.name], extensionNodeTypes, "localization");
+      const summary = documentExtensionCompatibilitySummary(
+        entry.data?.[field.name],
+        extensionNodeTypes,
+        "localization",
+      );
       if (summary) {
         parts.push(`${field.label || field.name}: ${summary}`);
       }
     }
     return parts.length ? parts.join(" • ") : null;
   }
-
-  function firstDraftTranslation(entry: Entry): { entry_id: string; locale: string } | null {
-    return (entry.translations ?? []).find((translation) => translation.status !== "published" && translation.status !== "scheduled") ?? null;
+  function firstDraftTranslation(entry: Entry): {
+    entry_id: string;
+    locale: string;
+  } | null {
+    return (
+      (entry.translations ?? []).find(
+        (translation) => translation.status !== "published" && translation.status !== "scheduled",
+      ) ?? null
+    );
   }
-
   type KanbanSignal = {
     label: string;
     variant: "default" | "secondary" | "destructive" | "outline";
   };
-
   function hasMeaningfulValue(value: string | null): value is string {
     return Boolean(value && value !== "—" && value.trim());
   }
-
   function kanbanSecondaryText(entry: Entry): string | null {
     if (resolvedKanbanSecondaryField) {
       const value = getFieldValue(entry, resolvedKanbanSecondaryField);
@@ -3031,7 +2964,6 @@
     if (entry.slug?.trim()) return entry.slug;
     return null;
   }
-
   function kanbanLiveSignal(entry: Entry): KanbanSignal | null {
     if (entry.status === "scheduled") {
       return { label: "Scheduled", variant: "outline" };
@@ -3044,14 +2976,17 @@
     }
     return null;
   }
-
   function kanbanBadgeSignals(entry: Entry): KanbanSignal[] {
     const signals: KanbanSignal[] = [];
     for (const fieldKey of resolvedKanbanVisibleFields) {
       if (fieldKey === "status" && resolvedKanbanGroupField === "status") continue;
       const value = columnTextValue(entry, fieldKey);
       if (!value || !shouldShowKanbanFieldAsBadge(fieldKey)) continue;
-      if (fieldKey === "live" && resolvedKanbanGroupField === "status" && (value === "Scheduled" || value === "Archived")) {
+      if (
+        fieldKey === "live" &&
+        resolvedKanbanGroupField === "status" &&
+        (value === "Scheduled" || value === "Archived")
+      ) {
         continue;
       }
       signals.push({
@@ -3062,7 +2997,6 @@
     }
     return signals;
   }
-
   function kanbanSupportingDetail(entry: Entry): string | null {
     for (const fieldKey of resolvedKanbanVisibleFields) {
       if (fieldKey === "status" && resolvedKanbanGroupField === "status") continue;
@@ -3072,27 +3006,33 @@
     }
     return null;
   }
-
-  function baseLocaleTranslation(entry: Entry): { entry_id: string; locale: string; status: string } | null {
+  function baseLocaleTranslation(entry: Entry): {
+    entry_id: string;
+    locale: string;
+    status: string;
+  } | null {
     const baseLocale = entry.source_locale || entry.default_locale || defaultLocale;
     if (!localizationActive || !baseLocale || entry.locale === baseLocale) {
       return null;
     }
-    return (entry.translations ?? []).find((translation) => translation.locale === baseLocale) ?? null;
+    return (
+      (entry.translations ?? []).find((translation) => translation.locale === baseLocale) ?? null
+    );
   }
-
   function openBaseLocaleEntry(entry: Entry) {
     const baseTranslation = baseLocaleTranslation(entry);
     if (!baseTranslation) return;
     navigate(withListReturn(`/content/${collectionName}/${baseTranslation.entry_id}`));
   }
-
   function compareToBaseLocale(entry: Entry) {
     const baseTranslation = baseLocaleTranslation(entry);
     if (!baseTranslation) return;
-    navigate(withListReturn(`/content/${collectionName}/${entry.id}?compare_locale=${baseTranslation.locale}`));
+    navigate(
+      withListReturn(
+        `/content/${collectionName}/${entry.id}?compare_locale=${baseTranslation.locale}`,
+      ),
+    );
   }
-
   async function createTranslationForLocale(entry: Entry, locale: string) {
     if (!app.currentSpace || !canCreateEntries) return;
     if (!locale.trim()) return;
@@ -3114,13 +3054,11 @@
       creatingTranslation = false;
     }
   }
-
   async function createNextTranslation(entry: Entry) {
     const locale = firstMissingLocale(entry);
     if (!locale) return;
     await createTranslationForLocale(entry, locale);
   }
-
   function openCreateTranslationDialog(entry: Entry) {
     const missing = missingLocales(entry);
     if (!canCreateEntries || missing.length === 0) return;
@@ -3132,35 +3070,28 @@
     pendingTranslationLocale = missing[0] ?? "";
     showCreateTranslationDialog = true;
   }
-
   function closeCreateTranslationDialog() {
     if (creatingTranslation) return;
     showCreateTranslationDialog = false;
     pendingTranslationEntry = null;
     pendingTranslationLocale = "";
   }
-
   async function confirmCreateTranslation() {
     if (!pendingTranslationEntry || !pendingTranslationLocale) return;
     await createTranslationForLocale(pendingTranslationEntry, pendingTranslationLocale);
   }
-
   function canQuickPublish(entry: Entry): boolean {
-    return canPublishEntries && isReadyToPublish(entry) && !entryMutationBlockedByLease(entry);
+    return canPublishEntries && isReadyToPublish(entry);
   }
-
   function canQuickSchedule(entry: Entry): boolean {
-    return canScheduleEntries && isReadyToPublish(entry) && !entryMutationBlockedByLease(entry);
+    return canScheduleEntries && isReadyToPublish(entry);
   }
-
   function canUnschedule(entry: Entry): boolean {
-    return canScheduleEntries && entry.status === "scheduled" && !entryMutationBlockedByLease(entry);
+    return canScheduleEntries && entry.status === "scheduled";
   }
-
   let selectedDeleteCount = $derived(
-    selectedEntries.filter((entry) => canDeleteEntryAction(entry) && !entryMutationBlockedByLease(entry)).length,
+    selectedEntries.filter((entry) => canDeleteEntryAction(entry)).length,
   );
-
   let selectedReadyToPublishCount = $derived(
     selectedEntries.filter((entry) => canQuickPublish(entry)).length,
   );
@@ -3173,10 +3104,6 @@
   let selectedDraftLiveCompareCount = $derived(
     selectedEntries.filter((entry) => entryHasLiveBaseline(entry)).length,
   );
-  let selectedLeaseBlockedCount = $derived(
-    selectedEntries.filter((entry) => entryMutationBlockedByLease(entry)).length,
-  );
-
   function formatDate(dateStr: string): string {
     return new Date(dateStr).toLocaleDateString(undefined, {
       month: "short",
@@ -3184,7 +3111,6 @@
       year: "numeric",
     });
   }
-
   // Prototype: mock view counts per entry (seeded from entry id hash)
   function getViewCount(entry: Entry): number {
     let hash = 0;
@@ -3194,12 +3120,10 @@
     }
     return Math.abs(hash) % 5000;
   }
-
   function formatViewCount(n: number): string {
     if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, "") + "k";
     return String(n);
   }
-
   function updateFieldFilter(fieldName: string, value: string) {
     if (value.trim() === "") {
       const next = { ...fieldFilters };
@@ -3212,23 +3136,21 @@
       const field = filterableFields.find((item) => item.name === fieldName);
       fieldFilters = { ...fieldFilters, [fieldName]: value };
       if (!fieldFilterOperators[fieldName] && field) {
-        fieldFilterOperators = { ...fieldFilterOperators, [fieldName]: defaultFieldFilterOperator(field) };
+        fieldFilterOperators = {
+          ...fieldFilterOperators,
+          [fieldName]: defaultFieldFilterOperator(field),
+        };
       }
     }
     page = 1;
   }
-
   function updateFieldFilterOperator(fieldName: string, operator: FieldFilterOperator) {
     fieldFilterOperators = { ...fieldFilterOperators, [fieldName]: operator };
     page = 1;
   }
-
   async function deleteEntry(entry: Entry) {
     if (!app.currentSpace || !canDeleteEntryAction(entry)) return;
-    if (entryMutationBlockedByLease(entry)) {
-      toast.error(leaseStatusHint(entry) ?? "Another editor currently holds the editing lock.");
-      return;
-    }
+
     deleting = true;
     try {
       await contentApi.delete(app.currentSpace.slug, collectionName, entry.id);
@@ -3242,10 +3164,9 @@
       deleting = false;
     }
   }
-
   async function bulkDelete() {
     if (!app.currentSpace || selectedIds.size === 0) return;
-    const deletableEntries = selectedEntries.filter((entry) => canDeleteEntryAction(entry) && !entryMutationBlockedByLease(entry));
+    const deletableEntries = selectedEntries.filter((entry) => canDeleteEntryAction(entry));
     if (deletableEntries.length === 0) return;
     bulkDeleting = true;
     try {
@@ -3253,9 +3174,15 @@
         contentApi.delete(app.currentSpace!.slug, collectionName, entry.id),
       );
       await Promise.all(promises);
-      toast.success(deletableEntries.length === 1 ? "1 entry deleted" : `${deletableEntries.length} entries deleted`);
+      toast.success(
+        deletableEntries.length === 1
+          ? "1 entry deleted"
+          : `${deletableEntries.length} entries deleted`,
+      );
       if (selectedEntries.length > deletableEntries.length) {
-        toast.error("Some selected entries were skipped because another editor currently holds the lock.");
+        toast.error(
+          "Some selected entries were skipped because your role cannot perform this action.",
+        );
       }
       selectedIds = new Set();
       await loadEntries();
@@ -3265,22 +3192,19 @@
       bulkDeleting = false;
     }
   }
-
   async function quickPublishEntry(entry: Entry) {
     if (!app.currentSpace || !canQuickPublish(entry)) return;
-    if (entryMutationBlockedByLease(entry)) {
-      toast.error(leaseStatusHint(entry) ?? "Another editor currently holds the editing lock.");
-      return;
-    }
+
     try {
-      await contentApi.patch(app.currentSpace.slug, collectionName, entry.id, { status: "published" });
+      await contentApi.patch(app.currentSpace.slug, collectionName, entry.id, {
+        status: "published",
+      });
       toast.success("Entry published");
       await loadEntries();
     } catch (err) {
       toast.error(liveActionErrorMessage(err, "Failed to publish entry"));
     }
   }
-
   async function bulkPublishSelected() {
     if (!app.currentSpace || !canPublishEntries) return;
     const publishableEntries = selectedEntries.filter((entry) => canQuickPublish(entry));
@@ -3289,7 +3213,9 @@
     try {
       await Promise.all(
         publishableEntries.map((entry) =>
-          contentApi.patch(app.currentSpace!.slug, collectionName, entry.id, { status: "published" }),
+          contentApi.patch(app.currentSpace!.slug, collectionName, entry.id, {
+            status: "published",
+          }),
         ),
       );
       toast.success(
@@ -3298,7 +3224,9 @@
           : `${publishableEntries.length} entries published`,
       );
       if (selectedEntries.length > publishableEntries.length) {
-        toast.error("Some selected entries were skipped because they are locked or not ready for publishing changes.");
+        toast.error(
+          "Some selected entries were skipped because they are not eligible for publishing changes.",
+        );
       }
       selectedIds = new Set();
       await loadEntries();
@@ -3308,30 +3236,26 @@
       bulkPublishing = false;
     }
   }
-
   function defaultScheduleInputValue(): string {
     const now = new Date();
     now.setMinutes(now.getMinutes() + 60);
     now.setSeconds(0, 0);
     const timezoneOffset = now.getTimezoneOffset();
-    const local = new Date(now.getTime() - timezoneOffset * 60_000);
+    const local = new Date(now.getTime() - timezoneOffset * 60000);
     return local.toISOString().slice(0, 16);
   }
-
   function serializedScheduleAt(value: string): string | null {
     if (!value) return null;
     const parsed = new Date(value);
     if (Number.isNaN(parsed.getTime())) return null;
     return parsed.toISOString();
   }
-
   function openScheduleDialog(entriesToSchedule: Entry[]) {
     if (entriesToSchedule.length === 0) return;
     pendingScheduleEntries = entriesToSchedule;
     scheduleAt = defaultScheduleInputValue();
     showScheduleDialog = true;
   }
-
   async function submitScheduleEntries() {
     if (!app.currentSpace || pendingScheduleEntries.length === 0) return;
     const normalizedScheduledAt = serializedScheduleAt(scheduleAt);
@@ -3341,20 +3265,24 @@
     }
     bulkScheduling = true;
     try {
-      const eligibleEntries = pendingScheduleEntries.filter((entry) => !entryMutationBlockedByLease(entry));
+      const eligibleEntries = pendingScheduleEntries.filter((entry) => true);
       if (eligibleEntries.length === 0) {
-        toast.error("These entries are currently locked by another editor. Open the entry to coordinate or take over the lock first.");
+        toast.error(
+          "These entries are currently locked by another editor. Open the entry to coordinate or take over the lock first.",
+        );
         return;
       }
       const results = await Promise.allSettled(
         eligibleEntries.map((entry) =>
-          contentApi.schedule(
-            app.currentSpace!.slug,
-            collectionName,
-            entry.id,
-            normalizedScheduledAt,
-            entry.current_version,
-          ).then((res) => ({ entry, saved: res.entry })),
+          contentApi
+            .schedule(
+              app.currentSpace!.slug,
+              collectionName,
+              entry.id,
+              normalizedScheduledAt,
+              entry.current_version,
+            )
+            .then((res) => ({ entry, saved: res.entry })),
         ),
       );
       let successCount = 0;
@@ -3374,11 +3302,18 @@
             : `${successCount} entries scheduled for publishing`,
         );
         if (pendingScheduleEntries.length > eligibleEntries.length) {
-          toast.error("Some selected entries were skipped because another editor currently holds the lock.");
+          toast.error(
+            "Some selected entries were skipped because your role cannot perform this action.",
+          );
         }
       }
       if (firstError) {
-        toast.error(liveActionErrorMessage(firstError, successCount > 0 ? "Some entries failed to schedule" : "Failed to schedule entries"));
+        toast.error(
+          liveActionErrorMessage(
+            firstError,
+            successCount > 0 ? "Some entries failed to schedule" : "Failed to schedule entries",
+          ),
+        );
       }
       if (successCount > 0) {
         if (pendingScheduleEntries.length > 1) {
@@ -3393,23 +3328,26 @@
       scheduleAt = "";
     }
   }
-
   async function unscheduleEntries(entriesToUnschedule: Entry[]) {
     if (!app.currentSpace || entriesToUnschedule.length === 0) return;
-    const eligibleEntries = entriesToUnschedule.filter((entry) => !entryMutationBlockedByLease(entry));
+    const eligibleEntries = entriesToUnschedule.filter((entry) => true);
     if (eligibleEntries.length === 0) {
-      toast.error("These entries are currently locked by another editor. Open the entry to coordinate or take over the lock first.");
+      toast.error(
+        "These entries are currently locked by another editor. Open the entry to coordinate or take over the lock first.",
+      );
       return;
     }
     bulkUnscheduling = true;
     try {
       const results = await Promise.allSettled(
         eligibleEntries.map((entry) =>
-          contentApi.patch(app.currentSpace!.slug, collectionName, entry.id, {
-            status: "draft",
-            scheduled_at: null,
-            expected_version: entry.current_version,
-          }).then((res) => ({ entry, saved: res.entry })),
+          contentApi
+            .patch(app.currentSpace!.slug, collectionName, entry.id, {
+              status: "draft",
+              scheduled_at: null,
+              expected_version: entry.current_version,
+            })
+            .then((res) => ({ entry, saved: res.entry })),
         ),
       );
       let successCount = 0;
@@ -3424,16 +3362,22 @@
       }
       if (successCount > 0) {
         toast.success(
-          successCount === 1
-            ? "Schedule cleared"
-            : `Cleared schedules for ${successCount} entries`,
+          successCount === 1 ? "Schedule cleared" : `Cleared schedules for ${successCount} entries`,
         );
         if (entriesToUnschedule.length > eligibleEntries.length) {
-          toast.error("Some selected entries were skipped because another editor currently holds the lock.");
+          toast.error(
+            "Some selected entries were skipped because your role cannot perform this action.",
+          );
         }
       }
       if (firstError) {
-        toast.error(firstError instanceof Error ? firstError.message : successCount > 0 ? "Some schedules failed to clear" : "Failed to clear schedule");
+        toast.error(
+          firstError instanceof Error
+            ? firstError.message
+            : successCount > 0
+              ? "Some schedules failed to clear"
+              : "Failed to clear schedule",
+        );
       }
       if (successCount > 0) {
         if (entriesToUnschedule.length > 1) {
@@ -3445,7 +3389,6 @@
       bulkUnscheduling = false;
     }
   }
-
   // --- Kanban View ---
   let kanbanGroupOptions = $derived.by(() => {
     if (resolvedKanbanGroupField === "status") {
@@ -3453,23 +3396,21 @@
         .filter((status) => status.value !== "all")
         .map((status) => status.value);
     }
-    const fieldName = resolvedKanbanGroupField.startsWith("field:") ? resolvedKanbanGroupField.slice(6) : "";
+    const fieldName = resolvedKanbanGroupField.startsWith("field:")
+      ? resolvedKanbanGroupField.slice(6)
+      : "";
     const field = schemaFields.find((f) => f.name === fieldName);
     if (field?.type === "select" && Array.isArray(field.options)) {
       return field.options.map(String);
     }
     return [];
   });
-
-  let kanbanGroupableFields = $derived(
-    [
-      { name: "status", label: "Status" },
-      ...schemaFields
-        .filter((f) => f.type === "select" && Array.isArray(f.options))
-        .map((f) => ({ name: `field:${f.name}`, label: f.label || f.name })),
-    ],
-  );
-
+  let kanbanGroupableFields = $derived([
+    { name: "status", label: "Status" },
+    ...schemaFields
+      .filter((f) => f.type === "select" && Array.isArray(f.options))
+      .map((f) => ({ name: `field:${f.name}`, label: f.label || f.name })),
+  ]);
   let kanbanColumns = $derived.by(() => {
     const cols: Record<string, Entry[]> = {};
     for (const opt of kanbanGroupOptions) {
@@ -3489,35 +3430,29 @@
     }
     return cols;
   });
-
   let draggingEntry = $state<Entry | null>(null);
   let dragOverColumn = $state<string | null>(null);
-
   function handleKanbanDragStart(entry: Entry) {
     draggingEntry = entry;
   }
-
   function handleKanbanDragOver(e: DragEvent, column: string) {
     e.preventDefault();
     dragOverColumn = column;
   }
-
   async function handleKanbanDrop(column: string) {
     if (!draggingEntry || !app.currentSpace) return;
     const entry = draggingEntry;
     draggingEntry = null;
     dragOverColumn = null;
-
     // Update entry status/field
     if (resolvedKanbanGroupField === "status") {
       const nextStatus = column as Entry["status"];
       if (entry.status === nextStatus) return;
-      if (entryMutationBlockedByLease(entry)) {
-        toast.error(leaseStatusHint(entry) ?? "Another editor currently holds the editing lock.");
-        return;
-      }
+
       try {
-        await contentApi.patch(app.currentSpace.slug, collectionName, entry.id, { status: nextStatus });
+        await contentApi.patch(app.currentSpace.slug, collectionName, entry.id, {
+          status: nextStatus,
+        });
         entry.status = nextStatus;
         toast.success(`Moved to ${nextStatus}`);
         await loadEntries();
@@ -3528,10 +3463,7 @@
       const fieldName = resolvedKanbanGroupField.slice(6);
       const currentVal = String(entry.data[fieldName] ?? "");
       if (currentVal === column) return;
-      if (entryMutationBlockedByLease(entry)) {
-        toast.error(leaseStatusHint(entry) ?? "Another editor currently holds the editing lock.");
-        return;
-      }
+
       try {
         await contentApi.patch(app.currentSpace.slug, collectionName, entry.id, {
           data: { ...entry.data, [fieldName]: column },
@@ -3543,12 +3475,10 @@
       }
     }
   }
-
   // --- Calendar View ---
   let calendarDate = $state(new Date());
   let calendarMonth = $derived(calendarDate.getMonth());
   let calendarYear = $derived(calendarDate.getFullYear());
-
   let dateFields = $derived([
     { name: "created", label: "Created" },
     { name: "updated", label: "Updated" },
@@ -3558,15 +3488,18 @@
       .filter((f) => f.type === "date")
       .map((f) => ({ name: `field:${f.name}`, label: f.label || f.name })),
   ]);
-
   let calendarDays = $derived.by(() => {
     const firstDay = new Date(calendarYear, calendarMonth, 1);
     const lastDay = new Date(calendarYear, calendarMonth + 1, 0);
     const startOffset = firstDay.getDay(); // 0=Sun
     const totalDays = lastDay.getDate();
-
-    const days: { date: number; month: number; year: number; entries: Entry[]; isCurrentMonth: boolean }[] = [];
-
+    const days: {
+      date: number;
+      month: number;
+      year: number;
+      entries: Entry[];
+      isCurrentMonth: boolean;
+    }[] = [];
     // Previous month padding
     const prevMonth = new Date(calendarYear, calendarMonth, 0);
     for (let i = startOffset - 1; i >= 0; i--) {
@@ -3578,59 +3511,69 @@
         isCurrentMonth: false,
       });
     }
-
     // Current month
     for (let d = 1; d <= totalDays; d++) {
       const dayEntries = entries.filter((e) => {
         const dateVal =
-          resolvedCalendarDateField === "created" ? e.created_at
-          : resolvedCalendarDateField === "updated" ? e.updated_at
-          : resolvedCalendarDateField === "scheduled" ? e.scheduled_at
-          : resolvedCalendarDateField === "published" ? e.published_at
-          : e.data[resolvedCalendarDateField.slice(6)];
+          resolvedCalendarDateField === "created"
+            ? e.created_at
+            : resolvedCalendarDateField === "updated"
+              ? e.updated_at
+              : resolvedCalendarDateField === "scheduled"
+                ? e.scheduled_at
+                : resolvedCalendarDateField === "published"
+                  ? e.published_at
+                  : e.data[resolvedCalendarDateField.slice(6)];
         if (!dateVal) return false;
         const entryDate = new Date(String(dateVal));
-        return entryDate.getDate() === d && entryDate.getMonth() === calendarMonth && entryDate.getFullYear() === calendarYear;
+        return (
+          entryDate.getDate() === d &&
+          entryDate.getMonth() === calendarMonth &&
+          entryDate.getFullYear() === calendarYear
+        );
       });
-      days.push({ date: d, month: calendarMonth, year: calendarYear, entries: dayEntries, isCurrentMonth: true });
+      days.push({
+        date: d,
+        month: calendarMonth,
+        year: calendarYear,
+        entries: dayEntries,
+        isCurrentMonth: true,
+      });
     }
-
     // Next month padding
     const remaining = 42 - days.length;
     for (let d = 1; d <= remaining; d++) {
-      days.push({ date: d, month: calendarMonth + 1, year: calendarYear, entries: [], isCurrentMonth: false });
+      days.push({
+        date: d,
+        month: calendarMonth + 1,
+        year: calendarYear,
+        entries: [],
+        isCurrentMonth: false,
+      });
     }
-
     return days;
   });
-
   function prevMonth() {
     calendarDate = new Date(calendarYear, calendarMonth - 1, 1);
   }
-
   function nextMonth() {
     calendarDate = new Date(calendarYear, calendarMonth + 1, 1);
   }
-
   function goToToday() {
     calendarDate = new Date();
   }
-
   let calendarMonthLabel = $derived(
     calendarDate.toLocaleDateString("en-US", { month: "long", year: "numeric" }),
   );
-
   let today = $derived.by(() => {
     const now = new Date();
     return { date: now.getDate(), month: now.getMonth(), year: now.getFullYear() };
   });
-
   // --- Saved filter presets ---
   interface FilterPreset {
     name: string;
     status: string;
     translationQueue?: TranslationQueueFilter;
-    proposalFilter?: ProposalFilter;
     searchQuery: string;
     activeLocale: string;
     fieldFilters: Record<string, string>;
@@ -3639,26 +3582,26 @@
     sortOrder: "asc" | "desc";
     viewMode: ViewMode;
   }
-
   let savedPresets = $state<FilterPreset[]>([]);
   let showSavePreset = $state(false);
   let presetName = $state("");
-
   // Load presets from localStorage
   $effect(() => {
     const stored = localStorage.getItem(`dhi-presets-${collectionName}`);
     if (stored) {
-      try { savedPresets = JSON.parse(stored); } catch { /* ignore */ }
+      try {
+        savedPresets = JSON.parse(stored);
+      } catch {
+        /* ignore */
+      }
     }
   });
-
   function savePreset() {
     if (!presetName.trim()) return;
     const preset: FilterPreset = {
       name: presetName.trim(),
       status: currentStatus,
       translationQueue: currentTranslationQueue,
-      proposalFilter: currentProposalFilter,
       searchQuery,
       activeLocale,
       fieldFilters: { ...fieldFilters },
@@ -3667,21 +3610,16 @@
       sortOrder,
       viewMode,
     };
-    const nextPresets = [
-      ...savedPresets.filter((item) => item.name !== preset.name),
-      preset,
-    ];
+    const nextPresets = [...savedPresets.filter((item) => item.name !== preset.name), preset];
     savedPresets = nextPresets;
     localStorage.setItem(`dhi-presets-${collectionName}`, JSON.stringify(nextPresets));
     showSavePreset = false;
     presetName = "";
     toast.success("Filter preset saved");
   }
-
   function applyPreset(preset: FilterPreset) {
     currentStatus = preset.status;
     currentTranslationQueue = preset.translationQueue ?? "all";
-    currentProposalFilter = preset.proposalFilter ?? "all";
     searchQuery = preset.searchQuery;
     activeLocale = preset.activeLocale || defaultLocale;
     fieldFilters = { ...preset.fieldFilters };
@@ -3693,30 +3631,21 @@
     page = 1;
     toast.info(`Applied preset: ${preset.name}`);
   }
-
   function deletePreset(name: string) {
     const nextPresets = savedPresets.filter((p) => p.name !== name);
     savedPresets = nextPresets;
     localStorage.setItem(`dhi-presets-${collectionName}`, JSON.stringify(nextPresets));
   }
   type ActiveFilterChip = {
-    key:
-      | "search"
-      | "status"
-      | "translation_queue"
-      | "proposal"
-      | "field_filters"
-      | "locale";
+    key: "search" | "status" | "translation_queue" | "field_filters" | "locale";
     label: string;
     icon: typeof Search;
   };
-
   let activeFieldFilterCount = $derived(Object.keys(fieldFilters).length);
   let advancedFilterCount = $derived(
     Number(currentTranslationQueue !== "all") +
-    Number(currentProposalFilter !== "all") +
-    activeFieldFilterCount +
-    Number(localizationActive && activeLocale !== defaultLocale),
+      activeFieldFilterCount +
+      Number(localizationActive && activeLocale !== defaultLocale),
   );
   let activeFilterChips = $derived.by(() => {
     const chips: ActiveFilterChip[] = [];
@@ -3726,24 +3655,22 @@
     if (currentStatus !== "all") {
       chips.push({
         key: "status",
-        label: collectionStatuses.find((status) => status.value === currentStatus)?.label ?? currentStatus,
+        label:
+          collectionStatuses.find((status) => status.value === currentStatus)?.label ??
+          currentStatus,
         icon: FileText,
       });
     }
     if (currentTranslationQueue !== "all") {
       chips.push({
         key: "translation_queue",
-        label: translationQueueOptions.find((option) => option.value === currentTranslationQueue)?.label ?? currentTranslationQueue,
+        label:
+          translationQueueOptions.find((option) => option.value === currentTranslationQueue)
+            ?.label ?? currentTranslationQueue,
         icon: Globe,
       });
     }
-    if (currentProposalFilter !== "all") {
-      chips.push({
-        key: "proposal",
-        label: proposalFilterOptions.find((option) => option.value === currentProposalFilter)?.label ?? currentProposalFilter,
-        icon: GitBranch,
-      });
-    }
+
     if (activeFieldFilterCount > 0) {
       chips.push({
         key: "field_filters",
@@ -3754,7 +3681,8 @@
     if (localizationActive && activeLocale !== defaultLocale) {
       chips.push({
         key: "locale",
-        label: availableLocales.find((locale) => locale.code === activeLocale)?.label ?? activeLocale,
+        label:
+          availableLocales.find((locale) => locale.code === activeLocale)?.label ?? activeLocale,
         icon: Languages,
       });
     }
@@ -3771,9 +3699,6 @@
       case "translation_queue":
         currentTranslationQueue = "all";
         break;
-      case "proposal":
-        currentProposalFilter = "all";
-        break;
       case "field_filters":
         fieldFilters = {};
         break;
@@ -3785,12 +3710,10 @@
     }
     page = 1;
   }
-
   function resetAllFilters() {
     searchQuery = "";
     currentStatus = "all";
     currentTranslationQueue = "all";
-    currentProposalFilter = "all";
     fieldFilters = {};
     fieldFilterOperators = {};
     if (localizationActive) {
@@ -3808,89 +3731,25 @@
         <h1 class="truncate text-2xl font-semibold tracking-tight">
           {collection?.label || collectionName}
         </h1>
-        {#if proposalModeEnabled}
-          <Badge variant="outline" class="text-[10px]">Proposals {collection?.settings?.editor?.proposal_mode === "open" ? "open" : "enabled"}</Badge>
-        {/if}
       </div>
       <p class="mt-1 text-sm text-muted-foreground">
-        {total} {total === 1 ? "entry" : "entries"}{#if proposalModeEnabled && proposalCounts.submitted > 0} • {proposalCounts.submitted} need review{/if}
+        {total}
+        {total === 1 ? "entry" : "entries"}
       </p>
     </div>
     {#if canStartEntryFlow}
-      <Button
-        onclick={() => navigate(withListReturn(`/content/${collectionName}/new`))}
-      >
+      <Button onclick={() => navigate(withListReturn(`/content/${collectionName}/new`))}>
         <Plus class="mr-2 size-4" />
-        {canCreateEntries ? "New entry" : "New proposal"}
+        New entry
       </Button>
     {/if}
   </div>
 
-  {#if proposalModeEnabled && newEntryProposals.length > 0}
-    <div class="inline-flex w-fit rounded-lg border bg-muted/20 p-1">
-      <button
-        type="button"
-        class={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${listSurface === "entries" ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
-        onclick={() => (listSurface = "entries")}
-      >
-        Entries
-      </button>
-      <button
-        type="button"
-        class={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${listSurface === "new_entry_proposals" ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
-        onclick={() => (listSurface = "new_entry_proposals")}
-      >
-        New-entry proposals
-        <Badge variant="secondary" class="ml-2 text-[10px]">{newEntryProposals.length}</Badge>
-      </button>
-    </div>
-  {/if}
-
-  {#if listSurface === "new_entry_proposals"}
-    <div class="rounded-lg border bg-background">
-      <div class="border-b px-4 py-3">
-        <p class="text-sm font-semibold">New-entry proposals</p>
-        <p class="mt-1 text-sm text-muted-foreground">Review proposed entries that are not attached to an existing entry yet.</p>
-      </div>
-      <div class="divide-y">
-        {#each newEntryProposals as proposal}
-          <button
-            type="button"
-            class="grid w-full gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40 md:grid-cols-[minmax(0,1fr)_auto]"
-            onclick={() => navigate(withListReturn(`/content/${collectionName}/proposals/${proposal.id}`))}
-          >
-            <div class="min-w-0">
-              <div class="flex min-w-0 flex-wrap items-center gap-2">
-                <p class="truncate font-medium text-foreground">{proposal.title}</p>
-                <Badge variant={proposal.status === "submitted" ? "default" : proposal.status === "rejected" ? "secondary" : "outline"} class="text-[10px]">
-                  {proposal.status === "not_submitted" ? "draft" : proposal.status}
-                </Badge>
-                {#if proposal.proposed_locale}
-                  <Badge variant="outline" class="text-[10px]">{proposal.proposed_locale.toUpperCase()}</Badge>
-                {/if}
-              </div>
-              {#if proposal.note}
-                <p class="mt-1 line-clamp-2 text-sm text-muted-foreground">{proposal.note}</p>
-              {/if}
-              <p class="mt-1 text-xs text-muted-foreground">
-                {proposal.created_by_name || "Contributor"} · updated {formatDate(proposal.updated_at)}
-              </p>
-            </div>
-            <div class="flex items-center justify-start md:justify-end">
-              <span class="text-sm font-medium text-foreground">Review</span>
-            </div>
-          </button>
-        {/each}
-      </div>
-    </div>
-  {:else}
   <div class="rounded-lg border bg-background px-3 py-3">
     <div class="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
       <div class="flex min-w-0 flex-1 flex-col gap-3 lg:flex-row lg:items-center">
         <div class="relative w-full lg:max-w-sm">
-          <Search
-            class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-          />
+          <Search class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             placeholder="Search entries..."
             class="pl-9"
@@ -3903,8 +3762,7 @@
           <div class="flex w-max rounded-lg border p-1">
             {#each STATUS_OPTIONS as opt}
               <button
-                class="rounded-md px-3 py-1 text-sm transition-colors {currentStatus ===
-                opt.value
+                class="rounded-md px-3 py-1 text-sm transition-colors {currentStatus === opt.value
                   ? 'bg-primary text-primary-foreground'
                   : 'text-muted-foreground hover:text-foreground'}"
                 onclick={() => {
@@ -4015,7 +3873,10 @@
                   <span class="flex-1">{preset.name}</span>
                   <button
                     class="ml-2 text-muted-foreground hover:text-destructive"
-                    onclick={(e) => { e.stopPropagation(); deletePreset(preset.name); }}
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      deletePreset(preset.name);
+                    }}
                   >
                     <X class="size-3" />
                   </button>
@@ -4031,7 +3892,9 @@
                     bind:value={presetName}
                     class="h-7 text-xs"
                     autofocus
-                    onkeydown={(e) => { if (e.key === "Enter") savePreset(); }}
+                    onkeydown={(e) => {
+                      if (e.key === "Enter") savePreset();
+                    }}
                   />
                   <Button size="sm" class="h-7 px-2" onclick={savePreset}>
                     <Save class="size-3" />
@@ -4050,7 +3913,9 @@
     </div>
   </div>
 
-  <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/10 px-4 py-3">
+  <div
+    class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/10 px-4 py-3"
+  >
     <div class="flex flex-wrap items-center gap-2 text-sm">
       <span class="font-medium">
         Showing {rangeStart}-{rangeEnd} of {total}
@@ -4095,9 +3960,7 @@
 
   {#if activeFilterChips.length > 0}
     <div class="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/10 px-3 py-3">
-      <span class="text-xs font-medium text-muted-foreground">
-        Active filters
-      </span>
+      <span class="text-xs font-medium text-muted-foreground"> Active filters </span>
       {#each activeFilterChips as chip}
         <button
           class="inline-flex items-center gap-1.5 rounded-lg border bg-background px-2.5 py-1 text-xs font-medium transition-colors hover:bg-muted/40"
@@ -4114,14 +3977,13 @@
     </div>
   {/if}
 
-  {/if}
-
   <Sheet.Root open={showFiltersPanel} onOpenChange={(open) => (showFiltersPanel = open)}>
     <Sheet.Content side="right" class="w-full max-w-[96vw] p-0 sm:max-w-2xl">
       <Sheet.Header class="border-b px-5 py-4 text-left">
         <Sheet.Title>Filters</Sheet.Title>
         <Sheet.Description>
-          Localization, publishing, and field-level filters live here so the entry list can stay the main event.
+          Localization, publishing, and field-level filters live here so the entry list can stay the
+          main event.
         </Sheet.Description>
       </Sheet.Header>
 
@@ -4129,7 +3991,9 @@
         <div class="grid gap-4 sm:grid-cols-2">
           {#if translationQueueOptions.length > 1}
             <div class="space-y-2">
-              <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Translation queue</p>
+              <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                Translation queue
+              </p>
               <Select.Root
                 type="single"
                 value={currentTranslationQueue}
@@ -4141,7 +4005,9 @@
                 }}
               >
                 <Select.Trigger class="h-10 w-full">
-                  {translationQueueOptions.find((option) => option.value === currentTranslationQueue)?.label ?? "All translation states"}
+                  {translationQueueOptions.find(
+                    (option) => option.value === currentTranslationQueue,
+                  )?.label ?? "All translation states"}
                 </Select.Trigger>
                 <Select.Content>
                   {#each translationQueueOptions as option}
@@ -4152,34 +4018,11 @@
             </div>
           {/if}
 
-          {#if proposalModeEnabled}
-            <div class="space-y-2">
-              <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Proposals</p>
-              <Select.Root
-                type="single"
-                value={currentProposalFilter}
-                onValueChange={(value) => {
-                  if (value) {
-                    currentProposalFilter = value as ProposalFilter;
-                    page = 1;
-                  }
-                }}
-              >
-                <Select.Trigger class="h-10 w-full">
-                  {proposalFilterOptions.find((option) => option.value === currentProposalFilter)?.label ?? "All proposal states"}
-                </Select.Trigger>
-                <Select.Content>
-                  {#each proposalFilterOptions as option}
-                    <Select.Item value={option.value}>{option.label}</Select.Item>
-                  {/each}
-                </Select.Content>
-              </Select.Root>
-            </div>
-          {/if}
-
           {#if localizationActive}
             <div class="space-y-2">
-              <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Locale</p>
+              <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                Locale
+              </p>
               <Select.Root
                 type="single"
                 value={activeLocale}
@@ -4191,7 +4034,8 @@
                 }}
               >
                 <Select.Trigger class="h-10 w-full">
-                  {availableLocales.find((locale) => locale.code === activeLocale)?.label ?? activeLocale}
+                  {availableLocales.find((locale) => locale.code === activeLocale)?.label ??
+                    activeLocale}
                 </Select.Trigger>
                 <Select.Content>
                   {#each availableLocales as locale}
@@ -4211,7 +4055,8 @@
             <div>
               <p class="text-sm font-medium">Field filters</p>
               <p class="text-sm text-muted-foreground">
-                Narrow the list by exact values for common fields without adding extra clutter to the main toolbar.
+                Narrow the list by exact values for common fields without adding extra clutter to
+                the main toolbar.
               </p>
             </div>
             <div class="grid gap-3 sm:grid-cols-2">
@@ -4224,10 +4069,16 @@
                     <Select.Root
                       type="single"
                       value={fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)}
-                      onValueChange={(value) => value && updateFieldFilterOperator(field.name, value as FieldFilterOperator)}
+                      onValueChange={(value) =>
+                        value &&
+                        updateFieldFilterOperator(field.name, value as FieldFilterOperator)}
                     >
                       <Select.Trigger class="h-9 w-full text-xs">
-                        {fieldFilterOperatorOptions(field).find((option) => option.value === (fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)))?.label}
+                        {fieldFilterOperatorOptions(field).find(
+                          (option) =>
+                            option.value ===
+                            (fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)),
+                        )?.label}
                       </Select.Trigger>
                       <Select.Content>
                         {#each fieldFilterOperatorOptions(field) as option}
@@ -4249,7 +4100,8 @@
                     <Select.Root
                       type="single"
                       value={fieldFilters[field.name] ?? "__all__"}
-                      onValueChange={(value) => updateFieldFilter(field.name, value === "__all__" ? "" : value)}
+                      onValueChange={(value) =>
+                        updateFieldFilter(field.name, value === "__all__" ? "" : value)}
                     >
                       <Select.Trigger class="h-10 w-full">
                         {fieldFilters[field.name] || "All"}
@@ -4265,10 +4117,16 @@
                     <Select.Root
                       type="single"
                       value={fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)}
-                      onValueChange={(value) => value && updateFieldFilterOperator(field.name, value as FieldFilterOperator)}
+                      onValueChange={(value) =>
+                        value &&
+                        updateFieldFilterOperator(field.name, value as FieldFilterOperator)}
                     >
                       <Select.Trigger class="h-9 w-full text-xs">
-                        {fieldFilterOperatorOptions(field).find((option) => option.value === (fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)))?.label}
+                        {fieldFilterOperatorOptions(field).find(
+                          (option) =>
+                            option.value ===
+                            (fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)),
+                        )?.label}
                       </Select.Trigger>
                       <Select.Content>
                         {#each fieldFilterOperatorOptions(field) as option}
@@ -4291,10 +4149,16 @@
                     <Select.Root
                       type="single"
                       value={fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)}
-                      onValueChange={(value) => value && updateFieldFilterOperator(field.name, value as FieldFilterOperator)}
+                      onValueChange={(value) =>
+                        value &&
+                        updateFieldFilterOperator(field.name, value as FieldFilterOperator)}
                     >
                       <Select.Trigger class="h-9 w-full text-xs">
-                        {fieldFilterOperatorOptions(field).find((option) => option.value === (fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)))?.label}
+                        {fieldFilterOperatorOptions(field).find(
+                          (option) =>
+                            option.value ===
+                            (fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)),
+                        )?.label}
                       </Select.Trigger>
                       <Select.Content>
                         {#each fieldFilterOperatorOptions(field) as option}
@@ -4325,7 +4189,11 @@
                       }}
                     >
                       <Select.Trigger class="h-10 w-full">
-                        {fieldFilters[field.name] === "true" ? "Yes" : fieldFilters[field.name] === "false" ? "No" : "All"}
+                        {fieldFilters[field.name] === "true"
+                          ? "Yes"
+                          : fieldFilters[field.name] === "false"
+                            ? "No"
+                            : "All"}
                       </Select.Trigger>
                       <Select.Content>
                         <Select.Item value="__all__">All</Select.Item>
@@ -4350,495 +4218,607 @@
             </Button>
           {/if}
         </div>
-        <Button variant="outline" size="sm" onclick={() => (showFiltersPanel = false)}>
-          Done
-        </Button>
+        <Button variant="outline" size="sm" onclick={() => (showFiltersPanel = false)}>Done</Button>
       </div>
     </Sheet.Content>
   </Sheet.Root>
 
   {#if listSurface === "entries"}
-  <!-- Bulk actions bar -->
-  {#if selectedCount > 0}
-    <div
-      class="admin-sticky-offset sticky z-30 flex flex-wrap items-center gap-3 rounded-lg border bg-background/95 px-4 py-2 shadow-sm backdrop-blur"
-    >
-      <span class="text-sm font-medium">
-        {selectedCount} selected
-      </span>
-      {#if selectedLeaseBlockedCount > 0}
-        <Badge variant="outline" class="gap-1">
-          <Lock class="size-3" />
-          {selectedLeaseBlockedCount} locked by another editor
-        </Badge>
-      {/if}
-      {#if canPublishEntries && selectedReadyToPublishCount > 0}
-        <Button
-          variant="default"
-          size="sm"
-          onclick={bulkPublishSelected}
-          disabled={bulkPublishing || bulkScheduling || bulkUnscheduling}
-        >
-          <Rocket class="mr-1 size-3.5" />
-          {bulkPublishing
-            ? "Publishing..."
-            : selectedReadyToPublishCount === selectedCount
-              ? `Publish selected (${selectedReadyToPublishCount})`
-              : `Publish ready (${selectedReadyToPublishCount})`}
-        </Button>
-      {/if}
-      {#if canScheduleEntries && selectedReadyToScheduleCount > 0}
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={() => openScheduleDialog(selectedEntries.filter((entry) => canQuickSchedule(entry)))}
-          disabled={bulkPublishing || bulkScheduling || bulkUnscheduling}
-        >
-          <Calendar class="mr-1 size-3.5" />
-          {bulkScheduling
-            ? "Scheduling..."
-            : selectedReadyToScheduleCount === selectedCount
-              ? `Schedule selected (${selectedReadyToScheduleCount})`
-              : `Schedule ready (${selectedReadyToScheduleCount})`}
-        </Button>
-      {/if}
-      {#if canScheduleEntries && selectedScheduledCount > 0}
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={() => void unscheduleEntries(selectedEntries.filter((entry) => canUnschedule(entry)))}
-          disabled={bulkPublishing || bulkScheduling || bulkUnscheduling}
-        >
-          <RefreshCw class="mr-1 size-3.5" />
-          {bulkUnscheduling
-            ? "Clearing..."
-            : selectedScheduledCount === selectedCount
-              ? `Clear schedule (${selectedScheduledCount})`
-              : `Clear ready (${selectedScheduledCount})`}
-        </Button>
-      {/if}
-      {#if selectedDeleteCount > 0}
-        <Button
-          variant="destructive"
-          size="sm"
-          onclick={bulkDelete}
-          disabled={bulkDeleting || bulkPublishing || bulkScheduling || bulkUnscheduling}
-        >
-          {bulkDeleting
-            ? "Deleting..."
-            : selectedDeleteCount === selectedCount
-              ? `Delete selected (${selectedDeleteCount})`
-              : `Delete ready (${selectedDeleteCount})`}
-        </Button>
-      {/if}
-      <Button
-        variant="ghost"
-        size="sm"
-        onclick={() => (selectedIds = new Set())}
-        disabled={bulkPublishing || bulkScheduling || bulkUnscheduling}
-      >
-        Clear
-      </Button>
-    </div>
-  {/if}
-
-  <!-- Content -->
-  {#if loading && entries.length === 0}
-    <div class="flex items-center justify-center py-16">
-      <Loader2 class="size-6 animate-spin text-muted-foreground" />
-    </div>
-  {:else if entries.length === 0}
-    <div
-      class="flex flex-col items-center justify-center rounded-lg border border-dashed py-16"
-    >
-      <FileText class="mb-4 size-12 text-muted-foreground/50" />
-      <h2 class="mb-1 text-lg font-semibold">No entries yet</h2>
-      <p class="mb-6 max-w-sm text-center text-sm text-muted-foreground">
-        {#if hasActiveFilters}
-          No entries match your current filters.
-        {:else}
-          {canCreateEntries ? "Create your first entry in this collection." : "No entries are available yet."}
-        {/if}
-      </p>
-      {#if !hasActiveFilters}
-        {#if canStartEntryFlow}
-          <Button onclick={() => navigate(withListReturn(`/content/${collectionName}/new`))}>
-            <Plus class="mr-2 size-4" />
-            Create entry
-          </Button>
-        {:else}
-          <p class="text-sm text-muted-foreground">
-            Your role can browse this collection, but cannot create entries here.
-          </p>
-        {/if}
-      {:else}
-        <Button variant="outline" onclick={resetAllFilters}>
-          <Sparkles class="mr-2 size-4" />
-          Clear filters
-        </Button>
-      {/if}
-    </div>
-  {:else if viewMode === "table"}
-    <!-- Table view -->
-    <div class="rounded-lg border bg-card">
-      <div class="admin-sticky-offset sticky z-20 mb-[-2.75rem] overflow-hidden rounded-t-[inherit] bg-card/95 backdrop-blur">
-        <table
-          class="w-max min-w-full border-collapse caption-bottom text-sm"
-          style={`transform: translateX(-${entryTableScrollLeft}px);`}
-        >
-          <thead>
-            <tr>
-              <th
-                class={`text-foreground ${tableHeaderDensityClass()} ${tablePinnedCellClass("selection", undefined, true)} relative w-10 whitespace-nowrap border-r border-b border-border/40 text-left align-middle font-medium`}
-                style={joinInlineStyles(
-                  entryTableResolvedColumnStyle(0),
-                  tablePinnedCellStyle("selection"),
-                  tablePinnedHeaderCompensation("selection"),
-                )}
-              >
-                <input
-                  type="checkbox"
-                  checked={selectedIds.size === entries.length &&
-                    entries.length > 0}
-                  onchange={toggleSelectAll}
-                  class="rounded"
-                />
-              </th>
-              {#each renderedTableColumns as column, index}
-                <th
-                  class={`text-foreground ${tableHeaderDensityClass()} ${tablePinnedCellClass("column", index, true)} relative whitespace-nowrap border-r border-b border-border/40 text-left align-middle font-medium`}
-                  style={joinInlineStyles(
-                    entryTableResolvedColumnStyle(index + 1, column),
-                    tablePinnedCellStyle("column", index),
-                    tablePinnedHeaderCompensation("column", index),
-                  )}
-                >
-                  {#if sortFieldForColumn(column)}
-                    <button
-                      class="flex max-w-full items-center gap-1 overflow-hidden text-left hover:text-foreground"
-                      onclick={() => toggleSort(sortFieldForColumn(column))}
-                    >
-                      <span class="truncate">{column.label}</span>
-                      <ArrowUpDown class="size-3" />
-                    </button>
-                  {:else}
-                    <span class="block truncate">{column.label}</span>
-                  {/if}
-                  <Tooltip.Root>
-                    <Tooltip.Trigger>
-                      {#snippet child({ props })}
-                        <button
-                          {...props}
-                          type="button"
-                          class="absolute inset-y-0 right-0 z-30 w-2 cursor-col-resize select-none"
-                          aria-label={`Resize ${column.label} column`}
-                          onmousedown={(event) => beginTableColumnResize(event, column, index)}
-                        ></button>
-                      {/snippet}
-                    </Tooltip.Trigger>
-                    <Tooltip.Content side="top">Drag to resize</Tooltip.Content>
-                  </Tooltip.Root>
-                </th>
-              {/each}
-              <th
-                class={`text-foreground ${tableHeaderDensityClass()} ${tablePinnedCellClass("actions", undefined, true)} relative w-10 whitespace-nowrap border-b text-left align-middle font-medium`}
-                style={joinInlineStyles(
-                  entryTableResolvedColumnStyle(entryTableActionsColumnIndex),
-                  tablePinnedCellStyle("actions"),
-                  tablePinnedHeaderCompensation("actions"),
-                )}
-              ></th>
-            </tr>
-          </thead>
-        </table>
-      </div>
+    <!-- Bulk actions bar -->
+    {#if selectedCount > 0}
       <div
-        bind:this={entryTableScroller}
-        class="overflow-x-auto rounded-[inherit] bg-card"
-        onscroll={syncEntryTableScroll}
+        class="admin-sticky-offset sticky z-30 flex flex-wrap items-center gap-3 rounded-lg border bg-background/95 px-4 py-2 shadow-sm backdrop-blur"
       >
-        <Table.Root bind:ref={entryTableElement}>
-          <thead class="pointer-events-none select-none opacity-0" aria-hidden="true">
-            <tr bind:this={entryTableMeasureHeaderRow}>
-              <th class={`w-10 whitespace-nowrap text-left align-middle font-medium ${tableHeaderDensityClass()}`} style={entryTableResolvedColumnStyle(0)}>
-                <input
-                  type="checkbox"
-                  checked={selectedIds.size === entries.length &&
-                    entries.length > 0}
-                  onchange={toggleSelectAll}
-                  class="rounded"
-                />
-              </th>
-              {#each renderedTableColumns as column, index}
-                <th class={`whitespace-nowrap text-left align-middle font-medium ${tableHeaderDensityClass()}`} style={tableMeasureColumnStyle(column)}>
-                  {#if sortFieldForColumn(column)}
-                    <button class="flex items-center gap-1">
-                      {column.label}
-                      <ArrowUpDown class="size-3" />
-                    </button>
-                  {:else}
-                    {column.label}
-                  {/if}
-                </th>
-              {/each}
-              <th class={`w-10 whitespace-nowrap text-left align-middle font-medium ${tableHeaderDensityClass()}`} style={entryTableResolvedColumnStyle(entryTableActionsColumnIndex)}></th>
-            </tr>
-          </thead>
-          <Table.Body>
-            {#each entries as entry (entry.id)}
-              <Table.Row
-                class={`cursor-pointer ${resolvedTableDensity === "compact" ? "leading-tight" : resolvedTableDensity === "comfortable" ? "leading-relaxed" : ""}`}
-                onclick={() =>
-                  navigate(withListReturn(`/content/${collectionName}/${entry.id}`))}
-              >
-                <Table.Cell
-                  class={`${tableBodyDensityClass()} ${tablePinnedCellClass("selection")} overflow-hidden`}
-                  style={joinInlineStyles(entryTableResolvedColumnStyle(0), tablePinnedCellStyle("selection"))}
-                  onclick={(e) => e.stopPropagation()}
+        <span class="text-sm font-medium">
+          {selectedCount} selected
+        </span>
+
+        {#if canPublishEntries && selectedReadyToPublishCount > 0}
+          <Button
+            variant="default"
+            size="sm"
+            onclick={bulkPublishSelected}
+            disabled={bulkPublishing || bulkScheduling || bulkUnscheduling}
+          >
+            <Rocket class="mr-1 size-3.5" />
+            {bulkPublishing
+              ? "Publishing..."
+              : selectedReadyToPublishCount === selectedCount
+                ? `Publish selected (${selectedReadyToPublishCount})`
+                : `Publish ready (${selectedReadyToPublishCount})`}
+          </Button>
+        {/if}
+        {#if canScheduleEntries && selectedReadyToScheduleCount > 0}
+          <Button
+            variant="outline"
+            size="sm"
+            onclick={() =>
+              openScheduleDialog(selectedEntries.filter((entry) => canQuickSchedule(entry)))}
+            disabled={bulkPublishing || bulkScheduling || bulkUnscheduling}
+          >
+            <Calendar class="mr-1 size-3.5" />
+            {bulkScheduling
+              ? "Scheduling..."
+              : selectedReadyToScheduleCount === selectedCount
+                ? `Schedule selected (${selectedReadyToScheduleCount})`
+                : `Schedule ready (${selectedReadyToScheduleCount})`}
+          </Button>
+        {/if}
+        {#if canScheduleEntries && selectedScheduledCount > 0}
+          <Button
+            variant="outline"
+            size="sm"
+            onclick={() =>
+              void unscheduleEntries(selectedEntries.filter((entry) => canUnschedule(entry)))}
+            disabled={bulkPublishing || bulkScheduling || bulkUnscheduling}
+          >
+            <RefreshCw class="mr-1 size-3.5" />
+            {bulkUnscheduling
+              ? "Clearing..."
+              : selectedScheduledCount === selectedCount
+                ? `Clear schedule (${selectedScheduledCount})`
+                : `Clear ready (${selectedScheduledCount})`}
+          </Button>
+        {/if}
+        {#if selectedDeleteCount > 0}
+          <Button
+            variant="destructive"
+            size="sm"
+            onclick={bulkDelete}
+            disabled={bulkDeleting || bulkPublishing || bulkScheduling || bulkUnscheduling}
+          >
+            {bulkDeleting
+              ? "Deleting..."
+              : selectedDeleteCount === selectedCount
+                ? `Delete selected (${selectedDeleteCount})`
+                : `Delete ready (${selectedDeleteCount})`}
+          </Button>
+        {/if}
+        <Button
+          variant="ghost"
+          size="sm"
+          onclick={() => (selectedIds = new Set())}
+          disabled={bulkPublishing || bulkScheduling || bulkUnscheduling}
+        >
+          Clear
+        </Button>
+      </div>
+    {/if}
+
+    <!-- Content -->
+    {#if loading && entries.length === 0}
+      <div class="flex items-center justify-center py-16">
+        <Loader2 class="size-6 animate-spin text-muted-foreground" />
+      </div>
+    {:else if entries.length === 0}
+      <div class="flex flex-col items-center justify-center rounded-lg border border-dashed py-16">
+        <FileText class="mb-4 size-12 text-muted-foreground/50" />
+        <h2 class="mb-1 text-lg font-semibold">No entries yet</h2>
+        <p class="mb-6 max-w-sm text-center text-sm text-muted-foreground">
+          {#if hasActiveFilters}
+            No entries match your current filters.
+          {:else}
+            {canCreateEntries
+              ? "Create your first entry in this collection."
+              : "No entries are available yet."}
+          {/if}
+        </p>
+        {#if !hasActiveFilters}
+          {#if canStartEntryFlow}
+            <Button onclick={() => navigate(withListReturn(`/content/${collectionName}/new`))}>
+              <Plus class="mr-2 size-4" />
+              Create entry
+            </Button>
+          {:else}
+            <p class="text-sm text-muted-foreground">
+              Your role can browse this collection, but cannot create entries here.
+            </p>
+          {/if}
+        {:else}
+          <Button variant="outline" onclick={resetAllFilters}>
+            <Sparkles class="mr-2 size-4" />
+            Clear filters
+          </Button>
+        {/if}
+      </div>
+    {:else if viewMode === "table"}
+      <!-- Table view -->
+      <div class="rounded-lg border bg-card">
+        <div
+          class="admin-sticky-offset sticky z-20 mb-[-2.75rem] overflow-hidden rounded-t-[inherit] bg-card/95 backdrop-blur"
+        >
+          <table
+            class="w-max min-w-full border-collapse caption-bottom text-sm"
+            style={`transform: translateX(-${entryTableScrollLeft}px);`}
+          >
+            <thead>
+              <tr>
+                <th
+                  class={`text-foreground ${tableHeaderDensityClass()} ${tablePinnedCellClass("selection", undefined, true)} relative w-10 whitespace-nowrap border-r border-b border-border/40 text-left align-middle font-medium`}
+                  style={joinInlineStyles(
+                    entryTableResolvedColumnStyle(0),
+                    tablePinnedCellStyle("selection"),
+                    tablePinnedHeaderCompensation("selection"),
+                  )}
                 >
                   <input
                     type="checkbox"
-                    checked={selectedIds.has(entry.id)}
-                    onchange={() => toggleSelect(entry.id)}
+                    checked={selectedIds.size === entries.length && entries.length > 0}
+                    onchange={toggleSelectAll}
                     class="rounded"
                   />
-                </Table.Cell>
+                </th>
                 {#each renderedTableColumns as column, index}
-                  <Table.Cell
-                    class={`${tableBodyDensityClass()} ${tablePinnedCellClass("column", index)} ${tableCellOverflowClass(column)} overflow-hidden`}
-                    style={joinInlineStyles(entryTableResolvedColumnStyle(index + 1, column), tablePinnedCellStyle("column", index))}
+                  <th
+                    class={`text-foreground ${tableHeaderDensityClass()} ${tablePinnedCellClass("column", index, true)} relative whitespace-nowrap border-r border-b border-border/40 text-left align-middle font-medium`}
+                    style={joinInlineStyles(
+                      entryTableResolvedColumnStyle(index + 1, column),
+                      tablePinnedCellStyle("column", index),
+                      tablePinnedHeaderCompensation("column", index),
+                    )}
                   >
-                    {#if column.key === "title"}
-                      <div class="min-w-0 max-w-full">
-                        <div class="flex min-w-0 items-center gap-2">
-                          <p class="truncate font-medium text-foreground">{getEntryTitle(entry)}</p>
-                          {#if selectedLocaleMissing(entry)}
-                            <Badge variant="outline" class="shrink-0 text-[10px]">source: {sourceLocaleChip(entry)}</Badge>
-                          {/if}
-                        </div>
-                        <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{titleColumnSecondary(entry)}</p>
-                      </div>
-                    {:else if column.kind === "field"}
-                      <span class="block overflow-hidden text-ellipsis whitespace-nowrap">
-                        {getFieldValue(entry, column.field!.name)}
-                      </span>
-                    {:else if column.key === "id"}
-                      <span class="block overflow-hidden text-ellipsis whitespace-nowrap font-mono text-xs text-muted-foreground">{systemColumnValue(entry, "id")}</span>
-                    {:else if column.key === "slug"}
-                      <span class="block overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground">{systemColumnValue(entry, "slug")}</span>
-                    {:else if column.key === "status"}
-                      <Badge variant={statusVariant(entry.status)}>
-                        {collectionStatusLabel(entry.status)}
-                      </Badge>
-                    {:else if column.key === "created"}
-                      <span class="block overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground">{systemColumnValue(entry, "created")}</span>
-                    {:else if column.key === "scheduled"}
-                      <span class="block overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground">{systemColumnValue(entry, "scheduled")}</span>
-                    {:else if column.key === "published"}
-                      <span class="block overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground">{systemColumnValue(entry, "published")}</span>
-                    {:else if column.key === "live"}
-                      <div class="min-w-0 max-w-full space-y-1">
-                        <Badge variant={liveStateVariant(entry)} class="text-[10px]">
-                          {liveStateLabel(entry)}
-                        </Badge>
-                        {#if liveReadinessLabel(entry) !== "Already live" && liveReadinessLabel(entry) !== "Already scheduled" && liveReadinessLabel(entry) !== "Archived"}
-                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{liveReadinessLabel(entry)}</p>
-                        {:else if liveStateDetail(entry)}
-                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{liveStateDetail(entry)}</p>
-                        {/if}
-                      </div>
-                    {:else if column.key === "proposal"}
-                      <div class="min-w-0 max-w-full space-y-1">
-                        <Badge variant={proposalBadgeVariant(entry)} class="text-[10px]">
-                          {proposalPrimaryLabel(entry)}
-                        </Badge>
-                        {#if proposalSecondaryLabel(entry)}
-                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{proposalSecondaryLabel(entry)}</p>
-                        {/if}
-                      </div>
-                    {:else if column.key === "language"}
-                      <div class="min-w-0 max-w-full space-y-1">
-                        <Badge variant="outline" class="text-[10px]">
-                          {entry.locale.toUpperCase()}
-                        </Badge>
-                        <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{sessionLocaleLabel(entry.locale)}</p>
-                        {#if languageColumnDetail(entry)}
-                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{languageColumnDetail(entry)}</p>
-                        {/if}
-                      </div>
-                    {:else if column.key === "translations"}
-                      <div class="min-w-0 max-w-full space-y-1">
-                        <Badge variant={translationHealthVariant(entry)} class="text-[10px]">
-                          {translationCoverageLabel(entry)}
-                        </Badge>
-                        <div class="flex items-center gap-1">
-                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{translationHealthSummary(entry)}</p>
-                          {#if localizedDocumentCompatibilitySummary(entry)}
-                            <Tooltip.Root>
-                              <Tooltip.Trigger>
-                                {#snippet child({ props })}
-                                  <span class="inline-flex items-center text-amber-700" {...props}>
-                                    <AlertCircle class="size-3.5" />
-                                  </span>
-                                {/snippet}
-                              </Tooltip.Trigger>
-                              <Tooltip.Content class="max-w-sm whitespace-normal break-words">
-                                Extension node support: {localizedDocumentCompatibilitySummary(entry)}
-                              </Tooltip.Content>
-                            </Tooltip.Root>
-                          {/if}
-                        </div>
-                      </div>
-                    {:else if column.key === "activity"}
-                      {#if activityLabel(entry)}
-                        <div class="min-w-0 max-w-full space-y-1">
-                        <Badge variant={entryMutationBlockedByLease(entry) ? "outline" : "secondary"} class="text-[10px]">
-                          {activityLabel(entry)}
-                        </Badge>
-                        {#if activityDetail(entry)}
-                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>{activityDetail(entry)}</p>
-                        {/if}
-                      </div>
+                    {#if sortFieldForColumn(column)}
+                      <button
+                        class="flex max-w-full items-center gap-1 overflow-hidden text-left hover:text-foreground"
+                        onclick={() => toggleSort(sortFieldForColumn(column))}
+                      >
+                        <span class="truncate">{column.label}</span>
+                        <ArrowUpDown class="size-3" />
+                      </button>
                     {:else}
-                        <span class="text-sm text-muted-foreground">—</span>
-                      {/if}
-                    {:else if column.key === "views"}
-                      <span class="flex items-center gap-1 text-xs text-muted-foreground">
-                        <Eye class="size-3" />
-                        {formatViewCount(getViewCount(entry))}
-                      </span>
-                    {:else if column.key === "updated"}
-                      <span class="block overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground">
-                        {formatDate(entry.updated_at)}
-                      </span>
+                      <span class="block truncate">{column.label}</span>
                     {/if}
-                  </Table.Cell>
+                    <Tooltip.Root>
+                      <Tooltip.Trigger>
+                        {#snippet child({ props })}
+                          <button
+                            {...props}
+                            type="button"
+                            class="absolute inset-y-0 right-0 z-30 w-2 cursor-col-resize select-none"
+                            aria-label={`Resize ${column.label} column`}
+                            onmousedown={(event) => beginTableColumnResize(event, column, index)}
+                          ></button>
+                        {/snippet}
+                      </Tooltip.Trigger>
+                      <Tooltip.Content side="top">Drag to resize</Tooltip.Content>
+                    </Tooltip.Root>
+                  </th>
                 {/each}
-                <Table.Cell
-                  class={`${tableBodyDensityClass()} ${tablePinnedCellClass("actions")} overflow-hidden`}
-                  style={joinInlineStyles(entryTableResolvedColumnStyle(entryTableActionsColumnIndex), tablePinnedCellStyle("actions"))}
-                  onclick={(e) => e.stopPropagation()}
-                >
-                <DropdownMenu.Root>
-                  <DropdownMenu.Trigger>
-                    <Button variant="ghost" size="sm" class="size-8 p-0">
-                      <MoreHorizontal class="size-4" />
-                    </Button>
-                  </DropdownMenu.Trigger>
-                  <DropdownMenu.Content align="end">
-                    <DropdownMenu.Item
-                      onclick={() =>
-                        navigate(
-                          withListReturn(`/content/${collectionName}/${entry.id}`),
-                        )}
-                    >
-                      <Pencil class="size-4" />
-                      <span>{canEditEntry(entry) ? "Edit" : "Open"}</span>
-                    </DropdownMenu.Item>
-                    {#if canQuickPublish(entry)}
-                      <DropdownMenu.Item onclick={() => void quickPublishEntry(entry)}>
-                        <Rocket class="size-4" />
-                        <span>Publish now</span>
-                      </DropdownMenu.Item>
-                    {/if}
-                    {#if canQuickSchedule(entry)}
-                      <DropdownMenu.Item onclick={() => openScheduleDialog([entry])}>
-                        <Calendar class="size-4" />
-                        <span>Schedule…</span>
-                      </DropdownMenu.Item>
-                    {/if}
-                    {#if canUnschedule(entry)}
-                      <DropdownMenu.Item onclick={() => void unscheduleEntries([entry])}>
-                        <RefreshCw class="size-4" />
-                        <span>Clear schedule</span>
-                      </DropdownMenu.Item>
-                    {/if}
-                    {#if localizationActive}
-                      <DropdownMenu.Separator />
-                      {#if baseLocaleTranslation(entry)}
-                        <DropdownMenu.Item onclick={() => openBaseLocaleEntry(entry)}>
-                          <Globe class="size-4" />
-                          <span>Open base locale</span>
-                        </DropdownMenu.Item>
-                        <DropdownMenu.Item onclick={() => compareToBaseLocale(entry)}>
-                          <Columns3 class="size-4" />
-                          <span>Compare to base locale</span>
-                        </DropdownMenu.Item>
-                      {/if}
-                      {#if firstDraftTranslation(entry)}
-                        <DropdownMenu.Item
-                          onclick={() => navigate(withListReturn(`/content/${collectionName}/${firstDraftTranslation(entry)?.entry_id}`))}
-                        >
-                          <Languages class="size-4" />
-                          <span>Open draft translation</span>
-                        </DropdownMenu.Item>
-                      {/if}
-                      {#if canCreateEntries && firstMissingLocale(entry)}
-                        <DropdownMenu.Item onclick={() => openCreateTranslationDialog(entry)}>
-                          <Plus class="size-4" />
-                          <span>{localeActionLabel(entry)}</span>
-                        </DropdownMenu.Item>
-                      {/if}
-                    {/if}
-                    <DropdownMenu.Separator />
-                    <DropdownMenu.Item
-                      class="text-destructive"
-                      disabled={!canDeleteEntryAction(entry) || entryMutationBlockedByLease(entry)}
-                      onclick={() => {
-                        if (!canDeleteEntryAction(entry) || entryMutationBlockedByLease(entry)) return;
-                        deleteTarget = entry;
-                        showDeleteDialog = true;
-                      }}
-                    >
-                      <Trash2 class="size-4" />
-                      <span>Delete</span>
-                    </DropdownMenu.Item>
-                  </DropdownMenu.Content>
-                </DropdownMenu.Root>
-              </Table.Cell>
-            </Table.Row>
-          {/each}
-        </Table.Body>
-      </Table.Root>
-      </div>
-      {#if loading}
-        <div class="flex items-center justify-center border-t bg-background/80 px-4 py-3 text-sm text-muted-foreground">
-          <Loader2 class="mr-2 size-4 animate-spin" />
-          Refreshing entries...
+                <th
+                  class={`text-foreground ${tableHeaderDensityClass()} ${tablePinnedCellClass("actions", undefined, true)} relative w-10 whitespace-nowrap border-b text-left align-middle font-medium`}
+                  style={joinInlineStyles(
+                    entryTableResolvedColumnStyle(entryTableActionsColumnIndex),
+                    tablePinnedCellStyle("actions"),
+                    tablePinnedHeaderCompensation("actions"),
+                  )}
+                ></th>
+              </tr>
+            </thead>
+          </table>
         </div>
-      {/if}
-    </div>
-  {:else if viewMode === "list"}
-    <!-- List view -->
-    <div class="space-y-2">
-      {#each entries as entry (entry.id)}
-        <button
-          class="flex w-full items-start gap-4 rounded-lg border px-4 py-3 text-left transition-colors hover:bg-muted/50"
-          onclick={() =>
-            navigate(withListReturn(`/content/${collectionName}/${entry.id}`))}
+        <div
+          bind:this={entryTableScroller}
+          class="overflow-x-auto rounded-[inherit] bg-card"
+          onscroll={syncEntryTableScroll}
         >
-          <div class="min-w-0 flex-1">
-            <div class="flex min-w-0 items-center gap-2">
+          <Table.Root bind:ref={entryTableElement}>
+            <thead class="pointer-events-none select-none opacity-0" aria-hidden="true">
+              <tr bind:this={entryTableMeasureHeaderRow}>
+                <th
+                  class={`w-10 whitespace-nowrap text-left align-middle font-medium ${tableHeaderDensityClass()}`}
+                  style={entryTableResolvedColumnStyle(0)}
+                >
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.size === entries.length && entries.length > 0}
+                    onchange={toggleSelectAll}
+                    class="rounded"
+                  />
+                </th>
+                {#each renderedTableColumns as column, index}
+                  <th
+                    class={`whitespace-nowrap text-left align-middle font-medium ${tableHeaderDensityClass()}`}
+                    style={tableMeasureColumnStyle(column)}
+                  >
+                    {#if sortFieldForColumn(column)}
+                      <button class="flex items-center gap-1">
+                        {column.label}
+                        <ArrowUpDown class="size-3" />
+                      </button>
+                    {:else}
+                      {column.label}
+                    {/if}
+                  </th>
+                {/each}
+                <th
+                  class={`w-10 whitespace-nowrap text-left align-middle font-medium ${tableHeaderDensityClass()}`}
+                  style={entryTableResolvedColumnStyle(entryTableActionsColumnIndex)}
+                ></th>
+              </tr>
+            </thead>
+            <Table.Body>
+              {#each entries as entry (entry.id)}
+                <Table.Row
+                  class={`cursor-pointer ${resolvedTableDensity === "compact" ? "leading-tight" : resolvedTableDensity === "comfortable" ? "leading-relaxed" : ""}`}
+                  onclick={() => navigate(withListReturn(`/content/${collectionName}/${entry.id}`))}
+                >
+                  <Table.Cell
+                    class={`${tableBodyDensityClass()} ${tablePinnedCellClass("selection")} overflow-hidden`}
+                    style={joinInlineStyles(
+                      entryTableResolvedColumnStyle(0),
+                      tablePinnedCellStyle("selection"),
+                    )}
+                    onclick={(e) => e.stopPropagation()}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.has(entry.id)}
+                      onchange={() => toggleSelect(entry.id)}
+                      class="rounded"
+                    />
+                  </Table.Cell>
+                  {#each renderedTableColumns as column, index}
+                    <Table.Cell
+                      class={`${tableBodyDensityClass()} ${tablePinnedCellClass("column", index)} ${tableCellOverflowClass(column)} overflow-hidden`}
+                      style={joinInlineStyles(
+                        entryTableResolvedColumnStyle(index + 1, column),
+                        tablePinnedCellStyle("column", index),
+                      )}
+                    >
+                      {#if column.key === "title"}
+                        <div class="min-w-0 max-w-full">
+                          <div class="flex min-w-0 items-center gap-2">
+                            <p class="truncate font-medium text-foreground">
+                              {getEntryTitle(entry)}
+                            </p>
+                            {#if selectedLocaleMissing(entry)}
+                              <Badge variant="outline" class="shrink-0 text-[10px]">
+                                source: {sourceLocaleChip(entry)}
+                              </Badge>
+                            {/if}
+                          </div>
+                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>
+                            {titleColumnSecondary(entry)}
+                          </p>
+                        </div>
+                      {:else if column.kind === "field"}
+                        <span class="block overflow-hidden text-ellipsis whitespace-nowrap">
+                          {getFieldValue(entry, column.field!.name)}
+                        </span>
+                      {:else if column.key === "id"}
+                        <span
+                          class="block overflow-hidden text-ellipsis whitespace-nowrap font-mono text-xs text-muted-foreground"
+                        >
+                          {systemColumnValue(entry, "id")}
+                        </span>
+                      {:else if column.key === "slug"}
+                        <span
+                          class="block overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground"
+                        >
+                          {systemColumnValue(entry, "slug")}
+                        </span>
+                      {:else if column.key === "status"}
+                        <Badge variant={statusVariant(entry.status)}>
+                          {collectionStatusLabel(entry.status)}
+                        </Badge>
+                      {:else if column.key === "created"}
+                        <span
+                          class="block overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground"
+                        >
+                          {systemColumnValue(entry, "created")}
+                        </span>
+                      {:else if column.key === "scheduled"}
+                        <span
+                          class="block overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground"
+                        >
+                          {systemColumnValue(entry, "scheduled")}
+                        </span>
+                      {:else if column.key === "published"}
+                        <span
+                          class="block overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground"
+                        >
+                          {systemColumnValue(entry, "published")}
+                        </span>
+                      {:else if column.key === "live"}
+                        <div class="min-w-0 max-w-full space-y-1">
+                          <Badge variant={liveStateVariant(entry)} class="text-[10px]">
+                            {liveStateLabel(entry)}
+                          </Badge>
+                          {#if liveReadinessLabel(entry) !== "Already live" && liveReadinessLabel(entry) !== "Already scheduled" && liveReadinessLabel(entry) !== "Archived"}
+                            <p
+                              class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}
+                            >
+                              {liveReadinessLabel(entry)}
+                            </p>
+                          {:else if liveStateDetail(entry)}
+                            <p
+                              class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}
+                            >
+                              {liveStateDetail(entry)}
+                            </p>
+                          {/if}
+                        </div>
+                      {:else if column.key === "language"}
+                        <div class="min-w-0 max-w-full space-y-1">
+                          <Badge variant="outline" class="text-[10px]">
+                            {entry.locale.toUpperCase()}
+                          </Badge>
+                          <p class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}>
+                            {sessionLocaleLabel(entry.locale)}
+                          </p>
+                          {#if languageColumnDetail(entry)}
+                            <p
+                              class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}
+                            >
+                              {languageColumnDetail(entry)}
+                            </p>
+                          {/if}
+                        </div>
+                      {:else if column.key === "translations"}
+                        <div class="min-w-0 max-w-full space-y-1">
+                          <Badge variant={translationHealthVariant(entry)} class="text-[10px]">
+                            {translationCoverageLabel(entry)}
+                          </Badge>
+                          <div class="flex items-center gap-1">
+                            <p
+                              class={`truncate text-muted-foreground ${tableSecondaryTextClass()}`}
+                            >
+                              {translationHealthSummary(entry)}
+                            </p>
+                            {#if localizedDocumentCompatibilitySummary(entry)}
+                              <Tooltip.Root>
+                                <Tooltip.Trigger>
+                                  {#snippet child({ props })}
+                                    <span
+                                      class="inline-flex items-center text-amber-700"
+                                      {...props}
+                                    >
+                                      <AlertCircle class="size-3.5" />
+                                    </span>
+                                  {/snippet}
+                                </Tooltip.Trigger>
+                                <Tooltip.Content class="max-w-sm whitespace-normal break-words">
+                                  Extension node support: {localizedDocumentCompatibilitySummary(
+                                    entry,
+                                  )}
+                                </Tooltip.Content>
+                              </Tooltip.Root>
+                            {/if}
+                          </div>
+                        </div>
+                      {:else if column.key === "views"}
+                        <span class="flex items-center gap-1 text-xs text-muted-foreground">
+                          <Eye class="size-3" />
+                          {formatViewCount(getViewCount(entry))}
+                        </span>
+                      {:else if column.key === "updated"}
+                        <span
+                          class="block overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground"
+                        >
+                          {formatDate(entry.updated_at)}
+                        </span>
+                      {/if}
+                    </Table.Cell>
+                  {/each}
+                  <Table.Cell
+                    class={`${tableBodyDensityClass()} ${tablePinnedCellClass("actions")} overflow-hidden`}
+                    style={joinInlineStyles(
+                      entryTableResolvedColumnStyle(entryTableActionsColumnIndex),
+                      tablePinnedCellStyle("actions"),
+                    )}
+                    onclick={(e) => e.stopPropagation()}
+                  >
+                    <DropdownMenu.Root>
+                      <DropdownMenu.Trigger>
+                        <Button variant="ghost" size="sm" class="size-8 p-0">
+                          <MoreHorizontal class="size-4" />
+                        </Button>
+                      </DropdownMenu.Trigger>
+                      <DropdownMenu.Content align="end">
+                        <DropdownMenu.Item
+                          onclick={() =>
+                            navigate(withListReturn(`/content/${collectionName}/${entry.id}`))}
+                        >
+                          <Pencil class="size-4" />
+                          <span>{canEditEntry(entry) ? "Edit" : "Open"}</span>
+                        </DropdownMenu.Item>
+                        {#if canQuickPublish(entry)}
+                          <DropdownMenu.Item onclick={() => void quickPublishEntry(entry)}>
+                            <Rocket class="size-4" />
+                            <span>Publish now</span>
+                          </DropdownMenu.Item>
+                        {/if}
+                        {#if canQuickSchedule(entry)}
+                          <DropdownMenu.Item onclick={() => openScheduleDialog([entry])}>
+                            <Calendar class="size-4" />
+                            <span>Schedule…</span>
+                          </DropdownMenu.Item>
+                        {/if}
+                        {#if canUnschedule(entry)}
+                          <DropdownMenu.Item onclick={() => void unscheduleEntries([entry])}>
+                            <RefreshCw class="size-4" />
+                            <span>Clear schedule</span>
+                          </DropdownMenu.Item>
+                        {/if}
+                        {#if localizationActive}
+                          <DropdownMenu.Separator />
+                          {#if baseLocaleTranslation(entry)}
+                            <DropdownMenu.Item onclick={() => openBaseLocaleEntry(entry)}>
+                              <Globe class="size-4" />
+                              <span>Open base locale</span>
+                            </DropdownMenu.Item>
+                            <DropdownMenu.Item onclick={() => compareToBaseLocale(entry)}>
+                              <Columns3 class="size-4" />
+                              <span>Compare to base locale</span>
+                            </DropdownMenu.Item>
+                          {/if}
+                          {#if firstDraftTranslation(entry)}
+                            <DropdownMenu.Item
+                              onclick={() =>
+                                navigate(
+                                  withListReturn(
+                                    `/content/${collectionName}/${firstDraftTranslation(entry)?.entry_id}`,
+                                  ),
+                                )}
+                            >
+                              <Languages class="size-4" />
+                              <span>Open draft translation</span>
+                            </DropdownMenu.Item>
+                          {/if}
+                          {#if canCreateEntries && firstMissingLocale(entry)}
+                            <DropdownMenu.Item onclick={() => openCreateTranslationDialog(entry)}>
+                              <Plus class="size-4" />
+                              <span>{localeActionLabel(entry)}</span>
+                            </DropdownMenu.Item>
+                          {/if}
+                        {/if}
+                        <DropdownMenu.Separator />
+                        <DropdownMenu.Item
+                          class="text-destructive"
+                          disabled={!canDeleteEntryAction(entry)}
+                          onclick={() => {
+                            if (!canDeleteEntryAction(entry)) return;
+                            deleteTarget = entry;
+                            showDeleteDialog = true;
+                          }}
+                        >
+                          <Trash2 class="size-4" />
+                          <span>Delete</span>
+                        </DropdownMenu.Item>
+                      </DropdownMenu.Content>
+                    </DropdownMenu.Root>
+                  </Table.Cell>
+                </Table.Row>
+              {/each}
+            </Table.Body>
+          </Table.Root>
+        </div>
+        {#if loading}
+          <div
+            class="flex items-center justify-center border-t bg-background/80 px-4 py-3 text-sm text-muted-foreground"
+          >
+            <Loader2 class="mr-2 size-4 animate-spin" />
+            Refreshing entries...
+          </div>
+        {/if}
+      </div>
+    {:else if viewMode === "list"}
+      <!-- List view -->
+      <div class="space-y-2">
+        {#each entries as entry (entry.id)}
+          <button
+            class="flex w-full items-start gap-4 rounded-lg border px-4 py-3 text-left transition-colors hover:bg-muted/50"
+            onclick={() => navigate(withListReturn(`/content/${collectionName}/${entry.id}`))}
+          >
+            <div class="min-w-0 flex-1">
+              <div class="flex min-w-0 items-center gap-2">
+                <p class="truncate font-medium">{getEntryTitle(entry)}</p>
+                {#if selectedLocaleMissing(entry)}
+                  <Badge variant="outline" class="shrink-0 text-[10px]">
+                    source: {sourceLocaleChip(entry)}
+                  </Badge>
+                {/if}
+              </div>
+              {#if resolvedListSecondaryField}
+                {#if columnTextValue(entry, `field:${resolvedListSecondaryField}`)}
+                  <p class="mt-1 truncate text-sm text-muted-foreground">
+                    {columnTextValue(entry, `field:${resolvedListSecondaryField}`)}
+                  </p>
+                {/if}
+              {/if}
+              <div class="mt-2 space-y-1 text-xs text-muted-foreground">
+                {#each resolvedListVisibleFields as fieldKey}
+                  {#if columnTextLine(entry, fieldKey)}
+                    <TooltipText
+                      tag="p"
+                      class="truncate"
+                      text={columnTextLine(entry, fieldKey) ?? undefined}
+                    />
+                  {/if}
+                {/each}
+                {#if localizedDocumentCompatibilitySummary(entry)}
+                  <div class="flex items-center gap-1">
+                    <span>Extension support note</span>
+                    <Tooltip.Root>
+                      <Tooltip.Trigger>
+                        {#snippet child({ props })}
+                          <span {...props}>
+                            <AlertCircle class="size-3.5 text-amber-700" />
+                          </span>
+                        {/snippet}
+                      </Tooltip.Trigger>
+                      <Tooltip.Content class="max-w-sm whitespace-normal break-words">
+                        Extension node support: {localizedDocumentCompatibilitySummary(entry)}
+                      </Tooltip.Content>
+                    </Tooltip.Root>
+                  </div>
+                {/if}
+              </div>
+            </div>
+          </button>
+        {/each}
+        {#if loading}
+          <div class="flex items-center justify-center py-3 text-sm text-muted-foreground">
+            <Loader2 class="mr-2 size-4 animate-spin" />
+            Refreshing entries...
+          </div>
+        {/if}
+      </div>
+    {:else if viewMode === "grid"}
+      <!-- Grid view -->
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {#each entries as entry (entry.id)}
+          <button
+            class="rounded-lg border p-4 text-left transition-colors hover:bg-muted/50"
+            onclick={() => navigate(withListReturn(`/content/${collectionName}/${entry.id}`))}
+          >
+            <div class="mb-2 flex min-w-0 items-center gap-2">
               <p class="truncate font-medium">{getEntryTitle(entry)}</p>
               {#if selectedLocaleMissing(entry)}
-                <Badge variant="outline" class="shrink-0 text-[10px]">source: {sourceLocaleChip(entry)}</Badge>
+                <Badge variant="outline" class="shrink-0 text-[10px]">
+                  source: {sourceLocaleChip(entry)}
+                </Badge>
               {/if}
             </div>
-            {#if resolvedListSecondaryField}
-              {#if columnTextValue(entry, `field:${resolvedListSecondaryField}`)}
-                <p class="mt-1 truncate text-sm text-muted-foreground">
-                  {columnTextValue(entry, `field:${resolvedListSecondaryField}`)}
+            {#if resolvedGridSecondaryField}
+              {#if columnTextValue(entry, `field:${resolvedGridSecondaryField}`)}
+                <p class="mb-2 truncate text-sm text-muted-foreground">
+                  {columnTextValue(entry, `field:${resolvedGridSecondaryField}`)}
                 </p>
               {/if}
             {/if}
-            <div class="mt-2 space-y-1 text-xs text-muted-foreground">
-              {#each resolvedListVisibleFields as fieldKey}
+            <div class="space-y-1">
+              {#each resolvedGridVisibleFields as fieldKey}
                 {#if columnTextLine(entry, fieldKey)}
-                  <TooltipText tag="p" class="truncate" text={columnTextLine(entry, fieldKey) ?? undefined} />
+                  <TooltipText
+                    tag="p"
+                    class="truncate text-xs text-muted-foreground"
+                    text={columnTextLine(entry, fieldKey) ?? undefined}
+                  />
                 {/if}
               {/each}
               {#if localizedDocumentCompatibilitySummary(entry)}
-                <div class="flex items-center gap-1">
+                <div class="flex items-center gap-1 text-xs text-muted-foreground">
                   <span>Extension support note</span>
                   <Tooltip.Root>
                     <Tooltip.Trigger>
@@ -4855,397 +4835,360 @@
                 </div>
               {/if}
             </div>
-          </div>
-        </button>
-      {/each}
-      {#if loading}
-        <div class="flex items-center justify-center py-3 text-sm text-muted-foreground">
-          <Loader2 class="mr-2 size-4 animate-spin" />
-          Refreshing entries...
-        </div>
-      {/if}
-    </div>
-  {:else if viewMode === "grid"}
-    <!-- Grid view -->
-    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {#each entries as entry (entry.id)}
-        <button
-          class="rounded-lg border p-4 text-left transition-colors hover:bg-muted/50"
-          onclick={() =>
-            navigate(withListReturn(`/content/${collectionName}/${entry.id}`))}
-        >
-          <div class="mb-2 flex min-w-0 items-center gap-2">
-            <p class="truncate font-medium">{getEntryTitle(entry)}</p>
-            {#if selectedLocaleMissing(entry)}
-              <Badge variant="outline" class="shrink-0 text-[10px]">source: {sourceLocaleChip(entry)}</Badge>
-            {/if}
-          </div>
-          {#if resolvedGridSecondaryField}
-            {#if columnTextValue(entry, `field:${resolvedGridSecondaryField}`)}
-              <p class="mb-2 truncate text-sm text-muted-foreground">
-                {columnTextValue(entry, `field:${resolvedGridSecondaryField}`)}
-              </p>
-            {/if}
-          {/if}
-          <div class="space-y-1">
-            {#each resolvedGridVisibleFields as fieldKey}
-              {#if columnTextLine(entry, fieldKey)}
-                <TooltipText tag="p" class="truncate text-xs text-muted-foreground" text={columnTextLine(entry, fieldKey) ?? undefined} />
-              {/if}
-            {/each}
-            {#if localizedDocumentCompatibilitySummary(entry)}
-              <div class="flex items-center gap-1 text-xs text-muted-foreground">
-                <span>Extension support note</span>
-                <Tooltip.Root>
-                  <Tooltip.Trigger>
-                    {#snippet child({ props })}
-                      <span {...props}>
-                        <AlertCircle class="size-3.5 text-amber-700" />
-                      </span>
-                    {/snippet}
-                  </Tooltip.Trigger>
-                  <Tooltip.Content class="max-w-sm whitespace-normal break-words">
-                    Extension node support: {localizedDocumentCompatibilitySummary(entry)}
-                  </Tooltip.Content>
-                </Tooltip.Root>
-              </div>
-            {/if}
-          </div>
-        </button>
-      {/each}
-    </div>
-  {:else if viewMode === "kanban"}
-    <!-- Kanban view -->
-    <div class="space-y-3">
-      <div class="flex flex-wrap items-center gap-2">
-        {#if kanbanGroupableFields.length > 1}
-        <div class="flex items-center gap-2">
-          <span class="text-xs text-muted-foreground">Group by:</span>
-          <Select.Root type="single" value={resolvedKanbanGroupField} onValueChange={(v) => { if (v) setUserKanbanGroupField(v as KanbanGroupKey); }}>
-            <Select.Trigger class="h-7 w-32 text-xs">
-              {kanbanGroupableFields.find((f) => f.name === resolvedKanbanGroupField)?.label ?? resolvedKanbanGroupField}
-            </Select.Trigger>
-            <Select.Content>
-              {#each kanbanGroupableFields as field}
-                <Select.Item value={field.name}>{field.label}</Select.Item>
-              {/each}
-            </Select.Content>
-          </Select.Root>
-        </div>
-        {/if}
-        {#if loading}
-          <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Loader2 class="size-3.5 animate-spin" />
-            Refreshing board
-          </span>
-        {/if}
+          </button>
+        {/each}
       </div>
+    {:else if viewMode === "kanban"}
+      <!-- Kanban view -->
+      <div class="space-y-3">
+        <div class="flex flex-wrap items-center gap-2">
+          {#if kanbanGroupableFields.length > 1}
+            <div class="flex items-center gap-2">
+              <span class="text-xs text-muted-foreground">Group by:</span>
+              <Select.Root
+                type="single"
+                value={resolvedKanbanGroupField}
+                onValueChange={(v) => {
+                  if (v) setUserKanbanGroupField(v as KanbanGroupKey);
+                }}
+              >
+                <Select.Trigger class="h-7 w-32 text-xs">
+                  {kanbanGroupableFields.find((f) => f.name === resolvedKanbanGroupField)?.label ??
+                    resolvedKanbanGroupField}
+                </Select.Trigger>
+                <Select.Content>
+                  {#each kanbanGroupableFields as field}
+                    <Select.Item value={field.name}>{field.label}</Select.Item>
+                  {/each}
+                </Select.Content>
+              </Select.Root>
+            </div>
+          {/if}
+          {#if loading}
+            <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Loader2 class="size-3.5 animate-spin" />
+              Refreshing board
+            </span>
+          {/if}
+        </div>
 
-      <div class="flex gap-4 overflow-x-auto pb-4">
-        {#each Object.entries(kanbanColumns) as [column, columnEntries]}
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div
-            class="flex w-72 shrink-0 flex-col rounded-lg border bg-muted/30 {dragOverColumn === column ? 'ring-2 ring-primary' : ''}"
-            ondragover={(e) => handleKanbanDragOver(e, column)}
-            ondragleave={() => (dragOverColumn = null)}
-            ondrop={() => handleKanbanDrop(column)}
-          >
-            <!-- Column header -->
-            <div class="flex items-center justify-between border-b px-3 py-2">
-              <div class="flex items-center gap-2">
-                <Badge
-                  variant={
-                    column === "published"
+        <div class="flex gap-4 overflow-x-auto pb-4">
+          {#each Object.entries(kanbanColumns) as [column, columnEntries]}
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <div
+              class="flex w-72 shrink-0 flex-col rounded-lg border bg-muted/30 {dragOverColumn ===
+              column
+                ? 'ring-2 ring-primary'
+                : ''}"
+              ondragover={(e) => handleKanbanDragOver(e, column)}
+              ondragleave={() => (dragOverColumn = null)}
+              ondrop={() => handleKanbanDrop(column)}
+            >
+              <!-- Column header -->
+              <div class="flex items-center justify-between border-b px-3 py-2">
+                <div class="flex items-center gap-2">
+                  <Badge
+                    variant={column === "published"
                       ? "default"
                       : column === "archived"
                         ? "outline"
-                        : "secondary"
-                  }
-                  class="text-[10px]"
-                >
-                  {column === "_other"
-                    ? "Other"
-                    : resolvedKanbanGroupField.startsWith("field:")
+                        : "secondary"}
+                    class="text-[10px]"
+                  >
+                    {column === "_other"
+                      ? "Other"
+                      : resolvedKanbanGroupField.startsWith("field:")
                         ? column
                         : collectionStatusLabel(column)}
-                </Badge>
-                <span class="text-xs text-muted-foreground">{columnEntries.length}</span>
-              </div>
-              {#if canStartEntryFlow}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  class="size-6 p-0"
-                  onclick={() => navigate(withListReturn(`/content/${collectionName}/new`))}
-                >
-                  <Plus class="size-3" />
-                </Button>
-              {/if}
-            </div>
-
-            <!-- Cards -->
-            <div class="flex-1 space-y-2 p-2" style="min-height: 100px;">
-              {#each columnEntries as entry (entry.id)}
-                <!-- svelte-ignore a11y_no_static_element_interactions -->
-                <div
-                  class="cursor-grab rounded-md border bg-background p-3 shadow-sm transition-shadow hover:shadow-md active:cursor-grabbing"
-                  draggable="true"
-                  ondragstart={() => handleKanbanDragStart(entry)}
-                  ondragend={() => { draggingEntry = null; dragOverColumn = null; }}
-                >
-                  <button
-                    class="w-full text-left"
-                    onclick={() => navigate(withListReturn(`/content/${collectionName}/${entry.id}`))}
+                  </Badge>
+                  <span class="text-xs text-muted-foreground">{columnEntries.length}</span>
+                </div>
+                {#if canStartEntryFlow}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    class="size-6 p-0"
+                    onclick={() => navigate(withListReturn(`/content/${collectionName}/new`))}
                   >
-                    <div class="flex items-start justify-between gap-2">
-                      <div class="min-w-0 flex-1">
-                        <div class="flex min-w-0 items-start gap-2">
-                          <p class="break-words text-sm font-medium leading-5">{getEntryTitle(entry)}</p>
-                          {#if selectedLocaleMissing(entry)}
-                            <Badge variant="outline" class="shrink-0 text-[9px]">source: {sourceLocaleChip(entry)}</Badge>
+                    <Plus class="size-3" />
+                  </Button>
+                {/if}
+              </div>
+
+              <!-- Cards -->
+              <div class="flex-1 space-y-2 p-2" style="min-height: 100px;">
+                {#each columnEntries as entry (entry.id)}
+                  <!-- svelte-ignore a11y_no_static_element_interactions -->
+                  <div
+                    class="cursor-grab rounded-md border bg-background p-3 shadow-sm transition-shadow hover:shadow-md active:cursor-grabbing"
+                    draggable="true"
+                    ondragstart={() => handleKanbanDragStart(entry)}
+                    ondragend={() => {
+                      draggingEntry = null;
+                      dragOverColumn = null;
+                    }}
+                  >
+                    <button
+                      class="w-full text-left"
+                      onclick={() =>
+                        navigate(withListReturn(`/content/${collectionName}/${entry.id}`))}
+                    >
+                      <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0 flex-1">
+                          <div class="flex min-w-0 items-start gap-2">
+                            <p class="break-words text-sm font-medium leading-5">
+                              {getEntryTitle(entry)}
+                            </p>
+                            {#if selectedLocaleMissing(entry)}
+                              <Badge variant="outline" class="shrink-0 text-[9px]">
+                                source: {sourceLocaleChip(entry)}
+                              </Badge>
+                            {/if}
+                          </div>
+                          {#if kanbanSecondaryText(entry)}
+                            <p class="mt-1 truncate text-xs text-muted-foreground">
+                              {kanbanSecondaryText(entry)}
+                            </p>
                           {/if}
                         </div>
-                        {#if kanbanSecondaryText(entry)}
-                          <p class="mt-1 truncate text-xs text-muted-foreground">
-                            {kanbanSecondaryText(entry)}
-                          </p>
+                        {#if localizedDocumentCompatibilitySummary(entry)}
+                          <Tooltip.Root>
+                            <Tooltip.Trigger>
+                              {#snippet child({ props })}
+                                <span {...props} class="shrink-0 text-amber-700">
+                                  <AlertCircle class="size-3.5" />
+                                </span>
+                              {/snippet}
+                            </Tooltip.Trigger>
+                            <Tooltip.Content class="max-w-sm whitespace-normal break-words">
+                              Extension node support: {localizedDocumentCompatibilitySummary(entry)}
+                            </Tooltip.Content>
+                          </Tooltip.Root>
                         {/if}
                       </div>
-                      {#if localizedDocumentCompatibilitySummary(entry)}
-                        <Tooltip.Root>
-                          <Tooltip.Trigger>
-                            {#snippet child({ props })}
-                              <span
-                                {...props}
-                                class="shrink-0 text-amber-700"
-                              >
-                                <AlertCircle class="size-3.5" />
-                              </span>
-                            {/snippet}
-                          </Tooltip.Trigger>
-                          <Tooltip.Content class="max-w-sm whitespace-normal break-words">
-                            Extension node support: {localizedDocumentCompatibilitySummary(entry)}
-                          </Tooltip.Content>
-                        </Tooltip.Root>
-                      {/if}
-                    </div>
 
-                    <div class="mt-3 flex items-center gap-2 text-[10px] text-muted-foreground">
-                      {#if dateFieldValue(entry, resolvedKanbanDateField)}
-                        <span>{dateFieldLabel(resolvedKanbanDateField)} {dateFieldValue(entry, resolvedKanbanDateField)}</span>
-                      {/if}
-                      {#if localizationActive}
-                        <span>• {entry.locale.toUpperCase()}</span>
-                      {/if}
-                    </div>
-
-                    {#if kanbanBadgeSignals(entry).length > 0}
-                      <div class="mt-3 flex flex-wrap gap-1.5">
-                        {#each kanbanBadgeSignals(entry) as signal}
-                          <Badge variant={signal.variant} class="text-[9px]">
-                            {signal.label}
-                          </Badge>
-                        {/each}
+                      <div class="mt-3 flex items-center gap-2 text-[10px] text-muted-foreground">
+                        {#if dateFieldValue(entry, resolvedKanbanDateField)}
+                          <span>
+                            {dateFieldLabel(resolvedKanbanDateField)}
+                            {dateFieldValue(entry, resolvedKanbanDateField)}
+                          </span>
+                        {/if}
+                        {#if localizationActive}
+                          <span>• {entry.locale.toUpperCase()}</span>
+                        {/if}
                       </div>
-                    {/if}
 
-                    {#if kanbanSupportingDetail(entry)}
-                      <p class="mt-3 text-[11px] text-muted-foreground">
-                        {kanbanSupportingDetail(entry)}
-                      </p>
-                    {/if}
-                  </button>
-                </div>
-              {/each}
-              {#if columnEntries.length === 0}
-                <div class="flex items-center justify-center py-6 text-xs text-muted-foreground">
-                  Drop entries here
-                </div>
-              {/if}
-            </div>
-          </div>
-        {/each}
-      </div>
-    </div>
-  {:else if viewMode === "calendar"}
-    <!-- Calendar view -->
-    <div class="space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-2">
-          <Button variant="outline" size="sm" onclick={prevMonth}>
-            <ChevronLeft class="size-4" />
-          </Button>
-          <h3 class="min-w-[160px] text-center text-sm font-semibold">{calendarMonthLabel}</h3>
-          <Button variant="outline" size="sm" onclick={nextMonth}>
-            <ChevronRight class="size-4" />
-          </Button>
-          <Button variant="ghost" size="sm" onclick={goToToday}>Today</Button>
-        </div>
-        <div class="flex items-center gap-2">
-          <span class="text-xs text-muted-foreground">Date field:</span>
-          <Select.Root type="single" value={resolvedCalendarDateField} onValueChange={(v) => { if (v) setUserCalendarDateField(v as DateFieldKey); }}>
-            <Select.Trigger class="h-7 w-32 text-xs">
-              {dateFieldLabel(resolvedCalendarDateField)}
-            </Select.Trigger>
-            <Select.Content>
-              {#each dateFields as field}
-                <Select.Item value={field.name}>{field.label}</Select.Item>
-              {/each}
-            </Select.Content>
-          </Select.Root>
-        </div>
-      </div>
-
-      <div class="rounded-lg border">
-        <!-- Day names header -->
-        <div class="grid grid-cols-7 border-b">
-          {#each ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as day}
-            <div class="px-2 py-1.5 text-center text-xs font-medium text-muted-foreground">
-              {day}
-            </div>
-          {/each}
-        </div>
-
-        <!-- Calendar grid -->
-        <div class="grid grid-cols-7">
-          {#each calendarDays as day, i}
-            <div
-              class="min-h-[90px] border-b border-r p-1 {!day.isCurrentMonth ? 'bg-muted/30' : ''} {day.date === today.date && day.month === today.month && day.year === today.year ? 'bg-primary/5' : ''} {i % 7 === 6 ? 'border-r-0' : ''}"
-            >
-              <div class="flex items-center justify-between px-1">
-                <span class="text-xs {!day.isCurrentMonth ? 'text-muted-foreground/50' : day.date === today.date && day.month === today.month ? 'font-bold text-primary' : 'text-muted-foreground'}">
-                  {day.date}
-                </span>
-                {#if day.isCurrentMonth && canStartEntryFlow}
-                  <Tooltip.Root>
-                    <Tooltip.Trigger>
-                      {#snippet child({ props })}
-                        <button
-                          {...props}
-                          class="rounded p-0.5 text-muted-foreground/30 hover:text-primary"
-                          onclick={() => navigate(withListReturn(`/content/${collectionName}/new`))}
-                        >
-                          <Plus class="size-3" />
-                        </button>
-                      {/snippet}
-                    </Tooltip.Trigger>
-                    <Tooltip.Content>Create entry on this date</Tooltip.Content>
-                  </Tooltip.Root>
-                {/if}
-              </div>
-              <div class="mt-0.5 space-y-0.5">
-                {#each day.entries.slice(0, 3) as entry}
-                  <Tooltip.Root>
-                    <Tooltip.Trigger>
-                      {#snippet child({ props })}
-                        <button
-                          {...props}
-                          class="flex w-full items-center gap-1 truncate rounded px-1 py-0.5 text-left text-[10px] transition-colors hover:bg-accent {entry.status === 'published' ? 'bg-primary/10 text-primary' : entry.status === 'draft' ? 'bg-muted text-muted-foreground' : 'bg-muted/50 text-muted-foreground/70'} {entryMutationBlockedByLease(entry) ? 'ring-1 ring-amber-300 dark:ring-amber-700' : entryEditingByCurrentUser(entry) ? 'ring-1 ring-sky-300 dark:ring-sky-700' : ''}"
-                          onclick={() => navigate(withListReturn(`/content/${collectionName}/${entry.id}`))}
-                        >
-                          {#if entryMutationBlockedByLease(entry)}
-                            <Lock class="size-2.5 shrink-0" />
-                          {:else if entryEditingByCurrentUser(entry)}
-                            <Pencil class="size-2.5 shrink-0" />
-                          {/if}
-                          <span class="truncate">{getEntryTitle(entry)}</span>
-                        </button>
-                      {/snippet}
-                    </Tooltip.Trigger>
-                    <Tooltip.Content side="right" class="w-72 max-w-none whitespace-normal">
-                      <div class="space-y-3">
-                        <div class="space-y-1">
-                          <p class="text-sm font-medium text-background">{getEntryTitle(entry)}</p>
-                          {#if titleColumnSecondary(entry)}
-                            <p class="text-xs text-background/80">{titleColumnSecondary(entry)}</p>
-                          {/if}
-                        </div>
-                        <div class="flex flex-wrap gap-1.5">
-                          <Badge variant={statusVariant(entry.status)} class={`text-[10px] ${tooltipBadgeClass(statusVariant(entry.status))}`}>
-                            {collectionStatusLabel(entry.status)}
-                          </Badge>
-                          {#if entryProposalMeta(entry)}
-                            <Badge
-                              variant={proposalBadgeVariant(entry)}
-                              class={`text-[10px] ${tooltipBadgeClass(proposalBadgeVariant(entry))}`}
-                            >
-                              {entryProposalMeta(entry)?.primary}
+                      {#if kanbanBadgeSignals(entry).length > 0}
+                        <div class="mt-3 flex flex-wrap gap-1.5">
+                          {#each kanbanBadgeSignals(entry) as signal}
+                            <Badge variant={signal.variant} class="text-[9px]">
+                              {signal.label}
                             </Badge>
-                          {/if}
-                          {#if activityLabel(entry)}
-                            <Badge
-                              variant={entryMutationBlockedByLease(entry) ? "outline" : "secondary"}
-                              class={`text-[10px] ${tooltipBadgeClass(entryMutationBlockedByLease(entry) ? "outline" : "secondary")}`}
-                            >
-                              {activityLabel(entry)}
-                            </Badge>
-                          {/if}
+                          {/each}
                         </div>
-                        <div class="space-y-1 text-xs text-background/80">
-                          {#if entryProposalMeta(entry)?.secondary}
-                            <p>Proposals: {entryProposalMeta(entry)?.secondary}</p>
-                          {/if}
-                          {#if dateFieldValue(entry, resolvedCalendarDateField)}
-                            <p>{dateFieldLabel(resolvedCalendarDateField)} {dateFieldValue(entry, resolvedCalendarDateField)}</p>
-                          {/if}
-                          {#if calendarEntryPreviewSummary(entry)}
-                            <p>{calendarEntryPreviewSummary(entry)}</p>
-                          {/if}
-                          {#if localizedDocumentCompatibilitySummary(entry)}
-                            <p class="text-amber-200">Compatibility: {localizedDocumentCompatibilitySummary(entry)}</p>
-                          {/if}
-                        </div>
-                      </div>
-                    </Tooltip.Content>
-                  </Tooltip.Root>
+                      {/if}
+
+                      {#if kanbanSupportingDetail(entry)}
+                        <p class="mt-3 text-[11px] text-muted-foreground">
+                          {kanbanSupportingDetail(entry)}
+                        </p>
+                      {/if}
+                    </button>
+                  </div>
                 {/each}
-                {#if day.entries.length > 3}
-                  <span class="px-1 text-[10px] text-muted-foreground">
-                    +{day.entries.length - 3} more
-                  </span>
+                {#if columnEntries.length === 0}
+                  <div class="flex items-center justify-center py-6 text-xs text-muted-foreground">
+                    Drop entries here
+                  </div>
                 {/if}
               </div>
             </div>
           {/each}
         </div>
       </div>
-      {#if loading}
-        <div class="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Loader2 class="size-3.5 animate-spin" />
-          Refreshing calendar
+    {:else if viewMode === "calendar"}
+      <!-- Calendar view -->
+      <div class="space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <Button variant="outline" size="sm" onclick={prevMonth}>
+              <ChevronLeft class="size-4" />
+            </Button>
+            <h3 class="min-w-[160px] text-center text-sm font-semibold">{calendarMonthLabel}</h3>
+            <Button variant="outline" size="sm" onclick={nextMonth}>
+              <ChevronRight class="size-4" />
+            </Button>
+            <Button variant="ghost" size="sm" onclick={goToToday}>Today</Button>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-xs text-muted-foreground">Date field:</span>
+            <Select.Root
+              type="single"
+              value={resolvedCalendarDateField}
+              onValueChange={(v) => {
+                if (v) setUserCalendarDateField(v as DateFieldKey);
+              }}
+            >
+              <Select.Trigger class="h-7 w-32 text-xs">
+                {dateFieldLabel(resolvedCalendarDateField)}
+              </Select.Trigger>
+              <Select.Content>
+                {#each dateFields as field}
+                  <Select.Item value={field.name}>{field.label}</Select.Item>
+                {/each}
+              </Select.Content>
+            </Select.Root>
+          </div>
         </div>
-      {/if}
-    </div>
-  {/if}
 
-  <!-- Pagination -->
-  {#if totalPages > 1}
-    <div class="flex items-center justify-between">
-      <p class="text-sm text-muted-foreground">
-        Page {page} of {totalPages}
-      </p>
-      <div class="flex gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={page <= 1}
-          onclick={() => page--}
-        >
-          <ChevronLeft class="mr-1 size-4" />
-          Previous
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={page >= totalPages}
-          onclick={() => page++}
-        >
-          Next
-          <ChevronRight class="ml-1 size-4" />
-        </Button>
+        <div class="rounded-lg border">
+          <!-- Day names header -->
+          <div class="grid grid-cols-7 border-b">
+            {#each ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as day}
+              <div class="px-2 py-1.5 text-center text-xs font-medium text-muted-foreground">
+                {day}
+              </div>
+            {/each}
+          </div>
+
+          <!-- Calendar grid -->
+          <div class="grid grid-cols-7">
+            {#each calendarDays as day, i}
+              <div
+                class="min-h-[90px] border-b border-r p-1 {!day.isCurrentMonth
+                  ? 'bg-muted/30'
+                  : ''} {day.date === today.date &&
+                day.month === today.month &&
+                day.year === today.year
+                  ? 'bg-primary/5'
+                  : ''} {i % 7 === 6 ? 'border-r-0' : ''}"
+              >
+                <div class="flex items-center justify-between px-1">
+                  <span
+                    class="text-xs {!day.isCurrentMonth
+                      ? 'text-muted-foreground/50'
+                      : day.date === today.date && day.month === today.month
+                        ? 'font-bold text-primary'
+                        : 'text-muted-foreground'}"
+                  >
+                    {day.date}
+                  </span>
+                  {#if day.isCurrentMonth && canStartEntryFlow}
+                    <Tooltip.Root>
+                      <Tooltip.Trigger>
+                        {#snippet child({ props })}
+                          <button
+                            {...props}
+                            class="rounded p-0.5 text-muted-foreground/30 hover:text-primary"
+                            onclick={() =>
+                              navigate(withListReturn(`/content/${collectionName}/new`))}
+                          >
+                            <Plus class="size-3" />
+                          </button>
+                        {/snippet}
+                      </Tooltip.Trigger>
+                      <Tooltip.Content>Create entry on this date</Tooltip.Content>
+                    </Tooltip.Root>
+                  {/if}
+                </div>
+                <div class="mt-0.5 space-y-0.5">
+                  {#each day.entries.slice(0, 3) as entry}
+                    <Tooltip.Root>
+                      <Tooltip.Trigger>
+                        {#snippet child({ props })}
+                          <button
+                            {...props}
+                            class="flex w-full items-center gap-1 truncate rounded px-1 py-0.5 text-left text-[10px] transition-colors hover:bg-accent {entry.status ===
+                            'published'
+                              ? 'bg-primary/10 text-primary'
+                              : entry.status === 'draft'
+                                ? 'bg-muted text-muted-foreground'
+                                : 'bg-muted/50 text-muted-foreground/70'} {''}"
+                            onclick={() =>
+                              navigate(withListReturn(`/content/${collectionName}/${entry.id}`))}
+                          >
+                            <span class="truncate">{getEntryTitle(entry)}</span>
+                          </button>
+                        {/snippet}
+                      </Tooltip.Trigger>
+                      <Tooltip.Content side="right" class="w-72 max-w-none whitespace-normal">
+                        <div class="space-y-3">
+                          <div class="space-y-1">
+                            <p class="text-sm font-medium text-background">
+                              {getEntryTitle(entry)}
+                            </p>
+                            {#if titleColumnSecondary(entry)}
+                              <p class="text-xs text-background/80">
+                                {titleColumnSecondary(entry)}
+                              </p>
+                            {/if}
+                          </div>
+                          <div class="flex flex-wrap gap-1.5">
+                            <Badge
+                              variant={statusVariant(entry.status)}
+                              class={`text-[10px] ${tooltipBadgeClass(statusVariant(entry.status))}`}
+                            >
+                              {collectionStatusLabel(entry.status)}
+                            </Badge>
+                          </div>
+                          <div class="space-y-1 text-xs text-background/80">
+                            {#if dateFieldValue(entry, resolvedCalendarDateField)}
+                              <p>
+                                {dateFieldLabel(resolvedCalendarDateField)}
+                                {dateFieldValue(entry, resolvedCalendarDateField)}
+                              </p>
+                            {/if}
+                            {#if calendarEntryPreviewSummary(entry)}
+                              <p>{calendarEntryPreviewSummary(entry)}</p>
+                            {/if}
+                            {#if localizedDocumentCompatibilitySummary(entry)}
+                              <p class="text-amber-200">
+                                Compatibility: {localizedDocumentCompatibilitySummary(entry)}
+                              </p>
+                            {/if}
+                          </div>
+                        </div>
+                      </Tooltip.Content>
+                    </Tooltip.Root>
+                  {/each}
+                  {#if day.entries.length > 3}
+                    <span class="px-1 text-[10px] text-muted-foreground">
+                      +{day.entries.length - 3} more
+                    </span>
+                  {/if}
+                </div>
+              </div>
+            {/each}
+          </div>
+        </div>
+        {#if loading}
+          <div class="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Loader2 class="size-3.5 animate-spin" />
+            Refreshing calendar
+          </div>
+        {/if}
       </div>
-    </div>
-  {/if}
+    {/if}
+
+    <!-- Pagination -->
+    {#if totalPages > 1}
+      <div class="flex items-center justify-between">
+        <p class="text-sm text-muted-foreground">
+          Page {page} of {totalPages}
+        </p>
+        <div class="flex gap-2">
+          <Button variant="outline" size="sm" disabled={page <= 1} onclick={() => page--}>
+            <ChevronLeft class="mr-1 size-4" />
+            Previous
+          </Button>
+          <Button variant="outline" size="sm" disabled={page >= totalPages} onclick={() => page++}>
+            Next
+            <ChevronRight class="ml-1 size-4" />
+          </Button>
+        </div>
+      </div>
+    {/if}
   {/if}
 </div>
 
@@ -5269,7 +5212,9 @@
         </div>
       {:else if pendingScheduleEntries.length > 1}
         <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
-          <p class="font-medium text-foreground">{pendingScheduleEntries.length} entries selected</p>
+          <p class="font-medium text-foreground">
+            {pendingScheduleEntries.length} entries selected
+          </p>
           <p class="mt-1 text-xs text-muted-foreground">
             Scheduling uses the same timestamp for every selected entry.
           </p>
@@ -5305,14 +5250,11 @@
   </Dialog.Content>
 </Dialog.Root>
 
-
 <Dialog.Root bind:open={showCreateTranslationDialog}>
   <Dialog.Content class="sm:max-w-lg">
     <Dialog.Header>
       <Dialog.Title>Create translation</Dialog.Title>
-      <Dialog.Description>
-        Choose which missing locale to create for this entry.
-      </Dialog.Description>
+      <Dialog.Description>Choose which missing locale to create for this entry.</Dialog.Description>
     </Dialog.Header>
     <div class="space-y-4">
       {#if pendingTranslationEntry}
@@ -5335,10 +5277,12 @@
           }}
         >
           <Select.Trigger>
-            {pendingTranslationLocale ? sessionLocaleLabel(pendingTranslationLocale) : "Select a locale"}
+            {pendingTranslationLocale
+              ? sessionLocaleLabel(pendingTranslationLocale)
+              : "Select a locale"}
           </Select.Trigger>
           <Select.Content>
-            {#each (pendingTranslationEntry ? missingLocales(pendingTranslationEntry) : []) as locale}
+            {#each pendingTranslationEntry ? missingLocales(pendingTranslationEntry) : [] as locale}
               <Select.Item value={locale}>
                 {sessionLocaleLabel(locale)}
                 <span class="ml-1 text-muted-foreground">({locale})</span>
@@ -5349,10 +5293,17 @@
       </div>
     </div>
     <Dialog.Footer>
-      <Button variant="outline" onclick={closeCreateTranslationDialog} disabled={creatingTranslation}>
+      <Button
+        variant="outline"
+        onclick={closeCreateTranslationDialog}
+        disabled={creatingTranslation}
+      >
         Cancel
       </Button>
-      <Button onclick={() => void confirmCreateTranslation()} disabled={creatingTranslation || !pendingTranslationLocale}>
+      <Button
+        onclick={() => void confirmCreateTranslation()}
+        disabled={creatingTranslation || !pendingTranslationLocale}
+      >
         {#if creatingTranslation}
           <Loader2 class="mr-2 size-4 animate-spin" />
         {/if}
@@ -5368,9 +5319,8 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Delete entry</AlertDialog.Title>
       <AlertDialog.Description>
-        Are you sure you want to delete "{deleteTarget
-          ? getEntryTitle(deleteTarget)
-          : ""}"? This action cannot be undone.
+        Are you sure you want to delete "{deleteTarget ? getEntryTitle(deleteTarget) : ""}"? This
+        action cannot be undone.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>
@@ -5401,430 +5351,585 @@
     </Dialog.Header>
 
     <div class="space-y-4">
-
-    {#snippet generalSettings(mode: "personal" | "collection")}
-      <div class="space-y-4">
-        <div class="flex items-center justify-between gap-3">
-          <div>
-            <p class="text-sm font-medium">{mode === "personal" ? "General" : "Collection general"}</p>
-            <p class="text-xs text-muted-foreground">
-              Choose the main field, default view, and the views available in this collection.
-            </p>
-          </div>
-          {#if mode === "personal"}
-            <Button
-              variant="ghost"
-              size="sm"
-              class="h-7 px-2 text-xs"
-              onclick={resetUserViewPreference}
-              disabled={!hasUserViewOverride || loadingViewPreference}
-            >
-              {loadingViewPreference ? "Loading..." : "Reset my view"}
-            </Button>
-          {:else}
-            <Button
-              variant="ghost"
-              size="sm"
-              class="h-7 px-2 text-xs"
-              onclick={resetCollectionViewDefaults}
-              disabled={savingCollectionViewConfig}
-            >
-              Reset to system
-            </Button>
-          {/if}
-        </div>
-
-        <div class="space-y-2">
-          <span class="text-sm font-medium">Primary field</span>
-          <Select.Root
-            type="single"
-            value={(mode === "personal"
-              ? userGeneralViewSettings.primary_field
-              : collectionGeneralViewSettings.primary_field) || "__auto__"}
-            onValueChange={(value) => {
-              if (!value) return;
-              if (mode === "personal") {
-                setUserPrimaryField(value === "__auto__" ? "" : value);
-              } else {
-                setCollectionPrimaryField(value === "__auto__" ? "" : value);
-              }
-            }}
-          >
-            <Select.Trigger>
-              {#if mode === "personal"}
-                {userGeneralViewSettings.primary_field
-                  ? (fieldDefinition(userGeneralViewSettings.primary_field)?.label || humanizeFieldName(userGeneralViewSettings.primary_field))
-                  : `Automatic (${automaticPrimaryFieldLabel})`}
-              {:else}
-                {collectionGeneralViewSettings.primary_field
-                  ? (fieldDefinition(collectionGeneralViewSettings.primary_field)?.label || humanizeFieldName(collectionGeneralViewSettings.primary_field))
-                  : `Automatic (${automaticPrimaryFieldLabel})`}
-              {/if}
-            </Select.Trigger>
-            <Select.Content>
-              <Select.Item value="__auto__">Automatic ({automaticPrimaryFieldLabel})</Select.Item>
-              {#each schemaFields as field}
-                <Select.Item value={field.name}>{field.label || humanizeFieldName(field.name)}</Select.Item>
-              {/each}
-            </Select.Content>
-          </Select.Root>
-        </div>
-
-        <div class="space-y-2">
-          <span class="text-sm font-medium">{mode === "personal" ? "Preferred view" : "Default view"}</span>
-          <Select.Root
-            type="single"
-            value={(mode === "personal"
-              ? (userGeneralViewSettings.preferred_view || viewMode)
-              : collectionDefaultView) as string}
-            onValueChange={(value) => {
-              if (!value) return;
-              if (mode === "personal") {
-                setViewMode(value as ViewMode);
-              } else {
-                setCollectionDefaultView(value as ViewMode);
-              }
-            }}
-          >
-            <Select.Trigger>
-              {VIEW_MODE_LABELS[(mode === "personal"
-                ? ((userGeneralViewSettings.preferred_view || viewMode) as ViewMode)
-                : collectionDefaultView)]}
-            </Select.Trigger>
-            <Select.Content>
-              {#each (mode === "personal"
-                ? enabledViewModes
-                : collectionGeneralViewSettings.enabled_views) as modeOption}
-                <Select.Item value={modeOption}>{VIEW_MODE_LABELS[modeOption]}</Select.Item>
-              {/each}
-            </Select.Content>
-          </Select.Root>
-        </div>
-
-        {#if mode === "collection"}
-          <div class="space-y-3">
-            <span class="text-sm font-medium">Available views</span>
-            {#each ALL_VIEW_MODES as modeOption}
-              <div class="flex items-center justify-between">
-                <label for="collection-view-{modeOption}" class="text-sm">{VIEW_MODE_LABELS[modeOption]}</label>
-                <Switch.Root
-                  id="collection-view-{modeOption}"
-                  checked={collectionGeneralViewSettings.enabled_views.includes(modeOption)}
-                  onCheckedChange={(checked) => toggleCollectionEnabledView(modeOption, checked)}
-                  disabled={collectionDefaultView === modeOption && collectionGeneralViewSettings.enabled_views.length === 1}
-                />
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </div>
-    {/snippet}
-
-    {#snippet tableSettings(mode: "personal" | "collection")}
-      <div class="space-y-4">
-        <div class="flex items-center justify-between gap-3">
-          <div>
-            <p class="text-sm font-medium">Table columns</p>
-            <p class="text-xs text-muted-foreground">
-              Choose columns, reorder the visible ones, pin what should stay in view, and tune widths where needed.
-            </p>
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            class="h-7 px-2 text-xs"
-            onclick={mode === "personal" ? resetUserTableColumnWidths : resetCollectionTableColumnWidths}
-          >
-            Reset widths
-          </Button>
-        </div>
-
-        {#if mode === "personal"}
-          <div class="space-y-4 rounded-md border p-3">
-            <div class="space-y-2">
-              <span class="text-sm font-medium">Admin table density</span>
-              <p class="text-xs text-muted-foreground">Used for entry tables unless this collection has its own personal override.</p>
-              <Select.Root
-                type="single"
-                value={globalTableDensity}
-                onValueChange={(value) => {
-                  if (!value || (value !== "compact" && value !== "default" && value !== "comfortable")) return;
-                  setGlobalTableDensity(value);
-                }}
+      {#snippet generalSettings(mode: "personal" | "collection")}
+        <div class="space-y-4">
+          <div class="flex items-center justify-between gap-3">
+            <div>
+              <p class="text-sm font-medium">
+                {mode === "personal" ? "General" : "Collection general"}
+              </p>
+              <p class="text-xs text-muted-foreground">
+                Choose the main field, default view, and the views available in this collection.
+              </p>
+            </div>
+            {#if mode === "personal"}
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-7 px-2 text-xs"
+                onclick={resetUserViewPreference}
+                disabled={!hasUserViewOverride || loadingViewPreference}
               >
-                <Select.Trigger>
-                  {globalTableDensity === "compact"
-                    ? "Compact"
-                    : globalTableDensity === "comfortable"
-                      ? "Comfortable"
-                      : "Default"}
-                </Select.Trigger>
-                <Select.Content>
-                  <Select.Item value="compact">Compact</Select.Item>
-                  <Select.Item value="default">Default</Select.Item>
-                  <Select.Item value="comfortable">Comfortable</Select.Item>
-                </Select.Content>
-              </Select.Root>
-            </div>
-
-            <div class="space-y-2">
-              <span class="text-sm font-medium">This collection</span>
-              <p class="text-xs text-muted-foreground">Override the global density only for this collection if you want a different scan rhythm here.</p>
-              <Select.Root
-                type="single"
-                value={currentPersonalTableDensityOverride() || "__global__"}
-                onValueChange={(value) => {
-                  if (!value) return;
-                  if (value === "__global__") {
-                    setPersonalTableDensityOverride("");
-                    return;
-                  }
-                  if (value !== "compact" && value !== "default" && value !== "comfortable") return;
-                  setPersonalTableDensityOverride(value);
-                }}
+                {loadingViewPreference ? "Loading..." : "Reset my view"}
+              </Button>
+            {:else}
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-7 px-2 text-xs"
+                onclick={resetCollectionViewDefaults}
+                disabled={savingCollectionViewConfig}
               >
-                <Select.Trigger>
-                  {currentPersonalTableDensityOverride() === "compact"
-                    ? "Compact"
-                    : currentPersonalTableDensityOverride() === "comfortable"
-                      ? "Comfortable"
-                      : currentPersonalTableDensityOverride() === "default"
-                        ? "Default"
-                        : `Use global (${globalTableDensity === "compact"
-                          ? "Compact"
-                          : globalTableDensity === "comfortable"
-                            ? "Comfortable"
-                            : "Default"})`}
-                </Select.Trigger>
-                <Select.Content>
-                  <Select.Item value="__global__">Use global</Select.Item>
-                  <Select.Item value="compact">Compact</Select.Item>
-                  <Select.Item value="default">Default</Select.Item>
-                  <Select.Item value="comfortable">Comfortable</Select.Item>
-                </Select.Content>
-              </Select.Root>
-            </div>
+                Reset to system
+              </Button>
+            {/if}
           </div>
-        {/if}
 
-        {#each tableSettingsColumnsForMode(mode) as column}
-          {@const isVisible = (mode === "personal"
-            ? visibleTableColumnKeys
-            : currentTableOrderForMode("collection")).includes(column.key)}
-          {@const isPinned = currentPinnedColumnsForMode(mode).includes(column.key)}
-          <div
-            class={`space-y-2 rounded-md border p-3 transition-colors ${draggingTableSettingsColumn?.mode === mode && draggingTableSettingsColumn?.columnKey === column.key ? "border-primary/60 bg-primary/5 opacity-70" : ""}`}
-            role="listitem"
-            data-table-settings-row
-            ondragover={(event) => allowTableSettingsDrop(mode, column.key, event)}
-            ondragenter={(event) => allowTableSettingsDrop(mode, column.key, event)}
-            ondrop={(event) => dropTableSettingsColumn(mode, column.key, event)}
-          >
-            <div class="flex items-start justify-between gap-3">
-              <div class="flex min-w-0 items-start gap-2">
-                <Tooltip.Root>
-                  <Tooltip.Trigger>
-                    {#snippet child({ props })}
-                      <button
-                        {...props}
-                        type="button"
-                        class={`mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md border text-muted-foreground ${isVisible && column.key !== "title" ? "cursor-grab hover:bg-muted" : "cursor-not-allowed opacity-40"}`}
-                        draggable={isVisible && column.key !== "title"}
-                        ondragstart={(event) => beginTableSettingsDrag(mode, column.key, event)}
-                        ondragend={endTableSettingsDrag}
-                        disabled={!isVisible || column.key === "title"}
-                        aria-label={isVisible && column.key !== "title" ? "Drag to reorder visible columns" : "Show this column to reorder it"}
-                      >
-                        <GripVertical class="size-4" />
-                      </button>
-                    {/snippet}
-                  </Tooltip.Trigger>
-                  <Tooltip.Content>{isVisible && column.key !== "title" ? "Drag to reorder visible columns" : "Show this column to reorder it"}</Tooltip.Content>
-                </Tooltip.Root>
-                <Tooltip.Root>
-                  <Tooltip.Trigger>
-                    {#snippet child({ props })}
-                      <button
-                        {...props}
-                        type="button"
-                        class={`mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md border ${isPinned ? "border-primary bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-muted"} ${!isVisible ? "cursor-not-allowed opacity-40" : ""}`}
-                        aria-pressed={isPinned}
-                        aria-label={isPinned ? "Unpin column" : "Pin column"}
-                        onclick={() => togglePinnedTableColumn(mode, column.key, !isPinned)}
-                        disabled={!isVisible}
-                      >
-                        <Pin class="size-4" />
-                      </button>
-                    {/snippet}
-                  </Tooltip.Trigger>
-                  <Tooltip.Content>{isPinned ? "Unpin column" : "Pin column"}</Tooltip.Content>
-                </Tooltip.Root>
-                <div class="min-w-0 space-y-1">
-                  <div class="flex min-w-0 items-center gap-2">
-                    <p class="truncate text-sm font-medium">{column.label}</p>
-                    {#if isPinned}
-                      <span class="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-primary">
-                        Pinned
-                      </span>
-                    {/if}
-                  </div>
-                  {#if column.description}
-                    <p class="text-xs text-muted-foreground">{column.description}</p>
-                  {/if}
-                  {#if isVisible}
-                    <div class="flex items-center gap-2 pt-1">
-                      <span class="shrink-0 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Width</span>
-                      <Input
-                        type="number"
-                        min="96"
-                        max="720"
-                        step="8"
-                        class="h-8 w-24"
-                        value={String(currentTableColumnWidthForMode(mode, column))}
-                        onchange={(event) => setTableColumnWidth(mode, column.key, (event.currentTarget as HTMLInputElement).value)}
-                      />
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        class="h-8 px-2 text-xs"
-                        disabled={!hasExplicitTableColumnWidthForMode(mode, column.key)}
-                        onclick={() => clearTableColumnWidth(mode, column.key)}
-                      >
-                        Auto
-                      </Button>
-                    </div>
-                  {/if}
-                </div>
-              </div>
-              <Switch.Root
-                checked={isVisible}
-                onCheckedChange={(checked) =>
-                  mode === "personal"
-                    ? toggleTableColumn(column.key, checked)
-                    : toggleCollectionDefaultColumn(column.key, checked)}
-                disabled={column.alwaysVisible}
-              />
-            </div>
-          </div>
-        {/each}
-      </div>
-    {/snippet}
-
-    {#snippet layoutSettings(view: "list" | "grid" | "kanban", mode: "personal" | "collection")}
-      <div class="space-y-4">
-        <div>
-          <p class="text-sm font-medium">{VIEW_MODE_LABELS[view]} layout</p>
-          <p class="text-xs text-muted-foreground">
-            Choose the secondary field and which entry details appear in this view.
-          </p>
-        </div>
-
-        <div class="space-y-2">
-          <span class="text-sm font-medium">Secondary field</span>
-          <Select.Root
-            type="single"
-            value={(mode === "personal"
-              ? (view === "list" ? normalizedUserViewPreference.list?.secondary_field : view === "grid" ? normalizedUserViewPreference.grid?.secondary_field : normalizedUserViewPreference.kanban?.secondary_field)
-              : (view === "list" ? collectionViewDraft.list?.secondary_field : view === "grid" ? collectionViewDraft.grid?.secondary_field : collectionViewDraft.kanban?.secondary_field)) || "__auto__"}
-            onValueChange={(value) => {
-              if (!value) return;
-              if (mode === "personal") {
-                setUserSecondaryField(view, value === "__auto__" ? "" : value);
-              } else {
-                setCollectionSecondaryField(view, value === "__auto__" ? "" : value);
-              }
-            }}
-          >
-            <Select.Trigger>
-              {#if mode === "personal"}
-                {(view === "list" ? normalizedUserViewPreference.list?.secondary_field : view === "grid" ? normalizedUserViewPreference.grid?.secondary_field : normalizedUserViewPreference.kanban?.secondary_field)
-                  ? (fieldDefinition((view === "list" ? normalizedUserViewPreference.list?.secondary_field : view === "grid" ? normalizedUserViewPreference.grid?.secondary_field : normalizedUserViewPreference.kanban?.secondary_field)!)?.label
-                    || humanizeFieldName((view === "list" ? normalizedUserViewPreference.list?.secondary_field : view === "grid" ? normalizedUserViewPreference.grid?.secondary_field : normalizedUserViewPreference.kanban?.secondary_field)!))
-                  : `Automatic (${fieldDefinition(resolveSecondaryFieldForView(view, normalizedCollectionViewSettings, normalizedUserViewPreference, schemaFields, resolvedPrimaryField))?.label || humanizeFieldName(resolveSecondaryFieldForView(view, normalizedCollectionViewSettings, normalizedUserViewPreference, schemaFields, resolvedPrimaryField))})`}
-              {:else}
-                {(view === "list" ? collectionViewDraft.list?.secondary_field : view === "grid" ? collectionViewDraft.grid?.secondary_field : collectionViewDraft.kanban?.secondary_field)
-                  ? (fieldDefinition((view === "list" ? collectionViewDraft.list?.secondary_field : view === "grid" ? collectionViewDraft.grid?.secondary_field : collectionViewDraft.kanban?.secondary_field)!)?.label
-                    || humanizeFieldName((view === "list" ? collectionViewDraft.list?.secondary_field : view === "grid" ? collectionViewDraft.grid?.secondary_field : collectionViewDraft.kanban?.secondary_field)!))
-                  : `Automatic (${fieldDefinition(resolveSecondaryPreviewField(schemaFields, resolveConfiguredPrimaryField(collectionViewDraft.general?.primary_field ?? "", schemaFields) ?? automaticPrimaryField))?.label || humanizeFieldName(resolveSecondaryPreviewField(schemaFields, resolveConfiguredPrimaryField(collectionViewDraft.general?.primary_field ?? "", schemaFields) ?? automaticPrimaryField))})`}
-              {/if}
-            </Select.Trigger>
-            <Select.Content>
-              <Select.Item value="__auto__">Automatic</Select.Item>
-              {#each schemaFields as field}
-                <Select.Item value={field.name}>{field.label || humanizeFieldName(field.name)}</Select.Item>
-              {/each}
-            </Select.Content>
-          </Select.Root>
-        </div>
-
-        <div class="space-y-3">
-          <span class="text-sm font-medium">Visible details</span>
-          {#each configurableViewFields as column}
-            <div class="flex items-start justify-between gap-3">
-              <div class="space-y-1">
-              <p class="text-sm font-medium">{column.label}</p>
-              {#if column.description}
-                <p class="text-xs text-muted-foreground">{column.description}</p>
-              {/if}
-              </div>
-              <Switch.Root
-                checked={(mode === "personal"
-                  ? (view === "list"
-                    ? resolvedListVisibleFields.some((item) => item === column.key)
-                    : view === "grid"
-                      ? resolvedGridVisibleFields.some((item) => item === column.key)
-                      : resolvedKanbanVisibleFields.some((item) => item === column.key))
-                  : (view === "list"
-                    ? (collectionViewDraft.list?.visible_fields ?? []).some((item) => item === column.key)
-                    : view === "grid"
-                      ? (collectionViewDraft.grid?.visible_fields ?? []).some((item) => item === column.key)
-                      : (collectionViewDraft.kanban?.visible_fields ?? []).some((item) => item === column.key)))}
-                onCheckedChange={(checked) =>
-                  mode === "personal"
-                    ? updateUserVisibleFields(view, column.key, checked)
-                    : toggleCollectionVisibleFields(view, column.key, checked)}
-              />
-            </div>
-          {/each}
-        </div>
-
-        {#if view === "kanban"}
           <div class="space-y-2">
-            <span class="text-sm font-medium">Group by</span>
+            <span class="text-sm font-medium">Primary field</span>
             <Select.Root
               type="single"
-              value={mode === "personal" ? resolvedKanbanGroupField : (collectionViewDraft.kanban?.group_by || "status")}
+              value={(mode === "personal"
+                ? userGeneralViewSettings.primary_field
+                : collectionGeneralViewSettings.primary_field) || "__auto__"}
               onValueChange={(value) => {
                 if (!value) return;
-                if (mode === "personal") setUserKanbanGroupField(value as KanbanGroupKey);
-                else setCollectionKanbanGroupField(value as KanbanGroupKey);
+                if (mode === "personal") {
+                  setUserPrimaryField(value === "__auto__" ? "" : value);
+                } else {
+                  setCollectionPrimaryField(value === "__auto__" ? "" : value);
+                }
               }}
             >
               <Select.Trigger>
-                {kanbanGroupableFields.find((field) => field.name === (mode === "personal" ? resolvedKanbanGroupField : (collectionViewDraft.kanban?.group_by || "status")))?.label
-                  ?? (mode === "personal" ? resolvedKanbanGroupField : (collectionViewDraft.kanban?.group_by || "status"))}
+                {#if mode === "personal"}
+                  {userGeneralViewSettings.primary_field
+                    ? fieldDefinition(userGeneralViewSettings.primary_field)?.label ||
+                      humanizeFieldName(userGeneralViewSettings.primary_field)
+                    : `Automatic (${automaticPrimaryFieldLabel})`}
+                {:else}
+                  {collectionGeneralViewSettings.primary_field
+                    ? fieldDefinition(collectionGeneralViewSettings.primary_field)?.label ||
+                      humanizeFieldName(collectionGeneralViewSettings.primary_field)
+                    : `Automatic (${automaticPrimaryFieldLabel})`}
+                {/if}
               </Select.Trigger>
               <Select.Content>
-                {#each kanbanGroupableFields as field}
-                  <Select.Item value={field.name}>{field.label}</Select.Item>
+                <Select.Item value="__auto__">Automatic ({automaticPrimaryFieldLabel})</Select.Item>
+                {#each schemaFields as field}
+                  <Select.Item value={field.name}>
+                    {field.label || humanizeFieldName(field.name)}
+                  </Select.Item>
                 {/each}
               </Select.Content>
             </Select.Root>
           </div>
 
           <div class="space-y-2">
+            <span class="text-sm font-medium">
+              {mode === "personal" ? "Preferred view" : "Default view"}
+            </span>
+            <Select.Root
+              type="single"
+              value={(mode === "personal"
+                ? userGeneralViewSettings.preferred_view || viewMode
+                : collectionDefaultView) as string}
+              onValueChange={(value) => {
+                if (!value) return;
+                if (mode === "personal") {
+                  setViewMode(value as ViewMode);
+                } else {
+                  setCollectionDefaultView(value as ViewMode);
+                }
+              }}
+            >
+              <Select.Trigger>
+                {VIEW_MODE_LABELS[
+                  mode === "personal"
+                    ? ((userGeneralViewSettings.preferred_view || viewMode) as ViewMode)
+                    : collectionDefaultView
+                ]}
+              </Select.Trigger>
+              <Select.Content>
+                {#each mode === "personal" ? enabledViewModes : collectionGeneralViewSettings.enabled_views as modeOption}
+                  <Select.Item value={modeOption}>{VIEW_MODE_LABELS[modeOption]}</Select.Item>
+                {/each}
+              </Select.Content>
+            </Select.Root>
+          </div>
+
+          {#if mode === "collection"}
+            <div class="space-y-3">
+              <span class="text-sm font-medium">Available views</span>
+              {#each ALL_VIEW_MODES as modeOption}
+                <div class="flex items-center justify-between">
+                  <label for="collection-view-{modeOption}" class="text-sm">
+                    {VIEW_MODE_LABELS[modeOption]}
+                  </label>
+                  <Switch.Root
+                    id="collection-view-{modeOption}"
+                    checked={collectionGeneralViewSettings.enabled_views.includes(modeOption)}
+                    onCheckedChange={(checked) => toggleCollectionEnabledView(modeOption, checked)}
+                    disabled={collectionDefaultView === modeOption &&
+                      collectionGeneralViewSettings.enabled_views.length === 1}
+                  />
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </div>
+      {/snippet}
+
+      {#snippet tableSettings(mode: "personal" | "collection")}
+        <div class="space-y-4">
+          <div class="flex items-center justify-between gap-3">
+            <div>
+              <p class="text-sm font-medium">Table columns</p>
+              <p class="text-xs text-muted-foreground">
+                Choose columns, reorder the visible ones, pin what should stay in view, and tune
+                widths where needed.
+              </p>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-xs"
+              onclick={mode === "personal"
+                ? resetUserTableColumnWidths
+                : resetCollectionTableColumnWidths}
+            >
+              Reset widths
+            </Button>
+          </div>
+
+          {#if mode === "personal"}
+            <div class="space-y-4 rounded-md border p-3">
+              <div class="space-y-2">
+                <span class="text-sm font-medium">Admin table density</span>
+                <p class="text-xs text-muted-foreground">
+                  Used for entry tables unless this collection has its own personal override.
+                </p>
+                <Select.Root
+                  type="single"
+                  value={globalTableDensity}
+                  onValueChange={(value) => {
+                    if (
+                      !value ||
+                      (value !== "compact" && value !== "default" && value !== "comfortable")
+                    )
+                      return;
+                    setGlobalTableDensity(value);
+                  }}
+                >
+                  <Select.Trigger>
+                    {globalTableDensity === "compact"
+                      ? "Compact"
+                      : globalTableDensity === "comfortable"
+                        ? "Comfortable"
+                        : "Default"}
+                  </Select.Trigger>
+                  <Select.Content>
+                    <Select.Item value="compact">Compact</Select.Item>
+                    <Select.Item value="default">Default</Select.Item>
+                    <Select.Item value="comfortable">Comfortable</Select.Item>
+                  </Select.Content>
+                </Select.Root>
+              </div>
+
+              <div class="space-y-2">
+                <span class="text-sm font-medium">This collection</span>
+                <p class="text-xs text-muted-foreground">
+                  Override the global density only for this collection if you want a different scan
+                  rhythm here.
+                </p>
+                <Select.Root
+                  type="single"
+                  value={currentPersonalTableDensityOverride() || "__global__"}
+                  onValueChange={(value) => {
+                    if (!value) return;
+                    if (value === "__global__") {
+                      setPersonalTableDensityOverride("");
+                      return;
+                    }
+                    if (value !== "compact" && value !== "default" && value !== "comfortable")
+                      return;
+                    setPersonalTableDensityOverride(value);
+                  }}
+                >
+                  <Select.Trigger>
+                    {currentPersonalTableDensityOverride() === "compact"
+                      ? "Compact"
+                      : currentPersonalTableDensityOverride() === "comfortable"
+                        ? "Comfortable"
+                        : currentPersonalTableDensityOverride() === "default"
+                          ? "Default"
+                          : `Use global (${
+                              globalTableDensity === "compact"
+                                ? "Compact"
+                                : globalTableDensity === "comfortable"
+                                  ? "Comfortable"
+                                  : "Default"
+                            })`}
+                  </Select.Trigger>
+                  <Select.Content>
+                    <Select.Item value="__global__">Use global</Select.Item>
+                    <Select.Item value="compact">Compact</Select.Item>
+                    <Select.Item value="default">Default</Select.Item>
+                    <Select.Item value="comfortable">Comfortable</Select.Item>
+                  </Select.Content>
+                </Select.Root>
+              </div>
+            </div>
+          {/if}
+
+          {#each tableSettingsColumnsForMode(mode) as column}
+            {@const isVisible = (
+              mode === "personal" ? visibleTableColumnKeys : currentTableOrderForMode("collection")
+            ).includes(column.key)}
+            {@const isPinned = currentPinnedColumnsForMode(mode).includes(column.key)}
+            <div
+              class={`space-y-2 rounded-md border p-3 transition-colors ${draggingTableSettingsColumn?.mode === mode && draggingTableSettingsColumn?.columnKey === column.key ? "border-primary/60 bg-primary/5 opacity-70" : ""}`}
+              role="listitem"
+              data-table-settings-row
+              ondragover={(event) => allowTableSettingsDrop(mode, column.key, event)}
+              ondragenter={(event) => allowTableSettingsDrop(mode, column.key, event)}
+              ondrop={(event) => dropTableSettingsColumn(mode, column.key, event)}
+            >
+              <div class="flex items-start justify-between gap-3">
+                <div class="flex min-w-0 items-start gap-2">
+                  <Tooltip.Root>
+                    <Tooltip.Trigger>
+                      {#snippet child({ props })}
+                        <button
+                          {...props}
+                          type="button"
+                          class={`mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md border text-muted-foreground ${isVisible && column.key !== "title" ? "cursor-grab hover:bg-muted" : "cursor-not-allowed opacity-40"}`}
+                          draggable={isVisible && column.key !== "title"}
+                          ondragstart={(event) => beginTableSettingsDrag(mode, column.key, event)}
+                          ondragend={endTableSettingsDrag}
+                          disabled={!isVisible || column.key === "title"}
+                          aria-label={isVisible && column.key !== "title"
+                            ? "Drag to reorder visible columns"
+                            : "Show this column to reorder it"}
+                        >
+                          <GripVertical class="size-4" />
+                        </button>
+                      {/snippet}
+                    </Tooltip.Trigger>
+                    <Tooltip.Content>
+                      {isVisible && column.key !== "title"
+                        ? "Drag to reorder visible columns"
+                        : "Show this column to reorder it"}
+                    </Tooltip.Content>
+                  </Tooltip.Root>
+                  <Tooltip.Root>
+                    <Tooltip.Trigger>
+                      {#snippet child({ props })}
+                        <button
+                          {...props}
+                          type="button"
+                          class={`mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md border ${isPinned ? "border-primary bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-muted"} ${!isVisible ? "cursor-not-allowed opacity-40" : ""}`}
+                          aria-pressed={isPinned}
+                          aria-label={isPinned ? "Unpin column" : "Pin column"}
+                          onclick={() => togglePinnedTableColumn(mode, column.key, !isPinned)}
+                          disabled={!isVisible}
+                        >
+                          <Pin class="size-4" />
+                        </button>
+                      {/snippet}
+                    </Tooltip.Trigger>
+                    <Tooltip.Content>{isPinned ? "Unpin column" : "Pin column"}</Tooltip.Content>
+                  </Tooltip.Root>
+                  <div class="min-w-0 space-y-1">
+                    <div class="flex min-w-0 items-center gap-2">
+                      <p class="truncate text-sm font-medium">{column.label}</p>
+                      {#if isPinned}
+                        <span
+                          class="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-primary"
+                        >
+                          Pinned
+                        </span>
+                      {/if}
+                    </div>
+                    {#if column.description}
+                      <p class="text-xs text-muted-foreground">{column.description}</p>
+                    {/if}
+                    {#if isVisible}
+                      <div class="flex items-center gap-2 pt-1">
+                        <span
+                          class="shrink-0 text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
+                        >
+                          Width
+                        </span>
+                        <Input
+                          type="number"
+                          min="96"
+                          max="720"
+                          step="8"
+                          class="h-8 w-24"
+                          value={String(currentTableColumnWidthForMode(mode, column))}
+                          onchange={(event) =>
+                            setTableColumnWidth(
+                              mode,
+                              column.key,
+                              (event.currentTarget as HTMLInputElement).value,
+                            )}
+                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          class="h-8 px-2 text-xs"
+                          disabled={!hasExplicitTableColumnWidthForMode(mode, column.key)}
+                          onclick={() => clearTableColumnWidth(mode, column.key)}
+                        >
+                          Auto
+                        </Button>
+                      </div>
+                    {/if}
+                  </div>
+                </div>
+                <Switch.Root
+                  checked={isVisible}
+                  onCheckedChange={(checked) =>
+                    mode === "personal"
+                      ? toggleTableColumn(column.key, checked)
+                      : toggleCollectionDefaultColumn(column.key, checked)}
+                  disabled={column.alwaysVisible}
+                />
+              </div>
+            </div>
+          {/each}
+        </div>
+      {/snippet}
+
+      {#snippet layoutSettings(view: "list" | "grid" | "kanban", mode: "personal" | "collection")}
+        <div class="space-y-4">
+          <div>
+            <p class="text-sm font-medium">{VIEW_MODE_LABELS[view]} layout</p>
+            <p class="text-xs text-muted-foreground">
+              Choose the secondary field and which entry details appear in this view.
+            </p>
+          </div>
+
+          <div class="space-y-2">
+            <span class="text-sm font-medium">Secondary field</span>
+            <Select.Root
+              type="single"
+              value={(mode === "personal"
+                ? view === "list"
+                  ? normalizedUserViewPreference.list?.secondary_field
+                  : view === "grid"
+                    ? normalizedUserViewPreference.grid?.secondary_field
+                    : normalizedUserViewPreference.kanban?.secondary_field
+                : view === "list"
+                  ? collectionViewDraft.list?.secondary_field
+                  : view === "grid"
+                    ? collectionViewDraft.grid?.secondary_field
+                    : collectionViewDraft.kanban?.secondary_field) || "__auto__"}
+              onValueChange={(value) => {
+                if (!value) return;
+                if (mode === "personal") {
+                  setUserSecondaryField(view, value === "__auto__" ? "" : value);
+                } else {
+                  setCollectionSecondaryField(view, value === "__auto__" ? "" : value);
+                }
+              }}
+            >
+              <Select.Trigger>
+                {#if mode === "personal"}
+                  {(
+                    view === "list"
+                      ? normalizedUserViewPreference.list?.secondary_field
+                      : view === "grid"
+                        ? normalizedUserViewPreference.grid?.secondary_field
+                        : normalizedUserViewPreference.kanban?.secondary_field
+                  )
+                    ? fieldDefinition(
+                        (view === "list"
+                          ? normalizedUserViewPreference.list?.secondary_field
+                          : view === "grid"
+                            ? normalizedUserViewPreference.grid?.secondary_field
+                            : normalizedUserViewPreference.kanban?.secondary_field)!,
+                      )?.label ||
+                      humanizeFieldName(
+                        (view === "list"
+                          ? normalizedUserViewPreference.list?.secondary_field
+                          : view === "grid"
+                            ? normalizedUserViewPreference.grid?.secondary_field
+                            : normalizedUserViewPreference.kanban?.secondary_field)!,
+                      )
+                    : `Automatic (${fieldDefinition(resolveSecondaryFieldForView(view, normalizedCollectionViewSettings, normalizedUserViewPreference, schemaFields, resolvedPrimaryField))?.label || humanizeFieldName(resolveSecondaryFieldForView(view, normalizedCollectionViewSettings, normalizedUserViewPreference, schemaFields, resolvedPrimaryField))})`}
+                {:else}
+                  {(
+                    view === "list"
+                      ? collectionViewDraft.list?.secondary_field
+                      : view === "grid"
+                        ? collectionViewDraft.grid?.secondary_field
+                        : collectionViewDraft.kanban?.secondary_field
+                  )
+                    ? fieldDefinition(
+                        (view === "list"
+                          ? collectionViewDraft.list?.secondary_field
+                          : view === "grid"
+                            ? collectionViewDraft.grid?.secondary_field
+                            : collectionViewDraft.kanban?.secondary_field)!,
+                      )?.label ||
+                      humanizeFieldName(
+                        (view === "list"
+                          ? collectionViewDraft.list?.secondary_field
+                          : view === "grid"
+                            ? collectionViewDraft.grid?.secondary_field
+                            : collectionViewDraft.kanban?.secondary_field)!,
+                      )
+                    : `Automatic (${fieldDefinition(resolveSecondaryPreviewField(schemaFields, resolveConfiguredPrimaryField(collectionViewDraft.general?.primary_field ?? "", schemaFields) ?? automaticPrimaryField))?.label || humanizeFieldName(resolveSecondaryPreviewField(schemaFields, resolveConfiguredPrimaryField(collectionViewDraft.general?.primary_field ?? "", schemaFields) ?? automaticPrimaryField))})`}
+                {/if}
+              </Select.Trigger>
+              <Select.Content>
+                <Select.Item value="__auto__">Automatic</Select.Item>
+                {#each schemaFields as field}
+                  <Select.Item value={field.name}>
+                    {field.label || humanizeFieldName(field.name)}
+                  </Select.Item>
+                {/each}
+              </Select.Content>
+            </Select.Root>
+          </div>
+
+          <div class="space-y-3">
+            <span class="text-sm font-medium">Visible details</span>
+            {#each configurableViewFields as column}
+              <div class="flex items-start justify-between gap-3">
+                <div class="space-y-1">
+                  <p class="text-sm font-medium">{column.label}</p>
+                  {#if column.description}
+                    <p class="text-xs text-muted-foreground">{column.description}</p>
+                  {/if}
+                </div>
+                <Switch.Root
+                  checked={mode === "personal"
+                    ? view === "list"
+                      ? resolvedListVisibleFields.some((item) => item === column.key)
+                      : view === "grid"
+                        ? resolvedGridVisibleFields.some((item) => item === column.key)
+                        : resolvedKanbanVisibleFields.some((item) => item === column.key)
+                    : view === "list"
+                      ? (collectionViewDraft.list?.visible_fields ?? []).some(
+                          (item) => item === column.key,
+                        )
+                      : view === "grid"
+                        ? (collectionViewDraft.grid?.visible_fields ?? []).some(
+                            (item) => item === column.key,
+                          )
+                        : (collectionViewDraft.kanban?.visible_fields ?? []).some(
+                            (item) => item === column.key,
+                          )}
+                  onCheckedChange={(checked) =>
+                    mode === "personal"
+                      ? updateUserVisibleFields(view, column.key, checked)
+                      : toggleCollectionVisibleFields(view, column.key, checked)}
+                />
+              </div>
+            {/each}
+          </div>
+
+          {#if view === "kanban"}
+            <div class="space-y-2">
+              <span class="text-sm font-medium">Group by</span>
+              <Select.Root
+                type="single"
+                value={mode === "personal"
+                  ? resolvedKanbanGroupField
+                  : collectionViewDraft.kanban?.group_by || "status"}
+                onValueChange={(value) => {
+                  if (!value) return;
+                  if (mode === "personal") setUserKanbanGroupField(value as KanbanGroupKey);
+                  else setCollectionKanbanGroupField(value as KanbanGroupKey);
+                }}
+              >
+                <Select.Trigger>
+                  {kanbanGroupableFields.find(
+                    (field) =>
+                      field.name ===
+                      (mode === "personal"
+                        ? resolvedKanbanGroupField
+                        : collectionViewDraft.kanban?.group_by || "status"),
+                  )?.label ??
+                    (mode === "personal"
+                      ? resolvedKanbanGroupField
+                      : collectionViewDraft.kanban?.group_by || "status")}
+                </Select.Trigger>
+                <Select.Content>
+                  {#each kanbanGroupableFields as field}
+                    <Select.Item value={field.name}>{field.label}</Select.Item>
+                  {/each}
+                </Select.Content>
+              </Select.Root>
+            </div>
+
+            <div class="space-y-2">
+              <span class="text-sm font-medium">Date field</span>
+              <Select.Root
+                type="single"
+                value={mode === "personal"
+                  ? resolvedKanbanDateField
+                  : ((collectionViewDraft.kanban?.date_field ||
+                      dateFieldFallback(schemaFields)) as string)}
+                onValueChange={(value) => {
+                  if (!value) return;
+                  if (mode === "personal") setUserKanbanDateField(value as DateFieldKey);
+                  else setCollectionDateField("kanban", value as DateFieldKey);
+                }}
+              >
+                <Select.Trigger>
+                  {dateFieldLabel(
+                    mode === "personal"
+                      ? resolvedKanbanDateField
+                      : ((collectionViewDraft.kanban?.date_field ||
+                          dateFieldFallback(schemaFields)) as DateFieldKey),
+                  )}
+                </Select.Trigger>
+                <Select.Content>
+                  {#each dateFields as field}
+                    <Select.Item value={field.name}>{field.label}</Select.Item>
+                  {/each}
+                </Select.Content>
+              </Select.Root>
+            </div>
+          {/if}
+        </div>
+      {/snippet}
+
+      {#snippet calendarSettings(mode: "personal" | "collection")}
+        <div class="space-y-4">
+          <div>
+            <p class="text-sm font-medium">Calendar layout</p>
+            <p class="text-xs text-muted-foreground">
+              Choose which date field places entries on the calendar.
+            </p>
+          </div>
+          <div class="space-y-2">
             <span class="text-sm font-medium">Date field</span>
             <Select.Root
               type="single"
-              value={mode === "personal" ? resolvedKanbanDateField : ((collectionViewDraft.kanban?.date_field || dateFieldFallback(schemaFields)) as string)}
+              value={mode === "personal"
+                ? resolvedCalendarDateField
+                : ((collectionViewDraft.calendar?.date_field ||
+                    dateFieldFallback(schemaFields)) as string)}
               onValueChange={(value) => {
                 if (!value) return;
-                if (mode === "personal") setUserKanbanDateField(value as DateFieldKey);
-                else setCollectionDateField("kanban", value as DateFieldKey);
+                if (mode === "personal") setUserCalendarDateField(value as DateFieldKey);
+                else setCollectionDateField("calendar", value as DateFieldKey);
               }}
             >
-              <Select.Trigger>{dateFieldLabel((mode === "personal" ? resolvedKanbanDateField : ((collectionViewDraft.kanban?.date_field || dateFieldFallback(schemaFields)) as DateFieldKey)))}</Select.Trigger>
+              <Select.Trigger>
+                {dateFieldLabel(
+                  mode === "personal"
+                    ? resolvedCalendarDateField
+                    : ((collectionViewDraft.calendar?.date_field ||
+                        dateFieldFallback(schemaFields)) as DateFieldKey),
+                )}
+              </Select.Trigger>
               <Select.Content>
                 {#each dateFields as field}
                   <Select.Item value={field.name}>{field.label}</Select.Item>
@@ -5832,101 +5937,74 @@
               </Select.Content>
             </Select.Root>
           </div>
-        {/if}
-      </div>
-    {/snippet}
-
-    {#snippet calendarSettings(mode: "personal" | "collection")}
-      <div class="space-y-4">
-        <div>
-          <p class="text-sm font-medium">Calendar layout</p>
-          <p class="text-xs text-muted-foreground">Choose which date field places entries on the calendar.</p>
         </div>
-        <div class="space-y-2">
-          <span class="text-sm font-medium">Date field</span>
-          <Select.Root
-            type="single"
-            value={mode === "personal" ? resolvedCalendarDateField : ((collectionViewDraft.calendar?.date_field || dateFieldFallback(schemaFields)) as string)}
-            onValueChange={(value) => {
-              if (!value) return;
-              if (mode === "personal") setUserCalendarDateField(value as DateFieldKey);
-              else setCollectionDateField("calendar", value as DateFieldKey);
-            }}
-          >
-            <Select.Trigger>{dateFieldLabel((mode === "personal" ? resolvedCalendarDateField : ((collectionViewDraft.calendar?.date_field || dateFieldFallback(schemaFields)) as DateFieldKey)))}</Select.Trigger>
-            <Select.Content>
-              {#each dateFields as field}
-                <Select.Item value={field.name}>{field.label}</Select.Item>
-              {/each}
-            </Select.Content>
-          </Select.Root>
-        </div>
-      </div>
-    {/snippet}
+      {/snippet}
 
-    {#snippet perViewTabs(mode: "personal" | "collection")}
-      {@const tabs = availableLayoutTabs(mode)}
-      <Tabs.Root value={mode === "personal" ? personalLayoutTab : collectionLayoutTab} onValueChange={(value) => {
-        if (mode === "personal") personalLayoutTab = value as LayoutSettingsTab;
-        else collectionLayoutTab = value as LayoutSettingsTab;
-      }}>
-        <Tabs.List class="flex flex-wrap gap-1">
-          {#each tabs as tab}
-            <Tabs.Trigger value={tab}>{layoutSettingsTabLabel(tab)}</Tabs.Trigger>
-          {/each}
-        </Tabs.List>
-        {#if tabs.includes("general")}
-          <Tabs.Content value="general" class="mt-4">
-            {@render generalSettings(mode)}
-          </Tabs.Content>
-        {/if}
-        {#if tabs.includes("table")}
-          <Tabs.Content value="table" class="mt-4">
-            {@render tableSettings(mode)}
-          </Tabs.Content>
-        {/if}
-        {#if tabs.includes("list")}
-          <Tabs.Content value="list" class="mt-4">
-            {@render layoutSettings("list", mode)}
-          </Tabs.Content>
-        {/if}
-        {#if tabs.includes("grid")}
-          <Tabs.Content value="grid" class="mt-4">
-            {@render layoutSettings("grid", mode)}
-          </Tabs.Content>
-        {/if}
-        {#if tabs.includes("kanban")}
-          <Tabs.Content value="kanban" class="mt-4">
-            {@render layoutSettings("kanban", mode)}
-          </Tabs.Content>
-        {/if}
-        {#if tabs.includes("calendar")}
-          <Tabs.Content value="calendar" class="mt-4">
-            {@render calendarSettings(mode)}
-          </Tabs.Content>
-        {/if}
-      </Tabs.Root>
-    {/snippet}
+      {#snippet perViewTabs(mode: "personal" | "collection")}
+        {@const tabs = availableLayoutTabs(mode)}
+        <Tabs.Root
+          value={mode === "personal" ? personalLayoutTab : collectionLayoutTab}
+          onValueChange={(value) => {
+            if (mode === "personal") personalLayoutTab = value as LayoutSettingsTab;
+            else collectionLayoutTab = value as LayoutSettingsTab;
+          }}
+        >
+          <Tabs.List class="flex flex-wrap gap-1">
+            {#each tabs as tab}
+              <Tabs.Trigger value={tab}>{layoutSettingsTabLabel(tab)}</Tabs.Trigger>
+            {/each}
+          </Tabs.List>
+          {#if tabs.includes("general")}
+            <Tabs.Content value="general" class="mt-4">
+              {@render generalSettings(mode)}
+            </Tabs.Content>
+          {/if}
+          {#if tabs.includes("table")}
+            <Tabs.Content value="table" class="mt-4">
+              {@render tableSettings(mode)}
+            </Tabs.Content>
+          {/if}
+          {#if tabs.includes("list")}
+            <Tabs.Content value="list" class="mt-4">
+              {@render layoutSettings("list", mode)}
+            </Tabs.Content>
+          {/if}
+          {#if tabs.includes("grid")}
+            <Tabs.Content value="grid" class="mt-4">
+              {@render layoutSettings("grid", mode)}
+            </Tabs.Content>
+          {/if}
+          {#if tabs.includes("kanban")}
+            <Tabs.Content value="kanban" class="mt-4">
+              {@render layoutSettings("kanban", mode)}
+            </Tabs.Content>
+          {/if}
+          {#if tabs.includes("calendar")}
+            <Tabs.Content value="calendar" class="mt-4">
+              {@render calendarSettings(mode)}
+            </Tabs.Content>
+          {/if}
+        </Tabs.Root>
+      {/snippet}
 
-    {#if canManageCollectionDefaults}
-      <Tabs.Root value={viewSettingsTab} onValueChange={(value) => (viewSettingsTab = value)}>
-        <Tabs.List class="grid w-full grid-cols-2">
-          <Tabs.Trigger value="personal">My view</Tabs.Trigger>
-          <Tabs.Trigger value="collection">Collection defaults</Tabs.Trigger>
-        </Tabs.List>
-        <Tabs.Content value="personal" class="mt-4">
+      {#if canManageCollectionDefaults}
+        <Tabs.Root value={viewSettingsTab} onValueChange={(value) => (viewSettingsTab = value)}>
+          <Tabs.List class="grid w-full grid-cols-2">
+            <Tabs.Trigger value="personal">My view</Tabs.Trigger>
+            <Tabs.Trigger value="collection">Collection defaults</Tabs.Trigger>
+          </Tabs.List>
+          <Tabs.Content value="personal" class="mt-4">
+            {@render perViewTabs("personal")}
+          </Tabs.Content>
+          <Tabs.Content value="collection" class="mt-4">
+            {@render perViewTabs("collection")}
+          </Tabs.Content>
+        </Tabs.Root>
+      {:else}
+        <div class="mt-1">
           {@render perViewTabs("personal")}
-        </Tabs.Content>
-        <Tabs.Content value="collection" class="mt-4">
-          {@render perViewTabs("collection")}
-        </Tabs.Content>
-      </Tabs.Root>
-    {:else}
-      <div class="mt-1">
-        {@render perViewTabs("personal")}
-      </div>
-    {/if}
-
+        </div>
+      {/if}
     </div>
 
     <Dialog.Footer>

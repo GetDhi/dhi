@@ -36,44 +36,11 @@ func TestAuthorCapabilitiesStayScoped(t *testing.T) {
 	if CanPublishEntries(RoleAuthor) {
 		t.Fatal("author should not publish entries")
 	}
-	if !CanCreateProposals(RoleAuthor) {
-		t.Fatal("author should be able to create proposals")
-	}
-	if !CanSubmitProposals(RoleAuthor) {
-		t.Fatal("author should be able to submit proposals")
-	}
-	if CanReviewProposals(RoleAuthor) {
-		t.Fatal("author should not review proposals by default")
-	}
-	if CanMergeProposals(RoleAuthor) {
-		t.Fatal("author should not merge proposals by default")
-	}
-	if CanRejectProposals(RoleAuthor) {
-		t.Fatal("author should not reject proposals by default")
-	}
 	if !CanCreateEntries(RoleAuthor) {
 		t.Fatal("author should create entries")
 	}
 	if CanManageMembers(RoleAuthor) {
 		t.Fatal("author should not manage members")
-	}
-}
-
-func TestEditorProposalCapabilities(t *testing.T) {
-	if !CanReviewProposals(RoleEditor) {
-		t.Fatal("editor should be able to review proposals")
-	}
-	if !CanMergeProposals(RoleEditor) {
-		t.Fatal("editor should be able to merge proposals")
-	}
-	if !CanRejectProposals(RoleEditor) {
-		t.Fatal("editor should be able to reject proposals")
-	}
-	if CanOverrideLocks(RoleEditor) {
-		t.Fatal("editor should not override locks by default")
-	}
-	if !CanOverrideLocks(RoleAdmin) {
-		t.Fatal("admin should override locks by default")
 	}
 }
 
@@ -141,9 +108,7 @@ func TestCollectionActionAllowedRestrictsScopedCustomRolesToScopedCollections(t 
 	role := RoleDefinition{
 		Name: "contributor",
 		Capabilities: Capabilities{
-			ReadAdmin:       true,
-			CreateProposals: true,
-			SubmitProposals: true,
+			ReadAdmin: true,
 		},
 		CollectionScopes: []CollectionScope{
 			{
@@ -221,42 +186,6 @@ func TestCanGrantRoleRequiresCapabilitySuperset(t *testing.T) {
 	}
 	if CanGrantRole(actor, target) {
 		t.Fatal("editor should not be able to grant newsletter send capability")
-	}
-}
-
-func TestCapabilitySupersetIncludesProposalCapabilities(t *testing.T) {
-	actor := Capabilities{
-		ReadAdmin:       true,
-		CreateProposals: true,
-		SubmitProposals: true,
-		ReviewProposals: true,
-		MergeProposals:  false,
-		RejectProposals: false,
-	}
-	target := Capabilities{
-		ReadAdmin:       true,
-		CreateProposals: true,
-		SubmitProposals: true,
-		ReviewProposals: true,
-		MergeProposals:  true,
-		RejectProposals: true,
-	}
-	if CapabilitySuperset(actor, target) {
-		t.Fatal("expected superset check to fail when merge or reject proposal capability is missing")
-	}
-}
-
-func TestCapabilitySupersetIncludesOverrideLocks(t *testing.T) {
-	actor := Capabilities{
-		ReadAdmin:     true,
-		OverrideLocks: false,
-	}
-	target := Capabilities{
-		ReadAdmin:     true,
-		OverrideLocks: true,
-	}
-	if CapabilitySuperset(actor, target) {
-		t.Fatal("expected superset check to fail when override_locks capability is missing")
 	}
 }
 

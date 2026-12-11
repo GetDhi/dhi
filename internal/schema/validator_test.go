@@ -80,8 +80,6 @@ func TestValidateCollectionSettingsNormalizesEditorSettings(t *testing.T) {
 	settings, err := ValidateCollectionSettings(CollectionSettings{
 		Editor: CollectionEditorSettings{
 			SourceModes:                 []string{"visual", "source", "visual"},
-			LockingPolicy:               "HARD_LOCK",
-			ProposalMode:                "OPEN",
 			TranslationCompletionPolicy: "REQUIRE_ALL_LOCALES_LIVE",
 			NodeWhitelist:               []string{"heading", "paragraph", "heading"},
 		},
@@ -92,12 +90,6 @@ func TestValidateCollectionSettingsNormalizesEditorSettings(t *testing.T) {
 
 	if len(settings.Editor.SourceModes) != 2 {
 		t.Fatalf("unexpected source modes: %#v", settings.Editor.SourceModes)
-	}
-	if settings.Editor.LockingPolicy != "hard_lock" {
-		t.Fatalf("unexpected locking policy: %#v", settings.Editor)
-	}
-	if settings.Editor.ProposalMode != "open" {
-		t.Fatalf("unexpected proposal mode: %#v", settings.Editor)
 	}
 	if settings.Editor.TranslationCompletionPolicy != "require_all_locales_live" {
 		t.Fatalf("unexpected translation completion policy: %#v", settings.Editor)
@@ -115,14 +107,8 @@ func TestValidateCollectionSettingsAppliesSimpleEditorDefaults(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if settings.Editor.LockingPolicy != "soft_warning" {
-		t.Fatalf("unexpected locking policy: %#v", settings.Editor)
-	}
 	if settings.Editor.TranslationCompletionPolicy != "optional" {
 		t.Fatalf("unexpected translation completion policy: %#v", settings.Editor)
-	}
-	if settings.Editor.ProposalMode != "trusted_only" {
-		t.Fatalf("unexpected proposal mode: %#v", settings.Editor)
 	}
 	if len(settings.Editor.SourceModes) != 1 || settings.Editor.SourceModes[0] != "visual" {
 		t.Fatalf("unexpected source modes: %#v", settings.Editor.SourceModes)
@@ -132,8 +118,6 @@ func TestValidateCollectionSettingsAppliesSimpleEditorDefaults(t *testing.T) {
 func TestValidateCollectionSettingsAllowsEditorOverrides(t *testing.T) {
 	settings, err := ValidateCollectionSettings(CollectionSettings{
 		Editor: CollectionEditorSettings{
-			LockingPolicy:               "hard_lock",
-			ProposalMode:                "open",
 			TranslationCompletionPolicy: "require_all_locales_present",
 		},
 	})
@@ -141,12 +125,6 @@ func TestValidateCollectionSettingsAllowsEditorOverrides(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if settings.Editor.LockingPolicy != "hard_lock" {
-		t.Fatalf("expected explicit locking policy to win, got %#v", settings.Editor)
-	}
-	if settings.Editor.ProposalMode != "open" {
-		t.Fatalf("expected explicit proposal mode override to win, got %#v", settings.Editor)
-	}
 	if settings.Editor.TranslationCompletionPolicy != "require_all_locales_present" {
 		t.Fatalf("expected explicit translation completion policy override to win, got %#v", settings.Editor)
 	}
@@ -263,31 +241,6 @@ func TestValidateSiteSettingsNormalizesLocalization(t *testing.T) {
 	}
 	if settings.Localization.Locales[0].Code != "en" || settings.Localization.Locales[1].Direction != "rtl" {
 		t.Fatalf("unexpected localization normalization: %#v", settings.Localization.Locales)
-	}
-}
-
-func TestValidateSiteSettingsNormalizesCollaboration(t *testing.T) {
-	settings, err := ValidateSiteSettings(SiteSettings{
-		Collaboration: CollaborationConfig{
-			RealtimeEnabled:  false,
-			PresenceEnabled:  true,
-			ActivityEnabled:  false,
-			EntryLockingMode: "hard_lock",
-			LeaseTimeoutSecs: 600,
-			IdleTimeoutSecs:  120,
-		},
-	}, DefaultSiteSettings("Docs"))
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if settings.Collaboration.EntryLockingMode != "hard_lock" {
-		t.Fatalf("unexpected collaboration settings: %#v", settings.Collaboration)
-	}
-	if settings.Collaboration.LeaseTimeoutSecs != 600 || settings.Collaboration.IdleTimeoutSecs != 120 {
-		t.Fatalf("unexpected collaboration timing: %#v", settings.Collaboration)
-	}
-	if settings.Collaboration.RealtimeEnabled {
-		t.Fatalf("expected explicit realtime false to persist: %#v", settings.Collaboration)
 	}
 }
 

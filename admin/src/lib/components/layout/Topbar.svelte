@@ -9,33 +9,21 @@
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import * as Avatar from "$lib/components/ui/avatar";
   import { Separator } from "$lib/components/ui/separator";
-  import {
-    Search,
-    ChevronRight,
-    Moon,
-    Sun,
-    LogOut,
-    User,
-    ArrowRightLeft,
-  } from "@lucide/svelte";
-
+  import { Search, ChevronRight, Moon, Sun, LogOut, User, ArrowRightLeft } from "@lucide/svelte";
   let {
     onOpenSearch,
   }: {
     onOpenSearch: () => void;
   } = $props();
-
   let currentPath = $state(getPath());
   let currentSearch = $state(window.location.search);
   let organizations = $state<Organization[]>([]);
   let organizationsLoaded = $state(false);
   let organizationsLoading = $state(false);
-
   $effect(() => {
     if (!auth.isAuthenticated || organizationsLoaded || organizationsLoading) return;
     void loadOrganizations();
   });
-
   $effect(() => {
     function onNav() {
       currentPath = getPath();
@@ -44,12 +32,10 @@
     window.addEventListener("popstate", onNav);
     return () => window.removeEventListener("popstate", onNav);
   });
-
   interface Crumb {
     label: string;
     path?: string;
   }
-
   function contentCollectionReturnPath(collectionName: string): string | null {
     const raw = new URLSearchParams(currentSearch).get("return_to");
     const fromQuery = validContentCollectionReturnPath(collectionName, raw);
@@ -63,8 +49,10 @@
       return null;
     }
   }
-
-  function validContentCollectionReturnPath(collectionName: string, raw: string | null): string | null {
+  function validContentCollectionReturnPath(
+    collectionName: string,
+    raw: string | null,
+  ): string | null {
     if (!raw) return null;
     try {
       const parsed = new URL(raw, window.location.origin);
@@ -77,17 +65,13 @@
       return null;
     }
   }
-
   let breadcrumbs = $derived.by((): Crumb[] => {
     const crumbs: Crumb[] = [];
-
     if (currentPath === "/") {
       crumbs.push({ label: "Dashboard" });
       return crumbs;
     }
-
     const segments = currentPath.split("/").filter(Boolean);
-
     if (segments[0] === "content" && segments[1]) {
       const col = app.collections.find((c) => c.name === segments[1]);
       crumbs.push({ label: "Collections", path: "/settings/collections" });
@@ -102,28 +86,23 @@
       }
       return crumbs;
     }
-
     if (segments[0] === "media") {
       crumbs.push({ label: "Media" });
       return crumbs;
     }
-
     if (segments[0] === "members") {
       crumbs.push({ label: "Members", path: "/members" });
       if (segments[1] === "roles") crumbs.push({ label: "Roles" });
       else if (segments[1] === "api-keys") crumbs.push({ label: "API Keys" });
       return crumbs;
     }
-
     if (segments[0] === "automation") {
       crumbs.push({ label: "Automation", path: "/automation" });
       if (segments[1] === "webhooks") crumbs.push({ label: "Webhooks" });
       else if (segments[1] === "flows") crumbs.push({ label: "Flows" });
-      else if (segments[1] === "audit-log")
-        crumbs.push({ label: "Audit Log" });
+      else if (segments[1] === "audit-log") crumbs.push({ label: "Audit Log" });
       return crumbs;
     }
-
     if (segments[0] === "settings") {
       crumbs.push({ label: "Settings", path: "/settings" });
       if (segments[1] === "collections") {
@@ -141,17 +120,14 @@
       }
       return crumbs;
     }
-
     if (segments[0] === "spaces" && segments[1] === "new") {
       crumbs.push({ label: "Create Space" });
       return crumbs;
     }
-
     if (segments[0] === "profile") {
       crumbs.push({ label: "Profile" });
       return crumbs;
     }
-
     // Generic: capitalize first segment
     const labelMap: Record<string, string> = {
       comments: "Comments",
@@ -159,7 +135,6 @@
       newsletter: "Newsletter",
       analytics: "Analytics",
       forms: "Forms",
-      collaboration: "Collaboration",
       extensions: "Extensions",
       "dev-tools": "Developer Tools",
       export: "Static Export",
@@ -168,13 +143,11 @@
     crumbs.push({ label: labelMap[segments[0]] ?? segments[0] });
     return crumbs;
   });
-
   async function handleLogout() {
     await auth.logout();
     app.reset();
     navigate("/login");
   }
-
   async function loadOrganizations() {
     organizationsLoading = true;
     try {
@@ -187,7 +160,6 @@
       organizationsLoaded = true;
     }
   }
-
   async function switchOrganization(slug: string) {
     if (slug === auth.user?.organization?.slug) return;
     await auth.logout();
@@ -196,9 +168,7 @@
   }
 </script>
 
-<header
-  class="admin-topbar flex shrink-0 items-center gap-2 px-4"
->
+<header class="admin-topbar flex shrink-0 items-center gap-2 px-4">
   <Sidebar.SidebarTrigger />
   <Separator orientation="vertical" class="mr-2 h-5" />
 
@@ -236,12 +206,7 @@
       Ctrl+K
     </kbd>
   </Button>
-  <Button
-    variant="ghost"
-    size="sm"
-    class="size-8 p-0 sm:hidden"
-    onclick={onOpenSearch}
-  >
+  <Button variant="ghost" size="sm" class="size-8 p-0 sm:hidden" onclick={onOpenSearch}>
     <Search class="size-4" />
   </Button>
 

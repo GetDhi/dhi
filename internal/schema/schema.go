@@ -37,19 +37,17 @@ type Domain struct {
 }
 
 type SiteSettings struct {
-	SiteName      string              `json:"site_name"`
-	Tagline       string              `json:"tagline"`
-	LogoURL       string              `json:"logo_url,omitempty"`
-	PostsPerPage  int                 `json:"posts_per_page"`
-	Collections   SiteCollections     `json:"collections"`
-	Navigation    []NavigationItem    `json:"navigation"`
-	SEO           SiteSEO             `json:"seo"`
-	Theme         SiteTheme           `json:"theme"`
-	Email         SiteEmail           `json:"email"`
-	Localization  LocalizationConfig  `json:"localization"`
-	Collaboration CollaborationConfig `json:"collaboration"`
-	Proposals     ProposalSettings    `json:"proposals"`
-	Comments      CommentPolicy       `json:"comments"`
+	SiteName     string             `json:"site_name"`
+	Tagline      string             `json:"tagline"`
+	LogoURL      string             `json:"logo_url,omitempty"`
+	PostsPerPage int                `json:"posts_per_page"`
+	Collections  SiteCollections    `json:"collections"`
+	Navigation   []NavigationItem   `json:"navigation"`
+	SEO          SiteSEO            `json:"seo"`
+	Theme        SiteTheme          `json:"theme"`
+	Email        SiteEmail          `json:"email"`
+	Localization LocalizationConfig `json:"localization"`
+	Comments     CommentPolicy      `json:"comments"`
 }
 
 type SiteCollections struct {
@@ -85,19 +83,6 @@ type LocalizationConfig struct {
 	Enabled       bool         `json:"enabled"`
 	DefaultLocale string       `json:"default_locale"`
 	Locales       []LocaleInfo `json:"locales"`
-}
-
-type CollaborationConfig struct {
-	RealtimeEnabled  bool   `json:"realtime_enabled"`
-	PresenceEnabled  bool   `json:"presence_enabled"`
-	ActivityEnabled  bool   `json:"activity_feed_enabled"`
-	EntryLockingMode string `json:"entry_locking_mode"`
-	LeaseTimeoutSecs int    `json:"lease_timeout_seconds"`
-	IdleTimeoutSecs  int    `json:"idle_timeout_seconds"`
-}
-
-type ProposalSettings struct {
-	BaseSnapshotRetentionDays *int `json:"base_snapshot_retention_days,omitempty"`
 }
 
 type LocaleInfo struct {
@@ -222,12 +207,9 @@ type CollectionVersioningRules struct {
 }
 
 type CollectionEditorSettings struct {
-	SourceModes                       []string `json:"source_modes,omitempty"`
-	LockingPolicy                     string   `json:"locking_policy"`
-	ProposalMode                      string   `json:"proposal_mode"`
-	ProposalBaseSnapshotRetentionDays *int     `json:"proposal_base_snapshot_retention_days,omitempty"`
-	TranslationCompletionPolicy       string   `json:"translation_completion_policy"`
-	NodeWhitelist                     []string `json:"node_whitelist,omitempty"`
+	SourceModes                 []string `json:"source_modes,omitempty"`
+	TranslationCompletionPolicy string   `json:"translation_completion_policy"`
+	NodeWhitelist               []string `json:"node_whitelist,omitempty"`
 }
 
 type CollectionFormSettings struct {
