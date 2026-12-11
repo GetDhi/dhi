@@ -46,8 +46,6 @@
     getTranslationStatus,
     onselectlocale,
     hasDocumentFields = false,
-    documentInteractionMode = "edit",
-    onsetdocumentinteractionmode,
     workspacePreset = "write",
     onback,
     ontogglefullscreen,
@@ -75,8 +73,6 @@
     showLocalizationAdd = false,
     onaddlocalization,
     workspaceSurface = "entry",
-    workspaceLabel = "",
-    workspaceStatus = "",
     availableStatuses = [],
     publishReadyForLive = true,
     onchangestatus,
@@ -97,8 +93,6 @@
     getTranslationStatus?: (locale: string) => "translated" | "draft" | "missing";
     onselectlocale?: (locale: string) => void;
     hasDocumentFields?: boolean;
-    documentInteractionMode?: "edit" | "view";
-    onsetdocumentinteractionmode?: (mode: "edit" | "view") => void;
     workspacePreset?: string;
     onback?: () => void;
     ontogglefullscreen?: () => void;
@@ -126,8 +120,6 @@
     showLocalizationAdd?: boolean;
     onaddlocalization?: () => void;
     workspaceSurface?: WorkspaceSurface;
-    workspaceLabel?: string;
-    workspaceStatus?: string;
     availableStatuses?: EntryStatusOption[];
     publishReadyForLive?: boolean;
     onchangestatus?: (nextStatus: string) => void;
@@ -177,9 +169,9 @@
   });
   let metaItems = $derived.by(() => {
     const items: string[] = [];
-    if (liveState) items.push(liveState);
-    if (workspaceLabel)
-      items.push(workspaceStatus ? `${workspaceLabel}: ${workspaceStatus}` : workspaceLabel);
+    if (liveState === "Changes not live") {
+      items.push("Unpublished changes");
+    }
     if (localeMetaLabel) items.push(localeMetaLabel);
 
     return items;
@@ -329,26 +321,6 @@
       </div>
 
       <div class="flex shrink-0 items-center gap-2">
-        {#if hasDocumentFields && canEditWorkspace}
-          <div class="hidden items-center gap-1 rounded-lg border bg-background p-1 md:flex">
-            <Button
-              variant={documentInteractionMode === "edit" ? "secondary" : "ghost"}
-              size="sm"
-              class="h-8 rounded-md px-3 text-xs"
-              onclick={() => onsetdocumentinteractionmode?.("edit")}
-            >
-              Edit
-            </Button>
-            <Button
-              variant={documentInteractionMode === "view" ? "secondary" : "ghost"}
-              size="sm"
-              class="h-8 rounded-md px-3 text-xs"
-              onclick={() => onsetdocumentinteractionmode?.("view")}
-            >
-              View
-            </Button>
-          </div>
-        {/if}
         {#if showHeaderLocaleControls}
           <DropdownMenu.Root>
             <DropdownMenu.Trigger>

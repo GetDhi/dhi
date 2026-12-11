@@ -54,8 +54,6 @@ export function buildEntryEditorShellViewModel(options: any) {
     canUseSourceMode: options.canUseSourceMode,
     documentEditingMode: options.documentEditingMode,
     onsetdocumenteditingmode: options.onsetdocumenteditingmode,
-    documentInteractionMode: options.documentInteractionMode,
-    onsetdocumentinteractionmode: options.onsetdocumentinteractionmode,
     readySourceCount: options.readySourceCount,
     invalidSourceCount: options.invalidSourceCount,
     driftedSourceCount: options.driftedSourceCount,
@@ -77,9 +75,6 @@ export function buildEntryEditorShellViewModel(options: any) {
     onsave: options.onsave,
     showSaveAction:
       options.showSaveAction ?? Boolean(options.canEditWorkspace ?? options.canEditCurrentEntry),
-    workspaceLabel: options.workspaceLabel ?? "",
-    workspaceStatus: options.workspaceStatus ?? "",
-    workspaceStatusTone: options.workspaceStatusTone ?? "outline",
     localizationActive: options.localizationActive,
     availableLocales: options.availableLocales,
     currentLocale: options.currentLocale,

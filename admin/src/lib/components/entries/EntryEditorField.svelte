@@ -34,7 +34,6 @@
     canUseSourceMode = false,
     documentEditingMode = "visual",
     onsetdocumenteditingmode,
-    documentInteractionMode = "edit",
     sourceErrors = {},
     fieldReadOnly,
     fieldScopeVariant,
@@ -82,7 +81,6 @@
     canUseSourceMode?: boolean;
     documentEditingMode?: "visual" | "source";
     onsetdocumenteditingmode?: (mode: "visual" | "source") => void;
-    documentInteractionMode?: "edit" | "view";
     sourceErrors?: Record<string, string>;
     fieldReadOnly?: (field: CollectionField) => boolean;
     fieldScopeVariant?: (field: CollectionField) => BadgeVariant;
@@ -123,7 +121,6 @@
     customFieldConfigFields?: (field: CollectionField) => ExtensionSettingField[];
   } = $props();
   let readOnly = $derived(fieldReadOnly?.(field) ?? false);
-  let documentReadOnly = $derived(readOnly || documentInteractionMode === "view");
   let highlighted = $derived(compareFocusedField === field.name || highlightedField === field.name);
   let label = $derived(fieldDisplayLabel(field));
   let isRail = $derived(zone === "rail");
@@ -305,7 +302,7 @@
                 </p>
               </div>
               <div class="flex flex-wrap items-center gap-2">
-                {#if !readOnly && documentInteractionMode === "edit"}
+                {#if !readOnly}
                   <Button
                     variant="outline"
                     size="sm"
@@ -354,11 +351,9 @@
         >
           <DocumentEditor
             value={normalizeDocumentValue(formData[field.name])}
-            readOnly={documentReadOnly}
+            {readOnly}
             onchange={(value, origin, userInitiated) => {
               const userDocumentChange = origin === "local" && Boolean(userInitiated);
-              if (userDocumentChange) {
-              }
               setDocumentField?.(field, value, { userInitiated: userDocumentChange });
               syncSourceDraft?.(field.name, value);
             }}

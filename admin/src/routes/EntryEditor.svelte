@@ -185,7 +185,6 @@
   let rightRailOpen = $state(false);
   let activeRightPanel = $state<EntryEditorRightPanel>("workflow");
   let workspaceSurface = $state<EntryEditorWorkspaceSurface>("entry");
-  let documentInteractionMode = $state<"edit" | "view">("edit");
   const compactShellViewport = new IsMobile(1100);
   let compactMode = $derived(compactShellViewport.current);
   let compactModePrimed = $state(false);
@@ -670,9 +669,6 @@
   let canDeleteCurrentEntry = $derived(permissionView.canDeleteCurrentEntry);
   let canEditWorkspace = $derived(canEditCurrentEntry);
   let hasDocumentFields = $derived(documentFields.length > 0);
-  let effectiveDocumentInteractionMode = $derived(
-    canEditWorkspace ? documentInteractionMode : "view",
-  );
   let workspaceDirty = $derived(workspaceHasUnsavedChanges());
   let workspaceSaveLabel = $derived(
     !isNew && !workspaceDirty ? "Saved" : isNew ? "Create" : "Save",
@@ -681,15 +677,6 @@
   let workspaceSaveDisabled = $derived.by(() => {
     return !canEditCurrentEntry || (!isNew && !workspaceDirty) || saving || !!staleConflict;
   });
-  let workspaceLabel = $derived("Main entry");
-  let workspaceStatus = $derived("");
-  let workspaceStatusTone = $derived("outline");
-  function setDocumentInteractionMode(mode: "edit" | "view") {
-    documentInteractionMode = mode;
-    if (mode !== "edit" && documentEditingMode === "source") {
-      documentEditingMode = "visual";
-    }
-  }
   function workspaceSnapshot(data = formData) {
     return editorSnapshot(data, status, commentMode, scheduledAt, currentLocale);
   }
@@ -1381,9 +1368,6 @@
       saveLabelOverride: workspaceSaveLabel,
       saveDisabledOverride: workspaceSaveDisabled,
       showSaveAction: showWorkspaceSaveAction,
-      workspaceLabel,
-      workspaceStatus,
-      workspaceStatusTone,
       canUseSourceMode,
       publishReadyForLive,
       publishGateMessage: workflowView.publishGateMessage,
@@ -1408,8 +1392,6 @@
       hasDocumentFields,
       editorGridClass,
       documentEditingMode,
-      documentInteractionMode: effectiveDocumentInteractionMode,
-      onsetdocumentinteractionmode: setDocumentInteractionMode,
       onsetdocumenteditingmode: handleDocumentEditingModeChange,
       compareFocusedField,
       highlightedField,

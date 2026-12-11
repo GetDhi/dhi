@@ -25,7 +25,6 @@
     canUseSourceMode = false,
     documentEditingMode = "visual",
     onsetdocumenteditingmode,
-    documentInteractionMode = "edit",
     sourceErrors = {},
     fieldReadOnly,
     fieldScopeVariant,
@@ -74,7 +73,6 @@
     canUseSourceMode?: boolean;
     documentEditingMode?: "visual" | "source";
     onsetdocumenteditingmode?: (mode: "visual" | "source") => void;
-    documentInteractionMode?: "edit" | "view";
     sourceErrors?: Record<string, string>;
     fieldReadOnly?: (field: CollectionField) => boolean;
     fieldScopeVariant?: (field: CollectionField) => BadgeVariant;
@@ -139,7 +137,6 @@
     canUseSourceMode,
     documentEditingMode,
     onsetdocumenteditingmode,
-    documentInteractionMode,
     sourceErrors,
     fieldReadOnly,
     fieldScopeVariant,

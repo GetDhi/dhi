@@ -202,7 +202,6 @@
     canUseSourceMode: props.canUseSourceMode,
     documentEditingMode: props.documentEditingMode,
     onsetdocumenteditingmode: props.onsetdocumenteditingmode,
-    documentInteractionMode: props.documentInteractionMode,
     sourceErrors: props.sourceErrors,
     fieldReadOnly: props.fieldReadOnly,
     fieldScopeVariant: props.fieldScopeVariant,
@@ -879,7 +878,6 @@
       canUseSourceMode={props.canUseSourceMode}
       documentEditingMode={props.documentEditingMode}
       onsetdocumenteditingmode={props.onsetdocumenteditingmode}
-      documentInteractionMode={props.documentInteractionMode}
       sourceErrors={props.sourceErrors}
       fieldReadOnly={props.fieldReadOnly}
       fieldScopeVariant={props.fieldScopeVariant}
@@ -919,16 +917,18 @@
 
 <div
   class={`mx-auto flex w-full flex-col gap-3 px-0 pb-10 pt-0 ${props.shellContainerClass}`}
-  style={`--entry-editor-header-height: ${headerHeight}px; --entry-editor-after-header-gap: 0.75rem; --entry-editor-rail-top: calc(var(--admin-sticky-offset, 0.75rem) + var(--entry-editor-header-height) + var(--entry-editor-after-header-gap)); --entry-editor-rail-max: calc(100vh - var(--entry-editor-rail-top) - 0.75rem);`}
+  style={`--admin-sticky-offset: var(--admin-shell-offset, 0px); --entry-editor-header-height: ${headerHeight}px; --entry-editor-after-header-gap: 0.75rem; --entry-editor-rail-top: calc(var(--admin-sticky-offset, 0.75rem) + var(--entry-editor-header-height) + var(--entry-editor-after-header-gap)); --entry-editor-rail-max: calc(100vh - var(--entry-editor-rail-top) - 0.75rem);`}
 >
-  <section aria-label="Entry editor alerts">
-    <EntryEditorAlerts staleConflict={props.staleConflict} onreload={props.onreload} />
-  </section>
+  {#if props.staleConflict}
+    <section aria-label="Entry editor alerts">
+      <EntryEditorAlerts staleConflict={props.staleConflict} onreload={props.onreload} />
+    </section>
+  {/if}
 
   <section
     bind:this={headerChrome}
     aria-label="Entry editor header"
-    class="admin-sticky-offset sticky z-30 bg-background/95 backdrop-blur"
+    class="admin-shell-offset sticky z-30 bg-background"
   >
     <EntryEditorShellHeader
       collectionLabel={props.collectionLabel}
@@ -947,7 +947,6 @@
       getTranslationStatus={props.getTranslationStatus}
       onselectlocale={props.onselectlocale}
       hasDocumentFields={props.hasDocumentFields}
-      documentInteractionMode={props.documentInteractionMode}
       workspacePreset={props.workspacePreset}
       onback={props.onback}
       ontogglefullscreen={props.ontogglefullscreen}
@@ -979,19 +978,17 @@
           props.localizationRailProps?.missingLocales?.[0]?.code ?? "",
         )}
       {workspaceSurface}
-      workspaceLabel={props.workspaceLabel}
-      workspaceStatus={props.workspaceStatus}
       availableStatuses={props.availableStatuses}
       publishReadyForLive={props.publishReadyForLive}
       onchangestatus={props.onchangestatus}
-      onsetdocumentinteractionmode={props.onsetdocumentinteractionmode}
     />
   </section>
 
   {#if props.compactMode && !props.loading}
     <section
       aria-label="Editor rail docks"
-      class="sticky z-20 flex items-center justify-between border-b bg-background/95 backdrop-blur"
+      class="sticky z-20 flex items-center justify-between border-b bg-background"
+      style="top: calc(var(--admin-shell-offset, 0px) + var(--entry-editor-header-height));"
     >
       {@render LeftDock(true)}
       {@render RightDock(true)}
