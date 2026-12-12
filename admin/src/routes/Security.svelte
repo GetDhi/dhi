@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatDateTime as regionalFormatDateTime } from "$lib/regional/index.svelte";
   import {
     authApi,
     type AuthSession,
@@ -80,13 +81,9 @@
   let policyRequireNumbers = $state(false);
   let policyRequireSpecial = $state(false);
 
-  let otherSessionCount = $derived(
-    sessions.filter((session) => !session.current).length,
-  );
+  let otherSessionCount = $derived(sessions.filter((session) => !session.current).length);
 
-  let setupExpiresAt = $derived(
-    setup ? formatTimestamp(setup.expires_at) : "Unknown",
-  );
+  let setupExpiresAt = $derived(setup ? formatTimestamp(setup.expires_at) : "Unknown");
 
   $effect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -143,9 +140,7 @@
       sessions = response.sessions;
       sessionsLoaded = true;
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to load active sessions",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to load active sessions");
     } finally {
       loadingSessions = false;
     }
@@ -158,9 +153,7 @@
       sessions = sessions.filter((session) => session.id !== sessionId);
       toast.success("Session revoked");
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to revoke session",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to revoke session");
     } finally {
       revokingSessionId = null;
     }
@@ -177,9 +170,7 @@
           : "No other active sessions found",
       );
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to revoke other sessions",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to revoke other sessions");
     } finally {
       revokingOthers = false;
     }
@@ -195,9 +186,7 @@
       mfaStatus = response.mfa;
       mfaStatusLoaded = true;
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to load MFA status",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to load MFA status");
     } finally {
       loadingMFAStatus = false;
     }
@@ -214,9 +203,7 @@
       setup = response.setup;
       setupStage = "verify";
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to start MFA setup",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to start MFA setup");
     } finally {
       loadingSetup = false;
     }
@@ -251,9 +238,7 @@
       auth.setUser(response.user);
       toast.success("Two-factor authentication enabled");
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to enable MFA",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to enable MFA");
     } finally {
       enablingMFA = false;
     }
@@ -283,9 +268,7 @@
       auth.setUser(response.user);
       toast.success("Two-factor authentication disabled");
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to disable MFA",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to disable MFA");
     } finally {
       disablingMFA = false;
     }
@@ -302,9 +285,7 @@
       providersLoaded = true;
       await loadLinkedAccounts();
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to load OAuth providers",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to load OAuth providers");
     } finally {
       loadingProviders = false;
     }
@@ -352,9 +333,7 @@
       providerClientSecret = "";
       toast.success("OAuth provider saved");
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to save OAuth provider",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to save OAuth provider");
     } finally {
       savingProvider = false;
     }
@@ -367,9 +346,7 @@
       linkedAccounts = linkedAccounts.filter((account) => account.provider !== provider);
       toast.success("OAuth account unlinked");
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to unlink OAuth account",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to unlink OAuth account");
     } finally {
       unlinkingProvider = null;
     }
@@ -390,9 +367,7 @@
       policyRequireNumbers = response.policy.require_numbers;
       policyRequireSpecial = response.policy.require_special;
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to load security policy",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to load security policy");
     } finally {
       loadingPolicy = false;
     }
@@ -411,9 +386,7 @@
       policy = response.policy;
       toast.success("Security policy saved");
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to save security policy",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to save security policy");
     } finally {
       savingPolicy = false;
     }
@@ -430,15 +403,7 @@
   }
 
   function formatTimestamp(iso: string) {
-    const value = new Date(iso);
-    if (Number.isNaN(value.getTime())) return "Unknown";
-    return value.toLocaleString(undefined, {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    return regionalFormatDateTime(iso);
   }
 
   function describeLastUsed(session: AuthSession) {
@@ -543,7 +508,9 @@
 
                 <div class="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
                   <div class="flex items-start gap-4">
-                    <div class="flex size-10 items-center justify-center rounded-md border bg-muted">
+                    <div
+                      class="flex size-10 items-center justify-center rounded-md border bg-muted"
+                    >
                       <DeviceIcon class="size-5 text-muted-foreground" />
                     </div>
 
@@ -817,15 +784,17 @@
             <Card.Root>
               <Card.Header>
                 <Card.Title>Scan QR code</Card.Title>
-                <Card.Description>
-                  Scan this with your authenticator app.
-                </Card.Description>
+                <Card.Description>Scan this with your authenticator app.</Card.Description>
               </Card.Header>
               <Card.Content class="flex flex-col gap-4">
                 <div class="flex justify-center">
-                  <div class="flex size-72 items-center justify-center rounded-md border bg-white p-4">
+                  <div
+                    class="flex size-72 items-center justify-center rounded-md border bg-white p-4"
+                  >
                     {#if qrLoadFailed}
-                      <div class="flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
+                      <div
+                        class="flex flex-col items-center gap-2 text-center text-sm text-muted-foreground"
+                      >
                         <ShieldCheck class="size-8 text-foreground" />
                         <p>QR preview unavailable.</p>
                         <p>Use the manual setup key shown in the next panel.</p>
@@ -884,7 +853,9 @@
                       Copy
                     </Button>
                   </div>
-                  <code class="block break-all rounded-md border bg-muted px-3 py-3 font-mono text-xs">
+                  <code
+                    class="block break-all rounded-md border bg-muted px-3 py-3 font-mono text-xs"
+                  >
                     {setup.otpauth_url}
                   </code>
                 </div>
@@ -905,9 +876,7 @@
                 </div>
               </Card.Content>
               <Card.Footer class="flex items-center justify-between gap-2">
-                <Button variant="outline" onclick={cancelMFASetup}>
-                  Cancel
-                </Button>
+                <Button variant="outline" onclick={cancelMFASetup}>Cancel</Button>
                 <Button
                   disabled={enablingMFA || setupVerificationCode.trim().length === 0}
                   onclick={enableMFA}
@@ -963,7 +932,8 @@
               </Card.Header>
               <Card.Content class="text-sm text-muted-foreground">
                 {#if mfaStatus.enabled}
-                  Password sign-in now pauses for a second verification step. Users can enter a current authenticator code or a one-time backup code.
+                  Password sign-in now pauses for a second verification step. Users can enter a
+                  current authenticator code or a one-time backup code.
                 {:else}
                   Enable MFA to require a second verification step after password login.
                 {/if}
@@ -975,7 +945,8 @@
                 <Card.Title>Recovery access</Card.Title>
               </Card.Header>
               <Card.Content class="text-sm text-muted-foreground">
-                Backup codes are single-use recovery credentials. Keep them somewhere safe and private, separate from the primary device running the authenticator app.
+                Backup codes are single-use recovery credentials. Keep them somewhere safe and
+                private, separate from the primary device running the authenticator app.
               </Card.Content>
             </Card.Root>
           </div>
@@ -994,12 +965,7 @@
           </Card.Header>
           <Card.Content>
             <div class="mb-6">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={loadingPolicy}
-                onclick={loadPolicy}
-              >
+              <Button variant="outline" size="sm" disabled={loadingPolicy} onclick={loadPolicy}>
                 {#if loadingPolicy}
                   <Loader2 class="mr-2 size-4 animate-spin" />
                 {:else}
@@ -1089,7 +1055,8 @@
               </div>
 
               <div class="rounded-lg border bg-muted/20 p-4 text-sm text-muted-foreground">
-                Sessions created through password or OAuth sign-in expire automatically when this time limit is reached.
+                Sessions created through password or OAuth sign-in expire automatically when this
+                time limit is reached.
               </div>
 
               {#if policy}
@@ -1126,36 +1093,22 @@
     <div class="flex flex-col gap-4 py-2">
       <div class="flex flex-col gap-2">
         <label for="disable-password" class="text-sm font-medium">Current password</label>
-        <Input
-          id="disable-password"
-          type="password"
-          bind:value={disablePassword}
-        />
+        <Input id="disable-password" type="password" bind:value={disablePassword} />
       </div>
 
       <div class="flex flex-col gap-2">
-        <label for="disable-code" class="text-sm font-medium">
-          Authenticator or backup code
-        </label>
-        <Input
-          id="disable-code"
-          bind:value={disableCode}
-          placeholder="123456 or AAAA-BBBB-CCCC"
-        />
+        <label for="disable-code" class="text-sm font-medium"> Authenticator or backup code </label>
+        <Input id="disable-code" bind:value={disableCode} placeholder="123456 or AAAA-BBBB-CCCC" />
       </div>
     </div>
 
     <Dialog.Footer>
-      <Button variant="outline" onclick={() => (disableDialogOpen = false)}>
-        Cancel
-      </Button>
+      <Button variant="outline" onclick={() => (disableDialogOpen = false)}>Cancel</Button>
       <Button
         variant="outline"
-        disabled={
-          disablingMFA ||
+        disabled={disablingMFA ||
           disablePassword.trim().length === 0 ||
-          disableCode.trim().length === 0
-        }
+          disableCode.trim().length === 0}
         onclick={disableMFA}
       >
         {#if disablingMFA}
@@ -1171,9 +1124,7 @@
   <Dialog.Content class="sm:max-w-2xl">
     <Dialog.Header>
       <Dialog.Title>Configure {editingProvider?.label ?? "provider"}</Dialog.Title>
-      <Dialog.Description>
-        Update provider credentials and connection settings.
-      </Dialog.Description>
+      <Dialog.Description>Update provider credentials and connection settings.</Dialog.Description>
     </Dialog.Header>
 
     {#if editingProvider}
@@ -1194,14 +1145,14 @@
         </div>
 
         <div class="flex flex-col gap-2">
-          <label for="provider-client-secret" class="text-sm font-medium">
-            Client secret
-          </label>
+          <label for="provider-client-secret" class="text-sm font-medium"> Client secret </label>
           <Input
             id="provider-client-secret"
             type="password"
             bind:value={providerClientSecret}
-            placeholder={editingProvider.client_secret_set ? "Leave blank to keep existing secret" : ""}
+            placeholder={editingProvider.client_secret_set
+              ? "Leave blank to keep existing secret"
+              : ""}
           />
         </div>
 
@@ -1231,9 +1182,7 @@
     {/if}
 
     <Dialog.Footer>
-      <Button variant="outline" onclick={() => (providerDialogOpen = false)}>
-        Cancel
-      </Button>
+      <Button variant="outline" onclick={() => (providerDialogOpen = false)}>Cancel</Button>
       <Button disabled={savingProvider} onclick={saveProvider}>
         {#if savingProvider}
           <Loader2 class="mr-2 size-4 animate-spin" />

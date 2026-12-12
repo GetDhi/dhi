@@ -43,9 +43,7 @@ export const app = {
 
       if (state.spaces.length > 0 && !state.currentSpace) {
         const saved = localStorage.getItem(SPACE_KEY);
-        const match = saved
-          ? state.spaces.find((s) => s.slug === saved)
-          : null;
+        const match = saved ? state.spaces.find((s) => s.slug === saved) : null;
         await this.switchSpace(match ?? state.spaces[0]);
       }
     } finally {
@@ -67,13 +65,23 @@ export const app = {
     if (!state.currentSpace) return;
     state.collectionsLoading = true;
     try {
-      const { collections } = await spacesApi.getCollections(
-        state.currentSpace.slug,
-      );
+      const { collections } = await spacesApi.getCollections(state.currentSpace.slug);
       state.collections = collections ?? [];
     } finally {
       state.collectionsLoading = false;
     }
+  },
+
+  updateSpaceSite(space: Space) {
+    state.spaces = state.spaces.map((item) =>
+      item.id === space.id ? { ...item, site: space.site, updated_at: space.updated_at } : item,
+    );
+    if (state.currentSpace?.id === space.id)
+      state.currentSpace = {
+        ...state.currentSpace,
+        site: space.site,
+        updated_at: space.updated_at,
+      };
   },
 
   reset() {

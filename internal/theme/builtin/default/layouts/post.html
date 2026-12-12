@@ -6,7 +6,7 @@
 {{ template "partials/header.html" . }}
 <main class="wrap article-shell">
   <article class="article panel">
-    <p class="post-meta">{{ date .Entry.PublishedAt "January 2, 2006" }}</p>
+    <p class="post-meta">{{ regional_date .Entry.PublishedAt .Site.Regional }}</p>
     <h1>{{ string_field .Entry.Data "title" }}</h1>
     {{ if has_value (string_field .Entry.Data "excerpt") }}<p class="lede">{{ string_field .Entry.Data "excerpt" }}</p>{{ end }}
     <div class="rich-content">{{ rendered_field .Entry.Rendered "body" }}</div>

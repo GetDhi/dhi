@@ -20,7 +20,7 @@
       <div class="card-list">
         {{ range .Posts }}
         <article class="post-card">
-          <p class="post-meta">{{ date .PublishedAt "January 2, 2006" }}</p>
+          <p class="post-meta">{{ regional_date .PublishedAt $.Site.Regional }}</p>
           <h3><a href="{{ .URL }}">{{ .Title }}</a></h3>
           {{ if has_value .Excerpt }}<p>{{ .Excerpt }}</p>{{ end }}
         </article>

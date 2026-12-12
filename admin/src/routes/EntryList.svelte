@@ -1,4 +1,16 @@
 <script lang="ts">
+  import RegionalDateInput from "$lib/regional/DateInput.svelte";
+  import {
+    fromDateTimeInput,
+    toDateTimeInput,
+    dateParts,
+    localDateValue,
+    settings as regionalSettings,
+  } from "$lib/regional/index.svelte";
+  import {
+    formatDateTime as regionalFormatDateTime,
+    formatDate as regionalFormatDate,
+  } from "$lib/regional/index.svelte";
   import { tick } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { auth } from "$lib/stores/auth.svelte";
@@ -2501,6 +2513,8 @@
       return relationDisplayTitle(entry, fieldName);
     }
     const value = entry.data[fieldName];
+    if (field?.type === "date" && value) return regionalFormatDate(String(value));
+    if (field?.type === "datetime" && value) return regionalFormatDateTime(String(value));
     if (value === null || value === undefined) return null;
     if (typeof value === "object") return JSON.stringify(value);
     return String(value);
@@ -2511,6 +2525,8 @@
       return relationDisplaySummary(entry, fieldName);
     }
     const val = entry.data[fieldName];
+    if (field?.type === "date" && val) return regionalFormatDate(String(val));
+    if (field?.type === "datetime" && val) return regionalFormatDateTime(String(val));
     if (val === null || val === undefined) return "—";
     if (typeof val === "boolean") return val ? "Yes" : "No";
     if (typeof val === "object") return JSON.stringify(val).slice(0, 50);
@@ -3105,11 +3121,7 @@
     selectedEntries.filter((entry) => entryHasLiveBaseline(entry)).length,
   );
   function formatDate(dateStr: string): string {
-    return new Date(dateStr).toLocaleDateString(undefined, {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
+    return regionalFormatDate(dateStr);
   }
   // Prototype: mock view counts per entry (seeded from entry id hash)
   function getViewCount(entry: Entry): number {
@@ -3237,18 +3249,15 @@
     }
   }
   function defaultScheduleInputValue(): string {
-    const now = new Date();
-    now.setMinutes(now.getMinutes() + 60);
-    now.setSeconds(0, 0);
-    const timezoneOffset = now.getTimezoneOffset();
-    const local = new Date(now.getTime() - timezoneOffset * 60000);
-    return local.toISOString().slice(0, 16);
+    return toDateTimeInput(new Date(Date.now() + 60 * 60 * 1000));
   }
   function serializedScheduleAt(value: string): string | null {
-    if (!value) return null;
-    const parsed = new Date(value);
-    if (Number.isNaN(parsed.getTime())) return null;
-    return parsed.toISOString();
+    try {
+      return fromDateTimeInput(value) || null;
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Invalid time");
+      return null;
+    }
   }
   function openScheduleDialog(entriesToSchedule: Entry[]) {
     if (entriesToSchedule.length === 0) return;
@@ -3476,9 +3485,9 @@
     }
   }
   // --- Calendar View ---
-  let calendarDate = $state(new Date());
-  let calendarMonth = $derived(calendarDate.getMonth());
-  let calendarYear = $derived(calendarDate.getFullYear());
+  let calendarDate = $state(localDateValue());
+  let calendarMonth = $derived(Number(calendarDate.slice(5, 7)) - 1);
+  let calendarYear = $derived(Number(calendarDate.slice(0, 4)));
   let dateFields = $derived([
     { name: "created", label: "Created" },
     { name: "updated", label: "Updated" },
@@ -3525,11 +3534,11 @@
                   ? e.published_at
                   : e.data[resolvedCalendarDateField.slice(6)];
         if (!dateVal) return false;
-        const entryDate = new Date(String(dateVal));
+        const entryDate = dateParts(String(dateVal));
         return (
-          entryDate.getDate() === d &&
-          entryDate.getMonth() === calendarMonth &&
-          entryDate.getFullYear() === calendarYear
+          entryDate.day === d &&
+          entryDate.month - 1 === calendarMonth &&
+          entryDate.year === calendarYear
         );
       });
       days.push({
@@ -3554,20 +3563,26 @@
     return days;
   });
   function prevMonth() {
-    calendarDate = new Date(calendarYear, calendarMonth - 1, 1);
+    calendarDate = new Date(Date.UTC(calendarYear, calendarMonth - 1, 1))
+      .toISOString()
+      .slice(0, 10);
   }
   function nextMonth() {
-    calendarDate = new Date(calendarYear, calendarMonth + 1, 1);
+    calendarDate = new Date(Date.UTC(calendarYear, calendarMonth + 1, 1))
+      .toISOString()
+      .slice(0, 10);
   }
   function goToToday() {
-    calendarDate = new Date();
+    calendarDate = localDateValue();
   }
   let calendarMonthLabel = $derived(
-    calendarDate.toLocaleDateString("en-US", { month: "long", year: "numeric" }),
+    new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long", year: "numeric" }).format(
+      new Date(calendarDate),
+    ),
   );
   let today = $derived.by(() => {
-    const now = new Date();
-    return { date: now.getDate(), month: now.getMonth(), year: now.getFullYear() };
+    const now = dateParts(new Date());
+    return { date: now.day, month: now.month - 1, year: now.year };
   });
   // --- Saved filter presets ---
   interface FilterPreset {
@@ -4090,11 +4105,7 @@
                       class="h-10"
                       placeholder={field.name === "slug" ? "Slug" : "Text"}
                       value={fieldFilters[field.name] ?? ""}
-                      oninput={(event) =>
-                        updateFieldFilter(
-                          field.name,
-                          (event.currentTarget as HTMLInputElement).value,
-                        )}
+                      oninput={(event) => updateFieldFilter(field.name, event.currentTarget.value)}
                     />
                   {:else if field.type === "select"}
                     <Select.Root
@@ -4139,11 +4150,7 @@
                       type="number"
                       placeholder="Value"
                       value={fieldFilters[field.name] ?? ""}
-                      oninput={(event) =>
-                        updateFieldFilter(
-                          field.name,
-                          (event.currentTarget as HTMLInputElement).value,
-                        )}
+                      oninput={(event) => updateFieldFilter(field.name, event.currentTarget.value)}
                     />
                   {:else if field.type === "date"}
                     <Select.Root
@@ -4166,15 +4173,11 @@
                         {/each}
                       </Select.Content>
                     </Select.Root>
-                    <Input
+                    <RegionalDateInput
                       class="h-10"
                       type="date"
                       value={fieldFilters[field.name] ?? ""}
-                      oninput={(event) =>
-                        updateFieldFilter(
-                          field.name,
-                          (event.currentTarget as HTMLInputElement).value,
-                        )}
+                      onValueChange={(value) => updateFieldFilter(field.name, value)}
                     />
                   {:else if field.type === "boolean"}
                     <Select.Root
@@ -5221,8 +5224,10 @@
         </div>
       {/if}
       <label class="space-y-2">
-        <span class="text-sm font-medium">Publish at</span>
-        <Input type="datetime-local" bind:value={scheduleAt} />
+        <span class="text-sm font-medium">
+          Publish at <span class="text-muted-foreground">({regionalSettings().timezone})</span>
+        </span>
+        <RegionalDateInput type="datetime-local" bind:value={scheduleAt} />
       </label>
       <p class="text-xs text-muted-foreground">
         Entries must satisfy publishing requirements before they can be scheduled.

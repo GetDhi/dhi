@@ -7,14 +7,21 @@ import (
 
 	"dhi/internal/config"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/stdlib"
 )
 
 func Open(ctx context.Context, cfg config.DatabaseConfig) (*sql.DB, error) {
-	db, err := sql.Open("pgx", cfg.URL)
+	connection, err := pgx.ParseConfig(cfg.URL)
 	if err != nil {
-		return nil, fmt.Errorf("open sql db: %w", err)
+		return nil, fmt.Errorf("parse database config: %w", err)
 	}
+	connection.RuntimeParams["timezone"] = "UTC"
+	db := stdlib.OpenDB(*connection, stdlib.OptionAfterConnect(func(ctx context.Context, conn *pgx.Conn) error {
+		conn.TypeMap().RegisterType(&pgtype.Type{Name: "timestamptz", OID: pgtype.TimestamptzOID, Codec: &utcTimestamptzCodec{}})
+		return nil
+	}))
 
 	db.SetMaxOpenConns(cfg.MaxOpenConns)
 	db.SetMaxIdleConns(cfg.MaxIdleConns)

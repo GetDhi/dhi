@@ -1,4 +1,6 @@
 <script lang="ts">
+  import RegionalDateInput from "$lib/regional/DateInput.svelte";
+  import { formatDateTime as regionalFormatDateTime } from "$lib/regional/index.svelte";
   import { Button } from "$lib/components/ui/button";
   import { Badge } from "$lib/components/ui/badge";
   import { Input } from "$lib/components/ui/input";
@@ -81,14 +83,14 @@
           Published
         </span>
         <span class="text-right text-foreground">
-          {entry?.published_at ? new Date(entry.published_at).toLocaleString() : "Not published"}
+          {entry?.published_at ? regionalFormatDateTime(entry.published_at) : "Not published"}
         </span>
       </div>
     </div>
 
     {#if entry?.published_at}
       <p class="text-xs text-muted-foreground">
-        Live since {new Date(entry.published_at).toLocaleString()}
+        Live since {regionalFormatDateTime(entry.published_at)}
       </p>
     {:else if status !== "published"}
       <p class="text-xs text-muted-foreground">This entry is not currently live.</p>
@@ -152,15 +154,16 @@
 
       {#if entry.scheduled_at}
         <p class="text-xs text-muted-foreground">
-          Scheduled for {new Date(entry.scheduled_at).toLocaleString()}
+          Scheduled for {regionalFormatDateTime(entry.scheduled_at)}
         </p>
       {/if}
 
       <div class="flex items-center gap-2">
-        <Input
+        <RegionalDateInput
           type="datetime-local"
+          aria-label="Publication date and time"
           value={scheduledAt}
-          oninput={(event) => onupdatescheduledat?.(event.currentTarget.value)}
+          onValueChange={(value) => onupdatescheduledat?.(value)}
           class="flex-1 text-xs"
           disabled={!canEditCurrentEntry}
         />

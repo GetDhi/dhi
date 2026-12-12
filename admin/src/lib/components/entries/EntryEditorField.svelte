@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { toDateTimeInput, fromDateTimeInput } from "$lib/regional/index.svelte";
+  import RegionalDateInput from "$lib/regional/DateInput.svelte";
   import type { CollectionField } from "$lib/api/spaces";
   import type { ExtensionNodeType, ExtensionSettingField } from "$lib/api/extensions";
   import type { EntryRelationDisplayItem } from "$lib/api/content";
@@ -390,15 +392,23 @@
       <span class="text-sm text-muted-foreground">{formData[field.name] ? "Yes" : "No"}</span>
     </div>
   {:else if field.type === "datetime" || field.type === "date"}
-    <Input
+    <RegionalDateInput
       id={`field-${field.name}`}
       type={field.type === "date" ? "date" : "datetime-local"}
-      value={String(formData[field.name] ?? "")}
-      oninput={(event) => setField?.(field.name, event.currentTarget.value)}
+      value={field.type === "datetime"
+        ? toDateTimeInput(String(formData[field.name] ?? "")) || String(formData[field.name] ?? "")
+        : String(formData[field.name] ?? "")}
+      onValueChange={(value) => {
+        let next = value;
+        if (field.type === "datetime" && value) {
+          try {
+            next = fromDateTimeInput(value);
+          } catch {}
+        }
+        setField?.(field.name, next);
+      }}
       required={field.required}
       disabled={readOnly}
-      dir={fieldInputDirection?.(field) ?? "ltr"}
-      class={(fieldInputDirection?.(field) ?? "ltr") === "rtl" ? "text-right" : ""}
     />
   {:else if field.type === "select"}
     <Select.Root

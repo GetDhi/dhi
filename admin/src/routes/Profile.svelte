@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatDate as regionalFormatDate } from "$lib/regional/index.svelte";
   import { auth } from "$lib/stores/auth.svelte";
   import { toast } from "$lib/stores/toast.svelte";
   import { authApi } from "$lib/api/auth";
@@ -18,9 +19,7 @@
   let confirmPassword = $state("");
   let savingPassword = $state(false);
 
-  let passwordsMatch = $derived(
-    newPassword === confirmPassword && newPassword.length > 0,
-  );
+  let passwordsMatch = $derived(newPassword === confirmPassword && newPassword.length > 0);
 
   async function saveProfile() {
     savingProfile = true;
@@ -33,9 +32,7 @@
       }
       toast.success("Profile updated");
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to update profile",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to update profile");
     } finally {
       savingProfile = false;
     }
@@ -54,9 +51,7 @@
       newPassword = "";
       confirmPassword = "";
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to change password",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to change password");
     } finally {
       savingPassword = false;
     }
@@ -66,9 +61,7 @@
 <div class="mx-auto max-w-2xl space-y-6">
   <div>
     <h1 class="text-2xl font-semibold tracking-tight">Profile</h1>
-    <p class="text-sm text-muted-foreground">
-      Manage your account settings
-    </p>
+    <p class="text-sm text-muted-foreground">Manage your account settings</p>
   </div>
 
   <!-- Avatar + identity -->
@@ -91,7 +84,7 @@
             {#if auth.user?.created_at}
               <span class="flex items-center gap-1">
                 <Calendar class="size-3" />
-                Joined {new Date(auth.user.created_at).toLocaleDateString()}
+                Joined {regionalFormatDate(auth.user.created_at)}
               </span>
             {/if}
           </div>
@@ -110,20 +103,13 @@
     <Card.Root>
       <Card.Header>
         <Card.Title>Personal Information</Card.Title>
-        <Card.Description>
-          Update your name and email address
-        </Card.Description>
+        <Card.Description>Update your name and email address</Card.Description>
       </Card.Header>
       <Card.Content class="space-y-4">
         <div class="grid gap-4 sm:grid-cols-2">
           <div class="space-y-2">
             <label for="profile-name" class="text-sm font-medium">Name</label>
-            <Input
-              id="profile-name"
-              placeholder="Your name"
-              bind:value={name}
-              required
-            />
+            <Input id="profile-name" placeholder="Your name" bind:value={name} required />
           </div>
           <div class="space-y-2">
             <label for="profile-email" class="text-sm font-medium">
@@ -170,15 +156,11 @@
             Change Password
           </div>
         </Card.Title>
-        <Card.Description>
-          Update your password to keep your account secure
-        </Card.Description>
+        <Card.Description>Update your password to keep your account secure</Card.Description>
       </Card.Header>
       <Card.Content class="space-y-4">
         <div class="space-y-2">
-          <label for="current-pw" class="text-sm font-medium">
-            Current password
-          </label>
+          <label for="current-pw" class="text-sm font-medium"> Current password </label>
           <Input
             id="current-pw"
             type="password"
@@ -189,9 +171,7 @@
         </div>
         <div class="grid gap-4 sm:grid-cols-2">
           <div class="space-y-2">
-            <label for="new-pw" class="text-sm font-medium">
-              New password
-            </label>
+            <label for="new-pw" class="text-sm font-medium"> New password </label>
             <Input
               id="new-pw"
               type="password"
@@ -201,9 +181,7 @@
             />
           </div>
           <div class="space-y-2">
-            <label for="confirm-pw" class="text-sm font-medium">
-              Confirm password
-            </label>
+            <label for="confirm-pw" class="text-sm font-medium"> Confirm password </label>
             <Input
               id="confirm-pw"
               type="password"
@@ -218,10 +196,7 @@
         </div>
       </Card.Content>
       <div class="flex justify-end px-6 pb-6">
-        <Button
-          type="submit"
-          disabled={savingPassword || !passwordsMatch || !currentPassword}
-        >
+        <Button type="submit" disabled={savingPassword || !passwordsMatch || !currentPassword}>
           {#if savingPassword}
             <Loader2 class="mr-2 size-4 animate-spin" />
           {:else}

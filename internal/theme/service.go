@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"dhi/internal/content"
+	"dhi/internal/regional"
 	"dhi/internal/schema"
 )
 
@@ -54,6 +55,8 @@ type EntryCard struct {
 }
 
 type CommentView struct {
+	Regional regional.Settings
+
 	ID         string
 	AuthorName string
 	Body       string
@@ -155,10 +158,21 @@ type AlternateLocale struct {
 func NewService() (*Service, error) {
 	definition := DefaultDefinition()
 	tmpl, err := template.New("theme").Funcs(template.FuncMap{
-		"safe_html":          safeHTML,
-		"string_field":       stringField,
-		"rendered_field":     renderedField,
-		"date":               formatDate,
+		"safe_html":      safeHTML,
+		"string_field":   stringField,
+		"rendered_field": renderedField,
+		"date":           formatDate,
+		"regional_date": func(value any, settings regional.Settings) string {
+			switch t := value.(type) {
+			case time.Time:
+				return settings.Date(t)
+			case *time.Time:
+				if t != nil {
+					return settings.Date(*t)
+				}
+			}
+			return ""
+		},
 		"theme_string":       themeString,
 		"theme_bool":         themeBool,
 		"theme_bool_default": themeBoolWithDefault,
@@ -215,7 +229,7 @@ func (s *Service) List() []Definition {
 
 func (s *Service) Render(w io.Writer, name string, data ViewData) error {
 	data.Theme = s.Definition(data.Site.Theme.Key)
-	data.Year = time.Now().UTC().Year()
+	data.Year = time.Now().In(data.Site.Regional.Location()).Year()
 	if data.HomeURL == "" {
 		data.HomeURL = data.BasePath + "/"
 	}

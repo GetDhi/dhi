@@ -17,6 +17,7 @@ import (
 	"dhi/internal/communications"
 	"dhi/internal/content"
 	"dhi/internal/forms"
+	"dhi/internal/regional"
 	"dhi/internal/schema"
 	"dhi/internal/theme"
 )
@@ -408,7 +409,7 @@ func (h *PublicHandler) attachPublicComments(r *http.Request, view *theme.ViewDa
 		stringValue(space.Site.Theme.Settings["comments_reply_label"]),
 		"Reply",
 	)
-	view.Comments = mapCommentViews(comments, 0, presentation, replyLabel)
+	view.Comments = mapCommentViews(comments, 0, presentation, replyLabel, space.Site.Regional)
 	view.CommentPresentation = theme.CommentPresentation{
 		Enabled:            presentation.Policy.Enabled,
 		CommentsOpen:       presentation.CommentsOpen,
@@ -734,13 +735,18 @@ func (h *PublicHandler) baseView(r *http.Request, space schema.Space) theme.View
 	}
 }
 
-func mapCommentViews(comments []communications.Comment, depth int, presentation communications.PublicCommentPresentation, replyLabel string) []theme.CommentView {
+func mapCommentViews(comments []communications.Comment, depth int, presentation communications.PublicCommentPresentation, replyLabel string, regions ...regional.Settings) []theme.CommentView {
+	region := regional.Default()
+	if len(regions) > 0 {
+		region = regions[0]
+	}
 	views := make([]theme.CommentView, 0, len(comments))
 	for _, comment := range comments {
 		canReply := presentation.FormEnabled &&
 			presentation.Policy.RepliesEnabled &&
 			depth+1 < presentation.Policy.MaxNestingDepth
 		views = append(views, theme.CommentView{
+			Regional:   region,
 			ID:         comment.ID,
 			AuthorName: comment.AuthorName,
 			Body:       comment.Body,
@@ -748,7 +754,7 @@ func mapCommentViews(comments []communications.Comment, depth int, presentation 
 			Depth:      depth,
 			CanReply:   canReply,
 			ReplyLabel: replyLabel,
-			Replies:    mapCommentViews(comment.Replies, depth+1, presentation, replyLabel),
+			Replies:    mapCommentViews(comment.Replies, depth+1, presentation, replyLabel, region),
 		})
 	}
 	return views
@@ -770,7 +776,7 @@ func requestBase(r *http.Request) string {
 	if forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); forwarded != "" {
 		scheme = forwarded
 	}
-	host := requestHost(r)
+	host := strings.TrimSpace(r.Host)
 	if host == "" {
 		return ""
 	}

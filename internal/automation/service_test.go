@@ -41,3 +41,26 @@ func TestMatchesConditions(t *testing.T) {
 		t.Fatal("expected inequality condition to fail")
 	}
 }
+
+func TestScheduledFlowUsesSiteWallTime(t *testing.T) {
+	for _, tc := range []struct{ zone, now, cron, want string }{
+		{"Asia/Kathmandu", "2030-01-02T00:00:00Z", "30 9 * * *", "2030-01-02T03:45:00Z"},
+		{"America/New_York", "2026-07-12T00:00:00Z", "30 9 * * *", "2026-07-12T13:30:00Z"},
+		{"America/New_York", "2026-01-12T00:00:00Z", "30 9 * * *", "2026-01-12T14:30:00Z"},
+		{"America/New_York", "2026-03-08T05:00:00Z", "30 2 * * *", "2026-03-09T06:30:00Z"},
+		{"America/New_York", "2026-11-01T05:30:01Z", "30 1 * * *", "2026-11-02T06:30:00Z"},
+	} {
+		loc, err := time.LoadLocation(tc.zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now, _ := time.Parse(time.RFC3339, tc.now)
+		next, err := nextScheduledTime(now, map[string]any{"cron": tc.cron}, loc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if next.Format(time.RFC3339) != tc.want || next.Location() != time.UTC {
+			t.Fatalf("%s %s: got %s want %s", tc.zone, tc.cron, next, tc.want)
+		}
+	}
+}

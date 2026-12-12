@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatDate as regionalFormatDate } from "$lib/regional/index.svelte";
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
   import { permissionsApi, type Member, type MFAPolicy, type Role } from "$lib/api/permissions";
@@ -190,11 +191,7 @@
     }
   }
   function formatDate(dateStr: string): string {
-    return new Date(dateStr).toLocaleDateString(undefined, {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
+    return regionalFormatDate(dateStr);
   }
   function roleByName(name: string): Role | undefined {
     return roles.find((role) => role.name === name);

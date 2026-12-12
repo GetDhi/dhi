@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatDateTime as regionalFormatDateTime } from "$lib/regional/index.svelte";
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
   import { navigate } from "$lib/router";
@@ -226,12 +227,7 @@
   }
 
   function formatDate(dateStr: string): string {
-    return new Date(dateStr).toLocaleDateString(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    return regionalFormatDateTime(dateStr);
   }
 
   function statusColor(status: string): string {
@@ -269,15 +265,9 @@
   </div>
 
   <div class="flex flex-wrap gap-2">
-    <Button variant="outline" size="sm" onclick={() => navigate("/automation")}>
-      Overview
-    </Button>
-    <Button variant="default" size="sm" disabled>
-      Webhooks
-    </Button>
-    <Button variant="outline" size="sm" onclick={() => navigate("/automation/flows")}>
-      Flows
-    </Button>
+    <Button variant="outline" size="sm" onclick={() => navigate("/automation")}>Overview</Button>
+    <Button variant="default" size="sm" disabled>Webhooks</Button>
+    <Button variant="outline" size="sm" onclick={() => navigate("/automation/flows")}>Flows</Button>
     {#if canViewAuditLog}
       <Button variant="outline" size="sm" onclick={() => navigate("/automation/audit-log")}>
         Audit Log
@@ -311,7 +301,11 @@
           <Card.Content class="pt-6">
             <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
               <div class="flex items-start gap-3">
-                <button type="button" class="mt-1" onclick={() => (expandedId = isExpanded ? null : webhook.id)}>
+                <button
+                  type="button"
+                  class="mt-1"
+                  onclick={() => (expandedId = isExpanded ? null : webhook.id)}
+                >
                   {#if isExpanded}
                     <ChevronDown class="size-4 text-muted-foreground" />
                   {:else}
@@ -357,7 +351,12 @@
                     onCheckedChange={(value) => toggleEnabled(webhook, value)}
                   />
                 </div>
-                <Button variant="outline" size="sm" onclick={() => handleTest(webhook)} disabled={testing === webhook.id || !webhook.enabled}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onclick={() => handleTest(webhook)}
+                  disabled={testing === webhook.id || !webhook.enabled}
+                >
                   {#if testing === webhook.id}
                     <Loader2 class="mr-1.5 size-3 animate-spin" />
                   {:else}
@@ -365,9 +364,7 @@
                   {/if}
                   Test
                 </Button>
-                <Button variant="outline" size="sm" onclick={() => openLogs(webhook)}>
-                  Logs
-                </Button>
+                <Button variant="outline" size="sm" onclick={() => openLogs(webhook)}>Logs</Button>
                 <Button variant="outline" size="sm" onclick={() => openEdit(webhook)}>
                   <Pencil class="mr-1.5 size-3" />
                   Edit
@@ -408,7 +405,12 @@
                   </div>
                   <div>
                     <p class="text-xs font-medium text-muted-foreground">Destination</p>
-                    <a href={webhook.url} target="_blank" rel="noreferrer" class="inline-flex items-center gap-1 text-xs">
+                    <a
+                      href={webhook.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      class="inline-flex items-center gap-1 text-xs"
+                    >
                       Open endpoint
                       <ExternalLink class="size-3" />
                     </a>
@@ -444,14 +446,22 @@
       </div>
       <div class="space-y-2">
         <label for="wh-url" class="text-sm font-medium">URL</label>
-        <Input id="wh-url" type="url" bind:value={whUrl} placeholder="https://example.com/webhook" required />
+        <Input
+          id="wh-url"
+          type="url"
+          bind:value={whUrl}
+          placeholder="https://example.com/webhook"
+          required
+        />
       </div>
       <div class="space-y-2">
         <label for="wh-secret" class="text-sm font-medium">
           Secret <span class="font-normal text-muted-foreground">(optional)</span>
         </label>
         <Input id="wh-secret" bind:value={whSecret} placeholder="Signing secret" />
-        <p class="text-xs text-muted-foreground">Payloads are signed with HMAC-SHA256 when a secret is configured.</p>
+        <p class="text-xs text-muted-foreground">
+          Payloads are signed with HMAC-SHA256 when a secret is configured.
+        </p>
       </div>
 
       <Separator />
@@ -461,7 +471,10 @@
         <div class="grid gap-2 sm:grid-cols-2">
           {#each automationEvents as event}
             <label class="flex items-start gap-2 rounded-md border p-2">
-              <Checkbox checked={whEvents.has(event.name)} onCheckedChange={() => toggleEvent(event.name)} />
+              <Checkbox
+                checked={whEvents.has(event.name)}
+                onCheckedChange={() => toggleEvent(event.name)}
+              />
               <div class="space-y-1">
                 <span class="font-mono text-xs">{event.name}</span>
                 <p class="text-[11px] text-muted-foreground">{event.description}</p>
@@ -483,7 +496,14 @@
         </div>
         <div class="space-y-2">
           <label for="wh-retries" class="text-sm font-medium">Retry count</label>
-          <Input id="wh-retries" type="number" min="1" max="10" bind:value={whRetryCount} class="w-24" />
+          <Input
+            id="wh-retries"
+            type="number"
+            min="1"
+            max="10"
+            bind:value={whRetryCount}
+            class="w-24"
+          />
         </div>
       </div>
 
@@ -589,7 +609,9 @@
         </div>
         <div class="space-y-2">
           <p class="text-sm font-medium">Response body</p>
-          <pre class="max-h-64 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">{logDetail.response_body || "No response body recorded."}</pre>
+          <pre
+            class="max-h-64 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">{logDetail.response_body ||
+              "No response body recorded."}</pre>
         </div>
       </div>
     {/if}

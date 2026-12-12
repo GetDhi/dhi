@@ -1,4 +1,8 @@
 <script lang="ts">
+  import {
+    formatDate as regionalFieldDate,
+    formatDateTime as regionalFormatDateTime,
+  } from "$lib/regional/index.svelte";
   import { tick } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
@@ -339,15 +343,13 @@
   }
 
   function formatDate(dateStr: string): string {
-    return new Date(dateStr).toLocaleString(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    return regionalFormatDateTime(dateStr);
   }
 
-  function formatDiffValue(val: unknown): string {
+  function formatDiffValue(val: unknown, key?: string): string {
+    const field = key ? fieldDefinition(key) : undefined;
+    if (field?.type === "date" && val) return regionalFieldDate(String(val));
+    if (field?.type === "datetime" && val) return regionalFormatDateTime(String(val));
     if (val === null || val === undefined) return "(empty)";
     if (typeof val === "object") return JSON.stringify(val, null, 2);
     return String(val);
@@ -983,10 +985,16 @@
             {:else}
               <div class="space-y-1 text-sm">
                 <div class="rounded bg-red-500/10 p-2 text-red-600 dark:text-red-400">
-                  <pre class="whitespace-pre-wrap font-mono text-xs">{formatDiffValue(before)}</pre>
+                  <pre class="whitespace-pre-wrap font-mono text-xs">{formatDiffValue(
+                      before,
+                      key,
+                    )}</pre>
                 </div>
                 <div class="rounded bg-green-500/10 p-2 text-green-600 dark:text-green-400">
-                  <pre class="whitespace-pre-wrap font-mono text-xs">{formatDiffValue(after)}</pre>
+                  <pre class="whitespace-pre-wrap font-mono text-xs">{formatDiffValue(
+                      after,
+                      key,
+                    )}</pre>
                 </div>
               </div>
             {/if}
@@ -1017,7 +1025,7 @@
                 {@html renderRichValue(value)}
               </div>
             {:else}
-              <pre class="whitespace-pre-wrap font-mono text-xs">{formatDiffValue(value)}</pre>
+              <pre class="whitespace-pre-wrap font-mono text-xs">{formatDiffValue(value, key)}</pre>
             {/if}
           </div>
         {/each}
@@ -1047,6 +1055,7 @@
             {:else}
               <pre class="whitespace-pre-wrap font-mono text-xs line-through">{formatDiffValue(
                   value,
+                  key,
                 )}</pre>
             {/if}
           </div>

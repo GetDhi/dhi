@@ -8,6 +8,7 @@ export interface AnalyticsSummaryCard {
 }
 
 export interface AnalyticsTimeseriesPoint {
+  bucket_start: string;
   label: string;
   page_views: number;
   unique_visitors: number;

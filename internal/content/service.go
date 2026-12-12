@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"dhi/internal/regional"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -885,12 +886,11 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s must be a datetime string", ErrInvalid, field.Name)
 			}
 			text = strings.TrimSpace(text)
-			if _, err := time.Parse(time.RFC3339, text); err != nil {
-				if _, err := time.Parse("2006-01-02T15:04", text); err != nil {
-					return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s must be in RFC3339 or YYYY-MM-DDTHH:MM format", ErrInvalid, field.Name)
-				}
+			parsed, err := regional.ParseDateTime(text, cc.Space.Site.Regional)
+			if err != nil {
+				return nil, nil, "", "", "", nil, fmt.Errorf("%w: field %s: %s", ErrInvalid, field.Name, err)
 			}
-			validated[field.Name] = text
+			validated[field.Name] = parsed.UTC().Format(time.RFC3339Nano)
 		case "boolean":
 			boolean, ok := normalizeBool(value)
 			if !ok {

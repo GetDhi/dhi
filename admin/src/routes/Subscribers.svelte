@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatDate as regionalFormatDate } from "$lib/regional/index.svelte";
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
   import {
@@ -14,14 +15,7 @@
   import * as Dialog from "$lib/components/ui/dialog";
   import * as Tabs from "$lib/components/ui/tabs";
   import * as Switch from "$lib/components/ui/switch";
-  import {
-    Loader2,
-    Users,
-    Search,
-    Download,
-    Upload,
-    Mail,
-  } from "@lucide/svelte";
+  import { Loader2, Users, Search, Download, Upload, Mail } from "@lucide/svelte";
 
   let subscribers = $state<Subscriber[]>([]);
   let loading = $state(true);
@@ -42,9 +36,7 @@
   async function loadSubscribers() {
     loading = true;
     try {
-      const res = await communicationsApi.listSubscribers(
-        app.currentSpace!.slug,
-      );
+      const res = await communicationsApi.listSubscribers(app.currentSpace!.slug);
       subscribers = res.subscribers ?? [];
     } catch {
       toast.error("Failed to load subscribers");
@@ -61,37 +53,24 @@
     if (search) {
       const q = search.toLowerCase();
       list = list.filter(
-        (s) =>
-          s.email.toLowerCase().includes(q) ||
-          s.name.toLowerCase().includes(q),
+        (s) => s.email.toLowerCase().includes(q) || s.name.toLowerCase().includes(q),
       );
     }
     return list;
   });
 
-  let activeCount = $derived(
-    subscribers.filter((s) => s.status === "active").length,
-  );
-  let unsubscribedCount = $derived(
-    subscribers.filter((s) => s.status === "unsubscribed").length,
-  );
+  let activeCount = $derived(subscribers.filter((s) => s.status === "active").length);
+  let unsubscribedCount = $derived(subscribers.filter((s) => s.status === "unsubscribed").length);
 
   function formatDate(dateStr: string): string {
-    return new Date(dateStr).toLocaleDateString(undefined, {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
+    return regionalFormatDate(dateStr);
   }
 
   // Prototype: CSV export
   function exportCsv() {
     const header = "email,name,status,subscribed_at\n";
     const rows = filteredSubscribers
-      .map(
-        (s) =>
-          `"${s.email}","${s.name}","${s.status}","${s.subscribed_at}"`,
-      )
+      .map((s) => `"${s.email}","${s.name}","${s.status}","${s.subscribed_at}"`)
       .join("\n");
     const blob = new Blob([header + rows], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
@@ -141,9 +120,7 @@
       await loadSubscribers();
       toast.success("Subscriber import completed");
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to import subscribers",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to import subscribers");
     } finally {
       importing = false;
     }
@@ -186,9 +163,7 @@
       <Card.Root>
         <Card.Content class="pt-6">
           <div class="flex items-center gap-3">
-            <div
-              class="flex size-10 items-center justify-center rounded-lg bg-primary/10"
-            >
+            <div class="flex size-10 items-center justify-center rounded-lg bg-primary/10">
               <Users class="size-5 text-primary" />
             </div>
             <div>
@@ -201,9 +176,7 @@
       <Card.Root>
         <Card.Content class="pt-6">
           <div class="flex items-center gap-3">
-            <div
-              class="flex size-10 items-center justify-center rounded-lg bg-green-500/10"
-            >
+            <div class="flex size-10 items-center justify-center rounded-lg bg-green-500/10">
               <Mail class="size-5 text-green-600" />
             </div>
             <div>
@@ -216,9 +189,7 @@
       <Card.Root>
         <Card.Content class="pt-6">
           <div class="flex items-center gap-3">
-            <div
-              class="flex size-10 items-center justify-center rounded-lg bg-muted"
-            >
+            <div class="flex size-10 items-center justify-center rounded-lg bg-muted">
               <Users class="size-5 text-muted-foreground" />
             </div>
             <div>
@@ -231,12 +202,10 @@
     </div>
 
     <!-- Filters -->
-    <div class="admin-sticky-surface flex flex-col gap-3 px-3 py-3 sm:px-4 lg:flex-row lg:items-center">
-      <Tabs.Root
-        value={statusFilter}
-        onValueChange={(v) => (statusFilter = v)}
-        class="flex-1"
-      >
+    <div
+      class="admin-sticky-surface flex flex-col gap-3 px-3 py-3 sm:px-4 lg:flex-row lg:items-center"
+    >
+      <Tabs.Root value={statusFilter} onValueChange={(v) => (statusFilter = v)} class="flex-1">
         <Tabs.List>
           <Tabs.Trigger value="all">
             All
@@ -249,22 +218,14 @@
         </Tabs.List>
       </Tabs.Root>
       <div class="relative w-full lg:w-64">
-        <Search
-          class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
-          placeholder="Search subscribers..."
-          bind:value={search}
-          class="pl-9"
-        />
+        <Search class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input placeholder="Search subscribers..." bind:value={search} class="pl-9" />
       </div>
     </div>
 
     {#if filteredSubscribers.length === 0}
       <Card.Root>
-        <Card.Content
-          class="flex flex-col items-center justify-center py-16"
-        >
+        <Card.Content class="flex flex-col items-center justify-center py-16">
           <Users class="mb-4 size-12 text-muted-foreground/50" />
           <h2 class="mb-1 text-lg font-semibold">No subscribers</h2>
           <p class="text-sm text-muted-foreground">
@@ -328,7 +289,8 @@
     <Dialog.Header>
       <Dialog.Title>Import subscribers</Dialog.Title>
       <Dialog.Description>
-        Upload a CSV with an <code>email</code> column and optional <code>name</code> and <code>status</code> columns.
+        Upload a CSV with an <code>email</code> column and optional <code>name</code> and
+        <code>status</code> columns.
       </Dialog.Description>
     </Dialog.Header>
 
@@ -336,7 +298,9 @@
       <div class="rounded-lg border bg-muted/20 p-4">
         <p class="text-sm font-medium">Accepted columns</p>
         <p class="mt-1 text-sm text-muted-foreground">
-          Use <code>email</code> for the address, plus optional <code>name</code> and <code>status</code>. Supported status values are <code>active</code> and <code>unsubscribed</code>.
+          Use <code>email</code> for the address, plus optional <code>name</code> and
+          <code>status</code>. Supported status values are <code>active</code> and
+          <code>unsubscribed</code>.
         </p>
       </div>
 
@@ -350,7 +314,8 @@
           onchange={handleImportFile}
         />
         <p class="text-xs text-muted-foreground">
-          Existing subscribers are updated in place, and unsubscribed rows stay respected during import.
+          Existing subscribers are updated in place, and unsubscribed rows stay respected during
+          import.
         </p>
       </div>
 
@@ -367,7 +332,8 @@
         <div class="space-y-1">
           <p class="text-sm font-medium">Send welcome email during import</p>
           <p class="text-xs text-muted-foreground">
-            Leave this off for migrated lists. Turn it on only if you intentionally want welcome mail sent to imported active subscribers.
+            Leave this off for migrated lists. Turn it on only if you intentionally want welcome
+            mail sent to imported active subscribers.
           </p>
         </div>
         <Switch.Root bind:checked={sendWelcomeOnImport} />
@@ -431,13 +397,7 @@
       >
         Close
       </Button>
-      <Button
-        variant="outline"
-        onclick={resetImportState}
-        disabled={importing}
-      >
-        Clear file
-      </Button>
+      <Button variant="outline" onclick={resetImportState} disabled={importing}>Clear file</Button>
       <Button onclick={submitImport} disabled={importing || !importCsv.trim()}>
         {#if importing}
           <Loader2 class="mr-2 size-4 animate-spin" />

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatDate, formatDateTime } from "$lib/regional/index.svelte";
   import { app } from "$lib/stores/app.svelte";
   import { contentApi, type Entry, type TranslationInfo } from "$lib/api/content";
   import type { CollectionField } from "$lib/api/spaces";
@@ -78,7 +79,9 @@
   let sourceData = $derived(sourceEntry?.data ?? entry?.data ?? formData);
   let currentLocaleLabel = $derived(getLocaleLabel?.(currentLocale) ?? currentLocale);
   let effectiveSourceLocale = $derived(sourceLocale || defaultLocale);
-  let sourceLocaleLabel = $derived(getLocaleLabel?.(effectiveSourceLocale) ?? effectiveSourceLocale);
+  let sourceLocaleLabel = $derived(
+    getLocaleLabel?.(effectiveSourceLocale) ?? effectiveSourceLocale,
+  );
   let selectedLocaleIsSource = $derived(currentLocale === effectiveSourceLocale);
   let targetFieldProps = $derived.by(() => {
     if (!selectedLocaleIsSource) return railFieldProps;
@@ -88,7 +91,11 @@
       fieldAccessLabel: () => null,
     };
   });
-  let staleCount = $derived(missingLocales.length + translations.filter((item) => item.status !== "published" && item.status !== "scheduled").length);
+  let staleCount = $derived(
+    missingLocales.length +
+      translations.filter((item) => item.status !== "published" && item.status !== "scheduled")
+        .length,
+  );
 
   $effect(() => {
     const space = app.currentSpace?.slug ?? "";
@@ -96,7 +103,8 @@
     if (!space || !collectionName || !sourceEntryId || sourceKey === nextKey) return;
     sourceKey = nextKey;
     sourceLoading = true;
-    contentApi.get(space, collectionName, sourceEntryId)
+    contentApi
+      .get(space, collectionName, sourceEntryId)
       .then((response) => {
         sourceEntry = response.entry;
       })
@@ -118,7 +126,10 @@
   function formatSourceValue(field: CollectionField): string {
     const value = sourceData?.[field.name];
     if (value === undefined || value === null || value === "") return "(empty)";
-    if (field.type === "document") return documentToHtml(normalizeDocumentValue(value), customNodes, "diff");
+    if (field.type === "date") return formatDate(String(value));
+    if (field.type === "datetime") return formatDateTime(String(value));
+    if (field.type === "document")
+      return documentToHtml(normalizeDocumentValue(value), customNodes, "diff");
     if (typeof value === "object") return JSON.stringify(value, null, 2);
     return String(value);
   }
@@ -135,24 +146,35 @@
           class={`inline-flex h-8 items-center gap-2 rounded-md border px-3 text-xs ${locale.code === currentLocale ? "bg-muted text-foreground" : "hover:bg-muted/60"}`}
           onclick={() => onselectlocale?.(locale.code)}
         >
-          <span class={`size-1.5 rounded-full ${status === "missing" ? "bg-destructive" : status === "draft" ? "bg-muted-foreground" : "bg-primary"}`}></span>
+          <span
+            class={`size-1.5 rounded-full ${status === "missing" ? "bg-destructive" : status === "draft" ? "bg-muted-foreground" : "bg-primary"}`}
+          ></span>
           <span class="font-mono">{locale.code}</span>
           {#if status === "source"}<span class="text-muted-foreground">(src)</span>{/if}
         </button>
       {/each}
       {#if missingLocales.length > 0}
-        <Button variant="ghost" size="sm" class="h-8 text-xs" onclick={() => onpromptcreatetranslation?.(missingLocales[0]?.code ?? "")}>
+        <Button
+          variant="ghost"
+          size="sm"
+          class="h-8 text-xs"
+          onclick={() => onpromptcreatetranslation?.(missingLocales[0]?.code ?? "")}
+        >
           <Plus class="size-3" />
           add locale
         </Button>
       {/if}
-      <span class="ml-auto text-xs text-muted-foreground">source: <strong class="font-mono text-foreground">{effectiveSourceLocale}</strong></span>
+      <span class="ml-auto text-xs text-muted-foreground">
+        source: <strong class="font-mono text-foreground">{effectiveSourceLocale}</strong>
+      </span>
     </div>
   </div>
 
   <div class="grid min-h-[calc(100vh-23rem)] lg:grid-cols-2">
     <section class="border-r bg-muted/10">
-      <div class="flex items-center gap-2 border-b bg-muted/30 px-5 py-3 text-xs text-muted-foreground">
+      <div
+        class="flex items-center gap-2 border-b bg-muted/30 px-5 py-3 text-xs text-muted-foreground"
+      >
         <Globe2 class="size-4" />
         <strong class="text-foreground">{effectiveSourceLocale}</strong>
         <span>· {sourceLocaleLabel} · read-only</span>
@@ -166,11 +188,17 @@
               {#if !field.localized}<Badge variant="outline" class="text-[10px]">shared</Badge>{/if}
             </div>
             {#if field.type === "document"}
-              <div class="editor-document text-sm leading-6" use:enhanceMermaidHtml={formatSourceValue(field)}>
+              <div
+                class="editor-document text-sm leading-6"
+                use:enhanceMermaidHtml={formatSourceValue(field)}
+              >
                 {@html formatSourceValue(field)}
               </div>
             {:else}
-              <pre class="whitespace-pre-wrap font-sans text-sm leading-6 text-foreground">{formatSourceValue(field)}</pre>
+              <pre
+                class="whitespace-pre-wrap font-sans text-sm leading-6 text-foreground">{formatSourceValue(
+                  field,
+                )}</pre>
             {/if}
           </div>
         {/each}
@@ -182,17 +210,14 @@
         <Globe2 class="size-4" />
         <strong class="text-foreground">{currentLocale}</strong>
         <span>· {currentLocaleLabel} · editing</span>
-        {#if staleCount > 0}<Badge variant="outline" class="ml-auto text-[10px]">{staleCount} stale</Badge>{/if}
+        {#if staleCount > 0}<Badge variant="outline" class="ml-auto text-[10px]">
+            {staleCount} stale
+          </Badge>{/if}
       </div>
       <div class="divide-y">
         {#each visibleFields as field}
           <div class={field.localized ? "px-5 py-4" : "bg-muted/20 px-5 py-4"}>
-            <EntryEditorField
-              field={field}
-              zone="main"
-              width="full"
-              {...targetFieldProps}
-            />
+            <EntryEditorField {field} zone="main" width="full" {...targetFieldProps} />
           </div>
         {/each}
       </div>
@@ -205,12 +230,22 @@
       <p class="mt-0.5 truncate text-xs text-muted-foreground">{translationHealthMessage}</p>
     </div>
     <div class="flex gap-2">
-      <Button variant="outline" size="sm" onclick={() => onopentranslationcompare?.()} disabled={loadingSideBySide}>
-        {#if loadingSideBySide}<Loader2 class="size-4 animate-spin" />{:else}<Columns2 class="size-4" />{/if}
+      <Button
+        variant="outline"
+        size="sm"
+        onclick={() => onopentranslationcompare?.()}
+        disabled={loadingSideBySide}
+      >
+        {#if loadingSideBySide}<Loader2 class="size-4 animate-spin" />{:else}<Columns2
+            class="size-4"
+          />{/if}
         Compare with source
       </Button>
       {#if missingLocales.length > 0}
-        <Button size="sm" onclick={() => onpromptcreatetranslation?.(missingLocales[0]?.code ?? "")}>
+        <Button
+          size="sm"
+          onclick={() => onpromptcreatetranslation?.(missingLocales[0]?.code ?? "")}
+        >
           <Sparkles class="size-4" />
           Auto-prepare missing
         </Button>

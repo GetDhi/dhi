@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatDateTime as regionalFormatDateTime } from "$lib/regional/index.svelte";
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
   import { navigate } from "$lib/router";
@@ -9,15 +10,7 @@
   import * as Card from "$lib/components/ui/card";
   import * as Dialog from "$lib/components/ui/dialog";
   import * as Select from "$lib/components/ui/select";
-  import {
-    Loader2,
-    ArrowLeft,
-    Search,
-    ClipboardList,
-    User,
-    Clock,
-    FileText,
-  } from "@lucide/svelte";
+  import { Loader2, ArrowLeft, Search, ClipboardList, User, Clock, FileText } from "@lucide/svelte";
 
   let logs = $state<AuditLog[]>([]);
   let loading = $state(true);
@@ -48,13 +41,9 @@
     }
   }
 
-  let uniqueActions = $derived(
-    [...new Set(logs.map((l) => l.action))].sort(),
-  );
+  let uniqueActions = $derived([...new Set(logs.map((l) => l.action))].sort());
 
-  let uniqueResources = $derived(
-    [...new Set(logs.map((l) => l.resource_type))].sort(),
-  );
+  let uniqueResources = $derived([...new Set(logs.map((l) => l.resource_type))].sort());
 
   let filteredLogs = $derived.by(() => {
     let list = logs;
@@ -78,23 +67,11 @@
   });
 
   function formatDate(dateStr: string): string {
-    return new Date(dateStr).toLocaleDateString(undefined, {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    });
+    return regionalFormatDateTime(dateStr, undefined, true);
   }
 
   function formatDateShort(dateStr: string): string {
-    return new Date(dateStr).toLocaleDateString(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    return regionalFormatDateTime(dateStr);
   }
 
   function actionColor(action: string): "default" | "secondary" | "destructive" | "outline" {
@@ -123,16 +100,12 @@
     </Button>
     <div class="flex-1">
       <h1 class="text-2xl font-semibold tracking-tight">Audit Log</h1>
-      <p class="text-sm text-muted-foreground">
-        Track all actions performed in this space
-      </p>
+      <p class="text-sm text-muted-foreground">Track all actions performed in this space</p>
     </div>
   </div>
 
   <div class="flex flex-wrap gap-2">
-    <Button variant="outline" size="sm" onclick={() => navigate("/automation")}>
-      Overview
-    </Button>
+    <Button variant="outline" size="sm" onclick={() => navigate("/automation")}>Overview</Button>
     {#if canManageAutomation}
       <Button variant="outline" size="sm" onclick={() => navigate("/automation/webhooks")}>
         Webhooks
@@ -141,9 +114,7 @@
         Flows
       </Button>
     {/if}
-    <Button variant="default" size="sm" disabled>
-      Audit Log
-    </Button>
+    <Button variant="default" size="sm" disabled>Audit Log</Button>
   </div>
 
   {#if loading}
@@ -154,14 +125,8 @@
     <!-- Filters -->
     <div class="flex flex-wrap items-center gap-3">
       <div class="relative w-64">
-        <Search
-          class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
-          placeholder="Search logs..."
-          bind:value={search}
-          class="pl-9"
-        />
+        <Search class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input placeholder="Search logs..." bind:value={search} class="pl-9" />
       </div>
       <Select.Root
         type="single"
@@ -216,9 +181,7 @@
 
     {#if filteredLogs.length === 0}
       <Card.Root>
-        <Card.Content
-          class="flex flex-col items-center justify-center py-16"
-        >
+        <Card.Content class="flex flex-col items-center justify-center py-16">
           <ClipboardList class="mb-4 size-12 text-muted-foreground/50" />
           <h2 class="mb-1 text-lg font-semibold">No audit logs</h2>
           <p class="text-sm text-muted-foreground">
@@ -286,9 +249,7 @@
   <Dialog.Content class="sm:max-w-lg">
     <Dialog.Header>
       <Dialog.Title>Audit Log Detail</Dialog.Title>
-      <Dialog.Description>
-        Full details for this audit event
-      </Dialog.Description>
+      <Dialog.Description>Full details for this audit event</Dialog.Description>
     </Dialog.Header>
     {#if detailTarget}
       <div class="space-y-4">
@@ -308,25 +269,19 @@
             <p class="mt-1 font-mono text-xs">{detailTarget.actor_id}</p>
           </div>
           <div>
-            <p class="text-xs font-medium text-muted-foreground">
-              IP Address
-            </p>
+            <p class="text-xs font-medium text-muted-foreground">IP Address</p>
             <p class="mt-1 font-mono text-xs">
               {detailIPAddress(detailTarget)}
             </p>
           </div>
           <div>
-            <p class="text-xs font-medium text-muted-foreground">
-              Resource
-            </p>
+            <p class="text-xs font-medium text-muted-foreground">Resource</p>
             <p class="mt-1 text-sm">
               {detailTarget.resource_type}
             </p>
           </div>
           <div>
-            <p class="text-xs font-medium text-muted-foreground">
-              Resource ID
-            </p>
+            <p class="text-xs font-medium text-muted-foreground">Resource ID</p>
             <p class="mt-1 font-mono text-xs">{detailTarget.resource_id}</p>
           </div>
         </div>
@@ -346,7 +301,9 @@
                         <div class="px-3 py-1.5">
                           <span class="text-[10px] text-muted-foreground">Before</span>
                           <p class="mt-0.5 text-destructive line-through">
-                            {typeof change === "object" && change !== null && "before" in (change as Record<string, unknown>)
+                            {typeof change === "object" &&
+                            change !== null &&
+                            "before" in (change as Record<string, unknown>)
                               ? String((change as Record<string, unknown>).before ?? "—")
                               : "—"}
                           </p>
@@ -354,7 +311,9 @@
                         <div class="px-3 py-1.5">
                           <span class="text-[10px] text-muted-foreground">After</span>
                           <p class="mt-0.5 text-green-600">
-                            {typeof change === "object" && change !== null && "after" in (change as Record<string, unknown>)
+                            {typeof change === "object" &&
+                            change !== null &&
+                            "after" in (change as Record<string, unknown>)
                               ? String((change as Record<string, unknown>).after ?? "—")
                               : String(change ?? "—")}
                           </p>
@@ -367,30 +326,48 @@
                 <div class="grid grid-cols-2 gap-2">
                   <div>
                     <p class="mb-1 text-[10px] font-medium text-destructive">Before</p>
-                    <pre class="max-h-32 overflow-auto rounded-md bg-red-50 p-2 font-mono text-[11px] dark:bg-red-950/20">{JSON.stringify(details.before, null, 2)}</pre>
+                    <pre
+                      class="max-h-32 overflow-auto rounded-md bg-red-50 p-2 font-mono text-[11px] dark:bg-red-950/20">{JSON.stringify(
+                        details.before,
+                        null,
+                        2,
+                      )}</pre>
                   </div>
                   <div>
                     <p class="mb-1 text-[10px] font-medium text-green-600">After</p>
-                    <pre class="max-h-32 overflow-auto rounded-md bg-green-50 p-2 font-mono text-[11px] dark:bg-green-950/20">{JSON.stringify(details.after, null, 2)}</pre>
+                    <pre
+                      class="max-h-32 overflow-auto rounded-md bg-green-50 p-2 font-mono text-[11px] dark:bg-green-950/20">{JSON.stringify(
+                        details.after,
+                        null,
+                        2,
+                      )}</pre>
                   </div>
                 </div>
               {:else}
-                <pre class="max-h-48 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">{JSON.stringify(detailTarget.details, null, 2)}</pre>
+                <pre
+                  class="max-h-48 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">{JSON.stringify(
+                    detailTarget.details,
+                    null,
+                    2,
+                  )}</pre>
               {/if}
             </div>
           {:else if Object.keys(details).length > 0}
             <div>
               <p class="text-xs font-medium text-muted-foreground">Details</p>
-              <pre class="mt-1 max-h-48 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">{JSON.stringify(detailTarget.details, null, 2)}</pre>
+              <pre
+                class="mt-1 max-h-48 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">{JSON.stringify(
+                  detailTarget.details,
+                  null,
+                  2,
+                )}</pre>
             </div>
           {/if}
         {/if}
       </div>
     {/if}
     <Dialog.Footer>
-      <Button variant="outline" onclick={() => (showDetail = false)}>
-        Close
-      </Button>
+      <Button variant="outline" onclick={() => (showDetail = false)}>Close</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+	"dhi/internal/regional"
 	"encoding/hex"
 	"fmt"
 	"net/url"
@@ -44,9 +45,10 @@ type SummaryMetric struct {
 }
 
 type TimeseriesPoint struct {
-	Label          string `json:"label"`
-	PageViews      int    `json:"page_views"`
-	UniqueVisitors int    `json:"unique_visitors"`
+	BucketStart    time.Time `json:"bucket_start"`
+	Label          string    `json:"label"`
+	PageViews      int       `json:"page_views"`
+	UniqueVisitors int       `json:"unique_visitors"`
 }
 
 type TopContentItem struct {
@@ -119,19 +121,31 @@ VALUES ($1, $2, NULLIF($3, ''), $4, $5, $6, $7, $8, $9, $10);
 
 func (s *Service) Overview(ctx context.Context, spaceID, period string) (Overview, error) {
 	window, bucket := periodWindow(period)
+	settings, err := regional.Load(ctx, s.db, spaceID)
+	if err != nil {
+		return Overview{}, err
+	}
+	loc := settings.Location()
 	now := time.Now().UTC()
-	from := now.Add(-window)
+	from := periodStart(now, window, bucket, loc)
 	prevFrom := from.Add(-window)
+	prevTo := now.Add(-window)
+	if bucket == "day" {
+		days := int(window / (24 * time.Hour))
+		previousDay := from.In(loc).AddDate(0, 0, -days)
+		prevFrom = regional.DayStart(previousDay.Year(), previousDay.Month(), previousDay.Day(), loc)
+		prevTo = now.In(loc).AddDate(0, 0, -days)
+	}
 
 	current, err := s.summaryBetween(ctx, spaceID, from, now)
 	if err != nil {
 		return Overview{}, err
 	}
-	previous, err := s.summaryBetween(ctx, spaceID, prevFrom, from)
+	previous, err := s.summaryBetween(ctx, spaceID, prevFrom, prevTo)
 	if err != nil {
 		return Overview{}, err
 	}
-	timeseries, err := s.timeseriesBetween(ctx, spaceID, from, now, bucket)
+	timeseries, err := s.timeseriesBetween(ctx, spaceID, from, now, bucket, settings)
 	if err != nil {
 		return Overview{}, err
 	}
@@ -190,40 +204,97 @@ WHERE space_id = $1 AND viewed_at >= $2 AND viewed_at < $3;
 	return summary, nil
 }
 
-func (s *Service) timeseriesBetween(ctx context.Context, spaceID string, from, to time.Time, bucket string) ([]TimeseriesPoint, error) {
+func (s *Service) timeseriesBetween(ctx context.Context, spaceID string, from, to time.Time, bucket string, settings regional.Settings) ([]TimeseriesPoint, error) {
+	expression := "date_bin('1 hour', viewed_at, $2)"
+	args := []any{spaceID, from, to}
+	if bucket == "day" {
+		expression = "DATE_TRUNC('day', viewed_at AT TIME ZONE $4) AT TIME ZONE $4"
+		args = append(args, settings.Timezone)
+	}
 	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
 SELECT
-	DATE_TRUNC('%s', viewed_at) AS bucket,
+	%s AS bucket,
 	COUNT(*) AS page_views,
 	COUNT(DISTINCT visitor_hash) AS unique_visitors
 FROM analytics_page_views
 WHERE space_id = $1 AND viewed_at >= $2 AND viewed_at < $3
 GROUP BY bucket
 ORDER BY bucket ASC;
-`, bucket), spaceID, from, to)
+`, expression), args...)
 	if err != nil {
 		return nil, fmt.Errorf("query analytics timeseries: %w", err)
 	}
 	defer rows.Close()
 
-	points := []TimeseriesPoint{}
+	counts := map[time.Time]TimeseriesPoint{}
 	for rows.Next() {
 		var bucketTime time.Time
 		var point TimeseriesPoint
 		if err := rows.Scan(&bucketTime, &point.PageViews, &point.UniqueVisitors); err != nil {
 			return nil, fmt.Errorf("scan analytics timeseries: %w", err)
 		}
-		if bucket == "hour" {
-			point.Label = bucketTime.Format("15:00")
-		} else {
-			point.Label = bucketTime.Format("Jan 2")
+		if bucket == "day" {
+			local := bucketTime.In(settings.Location())
+			bucketTime = regional.DayStart(local.Year(), local.Month(), local.Day(), settings.Location())
 		}
-		points = append(points, point)
+		counts[bucketTime.UTC()] = point
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate analytics timeseries: %w", err)
 	}
+	points := completeTimeseries(from, to, bucket, counts, settings.Location())
+	for i := range points {
+		if bucket == "day" {
+			points[i].Label = settings.Date(points[i].BucketStart)
+		}
+	}
 	return points, nil
+}
+
+func bucketStep(bucket string) time.Duration {
+	if bucket == "hour" {
+		return time.Hour
+	}
+	return 24 * time.Hour
+}
+
+// Include the current bucket and the preceding 23 hours, 6 days or 29 days.
+func periodStart(now time.Time, window time.Duration, bucket string, locations ...*time.Location) time.Time {
+	loc := time.UTC
+	if len(locations) > 0 {
+		loc = locations[0]
+	}
+	now = now.Add(-time.Nanosecond).In(loc)
+	if bucket == "day" {
+		date := time.Date(now.Year(), now.Month(), now.Day()+1-int(window/(24*time.Hour)), 12, 0, 0, 0, time.UTC)
+		return regional.DayStart(date.Year(), date.Month(), date.Day(), loc)
+	}
+	return now.Add(-time.Duration(now.Minute())*time.Minute - time.Duration(now.Second())*time.Second - time.Duration(now.Nanosecond())).Add(time.Hour - window)
+}
+
+func completeTimeseries(from, to time.Time, bucket string, counts map[time.Time]TimeseriesPoint, locations ...*time.Location) []TimeseriesPoint {
+	loc := time.UTC
+	if len(locations) > 0 {
+		loc = locations[0]
+	}
+	next := func(t time.Time) time.Time {
+		if bucket == "day" {
+			return regional.NextDay(t, loc)
+		}
+		return t.Add(time.Hour)
+	}
+	points := []TimeseriesPoint{}
+	for start := from.In(loc); start.Before(to); start = next(start) {
+		point := counts[start.UTC()]
+		point.BucketStart = start.UTC()
+		if bucket == "hour" {
+			point.Label = start.Format("15:00")
+		} else {
+			point.Label = start.Format("Jan 2")
+		}
+		points = append(points, point)
+	}
+	return points
 }
 
 func (s *Service) topContentBetween(ctx context.Context, spaceID string, from, to time.Time) ([]TopContentItem, error) {

@@ -21,6 +21,7 @@ import (
 
 	"dhi/internal/extensionspec"
 	"dhi/internal/mail"
+	"dhi/internal/regional"
 )
 
 var ErrNotFound = errors.New("not found")
@@ -428,7 +429,11 @@ func (s *Service) CreateFlow(ctx context.Context, spaceSlug string, input Create
 		UpdatedAt:     now,
 	}
 	if flow.TriggerType == "schedule" {
-		next, err := nextScheduledTime(now, flow.TriggerConfig)
+		region, err := regional.Load(ctx, s.db, spaceID)
+		if err != nil {
+			return Flow{}, err
+		}
+		next, err := nextScheduledTime(now, flow.TriggerConfig, region.Location())
 		if err != nil {
 			return Flow{}, err
 		}
@@ -570,21 +575,32 @@ func (s *Service) RunDueScheduledFlows(ctx context.Context) (int, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id, space_id, name, trigger_type, trigger_config, steps, enabled, last_run, run_count, next_run_at, created_at, updated_at
 FROM flows
-WHERE enabled = TRUE AND trigger_type = 'schedule' AND next_run_at IS NOT NULL AND next_run_at <= NOW()
+WHERE enabled = TRUE AND trigger_type = 'schedule' AND (next_run_at IS NULL OR next_run_at <= NOW())
 ORDER BY next_run_at ASC;
 `)
 	if err != nil {
 		return 0, fmt.Errorf("list due scheduled flows: %w", err)
 	}
 	defer rows.Close()
-	count := 0
+	flows := []Flow{}
 	for rows.Next() {
 		flow, err := scanFlow(rows)
 		if err != nil {
+			return 0, err
+		}
+		flows = append(flows, flow)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	rows.Close()
+	count := 0
+	for _, flow := range flows {
+		region, err := regional.Load(ctx, s.db, flow.SpaceID)
+		if err != nil {
 			return count, err
 		}
-		s.runFlow(context.Background(), flow, map[string]any{"trigger": "schedule"})
-		next, err := nextScheduledTime(time.Now().UTC(), flow.TriggerConfig)
+		next, err := nextScheduledTime(time.Now().UTC(), flow.TriggerConfig, region.Location())
 		if err != nil {
 			return count, err
 		}
@@ -596,7 +612,10 @@ WHERE id = $1;
 		if err != nil {
 			return count, fmt.Errorf("update next scheduled flow run: %w", err)
 		}
-		count++
+		if flow.NextRunAt != nil {
+			s.runFlow(context.Background(), flow, map[string]any{"trigger": "schedule"})
+			count++
+		}
 	}
 	return count, rows.Err()
 }
@@ -917,7 +936,7 @@ func cloneMap(input map[string]any) map[string]any {
 	return out
 }
 
-func nextScheduledTime(now time.Time, trigger map[string]any) (time.Time, error) {
+func nextScheduledTime(now time.Time, trigger map[string]any, locations ...*time.Location) (time.Time, error) {
 	expr := strings.TrimSpace(fmt.Sprint(trigger["cron"]))
 	if expr == "" {
 		return time.Time{}, fmt.Errorf("%w: schedule trigger requires cron", ErrInvalid)
@@ -926,10 +945,18 @@ func nextScheduledTime(now time.Time, trigger map[string]any) (time.Time, error)
 	if len(parts) != 5 {
 		return time.Time{}, fmt.Errorf("%w: cron must have 5 fields", ErrInvalid)
 	}
-	for i := 1; i <= 1440; i++ {
-		candidate := now.Add(time.Duration(i) * time.Minute).UTC().Truncate(time.Minute)
+	loc := time.UTC
+	if len(locations) > 0 {
+		loc = locations[0]
+	}
+	currentWallMinute := now.In(loc).Format("2006-01-02T15:04")
+	for i := 1; i <= 366*1440; i++ {
+		candidate := now.Add(time.Duration(i) * time.Minute).Truncate(time.Minute).In(loc)
+		if candidate.Format("2006-01-02T15:04") == currentWallMinute {
+			continue
+		}
 		if cronMatches(parts[0], candidate.Minute()) && cronMatches(parts[1], candidate.Hour()) && cronMatches(parts[2], candidate.Day()) && cronMatches(parts[3], int(candidate.Month())) && cronMatches(parts[4], int(candidate.Weekday())) {
-			return candidate, nil
+			return candidate.UTC(), nil
 		}
 	}
 	return time.Time{}, fmt.Errorf("%w: could not resolve next run time", ErrInvalid)

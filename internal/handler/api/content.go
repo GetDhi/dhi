@@ -15,6 +15,7 @@ import (
 	"dhi/internal/automation"
 	"dhi/internal/content"
 	"dhi/internal/permissions"
+	"dhi/internal/regional"
 	"dhi/internal/respond"
 )
 
@@ -247,7 +248,12 @@ func (h *ContentHandler) PatchEntry(w http.ResponseWriter, r *http.Request) {
 	}
 	roleDef := h.resolveRoleDefinition(r, access)
 
-	input, err := decodePatchEntryInput(r)
+	settings, err := h.content.RegionalSettings(r.Context(), access.SpaceID)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to load regional settings")
+		return
+	}
+	input, err := decodePatchEntryInput(r, settings)
 	if err != nil {
 		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
@@ -293,7 +299,7 @@ type patchEntryRequest struct {
 	ExpectedVersion *int            `json:"expected_version,omitempty"`
 }
 
-func decodePatchEntryInput(r *http.Request) (content.PatchEntryInput, error) {
+func decodePatchEntryInput(r *http.Request, settings ...regional.Settings) (content.PatchEntryInput, error) {
 	defer r.Body.Close()
 
 	decoder := json.NewDecoder(r.Body)
@@ -317,7 +323,7 @@ func decodePatchEntryInput(r *http.Request) (content.PatchEntryInput, error) {
 
 	if trimmed := bytes.TrimSpace(raw.ScheduledAt); len(trimmed) > 0 {
 		input.ScheduledAtSet = true
-		scheduledAt, err := decodeOptionalScheduledAt(trimmed)
+		scheduledAt, err := decodeOptionalScheduledAt(trimmed, settings...)
 		if err != nil {
 			return content.PatchEntryInput{}, err
 		}
@@ -327,7 +333,7 @@ func decodePatchEntryInput(r *http.Request) (content.PatchEntryInput, error) {
 	return input, nil
 }
 
-func decodeOptionalScheduledAt(raw []byte) (*time.Time, error) {
+func decodeOptionalScheduledAt(raw []byte, settings ...regional.Settings) (*time.Time, error) {
 	if bytes.Equal(raw, []byte("null")) {
 		return nil, nil
 	}
@@ -341,15 +347,15 @@ func decodeOptionalScheduledAt(raw []byte) (*time.Time, error) {
 		return nil, nil
 	}
 
-	if parsed, err := time.Parse(time.RFC3339, text); err == nil {
-		return &parsed, nil
+	cfg := regional.Default()
+	if len(settings) > 0 {
+		cfg = settings[0]
 	}
-	if parsed, err := time.ParseInLocation("2006-01-02T15:04", text, time.Local); err == nil {
-		utc := parsed.UTC()
-		return &utc, nil
+	parsed, err := regional.ParseDateTime(text, cfg)
+	if err != nil {
+		return nil, err
 	}
-
-	return nil, errors.New("scheduled_at must be RFC3339 or YYYY-MM-DDTHH:MM")
+	return &parsed, nil
 }
 
 func decodeOptionalJSON(r *http.Request, target any) error {

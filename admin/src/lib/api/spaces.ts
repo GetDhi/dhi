@@ -176,7 +176,13 @@ export interface UpdateCollectionInput {
   schema: CollectionSchema;
   settings: CollectionSettings;
 }
+export interface RegionalSettings {
+  timezone: string;
+  date_format: string;
+  time_format: "12h" | "24h";
+}
 export interface SiteSettings {
+  regional?: RegionalSettings;
   site_name: string;
   tagline: string;
   logo_url?: string;

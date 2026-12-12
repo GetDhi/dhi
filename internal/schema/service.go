@@ -278,7 +278,11 @@ func (s *Service) UpdateSite(ctx context.Context, userID, spaceSlug string, inpu
 		return Space{}, err
 	}
 
-	validated, err := ValidateSiteSettings(input.Site, space.Site)
+	merged, err := input.mergeSite(space.Site)
+	if err != nil {
+		return Space{}, err
+	}
+	validated, err := ValidateSiteSettings(merged, space.Site)
 	if err != nil {
 		return Space{}, err
 	}
@@ -289,12 +293,22 @@ func (s *Service) UpdateSite(ctx context.Context, userID, spaceSlug string, inpu
 	}
 
 	now := time.Now().UTC()
-	if _, err := s.db.ExecContext(ctx, `
-UPDATE spaces
-SET site_settings = $2, updated_at = $3
-WHERE id = $1;
-`, space.ID, siteJSON, now); err != nil {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Space{}, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE spaces SET site_settings=$2,updated_at=$3 WHERE id=$1`, space.ID, siteJSON, now); err != nil {
 		return Space{}, fmt.Errorf("update site settings: %w", err)
+	}
+	if validated.Regional.Timezone != space.Site.Regional.Timezone {
+		// Recurring schedules follow wall time; single dated schedules remain UTC instants.
+		if _, err := tx.ExecContext(ctx, `UPDATE flows SET next_run_at=NULL,updated_at=$2 WHERE space_id=$1 AND trigger_type='schedule'`, space.ID, now); err != nil {
+			return Space{}, fmt.Errorf("invalidate recurring schedules: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return Space{}, err
 	}
 
 	space.Site = validated

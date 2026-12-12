@@ -74,6 +74,7 @@
   (function () {
     const form = document.querySelector("[data-dhi-form]");
     if (!form) return;
+    window.DhiRegional.enhanceDateInputs(form, {{ .Site.Regional }});
     const status = form.querySelector("[data-form-status]");
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
@@ -87,7 +88,7 @@
       try {
         const response = await fetch(form.action, {
           method: "POST",
-          body: new FormData(form),
+          body: new URLSearchParams(new FormData(form)),
           credentials: "omit"
         });
         const payload = await response.json();

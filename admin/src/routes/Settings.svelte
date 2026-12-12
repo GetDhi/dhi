@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { timezones, defaults } from "$lib/regional/index.svelte";
   import { app } from "$lib/stores/app.svelte";
   import { auth } from "$lib/stores/auth.svelte";
   import { toast } from "$lib/stores/toast.svelte";
@@ -55,33 +56,18 @@
   let logoUrl = $state("");
   let timezone = $state("UTC");
   let dateFormat = $state("MMM D, YYYY");
+  let timeFormat = $state<"12h" | "24h">("24h");
   let seoTitleSuffix = $state("");
   let seoDescription = $state("");
   let postsPerPage = $state(10);
   let savingGeneral = $state(false);
   let uploadingLogo = $state(false);
-  const TIMEZONES = [
-    "UTC",
-    "America/New_York",
-    "America/Chicago",
-    "America/Denver",
-    "America/Los_Angeles",
-    "Europe/London",
-    "Europe/Paris",
-    "Europe/Berlin",
-    "Asia/Tokyo",
-    "Asia/Shanghai",
-    "Asia/Kolkata",
-    "Asia/Dubai",
-    "Australia/Sydney",
-    "Pacific/Auckland",
-  ];
   const DATE_FORMATS = [
-    { value: "MMM D, YYYY", label: "Jan 1, 2025" },
-    { value: "DD/MM/YYYY", label: "01/01/2025" },
-    { value: "MM/DD/YYYY", label: "01/01/2025 (US)" },
-    { value: "YYYY-MM-DD", label: "2025-01-01 (ISO)" },
-    { value: "D MMMM YYYY", label: "1 January 2025" },
+    { value: "MMM D, YYYY", label: "Jan 23, 2025" },
+    { value: "DD/MM/YYYY", label: "23/01/2025" },
+    { value: "MM/DD/YYYY", label: "01/23/2025 (US)" },
+    { value: "YYYY-MM-DD", label: "2025-01-23 (ISO)" },
+    { value: "D MMMM YYYY", label: "23 January 2025" },
   ];
   // Appearance
   let themeKey = $state("default");
@@ -283,8 +269,9 @@
       commentPublishedOnly = comments.published_only;
       commentEmitAutomationEvents = comments.emit_automation_events;
       commentNotificationEmailEnabled = comments.notification_email_enabled;
-      timezone = "UTC";
-      dateFormat = "MMM D, YYYY";
+      timezone = settings.regional?.timezone ?? defaults.timezone;
+      dateFormat = settings.regional?.date_format ?? defaults.date_format;
+      timeFormat = settings.regional?.time_format ?? defaults.time_format;
       duplicateName = `${space.name} Copy`;
       duplicateSlug = duplicateSlugify(`${space.slug}-copy`);
     } catch {
@@ -324,7 +311,8 @@
     if (!app.currentSpace) return;
     savingGeneral = true;
     try {
-      await spacesApi.updateSite(app.currentSpace.slug, {
+      const { space } = await spacesApi.updateSite(app.currentSpace.slug, {
+        regional: { timezone, date_format: dateFormat, time_format: timeFormat },
         site_name: siteName,
         tagline,
         logo_url: logoUrl,
@@ -334,6 +322,7 @@
           description: seoDescription,
         },
       });
+      app.updateSpaceSite(space);
       toast.success("Settings saved");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save settings");
@@ -814,30 +803,24 @@
           <Card.Root>
             <Card.Header>
               <Card.Title>Regional Settings</Card.Title>
-              <Card.Description>
-                Planned operator preferences for future site and workflow formatting
-              </Card.Description>
             </Card.Header>
             <Card.Content class="space-y-4">
               <div class="grid gap-4 sm:grid-cols-2">
                 <div class="space-y-2">
                   <label for="timezone" class="text-sm font-medium">Timezone</label>
-                  <Select.Root
-                    type="single"
-                    value={timezone}
-                    onValueChange={(v) => {
-                      if (v) timezone = v;
-                    }}
-                  >
-                    <Select.Trigger class="w-full">
-                      {timezone}
-                    </Select.Trigger>
-                    <Select.Content>
-                      {#each TIMEZONES as tz}
-                        <Select.Item value={tz}>{tz}</Select.Item>
-                      {/each}
-                    </Select.Content>
-                  </Select.Root>
+                  <Input
+                    id="timezone"
+                    aria-label="Timezone"
+                    list="site-timezones"
+                    bind:value={timezone}
+                    required
+                  />
+                  <datalist id="site-timezones">
+                    {#each timezones as zone}<option
+                        value={zone}
+                        label={zone.replaceAll("_", " ").replaceAll("/", " / ")}
+                      ></option>{/each}
+                  </datalist>
                 </div>
                 <div class="space-y-2">
                   <label for="date-format" class="text-sm font-medium">Date format</label>
@@ -848,7 +831,7 @@
                       if (v) dateFormat = v;
                     }}
                   >
-                    <Select.Trigger class="w-full">
+                    <Select.Trigger id="date-format" class="w-full">
                       {DATE_FORMATS.find((f) => f.value === dateFormat)?.label ?? dateFormat}
                     </Select.Trigger>
                     <Select.Content>
@@ -859,12 +842,17 @@
                   </Select.Root>
                 </div>
               </div>
-              <div class="rounded-lg border border-dashed p-3">
-                <p class="text-xs text-muted-foreground">
-                  These regional controls stay visible for the future product surface, but they are
-                  not persisted yet. Save on this page currently applies site identity, logo, SEO,
-                  navigation, and theme only.
-                </p>
+              <div class="space-y-2">
+                <label for="time-format" class="text-sm font-medium">Time format</label>
+                <select
+                  id="time-format"
+                  class="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                  bind:value={timeFormat}
+                >
+                  <option value="24h">24-hour · 14:30</option><option value="12h">
+                    12-hour · 2:30 PM
+                  </option>
+                </select>
               </div>
             </Card.Content>
           </Card.Root>

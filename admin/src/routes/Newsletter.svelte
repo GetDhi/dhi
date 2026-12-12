@@ -1,4 +1,7 @@
 <script lang="ts">
+  import RegionalDateInput from "$lib/regional/DateInput.svelte";
+  import { fromDateTimeInput, settings as regionalSettings } from "$lib/regional/index.svelte";
+  import { formatDateTime as regionalFormatDateTime } from "$lib/regional/index.svelte";
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
   import {
@@ -115,8 +118,7 @@
 
   function selectEntry(entry: Entry) {
     sourceEntryId = entry.id;
-    subject =
-      (entry.data?.title as string) || (entry.data?.name as string) || "";
+    subject = (entry.data?.title as string) || (entry.data?.name as string) || "";
     const title = (entry.data?.title as string) || "";
     const content =
       (entry.data?.body as string) ||
@@ -128,15 +130,14 @@
   }
 
   function stripHtml(value: string): string {
-    return value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    return value
+      .replace(/<[^>]*>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
   }
 
   function toIsoFromLocalDateTime(value: string): string | undefined {
-    const trimmed = value.trim();
-    if (!trimmed) return undefined;
-    const parsed = new Date(trimmed);
-    if (Number.isNaN(parsed.getTime())) return undefined;
-    return parsed.toISOString();
+    return value.trim() ? fromDateTimeInput(value) : undefined;
   }
 
   function resetComposeState() {
@@ -159,20 +160,15 @@
         body_html: bodyHtml,
         body_text: bodyText || stripHtml(bodyHtml),
         source_entry_id: sourceEntryId || undefined,
-        scheduled_at:
-          sendMode === "scheduled" ? toIsoFromLocalDateTime(scheduledDate) : undefined,
+        scheduled_at: sendMode === "scheduled" ? toIsoFromLocalDateTime(scheduledDate) : undefined,
       });
-      toast.success(
-        sendMode === "scheduled" ? "Newsletter scheduled" : "Newsletter sent",
-      );
+      toast.success(sendMode === "scheduled" ? "Newsletter scheduled" : "Newsletter sent");
       showSendConfirm = false;
       resetComposeState();
       activeView = "history";
       await loadIssues();
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to deliver newsletter",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to deliver newsletter");
     } finally {
       sending = false;
     }
@@ -185,10 +181,7 @@
     deliveriesLoading = true;
     showIssueDetail = true;
     try {
-      const res = await communicationsApi.listIssueDeliveries(
-        app.currentSpace.slug,
-        issue.id,
-      );
+      const res = await communicationsApi.listIssueDeliveries(app.currentSpace.slug, issue.id);
       issueDeliveries = res.deliveries ?? [];
     } catch {
       toast.error("Failed to load delivery details");
@@ -198,13 +191,7 @@
   }
 
   function formatDate(dateStr: string): string {
-    return new Date(dateStr).toLocaleDateString(undefined, {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    return regionalFormatDateTime(dateStr);
   }
 
   function issueState(issue: NewsletterIssue): "scheduled" | "sent" | "draft" {
@@ -214,9 +201,7 @@
   }
 
   let canSendNewsletters = $derived(
-    app.currentSpace?.capabilities
-      ? app.currentSpace.capabilities.send_newsletters
-      : true,
+    app.currentSpace?.capabilities ? app.currentSpace.capabilities.send_newsletters : true,
   );
   let schedulerActive = $derived(
     runtimeStatus?.scheduled_newsletters?.enabled &&
@@ -227,15 +212,19 @@
     if (!subject.trim()) return "Add a subject line.";
     if (!bodyHtml.trim()) return "Add newsletter content.";
     if (sendMode === "scheduled" && !scheduledDate.trim()) return "Pick a delivery time.";
-    if (sendMode === "scheduled" && !schedulerActive) return "Newsletter scheduling is not active in runtime.";
+    if (sendMode === "scheduled" && scheduledDate.trim()) {
+      try {
+        fromDateTimeInput(scheduledDate);
+      } catch (error) {
+        return error instanceof Error ? error.message : "Choose a valid delivery time.";
+      }
+    }
+    if (sendMode === "scheduled" && !schedulerActive)
+      return "Newsletter scheduling is not active in runtime.";
     return "";
   });
-  let selectedEntry = $derived(
-    entries.find((entry) => entry.id === sourceEntryId) ?? null,
-  );
-  let sentIssuesCount = $derived(
-    issues.filter((issue) => issueState(issue) === "sent").length,
-  );
+  let selectedEntry = $derived(entries.find((entry) => entry.id === sourceEntryId) ?? null);
+  let sentIssuesCount = $derived(issues.filter((issue) => issueState(issue) === "sent").length);
   let scheduledIssuesCount = $derived(
     issues.filter((issue) => issueState(issue) === "scheduled").length,
   );
@@ -252,7 +241,8 @@
     <div>
       <h1 class="text-2xl font-semibold tracking-tight">Newsletter</h1>
       <p class="text-sm text-muted-foreground">
-        Compose, schedule, and monitor newsletter delivery for {app.currentSpace?.name ?? "your space"}
+        Compose, schedule, and monitor newsletter delivery for {app.currentSpace?.name ??
+          "your space"}
       </p>
     </div>
   </div>
@@ -281,7 +271,8 @@
             <Card.Header>
               <Card.Title>Compose Newsletter</Card.Title>
               <Card.Description>
-                Write a custom message or start from a published entry. What you schedule here will now run through the real newsletter worker.
+                Write a custom message or start from a published entry. What you schedule here will
+                now run through the real newsletter worker.
               </Card.Description>
             </Card.Header>
             <Card.Content class="space-y-4">
@@ -296,17 +287,27 @@
                 </div>
                 <div class="space-y-2 md:w-64">
                   <p id="newsletter-delivery-mode" class="text-sm font-medium">Delivery mode</p>
-                  <div class="flex rounded-lg border p-1" role="group" aria-labelledby="newsletter-delivery-mode">
+                  <div
+                    class="flex rounded-lg border p-1"
+                    role="group"
+                    aria-labelledby="newsletter-delivery-mode"
+                  >
                     <button
                       type="button"
-                      class="flex-1 rounded-md px-3 py-1 text-sm transition-colors {sendMode === 'now' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}"
+                      class="flex-1 rounded-md px-3 py-1 text-sm transition-colors {sendMode ===
+                      'now'
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-muted-foreground hover:text-foreground'}"
                       onclick={() => (sendMode = "now")}
                     >
                       Send now
                     </button>
                     <button
                       type="button"
-                      class="flex-1 rounded-md px-3 py-1 text-sm transition-colors {sendMode === 'scheduled' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}"
+                      class="flex-1 rounded-md px-3 py-1 text-sm transition-colors {sendMode ===
+                      'scheduled'
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-muted-foreground hover:text-foreground'}"
                       onclick={() => {
                         if (schedulerActive) sendMode = "scheduled";
                       }}
@@ -320,15 +321,17 @@
 
               {#if sendMode === "scheduled"}
                 <div class="space-y-2">
-                  <label for="nl-scheduled-date" class="text-sm font-medium">Scheduled send time</label>
-                  <Input
+                  <label for="nl-scheduled-date" class="text-sm font-medium">
+                    Scheduled send time
+                  </label>
+                  <RegionalDateInput
                     id="nl-scheduled-date"
                     type="datetime-local"
                     bind:value={scheduledDate}
                     class="w-full md:max-w-xs"
                   />
                   <p class="text-xs text-muted-foreground">
-                    Use your local time. The backend stores and runs the schedule in UTC.
+                    {regionalSettings().timezone}
                   </p>
                 </div>
               {/if}
@@ -404,16 +407,20 @@
                 </div>
               {:else if schedulerActive}
                 <div class="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3">
-                  <p class="text-sm font-medium text-emerald-700">Scheduled newsletters are active</p>
+                  <p class="text-sm font-medium text-emerald-700">
+                    Scheduled newsletters are active
+                  </p>
                   <p class="mt-1 text-xs text-muted-foreground">
-                    The runtime checks for due newsletters every {runtimeStatus?.scheduled_newsletters.poll_interval ?? "1m"}.
+                    The runtime checks for due newsletters every {runtimeStatus
+                      ?.scheduled_newsletters.poll_interval ?? "1m"}.
                   </p>
                 </div>
               {:else}
                 <div class="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3">
                   <p class="text-sm font-medium text-amber-700">Scheduling is not confirmed</p>
                   <p class="mt-1 text-xs text-muted-foreground">
-                    You can still send newsletters immediately, but scheduled delivery should not be trusted until runtime is active.
+                    You can still send newsletters immediately, but scheduled delivery should not be
+                    trusted until runtime is active.
                   </p>
                 </div>
               {/if}
@@ -462,7 +469,8 @@
                 }}
               >
                 <Select.Trigger class="w-full">
-                  {app.collections.find((c) => c.name === selectedCollection)?.label ?? "Select collection"}
+                  {app.collections.find((c) => c.name === selectedCollection)?.label ??
+                    "Select collection"}
                 </Select.Trigger>
                 <Select.Content>
                   {#each app.collections as col}
@@ -482,10 +490,14 @@
               {:else if entries.length > 0}
                 <div class="max-h-64 space-y-1 overflow-y-auto">
                   {#each entries as entry}
-                    {@const title = (entry.data?.title as string) || (entry.data?.name as string) || entry.slug}
+                    {@const title =
+                      (entry.data?.title as string) || (entry.data?.name as string) || entry.slug}
                     <button
                       type="button"
-                      class="w-full rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-muted {sourceEntryId === entry.id ? 'bg-primary/10 font-medium' : ''}"
+                      class="w-full rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-muted {sourceEntryId ===
+                      entry.id
+                        ? 'bg-primary/10 font-medium'
+                        : ''}"
                       onclick={() => selectEntry(entry)}
                     >
                       {title}
@@ -498,7 +510,8 @@
                 <div class="rounded-lg border p-3">
                   <p class="text-sm font-medium">Using content from {selectedEntry.slug}</p>
                   <p class="mt-1 text-xs text-muted-foreground">
-                    Subject and content were copied into the compose form. You can keep editing before sending.
+                    Subject and content were copied into the compose form. You can keep editing
+                    before sending.
                   </p>
                 </div>
               {/if}
@@ -516,7 +529,8 @@
             </Card.Header>
             <Card.Content class="space-y-3">
               <p class="text-sm text-muted-foreground">
-                Delivery status is now based on real issue and delivery records, not placeholder analytics.
+                Delivery status is now based on real issue and delivery records, not placeholder
+                analytics.
               </p>
               <div class="space-y-2">
                 {#each issues.slice(0, 3) as issue}
@@ -529,14 +543,17 @@
                     </div>
                     {#if issue.delivery.failed > 0}
                       <p class="mt-1 text-xs text-muted-foreground">
-                        {issue.delivery.failed} delivery failure{issue.delivery.failed === 1 ? "" : "s"} need review.
+                        {issue.delivery.failed} delivery failure{issue.delivery.failed === 1
+                          ? ""
+                          : "s"} need review.
                       </p>
                     {/if}
                   </div>
                 {/each}
                 {#if issues.length === 0}
                   <p class="text-xs text-muted-foreground">
-                    Sent and scheduled issues will appear here once you start using the newsletter workflow.
+                    Sent and scheduled issues will appear here once you start using the newsletter
+                    workflow.
                   </p>
                 {/if}
               </div>
@@ -558,7 +575,8 @@
               <Mail class="mb-4 size-12 text-muted-foreground/50" />
               <h2 class="mb-1 text-lg font-semibold">No newsletter issues yet</h2>
               <p class="mb-6 text-sm text-muted-foreground">
-                Create your first newsletter and this screen will track delivery history and failures.
+                Create your first newsletter and this screen will track delivery history and
+                failures.
               </p>
               <Button onclick={() => (activeView = "compose")}>
                 <Plus class="mr-2 size-4" />
@@ -589,7 +607,9 @@
                           <Badge variant="secondary">{issue.delivery.failed} failed</Badge>
                         {/if}
                       </div>
-                      <div class="mt-3 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                      <div
+                        class="mt-3 flex flex-wrap items-center gap-3 text-xs text-muted-foreground"
+                      >
                         {#if issue.sent_at}
                           <span class="flex items-center gap-1">
                             <CheckCircle2 class="size-3" />
@@ -660,9 +680,7 @@
       </div>
     </div>
     <Dialog.Footer>
-      <Button variant="outline" onclick={() => (showPreview = false)}>
-        Close
-      </Button>
+      <Button variant="outline" onclick={() => (showPreview = false)}>Close</Button>
       <Button
         onclick={() => {
           showPreview = false;
@@ -681,9 +699,7 @@
   <Dialog.Content class="max-h-[85vh] overflow-y-auto sm:max-w-3xl">
     <Dialog.Header>
       <Dialog.Title>{selectedIssue?.subject ?? "Newsletter issue"}</Dialog.Title>
-      <Dialog.Description>
-        Delivery details for this newsletter issue.
-      </Dialog.Description>
+      <Dialog.Description>Delivery details for this newsletter issue.</Dialog.Description>
     </Dialog.Header>
     {#if selectedIssue}
       <div class="space-y-4">
@@ -745,9 +761,7 @@
       </div>
     {/if}
     <Dialog.Footer>
-      <Button variant="outline" onclick={() => (showIssueDetail = false)}>
-        Close
-      </Button>
+      <Button variant="outline" onclick={() => (showIssueDetail = false)}>Close</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
@@ -760,9 +774,11 @@
       </AlertDialog.Title>
       <AlertDialog.Description>
         {#if sendMode === "scheduled" && scheduledDate}
-          Schedule "{subject}" for {new Date(scheduledDate).toLocaleString()}? The runtime will deliver it to the active subscriber list when that time arrives.
+          Schedule "{subject}" for {regionalFormatDateTime(scheduledDate)}? The runtime will deliver
+          it to the active subscriber list when that time arrives.
         {:else}
-          Send "{subject}" to the active subscriber list now? Delivery records will be stored for operator review.
+          Send "{subject}" to the active subscriber list now? Delivery records will be stored for
+          operator review.
         {/if}
       </AlertDialog.Description>
     </AlertDialog.Header>

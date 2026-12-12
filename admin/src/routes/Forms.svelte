@@ -1,4 +1,9 @@
 <script lang="ts">
+  import {
+    formatDate as regionalFieldDate,
+    formatDateTime as regionalFieldDateTime,
+  } from "$lib/regional/index.svelte";
+  import { formatDateTime as regionalFormatDateTime } from "$lib/regional/index.svelte";
   import { formsApi, type FormDefinition, type FormSubmission } from "$lib/api/forms";
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
@@ -210,13 +215,13 @@
     try {
       const response = await formsApi.updateSubmissionStatus(app.currentSpace.slug, id, status);
       const next = mapSubmission(response.submission);
-      submissions = submissions.map((submission) =>
-        submission.id === id ? next : submission,
-      );
+      submissions = submissions.map((submission) => (submission.id === id ? next : submission));
       if (selectedSubmission?.id === id) {
         selectedSubmission = next;
       }
-      toast.success(status === "reviewed" ? "Submission marked reviewed" : "Submission marked as spam");
+      toast.success(
+        status === "reviewed" ? "Submission marked reviewed" : "Submission marked as spam",
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to update submission");
     } finally {
@@ -277,12 +282,19 @@ ${fields}${captcha ? `\n\n${captcha}` : ""}
 <script>
   (function () {
     const form = document.currentScript.previousElementSibling;
+    const regionalScript = document.createElement("script");
+    regionalScript.src = ${JSON.stringify(window.location.origin + "/" + app.currentSpace?.slug + "/_themes/" + (app.currentSpace?.site?.theme.key || "default") + "/regional.js")};
+    regionalScript.onload = async () => {
+      const response = await fetch(${JSON.stringify(apiUrl.replace(/\/submit$/, ""))});
+      if (response.ok) window.DhiRegional.enhanceDateInputs(form, (await response.json()).form.regional);
+    };
+    document.head.appendChild(regionalScript);
     const status = form.querySelector("[data-form-status]");
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
       const response = await fetch(form.action, {
         method: "POST",
-        body: new FormData(form)
+        body: new URLSearchParams(new FormData(form))
       });
       const payload = await response.json();
       if (!response.ok) {
@@ -303,30 +315,32 @@ ${fields}${captcha ? `\n\n${captcha}` : ""}
   let embedCode = $derived(getEmbedCode(embedForm, embedFormat));
 
   function formatDate(iso: string) {
-    return new Date(iso).toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    return regionalFormatDateTime(iso);
   }
 
   function statusIcon(status: string) {
     switch (status) {
-      case "new": return Clock;
-      case "reviewed": return CheckCircle;
-      case "spam": return AlertTriangle;
-      default: return Clock;
+      case "new":
+        return Clock;
+      case "reviewed":
+        return CheckCircle;
+      case "spam":
+        return AlertTriangle;
+      default:
+        return Clock;
     }
   }
 
   function statusColor(status: string) {
     switch (status) {
-      case "new": return "default";
-      case "reviewed": return "secondary";
-      case "spam": return "destructive";
-      default: return "secondary" as const;
+      case "new":
+        return "default";
+      case "reviewed":
+        return "secondary";
+      case "spam":
+        return "destructive";
+      default:
+        return "secondary" as const;
     }
   }
 
@@ -377,7 +391,15 @@ ${fields}${captcha ? `\n\n${captcha}` : ""}
     const id = `f${Date.now()}`;
     builderFields = [
       ...builderFields,
-      { id, name: "", label: "New Field", type: "text", required: false, placeholder: "", options: [] },
+      {
+        id,
+        name: "",
+        label: "New Field",
+        type: "text",
+        required: false,
+        placeholder: "",
+        options: [],
+      },
     ];
     editingFieldId = id;
   }
@@ -423,21 +445,19 @@ ${fields}${captcha ? `\n\n${captcha}` : ""}
       }
     }
     try {
-      const response = await formsApi.updateSchema(
-        app.currentSpace.slug,
-        builderFormName,
-        {
-          label: formConfigs.find((form) => form.collectionName === builderFormName)?.collectionLabel ?? builderFormName,
-          fields: builderFields.map((field) => ({
-            name: slugify(field.name),
-            label: field.label.trim(),
-            type: field.type === "checkbox" ? "boolean" : field.type,
-            required: field.required,
-            placeholder: field.placeholder.trim(),
-            options: field.type === "select" ? field.options : undefined,
-          })),
-        },
-      );
+      const response = await formsApi.updateSchema(app.currentSpace.slug, builderFormName, {
+        label:
+          formConfigs.find((form) => form.collectionName === builderFormName)?.collectionLabel ??
+          builderFormName,
+        fields: builderFields.map((field) => ({
+          name: slugify(field.name),
+          label: field.label.trim(),
+          type: field.type === "checkbox" ? "boolean" : field.type,
+          required: field.required,
+          placeholder: field.placeholder.trim(),
+          options: field.type === "select" ? field.options : undefined,
+        })),
+      });
       upsertForm(mapDefinition(response.form));
       showFormBuilder = false;
       toast.success("Form schema saved");
@@ -485,7 +505,9 @@ ${fields}${captcha ? `\n\n${captcha}` : ""}
   }
 
   function upsertForm(next: FormConfig) {
-    const existingIndex = formConfigs.findIndex((form) => form.collectionName === next.collectionName);
+    const existingIndex = formConfigs.findIndex(
+      (form) => form.collectionName === next.collectionName,
+    );
     if (existingIndex >= 0) {
       formConfigs[existingIndex] = next;
     } else {
@@ -597,7 +619,12 @@ ${options}
       .replaceAll('"', "&quot;");
   }
 
-  function displayValue(value: unknown) {
+  function displayValue(value: unknown, key?: string) {
+    const field = formConfigs
+      .find((form) => form.collectionName === selectedSubmission?.formName)
+      ?.fields.find((field) => field.name === key);
+    if (field?.type === "date" && value) return regionalFieldDate(String(value));
+    if (field?.type === "datetime" && value) return regionalFieldDateTime(String(value));
     if (Array.isArray(value)) return value.join(", ");
     if (typeof value === "boolean") return value ? "Yes" : "No";
     if (value && typeof value === "object") return JSON.stringify(value);
@@ -665,8 +692,14 @@ ${options}
             <Card.Root>
               <Card.Content class="flex items-center justify-between py-4">
                 <div class="flex items-center gap-4">
-                  <div class="flex size-10 items-center justify-center rounded-lg {form.enabled ? 'bg-green-500/10' : 'bg-muted'}">
-                    <FileText class="size-5 {form.enabled ? 'text-green-600' : 'text-muted-foreground'}" />
+                  <div
+                    class="flex size-10 items-center justify-center rounded-lg {form.enabled
+                      ? 'bg-green-500/10'
+                      : 'bg-muted'}"
+                  >
+                    <FileText
+                      class="size-5 {form.enabled ? 'text-green-600' : 'text-muted-foreground'}"
+                    />
                   </div>
                   <div>
                     <div class="flex items-center gap-2">
@@ -676,7 +709,8 @@ ${options}
                       </Badge>
                     </div>
                     <p class="text-xs text-muted-foreground font-mono">
-                      /api/v1/public/spaces/{app.currentSpace?.slug ?? "..."}/forms/{form.collectionName}/submit
+                      /api/v1/public/spaces/{app.currentSpace?.slug ??
+                        "..."}/forms/{form.collectionName}/submit
                     </p>
                   </div>
                 </div>
@@ -715,16 +749,17 @@ ${options}
                   <Button
                     variant="outline"
                     size="sm"
-                    onclick={() => window.open(publicFormUrl(form.collectionName), "_blank", "noopener,noreferrer")}
+                    onclick={() =>
+                      window.open(
+                        publicFormUrl(form.collectionName),
+                        "_blank",
+                        "noopener,noreferrer",
+                      )}
                   >
                     <ExternalLink class="mr-1 size-3" />
                     Open
                   </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onclick={() => openFormEditor(form)}
-                  >
+                  <Button variant="outline" size="sm" onclick={() => openFormEditor(form)}>
                     <Settings class="size-4" />
                   </Button>
                 </div>
@@ -738,9 +773,11 @@ ${options}
     <!-- Submissions -->
     <Tabs.Content value="submissions" class="space-y-4 pt-4">
       <div class="flex items-center gap-2">
-        {#each (["all", "new", "reviewed", "spam"] as const) as filter}
+        {#each ["all", "new", "reviewed", "spam"] as const as filter}
           <button
-            class="rounded-full px-3 py-1 text-xs transition-colors {submissionFilter === filter ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-muted/80'}"
+            class="rounded-full px-3 py-1 text-xs transition-colors {submissionFilter === filter
+              ? 'bg-primary text-primary-foreground'
+              : 'bg-muted text-muted-foreground hover:bg-muted/80'}"
             onclick={() => (submissionFilter = filter)}
           >
             {filter.charAt(0).toUpperCase() + filter.slice(1)}
@@ -783,7 +820,13 @@ ${options}
               <Card.Root class="transition-colors hover:bg-muted/50">
                 <Card.Content class="flex items-center justify-between py-3">
                   <div class="flex items-center gap-3">
-                    <StatusIcon class="size-4 {submission.status === 'new' ? 'text-blue-500' : submission.status === 'spam' ? 'text-destructive' : 'text-muted-foreground'}" />
+                    <StatusIcon
+                      class="size-4 {submission.status === 'new'
+                        ? 'text-blue-500'
+                        : submission.status === 'spam'
+                          ? 'text-destructive'
+                          : 'text-muted-foreground'}"
+                    />
                     <div>
                       <div class="flex items-center gap-2">
                         <p class="text-sm font-medium">
@@ -810,17 +853,23 @@ ${options}
 </div>
 
 <!-- Form Configuration Dialog -->
-<Dialog.Root bind:open={showFormDialog} onOpenChange={(open) => { if (!open) editingForm = null; }}>
+<Dialog.Root
+  bind:open={showFormDialog}
+  onOpenChange={(open) => {
+    if (!open) editingForm = null;
+  }}
+>
   <Dialog.Content class="sm:max-w-lg max-h-[85vh] overflow-y-auto">
     {#if editingForm}
       <Dialog.Header>
         <Dialog.Title>Configure {editingForm.collectionLabel}</Dialog.Title>
-        <Dialog.Description>
-          Set up public submission handling for this form.
-        </Dialog.Description>
+        <Dialog.Description>Set up public submission handling for this form.</Dialog.Description>
       </Dialog.Header>
       <form
-        onsubmit={(e) => { e.preventDefault(); void saveFormConfig(); }}
+        onsubmit={(e) => {
+          e.preventDefault();
+          void saveFormConfig();
+        }}
         class="space-y-5"
       >
         <!-- Enable/Disable -->
@@ -896,9 +945,19 @@ ${options}
             <div class="space-y-3">
               <div class="space-y-2">
                 <span class="text-sm font-medium">Provider</span>
-                <Select.Root type="single" value={editingForm.captchaProvider} onValueChange={(v) => { if (v && editingForm) editingForm.captchaProvider = v; }}>
+                <Select.Root
+                  type="single"
+                  value={editingForm.captchaProvider}
+                  onValueChange={(v) => {
+                    if (v && editingForm) editingForm.captchaProvider = v;
+                  }}
+                >
                   <Select.Trigger>
-                    {editingForm.captchaProvider === "recaptcha" ? "Google reCAPTCHA" : editingForm.captchaProvider === "turnstile" ? "Cloudflare Turnstile" : "hCaptcha"}
+                    {editingForm.captchaProvider === "recaptcha"
+                      ? "Google reCAPTCHA"
+                      : editingForm.captchaProvider === "turnstile"
+                        ? "Cloudflare Turnstile"
+                        : "hCaptcha"}
                   </Select.Trigger>
                   <Select.Content>
                     <Select.Item value="recaptcha">Google reCAPTCHA v3</Select.Item>
@@ -909,13 +968,24 @@ ${options}
               </div>
               <div class="space-y-2">
                 <label for="captcha-site" class="text-sm font-medium">Site Key</label>
-                <Input id="captcha-site" placeholder="Enter site key" bind:value={editingForm.captchaSiteKey} />
+                <Input
+                  id="captcha-site"
+                  placeholder="Enter site key"
+                  bind:value={editingForm.captchaSiteKey}
+                />
               </div>
               <div class="space-y-2">
                 <label for="captcha-secret" class="text-sm font-medium">Secret Key</label>
-                <Input id="captcha-secret" type="password" placeholder="Enter secret key" bind:value={editingForm.captchaSecretKey} />
+                <Input
+                  id="captcha-secret"
+                  type="password"
+                  placeholder="Enter secret key"
+                  bind:value={editingForm.captchaSecretKey}
+                />
                 {#if editingForm.captchaSecretSet && !editingForm.captchaSecretKey}
-                  <p class="text-xs text-muted-foreground">A secret key is already saved. Leave this blank to keep it.</p>
+                  <p class="text-xs text-muted-foreground">
+                    A secret key is already saved. Leave this blank to keep it.
+                  </p>
                 {/if}
               </div>
             </div>
@@ -923,7 +993,9 @@ ${options}
         </div>
 
         <Dialog.Footer>
-          <Button variant="outline" type="button" onclick={() => (showFormDialog = false)}>Cancel</Button>
+          <Button variant="outline" type="button" onclick={() => (showFormDialog = false)}>
+            Cancel
+          </Button>
           <Button type="submit" disabled={savingForm}>
             {#if savingForm}
               <Loader2 class="mr-2 size-4 animate-spin" />
@@ -945,7 +1017,13 @@ ${options}
         Choose a collection to accept public submissions. A new API endpoint will be created.
       </Dialog.Description>
     </Dialog.Header>
-    <form onsubmit={(e) => { e.preventDefault(); void createForm(); }} class="space-y-4">
+    <form
+      onsubmit={(e) => {
+        e.preventDefault();
+        void createForm();
+      }}
+      class="space-y-4"
+    >
       <div class="space-y-2">
         <label for="form-label" class="text-sm font-medium">Form name</label>
         <Input id="form-label" placeholder="e.g. Contact Form" bind:value={newFormLabel} required />
@@ -964,7 +1042,9 @@ ${options}
         </p>
       </div>
       <Dialog.Footer>
-        <Button variant="outline" type="button" onclick={() => (showCreateForm = false)}>Cancel</Button>
+        <Button variant="outline" type="button" onclick={() => (showCreateForm = false)}>
+          Cancel
+        </Button>
         <Button type="submit" disabled={!newFormLabel || !newFormCollection}>Create</Button>
       </Dialog.Footer>
     </form>
@@ -972,7 +1052,12 @@ ${options}
 </Dialog.Root>
 
 <!-- Submission Detail Dialog -->
-<Dialog.Root bind:open={showSubmissionDetail} onOpenChange={(open) => { if (!open) selectedSubmission = null; }}>
+<Dialog.Root
+  bind:open={showSubmissionDetail}
+  onOpenChange={(open) => {
+    if (!open) selectedSubmission = null;
+  }}
+>
   <Dialog.Content class="sm:max-w-lg">
     {#if selectedSubmission}
       <Dialog.Header>
@@ -996,29 +1081,29 @@ ${options}
               <span class="w-24 shrink-0 text-sm font-medium text-muted-foreground capitalize">
                 {key.replace(/_/g, " ")}
               </span>
-              <span class="text-sm break-words">{displayValue(value)}</span>
+              <span class="text-sm break-words">{displayValue(value, key)}</span>
             </div>
           {/each}
         </div>
 
         <div class="flex items-center gap-2">
           {#if selectedSubmission.status !== "reviewed"}
-              <Button
-                size="sm"
-                onclick={() => void markSubmission(selectedSubmission!.id, "reviewed")}
-                disabled={mutatingSubmissionId === selectedSubmission.id}
-              >
+            <Button
+              size="sm"
+              onclick={() => void markSubmission(selectedSubmission!.id, "reviewed")}
+              disabled={mutatingSubmissionId === selectedSubmission.id}
+            >
               <CheckCircle class="mr-1 size-3" />
               Mark reviewed
             </Button>
           {/if}
           {#if selectedSubmission.status !== "spam"}
-              <Button
-                variant="outline"
-                size="sm"
-                onclick={() => void markSubmission(selectedSubmission!.id, "spam")}
-                disabled={mutatingSubmissionId === selectedSubmission.id}
-              >
+            <Button
+              variant="outline"
+              size="sm"
+              onclick={() => void markSubmission(selectedSubmission!.id, "spam")}
+              disabled={mutatingSubmissionId === selectedSubmission.id}
+            >
               <AlertTriangle class="mr-1 size-3" />
               Mark as spam
             </Button>
@@ -1043,21 +1128,23 @@ ${options}
   <Dialog.Content class="sm:max-w-lg">
     <Dialog.Header>
       <Dialog.Title>Embed {selectedEmbedForm?.collectionLabel ?? "Form"}</Dialog.Title>
-      <Dialog.Description>
-        Copy the code below and paste it into your website.
-      </Dialog.Description>
+      <Dialog.Description>Copy the code below and paste it into your website.</Dialog.Description>
     </Dialog.Header>
 
     <div class="space-y-4">
       <div class="flex gap-2">
         <button
-          class="rounded-md px-3 py-1.5 text-sm transition-colors {embedFormat === 'html' ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}"
+          class="rounded-md px-3 py-1.5 text-sm transition-colors {embedFormat === 'html'
+            ? 'bg-primary text-primary-foreground'
+            : 'bg-muted text-muted-foreground'}"
           onclick={() => (embedFormat = "html")}
         >
           HTML Form
         </button>
         <button
-          class="rounded-md px-3 py-1.5 text-sm transition-colors {embedFormat === 'iframe' ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}"
+          class="rounded-md px-3 py-1.5 text-sm transition-colors {embedFormat === 'iframe'
+            ? 'bg-primary text-primary-foreground'
+            : 'bg-muted text-muted-foreground'}"
           onclick={() => (embedFormat = "iframe")}
         >
           iFrame
@@ -1065,7 +1152,8 @@ ${options}
       </div>
 
       <div class="relative">
-        <pre class="max-h-64 overflow-auto rounded-lg bg-muted p-4 text-xs font-mono">{embedCode}</pre>
+        <pre
+          class="max-h-64 overflow-auto rounded-lg bg-muted p-4 text-xs font-mono">{embedCode}</pre>
         <Button
           variant="outline"
           size="sm"
@@ -1081,9 +1169,11 @@ ${options}
 
       <p class="text-xs text-muted-foreground">
         {#if embedFormat === "html"}
-          This snippet is generated from the current form schema and posts directly to your public submission endpoint.
+          This snippet is generated from the current form schema and posts directly to your public
+          submission endpoint.
         {:else}
-          The iframe uses the hosted public form page and is the easiest option when CAPTCHA is enabled.
+          The iframe uses the hosted public form page and is the easiest option when CAPTCHA is
+          enabled.
         {/if}
       </p>
     </div>
@@ -1114,7 +1204,9 @@ ${options}
         {#each builderFields as field (field.id)}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div
-            class="rounded-lg border transition-all {dragOverFieldId === field.id ? 'ring-2 ring-primary' : ''} {editingFieldId === field.id ? 'bg-accent/30' : ''}"
+            class="rounded-lg border transition-all {dragOverFieldId === field.id
+              ? 'ring-2 ring-primary'
+              : ''} {editingFieldId === field.id ? 'bg-accent/30' : ''}"
             ondragover={(e) => handleFieldDragOver(e, field.id)}
             ondragleave={() => (dragOverFieldId = null)}
             ondrop={() => handleFieldDrop(field.id)}
@@ -1125,7 +1217,10 @@ ${options}
                 class="cursor-grab text-muted-foreground active:cursor-grabbing"
                 draggable="true"
                 ondragstart={() => handleFieldDragStart(field.id)}
-                ondragend={() => { draggingFieldId = null; dragOverFieldId = null; }}
+                ondragend={() => {
+                  draggingFieldId = null;
+                  dragOverFieldId = null;
+                }}
               >
                 <GripVertical class="size-4" />
               </div>
@@ -1171,18 +1266,36 @@ ${options}
                 <div class="grid grid-cols-2 gap-3">
                   <div class="space-y-1">
                     <label for="fb-label-{field.id}" class="text-xs font-medium">Label</label>
-                    <Input id="fb-label-{field.id}" bind:value={field.label} class="h-8 text-xs" placeholder="Field label" />
+                    <Input
+                      id="fb-label-{field.id}"
+                      bind:value={field.label}
+                      class="h-8 text-xs"
+                      placeholder="Field label"
+                    />
                   </div>
                   <div class="space-y-1">
                     <label for="fb-name-{field.id}" class="text-xs font-medium">API name</label>
-                    <Input id="fb-name-{field.id}" bind:value={field.name} class="h-8 font-mono text-xs" placeholder="field_name" />
+                    <Input
+                      id="fb-name-{field.id}"
+                      bind:value={field.name}
+                      class="h-8 font-mono text-xs"
+                      placeholder="field_name"
+                    />
                   </div>
                 </div>
                 <div class="grid grid-cols-2 gap-3">
                   <div class="space-y-1">
                     <span class="text-xs font-medium">Type</span>
-                    <Select.Root type="single" value={field.type} onValueChange={(v) => { if (v) field.type = v as FormField["type"]; }}>
-                      <Select.Trigger class="h-8 text-xs">{FIELD_TYPES.find((t) => t.value === field.type)?.label ?? field.type}</Select.Trigger>
+                    <Select.Root
+                      type="single"
+                      value={field.type}
+                      onValueChange={(v) => {
+                        if (v) field.type = v as FormField["type"];
+                      }}
+                    >
+                      <Select.Trigger class="h-8 text-xs">
+                        {FIELD_TYPES.find((t) => t.value === field.type)?.label ?? field.type}
+                      </Select.Trigger>
                       <Select.Content>
                         {#each FIELD_TYPES as ft}
                           <Select.Item value={ft.value}>{ft.label}</Select.Item>
@@ -1192,7 +1305,12 @@ ${options}
                   </div>
                   <div class="space-y-1">
                     <label for="fb-ph-{field.id}" class="text-xs font-medium">Placeholder</label>
-                    <Input id="fb-ph-{field.id}" bind:value={field.placeholder} class="h-8 text-xs" placeholder="Placeholder text" />
+                    <Input
+                      id="fb-ph-{field.id}"
+                      bind:value={field.placeholder}
+                      class="h-8 text-xs"
+                      placeholder="Placeholder text"
+                    />
                   </div>
                 </div>
                 <div class="flex items-center gap-3">
@@ -1203,11 +1321,18 @@ ${options}
                 </div>
                 {#if field.type === "select"}
                   <div class="space-y-1">
-                    <label for="fb-opts-{field.id}" class="text-xs font-medium">Options (comma-separated)</label>
+                    <label for="fb-opts-{field.id}" class="text-xs font-medium">
+                      Options (comma-separated)
+                    </label>
                     <Input
                       id="fb-opts-{field.id}"
                       value={field.options.join(", ")}
-                      oninput={(e) => { field.options = e.currentTarget.value.split(",").map((s) => s.trim()).filter(Boolean); }}
+                      oninput={(e) => {
+                        field.options = e.currentTarget.value
+                          .split(",")
+                          .map((s) => s.trim())
+                          .filter(Boolean);
+                      }}
                       class="h-8 text-xs"
                       placeholder="Option 1, Option 2, Option 3"
                     />

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatDateTime as regionalFormatDateTime } from "$lib/regional/index.svelte";
   import {
     Activity,
     AlignLeft,
@@ -385,13 +386,7 @@
     }
   }
   function formatDateTime(value: string | null | undefined): string {
-    if (!value) return "Not set";
-    return new Date(value).toLocaleString(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    return regionalFormatDateTime(value);
   }
   function dateSortValue(value: string | null | undefined): number {
     if (!value) return 0;

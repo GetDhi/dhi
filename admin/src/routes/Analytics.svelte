@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TrafficChart from "$lib/components/analytics/TrafficChart.svelte";
   import { app } from "$lib/stores/app.svelte";
   import { analyticsApi, type AnalyticsOverview } from "$lib/api/analytics";
   import { navigate } from "$lib/router";
@@ -26,24 +27,26 @@
     void loadOverview();
   });
 
+  let requestToken = 0;
   async function loadOverview() {
-    if (!app.currentSpace) return;
+    const space = app.currentSpace;
+    if (!space) return;
+    const token = ++requestToken;
+    const selectedPeriod = period;
     loading = true;
     error = "";
     try {
-      const response = await analyticsApi.overview(app.currentSpace.slug, period);
+      const response = await analyticsApi.overview(space.slug, selectedPeriod);
+      if (token !== requestToken) return;
       overview = response.overview;
     } catch (err) {
+      if (token !== requestToken) return;
       overview = null;
       error = err instanceof Error ? err.message : "Failed to load analytics";
     } finally {
-      loading = false;
+      if (token === requestToken) loading = false;
     }
   }
-
-  let maxViews = $derived(
-    Math.max(1, ...(overview?.timeseries ?? []).map((point) => point.page_views)),
-  );
 
   function formatNumber(value: number) {
     return new Intl.NumberFormat("en-US").format(value);
@@ -78,17 +81,18 @@
       onValueChange={(next) => {
         if (!next || next === period) return;
         period = next;
-        void loadOverview();
       }}
     >
-      <Select.Trigger class="w-32">
+      <Select.Trigger class="w-32" aria-label="Analytics period">
         <CalendarDays class="mr-2 size-4" />
         {period === "24h" ? "24 hours" : period === "30d" ? "30 days" : "7 days"}
       </Select.Trigger>
       <Select.Content>
-        <Select.Item value="24h">Last 24 hours</Select.Item>
-        <Select.Item value="7d">Last 7 days</Select.Item>
-        <Select.Item value="30d">Last 30 days</Select.Item>
+        <Select.Group>
+          <Select.Item value="24h">Last 24 hours</Select.Item>
+          <Select.Item value="7d">Last 7 days</Select.Item>
+          <Select.Item value="30d">Last 30 days</Select.Item>
+        </Select.Group>
       </Select.Content>
     </Select.Root>
   </div>
@@ -138,40 +142,9 @@
     <Card.Root>
       <Card.Header>
         <Card.Title>Traffic over time</Card.Title>
-        <Card.Description>
-          {period === "24h" ? "Hourly" : "Daily"} page views and unique visitors.
-        </Card.Description>
       </Card.Header>
       <Card.Content>
-        {#if overview.timeseries.length === 0}
-          <p class="text-sm text-muted-foreground">No public traffic has been recorded yet.</p>
-        {:else}
-          <div class="flex items-end gap-1" style="height: 200px;">
-            {#each overview.timeseries as point}
-              <div class="group relative flex flex-1 flex-col items-center justify-end" style="height: 100%;">
-                <div
-                  class="w-full rounded-t bg-primary/20 transition-colors group-hover:bg-primary/35"
-                  style={`height: ${(point.page_views / maxViews) * 100}%;`}
-                >
-                  <div
-                    class="w-full rounded-t bg-primary"
-                    style={`height: ${point.page_views > 0 ? (point.unique_visitors / point.page_views) * 100 : 0}%;`}
-                  ></div>
-                </div>
-                <div class="absolute -top-16 left-1/2 z-10 hidden -translate-x-1/2 rounded-md border bg-popover px-3 py-2 text-xs shadow-sm group-hover:block">
-                  <p class="font-medium">{point.label}</p>
-                  <p class="text-muted-foreground">{formatNumber(point.page_views)} views</p>
-                  <p class="text-muted-foreground">{formatNumber(point.unique_visitors)} visitors</p>
-                </div>
-              </div>
-            {/each}
-          </div>
-          <div class="mt-2 flex justify-between text-[10px] text-muted-foreground">
-            <span>{overview.timeseries[0]?.label}</span>
-            <span>{overview.timeseries[Math.floor(overview.timeseries.length / 2)]?.label}</span>
-            <span>{overview.timeseries[overview.timeseries.length - 1]?.label}</span>
-          </div>
-        {/if}
+        <TrafficChart points={overview.timeseries} period={overview.period} />
       </Card.Content>
     </Card.Root>
 
@@ -202,7 +175,9 @@
                   <span class="w-6 text-center text-xs text-muted-foreground">{index + 1}</span>
                   <div class="min-w-0 flex-1">
                     <p class="truncate font-medium">{item.title}</p>
-                    <div class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <div
+                      class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
+                    >
                       {#if item.collection}
                         <span>{item.collection_label || item.collection}</span>
                       {/if}
@@ -210,7 +185,9 @@
                     </div>
                   </div>
                   <span class="w-20 text-right font-mono text-xs">{formatNumber(item.views)}</span>
-                  <span class="w-20 text-right font-mono text-xs">{formatNumber(item.visitor_count)}</span>
+                  <span class="w-20 text-right font-mono text-xs">
+                    {formatNumber(item.visitor_count)}
+                  </span>
                 </button>
               {/each}
             </div>

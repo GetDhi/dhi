@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"dhi/internal/auth"
+	"dhi/internal/content"
 	"dhi/internal/forms"
 	"dhi/internal/permissions"
 	"dhi/internal/respond"
@@ -330,7 +331,7 @@ func statusForFormsError(err error) int {
 		return http.StatusForbidden
 	case errors.Is(err, auth.ErrUnauthorized):
 		return http.StatusUnauthorized
-	case errors.Is(err, forms.ErrInvalid):
+	case errors.Is(err, forms.ErrInvalid), errors.Is(err, content.ErrInvalid):
 		return http.StatusBadRequest
 	default:
 		return http.StatusInternalServerError

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { settings as regionalSettings } from "$lib/regional/index.svelte";
+  import { formatDateTime as regionalFormatDateTime } from "$lib/regional/index.svelte";
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
   import { navigate } from "$lib/router";
@@ -132,17 +134,13 @@
     const action = automationStepTypes.find((item) => item.value === type);
     const config = { ...(action?.defaults ?? defaultStepConfig(type)) };
     steps = steps.map((step, i) =>
-      i === index
-        ? { ...step, type, label: action?.label ?? type, config }
-        : step,
+      i === index ? { ...step, type, label: action?.label ?? type, config } : step,
     );
   }
 
   function updateStepConfig(index: number, key: string, value: string) {
     steps = steps.map((step, i) =>
-      i === index
-        ? { ...step, config: { ...step.config, [key]: value } }
-        : step,
+      i === index ? { ...step, config: { ...step.config, [key]: value } } : step,
     );
   }
 
@@ -217,12 +215,7 @@
   }
 
   function formatDate(dateStr: string): string {
-    return new Date(dateStr).toLocaleDateString(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    return regionalFormatDateTime(dateStr);
   }
 
   function runDuration(run: FlowRun): string {
@@ -251,15 +244,15 @@
   }
 
   let scheduleRuntimeActive = $derived(
-    runtimeStatus?.scheduled_flows?.enabled &&
-      runtimeStatus.scheduled_flows.status === "active",
+    runtimeStatus?.scheduled_flows?.enabled && runtimeStatus.scheduled_flows.status === "active",
   );
 
   let createDisabledReason = $derived.by(() => {
     if (!flowName.trim()) return "Add a flow name.";
     if (triggerType === "event" && !triggerEvent) return "Select an event trigger.";
     if (triggerType === "schedule" && !triggerCron.trim()) return "Add a cron expression.";
-    if (triggerType === "schedule" && !scheduleRuntimeActive) return "Scheduled flow runtime is not active.";
+    if (triggerType === "schedule" && !scheduleRuntimeActive)
+      return "Scheduled flow runtime is not active.";
     if (steps.length === 0) return "Add at least one step.";
     return "";
   });
@@ -283,15 +276,11 @@
   </div>
 
   <div class="flex flex-wrap gap-2">
-    <Button variant="outline" size="sm" onclick={() => navigate("/automation")}>
-      Overview
-    </Button>
+    <Button variant="outline" size="sm" onclick={() => navigate("/automation")}>Overview</Button>
     <Button variant="outline" size="sm" onclick={() => navigate("/automation/webhooks")}>
       Webhooks
     </Button>
-    <Button variant="default" size="sm" disabled>
-      Flows
-    </Button>
+    <Button variant="default" size="sm" disabled>Flows</Button>
     {#if canViewAuditLog}
       <Button variant="outline" size="sm" onclick={() => navigate("/automation/audit-log")}>
         Audit Log
@@ -365,7 +354,11 @@
           <Card.Content class="pt-6">
             <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
               <div class="flex items-start gap-3">
-                <div class="flex size-10 items-center justify-center rounded-lg {flow.enabled ? 'bg-primary/10' : 'bg-muted'}">
+                <div
+                  class="flex size-10 items-center justify-center rounded-lg {flow.enabled
+                    ? 'bg-primary/10'
+                    : 'bg-muted'}"
+                >
                   <Zap class="size-5 {flow.enabled ? 'text-primary' : 'text-muted-foreground'}" />
                 </div>
                 <div>
@@ -376,7 +369,9 @@
                     </Badge>
                   </div>
                   <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                    <Badge variant="outline" class="text-[10px]">{triggerLabel(flow.trigger_type)}</Badge>
+                    <Badge variant="outline" class="text-[10px]">
+                      {triggerLabel(flow.trigger_type)}
+                    </Badge>
                     <span class="font-mono">{triggerSummary(flow)}</span>
                     <span>{flow.steps.length} step{flow.steps.length === 1 ? "" : "s"}</span>
                     <span>{flow.run_count} run{flow.run_count === 1 ? "" : "s"}</span>
@@ -430,7 +425,12 @@
     >
       <div class="space-y-2">
         <label for="flow-name" class="text-sm font-medium">Name</label>
-        <Input id="flow-name" bind:value={flowName} placeholder="Notify editorial webhook on publish" required />
+        <Input
+          id="flow-name"
+          bind:value={flowName}
+          placeholder="Notify editorial webhook on publish"
+          required
+        />
       </div>
 
       <Separator />
@@ -447,7 +447,8 @@
           }}
         >
           <Select.Trigger class="w-full">
-            {FLOW_TRIGGER_TYPES.find((item) => item.value === triggerType)?.label ?? "Select trigger"}
+            {FLOW_TRIGGER_TYPES.find((item) => item.value === triggerType)?.label ??
+              "Select trigger"}
           </Select.Trigger>
           <Select.Content>
             {#each FLOW_TRIGGER_TYPES as trigger}
@@ -483,8 +484,15 @@
           </Select.Root>
         {:else}
           <div class="space-y-2">
-            <label for="flow-cron" class="text-sm font-medium">Cron expression</label>
-            <Input id="flow-cron" bind:value={triggerCron} placeholder="0 9 * * *" class="font-mono" />
+            <label for="flow-cron" class="text-sm font-medium">
+              Cron expression ({regionalSettings().timezone})
+            </label>
+            <Input
+              id="flow-cron"
+              bind:value={triggerCron}
+              placeholder="0 9 * * *"
+              class="font-mono"
+            />
             <p class="text-xs text-muted-foreground">
               Five-field cron only. Scheduled flows depend on the active runtime worker.
             </p>
@@ -557,12 +565,14 @@
                       <Input
                         placeholder="POST"
                         value={(step.config.method as string) ?? "POST"}
-                        oninput={(e) => updateStepConfig(index, "method", (e.target as HTMLInputElement).value)}
+                        oninput={(e) =>
+                          updateStepConfig(index, "method", (e.target as HTMLInputElement).value)}
                       />
                       <Input
                         placeholder="https://example.com/hooks/publish"
                         value={(step.config.url as string) ?? ""}
-                        oninput={(e) => updateStepConfig(index, "url", (e.target as HTMLInputElement).value)}
+                        oninput={(e) =>
+                          updateStepConfig(index, "url", (e.target as HTMLInputElement).value)}
                       />
                     </div>
                     <textarea
@@ -570,39 +580,45 @@
                       class="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       placeholder={'{"entry":"{{entry.slug}}"}'}
                       value={(step.config.body as string) ?? ""}
-                      oninput={(e) => updateStepConfig(index, "body", (e.target as HTMLTextAreaElement).value)}
+                      oninput={(e) =>
+                        updateStepConfig(index, "body", (e.target as HTMLTextAreaElement).value)}
                     ></textarea>
                   {:else if step.type === "send_email"}
                     <Input
                       placeholder="Recipient email"
                       value={(step.config.to as string) ?? ""}
-                      oninput={(e) => updateStepConfig(index, "to", (e.target as HTMLInputElement).value)}
+                      oninput={(e) =>
+                        updateStepConfig(index, "to", (e.target as HTMLInputElement).value)}
                     />
                     <Input
                       placeholder="Subject"
                       value={(step.config.subject as string) ?? ""}
-                      oninput={(e) => updateStepConfig(index, "subject", (e.target as HTMLInputElement).value)}
+                      oninput={(e) =>
+                        updateStepConfig(index, "subject", (e.target as HTMLInputElement).value)}
                     />
                     <textarea
                       rows="3"
                       class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       placeholder="Plain text body"
                       value={(step.config.text as string) ?? ""}
-                      oninput={(e) => updateStepConfig(index, "text", (e.target as HTMLTextAreaElement).value)}
+                      oninput={(e) =>
+                        updateStepConfig(index, "text", (e.target as HTMLTextAreaElement).value)}
                     ></textarea>
                     <textarea
                       rows="4"
                       class="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       placeholder="<p>Optional HTML body</p>"
                       value={(step.config.html as string) ?? ""}
-                      oninput={(e) => updateStepConfig(index, "html", (e.target as HTMLTextAreaElement).value)}
+                      oninput={(e) =>
+                        updateStepConfig(index, "html", (e.target as HTMLTextAreaElement).value)}
                     ></textarea>
                   {:else}
                     {#if step.type === "log"}
                       <Input
                         placeholder="Log message"
                         value={(step.config.message as string) ?? ""}
-                        oninput={(e) => updateStepConfig(index, "message", (e.target as HTMLInputElement).value)}
+                        oninput={(e) =>
+                          updateStepConfig(index, "message", (e.target as HTMLInputElement).value)}
                       />
                     {:else}
                       {#each stepTypeDef(step.type)?.config_fields ?? [] as field (field.key)}
@@ -620,7 +636,10 @@
                                 onCheckedChange={(value) => {
                                   steps = steps.map((current, currentIndex) =>
                                     currentIndex === index
-                                      ? { ...current, config: { ...current.config, [field.key]: value } }
+                                      ? {
+                                          ...current,
+                                          config: { ...current.config, [field.key]: value },
+                                        }
                                       : current,
                                   );
                                 }}
@@ -634,7 +653,8 @@
                                 class="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 placeholder={field.placeholder ?? ""}
                                 value={String(step.config[field.key] ?? field.default ?? "")}
-                                oninput={(e) => updateStepConfig(index, field.key, e.currentTarget.value)}
+                                oninput={(e) =>
+                                  updateStepConfig(index, field.key, e.currentTarget.value)}
                               ></textarea>
                             </label>
                           {:else if field.type === "select"}
@@ -643,7 +663,8 @@
                               <select
                                 class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                                 value={String(step.config[field.key] ?? field.default ?? "")}
-                                onchange={(e) => updateStepConfig(index, field.key, e.currentTarget.value)}
+                                onchange={(e) =>
+                                  updateStepConfig(index, field.key, e.currentTarget.value)}
                               >
                                 {#each field.options ?? [] as option}
                                   <option value={option}>{option}</option>
@@ -654,10 +675,15 @@
                             <label class="space-y-2">
                               <span class="text-sm font-medium">{field.label}</span>
                               <Input
-                                type={field.type === "number" ? "number" : field.secret ? "password" : "text"}
+                                type={field.type === "number"
+                                  ? "number"
+                                  : field.secret
+                                    ? "password"
+                                    : "text"}
                                 placeholder={field.placeholder ?? ""}
                                 value={String(step.config[field.key] ?? field.default ?? "")}
-                                oninput={(e) => updateStepConfig(index, field.key, e.currentTarget.value)}
+                                oninput={(e) =>
+                                  updateStepConfig(index, field.key, e.currentTarget.value)}
                               />
                             </label>
                           {/if}
@@ -733,7 +759,11 @@
                   <Loader2 class="size-4 animate-spin text-primary" />
                 {/if}
                 <Badge
-                  variant={run.status === "completed" ? "default" : run.status === "failed" ? "secondary" : "outline"}
+                  variant={run.status === "completed"
+                    ? "default"
+                    : run.status === "failed"
+                      ? "secondary"
+                      : "outline"}
                 >
                   {run.status}
                 </Badge>
@@ -780,19 +810,31 @@
         </div>
 
         {#if runDetail.error}
-          <div class="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+          <div
+            class="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+          >
             {runDetail.error}
           </div>
         {/if}
 
         <div class="space-y-2">
           <p class="text-sm font-medium">Trigger data</p>
-          <pre class="max-h-48 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">{JSON.stringify(runDetail.trigger_data, null, 2)}</pre>
+          <pre
+            class="max-h-48 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">{JSON.stringify(
+              runDetail.trigger_data,
+              null,
+              2,
+            )}</pre>
         </div>
 
         <div class="space-y-2">
           <p class="text-sm font-medium">Step log</p>
-          <pre class="max-h-64 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">{JSON.stringify(runDetail.steps_log, null, 2)}</pre>
+          <pre
+            class="max-h-64 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">{JSON.stringify(
+              runDetail.steps_log,
+              null,
+              2,
+            )}</pre>
         </div>
       </div>
     {/if}

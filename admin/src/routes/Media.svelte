@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatDate as regionalFormatDate } from "$lib/regional/index.svelte";
   import { onMount } from "svelte";
   import { ToggleGroup } from "bits-ui";
   import * as Sheet from "$lib/components/ui/sheet";
@@ -960,7 +961,7 @@
               </Table.Cell><Table.Cell class="whitespace-nowrap text-muted-foreground">
                 {formatBytes(asset.size_bytes)}
               </Table.Cell><Table.Cell class="whitespace-nowrap text-muted-foreground">
-                {new Date(asset.created_at).toLocaleDateString()}
+                {regionalFormatDate(asset.created_at)}
               </Table.Cell><Table.Cell>
                 <button
                   class="max-w-52 truncate text-left text-sm text-muted-foreground hover:text-foreground hover:underline"
@@ -1044,7 +1045,7 @@
                     {asset.original_name}
                   </span><span class="block text-xs text-muted-foreground">
                     {formatBytes(asset.size_bytes)}{#if browserView === "recent" || searching}
-                      · {new Date(asset.created_at).toLocaleDateString()}{/if}
+                      · {regionalFormatDate(asset.created_at)}{/if}
                   </span>
                 </button>{@render FileActions(asset)}
               </div>
@@ -1160,7 +1161,7 @@
           <div class="flex justify-between">
             <span class="text-muted-foreground">Uploaded</span>
             <span>
-              {new Date(selectedAsset.created_at).toLocaleDateString()}
+              {regionalFormatDate(selectedAsset.created_at)}
             </span>
           </div>
           <div class="flex justify-between">

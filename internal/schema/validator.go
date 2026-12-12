@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"dhi/internal/regional"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -107,6 +108,7 @@ func DefaultSiteSettings(spaceName string) SiteSettings {
 	}
 
 	return SiteSettings{
+		Regional:     regional.Default(),
 		SiteName:     siteName,
 		Tagline:      "",
 		LogoURL:      "",
@@ -287,6 +289,11 @@ func availableNodeTypes(available AvailableExtensions) map[string]struct{} {
 
 func ValidateSiteSettings(input SiteSettings, fallback SiteSettings) (SiteSettings, error) {
 	next := fallback
+	region, err := regional.Validate(input.Regional, fallback.Regional)
+	if err != nil {
+		return SiteSettings{}, err
+	}
+	next.Regional = region
 
 	if siteName := strings.TrimSpace(input.SiteName); siteName != "" {
 		next.SiteName = siteName

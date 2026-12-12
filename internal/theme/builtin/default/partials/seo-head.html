@@ -12,5 +12,6 @@
 <link rel="alternate" type="application/rss+xml" title="{{ .Site.SiteName }} RSS" href="{{ .FeedURL }}">
 {{ range .AlternateLocales }}<link rel="alternate" hreflang="{{ .Code }}" href="{{ .URL }}">{{ end }}
 <link rel="stylesheet" href="{{ .BasePath }}/_themes/{{ .Site.Theme.Key }}/style.css">
+<script src="{{ .BasePath }}/_themes/{{ .Site.Theme.Key }}/regional.js"></script>
 <style>:root { --accent: {{ theme_string .Site.Theme.Settings "accent_color" "#0f766e" }}; }</style>
 {{ end }}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"dhi/internal/regional"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -71,16 +72,17 @@ type PublicField struct {
 }
 
 type PublicForm struct {
-	SpaceSlug       string        `json:"space_slug"`
-	SpaceName       string        `json:"space_name"`
-	CollectionName  string        `json:"collection_name"`
-	CollectionLabel string        `json:"collection_label"`
-	ActionURL       string        `json:"action_url"`
-	SuccessMessage  string        `json:"success_message"`
-	RedirectURL     string        `json:"redirect_url"`
-	CaptchaProvider string        `json:"captcha_provider,omitempty"`
-	CaptchaSiteKey  string        `json:"captcha_site_key,omitempty"`
-	Fields          []PublicField `json:"fields"`
+	Regional        regional.Settings `json:"regional"`
+	SpaceSlug       string            `json:"space_slug"`
+	SpaceName       string            `json:"space_name"`
+	CollectionName  string            `json:"collection_name"`
+	CollectionLabel string            `json:"collection_label"`
+	ActionURL       string            `json:"action_url"`
+	SuccessMessage  string            `json:"success_message"`
+	RedirectURL     string            `json:"redirect_url"`
+	CaptchaProvider string            `json:"captcha_provider,omitempty"`
+	CaptchaSiteKey  string            `json:"captcha_site_key,omitempty"`
+	Fields          []PublicField     `json:"fields"`
 }
 
 type CreateFormInput struct {
@@ -390,6 +392,7 @@ func (s *Service) PublicForm(ctx context.Context, spaceSlug, collectionName, bas
 		return PublicForm{}, err
 	}
 	form := PublicForm{
+		Regional:        space.Site.Regional,
 		SpaceSlug:       space.Slug,
 		SpaceName:       space.Name,
 		CollectionName:  collection.Name,

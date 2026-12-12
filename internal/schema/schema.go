@@ -1,9 +1,11 @@
 package schema
 
 import (
+	"encoding/json"
 	"time"
 
 	"dhi/internal/permissions"
+	"dhi/internal/regional"
 )
 
 type Space struct {
@@ -37,6 +39,7 @@ type Domain struct {
 }
 
 type SiteSettings struct {
+	Regional     regional.Settings  `json:"regional"`
 	SiteName     string             `json:"site_name"`
 	Tagline      string             `json:"tagline"`
 	LogoURL      string             `json:"logo_url,omitempty"`
@@ -293,7 +296,8 @@ type UpdateDomainInput struct {
 }
 
 type UpdateSiteInput struct {
-	Site SiteSettings `json:"site"`
+	Site       SiteSettings `json:"site"`
+	siteFields map[string]json.RawMessage
 }
 
 type CreateCollectionInput struct {

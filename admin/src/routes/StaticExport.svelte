@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatDateTime as regionalFormatDateTime } from "$lib/regional/index.svelte";
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
   import { extensionsApi, type ExtensionNodeType } from "$lib/api/extensions";
@@ -100,7 +101,12 @@
   let buildStatus = $state<BuildStatus>("idle");
   let buildProgress = $state(0);
   let buildLog = $state<string[]>([]);
-  let buildResult = $state<{ pages: number; assets: number; size: string; duration: string } | null>(null);
+  let buildResult = $state<{
+    pages: number;
+    assets: number;
+    size: string;
+    duration: string;
+  } | null>(null);
 
   async function startBuild() {
     buildStatus = "building";
@@ -153,9 +159,33 @@
   }
 
   let buildHistory = $state<BuildHistoryItem[]>([
-    { id: "b1", status: "success", pages: 42, size: "2.1 MB", duration: "2.8s", triggeredBy: "Manual", timestamp: new Date(Date.now() - 86400000).toISOString() },
-    { id: "b2", status: "success", pages: 38, size: "1.9 MB", duration: "2.5s", triggeredBy: "Auto (webhook)", timestamp: new Date(Date.now() - 172800000).toISOString() },
-    { id: "b3", status: "error", pages: 0, size: "—", duration: "0.4s", triggeredBy: "Manual", timestamp: new Date(Date.now() - 604800000).toISOString() },
+    {
+      id: "b1",
+      status: "success",
+      pages: 42,
+      size: "2.1 MB",
+      duration: "2.8s",
+      triggeredBy: "Manual",
+      timestamp: new Date(Date.now() - 86400000).toISOString(),
+    },
+    {
+      id: "b2",
+      status: "success",
+      pages: 38,
+      size: "1.9 MB",
+      duration: "2.5s",
+      triggeredBy: "Auto (webhook)",
+      timestamp: new Date(Date.now() - 172800000).toISOString(),
+    },
+    {
+      id: "b3",
+      status: "error",
+      pages: 0,
+      size: "—",
+      duration: "0.4s",
+      triggeredBy: "Manual",
+      timestamp: new Date(Date.now() - 604800000).toISOString(),
+    },
   ]);
 
   // --- Deploy Integrations ---
@@ -169,8 +199,22 @@
   }
 
   let deployTargets = $state<DeployTarget[]>([
-    { id: "d1", name: "Production", provider: "vercel", configured: true, webhookUrl: "https://api.vercel.com/v1/integrations/deploy/prj_xxx", lastDeployed: new Date(Date.now() - 86400000).toISOString() },
-    { id: "d2", name: "Staging", provider: "netlify", configured: true, webhookUrl: "https://api.netlify.com/build_hooks/abc123", lastDeployed: new Date(Date.now() - 172800000).toISOString() },
+    {
+      id: "d1",
+      name: "Production",
+      provider: "vercel",
+      configured: true,
+      webhookUrl: "https://api.vercel.com/v1/integrations/deploy/prj_xxx",
+      lastDeployed: new Date(Date.now() - 86400000).toISOString(),
+    },
+    {
+      id: "d2",
+      name: "Staging",
+      provider: "netlify",
+      configured: true,
+      webhookUrl: "https://api.netlify.com/build_hooks/abc123",
+      lastDeployed: new Date(Date.now() - 172800000).toISOString(),
+    },
   ]);
 
   let showAddDeploy = $state(false);
@@ -214,29 +258,40 @@
 
   function providerIcon(provider: string) {
     switch (provider) {
-      case "vercel": return "V";
-      case "netlify": return "N";
-      case "s3": return "S3";
-      default: return "W";
+      case "vercel":
+        return "V";
+      case "netlify":
+        return "N";
+      case "s3":
+        return "S3";
+      default:
+        return "W";
     }
   }
 
   function formatDate(iso: string) {
-    return new Date(iso).toLocaleDateString("en-US", {
-      month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit",
-    });
+    return regionalFormatDateTime(iso);
   }
 
   let extensionAudit = $derived(auditExtensionNodes(extensionNodes));
-  let exportAuditSummary = $derived(extensionSurfaceSummary(extensionAudit, "export", "Export render"));
+  let exportAuditSummary = $derived(
+    extensionSurfaceSummary(extensionAudit, "export", "Export render"),
+  );
   let restoreAuditSummary = $derived(extensionSurfaceSummary(extensionAudit, "restore"));
-  let exportFallbackCount = $derived(extensionSurfaceModeCount(extensionAudit, "export", "fallback"));
-  let restoreFallbackCount = $derived(extensionSurfaceModeCount(extensionAudit, "restore", "fallback"));
+  let exportFallbackCount = $derived(
+    extensionSurfaceModeCount(extensionAudit, "export", "fallback"),
+  );
+  let restoreFallbackCount = $derived(
+    extensionSurfaceModeCount(extensionAudit, "restore", "fallback"),
+  );
   let exportMissingCount = $derived(extensionSurfaceModeCount(extensionAudit, "export", "none"));
   let restoreMissingCount = $derived(extensionSurfaceModeCount(extensionAudit, "restore", "none"));
   let nonNativeExportNodes = $derived(
-    extensionNodes.filter((node) =>
-      extensionNodeSupportMode(node, "export") !== "native" || extensionNodeSupportMode(node, "restore") !== "native"),
+    extensionNodes.filter(
+      (node) =>
+        extensionNodeSupportMode(node, "export") !== "native" ||
+        extensionNodeSupportMode(node, "restore") !== "native",
+    ),
   );
 
   $effect(() => {
@@ -298,9 +353,19 @@
               <div class="grid gap-4 sm:grid-cols-2">
                 <div class="space-y-2">
                   <span class="text-sm font-medium">Output Format</span>
-                  <Select.Root type="single" value={outputFormat} onValueChange={(v) => { if (v) outputFormat = v; }}>
+                  <Select.Root
+                    type="single"
+                    value={outputFormat}
+                    onValueChange={(v) => {
+                      if (v) outputFormat = v;
+                    }}
+                  >
                     <Select.Trigger>
-                      {outputFormat === "html" ? "Static HTML" : outputFormat === "next" ? "Next.js" : "Hugo"}
+                      {outputFormat === "html"
+                        ? "Static HTML"
+                        : outputFormat === "next"
+                          ? "Next.js"
+                          : "Hugo"}
                     </Select.Trigger>
                     <Select.Content>
                       <Select.Item value="html">Static HTML</Select.Item>
@@ -311,7 +376,12 @@
                 </div>
                 <div class="space-y-2">
                   <label for="base-path" class="text-sm font-medium">Base Path</label>
-                  <Input id="base-path" bind:value={customBasePath} placeholder="/" class="font-mono" />
+                  <Input
+                    id="base-path"
+                    bind:value={customBasePath}
+                    placeholder="/"
+                    class="font-mono"
+                  />
                 </div>
               </div>
 
@@ -362,7 +432,12 @@
                     {route.type}
                   </Badge>
                   {#if route.type === "custom"}
-                    <Button variant="ghost" size="sm" class="size-6 p-0" onclick={() => removeRoute(route.path)}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      class="size-6 p-0"
+                      onclick={() => removeRoute(route.path)}
+                    >
                       <Trash2 class="size-3 text-destructive" />
                     </Button>
                   {/if}
@@ -374,9 +449,16 @@
                   placeholder="/custom-route"
                   bind:value={customRoutePath}
                   class="font-mono text-xs"
-                  onkeydown={(e) => { if (e.key === "Enter") addCustomRoute(); }}
+                  onkeydown={(e) => {
+                    if (e.key === "Enter") addCustomRoute();
+                  }}
                 />
-                <Button variant="outline" size="sm" onclick={addCustomRoute} disabled={!customRoutePath.trim()}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onclick={addCustomRoute}
+                  disabled={!customRoutePath.trim()}
+                >
                   <Plus class="mr-1 size-3" />
                   Add
                 </Button>
@@ -409,8 +491,11 @@
                   Checking enabled extension nodes…
                 </div>
               {:else if extensionNodes.length === 0}
-                <div class="rounded-lg border border-dashed px-3 py-3 text-sm text-muted-foreground">
-                  No enabled extension nodes detected for this space. Static export will rely only on the built-in document node contract above.
+                <div
+                  class="rounded-lg border border-dashed px-3 py-3 text-sm text-muted-foreground"
+                >
+                  No enabled extension nodes detected for this space. Static export will rely only
+                  on the built-in document node contract above.
                 </div>
               {:else}
                 <div class="flex flex-wrap gap-2">
@@ -437,37 +522,68 @@
                   {/if}
                 </div>
                 <p class="text-xs leading-5 text-muted-foreground">
-                  Export preserves partial and unsupported extension nodes as explicit placeholders instead of dropping them, so generated output stays honest about unsupported content contracts.
+                  Export preserves partial and unsupported extension nodes as explicit placeholders
+                  instead of dropping them, so generated output stays honest about unsupported
+                  content contracts.
                 </p>
                 {#if extensionAudit.partial > 0 || extensionAudit.unsupported > 0}
-                  <div class="rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-3 text-xs text-amber-950">
+                  <div
+                    class="rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-3 text-xs text-amber-950"
+                  >
                     <p class="font-medium">Review before shipping</p>
                     <p class="mt-1 leading-5 text-amber-900/85">
-                      {extensionAudit.partial > 0 ? `${extensionAudit.partial} partial node type${extensionAudit.partial === 1 ? "" : "s"}` : ""}
+                      {extensionAudit.partial > 0
+                        ? `${extensionAudit.partial} partial node type${extensionAudit.partial === 1 ? "" : "s"}`
+                        : ""}
                       {extensionAudit.partial > 0 && extensionAudit.unsupported > 0 ? " and " : ""}
-                      {extensionAudit.unsupported > 0 ? `${extensionAudit.unsupported} unsupported node type${extensionAudit.unsupported === 1 ? "" : "s"}` : ""}
+                      {extensionAudit.unsupported > 0
+                        ? `${extensionAudit.unsupported} unsupported node type${extensionAudit.unsupported === 1 ? "" : "s"}`
+                        : ""}
                       {" "}will export in preserved placeholder form, with
-                      {" "}{exportFallbackCount} export placeholder surface{exportFallbackCount === 1 ? "" : "s"}
+                      {" "}{exportFallbackCount} export placeholder surface{exportFallbackCount ===
+                      1
+                        ? ""
+                        : "s"}
                       {#if exportMissingCount > 0}
-                        {" "}and {exportMissingCount} missing export surface{exportMissingCount === 1 ? "" : "s"}
+                        {" "}and {exportMissingCount} missing export surface{exportMissingCount ===
+                        1
+                          ? ""
+                          : "s"}
                       {/if}
                       .
                     </p>
                     {#if restoreFallbackCount > 0 || restoreMissingCount > 0}
                       <p class="mt-1 leading-5 text-amber-900/85">
-                        Restore parity still depends on {restoreFallbackCount} placeholder restore surface{restoreFallbackCount === 1 ? "" : "s"}
+                        Restore parity still depends on {restoreFallbackCount} placeholder restore surface{restoreFallbackCount ===
+                        1
+                          ? ""
+                          : "s"}
                         {#if restoreMissingCount > 0}
-                          {" "}and {restoreMissingCount} missing restore surface{restoreMissingCount === 1 ? "" : "s"}
+                          {" "}and {restoreMissingCount} missing restore surface{restoreMissingCount ===
+                          1
+                            ? ""
+                            : "s"}
                         {/if}
                         .
                       </p>
                     {/if}
                     <div class="mt-2 flex flex-wrap gap-2">
                       {#each nonNativeExportNodes as node}
-                        <Badge variant={extensionSupportLevelBadgeVariant(extensionNodeSupportLevel(node))} class="text-[10px]">
-                          {node.editor_label || node.name}: {extensionNodeSupportLabel(extensionNodeSupportLevel(node))}
-                          {" "}· export {extensionNodeSupportModeLabel(extensionNodeSupportMode(node, "export")).toLowerCase()}
-                          {" "}· restore {extensionNodeSupportModeLabel(extensionNodeSupportMode(node, "restore")).toLowerCase()}
+                        <Badge
+                          variant={extensionSupportLevelBadgeVariant(
+                            extensionNodeSupportLevel(node),
+                          )}
+                          class="text-[10px]"
+                        >
+                          {node.editor_label || node.name}: {extensionNodeSupportLabel(
+                            extensionNodeSupportLevel(node),
+                          )}
+                          {" "}· export {extensionNodeSupportModeLabel(
+                            extensionNodeSupportMode(node, "export"),
+                          ).toLowerCase()}
+                          {" "}· restore {extensionNodeSupportModeLabel(
+                            extensionNodeSupportMode(node, "restore"),
+                          ).toLowerCase()}
                         </Badge>
                       {/each}
                     </div>
@@ -494,13 +610,14 @@
                   <Play class="mr-2 size-4" />
                   Start Build
                 </Button>
-
               {:else if buildStatus === "building"}
                 <div class="space-y-3">
                   <div class="flex items-center gap-2">
                     <Loader2 class="size-4 animate-spin text-primary" />
                     <span class="text-sm font-medium">Building...</span>
-                    <span class="ml-auto text-sm font-mono text-muted-foreground">{buildProgress}%</span>
+                    <span class="ml-auto text-sm font-mono text-muted-foreground">
+                      {buildProgress}%
+                    </span>
                   </div>
                   <div class="h-2 w-full rounded-full bg-muted">
                     <div
@@ -508,16 +625,19 @@
                       style="width: {buildProgress}%;"
                     ></div>
                   </div>
-                  <div class="max-h-40 overflow-y-auto rounded-md bg-muted/30 p-2 font-mono text-xs">
+                  <div
+                    class="max-h-40 overflow-y-auto rounded-md bg-muted/30 p-2 font-mono text-xs"
+                  >
                     {#each buildLog as line}
                       <p class="text-muted-foreground">{line}</p>
                     {/each}
                   </div>
                 </div>
-
               {:else if buildStatus === "success" && buildResult}
                 <div class="flex flex-col items-center py-2">
-                  <div class="mb-3 flex size-12 items-center justify-center rounded-full bg-green-500/10">
+                  <div
+                    class="mb-3 flex size-12 items-center justify-center rounded-full bg-green-500/10"
+                  >
                     <CheckCircle class="size-6 text-green-600" />
                   </div>
                   <p class="font-medium text-green-700 dark:text-green-400">Build successful</p>
@@ -547,14 +667,22 @@
                     <Download class="mr-2 size-4" />
                     Download ZIP
                   </Button>
-                  <Button variant="outline" onclick={() => { buildStatus = "idle"; buildResult = null; buildLog = []; }}>
+                  <Button
+                    variant="outline"
+                    onclick={() => {
+                      buildStatus = "idle";
+                      buildResult = null;
+                      buildLog = [];
+                    }}
+                  >
                     <RotateCcw class="size-4" />
                   </Button>
                 </div>
-
               {:else if buildStatus === "error"}
                 <div class="flex flex-col items-center py-4">
-                  <div class="mb-3 flex size-12 items-center justify-center rounded-full bg-red-500/10">
+                  <div
+                    class="mb-3 flex size-12 items-center justify-center rounded-full bg-red-500/10"
+                  >
                     <XCircle class="size-6 text-red-500" />
                   </div>
                   <p class="font-medium text-red-500">Build failed</p>
@@ -602,13 +730,17 @@
             <Card.Root>
               <Card.Content class="flex items-center justify-between py-4">
                 <div class="flex items-center gap-4">
-                  <div class="flex size-10 items-center justify-center rounded-lg bg-muted font-bold text-sm">
+                  <div
+                    class="flex size-10 items-center justify-center rounded-lg bg-muted font-bold text-sm"
+                  >
                     {providerIcon(target.provider)}
                   </div>
                   <div>
                     <div class="flex items-center gap-2">
                       <p class="font-medium">{target.name}</p>
-                      <Badge variant="outline" class="text-[10px] capitalize">{target.provider}</Badge>
+                      <Badge variant="outline" class="text-[10px] capitalize">
+                        {target.provider}
+                      </Badge>
                     </div>
                     <p class="text-xs text-muted-foreground">
                       {#if target.lastDeployed}
@@ -633,11 +765,7 @@
                       Deploy
                     {/if}
                   </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onclick={() => removeDeployTarget(target.id)}
-                  >
+                  <Button variant="ghost" size="sm" onclick={() => removeDeployTarget(target.id)}>
                     <Trash2 class="size-4 text-destructive" />
                   </Button>
                 </div>
@@ -673,7 +801,10 @@
                       <p class="text-sm font-medium">
                         {build.status === "success" ? `${build.pages} pages` : "Build failed"}
                       </p>
-                      <Badge variant={build.status === "success" ? "default" : "destructive"} class="text-[10px]">
+                      <Badge
+                        variant={build.status === "success" ? "default" : "destructive"}
+                        class="text-[10px]"
+                      >
                         {build.status}
                       </Badge>
                     </div>
@@ -685,7 +816,12 @@
                 <div class="flex items-center gap-2 text-xs text-muted-foreground">
                   <span>{build.size}</span>
                   {#if build.status === "success"}
-                    <Button variant="ghost" size="sm" onclick={() => toast.info("Download not available for past builds in prototype")}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onclick={() =>
+                        toast.info("Download not available for past builds in prototype")}
+                    >
                       <Download class="size-3" />
                     </Button>
                   {/if}
@@ -708,16 +844,34 @@
         Configure a webhook URL that triggers a deploy on your hosting platform.
       </Dialog.Description>
     </Dialog.Header>
-    <form onsubmit={(e) => { e.preventDefault(); addDeployTarget(); }} class="space-y-4">
+    <form
+      onsubmit={(e) => {
+        e.preventDefault();
+        addDeployTarget();
+      }}
+      class="space-y-4"
+    >
       <div class="space-y-2">
         <label for="deploy-name" class="text-sm font-medium">Name</label>
         <Input id="deploy-name" placeholder="e.g. Production" bind:value={newDeployName} required />
       </div>
       <div class="space-y-2">
         <span class="text-sm font-medium">Provider</span>
-        <Select.Root type="single" value={newDeployProvider} onValueChange={(v) => { if (v) newDeployProvider = v; }}>
+        <Select.Root
+          type="single"
+          value={newDeployProvider}
+          onValueChange={(v) => {
+            if (v) newDeployProvider = v;
+          }}
+        >
           <Select.Trigger>
-            {newDeployProvider === "vercel" ? "Vercel" : newDeployProvider === "netlify" ? "Netlify" : newDeployProvider === "s3" ? "AWS S3" : "Custom Webhook"}
+            {newDeployProvider === "vercel"
+              ? "Vercel"
+              : newDeployProvider === "netlify"
+                ? "Netlify"
+                : newDeployProvider === "s3"
+                  ? "AWS S3"
+                  : "Custom Webhook"}
           </Select.Trigger>
           <Select.Content>
             <Select.Item value="vercel">Vercel</Select.Item>
@@ -741,10 +895,10 @@
         </p>
       </div>
       <Dialog.Footer>
-        <Button variant="outline" type="button" onclick={() => (showAddDeploy = false)}>Cancel</Button>
-        <Button type="submit" disabled={!newDeployName || !newDeployWebhook}>
-          Add target
+        <Button variant="outline" type="button" onclick={() => (showAddDeploy = false)}>
+          Cancel
         </Button>
+        <Button type="submit" disabled={!newDeployName || !newDeployWebhook}>Add target</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { fromDateTimeInput } from "$lib/regional/index.svelte";
+  import RegionalDateInput from "$lib/regional/DateInput.svelte";
+  import { formatDate as regionalFormatDate } from "$lib/regional/index.svelte";
   import { app } from "$lib/stores/app.svelte";
   import { navigate } from "$lib/router";
   import { toast } from "$lib/stores/toast.svelte";
@@ -12,15 +15,7 @@
   import * as Select from "$lib/components/ui/select";
   import * as AlertDialog from "$lib/components/ui/alert-dialog";
   import * as Card from "$lib/components/ui/card";
-  import {
-    ArrowLeft,
-    Plus,
-    Key,
-    Trash2,
-    Loader2,
-    Copy,
-    Check,
-  } from "@lucide/svelte";
+  import { ArrowLeft, Plus, Key, Trash2, Loader2, Copy, Check } from "@lucide/svelte";
 
   let apiKeys: ApiKey[] = $state([]);
   let roles: Role[] = $state([]);
@@ -80,7 +75,7 @@
         name: keyName,
         role: keyRole,
         read_only: keyReadOnly,
-        expires_at: keyExpiry || undefined,
+        expires_at: keyExpiry ? fromDateTimeInput(keyExpiry + "T00:00") : undefined,
       });
       createdToken = res.api_key.token ?? "";
       showCreate = false;
@@ -91,9 +86,7 @@
       showToken = true;
       await loadData();
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to create API key",
-      );
+      toast.error(err instanceof Error ? err.message : "Failed to create API key");
     } finally {
       creating = false;
     }
@@ -103,10 +96,7 @@
     if (!app.currentSpace || !revokeTarget) return;
     revoking = true;
     try {
-      await permissionsApi.revokeApiKey(
-        app.currentSpace.slug,
-        revokeTarget.id,
-      );
+      await permissionsApi.revokeApiKey(app.currentSpace.slug, revokeTarget.id);
       toast.success("API key revoked");
       showRevokeDialog = false;
       revokeTarget = null;
@@ -125,11 +115,7 @@
   }
 
   function formatDate(dateStr: string): string {
-    return new Date(dateStr).toLocaleDateString(undefined, {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
+    return regionalFormatDate(dateStr);
   }
 
   function isExpired(key: ApiKey): boolean {
@@ -141,12 +127,8 @@
     return roles.find((role) => role.name === name);
   }
 
-  const canManageApiKeys = $derived(
-    !!app.currentSpace?.capabilities?.manage_api_keys,
-  );
-  const canManageRoles = $derived(
-    !!app.currentSpace?.capabilities?.manage_roles,
-  );
+  const canManageApiKeys = $derived(!!app.currentSpace?.capabilities?.manage_api_keys);
+  const canManageRoles = $derived(!!app.currentSpace?.capabilities?.manage_roles);
 </script>
 
 <div class="space-y-6">
@@ -156,9 +138,7 @@
     </Button>
     <div class="min-w-0 flex-1">
       <h1 class="text-2xl font-semibold tracking-tight">API Keys</h1>
-      <p class="text-sm text-muted-foreground">
-        Manage programmatic access to this space
-      </p>
+      <p class="text-sm text-muted-foreground">Manage programmatic access to this space</p>
     </div>
     {#if canManageApiKeys}
       <Button class="sm:ml-auto" onclick={() => (showCreate = true)}>
@@ -169,17 +149,11 @@
   </div>
 
   <div class="flex flex-wrap gap-2">
-    <Button variant="outline" size="sm" onclick={() => navigate("/members")}>
-      Members
-    </Button>
+    <Button variant="outline" size="sm" onclick={() => navigate("/members")}>Members</Button>
     {#if canManageRoles}
-      <Button variant="outline" size="sm" onclick={() => navigate("/members/roles")}>
-        Roles
-      </Button>
+      <Button variant="outline" size="sm" onclick={() => navigate("/members/roles")}>Roles</Button>
     {/if}
-    <Button variant="default" size="sm" disabled>
-      API Keys
-    </Button>
+    <Button variant="default" size="sm" disabled>API Keys</Button>
   </div>
 
   {#if loading}
@@ -201,9 +175,7 @@
       <Card.Content class="flex flex-col items-center justify-center py-16">
         <Key class="mb-4 size-12 text-muted-foreground/50" />
         <h2 class="mb-1 text-lg font-semibold">No API keys</h2>
-        <p class="mb-6 text-sm text-muted-foreground">
-          Create an API key for programmatic access.
-        </p>
+        <p class="mb-6 text-sm text-muted-foreground">Create an API key for programmatic access.</p>
         <Button onclick={() => (showCreate = true)} disabled={!canManageApiKeys}>
           <Plus class="mr-2 size-4" />
           Create first key
@@ -298,9 +270,7 @@
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
       <Dialog.Title>Create API key</Dialog.Title>
-      <Dialog.Description>
-        Generate a new key for programmatic access.
-      </Dialog.Description>
+      <Dialog.Description>Generate a new key for programmatic access.</Dialog.Description>
     </Dialog.Header>
     <form
       onsubmit={(e) => {
@@ -311,12 +281,7 @@
     >
       <div class="space-y-2">
         <label for="key-name" class="text-sm font-medium">Name</label>
-        <Input
-          id="key-name"
-          placeholder="e.g. CI/CD Pipeline"
-          bind:value={keyName}
-          required
-        />
+        <Input id="key-name" placeholder="e.g. CI/CD Pipeline" bind:value={keyName} required />
       </div>
       <div class="space-y-2">
         <label for="key-role" class="text-sm font-medium">Role</label>
@@ -345,28 +310,19 @@
       <label class="flex items-center justify-between">
         <div>
           <p class="text-sm font-medium">Read only</p>
-          <p class="text-xs text-muted-foreground">
-            Restrict to GET requests only
-          </p>
+          <p class="text-xs text-muted-foreground">Restrict to GET requests only</p>
         </div>
-        <Switch
-          checked={keyReadOnly}
-          onCheckedChange={(v) => (keyReadOnly = v)}
-        />
+        <Switch checked={keyReadOnly} onCheckedChange={(v) => (keyReadOnly = v)} />
       </label>
       <div class="space-y-2">
         <label for="key-expiry" class="text-sm font-medium">
           Expiry
           <span class="font-normal text-muted-foreground">(optional)</span>
         </label>
-        <Input id="key-expiry" type="date" bind:value={keyExpiry} />
+        <RegionalDateInput id="key-expiry" type="date" bind:value={keyExpiry} />
       </div>
       <Dialog.Footer>
-        <Button
-          variant="outline"
-          type="button"
-          onclick={() => (showCreate = false)}>Cancel</Button
-        >
+        <Button variant="outline" type="button" onclick={() => (showCreate = false)}>Cancel</Button>
         <Button type="submit" disabled={!canManageApiKeys || creating || !keyName || !keyRole}>
           {creating ? "Creating..." : "Create key"}
         </Button>
@@ -380,14 +336,10 @@
   <Dialog.Content class="sm:max-w-lg">
     <Dialog.Header>
       <Dialog.Title>API key created</Dialog.Title>
-      <Dialog.Description>
-        Copy your key now. You won't be able to see it again.
-      </Dialog.Description>
+      <Dialog.Description>Copy your key now. You won't be able to see it again.</Dialog.Description>
     </Dialog.Header>
     <div class="space-y-3">
-      <div
-        class="flex items-center gap-2 rounded-lg border bg-muted/50 p-3 font-mono text-sm"
-      >
+      <div class="flex items-center gap-2 rounded-lg border bg-muted/50 p-3 font-mono text-sm">
         <code class="flex-1 break-all">{createdToken}</code>
         <Button variant="ghost" size="sm" class="size-8 shrink-0 p-0" onclick={copyToken}>
           {#if copied}
@@ -398,8 +350,7 @@
         </Button>
       </div>
       <p class="text-xs text-muted-foreground">
-        Store this key securely. It will not be shown again after you close this
-        dialog.
+        Store this key securely. It will not be shown again after you close this dialog.
       </p>
     </div>
     <Dialog.Footer>
@@ -414,8 +365,8 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Revoke API key</AlertDialog.Title>
       <AlertDialog.Description>
-        Revoke "{revokeTarget?.name}"? Any integrations using this key will stop
-        working immediately.
+        Revoke "{revokeTarget?.name}"? Any integrations using this key will stop working
+        immediately.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

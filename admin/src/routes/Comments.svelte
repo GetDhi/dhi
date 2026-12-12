@@ -1,11 +1,9 @@
 <script lang="ts">
+  import { formatDateTime as regionalFormatDateTime } from "$lib/regional/index.svelte";
   import { untrack } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
-  import {
-    communicationsApi,
-    type ModerationComment,
-  } from "$lib/api/communications";
+  import { communicationsApi, type ModerationComment } from "$lib/api/communications";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
@@ -141,10 +139,7 @@
   let rejectedComments = $derived(countCommentsByStatus(allComments, "rejected"));
   let displayedComments = $derived.by(() => {
     if (activeTab === "all") return allComments;
-    return flattenCommentsByStatus(
-      allComments,
-      activeTab as "pending" | "approved" | "rejected",
-    );
+    return flattenCommentsByStatus(allComments, activeTab as "pending" | "approved" | "rejected");
   });
 
   async function handleModerate() {
@@ -156,11 +151,7 @@
         moderateTarget.id,
         moderateAction,
       );
-      toast.success(
-        moderateAction === "approved"
-          ? "Comment approved"
-          : "Comment rejected",
-      );
+      toast.success(moderateAction === "approved" ? "Comment approved" : "Comment rejected");
       showModerateDialog = false;
       moderateTarget = null;
       retryLoad();
@@ -184,13 +175,7 @@
   }
 
   function formatDate(dateStr: string): string {
-    return new Date(dateStr).toLocaleDateString(undefined, {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    return regionalFormatDateTime(dateStr);
   }
 
   function getEntryMeta(comment: ModerationComment): {
@@ -209,9 +194,7 @@
     };
   }
 
-  function statusBadgeVariant(
-    status: string,
-  ): "default" | "secondary" | "destructive" | "outline" {
+  function statusBadgeVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
     switch (status) {
       case "approved":
         return "default";
@@ -262,10 +245,7 @@
     return findCommentById(allComments, comment.parent_id);
   }
 
-  function findCommentById(
-    comments: ModerationComment[],
-    id: string,
-  ): ModerationComment | null {
+  function findCommentById(comments: ModerationComment[], id: string): ModerationComment | null {
     for (const comment of comments) {
       if (comment.id === id) return comment;
       if (comment.replies?.length) {
@@ -281,9 +261,7 @@
   <div class="flex items-center justify-between">
     <div>
       <h1 class="text-2xl font-semibold tracking-tight">Comments</h1>
-      <p class="text-sm text-muted-foreground">
-        Review and moderate comments across all content
-      </p>
+      <p class="text-sm text-muted-foreground">Review and moderate comments across all content</p>
     </div>
     {#if pendingComments > 0}
       <Badge variant="secondary" class="text-sm">
@@ -303,22 +281,15 @@
         <p class="max-w-md text-sm text-muted-foreground">
           The moderation feed failed to load for this space. Retry once the API is available.
         </p>
-        <Button
-          variant="outline"
-          onclick={retryLoad}
-        >
-          Retry
-        </Button>
+        <Button variant="outline" onclick={retryLoad}>Retry</Button>
       </Card.Content>
     </Card.Root>
   {:else}
     <div class="space-y-4">
-      <div class="admin-sticky-surface flex flex-col gap-3 px-3 py-3 sm:px-4 lg:flex-row lg:items-center lg:gap-4">
-        <Tabs.Root
-          value={activeTab}
-          onValueChange={(v) => (activeTab = v)}
-          class="flex-1"
-        >
+      <div
+        class="admin-sticky-surface flex flex-col gap-3 px-3 py-3 sm:px-4 lg:flex-row lg:items-center lg:gap-4"
+      >
+        <Tabs.Root value={activeTab} onValueChange={(v) => (activeTab = v)} class="flex-1">
           <Tabs.List>
             <Tabs.Trigger value="pending">
               Pending
@@ -334,22 +305,14 @@
           </Tabs.List>
         </Tabs.Root>
         <div class="relative w-full lg:w-64">
-          <Search
-            class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            placeholder="Search comments..."
-            bind:value={search}
-            class="pl-9"
-          />
+          <Search class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input placeholder="Search comments..." bind:value={search} class="pl-9" />
         </div>
       </div>
 
       {#if displayedComments.length === 0}
         <Card.Root>
-          <Card.Content
-            class="flex flex-col items-center justify-center py-16"
-          >
+          <Card.Content class="flex flex-col items-center justify-center py-16">
             <MessageSquare class="mb-4 size-12 text-muted-foreground/50" />
             <h2 class="mb-1 text-lg font-semibold">No comments</h2>
             <p class="text-sm text-muted-foreground">
@@ -390,9 +353,7 @@
                             {comment.status}
                           </Badge>
                         </div>
-                        <div
-                          class="flex items-center gap-2 text-xs text-muted-foreground"
-                        >
+                        <div class="flex items-center gap-2 text-xs text-muted-foreground">
                           <Mail class="size-3" />
                           <span>{comment.author_email}</span>
                           <span>·</span>
@@ -476,7 +437,9 @@
 
                     <!-- Body -->
                     {#if parent}
-                      <div class="mt-2 rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                      <div
+                        class="mt-2 rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
+                      >
                         Replying to {parent.author_name}: {parent.body}
                       </div>
                     {/if}
@@ -486,10 +449,7 @@
                     {#if meta.collection}
                       <button
                         class="mt-2 flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-                        onclick={() =>
-                          navigate(
-                            `/content/${meta.collection}/${meta.entryId}`,
-                          )}
+                        onclick={() => navigate(`/content/${meta.collection}/${meta.entryId}`)}
                       >
                         <ExternalLink class="size-3" />
                         <span>
@@ -522,11 +482,9 @@
       </AlertDialog.Title>
       <AlertDialog.Description>
         {#if moderateAction === "approved"}
-          This comment by {moderateTarget?.author_name} will become publicly
-          visible.
+          This comment by {moderateTarget?.author_name} will become publicly visible.
         {:else}
-          This comment by {moderateTarget?.author_name} will be hidden from
-          public view.
+          This comment by {moderateTarget?.author_name} will be hidden from public view.
         {/if}
       </AlertDialog.Description>
     </AlertDialog.Header>
@@ -537,11 +495,7 @@
         onclick={handleModerate}
         disabled={moderating}
       >
-        {moderating
-          ? "Processing..."
-          : moderateAction === "approved"
-            ? "Approve"
-            : "Reject"}
+        {moderating ? "Processing..." : moderateAction === "approved" ? "Approve" : "Reject"}
       </AlertDialog.Action>
     </AlertDialog.Footer>
   </AlertDialog.Content>
@@ -555,10 +509,7 @@
           <span class="font-medium">
             {reply.author_name}
           </span>
-          <Badge
-            variant={statusBadgeVariant(reply.status)}
-            class="text-[10px]"
-          >
+          <Badge variant={statusBadgeVariant(reply.status)} class="text-[10px]">
             {reply.status}
           </Badge>
           <span class="text-xs text-muted-foreground">

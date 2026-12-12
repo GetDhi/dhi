@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatDate as regionalFormatDate } from "$lib/regional/index.svelte";
   import { app } from "$lib/stores/app.svelte";
   import { navigate, getPath } from "$lib/router";
   import { contentApi, type SearchResult } from "$lib/api/content";
@@ -7,13 +8,7 @@
   import { Badge } from "$lib/components/ui/badge";
   import { Skeleton } from "$lib/components/ui/skeleton";
   import * as Card from "$lib/components/ui/card";
-  import {
-    Search,
-    FileText,
-    ArrowRight,
-    X,
-    Filter,
-  } from "@lucide/svelte";
+  import { Search, FileText, ArrowRight, X, Filter } from "@lucide/svelte";
 
   let searchQuery = $state("");
   let searching = $state(false);
@@ -53,9 +48,7 @@
   }
 
   let filteredResults = $derived(
-    filterCollection
-      ? results.filter((result) => result.collection === filterCollection)
-      : results,
+    filterCollection ? results.filter((result) => result.collection === filterCollection) : results,
   );
 
   let collectionCounts = $derived.by(() => {
@@ -87,11 +80,7 @@
   }
 
   function formatDate(iso: string) {
-    return new Date(iso).toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
+    return regionalFormatDate(iso);
   }
 </script>
 
@@ -194,9 +183,7 @@
         <Card.Content class="py-12 text-center">
           <Search class="mx-auto mb-3 size-10 text-muted-foreground/50" />
           <h2 class="text-lg font-semibold">No results found</h2>
-          <p class="mt-1 text-sm text-muted-foreground">
-            Try a different keyword or search term.
-          </p>
+          <p class="mt-1 text-sm text-muted-foreground">Try a different keyword or search term.</p>
         </Card.Content>
       </Card.Root>
     {:else}
@@ -226,7 +213,9 @@
                         {@html result.excerpt}
                       </p>
                     {/if}
-                    <div class="mt-2 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                    <div
+                      class="mt-2 flex flex-wrap items-center gap-3 text-xs text-muted-foreground"
+                    >
                       <Badge variant="outline" class="text-[10px]">
                         <FileText class="mr-1 size-3" />
                         {result.collection_label}
