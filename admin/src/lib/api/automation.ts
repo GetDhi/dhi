@@ -37,8 +37,8 @@ export interface FlowStep {
 
 export interface FlowCondition {
   field: string;
-  operator: string;
-  value: unknown;
+  op: string;
+  value: string;
 }
 
 export interface Flow {
@@ -154,12 +154,10 @@ export const FLOW_ACTION_TYPES = [
 ] as const;
 
 export const automationApi = {
-  getCatalog: (space: string) =>
-    api.get<AutomationCatalog>(`/spaces/${space}/automation/catalog`),
+  getCatalog: (space: string) => api.get<AutomationCatalog>(`/spaces/${space}/automation/catalog`),
 
   // Webhooks
-  listWebhooks: (space: string) =>
-    api.get<{ webhooks: Webhook[] }>(`/spaces/${space}/webhooks`),
+  listWebhooks: (space: string) => api.get<{ webhooks: Webhook[] }>(`/spaces/${space}/webhooks`),
 
   createWebhook: (
     space: string,
@@ -191,19 +189,14 @@ export const automationApi = {
   deleteWebhook: (space: string, webhookId: string) =>
     api.delete<{ status: string }>(`/spaces/${space}/webhooks/${webhookId}`),
 
-  listWebhookLogs: (space: string, webhookId: string) =>
-    api.get<{ logs: WebhookLog[] }>(
-      `/spaces/${space}/webhooks/${webhookId}/logs`,
-    ),
+  listWebhookLogs: (space: string, webhookId: string, page = 1, limit = 25) =>
+    api.get<{ logs: WebhookLog[]; total: number; page: number; limit: number }>(`/spaces/${space}/webhooks/${webhookId}/logs?page=${page}&limit=${limit}`),
 
   testWebhook: (space: string, webhookId: string) =>
-    api.post<{ status: string }>(
-      `/spaces/${space}/webhooks/${webhookId}/test`,
-    ),
+    api.post<{ status: string }>(`/spaces/${space}/webhooks/${webhookId}/test`),
 
   // Flows
-  listFlows: (space: string) =>
-    api.get<{ flows: Flow[] }>(`/spaces/${space}/flows`),
+  listFlows: (space: string) => api.get<{ flows: Flow[] }>(`/spaces/${space}/flows`),
 
   createFlow: (
     space: string,
@@ -216,10 +209,39 @@ export const automationApi = {
     },
   ) => api.post<{ flow: Flow }>(`/spaces/${space}/flows`, data),
 
-  listFlowRuns: (space: string, flowId: string) =>
-    api.get<{ runs: FlowRun[] }>(`/spaces/${space}/flows/${flowId}/runs`),
+  updateFlow: (
+    space: string,
+    flowId: string,
+    data: Pick<Flow, "name" | "trigger_type" | "trigger_config" | "steps" | "enabled">,
+  ) => api.put<{ flow: Flow }>(`/spaces/${space}/flows/${flowId}`, data),
+
+  deleteFlow: (space: string, flowId: string) =>
+    api.delete<{ status: string }>(`/spaces/${space}/flows/${flowId}`),
+
+  listFlowRuns: (space: string, flowId: string, page = 1, limit = 25) =>
+    api.get<{ runs: FlowRun[]; total: number; page: number; limit: number }>(`/spaces/${space}/flows/${flowId}/runs?page=${page}&limit=${limit}`),
 
   // Audit Logs
-  listAuditLogs: (space: string) =>
-    api.get<{ logs: AuditLog[] }>(`/spaces/${space}/audit-logs`),
+  listAuditLogs: (
+    space: string,
+    params: {
+      page?: number;
+      limit?: number;
+      search?: string;
+      action?: string;
+      resource?: string;
+    } = {},
+  ) => {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params))
+      if (value !== undefined && value !== "") query.set(key, String(value));
+    return api.get<{
+      logs: AuditLog[];
+      total: number;
+      page: number;
+      limit: number;
+      actions: string[];
+      resources: string[];
+    }>(`/spaces/${space}/audit-logs?${query}`);
+  },
 };

@@ -210,6 +210,8 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.HandleFunc("POST /api/v1/spaces/{space}/webhooks/{webhook}/test", automationHandler.TestWebhook)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/flows", automationHandler.ListFlows)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/flows", automationHandler.CreateFlow)
+	mux.HandleFunc("PUT /api/v1/spaces/{space}/flows/{flow}", automationHandler.UpdateFlow)
+	mux.HandleFunc("DELETE /api/v1/spaces/{space}/flows/{flow}", automationHandler.DeleteFlow)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/flows/{flow}/runs", automationHandler.ListFlowRuns)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/audit-logs", automationHandler.ListAuditLogs)
 

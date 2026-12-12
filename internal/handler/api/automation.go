@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 
 	"dhi/internal/auth"
 	"dhi/internal/automation"
@@ -43,8 +44,12 @@ func (h *AutomationHandler) ListWebhooks(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *AutomationHandler) Catalog(w http.ResponseWriter, r *http.Request) {
-	_, ok := h.requireAccess(w, r)
+	access, ok := h.requireAccess(w, r)
 	if !ok {
+		return
+	}
+	if !access.Capabilities.ManageAutomation {
+		respond.Error(w, http.StatusForbidden, "automation access denied")
 		return
 	}
 	actionCatalog, err := h.extensionActionCatalog(r.Context(), r.PathValue("space"))
@@ -146,12 +151,12 @@ func (h *AutomationHandler) ListWebhookLogs(w http.ResponseWriter, r *http.Reque
 		respond.Error(w, http.StatusForbidden, "automation access denied")
 		return
 	}
-	logs, err := h.automation.ListWebhookLogs(r.Context(), r.PathValue("space"), r.PathValue("webhook"))
+	logs, err := h.automation.ListWebhookLogs(r.Context(), r.PathValue("space"), r.PathValue("webhook"), historyQuery(r))
 	if err != nil {
 		respond.Error(w, statusForAutomationError(err), "failed to list webhook logs")
 		return
 	}
-	respond.JSON(w, http.StatusOK, map[string]any{"logs": logs})
+	respond.JSON(w, http.StatusOK, logs)
 }
 
 func (h *AutomationHandler) TestWebhook(w http.ResponseWriter, r *http.Request) {
@@ -218,6 +223,38 @@ func (h *AutomationHandler) CreateFlow(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusCreated, map[string]any{"flow": flow})
 }
 
+func (h *AutomationHandler) UpdateFlow(w http.ResponseWriter, r *http.Request) {
+	access, ok := h.requireWriteAccess(w, r)
+	if !ok {
+		return
+	}
+	var input automation.CreateFlowInput
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	flow, err := h.automation.UpdateFlow(r.Context(), r.PathValue("space"), r.PathValue("flow"), input)
+	if err != nil {
+		respond.Error(w, statusForAutomationError(err), err.Error())
+		return
+	}
+	_ = h.automation.LogAudit(r.Context(), access.SpaceID, access.UserID, "flow.updated", "flow", flow.ID, map[string]any{"name": flow.Name, "enabled": flow.Enabled})
+	respond.JSON(w, http.StatusOK, map[string]any{"flow": flow})
+}
+
+func (h *AutomationHandler) DeleteFlow(w http.ResponseWriter, r *http.Request) {
+	access, ok := h.requireWriteAccess(w, r)
+	if !ok {
+		return
+	}
+	if err := h.automation.DeleteFlow(r.Context(), r.PathValue("space"), r.PathValue("flow")); err != nil {
+		respond.Error(w, statusForAutomationError(err), err.Error())
+		return
+	}
+	_ = h.automation.LogAudit(r.Context(), access.SpaceID, access.UserID, "flow.deleted", "flow", r.PathValue("flow"), map[string]any{})
+	respond.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
 func (h *AutomationHandler) ListFlowRuns(w http.ResponseWriter, r *http.Request) {
 	access, ok := h.requireAccess(w, r)
 	if !ok {
@@ -227,12 +264,12 @@ func (h *AutomationHandler) ListFlowRuns(w http.ResponseWriter, r *http.Request)
 		respond.Error(w, http.StatusForbidden, "automation access denied")
 		return
 	}
-	runs, err := h.automation.ListFlowRuns(r.Context(), r.PathValue("space"), r.PathValue("flow"))
+	runs, err := h.automation.ListFlowRuns(r.Context(), r.PathValue("space"), r.PathValue("flow"), historyQuery(r))
 	if err != nil {
 		respond.Error(w, statusForAutomationError(err), "failed to list flow runs")
 		return
 	}
-	respond.JSON(w, http.StatusOK, map[string]any{"runs": runs})
+	respond.JSON(w, http.StatusOK, runs)
 }
 
 func (h *AutomationHandler) ListAuditLogs(w http.ResponseWriter, r *http.Request) {
@@ -244,12 +281,17 @@ func (h *AutomationHandler) ListAuditLogs(w http.ResponseWriter, r *http.Request
 		respond.Error(w, http.StatusForbidden, "automation access denied")
 		return
 	}
-	logs, err := h.automation.ListAuditLogs(r.Context(), r.PathValue("space"))
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit == 0 {
+		limit = 25
+	}
+	logs, err := h.automation.ListAuditLogs(r.Context(), r.PathValue("space"), automation.AuditLogQuery{Page: page, Limit: limit, Search: r.URL.Query().Get("search"), Action: r.URL.Query().Get("action"), Resource: r.URL.Query().Get("resource")})
 	if err != nil {
 		respond.Error(w, statusForAutomationError(err), "failed to list audit logs")
 		return
 	}
-	respond.JSON(w, http.StatusOK, map[string]any{"logs": logs})
+	respond.JSON(w, http.StatusOK, logs)
 }
 
 func (h *AutomationHandler) requireAccess(w http.ResponseWriter, r *http.Request) (permissions.SpaceAccess, bool) {
@@ -287,6 +329,12 @@ func statusForAutomationError(err error) int {
 	case errors.Is(err, automation.ErrInvalid):
 		return http.StatusBadRequest
 	default:
-		return http.StatusBadRequest
+		return http.StatusInternalServerError
 	}
+}
+
+func historyQuery(r *http.Request) automation.HistoryQuery {
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	return automation.HistoryQuery{Page: page, Limit: limit}
 }

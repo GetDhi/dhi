@@ -1,71 +1,86 @@
 <script lang="ts">
+  import AutomationNav from "$lib/components/AutomationNav.svelte";
   import { formatDateTime as regionalFormatDateTime } from "$lib/regional/index.svelte";
   import { app } from "$lib/stores/app.svelte";
-  import { toast } from "$lib/stores/toast.svelte";
-  import { navigate } from "$lib/router";
   import { automationApi, type AuditLog } from "$lib/api/automation";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
-  import * as Card from "$lib/components/ui/card";
   import * as Dialog from "$lib/components/ui/dialog";
-  import * as Select from "$lib/components/ui/select";
-  import { Loader2, ArrowLeft, Search, ClipboardList, User, Clock, FileText } from "@lucide/svelte";
+  import { Loader2, Search, ClipboardList } from "@lucide/svelte";
 
   let logs = $state<AuditLog[]>([]);
   let loading = $state(true);
-
-  // Filters
+  let loadError = $state("");
   let search = $state("");
-  let actionFilter = $state("all");
-  let resourceFilter = $state("all");
-
-  // Detail
+  let actionFilter = $state("");
+  let resourceFilter = $state("");
+  let page = $state(1);
+  let limit = $state(25);
+  let total = $state(0);
+  let uniqueActions = $state<string[]>([]);
+  let uniqueResources = $state<string[]>([]);
+  let retry = $state(0);
+  let requestID = 0;
+  let loadedSpace = "";
   let detailTarget = $state<AuditLog | null>(null);
   let showDetail = $state(false);
-  let canManageAutomation = $derived(!!app.currentSpace?.capabilities?.manage_automation);
+  let canView = $derived(!!app.currentSpace?.capabilities?.view_audit_logs);
 
   $effect(() => {
-    if (app.currentSpace) loadLogs();
-  });
-
-  async function loadLogs() {
-    loading = true;
-    try {
-      const res = await automationApi.listAuditLogs(app.currentSpace!.slug);
-      logs = res.logs ?? [];
-    } catch {
-      toast.error("Failed to load audit logs");
-    } finally {
+    const space = app.currentSpace?.slug;
+    const allowed = canView;
+    const query = { page, limit, search, action: actionFilter, resource: resourceFilter };
+    retry;
+    const token = ++requestID;
+    if (!space || !allowed) {
       loading = false;
+      logs = [];
+      return;
     }
-  }
-
-  let uniqueActions = $derived([...new Set(logs.map((l) => l.action))].sort());
-
-  let uniqueResources = $derived([...new Set(logs.map((l) => l.resource_type))].sort());
-
-  let filteredLogs = $derived.by(() => {
-    let list = logs;
-    if (actionFilter !== "all") {
-      list = list.filter((l) => l.action === actionFilter);
+    if (space !== loadedSpace) {
+      loadedSpace = space;
+      logs = [];
+      search = "";
+      actionFilter = "";
+      resourceFilter = "";
+      page = 1;
+      showDetail = false;
+      query.page = 1;
+      query.search = "";
+      query.action = "";
+      query.resource = "";
     }
-    if (resourceFilter !== "all") {
-      list = list.filter((l) => l.resource_type === resourceFilter);
-    }
-    if (search) {
-      const q = search.toLowerCase();
-      list = list.filter(
-        (l) =>
-          l.action.toLowerCase().includes(q) ||
-          l.resource_type.toLowerCase().includes(q) ||
-          l.resource_id.toLowerCase().includes(q) ||
-          l.actor_id.toLowerCase().includes(q),
-      );
-    }
-    return list;
+    loading = true;
+    loadError = "";
+    const timer = setTimeout(async () => {
+      try {
+        const result = await automationApi.listAuditLogs(space, query);
+        if (token !== requestID) return;
+        logs = result.logs ?? [];
+        total = result.total;
+        page = result.page;
+        uniqueActions = result.actions ?? [];
+        uniqueResources = result.resources ?? [];
+      } catch (error) {
+        if (token === requestID)
+          loadError = error instanceof Error ? error.message : "Could not load audit logs.";
+      } finally {
+        if (token === requestID) loading = false;
+      }
+    }, 200);
+    return () => {
+      clearTimeout(timer);
+      if (requestID === token) requestID++;
+    };
   });
 
+  function resetFilters() {
+    search = "";
+    actionFilter = "";
+    resourceFilter = "";
+    page = 1;
+  }
   function formatDate(dateStr: string): string {
     return regionalFormatDateTime(dateStr, undefined, true);
   }
@@ -80,165 +95,185 @@
     return "secondary";
   }
 
-  function actionIcon(action: string): string {
-    if (action.includes("create") || action.includes("add")) return "+";
-    if (action.includes("delete") || action.includes("remove")) return "×";
-    if (action.includes("update") || action.includes("change")) return "~";
-    return "·";
-  }
-
   function detailIPAddress(log: AuditLog): string {
     const ip = log.details.ip_address;
     return typeof ip === "string" && ip.trim() ? ip : "—";
   }
 </script>
 
-<div class="space-y-6">
-  <div class="flex items-center gap-4">
-    <Button variant="ghost" size="sm" onclick={() => navigate("/automation")}>
-      <ArrowLeft class="size-4" />
-    </Button>
+<div class="min-w-0 space-y-4">
+  <div class="flex flex-wrap items-center gap-3">
     <div class="flex-1">
-      <h1 class="text-2xl font-semibold tracking-tight">Audit Log</h1>
-      <p class="text-sm text-muted-foreground">Track all actions performed in this space</p>
+      <h1 class="text-2xl font-semibold tracking-tight">Audit log</h1>
     </div>
   </div>
 
-  <div class="flex flex-wrap gap-2">
-    <Button variant="outline" size="sm" onclick={() => navigate("/automation")}>Overview</Button>
-    {#if canManageAutomation}
-      <Button variant="outline" size="sm" onclick={() => navigate("/automation/webhooks")}>
-        Webhooks
-      </Button>
-      <Button variant="outline" size="sm" onclick={() => navigate("/automation/flows")}>
-        Flows
-      </Button>
-    {/if}
-    <Button variant="default" size="sm" disabled>Audit Log</Button>
-  </div>
+  <AutomationNav current="/automation/audit-log" />
 
-  {#if loading}
-    <div class="flex items-center justify-center py-16">
-      <Loader2 class="size-6 animate-spin text-muted-foreground" />
-    </div>
+  {#if !canView}
+    <p class="py-12 text-center text-sm text-muted-foreground">
+      You don’t have access to audit logs.
+    </p>
   {:else}
-    <!-- Filters -->
-    <div class="flex flex-wrap items-center gap-3">
-      <div class="relative w-64">
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="relative w-full sm:w-64">
         <Search class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input placeholder="Search logs..." bind:value={search} class="pl-9" />
+        <Input
+          aria-label="Search audit logs"
+          placeholder="Search actions, actors or resources…"
+          value={search}
+          oninput={(e) => {
+            search = e.currentTarget.value;
+            page = 1;
+          }}
+          class="pl-9"
+        />
       </div>
-      <Select.Root
-        type="single"
+      <select
+        aria-label="Filter by action"
+        class="h-9 max-w-full rounded-md border bg-background px-2 text-sm"
         value={actionFilter}
-        onValueChange={(v) => {
-          if (v) actionFilter = v;
+        onchange={(e) => {
+          actionFilter = e.currentTarget.value;
+          page = 1;
         }}
       >
-        <Select.Trigger class="w-44">
-          {actionFilter === "all" ? "All actions" : actionFilter}
-        </Select.Trigger>
-        <Select.Content>
-          <Select.Item value="all">All actions</Select.Item>
-          {#each uniqueActions as action}
-            <Select.Item value={action}>
-              <span class="font-mono text-xs">{action}</span>
-            </Select.Item>
-          {/each}
-        </Select.Content>
-      </Select.Root>
-      <Select.Root
-        type="single"
+        <option value="">All actions</option>
+        {#each uniqueActions as action}<option value={action}>{action}</option>{/each}
+      </select>
+      <select
+        aria-label="Filter by resource"
+        class="h-9 max-w-full rounded-md border bg-background px-2 text-sm"
         value={resourceFilter}
-        onValueChange={(v) => {
-          if (v) resourceFilter = v;
+        onchange={(e) => {
+          resourceFilter = e.currentTarget.value;
+          page = 1;
         }}
       >
-        <Select.Trigger class="w-44">
-          {resourceFilter === "all" ? "All resources" : resourceFilter}
-        </Select.Trigger>
-        <Select.Content>
-          <Select.Item value="all">All resources</Select.Item>
-          {#each uniqueResources as resource}
-            <Select.Item value={resource}>{resource}</Select.Item>
-          {/each}
-        </Select.Content>
-      </Select.Root>
-      {#if actionFilter !== "all" || resourceFilter !== "all" || search}
-        <Button
+        <option value="">All resources</option>
+        {#each uniqueResources as resource}<option value={resource}>{resource}</option>{/each}
+      </select>
+      {#if search || actionFilter || resourceFilter}<Button
           variant="ghost"
           size="sm"
-          onclick={() => {
-            actionFilter = "all";
-            resourceFilter = "all";
-            search = "";
-          }}
+          onclick={resetFilters}
         >
           Clear filters
-        </Button>
+        </Button>{/if}
+    </div>
+    <div aria-busy={loading} class="min-h-48 rounded-lg border">
+      {#if loadError}
+        <div role="alert" class="space-y-3 p-8 text-center">
+          <p class="text-sm text-destructive">{loadError}</p>
+          <Button variant="outline" size="sm" onclick={() => retry++}>Retry</Button>
+        </div>
+      {:else if loading}
+        <div
+          role="status"
+          class="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground"
+        >
+          <Loader2 class="size-5 animate-spin" />Loading audit logs…
+        </div>
+      {:else if logs.length === 0}
+        <div class="p-8 text-center">
+          <ClipboardList class="mx-auto mb-3 size-6 text-muted-foreground" />
+          <h2 class="text-sm font-medium">
+            {search || actionFilter || resourceFilter ? "No matching logs" : "No audit logs"}
+          </h2>
+          <p class="mt-1 text-sm text-muted-foreground">
+            {search || actionFilter || resourceFilter
+              ? "Try another search or clear the filters."
+              : "Recorded activity will appear here."}
+          </p>
+        </div>
+      {:else}
+        <div class="divide-y">
+          {#each logs as log (log.id)}
+            <button
+              type="button"
+              class="flex w-full flex-col gap-2 p-3 text-left transition-colors hover:bg-muted/50 sm:flex-row sm:items-center sm:gap-4"
+              onclick={() => {
+                detailTarget = log;
+                showDetail = true;
+              }}
+            >
+              <div class="min-w-0 flex-1 space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <Badge
+                    variant={actionColor(log.action)}
+                    class="max-w-full break-all text-xs whitespace-normal"
+                  >
+                    {log.action}
+                  </Badge><span class="text-xs text-muted-foreground">{log.resource_type}</span>
+                </div>
+                <div
+                  class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
+                >
+                  <span class="break-all">Actor: {log.actor_id || "System"}</span><span
+                    class="break-all"
+                  >
+                    Resource: {log.resource_id || "—"}
+                  </span>
+                </div>
+              </div>
+              <time datetime={log.created_at} class="text-xs text-muted-foreground sm:shrink-0">
+                {formatDateShort(log.created_at)}
+              </time>
+            </button>
+          {/each}
+        </div>
       {/if}
     </div>
-
-    {#if filteredLogs.length === 0}
-      <Card.Root>
-        <Card.Content class="flex flex-col items-center justify-center py-16">
-          <ClipboardList class="mb-4 size-12 text-muted-foreground/50" />
-          <h2 class="mb-1 text-lg font-semibold">No audit logs</h2>
-          <p class="text-sm text-muted-foreground">
-            {#if search || actionFilter !== "all" || resourceFilter !== "all"}
-              No logs match your filters.
-            {:else}
-              Actions will be logged here as they occur.
-            {/if}
-          </p>
-        </Card.Content>
-      </Card.Root>
-    {:else}
-      <div class="space-y-1">
-        {#each filteredLogs as log (log.id)}
-          <button
-            type="button"
-            class="flex w-full items-center gap-4 rounded-lg px-4 py-3 text-left transition-colors hover:bg-muted/50"
-            onclick={() => {
-              detailTarget = log;
-              showDetail = true;
+    {#if !loadError}
+      <div
+        role="group"
+        aria-label="Audit log pagination"
+        class="flex flex-wrap items-center justify-between gap-3 text-sm"
+      >
+        <p role="status" class="text-muted-foreground">
+          {#if loading}Loading…{:else}{total === 0 ? 0 : (page - 1) * limit + 1}–{Math.min(page * limit, total)} of {total} logs{/if}
+        </p>
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex items-center gap-2">
+          <label for="audit-limit" class="text-xs text-muted-foreground">Per page</label>
+          <select
+            id="audit-limit"
+            class="h-8 rounded-md border bg-background px-2 text-xs"
+            value={String(limit)}
+            onchange={(e) => {
+              limit = Number(e.currentTarget.value);
+              page = 1;
             }}
           >
-            <!-- Action indicator -->
-            <div
-              class="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-bold"
-            >
-              {actionIcon(log.action)}
-            </div>
-
-            <!-- Main content -->
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2">
-                <Badge variant={actionColor(log.action)} class="text-[10px]">
-                  {log.action}
-                </Badge>
-                <span class="text-xs text-muted-foreground">
-                  on {log.resource_type}
-                </span>
-              </div>
-              <div class="mt-0.5 flex items-center gap-3 text-xs text-muted-foreground">
-                <span class="flex items-center gap-1">
-                  <User class="size-3" />
-                  {log.actor_id.substring(0, 8)}...
-                </span>
-                <span class="flex items-center gap-1">
-                  <FileText class="size-3" />
-                  {log.resource_id.substring(0, 12)}...
-                </span>
-              </div>
-            </div>
-
-            <!-- Timestamp -->
-            <span class="shrink-0 text-xs text-muted-foreground">
-              {formatDateShort(log.created_at)}
-            </span>
-          </button>
-        {/each}
+            <option value="25">25</option><option value="50">50</option><option value="100">
+              100
+            </option>
+          </select>
+          </div>
+          <div class="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            class="px-2 sm:px-3"
+            disabled={loading || page <= 1}
+            onclick={() => page--}
+          >
+            Previous
+          </Button>
+          <span class="text-xs text-muted-foreground">
+            {page} / {Math.max(1, Math.ceil(total / limit))}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            class="px-2 sm:px-3"
+            disabled={loading || page * limit >= total}
+            onclick={() => page++}
+          >
+            Next
+          </Button>
+          </div>
+        </div>
       </div>
     {/if}
   {/if}
@@ -246,10 +281,9 @@
 
 <!-- Detail dialog -->
 <Dialog.Root bind:open={showDetail}>
-  <Dialog.Content class="sm:max-w-lg">
+  <Dialog.Content class="max-h-[85vh] overflow-y-auto break-words sm:max-w-lg">
     <Dialog.Header>
-      <Dialog.Title>Audit Log Detail</Dialog.Title>
-      <Dialog.Description>Full details for this audit event</Dialog.Description>
+      <Dialog.Title>Audit event</Dialog.Title>
     </Dialog.Header>
     {#if detailTarget}
       <div class="space-y-4">
@@ -266,7 +300,7 @@
           </div>
           <div>
             <p class="text-xs font-medium text-muted-foreground">Actor ID</p>
-            <p class="mt-1 font-mono text-xs">{detailTarget.actor_id}</p>
+            <p class="mt-1 font-mono text-xs">{detailTarget.actor_id || "System"}</p>
           </div>
           <div>
             <p class="text-xs font-medium text-muted-foreground">IP Address</p>

@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -248,7 +249,7 @@ func (s *Service) CreateWebhook(ctx context.Context, spaceSlug string, input Cre
 		Secret:     strings.TrimSpace(input.Secret),
 		Headers:    input.Headers,
 		Enabled:    input.Enabled,
-		RetryCount: max(1, input.RetryCount),
+		RetryCount: min(10, max(1, input.RetryCount)),
 		LastStatus: "",
 		CreatedAt:  now,
 		UpdatedAt:  now,
@@ -286,7 +287,7 @@ func (s *Service) UpdateWebhook(ctx context.Context, spaceSlug, webhookID string
 	webhook.Secret = strings.TrimSpace(input.Secret)
 	webhook.Headers = cloneMap(input.Headers)
 	webhook.Enabled = input.Enabled
-	webhook.RetryCount = max(1, input.RetryCount)
+	webhook.RetryCount = min(10, max(1, input.RetryCount))
 	webhook.UpdatedAt = now
 
 	_, err = s.db.ExecContext(ctx, `
@@ -325,31 +326,77 @@ WHERE id = $1 AND space_id = $2;
 	return nil
 }
 
-func (s *Service) ListWebhookLogs(ctx context.Context, spaceSlug, webhookID string) ([]WebhookLog, error) {
+type HistoryQuery struct {
+	Page, Limit int
+}
+
+type WebhookLogPage struct {
+	Logs  []WebhookLog `json:"logs"`
+	Total int          `json:"total"`
+	Page  int          `json:"page"`
+	Limit int          `json:"limit"`
+}
+
+type FlowRunPage struct {
+	Runs  []FlowRun `json:"runs"`
+	Total int       `json:"total"`
+	Page  int       `json:"page"`
+	Limit int       `json:"limit"`
+}
+
+func historyPage(query HistoryQuery, total int) HistoryQuery {
+	if query.Limit == 0 {
+		query.Limit = 25
+	}
+	query.Limit = min(100, max(1, query.Limit))
+	query.Page = min(max(1, query.Page), max(1, (total+query.Limit-1)/query.Limit))
+	return query
+}
+
+func (s *Service) ListWebhookLogs(ctx context.Context, spaceSlug, webhookID string, query HistoryQuery) (WebhookLogPage, error) {
+	result := WebhookLogPage{Logs: []WebhookLog{}}
 	spaceID, err := s.lookupSpaceID(ctx, spaceSlug)
 	if err != nil {
-		return nil, err
+		return result, err
 	}
-	rows, err := s.db.QueryContext(ctx, `
-SELECT id, webhook_id, event, status, response_code, response_body, duration_ms, created_at
-FROM webhook_logs
-WHERE space_id = $1 AND webhook_id = $2
-ORDER BY created_at DESC
-LIMIT 50;
-`, spaceID, webhookID)
+	// Use one snapshot so counts and rows agree while deliveries arrive or are removed.
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
-		return nil, fmt.Errorf("list webhook logs: %w", err)
+		return result, err
+	}
+	defer tx.Rollback()
+	var exists bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM webhooks WHERE space_id=$1 AND id=$2)`, spaceID, webhookID).Scan(&exists); err != nil {
+		return result, err
+	}
+	if !exists {
+		return result, ErrNotFound
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM webhook_logs WHERE space_id=$1 AND webhook_id=$2`, spaceID, webhookID).Scan(&result.Total); err != nil {
+		return result, err
+	}
+	query = historyPage(query, result.Total)
+	result.Page, result.Limit = query.Page, query.Limit
+	rows, err := tx.QueryContext(ctx, `
+SELECT id, webhook_id, event, status, response_code, response_body, duration_ms, created_at
+FROM webhook_logs WHERE space_id=$1 AND webhook_id=$2
+ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4`, spaceID, webhookID, query.Limit, (query.Page-1)*query.Limit)
+	if err != nil {
+		return result, fmt.Errorf("list webhook logs: %w", err)
 	}
 	defer rows.Close()
-	logs := []WebhookLog{}
 	for rows.Next() {
 		var log WebhookLog
 		if err := rows.Scan(&log.ID, &log.WebhookID, &log.Event, &log.Status, &log.ResponseCode, &log.ResponseBody, &log.DurationMS, &log.CreatedAt); err != nil {
-			return nil, fmt.Errorf("scan webhook log: %w", err)
+			return result, err
 		}
-		logs = append(logs, log)
+		result.Logs = append(result.Logs, log)
 	}
-	return logs, rows.Err()
+	if err := rows.Err(); err != nil {
+		return result, err
+	}
+	rows.Close()
+	return result, tx.Commit()
 }
 
 func (s *Service) TestWebhook(ctx context.Context, spaceSlug, webhookID string) error {
@@ -428,7 +475,7 @@ func (s *Service) CreateFlow(ctx context.Context, spaceSlug string, input Create
 		CreatedAt:     now,
 		UpdatedAt:     now,
 	}
-	if flow.TriggerType == "schedule" {
+	if flow.TriggerType == "schedule" && flow.Enabled {
 		region, err := regional.Load(ctx, s.db, spaceID)
 		if err != nil {
 			return Flow{}, err
@@ -449,58 +496,165 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, 0, $8, $9, $9);
 	return flow, nil
 }
 
-func (s *Service) ListFlowRuns(ctx context.Context, spaceSlug, flowID string) ([]FlowRun, error) {
+func (s *Service) UpdateFlow(ctx context.Context, spaceSlug, flowID string, input CreateFlowInput) (Flow, error) {
 	spaceID, err := s.lookupSpaceID(ctx, spaceSlug)
 	if err != nil {
-		return nil, err
+		return Flow{}, err
 	}
-	rows, err := s.db.QueryContext(ctx, `
-SELECT id, flow_id, space_id, status, trigger_data, steps_log, error, started_at, completed_at
-FROM flow_runs
-WHERE space_id = $1 AND flow_id = $2
-ORDER BY started_at DESC
-LIMIT 50;
-`, spaceID, flowID)
+	if err := s.validateFlowInput(ctx, spaceSlug, input); err != nil {
+		return Flow{}, err
+	}
+	var next *time.Time
+	if input.TriggerType == "schedule" && input.Enabled {
+		region, err := regional.Load(ctx, s.db, spaceID)
+		if err != nil {
+			return Flow{}, err
+		}
+		value, err := nextScheduledTime(time.Now().UTC(), input.TriggerConfig, region.Location())
+		if err != nil {
+			return Flow{}, err
+		}
+		next = &value
+	}
+	triggerJSON, _ := json.Marshal(input.TriggerConfig)
+	stepsJSON, _ := json.Marshal(input.Steps)
+	flow, err := scanFlow(s.db.QueryRowContext(ctx, `UPDATE flows SET name=$3, trigger_type=$4, trigger_config=$5, steps=$6, enabled=$7, next_run_at=$8, updated_at=NOW() WHERE id=$1 AND space_id=$2 RETURNING id, space_id, name, trigger_type, trigger_config, steps, enabled, last_run, run_count, next_run_at, created_at, updated_at`, flowID, spaceID, strings.TrimSpace(input.Name), input.TriggerType, triggerJSON, stepsJSON, input.Enabled, next))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Flow{}, ErrNotFound
+	}
+	return flow, err
+}
+
+func (s *Service) DeleteFlow(ctx context.Context, spaceSlug, flowID string) error {
+	spaceID, err := s.lookupSpaceID(ctx, spaceSlug)
 	if err != nil {
-		return nil, fmt.Errorf("list flow runs: %w", err)
+		return err
+	}
+	result, err := s.db.ExecContext(ctx, `DELETE FROM flows WHERE id=$1 AND space_id=$2`, flowID, spaceID)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err == nil && count == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
+func (s *Service) ListFlowRuns(ctx context.Context, spaceSlug, flowID string, query HistoryQuery) (FlowRunPage, error) {
+	result := FlowRunPage{Runs: []FlowRun{}}
+	spaceID, err := s.lookupSpaceID(ctx, spaceSlug)
+	if err != nil {
+		return result, err
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return result, err
+	}
+	defer tx.Rollback()
+	var exists bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flows WHERE space_id=$1 AND id=$2)`, spaceID, flowID).Scan(&exists); err != nil {
+		return result, err
+	}
+	if !exists {
+		return result, ErrNotFound
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_runs WHERE space_id=$1 AND flow_id=$2`, spaceID, flowID).Scan(&result.Total); err != nil {
+		return result, err
+	}
+	query = historyPage(query, result.Total)
+	result.Page, result.Limit = query.Page, query.Limit
+	rows, err := tx.QueryContext(ctx, `
+SELECT id, flow_id, space_id, status, trigger_data, steps_log, error, started_at, completed_at
+FROM flow_runs WHERE space_id=$1 AND flow_id=$2
+ORDER BY started_at DESC, id DESC LIMIT $3 OFFSET $4`, spaceID, flowID, query.Limit, (query.Page-1)*query.Limit)
+	if err != nil {
+		return result, fmt.Errorf("list flow runs: %w", err)
 	}
 	defer rows.Close()
-	runs := []FlowRun{}
 	for rows.Next() {
 		run, err := scanFlowRun(rows)
 		if err != nil {
-			return nil, err
+			return result, err
 		}
-		runs = append(runs, run)
+		result.Runs = append(result.Runs, run)
 	}
-	return runs, rows.Err()
+	if err := rows.Err(); err != nil {
+		return result, err
+	}
+	rows.Close()
+	return result, tx.Commit()
 }
 
-func (s *Service) ListAuditLogs(ctx context.Context, spaceSlug string) ([]AuditLog, error) {
+type AuditLogQuery struct {
+	Page, Limit              int
+	Search, Action, Resource string
+}
+
+type AuditLogPage struct {
+	Logs      []AuditLog `json:"logs"`
+	Total     int        `json:"total"`
+	Page      int        `json:"page"`
+	Limit     int        `json:"limit"`
+	Actions   []string   `json:"actions"`
+	Resources []string   `json:"resources"`
+}
+
+func (s *Service) ListAuditLogs(ctx context.Context, spaceSlug string, query AuditLogQuery) (AuditLogPage, error) {
+	result := AuditLogPage{Logs: []AuditLog{}, Actions: []string{}, Resources: []string{}}
 	spaceID, err := s.lookupSpaceID(ctx, spaceSlug)
 	if err != nil {
-		return nil, err
+		return result, err
 	}
-	rows, err := s.db.QueryContext(ctx, `
-SELECT id, space_id, actor_id, action, resource_type, resource_id, details, created_at
-FROM audit_logs
-WHERE space_id = $1
-ORDER BY created_at DESC
-LIMIT 100;
-`, spaceID)
+	query.Limit = min(100, max(1, query.Limit))
+	query.Page = max(1, query.Page)
+	const filter = ` WHERE space_id = $1 AND ($2 = '' OR action = $2) AND ($3 = '' OR resource_type = $3)
+ AND ($4 = '' OR strpos(lower(action || ' ' || resource_type || ' ' || resource_id || ' ' || actor_id), lower($4)) > 0)`
+	args := []any{spaceID, query.Action, query.Resource, strings.TrimSpace(query.Search)}
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM audit_logs`+filter, args...).Scan(&result.Total); err != nil {
+		return result, err
+	}
+	query.Page = min(query.Page, max(1, (result.Total+query.Limit-1)/query.Limit))
+	result.Page, result.Limit = query.Page, query.Limit
+	args = append(args, query.Limit, (query.Page-1)*query.Limit)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, space_id, actor_id, action, resource_type, resource_id, details, created_at FROM audit_logs`+filter+` ORDER BY created_at DESC, id DESC LIMIT $5 OFFSET $6`, args...)
 	if err != nil {
-		return nil, fmt.Errorf("list audit logs: %w", err)
+		return result, fmt.Errorf("list audit logs: %w", err)
 	}
 	defer rows.Close()
-	logs := []AuditLog{}
 	for rows.Next() {
 		log, err := scanAuditLog(rows)
 		if err != nil {
-			return nil, err
+			return result, err
 		}
-		logs = append(logs, log)
+		result.Logs = append(result.Logs, log)
 	}
-	return logs, rows.Err()
+	if err := rows.Err(); err != nil {
+		return result, err
+	}
+	rows.Close()
+	facets, err := s.db.QueryContext(ctx, `SELECT DISTINCT action, resource_type FROM audit_logs WHERE space_id = $1 ORDER BY action, resource_type`, spaceID)
+	if err != nil {
+		return result, err
+	}
+	defer facets.Close()
+	actions, resources := map[string]bool{}, map[string]bool{}
+	for facets.Next() {
+		var action, resource string
+		if err := facets.Scan(&action, &resource); err != nil {
+			return result, err
+		}
+		if !actions[action] {
+			result.Actions = append(result.Actions, action)
+			actions[action] = true
+		}
+		if !resources[resource] {
+			result.Resources = append(result.Resources, resource)
+			resources[resource] = true
+		}
+	}
+	sort.Strings(result.Resources)
+	return result, facets.Err()
 }
 
 func (s *Service) LogAudit(ctx context.Context, spaceID, actorID, action, resourceType, resourceID string, details map[string]any) error {
@@ -726,17 +880,20 @@ func (s *Service) runFlow(ctx context.Context, flow Flow, triggerData map[string
 		stepError := ""
 		switch step.Type {
 		case "log":
-			stepStatus = "success"
+			if err := s.LogAudit(ctx, flow.SpaceID, "", "flow.log", "flow", flow.ID, map[string]any{"message": interpolate(configText(step.Config, "message"), triggerData), "flow_name": flow.Name}); err != nil {
+				stepStatus = "failed"
+				stepError = err.Error()
+			}
 		case "send_email":
 			if s.mail == nil {
 				stepStatus = "failed"
 				stepError = "mail service is not configured"
 			} else {
 				err := s.mail.Send(ctx, mail.Message{
-					ToEmail:  strings.TrimSpace(fmt.Sprint(step.Config["to"])),
-					Subject:  strings.TrimSpace(fmt.Sprint(step.Config["subject"])),
-					TextBody: interpolate(fmt.Sprint(step.Config["text"]), triggerData),
-					HTMLBody: interpolate(fmt.Sprint(step.Config["html"]), triggerData),
+					ToEmail:  configString(step.Config, "to"),
+					Subject:  configString(step.Config, "subject"),
+					TextBody: interpolate(configText(step.Config, "text"), triggerData),
+					HTMLBody: interpolate(configText(step.Config, "html"), triggerData),
 				})
 				if err != nil {
 					stepStatus = "failed"
@@ -751,7 +908,12 @@ func (s *Service) runFlow(ctx context.Context, flow Flow, triggerData map[string
 			}
 		default:
 			if definition, ok := extensionActionTypes[step.Type]; ok {
-				err := s.runExtensionFlowStep(ctx, definition, step, triggerData)
+				var err error
+				if definition.Handler == "log" {
+					err = s.LogAudit(ctx, flow.SpaceID, "", "flow.log", "flow", flow.ID, map[string]any{"message": interpolate(configText(step.Config, "message"), triggerData), "action": definition.Key})
+				} else {
+					err = s.runExtensionFlowStep(ctx, definition, step, triggerData)
+				}
 				if err != nil {
 					stepStatus = "failed"
 					stepError = err.Error()
@@ -790,15 +952,15 @@ WHERE id = $1;
 }
 
 func (s *Service) runFlowHTTPRequest(ctx context.Context, step FlowStep, data map[string]any) error {
-	method := strings.TrimSpace(strings.ToUpper(fmt.Sprint(step.Config["method"])))
+	method := strings.ToUpper(configString(step.Config, "method"))
 	if method == "" {
 		method = http.MethodPost
 	}
-	target := interpolate(fmt.Sprint(step.Config["url"]), data)
+	target := interpolate(configString(step.Config, "url"), data)
 	if target == "" {
 		return fmt.Errorf("url is required")
 	}
-	body := interpolate(fmt.Sprint(step.Config["body"]), data)
+	body := interpolate(configText(step.Config, "body"), data)
 	req, err := http.NewRequestWithContext(ctx, method, target, strings.NewReader(body))
 	if err != nil {
 		return err
@@ -860,7 +1022,7 @@ func validateWebhookFields(name, target string, events []string) error {
 	if strings.TrimSpace(name) == "" {
 		return fmt.Errorf("%w: webhook name is required", ErrInvalid)
 	}
-	if _, err := url.ParseRequestURI(strings.TrimSpace(target)); err != nil {
+	if parsed, err := url.ParseRequestURI(strings.TrimSpace(target)); err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return fmt.Errorf("%w: valid webhook url is required", ErrInvalid)
 	}
 	if len(events) == 0 {
@@ -874,25 +1036,34 @@ func validateWebhookFields(name, target string, events []string) error {
 	return nil
 }
 
+func configText(config map[string]any, key string) string {
+	value, _ := config[key].(string)
+	return value
+}
+
+func configString(config map[string]any, key string) string {
+	return strings.TrimSpace(configText(config, key))
+}
+
 func validateFlowStep(step FlowStep, enabledActions map[string]extensionspec.ActionType) error {
 	switch step.Type {
 	case "log":
-		if strings.TrimSpace(fmt.Sprint(step.Config["message"])) == "" {
+		if configString(step.Config, "message") == "" {
 			return fmt.Errorf("%w: log step requires message", ErrInvalid)
 		}
 	case "send_email":
-		if strings.TrimSpace(fmt.Sprint(step.Config["to"])) == "" {
+		if configString(step.Config, "to") == "" {
 			return fmt.Errorf("%w: send_email step requires recipient", ErrInvalid)
 		}
-		if strings.TrimSpace(fmt.Sprint(step.Config["subject"])) == "" {
+		if configString(step.Config, "subject") == "" {
 			return fmt.Errorf("%w: send_email step requires subject", ErrInvalid)
 		}
-		if strings.TrimSpace(fmt.Sprint(step.Config["text"])) == "" &&
-			strings.TrimSpace(fmt.Sprint(step.Config["html"])) == "" {
+		if configString(step.Config, "text") == "" &&
+			configString(step.Config, "html") == "" {
 			return fmt.Errorf("%w: send_email step requires text or html content", ErrInvalid)
 		}
 	case "http_request":
-		if strings.TrimSpace(fmt.Sprint(step.Config["url"])) == "" {
+		if configString(step.Config, "url") == "" {
 			return fmt.Errorf("%w: http_request step requires url", ErrInvalid)
 		}
 	default:
