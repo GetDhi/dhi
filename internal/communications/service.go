@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"regexp"
 	"sort"
 	"strings"
@@ -28,6 +29,8 @@ var ErrForbidden = errors.New("forbidden")
 var ErrRateLimited = errors.New("rate limited")
 
 var linkPattern = regexp.MustCompile(`https?://[^\s]+|www\.[^\s]+`)
+var htmlTagPattern = regexp.MustCompile(`(?s)<!--.*?-->|</?[A-Za-z](?:[^>"']|"[^"]*"|'[^']*')*>`)
+var htmlHiddenPattern = regexp.MustCompile(`(?is)<script\b[^>]*>.*?</script\s*>|<style\b[^>]*>.*?</style\s*>|<template\b[^>]*>.*?</template\s*>`)
 
 type Service struct {
 	db      *sql.DB
@@ -700,6 +703,15 @@ func (s *Service) SendNewsletter(ctx context.Context, userID, spaceSlug string, 
 		bodyText = stripHTML(bodyHTML)
 		issue.BodyText = bodyText
 	}
+	if issue.SourceEntryID != "" {
+		var exists bool
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM entries WHERE id = $1 AND space_id = $2);`, issue.SourceEntryID, spaceID).Scan(&exists); err != nil {
+			return NewsletterIssue{}, fmt.Errorf("validate newsletter source: %w", err)
+		}
+		if !exists {
+			return NewsletterIssue{}, fmt.Errorf("%w: source entry does not belong to this space", ErrInvalid)
+		}
+	}
 
 	_, err = s.db.ExecContext(ctx, `
 INSERT INTO newsletter_issues (id, space_id, subject, body_html, body_text, source_entry_id, created_by, recipient_count, scheduled_at, sent_at, created_at, updated_at)
@@ -812,6 +824,14 @@ ORDER BY d.sent_at DESC, d.email ASC;
 		return nil, fmt.Errorf("iterate issue deliveries: %w", err)
 	}
 	return deliveries, nil
+}
+
+func (s *Service) GetIssue(ctx context.Context, spaceSlug, issueID string) (NewsletterIssue, error) {
+	spaceID, err := s.lookupSpaceID(ctx, spaceSlug)
+	if err != nil {
+		return NewsletterIssue{}, err
+	}
+	return s.getIssue(ctx, spaceID, issueID)
 }
 
 func (s *Service) RunDueScheduledIssues(ctx context.Context) (int, error) {
@@ -1566,15 +1586,25 @@ func (s *Service) lookupSpaceSlug(ctx context.Context, id string) (string, error
 }
 
 func (s *Service) loadSpaceEmailSettings(ctx context.Context, spaceID string) schema.SiteEmail {
+	settings, _ := loadSpaceEmailSettings(ctx, s.db, spaceID)
+	return settings
+}
+
+type newsletterQuerier interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func loadSpaceEmailSettings(ctx context.Context, db newsletterQuerier, spaceID string) (schema.SiteEmail, error) {
 	var raw []byte
-	if err := s.db.QueryRowContext(ctx, `SELECT site_settings FROM spaces WHERE id = $1;`, spaceID).Scan(&raw); err != nil {
-		return schema.SiteEmail{}
+	if err := db.QueryRowContext(ctx, `SELECT site_settings FROM spaces WHERE id = $1;`, spaceID).Scan(&raw); err != nil {
+		return schema.SiteEmail{}, fmt.Errorf("load newsletter email settings: %w", err)
 	}
 	var settings schema.SiteSettings
 	if err := json.Unmarshal(raw, &settings); err != nil {
-		return schema.SiteEmail{}
+		return schema.SiteEmail{}, fmt.Errorf("decode newsletter email settings: %w", err)
 	}
-	return settings.Email
+	return settings.Email, nil
 }
 
 func composeTextBody(body, footer string) string {
@@ -1647,8 +1677,8 @@ WHERE i.space_id = $1 AND i.id = $2;
 	return issue, nil
 }
 
-func (s *Service) listActiveSubscribers(ctx context.Context, spaceID string) ([]Subscriber, error) {
-	rows, err := s.db.QueryContext(ctx, `
+func listActiveSubscribers(ctx context.Context, db newsletterQuerier, spaceID string) ([]Subscriber, error) {
+	rows, err := db.QueryContext(ctx, `
 SELECT id, space_id, email, name, status, unsubscribe_token, metadata, subscribed_at, unsubscribed_at
 FROM subscribers
 WHERE space_id = $1 AND status = 'active'
@@ -1684,7 +1714,8 @@ func (s *Service) dispatchNewsletterIssue(ctx context.Context, spaceSlug, issueI
 	if err := tx.QueryRowContext(ctx, `
 SELECT id, space_id, subject, body_html, body_text, COALESCE(source_entry_id, ''), created_by, recipient_count, scheduled_at, sent_at, created_at, updated_at
 FROM newsletter_issues
-WHERE id = $1;
+WHERE id = $1
+FOR UPDATE;
 `, issueID).Scan(
 		&issue.ID,
 		&issue.SpaceID,
@@ -1708,17 +1739,20 @@ WHERE id = $1;
 		return nil
 	}
 
-	subscribers, err := s.listActiveSubscribers(ctx, issue.SpaceID)
+	subscribers, err := listActiveSubscribers(ctx, tx, issue.SpaceID)
 	if err != nil {
 		return err
 	}
 
+	emailSettings, err := loadSpaceEmailSettings(ctx, tx, issue.SpaceID)
+	if err != nil {
+		return err
+	}
 	now := time.Now().UTC()
 	for _, subscriber := range subscribers {
-		status := "sent"
-		var sendErr error
+		status := "failed"
+		sendErr := fmt.Errorf("mail service is unavailable")
 		if s.mail != nil {
-			emailSettings := s.loadSpaceEmailSettings(ctx, issue.SpaceID)
 			unsubscribeURL := fmt.Sprintf("/api/v1/public/spaces/%s/newsletter/unsubscribe?token=%s", spaceSlug, subscriber.UnsubscribeToken)
 			sendErr = s.mail.Send(ctx, mail.Message{
 				ToEmail:   subscriber.Email,
@@ -1730,8 +1764,8 @@ WHERE id = $1;
 				FromEmail: emailSettings.FromEmail,
 				ReplyTo:   emailSettings.ReplyToEmail,
 			})
-			if sendErr != nil {
-				status = "failed"
+			if sendErr == nil {
+				status = "sent"
 			}
 		}
 
@@ -1773,11 +1807,9 @@ WHERE id = $1;
 }
 
 func stripHTML(value string) string {
-	replacer := strings.NewReplacer("<br>", "\n", "<br/>", "\n", "</p>", "\n\n", "<p>", "")
-	out := replacer.Replace(value)
-	out = strings.NewReplacer("<", " <", ">", "> ").Replace(out)
-	fields := strings.Fields(out)
-	return strings.TrimSpace(strings.Join(fields, " "))
+	out := htmlHiddenPattern.ReplaceAllString(value, " ")
+	out = htmlTagPattern.ReplaceAllString(out, " ")
+	return strings.Join(strings.Fields(html.UnescapeString(out)), " ")
 }
 
 func errorText(err error) string {

@@ -25,9 +25,14 @@ func TestNestComments(t *testing.T) {
 }
 
 func TestStripHTML(t *testing.T) {
-	got := stripHTML("<p>Hello<br>world</p>")
-	if got != "Hello world" {
-		t.Fatalf("unexpected text: %q", got)
+	for input, expected := range map[string]string{
+		"<p>Hello<br>world</p>": "Hello world",
+		`<h1 title="a > b">Hello &amp; welcome</h1><p>Message&nbsp;here</p>`:                    "Hello & welcome Message here",
+		`<style>body {color:red}</style><script>alert(1)</script><p>Visible</p><!-- hidden -->`: "Visible",
+	} {
+		if got := stripHTML(input); got != expected {
+			t.Fatalf("stripHTML(%q) = %q, want %q", input, got, expected)
+		}
 	}
 }
 

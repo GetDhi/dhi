@@ -302,12 +302,17 @@ func (h *CommunicationsHandler) ListIssueDeliveries(w http.ResponseWriter, r *ht
 		respond.Error(w, http.StatusForbidden, "communications access denied")
 		return
 	}
+	issue, err := h.communications.GetIssue(r.Context(), r.PathValue("space"), r.PathValue("issue"))
+	if err != nil {
+		respond.Error(w, statusForCommunicationsError(err), "failed to load newsletter issue")
+		return
+	}
 	deliveries, err := h.communications.ListIssueDeliveries(r.Context(), r.PathValue("space"), r.PathValue("issue"))
 	if err != nil {
 		respond.Error(w, statusForCommunicationsError(err), "failed to list newsletter deliveries")
 		return
 	}
-	respond.JSON(w, http.StatusOK, map[string]any{"deliveries": deliveries})
+	respond.JSON(w, http.StatusOK, map[string]any{"issue": issue, "deliveries": deliveries})
 }
 
 func statusForCommunicationsError(err error) int {

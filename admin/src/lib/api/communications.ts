@@ -144,7 +144,7 @@ export const communicationsApi = {
     ),
 
   listIssueDeliveries: (space: string, issue: string) =>
-    api.get<{ deliveries: NewsletterDelivery[] }>(
+    api.get<{ issue: NewsletterIssue; deliveries: NewsletterDelivery[] }>(
       `/spaces/${space}/newsletter/issues/${issue}/deliveries`,
     ),
 };
