@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -141,17 +142,19 @@ func (h *CommunicationsHandler) ListModerationComments(w http.ResponseWriter, r 
 		respond.Error(w, http.StatusForbidden, "communications access denied")
 		return
 	}
-	comments, err := h.communications.ListCommentsForModeration(
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	result, err := h.communications.ListCommentsForModeration(
 		r.Context(),
 		r.PathValue("space"),
 		r.URL.Query().Get("status"),
-		r.URL.Query().Get("search"),
+		r.URL.Query().Get("search"), page, limit,
 	)
 	if err != nil {
 		respond.Error(w, statusForCommunicationsError(err), "failed to list comments")
 		return
 	}
-	respond.JSON(w, http.StatusOK, map[string]any{"comments": comments})
+	respond.JSON(w, http.StatusOK, result)
 }
 
 func (h *CommunicationsHandler) ModerateComment(w http.ResponseWriter, r *http.Request) {
@@ -340,4 +343,36 @@ func (h *CommunicationsHandler) emitEvent(spaceID, name string, data map[string]
 		SpaceID:   spaceID,
 		Data:      data,
 	})
+}
+
+func (h *CommunicationsHandler) BulkModerateComments(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !access.Capabilities.ModerateComments {
+		respond.Error(w, http.StatusForbidden, "communications access denied")
+		return
+	}
+	var input struct {
+		IDs    []string `json:"ids"`
+		Status string   `json:"status"`
+	}
+	if err := decodeJSON(r, &input); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	comments, err := h.communications.BulkModerateComments(r.Context(), r.PathValue("space"), input.IDs, input.Status)
+	if err != nil {
+		respond.Error(w, statusForCommunicationsError(err), err.Error())
+		return
+	}
+	for _, comment := range comments {
+		h.emitEvent(comment.SpaceID, "comment."+comment.Status, automation.EventPayload("comment", comment.ID, map[string]any{"comment": comment}))
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"comments": comments, "updated": len(comments)})
 }

@@ -188,6 +188,7 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.HandleFunc("POST /api/v1/spaces/{space}/content/{collection}/{entry}/schedule", contentHandler.ScheduleEntry)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/comments/{collection}/{entry}", communicationsHandler.ListComments)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/comments", communicationsHandler.ListModerationComments)
+	mux.HandleFunc("POST /api/v1/spaces/{space}/comments/moderate", communicationsHandler.BulkModerateComments)
 	mux.HandleFunc("PATCH /api/v1/spaces/{space}/comments/{comment}", communicationsHandler.ModerateComment)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/newsletter/issues", communicationsHandler.ListIssues)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/newsletter/issues", communicationsHandler.SendNewsletter)

@@ -130,3 +130,17 @@ func TestNormalizeImportedSubscriberStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestModerationCommentOrderingWithEqualTimestamps(t *testing.T) {
+	now := time.Now().UTC()
+	flat := []ModerationComment{
+		{Comment: Comment{ID: "a", CreatedAt: now}},
+		{Comment: Comment{ID: "b", CreatedAt: now}},
+		{Comment: Comment{ID: "c", ParentID: "b", CreatedAt: now}},
+		{Comment: Comment{ID: "d", ParentID: "b", CreatedAt: now}},
+	}
+	nested := nestModerationComments(flat)
+	if len(nested) != 2 || nested[0].ID != "b" || len(nested[0].Replies) != 2 || nested[0].Replies[0].ID != "d" {
+		t.Fatalf("unstable comment ordering: %#v", nested)
+	}
+}

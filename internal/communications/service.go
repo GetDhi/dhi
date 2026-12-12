@@ -54,11 +54,13 @@ type Comment struct {
 
 type ModerationComment struct {
 	Comment
-	Collection      string              `json:"collection"`
-	CollectionLabel string              `json:"collection_label"`
-	EntrySlug       string              `json:"entry_slug"`
-	EntryTitle      string              `json:"entry_title"`
-	Replies         []ModerationComment `json:"replies,omitempty"`
+	ParentAuthorName string              `json:"parent_author_name,omitempty"`
+	ParentBody       string              `json:"parent_body,omitempty"`
+	Collection       string              `json:"collection"`
+	CollectionLabel  string              `json:"collection_label"`
+	EntrySlug        string              `json:"entry_slug"`
+	EntryTitle       string              `json:"entry_title"`
+	Replies          []ModerationComment `json:"replies,omitempty"`
 }
 
 type Subscriber struct {
@@ -424,87 +426,6 @@ RETURNING id, space_id, entry_id, COALESCE(parent_id, ''), COALESCE(author_user_
 		return Comment{}, err
 	}
 	return comment, nil
-}
-
-func (s *Service) ListCommentsForModeration(ctx context.Context, spaceSlug, status, search string) ([]ModerationComment, error) {
-	spaceID, err := s.lookupSpaceID(ctx, spaceSlug)
-	if err != nil {
-		return nil, err
-	}
-
-	query := `
-SELECT c.id, c.space_id, c.entry_id, COALESCE(c.parent_id, ''), c.author_name, c.author_email, c.body, c.status, c.approved_at, c.created_at, c.updated_at,
-       col.name, col.label, COALESCE(e.slug, ''), e.data
-FROM comments c
-JOIN entries e ON e.id = c.entry_id
-JOIN collections col ON col.id = e.collection_id
-WHERE c.space_id = $1
-`
-	args := []any{spaceID}
-	argIndex := 2
-
-	status = strings.TrimSpace(strings.ToLower(status))
-	if status != "" && status != "all" {
-		query += fmt.Sprintf(" AND c.status = $%d", argIndex)
-		args = append(args, status)
-		argIndex++
-	}
-
-	search = strings.TrimSpace(strings.ToLower(search))
-	if search != "" {
-		pattern := "%" + search + "%"
-		query += fmt.Sprintf(` AND (
-LOWER(c.author_name) LIKE $%d OR
-LOWER(c.author_email) LIKE $%d OR
-LOWER(c.body) LIKE $%d OR
-LOWER(COALESCE(e.slug, '')) LIKE $%d OR
-LOWER(col.label) LIKE $%d OR
-LOWER(col.name) LIKE $%d
-)`, argIndex, argIndex, argIndex, argIndex, argIndex, argIndex)
-		args = append(args, pattern)
-		argIndex++
-	}
-
-	query += " ORDER BY c.created_at DESC;"
-
-	rows, err := s.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("list moderation comments: %w", err)
-	}
-	defer rows.Close()
-
-	comments := []ModerationComment{}
-	for rows.Next() {
-		var comment ModerationComment
-		var parentID string
-		var entryDataJSON []byte
-		if err := rows.Scan(
-			&comment.ID,
-			&comment.SpaceID,
-			&comment.EntryID,
-			&parentID,
-			&comment.AuthorName,
-			&comment.AuthorEmail,
-			&comment.Body,
-			&comment.Status,
-			&comment.ApprovedAt,
-			&comment.CreatedAt,
-			&comment.UpdatedAt,
-			&comment.Collection,
-			&comment.CollectionLabel,
-			&comment.EntrySlug,
-			&entryDataJSON,
-		); err != nil {
-			return nil, fmt.Errorf("scan moderation comment: %w", err)
-		}
-		comment.ParentID = parentID
-		comment.EntryTitle = extractEntryTitle(comment.EntrySlug, entryDataJSON)
-		comments = append(comments, comment)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate moderation comments: %w", err)
-	}
-	return nestModerationComments(comments), nil
 }
 
 func (s *Service) ListSubscribers(ctx context.Context, spaceSlug string) ([]Subscriber, error) {
@@ -1428,6 +1349,9 @@ func nestModerationComments(flat []ModerationComment) []ModerationComment {
 	attach = func(parentID string, stack map[string]bool) []ModerationComment {
 		children := append([]ModerationComment(nil), byParent[parentID]...)
 		sort.SliceStable(children, func(i, j int) bool {
+			if children[i].CreatedAt.Equal(children[j].CreatedAt) {
+				return children[i].ID > children[j].ID
+			}
 			return children[i].CreatedAt.After(children[j].CreatedAt)
 		})
 		out := make([]ModerationComment, 0, len(children))
@@ -1463,6 +1387,9 @@ func nestModerationComments(flat []ModerationComment) []ModerationComment {
 		fallback = append(fallback, comment)
 	}
 	sort.SliceStable(fallback, func(i, j int) bool {
+		if fallback[i].CreatedAt.Equal(fallback[j].CreatedAt) {
+			return fallback[i].ID > fallback[j].ID
+		}
 		return fallback[i].CreatedAt.After(fallback[j].CreatedAt)
 	})
 	return append(roots, fallback...)

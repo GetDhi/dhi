@@ -16,6 +16,8 @@ export interface Comment {
 }
 
 export interface ModerationComment extends Comment {
+  parent_author_name?: string;
+  parent_body?: string;
   collection: string;
   collection_label: string;
   entry_slug: string;
@@ -79,16 +81,21 @@ export interface NewsletterDelivery {
 export const communicationsApi = {
   listModerationComments: (
     space: string,
-    params: { status?: string; search?: string } = {},
+    params: { status?: string; search?: string; page?: number; limit?: number } = {},
   ) => {
     const qs = new URLSearchParams();
     if (params.status && params.status !== "all") qs.set("status", params.status);
     if (params.search?.trim()) qs.set("search", params.search.trim());
+    if (params.page) qs.set("page", String(params.page));
+    if (params.limit) qs.set("limit", String(params.limit));
     const query = qs.toString();
-    return api.get<{ comments: ModerationComment[] }>(
+    return api.get<{ comments: ModerationComment[]; total: number; page: number; limit: number; counts: { all: number; pending: number; approved: number; rejected: number } }>(
       `/spaces/${space}/comments${query ? `?${query}` : ""}`,
     );
   },
+
+  bulkModerateComments: (space: string, ids: string[], status: "approved" | "rejected") =>
+    api.post<{ comments: Comment[]; updated: number }>(`/spaces/${space}/comments/moderate`, { ids, status }),
 
   // Comments — scoped to collection + entry
   listComments: (space: string, collection: string, entry: string) =>
