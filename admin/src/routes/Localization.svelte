@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { untrack } from "svelte";
+  import LanguagePicker from "$lib/localization/LanguagePicker.svelte";
+  import { languages, findLanguage } from "$lib/localization/catalog";
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
   import { spacesApi, type SiteSettings } from "$lib/api/spaces";
@@ -6,490 +9,325 @@
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
   import { Switch } from "$lib/components/ui/switch";
-  import { Separator } from "$lib/components/ui/separator";
-  import * as Card from "$lib/components/ui/card";
   import * as Dialog from "$lib/components/ui/dialog";
-  import * as Select from "$lib/components/ui/select";
-  import {
-    Loader2,
-    Save,
-    Plus,
-    Trash2,
-    GripVertical,
-    Globe,
-    Star,
-    Languages,
-    ArrowRight,
-    Type,
-  } from "@lucide/svelte";
+  import { Loader2, Save, Plus, Trash2 } from "@lucide/svelte";
 
+  type Localization = SiteSettings["localization"];
+  type Locale = Localization["locales"][number];
   let loading = $state(true);
   let saving = $state(false);
-  let spaceSlug = $derived(app.currentSpace?.slug ?? "");
-
-  // Locale settings
+  let loadError = $state("");
+  let saveError = $state("");
   let enabled = $state(false);
   let defaultLocale = $state("en");
-  let locales = $state<{ code: string; label: string; direction?: "ltr" | "rtl" }[]>([]);
-
-  // Add locale dialog
+  let locales = $state<Locale[]>([]);
+  let baseline = $state("");
   let showAddLocale = $state(false);
   let newLocaleCode = $state("");
   let newLocaleLabel = $state("");
-
-  // Common locales for quick-add
-  const COMMON_LOCALES = [
-    { code: "en", label: "English" },
-    { code: "es", label: "Spanish" },
-    { code: "fr", label: "French" },
-    { code: "de", label: "German" },
-    { code: "it", label: "Italian" },
-    { code: "pt", label: "Portuguese" },
-    { code: "nl", label: "Dutch" },
-    { code: "ja", label: "Japanese" },
-    { code: "ko", label: "Korean" },
-    { code: "zh", label: "Chinese" },
-    { code: "ar", label: "Arabic" },
-    { code: "hi", label: "Hindi" },
-    { code: "ru", label: "Russian" },
-    { code: "tr", label: "Turkish" },
-    { code: "pl", label: "Polish" },
-    { code: "sv", label: "Swedish" },
-    { code: "da", label: "Danish" },
-    { code: "fi", label: "Finnish" },
-    { code: "nb", label: "Norwegian" },
-    { code: "he", label: "Hebrew" },
-    { code: "th", label: "Thai" },
-    { code: "vi", label: "Vietnamese" },
-    { code: "id", label: "Indonesian" },
-    { code: "uk", label: "Ukrainian" },
-  ];
-
-  // RTL locales
-  const RTL_LOCALES = new Set(["ar", "he", "fa", "ur"]);
-
-  let availableToAdd = $derived(
-    COMMON_LOCALES.filter((l) => !locales.some((e) => e.code === l.code)),
+  const selectedLanguage = $derived(findLanguage(newLocaleCode));
+  let dialogError = $state("");
+  let loadToken = 0;
+  const spaceSlug = $derived(app.currentSpace?.slug ?? "");
+  const canManage = $derived(Boolean(app.currentSpace?.capabilities?.manage_site));
+  const draft = $derived({ enabled, default_locale: defaultLocale, locales });
+  const dirty = $derived(JSON.stringify(draft) !== baseline);
+  const localizationActive = $derived(enabled && locales.length > 1);
+  const editable = $derived(canManage && !loading && !saving && !loadError && Boolean(spaceSlug));
+  const availableToAdd = $derived(
+    languages.filter((language) => !locales.some((locale) => locale.code === language.code)),
   );
-  let localizationActive = $derived(enabled && locales.length > 1);
-  let publicBasePath = $derived(spaceSlug ? `/${spaceSlug}` : "");
 
   $effect(() => {
-    if (app.currentSpace) loadSettings();
+    const slug = spaceSlug;
+    untrack(() => {
+      showAddLocale = false;
+      saving = false;
+      locales = [];
+      baseline = "";
+      saveError = "";
+      if (slug) void loadSettings(slug);
+      else {
+        ++loadToken;
+        loading = false;
+        loadError = "";
+      }
+    });
   });
 
-  async function loadSettings() {
+  function applySettings(settings?: Partial<SiteSettings>) {
+    const config = settings?.localization;
+    enabled = config?.enabled ?? false;
+    defaultLocale = config?.default_locale ?? "en";
+    locales = structuredClone(
+      config?.locales ?? [{ code: "en", label: "English", direction: "ltr" }],
+    ).map((locale) => ({ ...locale, direction: findLanguage(locale.code)?.direction ?? "ltr" }));
+    baseline = JSON.stringify({ enabled, default_locale: defaultLocale, locales });
+  }
+
+  async function loadSettings(slug = spaceSlug) {
+    const token = ++loadToken;
     loading = true;
+    loadError = "";
     try {
-      const { space } = await spacesApi.get(app.currentSpace!.slug);
-      const settings = (space.site ?? {}) as Partial<SiteSettings>;
-      enabled = settings.localization?.enabled ?? false;
-      defaultLocale = settings.localization?.default_locale ?? "en";
-      locales = settings.localization?.locales ?? [
-        { code: "en", label: "English", direction: "ltr" },
-      ];
-    } catch {
-      toast.error("Failed to load localization settings");
+      const { space } = await spacesApi.get(slug);
+      if (token !== loadToken || slug !== spaceSlug) return;
+      applySettings(space.site);
+    } catch (error) {
+      if (token === loadToken && slug === spaceSlug)
+        loadError = error instanceof Error ? error.message : "Could not load languages.";
     } finally {
-      loading = false;
+      if (token === loadToken) loading = false;
     }
   }
 
   async function saveSettings() {
-    if (!app.currentSpace) return;
+    if (!editable || !dirty) return;
+    const slug = spaceSlug;
+    const token = loadToken;
     saving = true;
+    saveError = "";
     try {
-      const res = await spacesApi.updateSite(app.currentSpace.slug, {
-        localization: {
-          enabled,
-          default_locale: defaultLocale,
-          locales: locales.map((locale) => ({
-            code: locale.code,
-            label: locale.label,
-            direction: locale.direction ?? (isRtl(locale.code) ? "rtl" : "ltr"),
-          })),
-        },
-      });
-      const saved = (res.space.site ?? {}) as Partial<SiteSettings>;
-      enabled = saved.localization?.enabled ?? enabled;
-      defaultLocale = saved.localization?.default_locale ?? defaultLocale;
-      locales = saved.localization?.locales ?? locales;
-      toast.success("Localization settings saved");
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to save settings",
-      );
+      const { space } = await spacesApi.updateSite(slug, { localization: draft });
+      app.updateSpaceSite(space);
+      if (token !== loadToken || slug !== spaceSlug) return;
+      applySettings(space.site);
+      toast.success("Languages saved");
+    } catch (error) {
+      if (token === loadToken && slug === spaceSlug)
+        saveError = error instanceof Error ? error.message : "Could not save languages. Try again.";
     } finally {
-      saving = false;
+      if (token === loadToken && slug === spaceSlug) saving = false;
     }
+  }
+
+  function openAddLocale() {
+    if (!editable) return;
+    newLocaleCode = "";
+    newLocaleLabel = "";
+    dialogError = "";
+    showAddLocale = true;
+  }
+
+  function selectLanguage(code: string) {
+    const language = findLanguage(code);
+    if (!language) return;
+    newLocaleCode = language.code;
+    newLocaleLabel = language.label;
+    dialogError = "";
   }
 
   function addLocale() {
-    if (!newLocaleCode) return;
-    const label =
-      newLocaleLabel ||
-      COMMON_LOCALES.find((l) => l.code === newLocaleCode)?.label ||
-      newLocaleCode;
-    if (locales.some((l) => l.code === newLocaleCode)) {
-      toast.error("Locale already exists");
+    if (!editable || !selectedLanguage) return;
+    const language = selectedLanguage;
+    if (locales.some((locale) => locale.code === language.code)) {
+      dialogError = "This language is already configured.";
       return;
     }
-    locales = [...locales, { code: newLocaleCode, label, direction: isRtl(newLocaleCode) ? "rtl" : "ltr" }];
+    locales = [
+      ...locales,
+      {
+        code: language.code,
+        label: newLocaleLabel.trim() || language.label,
+        direction: language.direction,
+      },
+    ];
+    if (locales.length === 1) defaultLocale = language.code;
     showAddLocale = false;
-    newLocaleCode = "";
-    newLocaleLabel = "";
-  }
-
-  function quickAddLocale(locale: { code: string; label: string }) {
-    if (locales.some((l) => l.code === locale.code)) return;
-    locales = [...locales, { ...locale, direction: isRtl(locale.code) ? "rtl" : "ltr" }];
+    saveError = "";
   }
 
   function removeLocale(code: string) {
-    if (code === defaultLocale) {
-      toast.error("Cannot remove the default locale");
-      return;
-    }
+    if (!editable || code === defaultLocale) return;
     locales = locales.filter((l) => l.code !== code);
-  }
-
-  function setDefault(code: string) {
-    defaultLocale = code;
-  }
-
-  function isRtl(code: string): boolean {
-    return RTL_LOCALES.has(code);
+    saveError = "";
   }
 </script>
 
-<div class="space-y-6">
-  <div class="flex items-center justify-between">
-    <div>
-      <h1 class="text-2xl font-semibold tracking-tight">Localization</h1>
-      <p class="text-sm text-muted-foreground">
-        Manage languages and translation settings
-      </p>
-    </div>
-    <Button onclick={saveSettings} disabled={saving}>
-      {#if saving}
-        <Loader2 class="mr-2 size-4 animate-spin" />
-      {:else}
-        <Save class="mr-2 size-4" />
-      {/if}
-      Save settings
-    </Button>
+<div class="space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h1 class="text-2xl font-semibold tracking-tight">Languages</h1>
+    {#if canManage}
+      <div class="flex items-center gap-2">
+        <span class="text-xs text-muted-foreground" role="status">
+          {!loading && !loadError && dirty ? "Unsaved changes" : ""}
+        </span>
+        <Button size="sm" onclick={saveSettings} disabled={!editable || !dirty}>
+          {#if saving}<Loader2 class="size-4 animate-spin" />{:else}<Save class="size-4" />{/if}
+          {saving ? "Saving…" : "Save settings"}
+        </Button>
+      </div>
+    {/if}
   </div>
 
-  {#if loading}
-    <div class="flex items-center justify-center py-16">
-      <Loader2 class="size-6 animate-spin text-muted-foreground" />
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-2">
+      <Switch
+        id="multilingual"
+        checked={enabled}
+        disabled={!editable}
+        onCheckedChange={(v) => {
+          enabled = v;
+          saveError = "";
+        }}
+      />
+      <label for="multilingual" class="text-sm font-medium">Multi-language content</label>
+    </div>
+    {#if canManage}<Button size="sm" variant="outline" onclick={openAddLocale} disabled={!editable}>
+        <Plus class="size-4" />Add language
+      </Button>{/if}
+  </div>
+
+  {#if !spaceSlug}
+    <p class="py-10 text-center text-sm text-muted-foreground">
+      Select a space to manage languages.
+    </p>
+  {:else if loadError}
+    <div class="rounded-lg border p-6 text-center" role="alert">
+      <p class="text-sm font-medium">Languages could not be loaded.</p>
+      <p class="mt-1 text-sm text-muted-foreground">{loadError}</p>
+      <Button class="mt-3" variant="outline" onclick={() => loadSettings()}>Retry</Button>
+    </div>
+  {:else if loading}
+    <div
+      class="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground"
+      role="status"
+    >
+      <Loader2 class="size-4 animate-spin" />Loading languages…
     </div>
   {:else}
-    <!-- Enable/disable -->
-    <Card.Root>
-      <Card.Content class="pt-6">
-        <div class="flex items-center justify-between">
-          <div class="flex items-center gap-3">
-            <div
-              class="flex size-10 items-center justify-center rounded-lg bg-primary/10"
-            >
-              <Languages class="size-5 text-primary" />
-            </div>
-            <div>
-              <p class="font-semibold">Multi-language content</p>
-              <p class="text-sm text-muted-foreground">
-                Turn on multi-language publishing for this space
-              </p>
-            </div>
-          </div>
-          <Switch
-            checked={enabled}
-            onCheckedChange={(v) => (enabled = v)}
-          />
-        </div>
-      </Card.Content>
-    </Card.Root>
-
-    {#if enabled}
-      <Card.Root class={!localizationActive ? "border-amber-500/30" : ""}>
-        <Card.Header>
-          <Card.Title class="text-base">Operational mode</Card.Title>
-          <Card.Description>
-            Decide whether localization is actively exposed across the admin and public site.
-          </Card.Description>
-        </Card.Header>
-        <Card.Content>
-          {#if localizationActive}
-            <div class="rounded-lg border border-green-500/20 bg-green-500/5 p-3 text-sm text-muted-foreground">
-              Localization is active. Collection-level localization settings, entry translations, locale-aware URLs, and alternate-language metadata are available across the product.
-            </div>
-          {:else}
-            <div class="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-sm text-muted-foreground">
-              Localization is stored but inactive. Existing translations remain in the database, but the admin and public site operate as single-language until you re-enable localization.
-            </div>
-          {/if}
-        </Card.Content>
-      </Card.Root>
-
-      <!-- Locales list -->
-      <Card.Root>
-        <Card.Header>
-          <div class="flex items-center justify-between">
-            <div>
-              <Card.Title>Languages</Card.Title>
-              <Card.Description>
-                Configure the locales available when localization is active. The default locale remains the canonical content source.
-              </Card.Description>
-            </div>
-            <Button
-              size="sm"
-              onclick={() => (showAddLocale = true)}
-            >
-              <Plus class="mr-2 size-4" />
-              Add language
-            </Button>
-          </div>
-        </Card.Header>
-        <Card.Content>
-          {#if locales.length === 0}
-            <p class="py-8 text-center text-sm text-muted-foreground">
-              No locales configured. Add at least one language.
-            </p>
-          {:else}
-            <div class="space-y-2">
-              {#each locales as locale, i}
-                <div
-                  class="flex items-center gap-3 rounded-lg border p-3 {locale.code === defaultLocale ? 'border-primary/30 bg-primary/5' : ''}"
-                >
-                  <GripVertical
-                    class="size-4 shrink-0 cursor-grab text-muted-foreground"
-                  />
-                  <Globe class="size-4 shrink-0 text-muted-foreground" />
-                  <div class="flex-1">
-                    <div class="flex items-center gap-2">
-                      <span class="font-medium">{locale.label}</span>
-                      <code class="rounded bg-muted px-1.5 py-0.5 text-xs">
-                        {locale.code}
-                      </code>
-                      {#if locale.code === defaultLocale}
-                        <Badge variant="default" class="text-[10px]">
-                          Default
-                        </Badge>
-                      {/if}
-                      {#if isRtl(locale.code)}
-                        <Badge variant="outline" class="text-[10px]">
-                          RTL
-                        </Badge>
-                      {/if}
-                    </div>
-                  </div>
-                  <div class="flex shrink-0 gap-1">
-                    {#if locale.code !== defaultLocale}
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        class="h-7 px-2 text-xs"
-                        onclick={() => setDefault(locale.code)}
-                      >
-                        <Star class="mr-1 size-3" />
-                        Set default
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        class="size-7 p-0 text-destructive hover:text-destructive"
-                        onclick={() => removeLocale(locale.code)}
-                      >
-                        <Trash2 class="size-3" />
-                      </Button>
-                    {/if}
-                  </div>
-                </div>
-              {/each}
-            </div>
-          {/if}
-        </Card.Content>
-      </Card.Root>
-
-      <!-- Quick add common locales -->
-      {#if availableToAdd.length > 0}
-        <Card.Root>
-          <Card.Header>
-            <Card.Title class="text-base">Quick add</Card.Title>
-            <Card.Description>
-              Click to add a common language
-            </Card.Description>
-          </Card.Header>
-          <Card.Content>
-            <div class="flex flex-wrap gap-2">
-              {#each availableToAdd.slice(0, 12) as locale}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  class="h-7 text-xs"
-                  onclick={() => quickAddLocale(locale)}
-                >
-                  <Plus class="mr-1 size-3" />
-                  {locale.label}
-                  <code class="ml-1 text-[10px] text-muted-foreground">
-                    {locale.code}
-                  </code>
-                </Button>
-              {/each}
-            </div>
-          </Card.Content>
-        </Card.Root>
-      {/if}
-
-      <!-- Info cards -->
-      <div class="grid gap-4 sm:grid-cols-2">
-        <Card.Root>
-          <Card.Content class="pt-6">
-            <div class="flex items-start gap-3">
-              <Type class="mt-0.5 size-5 text-muted-foreground" />
-              <div>
-                <p class="text-sm font-medium">Field-level localization</p>
-                <p class="mt-1 text-xs text-muted-foreground">
-                  Mark individual fields as "localizable" in the collection
-                  schema builder. Non-localized fields are shared across all
-                  translations.
-                </p>
-              </div>
-            </div>
-          </Card.Content>
-        </Card.Root>
-        <Card.Root>
-          <Card.Content class="pt-6">
-            <div class="flex items-start gap-3">
-              <ArrowRight class="mt-0.5 size-5 text-muted-foreground" />
-              <div>
-                <p class="text-sm font-medium">Fallback chain</p>
-                <p class="mt-1 text-xs text-muted-foreground">
-                  When localization is disabled, the platform behaves as single-language and serves the default locale without locale-prefixed routes. Re-enable localization to surface translated entries again.
-                </p>
-              </div>
-            </div>
-          </Card.Content>
-        </Card.Root>
+    {#if saveError}
+      <div
+        class="rounded-lg border border-destructive/40 p-3 text-sm text-destructive"
+        role="alert"
+      >
+        {saveError} Your changes are still here. Try saving again.
       </div>
-
-      <!-- Locale URL behavior -->
-      <Card.Root>
-        <Card.Header>
-          <Card.Title class="text-base">URL Preview</Card.Title>
-          <Card.Description>
-            How public URLs behave with the current space setting
-          </Card.Description>
-        </Card.Header>
-        <Card.Content>
-          <div class="space-y-1 font-mono text-xs">
-            {#each locales as locale}
-              <div class="flex items-center gap-2 rounded px-2 py-1.5 {locale.code === defaultLocale ? 'bg-primary/5' : 'bg-muted/50'}">
-                <code class="w-8 text-muted-foreground">{locale.code}</code>
-                <span class="text-muted-foreground">→</span>
-                {#if !localizationActive}
-                  <span>{publicBasePath}/blog/my-post</span>
-                {:else if locale.code === defaultLocale}
-                  <span>{publicBasePath}/{locale.code}/blog/my-post</span>
-                {:else}
-                  <span>{publicBasePath}/{locale.code}/blog/my-post</span>
-                {/if}
-                {#if !localizationActive}
-                  <Badge variant="secondary" class="ml-auto text-[9px]">
-                    hidden until enabled
-                  </Badge>
-                {:else if locale.code === defaultLocale}
-                  <Badge variant="secondary" class="ml-auto text-[9px]">
-                    canonical
-                  </Badge>
-                {/if}
-              </div>
-            {/each}
-          </div>
-        </Card.Content>
-      </Card.Root>
     {/if}
+    <p class="text-sm text-muted-foreground">
+      {#if !enabled}Translations are preserved while disabled. Only the default language is served.
+      {:else if !localizationActive}Add a second language to activate translations and
+        language-prefixed URLs.
+      {:else}Translations and language-prefixed URLs are enabled.{/if}
+    </p>
+    {#if !canManage}<p class="text-sm text-muted-foreground">
+        You have read-only access to language settings.
+      </p>{/if}
+
+    <div class="divide-y rounded-lg border" aria-busy={saving}>
+      {#each locales as locale (locale.code)}
+        <div class="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between">
+          <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+            <span class="break-words font-medium [overflow-wrap:anywhere]">{locale.label}</span>
+            <code class="rounded bg-muted px-1.5 py-0.5 text-xs [overflow-wrap:anywhere]">
+              {locale.code}
+            </code>
+            {#if locale.code === defaultLocale}<Badge variant="secondary">Default</Badge>{/if}
+            {#if locale.direction === "rtl"}<Badge variant="outline">RTL</Badge>{/if}
+          </div>
+          {#if canManage && locale.code !== defaultLocale}
+            <div class="flex flex-wrap items-center gap-2 sm:justify-end">
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={!editable}
+                onclick={() => {
+                  defaultLocale = locale.code;
+                  saveError = "";
+                }}
+                aria-label={`Set ${locale.label} as default`}
+              >
+                Set default
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="size-8 text-destructive"
+                disabled={!editable}
+                onclick={() => removeLocale(locale.code)}
+                aria-label={`Remove ${locale.label}`}
+                title={`Remove ${locale.label}`}
+              >
+                <Trash2 class="size-4" />
+              </Button>
+            </div>
+          {/if}
+        </div>
+      {:else}
+        <p class="p-8 text-center text-sm text-muted-foreground">
+          No languages configured. Add a language to set the default.
+        </p>
+      {/each}
+    </div>
+    <p class="text-xs text-muted-foreground">
+      {locales.length}
+      {locales.length === 1 ? "language" : "languages"}
+    </p>
+    <p class="text-xs text-muted-foreground">
+      Removing a language hides its translations; existing content is kept. Enable localization in
+      each collection’s schema to translate its fields.
+    </p>
+    <details class="group border-t pt-3">
+      <summary class="cursor-pointer text-sm font-medium">URL preview</summary>
+      <p class="mt-2 text-xs text-muted-foreground">
+        Site paths on the shared host. Custom domains omit /{spaceSlug}. Unsaved changes are
+        included.
+      </p>
+      <div class="mt-2 space-y-1 text-xs">
+        {#each localizationActive ? locales : locales.filter((l) => l.code === defaultLocale) as locale}
+          <div class="flex flex-wrap items-center gap-2 py-1">
+            <span>{locale.label}</span><code class="break-all text-muted-foreground">
+              /{spaceSlug}/{localizationActive ? `${locale.code}/` : ""}
+            </code>
+          </div>
+        {/each}
+      </div>
+    </details>
   {/if}
 </div>
 
-<!-- Add locale dialog -->
 <Dialog.Root bind:open={showAddLocale}>
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
       <Dialog.Title>Add language</Dialog.Title>
-      <Dialog.Description>
-        Choose from common locales or enter a custom code
+      <Dialog.Description class="sr-only">
+        Choose a language and its display name.
       </Dialog.Description>
     </Dialog.Header>
     <form
+      class="space-y-4"
       onsubmit={(e) => {
         e.preventDefault();
         addLocale();
       }}
-      class="space-y-4"
     >
       <div class="space-y-2">
-        <label for="locale-select" class="text-sm font-medium">
-          Common languages
-        </label>
-        <Select.Root
-          type="single"
+        <label for="locale-select" class="text-sm font-medium">Language</label>
+        <LanguagePicker
+          id="locale-select"
           value={newLocaleCode}
-          onValueChange={(v) => {
-            if (v) {
-              newLocaleCode = v;
-              newLocaleLabel =
-                COMMON_LOCALES.find((l) => l.code === v)?.label ?? "";
-            }
-          }}
-        >
-          <Select.Trigger class="w-full">
-            {newLocaleCode
-              ? `${COMMON_LOCALES.find((l) => l.code === newLocaleCode)?.label ?? newLocaleCode} (${newLocaleCode})`
-              : "Select language"}
-          </Select.Trigger>
-          <Select.Content>
-            {#each availableToAdd as locale}
-              <Select.Item value={locale.code}>
-                {locale.label}
-                <span class="ml-1 text-muted-foreground">({locale.code})</span>
-              </Select.Item>
-            {/each}
-          </Select.Content>
-        </Select.Root>
+          options={availableToAdd}
+          onchange={selectLanguage}
+        />
       </div>
-
-      <Separator />
-
-      <div class="grid gap-4 sm:grid-cols-2">
-        <div class="space-y-2">
-          <label for="locale-code" class="text-sm font-medium">
-            Locale code
-          </label>
-          <Input
-            id="locale-code"
-            placeholder="e.g. pt-BR"
-            bind:value={newLocaleCode}
-            class="font-mono"
-          />
-        </div>
-        <div class="space-y-2">
-          <label for="locale-label" class="text-sm font-medium">Label</label>
-          <Input
-            id="locale-label"
-            placeholder="e.g. Brazilian Portuguese"
-            bind:value={newLocaleLabel}
-          />
-        </div>
+      <div class="space-y-2">
+        <label for="locale-code" class="text-sm font-medium">Language code</label>
+        <output id="locale-code" for="locale-select" class="block min-h-5 font-mono text-sm">
+          {newLocaleCode || "—"}
+        </output>
       </div>
-
+      <div class="space-y-2">
+        <label for="locale-label" class="text-sm font-medium">Display name</label>
+        <Input id="locale-label" bind:value={newLocaleLabel} disabled={!selectedLanguage} />
+      </div>
+      {#if dialogError}<p id="locale-error" class="text-sm text-destructive" role="alert">
+          {dialogError}
+        </p>{/if}
       <Dialog.Footer>
-        <Button
-          variant="outline"
-          type="button"
-          onclick={() => (showAddLocale = false)}>Cancel</Button
-        >
-        <Button type="submit" disabled={!newLocaleCode}>Add language</Button>
+        <Button variant="outline" type="button" onclick={() => (showAddLocale = false)}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={!editable || !selectedLanguage}>Add language</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>

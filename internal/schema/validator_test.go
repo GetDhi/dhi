@@ -239,7 +239,7 @@ func TestValidateSiteSettingsNormalizesLocalization(t *testing.T) {
 	if len(settings.Localization.Locales) != 2 {
 		t.Fatalf("unexpected locales: %#v", settings.Localization.Locales)
 	}
-	if settings.Localization.Locales[0].Code != "en" || settings.Localization.Locales[1].Direction != "rtl" {
+	if settings.Localization.Locales[0].Code != "en" || settings.Localization.Locales[1].Direction != "ltr" {
 		t.Fatalf("unexpected localization normalization: %#v", settings.Localization.Locales)
 	}
 }
@@ -283,5 +283,25 @@ func TestValidateCollectionSchemaAllowsLocalizedFieldsWhenEnabled(t *testing.T) 
 	}
 	if !schema.Localized || !schema.Fields[0].Localized {
 		t.Fatalf("unexpected schema: %#v", schema)
+	}
+}
+
+func TestNormalizeLocalesValidatesCodes(t *testing.T) {
+	for _, code := range []string{"", "x", "i", "../en", "en/us", "en?x=1", "en us", "en--us", "en-123456789", "x-private", "zz-unknown"} {
+		t.Run(code, func(t *testing.T) {
+			if _, err := normalizeLocales([]LocaleInfo{{Code: code}}); err == nil {
+				t.Fatalf("expected invalid locale code %q to fail", code)
+			}
+		})
+	}
+	locales, err := normalizeLocales([]LocaleInfo{{Code: " PT_BR ", Label: " Portuguese "}, {Code: "az-Arab", Direction: "ltr"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if locales[0].Code != "pt-br" || locales[0].Label != "Portuguese" || locales[1].Code != "az-arab" || locales[1].Direction != "rtl" {
+		t.Fatalf("unexpected normalization: %#v", locales)
+	}
+	if _, err := normalizeLocales([]LocaleInfo{{Code: "pt-BR"}, {Code: "pt_br"}}); err == nil {
+		t.Fatal("expected normalized duplicate to fail")
 	}
 }

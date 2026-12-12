@@ -1,6 +1,7 @@
 package schema
 
 import (
+	languagecatalog "dhi/internal/locales"
 	"dhi/internal/regional"
 	"encoding/json"
 	"errors"
@@ -1341,28 +1342,23 @@ func normalizeLocales(input []LocaleInfo) ([]LocaleInfo, error) {
 	locales := make([]LocaleInfo, 0, len(input))
 	for _, raw := range input {
 		code := normalizeLocaleCode(raw.Code)
-		if code == "" {
-			continue
+		language, supported := languagecatalog.Lookup(code)
+		if !supported {
+			return nil, fmt.Errorf("unsupported language code %q: choose a language from the catalogue", raw.Code)
 		}
 		if _, ok := seen[code]; ok {
 			return nil, fmt.Errorf("duplicate locale code %s", code)
 		}
 		seen[code] = struct{}{}
-		direction := strings.TrimSpace(strings.ToLower(raw.Direction))
-		if direction == "" {
-			direction = "ltr"
-		}
-		if direction != "ltr" && direction != "rtl" {
-			return nil, fmt.Errorf("invalid locale direction %s", direction)
-		}
+
 		label := strings.TrimSpace(raw.Label)
 		if label == "" {
-			label = strings.ToUpper(code)
+			label = language.Label
 		}
 		locales = append(locales, LocaleInfo{
 			Code:      code,
 			Label:     label,
-			Direction: direction,
+			Direction: language.Direction,
 		})
 	}
 	return locales, nil
