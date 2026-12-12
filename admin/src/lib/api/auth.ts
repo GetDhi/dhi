@@ -5,6 +5,7 @@ export interface User {
   email: string;
   name: string;
   role: string;
+  is_owner: boolean;
   organization: Organization;
   avatar_url?: string;
   email_verified: boolean;

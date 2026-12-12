@@ -105,7 +105,9 @@ export function canAccessPath(capabilities: Capabilities | undefined, path: stri
     return capabilities.manage_site;
   }
   if (path === "/settings/security") {
-    return capabilities.manage_site;
+    // Sessions, MFA, and linked accounts belong to the signed-in user.
+    // Organization controls are restricted to owners within the security page.
+    return capabilities.read_admin;
   }
   if (path === "/settings/organization") {
     return capabilities.manage_site;

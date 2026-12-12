@@ -62,8 +62,8 @@ func (s *Service) UpdateSecurityPolicyForOrganization(ctx context.Context, organ
 	if strings.TrimSpace(organizationID) == "" {
 		return SecurityPolicy{}, errors.New("organization is required")
 	}
-	if input.SessionTTLHours < 1 {
-		return SecurityPolicy{}, errors.New("session ttl must be at least 1 hour")
+	if input.SessionTTLHours < 1 || input.SessionTTLHours > 87600 {
+		return SecurityPolicy{}, errors.New("session lifetime must be between 1 and 87600 hours")
 	}
 	if input.PasswordMinLength < 8 {
 		return SecurityPolicy{}, errors.New("password minimum length must be at least 8")
@@ -73,14 +73,15 @@ func (s *Service) UpdateSecurityPolicyForOrganization(ctx context.Context, organ
 	}
 
 	_, err := s.db.ExecContext(ctx, `
-UPDATE auth_settings
-SET session_ttl_hours = $1,
-    password_min_length = $2,
-    require_uppercase = $3,
-    require_numbers = $4,
-    require_special = $5,
-    updated_at = NOW()
-WHERE organization_id = $6;
+INSERT INTO auth_settings (id, organization_id, session_ttl_hours, password_min_length, require_uppercase, require_numbers, require_special, updated_at)
+VALUES ($6, $6, $1, $2, $3, $4, $5, NOW())
+ON CONFLICT (organization_id) DO UPDATE
+SET session_ttl_hours = EXCLUDED.session_ttl_hours,
+    password_min_length = EXCLUDED.password_min_length,
+    require_uppercase = EXCLUDED.require_uppercase,
+    require_numbers = EXCLUDED.require_numbers,
+    require_special = EXCLUDED.require_special,
+    updated_at = NOW();
 `, input.SessionTTLHours, input.PasswordMinLength, input.RequireUppercase, input.RequireNumbers, input.RequireSpecial, organizationID)
 	if err != nil {
 		return SecurityPolicy{}, fmt.Errorf("update security policy: %w", err)

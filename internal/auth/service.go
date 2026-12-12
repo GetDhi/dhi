@@ -639,7 +639,8 @@ UPDATE sessions
 SET revoked_at = NOW()
 WHERE user_id = $1
   AND id <> $2
-  AND revoked_at IS NULL;
+  AND revoked_at IS NULL
+  AND expires_at > NOW();
 `, principal.UserID, principal.SessionID)
 	if err != nil {
 		return 0, fmt.Errorf("revoke other sessions: %w", err)

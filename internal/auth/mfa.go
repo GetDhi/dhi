@@ -295,6 +295,9 @@ func (s *Service) DisableMFA(ctx context.Context, token string, input MFADisable
 	if !user.MFAEnabled {
 		return User{}, errors.New("two-factor authentication is not enabled")
 	}
+	if user.MFAEnforced {
+		return User{}, errors.New("two-factor authentication is required by your organization")
+	}
 
 	passwordHash, passwordAlgo, secretCiphertext, backupHashes, err := s.loadMFAUserCredentials(ctx, user.ID)
 	if err != nil {
