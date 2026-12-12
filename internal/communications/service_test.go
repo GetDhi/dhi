@@ -115,6 +115,24 @@ func TestParseSubscriberImportCSVRequiresEmail(t *testing.T) {
 	}
 }
 
+func TestParseSubscriberImportCSVWithBOMAndQuotedFields(t *testing.T) {
+	rows, err := parseSubscriberImportCSV("\uFEFF\"email\",name,status,subscribed_at\r\n\"one@example.com\",\"Reader, \"\"One\"\"\nSecond line\",unsubscribed,2026-12-12T08:00:00Z\r\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Name != "Reader, \"One\"\nSecond line" || rows[0].Status != "unsubscribed" {
+		t.Fatalf("unexpected rows: %#v", rows)
+	}
+}
+
+func TestParseSubscriberImportCSVRejectsMissingRows(t *testing.T) {
+	for _, csv := range []string{"email,name,status\n", "email\n\n"} {
+		if _, err := parseSubscriberImportCSV(csv); err == nil {
+			t.Fatal("expected error for CSV without subscriber rows")
+		}
+	}
+}
+
 func TestNormalizeImportedSubscriberStatus(t *testing.T) {
 	cases := map[string]string{
 		"":             "active",

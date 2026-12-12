@@ -160,12 +160,13 @@ type ImportSubscribersInput struct {
 }
 
 type ImportSubscribersResult struct {
-	TotalRows   int                     `json:"total_rows"`
-	Imported    int                     `json:"imported"`
-	Updated     int                     `json:"updated"`
-	Reactivated int                     `json:"reactivated"`
-	Skipped     int                     `json:"skipped"`
-	Errors      []ImportSubscriberError `json:"errors,omitempty"`
+	TotalRows     int                     `json:"total_rows"`
+	Imported      int                     `json:"imported"`
+	Updated       int                     `json:"updated"`
+	Reactivated   int                     `json:"reactivated"`
+	Skipped       int                     `json:"skipped"`
+	WelcomeFailed int                     `json:"welcome_failed"`
+	Errors        []ImportSubscriberError `json:"errors,omitempty"`
 }
 
 type ImportSubscriberError struct {
@@ -520,13 +521,12 @@ func (s *Service) ImportSubscribers(ctx context.Context, spaceSlug string, input
 			continue
 		}
 
-		_, err = s.upsertSubscriber(ctx, subscriberUpsertInput{
-			SpaceID:     spaceID,
-			SpaceSlug:   spaceSlug,
-			Email:       email,
-			Name:        row.Name,
-			Status:      row.Status,
-			SendWelcome: input.SendWelcome && row.Status == "active",
+		subscriber, err := s.upsertSubscriber(ctx, subscriberUpsertInput{
+			SpaceID:   spaceID,
+			SpaceSlug: spaceSlug,
+			Email:     email,
+			Name:      row.Name,
+			Status:    row.Status,
 		})
 		if err != nil {
 			result.Skipped++
@@ -536,6 +536,16 @@ func (s *Service) ImportSubscribers(ctx context.Context, spaceSlug string, input
 				Error: err.Error(),
 			})
 			continue
+		}
+
+		if input.SendWelcome && subscriber.Status == "active" {
+			if err := s.sendSubscriberWelcome(ctx, spaceID, spaceSlug, subscriber); err != nil {
+				result.WelcomeFailed++
+				result.Errors = append(result.Errors, ImportSubscriberError{
+					Row: row.Row, Email: email,
+					Error: "Subscriber saved; welcome email could not be sent.",
+				})
+			}
 		}
 
 		switch {
@@ -573,6 +583,10 @@ func (s *Service) upsertSubscriber(ctx context.Context, input subscriberUpsertIn
 	}
 
 	now := time.Now().UTC()
+	subscriberID, err := randomID("sub")
+	if err != nil {
+		return Subscriber{}, err
+	}
 	token, err := randomToken()
 	if err != nil {
 		return Subscriber{}, err
@@ -585,41 +599,46 @@ func (s *Service) upsertSubscriber(ctx context.Context, input subscriberUpsertIn
 	row := s.db.QueryRowContext(ctx, `
 INSERT INTO subscribers (id, space_id, email, name, status, unsubscribe_token, metadata, subscribed_at, unsubscribed_at, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-	CASE WHEN $5 = 'unsubscribed' THEN $8 ELSE NULL END,
+	CASE WHEN $5 = 'unsubscribed' THEN $8::timestamptz ELSE NULL END,
 	$8, $8)
 ON CONFLICT (space_id, email) DO UPDATE
 SET name = EXCLUDED.name,
     status = EXCLUDED.status,
-    unsubscribe_token = EXCLUDED.unsubscribe_token,
-    metadata = EXCLUDED.metadata,
+    metadata = CASE WHEN EXCLUDED.metadata = 'null'::jsonb THEN subscribers.metadata ELSE EXCLUDED.metadata END,
     unsubscribed_at = CASE
       WHEN EXCLUDED.status = 'unsubscribed' THEN COALESCE(subscribers.unsubscribed_at, EXCLUDED.subscribed_at)
       ELSE NULL
     END,
     updated_at = EXCLUDED.updated_at
 RETURNING id, space_id, email, name, status, unsubscribe_token, metadata, subscribed_at, unsubscribed_at;
-`, seedLikeID("sub", input.SpaceSlug+":"+email), input.SpaceID, email, name, status, token, metadataJSON, now)
+`, subscriberID, input.SpaceID, email, name, status, token, metadataJSON, now)
 
 	subscriber, err := scanSubscriber(row)
 	if err != nil {
 		return Subscriber{}, fmt.Errorf("upsert subscriber: %w", err)
 	}
 
-	if s.mail != nil && input.SendWelcome && subscriber.Status == "active" {
-		emailSettings := s.loadSpaceEmailSettings(ctx, input.SpaceID)
-		_ = s.mail.Send(ctx, mail.Message{
-			ToEmail:   subscriber.Email,
-			ToName:    subscriber.Name,
-			Subject:   "Welcome to the newsletter",
-			TextBody:  composeTextBody(fmt.Sprintf("Hi %s,\n\nYou are subscribed.\n\nTo unsubscribe later, visit /api/v1/public/spaces/%s/newsletter/unsubscribe?token=%s\n", firstNonEmpty(subscriber.Name, "there"), input.SpaceSlug, subscriber.UnsubscribeToken), emailSettings.FooterText),
-			HTMLBody:  composeHTMLBody("", emailSettings.FooterHTML),
-			FromName:  emailSettings.FromName,
-			FromEmail: emailSettings.FromEmail,
-			ReplyTo:   emailSettings.ReplyToEmail,
-		})
+	if input.SendWelcome && subscriber.Status == "active" {
+		_ = s.sendSubscriberWelcome(ctx, input.SpaceID, input.SpaceSlug, subscriber)
 	}
-
 	return subscriber, nil
+}
+
+func (s *Service) sendSubscriberWelcome(ctx context.Context, spaceID, spaceSlug string, subscriber Subscriber) error {
+	if s.mail == nil {
+		return fmt.Errorf("mail service is unavailable")
+	}
+	emailSettings := s.loadSpaceEmailSettings(ctx, spaceID)
+	return s.mail.Send(ctx, mail.Message{
+		ToEmail:   subscriber.Email,
+		ToName:    subscriber.Name,
+		Subject:   "Welcome to the newsletter",
+		TextBody:  composeTextBody(fmt.Sprintf("Hi %s,\n\nYou are subscribed.\n\nTo unsubscribe later, visit /api/v1/public/spaces/%s/newsletter/unsubscribe?token=%s\n", firstNonEmpty(subscriber.Name, "there"), spaceSlug, subscriber.UnsubscribeToken), emailSettings.FooterText),
+		HTMLBody:  composeHTMLBody("", emailSettings.FooterHTML),
+		FromName:  emailSettings.FromName,
+		FromEmail: emailSettings.FromEmail,
+		ReplyTo:   emailSettings.ReplyToEmail,
+	})
 }
 
 func (s *Service) Unsubscribe(ctx context.Context, token string) (Subscriber, error) {
@@ -1418,7 +1437,7 @@ type importedSubscriberRow struct {
 }
 
 func parseSubscriberImportCSV(raw string) ([]importedSubscriberRow, error) {
-	reader := csv.NewReader(strings.NewReader(strings.TrimSpace(raw)))
+	reader := csv.NewReader(strings.NewReader(strings.TrimPrefix(strings.TrimSpace(raw), "\uFEFF")))
 	reader.FieldsPerRecord = -1
 	reader.TrimLeadingSpace = true
 
@@ -1465,6 +1484,9 @@ func parseSubscriberImportCSV(raw string) ([]importedSubscriberRow, error) {
 			Name:   name,
 			Status: status,
 		})
+	}
+	if len(rows) == 0 {
+		return nil, fmt.Errorf("%w: CSV must include at least one subscriber row", ErrInvalid)
 	}
 	return rows, nil
 }

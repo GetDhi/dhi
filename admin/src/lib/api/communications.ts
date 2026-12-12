@@ -42,6 +42,7 @@ export interface ImportSubscribersResult {
   updated: number;
   reactivated: number;
   skipped: number;
+  welcome_failed: number;
   errors?: Array<{
     row: number;
     email?: string;
