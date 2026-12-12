@@ -1,556 +1,3277 @@
 [
-  "Africa/Abidjan",
-  "Africa/Accra",
-  "Africa/Addis_Ababa",
-  "Africa/Algiers",
-  "Africa/Asmara",
-  "Africa/Asmera",
-  "Africa/Bamako",
-  "Africa/Bangui",
-  "Africa/Banjul",
-  "Africa/Bissau",
-  "Africa/Blantyre",
-  "Africa/Brazzaville",
-  "Africa/Bujumbura",
-  "Africa/Cairo",
-  "Africa/Casablanca",
-  "Africa/Ceuta",
-  "Africa/Conakry",
-  "Africa/Dakar",
-  "Africa/Dar_es_Salaam",
-  "Africa/Djibouti",
-  "Africa/Douala",
-  "Africa/El_Aaiun",
-  "Africa/Freetown",
-  "Africa/Gaborone",
-  "Africa/Harare",
-  "Africa/Johannesburg",
-  "Africa/Juba",
-  "Africa/Kampala",
-  "Africa/Khartoum",
-  "Africa/Kigali",
-  "Africa/Kinshasa",
-  "Africa/Lagos",
-  "Africa/Libreville",
-  "Africa/Lome",
-  "Africa/Luanda",
-  "Africa/Lubumbashi",
-  "Africa/Lusaka",
-  "Africa/Malabo",
-  "Africa/Maputo",
-  "Africa/Maseru",
-  "Africa/Mbabane",
-  "Africa/Mogadishu",
-  "Africa/Monrovia",
-  "Africa/Nairobi",
-  "Africa/Ndjamena",
-  "Africa/Niamey",
-  "Africa/Nouakchott",
-  "Africa/Ouagadougou",
-  "Africa/Porto-Novo",
-  "Africa/Sao_Tome",
-  "Africa/Timbuktu",
-  "Africa/Tripoli",
-  "Africa/Tunis",
-  "Africa/Windhoek",
-  "America/Adak",
-  "America/Anchorage",
-  "America/Anguilla",
-  "America/Antigua",
-  "America/Araguaina",
-  "America/Argentina/Buenos_Aires",
-  "America/Argentina/Catamarca",
-  "America/Argentina/ComodRivadavia",
-  "America/Argentina/Cordoba",
-  "America/Argentina/Jujuy",
-  "America/Argentina/La_Rioja",
-  "America/Argentina/Mendoza",
-  "America/Argentina/Rio_Gallegos",
-  "America/Argentina/Salta",
-  "America/Argentina/San_Juan",
-  "America/Argentina/San_Luis",
-  "America/Argentina/Tucuman",
-  "America/Argentina/Ushuaia",
-  "America/Aruba",
-  "America/Asuncion",
-  "America/Atikokan",
-  "America/Atka",
-  "America/Bahia",
-  "America/Bahia_Banderas",
-  "America/Barbados",
-  "America/Belem",
-  "America/Belize",
-  "America/Blanc-Sablon",
-  "America/Boa_Vista",
-  "America/Bogota",
-  "America/Boise",
-  "America/Buenos_Aires",
-  "America/Cambridge_Bay",
-  "America/Campo_Grande",
-  "America/Cancun",
-  "America/Caracas",
-  "America/Catamarca",
-  "America/Cayenne",
-  "America/Cayman",
-  "America/Chicago",
-  "America/Chihuahua",
-  "America/Ciudad_Juarez",
-  "America/Coral_Harbour",
-  "America/Cordoba",
-  "America/Costa_Rica",
-  "America/Coyhaique",
-  "America/Creston",
-  "America/Cuiaba",
-  "America/Curacao",
-  "America/Danmarkshavn",
-  "America/Dawson",
-  "America/Dawson_Creek",
-  "America/Denver",
-  "America/Detroit",
-  "America/Dominica",
-  "America/Edmonton",
-  "America/Eirunepe",
-  "America/El_Salvador",
-  "America/Ensenada",
-  "America/Fort_Nelson",
-  "America/Fort_Wayne",
-  "America/Fortaleza",
-  "America/Glace_Bay",
-  "America/Godthab",
-  "America/Goose_Bay",
-  "America/Grand_Turk",
-  "America/Grenada",
-  "America/Guadeloupe",
-  "America/Guatemala",
-  "America/Guayaquil",
-  "America/Guyana",
-  "America/Halifax",
-  "America/Havana",
-  "America/Hermosillo",
-  "America/Indiana/Indianapolis",
-  "America/Indiana/Knox",
-  "America/Indiana/Marengo",
-  "America/Indiana/Petersburg",
-  "America/Indiana/Tell_City",
-  "America/Indiana/Vevay",
-  "America/Indiana/Vincennes",
-  "America/Indiana/Winamac",
-  "America/Indianapolis",
-  "America/Inuvik",
-  "America/Iqaluit",
-  "America/Jamaica",
-  "America/Jujuy",
-  "America/Juneau",
-  "America/Kentucky/Louisville",
-  "America/Kentucky/Monticello",
-  "America/Knox_IN",
-  "America/Kralendijk",
-  "America/La_Paz",
-  "America/Lima",
-  "America/Los_Angeles",
-  "America/Louisville",
-  "America/Lower_Princes",
-  "America/Maceio",
-  "America/Managua",
-  "America/Manaus",
-  "America/Marigot",
-  "America/Martinique",
-  "America/Matamoros",
-  "America/Mazatlan",
-  "America/Mendoza",
-  "America/Menominee",
-  "America/Merida",
-  "America/Metlakatla",
-  "America/Mexico_City",
-  "America/Miquelon",
-  "America/Moncton",
-  "America/Monterrey",
-  "America/Montevideo",
-  "America/Montreal",
-  "America/Montserrat",
-  "America/Nassau",
-  "America/New_York",
-  "America/Nipigon",
-  "America/Nome",
-  "America/Noronha",
-  "America/North_Dakota/Beulah",
-  "America/North_Dakota/Center",
-  "America/North_Dakota/New_Salem",
-  "America/Nuuk",
-  "America/Ojinaga",
-  "America/Panama",
-  "America/Pangnirtung",
-  "America/Paramaribo",
-  "America/Phoenix",
-  "America/Port-au-Prince",
-  "America/Port_of_Spain",
-  "America/Porto_Acre",
-  "America/Porto_Velho",
-  "America/Puerto_Rico",
-  "America/Punta_Arenas",
-  "America/Rainy_River",
-  "America/Rankin_Inlet",
-  "America/Recife",
-  "America/Regina",
-  "America/Resolute",
-  "America/Rio_Branco",
-  "America/Rosario",
-  "America/Santa_Isabel",
-  "America/Santarem",
-  "America/Santiago",
-  "America/Santo_Domingo",
-  "America/Sao_Paulo",
-  "America/Scoresbysund",
-  "America/Shiprock",
-  "America/Sitka",
-  "America/St_Barthelemy",
-  "America/St_Johns",
-  "America/St_Kitts",
-  "America/St_Lucia",
-  "America/St_Thomas",
-  "America/St_Vincent",
-  "America/Swift_Current",
-  "America/Tegucigalpa",
-  "America/Thule",
-  "America/Thunder_Bay",
-  "America/Tijuana",
-  "America/Toronto",
-  "America/Tortola",
-  "America/Vancouver",
-  "America/Virgin",
-  "America/Whitehorse",
-  "America/Winnipeg",
-  "America/Yakutat",
-  "America/Yellowknife",
-  "Antarctica/Casey",
-  "Antarctica/Davis",
-  "Antarctica/DumontDUrville",
-  "Antarctica/Macquarie",
-  "Antarctica/Mawson",
-  "Antarctica/McMurdo",
-  "Antarctica/Palmer",
-  "Antarctica/Rothera",
-  "Antarctica/South_Pole",
-  "Antarctica/Syowa",
-  "Antarctica/Troll",
-  "Antarctica/Vostok",
-  "Arctic/Longyearbyen",
-  "Asia/Aden",
-  "Asia/Almaty",
-  "Asia/Amman",
-  "Asia/Anadyr",
-  "Asia/Aqtau",
-  "Asia/Aqtobe",
-  "Asia/Ashgabat",
-  "Asia/Ashkhabad",
-  "Asia/Atyrau",
-  "Asia/Baghdad",
-  "Asia/Bahrain",
-  "Asia/Baku",
-  "Asia/Bangkok",
-  "Asia/Barnaul",
-  "Asia/Beirut",
-  "Asia/Bishkek",
-  "Asia/Brunei",
-  "Asia/Calcutta",
-  "Asia/Chita",
-  "Asia/Choibalsan",
-  "Asia/Chongqing",
-  "Asia/Chungking",
-  "Asia/Colombo",
-  "Asia/Dacca",
-  "Asia/Damascus",
-  "Asia/Dhaka",
-  "Asia/Dili",
-  "Asia/Dubai",
-  "Asia/Dushanbe",
-  "Asia/Famagusta",
-  "Asia/Gaza",
-  "Asia/Harbin",
-  "Asia/Hebron",
-  "Asia/Ho_Chi_Minh",
-  "Asia/Hong_Kong",
-  "Asia/Hovd",
-  "Asia/Irkutsk",
-  "Asia/Istanbul",
-  "Asia/Jakarta",
-  "Asia/Jayapura",
-  "Asia/Jerusalem",
-  "Asia/Kabul",
-  "Asia/Kamchatka",
-  "Asia/Karachi",
-  "Asia/Kashgar",
-  "Asia/Kathmandu",
-  "Asia/Katmandu",
-  "Asia/Khandyga",
-  "Asia/Kolkata",
-  "Asia/Krasnoyarsk",
-  "Asia/Kuala_Lumpur",
-  "Asia/Kuching",
-  "Asia/Kuwait",
-  "Asia/Macao",
-  "Asia/Macau",
-  "Asia/Magadan",
-  "Asia/Makassar",
-  "Asia/Manila",
-  "Asia/Muscat",
-  "Asia/Nicosia",
-  "Asia/Novokuznetsk",
-  "Asia/Novosibirsk",
-  "Asia/Omsk",
-  "Asia/Oral",
-  "Asia/Phnom_Penh",
-  "Asia/Pontianak",
-  "Asia/Pyongyang",
-  "Asia/Qatar",
-  "Asia/Qostanay",
-  "Asia/Qyzylorda",
-  "Asia/Rangoon",
-  "Asia/Riyadh",
-  "Asia/Saigon",
-  "Asia/Sakhalin",
-  "Asia/Samarkand",
-  "Asia/Seoul",
-  "Asia/Shanghai",
-  "Asia/Singapore",
-  "Asia/Srednekolymsk",
-  "Asia/Taipei",
-  "Asia/Tashkent",
-  "Asia/Tbilisi",
-  "Asia/Tehran",
-  "Asia/Tel_Aviv",
-  "Asia/Thimbu",
-  "Asia/Thimphu",
-  "Asia/Tokyo",
-  "Asia/Tomsk",
-  "Asia/Ujung_Pandang",
-  "Asia/Ulaanbaatar",
-  "Asia/Ulan_Bator",
-  "Asia/Urumqi",
-  "Asia/Ust-Nera",
-  "Asia/Vientiane",
-  "Asia/Vladivostok",
-  "Asia/Yakutsk",
-  "Asia/Yangon",
-  "Asia/Yekaterinburg",
-  "Asia/Yerevan",
-  "Atlantic/Azores",
-  "Atlantic/Bermuda",
-  "Atlantic/Canary",
-  "Atlantic/Cape_Verde",
-  "Atlantic/Faeroe",
-  "Atlantic/Faroe",
-  "Atlantic/Jan_Mayen",
-  "Atlantic/Madeira",
-  "Atlantic/Reykjavik",
-  "Atlantic/South_Georgia",
-  "Atlantic/St_Helena",
-  "Atlantic/Stanley",
-  "Australia/ACT",
-  "Australia/Adelaide",
-  "Australia/Brisbane",
-  "Australia/Broken_Hill",
-  "Australia/Canberra",
-  "Australia/Currie",
-  "Australia/Darwin",
-  "Australia/Eucla",
-  "Australia/Hobart",
-  "Australia/LHI",
-  "Australia/Lindeman",
-  "Australia/Lord_Howe",
-  "Australia/Melbourne",
-  "Australia/NSW",
-  "Australia/North",
-  "Australia/Perth",
-  "Australia/Queensland",
-  "Australia/South",
-  "Australia/Sydney",
-  "Australia/Tasmania",
-  "Australia/Victoria",
-  "Australia/West",
-  "Australia/Yancowinna",
-  "Brazil/Acre",
-  "Brazil/DeNoronha",
-  "Brazil/East",
-  "Brazil/West",
-  "Canada/Atlantic",
-  "Canada/Central",
-  "Canada/Eastern",
-  "Canada/Mountain",
-  "Canada/Newfoundland",
-  "Canada/Pacific",
-  "Canada/Saskatchewan",
-  "Canada/Yukon",
-  "Chile/Continental",
-  "Chile/EasterIsland",
-  "Etc/GMT",
-  "Etc/GMT+0",
-  "Etc/GMT+1",
-  "Etc/GMT+10",
-  "Etc/GMT+11",
-  "Etc/GMT+12",
-  "Etc/GMT+2",
-  "Etc/GMT+3",
-  "Etc/GMT+4",
-  "Etc/GMT+5",
-  "Etc/GMT+6",
-  "Etc/GMT+7",
-  "Etc/GMT+8",
-  "Etc/GMT+9",
-  "Etc/GMT-0",
-  "Etc/GMT-1",
-  "Etc/GMT-10",
-  "Etc/GMT-11",
-  "Etc/GMT-12",
-  "Etc/GMT-13",
-  "Etc/GMT-14",
-  "Etc/GMT-2",
-  "Etc/GMT-3",
-  "Etc/GMT-4",
-  "Etc/GMT-5",
-  "Etc/GMT-6",
-  "Etc/GMT-7",
-  "Etc/GMT-8",
-  "Etc/GMT-9",
-  "Etc/GMT0",
-  "Etc/Greenwich",
-  "Etc/UCT",
-  "Etc/UTC",
-  "Etc/Universal",
-  "Etc/Zulu",
-  "Europe/Amsterdam",
-  "Europe/Andorra",
-  "Europe/Astrakhan",
-  "Europe/Athens",
-  "Europe/Belfast",
-  "Europe/Belgrade",
-  "Europe/Berlin",
-  "Europe/Bratislava",
-  "Europe/Brussels",
-  "Europe/Bucharest",
-  "Europe/Budapest",
-  "Europe/Busingen",
-  "Europe/Chisinau",
-  "Europe/Copenhagen",
-  "Europe/Dublin",
-  "Europe/Gibraltar",
-  "Europe/Guernsey",
-  "Europe/Helsinki",
-  "Europe/Isle_of_Man",
-  "Europe/Istanbul",
-  "Europe/Jersey",
-  "Europe/Kaliningrad",
-  "Europe/Kiev",
-  "Europe/Kirov",
-  "Europe/Kyiv",
-  "Europe/Lisbon",
-  "Europe/Ljubljana",
-  "Europe/London",
-  "Europe/Luxembourg",
-  "Europe/Madrid",
-  "Europe/Malta",
-  "Europe/Mariehamn",
-  "Europe/Minsk",
-  "Europe/Monaco",
-  "Europe/Moscow",
-  "Europe/Nicosia",
-  "Europe/Oslo",
-  "Europe/Paris",
-  "Europe/Podgorica",
-  "Europe/Prague",
-  "Europe/Riga",
-  "Europe/Rome",
-  "Europe/Samara",
-  "Europe/San_Marino",
-  "Europe/Sarajevo",
-  "Europe/Saratov",
-  "Europe/Simferopol",
-  "Europe/Skopje",
-  "Europe/Sofia",
-  "Europe/Stockholm",
-  "Europe/Tallinn",
-  "Europe/Tirane",
-  "Europe/Tiraspol",
-  "Europe/Ulyanovsk",
-  "Europe/Uzhgorod",
-  "Europe/Vaduz",
-  "Europe/Vatican",
-  "Europe/Vienna",
-  "Europe/Vilnius",
-  "Europe/Volgograd",
-  "Europe/Warsaw",
-  "Europe/Zagreb",
-  "Europe/Zaporozhye",
-  "Europe/Zurich",
-  "Indian/Antananarivo",
-  "Indian/Chagos",
-  "Indian/Christmas",
-  "Indian/Cocos",
-  "Indian/Comoro",
-  "Indian/Kerguelen",
-  "Indian/Mahe",
-  "Indian/Maldives",
-  "Indian/Mauritius",
-  "Indian/Mayotte",
-  "Indian/Reunion",
-  "Mexico/BajaNorte",
-  "Mexico/BajaSur",
-  "Mexico/General",
-  "Pacific/Apia",
-  "Pacific/Auckland",
-  "Pacific/Bougainville",
-  "Pacific/Chatham",
-  "Pacific/Chuuk",
-  "Pacific/Easter",
-  "Pacific/Efate",
-  "Pacific/Enderbury",
-  "Pacific/Fakaofo",
-  "Pacific/Fiji",
-  "Pacific/Funafuti",
-  "Pacific/Galapagos",
-  "Pacific/Gambier",
-  "Pacific/Guadalcanal",
-  "Pacific/Guam",
-  "Pacific/Honolulu",
-  "Pacific/Johnston",
-  "Pacific/Kanton",
-  "Pacific/Kiritimati",
-  "Pacific/Kosrae",
-  "Pacific/Kwajalein",
-  "Pacific/Majuro",
-  "Pacific/Marquesas",
-  "Pacific/Midway",
-  "Pacific/Nauru",
-  "Pacific/Niue",
-  "Pacific/Norfolk",
-  "Pacific/Noumea",
-  "Pacific/Pago_Pago",
-  "Pacific/Palau",
-  "Pacific/Pitcairn",
-  "Pacific/Pohnpei",
-  "Pacific/Ponape",
-  "Pacific/Port_Moresby",
-  "Pacific/Rarotonga",
-  "Pacific/Saipan",
-  "Pacific/Samoa",
-  "Pacific/Tahiti",
-  "Pacific/Tarawa",
-  "Pacific/Tongatapu",
-  "Pacific/Truk",
-  "Pacific/Wake",
-  "Pacific/Wallis",
-  "Pacific/Yap",
-  "US/Alaska",
-  "US/Aleutian",
-  "US/Arizona",
-  "US/Central",
-  "US/East-Indiana",
-  "US/Eastern",
-  "US/Hawaii",
-  "US/Indiana-Starke",
-  "US/Michigan",
-  "US/Mountain",
-  "US/Pacific",
-  "US/Samoa",
-  "UTC"
+  {
+    "id": "Africa/Abidjan",
+    "country": "Côte d’Ivoire",
+    "aliases": [
+      "Africa/Abidjan"
+    ]
+  },
+  {
+    "id": "Africa/Accra",
+    "country": "Ghana",
+    "aliases": [
+      "Africa/Accra"
+    ]
+  },
+  {
+    "id": "Africa/Addis_Ababa",
+    "country": "Ethiopia",
+    "aliases": [
+      "Africa/Addis_Ababa"
+    ]
+  },
+  {
+    "id": "Africa/Algiers",
+    "country": "Algeria",
+    "aliases": [
+      "Africa/Algiers"
+    ]
+  },
+  {
+    "id": "Africa/Asmara",
+    "country": "Eritrea",
+    "aliases": [
+      "Africa/Asmera",
+      "Africa/Asmara"
+    ]
+  },
+  {
+    "id": "Africa/Bamako",
+    "country": "Mali",
+    "aliases": [
+      "Africa/Bamako",
+      "Africa/Timbuktu"
+    ]
+  },
+  {
+    "id": "Africa/Bangui",
+    "country": "Central African Republic",
+    "aliases": [
+      "Africa/Bangui"
+    ]
+  },
+  {
+    "id": "Africa/Banjul",
+    "country": "Gambia",
+    "aliases": [
+      "Africa/Banjul"
+    ]
+  },
+  {
+    "id": "Africa/Bissau",
+    "country": "Guinea-Bissau",
+    "aliases": [
+      "Africa/Bissau"
+    ]
+  },
+  {
+    "id": "Africa/Blantyre",
+    "country": "Malawi",
+    "aliases": [
+      "Africa/Blantyre"
+    ]
+  },
+  {
+    "id": "Africa/Brazzaville",
+    "country": "Congo - Brazzaville",
+    "aliases": [
+      "Africa/Brazzaville"
+    ]
+  },
+  {
+    "id": "Africa/Bujumbura",
+    "country": "Burundi",
+    "aliases": [
+      "Africa/Bujumbura"
+    ]
+  },
+  {
+    "id": "Africa/Cairo",
+    "country": "Egypt",
+    "aliases": [
+      "Africa/Cairo",
+      "Egypt"
+    ]
+  },
+  {
+    "id": "Africa/Casablanca",
+    "country": "Morocco",
+    "aliases": [
+      "Africa/Casablanca"
+    ]
+  },
+  {
+    "id": "Africa/Ceuta",
+    "country": "Spain",
+    "aliases": [
+      "Africa/Ceuta"
+    ]
+  },
+  {
+    "id": "Africa/Conakry",
+    "country": "Guinea",
+    "aliases": [
+      "Africa/Conakry"
+    ]
+  },
+  {
+    "id": "Africa/Dakar",
+    "country": "Senegal",
+    "aliases": [
+      "Africa/Dakar"
+    ]
+  },
+  {
+    "id": "Africa/Dar_es_Salaam",
+    "country": "Tanzania",
+    "aliases": [
+      "Africa/Dar_es_Salaam"
+    ]
+  },
+  {
+    "id": "Africa/Djibouti",
+    "country": "Djibouti",
+    "aliases": [
+      "Africa/Djibouti"
+    ]
+  },
+  {
+    "id": "Africa/Douala",
+    "country": "Cameroon",
+    "aliases": [
+      "Africa/Douala"
+    ]
+  },
+  {
+    "id": "Africa/El_Aaiun",
+    "country": "Western Sahara",
+    "aliases": [
+      "Africa/El_Aaiun"
+    ]
+  },
+  {
+    "id": "Africa/Freetown",
+    "country": "Sierra Leone",
+    "aliases": [
+      "Africa/Freetown"
+    ]
+  },
+  {
+    "id": "Africa/Gaborone",
+    "country": "Botswana",
+    "aliases": [
+      "Africa/Gaborone"
+    ]
+  },
+  {
+    "id": "Africa/Harare",
+    "country": "Zimbabwe",
+    "aliases": [
+      "Africa/Harare"
+    ]
+  },
+  {
+    "id": "Africa/Johannesburg",
+    "country": "South Africa",
+    "aliases": [
+      "Africa/Johannesburg"
+    ]
+  },
+  {
+    "id": "Africa/Juba",
+    "country": "South Sudan",
+    "aliases": [
+      "Africa/Juba"
+    ]
+  },
+  {
+    "id": "Africa/Kampala",
+    "country": "Uganda",
+    "aliases": [
+      "Africa/Kampala"
+    ]
+  },
+  {
+    "id": "Africa/Khartoum",
+    "country": "Sudan",
+    "aliases": [
+      "Africa/Khartoum"
+    ]
+  },
+  {
+    "id": "Africa/Kigali",
+    "country": "Rwanda",
+    "aliases": [
+      "Africa/Kigali"
+    ]
+  },
+  {
+    "id": "Africa/Kinshasa",
+    "country": "Congo - Kinshasa",
+    "aliases": [
+      "Africa/Kinshasa"
+    ]
+  },
+  {
+    "id": "Africa/Lagos",
+    "country": "Nigeria",
+    "aliases": [
+      "Africa/Lagos"
+    ]
+  },
+  {
+    "id": "Africa/Libreville",
+    "country": "Gabon",
+    "aliases": [
+      "Africa/Libreville"
+    ]
+  },
+  {
+    "id": "Africa/Lome",
+    "country": "Togo",
+    "aliases": [
+      "Africa/Lome"
+    ]
+  },
+  {
+    "id": "Africa/Luanda",
+    "country": "Angola",
+    "aliases": [
+      "Africa/Luanda"
+    ]
+  },
+  {
+    "id": "Africa/Lubumbashi",
+    "country": "Congo - Kinshasa",
+    "aliases": [
+      "Africa/Lubumbashi"
+    ]
+  },
+  {
+    "id": "Africa/Lusaka",
+    "country": "Zambia",
+    "aliases": [
+      "Africa/Lusaka"
+    ]
+  },
+  {
+    "id": "Africa/Malabo",
+    "country": "Equatorial Guinea",
+    "aliases": [
+      "Africa/Malabo"
+    ]
+  },
+  {
+    "id": "Africa/Maputo",
+    "country": "Mozambique",
+    "aliases": [
+      "Africa/Maputo"
+    ]
+  },
+  {
+    "id": "Africa/Maseru",
+    "country": "Lesotho",
+    "aliases": [
+      "Africa/Maseru"
+    ]
+  },
+  {
+    "id": "Africa/Mbabane",
+    "country": "Eswatini",
+    "aliases": [
+      "Africa/Mbabane"
+    ]
+  },
+  {
+    "id": "Africa/Mogadishu",
+    "country": "Somalia",
+    "aliases": [
+      "Africa/Mogadishu"
+    ]
+  },
+  {
+    "id": "Africa/Monrovia",
+    "country": "Liberia",
+    "aliases": [
+      "Africa/Monrovia"
+    ]
+  },
+  {
+    "id": "Africa/Nairobi",
+    "country": "Kenya",
+    "aliases": [
+      "Africa/Nairobi"
+    ]
+  },
+  {
+    "id": "Africa/Ndjamena",
+    "country": "Chad",
+    "aliases": [
+      "Africa/Ndjamena"
+    ]
+  },
+  {
+    "id": "Africa/Niamey",
+    "country": "Niger",
+    "aliases": [
+      "Africa/Niamey"
+    ]
+  },
+  {
+    "id": "Africa/Nouakchott",
+    "country": "Mauritania",
+    "aliases": [
+      "Africa/Nouakchott"
+    ]
+  },
+  {
+    "id": "Africa/Ouagadougou",
+    "country": "Burkina Faso",
+    "aliases": [
+      "Africa/Ouagadougou"
+    ]
+  },
+  {
+    "id": "Africa/Porto-Novo",
+    "country": "Benin",
+    "aliases": [
+      "Africa/Porto-Novo"
+    ]
+  },
+  {
+    "id": "Africa/Sao_Tome",
+    "country": "São Tomé & Príncipe",
+    "aliases": [
+      "Africa/Sao_Tome"
+    ]
+  },
+  {
+    "id": "Africa/Tripoli",
+    "country": "Libya",
+    "aliases": [
+      "Africa/Tripoli",
+      "Libya"
+    ]
+  },
+  {
+    "id": "Africa/Tunis",
+    "country": "Tunisia",
+    "aliases": [
+      "Africa/Tunis"
+    ]
+  },
+  {
+    "id": "Africa/Windhoek",
+    "country": "Namibia",
+    "aliases": [
+      "Africa/Windhoek"
+    ]
+  },
+  {
+    "id": "America/Adak",
+    "country": "United States",
+    "aliases": [
+      "America/Adak",
+      "America/Atka",
+      "US/Aleutian"
+    ]
+  },
+  {
+    "id": "America/Anchorage",
+    "country": "United States",
+    "aliases": [
+      "America/Anchorage",
+      "US/Alaska"
+    ]
+  },
+  {
+    "id": "America/Anguilla",
+    "country": "Anguilla",
+    "aliases": [
+      "America/Anguilla"
+    ]
+  },
+  {
+    "id": "America/Antigua",
+    "country": "Antigua & Barbuda",
+    "aliases": [
+      "America/Antigua"
+    ]
+  },
+  {
+    "id": "America/Araguaina",
+    "country": "Brazil",
+    "aliases": [
+      "America/Araguaina"
+    ]
+  },
+  {
+    "id": "America/Argentina/Buenos_Aires",
+    "country": "Argentina",
+    "aliases": [
+      "America/Buenos_Aires",
+      "America/Argentina/Buenos_Aires"
+    ]
+  },
+  {
+    "id": "America/Argentina/Catamarca",
+    "country": "Argentina",
+    "aliases": [
+      "America/Catamarca",
+      "America/Argentina/Catamarca",
+      "America/Argentina/ComodRivadavia"
+    ]
+  },
+  {
+    "id": "America/Argentina/Cordoba",
+    "country": "Argentina",
+    "aliases": [
+      "America/Cordoba",
+      "America/Argentina/Cordoba",
+      "America/Rosario"
+    ]
+  },
+  {
+    "id": "America/Argentina/Jujuy",
+    "country": "Argentina",
+    "aliases": [
+      "America/Jujuy",
+      "America/Argentina/Jujuy"
+    ]
+  },
+  {
+    "id": "America/Argentina/La_Rioja",
+    "country": "Argentina",
+    "aliases": [
+      "America/Argentina/La_Rioja"
+    ]
+  },
+  {
+    "id": "America/Argentina/Mendoza",
+    "country": "Argentina",
+    "aliases": [
+      "America/Mendoza",
+      "America/Argentina/Mendoza"
+    ]
+  },
+  {
+    "id": "America/Argentina/Rio_Gallegos",
+    "country": "Argentina",
+    "aliases": [
+      "America/Argentina/Rio_Gallegos"
+    ]
+  },
+  {
+    "id": "America/Argentina/Salta",
+    "country": "Argentina",
+    "aliases": [
+      "America/Argentina/Salta"
+    ]
+  },
+  {
+    "id": "America/Argentina/San_Juan",
+    "country": "Argentina",
+    "aliases": [
+      "America/Argentina/San_Juan"
+    ]
+  },
+  {
+    "id": "America/Argentina/San_Luis",
+    "country": "Argentina",
+    "aliases": [
+      "America/Argentina/San_Luis"
+    ]
+  },
+  {
+    "id": "America/Argentina/Tucuman",
+    "country": "Argentina",
+    "aliases": [
+      "America/Argentina/Tucuman"
+    ]
+  },
+  {
+    "id": "America/Argentina/Ushuaia",
+    "country": "Argentina",
+    "aliases": [
+      "America/Argentina/Ushuaia"
+    ]
+  },
+  {
+    "id": "America/Aruba",
+    "country": "Aruba",
+    "aliases": [
+      "America/Aruba"
+    ]
+  },
+  {
+    "id": "America/Asuncion",
+    "country": "Paraguay",
+    "aliases": [
+      "America/Asuncion"
+    ]
+  },
+  {
+    "id": "America/Atikokan",
+    "country": "Canada",
+    "aliases": [
+      "America/Coral_Harbour",
+      "America/Atikokan"
+    ]
+  },
+  {
+    "id": "America/Bahia",
+    "country": "Brazil",
+    "aliases": [
+      "America/Bahia"
+    ]
+  },
+  {
+    "id": "America/Bahia_Banderas",
+    "country": "Mexico",
+    "aliases": [
+      "America/Bahia_Banderas"
+    ]
+  },
+  {
+    "id": "America/Barbados",
+    "country": "Barbados",
+    "aliases": [
+      "America/Barbados"
+    ]
+  },
+  {
+    "id": "America/Belem",
+    "country": "Brazil",
+    "aliases": [
+      "America/Belem"
+    ]
+  },
+  {
+    "id": "America/Belize",
+    "country": "Belize",
+    "aliases": [
+      "America/Belize"
+    ]
+  },
+  {
+    "id": "America/Blanc-Sablon",
+    "country": "Canada",
+    "aliases": [
+      "America/Blanc-Sablon"
+    ]
+  },
+  {
+    "id": "America/Boa_Vista",
+    "country": "Brazil",
+    "aliases": [
+      "America/Boa_Vista"
+    ]
+  },
+  {
+    "id": "America/Bogota",
+    "country": "Colombia",
+    "aliases": [
+      "America/Bogota"
+    ]
+  },
+  {
+    "id": "America/Boise",
+    "country": "United States",
+    "aliases": [
+      "America/Boise"
+    ]
+  },
+  {
+    "id": "America/Cambridge_Bay",
+    "country": "Canada",
+    "aliases": [
+      "America/Cambridge_Bay"
+    ]
+  },
+  {
+    "id": "America/Campo_Grande",
+    "country": "Brazil",
+    "aliases": [
+      "America/Campo_Grande"
+    ]
+  },
+  {
+    "id": "America/Cancun",
+    "country": "Mexico",
+    "aliases": [
+      "America/Cancun"
+    ]
+  },
+  {
+    "id": "America/Caracas",
+    "country": "Venezuela",
+    "aliases": [
+      "America/Caracas"
+    ]
+  },
+  {
+    "id": "America/Cayenne",
+    "country": "French Guiana",
+    "aliases": [
+      "America/Cayenne"
+    ]
+  },
+  {
+    "id": "America/Cayman",
+    "country": "Cayman Islands",
+    "aliases": [
+      "America/Cayman"
+    ]
+  },
+  {
+    "id": "America/Chicago",
+    "country": "United States",
+    "aliases": [
+      "America/Chicago",
+      "US/Central",
+      "CST6CDT"
+    ]
+  },
+  {
+    "id": "America/Chihuahua",
+    "country": "Mexico",
+    "aliases": [
+      "America/Chihuahua"
+    ]
+  },
+  {
+    "id": "America/Ciudad_Juarez",
+    "country": "Mexico",
+    "aliases": [
+      "America/Ciudad_Juarez"
+    ]
+  },
+  {
+    "id": "America/Costa_Rica",
+    "country": "Costa Rica",
+    "aliases": [
+      "America/Costa_Rica"
+    ]
+  },
+  {
+    "id": "America/Coyhaique",
+    "country": "Chile",
+    "aliases": [
+      "America/Coyhaique"
+    ]
+  },
+  {
+    "id": "America/Creston",
+    "country": "Canada",
+    "aliases": [
+      "America/Creston"
+    ]
+  },
+  {
+    "id": "America/Cuiaba",
+    "country": "Brazil",
+    "aliases": [
+      "America/Cuiaba"
+    ]
+  },
+  {
+    "id": "America/Curacao",
+    "country": "Curaçao",
+    "aliases": [
+      "America/Curacao"
+    ]
+  },
+  {
+    "id": "America/Danmarkshavn",
+    "country": "",
+    "aliases": [
+      "America/Danmarkshavn"
+    ]
+  },
+  {
+    "id": "America/Dawson",
+    "country": "Canada",
+    "aliases": [
+      "America/Dawson"
+    ]
+  },
+  {
+    "id": "America/Dawson_Creek",
+    "country": "Canada",
+    "aliases": [
+      "America/Dawson_Creek"
+    ]
+  },
+  {
+    "id": "America/Denver",
+    "country": "United States",
+    "aliases": [
+      "America/Denver",
+      "America/Shiprock",
+      "Navajo",
+      "US/Mountain",
+      "MST7MDT"
+    ]
+  },
+  {
+    "id": "America/Detroit",
+    "country": "United States",
+    "aliases": [
+      "America/Detroit",
+      "US/Michigan"
+    ]
+  },
+  {
+    "id": "America/Dominica",
+    "country": "Dominica",
+    "aliases": [
+      "America/Dominica"
+    ]
+  },
+  {
+    "id": "America/Edmonton",
+    "country": "Canada",
+    "aliases": [
+      "America/Edmonton",
+      "Canada/Mountain",
+      "America/Yellowknife"
+    ]
+  },
+  {
+    "id": "America/Eirunepe",
+    "country": "Brazil",
+    "aliases": [
+      "America/Eirunepe"
+    ]
+  },
+  {
+    "id": "America/El_Salvador",
+    "country": "El Salvador",
+    "aliases": [
+      "America/El_Salvador"
+    ]
+  },
+  {
+    "id": "America/Fort_Nelson",
+    "country": "Canada",
+    "aliases": [
+      "America/Fort_Nelson"
+    ]
+  },
+  {
+    "id": "America/Fortaleza",
+    "country": "Brazil",
+    "aliases": [
+      "America/Fortaleza"
+    ]
+  },
+  {
+    "id": "America/Glace_Bay",
+    "country": "Canada",
+    "aliases": [
+      "America/Glace_Bay"
+    ]
+  },
+  {
+    "id": "America/Goose_Bay",
+    "country": "Canada",
+    "aliases": [
+      "America/Goose_Bay"
+    ]
+  },
+  {
+    "id": "America/Grand_Turk",
+    "country": "Turks & Caicos Islands",
+    "aliases": [
+      "America/Grand_Turk"
+    ]
+  },
+  {
+    "id": "America/Grenada",
+    "country": "Grenada",
+    "aliases": [
+      "America/Grenada"
+    ]
+  },
+  {
+    "id": "America/Guadeloupe",
+    "country": "Guadeloupe",
+    "aliases": [
+      "America/Guadeloupe"
+    ]
+  },
+  {
+    "id": "America/Guatemala",
+    "country": "Guatemala",
+    "aliases": [
+      "America/Guatemala"
+    ]
+  },
+  {
+    "id": "America/Guayaquil",
+    "country": "Ecuador",
+    "aliases": [
+      "America/Guayaquil"
+    ]
+  },
+  {
+    "id": "America/Guyana",
+    "country": "Guyana",
+    "aliases": [
+      "America/Guyana"
+    ]
+  },
+  {
+    "id": "America/Halifax",
+    "country": "Canada",
+    "aliases": [
+      "America/Halifax",
+      "Canada/Atlantic"
+    ]
+  },
+  {
+    "id": "America/Havana",
+    "country": "Cuba",
+    "aliases": [
+      "America/Havana",
+      "Cuba"
+    ]
+  },
+  {
+    "id": "America/Hermosillo",
+    "country": "Mexico",
+    "aliases": [
+      "America/Hermosillo"
+    ]
+  },
+  {
+    "id": "America/Indiana/Indianapolis",
+    "country": "United States",
+    "aliases": [
+      "America/Indianapolis",
+      "America/Fort_Wayne",
+      "America/Indiana/Indianapolis",
+      "US/East-Indiana"
+    ]
+  },
+  {
+    "id": "America/Indiana/Knox",
+    "country": "United States",
+    "aliases": [
+      "America/Indiana/Knox",
+      "America/Knox_IN",
+      "US/Indiana-Starke"
+    ]
+  },
+  {
+    "id": "America/Indiana/Marengo",
+    "country": "United States",
+    "aliases": [
+      "America/Indiana/Marengo"
+    ]
+  },
+  {
+    "id": "America/Indiana/Petersburg",
+    "country": "United States",
+    "aliases": [
+      "America/Indiana/Petersburg"
+    ]
+  },
+  {
+    "id": "America/Indiana/Tell_City",
+    "country": "United States",
+    "aliases": [
+      "America/Indiana/Tell_City"
+    ]
+  },
+  {
+    "id": "America/Indiana/Vevay",
+    "country": "",
+    "aliases": [
+      "America/Indiana/Vevay"
+    ]
+  },
+  {
+    "id": "America/Indiana/Vincennes",
+    "country": "United States",
+    "aliases": [
+      "America/Indiana/Vincennes"
+    ]
+  },
+  {
+    "id": "America/Indiana/Winamac",
+    "country": "United States",
+    "aliases": [
+      "America/Indiana/Winamac"
+    ]
+  },
+  {
+    "id": "America/Inuvik",
+    "country": "Canada",
+    "aliases": [
+      "America/Inuvik"
+    ]
+  },
+  {
+    "id": "America/Iqaluit",
+    "country": "Canada",
+    "aliases": [
+      "America/Iqaluit",
+      "America/Pangnirtung"
+    ]
+  },
+  {
+    "id": "America/Jamaica",
+    "country": "Jamaica",
+    "aliases": [
+      "America/Jamaica",
+      "Jamaica"
+    ]
+  },
+  {
+    "id": "America/Juneau",
+    "country": "United States",
+    "aliases": [
+      "America/Juneau"
+    ]
+  },
+  {
+    "id": "America/Kentucky/Louisville",
+    "country": "United States",
+    "aliases": [
+      "America/Louisville",
+      "America/Kentucky/Louisville"
+    ]
+  },
+  {
+    "id": "America/Kentucky/Monticello",
+    "country": "United States",
+    "aliases": [
+      "America/Kentucky/Monticello"
+    ]
+  },
+  {
+    "id": "America/Kralendijk",
+    "country": "Caribbean Netherlands",
+    "aliases": [
+      "America/Kralendijk"
+    ]
+  },
+  {
+    "id": "America/La_Paz",
+    "country": "Bolivia",
+    "aliases": [
+      "America/La_Paz"
+    ]
+  },
+  {
+    "id": "America/Lima",
+    "country": "Peru",
+    "aliases": [
+      "America/Lima"
+    ]
+  },
+  {
+    "id": "America/Los_Angeles",
+    "country": "United States",
+    "aliases": [
+      "America/Los_Angeles",
+      "US/Pacific",
+      "US/Pacific-New",
+      "PST8PDT"
+    ]
+  },
+  {
+    "id": "America/Lower_Princes",
+    "country": "Sint Maarten",
+    "aliases": [
+      "America/Lower_Princes"
+    ]
+  },
+  {
+    "id": "America/Maceio",
+    "country": "Brazil",
+    "aliases": [
+      "America/Maceio"
+    ]
+  },
+  {
+    "id": "America/Managua",
+    "country": "Nicaragua",
+    "aliases": [
+      "America/Managua"
+    ]
+  },
+  {
+    "id": "America/Manaus",
+    "country": "Brazil",
+    "aliases": [
+      "America/Manaus",
+      "Brazil/West"
+    ]
+  },
+  {
+    "id": "America/Marigot",
+    "country": "St. Martin",
+    "aliases": [
+      "America/Marigot"
+    ]
+  },
+  {
+    "id": "America/Martinique",
+    "country": "Martinique",
+    "aliases": [
+      "America/Martinique"
+    ]
+  },
+  {
+    "id": "America/Matamoros",
+    "country": "Mexico",
+    "aliases": [
+      "America/Matamoros"
+    ]
+  },
+  {
+    "id": "America/Mazatlan",
+    "country": "Mexico",
+    "aliases": [
+      "America/Mazatlan",
+      "Mexico/BajaSur"
+    ]
+  },
+  {
+    "id": "America/Menominee",
+    "country": "United States",
+    "aliases": [
+      "America/Menominee"
+    ]
+  },
+  {
+    "id": "America/Merida",
+    "country": "Mexico",
+    "aliases": [
+      "America/Merida"
+    ]
+  },
+  {
+    "id": "America/Metlakatla",
+    "country": "United States",
+    "aliases": [
+      "America/Metlakatla"
+    ]
+  },
+  {
+    "id": "America/Mexico_City",
+    "country": "Mexico",
+    "aliases": [
+      "America/Mexico_City",
+      "Mexico/General"
+    ]
+  },
+  {
+    "id": "America/Miquelon",
+    "country": "St. Pierre & Miquelon",
+    "aliases": [
+      "America/Miquelon"
+    ]
+  },
+  {
+    "id": "America/Moncton",
+    "country": "Canada",
+    "aliases": [
+      "America/Moncton"
+    ]
+  },
+  {
+    "id": "America/Monterrey",
+    "country": "Mexico",
+    "aliases": [
+      "America/Monterrey"
+    ]
+  },
+  {
+    "id": "America/Montevideo",
+    "country": "Uruguay",
+    "aliases": [
+      "America/Montevideo"
+    ]
+  },
+  {
+    "id": "America/Montserrat",
+    "country": "Montserrat",
+    "aliases": [
+      "America/Montserrat"
+    ]
+  },
+  {
+    "id": "America/Nassau",
+    "country": "Bahamas",
+    "aliases": [
+      "America/Nassau"
+    ]
+  },
+  {
+    "id": "America/New_York",
+    "country": "United States",
+    "aliases": [
+      "America/New_York",
+      "US/Eastern",
+      "EST5EDT"
+    ]
+  },
+  {
+    "id": "America/Nome",
+    "country": "United States",
+    "aliases": [
+      "America/Nome"
+    ]
+  },
+  {
+    "id": "America/Noronha",
+    "country": "Brazil",
+    "aliases": [
+      "America/Noronha",
+      "Brazil/DeNoronha"
+    ]
+  },
+  {
+    "id": "America/North_Dakota/Beulah",
+    "country": "United States",
+    "aliases": [
+      "America/North_Dakota/Beulah"
+    ]
+  },
+  {
+    "id": "America/North_Dakota/Center",
+    "country": "",
+    "aliases": [
+      "America/North_Dakota/Center"
+    ]
+  },
+  {
+    "id": "America/North_Dakota/New_Salem",
+    "country": "",
+    "aliases": [
+      "America/North_Dakota/New_Salem"
+    ]
+  },
+  {
+    "id": "America/Nuuk",
+    "country": "Greenland",
+    "aliases": [
+      "America/Godthab",
+      "America/Nuuk"
+    ]
+  },
+  {
+    "id": "America/Ojinaga",
+    "country": "Mexico",
+    "aliases": [
+      "America/Ojinaga"
+    ]
+  },
+  {
+    "id": "America/Panama",
+    "country": "Panama",
+    "aliases": [
+      "America/Panama",
+      "EST"
+    ]
+  },
+  {
+    "id": "America/Paramaribo",
+    "country": "Suriname",
+    "aliases": [
+      "America/Paramaribo"
+    ]
+  },
+  {
+    "id": "America/Phoenix",
+    "country": "United States",
+    "aliases": [
+      "America/Phoenix",
+      "US/Arizona",
+      "MST"
+    ]
+  },
+  {
+    "id": "America/Port_of_Spain",
+    "country": "Trinidad & Tobago",
+    "aliases": [
+      "America/Port_of_Spain"
+    ]
+  },
+  {
+    "id": "America/Port-au-Prince",
+    "country": "Haiti",
+    "aliases": [
+      "America/Port-au-Prince"
+    ]
+  },
+  {
+    "id": "America/Porto_Velho",
+    "country": "Brazil",
+    "aliases": [
+      "America/Porto_Velho"
+    ]
+  },
+  {
+    "id": "America/Puerto_Rico",
+    "country": "Puerto Rico",
+    "aliases": [
+      "America/Puerto_Rico"
+    ]
+  },
+  {
+    "id": "America/Punta_Arenas",
+    "country": "Chile",
+    "aliases": [
+      "America/Punta_Arenas"
+    ]
+  },
+  {
+    "id": "America/Rankin_Inlet",
+    "country": "Canada",
+    "aliases": [
+      "America/Rankin_Inlet"
+    ]
+  },
+  {
+    "id": "America/Recife",
+    "country": "Brazil",
+    "aliases": [
+      "America/Recife"
+    ]
+  },
+  {
+    "id": "America/Regina",
+    "country": "Canada",
+    "aliases": [
+      "America/Regina",
+      "Canada/East-Saskatchewan",
+      "Canada/Saskatchewan"
+    ]
+  },
+  {
+    "id": "America/Resolute",
+    "country": "Canada",
+    "aliases": [
+      "America/Resolute"
+    ]
+  },
+  {
+    "id": "America/Rio_Branco",
+    "country": "Brazil",
+    "aliases": [
+      "America/Rio_Branco",
+      "America/Porto_Acre",
+      "Brazil/Acre"
+    ]
+  },
+  {
+    "id": "America/Santarem",
+    "country": "Brazil",
+    "aliases": [
+      "America/Santarem"
+    ]
+  },
+  {
+    "id": "America/Santiago",
+    "country": "Chile",
+    "aliases": [
+      "America/Santiago",
+      "Chile/Continental"
+    ]
+  },
+  {
+    "id": "America/Santo_Domingo",
+    "country": "Dominican Republic",
+    "aliases": [
+      "America/Santo_Domingo"
+    ]
+  },
+  {
+    "id": "America/Sao_Paulo",
+    "country": "Brazil",
+    "aliases": [
+      "America/Sao_Paulo",
+      "Brazil/East"
+    ]
+  },
+  {
+    "id": "America/Scoresbysund",
+    "country": "Greenland",
+    "aliases": [
+      "America/Scoresbysund"
+    ]
+  },
+  {
+    "id": "America/Sitka",
+    "country": "United States",
+    "aliases": [
+      "America/Sitka"
+    ]
+  },
+  {
+    "id": "America/St_Barthelemy",
+    "country": "St. Barthélemy",
+    "aliases": [
+      "America/St_Barthelemy"
+    ]
+  },
+  {
+    "id": "America/St_Johns",
+    "country": "Canada",
+    "aliases": [
+      "America/St_Johns",
+      "Canada/Newfoundland"
+    ]
+  },
+  {
+    "id": "America/St_Kitts",
+    "country": "St. Kitts & Nevis",
+    "aliases": [
+      "America/St_Kitts"
+    ]
+  },
+  {
+    "id": "America/St_Lucia",
+    "country": "St. Lucia",
+    "aliases": [
+      "America/St_Lucia"
+    ]
+  },
+  {
+    "id": "America/St_Thomas",
+    "country": "U.S. Virgin Islands",
+    "aliases": [
+      "America/St_Thomas",
+      "America/Virgin"
+    ]
+  },
+  {
+    "id": "America/St_Vincent",
+    "country": "St. Vincent & Grenadines",
+    "aliases": [
+      "America/St_Vincent"
+    ]
+  },
+  {
+    "id": "America/Swift_Current",
+    "country": "Canada",
+    "aliases": [
+      "America/Swift_Current"
+    ]
+  },
+  {
+    "id": "America/Tegucigalpa",
+    "country": "Honduras",
+    "aliases": [
+      "America/Tegucigalpa"
+    ]
+  },
+  {
+    "id": "America/Thule",
+    "country": "Greenland",
+    "aliases": [
+      "America/Thule"
+    ]
+  },
+  {
+    "id": "America/Tijuana",
+    "country": "Mexico",
+    "aliases": [
+      "America/Tijuana",
+      "America/Ensenada",
+      "Mexico/BajaNorte",
+      "America/Santa_Isabel"
+    ]
+  },
+  {
+    "id": "America/Toronto",
+    "country": "Canada",
+    "aliases": [
+      "America/Toronto",
+      "America/Montreal",
+      "Canada/Eastern",
+      "America/Nipigon",
+      "America/Thunder_Bay"
+    ]
+  },
+  {
+    "id": "America/Tortola",
+    "country": "British Virgin Islands",
+    "aliases": [
+      "America/Tortola"
+    ]
+  },
+  {
+    "id": "America/Vancouver",
+    "country": "Canada",
+    "aliases": [
+      "America/Vancouver",
+      "Canada/Pacific"
+    ]
+  },
+  {
+    "id": "America/Whitehorse",
+    "country": "Canada",
+    "aliases": [
+      "America/Whitehorse",
+      "Canada/Yukon"
+    ]
+  },
+  {
+    "id": "America/Winnipeg",
+    "country": "Canada",
+    "aliases": [
+      "America/Winnipeg",
+      "Canada/Central",
+      "America/Rainy_River"
+    ]
+  },
+  {
+    "id": "America/Yakutat",
+    "country": "United States",
+    "aliases": [
+      "America/Yakutat"
+    ]
+  },
+  {
+    "id": "Antarctica/Casey",
+    "country": "Antarctica",
+    "aliases": [
+      "Antarctica/Casey"
+    ]
+  },
+  {
+    "id": "Antarctica/Davis",
+    "country": "Antarctica",
+    "aliases": [
+      "Antarctica/Davis"
+    ]
+  },
+  {
+    "id": "Antarctica/DumontDUrville",
+    "country": "Antarctica",
+    "aliases": [
+      "Antarctica/DumontDUrville"
+    ]
+  },
+  {
+    "id": "Antarctica/Macquarie",
+    "country": "Australia",
+    "aliases": [
+      "Antarctica/Macquarie"
+    ]
+  },
+  {
+    "id": "Antarctica/Mawson",
+    "country": "Antarctica",
+    "aliases": [
+      "Antarctica/Mawson"
+    ]
+  },
+  {
+    "id": "Antarctica/McMurdo",
+    "country": "Antarctica",
+    "aliases": [
+      "Antarctica/McMurdo",
+      "Antarctica/South_Pole"
+    ]
+  },
+  {
+    "id": "Antarctica/Palmer",
+    "country": "Antarctica",
+    "aliases": [
+      "Antarctica/Palmer"
+    ]
+  },
+  {
+    "id": "Antarctica/Rothera",
+    "country": "Antarctica",
+    "aliases": [
+      "Antarctica/Rothera"
+    ]
+  },
+  {
+    "id": "Antarctica/Syowa",
+    "country": "Antarctica",
+    "aliases": [
+      "Antarctica/Syowa"
+    ]
+  },
+  {
+    "id": "Antarctica/Troll",
+    "country": "Antarctica",
+    "aliases": [
+      "Antarctica/Troll"
+    ]
+  },
+  {
+    "id": "Antarctica/Vostok",
+    "country": "Antarctica",
+    "aliases": [
+      "Antarctica/Vostok"
+    ]
+  },
+  {
+    "id": "Arctic/Longyearbyen",
+    "country": "Svalbard & Jan Mayen",
+    "aliases": [
+      "Arctic/Longyearbyen",
+      "Atlantic/Jan_Mayen"
+    ]
+  },
+  {
+    "id": "Asia/Aden",
+    "country": "Yemen",
+    "aliases": [
+      "Asia/Aden"
+    ]
+  },
+  {
+    "id": "Asia/Almaty",
+    "country": "Kazakhstan",
+    "aliases": [
+      "Asia/Almaty"
+    ]
+  },
+  {
+    "id": "Asia/Amman",
+    "country": "Jordan",
+    "aliases": [
+      "Asia/Amman"
+    ]
+  },
+  {
+    "id": "Asia/Anadyr",
+    "country": "Russia",
+    "aliases": [
+      "Asia/Anadyr"
+    ]
+  },
+  {
+    "id": "Asia/Aqtau",
+    "country": "Kazakhstan",
+    "aliases": [
+      "Asia/Aqtau"
+    ]
+  },
+  {
+    "id": "Asia/Aqtobe",
+    "country": "Kazakhstan",
+    "aliases": [
+      "Asia/Aqtobe"
+    ]
+  },
+  {
+    "id": "Asia/Ashgabat",
+    "country": "Turkmenistan",
+    "aliases": [
+      "Asia/Ashgabat",
+      "Asia/Ashkhabad"
+    ]
+  },
+  {
+    "id": "Asia/Atyrau",
+    "country": "Kazakhstan",
+    "aliases": [
+      "Asia/Atyrau"
+    ]
+  },
+  {
+    "id": "Asia/Baghdad",
+    "country": "Iraq",
+    "aliases": [
+      "Asia/Baghdad"
+    ]
+  },
+  {
+    "id": "Asia/Bahrain",
+    "country": "Bahrain",
+    "aliases": [
+      "Asia/Bahrain"
+    ]
+  },
+  {
+    "id": "Asia/Baku",
+    "country": "Azerbaijan",
+    "aliases": [
+      "Asia/Baku"
+    ]
+  },
+  {
+    "id": "Asia/Bangkok",
+    "country": "Thailand",
+    "aliases": [
+      "Asia/Bangkok"
+    ]
+  },
+  {
+    "id": "Asia/Barnaul",
+    "country": "Russia",
+    "aliases": [
+      "Asia/Barnaul"
+    ]
+  },
+  {
+    "id": "Asia/Beirut",
+    "country": "Lebanon",
+    "aliases": [
+      "Asia/Beirut"
+    ]
+  },
+  {
+    "id": "Asia/Bishkek",
+    "country": "Kyrgyzstan",
+    "aliases": [
+      "Asia/Bishkek"
+    ]
+  },
+  {
+    "id": "Asia/Brunei",
+    "country": "Brunei",
+    "aliases": [
+      "Asia/Brunei"
+    ]
+  },
+  {
+    "id": "Asia/Chita",
+    "country": "",
+    "aliases": [
+      "Asia/Chita"
+    ]
+  },
+  {
+    "id": "Asia/Colombo",
+    "country": "Sri Lanka",
+    "aliases": [
+      "Asia/Colombo"
+    ]
+  },
+  {
+    "id": "Asia/Damascus",
+    "country": "Syria",
+    "aliases": [
+      "Asia/Damascus"
+    ]
+  },
+  {
+    "id": "Asia/Dhaka",
+    "country": "Bangladesh",
+    "aliases": [
+      "Asia/Dhaka",
+      "Asia/Dacca"
+    ]
+  },
+  {
+    "id": "Asia/Dili",
+    "country": "Timor-Leste",
+    "aliases": [
+      "Asia/Dili"
+    ]
+  },
+  {
+    "id": "Asia/Dubai",
+    "country": "United Arab Emirates",
+    "aliases": [
+      "Asia/Dubai"
+    ]
+  },
+  {
+    "id": "Asia/Dushanbe",
+    "country": "Tajikistan",
+    "aliases": [
+      "Asia/Dushanbe"
+    ]
+  },
+  {
+    "id": "Asia/Famagusta",
+    "country": "Cyprus",
+    "aliases": [
+      "Asia/Famagusta"
+    ]
+  },
+  {
+    "id": "Asia/Gaza",
+    "country": "Palestinian Territories",
+    "aliases": [
+      "Asia/Gaza"
+    ]
+  },
+  {
+    "id": "Asia/Hebron",
+    "country": "Palestinian Territories",
+    "aliases": [
+      "Asia/Hebron"
+    ]
+  },
+  {
+    "id": "Asia/Ho_Chi_Minh",
+    "country": "Vietnam",
+    "aliases": [
+      "Asia/Saigon",
+      "Asia/Ho_Chi_Minh"
+    ]
+  },
+  {
+    "id": "Asia/Hong_Kong",
+    "country": "Hong Kong SAR China",
+    "aliases": [
+      "Asia/Hong_Kong",
+      "Hongkong"
+    ]
+  },
+  {
+    "id": "Asia/Hovd",
+    "country": "Mongolia",
+    "aliases": [
+      "Asia/Hovd"
+    ]
+  },
+  {
+    "id": "Asia/Irkutsk",
+    "country": "Russia",
+    "aliases": [
+      "Asia/Irkutsk"
+    ]
+  },
+  {
+    "id": "Asia/Jakarta",
+    "country": "Indonesia",
+    "aliases": [
+      "Asia/Jakarta"
+    ]
+  },
+  {
+    "id": "Asia/Jayapura",
+    "country": "Indonesia",
+    "aliases": [
+      "Asia/Jayapura"
+    ]
+  },
+  {
+    "id": "Asia/Jerusalem",
+    "country": "Israel",
+    "aliases": [
+      "Asia/Jerusalem",
+      "Asia/Tel_Aviv",
+      "Israel"
+    ]
+  },
+  {
+    "id": "Asia/Kabul",
+    "country": "Afghanistan",
+    "aliases": [
+      "Asia/Kabul"
+    ]
+  },
+  {
+    "id": "Asia/Kamchatka",
+    "country": "Russia",
+    "aliases": [
+      "Asia/Kamchatka"
+    ]
+  },
+  {
+    "id": "Asia/Karachi",
+    "country": "Pakistan",
+    "aliases": [
+      "Asia/Karachi"
+    ]
+  },
+  {
+    "id": "Asia/Kathmandu",
+    "country": "Nepal",
+    "aliases": [
+      "Asia/Katmandu",
+      "Asia/Kathmandu"
+    ]
+  },
+  {
+    "id": "Asia/Khandyga",
+    "country": "",
+    "aliases": [
+      "Asia/Khandyga"
+    ]
+  },
+  {
+    "id": "Asia/Kolkata",
+    "country": "India",
+    "aliases": [
+      "Asia/Calcutta",
+      "Asia/Kolkata"
+    ]
+  },
+  {
+    "id": "Asia/Krasnoyarsk",
+    "country": "Russia",
+    "aliases": [
+      "Asia/Krasnoyarsk"
+    ]
+  },
+  {
+    "id": "Asia/Kuala_Lumpur",
+    "country": "Malaysia",
+    "aliases": [
+      "Asia/Kuala_Lumpur"
+    ]
+  },
+  {
+    "id": "Asia/Kuching",
+    "country": "Malaysia",
+    "aliases": [
+      "Asia/Kuching"
+    ]
+  },
+  {
+    "id": "Asia/Kuwait",
+    "country": "Kuwait",
+    "aliases": [
+      "Asia/Kuwait"
+    ]
+  },
+  {
+    "id": "Asia/Macau",
+    "country": "Macao SAR China",
+    "aliases": [
+      "Asia/Macau",
+      "Asia/Macao"
+    ]
+  },
+  {
+    "id": "Asia/Magadan",
+    "country": "Russia",
+    "aliases": [
+      "Asia/Magadan"
+    ]
+  },
+  {
+    "id": "Asia/Makassar",
+    "country": "Indonesia",
+    "aliases": [
+      "Asia/Makassar",
+      "Asia/Ujung_Pandang"
+    ]
+  },
+  {
+    "id": "Asia/Manila",
+    "country": "Philippines",
+    "aliases": [
+      "Asia/Manila"
+    ]
+  },
+  {
+    "id": "Asia/Muscat",
+    "country": "Oman",
+    "aliases": [
+      "Asia/Muscat"
+    ]
+  },
+  {
+    "id": "Asia/Nicosia",
+    "country": "Cyprus",
+    "aliases": [
+      "Asia/Nicosia",
+      "Europe/Nicosia"
+    ]
+  },
+  {
+    "id": "Asia/Novokuznetsk",
+    "country": "Russia",
+    "aliases": [
+      "Asia/Novokuznetsk"
+    ]
+  },
+  {
+    "id": "Asia/Novosibirsk",
+    "country": "Russia",
+    "aliases": [
+      "Asia/Novosibirsk"
+    ]
+  },
+  {
+    "id": "Asia/Omsk",
+    "country": "Russia",
+    "aliases": [
+      "Asia/Omsk"
+    ]
+  },
+  {
+    "id": "Asia/Oral",
+    "country": "Kazakhstan",
+    "aliases": [
+      "Asia/Oral"
+    ]
+  },
+  {
+    "id": "Asia/Phnom_Penh",
+    "country": "Cambodia",
+    "aliases": [
+      "Asia/Phnom_Penh"
+    ]
+  },
+  {
+    "id": "Asia/Pontianak",
+    "country": "Indonesia",
+    "aliases": [
+      "Asia/Pontianak"
+    ]
+  },
+  {
+    "id": "Asia/Pyongyang",
+    "country": "North Korea",
+    "aliases": [
+      "Asia/Pyongyang"
+    ]
+  },
+  {
+    "id": "Asia/Qatar",
+    "country": "Qatar",
+    "aliases": [
+      "Asia/Qatar"
+    ]
+  },
+  {
+    "id": "Asia/Qostanay",
+    "country": "Kazakhstan",
+    "aliases": [
+      "Asia/Qostanay"
+    ]
+  },
+  {
+    "id": "Asia/Qyzylorda",
+    "country": "Kazakhstan",
+    "aliases": [
+      "Asia/Qyzylorda"
+    ]
+  },
+  {
+    "id": "Asia/Riyadh",
+    "country": "Saudi Arabia",
+    "aliases": [
+      "Asia/Riyadh"
+    ]
+  },
+  {
+    "id": "Asia/Sakhalin",
+    "country": "Russia",
+    "aliases": [
+      "Asia/Sakhalin"
+    ]
+  },
+  {
+    "id": "Asia/Samarkand",
+    "country": "Uzbekistan",
+    "aliases": [
+      "Asia/Samarkand"
+    ]
+  },
+  {
+    "id": "Asia/Seoul",
+    "country": "South Korea",
+    "aliases": [
+      "Asia/Seoul",
+      "ROK"
+    ]
+  },
+  {
+    "id": "Asia/Shanghai",
+    "country": "China",
+    "aliases": [
+      "Asia/Shanghai",
+      "Asia/Chongqing",
+      "Asia/Chungking",
+      "Asia/Harbin",
+      "PRC"
+    ]
+  },
+  {
+    "id": "Asia/Singapore",
+    "country": "Singapore",
+    "aliases": [
+      "Asia/Singapore",
+      "Singapore"
+    ]
+  },
+  {
+    "id": "Asia/Srednekolymsk",
+    "country": "",
+    "aliases": [
+      "Asia/Srednekolymsk"
+    ]
+  },
+  {
+    "id": "Asia/Taipei",
+    "country": "Taiwan",
+    "aliases": [
+      "Asia/Taipei",
+      "ROC"
+    ]
+  },
+  {
+    "id": "Asia/Tashkent",
+    "country": "Uzbekistan",
+    "aliases": [
+      "Asia/Tashkent"
+    ]
+  },
+  {
+    "id": "Asia/Tbilisi",
+    "country": "Georgia",
+    "aliases": [
+      "Asia/Tbilisi"
+    ]
+  },
+  {
+    "id": "Asia/Tehran",
+    "country": "Iran",
+    "aliases": [
+      "Asia/Tehran",
+      "Iran"
+    ]
+  },
+  {
+    "id": "Asia/Thimphu",
+    "country": "Bhutan",
+    "aliases": [
+      "Asia/Thimphu",
+      "Asia/Thimbu"
+    ]
+  },
+  {
+    "id": "Asia/Tokyo",
+    "country": "Japan",
+    "aliases": [
+      "Asia/Tokyo",
+      "Japan"
+    ]
+  },
+  {
+    "id": "Asia/Tomsk",
+    "country": "Russia",
+    "aliases": [
+      "Asia/Tomsk"
+    ]
+  },
+  {
+    "id": "Asia/Ulaanbaatar",
+    "country": "Mongolia",
+    "aliases": [
+      "Asia/Ulaanbaatar",
+      "Asia/Ulan_Bator",
+      "Asia/Choibalsan"
+    ]
+  },
+  {
+    "id": "Asia/Urumqi",
+    "country": "China",
+    "aliases": [
+      "Asia/Urumqi",
+      "Asia/Kashgar"
+    ]
+  },
+  {
+    "id": "Asia/Ust-Nera",
+    "country": "",
+    "aliases": [
+      "Asia/Ust-Nera"
+    ]
+  },
+  {
+    "id": "Asia/Vientiane",
+    "country": "Laos",
+    "aliases": [
+      "Asia/Vientiane"
+    ]
+  },
+  {
+    "id": "Asia/Vladivostok",
+    "country": "Russia",
+    "aliases": [
+      "Asia/Vladivostok"
+    ]
+  },
+  {
+    "id": "Asia/Yakutsk",
+    "country": "Russia",
+    "aliases": [
+      "Asia/Yakutsk"
+    ]
+  },
+  {
+    "id": "Asia/Yangon",
+    "country": "Myanmar (Burma)",
+    "aliases": [
+      "Asia/Rangoon",
+      "Asia/Yangon"
+    ]
+  },
+  {
+    "id": "Asia/Yekaterinburg",
+    "country": "Russia",
+    "aliases": [
+      "Asia/Yekaterinburg"
+    ]
+  },
+  {
+    "id": "Asia/Yerevan",
+    "country": "Armenia",
+    "aliases": [
+      "Asia/Yerevan"
+    ]
+  },
+  {
+    "id": "Atlantic/Azores",
+    "country": "Portugal",
+    "aliases": [
+      "Atlantic/Azores"
+    ]
+  },
+  {
+    "id": "Atlantic/Bermuda",
+    "country": "Bermuda",
+    "aliases": [
+      "Atlantic/Bermuda"
+    ]
+  },
+  {
+    "id": "Atlantic/Canary",
+    "country": "Spain",
+    "aliases": [
+      "Atlantic/Canary"
+    ]
+  },
+  {
+    "id": "Atlantic/Cape_Verde",
+    "country": "Cape Verde",
+    "aliases": [
+      "Atlantic/Cape_Verde"
+    ]
+  },
+  {
+    "id": "Atlantic/Faroe",
+    "country": "Faroe Islands",
+    "aliases": [
+      "Atlantic/Faeroe",
+      "Atlantic/Faroe"
+    ]
+  },
+  {
+    "id": "Atlantic/Madeira",
+    "country": "Portugal",
+    "aliases": [
+      "Atlantic/Madeira"
+    ]
+  },
+  {
+    "id": "Atlantic/Reykjavik",
+    "country": "Iceland",
+    "aliases": [
+      "Atlantic/Reykjavik",
+      "Iceland"
+    ]
+  },
+  {
+    "id": "Atlantic/South_Georgia",
+    "country": "South Georgia & South Sandwich Islands",
+    "aliases": [
+      "Atlantic/South_Georgia"
+    ]
+  },
+  {
+    "id": "Atlantic/St_Helena",
+    "country": "St. Helena",
+    "aliases": [
+      "Atlantic/St_Helena"
+    ]
+  },
+  {
+    "id": "Atlantic/Stanley",
+    "country": "Falkland Islands",
+    "aliases": [
+      "Atlantic/Stanley"
+    ]
+  },
+  {
+    "id": "Australia/Adelaide",
+    "country": "Australia",
+    "aliases": [
+      "Australia/Adelaide",
+      "Australia/South"
+    ]
+  },
+  {
+    "id": "Australia/Brisbane",
+    "country": "Australia",
+    "aliases": [
+      "Australia/Brisbane",
+      "Australia/Queensland"
+    ]
+  },
+  {
+    "id": "Australia/Broken_Hill",
+    "country": "Australia",
+    "aliases": [
+      "Australia/Broken_Hill",
+      "Australia/Yancowinna"
+    ]
+  },
+  {
+    "id": "Australia/Darwin",
+    "country": "Australia",
+    "aliases": [
+      "Australia/Darwin",
+      "Australia/North"
+    ]
+  },
+  {
+    "id": "Australia/Eucla",
+    "country": "Australia",
+    "aliases": [
+      "Australia/Eucla"
+    ]
+  },
+  {
+    "id": "Australia/Hobart",
+    "country": "Australia",
+    "aliases": [
+      "Australia/Hobart",
+      "Australia/Tasmania",
+      "Australia/Currie"
+    ]
+  },
+  {
+    "id": "Australia/Lindeman",
+    "country": "Australia",
+    "aliases": [
+      "Australia/Lindeman"
+    ]
+  },
+  {
+    "id": "Australia/Lord_Howe",
+    "country": "Australia",
+    "aliases": [
+      "Australia/Lord_Howe",
+      "Australia/LHI"
+    ]
+  },
+  {
+    "id": "Australia/Melbourne",
+    "country": "Australia",
+    "aliases": [
+      "Australia/Melbourne",
+      "Australia/Victoria"
+    ]
+  },
+  {
+    "id": "Australia/Perth",
+    "country": "Australia",
+    "aliases": [
+      "Australia/Perth",
+      "Australia/West"
+    ]
+  },
+  {
+    "id": "Australia/Sydney",
+    "country": "Australia",
+    "aliases": [
+      "Australia/Sydney",
+      "Australia/ACT",
+      "Australia/Canberra",
+      "Australia/NSW"
+    ]
+  },
+  {
+    "id": "Etc/GMT",
+    "country": "",
+    "aliases": [
+      "Etc/GMT",
+      "Etc/GMT+0",
+      "Etc/GMT-0",
+      "Etc/GMT0",
+      "Etc/Greenwich",
+      "GMT",
+      "GMT+0",
+      "GMT-0",
+      "GMT0",
+      "Greenwich"
+    ]
+  },
+  {
+    "id": "Etc/GMT-1",
+    "country": "",
+    "aliases": [
+      "Etc/GMT-1"
+    ]
+  },
+  {
+    "id": "Etc/GMT-10",
+    "country": "",
+    "aliases": [
+      "Etc/GMT-10"
+    ]
+  },
+  {
+    "id": "Etc/GMT-11",
+    "country": "",
+    "aliases": [
+      "Etc/GMT-11"
+    ]
+  },
+  {
+    "id": "Etc/GMT-12",
+    "country": "",
+    "aliases": [
+      "Etc/GMT-12"
+    ]
+  },
+  {
+    "id": "Etc/GMT-13",
+    "country": "",
+    "aliases": [
+      "Etc/GMT-13"
+    ]
+  },
+  {
+    "id": "Etc/GMT-14",
+    "country": "",
+    "aliases": [
+      "Etc/GMT-14"
+    ]
+  },
+  {
+    "id": "Etc/GMT-2",
+    "country": "",
+    "aliases": [
+      "Etc/GMT-2"
+    ]
+  },
+  {
+    "id": "Etc/GMT-3",
+    "country": "",
+    "aliases": [
+      "Etc/GMT-3"
+    ]
+  },
+  {
+    "id": "Etc/GMT-4",
+    "country": "",
+    "aliases": [
+      "Etc/GMT-4"
+    ]
+  },
+  {
+    "id": "Etc/GMT-5",
+    "country": "",
+    "aliases": [
+      "Etc/GMT-5"
+    ]
+  },
+  {
+    "id": "Etc/GMT-6",
+    "country": "",
+    "aliases": [
+      "Etc/GMT-6"
+    ]
+  },
+  {
+    "id": "Etc/GMT-7",
+    "country": "",
+    "aliases": [
+      "Etc/GMT-7"
+    ]
+  },
+  {
+    "id": "Etc/GMT-8",
+    "country": "",
+    "aliases": [
+      "Etc/GMT-8"
+    ]
+  },
+  {
+    "id": "Etc/GMT-9",
+    "country": "",
+    "aliases": [
+      "Etc/GMT-9"
+    ]
+  },
+  {
+    "id": "Etc/GMT+1",
+    "country": "",
+    "aliases": [
+      "Etc/GMT+1"
+    ]
+  },
+  {
+    "id": "Etc/GMT+10",
+    "country": "",
+    "aliases": [
+      "Etc/GMT+10"
+    ]
+  },
+  {
+    "id": "Etc/GMT+11",
+    "country": "",
+    "aliases": [
+      "Etc/GMT+11"
+    ]
+  },
+  {
+    "id": "Etc/GMT+12",
+    "country": "",
+    "aliases": [
+      "Etc/GMT+12"
+    ]
+  },
+  {
+    "id": "Etc/GMT+2",
+    "country": "",
+    "aliases": [
+      "Etc/GMT+2"
+    ]
+  },
+  {
+    "id": "Etc/GMT+3",
+    "country": "",
+    "aliases": [
+      "Etc/GMT+3"
+    ]
+  },
+  {
+    "id": "Etc/GMT+4",
+    "country": "",
+    "aliases": [
+      "Etc/GMT+4"
+    ]
+  },
+  {
+    "id": "Etc/GMT+5",
+    "country": "",
+    "aliases": [
+      "Etc/GMT+5"
+    ]
+  },
+  {
+    "id": "Etc/GMT+6",
+    "country": "",
+    "aliases": [
+      "Etc/GMT+6"
+    ]
+  },
+  {
+    "id": "Etc/GMT+7",
+    "country": "",
+    "aliases": [
+      "Etc/GMT+7"
+    ]
+  },
+  {
+    "id": "Etc/GMT+8",
+    "country": "",
+    "aliases": [
+      "Etc/GMT+8"
+    ]
+  },
+  {
+    "id": "Etc/GMT+9",
+    "country": "",
+    "aliases": [
+      "Etc/GMT+9"
+    ]
+  },
+  {
+    "id": "Europe/Amsterdam",
+    "country": "Netherlands",
+    "aliases": [
+      "Europe/Amsterdam"
+    ]
+  },
+  {
+    "id": "Europe/Andorra",
+    "country": "Andorra",
+    "aliases": [
+      "Europe/Andorra"
+    ]
+  },
+  {
+    "id": "Europe/Astrakhan",
+    "country": "Russia",
+    "aliases": [
+      "Europe/Astrakhan"
+    ]
+  },
+  {
+    "id": "Europe/Athens",
+    "country": "Greece",
+    "aliases": [
+      "Europe/Athens",
+      "EET"
+    ]
+  },
+  {
+    "id": "Europe/Belgrade",
+    "country": "Serbia",
+    "aliases": [
+      "Europe/Belgrade"
+    ]
+  },
+  {
+    "id": "Europe/Berlin",
+    "country": "Germany",
+    "aliases": [
+      "Europe/Berlin"
+    ]
+  },
+  {
+    "id": "Europe/Bratislava",
+    "country": "Slovakia",
+    "aliases": [
+      "Europe/Bratislava"
+    ]
+  },
+  {
+    "id": "Europe/Brussels",
+    "country": "Belgium",
+    "aliases": [
+      "Europe/Brussels",
+      "CET",
+      "MET"
+    ]
+  },
+  {
+    "id": "Europe/Bucharest",
+    "country": "Romania",
+    "aliases": [
+      "Europe/Bucharest"
+    ]
+  },
+  {
+    "id": "Europe/Budapest",
+    "country": "Hungary",
+    "aliases": [
+      "Europe/Budapest"
+    ]
+  },
+  {
+    "id": "Europe/Busingen",
+    "country": "",
+    "aliases": [
+      "Europe/Busingen"
+    ]
+  },
+  {
+    "id": "Europe/Chisinau",
+    "country": "Moldova",
+    "aliases": [
+      "Europe/Chisinau",
+      "Europe/Tiraspol"
+    ]
+  },
+  {
+    "id": "Europe/Copenhagen",
+    "country": "Denmark",
+    "aliases": [
+      "Europe/Copenhagen"
+    ]
+  },
+  {
+    "id": "Europe/Dublin",
+    "country": "Ireland",
+    "aliases": [
+      "Europe/Dublin",
+      "Eire"
+    ]
+  },
+  {
+    "id": "Europe/Gibraltar",
+    "country": "Gibraltar",
+    "aliases": [
+      "Europe/Gibraltar"
+    ]
+  },
+  {
+    "id": "Europe/Guernsey",
+    "country": "Guernsey",
+    "aliases": [
+      "Europe/Guernsey"
+    ]
+  },
+  {
+    "id": "Europe/Helsinki",
+    "country": "Finland",
+    "aliases": [
+      "Europe/Helsinki"
+    ]
+  },
+  {
+    "id": "Europe/Isle_of_Man",
+    "country": "Isle of Man",
+    "aliases": [
+      "Europe/Isle_of_Man"
+    ]
+  },
+  {
+    "id": "Europe/Istanbul",
+    "country": "Türkiye",
+    "aliases": [
+      "Europe/Istanbul",
+      "Asia/Istanbul",
+      "Turkey"
+    ]
+  },
+  {
+    "id": "Europe/Jersey",
+    "country": "Jersey",
+    "aliases": [
+      "Europe/Jersey"
+    ]
+  },
+  {
+    "id": "Europe/Kaliningrad",
+    "country": "Russia",
+    "aliases": [
+      "Europe/Kaliningrad"
+    ]
+  },
+  {
+    "id": "Europe/Kirov",
+    "country": "Russia",
+    "aliases": [
+      "Europe/Kirov"
+    ]
+  },
+  {
+    "id": "Europe/Kyiv",
+    "country": "Ukraine",
+    "aliases": [
+      "Europe/Kiev",
+      "Europe/Kyiv",
+      "Europe/Zaporozhye",
+      "Europe/Uzhgorod"
+    ]
+  },
+  {
+    "id": "Europe/Lisbon",
+    "country": "Portugal",
+    "aliases": [
+      "Europe/Lisbon",
+      "Portugal",
+      "WET"
+    ]
+  },
+  {
+    "id": "Europe/Ljubljana",
+    "country": "Slovenia",
+    "aliases": [
+      "Europe/Ljubljana"
+    ]
+  },
+  {
+    "id": "Europe/London",
+    "country": "United Kingdom",
+    "aliases": [
+      "Europe/London",
+      "Europe/Belfast",
+      "GB",
+      "GB-Eire"
+    ]
+  },
+  {
+    "id": "Europe/Luxembourg",
+    "country": "Luxembourg",
+    "aliases": [
+      "Europe/Luxembourg"
+    ]
+  },
+  {
+    "id": "Europe/Madrid",
+    "country": "Spain",
+    "aliases": [
+      "Europe/Madrid"
+    ]
+  },
+  {
+    "id": "Europe/Malta",
+    "country": "Malta",
+    "aliases": [
+      "Europe/Malta"
+    ]
+  },
+  {
+    "id": "Europe/Mariehamn",
+    "country": "Åland Islands",
+    "aliases": [
+      "Europe/Mariehamn"
+    ]
+  },
+  {
+    "id": "Europe/Minsk",
+    "country": "Belarus",
+    "aliases": [
+      "Europe/Minsk"
+    ]
+  },
+  {
+    "id": "Europe/Monaco",
+    "country": "Monaco",
+    "aliases": [
+      "Europe/Monaco"
+    ]
+  },
+  {
+    "id": "Europe/Moscow",
+    "country": "Russia",
+    "aliases": [
+      "Europe/Moscow",
+      "W-SU"
+    ]
+  },
+  {
+    "id": "Europe/Oslo",
+    "country": "Norway",
+    "aliases": [
+      "Europe/Oslo"
+    ]
+  },
+  {
+    "id": "Europe/Paris",
+    "country": "France",
+    "aliases": [
+      "Europe/Paris"
+    ]
+  },
+  {
+    "id": "Europe/Podgorica",
+    "country": "Montenegro",
+    "aliases": [
+      "Europe/Podgorica"
+    ]
+  },
+  {
+    "id": "Europe/Prague",
+    "country": "Czechia",
+    "aliases": [
+      "Europe/Prague"
+    ]
+  },
+  {
+    "id": "Europe/Riga",
+    "country": "Latvia",
+    "aliases": [
+      "Europe/Riga"
+    ]
+  },
+  {
+    "id": "Europe/Rome",
+    "country": "Italy",
+    "aliases": [
+      "Europe/Rome"
+    ]
+  },
+  {
+    "id": "Europe/Samara",
+    "country": "Russia",
+    "aliases": [
+      "Europe/Samara"
+    ]
+  },
+  {
+    "id": "Europe/San_Marino",
+    "country": "San Marino",
+    "aliases": [
+      "Europe/San_Marino"
+    ]
+  },
+  {
+    "id": "Europe/Sarajevo",
+    "country": "Bosnia & Herzegovina",
+    "aliases": [
+      "Europe/Sarajevo"
+    ]
+  },
+  {
+    "id": "Europe/Saratov",
+    "country": "Russia",
+    "aliases": [
+      "Europe/Saratov"
+    ]
+  },
+  {
+    "id": "Europe/Simferopol",
+    "country": "Ukraine",
+    "aliases": [
+      "Europe/Simferopol"
+    ]
+  },
+  {
+    "id": "Europe/Skopje",
+    "country": "North Macedonia",
+    "aliases": [
+      "Europe/Skopje"
+    ]
+  },
+  {
+    "id": "Europe/Sofia",
+    "country": "Bulgaria",
+    "aliases": [
+      "Europe/Sofia"
+    ]
+  },
+  {
+    "id": "Europe/Stockholm",
+    "country": "Sweden",
+    "aliases": [
+      "Europe/Stockholm"
+    ]
+  },
+  {
+    "id": "Europe/Tallinn",
+    "country": "Estonia",
+    "aliases": [
+      "Europe/Tallinn"
+    ]
+  },
+  {
+    "id": "Europe/Tirane",
+    "country": "Albania",
+    "aliases": [
+      "Europe/Tirane"
+    ]
+  },
+  {
+    "id": "Europe/Ulyanovsk",
+    "country": "Russia",
+    "aliases": [
+      "Europe/Ulyanovsk"
+    ]
+  },
+  {
+    "id": "Europe/Vaduz",
+    "country": "Liechtenstein",
+    "aliases": [
+      "Europe/Vaduz"
+    ]
+  },
+  {
+    "id": "Europe/Vatican",
+    "country": "Vatican City",
+    "aliases": [
+      "Europe/Vatican"
+    ]
+  },
+  {
+    "id": "Europe/Vienna",
+    "country": "Austria",
+    "aliases": [
+      "Europe/Vienna"
+    ]
+  },
+  {
+    "id": "Europe/Vilnius",
+    "country": "Lithuania",
+    "aliases": [
+      "Europe/Vilnius"
+    ]
+  },
+  {
+    "id": "Europe/Volgograd",
+    "country": "Russia",
+    "aliases": [
+      "Europe/Volgograd"
+    ]
+  },
+  {
+    "id": "Europe/Warsaw",
+    "country": "Poland",
+    "aliases": [
+      "Europe/Warsaw",
+      "Poland"
+    ]
+  },
+  {
+    "id": "Europe/Zagreb",
+    "country": "Croatia",
+    "aliases": [
+      "Europe/Zagreb"
+    ]
+  },
+  {
+    "id": "Europe/Zurich",
+    "country": "Switzerland",
+    "aliases": [
+      "Europe/Zurich"
+    ]
+  },
+  {
+    "id": "Indian/Antananarivo",
+    "country": "Madagascar",
+    "aliases": [
+      "Indian/Antananarivo"
+    ]
+  },
+  {
+    "id": "Indian/Chagos",
+    "country": "British Indian Ocean Territory",
+    "aliases": [
+      "Indian/Chagos"
+    ]
+  },
+  {
+    "id": "Indian/Christmas",
+    "country": "Christmas Island",
+    "aliases": [
+      "Indian/Christmas"
+    ]
+  },
+  {
+    "id": "Indian/Cocos",
+    "country": "Cocos (Keeling) Islands",
+    "aliases": [
+      "Indian/Cocos"
+    ]
+  },
+  {
+    "id": "Indian/Comoro",
+    "country": "Comoros",
+    "aliases": [
+      "Indian/Comoro"
+    ]
+  },
+  {
+    "id": "Indian/Kerguelen",
+    "country": "French Southern Territories",
+    "aliases": [
+      "Indian/Kerguelen"
+    ]
+  },
+  {
+    "id": "Indian/Mahe",
+    "country": "Seychelles",
+    "aliases": [
+      "Indian/Mahe"
+    ]
+  },
+  {
+    "id": "Indian/Maldives",
+    "country": "Maldives",
+    "aliases": [
+      "Indian/Maldives"
+    ]
+  },
+  {
+    "id": "Indian/Mauritius",
+    "country": "Mauritius",
+    "aliases": [
+      "Indian/Mauritius"
+    ]
+  },
+  {
+    "id": "Indian/Mayotte",
+    "country": "Mayotte",
+    "aliases": [
+      "Indian/Mayotte"
+    ]
+  },
+  {
+    "id": "Indian/Reunion",
+    "country": "Réunion",
+    "aliases": [
+      "Indian/Reunion"
+    ]
+  },
+  {
+    "id": "Pacific/Apia",
+    "country": "Samoa",
+    "aliases": [
+      "Pacific/Apia"
+    ]
+  },
+  {
+    "id": "Pacific/Auckland",
+    "country": "New Zealand",
+    "aliases": [
+      "Pacific/Auckland",
+      "NZ"
+    ]
+  },
+  {
+    "id": "Pacific/Bougainville",
+    "country": "Papua New Guinea",
+    "aliases": [
+      "Pacific/Bougainville"
+    ]
+  },
+  {
+    "id": "Pacific/Chatham",
+    "country": "New Zealand",
+    "aliases": [
+      "Pacific/Chatham",
+      "NZ-CHAT"
+    ]
+  },
+  {
+    "id": "Pacific/Chuuk",
+    "country": "Micronesia",
+    "aliases": [
+      "Pacific/Truk",
+      "Pacific/Chuuk",
+      "Pacific/Yap"
+    ]
+  },
+  {
+    "id": "Pacific/Easter",
+    "country": "Chile",
+    "aliases": [
+      "Pacific/Easter",
+      "Chile/EasterIsland"
+    ]
+  },
+  {
+    "id": "Pacific/Efate",
+    "country": "Vanuatu",
+    "aliases": [
+      "Pacific/Efate"
+    ]
+  },
+  {
+    "id": "Pacific/Fakaofo",
+    "country": "Tokelau",
+    "aliases": [
+      "Pacific/Fakaofo"
+    ]
+  },
+  {
+    "id": "Pacific/Fiji",
+    "country": "Fiji",
+    "aliases": [
+      "Pacific/Fiji"
+    ]
+  },
+  {
+    "id": "Pacific/Funafuti",
+    "country": "Tuvalu",
+    "aliases": [
+      "Pacific/Funafuti"
+    ]
+  },
+  {
+    "id": "Pacific/Galapagos",
+    "country": "Ecuador",
+    "aliases": [
+      "Pacific/Galapagos"
+    ]
+  },
+  {
+    "id": "Pacific/Gambier",
+    "country": "French Polynesia",
+    "aliases": [
+      "Pacific/Gambier"
+    ]
+  },
+  {
+    "id": "Pacific/Guadalcanal",
+    "country": "Solomon Islands",
+    "aliases": [
+      "Pacific/Guadalcanal"
+    ]
+  },
+  {
+    "id": "Pacific/Guam",
+    "country": "Guam",
+    "aliases": [
+      "Pacific/Guam"
+    ]
+  },
+  {
+    "id": "Pacific/Honolulu",
+    "country": "United States",
+    "aliases": [
+      "Pacific/Honolulu",
+      "US/Hawaii",
+      "Pacific/Johnston",
+      "HST"
+    ]
+  },
+  {
+    "id": "Pacific/Kanton",
+    "country": "Kiribati",
+    "aliases": [
+      "Pacific/Enderbury",
+      "Pacific/Kanton"
+    ]
+  },
+  {
+    "id": "Pacific/Kiritimati",
+    "country": "Kiribati",
+    "aliases": [
+      "Pacific/Kiritimati"
+    ]
+  },
+  {
+    "id": "Pacific/Kosrae",
+    "country": "Micronesia",
+    "aliases": [
+      "Pacific/Kosrae"
+    ]
+  },
+  {
+    "id": "Pacific/Kwajalein",
+    "country": "Marshall Islands",
+    "aliases": [
+      "Pacific/Kwajalein",
+      "Kwajalein"
+    ]
+  },
+  {
+    "id": "Pacific/Majuro",
+    "country": "Marshall Islands",
+    "aliases": [
+      "Pacific/Majuro"
+    ]
+  },
+  {
+    "id": "Pacific/Marquesas",
+    "country": "French Polynesia",
+    "aliases": [
+      "Pacific/Marquesas"
+    ]
+  },
+  {
+    "id": "Pacific/Midway",
+    "country": "U.S. Outlying Islands",
+    "aliases": [
+      "Pacific/Midway"
+    ]
+  },
+  {
+    "id": "Pacific/Nauru",
+    "country": "Nauru",
+    "aliases": [
+      "Pacific/Nauru"
+    ]
+  },
+  {
+    "id": "Pacific/Niue",
+    "country": "Niue",
+    "aliases": [
+      "Pacific/Niue"
+    ]
+  },
+  {
+    "id": "Pacific/Norfolk",
+    "country": "Norfolk Island",
+    "aliases": [
+      "Pacific/Norfolk"
+    ]
+  },
+  {
+    "id": "Pacific/Noumea",
+    "country": "New Caledonia",
+    "aliases": [
+      "Pacific/Noumea"
+    ]
+  },
+  {
+    "id": "Pacific/Pago_Pago",
+    "country": "American Samoa",
+    "aliases": [
+      "Pacific/Pago_Pago",
+      "Pacific/Samoa",
+      "US/Samoa"
+    ]
+  },
+  {
+    "id": "Pacific/Palau",
+    "country": "Palau",
+    "aliases": [
+      "Pacific/Palau"
+    ]
+  },
+  {
+    "id": "Pacific/Pitcairn",
+    "country": "Pitcairn Islands",
+    "aliases": [
+      "Pacific/Pitcairn"
+    ]
+  },
+  {
+    "id": "Pacific/Pohnpei",
+    "country": "Micronesia",
+    "aliases": [
+      "Pacific/Ponape",
+      "Pacific/Pohnpei"
+    ]
+  },
+  {
+    "id": "Pacific/Port_Moresby",
+    "country": "Papua New Guinea",
+    "aliases": [
+      "Pacific/Port_Moresby"
+    ]
+  },
+  {
+    "id": "Pacific/Rarotonga",
+    "country": "Cook Islands",
+    "aliases": [
+      "Pacific/Rarotonga"
+    ]
+  },
+  {
+    "id": "Pacific/Saipan",
+    "country": "Northern Mariana Islands",
+    "aliases": [
+      "Pacific/Saipan"
+    ]
+  },
+  {
+    "id": "Pacific/Tahiti",
+    "country": "French Polynesia",
+    "aliases": [
+      "Pacific/Tahiti"
+    ]
+  },
+  {
+    "id": "Pacific/Tarawa",
+    "country": "Kiribati",
+    "aliases": [
+      "Pacific/Tarawa"
+    ]
+  },
+  {
+    "id": "Pacific/Tongatapu",
+    "country": "Tonga",
+    "aliases": [
+      "Pacific/Tongatapu"
+    ]
+  },
+  {
+    "id": "Pacific/Wake",
+    "country": "U.S. Outlying Islands",
+    "aliases": [
+      "Pacific/Wake"
+    ]
+  },
+  {
+    "id": "Pacific/Wallis",
+    "country": "Wallis & Futuna",
+    "aliases": [
+      "Pacific/Wallis"
+    ]
+  },
+  {
+    "id": "UTC",
+    "country": "",
+    "aliases": [
+      "Etc/UTC",
+      "Etc/UCT",
+      "Etc/Universal",
+      "Etc/Zulu",
+      "UCT",
+      "UTC",
+      "Universal",
+      "Zulu"
+    ]
+  }
 ]

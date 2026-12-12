@@ -1,7 +1,6 @@
 import { fromDate, parseDateTime, toCalendarDateTime, toZoned } from "@internationalized/date";
 import { app } from "$lib/stores/app.svelte";
 import type { RegionalSettings } from "$lib/api/spaces";
-import zones from "./timezones.json";
 export const defaults: RegionalSettings = {
   timezone: "UTC",
   date_format: "MMM D, YYYY",
@@ -10,14 +9,6 @@ export const defaults: RegionalSettings = {
 export function settings(): RegionalSettings {
   return { ...defaults, ...app.currentSpace?.site?.regional };
 }
-export const timezones = zones.filter((timeZone) => {
-  try {
-    new Intl.DateTimeFormat("en", { timeZone }).format();
-    return true;
-  } catch {
-    return false;
-  }
-});
 export function fromDateTimeInput(value: string, config = settings()): string {
   if (!value) return "";
   try {

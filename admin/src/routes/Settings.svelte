@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { timezones, defaults } from "$lib/regional/index.svelte";
+  import { defaults } from "$lib/regional/index.svelte";
+  import TimezonePicker from "$lib/regional/TimezonePicker.svelte";
+  import { preferredTimezone } from "$lib/regional/timezones";
   import { app } from "$lib/stores/app.svelte";
   import { auth } from "$lib/stores/auth.svelte";
   import { toast } from "$lib/stores/toast.svelte";
@@ -269,7 +271,7 @@
       commentPublishedOnly = comments.published_only;
       commentEmitAutomationEvents = comments.emit_automation_events;
       commentNotificationEmailEnabled = comments.notification_email_enabled;
-      timezone = settings.regional?.timezone ?? defaults.timezone;
+      timezone = preferredTimezone(settings.regional?.timezone ?? defaults.timezone);
       dateFormat = settings.regional?.date_format ?? defaults.date_format;
       timeFormat = settings.regional?.time_format ?? defaults.time_format;
       duplicateName = `${space.name} Copy`;
@@ -808,19 +810,7 @@
               <div class="grid gap-4 sm:grid-cols-2">
                 <div class="space-y-2">
                   <label for="timezone" class="text-sm font-medium">Timezone</label>
-                  <Input
-                    id="timezone"
-                    aria-label="Timezone"
-                    list="site-timezones"
-                    bind:value={timezone}
-                    required
-                  />
-                  <datalist id="site-timezones">
-                    {#each timezones as zone}<option
-                        value={zone}
-                        label={zone.replaceAll("_", " ").replaceAll("/", " / ")}
-                      ></option>{/each}
-                  </datalist>
+                  <TimezonePicker id="timezone" bind:value={timezone} />
                 </div>
                 <div class="space-y-2">
                   <label for="date-format" class="text-sm font-medium">Date format</label>
