@@ -1,669 +1,741 @@
 <script lang="ts">
-  import { formatDate as regionalFormatDate } from "$lib/regional/index.svelte";
+  import { untrack } from "svelte";
+  import { formatDate } from "$lib/regional/index.svelte";
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
   import { permissionsApi, type Member, type MFAPolicy, type Role } from "$lib/api/permissions";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
-  import { Checkbox } from "$lib/components/ui/checkbox";
   import * as Table from "$lib/components/ui/table";
   import * as Dialog from "$lib/components/ui/dialog";
-  import * as Select from "$lib/components/ui/select";
-  import * as AlertDialog from "$lib/components/ui/alert-dialog";
-  import { Separator } from "$lib/components/ui/separator";
-  import { navigate } from "$lib/router";
-  import { UserPlus, MoreHorizontal, Trash2, Shield, Key, Users, Loader2 } from "@lucide/svelte";
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
-  import * as Card from "$lib/components/ui/card";
-  // --- Members state ---
-  let members: Member[] = $state([]);
-  let roles: Role[] = $state([]);
+  import { navigate } from "$lib/router";
+  import {
+    UserPlus,
+    MoreHorizontal,
+    Trash2,
+    Shield,
+    Key,
+    Users,
+    Loader2,
+    Search,
+  } from "@lucide/svelte";
+
+  let members = $state<Member[]>([]);
+  let roles = $state<Role[]>([]);
+  let assignableNames = $state<string[]>([]);
   let loading = $state(true);
-  let mfaPolicy = $state<MFAPolicy>({
-    mode: "optional",
-    required_roles: [],
-    updated_at: "",
-  });
-  let apiKeyCount = $state<number | null>(null);
-  let savingMFAPolicy = $state(false);
-  let updatingMFAOverride = $state<string | null>(null);
-  // Invite
-  let showInvite = $state(false);
-  let inviteEmail = $state("");
-  let inviteRole = $state("");
-  let inviting = $state(false);
-  // Remove
-  let removeTarget = $state<Member | null>(null);
-  let showRemoveDialog = $state(false);
-  let removing = $state(false);
-  // Change role
-  let roleChangeTarget = $state<Member | null>(null);
-  let showRoleChange = $state(false);
+  let loadError = $state("");
+  let rolesError = $state("");
+  let search = $state("");
+  let roleFilter = $state("");
+  let mfaFilter = $state("");
+  let showAdd = $state(false);
+  let addEmail = $state("");
+  let addRole = $state("");
+  let target = $state<Member | null>(null);
+  let memberDialog = $state<"role" | "remove" | "mfa" | null>(null);
   let newRole = $state("");
-  let changingRole = $state(false);
+  let newOverride = $state<Member["mfa_override"]>("inherit");
+  let actionError = $state("");
+  let busy = $state(false);
+  let showPolicy = $state(false);
+  let policy = $state<MFAPolicy>({ mode: "optional", required_roles: [], updated_at: "" });
+  let savedPolicy = $state("");
+  let policyLoading = $state(false);
+  let policyError = $state("");
+  let savingPolicy = $state(false);
+  let loadToken = 0;
+  let policyToken = 0;
+  let contextVersion = 0;
+  const canManageMembers = $derived(Boolean(app.currentSpace?.capabilities?.manage_members));
+  const canManageRoles = $derived(Boolean(app.currentSpace?.capabilities?.manage_roles));
+  const canManageApiKeys = $derived(Boolean(app.currentSpace?.capabilities?.manage_api_keys));
+  const assignableRoles = $derived(roles.filter((role) => assignableNames.includes(role.name)));
+  const policyValue = $derived(
+    JSON.stringify({
+      mode: policy.mode,
+      required_roles: policy.mode === "selected_roles" ? [...policy.required_roles].sort() : [],
+    }),
+  );
+  const filteredMembers = $derived(
+    members.filter((member) => {
+      const query = search.trim().toLowerCase();
+      return (
+        (!query || `${member.name} ${member.email}`.toLowerCase().includes(query)) &&
+        (!roleFilter || member.role === roleFilter) &&
+        (!mfaFilter ||
+          (mfaFilter === "enabled"
+            ? member.mfa_enabled
+            : mfaFilter === "not_enabled"
+              ? !member.mfa_enabled
+              : !member.mfa_compliant))
+      );
+    }),
+  );
+
   $effect(() => {
-    if (app.currentSpace) {
-      loadData();
-    }
-  });
-  async function loadData() {
-    if (!app.currentSpace) return;
-    loading = true;
-    try {
-      const tasks: Promise<void>[] = [];
-      if (app.currentSpace.capabilities?.manage_members) {
-        tasks.push(
-          permissionsApi.listMembers(app.currentSpace.slug).then((membersRes) => {
-            members = membersRes.members ?? [];
-          }),
-        );
-        tasks.push(
-          permissionsApi.mfaPolicy(app.currentSpace.slug).then((policyRes) => {
-            mfaPolicy = policyRes.policy;
-          }),
-        );
-      } else {
-        members = [];
-      }
-      if (
-        app.currentSpace.capabilities?.manage_roles ||
-        app.currentSpace.capabilities?.manage_members ||
-        app.currentSpace.capabilities?.manage_api_keys
-      ) {
-        tasks.push(
-          permissionsApi.listRoles(app.currentSpace.slug).then((rolesRes) => {
-            roles = rolesRes.roles ?? [];
-          }),
-        );
-      } else {
-        roles = [];
-      }
-      if (app.currentSpace.capabilities?.manage_api_keys) {
-        tasks.push(
-          permissionsApi.listApiKeys(app.currentSpace.slug).then((keysRes) => {
-            apiKeyCount = keysRes.api_keys?.length ?? 0;
-          }),
-        );
-      } else {
-        apiKeyCount = null;
-      }
-      await Promise.all(tasks);
-    } catch {
-      toast.error("Failed to load team data");
-    } finally {
-      loading = false;
-    }
-  }
-  async function handleInvite() {
-    if (!app.currentSpace || !inviteEmail || !inviteRole) return;
-    inviting = true;
-    try {
-      await permissionsApi.addMember(app.currentSpace.slug, {
-        email: inviteEmail,
-        role: inviteRole,
-      });
-      toast.success("Member added");
-      showInvite = false;
-      inviteEmail = "";
-      inviteRole = "";
-      await loadData();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to add member");
-    } finally {
-      inviting = false;
-    }
-  }
-  async function handleRemove() {
-    if (!app.currentSpace || !removeTarget) return;
-    removing = true;
-    try {
-      await permissionsApi.removeMember(app.currentSpace.slug, removeTarget.user_id);
-      toast.success("Member removed");
-      showRemoveDialog = false;
-      removeTarget = null;
-      await loadData();
-    } catch {
-      toast.error("Failed to remove member");
-    } finally {
-      removing = false;
-    }
-  }
-  async function handleRoleChange() {
-    if (!app.currentSpace || !roleChangeTarget || !newRole) return;
-    changingRole = true;
-    try {
-      await permissionsApi.updateMemberRole(app.currentSpace.slug, roleChangeTarget.user_id, {
-        role: newRole,
-      });
-      toast.success("Role updated");
-      showRoleChange = false;
-      roleChangeTarget = null;
-      await loadData();
-    } catch {
-      toast.error("Failed to update role");
-    } finally {
-      changingRole = false;
-    }
-  }
-  async function saveMFAPolicy() {
-    if (!app.currentSpace) return;
-    savingMFAPolicy = true;
-    try {
-      const { policy } = await permissionsApi.updateMFAPolicy(app.currentSpace.slug, {
-        mode: mfaPolicy.mode,
-        required_roles: mfaPolicy.required_roles,
-      });
-      mfaPolicy = policy;
-      toast.success("2FA policy saved");
-      await loadData();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save 2FA policy");
-    } finally {
-      savingMFAPolicy = false;
-    }
-  }
-  function toggleRequiredRole(roleName: string, checked: boolean) {
-    const next = new Set(mfaPolicy.required_roles);
-    if (checked) {
-      next.add(roleName);
-    } else {
-      next.delete(roleName);
-    }
-    mfaPolicy = {
-      ...mfaPolicy,
-      required_roles: [...next],
+    const slug = app.currentSpace?.slug;
+    const allowed = canManageMembers;
+    untrack(() => {
+      contextVersion++;
+      loadToken++;
+      policyToken++;
+      members = [];
+      roles = [];
+      assignableNames = [];
+      search = "";
+      roleFilter = "";
+      mfaFilter = "";
+      showAdd = false;
+      memberDialog = null;
+      target = null;
+      showPolicy = false;
+      busy = false;
+      savingPolicy = false;
+      policyLoading = false;
+      loadError = "";
+      rolesError = "";
+      actionError = "";
+      if (slug && allowed) void loadData(slug);
+      else loading = false;
+    });
+    return () => {
+      loadToken++;
+      policyToken++;
+      contextVersion++;
     };
+  });
+
+  function message(error: unknown, fallback: string) {
+    return error instanceof Error ? error.message : fallback;
   }
-  async function updateMemberMFAOverride(member: Member, override: Member["mfa_override"]) {
-    if (!app.currentSpace) return;
-    updatingMFAOverride = member.user_id;
+  function roleLabel(name: string) {
+    return roles.find((role) => role.name === name)?.label ?? name;
+  }
+  function roleDescription(name: string) {
+    return roles.find((role) => role.name === name)?.description;
+  }
+  function canEditMember(member: Member) {
+    return !member.is_current && assignableNames.includes(member.role);
+  }
+
+  async function loadData(slug = app.currentSpace?.slug) {
+    if (!slug || !canManageMembers) return;
+    const token = ++loadToken;
+    loading = true;
+    loadError = "";
+    rolesError = "";
+    const [memberResult, roleResult] = await Promise.allSettled([
+      permissionsApi.listMembers(slug),
+      permissionsApi.listRoles(slug),
+    ]);
+    if (token !== loadToken || app.currentSpace?.slug !== slug) return;
+    if (memberResult.status === "fulfilled") members = memberResult.value.members ?? [];
+    else loadError = message(memberResult.reason, "Members could not be loaded.");
+    if (roleResult.status === "fulfilled") {
+      roles = roleResult.value.roles ?? [];
+      assignableNames = roleResult.value.assignable_roles ?? [];
+    } else {
+      rolesError = "Roles could not be loaded.";
+      assignableNames = [];
+    }
+    loading = false;
+  }
+
+  function openAdd() {
+    addEmail = "";
+    addRole = "";
+    actionError = "";
+    showAdd = true;
+  }
+  function openMember(member: Member, dialog: "role" | "remove" | "mfa") {
+    target = member;
+    newRole = member.role;
+    newOverride = member.mfa_override;
+    actionError = "";
+    memberDialog = dialog;
+  }
+  async function mutate(kind: "add" | "role" | "remove" | "mfa") {
+    const slug = app.currentSpace?.slug;
+    const member = target;
+    if (!slug || !canManageMembers || busy || loading || loadError) return;
+    if (kind !== "add" && !member) return;
+    if (kind === "add" && (!addEmail.trim() || !assignableNames.includes(addRole))) return;
+    if (
+      kind === "role" &&
+      (!member ||
+        !canEditMember(member) ||
+        newRole === member.role ||
+        !assignableNames.includes(newRole))
+    )
+      return;
+    if (kind === "remove" && (!member || !canEditMember(member) || member.role === "owner")) return;
+    const version = contextVersion;
+    busy = true;
+    actionError = "";
     try {
-      await permissionsApi.updateMemberMFAOverride(app.currentSpace.slug, member.user_id, {
-        override,
-      });
-      toast.success("2FA override updated");
-      await loadData();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update 2FA override");
+      if (kind === "add")
+        await permissionsApi.addMember(slug, { email: addEmail.trim(), role: addRole });
+      else if (kind === "role")
+        await permissionsApi.updateMemberRole(slug, member!.user_id, { role: newRole });
+      else if (kind === "remove") await permissionsApi.removeMember(slug, member!.user_id);
+      else
+        await permissionsApi.updateMemberMFAOverride(slug, member!.user_id, {
+          override: newOverride,
+        });
+      if (version !== contextVersion) return;
+      showAdd = false;
+      memberDialog = null;
+      target = null;
+      toast.success(
+        kind === "add"
+          ? "Member added"
+          : kind === "remove"
+            ? "Member removed"
+            : kind === "role"
+              ? "Role updated"
+              : "2FA requirement updated",
+      );
+      await loadData(slug);
+    } catch (error) {
+      if (version === contextVersion)
+        actionError = message(error, "Could not save this change. Try again.");
     } finally {
-      updatingMFAOverride = null;
+      if (version === contextVersion) busy = false;
     }
   }
-  function formatDate(dateStr: string): string {
-    return regionalFormatDate(dateStr);
-  }
-  function roleByName(name: string): Role | undefined {
-    return roles.find((role) => role.name === name);
-  }
-  function formatMFAMode(mode: MFAPolicy["mode"]): string {
-    switch (mode) {
-      case "all_members":
-        return "All members";
-      case "admins_and_above":
-        return "Admins and above";
-      case "selected_roles":
-        return "Selected roles";
-      default:
-        return "Optional";
+
+  async function loadPolicy() {
+    const slug = app.currentSpace?.slug;
+    if (!slug || !canManageMembers) return;
+    const token = ++policyToken;
+    policyLoading = true;
+    policyError = "";
+    try {
+      const result = await permissionsApi.mfaPolicy(slug);
+      if (token !== policyToken || slug !== app.currentSpace?.slug) return;
+      policy = { ...result.policy, required_roles: result.policy.required_roles ?? [] };
+      savedPolicy = JSON.stringify({
+        mode: policy.mode,
+        required_roles: policy.mode === "selected_roles" ? [...policy.required_roles].sort() : [],
+      });
+    } catch (error) {
+      if (token === policyToken) policyError = message(error, "2FA policy could not be loaded.");
+    } finally {
+      if (token === policyToken) policyLoading = false;
     }
   }
-  const capabilities = $derived(app.currentSpace?.capabilities);
-  const canManageMembers = $derived(!!capabilities?.manage_members);
-  const canManageRoles = $derived(!!capabilities?.manage_roles);
-  const canManageApiKeys = $derived(!!capabilities?.manage_api_keys);
+  async function savePolicy() {
+    const slug = app.currentSpace?.slug;
+    if (!slug || !canManageMembers || savingPolicy || policyLoading || savedPolicy === policyValue)
+      return;
+    if (policy.mode === "selected_roles" && !policy.required_roles.length) {
+      policyError = "Select at least one role.";
+      return;
+    }
+    const version = contextVersion;
+    savingPolicy = true;
+    policyError = "";
+    try {
+      await permissionsApi.updateMFAPolicy(slug, {
+        mode: policy.mode,
+        required_roles: policy.mode === "selected_roles" ? policy.required_roles : [],
+      });
+      if (version !== contextVersion) return;
+      showPolicy = false;
+      toast.success("2FA policy saved");
+      await loadData(slug);
+    } catch (error) {
+      if (version === contextVersion)
+        policyError = message(error, "Could not save the 2FA policy. Try again.");
+    } finally {
+      if (version === contextVersion) savingPolicy = false;
+    }
+  }
 </script>
 
-<div class="space-y-6">
-  <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-    <div>
-      <h1 class="text-2xl font-semibold tracking-tight">Members</h1>
-      <p class="text-sm text-muted-foreground">
-        Manage team access for {app.currentSpace?.name ?? "your space"}
-      </p>
-    </div>
-    <div class="flex flex-wrap gap-2">
-      {#if canManageRoles}
-        <Button variant="outline" onclick={() => navigate("/members/roles")}>
-          <Shield class="mr-2 size-4" />
-          Roles
-        </Button>
-      {/if}
-      {#if canManageApiKeys}
-        <Button variant="outline" onclick={() => navigate("/members/api-keys")}>
-          <Key class="mr-2 size-4" />
-          API Keys
-        </Button>
-      {/if}
-      {#if canManageMembers}
-        <Button onclick={() => (showInvite = true)}>
-          <UserPlus class="mr-2 size-4" />
-          Add member
-        </Button>
-      {/if}
+<div class="min-w-0 space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h1 class="text-2xl font-semibold tracking-tight">Members</h1>
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="hidden items-center gap-2 sm:flex">{@render secondaryNavigation()}</div>
+      {#if canManageMembers}<Button
+          size="sm"
+          onclick={openAdd}
+          disabled={loading || !!loadError || !!rolesError || !assignableRoles.length}
+        >
+          <UserPlus class="size-4" />Add member
+        </Button>{/if}
     </div>
   </div>
 
-  <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-    <button type="button" class="w-full text-left" onclick={() => navigate("/members")}>
-      <Card.Root class="border-primary/30 bg-primary/5 transition-colors hover:bg-primary/10">
-        <Card.Content class="py-5">
-          <div class="flex items-start justify-between gap-3">
-            <div class="space-y-1">
-              <p class="text-sm font-medium">Members</p>
-              <p class="text-xs text-muted-foreground">Team directory and access assignments</p>
-            </div>
-            <Users class="size-4 text-primary" />
-          </div>
-          <div class="mt-4 text-2xl font-semibold">
-            {loading ? "—" : members.length}
-          </div>
-          <p class="mt-1 text-xs text-muted-foreground">
-            {canManageMembers ? "Manage people in this space" : "Current section"}
-          </p>
-        </Card.Content>
-      </Card.Root>
-    </button>
-
-    {#if canManageRoles}
-      <button type="button" class="w-full text-left" onclick={() => navigate("/members/roles")}>
-        <Card.Root class="transition-colors hover:bg-muted/40">
-          <Card.Content class="py-5">
-            <div class="flex items-start justify-between gap-3">
-              <div class="space-y-1">
-                <p class="text-sm font-medium">Roles</p>
-                <p class="text-xs text-muted-foreground">
-                  Permissions, scopes, and access profiles
-                </p>
-              </div>
-              <Shield class="size-4 text-muted-foreground" />
-            </div>
-            <div class="mt-4 text-2xl font-semibold">
-              {loading ? "—" : roles.length}
-            </div>
-            <p class="mt-1 text-xs text-muted-foreground">Open role management</p>
-          </Card.Content>
-        </Card.Root>
-      </button>
-    {/if}
-
-    {#if canManageApiKeys}
-      <button type="button" class="w-full text-left" onclick={() => navigate("/members/api-keys")}>
-        <Card.Root class="transition-colors hover:bg-muted/40">
-          <Card.Content class="py-5">
-            <div class="flex items-start justify-between gap-3">
-              <div class="space-y-1">
-                <p class="text-sm font-medium">API Keys</p>
-                <p class="text-xs text-muted-foreground">
-                  Programmatic access and automation credentials
-                </p>
-              </div>
-              <Key class="size-4 text-muted-foreground" />
-            </div>
-            <div class="mt-4 text-2xl font-semibold">
-              {loading || apiKeyCount === null ? "—" : apiKeyCount}
-            </div>
-            <p class="mt-1 text-xs text-muted-foreground">Open API key management</p>
-          </Card.Content>
-        </Card.Root>
-      </button>
-    {/if}
-  </div>
-
-  {#if loading}
-    <div class="flex items-center justify-center py-16">
-      <Loader2 class="size-6 animate-spin text-muted-foreground" />
+  {#if !canManageMembers}
+    <div class="flex flex-wrap gap-2 sm:hidden">{@render secondaryNavigation()}</div>
+    <div class="py-12 text-center">
+      <Shield class="mx-auto mb-3 size-8 text-muted-foreground" />
+      <h2 class="font-medium">Member access required</h2>
+      <p class="mt-1 text-sm text-muted-foreground">Your role cannot view or manage members.</p>
     </div>
-  {:else if !canManageMembers}
-    <Card.Root>
-      <Card.Content class="flex flex-col items-center justify-center py-16 text-center">
-        <Shield class="mb-4 size-12 text-muted-foreground/50" />
-        <h2 class="mb-1 text-lg font-semibold">Member access required</h2>
-        <p class="mb-4 text-sm text-muted-foreground">
-          You can open roles and API keys from here if you have those capabilities, but viewing and
-          managing members requires member administration access.
-        </p>
-      </Card.Content>
-    </Card.Root>
-  {:else if members.length === 0}
-    <Card.Root>
-      <Card.Content class="flex flex-col items-center justify-center py-16">
-        <Users class="mb-4 size-12 text-muted-foreground/50" />
-        <h2 class="mb-1 text-lg font-semibold">No members</h2>
-        <p class="mb-6 text-sm text-muted-foreground">Add team members to collaborate.</p>
-        <Button onclick={() => (showInvite = true)}>
-          <UserPlus class="mr-2 size-4" />
-          Add first member
-        </Button>
-      </Card.Content>
-    </Card.Root>
   {:else}
-    <Card.Root>
-      <Card.Header>
-        <Card.Title>Two-factor requirements</Card.Title>
-        <Card.Description>
-          Require 2FA for this space by policy, role, or individual exception.
-        </Card.Description>
-      </Card.Header>
-      <Card.Content class="space-y-6">
-        <div class="grid gap-4 md:grid-cols-2">
-          <div class="space-y-2">
-            <label for="mfa-mode" class="text-sm font-medium">Policy</label>
-            <Select.Root
-              type="single"
-              value={mfaPolicy.mode}
-              onValueChange={(value) => {
-                if (!value) return;
-                mfaPolicy = {
-                  ...mfaPolicy,
-                  mode: value as MFAPolicy["mode"],
-                };
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="relative min-w-0 basis-full sm:basis-auto sm:flex-1 sm:max-w-sm">
+        <Search class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          aria-label="Search members"
+          placeholder="Search members…"
+          bind:value={search}
+          class="pl-9"
+        />
+      </div>
+      <select
+        aria-label="Filter by role"
+        bind:value={roleFilter}
+        class="h-9 min-w-0 max-w-full rounded-md border bg-background px-2 text-sm"
+      >
+        <option value="">All roles</option>
+        {#each roles as role}<option value={role.name}>{role.label}</option>{/each}
+        {#each [...new Set(members.map((member) => member.role))].filter((name) => !roles.some((role) => role.name === name)) as name}<option
+            value={name}
+          >
+            {name}
+          </option>{/each}
+      </select>
+      <select
+        aria-label="Filter by 2FA"
+        bind:value={mfaFilter}
+        class="h-9 min-w-0 max-w-full rounded-md border bg-background px-2 text-sm"
+      >
+        <option value="">All 2FA states</option><option value="enabled">Enabled</option><option
+          value="not_enabled"
+        >
+          Not enabled
+        </option><option value="required">Setup required</option>
+      </select>
+      <Button
+        variant="outline"
+        size="sm"
+        onclick={() => {
+          showPolicy = true;
+          savedPolicy = "";
+          void loadPolicy();
+        }}
+        disabled={savingPolicy || !!rolesError || loading}
+      >
+        <Shield class="size-4" />2FA policy
+      </Button>
+      <div class="flex items-center gap-2 sm:hidden">{@render secondaryNavigation()}</div>
+    </div>
+    {#if rolesError}<div
+        role="alert"
+        class="flex flex-wrap items-center gap-2 text-sm text-destructive"
+      >
+        {rolesError}<Button variant="outline" size="sm" onclick={() => loadData()}>
+          Retry roles
+        </Button>
+      </div>{/if}
+    <div aria-busy={loading}>
+      {#if loading}
+        <div
+          role="status"
+          class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground"
+        >
+          <Loader2 class="size-4 animate-spin" />Loading members…
+        </div>
+      {:else if loadError}
+        <div role="alert" class="space-y-3 py-12 text-center">
+          <p class="text-sm text-destructive">{loadError}</p>
+          <Button variant="outline" size="sm" onclick={() => loadData()}>Retry</Button>
+        </div>
+      {:else if !filteredMembers.length}
+        <div class="py-12 text-center">
+          <Users class="mx-auto mb-3 size-8 text-muted-foreground" />
+          <h2 class="font-medium">{members.length ? "No matching members" : "No members"}</h2>
+          {#if members.length}<Button
+              variant="link"
+              size="sm"
+              onclick={() => {
+                search = "";
+                roleFilter = "";
+                mfaFilter = "";
               }}
             >
-              <Select.Trigger id="mfa-mode" class="w-full">
-                {formatMFAMode(mfaPolicy.mode)}
-              </Select.Trigger>
-              <Select.Content>
-                <Select.Item value="optional">Optional</Select.Item>
-                <Select.Item value="admins_and_above">Admins and above</Select.Item>
-                <Select.Item value="selected_roles">Selected roles</Select.Item>
-                <Select.Item value="all_members">All members</Select.Item>
-              </Select.Content>
-            </Select.Root>
-          </div>
-
-          <div class="rounded-lg border bg-muted/20 px-4 py-3 text-sm text-muted-foreground">
-            <p class="font-medium text-foreground">Current rule</p>
-            <p class="mt-1">
-              {#if mfaPolicy.mode === "selected_roles"}
-                Members in the selected roles must enroll in 2FA unless they have an explicit
-                exception.
-              {:else if mfaPolicy.mode === "admins_and_above"}
-                Owners and admins must enroll in 2FA unless they have an explicit exception.
-              {:else if mfaPolicy.mode === "all_members"}
-                Every member in this space must enroll in 2FA unless they have an explicit
-                exception.
-              {:else}
-                2FA is optional unless a member has an explicit requirement override.
-              {/if}
-            </p>
-          </div>
+              Clear filters
+            </Button>
+          {:else}<p class="mt-1 text-sm text-muted-foreground">
+              Add an existing organization user to this space.
+            </p>{/if}
         </div>
-
-        {#if mfaPolicy.mode === "selected_roles"}
-          <div class="space-y-3">
-            <p class="text-sm font-medium">Roles that require 2FA</p>
-            <div class="grid gap-3 md:grid-cols-2">
-              {#each roles as role}
-                <label class="flex items-start gap-3 rounded-lg border px-4 py-3">
-                  <Checkbox
-                    checked={mfaPolicy.required_roles.includes(role.name)}
-                    onCheckedChange={(checked) => toggleRequiredRole(role.name, !!checked)}
-                  />
-                  <div class="space-y-1">
-                    <p class="font-medium">{role.label}</p>
-                    <p class="text-sm text-muted-foreground">{role.description}</p>
-                  </div>
-                </label>
-              {/each}
-            </div>
-          </div>
-        {/if}
-      </Card.Content>
-      <Card.Footer class="justify-end">
-        <Button onclick={saveMFAPolicy} disabled={savingMFAPolicy}>
-          {savingMFAPolicy ? "Saving..." : "Save 2FA policy"}
-        </Button>
-      </Card.Footer>
-    </Card.Root>
-
-    <div class="rounded-lg border">
-      <Table.Root>
-        <Table.Header>
-          <Table.Row>
-            <Table.Head>Name</Table.Head>
-            <Table.Head>Email</Table.Head>
-            <Table.Head>Role</Table.Head>
-            <Table.Head>2FA</Table.Head>
-            <Table.Head>Joined</Table.Head>
-            <Table.Head class="w-10"></Table.Head>
-          </Table.Row>
-        </Table.Header>
-        <Table.Body>
-          {#each members as member (member.user_id)}
-            <Table.Row>
-              <Table.Cell class="font-medium">
-                {member.name}
-                {#if member.is_current}
-                  <Badge variant="secondary" class="ml-2">you</Badge>
-                {/if}
-              </Table.Cell>
-              <Table.Cell class="text-muted-foreground">
-                {member.email}
-              </Table.Cell>
-              <Table.Cell>
-                <div class="space-y-1">
-                  <Badge variant="outline">
-                    {roleByName(member.role)?.label ?? member.role}
-                  </Badge>
-                  {#if roleByName(member.role)?.description}
-                    <p class="text-xs text-muted-foreground">
-                      {roleByName(member.role)?.description}
-                    </p>
-                  {/if}
-                </div>
-              </Table.Cell>
-              <Table.Cell>
-                <div class="space-y-1">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <Badge variant={member.mfa_enabled ? "default" : "secondary"}>
-                      {member.mfa_enabled ? "Enabled" : "Not enabled"}
+      {:else}
+        <div
+          class="hidden overflow-x-auto rounded-lg border md:block"
+          role="region"
+          aria-label="Members table"
+        >
+          <Table.Root class="w-full min-w-0 table-fixed">
+            <Table.Header class="[&_th]:static">
+              <Table.Row>
+                <Table.Head class="w-[34%]">Member</Table.Head><Table.Head class="w-[17%]">
+                  Role
+                </Table.Head><Table.Head class="w-[24%]">2FA</Table.Head><Table.Head>
+                  Joined
+                </Table.Head><Table.Head class="w-12">
+                  <span class="sr-only">Actions</span>
+                </Table.Head>
+              </Table.Row>
+            </Table.Header>
+            <Table.Body>
+              {#each filteredMembers as member (member.user_id)}
+                <Table.Row>
+                  <Table.Cell class="whitespace-normal [overflow-wrap:anywhere]">
+                    {@render identity(member)}
+                  </Table.Cell>
+                  <Table.Cell class="whitespace-normal [overflow-wrap:anywhere]">
+                    <Badge variant="outline" class="max-w-full whitespace-normal">
+                      {roleLabel(member.role)}
                     </Badge>
-                    {#if member.mfa_required}
-                      <Badge variant={member.mfa_compliant ? "outline" : "destructive"}>
-                        {member.mfa_compliant ? "Required" : "Required now"}
-                      </Badge>
-                    {/if}
-                    {#if member.mfa_override !== "inherit"}
-                      <Badge variant="outline">
-                        Override: {member.mfa_override === "required" ? "Required" : "Exempt"}
-                      </Badge>
-                    {/if}
-                  </div>
-                  <p class="text-xs text-muted-foreground">
-                    {#if member.mfa_required}
-                      {member.mfa_requirement_source || "Required by policy"}
-                    {:else}
-                      Optional
-                    {/if}
-                  </p>
+                  </Table.Cell>
+                  <Table.Cell class="whitespace-normal">{@render mfaState(member)}</Table.Cell>
+                  <Table.Cell class="whitespace-normal text-muted-foreground">
+                    {formatDate(member.joined_at)}
+                  </Table.Cell>
+                  <Table.Cell class="px-1">{@render actions(member)}</Table.Cell>
+                </Table.Row>
+              {/each}
+            </Table.Body>
+          </Table.Root>
+        </div>
+        <div class="divide-y rounded-lg border md:hidden">
+          {#each filteredMembers as member (member.user_id)}
+            <div class="space-y-2 p-3">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0 text-sm [overflow-wrap:anywhere]">
+                  {@render identity(member)}
                 </div>
-              </Table.Cell>
-              <Table.Cell class="text-muted-foreground">
-                {formatDate(member.joined_at)}
-              </Table.Cell>
-              <Table.Cell>
-                {#if !member.is_current && canManageMembers}
-                  <DropdownMenu.Root>
-                    <DropdownMenu.Trigger>
-                      <Button variant="ghost" size="sm" class="size-8 p-0">
-                        <MoreHorizontal class="size-4" />
-                      </Button>
-                    </DropdownMenu.Trigger>
-                    <DropdownMenu.Content align="end">
-                      <DropdownMenu.Item
-                        onclick={() => {
-                          roleChangeTarget = member;
-                          newRole = member.role;
-                          showRoleChange = true;
-                        }}
-                      >
-                        <Shield class="size-4" />
-                        <span>Change role</span>
-                      </DropdownMenu.Item>
-                      <DropdownMenu.Separator />
-                      <DropdownMenu.Item
-                        disabled={updatingMFAOverride === member.user_id}
-                        onclick={() => updateMemberMFAOverride(member, "inherit")}
-                      >
-                        <span>Use space default</span>
-                      </DropdownMenu.Item>
-                      <DropdownMenu.Item
-                        disabled={updatingMFAOverride === member.user_id}
-                        onclick={() => updateMemberMFAOverride(member, "required")}
-                      >
-                        <span>Require 2FA</span>
-                      </DropdownMenu.Item>
-                      <DropdownMenu.Item
-                        disabled={updatingMFAOverride === member.user_id}
-                        onclick={() => updateMemberMFAOverride(member, "not_required")}
-                      >
-                        <span>Exempt from 2FA</span>
-                      </DropdownMenu.Item>
-                      <DropdownMenu.Separator />
-                      <DropdownMenu.Item
-                        class="text-destructive"
-                        onclick={() => {
-                          removeTarget = member;
-                          showRemoveDialog = true;
-                        }}
-                      >
-                        <Trash2 class="size-4" />
-                        <span>Remove</span>
-                      </DropdownMenu.Item>
-                    </DropdownMenu.Content>
-                  </DropdownMenu.Root>
-                {/if}
-              </Table.Cell>
-            </Table.Row>
+                {@render actions(member)}
+              </div>
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
+                <Badge
+                  variant="outline"
+                  class="max-w-full whitespace-normal [overflow-wrap:anywhere]"
+                >
+                  {roleLabel(member.role)}
+                </Badge>{@render mfaState(member)}
+              </div>
+              <p class="text-xs text-muted-foreground">Joined {formatDate(member.joined_at)}</p>
+            </div>
           {/each}
-        </Table.Body>
-      </Table.Root>
+        </div>
+      {/if}
     </div>
+    {#if !loading && !loadError}<p class="text-xs text-muted-foreground" role="status">
+        {filteredMembers.length === members.length
+          ? `${members.length} ${members.length === 1 ? "member" : "members"}`
+          : `${filteredMembers.length} of ${members.length} members`}
+      </p>{/if}
   {/if}
 </div>
 
-<!-- Invite dialog -->
-<Dialog.Root bind:open={showInvite}>
-  <Dialog.Content class="sm:max-w-md">
+{#snippet secondaryNavigation()}
+  {#if canManageRoles}<Button
+      variant="outline"
+      size="sm"
+      onclick={() => navigate("/members/roles")}
+    >
+      <Shield class="hidden size-4 sm:block" />Roles
+    </Button>{/if}
+  {#if canManageApiKeys}<Button
+      variant="outline"
+      size="sm"
+      onclick={() => navigate("/members/api-keys")}
+    >
+      <Key class="hidden size-4 sm:block" />API keys
+    </Button>{/if}
+{/snippet}
+
+{#snippet identity(member: Member)}
+  <div class="font-medium">
+    {member.name || member.email}{#if member.is_current}<Badge variant="secondary" class="ml-2">
+        You
+      </Badge>{/if}
+  </div>
+  {#if member.name}<div class="mt-0.5 text-muted-foreground">{member.email}</div>{/if}
+{/snippet}
+
+{#snippet mfaState(member: Member)}
+  <div class="flex flex-wrap items-center gap-1.5">
+    <Badge variant={!member.mfa_compliant ? "destructive" : "secondary"}>
+      {!member.mfa_compliant ? "Setup required" : member.mfa_enabled ? "Enabled" : "Not enabled"}
+    </Badge>
+    {#if member.mfa_override === "not_required"}<span class="text-xs text-muted-foreground">
+        Exempt
+      </span>
+    {:else if member.mfa_required && member.mfa_enabled}<span class="text-xs text-muted-foreground">
+        Required
+      </span>{/if}
+    {#if member.mfa_override === "required"}<span class="text-xs text-muted-foreground">
+        Individual rule
+      </span>{/if}
+  </div>
+{/snippet}
+
+{#snippet actions(member: Member)}
+  <DropdownMenu.Root>
+    <DropdownMenu.Trigger>
+      {#snippet child({ props })}<Button
+          {...props}
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Actions for ${member.name || member.email}`}
+          disabled={busy || loading}
+        >
+          <MoreHorizontal class="size-4" />
+        </Button>{/snippet}
+    </DropdownMenu.Trigger>
+    <DropdownMenu.Content align="end">
+      {#if canEditMember(member)}<DropdownMenu.Item onclick={() => openMember(member, "role")}>
+          <Shield class="size-4" />Change role
+        </DropdownMenu.Item>{/if}
+      <DropdownMenu.Item onclick={() => openMember(member, "mfa")}>
+        <Key class="size-4" />2FA requirement
+      </DropdownMenu.Item>
+      {#if canEditMember(member) && member.role !== "owner"}<DropdownMenu.Separator
+        /><DropdownMenu.Item class="text-destructive" onclick={() => openMember(member, "remove")}>
+          <Trash2 class="size-4" />Remove member
+        </DropdownMenu.Item>{/if}
+    </DropdownMenu.Content>
+  </DropdownMenu.Root>
+{/snippet}
+
+<Dialog.Root
+  open={showAdd}
+  onOpenChange={(open) => {
+    if (!busy) showAdd = open;
+  }}
+>
+  <Dialog.Content
+    showCloseButton={!busy}
+    escapeKeydownBehavior={busy ? "ignore" : "close"}
+    interactOutsideBehavior={busy ? "ignore" : "close"}
+  >
     <Dialog.Header>
-      <Dialog.Title>Add member</Dialog.Title>
-      <Dialog.Description>Invite a user by email address.</Dialog.Description>
+      <Dialog.Title>Add member</Dialog.Title><Dialog.Description>
+        Add an existing organization user. Access starts immediately; no invitation email is sent.
+      </Dialog.Description>
     </Dialog.Header>
     <form
-      onsubmit={(e) => {
-        e.preventDefault();
-        handleInvite();
-      }}
       class="space-y-4"
+      onsubmit={(event) => {
+        event.preventDefault();
+        void mutate("add");
+      }}
     >
-      <div class="space-y-2">
-        <label for="invite-email" class="text-sm font-medium">Email</label>
-        <Input
-          id="invite-email"
-          type="email"
-          placeholder="user@example.com"
-          bind:value={inviteEmail}
-          required
-        />
-      </div>
-      <div class="space-y-2">
-        <label for="invite-role" class="text-sm font-medium">Role</label>
-        <Select.Root
-          type="single"
-          value={inviteRole}
-          onValueChange={(v) => {
-            if (v) inviteRole = v;
-          }}
-        >
-          <Select.Trigger class="w-full">
-            {roles.find((r) => r.name === inviteRole)?.label ?? "Select role"}
-          </Select.Trigger>
-          <Select.Content>
-            {#each roles as role}
-              <Select.Item value={role.name}>
+      <fieldset disabled={busy} class="min-w-0 space-y-4">
+        <div class="space-y-2">
+          <label for="member-email" class="text-sm font-medium">Email</label><Input
+            id="member-email"
+            type="email"
+            autocomplete="email"
+            bind:value={addEmail}
+            required
+          />
+        </div>
+        <div class="space-y-2">
+          <label for="member-role" class="text-sm font-medium">Role</label><select
+            id="member-role"
+            bind:value={addRole}
+            required
+            class="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm"
+          >
+            <option value="" disabled>Select role</option>{#each assignableRoles as role}<option
+                value={role.name}
+              >
                 {role.label}
-              </Select.Item>
-            {/each}
-          </Select.Content>
-        </Select.Root>
-        {#if roleByName(inviteRole)?.description}
-          <p class="text-xs text-muted-foreground">
-            {roleByName(inviteRole)?.description}
-          </p>
-        {/if}
-      </div>
+              </option>{/each}
+          </select>
+          {#if roleDescription(addRole)}<p class="text-xs text-muted-foreground">
+              {roleDescription(addRole)}
+            </p>{/if}
+        </div>
+      </fieldset>
+      {#if actionError}<p role="alert" class="text-sm text-destructive">{actionError}</p>{/if}
       <Dialog.Footer>
-        <Button variant="outline" type="button" onclick={() => (showInvite = false)}>Cancel</Button>
-        <Button
-          type="submit"
-          disabled={!canManageMembers || inviting || !inviteEmail || !inviteRole}
-        >
-          {inviting ? "Adding..." : "Add member"}
+        <Button variant="outline" disabled={busy} onclick={() => (showAdd = false)}>
+          Cancel
+        </Button><Button type="submit" disabled={busy || !addEmail.trim() || !addRole}>
+          {busy ? "Adding…" : "Add member"}
         </Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>
 </Dialog.Root>
 
-<!-- Change role dialog -->
-<Dialog.Root bind:open={showRoleChange}>
-  <Dialog.Content class="sm:max-w-sm">
+<Dialog.Root
+  open={memberDialog !== null}
+  onOpenChange={(open) => {
+    if (!open && !busy) memberDialog = null;
+  }}
+>
+  <Dialog.Content
+    showCloseButton={!busy}
+    escapeKeydownBehavior={busy ? "ignore" : "close"}
+    interactOutsideBehavior={busy ? "ignore" : "close"}
+  >
     <Dialog.Header>
-      <Dialog.Title>Change role</Dialog.Title>
-      <Dialog.Description>
-        Update role for {roleChangeTarget?.name}
+      <Dialog.Title>
+        {memberDialog === "remove"
+          ? "Remove member?"
+          : memberDialog === "role"
+            ? "Change role"
+            : "2FA requirement"}
+      </Dialog.Title><Dialog.Description class="[overflow-wrap:anywhere]">
+        {target?.name || target?.email}{target?.name ? ` · ${target.email}` : ""}
       </Dialog.Description>
     </Dialog.Header>
-    <Select.Root
-      type="single"
-      value={newRole}
-      onValueChange={(v) => {
-        if (v) newRole = v;
+    <form
+      class="min-w-0 space-y-4"
+      onsubmit={(event) => {
+        event.preventDefault();
+        if (memberDialog) void mutate(memberDialog);
       }}
     >
-      <Select.Trigger class="w-full">
-        {roles.find((r) => r.name === newRole)?.label ?? "Select role"}
-      </Select.Trigger>
-      <Select.Content>
-        {#each roles as role}
-          <Select.Item value={role.name}>{role.label}</Select.Item>
-        {/each}
-      </Select.Content>
-    </Select.Root>
-    {#if roleByName(newRole)?.description}
-      <p class="text-xs text-muted-foreground">
-        {roleByName(newRole)?.description}
-      </p>
-    {/if}
-    <Dialog.Footer>
-      <Button variant="outline" onclick={() => (showRoleChange = false)}>Cancel</Button>
-      <Button onclick={handleRoleChange} disabled={!canManageMembers || changingRole}>
-        {changingRole ? "Saving..." : "Save"}
-      </Button>
-    </Dialog.Footer>
+      {#if memberDialog === "remove"}<p class="text-sm">
+          They will lose access to this space. Their content will remain.
+        </p>
+      {:else if memberDialog === "role"}
+        <div class="space-y-2">
+          <label for="change-role" class="text-sm font-medium">Role</label><select
+            id="change-role"
+            bind:value={newRole}
+            disabled={busy}
+            class="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm"
+          >
+            {#each assignableRoles as role}<option value={role.name}>{role.label}</option>{/each}
+          </select>{#if roleDescription(newRole)}<p class="text-xs text-muted-foreground">
+              {roleDescription(newRole)}
+            </p>{/if}
+        </div>
+        {#if newRole === "owner" && target?.role !== "owner"}<p class="text-sm">
+            Owners have full access and cannot be removed until their role changes.
+          </p>{/if}
+      {:else}
+        <div class="space-y-2">
+          <label for="member-mfa" class="text-sm font-medium">Requirement</label><select
+            id="member-mfa"
+            bind:value={newOverride}
+            disabled={busy}
+            class="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm"
+          >
+            <option value="inherit">Use space policy</option><option value="required">
+              Require 2FA
+            </option>{#if target?.role !== "owner"}<option value="not_required">
+                Exempt from 2FA
+              </option>{/if}
+          </select>
+        </div>
+        <p class="text-sm text-muted-foreground">
+          {newOverride === "required"
+            ? "This member must set up 2FA to access the space."
+            : newOverride === "not_required"
+              ? "This member can access the space without 2FA, even when the space policy requires it."
+              : "The space policy determines whether this member needs 2FA."}
+        </p>
+      {/if}
+      {#if actionError}<p role="alert" class="text-sm text-destructive">{actionError}</p>{/if}
+      <Dialog.Footer>
+        <Button variant="outline" disabled={busy} onclick={() => (memberDialog = null)}>
+          Cancel
+        </Button><Button
+          type="submit"
+          variant={memberDialog === "remove" ? "destructive" : "default"}
+          disabled={busy ||
+            (memberDialog === "role" && newRole === target?.role) ||
+            (memberDialog === "mfa" && newOverride === target?.mfa_override)}
+        >
+          {busy ? "Saving…" : memberDialog === "remove" ? "Remove member" : "Save changes"}
+        </Button>
+      </Dialog.Footer>
+    </form>
   </Dialog.Content>
 </Dialog.Root>
 
-<!-- Remove confirmation -->
-<AlertDialog.Root bind:open={showRemoveDialog}>
-  <AlertDialog.Content>
-    <AlertDialog.Header>
-      <AlertDialog.Title>Remove member</AlertDialog.Title>
-      <AlertDialog.Description>
-        Remove {removeTarget?.name} ({removeTarget?.email}) from this space? They will lose all
-        access.
-      </AlertDialog.Description>
-    </AlertDialog.Header>
-    <AlertDialog.Footer>
-      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action
-        variant="destructive"
-        onclick={handleRemove}
-        disabled={!canManageMembers || removing}
+<Dialog.Root
+  open={showPolicy}
+  onOpenChange={(open) => {
+    if (!savingPolicy) showPolicy = open;
+  }}
+>
+  <Dialog.Content
+    showCloseButton={!savingPolicy}
+    escapeKeydownBehavior={savingPolicy ? "ignore" : "close"}
+    interactOutsideBehavior={savingPolicy ? "ignore" : "close"}
+  >
+    <Dialog.Header>
+      <Dialog.Title>2FA policy</Dialog.Title><Dialog.Description>
+        Members who need 2FA must set it up to access this space. Individual requirements take
+        precedence.
+      </Dialog.Description>
+    </Dialog.Header>
+    {#if policyLoading}<div role="status" class="flex items-center gap-2 text-sm">
+        <Loader2 class="size-4 animate-spin" />Loading policy…
+      </div>
+    {:else if !savedPolicy}<div role="alert" class="space-y-3">
+        <p class="text-sm text-destructive">{policyError}</p>
+        <Button variant="outline" size="sm" onclick={loadPolicy}>Retry policy</Button>
+      </div>
+    {:else}
+      <form
+        class="min-w-0 space-y-4"
+        onsubmit={(event) => {
+          event.preventDefault();
+          void savePolicy();
+        }}
       >
-        {removing ? "Removing..." : "Remove"}
-      </AlertDialog.Action>
-    </AlertDialog.Footer>
-  </AlertDialog.Content>
-</AlertDialog.Root>
+        <fieldset disabled={savingPolicy} class="min-w-0 space-y-4">
+          <div class="space-y-2">
+            <label for="mfa-policy-mode" class="text-sm font-medium">Require 2FA for</label><select
+              id="mfa-policy-mode"
+              bind:value={policy.mode}
+              class="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm"
+            >
+              <option value="optional">No one by default</option><option value="admins_and_above">
+                Owners and admins
+              </option><option value="selected_roles">Selected roles</option><option
+                value="all_members"
+              >
+                All members
+              </option>
+            </select>
+          </div>
+          {#if policy.mode === "selected_roles"}<fieldset class="space-y-2">
+              <legend class="mb-2 text-sm font-medium">Roles requiring 2FA</legend>
+              <div class="grid max-h-52 gap-2 overflow-y-auto sm:grid-cols-2">
+                {#each roles as role}<label class="flex min-w-0 items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      value={role.name}
+                      bind:group={policy.required_roles}
+                      class="size-4 shrink-0 accent-primary"
+                    /><span class="[overflow-wrap:anywhere]">{role.label}</span>
+                  </label>{/each}
+              </div>
+            </fieldset>{/if}
+        </fieldset>
+        {#if policyError}<p role="alert" class="text-sm text-destructive">{policyError}</p>{/if}
+        <Dialog.Footer>
+          <Button variant="outline" disabled={savingPolicy} onclick={() => (showPolicy = false)}>
+            Cancel
+          </Button><Button
+            type="submit"
+            disabled={savingPolicy ||
+              savedPolicy === policyValue ||
+              (policy.mode === "selected_roles" && !policy.required_roles.length)}
+          >
+            {savingPolicy ? "Saving…" : "Save policy"}
+          </Button>
+        </Dialog.Footer>
+      </form>
+    {/if}
+  </Dialog.Content>
+</Dialog.Root>

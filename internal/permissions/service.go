@@ -17,6 +17,7 @@ import (
 var ErrNotFound = errors.New("not found")
 var ErrForbidden = errors.New("forbidden")
 var ErrUnauthorized = errors.New("unauthorized")
+var ErrMemberExists = errors.New("this user is already a member; use Change role to update access")
 
 type Service struct {
 	db *sql.DB
@@ -196,7 +197,7 @@ LEFT JOIN space_member_auth_overrides ovr
   ON ovr.space_id = sm.space_id
  AND ovr.user_id = sm.user_id
 WHERE sm.space_id = $1
-ORDER BY sm.joined_at ASC;
+ORDER BY sm.joined_at ASC, LOWER(u.name) ASC, u.id ASC;
 `, spaceID)
 	if err != nil {
 		return nil, fmt.Errorf("list members: %w", err)
@@ -248,28 +249,48 @@ func (s *Service) AddMember(ctx context.Context, spaceID string, actor RoleDefin
 
 	var member Member
 	err = s.db.QueryRowContext(ctx, `
-WITH target_user AS (
-  SELECT u.id, u.email, u.name
-  FROM users u
-  JOIN spaces sp ON sp.id = $2
-  WHERE u.email = $1
-    AND u.organization_id = sp.organization_id
-), upserted AS (
-  INSERT INTO space_members (user_id, space_id, role, joined_at)
-  SELECT id, $2, $3, NOW() FROM target_user
-  ON CONFLICT (user_id, space_id) DO UPDATE SET role = EXCLUDED.role
-  RETURNING user_id, role, joined_at
-)
-SELECT tu.id, tu.email, tu.name, up.role, up.joined_at
-FROM upserted up
-JOIN target_user tu ON tu.id = up.user_id;
-`, email, spaceID, roleDef.Name).Scan(&member.UserID, &member.Email, &member.Name, &member.Role, &member.JoinedAt)
+SELECT u.id, u.email, u.name, u.mfa_enabled FROM users u
+JOIN spaces sp ON sp.id = $2
+WHERE u.email = $1 AND u.organization_id = sp.organization_id;
+`, email, spaceID).Scan(&member.UserID, &member.Email, &member.Name, &member.MFAEnabled)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Member{}, ErrNotFound
 		}
+		return Member{}, fmt.Errorf("find member: %w", err)
+	}
+	policy, err := s.GetMFAPolicy(ctx, spaceID)
+	if err != nil {
+		return Member{}, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Member{}, err
+	}
+	defer tx.Rollback()
+	err = tx.QueryRowContext(ctx, `
+INSERT INTO space_members (user_id, space_id, role, joined_at)
+VALUES ($1, $2, $3, NOW())
+ON CONFLICT (user_id, space_id) DO NOTHING
+RETURNING role, joined_at;
+`, member.UserID, spaceID, roleDef.Name).Scan(&member.Role, &member.JoinedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Member{}, ErrMemberExists
+	}
+	if err != nil {
 		return Member{}, fmt.Errorf("add member: %w", err)
 	}
+
+	// Discard any exception left by a membership removed before cleanup was added.
+	if _, err := tx.ExecContext(ctx, "DELETE FROM space_member_auth_overrides WHERE space_id = $1 AND user_id = $2", spaceID, member.UserID); err != nil {
+		return Member{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Member{}, err
+	}
+	member.MFAOverride = "inherit"
+	member.MFARequired, member.MFARequirementSource = memberMFARequirement(member.Role, policy.Mode, policy.RequiredRoles, member.MFAOverride)
+	member.MFACompliant = !member.MFARequired || member.MFAEnabled
 	return member, nil
 }
 
@@ -281,46 +302,89 @@ func (s *Service) UpdateMemberRole(ctx context.Context, spaceID, memberUserID st
 	if !CanGrantRole(actor, roleDef) {
 		return ErrForbidden
 	}
-	result, err := s.db.ExecContext(ctx, `
-UPDATE space_members
-SET role = $3
-WHERE space_id = $1 AND user_id = $2;
-`, spaceID, memberUserID, roleDef.Name)
+	roleDefinitions, err := s.ListRoles(ctx, spaceID)
 	if err != nil {
-		return fmt.Errorf("update member role: %w", err)
+		return err
 	}
-	if affected, _ := result.RowsAffected(); affected == 0 {
-		return ErrNotFound
-	}
-	return nil
-}
-
-func (s *Service) RemoveMember(ctx context.Context, spaceID, memberUserID string) error {
-	var role string
-	err := s.db.QueryRowContext(ctx, `
-SELECT role FROM space_members WHERE space_id = $1 AND user_id = $2;
-`, spaceID, memberUserID).Scan(&role)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Serialize membership changes so concurrent demotions cannot remove the last owner.
+	if _, err := tx.ExecContext(ctx, "SELECT id FROM spaces WHERE id = $1 FOR UPDATE", spaceID); err != nil {
+		return err
+	}
+	var currentRole string
+	if err := tx.QueryRowContext(ctx, "SELECT role FROM space_members WHERE space_id = $1 AND user_id = $2", spaceID, memberUserID).Scan(&currentRole); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
-		return fmt.Errorf("load member before remove: %w", err)
+		return err
+	}
+	if !canManageMemberRole(actor, roleDefinitions, currentRole) {
+		return ErrForbidden
+	}
+	if currentRole == RoleOwner && roleDef.Name != RoleOwner {
+		var owners int
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM space_members WHERE space_id = $1 AND role = 'owner'", spaceID).Scan(&owners); err != nil {
+			return err
+		}
+		if owners <= 1 {
+			return errors.New("the space must keep at least one owner")
+		}
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE space_members SET role = $3 WHERE space_id = $1 AND user_id = $2", spaceID, memberUserID, roleDef.Name); err != nil {
+		return fmt.Errorf("update member role: %w", err)
+	}
+	return tx.Commit()
+}
+
+func (s *Service) RemoveMember(ctx context.Context, spaceID, memberUserID string, actor RoleDefinition) error {
+	roleDefinitions, err := s.ListRoles(ctx, spaceID)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "SELECT id FROM spaces WHERE id = $1 FOR UPDATE", spaceID); err != nil {
+		return err
+	}
+	var role string
+	if err := tx.QueryRowContext(ctx, "SELECT role FROM space_members WHERE space_id = $1 AND user_id = $2", spaceID, memberUserID).Scan(&role); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
 	}
 	if NormalizeRole(role) == RoleOwner {
 		return ErrForbidden
 	}
-
-	result, err := s.db.ExecContext(ctx, `
-DELETE FROM space_members
-WHERE space_id = $1 AND user_id = $2;
-`, spaceID, memberUserID)
-	if err != nil {
+	if !canManageMemberRole(actor, roleDefinitions, role) {
+		return ErrForbidden
+	}
+	// Exceptions belong to this membership, not to a future re-addition.
+	if _, err := tx.ExecContext(ctx, "DELETE FROM space_member_auth_overrides WHERE space_id = $1 AND user_id = $2", spaceID, memberUserID); err != nil {
+		return fmt.Errorf("remove member 2fa override: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM space_members WHERE space_id = $1 AND user_id = $2", spaceID, memberUserID); err != nil {
 		return fmt.Errorf("remove member: %w", err)
 	}
-	if affected, _ := result.RowsAffected(); affected == 0 {
-		return ErrNotFound
+	return tx.Commit()
+}
+
+// Resolve definitions before acquiring membership locks; no second database connection is
+// needed while the transaction holds the space lock.
+func canManageMemberRole(actor RoleDefinition, roles []RoleDefinition, name string) bool {
+	for _, role := range roles {
+		if role.Name == name {
+			return CanGrantRole(actor, role)
+		}
 	}
-	return nil
+	return false
 }
 
 func (s *Service) ListAPIKeys(ctx context.Context, spaceID string) ([]APIKey, error) {

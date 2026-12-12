@@ -123,6 +123,7 @@ export const permissionsApi = {
   listRoles: (space: string) =>
     api.get<{
       roles: Role[];
+      assignable_roles: string[];
     }>(`/spaces/${space}/roles`),
   createRole: (
     space: string,

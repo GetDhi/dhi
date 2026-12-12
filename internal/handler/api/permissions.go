@@ -44,9 +44,18 @@ func (h *PermissionsHandler) ListRoles(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusInternalServerError, "failed to list roles")
 		return
 	}
-	respond.JSON(w, http.StatusOK, map[string]any{
-		"roles": roles,
-	})
+	actorRole, err := h.actorRoleDefinition(r, access)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to resolve role access")
+		return
+	}
+	assignable := []string{}
+	for _, role := range roles {
+		if permissions.CanGrantRole(actorRole, role) {
+			assignable = append(assignable, role.Name)
+		}
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"roles": roles, "assignable_roles": assignable})
 }
 
 func (h *PermissionsHandler) CreateRole(w http.ResponseWriter, r *http.Request) {
@@ -346,8 +355,10 @@ func (h *PermissionsHandler) AddMember(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, permissions.ErrForbidden):
 			respond.Error(w, http.StatusForbidden, "member access denied")
+		case errors.Is(err, permissions.ErrMemberExists):
+			respond.Error(w, http.StatusConflict, err.Error())
 		case errors.Is(err, permissions.ErrNotFound):
-			respond.Error(w, http.StatusNotFound, "user not found")
+			respond.Error(w, http.StatusNotFound, "No account with this email exists in this organization.")
 		default:
 			respond.Error(w, http.StatusBadRequest, err.Error())
 		}
@@ -423,10 +434,15 @@ func (h *PermissionsHandler) RemoveMember(w http.ResponseWriter, r *http.Request
 		respond.Error(w, http.StatusForbidden, "member access denied")
 		return
 	}
-	if err := h.permissions.RemoveMember(r.Context(), access.SpaceID, r.PathValue("member")); err != nil {
+	actorRole, err := h.actorRoleDefinition(r, access)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to resolve member access")
+		return
+	}
+	if err := h.permissions.RemoveMember(r.Context(), access.SpaceID, r.PathValue("member"), actorRole); err != nil {
 		switch {
 		case errors.Is(err, permissions.ErrForbidden):
-			respond.Error(w, http.StatusForbidden, "owner membership cannot be removed")
+			respond.Error(w, http.StatusForbidden, "This membership cannot be removed with your permissions.")
 		case errors.Is(err, permissions.ErrNotFound):
 			respond.Error(w, http.StatusNotFound, "member not found")
 		default:

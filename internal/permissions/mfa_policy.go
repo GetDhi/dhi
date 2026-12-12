@@ -59,6 +59,9 @@ func (s *Service) UpdateMFAPolicy(ctx context.Context, spaceID string, input Upd
 	if err != nil {
 		return MFAPolicy{}, err
 	}
+	if mode == "selected_roles" && len(requiredRoles) == 0 {
+		return MFAPolicy{}, errors.New("select at least one role that requires 2fa")
+	}
 	if mode != "selected_roles" {
 		requiredRoles = []string{}
 	}
