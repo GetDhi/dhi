@@ -67,13 +67,15 @@ export const formsApi = {
 
   listSubmissions: (
     space: string,
-    params: { status?: string; form?: string } = {},
+    params: { status?: string; form?: string; page?: number; limit?: number } = {},
   ) => {
     const qs = new URLSearchParams();
     if (params.status && params.status !== "all") qs.set("status", params.status);
     if (params.form?.trim()) qs.set("form", params.form.trim());
+    if (params.page) qs.set("page", String(params.page));
+    if (params.limit) qs.set("limit", String(params.limit));
     const query = qs.toString();
-    return api.get<{ submissions: FormSubmission[] }>(
+    return api.get<{ submissions: FormSubmission[]; total: number; page: number; limit: number }>(
       `/spaces/${space}/form-submissions${query ? `?${query}` : ""}`,
     );
   },

@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -185,6 +186,12 @@ func (s *Service) CreateForm(ctx context.Context, userID, spaceSlug string, inpu
 		return definitionFromCollection(created, map[string]int{}), nil
 	}
 
+	if collection.Settings.Form.Managed {
+		return Definition{}, fmt.Errorf("%w: a form already exists for this collection", ErrInvalid)
+	}
+	if _, err := publicFormFields(collection); err != nil {
+		return Definition{}, err
+	}
 	settings := collection.Settings
 	settings.Form.Managed = true
 	settings.Form.Enabled = false
@@ -252,10 +259,7 @@ func (s *Service) UpdateSchema(ctx context.Context, userID, spaceSlug, collectio
 	}
 	nextCollection := collection
 	nextCollection.Label = firstNonEmpty(strings.TrimSpace(input.Label), collection.Label)
-	nextCollection.Schema = schema.CollectionSchema{
-		Localized: false,
-		Fields:    fields,
-	}
+	nextCollection.Schema.Fields = fields
 	if _, err := publicFormFields(nextCollection); err != nil {
 		return Definition{}, err
 	}
@@ -274,52 +278,103 @@ func (s *Service) UpdateSchema(ctx context.Context, userID, spaceSlug, collectio
 	return definitionFromCollection(updated, counts[updated.Name]), nil
 }
 
-func (s *Service) ListSubmissions(ctx context.Context, userID, spaceSlug string, allowedCollections []string, role permissions.RoleDefinition, statusFilter, formFilter string) ([]Submission, error) {
+type SubmissionPage struct {
+	Submissions []Submission `json:"submissions"`
+	Total       int          `json:"total"`
+	Page        int          `json:"page"`
+	Limit       int          `json:"limit"`
+}
+
+func (s *Service) ListSubmissions(ctx context.Context, userID, spaceSlug string, allowedCollections []string, role permissions.RoleDefinition, statusFilter, formFilter string, page, limit int) (SubmissionPage, error) {
 	space, err := s.schema.GetSpace(ctx, userID, spaceSlug)
 	if err != nil {
-		return nil, err
+		return SubmissionPage{}, err
 	}
-	managedCollections, err := s.managedCollectionMap(ctx, space.ID, allowedCollections)
+	managed, err := s.managedCollectionMap(ctx, space.ID, allowedCollections)
 	if err != nil {
-		return nil, err
+		return SubmissionPage{}, err
 	}
-	if len(managedCollections) == 0 {
-		return []Submission{}, nil
+	collections := []string{}
+	for name := range managed {
+		if permissions.CollectionActionAllowed(role, name, "read") || permissions.CollectionActionAllowed(role, name, "update") || permissions.CollectionActionAllowed(role, name, "delete") {
+			collections = append(collections, name)
+		}
 	}
+	sort.Strings(collections)
+	return s.querySubmissionPage(ctx, space.ID, collections, role, statusFilter, formFilter, page, limit)
+}
 
-	rows, err := s.db.QueryContext(ctx, `
-SELECT e.id, c.name, c.label, c.schema, e.data, e.status, fs.submitted_at, fs.submitted_ip
-FROM form_submissions fs
-JOIN entries e ON e.id = fs.entry_id
-JOIN collections c ON c.id = e.collection_id
-WHERE fs.space_id = $1
-ORDER BY fs.submitted_at DESC;
-`, space.ID)
+func (s *Service) querySubmissionPage(ctx context.Context, spaceID string, collections []string, role permissions.RoleDefinition, statusFilter, formFilter string, page, limit int) (SubmissionPage, error) {
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 {
+		limit = 20
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	statusFilter = strings.TrimSpace(statusFilter)
+	if statusFilter == "all" {
+		statusFilter = ""
+	}
+	if statusFilter != "" && statusFilter != "new" && statusFilter != "reviewed" && statusFilter != "spam" {
+		return SubmissionPage{}, fmt.Errorf("%w: unsupported submission status", ErrInvalid)
+	}
+	result := SubmissionPage{Submissions: []Submission{}, Page: 1, Limit: limit}
+	if len(collections) == 0 {
+		return result, nil
+	}
+	args := []any{spaceID}
+	placeholders := []string{}
+	for _, name := range collections {
+		args = append(args, name)
+		placeholders = append(placeholders, fmt.Sprintf("$%d", len(args)))
+	}
+	where := " WHERE fs.space_id = $1 AND c.name IN (" + strings.Join(placeholders, ",") + ")"
+	if statusFilter != "" {
+		args = append(args, statusFilter)
+		where += fmt.Sprintf(" AND e.status = $%d", len(args))
+	}
+	if strings.TrimSpace(formFilter) != "" {
+		args = append(args, strings.TrimSpace(formFilter))
+		where += fmt.Sprintf(" AND c.name = $%d", len(args))
+	}
+	from := " FROM form_submissions fs JOIN entries e ON e.id = fs.entry_id JOIN collections c ON c.id = e.collection_id"
+	// Keep totals and rows in the same snapshot when submissions arrive or are deleted.
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
-		return nil, fmt.Errorf("list form submissions: %w", err)
+		return SubmissionPage{}, err
+	}
+	defer tx.Rollback()
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*)"+from+where, args...).Scan(&result.Total); err != nil {
+		return SubmissionPage{}, fmt.Errorf("count form submissions: %w", err)
+	}
+	lastPage := (result.Total + limit - 1) / limit
+	if lastPage < 1 {
+		lastPage = 1
+	}
+	if page > lastPage {
+		page = lastPage
+	}
+	result.Page = page
+	args = append(args, limit, (page-1)*limit)
+	rows, err := tx.QueryContext(ctx, "SELECT e.id, c.name, c.label, c.schema, e.data, e.status, fs.submitted_at, fs.submitted_ip"+from+where+fmt.Sprintf(" ORDER BY fs.submitted_at DESC, e.id DESC LIMIT $%d OFFSET $%d", len(args)-1, len(args)), args...)
+	if err != nil {
+		return SubmissionPage{}, fmt.Errorf("list form submissions: %w", err)
 	}
 	defer rows.Close()
-
 	items := []Submission{}
 	for rows.Next() {
 		var item Submission
 		var schemaJSON []byte
 		var dataJSON []byte
 		if err := rows.Scan(&item.EntryID, &item.FormName, &item.FormLabel, &schemaJSON, &dataJSON, &item.Status, &item.SubmittedAt, &item.SubmittedIP); err != nil {
-			return nil, fmt.Errorf("scan form submission: %w", err)
-		}
-		if _, ok := managedCollections[item.FormName]; !ok {
-			continue
-		}
-		if statusFilter != "" && item.Status != statusFilter {
-			continue
-		}
-		if formFilter != "" && item.FormName != formFilter {
-			continue
+			return SubmissionPage{}, fmt.Errorf("scan form submission: %w", err)
 		}
 		if len(dataJSON) > 0 {
 			if err := json.Unmarshal(dataJSON, &item.Data); err != nil {
-				return nil, fmt.Errorf("decode submission data: %w", err)
+				return SubmissionPage{}, fmt.Errorf("decode submission data: %w", err)
 			}
 		}
 		if item.Data == nil {
@@ -328,13 +383,23 @@ ORDER BY fs.submitted_at DESC;
 		var schemaDef schema.CollectionSchema
 		if len(schemaJSON) > 0 {
 			if err := json.Unmarshal(schemaJSON, &schemaDef); err != nil {
-				return nil, fmt.Errorf("decode submission schema: %w", err)
+				return SubmissionPage{}, fmt.Errorf("decode submission schema: %w", err)
 			}
 		}
 		item.Data = filterSubmissionData(item.Data, schemaDef.Fields, item.FormName, role)
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return SubmissionPage{}, err
+	}
+	if err := rows.Close(); err != nil {
+		return SubmissionPage{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return SubmissionPage{}, err
+	}
+	result.Submissions = items
+	return result, nil
 }
 
 func (s *Service) UpdateSubmissionStatus(ctx context.Context, userID, spaceSlug, entryID, status string, allowedCollections []string) (Submission, error) {
@@ -425,24 +490,9 @@ func (s *Service) Submit(ctx context.Context, spaceSlug, collectionName string, 
 		}
 	}
 
-	data := map[string]any{}
-	for _, field := range fields {
-		raw := payload[field.Name]
-		switch field.Type {
-		case "multiselect":
-			values := make([]string, 0, len(raw))
-			for _, item := range raw {
-				text := strings.TrimSpace(item)
-				if text != "" {
-					values = append(values, text)
-				}
-			}
-			data[field.Name] = values
-		case "boolean":
-			data[field.Name] = len(raw) > 0
-		default:
-			data[field.Name] = strings.TrimSpace(firstValue(raw))
-		}
+	data, err := submissionData(fields, payload)
+	if err != nil {
+		return SubmitResult{}, err
 	}
 
 	actorID, err := s.ensureSystemActor(ctx, space.OrganizationID)
@@ -905,4 +955,53 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// FilterSubmissionForRole keeps mutation responses consistent with submission lists.
+func (s *Service) FilterSubmissionForRole(ctx context.Context, userID, spaceSlug string, item Submission, role permissions.RoleDefinition) Submission {
+	collection, err := s.schema.GetCollection(ctx, userID, spaceSlug, item.FormName)
+	if err != nil {
+		item.Data = map[string]any{}
+		return item
+	}
+	item.Data = filterSubmissionData(item.Data, collection.Schema.Fields, item.FormName, role)
+	return item
+}
+
+func submissionData(fields []PublicField, payload map[string][]string) (map[string]any, error) {
+	data := map[string]any{}
+	for _, field := range fields {
+		raw := payload[field.Name]
+		switch field.Type {
+		case "multiselect":
+			values := make([]string, 0, len(raw))
+			for _, item := range raw {
+				text := strings.TrimSpace(item)
+				if text != "" {
+					values = append(values, text)
+				}
+			}
+			if field.Required && len(values) == 0 {
+				return nil, fmt.Errorf("%w: %s is required", ErrInvalid, field.Label)
+			}
+			data[field.Name] = values
+		case "boolean":
+			checked := len(raw) > 0 && (raw[0] == "true" || raw[0] == "on" || raw[0] == "1")
+			if field.Required && !checked {
+				return nil, fmt.Errorf("%w: %s is required", ErrInvalid, field.Label)
+			}
+			data[field.Name] = checked
+		default:
+			text := strings.TrimSpace(firstValue(raw))
+			if text == "" {
+				if field.Required {
+					return nil, fmt.Errorf("%w: %s is required", ErrInvalid, field.Label)
+				}
+				continue
+			}
+			data[field.Name] = text
+		}
+	}
+
+	return data, nil
 }

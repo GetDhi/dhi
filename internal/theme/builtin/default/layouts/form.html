@@ -36,7 +36,7 @@
               </select>
             {{ else if eq .Type "boolean" }}
               <span class="checkbox-row">
-                <input type="checkbox" name="{{ .Name }}" value="true">
+                <input type="checkbox" name="{{ .Name }}" value="true" {{ if .Required }}required{{ end }}>
                 <span>{{ .Placeholder }}</span>
               </span>
             {{ else }}
@@ -62,7 +62,7 @@
 
         <div class="form-actions">
           <button type="submit">Submit</button>
-          <p class="form-help">Responses are stored directly in {{ .Form.CollectionLabel }}.</p>
+
         </div>
         <p class="form-status" data-form-status aria-live="polite"></p>
       </form>
@@ -105,6 +105,9 @@
         if (submitter) {
           submitter.disabled = false;
           submitter.textContent = previous || "Submit";
+          if (window.turnstile) window.turnstile.reset();
+          if (window.hcaptcha) window.hcaptcha.reset();
+          if (window.grecaptcha) window.grecaptcha.reset();
         }
       }
     });

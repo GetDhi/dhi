@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import {
     formatDate as regionalFieldDate,
     formatDateTime as regionalFieldDateTime,
@@ -11,7 +12,12 @@
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
   import { Separator } from "$lib/components/ui/separator";
-  import * as Card from "$lib/components/ui/card";
+  import {
+    canUpdateCollectionEntries,
+    canDeleteCollectionEntries,
+    canCreateCollectionEntries,
+  } from "$lib/access";
+  import type { CollectionField } from "$lib/api/spaces";
   import * as Tabs from "$lib/components/ui/tabs";
   import * as Dialog from "$lib/components/ui/dialog";
   import * as Switch from "$lib/components/ui/switch";
@@ -26,7 +32,6 @@
     ExternalLink,
     Inbox,
     CheckCircle,
-    XCircle,
     Clock,
     Shield,
     Loader2,
@@ -42,6 +47,34 @@
     X,
   } from "@lucide/svelte";
 
+  const canManage = $derived(Boolean(app.currentSpace?.capabilities?.manage_collections));
+  function collectionAllowed(name: string) {
+    const space = app.currentSpace;
+    const scopes = space?.current_role_scopes ?? [];
+    const systemRole = ["owner", "admin", "editor", "author", "viewer"].includes(space?.role ?? "");
+    return systemRole || !scopes.length || scopes.some((scope) => scope.collection === name);
+  }
+  function canEdit(name: string) {
+    return (
+      canManage &&
+      collectionAllowed(name) &&
+      canUpdateCollectionEntries(
+        app.currentSpace?.capabilities,
+        name,
+        app.currentSpace?.current_role_scopes,
+      )
+    );
+  }
+  function canModerate(name: string, deleting = false) {
+    const space = app.currentSpace;
+    return (
+      Boolean(space?.capabilities?.manage_entries) &&
+      collectionAllowed(name) &&
+      (deleting
+        ? canDeleteCollectionEntries(space?.capabilities, name, space?.current_role_scopes)
+        : canUpdateCollectionEntries(space?.capabilities, name, space?.current_role_scopes))
+    );
+  }
   let activeTab = $state("forms");
 
   interface FormConfig {
@@ -70,6 +103,7 @@
     name: string;
     label: string;
     type: string;
+    source?: CollectionField;
     required?: boolean;
     placeholder?: string;
     options?: string[];
@@ -84,37 +118,46 @@
   let editingForm = $state<FormConfig | null>(null);
   let showFormDialog = $state(false);
   let savingForm = $state(false);
+  let formSaveError = $state("");
+  let createError = $state("");
+  let creating = $state(false);
+  let schemaError = $state("");
+  let savingSchema = $state(false);
+  let submissionActionError = $state("");
+  let confirmingDelete = $state(false);
 
   function openFormEditor(form: FormConfig) {
+    formSaveError = "";
     editingForm = { ...form };
     showFormDialog = true;
   }
 
   async function saveFormConfig() {
-    if (!editingForm || !app.currentSpace) return;
+    if (!editingForm || !app.currentSpace || !canEdit(editingForm.collectionName) || savingForm)
+      return;
+    formSaveError = "";
     savingForm = true;
+    const mutationSpace = app.currentSpace.slug;
     try {
-      const response = await formsApi.updateConfig(
-        app.currentSpace.slug,
-        editingForm.collectionName,
-        {
-          enabled: editingForm.enabled,
-          success_message: editingForm.successMessage,
-          redirect_url: editingForm.redirectUrl,
-          email_notifications: editingForm.emailNotifications,
-          notify_emails: splitEmails(editingForm.notifyEmails),
-          captcha_enabled: editingForm.captchaEnabled,
-          captcha_provider: editingForm.captchaProvider,
-          captcha_site_key: editingForm.captchaSiteKey,
-          captcha_secret_key: editingForm.captchaSecretKey,
-        },
-      );
+      const response = await formsApi.updateConfig(mutationSpace, editingForm.collectionName, {
+        enabled: editingForm.enabled,
+        success_message: editingForm.successMessage,
+        redirect_url: editingForm.redirectUrl,
+        email_notifications: editingForm.emailNotifications,
+        notify_emails: splitEmails(editingForm.notifyEmails),
+        captcha_enabled: editingForm.captchaEnabled,
+        captcha_provider: editingForm.captchaProvider,
+        captcha_site_key: editingForm.captchaSiteKey,
+        captcha_secret_key: editingForm.captchaSecretKey,
+      });
+      if (mutationSpace !== currentSpaceSlug) return;
       upsertForm(mapDefinition(response.form));
       showFormDialog = false;
       editingForm = null;
       toast.success("Form configuration saved");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save form configuration");
+      if (mutationSpace !== currentSpaceSlug) return;
+      formSaveError = err instanceof Error ? err.message : "Failed to save form settings";
     } finally {
       savingForm = false;
     }
@@ -125,19 +168,44 @@
   let newFormLabel = $state("");
 
   async function createForm() {
-    if (!newFormCollection || !newFormLabel || !app.currentSpace) return;
+    if (!app.currentSpace || !canManage || creating) return;
+    createError = "";
+    const name = slugify(newFormCollection);
+    if (!name || !newFormLabel.trim()) {
+      createError = "Enter a name and collection name.";
+      return;
+    }
+    if (
+      !collectionAllowed(name) ||
+      (!canCreateCollectionEntries(
+        app.currentSpace.capabilities,
+        name,
+        app.currentSpace.current_role_scopes,
+      ) &&
+        !canEdit(name))
+    ) {
+      createError = "You cannot manage this collection.";
+      return;
+    }
+    creating = true;
+    const mutationSpace = app.currentSpace.slug;
     try {
-      const response = await formsApi.create(app.currentSpace.slug, {
+      const response = await formsApi.create(mutationSpace, {
         collection_name: slugify(newFormCollection),
         collection_label: newFormLabel.trim(),
       });
+      if (mutationSpace !== currentSpaceSlug) return;
       upsertForm(mapDefinition(response.form));
+      void app.loadCollections().catch(() => {});
       showCreateForm = false;
       newFormCollection = "";
       newFormLabel = "";
       toast.success("Form created. Configure it to enable public submissions.");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to create form");
+      if (mutationSpace !== currentSpaceSlug) return;
+      createError = err instanceof Error ? err.message : "Failed to create form";
+    } finally {
+      creating = false;
     }
   }
 
@@ -153,95 +221,124 @@
 
   let submissions = $state<Submission[]>([]);
 
+  let submissionForm = $state("all");
   let submissionFilter = $state("all");
   let selectedSubmission = $state<Submission | null>(null);
   let showSubmissionDetail = $state(false);
   let mutatingSubmissionId = $state("");
 
-  let filteredSubmissions = $derived(
-    submissionFilter === "all"
-      ? submissions
-      : submissions.filter((s) => s.status === submissionFilter),
-  );
-
-  let submissionCounts = $derived({
-    all: submissions.length,
-    new: submissions.filter((s) => s.status === "new").length,
-    reviewed: submissions.filter((s) => s.status === "reviewed").length,
-    spam: submissions.filter((s) => s.status === "spam").length,
-  });
-
+  let submissionPage = $state(1);
+  let submissionLimit = $state(20);
+  let submissionTotal = $state(0);
+  let submissionRequest = 0;
+  const submissionPages = $derived(Math.max(1, Math.ceil(submissionTotal / submissionLimit)));
+  const filteredSubmissions = $derived(submissions);
   let currentSpaceSlug = $derived(app.currentSpace?.slug ?? "");
 
   $effect(() => {
+    formConfigs = [];
+    submissions = [];
+    selectedSubmission = null;
+    showFormDialog = false;
+    showFormBuilder = false;
+    showCreateForm = false;
+    showSubmissionDetail = false;
+    showEmbed = false;
+    submissionFilter = "all";
+    submissionForm = "all";
+    submissionPage = 1;
+    submissionTotal = 0;
     if (!currentSpaceSlug) return;
     void loadForms();
-    void loadSubmissions();
+    untrack(() => void loadSubmissions());
   });
 
   async function loadForms() {
     if (!app.currentSpace) return;
+    const slug = app.currentSpace.slug;
     formsLoading = true;
     formsError = "";
     try {
-      const response = await formsApi.list(app.currentSpace.slug);
+      const response = await formsApi.list(slug);
+      if (slug !== currentSpaceSlug) return;
       formConfigs = (response.forms ?? []).map(mapDefinition);
     } catch (err) {
-      formConfigs = [];
+      if (slug !== currentSpaceSlug) return;
       formsError = err instanceof Error ? err.message : "Failed to load forms";
     } finally {
-      formsLoading = false;
+      if (slug === currentSpaceSlug) formsLoading = false;
     }
   }
 
   async function loadSubmissions() {
     if (!app.currentSpace) return;
+    const slug = app.currentSpace.slug;
+    const request = ++submissionRequest;
     submissionsLoading = true;
     submissionsError = "";
     try {
-      const response = await formsApi.listSubmissions(app.currentSpace.slug);
+      const response = await formsApi.listSubmissions(slug, {
+        status: submissionFilter,
+        form: submissionForm === "all" ? "" : submissionForm,
+        page: submissionPage,
+        limit: submissionLimit,
+      });
+      if (slug !== currentSpaceSlug || request !== submissionRequest) return;
       submissions = (response.submissions ?? []).map(mapSubmission);
+      submissionTotal = response.total;
+      submissionPage = response.page;
+      submissionLimit = response.limit;
     } catch (err) {
-      submissions = [];
+      if (slug !== currentSpaceSlug || request !== submissionRequest) return;
       submissionsError = err instanceof Error ? err.message : "Failed to load submissions";
     } finally {
-      submissionsLoading = false;
+      if (slug === currentSpaceSlug && request === submissionRequest) submissionsLoading = false;
     }
   }
 
   async function markSubmission(id: string, status: "reviewed" | "spam") {
-    if (!app.currentSpace) return;
+    if (!app.currentSpace || mutatingSubmissionId) return;
+    submissionActionError = "";
     mutatingSubmissionId = id;
+    const mutationSpace = app.currentSpace.slug;
     try {
-      const response = await formsApi.updateSubmissionStatus(app.currentSpace.slug, id, status);
+      const response = await formsApi.updateSubmissionStatus(mutationSpace, id, status);
+      if (mutationSpace !== currentSpaceSlug) return;
       const next = mapSubmission(response.submission);
       submissions = submissions.map((submission) => (submission.id === id ? next : submission));
       if (selectedSubmission?.id === id) {
         selectedSubmission = next;
       }
+      await loadSubmissions();
       toast.success(
         status === "reviewed" ? "Submission marked reviewed" : "Submission marked as spam",
       );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update submission");
+      if (mutationSpace !== currentSpaceSlug) return;
+      submissionActionError = err instanceof Error ? err.message : "Failed to update submission";
     } finally {
       mutatingSubmissionId = "";
     }
   }
 
   async function deleteSubmission(id: string) {
-    if (!app.currentSpace) return;
+    if (!app.currentSpace || mutatingSubmissionId) return;
+    submissionActionError = "";
     mutatingSubmissionId = id;
+    const mutationSpace = app.currentSpace.slug;
     try {
-      await formsApi.deleteSubmission(app.currentSpace.slug, id);
+      await formsApi.deleteSubmission(mutationSpace, id);
+      if (mutationSpace !== currentSpaceSlug) return;
       submissions = submissions.filter((submission) => submission.id !== id);
       if (selectedSubmission?.id === id) {
         showSubmissionDetail = false;
         selectedSubmission = null;
       }
+      await loadSubmissions();
       toast.success("Submission deleted");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to delete submission");
+      if (mutationSpace !== currentSpaceSlug) return;
+      submissionActionError = err instanceof Error ? err.message : "Failed to delete submission";
     } finally {
       mutatingSubmissionId = "";
     }
@@ -267,7 +364,7 @@
   width="100%"
   height="500"
   frameborder="0"
-  title="${form.collectionLabel}"
+  title="${escapeHtml(form.collectionLabel)}"
 ></iframe>`;
     }
 
@@ -282,31 +379,43 @@ ${fields}${captcha ? `\n\n${captcha}` : ""}
 <script>
   (function () {
     const form = document.currentScript.previousElementSibling;
+    const status = form.querySelector("[data-form-status]");
+    const submitter = form.querySelector('button[type="submit"]');
+    submitter.disabled = true;
     const regionalScript = document.createElement("script");
     regionalScript.src = ${JSON.stringify(window.location.origin + "/" + app.currentSpace?.slug + "/_themes/" + (app.currentSpace?.site?.theme.key || "default") + "/regional.js")};
     regionalScript.onload = async () => {
-      const response = await fetch(${JSON.stringify(apiUrl.replace(/\/submit$/, ""))});
-      if (response.ok) window.DhiRegional.enhanceDateInputs(form, (await response.json()).form.regional);
+      try {
+        const response = await fetch(${JSON.stringify(apiUrl.replace(/\/submit$/, ""))}, { credentials: "omit" });
+        if (!response.ok) throw new Error("Form unavailable. Reload to try again.");
+        window.DhiRegional.enhanceDateInputs(form, (await response.json()).form.regional);
+        submitter.disabled = false;
+      } catch (error) { status.textContent = error.message || "Could not load form. Reload to try again."; }
     };
+    regionalScript.onerror = () => { status.textContent = "Could not load form. Reload to try again."; };
     document.head.appendChild(regionalScript);
-    const status = form.querySelector("[data-form-status]");
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
-      const response = await fetch(form.action, {
-        method: "POST",
-        body: new URLSearchParams(new FormData(form))
-      });
-      const payload = await response.json();
-      if (!response.ok) {
-        status.textContent = payload.error || "Submission failed";
-        return;
+      if (submitter.disabled) return;
+      submitter.disabled = true;
+      status.textContent = "Submitting…";
+      try {
+        const response = await fetch(form.action, {
+          method: "POST", credentials: "omit",
+          body: new URLSearchParams(new FormData(form))
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || "Submission failed");
+        if (payload.redirect_url) { window.location.href = payload.redirect_url; return; }
+        form.reset();
+        status.textContent = payload.success_message || "Submitted successfully";
+      } catch (error) { status.textContent = error.message || "Submission failed. Try again."; }
+      finally {
+        submitter.disabled = false;
+        if (window.turnstile) window.turnstile.reset();
+        if (window.hcaptcha) window.hcaptcha.reset();
+        if (window.grecaptcha) window.grecaptcha.reset();
       }
-      if (payload.redirect_url) {
-        window.location.href = payload.redirect_url;
-        return;
-      }
-      form.reset();
-      status.textContent = payload.success_message || "Submitted successfully";
     });
   })();
 <\/script>`;
@@ -349,13 +458,29 @@ ${fields}${captcha ? `\n\n${captcha}` : ""}
     id: string;
     name: string;
     label: string;
-    type: "text" | "email" | "number" | "textarea" | "select" | "checkbox";
+    type:
+      | "text"
+      | "email"
+      | "url"
+      | "number"
+      | "textarea"
+      | "select"
+      | "multiselect"
+      | "checkbox"
+      | "date"
+      | "datetime";
+    source?: CollectionField;
     required: boolean;
     placeholder: string;
     options: string[]; // for select type
+    optionsText: string;
   }
 
   const FIELD_TYPES: { value: FormField["type"]; label: string; icon: typeof Type }[] = [
+    { value: "url", label: "URL", icon: Type },
+    { value: "date", label: "Date", icon: Clock },
+    { value: "datetime", label: "Date and time", icon: Clock },
+    { value: "multiselect", label: "Multiple choice", icon: ListChecks },
     { value: "text", label: "Text", icon: Type },
     { value: "email", label: "Email", icon: AtSign },
     { value: "number", label: "Number", icon: Hash },
@@ -372,9 +497,11 @@ ${fields}${captcha ? `\n\n${captcha}` : ""}
   let editingFieldId = $state<string | null>(null);
 
   function openFormBuilder(formName: string) {
+    schemaError = "";
     builderFormName = formName;
     const form = formConfigs.find((f) => f.collectionName === formName);
     builderFields = (form?.fields ?? []).map((field, index) => ({
+      source: field.source,
       id: field.name || `field-${index}`,
       name: field.name,
       label: field.label,
@@ -382,13 +509,14 @@ ${fields}${captcha ? `\n\n${captcha}` : ""}
       required: Boolean(field.required),
       placeholder: field.placeholder ?? "",
       options: Array.isArray(field.options) ? [...field.options] : [],
+      optionsText: (field.options ?? []).join(", "),
     }));
     editingFieldId = null;
     showFormBuilder = true;
   }
 
   function addBuilderField() {
-    const id = `f${Date.now()}`;
+    const id = crypto.randomUUID();
     builderFields = [
       ...builderFields,
       {
@@ -399,9 +527,19 @@ ${fields}${captcha ? `\n\n${captcha}` : ""}
         required: false,
         placeholder: "",
         options: [],
+        optionsText: "",
       },
     ];
     editingFieldId = id;
+  }
+
+  function moveField(id: string, direction: number) {
+    const index = builderFields.findIndex((field) => field.id === id);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= builderFields.length) return;
+    const next = [...builderFields];
+    [next[index], next[target]] = [next[target], next[index]];
+    builderFields = next;
   }
 
   function removeBuilderField(id: string) {
@@ -438,31 +576,62 @@ ${fields}${captcha ? `\n\n${captcha}` : ""}
   }
 
   async function saveFormSchema() {
-    if (!app.currentSpace) return;
+    if (!app.currentSpace || !canEdit(builderFormName) || savingSchema) return;
+    schemaError = "";
     for (const f of builderFields) {
       if (!f.name && f.label) {
         f.name = slugify(f.label);
       }
     }
+    for (const field of builderFields) field.options = splitEmails(field.optionsText);
+    const names = builderFields.map((field) => slugify(field.name));
+    if (
+      !names.length ||
+      names.some((name) => !name) ||
+      builderFields.some((field) => !field.label.trim())
+    ) {
+      schemaError = "Add at least one field with a label and API name.";
+      return;
+    }
+    if (new Set(names).size !== names.length) {
+      schemaError = "Each field needs a unique API name.";
+      return;
+    }
+    if (
+      builderFields.some(
+        (field) => ["select", "multiselect"].includes(field.type) && !field.options.length,
+      )
+    ) {
+      schemaError = "Add options for each choice field.";
+      return;
+    }
+    savingSchema = true;
+    const mutationSpace = app.currentSpace.slug;
     try {
-      const response = await formsApi.updateSchema(app.currentSpace.slug, builderFormName, {
+      const response = await formsApi.updateSchema(mutationSpace, builderFormName, {
         label:
           formConfigs.find((form) => form.collectionName === builderFormName)?.collectionLabel ??
           builderFormName,
         fields: builderFields.map((field) => ({
+          ...field.source,
           name: slugify(field.name),
           label: field.label.trim(),
           type: field.type === "checkbox" ? "boolean" : field.type,
           required: field.required,
           placeholder: field.placeholder.trim(),
-          options: field.type === "select" ? field.options : undefined,
+          options: ["select", "multiselect"].includes(field.type) ? field.options : undefined,
         })),
       });
+      if (mutationSpace !== currentSpaceSlug) return;
       upsertForm(mapDefinition(response.form));
+      void app.loadCollections().catch(() => {});
       showFormBuilder = false;
       toast.success("Form schema saved");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save form schema");
+      if (mutationSpace !== currentSpaceSlug) return;
+      schemaError = err instanceof Error ? err.message : "Failed to save fields";
+    } finally {
+      savingSchema = false;
     }
   }
 
@@ -474,13 +643,14 @@ ${fields}${captcha ? `\n\n${captcha}` : ""}
       successMessage: form.success_message,
       redirectUrl: form.redirect_url,
       emailNotifications: form.email_notifications,
-      notifyEmails: form.notify_emails.join(", "),
+      notifyEmails: (form.notify_emails ?? []).join(", "),
       captchaEnabled: form.captcha_enabled,
       captchaProvider: form.captcha_provider || "turnstile",
       captchaSiteKey: form.captcha_site_key,
       captchaSecretKey: "",
       captchaSecretSet: form.captcha_secret_set,
       fields: (form.fields ?? []).map((field) => ({
+        source: field,
         name: field.name,
         label: field.label,
         type: field.type,
@@ -533,6 +703,10 @@ ${fields}${captcha ? `\n\n${captcha}` : ""}
 
   function toBuilderType(type: string): FormField["type"] {
     switch (type) {
+      case "url":
+      case "date":
+      case "datetime":
+      case "multiselect":
       case "email":
       case "number":
       case "textarea":
@@ -560,19 +734,19 @@ ${fields}${captcha ? `\n\n${captcha}` : ""}
       return `  <label for="${field.name}">${escapeHtml(field.label)}</label>
   <textarea id="${field.name}" name="${field.name}"${placeholder}${required}></textarea>`;
     }
-    if (field.type === "select") {
+    if (field.type === "select" || field.type === "multiselect") {
       const options = (field.options ?? [])
         .map((option) => `    <option value="${escapeHtml(option)}">${escapeHtml(option)}</option>`)
         .join("\n");
       return `  <label for="${field.name}">${escapeHtml(field.label)}</label>
-  <select id="${field.name}" name="${field.name}"${required}>
+  <select id="${field.name}" name="${field.name}"${field.type === "multiselect" ? " multiple" : ""}${required}>
     <option value="">Select ${escapeHtml(field.label)}</option>
 ${options}
   </select>`;
     }
     if (field.type === "boolean") {
       return `  <label>
-    <input type="checkbox" name="${field.name}" value="true" />
+    <input type="checkbox" name="${field.name}" value="true"${required} />
     <span>${escapeHtml(field.label)}</span>
   </label>`;
     }
@@ -619,6 +793,25 @@ ${options}
       .replaceAll('"', "&quot;");
   }
 
+  function submissionPreview(submission: Submission) {
+    const fields =
+      formConfigs.find((form) => form.collectionName === submission.formName)?.fields ?? [];
+    const keys = [
+      ...new Set([
+        "name",
+        "email",
+        ...fields.map((field) => field.name),
+        ...Object.keys(submission.data),
+      ]),
+    ];
+    for (const key of keys) {
+      const value = submission.data[key];
+      if (typeof value === "string" && value.trim()) return value;
+      if (typeof value === "number") return String(value);
+    }
+    return "Submission";
+  }
+
   function displayValue(value: unknown, key?: string) {
     const field = formConfigs
       .find((form) => form.collectionName === selectedSubmission?.formName)
@@ -632,121 +825,88 @@ ${options}
   }
 </script>
 
-<div class="space-y-6">
-  <div class="flex items-center justify-between">
-    <div>
-      <h1 class="text-2xl font-semibold tracking-tight">Forms</h1>
-      <p class="text-sm text-muted-foreground">
-        Accept public submissions and manage form responses
-      </p>
-    </div>
-    <Button onclick={() => (showCreateForm = true)} disabled={!app.currentSpace}>
-      <Plus class="mr-2 size-4" />
-      New form
-    </Button>
+<div class="space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h1 class="text-2xl font-semibold tracking-tight">Forms</h1>
+    {#if canManage}<Button
+        size="sm"
+        onclick={() => {
+          createError = "";
+          showCreateForm = true;
+        }}
+      >
+        <Plus class="size-4" />New form
+      </Button>{/if}
   </div>
-
   <Tabs.Root bind:value={activeTab}>
-    <Tabs.List class="admin-sticky-bar">
-      <Tabs.Trigger value="forms">Form Endpoints</Tabs.Trigger>
-      <Tabs.Trigger value="submissions">
-        Submissions
-        {#if submissionCounts.new > 0}
-          <Badge variant="default" class="ml-1.5 text-[10px]">{submissionCounts.new}</Badge>
-        {/if}
-      </Tabs.Trigger>
+    <Tabs.List>
+      <Tabs.Trigger value="forms">Forms</Tabs.Trigger>
+      <Tabs.Trigger value="submissions">Submissions</Tabs.Trigger>
     </Tabs.List>
-
-    <!-- Form endpoints -->
-    <Tabs.Content value="forms" class="space-y-4 pt-4">
+    <Tabs.Content value="forms" class="space-y-3 pt-2">
       {#if formsLoading}
-        <Card.Root>
-          <Card.Content class="flex items-center gap-3 py-10 text-sm text-muted-foreground">
-            <Loader2 class="size-4 animate-spin" />
-            Loading forms…
-          </Card.Content>
-        </Card.Root>
+        <div class="flex justify-center py-16" role="status">
+          <Loader2 class="size-6 animate-spin" /><span class="sr-only">Loading forms…</span>
+        </div>
       {:else if formsError}
-        <Card.Root>
-          <Card.Content class="py-8">
-            <p class="text-sm text-destructive">{formsError}</p>
-          </Card.Content>
-        </Card.Root>
-      {:else if formConfigs.length === 0}
-        <Card.Root>
-          <Card.Content class="flex flex-col items-center justify-center py-16">
-            <Inbox class="mb-4 size-12 text-muted-foreground/50" />
-            <h2 class="mb-1 text-lg font-semibold">No forms yet</h2>
-            <p class="mb-4 text-sm text-muted-foreground">
-              Enable public submissions on a collection to accept form data.
-            </p>
-            <Button onclick={() => (showCreateForm = true)}>
-              <Plus class="mr-2 size-4" />
-              Create a form
-            </Button>
-          </Card.Content>
-        </Card.Root>
+        <div class="rounded-lg border p-8 text-center space-y-3">
+          <p role="alert" class="text-sm">{formsError}</p>
+          <Button variant="outline" onclick={loadForms}>Retry</Button>
+        </div>
+      {:else if !formConfigs.length}
+        <div class="rounded-lg border py-12 text-center">
+          <Inbox class="mx-auto mb-3 size-8 text-muted-foreground" />
+          <h2 class="font-medium">No forms yet</h2>
+          <p class="mt-1 text-sm text-muted-foreground">
+            {canManage
+              ? "Create a form to accept public submissions."
+              : "Forms will appear here when they are created."}
+          </p>
+        </div>
       {:else}
-        <div class="space-y-3">
-          {#each formConfigs as form}
-            <Card.Root>
-              <Card.Content class="flex items-center justify-between py-4">
-                <div class="flex items-center gap-4">
-                  <div
-                    class="flex size-10 items-center justify-center rounded-lg {form.enabled
-                      ? 'bg-green-500/10'
-                      : 'bg-muted'}"
-                  >
-                    <FileText
-                      class="size-5 {form.enabled ? 'text-green-600' : 'text-muted-foreground'}"
-                    />
-                  </div>
-                  <div>
-                    <div class="flex items-center gap-2">
-                      <p class="font-medium">{form.collectionLabel}</p>
-                      <Badge variant={form.enabled ? "default" : "secondary"} class="text-[10px]">
-                        {form.enabled ? "Active" : "Disabled"}
-                      </Badge>
-                    </div>
-                    <p class="text-xs text-muted-foreground font-mono">
-                      /api/v1/public/spaces/{app.currentSpace?.slug ??
-                        "..."}/forms/{form.collectionName}/submit
-                    </p>
-                  </div>
+        <div class="divide-y rounded-lg border">
+          {#each formConfigs as form (form.collectionName)}
+            <div class="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
+              <div class="min-w-0 space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <p class="break-words font-medium">{form.collectionLabel}</p>
+                  <Badge variant={form.enabled ? "default" : "secondary"}>
+                    {form.enabled ? "Active" : "Disabled"}
+                  </Badge>
                 </div>
-                <div class="flex items-center gap-2">
-                  {#if form.captchaEnabled}
-                    <Badge variant="outline" class="text-[10px]">
-                      <Shield class="mr-1 size-3" />
-                      CAPTCHA
-                    </Badge>
-                  {/if}
-                  {#if form.emailNotifications}
-                    <Badge variant="outline" class="text-[10px]">
-                      <Mail class="mr-1 size-3" />
-                      Notify
-                    </Badge>
-                  {/if}
-                  <Button
+                <div
+                  class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
+                >
+                  <span class="break-all font-mono">{form.collectionName}</span><span>
+                    {form.fields.length} fields
+                  </span>{#if form.captchaEnabled}<span class="inline-flex items-center gap-1">
+                      <Shield class="size-3" />CAPTCHA
+                    </span>{/if}{#if form.emailNotifications}<span
+                      class="inline-flex items-center gap-1"
+                    >
+                      <Mail class="size-3" />Notifications
+                    </span>{/if}
+                </div>
+              </div>
+              <div class="flex shrink-0 flex-wrap items-center gap-2">
+                {#if canEdit(form.collectionName)}<Button
                     variant="outline"
                     size="sm"
                     onclick={() => openFormBuilder(form.collectionName)}
                   >
-                    <ListChecks class="mr-1 size-3" />
-                    Fields
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onclick={() => {
-                      embedForm = form.collectionName;
-                      showEmbed = true;
-                    }}
-                  >
-                    <Code class="mr-1 size-3" />
-                    Embed
-                  </Button>
-                  <Button
+                    <ListChecks class="size-3.5" />Fields
+                  </Button>{/if}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onclick={() => {
+                    embedForm = form.collectionName;
+                    showEmbed = true;
+                  }}
+                >
+                  <Code class="size-3.5" />Embed
+                </Button>
+                {#if form.enabled}<Button
                     variant="outline"
                     size="sm"
                     onclick={() =>
@@ -756,98 +916,173 @@ ${options}
                         "noopener,noreferrer",
                       )}
                   >
-                    <ExternalLink class="mr-1 size-3" />
-                    Open
-                  </Button>
-                  <Button variant="outline" size="sm" onclick={() => openFormEditor(form)}>
+                    <ExternalLink class="size-3.5" />Open
+                  </Button>{/if}
+                {#if canEdit(form.collectionName)}<Button
+                    variant="outline"
+                    size="sm"
+                    aria-label="Settings for {form.collectionLabel}"
+                    onclick={() => openFormEditor(form)}
+                  >
                     <Settings class="size-4" />
-                  </Button>
-                </div>
-              </Card.Content>
-            </Card.Root>
+                  </Button>{/if}
+              </div>
+            </div>
           {/each}
         </div>
+        <p class="text-xs text-muted-foreground">
+          {formConfigs.length}
+          {formConfigs.length === 1 ? "form" : "forms"}
+        </p>
       {/if}
     </Tabs.Content>
-
-    <!-- Submissions -->
-    <Tabs.Content value="submissions" class="space-y-4 pt-4">
-      <div class="flex items-center gap-2">
-        {#each ["all", "new", "reviewed", "spam"] as const as filter}
-          <button
-            class="rounded-full px-3 py-1 text-xs transition-colors {submissionFilter === filter
-              ? 'bg-primary text-primary-foreground'
-              : 'bg-muted text-muted-foreground hover:bg-muted/80'}"
-            onclick={() => (submissionFilter = filter)}
-          >
-            {filter.charAt(0).toUpperCase() + filter.slice(1)}
-            ({submissionCounts[filter]})
-          </button>
-        {/each}
+    <Tabs.Content value="submissions" class="space-y-3 pt-2">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <Tabs.Root
+          value={submissionFilter}
+          onValueChange={(value) => {
+            submissionFilter = value;
+            submissionPage = 1;
+            void loadSubmissions();
+          }}
+        >
+          <Tabs.List>
+            {#each ["all", "new", "reviewed", "spam"] as const as filter}<Tabs.Trigger
+                value={filter}
+              >
+                {filter.charAt(0).toUpperCase() + filter.slice(1)}
+              </Tabs.Trigger>{/each}
+          </Tabs.List>
+        </Tabs.Root>
+        <select
+          aria-label="Filter submissions by form"
+          value={submissionForm}
+          onchange={(event) => {
+            submissionForm = event.currentTarget.value;
+            submissionPage = 1;
+            void loadSubmissions();
+          }}
+          class="h-9 max-w-full rounded-md border bg-background px-3 text-sm"
+        >
+          <option value="all">All forms</option>{#each formConfigs as form}<option
+              value={form.collectionName}
+            >
+              {form.collectionLabel}
+            </option>{/each}
+        </select>
       </div>
-
-      {#if submissionsLoading}
-        <Card.Root>
-          <Card.Content class="flex items-center gap-3 py-10 text-sm text-muted-foreground">
-            <Loader2 class="size-4 animate-spin" />
-            Loading submissions…
-          </Card.Content>
-        </Card.Root>
+      {#if submissionsLoading && !submissions.length}
+        <div class="flex justify-center py-16" role="status">
+          <Loader2 class="size-6 animate-spin" /><span class="sr-only">Loading submissions…</span>
+        </div>
       {:else if submissionsError}
-        <Card.Root>
-          <Card.Content class="py-8">
-            <p class="text-sm text-destructive">{submissionsError}</p>
-          </Card.Content>
-        </Card.Root>
-      {:else if filteredSubmissions.length === 0}
-        <Card.Root>
-          <Card.Content class="flex flex-col items-center justify-center py-12">
-            <Inbox class="mb-3 size-10 text-muted-foreground/50" />
-            <p class="text-sm text-muted-foreground">No submissions</p>
-          </Card.Content>
-        </Card.Root>
+        <div class="rounded-lg border p-8 text-center space-y-3">
+          <p role="alert" class="text-sm">{submissionsError}</p>
+          <Button variant="outline" onclick={loadSubmissions}>Retry</Button>
+        </div>
+      {:else if !filteredSubmissions.length}
+        <div class="rounded-lg border py-12 text-center">
+          <Inbox class="mx-auto mb-3 size-8 text-muted-foreground" />
+          <p class="text-sm text-muted-foreground">
+            {submissionFilter === "all"
+              ? "No submissions yet"
+              : `No ${submissionFilter} submissions`}
+          </p>
+        </div>
       {:else}
-        <div class="space-y-2">
-          {#each filteredSubmissions as submission}
+        <div
+          class="divide-y rounded-lg border"
+          aria-busy={submissionsLoading}
+          class:opacity-50={submissionsLoading}
+        >
+          {#each filteredSubmissions as submission (submission.id)}
             {@const StatusIcon = statusIcon(submission.status)}
             <button
-              class="w-full text-left"
+              disabled={submissionsLoading}
+              class="flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-muted/50"
               onclick={() => {
+                submissionActionError = "";
+                confirmingDelete = false;
                 selectedSubmission = submission;
                 showSubmissionDetail = true;
               }}
             >
-              <Card.Root class="transition-colors hover:bg-muted/50">
-                <Card.Content class="flex items-center justify-between py-3">
-                  <div class="flex items-center gap-3">
-                    <StatusIcon
-                      class="size-4 {submission.status === 'new'
-                        ? 'text-blue-500'
-                        : submission.status === 'spam'
-                          ? 'text-destructive'
-                          : 'text-muted-foreground'}"
-                    />
-                    <div>
-                      <div class="flex items-center gap-2">
-                        <p class="text-sm font-medium">
-                          {Object.values(submission.data)[0] ?? "Submission"}
-                        </p>
-                        <Badge variant={statusColor(submission.status)} class="text-[10px]">
-                          {submission.status}
-                        </Badge>
-                      </div>
-                      <p class="text-xs text-muted-foreground">
-                        {submission.formLabel} &middot; {formatDate(submission.submittedAt)}
-                      </p>
-                    </div>
-                  </div>
-                  <ArrowRight class="size-4 text-muted-foreground" />
-                </Card.Content>
-              </Card.Root>
+              <StatusIcon class="size-4 shrink-0 text-muted-foreground" />
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="truncate text-sm font-medium">
+                    {submissionPreview(submission)}
+                  </span><Badge variant={statusColor(submission.status)} class="capitalize">
+                    {submission.status}
+                  </Badge>
+                </div>
+                <p class="mt-1 text-xs text-muted-foreground break-words">
+                  {submission.formLabel} &middot; {formatDate(submission.submittedAt)}
+                </p>
+              </div>
+              <ArrowRight class="size-4 shrink-0 text-muted-foreground" />
             </button>
           {/each}
         </div>
       {/if}
+      <div class="flex flex-wrap items-center justify-between gap-3" aria-busy={submissionsLoading}>
+        <p class="text-xs text-muted-foreground" role="status">
+          {#if submissionsLoading}Loading submissions…{:else if !submissionsError}{submissionTotal
+              ? (submissionPage - 1) * submissionLimit + 1
+              : 0}–{Math.min(submissionPage * submissionLimit, submissionTotal)} of {submissionTotal}
+            submissions{/if}
+        </p>
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex items-center gap-2">
+            <label for="submissions-per-page" class="text-xs text-muted-foreground">Per page</label>
+            <select
+              id="submissions-per-page"
+              aria-label="Submissions per page"
+              value={submissionLimit}
+              disabled={submissionsLoading || !!mutatingSubmissionId}
+              onchange={(event) => {
+                submissionLimit = Number(event.currentTarget.value);
+                submissionPage = 1;
+                void loadSubmissions();
+              }}
+              class="h-8 rounded-md border bg-background px-2 text-sm"
+            >
+              {#each [20, 50, 100] as size}<option value={size}>{size}</option>{/each}
+            </select>
+          </div>
+          <div class="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={submissionsLoading ||
+                !!submissionsError ||
+                !!mutatingSubmissionId ||
+                submissionPage <= 1}
+              onclick={() => {
+                submissionPage--;
+                void loadSubmissions();
+              }}
+            >
+              Previous
+            </Button>
+            <span class="text-xs text-muted-foreground">{submissionPage} / {submissionPages}</span>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={submissionsLoading ||
+                !!submissionsError ||
+                !!mutatingSubmissionId ||
+                submissionPage >= submissionPages}
+              onclick={() => {
+                submissionPage++;
+                void loadSubmissions();
+              }}
+            >
+              Next
+            </Button>
+          </div>
+        </div>
+      </div>
     </Tabs.Content>
   </Tabs.Root>
 </div>
@@ -863,7 +1098,6 @@ ${options}
     {#if editingForm}
       <Dialog.Header>
         <Dialog.Title>Configure {editingForm.collectionLabel}</Dialog.Title>
-        <Dialog.Description>Set up public submission handling for this form.</Dialog.Description>
       </Dialog.Header>
       <form
         onsubmit={(e) => {
@@ -876,7 +1110,6 @@ ${options}
         <div class="flex items-center justify-between">
           <div>
             <label for="form-enabled" class="text-sm font-medium">Accept submissions</label>
-            <p class="text-xs text-muted-foreground">Enable the public API endpoint</p>
           </div>
           <Switch.Root id="form-enabled" bind:checked={editingForm.enabled} />
         </div>
@@ -913,7 +1146,6 @@ ${options}
           <div class="flex items-center justify-between">
             <div>
               <label for="form-notify" class="text-sm font-medium">Email notifications</label>
-              <p class="text-xs text-muted-foreground">Get notified of new submissions</p>
             </div>
             <Switch.Root id="form-notify" bind:checked={editingForm.emailNotifications} />
           </div>
@@ -937,7 +1169,6 @@ ${options}
           <div class="flex items-center justify-between">
             <div>
               <label for="form-captcha" class="text-sm font-medium">CAPTCHA protection</label>
-              <p class="text-xs text-muted-foreground">Prevent spam submissions</p>
             </div>
             <Switch.Root id="form-captcha" bind:checked={editingForm.captchaEnabled} />
           </div>
@@ -952,15 +1183,15 @@ ${options}
                     if (v && editingForm) editingForm.captchaProvider = v;
                   }}
                 >
-                  <Select.Trigger>
+                  <Select.Trigger aria-label="CAPTCHA provider">
                     {editingForm.captchaProvider === "recaptcha"
-                      ? "Google reCAPTCHA"
+                      ? "Google reCAPTCHA v2"
                       : editingForm.captchaProvider === "turnstile"
                         ? "Cloudflare Turnstile"
                         : "hCaptcha"}
                   </Select.Trigger>
                   <Select.Content>
-                    <Select.Item value="recaptcha">Google reCAPTCHA v3</Select.Item>
+                    <Select.Item value="recaptcha">Google reCAPTCHA v2</Select.Item>
                     <Select.Item value="turnstile">Cloudflare Turnstile</Select.Item>
                     <Select.Item value="hcaptcha">hCaptcha</Select.Item>
                   </Select.Content>
@@ -992,8 +1223,14 @@ ${options}
           {/if}
         </div>
 
+        {#if formSaveError}<p role="alert" class="text-sm text-destructive">{formSaveError}</p>{/if}
         <Dialog.Footer>
-          <Button variant="outline" type="button" onclick={() => (showFormDialog = false)}>
+          <Button
+            disabled={savingForm}
+            variant="outline"
+            type="button"
+            onclick={() => (showFormDialog = false)}
+          >
             Cancel
           </Button>
           <Button type="submit" disabled={savingForm}>
@@ -1012,9 +1249,9 @@ ${options}
 <Dialog.Root bind:open={showCreateForm}>
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
-      <Dialog.Title>Create Form Endpoint</Dialog.Title>
+      <Dialog.Title>New form</Dialog.Title>
       <Dialog.Description>
-        Choose a collection to accept public submissions. A new API endpoint will be created.
+        New forms start with name, email, and message fields. Enable submissions in Settings.
       </Dialog.Description>
     </Dialog.Header>
     <form
@@ -1038,14 +1275,25 @@ ${options}
           required
         />
         <p class="text-xs text-muted-foreground">
-          Select an existing collection or this will create a new one.
+          Use an existing collection name or create a new one. Existing fields are kept.
         </p>
       </div>
+      {#if createError}<p role="alert" class="text-sm text-destructive">{createError}</p>{/if}
       <Dialog.Footer>
-        <Button variant="outline" type="button" onclick={() => (showCreateForm = false)}>
+        <Button
+          disabled={creating}
+          variant="outline"
+          type="button"
+          onclick={() => (showCreateForm = false)}
+        >
           Cancel
         </Button>
-        <Button type="submit" disabled={!newFormLabel || !newFormCollection}>Create</Button>
+        <Button
+          type="submit"
+          disabled={creating || !newFormLabel.trim() || !slugify(newFormCollection)}
+        >
+          {creating ? "Creating…" : "Create"}
+        </Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>
@@ -1058,7 +1306,7 @@ ${options}
     if (!open) selectedSubmission = null;
   }}
 >
-  <Dialog.Content class="sm:max-w-lg">
+  <Dialog.Content class="sm:max-w-lg max-h-[85dvh] overflow-y-auto">
     {#if selectedSubmission}
       <Dialog.Header>
         <Dialog.Title>Submission Detail</Dialog.Title>
@@ -1081,13 +1329,17 @@ ${options}
               <span class="w-24 shrink-0 text-sm font-medium text-muted-foreground capitalize">
                 {key.replace(/_/g, " ")}
               </span>
-              <span class="text-sm break-words">{displayValue(value, key)}</span>
+              <span
+                class="min-w-0 text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+              >
+                {displayValue(value, key)}
+              </span>
             </div>
           {/each}
         </div>
 
-        <div class="flex items-center gap-2">
-          {#if selectedSubmission.status !== "reviewed"}
+        <div class="flex flex-wrap items-center gap-2">
+          {#if canModerate(selectedSubmission.formName) && selectedSubmission.status !== "reviewed"}
             <Button
               size="sm"
               onclick={() => void markSubmission(selectedSubmission!.id, "reviewed")}
@@ -1097,7 +1349,7 @@ ${options}
               Mark reviewed
             </Button>
           {/if}
-          {#if selectedSubmission.status !== "spam"}
+          {#if canModerate(selectedSubmission.formName) && selectedSubmission.status !== "spam"}
             <Button
               variant="outline"
               size="sm"
@@ -1108,16 +1360,41 @@ ${options}
               Mark as spam
             </Button>
           {/if}
-          <Button
-            variant="destructive"
-            size="sm"
-            onclick={() => void deleteSubmission(selectedSubmission!.id)}
-            disabled={mutatingSubmissionId === selectedSubmission.id}
-          >
-            <Trash2 class="mr-1 size-3" />
-            Delete
-          </Button>
+          {#if canModerate(selectedSubmission.formName, true)}<Button
+              variant="destructive"
+              size="sm"
+              onclick={() => (confirmingDelete = true)}
+              disabled={mutatingSubmissionId === selectedSubmission.id}
+            >
+              <Trash2 class="mr-1 size-3" />
+              Delete
+            </Button>{/if}
         </div>
+        {#if confirmingDelete}
+          <div class="rounded-md border border-destructive/30 p-3 space-y-3">
+            <p class="text-sm">Permanently delete this submission? This cannot be undone.</p>
+            <div class="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!!mutatingSubmissionId}
+                onclick={() => (confirmingDelete = false)}
+              >
+                Cancel
+              </Button><Button
+                size="sm"
+                variant="destructive"
+                disabled={!!mutatingSubmissionId}
+                onclick={() => void deleteSubmission(selectedSubmission!.id)}
+              >
+                {mutatingSubmissionId ? "Deleting…" : "Delete submission"}
+              </Button>
+            </div>
+          </div>
+        {/if}
+        {#if submissionActionError}<p role="alert" class="text-sm text-destructive">
+            {submissionActionError}
+          </p>{/if}
       </div>
     {/if}
   </Dialog.Content>
@@ -1125,18 +1402,21 @@ ${options}
 
 <!-- Embed Code Dialog -->
 <Dialog.Root bind:open={showEmbed}>
-  <Dialog.Content class="sm:max-w-lg">
+  <Dialog.Content class="sm:max-w-lg min-w-0 overflow-x-hidden">
     <Dialog.Header>
       <Dialog.Title>Embed {selectedEmbedForm?.collectionLabel ?? "Form"}</Dialog.Title>
-      <Dialog.Description>Copy the code below and paste it into your website.</Dialog.Description>
     </Dialog.Header>
 
-    <div class="space-y-4">
+    <div class="min-w-0 max-w-full space-y-4">
+      {#if selectedEmbedForm && !selectedEmbedForm.enabled}<p class="text-sm text-muted-foreground">
+          Enable submissions in Settings before using this form.
+        </p>{/if}
       <div class="flex gap-2">
         <button
           class="rounded-md px-3 py-1.5 text-sm transition-colors {embedFormat === 'html'
             ? 'bg-primary text-primary-foreground'
             : 'bg-muted text-muted-foreground'}"
+          aria-pressed={embedFormat === "html"}
           onclick={() => (embedFormat = "html")}
         >
           HTML Form
@@ -1145,22 +1425,34 @@ ${options}
           class="rounded-md px-3 py-1.5 text-sm transition-colors {embedFormat === 'iframe'
             ? 'bg-primary text-primary-foreground'
             : 'bg-muted text-muted-foreground'}"
+          aria-pressed={embedFormat === "iframe"}
           onclick={() => (embedFormat = "iframe")}
         >
           iFrame
         </button>
       </div>
 
-      <div class="relative">
-        <pre
-          class="max-h-64 overflow-auto rounded-lg bg-muted p-4 text-xs font-mono">{embedCode}</pre>
+      <div class="relative min-w-0 max-w-full">
+        <textarea
+          readonly
+          wrap="off"
+          aria-label="Embed code"
+          rows={embedFormat === "iframe" ? 7 : 12}
+          value={embedCode}
+          class="block w-full min-w-0 max-w-full max-h-[min(16rem,40dvh)] resize-none overflow-auto rounded-lg bg-muted p-4 pr-14 text-xs font-mono focus-visible:outline-2 focus-visible:outline-ring"
+        ></textarea>
         <Button
           variant="outline"
           size="sm"
           class="absolute right-2 top-2"
-          onclick={() => {
-            navigator.clipboard.writeText(embedCode);
-            toast.success("Code copied to clipboard");
+          aria-label="Copy embed code"
+          onclick={async () => {
+            try {
+              await navigator.clipboard.writeText(embedCode);
+              toast.success("Embed code copied");
+            } catch {
+              toast.error("Could not copy. Select and copy the code manually.");
+            }
           }}
         >
           <Copy class="size-3" />
@@ -1169,11 +1461,9 @@ ${options}
 
       <p class="text-xs text-muted-foreground">
         {#if embedFormat === "html"}
-          This snippet is generated from the current form schema and posts directly to your public
-          submission endpoint.
+          Paste this code into your website.
         {:else}
-          The iframe uses the hosted public form page and is the easiest option when CAPTCHA is
-          enabled.
+          Embeds the hosted form, including CAPTCHA and regional date inputs.
         {/if}
       </p>
     </div>
@@ -1189,170 +1479,181 @@ ${options}
   <Dialog.Content class="sm:max-w-xl max-h-[85vh] overflow-y-auto">
     <Dialog.Header>
       <Dialog.Title>Form Fields</Dialog.Title>
-      <Dialog.Description>
-        Add, remove, and reorder fields for this form. Drag to reorder.
-      </Dialog.Description>
+      <Dialog.Description>Field changes also update the collection schema.</Dialog.Description>
     </Dialog.Header>
 
     <div class="space-y-3">
-      {#if builderFields.length === 0}
-        <div class="flex flex-col items-center justify-center rounded-lg border border-dashed py-8">
-          <ListChecks class="mb-2 size-8 text-muted-foreground/50" />
-          <p class="text-sm text-muted-foreground">No fields yet. Add your first field.</p>
-        </div>
-      {:else}
-        {#each builderFields as field (field.id)}
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <fieldset disabled={savingSchema} class="min-w-0 space-y-3">
+        {#if builderFields.length === 0}
           <div
-            class="rounded-lg border transition-all {dragOverFieldId === field.id
-              ? 'ring-2 ring-primary'
-              : ''} {editingFieldId === field.id ? 'bg-accent/30' : ''}"
-            ondragover={(e) => handleFieldDragOver(e, field.id)}
-            ondragleave={() => (dragOverFieldId = null)}
-            ondrop={() => handleFieldDrop(field.id)}
+            class="flex flex-col items-center justify-center rounded-lg border border-dashed py-8"
           >
-            <div class="flex items-center gap-2 px-3 py-2">
-              <!-- svelte-ignore a11y_no_static_element_interactions -->
-              <div
-                class="cursor-grab text-muted-foreground active:cursor-grabbing"
-                draggable="true"
-                ondragstart={() => handleFieldDragStart(field.id)}
-                ondragend={() => {
-                  draggingFieldId = null;
-                  dragOverFieldId = null;
-                }}
-              >
-                <GripVertical class="size-4" />
-              </div>
-
-              {#if field.type === "email"}
-                <AtSign class="size-4 text-muted-foreground" />
-              {:else if field.type === "number"}
-                <Hash class="size-4 text-muted-foreground" />
-              {:else if field.type === "textarea"}
-                <FileText class="size-4 text-muted-foreground" />
-              {:else if field.type === "select"}
-                <ListChecks class="size-4 text-muted-foreground" />
-              {:else if field.type === "checkbox"}
-                <ToggleLeft class="size-4 text-muted-foreground" />
-              {:else}
-                <Type class="size-4 text-muted-foreground" />
-              {/if}
-
-              <span class="flex-1 text-sm font-medium">{field.label || "Untitled"}</span>
-
-              {#if field.required}
-                <Badge variant="outline" class="text-[9px]">Required</Badge>
-              {/if}
-              <Badge variant="secondary" class="text-[9px]">{field.type}</Badge>
-
-              <button
-                class="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                onclick={() => (editingFieldId = editingFieldId === field.id ? null : field.id)}
-              >
-                <Settings class="size-3.5" />
-              </button>
-              <button
-                class="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                onclick={() => removeBuilderField(field.id)}
-              >
-                <X class="size-3.5" />
-              </button>
-            </div>
-
-            <!-- Expanded field editor -->
-            {#if editingFieldId === field.id}
-              <div class="space-y-3 border-t px-3 py-3">
-                <div class="grid grid-cols-2 gap-3">
-                  <div class="space-y-1">
-                    <label for="fb-label-{field.id}" class="text-xs font-medium">Label</label>
-                    <Input
-                      id="fb-label-{field.id}"
-                      bind:value={field.label}
-                      class="h-8 text-xs"
-                      placeholder="Field label"
-                    />
-                  </div>
-                  <div class="space-y-1">
-                    <label for="fb-name-{field.id}" class="text-xs font-medium">API name</label>
-                    <Input
-                      id="fb-name-{field.id}"
-                      bind:value={field.name}
-                      class="h-8 font-mono text-xs"
-                      placeholder="field_name"
-                    />
-                  </div>
-                </div>
-                <div class="grid grid-cols-2 gap-3">
-                  <div class="space-y-1">
-                    <span class="text-xs font-medium">Type</span>
-                    <Select.Root
-                      type="single"
-                      value={field.type}
-                      onValueChange={(v) => {
-                        if (v) field.type = v as FormField["type"];
-                      }}
-                    >
-                      <Select.Trigger class="h-8 text-xs">
-                        {FIELD_TYPES.find((t) => t.value === field.type)?.label ?? field.type}
-                      </Select.Trigger>
-                      <Select.Content>
-                        {#each FIELD_TYPES as ft}
-                          <Select.Item value={ft.value}>{ft.label}</Select.Item>
-                        {/each}
-                      </Select.Content>
-                    </Select.Root>
-                  </div>
-                  <div class="space-y-1">
-                    <label for="fb-ph-{field.id}" class="text-xs font-medium">Placeholder</label>
-                    <Input
-                      id="fb-ph-{field.id}"
-                      bind:value={field.placeholder}
-                      class="h-8 text-xs"
-                      placeholder="Placeholder text"
-                    />
-                  </div>
-                </div>
-                <div class="flex items-center gap-3">
-                  <div class="flex items-center gap-2">
-                    <Switch.Root id="fb-req-{field.id}" bind:checked={field.required} />
-                    <label for="fb-req-{field.id}" class="text-xs font-medium">Required</label>
-                  </div>
-                </div>
-                {#if field.type === "select"}
-                  <div class="space-y-1">
-                    <label for="fb-opts-{field.id}" class="text-xs font-medium">
-                      Options (comma-separated)
-                    </label>
-                    <Input
-                      id="fb-opts-{field.id}"
-                      value={field.options.join(", ")}
-                      oninput={(e) => {
-                        field.options = e.currentTarget.value
-                          .split(",")
-                          .map((s) => s.trim())
-                          .filter(Boolean);
-                      }}
-                      class="h-8 text-xs"
-                      placeholder="Option 1, Option 2, Option 3"
-                    />
-                  </div>
-                {/if}
-              </div>
-            {/if}
+            <ListChecks class="mb-2 size-8 text-muted-foreground/50" />
+            <p class="text-sm text-muted-foreground">No fields yet. Add your first field.</p>
           </div>
-        {/each}
-      {/if}
+        {:else}
+          {#each builderFields as field (field.id)}
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <div
+              class="rounded-lg border transition-all {dragOverFieldId === field.id
+                ? 'ring-2 ring-primary'
+                : ''} {editingFieldId === field.id ? 'bg-accent/30' : ''}"
+              ondragover={(e) => handleFieldDragOver(e, field.id)}
+              ondragleave={() => (dragOverFieldId = null)}
+              ondrop={() => handleFieldDrop(field.id)}
+            >
+              <div class="flex flex-wrap items-center gap-2 px-3 py-2">
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <div
+                  class="cursor-grab text-muted-foreground active:cursor-grabbing"
+                  draggable="true"
+                  ondragstart={() => handleFieldDragStart(field.id)}
+                  ondragend={() => {
+                    draggingFieldId = null;
+                    dragOverFieldId = null;
+                  }}
+                >
+                  <GripVertical class="size-4" />
+                </div>
 
-      <Button variant="outline" class="w-full" onclick={addBuilderField}>
-        <Plus class="mr-2 size-4" />
-        Add field
-      </Button>
+                <div class="min-w-0 flex-1 space-y-1">
+                  <p class="break-words text-sm font-medium">{field.label || "Untitled"}</p>
+                  <div class="flex flex-wrap gap-1">
+                    {#if field.required}<Badge variant="outline" class="text-[10px]">
+                        Required
+                      </Badge>{/if}<Badge variant="secondary" class="text-[10px]">
+                      {field.type}
+                    </Badge>
+                  </div>
+                </div>
+                <div class="ml-auto flex shrink-0 items-center gap-1">
+                  <button
+                    aria-label="Move {field.label} up"
+                    class="flex size-7 items-center justify-center rounded hover:bg-muted disabled:opacity-30"
+                    disabled={builderFields[0]?.id === field.id}
+                    onclick={() => moveField(field.id, -1)}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    aria-label="Move {field.label} down"
+                    class="flex size-7 items-center justify-center rounded hover:bg-muted disabled:opacity-30"
+                    disabled={builderFields.at(-1)?.id === field.id}
+                    onclick={() => moveField(field.id, 1)}
+                  >
+                    ↓
+                  </button>
+                  <button
+                    class="flex size-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+                    aria-label="Edit {field.label || 'field'}"
+                    aria-expanded={editingFieldId === field.id}
+                    onclick={() => (editingFieldId = editingFieldId === field.id ? null : field.id)}
+                  >
+                    <Settings class="size-3.5" />
+                  </button>
+                  <button
+                    class="flex size-7 items-center justify-center rounded text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                    aria-label="Remove {field.label || 'field'}"
+                    onclick={() => removeBuilderField(field.id)}
+                  >
+                    <X class="size-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <!-- Expanded field editor -->
+              {#if editingFieldId === field.id}
+                <div class="space-y-3 border-t px-3 py-3">
+                  <div class="grid grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                      <label for="fb-label-{field.id}" class="text-xs font-medium">Label</label>
+                      <Input
+                        id="fb-label-{field.id}"
+                        bind:value={field.label}
+                        class="h-8 text-xs"
+                        placeholder="Field label"
+                      />
+                    </div>
+                    <div class="space-y-1">
+                      <label for="fb-name-{field.id}" class="text-xs font-medium">API name</label>
+                      <Input
+                        id="fb-name-{field.id}"
+                        bind:value={field.name}
+                        class="h-8 font-mono text-xs"
+                        placeholder="field_name"
+                      />
+                    </div>
+                  </div>
+                  <div class="grid grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                      <span class="text-xs font-medium">Type</span>
+                      <Select.Root
+                        type="single"
+                        value={field.type}
+                        onValueChange={(v) => {
+                          if (v) field.type = v as FormField["type"];
+                        }}
+                      >
+                        <Select.Trigger aria-label="Type for {field.label}" class="h-8 text-xs">
+                          {FIELD_TYPES.find((t) => t.value === field.type)?.label ?? field.type}
+                        </Select.Trigger>
+                        <Select.Content>
+                          {#each FIELD_TYPES as ft}
+                            <Select.Item value={ft.value}>{ft.label}</Select.Item>
+                          {/each}
+                        </Select.Content>
+                      </Select.Root>
+                    </div>
+                    <div class="space-y-1">
+                      <label for="fb-ph-{field.id}" class="text-xs font-medium">Placeholder</label>
+                      <Input
+                        id="fb-ph-{field.id}"
+                        bind:value={field.placeholder}
+                        class="h-8 text-xs"
+                        placeholder="Placeholder text"
+                      />
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-3">
+                    <div class="flex items-center gap-2">
+                      <Switch.Root id="fb-req-{field.id}" bind:checked={field.required} />
+                      <label for="fb-req-{field.id}" class="text-xs font-medium">Required</label>
+                    </div>
+                  </div>
+                  {#if field.type === "select" || field.type === "multiselect"}
+                    <div class="space-y-1">
+                      <label for="fb-opts-{field.id}" class="text-xs font-medium">
+                        Options (comma-separated)
+                      </label>
+                      <Input
+                        id="fb-opts-{field.id}"
+                        bind:value={field.optionsText}
+                        class="h-8 text-xs"
+                        placeholder="Option 1, Option 2, Option 3"
+                      />
+                    </div>
+                  {/if}
+                </div>
+              {/if}
+            </div>
+          {/each}
+        {/if}
+
+        <Button variant="outline" class="w-full" onclick={addBuilderField}>
+          <Plus class="mr-2 size-4" />
+          Add field
+        </Button>
+      </fieldset>
+      {#if schemaError}<p role="alert" class="text-sm text-destructive">{schemaError}</p>{/if}
     </div>
 
     <Dialog.Footer>
-      <Button variant="outline" onclick={() => (showFormBuilder = false)}>Cancel</Button>
-      <Button onclick={() => void saveFormSchema()}>Save schema</Button>
+      <Button disabled={savingSchema} variant="outline" onclick={() => (showFormBuilder = false)}>
+        Cancel
+      </Button>
+      <Button disabled={savingSchema} onclick={() => void saveFormSchema()}>
+        {savingSchema ? "Saving…" : "Save fields"}
+      </Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

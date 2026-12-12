@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"dhi/internal/auth"
@@ -176,6 +177,8 @@ func (h *FormsHandler) ListSubmissions(w http.ResponseWriter, r *http.Request) {
 	}
 	roleDef := h.resolveRoleDefinition(r, access)
 
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	items, err := h.forms.ListSubmissions(
 		r.Context(),
 		access.UserID,
@@ -184,12 +187,13 @@ func (h *FormsHandler) ListSubmissions(w http.ResponseWriter, r *http.Request) {
 		roleDef,
 		r.URL.Query().Get("status"),
 		r.URL.Query().Get("form"),
+		page, limit,
 	)
 	if err != nil {
 		respond.Error(w, statusForFormsError(err), "failed to load submissions")
 		return
 	}
-	respond.JSON(w, http.StatusOK, map[string]any{"submissions": items})
+	respond.JSON(w, http.StatusOK, items)
 }
 
 func (h *FormsHandler) UpdateSubmissionStatus(w http.ResponseWriter, r *http.Request) {
@@ -242,6 +246,7 @@ func (h *FormsHandler) UpdateSubmissionStatus(w http.ResponseWriter, r *http.Req
 		respond.Error(w, statusForFormsError(err), err.Error())
 		return
 	}
+	item = h.forms.FilterSubmissionForRole(r.Context(), access.UserID, r.PathValue("space"), item, roleDef)
 	respond.JSON(w, http.StatusOK, map[string]any{"submission": item})
 }
 
