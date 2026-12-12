@@ -1471,6 +1471,9 @@ SET name = EXCLUDED.name,
 			return fmt.Errorf("upsert seed subscriber %s: %w", subscriber.email, err)
 		}
 	}
+	if err := s.seedNewsletters(ctx, userID, spaceID, postEntryID, now); err != nil {
+		return err
+	}
 
 	comments := []struct {
 		key      string
