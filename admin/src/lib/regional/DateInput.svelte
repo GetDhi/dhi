@@ -24,6 +24,14 @@
   } = $props();
   let picker: HTMLInputElement;
   let error = $state("");
+  function openPicker() {
+    // A blank datetime-local input can remain incomplete after choosing a date.
+    // Seed its time in the site's timezone without changing the field on cancel.
+    if (type === "datetime-local" && !nativeValue) {
+      picker.value = pickerDateTimeValue(new Date().toISOString()).slice(0, 16);
+    }
+    picker.showPicker();
+  }
   function change(next: string) {
     try {
       value = parseInput(next, type);
@@ -62,7 +70,7 @@
       aria-hidden="true"
       {disabled}
       class="pointer-events-none absolute right-0 top-0 size-9 opacity-0"
-      onchange={(event) => {
+      oninput={(event) => {
         change(event.currentTarget.value);
       }}
     />
@@ -72,7 +80,7 @@
       class="absolute right-0.5 top-0.5"
       aria-label={type === "date" ? "Choose date" : "Choose date and time"}
       {disabled}
-      onclick={() => picker?.showPicker()}
+      onclick={openPicker}
     >
       <CalendarDays />
     </Button>

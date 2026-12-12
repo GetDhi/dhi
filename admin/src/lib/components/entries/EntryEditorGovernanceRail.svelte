@@ -1,10 +1,10 @@
 <script lang="ts">
+  import { statusActionLabel, statusLabel } from "./entry-status-labels";
   import RegionalDateInput from "$lib/regional/DateInput.svelte";
   import { formatDateTime as regionalFormatDateTime } from "$lib/regional/index.svelte";
   import { Button } from "$lib/components/ui/button";
   import { Badge } from "$lib/components/ui/badge";
-  import { Input } from "$lib/components/ui/input";
-  import { Calendar, Clock3, GitBranch, Rocket } from "@lucide/svelte";
+  import { Clock3, GitBranch, Rocket } from "@lucide/svelte";
   import type { Entry } from "$lib/api/content";
   import type { RuntimeStatus } from "$lib/api/system";
   type EntryStatusOption = {
@@ -45,7 +45,12 @@
     localizationRailProps?: Record<string, unknown>;
   } = $props();
   let statusActions = $derived(
-    availableStatuses.filter((item) => item.value !== status && item.value !== "scheduled"),
+    availableStatuses.filter(
+      (item) =>
+        item.value !== status &&
+        item.value !== "scheduled" &&
+        !(status === "scheduled" && item.value === "draft"),
+    ),
   );
   let localizationReadyForLive = $derived(
     Boolean(localizationRailProps.translationReadyForLive ?? true),
@@ -58,17 +63,19 @@
 <div class="space-y-5">
   <section class="space-y-3 border-b pb-5">
     <div class="flex items-center justify-between gap-3">
-      <h3 class="text-sm font-semibold text-foreground">Workflow</h3>
-      <Badge variant={status === "published" ? "default" : "outline"}>{status}</Badge>
+      <h3 class="text-sm font-semibold text-foreground">Revision status</h3>
+      <Badge variant={status === "published" ? "default" : "outline"}>{statusLabel(status)}</Badge>
     </div>
 
     <div class="divide-y rounded-md border text-xs">
       <div class="flex items-center justify-between gap-3 px-3 py-2.5">
         <span class="flex items-center gap-2 text-muted-foreground">
           <Rocket class="size-3.5" />
-          Live state
+          Website
         </span>
-        <span class="font-medium text-foreground">{liveState || "Not live"}</span>
+        <span class="font-medium text-foreground">
+          {entry?.published_at || entry?.status === "published" ? "Live" : "Not live"}
+        </span>
       </div>
       <div class="flex items-center justify-between gap-3 px-3 py-2.5">
         <span class="flex items-center gap-2 text-muted-foreground">
@@ -80,21 +87,13 @@
       <div class="flex items-center justify-between gap-3 px-3 py-2.5">
         <span class="flex items-center gap-2 text-muted-foreground">
           <Clock3 class="size-3.5" />
-          Published
+          Live since
         </span>
         <span class="text-right text-foreground">
-          {entry?.published_at ? regionalFormatDateTime(entry.published_at) : "Not published"}
+          {entry?.published_at ? regionalFormatDateTime(entry.published_at) : "—"}
         </span>
       </div>
     </div>
-
-    {#if entry?.published_at}
-      <p class="text-xs text-muted-foreground">
-        Live since {regionalFormatDateTime(entry.published_at)}
-      </p>
-    {:else if status !== "published"}
-      <p class="text-xs text-muted-foreground">This entry is not currently live.</p>
-    {/if}
 
     {#if !isNew}
       {#if !canEditCurrentEntry}
@@ -107,14 +106,14 @@
           {#each statusActions as statusOption}
             <Button
               size="sm"
-              variant={statusOption.value === "published" ? "default" : "outline"}
+              variant="outline"
               class="w-full justify-center"
               onclick={() => onchangestatus?.(statusOption.value)}
               disabled={!canEditCurrentEntry ||
                 ((statusOption.value === "published" || statusOption.value === "scheduled") &&
                   !publishReadyForLive)}
             >
-              {statusOption.label}
+              {statusActionLabel(statusOption.value, statusOption.label, status)}
             </Button>
           {/each}
         </div>
@@ -158,25 +157,33 @@
         </p>
       {/if}
 
-      <div class="flex items-center gap-2">
+      <div class="space-y-2">
         <RegionalDateInput
+          id="publication-schedule"
           type="datetime-local"
           aria-label="Publication date and time"
           value={scheduledAt}
           onValueChange={(value) => onupdatescheduledat?.(value)}
-          class="flex-1 text-xs"
+          class="w-full text-xs"
           disabled={!canEditCurrentEntry}
         />
-        <Button
-          variant="outline"
-          size="sm"
-          aria-label="Schedule publication"
-          title="Schedule publication"
-          onclick={() => onhandleschedule?.()}
-          disabled={!canEditCurrentEntry || !scheduledAt || !publishReadyForLive}
-        >
-          <Calendar class="size-4" />
-        </Button>
+        <div class="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={entry.scheduled_at ? "Reschedule publication" : "Schedule publication"}
+            title={entry.scheduled_at ? "Reschedule publication" : "Schedule publication"}
+            onclick={() => onhandleschedule?.()}
+            disabled={!canEditCurrentEntry || !scheduledAt || !publishReadyForLive}
+          >
+            {entry.scheduled_at ? "Reschedule" : "Schedule"}
+          </Button>
+          {#if entry.scheduled_at}
+            <Button variant="outline" size="sm" onclick={() => onchangestatus?.("draft")}>
+              Cancel schedule
+            </Button>
+          {/if}
+        </div>
       </div>
     </section>
   {/if}

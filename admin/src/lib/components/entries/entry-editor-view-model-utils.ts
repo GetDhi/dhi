@@ -271,7 +271,9 @@ export function buildWorkflowViewModel(params: {
     : params.entry.status === "published"
       ? "Live"
       : params.entry.status === "scheduled"
-        ? "Scheduled"
+        ? params.entry.published_at
+          ? "Live · update scheduled"
+          : "Not live"
         : params.entry.published_at
           ? "Changes not live"
           : "Draft only";

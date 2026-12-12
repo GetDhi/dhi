@@ -297,7 +297,11 @@ export function createEntryEditorController(options: EntryEditorControllerOption
         expectedVersion: entry.current_version,
       });
       options.applySavedEntry(savedEntry);
-      toast.success(`Status changed to ${newStatus}`);
+      toast.success(
+        entry.status === "scheduled" && newStatus === "draft"
+          ? "Schedule canceled"
+          : `Status changed to ${newStatus}`,
+      );
     } catch (err) {
       options.onSaveError(err, "Failed to change status");
     }

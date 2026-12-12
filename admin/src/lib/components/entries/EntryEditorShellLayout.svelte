@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { formatDateTime as regionalFormatDateTime } from "$lib/regional/index.svelte";
   import {
     Activity,
@@ -976,6 +977,13 @@
       availableStatuses={props.availableStatuses}
       publishReadyForLive={props.publishReadyForLive}
       onchangestatus={props.onchangestatus}
+      onopenschedule={async () => {
+        props.onselectrightpanel?.("workflow");
+        props.onsetrightrailopen?.(true);
+        props.onsetworkspacesurface?.("entry");
+        await tick();
+        document.getElementById("publication-schedule")?.focus();
+      }}
     />
   </section>
 

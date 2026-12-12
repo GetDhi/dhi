@@ -504,7 +504,7 @@ func TestLocalizationConfigCollapsesLocalesWhenDisabled(t *testing.T) {
 	}
 }
 
-func TestPreservePublishedSnapshotForRestoredDraft(t *testing.T) {
+func TestPreservePublishedSnapshot(t *testing.T) {
 	now := time.Now().UTC()
 	tests := []struct {
 		name      string
@@ -517,6 +517,11 @@ func TestPreservePublishedSnapshotForRestoredDraft(t *testing.T) {
 		{"restore never published entry", Entry{Status: "draft"}, "draft", true, false},
 		{"restore explicitly unpublished entry", Entry{Status: "draft"}, "draft", true, false},
 		{"continue editing restored draft", Entry{Status: "draft", PublishedAt: &now}, "draft", false, true},
+		{"schedule live entry", Entry{Status: "published", PublishedAt: &now}, "scheduled", false, true},
+		{"cancel live update schedule", Entry{Status: "scheduled", PublishedAt: &now}, "draft", false, true},
+		{"schedule unpublished entry", Entry{Status: "draft"}, "scheduled", false, false},
+		{"cancel unpublished schedule", Entry{Status: "scheduled"}, "draft", false, false},
+		{"archive scheduled update", Entry{Status: "scheduled", PublishedAt: &now}, "archived", false, false},
 		{"schedule restored draft", Entry{Status: "draft", PublishedAt: &now}, "scheduled", false, true},
 		{"ordinary unpublish", Entry{Status: "published", PublishedAt: &now}, "draft", false, false},
 		{"archive restored draft", Entry{Status: "draft", PublishedAt: &now}, "archived", false, false},

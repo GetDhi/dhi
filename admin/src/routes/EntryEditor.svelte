@@ -1029,6 +1029,12 @@
     setAssetPickerField: (fieldName) => {
       assetPickerField = fieldName;
     },
+    setStatus: (value) => {
+      status = value;
+    },
+    setCurrentLocale: (value) => {
+      currentLocale = value;
+    },
     setCommentMode: (mode) => {
       commentMode = mode;
     },

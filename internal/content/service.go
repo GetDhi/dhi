@@ -3155,8 +3155,8 @@ func randomID(prefix string) (string, error) {
 	return fmt.Sprintf("%s_%s", prefix, hex.EncodeToString(buf)), nil
 }
 
-// Preserve a live snapshot while editing or scheduling a restored draft. A normal
-// published-to-draft transition retains its existing unpublish behavior.
+// Scheduling retains the current live snapshot until the replacement is published.
+// Restored drafts also retain it; an ordinary published-to-draft transition unpublishes.
 func preservePublishedSnapshot(previous Entry, status string, restoring bool) bool {
-	return previous.PublishedAt != nil && (status == "draft" || status == "scheduled") && (restoring || previous.Status != "published")
+	return previous.PublishedAt != nil && (status == "draft" || status == "scheduled") && (status == "scheduled" || restoring || previous.Status != "published")
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { statusActionLabel, statusLabel } from "./entry-status-labels";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
@@ -76,6 +77,7 @@
     availableStatuses = [],
     publishReadyForLive = true,
     onchangestatus,
+    onopenschedule,
   }: {
     collectionLabel?: string;
     collectionName?: string;
@@ -122,6 +124,7 @@
     workspaceSurface?: WorkspaceSurface;
     availableStatuses?: EntryStatusOption[];
     publishReadyForLive?: boolean;
+    onopenschedule?: () => void;
     onchangestatus?: (nextStatus: string) => void;
   } = $props();
   let displayTitle = $derived(
@@ -139,16 +142,6 @@
   );
   let statusActions = $derived(
     availableStatuses.filter((item) => item.value !== status && item.value !== "scheduled"),
-  );
-  let primaryStatusAction = $derived(
-    statusActions.find((item) => item.value === "published") ?? statusActions[0] ?? null,
-  );
-  let statusActionLabel = $derived(
-    status === "published"
-      ? "Published"
-      : primaryStatusAction?.value === "published"
-        ? "Publish"
-        : "Status",
   );
   let showStatusActionMenu = $derived(
     showEntrySurfaceActions && !isNew && availableStatuses.length > 0,
@@ -182,9 +175,6 @@
 
     return `Editing ${displayTitle}.`;
   });
-  function statusDisplay(value: string): string {
-    return value.replace(/_/g, " ");
-  }
 </script>
 
 <div class="border-b bg-background">
@@ -230,12 +220,12 @@
             {"Translation"}
           </Badge>
         {/if}
-        {#if showEntrySurfaceActions && !showStatusActionMenu}
+        {#if showEntrySurfaceActions}
           <Badge
             variant={status === "published" ? "default" : "outline"}
-            class="hidden sm:inline-flex"
+            class="shrink-0"
           >
-            {statusDisplay(status)}
+            {statusLabel(status)}
           </Badge>
         {/if}
         {#if showLocalizationSurfaceActions && showLocalizationCompare}
@@ -284,18 +274,15 @@
         {#if showStatusActionMenu}
           <DropdownMenu.Root>
             <DropdownMenu.Trigger>
-              <Button
-                variant={primaryStatusAction?.value === "published" ? "default" : "outline"}
-                disabled={!canEditWorkspace ||
-                  !primaryStatusAction ||
-                  (primaryStatusAction.value === "published" && !publishReadyForLive)}
-              >
-                {statusActionLabel}
-                <ChevronDown class="size-4" />
-              </Button>
+              {#snippet child({ props })}
+                <Button {...props} variant="outline" disabled={!canEditWorkspace}>
+                  Actions
+                  <ChevronDown class="size-4" />
+                </Button>
+              {/snippet}
             </DropdownMenu.Trigger>
             <DropdownMenu.Content align="end" class="w-52">
-              <DropdownMenu.Label>Change status</DropdownMenu.Label>
+              <DropdownMenu.Label>Publishing actions</DropdownMenu.Label>
               {#each statusActions as statusOption}
                 <DropdownMenu.Item
                   disabled={!canEditWorkspace ||
@@ -303,9 +290,17 @@
                       !publishReadyForLive)}
                   onSelect={() => onchangestatus?.(statusOption.value)}
                 >
-                  <span>{statusOption.label}</span>
+                  <span>{statusActionLabel(statusOption.value, statusOption.label, status)}</span>
                 </DropdownMenu.Item>
               {/each}
+              {#if availableStatuses.some((item) => item.value === "scheduled")}
+                <DropdownMenu.Item
+                  disabled={!canEditWorkspace || !publishReadyForLive}
+                  onSelect={() => onopenschedule?.()}
+                >
+                  {status === "scheduled" ? "Reschedule…" : "Schedule…"}
+                </DropdownMenu.Item>
+              {/if}
             </DropdownMenu.Content>
           </DropdownMenu.Root>
         {/if}

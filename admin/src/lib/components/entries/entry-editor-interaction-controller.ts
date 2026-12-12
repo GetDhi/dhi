@@ -75,6 +75,8 @@ type InteractionControllerOptions = {
   setAssetPickerOpen: (open: boolean) => void;
   getAssetPickerField: () => string;
   setAssetPickerField: (fieldName: string) => void;
+  setStatus: (status: string) => void;
+  setCurrentLocale: (locale: string) => void;
   setCommentMode: (mode: CommentMode) => void;
   setScheduledAt: (value: string) => void;
   setShowTranslateDialog: (open: boolean) => void;
@@ -332,6 +334,10 @@ export function createEntryEditorInteractionController(options: InteractionContr
     options.setEntry(saved);
     const savedState = options.buildSavedEntryState(saved);
     options.setFormData(savedState.formData);
+    options.setStatus(savedState.status);
+    options.setCommentMode(savedState.commentMode);
+    options.setScheduledAt(savedState.scheduledAt);
+    options.setCurrentLocale(savedState.currentLocale);
     options.setLastSavedData(savedState.lastSavedData);
     options.setStaleConflict(null);
     options.setSourceDraftState({
