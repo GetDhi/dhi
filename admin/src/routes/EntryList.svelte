@@ -11,7 +11,7 @@
     formatDateTime as regionalFormatDateTime,
     formatDate as regionalFormatDate,
   } from "$lib/regional/index.svelte";
-  import { tick } from "svelte";
+  import { onMount, tick } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { auth } from "$lib/stores/auth.svelte";
   import { authApi } from "$lib/api/auth";
@@ -692,9 +692,6 @@
     }>;
   });
   const STATUS_OPTIONS = $derived(collectionStatuses);
-  let statusLabel = $derived(
-    collectionStatuses.find((status) => status.value === currentStatus)?.label ?? currentStatus,
-  );
   let rangeStart = $derived(total === 0 ? 0 : (page - 1) * limit + 1);
   let rangeEnd = $derived(Math.min(total, page * limit));
   const VIEW_MODE_LABELS: Record<ViewMode, string> = {
@@ -3664,18 +3661,6 @@
   );
   let activeFilterChips = $derived.by(() => {
     const chips: ActiveFilterChip[] = [];
-    if (searchQuery.trim()) {
-      chips.push({ key: "search", label: `Search: ${searchQuery.trim()}`, icon: Search });
-    }
-    if (currentStatus !== "all") {
-      chips.push({
-        key: "status",
-        label:
-          collectionStatuses.find((status) => status.value === currentStatus)?.label ??
-          currentStatus,
-        icon: FileText,
-      });
-    }
     if (currentTranslationQueue !== "all") {
       chips.push({
         key: "translation_queue",
@@ -3725,6 +3710,24 @@
     }
     page = 1;
   }
+  function clearAdditionalFilters() {
+    currentTranslationQueue = "all";
+    fieldFilters = {};
+    fieldFilterOperators = {};
+    if (localizationActive) activeLocale = defaultLocale;
+    page = 1;
+  }
+  onMount(() => {
+    // Reselecting the current collection keeps its filters and fetches fresh data.
+    const reloadOnNavigation = () => {
+      if (window.location.pathname === `/admin/content/${collectionName}` && listStateHydrated) {
+        syncListStateToUrl();
+        void loadEntries();
+      }
+    };
+    window.addEventListener("popstate", reloadOnNavigation);
+    return () => window.removeEventListener("popstate", reloadOnNavigation);
+  });
   function resetAllFilters() {
     searchQuery = "";
     currentStatus = "all";
@@ -3738,19 +3741,15 @@
   }
 </script>
 
-<div class="space-y-6">
+<div class="space-y-4">
   <!-- Header -->
-  <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+  <div class="flex items-center justify-between gap-4">
     <div class="min-w-0">
       <div class="flex flex-wrap items-center gap-2">
         <h1 class="truncate text-2xl font-semibold tracking-tight">
           {collection?.label || collectionName}
         </h1>
       </div>
-      <p class="mt-1 text-sm text-muted-foreground">
-        {total}
-        {total === 1 ? "entry" : "entries"}
-      </p>
     </div>
     {#if canStartEntryFlow}
       <Button onclick={() => navigate(withListReturn(`/content/${collectionName}/new`))}>
@@ -3760,12 +3759,13 @@
     {/if}
   </div>
 
-  <div class="rounded-lg border bg-background px-3 py-3">
+  <div class="space-y-2" aria-label="Entry controls">
     <div class="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
       <div class="flex min-w-0 flex-1 flex-col gap-3 lg:flex-row lg:items-center">
-        <div class="relative w-full lg:max-w-sm">
+        <div class="relative min-w-0 w-full lg:max-w-sm">
           <Search class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
+            aria-label="Search entries"
             placeholder="Search entries..."
             class="pl-9"
             value={searchQuery}
@@ -3773,13 +3773,14 @@
           />
         </div>
 
-        <div class="min-w-0 overflow-x-auto">
+        <div class="min-w-0 overflow-x-auto lg:shrink-0">
           <div class="flex w-max rounded-lg border p-1">
             {#each STATUS_OPTIONS as opt}
               <button
                 class="rounded-md px-3 py-1 text-sm transition-colors {currentStatus === opt.value
                   ? 'bg-primary text-primary-foreground'
                   : 'text-muted-foreground hover:text-foreground'}"
+                aria-pressed={currentStatus === opt.value}
                 onclick={() => {
                   currentStatus = opt.value;
                   page = 1;
@@ -3792,7 +3793,7 @@
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="flex shrink-0 flex-wrap items-center gap-2">
         <div class="flex items-center gap-1">
           <div class="flex rounded-lg border p-1">
             {#if enabledViewModes.includes("table")}
@@ -3802,6 +3803,7 @@
                   : 'text-muted-foreground hover:text-foreground'}"
                 onclick={() => setViewMode("table")}
                 aria-label="Table view"
+                aria-pressed={viewMode === "table"}
               >
                 <Table2 class="size-4" />
               </button>
@@ -3813,6 +3815,7 @@
                   : 'text-muted-foreground hover:text-foreground'}"
                 onclick={() => setViewMode("list")}
                 aria-label="List view"
+                aria-pressed={viewMode === "list"}
               >
                 <List class="size-4" />
               </button>
@@ -3824,6 +3827,7 @@
                   : 'text-muted-foreground hover:text-foreground'}"
                 onclick={() => setViewMode("grid")}
                 aria-label="Grid view"
+                aria-pressed={viewMode === "grid"}
               >
                 <LayoutGrid class="size-4" />
               </button>
@@ -3835,6 +3839,7 @@
                   : 'text-muted-foreground hover:text-foreground'}"
                 onclick={() => setViewMode("kanban")}
                 aria-label="Kanban view"
+                aria-pressed={viewMode === "kanban"}
               >
                 <Columns3 class="size-4" />
               </button>
@@ -3846,6 +3851,7 @@
                   : 'text-muted-foreground hover:text-foreground'}"
                 onclick={() => setViewMode("calendar")}
                 aria-label="Calendar view"
+                aria-pressed={viewMode === "calendar"}
               >
                 <Calendar class="size-4" />
               </button>
@@ -3877,10 +3883,12 @@
         {#if savedPresets.length > 0 || hasActiveFilters}
           <DropdownMenu.Root>
             <DropdownMenu.Trigger>
-              <Button variant="outline" size="sm">
-                <Bookmark class="mr-1.5 size-3.5" />
-                Presets
-              </Button>
+              {#snippet child({ props })}
+                <Button {...props} variant="outline" size="sm">
+                  <Bookmark class="mr-1.5 size-3.5" />
+                  Presets
+                </Button>
+              {/snippet}
             </DropdownMenu.Trigger>
             <DropdownMenu.Content align="end">
               {#each savedPresets as preset}
@@ -3926,79 +3934,34 @@
         {/if}
       </div>
     </div>
+    {#if activeFilterChips.length > 0}
+      <div class="flex flex-wrap items-center gap-2" aria-label="Additional filters">
+        {#each activeFilterChips as chip}
+          <button
+            class="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-colors hover:bg-muted"
+            aria-label={chip.key === "field_filters"
+              ? "Clear field filters"
+              : `Remove ${chip.label} filter`}
+            onclick={() => clearActiveFilter(chip.key)}
+          >
+            <chip.icon class="size-3" />
+            <span>{chip.label}</span>
+            <X class="size-3 text-muted-foreground" />
+          </button>
+        {/each}
+        <Button variant="ghost" size="sm" class="h-7 px-2 text-xs" onclick={clearAdditionalFilters}>
+          Clear filters
+        </Button>
+      </div>
+    {/if}
   </div>
-
-  <div
-    class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/10 px-4 py-3"
-  >
-    <div class="flex flex-wrap items-center gap-2 text-sm">
-      <span class="font-medium">
-        Showing {rangeStart}-{rangeEnd} of {total}
-      </span>
-      <span class="text-muted-foreground">
-        in {statusLabel}
-      </span>
-      {#if loading}
-        <Badge variant="secondary" class="gap-1">
-          <Loader2 class="size-3 animate-spin" />
-          Refreshing
-        </Badge>
-      {/if}
-    </div>
-    <div class="flex flex-wrap items-center gap-2">
-      <span class="text-xs text-muted-foreground">Per page</span>
-      <Select.Root
-        type="single"
-        value={String(limit)}
-        onValueChange={(value) => {
-          if (value) {
-            limit = Number(value);
-            page = 1;
-          }
-        }}
-      >
-        <Select.Trigger class="h-8 w-20 text-xs">
-          {limit}
-        </Select.Trigger>
-        <Select.Content>
-          {#each [20, 40, 80] as size}
-            <Select.Item value={String(size)}>{size}</Select.Item>
-          {/each}
-        </Select.Content>
-      </Select.Root>
-      <Button variant="outline" size="sm" onclick={loadEntries} disabled={loading}>
-        <RefreshCw class="mr-1.5 size-3.5" />
-        Refresh
-      </Button>
-    </div>
-  </div>
-
-  {#if activeFilterChips.length > 0}
-    <div class="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/10 px-3 py-3">
-      <span class="text-xs font-medium text-muted-foreground"> Active filters </span>
-      {#each activeFilterChips as chip}
-        <button
-          class="inline-flex items-center gap-1.5 rounded-lg border bg-background px-2.5 py-1 text-xs font-medium transition-colors hover:bg-muted/40"
-          onclick={() => clearActiveFilter(chip.key)}
-        >
-          <chip.icon class="size-3" />
-          <span>{chip.label}</span>
-          <X class="size-3 text-muted-foreground" />
-        </button>
-      {/each}
-      <Button variant="ghost" size="sm" class="h-7 px-2 text-xs" onclick={resetAllFilters}>
-        Reset all
-      </Button>
-    </div>
-  {/if}
 
   <Sheet.Root open={showFiltersPanel} onOpenChange={(open) => (showFiltersPanel = open)}>
     <Sheet.Content side="right" class="w-full max-w-[96vw] p-0 sm:max-w-2xl">
       <Sheet.Header class="border-b px-5 py-4 text-left">
         <Sheet.Title>Filters</Sheet.Title>
         <Sheet.Description>
-          Localization, publishing, and field-level filters live here so the entry list can stay the
-          main event.
+          Filter entries by locale, publishing status, or field values.
         </Sheet.Description>
       </Sheet.Header>
 
@@ -5174,21 +5137,61 @@
       </div>
     {/if}
 
-    <!-- Pagination -->
-    {#if totalPages > 1}
-      <div class="flex items-center justify-between">
-        <p class="text-sm text-muted-foreground">
-          Page {page} of {totalPages}
+    {#if !loading || entries.length > 0}
+      <div
+        class="flex flex-wrap items-center justify-between gap-3 text-sm"
+        aria-label="Entry pagination"
+      >
+        <p class="text-muted-foreground" role="status" aria-live="polite">
+          {#if total > limit}
+            {rangeStart}–{rangeEnd} of {total} entries
+          {:else}
+            {total} {total === 1 ? "entry" : "entries"}
+          {/if}
         </p>
-        <div class="flex gap-2">
-          <Button variant="outline" size="sm" disabled={page <= 1} onclick={() => page--}>
-            <ChevronLeft class="mr-1 size-4" />
-            Previous
-          </Button>
-          <Button variant="outline" size="sm" disabled={page >= totalPages} onclick={() => page++}>
-            Next
-            <ChevronRight class="ml-1 size-4" />
-          </Button>
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="flex items-center gap-2">
+            <label for="entries-per-page" class="text-xs text-muted-foreground">Per page</label>
+            <Select.Root
+              type="single"
+              value={String(limit)}
+              onValueChange={(value) => {
+                if (value) {
+                  limit = Number(value);
+                  page = 1;
+                }
+              }}
+            >
+              <Select.Trigger
+                id="entries-per-page"
+                aria-label="Entries per page"
+                class="h-8 w-20 text-xs"
+              >
+                {limit}
+              </Select.Trigger>
+              <Select.Content>
+                {#each [20, 40, 80] as size}
+                  <Select.Item value={String(size)}>{size}</Select.Item>
+                {/each}
+              </Select.Content>
+            </Select.Root>
+          </div>
+          {#if totalPages > 1}
+            <div class="flex items-center gap-2">
+              <Button variant="outline" size="sm" disabled={page <= 1} onclick={() => page--}>
+                <ChevronLeft class="mr-1 size-4" />Previous
+              </Button>
+              <span class="text-xs text-muted-foreground">{page} / {totalPages}</span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page >= totalPages}
+                onclick={() => page++}
+              >
+                Next<ChevronRight class="ml-1 size-4" />
+              </Button>
+            </div>
+          {/if}
         </div>
       </div>
     {/if}
