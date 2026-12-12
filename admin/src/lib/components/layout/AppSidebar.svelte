@@ -195,6 +195,18 @@
               <Sidebar.SidebarMenuSkeleton />
             </Sidebar.SidebarMenuItem>
           {/each}
+        {:else if app.collectionsError}
+          <div role="alert" class="space-y-1 px-3 py-2 text-xs text-muted-foreground">
+            <p>{app.collectionsError}</p>
+            <Button
+              variant="link"
+              size="sm"
+              class="h-auto p-0 text-xs"
+              onclick={() => void app.loadCollections().catch(() => {})}
+            >
+              Retry collections
+            </Button>
+          </div>
         {:else if app.collections.length === 0}
           <div class="px-3 py-2 text-xs text-muted-foreground">No collections yet</div>
         {:else}

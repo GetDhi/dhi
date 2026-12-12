@@ -28,6 +28,9 @@ export const toast = {
   error: (message: string) => addToast(message, "error", 0),
   info: (message: string) => addToast(message, "info"),
   dismiss,
+  dismissSuccess: () => {
+    toasts = toasts.filter((notification) => notification.type !== "success");
+  },
   clear: () => {
     toasts = [];
   },

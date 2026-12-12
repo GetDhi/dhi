@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"dhi/internal/auth"
@@ -86,6 +87,8 @@ func (h *PermissionsHandler) CreateRole(w http.ResponseWriter, r *http.Request) 
 		switch {
 		case errors.Is(err, permissions.ErrForbidden):
 			respond.Error(w, http.StatusForbidden, "role access denied")
+		case errors.Is(err, permissions.ErrRoleExists):
+			respond.Error(w, http.StatusConflict, err.Error())
 		default:
 			respond.Error(w, http.StatusBadRequest, err.Error())
 		}
@@ -132,7 +135,7 @@ func (h *PermissionsHandler) UpdateRole(w http.ResponseWriter, r *http.Request) 
 		case errors.Is(err, permissions.ErrNotFound):
 			respond.Error(w, http.StatusNotFound, "role not found")
 		case errors.Is(err, permissions.ErrForbidden):
-			respond.Error(w, http.StatusForbidden, "role access denied")
+			respond.Error(w, http.StatusForbidden, "You can only grant permissions and collection access available to your role.")
 		default:
 			respond.Error(w, http.StatusBadRequest, err.Error())
 		}
@@ -163,10 +166,17 @@ func (h *PermissionsHandler) DeleteRole(w http.ResponseWriter, r *http.Request) 
 		respond.Error(w, http.StatusForbidden, "role access denied")
 		return
 	}
-	if err := h.permissions.DeleteRole(r.Context(), access.SpaceID, r.PathValue("role")); err != nil {
+	actorRole, err := h.actorRoleDefinition(r, access)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to resolve access")
+		return
+	}
+	if err := h.permissions.DeleteRole(r.Context(), access.SpaceID, r.PathValue("role"), actorRole); err != nil {
 		switch {
 		case errors.Is(err, permissions.ErrNotFound):
 			respond.Error(w, http.StatusNotFound, "role not found")
+		case errors.Is(err, permissions.ErrForbidden):
+			respond.Error(w, http.StatusForbidden, "access denied")
 		default:
 			respond.Error(w, http.StatusBadRequest, err.Error())
 		}
@@ -207,7 +217,7 @@ func (h *PermissionsHandler) UpdateRoleScopes(w http.ResponseWriter, r *http.Req
 		case errors.Is(err, permissions.ErrNotFound):
 			respond.Error(w, http.StatusNotFound, "role not found")
 		case errors.Is(err, permissions.ErrForbidden):
-			respond.Error(w, http.StatusForbidden, "role access denied")
+			respond.Error(w, http.StatusForbidden, "You can only grant permissions and collection access available to your role.")
 		default:
 			respond.Error(w, http.StatusBadRequest, err.Error())
 		}
@@ -504,6 +514,18 @@ func (h *PermissionsHandler) CreateAPIKey(w http.ResponseWriter, r *http.Request
 		respond.Error(w, http.StatusInternalServerError, "failed to resolve api key access")
 		return
 	}
+	// A collection-restricted key cannot mint a key with broader collection access.
+	if len(access.AllowedCollections) > 0 {
+		if len(input.AllowedCollections) == 0 {
+			input.AllowedCollections = append([]string{}, access.AllowedCollections...)
+		}
+		for _, name := range input.AllowedCollections {
+			if !access.AllowsCollection(strings.ToLower(strings.TrimSpace(name))) {
+				respond.Error(w, http.StatusForbidden, "collection access denied")
+				return
+			}
+		}
+	}
 	key, err := h.permissions.CreateAPIKey(r.Context(), access.SpaceID, access.UserID, actorRole, input)
 	if err != nil {
 		switch {
@@ -542,10 +564,17 @@ func (h *PermissionsHandler) RevokeAPIKey(w http.ResponseWriter, r *http.Request
 		respond.Error(w, http.StatusForbidden, "api key access denied")
 		return
 	}
-	if err := h.permissions.RevokeAPIKey(r.Context(), access.SpaceID, r.PathValue("key")); err != nil {
+	actorRole, err := h.actorRoleDefinition(r, access)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to resolve access")
+		return
+	}
+	if err := h.permissions.RevokeAPIKey(r.Context(), access.SpaceID, r.PathValue("key"), actorRole); err != nil {
 		switch {
 		case errors.Is(err, permissions.ErrNotFound):
 			respond.Error(w, http.StatusNotFound, "api key not found")
+		case errors.Is(err, permissions.ErrForbidden):
+			respond.Error(w, http.StatusForbidden, "access denied")
 		default:
 			respond.Error(w, http.StatusBadRequest, err.Error())
 		}

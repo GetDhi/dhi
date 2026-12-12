@@ -464,22 +464,45 @@ func fieldAccessRank(level FieldAccessLevel) int {
 	}
 }
 
-func collectionScopesCover(actor RoleDefinition, scopes []CollectionScope) bool {
-	for _, scope := range scopes {
-		if scope.Permissions.Create && !CollectionActionAllowed(actor, scope.Collection, "create") {
+func collectionScopesCover(actor, target RoleDefinition) bool {
+	actions := []string{"create", "read", "update", "delete"}
+	// An absent scope can mean global access. Compare that default before explicit rules.
+	for _, action := range actions {
+		if CollectionActionAllowed(target, "", action) && !CollectionActionAllowed(actor, "", action) {
 			return false
 		}
-		if scope.Permissions.Read && !CollectionActionAllowed(actor, scope.Collection, "read") {
-			return false
+	}
+	collections := map[string]map[string]struct{}{}
+	for _, definition := range []RoleDefinition{actor, target} {
+		for _, scope := range definition.CollectionScopes {
+			if collections[scope.Collection] == nil {
+				collections[scope.Collection] = map[string]struct{}{}
+			}
+			for field := range scope.FieldAccess {
+				collections[scope.Collection][field] = struct{}{}
+			}
 		}
-		if scope.Permissions.Update && !CollectionActionAllowed(actor, scope.Collection, "update") {
-			return false
+	}
+	for collection, fields := range collections {
+		for _, action := range actions {
+			if CollectionActionAllowed(target, collection, action) && !CollectionActionAllowed(actor, collection, action) {
+				return false
+			}
 		}
-		if scope.Permissions.Delete && !CollectionActionAllowed(actor, scope.Collection, "delete") {
-			return false
+		fieldAuthority := 0
+		if CollectionActionAllowed(target, collection, "read") {
+			fieldAuthority = 1
 		}
-		for field, level := range scope.FieldAccess {
-			if fieldAccessRank(FieldAccessFor(actor, scope.Collection, field)) < fieldAccessRank(level) {
+		if CollectionActionAllowed(target, collection, "create") || CollectionActionAllowed(target, collection, "update") {
+			fieldAuthority = 2
+		}
+		// Omitted fields default to write; restrictions on the actor must still be covered.
+		for field := range fields {
+			needed := fieldAccessRank(FieldAccessFor(target, collection, field))
+			if needed > fieldAuthority {
+				needed = fieldAuthority
+			}
+			if fieldAccessRank(FieldAccessFor(actor, collection, field)) < needed {
 				return false
 			}
 		}
@@ -502,5 +525,5 @@ func CanGrantRole(actor, target RoleDefinition) bool {
 	if !CapabilitySuperset(actor.Capabilities, target.Capabilities) {
 		return false
 	}
-	return collectionScopesCover(actor, target.CollectionScopes)
+	return collectionScopesCover(actor, target)
 }

@@ -12,11 +12,14 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 var ErrNotFound = errors.New("not found")
 var ErrForbidden = errors.New("forbidden")
 var ErrUnauthorized = errors.New("unauthorized")
+var ErrRoleExists = errors.New("a role with this name already exists")
 var ErrMemberExists = errors.New("this user is already a member; use Change role to update access")
 
 type Service struct {
@@ -268,6 +271,9 @@ WHERE u.email = $1 AND u.organization_id = sp.organization_id;
 		return Member{}, err
 	}
 	defer tx.Rollback()
+	if err := grantRoleForUse(ctx, tx, spaceID, roleDef.Name, actor); err != nil {
+		return Member{}, err
+	}
 	err = tx.QueryRowContext(ctx, `
 INSERT INTO space_members (user_id, space_id, role, joined_at)
 VALUES ($1, $2, $3, NOW())
@@ -302,17 +308,13 @@ func (s *Service) UpdateMemberRole(ctx context.Context, spaceID, memberUserID st
 	if !CanGrantRole(actor, roleDef) {
 		return ErrForbidden
 	}
-	roleDefinitions, err := s.ListRoles(ctx, spaceID)
-	if err != nil {
-		return err
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	// Serialize membership changes so concurrent demotions cannot remove the last owner.
-	if _, err := tx.ExecContext(ctx, "SELECT id FROM spaces WHERE id = $1 FOR UPDATE", spaceID); err != nil {
+	// The space lock also prevents concurrent demotions from removing the last owner.
+	if err := grantRoleForUse(ctx, tx, spaceID, roleDef.Name, actor); err != nil {
 		return err
 	}
 	var currentRole string
@@ -322,7 +324,11 @@ func (s *Service) UpdateMemberRole(ctx context.Context, spaceID, memberUserID st
 		}
 		return err
 	}
-	if !canManageMemberRole(actor, roleDefinitions, currentRole) {
+	currentDef, err := resolveRoleDefinition(ctx, tx, spaceID, currentRole)
+	if err != nil {
+		return err
+	}
+	if !CanGrantRole(actor, currentDef) {
 		return ErrForbidden
 	}
 	if currentRole == RoleOwner && roleDef.Name != RoleOwner {
@@ -341,10 +347,6 @@ func (s *Service) UpdateMemberRole(ctx context.Context, spaceID, memberUserID st
 }
 
 func (s *Service) RemoveMember(ctx context.Context, spaceID, memberUserID string, actor RoleDefinition) error {
-	roleDefinitions, err := s.ListRoles(ctx, spaceID)
-	if err != nil {
-		return err
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -363,7 +365,11 @@ func (s *Service) RemoveMember(ctx context.Context, spaceID, memberUserID string
 	if NormalizeRole(role) == RoleOwner {
 		return ErrForbidden
 	}
-	if !canManageMemberRole(actor, roleDefinitions, role) {
+	currentDef, err := resolveRoleDefinition(ctx, tx, spaceID, role)
+	if err != nil {
+		return err
+	}
+	if !CanGrantRole(actor, currentDef) {
 		return ErrForbidden
 	}
 	// Exceptions belong to this membership, not to a future re-addition.
@@ -376,23 +382,12 @@ func (s *Service) RemoveMember(ctx context.Context, spaceID, memberUserID string
 	return tx.Commit()
 }
 
-// Resolve definitions before acquiring membership locks; no second database connection is
-// needed while the transaction holds the space lock.
-func canManageMemberRole(actor RoleDefinition, roles []RoleDefinition, name string) bool {
-	for _, role := range roles {
-		if role.Name == name {
-			return CanGrantRole(actor, role)
-		}
-	}
-	return false
-}
-
 func (s *Service) ListAPIKeys(ctx context.Context, spaceID string) ([]APIKey, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id, space_id, name, role, read_only, allowed_collections, created_by, last_used_at, expires_at, created_at
 FROM api_keys
 WHERE space_id = $1 AND revoked_at IS NULL
-ORDER BY created_at DESC;
+ORDER BY created_at DESC, id DESC;
 `, spaceID)
 	if err != nil {
 		return nil, fmt.Errorf("list api keys: %w", err)
@@ -435,6 +430,18 @@ func (s *Service) CreateAPIKey(ctx context.Context, spaceID, createdBy string, a
 		return APIKey{}, fmt.Errorf("marshal api key collections: %w", err)
 	}
 	now := time.Now().UTC()
+	if input.ExpiresAt != nil && !input.ExpiresAt.After(now) {
+		return APIKey{}, errors.New("expiry must be in the future")
+	}
+	for _, collection := range allowedCollections {
+		var exists bool
+		if err := s.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM collections WHERE space_id=$1 AND name=$2)", spaceID, collection).Scan(&exists); err != nil {
+			return APIKey{}, err
+		}
+		if !exists {
+			return APIKey{}, fmt.Errorf("collection %q does not exist", collection)
+		}
+	}
 	keyID, err := randomID("key")
 	if err != nil {
 		return APIKey{}, err
@@ -444,11 +451,22 @@ func (s *Service) CreateAPIKey(ctx context.Context, spaceID, createdBy string, a
 		return APIKey{}, err
 	}
 	token = "sk_" + token
-	if _, err := s.db.ExecContext(ctx, `
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return APIKey{}, err
+	}
+	defer tx.Rollback()
+	if err := grantRoleForUse(ctx, tx, spaceID, roleDef.Name, actor); err != nil {
+		return APIKey{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `
 INSERT INTO api_keys (id, space_id, name, token_hash, role, read_only, allowed_collections, created_by, last_used_at, expires_at, created_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, $9, $10);
 `, keyID, spaceID, name, hashToken(token), roleDef.Name, input.ReadOnly, collectionsJSON, createdBy, input.ExpiresAt, now); err != nil {
 		return APIKey{}, fmt.Errorf("create api key: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return APIKey{}, err
 	}
 	return APIKey{
 		ID:                 keyID,
@@ -470,7 +488,7 @@ func (s *Service) ListRoles(ctx context.Context, spaceID string) ([]RoleDefiniti
 SELECT name, label, description, capabilities
 FROM roles
 WHERE space_id = $1
-ORDER BY created_at ASC;
+ORDER BY created_at ASC, name ASC;
 `, spaceID)
 	if err != nil {
 		return nil, fmt.Errorf("list roles: %w", err)
@@ -503,8 +521,17 @@ ORDER BY created_at ASC;
 }
 
 func (s *Service) ResolveRoleDefinition(ctx context.Context, spaceID, role string) (RoleDefinition, error) {
+	return resolveRoleDefinition(ctx, s.db, spaceID, role)
+}
+
+type roleQuerier interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func resolveRoleDefinition(ctx context.Context, db roleQuerier, spaceID, role string) (RoleDefinition, error) {
 	role = NormalizeRole(role)
-	scopesByRole, err := s.loadRoleScopes(ctx, spaceID)
+	scopesByRole, err := loadRoleScopes(ctx, db, spaceID)
 	if err != nil {
 		return RoleDefinition{}, err
 	}
@@ -517,7 +544,7 @@ func (s *Service) ResolveRoleDefinition(ctx context.Context, spaceID, role strin
 
 	var custom RoleDefinition
 	var capabilitiesJSON []byte
-	err = s.db.QueryRowContext(ctx, `
+	err = db.QueryRowContext(ctx, `
 SELECT name, label, description, capabilities
 FROM roles
 WHERE space_id = $1 AND name = $2;
@@ -572,10 +599,18 @@ func (s *Service) CreateRole(ctx context.Context, spaceID string, actor RoleDefi
 		return RoleDefinition{}, fmt.Errorf("begin role create tx: %w", err)
 	}
 	defer tx.Rollback()
+	var locked string
+	if err := tx.QueryRowContext(ctx, "SELECT id FROM spaces WHERE id=$1 FOR UPDATE", spaceID).Scan(&locked); err != nil {
+		return RoleDefinition{}, err
+	}
 	if _, err := tx.ExecContext(ctx, `
 INSERT INTO roles (id, space_id, name, label, description, capabilities, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
 `, roleID, spaceID, name, label, strings.TrimSpace(input.Description), capabilitiesJSON, now); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return RoleDefinition{}, ErrRoleExists
+		}
 		return RoleDefinition{}, fmt.Errorf("create role: %w", err)
 	}
 	if err := s.replaceRoleScopes(ctx, tx, spaceID, name, scopes, now); err != nil {
@@ -619,6 +654,16 @@ func (s *Service) UpdateRole(ctx context.Context, spaceID, roleName string, acto
 		return RoleDefinition{}, fmt.Errorf("begin role update tx: %w", err)
 	}
 	defer tx.Rollback()
+	if err := lockRoleForUse(ctx, tx, spaceID, roleName); err != nil {
+		return RoleDefinition{}, err
+	}
+	current, err := resolveRoleDefinition(ctx, tx, spaceID, roleName)
+	if err != nil {
+		return RoleDefinition{}, err
+	}
+	if !CanGrantRole(actor, current) {
+		return RoleDefinition{}, ErrForbidden
+	}
 	result, err := tx.ExecContext(ctx, `
 UPDATE roles
 SET label = $3, description = $4, capabilities = $5, updated_at = $6
@@ -663,6 +708,16 @@ func (s *Service) UpdateRoleScopes(ctx context.Context, spaceID, roleName string
 		return RoleDefinition{}, fmt.Errorf("begin role scopes tx: %w", err)
 	}
 	defer tx.Rollback()
+	if err := lockRoleForUse(ctx, tx, spaceID, roleName); err != nil {
+		return RoleDefinition{}, err
+	}
+	current, err := resolveRoleDefinition(ctx, tx, spaceID, roleName)
+	if err != nil {
+		return RoleDefinition{}, err
+	}
+	if !CanGrantRole(actor, current) {
+		return RoleDefinition{}, ErrForbidden
+	}
 	if err := s.replaceRoleScopes(ctx, tx, spaceID, roleName, scopes, time.Now().UTC()); err != nil {
 		return RoleDefinition{}, err
 	}
@@ -672,53 +727,82 @@ func (s *Service) UpdateRoleScopes(ctx context.Context, spaceID, roleName string
 	return target, nil
 }
 
-func (s *Service) DeleteRole(ctx context.Context, spaceID, roleName string) error {
+func (s *Service) DeleteRole(ctx context.Context, spaceID, roleName string, actor RoleDefinition) error {
 	roleName, err := ValidateCustomRoleName(roleName)
 	if err != nil {
 		return err
 	}
-	var count int
-	if err := s.db.QueryRowContext(ctx, `
-SELECT COUNT(*) FROM space_members WHERE space_id = $1 AND role = $2;
-`, spaceID, roleName).Scan(&count); err != nil {
-		return fmt.Errorf("count role memberships: %w", err)
-	}
-	if count > 0 {
-		return errors.New("role is still assigned to members")
-	}
-	if err := s.db.QueryRowContext(ctx, `
-SELECT COUNT(*) FROM api_keys WHERE space_id = $1 AND role = $2 AND revoked_at IS NULL;
-`, spaceID, roleName).Scan(&count); err != nil {
-		return fmt.Errorf("count role api keys: %w", err)
-	}
-	if count > 0 {
-		return errors.New("role is still assigned to api keys")
-	}
-	result, err := s.db.ExecContext(ctx, `
-DELETE FROM roles WHERE space_id = $1 AND name = $2;
-`, spaceID, roleName)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("delete role: %w", err)
+		return err
 	}
-	if affected, _ := result.RowsAffected(); affected == 0 {
-		return ErrNotFound
+	defer tx.Rollback()
+	if err := lockRoleForUse(ctx, tx, spaceID, roleName); err != nil {
+		return err
 	}
-	return nil
+	current, err := resolveRoleDefinition(ctx, tx, spaceID, roleName)
+	if err != nil {
+		return err
+	}
+	if !CanGrantRole(actor, current) {
+		return ErrForbidden
+	}
+	var count int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM space_members WHERE space_id=$1 AND role=$2", spaceID, roleName).Scan(&count); err != nil {
+		return err
+	}
+	if count > 0 {
+		return errors.New("reassign members using this role before deleting it")
+	}
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM api_keys WHERE space_id=$1 AND role=$2 AND revoked_at IS NULL", spaceID, roleName).Scan(&count); err != nil {
+		return err
+	}
+	if count > 0 {
+		return errors.New("revoke API keys using this role before deleting it")
+	}
+	var required bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM space_auth_policies WHERE space_id=$1 AND mfa_mode='selected_roles' AND required_roles ? $2)", spaceID, roleName).Scan(&required); err != nil {
+		return err
+	}
+	if required {
+		return errors.New("remove this role from the 2FA policy before deleting it")
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM role_scopes WHERE space_id=$1 AND role_name=$2", spaceID, roleName); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM roles WHERE space_id=$1 AND name=$2", spaceID, roleName); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
-func (s *Service) RevokeAPIKey(ctx context.Context, spaceID, apiKeyID string) error {
-	result, err := s.db.ExecContext(ctx, `
-UPDATE api_keys
-SET revoked_at = NOW()
-WHERE id = $1 AND space_id = $2 AND revoked_at IS NULL;
-`, apiKeyID, spaceID)
+func (s *Service) RevokeAPIKey(ctx context.Context, spaceID, apiKeyID string, actor RoleDefinition) error {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("revoke api key: %w", err)
+		return err
 	}
-	if affected, _ := result.RowsAffected(); affected == 0 {
-		return ErrNotFound
+	defer tx.Rollback()
+	var id, role string
+	if err := tx.QueryRowContext(ctx, "SELECT id FROM spaces WHERE id=$1 FOR UPDATE", spaceID).Scan(&id); err != nil {
+		return err
 	}
-	return nil
+	if err := tx.QueryRowContext(ctx, "SELECT role FROM api_keys WHERE space_id=$1 AND id=$2 AND revoked_at IS NULL", spaceID, apiKeyID).Scan(&role); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	current, err := resolveRoleDefinition(ctx, tx, spaceID, role)
+	if err != nil {
+		return err
+	}
+	if !CanGrantRole(actor, current) {
+		return ErrForbidden
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE api_keys SET revoked_at=NOW() WHERE space_id=$1 AND id=$2", spaceID, apiKeyID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func normalizeCollections(input []string) []string {
@@ -747,7 +831,11 @@ func roleCapabilitiesOrZero(s *Service, ctx context.Context, spaceID, role strin
 }
 
 func (s *Service) loadRoleScopes(ctx context.Context, spaceID string) (map[string][]CollectionScope, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	return loadRoleScopes(ctx, s.db, spaceID)
+}
+
+func loadRoleScopes(ctx context.Context, db roleQuerier, spaceID string) (map[string][]CollectionScope, error) {
+	rows, err := db.QueryContext(ctx, `
 SELECT role_name, collection_name, permissions, field_access
 FROM role_scopes
 WHERE space_id = $1
@@ -835,4 +923,38 @@ func randomToken() (string, error) {
 func hashToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
+}
+
+func lockRoleForUse(ctx context.Context, tx *sql.Tx, spaceID, role string) error {
+	var id string
+	if err := tx.QueryRowContext(ctx, "SELECT id FROM spaces WHERE id=$1 FOR UPDATE", spaceID).Scan(&id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if IsSystemRole(role) {
+		return nil
+	}
+	if err := tx.QueryRowContext(ctx, "SELECT name FROM roles WHERE space_id=$1 AND name=$2", spaceID, role).Scan(&id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	return nil
+}
+
+func grantRoleForUse(ctx context.Context, tx *sql.Tx, spaceID, role string, actor RoleDefinition) error {
+	if err := lockRoleForUse(ctx, tx, spaceID, role); err != nil {
+		return err
+	}
+	current, err := resolveRoleDefinition(ctx, tx, spaceID, role)
+	if err != nil {
+		return err
+	}
+	if !CanGrantRole(actor, current) {
+		return ErrForbidden
+	}
+	return nil
 }

@@ -6,6 +6,7 @@ interface AppState {
   collections: Collection[];
   spacesLoading: boolean;
   collectionsLoading: boolean;
+  collectionsError: string;
 }
 
 const state: AppState = $state({
@@ -14,7 +15,11 @@ const state: AppState = $state({
   collections: [],
   spacesLoading: false,
   collectionsLoading: false,
+  collectionsError: "",
 });
+
+let collectionsLoadToken = 0;
+let pendingCollections: { slug: string; promise: Promise<Collection[]> } | null = null;
 
 const SPACE_KEY = "dhi:currentSpace";
 
@@ -33,6 +38,10 @@ export const app = {
   },
   get collectionsLoading() {
     return state.collectionsLoading;
+  },
+
+  get collectionsError() {
+    return state.collectionsError;
   },
 
   async loadSpaces() {
@@ -56,20 +65,62 @@ export const app = {
       state.currentSpace?.slug === space.slug && state.currentSpace.capabilities
         ? state.currentSpace
         : (await spacesApi.get(space.slug)).space;
+    if (state.currentSpace?.slug !== target.slug) {
+      state.collections = [];
+      state.collectionsError = "";
+    }
     state.currentSpace = target;
     localStorage.setItem(SPACE_KEY, space.slug);
-    await this.loadCollections();
+    // Collection failures have an inline retry in the sidebar and access editors.
+    await this.loadCollections().catch(() => {});
   },
 
-  async loadCollections() {
-    if (!state.currentSpace) return;
+  loadCollections(): Promise<Collection[]> {
+    const slug = state.currentSpace?.slug;
+    if (!slug) return Promise.resolve([]);
+    if (pendingCollections?.slug === slug) return pendingCollections.promise;
+    const token = ++collectionsLoadToken;
     state.collectionsLoading = true;
-    try {
-      const { collections } = await spacesApi.getCollections(state.currentSpace.slug);
-      state.collections = collections ?? [];
-    } finally {
-      state.collectionsLoading = false;
-    }
+    state.collectionsError = "";
+    const promise: Promise<Collection[]> = spacesApi
+      .getCollections(slug)
+      .then(({ collections }) => {
+        const items = collections ?? [];
+        if (token === collectionsLoadToken && state.currentSpace?.slug === slug)
+          state.collections = items;
+        return items;
+      })
+      .catch((error) => {
+        if (token === collectionsLoadToken && state.currentSpace?.slug === slug)
+          state.collectionsError = "Collections could not be loaded.";
+        throw error;
+      })
+      .finally(() => {
+        if (token === collectionsLoadToken) state.collectionsLoading = false;
+        if (pendingCollections?.promise === promise) pendingCollections = null;
+      });
+    pendingCollections = { slug, promise };
+    return promise;
+  },
+
+  updateSpaceAccess(space: Space) {
+    state.spaces = state.spaces.map((item) =>
+      item.id === space.id
+        ? {
+            ...item,
+            role: space.role,
+            capabilities: space.capabilities,
+            current_role_scopes: space.current_role_scopes,
+          }
+        : item,
+    );
+    if (state.currentSpace?.id === space.id)
+      state.currentSpace = {
+        ...state.currentSpace,
+        role: space.role,
+        capabilities: space.capabilities,
+        current_role_scopes: space.current_role_scopes,
+      };
   },
 
   updateSpaceSite(space: Space) {
@@ -85,6 +136,10 @@ export const app = {
   },
 
   reset() {
+    collectionsLoadToken++;
+    pendingCollections = null;
+    state.collectionsLoading = false;
+    state.collectionsError = "";
     state.spaces = [];
     state.currentSpace = null;
     state.collections = [];

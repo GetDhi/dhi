@@ -145,12 +145,14 @@
   }
 
   function openAdd() {
+    toast.dismissSuccess();
     addEmail = "";
     addRole = "";
     actionError = "";
     showAdd = true;
   }
   function openMember(member: Member, dialog: "role" | "remove" | "mfa") {
+    toast.dismissSuccess();
     target = member;
     newRole = member.role;
     newOverride = member.mfa_override;
@@ -317,6 +319,7 @@
         variant="outline"
         size="sm"
         onclick={() => {
+          toast.dismissSuccess();
           showPolicy = true;
           savedPolicy = "";
           void loadPolicy();
@@ -392,7 +395,7 @@
                     {@render identity(member)}
                   </Table.Cell>
                   <Table.Cell class="whitespace-normal [overflow-wrap:anywhere]">
-                    <Badge variant="outline" class="max-w-full whitespace-normal">
+                    <Badge variant="outline" class="h-auto min-h-5 max-w-full whitespace-normal">
                       {roleLabel(member.role)}
                     </Badge>
                   </Table.Cell>
@@ -418,7 +421,7 @@
               <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
                 <Badge
                   variant="outline"
-                  class="max-w-full whitespace-normal [overflow-wrap:anywhere]"
+                  class="h-auto min-h-5 max-w-full whitespace-normal [overflow-wrap:anywhere]"
                 >
                   {roleLabel(member.role)}
                 </Badge>{@render mfaState(member)}

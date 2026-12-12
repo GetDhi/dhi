@@ -1,383 +1,612 @@
 <script lang="ts">
-  import { fromDateTimeInput } from "$lib/regional/index.svelte";
+  import { untrack, onMount } from "svelte";
+  import {
+    fromDateTimeInput,
+    formatDate,
+    formatDateTime,
+    settings,
+  } from "$lib/regional/index.svelte";
   import RegionalDateInput from "$lib/regional/DateInput.svelte";
-  import { formatDate as regionalFormatDate } from "$lib/regional/index.svelte";
   import { app } from "$lib/stores/app.svelte";
   import { navigate } from "$lib/router";
   import { toast } from "$lib/stores/toast.svelte";
   import { permissionsApi, type ApiKey, type Role } from "$lib/api/permissions";
+
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
-  import { Switch } from "$lib/components/ui/switch";
   import * as Table from "$lib/components/ui/table";
   import * as Dialog from "$lib/components/ui/dialog";
-  import * as Select from "$lib/components/ui/select";
-  import * as AlertDialog from "$lib/components/ui/alert-dialog";
-  import * as Card from "$lib/components/ui/card";
-  import { ArrowLeft, Plus, Key, Trash2, Loader2, Copy, Check } from "@lucide/svelte";
-
-  let apiKeys: ApiKey[] = $state([]);
-  let roles: Role[] = $state([]);
-  let loading = $state(true);
-
-  // Create
-  let showCreate = $state(false);
-  let keyName = $state("");
-  let keyRole = $state("");
-  let keyReadOnly = $state(false);
-  let keyExpiry = $state("");
-  let creating = $state(false);
-
-  // Token display (after creation)
-  let showToken = $state(false);
-  let createdToken = $state("");
-
-  // Revoke
-  let revokeTarget = $state<ApiKey | null>(null);
-  let showRevokeDialog = $state(false);
-  let revoking = $state(false);
-
-  // Copy feedback
-  let copied = $state(false);
-
-  $effect(() => {
-    if (app.currentSpace) loadData();
+  import { Plus, Key, Trash2, Loader2, Copy, Check, Search } from "@lucide/svelte";
+  let apiKeys = $state<ApiKey[]>([]),
+    roles = $state<Role[]>([]);
+  const collections = $derived(app.collections);
+  let assignableNames = $state<string[]>([]);
+  let loading = $state(true),
+    loadError = $state(""),
+    rolesError = $state("");
+  const collectionsError = $derived(app.collectionsError);
+  let search = $state(""),
+    statusFilter = $state("");
+  let showCreate = $state(false),
+    creating = $state(false),
+    tokenStage = $state(false);
+  let keyName = $state(""),
+    keyRole = $state(""),
+    keyReadOnly = $state(true),
+    keyExpiry = $state("");
+  let restrictCollections = $state(false),
+    selectedCollections = $state<string[]>([]);
+  let createError = $state(""),
+    createdToken = $state(""),
+    createdName = $state("");
+  let copied = $state(false),
+    copyError = $state("");
+  let revokeTarget = $state<ApiKey | null>(null),
+    revoking = $state(false),
+    revokeError = $state("");
+  let now = $state(Date.now());
+  let version = 0,
+    loadToken = 0;
+  const canManage = $derived(Boolean(app.currentSpace?.capabilities?.manage_api_keys));
+  const canManageRoles = $derived(Boolean(app.currentSpace?.capabilities?.manage_roles));
+  const assignableRoles = $derived(roles.filter((role) => assignableNames.includes(role.name)));
+  const roleCollections = $derived(
+    collections.filter((collection) => {
+      const role = roles.find((role) => role.name === keyRole);
+      const scope = role?.collection_scopes?.find((scope) => scope.collection === collection.name);
+      if (scope) return Object.values(scope.permissions).some(Boolean);
+      if (role && !role.is_system && role.collection_scopes?.length) return false;
+      return Boolean(role?.capabilities.read_admin || role?.capabilities.manage_entries);
+    }),
+  );
+  const filteredKeys = $derived(
+    apiKeys.filter(
+      (key) =>
+        (!statusFilter || (statusFilter === "expired" ? isExpired(key) : !isExpired(key))) &&
+        `${key.name} ${roleLabel(key.role)}`.toLowerCase().includes(search.trim().toLowerCase()),
+    ),
+  );
+  onMount(() => {
+    const timer = setInterval(() => (now = Date.now()), 30000);
+    return () => clearInterval(timer);
   });
-
-  async function loadData() {
-    if (!app.currentSpace) return;
-    loading = true;
-    try {
-      if (app.currentSpace.capabilities?.manage_api_keys) {
-        const [keysRes, rolesRes] = await Promise.all([
-          permissionsApi.listApiKeys(app.currentSpace.slug),
-          permissionsApi.listRoles(app.currentSpace.slug),
-        ]);
-        apiKeys = keysRes.api_keys ?? [];
-        roles = rolesRes.roles ?? [];
-      } else {
-        apiKeys = [];
-        roles = [];
-      }
-    } catch {
-      toast.error("Failed to load API keys");
-    } finally {
-      loading = false;
-    }
+  $effect(() => {
+    const slug = app.currentSpace?.slug,
+      allowed = canManage;
+    untrack(() => {
+      version++;
+      loadToken++;
+      apiKeys = [];
+      roles = [];
+      assignableNames = [];
+      search = "";
+      statusFilter = "";
+      showCreate = false;
+      createdToken = "";
+      tokenStage = false;
+      revokeTarget = null;
+      creating = false;
+      revoking = false;
+      loadError = "";
+      rolesError = "";
+      if (slug && allowed) void loadData(slug);
+      else loading = false;
+    });
+    return () => {
+      version++;
+      loadToken++;
+    };
+  });
+  function message(error: unknown, fallback: string) {
+    return error instanceof Error ? error.message : fallback;
   }
-
-  async function handleCreate() {
-    if (!app.currentSpace || !keyName || !keyRole) return;
+  function roleLabel(name: string) {
+    return roles.find((role) => role.name === name)?.label ?? name;
+  }
+  function isExpired(key: ApiKey) {
+    return !!key.expires_at && new Date(key.expires_at).getTime() <= now;
+  }
+  function collectionLabel(name: string) {
+    return collections.find((collection) => collection.name === name)?.label ?? name;
+  }
+  async function loadData(slug = app.currentSpace?.slug) {
+    if (!slug || !canManage) return;
+    const token = ++loadToken;
+    loading = true;
+    loadError = "";
+    rolesError = "";
+    const [keysResult, rolesResult] = await Promise.allSettled([
+      permissionsApi.listApiKeys(slug),
+      permissionsApi.listRoles(slug),
+      app.loadCollections(),
+    ]);
+    if (token !== loadToken || slug !== app.currentSpace?.slug) return;
+    if (keysResult.status === "fulfilled") apiKeys = keysResult.value.api_keys ?? [];
+    else loadError = message(keysResult.reason, "API keys could not be loaded.");
+    if (rolesResult.status === "fulfilled") {
+      roles = rolesResult.value.roles ?? [];
+      assignableNames = rolesResult.value.assignable_roles ?? [];
+    } else {
+      rolesError = "Roles could not be loaded.";
+      assignableNames = [];
+    }
+    now = Date.now();
+    loading = false;
+  }
+  function openCreate() {
+    toast.dismissSuccess();
+    keyName = "";
+    keyRole = "";
+    keyReadOnly = true;
+    keyExpiry = "";
+    restrictCollections = false;
+    selectedCollections = [];
+    createError = "";
+    createdToken = "";
+    createdName = "";
+    copied = false;
+    copyError = "";
+    tokenStage = false;
+    showCreate = true;
+  }
+  function closeCreate() {
+    if (creating) return;
+    showCreate = false;
+    createdToken = "";
+    tokenStage = false;
+    copied = false;
+    copyError = "";
+  }
+  async function createKey() {
+    const slug = app.currentSpace?.slug;
+    if (
+      !slug ||
+      !canManage ||
+      creating ||
+      tokenStage ||
+      loading ||
+      app.collectionsLoading ||
+      loadError ||
+      rolesError ||
+      collectionsError
+    )
+      return;
+    createError = "";
+    if (!keyName.trim() || !assignableNames.includes(keyRole)) {
+      createError = "Enter a name and choose a role.";
+      return;
+    }
+    if (restrictCollections && !selectedCollections.length) {
+      createError = "Select at least one collection.";
+      return;
+    }
+    let expiresAt: string | undefined;
+    try {
+      expiresAt = keyExpiry ? fromDateTimeInput(keyExpiry) : undefined;
+      if (expiresAt && new Date(expiresAt).getTime() <= Date.now())
+        throw new Error("Choose an expiry in the future.");
+    } catch (error) {
+      createError = message(error, "Choose a valid expiry.");
+      return;
+    }
+    const scopeVersion = version;
     creating = true;
     try {
-      const res = await permissionsApi.createApiKey(app.currentSpace.slug, {
-        name: keyName,
+      const result = await permissionsApi.createApiKey(slug, {
+        name: keyName.trim(),
         role: keyRole,
         read_only: keyReadOnly,
-        expires_at: keyExpiry ? fromDateTimeInput(keyExpiry + "T00:00") : undefined,
+        expires_at: expiresAt,
+        allowed_collections: restrictCollections ? selectedCollections : [],
       });
-      createdToken = res.api_key.token ?? "";
-      showCreate = false;
-      keyName = "";
-      keyRole = "";
-      keyReadOnly = false;
-      keyExpiry = "";
-      showToken = true;
-      await loadData();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to create API key");
+      if (scopeVersion !== version) return;
+      createdToken = result.api_key.token ?? "";
+      createdName = result.api_key.name || keyName.trim();
+      tokenStage = true;
+      if (!createdToken)
+        copyError = "The key was created without a token. Revoke it and create another key.";
+      void loadData(slug);
+    } catch (error) {
+      if (scopeVersion === version)
+        createError = message(error, "Could not create this key. Try again.");
     } finally {
-      creating = false;
+      if (scopeVersion === version) creating = false;
     }
   }
-
-  async function handleRevoke() {
-    if (!app.currentSpace || !revokeTarget) return;
-    revoking = true;
-    try {
-      await permissionsApi.revokeApiKey(app.currentSpace.slug, revokeTarget.id);
-      toast.success("API key revoked");
-      showRevokeDialog = false;
-      revokeTarget = null;
-      await loadData();
-    } catch {
-      toast.error("Failed to revoke API key");
-    } finally {
-      revoking = false;
-    }
-  }
-
   async function copyToken() {
-    await navigator.clipboard.writeText(createdToken);
-    copied = true;
-    setTimeout(() => (copied = false), 2000);
+    const token = createdToken,
+      scopeVersion = version;
+    copyError = "";
+    try {
+      await navigator.clipboard.writeText(token);
+      if (scopeVersion === version && createdToken === token) copied = true;
+    } catch {
+      if (scopeVersion === version && createdToken === token)
+        copyError = "Could not copy. Select the key and copy it manually.";
+    }
   }
-
-  function formatDate(dateStr: string): string {
-    return regionalFormatDate(dateStr);
+  async function revokeKey() {
+    const slug = app.currentSpace?.slug,
+      key = revokeTarget;
+    if (!slug || !canManage || !key || revoking || !assignableNames.includes(key.role)) return;
+    const scopeVersion = version;
+    revoking = true;
+    revokeError = "";
+    try {
+      await permissionsApi.revokeApiKey(slug, key.id);
+      if (scopeVersion !== version) return;
+      revokeTarget = null;
+      toast.success("API key revoked");
+      await loadData(slug);
+    } catch (error) {
+      if (scopeVersion === version)
+        revokeError = message(error, "Could not revoke this key. Try again.");
+    } finally {
+      if (scopeVersion === version) revoking = false;
+    }
   }
-
-  function isExpired(key: ApiKey): boolean {
-    if (!key.expires_at) return false;
-    return new Date(key.expires_at) < new Date();
-  }
-
-  function roleByName(name: string): Role | undefined {
-    return roles.find((role) => role.name === name);
-  }
-
-  const canManageApiKeys = $derived(!!app.currentSpace?.capabilities?.manage_api_keys);
-  const canManageRoles = $derived(!!app.currentSpace?.capabilities?.manage_roles);
 </script>
 
-<div class="space-y-6">
-  <div class="flex flex-wrap items-start gap-3 sm:gap-4">
-    <Button variant="ghost" size="sm" onclick={() => navigate("/members")}>
-      <ArrowLeft class="size-4" />
-    </Button>
-    <div class="min-w-0 flex-1">
-      <h1 class="text-2xl font-semibold tracking-tight">API Keys</h1>
-      <p class="text-sm text-muted-foreground">Manage programmatic access to this space</p>
+<div class="min-w-0 space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h1 class="text-2xl font-semibold tracking-tight">API keys</h1>
+    <div class="flex items-center gap-2">
+      <div class="hidden gap-2 sm:flex">{@render navigation()}</div>
+      {#if canManage}<Button
+          size="sm"
+          onclick={openCreate}
+          disabled={loading ||
+            app.collectionsLoading ||
+            !!loadError ||
+            !!rolesError ||
+            !!collectionsError ||
+            !assignableRoles.length}
+        >
+          <Plus class="size-4" />New key
+        </Button>{/if}
     </div>
-    {#if canManageApiKeys}
-      <Button class="sm:ml-auto" onclick={() => (showCreate = true)}>
-        <Plus class="mr-2 size-4" />
-        New key
-      </Button>
-    {/if}
   </div>
-
-  <div class="flex flex-wrap gap-2">
-    <Button variant="outline" size="sm" onclick={() => navigate("/members")}>Members</Button>
-    {#if canManageRoles}
-      <Button variant="outline" size="sm" onclick={() => navigate("/members/roles")}>Roles</Button>
-    {/if}
-    <Button variant="default" size="sm" disabled>API Keys</Button>
-  </div>
-
-  {#if loading}
-    <div class="flex items-center justify-center py-16">
-      <Loader2 class="size-6 animate-spin text-muted-foreground" />
+  {#if !canManage}<div class="flex gap-2 sm:hidden">{@render navigation()}</div>
+    <div class="py-12 text-center">
+      <Key class="mx-auto mb-3 size-8 text-muted-foreground" />
+      <h2 class="font-medium">API key access required</h2>
+      <p class="mt-1 text-sm text-muted-foreground">Your role cannot manage API keys.</p>
     </div>
-  {:else if !canManageApiKeys}
-    <Card.Root>
-      <Card.Content class="flex flex-col items-center justify-center py-16 text-center">
-        <Key class="mb-4 size-12 text-muted-foreground/50" />
-        <h2 class="mb-1 text-lg font-semibold">API key access required</h2>
-        <p class="text-sm text-muted-foreground">
-          Viewing or managing API keys requires the API key management capability for this space.
-        </p>
-      </Card.Content>
-    </Card.Root>
-  {:else if apiKeys.length === 0}
-    <Card.Root>
-      <Card.Content class="flex flex-col items-center justify-center py-16">
-        <Key class="mb-4 size-12 text-muted-foreground/50" />
-        <h2 class="mb-1 text-lg font-semibold">No API keys</h2>
-        <p class="mb-6 text-sm text-muted-foreground">Create an API key for programmatic access.</p>
-        <Button onclick={() => (showCreate = true)} disabled={!canManageApiKeys}>
-          <Plus class="mr-2 size-4" />
-          Create first key
-        </Button>
-      </Card.Content>
-    </Card.Root>
   {:else}
-    <div class="rounded-lg border">
-      <Table.Root>
-        <Table.Header>
-          <Table.Row>
-            <Table.Head>Name</Table.Head>
-            <Table.Head>Role</Table.Head>
-            <Table.Head>Access</Table.Head>
-            <Table.Head>Created</Table.Head>
-            <Table.Head>Expires</Table.Head>
-            <Table.Head>Last used</Table.Head>
-            <Table.Head class="w-10"></Table.Head>
-          </Table.Row>
-        </Table.Header>
-        <Table.Body>
-          {#each apiKeys as key (key.id)}
-            <Table.Row class={isExpired(key) ? "opacity-50" : ""}>
-              <Table.Cell class="font-medium">
-                <div class="flex items-center gap-2">
-                  <Key class="size-4 text-muted-foreground" />
-                  {key.name}
-                </div>
-              </Table.Cell>
-              <Table.Cell>
-                <div class="space-y-1">
-                  <Badge variant="outline">
-                    {roleByName(key.role)?.label ?? key.role}
-                  </Badge>
-                  {#if roleByName(key.role)?.description}
-                    <p class="text-xs text-muted-foreground">
-                      {roleByName(key.role)?.description}
-                    </p>
-                  {/if}
-                </div>
-              </Table.Cell>
-              <Table.Cell>
-                {#if key.read_only}
-                  <Badge variant="secondary">Read only</Badge>
-                {:else}
-                  <Badge>Full access</Badge>
-                {/if}
-              </Table.Cell>
-              <Table.Cell class="text-muted-foreground">
-                {formatDate(key.created_at)}
-              </Table.Cell>
-              <Table.Cell class="text-muted-foreground">
-                {#if isExpired(key)}
-                  <span class="text-destructive">Expired</span>
-                {:else if key.expires_at}
-                  {formatDate(key.expires_at)}
-                {:else}
-                  <span class="text-muted-foreground/50">Never</span>
-                {/if}
-              </Table.Cell>
-              <Table.Cell class="text-muted-foreground">
-                {#if key.last_used_at}
-                  {formatDate(key.last_used_at)}
-                {:else}
-                  <span class="text-muted-foreground/50">Never</span>
-                {/if}
-              </Table.Cell>
-              <Table.Cell>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  class="size-8 p-0 text-destructive hover:text-destructive"
-                  disabled={!canManageApiKeys}
-                  onclick={() => {
-                    revokeTarget = key;
-                    showRevokeDialog = true;
-                  }}
-                >
-                  <Trash2 class="size-4" />
-                </Button>
-              </Table.Cell>
-            </Table.Row>
-          {/each}
-        </Table.Body>
-      </Table.Root>
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="relative min-w-0 flex-1 basis-full sm:basis-auto sm:max-w-sm">
+        <Search
+          class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+        /><Input
+          aria-label="Search API keys"
+          placeholder="Search API keys…"
+          bind:value={search}
+          class="pl-9"
+        />
+      </div>
+      <select
+        aria-label="Filter API keys"
+        bind:value={statusFilter}
+        class="h-9 min-w-0 max-w-full rounded-md border bg-background px-2 text-sm"
+      >
+        <option value="">All keys</option><option value="active">Active</option><option
+          value="expired"
+        >
+          Expired
+        </option>
+      </select>
+      <div class="flex gap-2 sm:hidden">{@render navigation()}</div>
     </div>
+    {#if rolesError || collectionsError}<div
+        role="alert"
+        class="flex flex-wrap items-center gap-2 text-sm text-destructive"
+      >
+        {rolesError || collectionsError}<Button
+          variant="outline"
+          size="sm"
+          onclick={() => loadData()}
+        >
+          Retry settings
+        </Button>
+      </div>{/if}
+    <div aria-busy={loading}>
+      {#if loading}<div
+          role="status"
+          class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground"
+        >
+          <Loader2 class="size-4 animate-spin" />Loading API keys…
+        </div>
+      {:else if loadError}<div role="alert" class="space-y-3 py-12 text-center">
+          <p class="text-sm text-destructive">{loadError}</p>
+          <Button variant="outline" size="sm" onclick={() => loadData()}>Retry</Button>
+        </div>
+      {:else if !filteredKeys.length}<div class="py-12 text-center">
+          <Key class="mx-auto mb-3 size-8 text-muted-foreground" />
+          <h2 class="font-medium">{apiKeys.length ? "No matching API keys" : "No API keys"}</h2>
+          {#if apiKeys.length}<Button
+              variant="link"
+              size="sm"
+              onclick={() => {
+                search = "";
+                statusFilter = "";
+              }}
+            >
+              Clear filters
+            </Button>{/if}
+        </div>
+      {:else}
+        <div
+          class="hidden overflow-x-auto rounded-lg border lg:block"
+          role="region"
+          aria-label="API keys table"
+        >
+          <Table.Root class="w-full min-w-0 table-fixed">
+            <Table.Header class="[&_th]:static">
+              <Table.Row>
+                <Table.Head class="w-[33%]">Key</Table.Head><Table.Head class="w-[20%]">
+                  Access
+                </Table.Head><Table.Head class="w-[24%]">Status / expiry</Table.Head><Table.Head>
+                  Last used
+                </Table.Head><Table.Head class="w-12">
+                  <span class="sr-only">Actions</span>
+                </Table.Head>
+              </Table.Row>
+            </Table.Header><Table.Body>
+              {#each filteredKeys as key (key.id)}<Table.Row>
+                  <Table.Cell class="whitespace-normal [overflow-wrap:anywhere]">
+                    {@render identity(key)}
+                  </Table.Cell><Table.Cell class="whitespace-normal [overflow-wrap:anywhere]">
+                    {@render access(key)}
+                  </Table.Cell><Table.Cell class="whitespace-normal">
+                    {@render status(key)}
+                  </Table.Cell><Table.Cell class="whitespace-normal text-muted-foreground">
+                    {key.last_used_at ? formatDateTime(key.last_used_at) : "Never"}
+                  </Table.Cell><Table.Cell class="px-1">{@render revokeAction(key)}</Table.Cell>
+                </Table.Row>{/each}
+            </Table.Body>
+          </Table.Root>
+        </div>
+        <ul class="divide-y rounded-lg border lg:hidden" aria-label="API keys">
+          {#each filteredKeys as key (key.id)}<li class="min-w-0 space-y-2 p-3">
+              <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0 text-sm [overflow-wrap:anywhere]">{@render identity(key)}</div>
+                {@render revokeAction(key)}
+              </div>
+              <div class="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-2 text-sm">
+                {@render access(key)}{@render status(key)}
+              </div>
+              <p class="text-xs text-muted-foreground">
+                Last used {key.last_used_at ? formatDateTime(key.last_used_at) : "never"}
+              </p>
+            </li>{/each}
+        </ul>
+      {/if}
+    </div>
+    {#if !loading && !loadError}<p role="status" class="text-xs text-muted-foreground">
+        {filteredKeys.length === apiKeys.length
+          ? `${apiKeys.length} API ${apiKeys.length === 1 ? "key" : "keys"}`
+          : `${filteredKeys.length} of ${apiKeys.length} API keys`}
+      </p>{/if}
   {/if}
 </div>
 
-<!-- Create key dialog -->
-<Dialog.Root bind:open={showCreate}>
-  <Dialog.Content class="sm:max-w-md">
-    <Dialog.Header>
-      <Dialog.Title>Create API key</Dialog.Title>
-      <Dialog.Description>Generate a new key for programmatic access.</Dialog.Description>
-    </Dialog.Header>
-    <form
-      onsubmit={(e) => {
-        e.preventDefault();
-        handleCreate();
-      }}
-      class="space-y-4"
+{#snippet navigation()}<Button variant="outline" size="sm" onclick={() => navigate("/members")}>
+    Members
+  </Button>{#if canManageRoles}<Button
+      variant="outline"
+      size="sm"
+      onclick={() => navigate("/members/roles")}
     >
-      <div class="space-y-2">
-        <label for="key-name" class="text-sm font-medium">Name</label>
-        <Input id="key-name" placeholder="e.g. CI/CD Pipeline" bind:value={keyName} required />
+      Roles
+    </Button>{/if}{/snippet}
+{#snippet identity(key: ApiKey)}<p class="font-medium">{key.name}</p>
+  <p class="mt-0.5 text-xs text-muted-foreground">Created {formatDate(key.created_at)}</p>
+  <p class="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+    {key.allowed_collections?.length
+      ? key.allowed_collections.map(collectionLabel).join(", ")
+      : "Role’s collections"}
+  </p>{/snippet}
+{#snippet access(key: ApiKey)}<div class="min-w-0 space-y-1">
+    <Badge
+      variant="outline"
+      class="h-auto min-h-5 max-w-full whitespace-normal [overflow-wrap:anywhere]"
+    >
+      {roleLabel(key.role)}
+    </Badge>
+    <p class="text-xs text-muted-foreground">{key.read_only ? "Read only" : "Role permissions"}</p>
+  </div>{/snippet}
+{#snippet status(key: ApiKey)}<div class="min-w-0 space-y-1">
+    <Badge variant={isExpired(key) ? "secondary" : "outline"}>
+      {isExpired(key) ? "Expired" : "Active"}
+    </Badge>
+    <p class="text-xs text-muted-foreground">
+      {key.expires_at
+        ? `${isExpired(key) ? "Expired" : "Expires"} ${formatDateTime(key.expires_at)}`
+        : "No expiry"}
+    </p>
+  </div>{/snippet}
+{#snippet revokeAction(key: ApiKey)}{#if assignableNames.includes(key.role)}<Button
+      variant="ghost"
+      size="icon-sm"
+      class="text-destructive"
+      aria-label={`Revoke ${key.name}`}
+      disabled={loading || revoking}
+      onclick={() => {
+        toast.dismissSuccess();
+        revokeTarget = key;
+        revokeError = "";
+      }}
+    >
+      <Trash2 class="size-4" />
+    </Button>{/if}{/snippet}
+
+<Dialog.Root
+  open={showCreate}
+  onOpenChange={(open) => {
+    if (!open) closeCreate();
+  }}
+>
+  <Dialog.Content
+    showCloseButton={!creating && !tokenStage}
+    escapeKeydownBehavior={creating || tokenStage ? "ignore" : "close"}
+    interactOutsideBehavior={creating || tokenStage ? "ignore" : "close"}
+  >
+    <Dialog.Header>
+      <Dialog.Title>
+        {tokenStage ? "API key created" : "Create API key"}
+      </Dialog.Title><Dialog.Description>
+        {tokenStage
+          ? "Copy this key now. It will not be shown again."
+          : "The role sets this key’s permissions. Collection restrictions further limit its content access."}
+      </Dialog.Description>
+    </Dialog.Header>
+    {#if tokenStage}
+      <div class="min-w-0 space-y-3">
+        <p class="text-sm font-medium [overflow-wrap:anywhere]">{createdName}</p>
+        {#if createdToken}<div class="flex min-w-0 items-center gap-2">
+            <Input
+              aria-label="API key token"
+              value={createdToken}
+              readonly
+              class="min-w-0 font-mono text-xs"
+              onfocus={(event) => event.currentTarget.select()}
+            /><Button variant="outline" size="icon" aria-label="Copy API key" onclick={copyToken}>
+              {#if copied}<Check class="size-4" />{:else}<Copy class="size-4" />{/if}
+            </Button>
+          </div>{/if}{#if copied}<p role="status" class="text-sm text-muted-foreground">
+            Copied
+          </p>{/if}{#if copyError}<p role="alert" class="text-sm text-destructive">
+            {copyError}
+          </p>{/if}
       </div>
-      <div class="space-y-2">
-        <label for="key-role" class="text-sm font-medium">Role</label>
-        <Select.Root
-          type="single"
-          value={keyRole}
-          onValueChange={(v) => {
-            if (v) keyRole = v;
-          }}
-        >
-          <Select.Trigger class="w-full">
-            {roles.find((r) => r.name === keyRole)?.label ?? "Select role"}
-          </Select.Trigger>
-          <Select.Content>
-            {#each roles as role}
-              <Select.Item value={role.name}>{role.label}</Select.Item>
-            {/each}
-          </Select.Content>
-        </Select.Root>
-        {#if roleByName(keyRole)?.description}
-          <p class="text-xs text-muted-foreground">
-            {roleByName(keyRole)?.description}
-          </p>
-        {/if}
-      </div>
-      <label class="flex items-center justify-between">
-        <div>
-          <p class="text-sm font-medium">Read only</p>
-          <p class="text-xs text-muted-foreground">Restrict to GET requests only</p>
-        </div>
-        <Switch checked={keyReadOnly} onCheckedChange={(v) => (keyReadOnly = v)} />
-      </label>
-      <div class="space-y-2">
-        <label for="key-expiry" class="text-sm font-medium">
-          Expiry
-          <span class="font-normal text-muted-foreground">(optional)</span>
-        </label>
-        <RegionalDateInput id="key-expiry" type="date" bind:value={keyExpiry} />
-      </div>
-      <Dialog.Footer>
-        <Button variant="outline" type="button" onclick={() => (showCreate = false)}>Cancel</Button>
-        <Button type="submit" disabled={!canManageApiKeys || creating || !keyName || !keyRole}>
-          {creating ? "Creating..." : "Create key"}
-        </Button>
-      </Dialog.Footer>
-    </form>
+      <Dialog.Footer><Button disabled={creating} onclick={closeCreate}>Done</Button></Dialog.Footer>
+    {:else}
+      <form
+        class="min-w-0 space-y-4"
+        oninput={() => (createError = "")}
+        onsubmit={(event) => {
+          event.preventDefault();
+          void createKey();
+        }}
+      >
+        <fieldset disabled={creating} class="min-w-0 space-y-4">
+          <div class="space-y-2">
+            <label for="key-name" class="text-sm font-medium">Name</label><Input
+              id="key-name"
+              bind:value={keyName}
+              required
+            />
+          </div>
+          <div class="space-y-2">
+            <label for="key-role" class="text-sm font-medium">Role</label><select
+              id="key-role"
+              bind:value={keyRole}
+              onchange={() => (selectedCollections = [])}
+              required
+              class="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm"
+            >
+              <option value="" disabled>Select role</option>{#each assignableRoles as role}<option
+                  value={role.name}
+                >
+                  {role.label}
+                </option>{/each}
+            </select>{#if roles.find((role) => role.name === keyRole)?.description}<p
+                class="text-xs text-muted-foreground"
+              >
+                {roles.find((role) => role.name === keyRole)?.description}
+              </p>{/if}
+          </div>
+          <label class="flex items-center gap-2 text-sm font-medium">
+            <input type="checkbox" bind:checked={keyReadOnly} class="size-4 accent-primary" />Read
+            only
+          </label>
+          <div class="space-y-2">
+            <label for="key-collections" class="text-sm font-medium">Collections</label><select
+              id="key-collections"
+              class="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm"
+              value={restrictCollections ? "selected" : "all"}
+              onchange={(event) => (restrictCollections = event.currentTarget.value === "selected")}
+            >
+              <option value="all">All collections allowed by the role</option><option
+                value="selected"
+              >
+                Selected collections
+              </option>
+            </select>{#if restrictCollections}<div
+                class="max-h-40 space-y-2 overflow-y-auto rounded-md border p-3"
+              >
+                {#each roleCollections as collection}<label
+                    class="flex min-w-0 items-center gap-2 text-sm"
+                  >
+                    <input
+                      type="checkbox"
+                      bind:group={selectedCollections}
+                      value={collection.name}
+                      class="size-4 shrink-0 accent-primary"
+                    /><span class="[overflow-wrap:anywhere]">{collection.label}</span>
+                  </label>{:else}<p class="text-sm text-muted-foreground">
+                    No collections are available for this role.
+                  </p>{/each}
+              </div>{/if}
+          </div>
+          <div class="space-y-2">
+            <label for="key-expiry" class="text-sm font-medium">
+              Expires at <span class="font-normal text-muted-foreground">(optional)</span>
+            </label><RegionalDateInput
+              id="key-expiry"
+              type="datetime-local"
+              bind:value={keyExpiry}
+            />
+            <p class="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+              {settings().timezone}
+            </p>
+          </div>
+        </fieldset>
+        {#if createError}<p role="alert" class="text-sm text-destructive">
+            {createError}
+          </p>{/if}<Dialog.Footer>
+          <Button variant="outline" disabled={creating} onclick={closeCreate}>Cancel</Button><Button
+            type="submit"
+            disabled={creating ||
+              !keyName.trim() ||
+              !keyRole ||
+              (restrictCollections && !selectedCollections.length)}
+          >
+            {creating ? "Creating…" : "Create key"}
+          </Button>
+        </Dialog.Footer>
+      </form>
+    {/if}
   </Dialog.Content>
 </Dialog.Root>
 
-<!-- Token display dialog -->
-<Dialog.Root bind:open={showToken}>
-  <Dialog.Content class="sm:max-w-lg">
+<Dialog.Root
+  open={revokeTarget !== null}
+  onOpenChange={(open) => {
+    if (!open) revokeTarget = null;
+  }}
+>
+  <Dialog.Content
+    showCloseButton={!revoking}
+    escapeKeydownBehavior={revoking ? "ignore" : "close"}
+    interactOutsideBehavior={revoking ? "ignore" : "close"}
+  >
     <Dialog.Header>
-      <Dialog.Title>API key created</Dialog.Title>
-      <Dialog.Description>Copy your key now. You won't be able to see it again.</Dialog.Description>
-    </Dialog.Header>
-    <div class="space-y-3">
-      <div class="flex items-center gap-2 rounded-lg border bg-muted/50 p-3 font-mono text-sm">
-        <code class="flex-1 break-all">{createdToken}</code>
-        <Button variant="ghost" size="sm" class="size-8 shrink-0 p-0" onclick={copyToken}>
-          {#if copied}
-            <Check class="size-4 text-green-500" />
-          {:else}
-            <Copy class="size-4" />
-          {/if}
-        </Button>
-      </div>
-      <p class="text-xs text-muted-foreground">
-        Store this key securely. It will not be shown again after you close this dialog.
-      </p>
-    </div>
-    <Dialog.Footer>
-      <Button onclick={() => (showToken = false)}>Done</Button>
+      <Dialog.Title>Revoke API key?</Dialog.Title><Dialog.Description
+        class="[overflow-wrap:anywhere]"
+      >
+        Integrations using “{revokeTarget?.name}” will stop working immediately. This cannot be
+        undone.
+      </Dialog.Description>
+    </Dialog.Header>{#if revokeError}<p role="alert" class="text-sm text-destructive">
+        {revokeError}
+      </p>{/if}<Dialog.Footer>
+      <Button variant="outline" disabled={revoking} onclick={() => (revokeTarget = null)}>
+        Cancel
+      </Button><Button variant="destructive" disabled={revoking} onclick={revokeKey}>
+        {revoking ? "Revoking…" : "Revoke key"}
+      </Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
-
-<!-- Revoke confirmation -->
-<AlertDialog.Root bind:open={showRevokeDialog}>
-  <AlertDialog.Content>
-    <AlertDialog.Header>
-      <AlertDialog.Title>Revoke API key</AlertDialog.Title>
-      <AlertDialog.Description>
-        Revoke "{revokeTarget?.name}"? Any integrations using this key will stop working
-        immediately.
-      </AlertDialog.Description>
-    </AlertDialog.Header>
-    <AlertDialog.Footer>
-      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action
-        variant="destructive"
-        onclick={handleRevoke}
-        disabled={!canManageApiKeys || revoking}
-      >
-        {revoking ? "Revoking..." : "Revoke"}
-      </AlertDialog.Action>
-    </AlertDialog.Footer>
-  </AlertDialog.Content>
-</AlertDialog.Root>

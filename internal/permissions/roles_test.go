@@ -227,3 +227,30 @@ func TestCanGrantRoleRequiresScopeCoverage(t *testing.T) {
 		t.Fatal("actor should not be able to grant field write access they do not have")
 	}
 }
+
+func TestCanGrantRoleCoversImplicitAccess(t *testing.T) {
+	actor := RoleDefinition{Name: "limited_manager", Capabilities: Capabilities{ReadAdmin: true, ManageEntries: true}, CollectionScopes: []CollectionScope{{Collection: "posts", Permissions: CollectionPermissions{Read: true, Update: true}, FieldAccess: map[string]FieldAccessLevel{"body": FieldAccessRead, "secret": FieldAccessHidden}}}}
+	tests := []struct {
+		name    string
+		target  RoleDefinition
+		allowed bool
+	}{
+		{"unrestricted custom role", RoleDefinition{Name: "global_reader", Capabilities: Capabilities{ReadAdmin: true}}, false},
+		{"system role defaults", RoleDefinition{Name: RoleViewer, Capabilities: CapabilitiesFor(RoleViewer)}, false},
+		{"omitted field write restriction", RoleDefinition{Name: "writer", Capabilities: Capabilities{ReadAdmin: true}, CollectionScopes: []CollectionScope{{Collection: "posts", Permissions: CollectionPermissions{Read: true, Update: true}, FieldAccess: map[string]FieldAccessLevel{"secret": FieldAccessHidden}}}}, false},
+		{"omitted hidden field restriction", RoleDefinition{Name: "reader", Capabilities: Capabilities{ReadAdmin: true}, CollectionScopes: []CollectionScope{{Collection: "posts", Permissions: CollectionPermissions{Read: true}}}}, false},
+		{"read-only field default", RoleDefinition{Name: "reader", Capabilities: Capabilities{ReadAdmin: true}, CollectionScopes: []CollectionScope{{Collection: "posts", Permissions: CollectionPermissions{Read: true}, FieldAccess: map[string]FieldAccessLevel{"secret": FieldAccessHidden}}}}, true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := CanGrantRole(actor, test.target); got != test.allowed {
+				t.Fatalf("CanGrantRole=%v, want %v", got, test.allowed)
+			}
+		})
+	}
+	// A system role's explicit restriction also constrains its otherwise-global defaults.
+	systemActor := RoleDefinition{Name: RoleAdmin, Capabilities: CapabilitiesFor(RoleAdmin), CollectionScopes: []CollectionScope{{Collection: "posts", Permissions: CollectionPermissions{}}}}
+	if CanGrantRole(systemActor, RoleDefinition{Name: RoleViewer, Capabilities: CapabilitiesFor(RoleViewer)}) {
+		t.Fatal("an omitted target scope bypassed the system role's explicit restriction")
+	}
+}
