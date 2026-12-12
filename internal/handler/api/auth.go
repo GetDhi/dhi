@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"dhi/internal/auth"
 	"dhi/internal/mail"
 	"dhi/internal/respond"
@@ -19,6 +21,17 @@ type AuthHandler struct {
 
 func NewAuthHandler(service *auth.Service, mailService *mail.Service) *AuthHandler {
 	return &AuthHandler{service: service, mail: mailService}
+}
+
+// Slug collisions are actionable input errors, including when wrapped by the service.
+func respondOrganizationCreateError(w http.ResponseWriter, err error, kind string) {
+	var pgError *pgconn.PgError
+	if errors.As(err, &pgError) && pgError.Code == "23505" &&
+		(pgError.ConstraintName == "organizations_slug_key" || pgError.ConstraintName == "organization_templates_organization_slug_idx") {
+		respond.Error(w, http.StatusConflict, "This "+kind+" slug is already in use. Choose another slug.")
+		return
+	}
+	respond.Error(w, http.StatusBadRequest, err.Error())
 }
 
 func (h *AuthHandler) ListOrganizations(w http.ResponseWriter, r *http.Request) {
@@ -74,7 +87,7 @@ func (h *AuthHandler) CreateOrganization(w http.ResponseWriter, r *http.Request)
 		case errors.Is(err, auth.ErrUnauthorized):
 			respond.Error(w, http.StatusUnauthorized, "organization access denied")
 		default:
-			respond.Error(w, http.StatusBadRequest, err.Error())
+			respondOrganizationCreateError(w, err, "organization")
 		}
 		return
 	}
@@ -120,7 +133,7 @@ func (h *AuthHandler) CreateOrganizationTemplate(w http.ResponseWriter, r *http.
 		case errors.Is(err, auth.ErrUnauthorized):
 			respond.Error(w, http.StatusUnauthorized, "organization access denied")
 		default:
-			respond.Error(w, http.StatusBadRequest, err.Error())
+			respondOrganizationCreateError(w, err, "template")
 		}
 		return
 	}
@@ -149,7 +162,7 @@ func (h *AuthHandler) CreateOrganizationFromTemplate(w http.ResponseWriter, r *h
 		case errors.Is(err, auth.ErrUnauthorized):
 			respond.Error(w, http.StatusUnauthorized, "organization access denied")
 		default:
-			respond.Error(w, http.StatusBadRequest, err.Error())
+			respondOrganizationCreateError(w, err, "organization")
 		}
 		return
 	}
@@ -178,7 +191,7 @@ func (h *AuthHandler) DuplicateOrganization(w http.ResponseWriter, r *http.Reque
 		case errors.Is(err, auth.ErrUnauthorized):
 			respond.Error(w, http.StatusUnauthorized, "organization access denied")
 		default:
-			respond.Error(w, http.StatusBadRequest, err.Error())
+			respondOrganizationCreateError(w, err, "organization")
 		}
 		return
 	}

@@ -766,6 +766,9 @@ func (s *Service) applyOrganizationSnapshot(ctx context.Context, payload organiz
 
 	schemaService := schema.NewService(s.db)
 	for _, space := range payload.Spaces {
+		// Space URLs are globally unique, even across organizations. Keep the
+		// source name while giving every copied space its own URL.
+		space.Import.Space.Slug = space.Import.Space.Slug + "-" + strings.TrimPrefix(targetOrganizationID, "org_")
 		imported, err := schemaService.ImportSpace(ctx, targetOwnerUserID, space.Import)
 		if err != nil {
 			return fmt.Errorf("import organization space %q: %w", space.Name, err)

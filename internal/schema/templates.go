@@ -537,14 +537,14 @@ func (s *Service) ImportSpace(ctx context.Context, userID string, input ImportSp
 		}
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO entries (id, space_id, collection_id, translation_key, data, status, locale, slug, created_by, updated_by, scheduled_at, published_at, current_version, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), $9, $9, NULL, CASE WHEN $6 = 'published' THEN $10 ELSE NULL END, 1, $10, $10);
+VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), $9, $9, NULL, CASE WHEN $6 = 'published' THEN $10::timestamptz ELSE NULL END, 1, $10, $10);
 `, entryID, space.ID, collection.ID, firstNonEmpty(entry.TranslationKey, entryID), dataJSON, entry.Status, firstNonEmpty(entry.Locale, space.Site.Localization.DefaultLocale), entry.Slug, userID, now)
 		if err != nil {
 			return Space{}, fmt.Errorf("insert import entry: %w", err)
 		}
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO entry_versions (id, entry_id, space_id, collection_id, version, translation_key, data, status, locale, slug, scheduled_at, published_at, created_by, created_at)
-VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8, NULLIF($9, ''), NULL, CASE WHEN $7 = 'published' THEN $10 ELSE NULL END, $11, $10);
+VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8, NULLIF($9, ''), NULL, CASE WHEN $7 = 'published' THEN $10::timestamptz ELSE NULL END, $11, $10);
 `, mustTemplateID("ver"), entryID, space.ID, collection.ID, firstNonEmpty(entry.TranslationKey, entryID), dataJSON, entry.Status, firstNonEmpty(entry.Locale, space.Site.Localization.DefaultLocale), entry.Slug, now, userID)
 		if err != nil {
 			return Space{}, fmt.Errorf("insert import entry version: %w", err)
