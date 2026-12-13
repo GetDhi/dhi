@@ -1,0 +1,176 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"dhi/internal/config"
+	"dhi/internal/database"
+	"dhi/internal/seed"
+)
+
+func TestPublicDemoIntegration(t *testing.T) {
+	raw := os.Getenv("DHI_TEST_DATABASE_URL")
+	if raw == "" {
+		t.Skip("set DHI_TEST_DATABASE_URL to test the public demo in an isolated schema")
+	}
+	ctx := context.Background()
+	admin, err := sql.Open("pgx", raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close()
+	schemaName := fmt.Sprintf("demo_it_%d", time.Now().UnixNano())
+	if _, err := admin.ExecContext(ctx, `CREATE SCHEMA `+schemaName); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, err := admin.Exec(`DROP SCHEMA ` + schemaName + ` CASCADE`); err != nil {
+			t.Error(err)
+		}
+	}()
+	u, err := url.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := u.Query()
+	query.Set("search_path", schemaName)
+	u.RawQuery = query.Encode()
+	db, err := sql.Open("pgx", u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := database.RunMigrations(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Default()
+	cfg.Demo.Enabled = true
+	cfg.App.SecretKey = "public-demo-integration-test-secret"
+	cfg.Assets.LocalDir = t.TempDir()
+	cfg.Extensions.LocalDir = t.TempDir()
+	if err := seed.NewService(db, cfg.Assets.LocalDir).SeedDemo(ctx); err != nil {
+		t.Fatal(err)
+	}
+	router, err := NewRouter(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cookie *http.Cookie
+	request := func(method, path string, payload any) *httptest.ResponseRecorder {
+		t.Helper()
+		body, _ := json.Marshal(payload)
+		req := httptest.NewRequest(method, path, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+	requireStatus := func(rec *httptest.ResponseRecorder, status int) {
+		t.Helper()
+		if rec.Code != status {
+			t.Fatalf("expected %d, got %d: %s", status, rec.Code, rec.Body.String())
+		}
+	}
+	login := request("POST", "/api/v1/auth/demo", map[string]string{"email": "attacker@example.com"})
+	requireStatus(login, 200)
+	if cookies := login.Result().Cookies(); len(cookies) != 1 {
+		t.Fatal("missing session cookie")
+	} else {
+		cookie = cookies[0]
+	}
+	if !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("unsafe cookie: %+v", cookie)
+	}
+	requireStatus(request("GET", "/api/v1/auth/me", nil), 200)
+	var seededAsset string
+	if err := db.QueryRow(`SELECT id FROM assets LIMIT 1`).Scan(&seededAsset); err != nil {
+		t.Fatal(err)
+	}
+	reference := request("GET", "/uploads/"+seededAsset, nil)
+	requireStatus(reference, http.StatusTemporaryRedirect)
+	requireStatus(request("GET", reference.Header().Get("Location"), nil), http.StatusOK)
+	previousCookie := cookie
+	cookie = nil
+	requireStatus(request("GET", "/uploads/"+seededAsset, nil), http.StatusUnauthorized)
+	cookie = previousCookie
+
+	requireStatus(request("PATCH", "/api/v1/auth/profile", map[string]any{"email": "hijack@example.com"}), 403)
+	requireStatus(request("POST", "/api/v1/spaces/johns-kitchen/webhooks/test/test", nil), 403)
+
+	entryData := map[string]any{"title": "Grant demo test", "slug": "grant-demo-test", "body": map[string]any{"type": "doc", "version": 1, "children": []any{map[string]any{"type": "paragraph", "children": []any{map[string]any{"type": "text", "text": "A real editable demo."}}}}}}
+	created := request("POST", "/api/v1/spaces/johns-kitchen/content/posts", map[string]any{"locale": "en", "status": "draft", "data": entryData})
+	requireStatus(created, 201)
+	var payload struct {
+		Entry struct {
+			ID string `json:"id"`
+		} `json:"entry"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	entryPath := "/api/v1/spaces/johns-kitchen/content/posts/" + payload.Entry.ID
+	requireStatus(request("PATCH", entryPath, map[string]any{"status": "published"}), 200)
+	requireStatus(request("PATCH", "/api/v1/spaces/johns-kitchen/site", map[string]any{"site": map[string]any{"tagline": "Demo appearance changed"}}), 200)
+	requireStatus(request("GET", "/johns-kitchen/en/", nil), 200)
+
+	upload := func(data []byte, name string) *httptest.ResponseRecorder {
+		t.Helper()
+		var body bytes.Buffer
+		form := multipart.NewWriter(&body)
+		file, err := form.CreateFormFile("file", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = file.Write(data); err != nil {
+			t.Fatal(err)
+		}
+		form.Close()
+		req := httptest.NewRequest("POST", "/api/v1/spaces/johns-kitchen/assets", &body)
+		req.Header.Set("Content-Type", form.FormDataContentType())
+		req.AddCookie(cookie)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+	png, _ := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j8x8AAAAASUVORK5CYII=")
+	requireStatus(upload(png, "small.png"), 201)
+	rejected := upload([]byte("<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>"), "unsafe.svg")
+	if rejected.Code < 400 || !strings.Contains(rejected.Body.String(), "images only") {
+		t.Fatalf("unsafe upload: %d %s", rejected.Code, rejected.Body.String())
+	}
+	rejected = upload(make([]byte, (2<<20)+1), "large.png")
+	if rejected.Code < 400 {
+		t.Fatal("oversized upload accepted")
+	}
+
+	// Inflate only this schema's aggregate, then ensure the upload admission check
+	// rejects it without writing a file. Reset removes all such visitor changes.
+	if _, err = db.Exec(`UPDATE assets SET size_bytes=100*1024*1024 WHERE id=(SELECT id FROM assets LIMIT 1)`); err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(upload(png, "over-quota.png"), 409)
+	requireStatus(request("DELETE", entryPath, nil), 200)
+	if _, err = db.Exec(`DELETE FROM sessions`); err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(request("GET", "/api/v1/auth/me", nil), 401)
+	requireStatus(request("POST", "/api/v1/auth/demo", nil), 200)
+}

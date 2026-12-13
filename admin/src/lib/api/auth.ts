@@ -151,6 +151,8 @@ export const authApi = {
     include_providers: boolean;
   }) => api.post<{ user: User }>("/auth/organization/duplicate", data),
 
+  tryDemo: () => api.post<{ user: User }>("/auth/demo"),
+
   setupStatus: () => api.get<SetupStatus>("/auth/setup-status"),
 
   setup: (data: {

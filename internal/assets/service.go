@@ -80,6 +80,15 @@ func (s *Service) Upload(ctx context.Context, userID, spaceSlug string, file io.
 		return Asset{}, errors.New("upload is empty")
 	}
 
+	contentType := http.DetectContentType(data)
+	if s.config.ImagesOnly {
+		switch contentType {
+		case "image/png", "image/jpeg", "image/gif", "image/webp":
+		default:
+			return Asset{}, fmt.Errorf("demo uploads support PNG, JPEG, GIF, and WebP images only")
+		}
+	}
+
 	assetID, err := randomID("ast")
 	if err != nil {
 		return Asset{}, err
@@ -101,9 +110,8 @@ func (s *Service) Upload(ctx context.Context, userID, spaceSlug string, file io.
 		return Asset{}, fmt.Errorf("write asset file: %w", err)
 	}
 
-	contentType := http.DetectContentType(data)
 	if ext := filepath.Ext(safeOriginal); ext != "" {
-		if guess := mime.TypeByExtension(ext); guess != "" {
+		if guess := mime.TypeByExtension(ext); guess != "" && !s.config.ImagesOnly {
 			contentType = guess
 		}
 	}
@@ -370,6 +378,26 @@ WHERE a.id = $1 AND a.space_id = $2;
 	}
 	asset.URL = s.publicURL(spaceSlug, asset.ID, asset.Filename)
 	return asset, nil
+}
+
+// ReferenceURL resolves the short asset references emitted by the admin editor.
+// Require membership before resolving an ID without its space and filename.
+func (s *Service) ReferenceURL(ctx context.Context, userID, assetID string) (string, error) {
+	var spaceSlug, filename string
+	err := s.db.QueryRowContext(ctx, `
+SELECT sp.slug, a.filename
+FROM assets a
+JOIN spaces sp ON sp.id = a.space_id
+JOIN space_members sm ON sm.space_id = sp.id
+WHERE a.id = $1 AND sm.user_id = $2;
+`, assetID, userID).Scan(&spaceSlug, &filename)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("resolve editor asset: %w", err)
+	}
+	return s.publicURL(spaceSlug, assetID, filename), nil
 }
 
 func (s *Service) StoragePath(ctx context.Context, spaceSlug, assetID string) (string, string, error) {

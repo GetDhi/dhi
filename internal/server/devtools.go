@@ -41,6 +41,7 @@ type developerRequest struct {
 
 type developerMux struct {
 	*http.ServeMux
+	demo        *demoPolicy
 	routes      []apiRoute
 	mu          sync.Mutex
 	requests    []developerRequest
@@ -123,6 +124,9 @@ func (m *developerMux) register(pattern string, handler http.Handler, name strin
 		}
 		jsonRoute := !strings.HasPrefix(path, "/uploads/") && !strings.HasSuffix(path, "/start") && !strings.HasSuffix(path, "/callback") && !strings.HasSuffix(path, "/qr") && !(method == "POST" && strings.HasSuffix(path, "/assets")) && !strings.Contains(path, "/magic-link/verify") && path != "/api/v1/graphql"
 		m.routes = append(m.routes, apiRoute{method, path, description, category, operation, jsonRoute, method != "GET" || strings.HasSuffix(path, "/unsubscribe")})
+	}
+	if m.demo != nil {
+		handler = m.demo.wrap(pattern, handler)
 	}
 	m.ServeMux.Handle(pattern, handler)
 }

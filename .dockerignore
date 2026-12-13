@@ -1,0 +1,15 @@
+.git
+admin/node_modules
+admin/dist
+bin
+cms
+data
+.env
+.env.*
+!.env.example
+deploy/demo/.env
+deploy/demo/state
+.aws
+.codex
+.agents
+.claude

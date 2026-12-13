@@ -14,22 +14,29 @@ import (
 )
 
 type Config struct {
-	App      AppConfig      `yaml:"app"`
-	Auth     AuthConfig     `yaml:"auth"`
-	Assets   AssetsConfig   `yaml:"assets"`
-	Email    EmailConfig    `yaml:"email"`
+	Demo       DemoConfig       `yaml:"demo"`
+	App        AppConfig        `yaml:"app"`
+	Auth       AuthConfig       `yaml:"auth"`
+	Assets     AssetsConfig     `yaml:"assets"`
+	Email      EmailConfig      `yaml:"email"`
 	Extensions ExtensionsConfig `yaml:"extensions"`
-	HTTP     HTTPConfig     `yaml:"http"`
-	Database DatabaseConfig `yaml:"database"`
-	Log      LogConfig      `yaml:"log"`
+	HTTP       HTTPConfig       `yaml:"http"`
+	Database   DatabaseConfig   `yaml:"database"`
+	Log        LogConfig        `yaml:"log"`
+}
+
+// DemoConfig enables restrictions for an isolated public demonstration installation.
+type DemoConfig struct {
+	Enabled bool `yaml:"enabled"`
 }
 
 type AppConfig struct {
-	Name        string `yaml:"name"`
-	Environment string `yaml:"environment"`
-	SecretKey   string `yaml:"secret_key"`
-	MigrateOnly bool   `yaml:"-"`
-	SeedDemo    bool   `yaml:"-"`
+	Name            string `yaml:"name"`
+	Environment     string `yaml:"environment"`
+	SecretKey       string `yaml:"secret_key"`
+	HealthcheckOnly bool   `yaml:"-"`
+	MigrateOnly     bool   `yaml:"-"`
+	SeedDemo        bool   `yaml:"-"`
 }
 
 type AuthConfig struct {
@@ -43,6 +50,7 @@ type AuthConfig struct {
 
 type AssetsConfig struct {
 	LocalDir      string `yaml:"local_dir"`
+	ImagesOnly    bool   `yaml:"-"`
 	MaxUploadSize int64  `yaml:"max_upload_size"`
 }
 
@@ -147,12 +155,30 @@ func Load(args []string, environ []string) (Config, error) {
 
 	applyEnv(&cfg, environ)
 	applyFlags(&cfg, flags)
+	cfg = ForRuntime(cfg)
 
 	if strings.TrimSpace(cfg.App.SecretKey) == "" {
 		return Config{}, errors.New("app secret key must not be empty")
 	}
 
+	if cfg.Demo.Enabled && (cfg.App.SecretKey == "change-me-in-production" || len(cfg.App.SecretKey) < 32) {
+		return Config{}, errors.New("public demos require an app secret key of at least 32 characters")
+	}
 	return cfg, nil
+}
+
+// ForRuntime applies demo restrictions even when callers construct Config directly.
+func ForRuntime(cfg Config) Config {
+	if cfg.Demo.Enabled {
+		cfg.App.Environment = "production"
+		cfg.Auth.SecureCookies = true
+		cfg.Email.Enabled = false
+		cfg.Assets.ImagesOnly = true
+		if cfg.Assets.MaxUploadSize <= 0 || cfg.Assets.MaxUploadSize > 2<<20 {
+			cfg.Assets.MaxUploadSize = 2 << 20
+		}
+	}
+	return cfg
 }
 
 type parsedFlags struct {
@@ -162,6 +188,7 @@ type parsedFlags struct {
 	databaseURL string
 	logLevel    string
 	migrateOnly bool
+	healthcheck bool
 	seedDemo    bool
 }
 
@@ -175,6 +202,7 @@ func parseFlags(args []string) (parsedFlags, error) {
 	fs.StringVar(&flags.databaseURL, "database-url", "", "PostgreSQL connection string")
 	fs.StringVar(&flags.logLevel, "log-level", "", "log level")
 	fs.BoolVar(&flags.migrateOnly, "migrate-only", false, "run migrations and exit")
+	fs.BoolVar(&flags.healthcheck, "healthcheck", false, "check local HTTP health and exit")
 	fs.BoolVar(&flags.seedDemo, "seed-demo", false, "seed demo content and exit")
 	fs.SetOutput(os.Stderr)
 
@@ -208,6 +236,7 @@ func applyEnv(cfg *Config, environ []string) {
 		env[parts[0]] = parts[1]
 	}
 
+	setBool(&cfg.Demo.Enabled, env["DHI_DEMO_ENABLED"])
 	setString(&cfg.App.Name, env["DHI_APP_NAME"])
 	setString(&cfg.App.Environment, env["DHI_APP_ENV"])
 	setString(&cfg.App.SecretKey, env["DHI_APP_SECRET_KEY"])
@@ -255,6 +284,7 @@ func applyFlags(cfg *Config, flags parsedFlags) {
 	}
 	setString(&cfg.Database.URL, flags.databaseURL)
 	setString(&cfg.Log.Level, flags.logLevel)
+	cfg.App.HealthcheckOnly = flags.healthcheck
 	cfg.App.MigrateOnly = flags.migrateOnly
 	cfg.App.SeedDemo = flags.seedDemo
 }

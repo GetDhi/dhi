@@ -3,3 +3,5 @@ bin/
 admin/node_modules/
 data/uploads/
 dist/
+# Public demo deployment secrets and maintenance state
+/deploy/demo/.env

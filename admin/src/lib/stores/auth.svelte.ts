@@ -1,5 +1,7 @@
 import { authApi, type LoginResponse, type User } from "$lib/api/auth";
 
+import { demo } from "./demo.svelte";
+
 interface AuthState {
   user: User | null;
   loading: boolean;
@@ -38,7 +40,7 @@ export const auth = {
   async initialize() {
     state.loading = true;
     try {
-      const { setup_required } = await authApi.setupStatus();
+      const [{ setup_required }] = await Promise.all([authApi.setupStatus(), demo.initialize()]);
       state.setupRequired = setup_required;
       if (!setup_required) {
         try {

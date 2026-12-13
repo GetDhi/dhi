@@ -29,8 +29,15 @@ import (
 )
 
 func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler, error) {
+	cfg = config.ForRuntime(cfg)
 	mux := newDeveloperMux()
+	if cfg.Demo.Enabled {
+		mux.demo = newDemoPolicy(db)
+	}
 	authService := auth.NewService(db, cfg.Auth, cfg.App.Environment, cfg.App.SecretKey)
+	if mux.demo != nil {
+		mux.demo.auth = authService
+	}
 	mailService := mail.NewService(cfg.Email, logger)
 	authHandler := api.NewAuthHandler(authService, mailService)
 	extensionsService, err := extensions.NewService(db, cfg.Extensions.LocalDir)
@@ -41,6 +48,9 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	assetService := assets.NewService(db, cfg.Assets)
 	permissionsService := permissions.NewService(db)
 	automationService := automation.NewService(db, mailService, extensionsService)
+	if cfg.Demo.Enabled {
+		automationService.DisableExecution()
+	}
 	extensionsHandler := api.NewExtensionsHandler(authService, automationService, extensionsService, permissionsService)
 	assetsHandler := api.NewAssetsHandler(authService, assetService, automationService, permissionsService, cfg.Assets)
 	schemaService := schema.NewService(db, extensionsService)
@@ -74,9 +84,14 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 		return middleware.RateLimit(limit, window)(handler)
 	}
 
+	mux.HandleFunc("GET /api/v1/demo", demoStatus(cfg.Demo.Enabled))
+	if cfg.Demo.Enabled {
+		mux.Handle("POST /api/v1/auth/demo", authRateLimited(demoLogin(authHandler)))
+	}
 	mux.HandleFunc("GET /health", api.Health)
 	mux.HandleFunc("GET /api/v1/runtime", api.Runtime)
 	mux.HandleFunc("GET /uploads/{space}/{asset}/{filename}", site.AssetFile(assetService))
+	mux.HandleFunc("GET /uploads/{asset}", site.AssetReference(authService, assetService))
 	mux.HandleFunc("GET /api/v1/auth/setup-status", authHandler.SetupStatus)
 	mux.HandleFunc("GET /api/v1/auth/organizations", authHandler.ListOrganizations)
 	mux.HandleFunc("PATCH /api/v1/auth/organization", authHandler.UpdateOrganization)
@@ -263,8 +278,12 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 		http.NotFound(w, r)
 	})
 
+	var guarded http.Handler = root
+	if cfg.Demo.Enabled {
+		guarded = demoPublicWrites(root)
+	}
 	return middleware.Chain(
-		root,
+		guarded,
 		middleware.RequestID,
 		middleware.Recover(logger),
 		middleware.Logger(logger),

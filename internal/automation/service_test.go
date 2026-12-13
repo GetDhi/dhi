@@ -1,6 +1,7 @@
 package automation
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -63,4 +64,20 @@ func TestScheduledFlowUsesSiteWallTime(t *testing.T) {
 			t.Fatalf("%s %s: got %s want %s", tc.zone, tc.cron, next, tc.want)
 		}
 	}
+}
+
+// No database is needed: disabled execution must stop before looking up flows,
+// making HTTP requests, or spawning delivery goroutines.
+func TestDemoDisablesExecution(t *testing.T) {
+	service := NewService(nil, nil)
+	service.DisableExecution()
+	service.EmitEvent(context.Background(), Event{Name: "entry.published"})
+	if count, err := service.RunDueScheduledFlows(context.Background()); count != 0 || err != nil {
+		t.Fatalf("scheduled flows: %d %v", count, err)
+	}
+	if err := service.TestWebhook(context.Background(), "demo", "hook"); err == nil {
+		t.Fatal("webhook testing allowed")
+	}
+	service.deliverWebhook(context.Background(), Webhook{URL: "http://127.0.0.1"}, Event{})
+	service.runFlow(context.Background(), Flow{}, nil)
 }

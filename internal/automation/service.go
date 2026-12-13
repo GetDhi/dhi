@@ -29,6 +29,7 @@ var ErrNotFound = errors.New("not found")
 var ErrInvalid = errors.New("invalid automation input")
 
 type Service struct {
+	disabled       bool
 	db             *sql.DB
 	mail           *mail.Service
 	client         *http.Client
@@ -189,6 +190,10 @@ func NewService(db *sql.DB, mailService *mail.Service, providers ...ActionProvid
 		extensions: provider,
 	}
 }
+
+// DisableExecution prevents demo events and schedules from performing actions.
+// Call before serving requests or starting workers.
+func (s *Service) DisableExecution() { s.disabled = true }
 
 func (s *Service) EnabledActionTypes(ctx context.Context, spaceSlug string) ([]extensionspec.ActionType, error) {
 	if s.extensions == nil {
@@ -400,6 +405,9 @@ ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4`, spaceID, webhookID, query
 }
 
 func (s *Service) TestWebhook(ctx context.Context, spaceSlug, webhookID string) error {
+	if s.disabled {
+		return fmt.Errorf("webhook delivery is disabled in this demo")
+	}
 	spaceID, err := s.lookupSpaceID(ctx, spaceSlug)
 	if err != nil {
 		return err
@@ -682,6 +690,9 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, NOW());
 }
 
 func (s *Service) EmitEvent(ctx context.Context, event Event) {
+	if s.disabled {
+		return
+	}
 	if event.Timestamp.IsZero() {
 		event.Timestamp = time.Now().UTC()
 	}
@@ -726,6 +737,9 @@ func (s *Service) notifyAuditListeners(log AuditLog) {
 }
 
 func (s *Service) RunDueScheduledFlows(ctx context.Context) (int, error) {
+	if s.disabled {
+		return 0, nil
+	}
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id, space_id, name, trigger_type, trigger_config, steps, enabled, last_run, run_count, next_run_at, created_at, updated_at
 FROM flows
@@ -813,6 +827,9 @@ WHERE space_id = $1 AND enabled = TRUE AND trigger_type = 'event';
 }
 
 func (s *Service) deliverWebhook(ctx context.Context, webhook Webhook, event Event) {
+	if s.disabled {
+		return
+	}
 	payload, _ := json.Marshal(event)
 	status := "failed"
 	responseCode := 0
@@ -864,6 +881,9 @@ WHERE id = $1;
 }
 
 func (s *Service) runFlow(ctx context.Context, flow Flow, triggerData map[string]any) {
+	if s.disabled {
+		return
+	}
 	runID, _ := randomID("frn")
 	stepsLog := []map[string]any{}
 	startedAt := time.Now().UTC()

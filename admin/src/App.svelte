@@ -8,6 +8,7 @@
   import * as Sidebar from "$lib/components/ui/sidebar";
   import AppSidebar from "$lib/components/layout/AppSidebar.svelte";
   import OnboardingTour from "$lib/components/layout/OnboardingTour.svelte";
+  import DemoNotice from "$lib/components/layout/DemoNotice.svelte";
   import Topbar from "$lib/components/layout/Topbar.svelte";
   import CommandPalette from "$lib/components/layout/CommandPalette.svelte";
   import ToastContainer from "$lib/components/layout/ToastContainer.svelte";
@@ -315,7 +316,10 @@
 {:else if needsRedirect}
   <!-- Redirecting... -->
 {:else if currentPath === "/login"}
-  <Login />
+  <div class="flex min-h-screen flex-col">
+    <DemoNotice />
+    <Login />
+  </div>
 {:else if currentPath === "/setup"}
   <Setup />
 {:else if currentPath === "/forgot-password"}
@@ -330,6 +334,7 @@
       style="--admin-shell-offset: var(--admin-topbar-height); --admin-sticky-offset: calc(var(--admin-shell-offset) + var(--admin-sticky-gap));"
     >
       <Topbar onOpenSearch={() => (commandPaletteOpen = true)} />
+      <DemoNotice />
       <main
         class={editorRouteKey
           ? "min-w-0 flex-1 px-0 py-0"

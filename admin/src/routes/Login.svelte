@@ -9,6 +9,20 @@
   import { Building2, Clock3, Copy, ShieldCheck } from "@lucide/svelte";
   import { toast } from "$lib/stores/toast.svelte";
 
+  import { demo } from "$lib/stores/demo.svelte";
+
+  async function tryDemo() {
+    loading = true;
+    error = "";
+    try {
+      const { user } = await authApi.tryDemo();
+      auth.setUser(user);
+      navigate("/");
+    } catch (err) {
+      error = err instanceof Error ? err.message : "Could not open the demo. Try again.";
+    } finally { loading = false; }
+  }
+
   let email = $state("");
   let password = $state("");
   let organizations = $state<Organization[]>([]);
@@ -280,10 +294,11 @@
   }
 </script>
 
-<div class="flex min-h-screen items-center justify-center px-4">
+<div class={`flex items-center justify-center px-4 py-8 ${demo.enabled ? "flex-1" : "min-h-screen"}`}>
   <div class="w-full max-w-sm space-y-6">
     <div class="space-y-2 text-center">
-      <h1 class="text-2xl font-semibold tracking-tight">Sign in</h1>
+      <h1 class="text-2xl font-semibold tracking-tight">{demo.enabled ? "Dhi demo" : "Sign in"}</h1>
+      {#if !demo.enabled || awaitingEnrollment || awaitingMFA}
       <p class="text-sm text-muted-foreground">
         {#if awaitingEnrollment}
           Two-factor authentication is required before you can continue.
@@ -293,6 +308,7 @@
           Choose your organization, then continue with your email and password.
         {/if}
       </p>
+      {/if}
     </div>
 
     {#if awaitingEnrollment}
@@ -444,6 +460,15 @@
           {verifyingMFA ? "Verifying..." : "Verify and continue"}
         </Button>
       </form>
+    {:else if demo.enabled}
+      <div class="space-y-4">
+        {#if error}
+          <p role="alert" class="text-sm text-destructive">{error}</p>
+        {/if}
+        <Button class="w-full" onclick={tryDemo} disabled={loading}>
+          {loading ? "Opening demo…" : "Try demo"}
+        </Button>
+      </div>
     {:else}
         <form onsubmit={handleSubmit} class="space-y-4">
           {#if error}

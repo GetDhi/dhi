@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -35,6 +36,18 @@ func main() {
 		os.Exit(1)
 	}
 
+	if cfg.App.HealthcheckOnly {
+		client := &http.Client{Timeout: 3 * time.Second}
+		response, err := client.Get("http://127.0.0.1:" + strconv.Itoa(cfg.HTTP.Port) + "/health")
+		if err != nil {
+			os.Exit(1)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			os.Exit(1)
+		}
+		return
+	}
 	logger := config.NewLogger(cfg)
 
 	db, err := database.Open(ctx, cfg.Database)
@@ -78,8 +91,14 @@ func main() {
 	communicationsService := communications.NewService(db, automationService, contentService, mailService)
 
 	go runScheduledPublishing(ctx, logger, contentService)
-	go runScheduledFlows(ctx, logger, automationService)
-	go runScheduledNewsletters(ctx, logger, communicationsService)
+	if cfg.Demo.Enabled {
+		automationService.DisableExecution()
+		apihandler.MarkScheduledFlowsRuntime(false, 0, "disabled in demo")
+		apihandler.MarkScheduledNewslettersRuntime(false, 0, "disabled in demo")
+	} else {
+		go runScheduledFlows(ctx, logger, automationService)
+		go runScheduledNewsletters(ctx, logger, communicationsService)
+	}
 
 	go func() {
 		logger.Info("server starting", "addr", cfg.HTTP.Address())

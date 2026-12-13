@@ -61,3 +61,20 @@ log:
 		t.Fatalf("expected env value for database URL, got %q", cfg.Database.URL)
 	}
 }
+
+func TestDemoConfiguration(t *testing.T) {
+	cfg, err := Load(nil, []string{"DHI_APP_SECRET_KEY=demo-test-secret-at-least-32-characters", "DHI_DEMO_ENABLED=true", "DHI_EMAIL_ENABLED=true", "DHI_ASSETS_MAX_UPLOAD_SIZE=99999999"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Demo.Enabled || cfg.Email.Enabled || !cfg.Assets.ImagesOnly || cfg.Assets.MaxUploadSize != 2<<20 {
+		t.Fatalf("demo restrictions not applied: %+v", cfg)
+	}
+	normal, err := Load(nil, []string{"DHI_EMAIL_ENABLED=true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if normal.Demo.Enabled || !normal.Email.Enabled || normal.Assets.ImagesOnly {
+		t.Fatal("normal installation affected")
+	}
+}
