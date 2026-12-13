@@ -27,7 +27,7 @@ import (
 )
 
 func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler, error) {
-	mux := http.NewServeMux()
+	mux := newDeveloperMux()
 	authService := auth.NewService(db, cfg.Auth, cfg.App.Environment, cfg.App.SecretKey)
 	mailService := mail.NewService(cfg.Email, logger)
 	authHandler := api.NewAuthHandler(authService, mailService)
@@ -214,6 +214,10 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.HandleFunc("DELETE /api/v1/spaces/{space}/flows/{flow}", automationHandler.DeleteFlow)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/flows/{flow}/runs", automationHandler.ListFlowRuns)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/audit-logs", automationHandler.ListAuditLogs)
+
+	if err := mux.mountDeveloperTools(authService, permissionsService); err != nil {
+		return nil, err
+	}
 
 	admin, err := adminhandler.New()
 	if err != nil {
