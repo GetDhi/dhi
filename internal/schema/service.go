@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"dhi/internal/database"
 	"dhi/internal/extensionspec"
 	"dhi/internal/permissions"
 )
@@ -459,6 +460,9 @@ UPDATE collections
 SET label = $2, schema = $3, settings = $4, updated_at = $5
 WHERE id = $1;
 `, existing.ID, validated.Label, schemaJSON, settingsJSON, now); err != nil {
+		if conflict := database.UniqueFieldViolation(err); conflict != nil {
+			return Collection{}, conflict
+		}
 		return Collection{}, fmt.Errorf("update collection: %w", err)
 	}
 

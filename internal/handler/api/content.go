@@ -14,6 +14,7 @@ import (
 	"dhi/internal/auth"
 	"dhi/internal/automation"
 	"dhi/internal/content"
+	"dhi/internal/database"
 	"dhi/internal/permissions"
 	"dhi/internal/regional"
 	"dhi/internal/respond"
@@ -799,6 +800,10 @@ func (h *ContentHandler) logAudit(spaceID, actorID, action, resourceType, resour
 }
 
 func (h *ContentHandler) respondContentMutationError(w http.ResponseWriter, r *http.Request, access permissions.SpaceAccess, entryID string, err error) {
+	if conflict := database.UniqueFieldViolation(err); conflict != nil {
+		respond.JSON(w, http.StatusConflict, map[string]any{"error": conflict.Message, "code": "unique_field", "field": conflict.Field})
+		return
+	}
 	var versionErr *content.VersionConflictError
 	if errors.As(err, &versionErr) {
 		payload := map[string]any{
@@ -831,6 +836,9 @@ func (h *ContentHandler) respondContentMutationError(w http.ResponseWriter, r *h
 }
 
 func statusForContentError(err error) int {
+	if database.UniqueFieldViolation(err) != nil {
+		return http.StatusConflict
+	}
 	switch {
 	case errors.Is(err, content.ErrNotFound):
 		return http.StatusNotFound

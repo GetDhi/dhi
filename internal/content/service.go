@@ -18,6 +18,7 @@ import (
 	"unicode"
 
 	"dhi/internal/assets"
+	"dhi/internal/database"
 	"dhi/internal/document"
 	"dhi/internal/extensionspec"
 	"dhi/internal/permissions"
@@ -2514,6 +2515,9 @@ INSERT INTO entries (id, space_id, collection_id, translation_key, data, status,
 VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), $9, $10, $11, $12, $13, $14, $15, $16);
 `, entry.ID, entry.SpaceID, entry.CollectionID, entry.TranslationKey, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.CreatedBy, entry.UpdatedBy, entry.ScheduledAt, entry.PublishedAt, entry.CurrentVersion, entry.CommentMode, entry.CreatedAt, entry.UpdatedAt)
 	if err != nil {
+		if conflict := database.UniqueFieldViolation(err); conflict != nil {
+			return conflict
+		}
 		return fmt.Errorf("insert entry: %w", err)
 	}
 
@@ -2556,6 +2560,9 @@ SET data = $2, status = $3, locale = $4, slug = NULLIF($5, ''), updated_by = $6,
 WHERE id = $1;
 `, entry.ID, dataJSON, entry.Status, entry.Locale, entry.Slug, entry.UpdatedBy, entry.PublishedAt, entry.UpdatedAt, entry.CurrentVersion, entry.ScheduledAt, entry.CommentMode)
 	if err != nil {
+		if conflict := database.UniqueFieldViolation(err); conflict != nil {
+			return conflict
+		}
 		return fmt.Errorf("update entry: %w", err)
 	}
 

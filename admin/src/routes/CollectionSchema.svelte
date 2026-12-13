@@ -27,21 +27,15 @@
     defaultFieldWidth,
   } from "$lib/components/entries/entry-editor-layout-utils";
   import { Button } from "$lib/components/ui/button";
-  import { Badge } from "$lib/components/ui/badge";
   import { Input } from "$lib/components/ui/input";
   import { Switch } from "$lib/components/ui/switch";
-  import * as Card from "$lib/components/ui/card";
+  import * as Tabs from "$lib/components/ui/tabs";
+  import { onMount, untrack } from "svelte";
   import * as Dialog from "$lib/components/ui/dialog";
   import * as Select from "$lib/components/ui/select";
   import { Separator } from "$lib/components/ui/separator";
   import * as AlertDialog from "$lib/components/ui/alert-dialog";
-  import {
-    BUILTIN_DOCUMENT_NODE_DEFINITIONS,
-    builtinDocumentNodeSurfaceSummary,
-    builtinDocumentNodeLabel,
-    isBuiltinDocumentNodeType,
-    nonBuiltinAllowedNodeKeys,
-  } from "$lib/editor/document-node-support";
+  import { BUILTIN_DOCUMENT_NODE_DEFINITIONS } from "$lib/editor/document-node-support";
   import {
     ArrowLeft,
     Plus,
@@ -50,9 +44,6 @@
     Trash2,
     ChevronDown,
     ChevronUp,
-    Languages,
-    Globe,
-    ListChecks,
   } from "@lucide/svelte";
   let {
     collectionName = "",
@@ -60,6 +51,48 @@
     collectionName: string;
   } = $props();
   let collection: Collection | null = $state(null);
+  let activeTab = $state("fields");
+  let loadError = $state("");
+  let saveError = $state("");
+  let deleteError = $state("");
+  let fieldError = $state("");
+  let label = $state("");
+  let loadToken = 0;
+  let removeFieldIndex = $state<number | null>(null);
+  let canManage = $derived(app.currentSpace?.capabilities?.manage_collections ?? false);
+  const commentToggles = [
+    { key: "enabled", label: "Enable comments" },
+    { key: "replies_enabled", label: "Allow replies" },
+    { key: "require_login", label: "Require login", hint: "Only signed-in CMS users can comment." },
+    { key: "anonymous_allowed", label: "Allow anonymous comments" },
+    { key: "email_required", label: "Require email" },
+    {
+      key: "spam_check_enabled",
+      label: "Spam checks",
+      hint: "Reject duplicate or suspicious repeated submissions.",
+    },
+    { key: "published_only", label: "Published entries only" },
+    {
+      key: "emit_automation_events",
+      label: "Automation events",
+      hint: "Send new-comment events to flows and webhooks.",
+    },
+    {
+      key: "notification_email_enabled",
+      label: "Email notifications",
+      hint: "Use the space email settings.",
+    },
+  ] as const;
+  onMount(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (hasChanges) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      loadToken++;
+      window.removeEventListener("beforeunload", warn);
+    };
+  });
   let fields: CollectionField[] = $state([]);
   let spaceLocalizationEnabled = $state(false);
   let spaceLocaleCount = $state(1);
@@ -385,64 +418,34 @@
   function syncEditorLayoutToFields(nextFields = fields) {
     editorLayout = normalizeEditorLayout(editorLayout, nextFields);
   }
-  let editorLayoutGroups = $derived.by(() => {
-    const groups: Record<
-      CollectionEditorLayoutZone,
-      Array<{
-        label: string;
-        fields: CollectionField[];
-      }>
-    > = {
-      main: [],
-      rail: [],
-      advanced: [],
-    };
-    const sectionLookup: Record<
-      CollectionEditorLayoutZone,
-      Map<
-        string,
-        {
-          label: string;
-          fields: CollectionField[];
-        }
-      >
-    > = {
-      main: new Map(),
-      rail: new Map(),
-      advanced: new Map(),
-    };
-    for (const field of fields) {
-      const assignment = editorLayoutAssignment(field.name);
-      const label = normalizeLayoutSectionLabel(assignment.sectionLabel, assignment.zone);
-      const key = label.toLowerCase();
-      let section = sectionLookup[assignment.zone].get(key);
-      if (!section) {
-        section = { label, fields: [] };
-        sectionLookup[assignment.zone].set(key, section);
-        groups[assignment.zone].push(section);
-      }
-      section.fields.push(field);
-    }
-    return EDITOR_LAYOUT_PLACEMENTS.map((placement) => ({
-      ...placement,
-      sections: groups[placement.value],
-      count: groups[placement.value].reduce((total, section) => total + section.fields.length, 0),
-    }));
-  });
-  // Load collection data
+  // Track only the route and space; editing the draft must not reload it.
   $effect(() => {
-    if (app.currentSpace && collectionName) {
-      loadCollection();
-    }
+    const slug = app.currentSpace?.slug;
+    const name = collectionName;
+    if (slug && name) untrack(() => loadCollection(slug, name));
   });
-  async function loadCollection() {
+  async function loadCollection(slug = app.currentSpace?.slug, name = collectionName) {
+    if (!slug) return;
+    const token = ++loadToken;
     loading = true;
+    loadError = "";
+    saveError = "";
+    collection = null;
+    hasChanges = false;
+    showFieldEditor = false;
+    showDeleteDialog = false;
+    activeTab = "fields";
+    removeFieldIndex = null;
+    newStatusLabel = "";
+    newStatusValue = "";
     try {
       const [res, spaceRes, extRes] = await Promise.all([
-        spacesApi.getCollection(app.currentSpace!.slug, collectionName),
-        spacesApi.get(app.currentSpace!.slug),
-        extensionsApi.list(app.currentSpace!.slug),
+        spacesApi.getCollection(slug, name),
+        spacesApi.get(slug),
+        extensionsApi.list(slug),
       ]);
+      if (token !== loadToken) return;
+      label = res.collection.label;
       collection = res.collection;
       fields = [...(res.collection.schema?.fields ?? [])];
       localizationEnabled = res.collection.schema?.localized ?? false;
@@ -459,17 +462,20 @@
         .flatMap((item) => item.field_types ?? []);
       hasChanges = false;
     } catch (err) {
-      toast.error("Failed to load collection");
+      if (token === loadToken)
+        loadError = err instanceof Error ? err.message : "Could not load collection.";
     } finally {
-      loading = false;
+      if (token === loadToken) loading = false;
     }
   }
   function openAddField() {
+    fieldError = "";
     editingIndex = -1;
     fieldDraft = emptyField();
     showFieldEditor = true;
   }
   function openEditField(index: number) {
+    fieldError = "";
     editingIndex = index;
     fieldDraft = { ...fields[index], config: { ...(fields[index].config ?? {}) } };
     showFieldEditor = true;
@@ -513,9 +519,25 @@
     return typeof value === "number" ? value : value == null || value === "" ? "" : Number(value);
   }
   function saveField() {
-    if (!fieldDraft.label) return;
-    if (!fieldDraft.name) {
-      fieldDraft.name = autoFieldName(fieldDraft.label);
+    fieldError = "";
+    fieldDraft.label = fieldDraft.label.trim();
+    fieldDraft.name = (fieldDraft.name || autoFieldName(fieldDraft.label)).trim().toLowerCase();
+    if (!fieldDraft.label) {
+      fieldError = "Enter a field label.";
+      return;
+    }
+    if (!/^[a-z][a-z0-9_]*$/.test(fieldDraft.name)) {
+      fieldError =
+        "API names must start with a letter and use lowercase letters, numbers, or underscores.";
+      return;
+    }
+    if (fields.some((field, index) => index !== editingIndex && field.name === fieldDraft.name)) {
+      fieldError = `A field named "${fieldDraft.name}" already exists.`;
+      return;
+    }
+    if (fieldDraft.type === "relation" && !fieldDraft.target) {
+      fieldError = "Choose a target collection.";
+      return;
     }
     if (editingIndex >= 0) {
       const previousName = fields[editingIndex]?.name ?? "";
@@ -590,11 +612,42 @@
     dragOverFieldIndex = null;
   }
   async function handleSave() {
-    if (!app.currentSpace || !collection) return;
+    if (!app.currentSpace || !collection || !canManage || saving || deleting) return;
+    if (!fields.length) {
+      activeTab = "fields";
+      saveError = "Add at least one field before saving.";
+      return;
+    }
+    if (!label.trim()) {
+      activeTab = "general";
+      saveError = "Enter a collection label in General.";
+      return;
+    }
+    if (commentSettings.mode === "custom") {
+      const policy = commentSettings.policy;
+      if (
+        !Number.isInteger(policy.max_nesting_depth) ||
+        policy.max_nesting_depth < 1 ||
+        policy.max_nesting_depth > 8 ||
+        !Number.isInteger(policy.max_links) ||
+        policy.max_links < 0 ||
+        policy.max_links > 20 ||
+        !Number.isInteger(policy.close_after_days) ||
+        policy.close_after_days < 0
+      ) {
+        activeTab = "comments";
+        saveError =
+          "Use whole numbers: nesting depth 1–8, links 0–20, and close-after days 0 or more.";
+        return;
+      }
+    }
+    const slug = app.currentSpace.slug;
+    const token = loadToken;
     saving = true;
+    saveError = "";
     try {
       const input: UpdateCollectionInput = {
-        label: collection.label,
+        label: label.trim(),
         schema: {
           localized: localizationEnabled,
           fields,
@@ -650,7 +703,10 @@
           },
         },
       };
-      const res = await spacesApi.updateCollection(app.currentSpace.slug, collection.name, input);
+      const res = await spacesApi.updateCollection(slug, collection.name, input);
+      if (token !== loadToken) return;
+      label = res.collection.label;
+      commentSettings = res.collection.settings.comments;
       collection = res.collection;
       fields = [...(res.collection.schema?.fields ?? [])];
       localizationEnabled = res.collection.schema?.localized ?? false;
@@ -658,26 +714,28 @@
       versioningMode = res.collection.settings?.versioning?.mode ?? "timeline_plus_live";
       editorSettings = normalizeEditorSettings(res.collection.settings?.editor);
       editorLayout = normalizeEditorLayout(res.collection.settings?.editor_layout, fields);
-      await app.loadCollections();
       hasChanges = false;
-      toast.success("Collection schema saved");
+      toast.success("Collection settings saved");
+      await app.loadCollections().catch(() => {});
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save collection schema");
+      if (token === loadToken)
+        saveError = err instanceof Error ? err.message : "Could not save collection settings.";
     } finally {
       saving = false;
     }
   }
   async function handleDeleteCollection() {
-    if (!app.currentSpace || !collection) return;
+    if (!app.currentSpace || !collection || !canManage || saving || deleting) return;
     deleting = true;
+    deleteError = "";
     try {
       await spacesApi.deleteCollection(app.currentSpace.slug, collection.name);
       toast.success(`Collection "${collection.label}" deleted`);
-      await app.loadCollections();
+      await app.loadCollections().catch(() => {});
       showDeleteDialog = false;
       navigate("/settings/collections");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to delete collection");
+      deleteError = err instanceof Error ? err.message : "Could not delete collection.";
     } finally {
       deleting = false;
     }
@@ -686,6 +744,10 @@
     const value = normalizeStatusValue(newStatusValue || newStatusLabel);
     const label = newStatusLabel.trim() || value.replace(/_/g, " ");
     if (!value) return;
+    if (!/^[a-z][a-z0-9_]*$/.test(value)) {
+      toast.error("Status values must start with a letter.");
+      return;
+    }
     if (["draft", "scheduled", "published", "archived"].includes(value)) {
       toast.error(`"${value}" is reserved by the system`);
       return;
@@ -717,6 +779,10 @@
         [key]: value,
       },
     };
+    if (key === "require_login" && value === true) {
+      commentSettings.policy.anonymous_allowed = false;
+      commentSettings.policy.email_required = true;
+    }
     hasChanges = true;
   }
   function updateEditorSetting<K extends keyof CollectionEditorSettings>(
@@ -726,22 +792,6 @@
     editorSettings = {
       ...editorSettings,
       [key]: value,
-    };
-    hasChanges = true;
-  }
-  function toggleSourceMode(
-    mode: CollectionEditorSettings["source_modes"][number],
-    checked: boolean,
-  ) {
-    const current = new Set(editorSettings.source_modes);
-    if (checked) {
-      current.add(mode);
-    } else {
-      current.delete(mode);
-    }
-    editorSettings = {
-      ...editorSettings,
-      source_modes: (["visual", "source"] as const).filter((item) => current.has(item)),
     };
     hasChanges = true;
   }
@@ -767,901 +817,527 @@
       .filter(Boolean)
       .filter((item, index, list) => list.indexOf(item) === index);
   }
-  let selectedBuiltinWhitelist = $derived(
-    BUILTIN_DOCUMENT_NODE_DEFINITIONS.filter((node) =>
-      (editorSettings.node_whitelist ?? []).includes(node.key),
-    ),
-  );
-  let customWhitelistEntries = $derived(
-    nonBuiltinAllowedNodeKeys(editorSettings.node_whitelist ?? []),
-  );
   function toggleBuiltinWhitelistNode(nodeKey: string) {
+    nodeKey = nodeKey.toLowerCase();
     const current = editorSettings.node_whitelist ?? [];
     const next = current.includes(nodeKey)
       ? current.filter((value) => value !== nodeKey)
       : [...current, nodeKey];
     updateEditorSetting("node_whitelist", next);
   }
-  function clearBuiltinWhitelist() {
-    const next = (editorSettings.node_whitelist ?? []).filter(
-      (value) => !isBuiltinDocumentNodeType(value),
-    );
-    updateEditorSetting("node_whitelist", next);
-  }
 </script>
 
-<div class="space-y-6">
-  <!-- Header -->
-  <div class="flex items-center gap-4">
-    <Button variant="ghost" size="sm" onclick={() => navigate("/settings/collections")}>
+<div class="min-w-0 space-y-4">
+  <div class="flex flex-wrap items-center gap-3">
+    <Button
+      variant="ghost"
+      size="icon"
+      aria-label="Back to collections"
+      onclick={() => navigate("/settings/collections")}
+    >
       <ArrowLeft class="size-4" />
     </Button>
-    <div class="flex-1">
-      <h1 class="text-2xl font-semibold tracking-tight">
-        {#if loading}
-          Loading...
-        {:else}
-          {collection?.label ?? collectionName}
-        {/if}
+    <div class="min-w-0 flex-1">
+      <h1 class="break-words text-2xl font-semibold tracking-tight">
+        {collection?.label ?? collectionName}
       </h1>
-      <p class="text-sm text-muted-foreground">Configure schema and fields for this collection</p>
+      <p class="text-xs text-muted-foreground">
+        Collection settings{#if collection}
+          · <code>{collection.name}</code>{/if}
+      </p>
     </div>
-    {#if hasChanges}
-      <Button onclick={handleSave} disabled={saving}>
-        {saving ? "Saving..." : "Save changes"}
+    {#if collection && canManage}
+      <Button onclick={handleSave} disabled={saving || !hasChanges}>
+        {saving ? "Saving…" : "Save changes"}
       </Button>
     {/if}
   </div>
-
-  {#if loading}
-    <div class="space-y-4">
-      {#each [1, 2, 3] as _}
-        <div class="h-16 animate-pulse rounded-lg bg-muted"></div>
-      {/each}
+  {#if loadError}
+    <div role="alert" class="space-y-3 py-8">
+      <p class="text-sm text-destructive">{loadError}</p>
+      <Button variant="outline" onclick={() => loadCollection()}>Try again</Button>
     </div>
-  {:else}
-    <!-- Fields list -->
-    <Card.Root>
-      <Card.Header class="flex flex-row items-center justify-between">
-        <div>
-          <Card.Title>Fields</Card.Title>
-          <Card.Description>Define the structure of entries in this collection</Card.Description>
-        </div>
-        <Button size="sm" onclick={openAddField}>
-          <Plus class="mr-2 size-4" />
-          Add field
-        </Button>
-      </Card.Header>
-      <Card.Content>
-        <div class="mb-4 rounded-lg border border-dashed p-3">
-          <p class="text-xs text-muted-foreground">
-            This builder currently shows only field types that are supported by the live backend
-            API.
-          </p>
-        </div>
-        {#if fields.length === 0}
-          <div
-            class="flex flex-col items-center justify-center rounded-lg border border-dashed py-12"
-          >
-            <p class="mb-1 font-medium text-muted-foreground">No fields yet</p>
-            <p class="mb-4 text-sm text-muted-foreground">
-              Add fields to define what data each entry contains
-            </p>
-            <Button variant="outline" size="sm" onclick={openAddField}>
-              <Plus class="mr-2 size-4" />
-              Add first field
-            </Button>
+  {:else if loading}
+    <div role="status" aria-label="Loading collection settings" class="space-y-3 py-4">
+      {#each [1, 2, 3] as _}<div class="h-12 animate-pulse rounded-md bg-muted"></div>{/each}
+    </div>
+  {:else if collection && canManage}
+    {#if saveError}<p role="alert" class="text-sm text-destructive">{saveError}</p>{/if}
+    <Tabs.Root bind:value={activeTab}>
+      <Tabs.List
+        class="admin-sticky-bar max-w-full overflow-x-auto justify-start"
+        aria-label="Collection settings"
+      >
+        <Tabs.Trigger value="fields">Fields</Tabs.Trigger>
+        <Tabs.Trigger value="editor">Editor</Tabs.Trigger>
+        <Tabs.Trigger value="workflow">Workflow</Tabs.Trigger>
+        <Tabs.Trigger value="comments">Comments</Tabs.Trigger>
+        <Tabs.Trigger value="general">General</Tabs.Trigger>
+      </Tabs.List>
+      <fieldset disabled={saving || deleting} class="min-w-0">
+        <Tabs.Content value="fields" class="space-y-4 pt-4">
+          <div class="flex items-center justify-between gap-3">
+            <h2 class="text-base font-semibold">
+              Fields <span class="ml-1 text-sm font-normal text-muted-foreground">
+                {fields.length}
+              </span>
+            </h2>
+            <Button size="sm" onclick={openAddField}><Plus class="size-4" />Add field</Button>
           </div>
-        {:else}
-          <div class="space-y-2" role="list" aria-label="Collection fields">
-            {#each fields as field, i}
-              <div
-                role="listitem"
-                class={[
-                  "flex items-center gap-3 rounded-lg border px-4 py-3 transition-colors",
-                  dragOverFieldIndex === i ? "border-primary bg-muted/70" : "hover:bg-muted/50",
-                  draggedFieldIndex === i ? "opacity-60" : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-                ondragover={(event) => handleFieldDragOver(event, i)}
-                ondrop={(event) => handleFieldDrop(event, i)}
-              >
-                <button
-                  type="button"
-                  class="shrink-0 cursor-grab text-muted-foreground active:cursor-grabbing"
-                  draggable="true"
-                  aria-label={`Drag ${field.label || field.name} to reorder`}
-                  ondragstart={(event) => handleFieldDragStart(event, i)}
-                  ondragend={handleFieldDragEnd}
+          {#if fields.length === 0}
+            <div class="py-10 text-center">
+              <p class="font-medium">No fields yet</p>
+              <p class="mt-1 text-sm text-muted-foreground">
+                Add a field to start defining entries.
+              </p>
+            </div>
+          {:else}
+            <div role="list" aria-label="Collection fields" class="divide-y rounded-lg border">
+              {#each fields as field, i}
+                <div
+                  role="listitem"
+                  class={`flex flex-wrap items-center gap-2 px-3 py-3 ${dragOverFieldIndex === i ? "bg-muted" : ""} ${draggedFieldIndex === i ? "opacity-60" : ""}`}
+                  ondragover={(event) => handleFieldDragOver(event, i)}
+                  ondrop={(event) => handleFieldDrop(event, i)}
                 >
-                  <GripVertical class="size-4" />
-                </button>
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-2">
-                    <span class="font-medium">{field.label || field.name}</span>
-                    {#if field.required}
-                      <span
-                        class="rounded bg-orange-500/10 px-1.5 py-0.5 text-[10px] font-medium text-orange-600 dark:text-orange-400"
-                      >
-                        required
-                      </span>
-                    {/if}
-                    {#if field.unique}
-                      <span
-                        class="rounded bg-blue-500/10 px-1.5 py-0.5 text-[10px] font-medium text-blue-600 dark:text-blue-400"
-                      >
-                        unique
-                      </span>
-                    {/if}
-                    {#if field.localized}
-                      <span
-                        class="rounded bg-green-500/10 px-1.5 py-0.5 text-[10px] font-medium text-green-600 dark:text-green-400"
-                      >
-                        localized
-                      </span>
-                    {/if}
+                  <button
+                    type="button"
+                    class="hidden cursor-grab text-muted-foreground sm:block"
+                    draggable="true"
+                    aria-label={`Drag ${fieldDisplayName(field)} to reorder`}
+                    ondragstart={(event) => handleFieldDragStart(event, i)}
+                    ondragend={handleFieldDragEnd}
+                  >
+                    <GripVertical class="size-4" />
+                  </button>
+                  <div class="min-w-0 flex-1 basis-24">
+                    <p class="break-words text-sm font-medium">{fieldDisplayName(field)}</p>
+                    <p class="break-words text-xs text-muted-foreground">
+                      <code class="break-all">{field.name}</code> · {fieldTypeLabel(
+                        field,
+                      )}{#if field.required}
+                        · Required{/if}{#if field.unique}
+                        · Unique{/if}{#if field.localized}
+                        · Localized{/if}{#if field.type === "relation"}
+                        · {field.target}{#if field.cardinality}
+                          ({field.cardinality.replaceAll("_", " ")}){/if}{/if}
+                    </p>
                   </div>
-                  <p class="text-xs text-muted-foreground">
-                    {field.name}
-                    <span class="text-muted-foreground/60">·</span>
-                    {FIELD_TYPES.find((t) => t.value === field.type)?.label ?? field.type}
-                    {#if field.type === "relation" && field.cardinality}
-                      <span class="text-muted-foreground/60">·</span>
-                      {field.cardinality.replace(/_/g, " ")}
-                    {/if}
-                  </p>
+                  <div class="ml-auto flex items-center">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      class="size-8"
+                      aria-label={`Move ${fieldDisplayName(field)} up`}
+                      onclick={() => moveField(i, -1)}
+                      disabled={i === 0}
+                    >
+                      <ChevronUp class="size-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      class="size-8"
+                      aria-label={`Move ${fieldDisplayName(field)} down`}
+                      onclick={() => moveField(i, 1)}
+                      disabled={i === fields.length - 1}
+                    >
+                      <ChevronDown class="size-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      class="size-8"
+                      aria-label={`Edit ${fieldDisplayName(field)}`}
+                      onclick={() => openEditField(i)}
+                    >
+                      <Pencil class="size-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      class="size-8 text-destructive"
+                      aria-label={`Remove ${fieldDisplayName(field)}`}
+                      onclick={() => (removeFieldIndex = i)}
+                    >
+                      <Trash2 class="size-4" />
+                    </Button>
+                  </div>
                 </div>
-                <div class="flex items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    class="size-8 p-0"
-                    onclick={() => moveField(i, -1)}
-                    disabled={i === 0}
-                  >
-                    <ChevronUp class="size-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    class="size-8 p-0"
-                    onclick={() => moveField(i, 1)}
-                    disabled={i === fields.length - 1}
-                  >
-                    <ChevronDown class="size-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    class="size-8 p-0"
-                    onclick={() => openEditField(i)}
-                  >
-                    <Pencil class="size-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    class="size-8 p-0 text-destructive hover:text-destructive"
-                    onclick={() => removeField(i)}
-                  >
-                    <Trash2 class="size-4" />
-                  </Button>
-                </div>
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </Card.Content>
-    </Card.Root>
-
-    <!-- Localization -->
-    <Card.Root>
-      <Card.Header>
-        <div class="flex items-center gap-3">
-          <div class="flex size-9 items-center justify-center rounded-lg bg-primary/10">
-            <Languages class="size-4 text-primary" />
-          </div>
-          <div>
-            <Card.Title>Localization</Card.Title>
-            <Card.Description>Enable multi-language content for this collection</Card.Description>
-          </div>
-        </div>
-      </Card.Header>
-      <Card.Content class="space-y-4">
-        {#if !spaceLocalizationEnabled}
-          <div
-            class="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-muted-foreground"
-          >
-            Space-level localization is currently disabled. This collection setting is preserved,
-            but translation workflows stay hidden until localization is re-enabled in the space
-            settings.
-          </div>
-        {:else if spaceLocaleCount < 2}
-          <div class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-            Add at least one more locale in space settings before this collection can have visible
-            translation workflows.
-          </div>
-        {/if}
-        <div class="flex items-center justify-between">
-          <div>
-            <p class="text-sm font-medium">Enable localization</p>
-            <p class="text-xs text-muted-foreground">
-              Preserve translation support for this collection when space-level localization is
-              active
-            </p>
-          </div>
-          <Switch
-            checked={localizationEnabled}
-            onCheckedChange={(v) => {
-              localizationEnabled = v;
-              hasChanges = true;
-            }}
-          />
-        </div>
-        {#if localizationEnabled}
-          <div class="rounded-lg border border-dashed p-3">
-            <p class="text-xs text-muted-foreground">
-              <Globe class="mb-0.5 mr-1 inline size-3" />
-              Mark individual fields as "Localizable" to allow per-language values. Non-localized fields
-              are shared across all translations. Configure available languages in
-              <button
-                class="text-primary underline"
-                onclick={() => navigate("/settings/localization")}
-              >
-                Localization settings
-              </button>.
-            </p>
-          </div>
-        {/if}
-      </Card.Content>
-    </Card.Root>
-
-    <!-- Collection settings -->
-    <Card.Root>
-      <Card.Header>
-        <div class="flex items-center gap-3">
-          <div class="flex size-9 items-center justify-center rounded-lg bg-muted">
-            <ListChecks class="size-4 text-muted-foreground" />
-          </div>
-          <div>
-            <Card.Title>Collection Settings</Card.Title>
-            <Card.Description>Entry statuses and versioning</Card.Description>
-          </div>
-        </div>
-      </Card.Header>
-      <Card.Content class="space-y-4">
-        <div class="space-y-3 rounded-lg border p-4">
-          <div class="space-y-2">
-            <p class="text-sm font-medium">Version history</p>
-            <p class="text-xs text-muted-foreground">
-              Choose how much saved history this collection keeps around the main draft and
-              published snapshot.
-            </p>
-          </div>
-          <Select.Root
-            type="single"
-            value={versioningMode}
-            onValueChange={(value) => {
-              if (value) {
-                versioningMode = value as CollectionSettings["versioning"]["mode"];
-                hasChanges = true;
-              }
-            }}
-          >
-            <Select.Trigger class="w-full">
-              {VERSIONING_OPTIONS.find((option) => option.value === versioningMode)?.label ??
-                "Select versioning mode"}
-            </Select.Trigger>
-            <Select.Content>
-              {#each VERSIONING_OPTIONS as option}
-                <Select.Item value={option.value}>{option.label}</Select.Item>
-              {/each}
-            </Select.Content>
-          </Select.Root>
-          <div class="rounded-lg border bg-muted/20 p-3">
-            <p class="text-sm font-medium">
-              {VERSIONING_OPTIONS.find((option) => option.value === versioningMode)?.label}
-            </p>
-            <p class="mt-1 text-xs text-muted-foreground">
-              {VERSIONING_OPTIONS.find((option) => option.value === versioningMode)?.description}
-            </p>
-          </div>
-        </div>
-
-        <div class="space-y-4 rounded-lg border p-4">
-          <div>
-            <p class="text-sm font-medium">Editor experience</p>
-            <p class="mt-1 text-xs text-muted-foreground">
-              Define authoring and source capabilities for this collection.
-            </p>
-          </div>
-
-          <div class="space-y-2 rounded-lg border p-4">
-            <p class="text-sm font-medium">Collection node whitelist</p>
-            <p class="text-xs text-muted-foreground">
-              Optional comma-separated default allowed nodes for document fields in this collection.
-              Field-level allowed nodes still take precedence.
-            </p>
-            <Input
-              value={(editorSettings.node_whitelist ?? []).join(", ")}
-              oninput={(event) =>
-                updateEditorSetting(
-                  "node_whitelist",
-                  parseWhitelist((event.currentTarget as HTMLInputElement).value),
-                )}
-              placeholder="heading, paragraph, quote, code, image"
-            />
-            <p class="text-xs text-muted-foreground">
-              Built-in canonical nodes are {builtinDocumentNodeSurfaceSummary().toLowerCase()}. Use
-              the chips below for the supported set, and keep custom extension node keys in the
-              input when needed.
-            </p>
-            <div class="flex flex-wrap gap-2">
-              {#each BUILTIN_DOCUMENT_NODE_DEFINITIONS as node}
-                <button
-                  type="button"
-                  class={`rounded-full border px-3 py-1.5 text-xs transition-colors ${selectedBuiltinWhitelist.some((item) => item.key === node.key) ? "border-primary bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/80"}`}
-                  onclick={() => toggleBuiltinWhitelistNode(node.key)}
-                >
-                  {node.label}
-                </button>
               {/each}
             </div>
-            {#if selectedBuiltinWhitelist.length > 0 || customWhitelistEntries.length > 0}
-              <div class="space-y-2 rounded-md border bg-muted/20 px-3 py-3">
-                <div class="flex flex-wrap items-center gap-2">
-                  <p class="text-xs font-medium text-foreground">Current whitelist</p>
-                  {#if selectedBuiltinWhitelist.length > 0}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      class="h-6 px-2 text-[11px]"
-                      onclick={clearBuiltinWhitelist}
-                    >
-                      Clear built-ins
-                    </Button>
-                  {/if}
-                </div>
-                <div class="flex flex-wrap gap-2">
-                  {#each selectedBuiltinWhitelist as node}
-                    <Badge variant="default" class="text-[10px]">
-                      {node.label}
-                    </Badge>
-                  {/each}
-                  {#each customWhitelistEntries as nodeKey}
-                    <Badge variant="outline" class="text-[10px]">
-                      {builtinDocumentNodeLabel(nodeKey)}
-                    </Badge>
-                  {/each}
-                </div>
-              </div>
-            {/if}
-          </div>
-
-          <div class="space-y-3 rounded-lg border p-4">
-            <div class="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p class="text-sm font-medium">Editor layout</p>
-                <p class="mt-1 text-xs text-muted-foreground">
-                  Choose where each field appears in the entry editor. Main canvas supports full or
-                  half width only.
-                </p>
-              </div>
+          {/if}
+        </Tabs.Content>
+        <Tabs.Content value="editor" class="space-y-6 pt-4">
+          <section class="space-y-3">
+            <div class="flex items-center justify-between gap-3">
+              <h2 class="text-base font-semibold">Editor layout</h2>
               <Button
-                type="button"
                 variant="outline"
                 size="sm"
+                disabled={!fields.length}
                 onclick={() => {
                   editorLayout = defaultEditorLayoutForFields(fields);
                   hasChanges = true;
                 }}
-                disabled={fields.length === 0}
               >
                 Reset defaults
               </Button>
             </div>
-
-            {#if fields.length === 0}
-              <p class="rounded-md border border-dashed px-3 py-4 text-sm text-muted-foreground">
-                Add fields before configuring editor layout.
-              </p>
-            {:else}
-              <div class="space-y-4">
-                {#each editorLayoutGroups as group}
-                  <section class="rounded-md border">
-                    <div class="flex items-center justify-between gap-3 border-b px-3 py-2.5">
-                      <div>
-                        <h4 class="text-sm font-medium text-foreground">{group.label}</h4>
-                        <p class="text-xs text-muted-foreground">
-                          {group.value === "main"
-                            ? "Primary authoring fields. Full and half width are available here."
-                            : group.value === "rail"
-                              ? "Supporting fields shown beside the editor on desktop."
-                              : "Lower-priority fields collapsed below the canvas."}
-                        </p>
-                      </div>
-                      <Badge variant="secondary" class="text-[10px]">{group.count}</Badge>
-                    </div>
-
-                    {#if group.count === 0}
-                      <p class="px-3 py-4 text-sm text-muted-foreground">No fields assigned.</p>
-                    {:else}
-                      <div class="divide-y">
-                        {#each group.sections as section}
-                          <div>
-                            <div
-                              class="bg-muted/30 px-3 py-2 text-xs font-medium text-muted-foreground"
-                            >
-                              {section.label}
-                            </div>
-                            <div class="overflow-x-auto">
-                              <table class="w-full min-w-[760px] text-left text-sm">
-                                <thead class="border-b text-xs text-muted-foreground">
-                                  <tr>
-                                    <th class="py-2 pl-3 pr-4 font-medium">Field</th>
-                                    <th class="px-4 py-2 font-medium">Placement</th>
-                                    <th class="px-4 py-2 font-medium">Section</th>
-                                    <th class="px-4 py-2 font-medium">Width</th>
-                                    <th class="py-2 pl-4 pr-3 font-medium">Type</th>
-                                  </tr>
-                                </thead>
-                                <tbody class="divide-y">
-                                  {#each section.fields as field}
-                                    {@const assignment = editorLayoutAssignment(field.name)}
-                                    <tr>
-                                      <td class="py-3 pl-3 pr-4">
-                                        <div class="min-w-0">
-                                          <p class="truncate font-medium text-foreground">
-                                            {fieldDisplayName(field)}
-                                          </p>
-                                          <p
-                                            class="truncate font-mono text-xs text-muted-foreground"
-                                          >
-                                            {field.name}
-                                          </p>
-                                        </div>
-                                      </td>
-                                      <td class="px-4 py-3">
-                                        <Select.Root
-                                          type="single"
-                                          value={assignment.zone}
-                                          onValueChange={(value) => {
-                                            if (value) {
-                                              updateEditorLayoutField(field.name, {
-                                                zone: value as CollectionEditorLayoutZone,
-                                              });
-                                            }
-                                          }}
-                                        >
-                                          <Select.Trigger class="w-44">
-                                            {EDITOR_LAYOUT_PLACEMENTS.find(
-                                              (item) => item.value === assignment.zone,
-                                            )?.label ?? "Main canvas"}
-                                          </Select.Trigger>
-                                          <Select.Content>
-                                            {#each EDITOR_LAYOUT_PLACEMENTS as placement}
-                                              <Select.Item value={placement.value}>
-                                                {placement.label}
-                                              </Select.Item>
-                                            {/each}
-                                          </Select.Content>
-                                        </Select.Root>
-                                      </td>
-                                      <td class="px-4 py-3">
-                                        <Input
-                                          class="w-48"
-                                          value={assignment.sectionLabel}
-                                          onchange={(event) => {
-                                            updateEditorLayoutField(field.name, {
-                                              sectionLabel: event.currentTarget.value,
-                                            });
-                                          }}
-                                          placeholder={defaultLayoutSectionLabel(assignment.zone)}
-                                        />
-                                      </td>
-                                      <td class="px-4 py-3">
-                                        <Select.Root
-                                          type="single"
-                                          value={assignment.width}
-                                          onValueChange={(value) => {
-                                            if (value) {
-                                              updateEditorLayoutField(field.name, {
-                                                width: value as CollectionEditorLayoutWidth,
-                                              });
-                                            }
-                                          }}
-                                        >
-                                          <Select.Trigger
-                                            class="w-32"
-                                            disabled={assignment.zone !== "main"}
-                                          >
-                                            {assignment.zone === "main"
-                                              ? (EDITOR_LAYOUT_WIDTHS.find(
-                                                  (item) => item.value === assignment.width,
-                                                )?.label ?? "Full")
-                                              : "-"}
-                                          </Select.Trigger>
-                                          <Select.Content>
-                                            {#each EDITOR_LAYOUT_WIDTHS as widthOption}
-                                              <Select.Item value={widthOption.value}>
-                                                {widthOption.label}
-                                              </Select.Item>
-                                            {/each}
-                                          </Select.Content>
-                                        </Select.Root>
-                                      </td>
-                                      <td class="py-3 pl-4 pr-3 text-xs text-muted-foreground">
-                                        {fieldTypeLabel(field)}
-                                      </td>
-                                    </tr>
-                                  {/each}
-                                </tbody>
-                              </table>
-                            </div>
-                          </div>
-                        {/each}
-                      </div>
-                    {/if}
-                  </section>
-                {/each}
-              </div>
-            {/if}
-          </div>
-        </div>
-
-        <div class="space-y-3 rounded-lg border p-4">
-          <div>
-            <p class="text-sm font-medium">Additional statuses</p>
-            <p class="mt-1 text-xs text-muted-foreground">
-              Add collection-specific workflow statuses alongside the system defaults: draft,
-              scheduled, published, and archived.
-            </p>
-          </div>
-
-          <div class="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
-            <Input placeholder="Status label" bind:value={newStatusLabel} />
-            <Input
-              placeholder={normalizeStatusValue(newStatusLabel) || "status_value"}
-              bind:value={newStatusValue}
-            />
-            <Button type="button" variant="outline" onclick={addStatus}>Add status</Button>
-          </div>
-
-          <div class="flex flex-wrap gap-2">
-            {#each [{ value: "draft", label: "Draft" }, { value: "scheduled", label: "Scheduled" }, { value: "published", label: "Published" }, { value: "archived", label: "Archived" }] as status}
-              <span class="rounded-full border bg-muted px-3 py-1 text-xs text-muted-foreground">
-                {status.label}
-              </span>
-            {/each}
-            {#each additionalStatuses as status}
-              <span
-                class="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/5 px-3 py-1 text-xs"
-              >
-                <span>{status.label}</span>
-                <span class="text-muted-foreground">({status.value})</span>
-                <button
-                  type="button"
-                  class="text-muted-foreground hover:text-foreground"
-                  onclick={() => removeStatus(status.value)}
-                  aria-label={`Remove ${status.label}`}
-                >
-                  <Trash2 class="size-3" />
-                </button>
-              </span>
-            {/each}
-          </div>
-
-          {#if additionalStatuses.length === 0}
             <p class="text-xs text-muted-foreground">
-              No extra statuses yet. Add custom workflow steps like <code>needs_assets</code> or
-              <code>legal_hold</code>.
+              Group fields by section. The details rail sits beside the canvas on desktop; advanced
+              sections start collapsed.
             </p>
-          {/if}
-        </div>
-
-        <div class="space-y-3 rounded-lg border p-4">
-          <div>
-            <p class="text-sm font-medium">Comment policy override</p>
-            <p class="mt-1 text-xs text-muted-foreground">
-              Inherit the space-level defaults, or customize comment behavior just for this
-              collection.
+            {#each fields as field (field.name)}
+              {@const assignment = editorLayoutAssignment(field.name)}
+              <div
+                class="grid items-end gap-3 border-b pb-4 md:grid-cols-[minmax(100px,1fr)_1fr_1fr_90px]"
+              >
+                <div class="min-w-0">
+                  <p class="break-words text-sm font-medium">{fieldDisplayName(field)}</p>
+                  <p class="text-xs text-muted-foreground">{fieldTypeLabel(field)}</p>
+                </div>
+                <label class="space-y-1">
+                  <span class="text-xs text-muted-foreground">Placement</span><select
+                    class="setting-select"
+                    aria-label={`${fieldDisplayName(field)} placement`}
+                    value={assignment.zone}
+                    onchange={(event) =>
+                      updateEditorLayoutField(field.name, {
+                        zone: event.currentTarget.value as CollectionEditorLayoutZone,
+                      })}
+                  >
+                    {#each EDITOR_LAYOUT_PLACEMENTS as option}<option value={option.value}>
+                        {option.label}
+                      </option>{/each}
+                  </select>
+                </label>
+                <label class="space-y-1">
+                  <span class="text-xs text-muted-foreground">Section</span><Input
+                    aria-label={`${fieldDisplayName(field)} section`}
+                    value={assignment.sectionLabel}
+                    onchange={(event) =>
+                      updateEditorLayoutField(field.name, {
+                        sectionLabel: event.currentTarget.value,
+                      })}
+                  />
+                </label>
+                <label class="space-y-1">
+                  <span class="text-xs text-muted-foreground">Width</span><select
+                    class="setting-select"
+                    aria-label={`${fieldDisplayName(field)} width`}
+                    disabled={assignment.zone !== "main"}
+                    value={assignment.width}
+                    onchange={(event) =>
+                      updateEditorLayoutField(field.name, {
+                        width: event.currentTarget.value as CollectionEditorLayoutWidth,
+                      })}
+                  >
+                    {#each EDITOR_LAYOUT_WIDTHS as option}<option value={option.value}>
+                        {option.label}
+                      </option>{/each}
+                  </select>
+                </label>
+              </div>
+            {:else}<p class="py-6 text-sm text-muted-foreground">
+                Add fields to configure the editor layout.
+              </p>{/each}
+          </section>
+          <section class="space-y-3 border-t pt-5">
+            <h2 class="text-base font-semibold">Allowed document blocks</h2>
+            <p class="text-xs text-muted-foreground">
+              Leave empty to allow all supported blocks. Field-level restrictions take precedence.
             </p>
-          </div>
-
-          <Select.Root
-            type="single"
-            value={commentSettings.mode}
-            onValueChange={(value) => {
-              if (value) {
-                commentSettings = {
-                  ...commentSettings,
-                  mode: value as "inherit" | "custom",
-                };
-                hasChanges = true;
-              }
-            }}
-          >
-            <Select.Trigger class="w-full sm:w-72">
-              {commentSettings.mode === "custom" ? "Custom override" : "Inherit space defaults"}
-            </Select.Trigger>
-            <Select.Content>
-              <Select.Item value="inherit">Inherit space defaults</Select.Item>
-              <Select.Item value="custom">Custom override</Select.Item>
-            </Select.Content>
-          </Select.Root>
-
-          {#if commentSettings.mode === "custom"}
-            <div class="grid gap-4 md:grid-cols-2">
-              <div class="rounded-lg border p-4">
-                <div class="flex items-start justify-between gap-4">
+            <div class="flex flex-wrap gap-2">
+              {#each BUILTIN_DOCUMENT_NODE_DEFINITIONS as node}<button
+                  type="button"
+                  aria-pressed={(editorSettings.node_whitelist ?? []).includes(
+                    node.key.toLowerCase(),
+                  )}
+                  class={`rounded-md border px-3 py-2 text-xs ${(editorSettings.node_whitelist ?? []).includes(node.key.toLowerCase()) ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"}`}
+                  onclick={() => toggleBuiltinWhitelistNode(node.key)}
+                >
+                  {node.label}
+                </button>{/each}
+            </div>
+            <label class="block space-y-1">
+              <span class="text-sm font-medium">Block keys</span><Input
+                aria-label="Allowed block keys"
+                value={(editorSettings.node_whitelist ?? []).join(", ")}
+                onchange={(event) =>
+                  updateEditorSetting("node_whitelist", parseWhitelist(event.currentTarget.value))}
+                placeholder="paragraph, heading, image"
+              />
+            </label>
+            <p class="text-xs text-muted-foreground">
+              Separate keys with commas. Include installed extension blocks here.
+            </p>
+            {#if editorSettings.node_whitelist?.length}<Button
+                variant="outline"
+                size="sm"
+                onclick={() => updateEditorSetting("node_whitelist", [])}
+              >
+                Allow all blocks
+              </Button>{/if}
+          </section>
+        </Tabs.Content>
+        <Tabs.Content value="workflow" class="space-y-6 pt-4">
+          <section class="max-w-2xl space-y-3">
+            <h2 class="text-base font-semibold">Version history</h2>
+            <select
+              class="setting-select"
+              aria-label="Version history"
+              bind:value={versioningMode}
+              onchange={() => (hasChanges = true)}
+            >
+              {#each VERSIONING_OPTIONS as option}<option value={option.value}>
+                  {option.label}
+                </option>{/each}
+            </select>
+            <p class="text-xs text-muted-foreground">
+              {VERSIONING_OPTIONS.find((option) => option.value === versioningMode)?.description}
+            </p>
+          </section>
+          <section class="space-y-3 border-t pt-5">
+            <h2 class="text-base font-semibold">Additional statuses</h2>
+            <p class="text-xs text-muted-foreground">
+              Draft, Scheduled, Published, and Archived are always available.
+            </p>
+            <form
+              class="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]"
+              onsubmit={(event) => {
+                event.preventDefault();
+                addStatus();
+              }}
+            >
+              <label class="space-y-1">
+                <span class="text-sm font-medium">Label</span><Input
+                  bind:value={newStatusLabel}
+                  placeholder="Needs review"
+                />
+              </label>
+              <label class="space-y-1">
+                <span class="text-sm font-medium">API value</span><Input
+                  bind:value={newStatusValue}
+                  placeholder={normalizeStatusValue(newStatusLabel) || "needs_review"}
+                />
+              </label>
+              <Button
+                variant="outline"
+                type="submit"
+                disabled={!newStatusLabel.trim() && !newStatusValue.trim()}
+              >
+                Add status
+              </Button>
+            </form>
+            <div class="flex flex-wrap gap-2">
+              {#each additionalStatuses as status}<span
+                  class="inline-flex items-center gap-2 rounded-md bg-muted px-3 py-2 text-sm"
+                >
+                  {status.label}<code class="text-xs text-muted-foreground">
+                    {status.value}
+                  </code><button
+                    type="button"
+                    aria-label={`Remove ${status.label}`}
+                    onclick={() => removeStatus(status.value)}
+                    class="p-1 text-muted-foreground hover:text-destructive"
+                  >
+                    <Trash2 class="size-3" />
+                  </button>
+                </span>{:else}<p class="text-sm text-muted-foreground">
+                  No additional statuses.
+                </p>{/each}
+            </div>
+          </section>
+        </Tabs.Content>
+        <Tabs.Content value="comments" class="space-y-5 pt-4">
+          <label class="block max-w-sm space-y-2">
+            <span class="text-base font-semibold">Comment policy</span><select
+              class="setting-select"
+              bind:value={commentSettings.mode}
+              onchange={() => (hasChanges = true)}
+            >
+              <option value="inherit">Inherit space defaults</option><option value="custom">
+                Custom policy
+              </option>
+            </select>
+          </label>
+          {#if commentSettings.mode === "inherit"}<p class="text-sm text-muted-foreground">
+              This collection uses the space comment policy.
+            </p>{:else}
+            <div class="grid gap-x-8 md:grid-cols-2">
+              {#each commentToggles as option}
+                <div class="flex items-center justify-between gap-4 border-b py-3">
                   <div>
-                    <p class="text-sm font-medium">Enable comments</p>
-                    <p class="text-xs text-muted-foreground">Show comments for this collection.</p>
+                    <p class="text-sm font-medium">{option.label}</p>
+                    {#if "hint" in option}<p class="text-xs text-muted-foreground">
+                        {option.hint}
+                      </p>{/if}
                   </div>
                   <Switch
-                    checked={commentSettings.policy.enabled}
-                    onCheckedChange={(checked) => updateCommentPolicy("enabled", checked)}
+                    aria-label={option.label}
+                    checked={commentSettings.policy[option.key]}
+                    disabled={option.key === "anonymous_allowed" &&
+                      commentSettings.policy.require_login}
+                    onCheckedChange={(checked) => updateCommentPolicy(option.key, checked)}
                   />
                 </div>
-              </div>
-              <div class="rounded-lg border p-4">
-                <div class="flex items-start justify-between gap-4">
-                  <div>
-                    <p class="text-sm font-medium">Replies</p>
-                    <p class="text-xs text-muted-foreground">
-                      Allow threaded replies on collection entries.
-                    </p>
-                  </div>
-                  <Switch
-                    checked={commentSettings.policy.replies_enabled}
-                    onCheckedChange={(checked) => updateCommentPolicy("replies_enabled", checked)}
-                  />
-                </div>
-              </div>
-
-              <div class="space-y-2 rounded-lg border p-4">
-                <p class="text-sm font-medium">Moderation mode</p>
-                <Select.Root
-                  type="single"
-                  value={commentSettings.policy.moderation_mode}
-                  onValueChange={(value) => {
-                    if (value) {
-                      updateCommentPolicy(
-                        "moderation_mode",
-                        value as "premoderated" | "auto_approve",
-                      );
-                    }
-                  }}
+              {/each}
+            </div>
+            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <label class="space-y-2">
+                <span class="text-sm font-medium">Moderation</span><select
+                  class="setting-select"
+                  bind:value={commentSettings.policy.moderation_mode}
+                  onchange={() => (hasChanges = true)}
                 >
-                  <Select.Trigger class="w-full">
-                    {commentSettings.policy.moderation_mode === "auto_approve"
-                      ? "Auto approve"
-                      : "Pre-moderated"}
-                  </Select.Trigger>
-                  <Select.Content>
-                    <Select.Item value="premoderated">Pre-moderated</Select.Item>
-                    <Select.Item value="auto_approve">Auto approve</Select.Item>
-                  </Select.Content>
-                </Select.Root>
-              </div>
-
-              <div class="space-y-2 rounded-lg border p-4">
-                <p class="text-sm font-medium">Rate limit</p>
-                <Select.Root
-                  type="single"
-                  value={commentSettings.policy.rate_limit}
-                  onValueChange={(value) => {
-                    if (value) {
-                      updateCommentPolicy("rate_limit", value as "relaxed" | "standard" | "strict");
-                    }
-                  }}
+                  <option value="premoderated">Review before publishing</option><option
+                    value="auto_approve"
+                  >
+                    Auto approve
+                  </option>
+                </select>
+              </label>
+              <label class="space-y-2">
+                <span class="text-sm font-medium">Rate limit</span><select
+                  class="setting-select"
+                  bind:value={commentSettings.policy.rate_limit}
+                  onchange={() => (hasChanges = true)}
                 >
-                  <Select.Trigger class="w-full">
-                    {commentSettings.policy.rate_limit[0].toUpperCase() +
-                      commentSettings.policy.rate_limit.slice(1)}
-                  </Select.Trigger>
-                  <Select.Content>
-                    <Select.Item value="relaxed">Relaxed</Select.Item>
-                    <Select.Item value="standard">Standard</Select.Item>
-                    <Select.Item value="strict">Strict</Select.Item>
-                  </Select.Content>
-                </Select.Root>
-              </div>
-
-              <label class="space-y-2 rounded-lg border p-4">
-                <span class="text-sm font-medium">Max nesting depth</span>
-                <Input
+                  <option value="relaxed">Relaxed</option><option value="standard">
+                    Standard
+                  </option><option value="strict">Strict</option>
+                </select>
+              </label>
+              <label class="space-y-2">
+                <span class="text-sm font-medium">Reply nesting depth</span><Input
                   type="number"
                   min="1"
                   max="8"
-                  value={commentSettings.policy.max_nesting_depth}
-                  oninput={(event) =>
-                    updateCommentPolicy(
-                      "max_nesting_depth",
-                      Number((event.currentTarget as HTMLInputElement).value || 1),
-                    )}
+                  step="1"
                   disabled={!commentSettings.policy.replies_enabled}
+                  bind:value={commentSettings.policy.max_nesting_depth}
+                  oninput={() => (hasChanges = true)}
                 />
               </label>
-              <label class="space-y-2 rounded-lg border p-4">
-                <span class="text-sm font-medium">Max links per comment</span>
-                <Input
+              <label class="space-y-2">
+                <span class="text-sm font-medium">Links per comment</span><Input
                   type="number"
                   min="0"
                   max="20"
-                  value={commentSettings.policy.max_links}
-                  oninput={(event) =>
-                    updateCommentPolicy(
-                      "max_links",
-                      Number((event.currentTarget as HTMLInputElement).value || 0),
-                    )}
+                  step="1"
+                  bind:value={commentSettings.policy.max_links}
+                  oninput={() => (hasChanges = true)}
                 />
               </label>
-              <label class="space-y-2 rounded-lg border p-4">
-                <span class="text-sm font-medium">Close after days</span>
-                <Input
+              <label class="space-y-2">
+                <span class="text-sm font-medium">Close after days</span><Input
                   type="number"
                   min="0"
-                  value={commentSettings.policy.close_after_days}
-                  oninput={(event) =>
-                    updateCommentPolicy(
-                      "close_after_days",
-                      Number((event.currentTarget as HTMLInputElement).value || 0),
-                    )}
-                />
+                  step="1"
+                  bind:value={commentSettings.policy.close_after_days}
+                  oninput={() => (hasChanges = true)}
+                /><span class="text-xs text-muted-foreground">0 keeps comments open.</span>
               </label>
-
-              <div class="rounded-lg border p-4">
-                <div class="flex items-start justify-between gap-4">
-                  <div>
-                    <p class="text-sm font-medium">Allow anonymous comments</p>
-                    <p class="text-xs text-muted-foreground">
-                      Visitors can comment without a CMS login.
-                    </p>
-                  </div>
-                  <Switch
-                    checked={commentSettings.policy.anonymous_allowed}
-                    disabled={commentSettings.policy.require_login}
-                    onCheckedChange={(checked) => updateCommentPolicy("anonymous_allowed", checked)}
-                  />
-                </div>
-              </div>
-              <div class="rounded-lg border p-4">
-                <div class="flex items-start justify-between gap-4">
-                  <div>
-                    <p class="text-sm font-medium">Require email</p>
-                    <p class="text-xs text-muted-foreground">Collect emails on public comments.</p>
-                  </div>
-                  <Switch
-                    checked={commentSettings.policy.email_required}
-                    onCheckedChange={(checked) => updateCommentPolicy("email_required", checked)}
-                  />
-                </div>
-              </div>
-              <div class="rounded-lg border p-4">
-                <div class="flex items-start justify-between gap-4">
-                  <div>
-                    <p class="text-sm font-medium">Spam heuristics</p>
-                    <p class="text-xs text-muted-foreground">
-                      Reject duplicate or suspicious repeated submissions.
-                    </p>
-                  </div>
-                  <Switch
-                    checked={commentSettings.policy.spam_check_enabled}
-                    onCheckedChange={(checked) =>
-                      updateCommentPolicy("spam_check_enabled", checked)}
-                  />
-                </div>
-              </div>
-              <div class="rounded-lg border p-4">
-                <div class="flex items-start justify-between gap-4">
-                  <div>
-                    <p class="text-sm font-medium">Require login</p>
-                    <p class="text-xs text-muted-foreground">
-                      Only authenticated CMS users can comment.
-                    </p>
-                  </div>
-                  <Switch
-                    checked={commentSettings.policy.require_login}
-                    onCheckedChange={(checked) => updateCommentPolicy("require_login", checked)}
-                  />
-                </div>
-              </div>
-              <div class="rounded-lg border p-4">
-                <div class="flex items-start justify-between gap-4">
-                  <div>
-                    <p class="text-sm font-medium">Published entries only</p>
-                    <p class="text-xs text-muted-foreground">
-                      Restrict comments to published entries.
-                    </p>
-                  </div>
-                  <Switch
-                    checked={commentSettings.policy.published_only}
-                    onCheckedChange={(checked) => updateCommentPolicy("published_only", checked)}
-                  />
-                </div>
-              </div>
-              <div class="rounded-lg border p-4">
-                <div class="flex items-start justify-between gap-4">
-                  <div>
-                    <p class="text-sm font-medium">Automation events</p>
-                    <p class="text-xs text-muted-foreground">
-                      Emit new-comment events to flows and webhooks.
-                    </p>
-                  </div>
-                  <Switch
-                    checked={commentSettings.policy.emit_automation_events}
-                    onCheckedChange={(checked) =>
-                      updateCommentPolicy("emit_automation_events", checked)}
-                  />
-                </div>
-              </div>
-              <div class="rounded-lg border p-4">
-                <div class="flex items-start justify-between gap-4">
-                  <div>
-                    <p class="text-sm font-medium">Notification email</p>
-                    <p class="text-xs text-muted-foreground">
-                      Send a new-comment email using the space email settings.
-                    </p>
-                  </div>
-                  <Switch
-                    checked={commentSettings.policy.notification_email_enabled}
-                    onCheckedChange={(checked) =>
-                      updateCommentPolicy("notification_email_enabled", checked)}
-                  />
-                </div>
-              </div>
             </div>
           {/if}
-        </div>
-      </Card.Content>
-    </Card.Root>
-
-    <!-- Collection info card -->
-    <Card.Root>
-      <Card.Header>
-        <Card.Title>Collection info</Card.Title>
-      </Card.Header>
-      <Card.Content class="space-y-4">
-        <div class="grid gap-4 sm:grid-cols-2">
-          <div class="space-y-2">
-            <label for="col-info-label" class="text-sm font-medium">Label</label>
-            <Input id="col-info-label" value={collection?.label ?? ""} disabled />
+        </Tabs.Content>
+        <Tabs.Content value="general" class="space-y-6 pt-4">
+          <div class="grid max-w-2xl gap-4 sm:grid-cols-2">
+            <label class="space-y-2">
+              <span class="text-sm font-medium">Collection label</span><Input
+                bind:value={label}
+                oninput={() => (hasChanges = true)}
+              />
+            </label>
+            <div class="space-y-2">
+              <p class="text-sm font-medium">API name</p>
+              <p class="py-2 font-mono text-sm">{collection.name}</p>
+            </div>
           </div>
-          <div class="space-y-2">
-            <label for="col-info-name" class="text-sm font-medium">API name</label>
-            <Input id="col-info-name" value={collection?.name ?? ""} disabled />
-          </div>
-        </div>
-        <p class="text-xs text-muted-foreground">
-          Label and API name are fixed here for now. Schema, localization, statuses, and versioning
-          changes can be saved.
-        </p>
-      </Card.Content>
-    </Card.Root>
-
-    <!-- Danger zone -->
-    <Card.Root class="border-destructive/30">
-      <Card.Header>
-        <Card.Title class="text-destructive">Danger Zone</Card.Title>
-      </Card.Header>
-      <Card.Content class="flex items-center justify-between">
-        <div>
-          <p class="text-sm font-medium">Delete this collection</p>
-          <p class="text-xs text-muted-foreground">
-            Delete the collection once it is no longer referenced or in use.
-          </p>
-        </div>
-        <Button variant="destructive" size="sm" onclick={() => (showDeleteDialog = true)}>
-          <Trash2 class="mr-2 size-4" />
-          Delete collection
-        </Button>
-      </Card.Content>
-    </Card.Root>
+          <section class="space-y-3 border-t pt-5">
+            <div class="flex max-w-2xl items-center justify-between gap-4">
+              <h2 class="text-base font-semibold">Localization</h2>
+              <Switch
+                aria-label="Enable localization"
+                checked={localizationEnabled}
+                onCheckedChange={(checked) => {
+                  localizationEnabled = checked;
+                  hasChanges = true;
+                }}
+              />
+            </div>
+            {#if !spaceLocalizationEnabled}<p class="text-sm text-muted-foreground">
+                Enable localization in space settings to use translations. This collection
+                preference is preserved.
+              </p>{:else if spaceLocaleCount < 2}<p class="text-sm text-muted-foreground">
+                Add another locale in space settings to use translations.
+              </p>{/if}
+            {#if localizationEnabled}<p class="text-xs text-muted-foreground">
+                Mark fields as Localizable to store per-language values. Other fields are shared.
+              </p>{/if}
+            {#if app.currentSpace?.capabilities?.manage_site}<Button
+                variant="link"
+                class="h-auto p-0"
+                onclick={() => navigate("/settings/localization")}
+              >
+                Localization settings
+              </Button>{/if}
+          </section>
+          <section class="flex flex-wrap items-center justify-between gap-4 border-t pt-5">
+            <div>
+              <h2 class="text-sm font-semibold">Delete collection</h2>
+              <p class="mt-1 text-xs text-muted-foreground">
+                The collection must be empty and no longer referenced.
+              </p>
+            </div>
+            <Button
+              variant="destructive"
+              size="sm"
+              onclick={() => {
+                deleteError = "";
+                showDeleteDialog = true;
+              }}
+            >
+              Delete collection
+            </Button>
+          </section>
+        </Tabs.Content>
+      </fieldset>
+    </Tabs.Root>
+  {:else}
+    <p role="status" class="py-8 text-sm text-muted-foreground">
+      You don’t have permission to manage this collection.
+    </p>
   {/if}
 </div>
+
+<AlertDialog.Root
+  open={removeFieldIndex !== null}
+  onOpenChange={(open) => {
+    if (!open) removeFieldIndex = null;
+  }}
+>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Remove field?</AlertDialog.Title><AlertDialog.Description>
+        Remove “{removeFieldIndex !== null ? fieldDisplayName(fields[removeFieldIndex]) : ""}” from
+        the schema? Existing entry values will no longer appear in the editor. Save changes to
+        apply.
+      </AlertDialog.Description>
+    </AlertDialog.Header><AlertDialog.Footer>
+      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel><AlertDialog.Action
+        variant="destructive"
+        onclick={() => {
+          if (removeFieldIndex !== null) removeField(removeFieldIndex);
+          removeFieldIndex = null;
+        }}
+      >
+        Remove field
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>
 
 <!-- Field editor dialog -->
 <Dialog.Root
@@ -1675,7 +1351,7 @@
       <Dialog.Title>
         {editingIndex >= 0 ? "Edit field" : "Add field"}
       </Dialog.Title>
-      <Dialog.Description>Configure the field properties</Dialog.Description>
+      <Dialog.Description>Field changes apply when you save the collection.</Dialog.Description>
     </Dialog.Header>
     <form
       onsubmit={(e) => {
@@ -1684,6 +1360,7 @@
       }}
       class="space-y-4"
     >
+      {#if fieldError}<p role="alert" class="text-sm text-destructive">{fieldError}</p>{/if}
       <div class="grid gap-4 sm:grid-cols-2">
         <div class="space-y-2">
           <label for="field-label" class="text-sm font-medium">Label</label>
@@ -1699,6 +1376,11 @@
         </div>
       </div>
 
+      {#if editingIndex >= 0 && fieldDraft.name !== fields[editingIndex]?.name}
+        <p class="text-sm text-muted-foreground">
+          Changing the API name creates a new entry key. Existing values are not migrated.
+        </p>
+      {/if}
       <div class="space-y-2">
         <label for="field-type" class="text-sm font-medium">Type</label>
         <Select.Root
@@ -1711,7 +1393,7 @@
             }
           }}
         >
-          <Select.Trigger class="w-full">
+          <Select.Trigger id="field-type" class="w-full">
             {FIELD_TYPES.find((t) => t.value === fieldDraft.type)?.label ?? "Select type"}
           </Select.Trigger>
           <Select.Content>
@@ -1739,7 +1421,7 @@
               if (v) fieldDraft.target = v;
             }}
           >
-            <Select.Trigger class="w-full">
+            <Select.Trigger id="field-target" class="w-full">
               {fieldDraft.target || "Select collection"}
             </Select.Trigger>
             <Select.Content>
@@ -1759,7 +1441,7 @@
               if (v) fieldDraft.cardinality = v as CollectionField["cardinality"];
             }}
           >
-            <Select.Trigger class="w-full">
+            <Select.Trigger id="field-cardinality" class="w-full">
               {RELATION_CARDINALITIES.find(
                 (option) => option.value === (fieldDraft.cardinality ?? "many_to_one"),
               )?.label ?? "Select cardinality"}
@@ -1866,6 +1548,12 @@
         </div>
       {/if}
 
+      <label class="block space-y-2">
+        <span class="text-sm font-medium">Placeholder</span><Input
+          bind:value={fieldDraft.placeholder}
+          placeholder="Optional input hint"
+        />
+      </label>
       <Separator />
 
       <div class="flex flex-col gap-4">
@@ -1878,13 +1566,22 @@
             bind:checked={() => fieldDraft.required ?? false, (v) => (fieldDraft.required = v)}
           />
         </label>
-        <label class="flex items-center justify-between">
+        <div class="flex items-center justify-between gap-4">
           <div>
             <p class="text-sm font-medium">Unique</p>
-            <p class="text-xs text-muted-foreground">No two entries can have the same value</p>
+            <p class="text-xs text-muted-foreground">
+              {localizationEnabled && fieldDraft.localized
+                ? "Non-empty values must be distinct within each language."
+                : "Non-empty values must be distinct."}
+              {#if localizationEnabled && !fieldDraft.localized}Translations can share this value.{/if}
+              {#if fieldDraft.type === "text"}Text matching is case-sensitive.{/if}
+            </p>
           </div>
-          <Switch bind:checked={() => fieldDraft.unique ?? false, (v) => (fieldDraft.unique = v)} />
-        </label>
+          <Switch
+            aria-label="Unique"
+            bind:checked={() => fieldDraft.unique ?? false, (value) => (fieldDraft.unique = value)}
+          />
+        </div>
         <label class="flex items-center justify-between">
           <div>
             <p class="text-sm font-medium">Localizable</p>
@@ -1917,7 +1614,12 @@
 </Dialog.Root>
 
 <!-- Delete collection dialog -->
-<AlertDialog.Root bind:open={showDeleteDialog}>
+<AlertDialog.Root
+  open={showDeleteDialog}
+  onOpenChange={(open) => {
+    if (!deleting) showDeleteDialog = open;
+  }}
+>
   <AlertDialog.Content>
     <AlertDialog.Header>
       <AlertDialog.Title>Delete collection</AlertDialog.Title>
@@ -1926,15 +1628,33 @@
         still has entries, is referenced by relation fields, or is used by site settings.
       </AlertDialog.Description>
     </AlertDialog.Header>
+    {#if deleteError}<p role="alert" class="text-sm text-destructive">{deleteError}</p>{/if}
     <AlertDialog.Footer>
-      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action
-        variant="destructive"
-        onclick={handleDeleteCollection}
-        disabled={deleting}
-      >
+      <AlertDialog.Cancel disabled={deleting}>Cancel</AlertDialog.Cancel>
+      <Button variant="destructive" onclick={handleDeleteCollection} disabled={deleting}>
         {deleting ? "Deleting..." : "Delete collection"}
-      </AlertDialog.Action>
+      </Button>
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>
+
+<style>
+  .setting-select {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    height: 2.25rem;
+    border: 1px solid var(--input);
+    border-radius: var(--radius-md);
+    background: var(--background);
+    padding: 0 0.75rem;
+    font-size: 0.875rem;
+  }
+  .setting-select:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  .setting-select:disabled {
+    opacity: 0.5;
+  }
+</style>

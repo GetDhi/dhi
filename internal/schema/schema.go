@@ -237,6 +237,7 @@ type FieldDefinition struct {
 	Label        string         `json:"label"`
 	Type         string         `json:"type"`
 	Required     bool           `json:"required"`
+	Unique       bool           `json:"unique,omitempty"`
 	Placeholder  string         `json:"placeholder,omitempty"`
 	Options      []string       `json:"options,omitempty"`
 	Localized    bool           `json:"localized,omitempty"`

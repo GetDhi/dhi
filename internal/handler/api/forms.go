@@ -9,6 +9,7 @@ import (
 
 	"dhi/internal/auth"
 	"dhi/internal/content"
+	"dhi/internal/database"
 	"dhi/internal/forms"
 	"dhi/internal/permissions"
 	"dhi/internal/respond"
@@ -327,6 +328,9 @@ func (h *FormsHandler) PublicSubmit(w http.ResponseWriter, r *http.Request) {
 }
 
 func statusForFormsError(err error) int {
+	if database.UniqueFieldViolation(err) != nil {
+		return http.StatusConflict
+	}
 	switch {
 	case errors.Is(err, forms.ErrForbidden):
 		return http.StatusForbidden

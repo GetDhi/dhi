@@ -8,6 +8,7 @@ import (
 
 	"dhi/internal/auth"
 	"dhi/internal/automation"
+	"dhi/internal/database"
 	"dhi/internal/permissions"
 	"dhi/internal/respond"
 	"dhi/internal/schema"
@@ -368,7 +369,7 @@ func (h *SchemaHandler) UpdateCollection(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !access.Capabilities.ManageCollections {
+	if access.ReadOnly || !access.Capabilities.ManageCollections || !access.AllowsCollection(r.PathValue("collection")) {
 		respond.Error(w, http.StatusForbidden, "collection access denied")
 		return
 	}
@@ -514,7 +515,7 @@ func (h *SchemaHandler) DeleteCollection(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	if access.ReadOnly || !access.Capabilities.ManageCollections {
+	if access.ReadOnly || !access.Capabilities.ManageCollections || !access.AllowsCollection(r.PathValue("collection")) {
 		respond.Error(w, http.StatusForbidden, "collection access denied")
 		return
 	}
@@ -725,6 +726,9 @@ func (h *SchemaHandler) ValidateImportSpace(w http.ResponseWriter, r *http.Reque
 }
 
 func statusForSchemaError(err error) int {
+	if database.UniqueFieldViolation(err) != nil {
+		return http.StatusConflict
+	}
 	switch {
 	case errors.Is(err, schema.ErrForbidden):
 		return http.StatusForbidden

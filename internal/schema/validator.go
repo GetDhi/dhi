@@ -1142,6 +1142,7 @@ func ValidateFieldDefinitionWithExtensions(input FieldDefinition, available Avai
 		Label:        label,
 		Type:         fieldType,
 		Required:     input.Required,
+		Unique:       input.Unique,
 		Placeholder:  placeholder,
 		Options:      options,
 		Localized:    input.Localized,
