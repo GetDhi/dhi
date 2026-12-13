@@ -78,7 +78,7 @@ func (s *Service) CreateSpace(ctx context.Context, userID string, input CreateSp
 	now := time.Now().UTC()
 	site := DefaultSiteSettings(validated.Name)
 	if def, ok := FindBuiltinTemplate(strings.TrimSpace(input.Template)); ok {
-		site.SiteName = firstNonEmpty(def.SiteName, validated.Name)
+		site.SiteName = validated.Name
 		site.Navigation = def.Navigation
 		site.Theme.Settings = def.ThemeSettings
 		switch def.Key {

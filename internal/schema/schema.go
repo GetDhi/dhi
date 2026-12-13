@@ -39,18 +39,22 @@ type Domain struct {
 }
 
 type SiteSettings struct {
-	Regional     regional.Settings  `json:"regional"`
-	SiteName     string             `json:"site_name"`
-	Tagline      string             `json:"tagline"`
-	LogoURL      string             `json:"logo_url,omitempty"`
-	PostsPerPage int                `json:"posts_per_page"`
-	Collections  SiteCollections    `json:"collections"`
-	Navigation   []NavigationItem   `json:"navigation"`
-	SEO          SiteSEO            `json:"seo"`
-	Theme        SiteTheme          `json:"theme"`
-	Email        SiteEmail          `json:"email"`
-	Localization LocalizationConfig `json:"localization"`
-	Comments     CommentPolicy      `json:"comments"`
+	Publication      map[string]any     `json:"publication,omitempty"`
+	Brand            map[string]any     `json:"brand,omitempty"`
+	FooterNavigation []NavigationItem   `json:"footer_navigation,omitempty"`
+	SocialLinks      []NavigationItem   `json:"social_links,omitempty"`
+	Regional         regional.Settings  `json:"regional"`
+	SiteName         string             `json:"site_name"`
+	Tagline          string             `json:"tagline"`
+	LogoURL          string             `json:"logo_url,omitempty"`
+	PostsPerPage     int                `json:"posts_per_page"`
+	Collections      SiteCollections    `json:"collections"`
+	Navigation       []NavigationItem   `json:"navigation"`
+	SEO              SiteSEO            `json:"seo"`
+	Theme            SiteTheme          `json:"theme"`
+	Email            SiteEmail          `json:"email"`
+	Localization     LocalizationConfig `json:"localization"`
+	Comments         CommentPolicy      `json:"comments"`
 }
 
 type SiteCollections struct {
@@ -70,8 +74,11 @@ type SiteSEO struct {
 }
 
 type SiteTheme struct {
-	Key      string         `json:"key"`
-	Settings map[string]any `json:"settings"`
+	PresetVersions  map[string]int            `json:"preset_versions,omitempty"`
+	SettingsVersion int                       `json:"settings_version,omitempty"`
+	Presets         map[string]map[string]any `json:"presets,omitempty"`
+	Key             string                    `json:"key"`
+	Settings        map[string]any            `json:"settings"`
 }
 
 type SiteEmail struct {

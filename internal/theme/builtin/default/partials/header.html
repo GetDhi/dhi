@@ -1,4 +1,5 @@
 {{ define "partials/header.html" }}
+<a class="skip-link" href="#main-content">Skip to content</a>
 <header class="site-header">
   <div class="wrap nav-shell">
     <div>
@@ -8,11 +9,12 @@
         {{ end }}
         <span>{{ .Site.SiteName }}</span>
       </a>
-      {{ if has_value .Site.Tagline }}<p class="tagline">{{ .Site.Tagline }}</p>{{ end }}
+
     </div>
-    <nav class="site-nav" aria-label="Primary">
+    <button class="menu-toggle" type="button" aria-controls="primary-navigation" aria-expanded="false" data-menu-toggle>Menu</button>
+ <nav class="site-nav" id="primary-navigation" aria-label="Primary">
       {{ range .Navigation }}
-      <a href="{{ .URL }}">{{ .Label }}</a>
+      <a href="{{ .URL }}" {{ if eq .URL $.CurrentPath }}aria-current="page"{{ end }}>{{ .Label }}</a>
       {{ end }}
     </nav>
   </div>

@@ -182,6 +182,10 @@ export interface RegionalSettings {
   time_format: "12h" | "24h";
 }
 export interface SiteSettings {
+ publication?: Record<string, unknown>;
+ brand?: Record<string, unknown>;
+ footer_navigation?: NavigationItem[];
+ social_links?: NavigationItem[];
   regional?: RegionalSettings;
   site_name: string;
   tagline: string;
@@ -199,6 +203,9 @@ export interface SiteSettings {
   };
   theme: {
     key: string;
+    settings_version?: number;
+    preset_versions?: Record<string, number>;
+    presets?: Record<string, Record<string, unknown>>;
     settings: Record<string, unknown>;
   };
   email: {

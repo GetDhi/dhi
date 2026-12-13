@@ -1027,8 +1027,13 @@ func (s *Service) validateEntryData(ctx context.Context, cc CollectionContext, i
 	slug := ""
 	if rawSlug, ok := validated["slug"].(string); ok {
 		slug = slugify(rawSlug)
-	} else if rawTitle, ok := validated["title"].(string); ok {
-		slug = slugify(rawTitle)
+	}
+	if slug == "" {
+		if rawTitle, ok := validated["title"].(string); ok {
+			slug = slugify(rawTitle)
+		} else if name, ok := validated["name"].(string); ok {
+			slug = slugify(name)
+		}
 	}
 
 	return validated, relations, slug, nextLocale, nextStatus, nextScheduledAt, nil
@@ -1511,6 +1516,9 @@ WHERE space_id = $1 AND collection_id = $2 AND slug = $3 AND status = 'published
 }
 
 func (s *Service) ListPublishedEntries(ctx context.Context, spaceSlug, collectionName, locale string, page, limit int) (ListResult, error) {
+	return s.ListPublishedEntriesFiltered(ctx, spaceSlug, collectionName, locale, page, limit, "", "", false)
+}
+func (s *Service) ListPublishedEntriesFiltered(ctx context.Context, spaceSlug, collectionName, locale string, page, limit int, field, value string, featuredFirst bool) (ListResult, error) {
 	cc, err := s.loadPublicCollectionContext(ctx, spaceSlug, collectionName)
 	if err != nil {
 		return ListResult{}, err
@@ -1538,18 +1546,18 @@ func (s *Service) ListPublishedEntries(ctx context.Context, spaceSlug, collectio
 	if err := s.db.QueryRowContext(ctx, `
 SELECT COUNT(*)
 FROM published_entries
-WHERE space_id = $1 AND collection_id = $2 AND status = 'published' AND locale = $3;
-`, cc.Space.ID, cc.Collection.ID, resolvedLocale).Scan(&total); err != nil {
+WHERE space_id = $1 AND collection_id = $2 AND status = 'published' AND locale = $3 AND ($4 = '' OR data->$4 @> to_jsonb($5::text) OR ($4='authors' AND data->'author' @> to_jsonb($5::text)));
+`, cc.Space.ID, cc.Collection.ID, resolvedLocale, field, value).Scan(&total); err != nil {
 		return ListResult{}, fmt.Errorf("count published entries: %w", err)
 	}
 
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id, space_id, collection_id, translation_key, data, status, locale, COALESCE(slug, ''), created_by, updated_by, published_at, created_at, updated_at, current_version, scheduled_at, COALESCE(comment_mode, 'inherit')
 FROM published_entries
-WHERE space_id = $1 AND collection_id = $2 AND status = 'published' AND locale = $3
-ORDER BY published_at DESC NULLS LAST, created_at DESC
+WHERE space_id = $1 AND collection_id = $2 AND status = 'published' AND locale = $3 AND ($6 = '' OR data->$6 @> to_jsonb($7::text) OR ($6='authors' AND data->'author' @> to_jsonb($7::text)))
+ORDER BY CASE WHEN $8::boolean THEN COALESCE(data->>'featured','false')='true' ELSE false END DESC, published_at DESC NULLS LAST, created_at DESC
 LIMIT $4 OFFSET $5;
-`, cc.Space.ID, cc.Collection.ID, resolvedLocale, limit, offset)
+`, cc.Space.ID, cc.Collection.ID, resolvedLocale, limit, offset, field, value, featuredFirst)
 	if err != nil {
 		return ListResult{}, fmt.Errorf("list published entries: %w", err)
 	}
@@ -1817,6 +1825,18 @@ ORDER BY scheduled_at ASC;
 func (s *Service) decorateRenderedFields(ctx context.Context, cc CollectionContext, entry Entry) (Entry, error) {
 	rendered := map[string]string{}
 	plainText := map[string]string{}
+
+	for _, field := range cc.Collection.Schema.Fields {
+		if field.Type == "asset" && s.assets != nil {
+			if id, ok := entry.Data[field.Name].(string); ok && id != "" {
+				asset, err := s.assets.ResolveAssetReference(ctx, cc.Space.ID, id)
+				if err == nil {
+					plainText[field.Name+"_url"] = asset.URL
+					plainText[field.Name+"_alt"] = asset.AltText
+				}
+			}
+		}
+	}
 
 	for _, field := range cc.Collection.Schema.Fields {
 		if field.Type != "document" {

@@ -60,10 +60,13 @@ func (s *StaticExporter) Routes(ctx context.Context, slug string) ([]staticexpor
 		add(prefix+"/", "Home", prefix+"/")
 		add(prefix+"/blog/", "Archive", prefix+"/blog")
 		add(prefix+"/links/", "Links", prefix+"/links")
-		for _, kind := range []string{"posts", "pages"} {
+		for _, kind := range []string{"posts", "pages", "authors", "topics"} {
 			collection := space.Site.Collections.Posts
 			if kind == "pages" {
 				collection = space.Site.Collections.Pages
+			}
+			if kind == "authors" || kind == "topics" {
+				collection = kind
 			}
 			if collection == "" {
 				continue
@@ -86,14 +89,35 @@ func (s *StaticExporter) Routes(ctx context.Context, slug string) ([]staticexpor
 					}
 					for n := 2; n <= (result.Total+limit-1)/limit; n++ {
 						add(fmt.Sprintf("%s/blog/page/%d/", prefix, n), "Archive", fmt.Sprintf("%s/blog?page=%d", prefix, n))
+						source := prefix
+						if source == "" {
+							source = "/"
+						}
+						add(fmt.Sprintf("%s/page/%d/", prefix, n), "Home", fmt.Sprintf("%s?page=%d", source, n))
 					}
 				}
 				for _, entry := range result.Entries {
 					p := prefix + "/" + entry.Slug + "/"
 					if kind == "posts" {
 						p = prefix + "/blog/" + entry.Slug + "/"
+					} else if kind == "authors" || kind == "topics" {
+						p = prefix + "/" + kind + "/" + entry.Slug + "/"
 					}
 					add(p, collection, strings.TrimRight(p, "/"))
+					if kind == "authors" || kind == "topics" {
+						matches, err := s.Public.content.ListPublishedEntriesFiltered(ctx, slug, space.Site.Collections.Posts, locale, 1, 1, kind, entry.ID, false)
+						if err != nil && !errors.Is(err, content.ErrNotFound) {
+							return nil, err
+						}
+						limit := space.Site.PostsPerPage
+						if limit < 1 {
+							limit = 10
+						}
+						for n := 2; n <= (matches.Total+limit-1)/limit; n++ {
+							add(fmt.Sprintf("%s/page/%d/", strings.TrimRight(p, "/"), n), collection, fmt.Sprintf("%s?page=%d", strings.TrimRight(p, "/"), n))
+						}
+					}
+
 				}
 				if len(routes) > 5000 {
 					return nil, errors.New("site exceeds the 5,000 route export limit")
@@ -412,7 +436,7 @@ func (s *StaticExporter) Build(ctx context.Context, slug string, o staticexport.
 			return staticexport.Output{}, err
 		}
 	}
-	themeFS, err := s.Public.theme.StaticFS("default")
+	themeFS, err := s.Public.theme.StaticFS(space.Site.Theme.Key)
 	if err != nil {
 		return staticexport.Output{}, err
 	}
@@ -427,7 +451,7 @@ func (s *StaticExporter) Build(ctx context.Context, slug string, o staticexport.
 		if e != nil {
 			return e
 		}
-		return add("_themes/default/"+p, data)
+		return add("_themes/"+space.Site.Theme.Key+"/"+p, data)
 	}); err != nil {
 		return staticexport.Output{}, err
 	}

@@ -4,7 +4,7 @@
   <section class="panel comment-panel">
     <div class="section-head inline">
       <div>
-        <p class="eyebrow">{{ theme_string .Site.Theme.Settings "comments_eyebrow" "Discussion" }}</p>
+        {{ if theme_string .Options "comments_eyebrow" "" }}<p class="eyebrow">{{ theme_string .Options "comments_eyebrow" "" }}</p>{{ end }}
         <h2>{{ theme_string .Site.Theme.Settings "comments_title" "Comments" }}</h2>
       </div>
       {{ if theme_bool_default .Site.Theme.Settings "comments_show_count" true }}
@@ -31,7 +31,7 @@
   <section class="panel comment-form-panel">
     <div class="section-head inline">
       <div>
-        <p class="eyebrow">{{ theme_string .Site.Theme.Settings "comments_form_eyebrow" "Join in" }}</p>
+        {{ if theme_string .Options "comments_form_eyebrow" "" }}<p class="eyebrow">{{ theme_string .Options "comments_form_eyebrow" "" }}</p>{{ end }}
         <h2>{{ theme_string .Site.Theme.Settings "comments_form_title" "Leave a comment" }}</h2>
       </div>
     </div>
@@ -51,7 +51,7 @@
       <div class="comment-reply-banner" data-comment-reply-banner hidden>
         <div>
           <p class="comment-reply-label">Replying to <strong data-comment-reply-author></strong></p>
-          <p class="comment-reply-meta">Your reply will stay nested under this comment.</p>
+
         </div>
         <button type="button" class="comment-reply-cancel" data-comment-cancel>
           {{ theme_string .Site.Theme.Settings "comments_cancel_reply_label" "Cancel reply" }}

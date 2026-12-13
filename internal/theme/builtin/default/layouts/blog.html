@@ -1,41 +1,7 @@
 {{ define "blog.html" }}
-<!doctype html>
-<html lang="{{ .CurrentLocale.Code }}" dir="{{ .Direction }}">
-<head>{{ template "partials/seo-head.html" . }}</head>
-<body>
-{{ template "partials/header.html" . }}
-<main class="wrap page-shell">
-  <section class="section-head">
-    <div>
-      <p class="eyebrow">Archive</p>
-      <h1>Blog</h1>
-    </div>
-  </section>
-  {{ if .Posts }}
-  <div class="card-list">
-    {{ range .Posts }}
-    <article class="post-card">
-      <p class="post-meta">{{ regional_date .PublishedAt $.Site.Regional }}</p>
-      <h2><a href="{{ .URL }}">{{ .Title }}</a></h2>
-      {{ if has_value .Excerpt }}<p>{{ .Excerpt }}</p>{{ end }}
-    </article>
-    {{ end }}
-  </div>
-  {{ else }}
-  <div class="empty-state">
-    <h3>No published posts yet</h3>
-    <p>The archive will appear here once posts are published.</p>
-  </div>
-  {{ end }}
-  {{ if gt .Pagination.TotalPages 1 }}
-  <nav class="pagination" aria-label="Pagination">
-    {{ if .Pagination.HasPrev }}<a href="{{ .Pagination.PrevURL }}">Newer</a>{{ end }}
-    <span>Page {{ .Pagination.Page }} of {{ .Pagination.TotalPages }}</span>
-    {{ if .Pagination.HasNext }}<a href="{{ .Pagination.NextURL }}">Older</a>{{ end }}
-  </nav>
-  {{ end }}
-</main>
-{{ template "partials/footer.html" . }}
-</body>
-</html>
-{{ end }}
+<!doctype html><html lang="{{ .CurrentLocale.Code }}" dir="{{ .Direction }}">
+<head>{{ template "partials/seo-head.html" . }}</head><body>{{ template "partials/header.html" . }}
+<main id="main-content" class="wrap page-shell archive-shell">
+<header class="archive-heading">{{ if .ProfileImage }}<img class="profile-image" src="{{ .ProfileImage }}" alt="" width="96" height="96">{{ end }}<h1>{{ if .ArchiveTitle }}{{ .ArchiveTitle }}{{ else }}All posts{{ end }}</h1>{{ if .ArchiveDescription }}<p class="lede">{{ .ArchiveDescription }}</p>{{ end }}{{ if .ProfileWebsite }}<a class="profile-website" href="{{ .ProfileWebsite }}">Website ↗</a>{{ end }}</header>
+{{ template "partials/post-feed.html" . }}
+</main>{{ template "partials/footer.html" . }}</body></html>{{ end }}

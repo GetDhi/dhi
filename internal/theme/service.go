@@ -6,35 +6,28 @@ import (
 	"html/template"
 	"io"
 	"io/fs"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"dhi/internal/content"
 	"dhi/internal/regional"
 	"dhi/internal/schema"
+	"dhi/internal/themedef"
 )
 
 //go:embed builtin/default/layouts/*.html builtin/default/partials/*.html builtin/default/static/*
 var builtinFS embed.FS
 
-type Definition struct {
-	Key         string          `json:"key"`
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	Settings    []SettingSchema `json:"settings"`
-}
-
-type SettingSchema struct {
-	Name    string `json:"name"`
-	Label   string `json:"label"`
-	Type    string `json:"type"`
-	Default any    `json:"default"`
-}
+type Definition = themedef.Definition
+type SettingSchema = themedef.Setting
 
 type Service struct {
-	definition Definition
-	templates  *template.Template
+	definition     Definition
+	templates      *template.Template
+	templatesByKey map[string]*template.Template
 }
 
 type Pagination struct {
@@ -46,12 +39,24 @@ type Pagination struct {
 	NextURL    string
 }
 
+type PersonLink struct {
+	Name string
+	URL  string
+}
 type EntryCard struct {
-	Entry       content.Entry
-	URL         string
-	Title       string
-	Excerpt     string
-	PublishedAt *time.Time
+	DateLabel      string
+	Image          string
+	ImageAlt       string
+	Caption        string
+	Authors        []PersonLink
+	Topics         []PersonLink
+	ReadingMinutes int
+	Featured       bool
+	Entry          content.Entry
+	URL            string
+	Title          string
+	Excerpt        string
+	PublishedAt    *time.Time
 }
 
 type CommentView struct {
@@ -116,6 +121,15 @@ type SearchResult struct {
 }
 
 type ViewData struct {
+	PreviewAnchor       string
+	IsHome              bool
+	ProfileImage        string
+	ProfileWebsite      string
+	Options             map[string]any
+	Article             EntryCard
+	ArchiveTitle        string
+	ArchiveDescription  string
+	Preview             bool
 	StaticExport        bool
 	Theme               Definition
 	Space               schema.Space
@@ -158,8 +172,13 @@ type AlternateLocale struct {
 
 func NewService() (*Service, error) {
 	definition := DefaultDefinition()
+	definitions, err := themedef.Definitions()
+	if err != nil {
+		return nil, err
+	}
 	tmpl, err := template.New("theme").Funcs(template.FuncMap{
 		"safe_html":      safeHTML,
+		"font_stack":     fontStack,
 		"string_field":   stringField,
 		"rendered_field": renderedField,
 		"date":           formatDate,
@@ -184,52 +203,70 @@ func NewService() (*Service, error) {
 		return nil, fmt.Errorf("parse default theme templates: %w", err)
 	}
 
+	byKey := map[string]*template.Template{"default": tmpl}
+	for _, def := range definitions {
+		if def.Key == "default" {
+			continue
+		}
+		root := themedef.Directory(def.Key)
+		files, _ := filepath.Glob(filepath.Join(root, "layouts", "*.html"))
+		partials, _ := filepath.Glob(filepath.Join(root, "partials", "*.html"))
+		files = append(files, partials...)
+		if len(files) == 0 {
+			return nil, fmt.Errorf("theme %s has no templates", def.Key)
+		}
+		custom, err := tmpl.Clone()
+		if err != nil {
+			return nil, err
+		}
+		custom, err = custom.ParseFiles(files...)
+		if err != nil {
+			return nil, fmt.Errorf("parse theme %s: %w", def.Key, err)
+		}
+		byKey[def.Key] = custom
+	}
 	return &Service{
-		definition: definition,
-		templates:  tmpl,
+		definition:     definition,
+		templates:      tmpl,
+		templatesByKey: byKey,
 	}, nil
 }
 
-func DefaultDefinition() Definition {
-	return Definition{
-		Key:         "default",
-		Name:        "Default",
-		Description: "A built-in publishing theme for blogs, pages, and links.",
-		Settings: []SettingSchema{
-			{Name: "accent_color", Label: "Accent Color", Type: "color", Default: "#0f766e"},
-			{Name: "show_sidebar", Label: "Show Sidebar", Type: "boolean", Default: false},
-			{Name: "footer_text", Label: "Footer Text", Type: "text", Default: ""},
-			{Name: "comments_layout", Label: "Comments Layout", Type: "text", Default: "split"},
-			{Name: "comments_show_count", Label: "Show Comment Count", Type: "boolean", Default: true},
-			{Name: "comments_eyebrow", Label: "Comments Eyebrow", Type: "text", Default: "Discussion"},
-			{Name: "comments_title", Label: "Comments Title", Type: "text", Default: "Comments"},
-			{Name: "comments_empty_title", Label: "Comments Empty Title", Type: "text", Default: "No approved comments yet"},
-			{Name: "comments_empty_body", Label: "Comments Empty Body", Type: "text", Default: "Be the first reader to join the conversation."},
-			{Name: "comments_form_eyebrow", Label: "Comment Form Eyebrow", Type: "text", Default: "Join in"},
-			{Name: "comments_form_title", Label: "Comment Form Title", Type: "text", Default: "Leave a comment"},
-			{Name: "comments_submit_label", Label: "Comment Submit Label", Type: "text", Default: "Submit comment"},
-			{Name: "comments_reply_label", Label: "Comment Reply Label", Type: "text", Default: "Reply"},
-			{Name: "comments_cancel_reply_label", Label: "Comment Cancel Reply Label", Type: "text", Default: "Cancel reply"},
-			{Name: "comments_closed_title", Label: "Comments Closed Title", Type: "text", Default: "Comments are closed"},
-			{Name: "comments_success_pending", Label: "Comment Pending Success Message", Type: "text", Default: "Comment submitted. It will appear once approved."},
-			{Name: "comments_success_approved", Label: "Comment Approved Success Message", Type: "text", Default: "Comment posted. Refresh the page if it does not appear immediately."},
-		},
-	}
-}
+func DefaultDefinition() Definition { return themedef.Default() }
 
 func (s *Service) Definition(key string) Definition {
-	if strings.TrimSpace(strings.ToLower(key)) == "default" {
-		return s.definition
+	if d, ok := themedef.Lookup(key); ok {
+		return d
 	}
 	return s.definition
 }
-
-func (s *Service) List() []Definition {
-	return []Definition{s.definition}
-}
+func (s *Service) List() []Definition { return themedef.List() }
 
 func (s *Service) Render(w io.Writer, name string, data ViewData) error {
+	data.IsHome = name == "home.html"
 	data.Theme = s.Definition(data.Site.Theme.Key)
+	data.Options = EffectiveOptions(data.Site)
+	supported := map[string]bool{}
+	for _, capability := range data.Theme.Capabilities {
+		supported[capability] = true
+	}
+	data.Newsletter.Enabled = data.Newsletter.Enabled && supported["newsletter"]
+	data.CommentPresentation.Enabled = data.CommentPresentation.Enabled && supported["comments"]
+	if _, ok := data.Site.Publication["intro_title"]; !ok {
+		data.Options["intro_title"] = data.Site.SiteName
+	}
+	if _, ok := data.Site.Publication["intro_text"]; !ok {
+		data.Options["intro_text"] = data.Site.Tagline
+	}
+	if data.Site.Theme.Key == "" {
+		data.Site.Theme.Key = "default"
+	}
+	// Older partials read this map; supply the same resolved values everywhere.
+	data.Site.Theme.Settings = data.Options
+	data.Newsletter.Enabled = data.Newsletter.Enabled && themeBoolWithDefault(data.Options, "newsletter_enabled", true) && themeBoolWithDefault(data.Options, "show_newsletter", true)
+	data.Newsletter.Headline = themeString(data.Options, "newsletter_title", "Stay in the loop")
+	data.Newsletter.Description = themeString(data.Options, "newsletter_text", "New writing, delivered to your inbox.")
+	data.Newsletter.SuccessHint = themeString(data.Options, "newsletter_success", "You’re subscribed. You can unsubscribe from any email.")
 	data.Year = time.Now().In(data.Site.Regional.Location()).Year()
 	if data.HomeURL == "" {
 		data.HomeURL = data.BasePath + "/"
@@ -243,7 +280,7 @@ func (s *Service) Render(w io.Writer, name string, data ViewData) error {
 	if data.SearchURL == "" {
 		data.SearchURL = data.BasePath + "/search"
 	}
-	if len(data.Navigation) == 0 {
+	if data.Navigation == nil {
 		data.Navigation = defaultNavigation(data)
 	}
 	if data.StaticExport {
@@ -256,11 +293,18 @@ func (s *Service) Render(w io.Writer, name string, data ViewData) error {
 		}
 		data.Navigation = filtered
 	}
-	return s.templates.ExecuteTemplate(w, name, data)
+	tmpl := s.templatesByKey[data.Site.Theme.Key]
+	if tmpl == nil {
+		tmpl = s.templates
+	}
+	return tmpl.ExecuteTemplate(w, name, data)
 }
 
 func (s *Service) StaticFS(key string) (fs.FS, error) {
 	if strings.TrimSpace(strings.ToLower(key)) != "default" {
+		if root := themedef.Directory(key); root != "" {
+			return os.DirFS(filepath.Join(root, "static")), nil
+		}
 		return nil, fs.ErrNotExist
 	}
 	return fs.Sub(builtinFS, "builtin/default/static")
@@ -319,7 +363,7 @@ func themeString(settings map[string]any, key, fallback string) string {
 		return fallback
 	}
 	text := strings.TrimSpace(fmt.Sprint(value))
-	if text == "" || text == "<nil>" {
+	if text == "<nil>" {
 		return fallback
 	}
 	return text
@@ -374,4 +418,47 @@ func commentCount(comments []CommentView) int {
 
 func ThemeAssetPath(basePath, themeKey, assetName string) string {
 	return path.Clean(basePath + "/_themes/" + strings.TrimSpace(themeKey) + "/" + strings.TrimPrefix(assetName, "/"))
+}
+
+// EffectiveOptions never mutates persisted maps. Shared values take precedence
+// over legacy copies while explicit theme brand overrides remain local.
+func EffectiveOptions(site schema.SiteSettings) map[string]any {
+	out := map[string]any{}
+	def, ok := themedef.Lookup(site.Theme.Key)
+	if !ok {
+		def = themedef.Default()
+	}
+	for _, field := range themedef.Default().Settings {
+		out[field.Name] = field.Default
+	}
+	for _, field := range def.Settings {
+		out[field.Name] = field.Default
+	}
+	for k, v := range site.Theme.Settings {
+		out[k] = v
+	}
+	for k, v := range site.Publication {
+		out[k] = v
+	}
+	for k, v := range site.Brand {
+		out[k] = v
+	}
+	for k, v := range site.Theme.Settings {
+		if themeBool(site.Theme.Settings, "use_brand_overrides") && strings.HasPrefix(k, "override_") {
+			out[strings.TrimPrefix(k, "override_")] = v
+		}
+	}
+	return out
+}
+func fontStack(name string) template.CSS {
+	switch name {
+	case "serif":
+		return `Georgia, "Times New Roman", serif`
+	case "humanist":
+		return `"Trebuchet MS", Verdana, sans-serif`
+	case "mono":
+		return `ui-monospace, "SFMono-Regular", Consolas, monospace`
+	default:
+		return `Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`
+	}
 }

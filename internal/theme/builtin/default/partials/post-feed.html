@@ -1,0 +1,20 @@
+{{ define "partials/post-feed.html" }}
+{{ if .Posts }}
+<div class="post-feed feed-{{ theme_string .Options "feed_layout" "list" }} {{ if not (theme_bool .Options "show_images") }}hide-images{{ end }} {{ if not (theme_bool .Options "show_excerpt") }}hide-excerpts{{ end }} {{ if not (theme_bool .Options "show_author") }}hide-authors{{ end }} {{ if not (theme_bool .Options "show_date") }}hide-dates{{ end }} {{ if not (theme_bool .Options "show_reading_time") }}hide-reading{{ end }}">
+{{ range .Posts }}
+<article class="post-preview {{ if .Image }}has-image{{ end }} {{ if .Featured }}is-featured{{ end }}">
+ {{ if .Image }}<a class="post-image" href="{{ .URL }}" tabindex="-1" aria-hidden="true"><img src="{{ .Image }}" alt="{{ .ImageAlt }}" loading="lazy" decoding="async" width="960" height="640"></a>{{ end }}
+ {{ template "partials/post-preview.html" . }}
+</article>
+{{ end }}
+</div>
+{{ else }}<div class="empty-state"><h2>No posts yet</h2><p>New writing will appear here.</p></div>{{ end }}
+{{ template "partials/pagination.html" . }}
+{{ end }}
+{{ define "partials/pagination.html" }}
+{{ if gt .Pagination.TotalPages 1 }}<nav class="pagination" aria-label="Pagination">
+<div>{{ if .Pagination.HasPrev }}<a href="{{ .Pagination.PrevURL }}" rel="prev">← Newer posts</a>{{ end }}</div>
+<span>Page {{ .Pagination.Page }} of {{ .Pagination.TotalPages }}</span>
+<div>{{ if .Pagination.HasNext }}<a href="{{ .Pagination.NextURL }}" rel="next">Older posts →</a>{{ end }}</div>
+</nav>{{ end }}
+{{ end }}

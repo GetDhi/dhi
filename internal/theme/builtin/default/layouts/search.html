@@ -4,7 +4,7 @@
 <head>{{ template "partials/seo-head.html" . }}</head>
 <body>
 {{ template "partials/header.html" . }}
-<main class="wrap page-shell">
+<main id="main-content" class="wrap page-shell">
   <section class="section-head search-head">
     <div>
       <h1>Search</h1>
@@ -13,7 +13,7 @@
   </section>
 
   <section class="search-shell">
-    <form class="search-form panel" method="get" action="{{ .SearchURL }}">
+    <form class="search-form" method="get" action="{{ .SearchURL }}">
       <label>
         <span class="sr-only">Search query</span>
         <input type="search" name="q" value="{{ .SearchQuery }}" placeholder="Search published content">
@@ -45,7 +45,7 @@
     {{ else }}
       <div class="empty-state compact">
         <h3>Search published content</h3>
-        <p>Find pages, posts, and links without relying on an external search provider.</p>
+        <p>Enter a word or phrase to find posts and pages.</p>
       </div>
     {{ end }}
   </section>

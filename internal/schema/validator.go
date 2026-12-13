@@ -3,6 +3,7 @@ package schema
 import (
 	languagecatalog "dhi/internal/locales"
 	"dhi/internal/regional"
+	"dhi/internal/themedef"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -331,6 +332,48 @@ func ValidateSiteSettings(input SiteSettings, fallback SiteSettings) (SiteSettin
 		return SiteSettings{}, err
 	}
 	next.Theme = theme
+	next.Publication = copyOptions(input.Publication)
+	next.Brand = copyOptions(input.Brand)
+	// Older installations stored shared publication and brand choices in the theme.
+	legacy := copyOptions(fallback.Theme.Settings)
+	for key, value := range input.Theme.Settings {
+		legacy[key] = value
+	}
+	for key, value := range legacy {
+		scope := ""
+		for _, field := range themedef.Default().Settings {
+			if field.Name == key {
+				scope = field.Scope
+			}
+		}
+		if strings.HasPrefix(key, "comments_") && key != "comments_layout" && key != "comments_show_count" {
+			scope = "publication"
+		}
+		if scope == "brand" {
+			if _, ok := next.Brand[key]; !ok {
+				next.Brand[key] = value
+			}
+		}
+		if scope == "publication" {
+			if _, ok := next.Publication[key]; !ok {
+				next.Publication[key] = value
+			}
+		}
+	}
+	if err := themedef.Validate(next.Brand, "brand"); err != nil {
+		return SiteSettings{}, err
+	}
+	if err := themedef.Validate(next.Publication, "publication"); err != nil {
+		return SiteSettings{}, err
+	}
+	next.FooterNavigation, err = validateNavigation(input.FooterNavigation)
+	if err != nil {
+		return SiteSettings{}, fmt.Errorf("footer links: %w", err)
+	}
+	next.SocialLinks, err = validateNavigation(input.SocialLinks)
+	if err != nil {
+		return SiteSettings{}, fmt.Errorf("social links: %w", err)
+	}
 
 	next.Email = SiteEmail{
 		FromName:     strings.TrimSpace(input.Email.FromName),
@@ -1257,6 +1300,16 @@ func validateNavigation(input []NavigationItem) ([]NavigationItem, error) {
 	return items, nil
 }
 
+func copyOptions(input map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range input {
+		if v == nil {
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
 func validateTheme(input SiteTheme, fallback SiteTheme) (SiteTheme, error) {
 	key := strings.TrimSpace(strings.ToLower(input.Key))
 	if key == "" {
@@ -1265,23 +1318,76 @@ func validateTheme(input SiteTheme, fallback SiteTheme) (SiteTheme, error) {
 	if key == "" {
 		key = "default"
 	}
-
-	settings := map[string]any{}
-	for name, value := range fallback.Settings {
-		settings[name] = value
+	def, ok := themedef.Lookup(key)
+	if !ok {
+		return SiteTheme{}, fmt.Errorf("unknown theme %q", key)
 	}
-	for name, value := range input.Settings {
-		name = strings.TrimSpace(name)
-		if name == "" {
+	if input.SettingsVersion > def.SettingsVersion {
+		return SiteTheme{}, errors.New("theme settings require a newer theme version")
+	}
+	versions := map[string]int{}
+	for k, v := range fallback.PresetVersions {
+		versions[k] = v
+	}
+	if fallback.Key != "" {
+		versions[fallback.Key] = fallback.SettingsVersion
+	}
+	for k, v := range input.PresetVersions {
+		versions[k] = v
+	}
+
+	presets := map[string]map[string]any{}
+	for k, v := range fallback.Presets {
+		presets[k] = copyOptions(v)
+	}
+	if fallback.Key != "" {
+		presets[fallback.Key] = copyOptions(fallback.Settings)
+	}
+	for k, v := range input.Presets {
+		presets[k] = copyOptions(v)
+	}
+	settings := copyOptions(presets[key])
+	if key == fallback.Key {
+		for k, v := range fallback.Settings {
+			settings[k] = v
+		}
+	}
+	for k, v := range input.Settings {
+		if v == nil {
+			delete(settings, k)
 			continue
 		}
-		settings[name] = value
+		settings[k] = v
 	}
+	version := input.SettingsVersion
+	if version == 0 {
+		version = versions[key]
+	}
+	var migrationErr error
+	settings, migrationErr = themedef.Migrate(def, version, settings)
+	if migrationErr != nil {
+		return SiteTheme{}, migrationErr
+	}
+	versions[key] = def.SettingsVersion
 
-	return SiteTheme{
-		Key:      key,
-		Settings: normalizeThemeSettings(settings),
-	}, nil
+	// Preserve the existing API normalization for this legacy boolean.
+	if legacy, ok := settings["show_sidebar"].(string); ok {
+		settings["show_sidebar"] = defaultBoolSetting(legacy, false)
+	}
+	if err := themedef.ValidateFor(def, settings, "theme"); err != nil {
+		return SiteTheme{}, err
+	}
+	overrides := map[string]any{}
+	for name, value := range settings {
+		if strings.HasPrefix(name, "override_") {
+			overrides[strings.TrimPrefix(name, "override_")] = value
+		}
+	}
+	if err := themedef.Validate(overrides, "brand"); err != nil {
+		return SiteTheme{}, err
+	}
+	presets[key] = copyOptions(settings)
+	return SiteTheme{Key: key, Settings: normalizeThemeSettings(settings), SettingsVersion: def.SettingsVersion, Presets: presets, PresetVersions: versions}, nil
 }
 
 func validateLocalization(input LocalizationConfig, fallback LocalizationConfig) (LocalizationConfig, error) {
@@ -1374,9 +1480,15 @@ func normalizeThemeSettings(input map[string]any) map[string]any {
 	for key, value := range input {
 		settings[key] = value
 	}
-	settings["accent_color"] = defaultStringSetting(input["accent_color"], "#0f766e")
-	settings["show_sidebar"] = defaultBoolSetting(input["show_sidebar"], false)
-	settings["footer_text"] = defaultStringSetting(input["footer_text"], "")
+	if value, ok := input["accent_color"]; ok {
+		settings["accent_color"] = defaultStringSetting(value, "#315b4c")
+	}
+	if value, ok := input["show_sidebar"]; ok {
+		settings["show_sidebar"] = defaultBoolSetting(value, false)
+	}
+	if value, ok := input["footer_text"]; ok {
+		settings["footer_text"] = defaultStringSetting(value, "")
+	}
 	return settings
 }
 

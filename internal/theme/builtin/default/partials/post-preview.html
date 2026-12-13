@@ -1,0 +1,12 @@
+{{ define "partials/post-preview.html" }}
+<div class="post-copy">
+ {{ if .Topics }}<div class="post-topics">{{ range .Topics }}<a href="{{ .URL }}">{{ .Name }}</a>{{ end }}</div>{{ end }}
+ <h2><a href="{{ .URL }}">{{ .Title }}</a></h2>
+ <div class="post-excerpt">{{ if has_value .Excerpt }}<p>{{ .Excerpt }}</p>{{ end }}</div>
+ <div class="post-meta">
+ {{ if .Authors }}<span class="meta-authors">{{ range $i,$author:=.Authors }}{{ if $i }}, {{ end }}<a href="{{ .URL }}">{{ .Name }}</a>{{ end }}</span>{{ end }}
+ {{ if .PublishedAt }}<span class="meta-date">{{ .DateLabel }}</span>{{ end }}
+ <span class="meta-reading">{{ .ReadingMinutes }} min read</span>
+ </div>
+</div>
+{{ end }}

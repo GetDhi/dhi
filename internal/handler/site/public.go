@@ -14,12 +14,14 @@ import (
 	"time"
 
 	"dhi/internal/analytics"
+	"dhi/internal/blogsamples"
 	"dhi/internal/communications"
 	"dhi/internal/content"
 	"dhi/internal/forms"
 	"dhi/internal/regional"
 	"dhi/internal/schema"
 	"dhi/internal/theme"
+	"dhi/internal/themedef"
 )
 
 type PublicHandler struct {
@@ -139,6 +141,11 @@ func (h *PublicHandler) routeSegments(w http.ResponseWriter, r *http.Request, se
 			h.BlogList(tw, r)
 			h.trackServedPage(tw, r)
 			return true
+		case len(segments) == 2 && (segments[0] == "authors" || segments[0] == "topics"):
+			r.SetPathValue("profile_kind", segments[0])
+			r.SetPathValue("profile_slug", segments[1])
+			h.ProfileArchive(tw, r)
+			return true
 		case len(segments) == 2 && segments[0] == "blog":
 			r.SetPathValue("entry", segments[1])
 			r = h.prepareTrackedPage(tw, r)
@@ -211,6 +218,11 @@ func (h *PublicHandler) routeSegments(w http.ResponseWriter, r *http.Request, se
 		h.BlogList(tw, r)
 		h.trackServedPage(tw, r)
 		return true
+	case len(segments) == 2 && (segments[0] == "authors" || segments[0] == "topics"):
+		r.SetPathValue("profile_kind", segments[0])
+		r.SetPathValue("profile_slug", segments[1])
+		h.ProfileArchive(tw, r)
+		return true
 	case len(segments) == 2 && segments[0] == "blog":
 		r.SetPathValue("entry", segments[1])
 		r = h.prepareTrackedPage(tw, r)
@@ -259,26 +271,35 @@ func (h *PublicHandler) ThemeAsset(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if strings.TrimSpace(strings.ToLower(r.PathValue("theme"))) != strings.TrimSpace(strings.ToLower(space.Site.Theme.Key)) {
+	_ = space
+	key := strings.TrimSpace(strings.ToLower(r.PathValue("theme")))
+	if _, ok := themedef.Lookup(key); !ok {
 		http.NotFound(w, r)
 		return
 	}
-
-	root, err := h.theme.StaticFS(space.Site.Theme.Key)
+	root, err := h.theme.StaticFS(key)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
+
 	file := strings.TrimPrefix(r.PathValue("path"), "/")
 	if file == "" {
 		http.NotFound(w, r)
 		return
 	}
+	if svg, ok := blogsamples.Image(file); ok && key == "default" {
+		w.Header().Set("Content-Type", "image/svg+xml")
+		w.Header().Set("Cache-Control", "public,max-age=3600")
+		_, _ = w.Write([]byte(svg))
+		return
+	}
+
 	http.ServeFileFS(w, r, root, file)
 }
 
 func (h *PublicHandler) SpaceHome(w http.ResponseWriter, r *http.Request) {
-	space, posts, _, ok := h.loadPosts(w, r, 1)
+	space, posts, pagination, ok := h.loadPosts(w, r, parsePage(r.URL.Query().Get("page")))
 	if !ok {
 		return
 	}
@@ -286,8 +307,15 @@ func (h *PublicHandler) SpaceHome(w http.ResponseWriter, r *http.Request) {
 	view := h.baseView(r, space)
 	view.PageTitle = space.Site.SiteName
 	view.MetaDescription = firstNonEmpty(space.Site.SEO.Description, space.Site.Tagline, space.Description)
-	view.CanonicalURL = absoluteURL(r, view.HomeURL)
-	view.Posts = posts
+	view.CanonicalURL = absoluteURL(r, pageURL(view.HomeURL, pagination.Page))
+	view.Pagination = pagination
+	if view.Pagination.HasPrev {
+		view.Pagination.PrevURL = pageURL(view.HomeURL, pagination.Page-1)
+	}
+	if view.Pagination.HasNext {
+		view.Pagination.NextURL = pageURL(view.HomeURL, pagination.Page+1)
+	}
+	view.Posts = h.enrichCards(r, space, posts)
 	view.AlternateLocales = alternateLocaleLinks(view, content.Entry{}, "")
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -306,8 +334,8 @@ func (h *PublicHandler) BlogList(w http.ResponseWriter, r *http.Request) {
 	view := h.baseView(r, space)
 	view.PageTitle = siteTitle("Blog", space.Site.SEO.TitleSuffix)
 	view.MetaDescription = firstNonEmpty(space.Site.SEO.Description, space.Site.Tagline, space.Description)
-	view.CanonicalURL = absoluteURL(r, view.BlogURL)
-	view.Posts = posts
+	view.CanonicalURL = absoluteURL(r, pageURL(view.BlogURL, pagination.Page))
+	view.Posts = h.enrichCards(r, space, posts)
 	view.Pagination = pagination
 	view.AlternateLocales = alternateLocaleLinks(view, content.Entry{}, "blog")
 
@@ -326,9 +354,13 @@ func (h *PublicHandler) BlogPost(w http.ResponseWriter, r *http.Request) {
 
 	view := h.baseView(r, space)
 	view.Entry = entry
+	cards := h.enrichCards(r, space, buildCards(view.LocaleBasePath, "posts", []content.Entry{entry}))
+	if len(cards) > 0 {
+		view.Article = cards[0]
+	}
 	view.EntryURL = view.LocaleBasePath + "/blog/" + entry.Slug
-	view.PageTitle = siteTitle(entryTitle(entry), space.Site.SEO.TitleSuffix)
-	view.MetaDescription = entryExcerpt(entry)
+	view.PageTitle = siteTitle(firstNonEmpty(stringValue(entry.Data["seo_title"]), entryTitle(entry)), space.Site.SEO.TitleSuffix)
+	view.MetaDescription = firstNonEmpty(stringValue(entry.Data["seo_description"]), entryExcerpt(entry))
 	if view.MetaDescription == "" {
 		view.MetaDescription = firstNonEmpty(space.Site.SEO.Description, space.Site.Tagline, space.Description)
 	}
@@ -353,7 +385,7 @@ func (h *PublicHandler) Links(w http.ResponseWriter, r *http.Request) {
 
 	links, listErr := h.content.ListPublishedEntries(r.Context(), space.Slug, space.Site.Collections.Links, r.PathValue("locale"), 1, 100)
 	if listErr != nil && !errors.Is(listErr, content.ErrNotFound) {
-		http.Error(w, "failed to load links", http.StatusInternalServerError)
+		h.publicError(w, r, space, "We couldn’t load the links. Please try again.")
 		return
 	}
 
@@ -380,8 +412,8 @@ func (h *PublicHandler) Page(w http.ResponseWriter, r *http.Request) {
 	view := h.baseView(r, space)
 	view.Entry = entry
 	view.EntryURL = view.LocaleBasePath + "/" + entry.Slug
-	view.PageTitle = siteTitle(entryTitle(entry), space.Site.SEO.TitleSuffix)
-	view.MetaDescription = entryExcerpt(entry)
+	view.PageTitle = siteTitle(firstNonEmpty(stringValue(entry.Data["seo_title"]), entryTitle(entry)), space.Site.SEO.TitleSuffix)
+	view.MetaDescription = firstNonEmpty(stringValue(entry.Data["seo_description"]), entryExcerpt(entry))
 	if view.MetaDescription == "" {
 		view.MetaDescription = firstNonEmpty(space.Site.SEO.Description, space.Site.Tagline, space.Description)
 	}
@@ -406,7 +438,7 @@ func (h *PublicHandler) attachPublicComments(r *http.Request, view *theme.ViewDa
 		return
 	}
 	replyLabel := firstNonEmpty(
-		stringValue(space.Site.Theme.Settings["comments_reply_label"]),
+		stringValue(theme.EffectiveOptions(space.Site)["comments_reply_label"]),
 		"Reply",
 	)
 	view.Comments = mapCommentViews(comments, 0, presentation, replyLabel, space.Site.Regional)
@@ -623,6 +655,16 @@ func (h *PublicHandler) Sitemap(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	for _, kind := range []string{"authors", "topics"} {
+		profiles, err := h.content.ListPublishedEntries(r.Context(), space.Slug, kind, r.PathValue("locale"), 1, 100)
+		if err != nil {
+			continue
+		}
+		for _, entry := range profiles.Entries {
+			urls = append(urls, urlEntry{Loc: absoluteURL(r, h.localizedPathForSpace(r, space, r.PathValue("locale"), kind+"/"+entry.Slug)), LastMod: entryUpdated(entry).Format(time.RFC3339)})
+		}
+	}
+
 	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 	_, _ = w.Write([]byte(xml.Header))
 	encoder := xml.NewEncoder(w)
@@ -649,9 +691,9 @@ func (h *PublicHandler) loadPosts(w http.ResponseWriter, r *http.Request, page i
 		return schema.Space{}, nil, theme.Pagination{}, false
 	}
 
-	result, err := h.content.ListPublishedEntries(r.Context(), space.Slug, space.Site.Collections.Posts, r.PathValue("locale"), page, space.Site.PostsPerPage)
+	result, err := h.content.ListPublishedEntriesFiltered(r.Context(), space.Slug, space.Site.Collections.Posts, r.PathValue("locale"), page, space.Site.PostsPerPage, "", "", strings.TrimRight(r.URL.Path, "/") == strings.TrimRight(localizedBasePathForSpace(r, space, r.PathValue("locale")), "/"))
 	if err != nil && !errors.Is(err, content.ErrNotFound) {
-		http.Error(w, "failed to load posts", http.StatusInternalServerError)
+		h.publicError(w, r, space, "We couldn’t load the posts. Please try again.")
 		return schema.Space{}, nil, theme.Pagination{}, false
 	}
 	if errors.Is(err, content.ErrNotFound) {
@@ -659,6 +701,15 @@ func (h *PublicHandler) loadPosts(w http.ResponseWriter, r *http.Request, page i
 			Page:  page,
 			Limit: space.Site.PostsPerPage,
 		}
+	}
+
+	limit := result.Limit
+	if limit < 1 {
+		limit = 10
+	}
+	if page > 1 && page > (result.Total+limit-1)/limit {
+		h.notFound(w, r, space)
+		return schema.Space{}, nil, theme.Pagination{}, false
 	}
 
 	basePath := localizedBasePathForSpace(r, space, r.PathValue("locale"))
@@ -685,7 +736,7 @@ func (h *PublicHandler) loadEntry(w http.ResponseWriter, r *http.Request, kind e
 			h.notFound(w, r, space)
 			return schema.Space{}, content.Entry{}, false
 		}
-		http.Error(w, "failed to load entry", http.StatusInternalServerError)
+		h.publicError(w, r, space, "We couldn’t load this page. Please try again.")
 		return schema.Space{}, content.Entry{}, false
 	}
 
@@ -693,6 +744,7 @@ func (h *PublicHandler) loadEntry(w http.ResponseWriter, r *http.Request, kind e
 }
 
 func (h *PublicHandler) notFound(w http.ResponseWriter, r *http.Request, space schema.Space) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusNotFound)
 	view := h.baseView(r, space)
 	view.PageTitle = siteTitle("Not Found", space.Site.SEO.TitleSuffix)
@@ -720,6 +772,17 @@ func (h *PublicHandler) baseView(r *http.Request, space schema.Space) theme.View
 	}
 	localeBasePath := localizedBasePathForSpace(r, space, locale)
 	currentPath := r.URL.Path
+	footer := space
+	footer.Site.Navigation = space.Site.FooterNavigation
+	if len(space.Site.FooterNavigation) > 0 {
+		space.Site.FooterNavigation = navigationForSpace(footer, localeBasePath)
+	}
+	social := space
+	social.Site.Navigation = space.Site.SocialLinks
+	if len(space.Site.SocialLinks) > 0 {
+		space.Site.SocialLinks = navigationForSpace(social, localeBasePath)
+	}
+	space.Site.Theme.Settings = theme.EffectiveOptions(space.Site)
 	return theme.ViewData{
 		StaticExport:   r.Context().Value(staticExportKey) == true,
 		Space:          space,
@@ -738,7 +801,7 @@ func (h *PublicHandler) baseView(r *http.Request, space schema.Space) theme.View
 		Navigation:     navigationForSpace(space, localeBasePath),
 		Newsletter: theme.NewsletterSignup{
 			ActionURL:   fmt.Sprintf("/api/v1/public/spaces/%s/newsletter/subscribe", space.Slug),
-			Enabled:     true,
+			Enabled:     space.Site.Publication["newsletter_enabled"] != false,
 			Headline:    "Subscribe to updates",
 			Description: "Get new posts and newsletters in your inbox.",
 			SuccessHint: "Check your inbox for future issues. You can unsubscribe from any email.",
@@ -838,7 +901,7 @@ func (h *PublicHandler) localizedPathForSpace(r *http.Request, space schema.Spac
 }
 
 func navigationForSpace(space schema.Space, basePath string) []schema.NavigationItem {
-	if len(space.Site.Navigation) == 0 {
+	if space.Site.Navigation == nil {
 		return []schema.NavigationItem{
 			{Label: "Home", URL: basePath + "/"},
 			{Label: "Blog", URL: basePath + "/blog"},
@@ -1041,11 +1104,16 @@ func buildCards(basePath, collection string, entries []content.Entry) []theme.En
 			url = stringValue(entry.Data["url"])
 		}
 		cards = append(cards, theme.EntryCard{
-			Entry:       entry,
-			URL:         url,
-			Title:       entryTitle(entry),
-			Excerpt:     entryExcerpt(entry),
-			PublishedAt: entry.PublishedAt,
+			Entry:          entry,
+			URL:            url,
+			Title:          entryTitle(entry),
+			Excerpt:        entryExcerpt(entry),
+			PublishedAt:    entry.PublishedAt,
+			Image:          firstNonEmpty(entry.PlainText["featured_image_url"], entry.PlainText["hero_image_url"], entry.PlainText["cover_image_url"]),
+			ImageAlt:       firstNonEmpty(stringValue(entry.Data["image_alt"]), entry.PlainText["featured_image_alt"], entry.PlainText["hero_image_alt"], entry.PlainText["cover_image_alt"]),
+			Caption:        stringValue(entry.Data["image_caption"]),
+			Featured:       entry.Data["featured"] == true,
+			ReadingMinutes: readingMinutes(entry),
 		})
 	}
 	return cards
@@ -1187,4 +1255,135 @@ func pathSegments(path string) []string {
 		return nil
 	}
 	return strings.Split(strings.Trim(path, "/"), "/")
+}
+
+func readingMinutes(entry content.Entry) int {
+	n := (len(strings.Fields(entry.PlainText["body"])) + 224) / 225
+	if n < 1 {
+		n = 1
+	}
+	return n
+}
+func relationIDs(value any) []string {
+	out := []string{}
+	switch v := value.(type) {
+	case string:
+		if v != "" {
+			out = append(out, v)
+		}
+	case []string:
+		out = v
+	case []any:
+		for _, id := range v {
+			if text, ok := id.(string); ok {
+				out = append(out, text)
+			}
+		}
+	}
+	return out
+}
+func (h *PublicHandler) enrichCards(r *http.Request, space schema.Space, cards []theme.EntryCard) []theme.EntryCard {
+	for i := range cards {
+		if cards[i].PublishedAt != nil {
+			cards[i].DateLabel = space.Site.Regional.Date(*cards[i].PublishedAt)
+		}
+	}
+	for i := range cards {
+		if cards[i].PublishedAt != nil {
+			cards[i].DateLabel = space.Site.Regional.Date(*cards[i].PublishedAt)
+		}
+	}
+	for _, kind := range []string{"authors", "topics"} {
+		ids := []string{}
+		seen := map[string]bool{}
+		for _, card := range cards {
+			for _, id := range cardRelationIDs(card.Entry, kind) {
+				if !seen[id] {
+					ids = append(ids, id)
+					seen[id] = true
+				}
+			}
+		}
+		profiles, err := h.content.PublishedProfiles(r.Context(), space.Slug, kind, r.PathValue("locale"), ids)
+		if err != nil {
+			continue
+		}
+		for i := range cards {
+			for _, id := range cardRelationIDs(cards[i].Entry, kind) {
+				if profile, ok := profiles[id]; ok {
+					link := theme.PersonLink{Name: firstNonEmpty(stringValue(profile.Data["name"]), entryTitle(profile)), URL: localizedBasePathForSpace(r, space, r.PathValue("locale")) + "/" + kind + "/" + profile.Slug}
+					if kind == "authors" {
+						cards[i].Authors = append(cards[i].Authors, link)
+					} else {
+						cards[i].Topics = append(cards[i].Topics, link)
+					}
+				}
+			}
+		}
+	}
+	return cards
+}
+func (h *PublicHandler) ProfileArchive(w http.ResponseWriter, r *http.Request) {
+	space, err := h.schema.GetPublicSpace(r.Context(), r.PathValue("space"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	kind := r.PathValue("profile_kind")
+	profile, err := h.content.GetPublishedEntryBySlug(r.Context(), space.Slug, kind, r.PathValue("profile_slug"), r.PathValue("locale"))
+	if err != nil {
+		if errors.Is(err, content.ErrNotFound) {
+			h.notFound(w, r, space)
+		} else {
+			http.Error(w, "Unable to load this archive. Please try again.", 500)
+		}
+		return
+	}
+	result, err := h.content.ListPublishedEntriesFiltered(r.Context(), space.Slug, space.Site.Collections.Posts, r.PathValue("locale"), parsePage(r.URL.Query().Get("page")), space.Site.PostsPerPage, kind, profile.ID, false)
+	if err != nil && !errors.Is(err, content.ErrNotFound) {
+		http.Error(w, "Unable to load posts. Please try again.", 500)
+		return
+	}
+	limit := result.Limit
+	if limit < 1 {
+		limit = 10
+	}
+	if result.Page > 1 && result.Page > (result.Total+limit-1)/limit {
+		h.notFound(w, r, space)
+		return
+	}
+
+	view := h.baseView(r, space)
+	view.ProfileImage = profile.PlainText["avatar_url"]
+	view.ProfileWebsite = stringValue(profile.Data["website"])
+	view.ArchiveTitle = firstNonEmpty(stringValue(profile.Data["name"]), entryTitle(profile))
+	view.ArchiveDescription = firstNonEmpty(stringValue(profile.Data["bio"]), stringValue(profile.Data["description"]))
+	view.PageTitle = siteTitle(view.ArchiveTitle, space.Site.SEO.TitleSuffix)
+	view.MetaDescription = view.ArchiveDescription
+	view.CanonicalURL = absoluteURL(r, pageURL(r.URL.Path, result.Page))
+	view.Posts = h.enrichCards(r, space, buildCards(view.LocaleBasePath, "posts", result.Entries))
+	view.Pagination = buildPagination(r.URL.Path, result.Page, result.Limit, result.Total)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := h.theme.Render(w, "blog.html", view); err != nil {
+		http.Error(w, "Unable to render archive", 500)
+	}
+}
+
+func cardRelationIDs(entry content.Entry, kind string) []string {
+	ids := relationIDs(entry.Data[kind])
+	if kind == "authors" && len(ids) == 0 {
+		return relationIDs(entry.Data["author"])
+	}
+	return ids
+}
+
+func (h *PublicHandler) publicError(w http.ResponseWriter, r *http.Request, space schema.Space, message string) {
+	view := h.baseView(r, space)
+	view.PageTitle = siteTitle("Unable to load page", space.Site.SEO.TitleSuffix)
+	view.MetaDescription = message
+	view.Newsletter.Enabled = false
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusInternalServerError)
+	_ = h.theme.Render(w, "error.html", view)
 }

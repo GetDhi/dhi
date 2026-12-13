@@ -1267,7 +1267,8 @@ func renderList(ctx context.Context, node Node, tag string, items []Node, resolv
 func renderChecklist(ctx context.Context, node Node, items []Node, resolveAsset AssetResolver, depth int) (string, error) {
 	var out strings.Builder
 	out.WriteString(`<ul` + renderNodeAttributes(node) + ` data-list-style="checklist">`)
-	for _, item := range items {
+	for index, item := range items {
+		textID := fmt.Sprintf("%s-checklist-%d", node.ID, index)
 		checked := boolValue(item.Attrs["checked"])
 		content, err := renderBlockContainerHTML(ctx, item.Children, resolveAsset, depth)
 		if err != nil {
@@ -1283,7 +1284,7 @@ func renderChecklist(ctx context.Context, node Node, items []Node, resolveAsset 
 		if checked {
 			out.WriteString(` checked`)
 		}
-		out.WriteString(`><span></span></label><span class="dhi-block__checklist-text">`)
+		out.WriteString(` aria-labelledby="` + html.EscapeString(textID) + `"><span></span></label><span class="dhi-block__checklist-text" id="` + html.EscapeString(textID) + `">`)
 		out.WriteString(content)
 		out.WriteString(`</span></li>`)
 	}
@@ -1295,7 +1296,7 @@ func renderTable(ctx context.Context, node Node, resolveAsset AssetResolver, dep
 	rows := node.Children
 	hasHeader := boolValue(node.Attrs["has_header"])
 	var out strings.Builder
-	out.WriteString(`<figure` + renderNodeAttributes(node) + `><table class="dhi-block__table">`)
+	out.WriteString(`<figure` + renderNodeAttributes(node) + ` tabindex="0" role="region" aria-label="Table"><table class="dhi-block__table">`)
 	startRow := 0
 	if hasHeader && len(rows) > 0 {
 		out.WriteString("<thead><tr>")

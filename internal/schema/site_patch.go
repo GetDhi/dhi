@@ -45,10 +45,12 @@ func (input UpdateSiteInput) mergeSite(current SiteSettings) (SiteSettings, erro
 	for key, value := range input.siteFields {
 		// Sender and SEO forms allow explicit clears. Preserve nested fields that
 		// API callers omit, rather than treating them as empty strings.
-		if key == "email" || key == "seo" {
+		if key == "email" || key == "seo" || key == "publication" || key == "brand" {
 			var currentFields, patchFields map[string]json.RawMessage
-			if err := json.Unmarshal(fields[key], &currentFields); err != nil {
-				return SiteSettings{}, err
+			if len(fields[key]) > 0 {
+				if err := json.Unmarshal(fields[key], &currentFields); err != nil {
+					return SiteSettings{}, err
+				}
 			}
 			if err := json.Unmarshal(value, &patchFields); err != nil {
 				return SiteSettings{}, err
@@ -57,7 +59,11 @@ func (input UpdateSiteInput) mergeSite(current SiteSettings) (SiteSettings, erro
 				currentFields = map[string]json.RawMessage{}
 			}
 			for field, patch := range patchFields {
-				currentFields[field] = patch
+				if bytes.Equal(bytes.TrimSpace(patch), []byte("null")) {
+					delete(currentFields, field)
+				} else {
+					currentFields[field] = patch
+				}
 			}
 			value, err = json.Marshal(currentFields)
 			if err != nil {

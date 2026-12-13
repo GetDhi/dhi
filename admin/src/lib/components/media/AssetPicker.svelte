@@ -38,24 +38,22 @@
   let searchQuery = $state("");
   let uploading = $state(false);
   let selectedId = $state("");
+  let loadError = $state("");
+  let loadRequest = 0;
 
   $effect(() => {
     if (open && app.currentSpace) {
+      selectedId="";searchQuery="";
       loadAssets();
     }
   });
 
   async function loadAssets() {
-    if (!app.currentSpace) return;
-    loading = true;
-    try {
-      const res = await assetsApi.list(app.currentSpace.slug);
-      assets = res.assets ?? [];
-    } catch {
-      toast.error("Failed to load assets");
-    } finally {
-      loading = false;
-    }
+    const slug=app.currentSpace?.slug;if(!slug)return;
+    const request=++loadRequest;loading=true;loadError="";
+    try {const res=await assetsApi.list(slug);if(request!==loadRequest || app.currentSpace?.slug!==slug)return;assets=res.assets??[];}
+    catch(err){if(request===loadRequest)loadError=err instanceof Error?err.message:"Unable to load files";}
+    finally{if(request===loadRequest)loading=false;}
   }
 
   let filteredAssets = $derived.by(() => {
@@ -170,7 +168,7 @@
           oninput={(e) => (searchQuery = e.currentTarget.value)}
         />
       </div>
-      <Button variant="outline" size="sm" onclick={handleUpload} disabled={uploading}>
+      {#if app.currentSpace?.capabilities?.manage_assets}<Button variant="outline" size="sm" onclick={handleUpload} disabled={uploading}>
         {#if uploading}
           <Loader2 class="mr-2 size-4 animate-spin" />
           Uploading
@@ -179,6 +177,7 @@
           Upload
         {/if}
       </Button>
+      {/if}
     </div>
 
     <!-- Grid -->
@@ -189,6 +188,7 @@
             <div class="aspect-square animate-pulse rounded-lg bg-muted"></div>
           {/each}
         </div>
+      {:else if loadError}<div role="alert" class="space-y-3 py-8 text-center"><p class="text-sm text-destructive">{loadError}</p><Button size="sm" variant="outline" onclick={loadAssets}>Try again</Button></div>
       {:else if filteredAssets.length === 0}
         <div class="py-12 text-center text-sm text-muted-foreground">
           {searchQuery ? "No files match your search" : "No files available"}
@@ -246,7 +246,7 @@
       <Button variant="outline" onclick={() => onopenchange?.(false)}>
         Cancel
       </Button>
-      <Button onclick={confirmSelection} disabled={!selectedId}>
+      <Button onclick={confirmSelection} disabled={!selectedId || loading || !!loadError}>
         Select
       </Button>
     </Dialog.Footer>

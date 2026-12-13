@@ -12,6 +12,7 @@ import (
 	"dhi/internal/permissions"
 	"dhi/internal/respond"
 	"dhi/internal/schema"
+	"dhi/internal/themedef"
 )
 
 type SchemaHandler struct {
@@ -758,4 +759,83 @@ func (h *SchemaHandler) emitEvent(spaceID, name string, data map[string]any) {
 		SpaceID:   spaceID,
 		Data:      data,
 	})
+}
+
+func (h *SchemaHandler) AppearanceManifest(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if !access.Capabilities.ManageSite {
+		respond.Error(w, 403, "site settings access denied")
+		return
+	}
+	respond.JSON(w, 200, map[string]any{"themes": themedef.List()})
+}
+func (h *SchemaHandler) AppearancePreview(render func(http.ResponseWriter, *http.Request, schema.Space, string, bool)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, ok := requireActor(w, r, h.auth, h.permissions)
+		if !ok {
+			return
+		}
+		access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+		if !ok {
+			return
+		}
+		if !access.Capabilities.ManageSite {
+			respond.Error(w, 403, "site settings access denied")
+			return
+		}
+		space, err := h.schema.GetSpace(r.Context(), access.UserID, r.PathValue("space"))
+		if err != nil {
+			respond.Error(w, statusForSchemaError(err), "Unable to load publication")
+			return
+		}
+		var input struct {
+			Site          schema.SiteSettings `json:"site"`
+			Path          string              `json:"path"`
+			SampleContent bool                `json:"sample_content"`
+		}
+		if err := decodeJSON(r, &input); err != nil {
+			respond.Error(w, 400, err.Error())
+			return
+		}
+		next, err := schema.ValidateSiteSettings(input.Site, space.Site)
+		if err != nil {
+			respond.Error(w, 400, err.Error())
+			return
+		}
+		space.Site = next
+		render(w, r, space, input.Path, input.SampleContent)
+	}
+}
+
+func (h *SchemaHandler) UpgradeBlog(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireActor(w, r, h.auth, h.permissions)
+	if !ok {
+		return
+	}
+	access, ok := resolveSpaceAccess(w, r, h.permissions, actor)
+	if !ok {
+		return
+	}
+	if access.ReadOnly || !access.Capabilities.ManageSite || !access.Capabilities.ManageCollections {
+		respond.Error(w, 403, "site and collection management access required")
+		return
+	}
+	if actor.APIKey != nil && len(access.AllowedCollections) > 0 {
+		respond.Error(w, 403, "blog setup requires an unrestricted collection manager")
+		return
+	}
+
+	if err := h.schema.UpgradeBlog(r.Context(), access.UserID, r.PathValue("space")); err != nil {
+		respond.Error(w, statusForSchemaError(err), err.Error())
+		return
+	}
+	h.logAudit(access.SpaceID, access.UserID, "blog.upgraded", "space", access.SpaceID, nil)
+	respond.JSON(w, 200, map[string]bool{"ok": true})
 }

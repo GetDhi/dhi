@@ -4,7 +4,7 @@
 <head>{{ template "partials/seo-head.html" . }}</head>
 <body>
 {{ template "partials/header.html" . }}
-<main class="wrap page-shell">
+<main id="main-content" class="wrap page-shell">
   <section class="section-head">
     <div>
       <p class="eyebrow">Links</p>
@@ -25,7 +25,7 @@
   {{ else }}
   <div class="empty-state">
     <h3>No public links yet</h3>
-    <p>Publish entries in <code>{{ .Site.Collections.Links }}</code> with <code>title</code> and <code>url</code> fields to populate this page.</p>
+    <p>New links will appear here.</p>
   </div>
   {{ end }}
 </main>

@@ -1,0 +1,396 @@
+{
+  "key": "default",
+  "name": "Editorial",
+  "description": "A publication theme with Editorial, Journal, and Magazine layouts.",
+  "settings_version": 1,
+  "capabilities": [
+    "authors",
+    "topics",
+    "comments",
+    "newsletter",
+    "search",
+    "introduction",
+    "footer_navigation",
+    "social_links"
+  ],
+  "settings": [
+    {
+      "name": "show_sidebar",
+      "label": "Show publication sidebar",
+      "type": "boolean",
+      "default": false,
+      "group": "Layout",
+      "scope": "theme"
+    },
+    {
+      "name": "layout",
+      "label": "Homepage layout",
+      "type": "select",
+      "default": "editorial",
+      "group": "Layout",
+      "scope": "theme",
+      "options": [
+        "editorial",
+        "journal",
+        "magazine"
+      ]
+    },
+    {
+      "name": "feed_layout",
+      "label": "Post feed",
+      "type": "select",
+      "default": "list",
+      "group": "Layout",
+      "scope": "theme",
+      "options": [
+        "list",
+        "grid"
+      ]
+    },
+    {
+      "name": "show_introduction",
+      "label": "Show introduction",
+      "type": "boolean",
+      "default": true,
+      "group": "Layout",
+      "scope": "theme"
+    },
+    {
+      "name": "show_newsletter",
+      "label": "Show newsletter signup",
+      "type": "boolean",
+      "default": true,
+      "group": "Layout",
+      "scope": "theme"
+    },
+    {
+      "name": "newsletter_placement",
+      "label": "Newsletter position",
+      "type": "select",
+      "default": "footer",
+      "group": "Layout",
+      "scope": "theme",
+      "options": [
+        "footer",
+        "homepage"
+      ],
+      "when": "show_newsletter"
+    },
+    {
+      "name": "show_images",
+      "label": "Show featured images in feeds",
+      "type": "boolean",
+      "default": true,
+      "group": "Post previews",
+      "scope": "theme"
+    },
+    {
+      "name": "show_excerpt",
+      "label": "Show excerpts",
+      "type": "boolean",
+      "default": true,
+      "group": "Post previews",
+      "scope": "theme"
+    },
+    {
+      "name": "show_author",
+      "label": "Show authors",
+      "type": "boolean",
+      "default": true,
+      "group": "Post previews",
+      "scope": "theme"
+    },
+    {
+      "name": "show_date",
+      "label": "Show publication dates",
+      "type": "boolean",
+      "default": true,
+      "group": "Post previews",
+      "scope": "theme"
+    },
+    {
+      "name": "show_reading_time",
+      "label": "Show reading time",
+      "type": "boolean",
+      "default": true,
+      "group": "Post previews",
+      "scope": "theme"
+    },
+    {
+      "name": "background_color",
+      "label": "Background",
+      "type": "color",
+      "default": "#faf9f6",
+      "group": "Palette",
+      "scope": "brand"
+    },
+    {
+      "name": "text_color",
+      "label": "Text",
+      "type": "color",
+      "default": "#20211f",
+      "group": "Palette",
+      "scope": "brand"
+    },
+    {
+      "name": "muted_color",
+      "label": "Muted text",
+      "type": "color",
+      "default": "#646660",
+      "group": "Palette",
+      "scope": "brand"
+    },
+    {
+      "name": "accent_color",
+      "label": "Accent",
+      "type": "color",
+      "default": "#315b4c",
+      "group": "Palette",
+      "scope": "brand"
+    },
+    {
+      "name": "border_color",
+      "label": "Borders",
+      "type": "color",
+      "default": "#d9dbd4",
+      "group": "Palette",
+      "scope": "brand"
+    },
+    {
+      "name": "heading_font",
+      "label": "Headings",
+      "type": "font",
+      "default": "serif",
+      "group": "Typography",
+      "scope": "brand",
+      "options": [
+        "serif",
+        "sans",
+        "humanist",
+        "mono"
+      ]
+    },
+    {
+      "name": "body_font",
+      "label": "Body",
+      "type": "font",
+      "default": "sans",
+      "group": "Typography",
+      "scope": "brand",
+      "options": [
+        "serif",
+        "sans",
+        "humanist",
+        "mono"
+      ]
+    },
+    {
+      "name": "intro_title",
+      "label": "Introduction title",
+      "type": "text",
+      "default": "",
+      "group": "Introduction",
+      "scope": "publication"
+    },
+    {
+      "name": "intro_text",
+      "label": "Introduction text",
+      "type": "textarea",
+      "default": "",
+      "group": "Introduction",
+      "scope": "publication"
+    },
+    {
+      "name": "intro_image",
+      "label": "Introduction image",
+      "type": "image",
+      "default": "",
+      "group": "Introduction",
+      "scope": "publication"
+    },
+    {
+      "name": "favicon_url",
+      "label": "Site icon",
+      "type": "image",
+      "default": "",
+      "group": "Introduction",
+      "scope": "publication"
+    },
+    {
+      "name": "newsletter_enabled",
+      "label": "Allow newsletter signup",
+      "type": "boolean",
+      "default": true,
+      "group": "Newsletter",
+      "scope": "publication"
+    },
+    {
+      "name": "newsletter_collect_name",
+      "label": "Ask subscribers for their name",
+      "type": "boolean",
+      "default": false,
+      "group": "Newsletter",
+      "scope": "publication",
+      "when": "newsletter_enabled"
+    },
+    {
+      "name": "newsletter_title",
+      "label": "Signup title",
+      "type": "text",
+      "default": "Stay in the loop",
+      "group": "Newsletter",
+      "scope": "publication",
+      "when": "newsletter_enabled"
+    },
+    {
+      "name": "newsletter_text",
+      "label": "Signup text",
+      "type": "textarea",
+      "default": "New writing, delivered to your inbox.",
+      "group": "Newsletter",
+      "scope": "publication",
+      "when": "newsletter_enabled"
+    },
+    {
+      "name": "newsletter_success",
+      "label": "Signup confirmation",
+      "type": "text",
+      "default": "You\u2019re subscribed. You can unsubscribe from any email.",
+      "group": "Newsletter",
+      "scope": "publication",
+      "when": "newsletter_enabled"
+    },
+    {
+      "name": "comments_layout",
+      "label": "Comment layout",
+      "type": "select",
+      "default": "stacked",
+      "group": "Comments",
+      "scope": "theme",
+      "options": [
+        "stacked",
+        "split"
+      ]
+    },
+    {
+      "name": "comments_show_count",
+      "label": "Show comment count",
+      "type": "boolean",
+      "default": true,
+      "group": "Comments",
+      "scope": "theme"
+    },
+    {
+      "name": "comments_eyebrow",
+      "label": "Discussion overline",
+      "type": "text",
+      "default": "",
+      "group": "Comment labels",
+      "scope": "publication"
+    },
+    {
+      "name": "comments_title",
+      "label": "Discussion title",
+      "type": "text",
+      "default": "Comments",
+      "group": "Comment labels",
+      "scope": "publication"
+    },
+    {
+      "name": "comments_empty_title",
+      "label": "Empty state title",
+      "type": "text",
+      "default": "No comments yet",
+      "group": "Comment labels",
+      "scope": "publication"
+    },
+    {
+      "name": "comments_empty_body",
+      "label": "Empty state text",
+      "type": "text",
+      "default": "",
+      "group": "Comment labels",
+      "scope": "publication"
+    },
+    {
+      "name": "comments_form_eyebrow",
+      "label": "Form overline",
+      "type": "text",
+      "default": "",
+      "group": "Comment labels",
+      "scope": "publication"
+    },
+    {
+      "name": "comments_form_title",
+      "label": "Form title",
+      "type": "text",
+      "default": "Leave a comment",
+      "group": "Comment labels",
+      "scope": "publication"
+    },
+    {
+      "name": "comments_submit_label",
+      "label": "Submit button",
+      "type": "text",
+      "default": "Submit comment",
+      "group": "Comment labels",
+      "scope": "publication"
+    },
+    {
+      "name": "comments_reply_label",
+      "label": "Reply button",
+      "type": "text",
+      "default": "Reply",
+      "group": "Comment labels",
+      "scope": "publication"
+    },
+    {
+      "name": "comments_cancel_reply_label",
+      "label": "Cancel reply button",
+      "type": "text",
+      "default": "Cancel reply",
+      "group": "Comment labels",
+      "scope": "publication"
+    },
+    {
+      "name": "comments_closed_title",
+      "label": "Closed discussion title",
+      "type": "text",
+      "default": "Comments are closed",
+      "group": "Comment labels",
+      "scope": "publication"
+    },
+    {
+      "name": "comments_success_pending",
+      "label": "Moderation confirmation",
+      "type": "text",
+      "default": "Comment submitted. It will appear once approved.",
+      "group": "Comment labels",
+      "scope": "publication"
+    },
+    {
+      "name": "comments_success_approved",
+      "label": "Published confirmation",
+      "type": "text",
+      "default": "Comment posted.",
+      "group": "Comment labels",
+      "scope": "publication"
+    },
+    {
+      "name": "footer_text",
+      "label": "Footer text",
+      "type": "text",
+      "default": "",
+      "group": "Footer",
+      "scope": "publication"
+    },
+    {
+      "name": "use_brand_overrides",
+      "label": "Override brand colors and fonts for this theme",
+      "type": "boolean",
+      "default": false,
+      "group": "Theme overrides",
+      "scope": "theme"
+    }
+  ]
+}

@@ -8,10 +8,21 @@
 {{ if has_value .MetaDescription }}<meta property="og:description" content="{{ .MetaDescription }}">{{ end }}
 <meta property="og:type" content="website">
 <meta property="og:url" content="{{ .CanonicalURL }}">
+{{ if theme_string .Options "favicon_url" "" }}<link rel="icon" href="{{ theme_string .Options "favicon_url" "" }}">{{ end }}
 <meta name="twitter:card" content="summary_large_image">
 {{ if not .StaticExport }}<link rel="alternate" type="application/rss+xml" title="{{ .Site.SiteName }} RSS" href="{{ .FeedURL }}">{{ end }}
 {{ range .AlternateLocales }}<link rel="alternate" hreflang="{{ .Code }}" href="{{ .URL }}">{{ end }}
 <link rel="stylesheet" href="{{ .BasePath }}/_themes/{{ .Site.Theme.Key }}/style.css">
 <script src="{{ .BasePath }}/_themes/{{ .Site.Theme.Key }}/regional.js"></script>
-<style>:root { --accent: {{ theme_string .Site.Theme.Settings "accent_color" "#0f766e" }}; }</style>
+{{ if .Article.Image }}<meta property="og:image" content="{{ .Article.Image }}">{{ end }}
+{{ if .Preview }}<meta name="robots" content="noindex,nofollow">{{ end }}
+<style>:root {
+ --accent: {{ theme_string .Options "accent_color" "#315b4c" }};
+ --bg: {{ theme_string .Options "background_color" "#faf9f6" }};
+ --ink: {{ theme_string .Options "text_color" "#20211f" }};
+ --muted: {{ theme_string .Options "muted_color" "#646660" }};
+ --border: {{ theme_string .Options "border_color" "#d9dbd4" }};
+ --heading-font: {{ font_stack (theme_string .Options "heading_font" "serif") }};
+ --body-font: {{ font_stack (theme_string .Options "body_font" "sans") }};
+}</style>
 {{ end }}

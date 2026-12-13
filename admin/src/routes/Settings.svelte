@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+ import AppearanceEditor from "$lib/components/settings/AppearanceEditor.svelte";
   import { defaults } from "$lib/regional/index.svelte";
   import TimezonePicker from "$lib/regional/TimezonePicker.svelte";
   import { preferredTimezone } from "$lib/regional/timezones";
@@ -9,7 +10,6 @@
   import {
     spacesApi,
     type SiteSettings,
-    type NavigationItem,
     type Domain,
     type SpaceExport,
     type ImportValidationResult,
@@ -60,7 +60,6 @@
   function formState(tab: string): string {
     switch (tab) {
       case "general": return JSON.stringify([siteName, tagline, logoUrl, postsPerPage, timezone, dateFormat, timeFormat, seoTitleSuffix, seoDescription]);
-      case "appearance": return JSON.stringify([themeKey, accentColor, themeShowSidebar, themeFooterText, themeCommentsLayout, themeCommentsShowCount, themeCommentsEyebrow, themeCommentsTitle, themeCommentsEmptyTitle, themeCommentsEmptyBody, themeCommentsFormEyebrow, themeCommentsFormTitle, themeCommentsSubmitLabel, themeCommentsReplyLabel, themeCommentsCancelReplyLabel, themeCommentsClosedTitle, themeCommentsSuccessPending, themeCommentsSuccessApproved, navItems]);
       case "comments": return JSON.stringify(currentCommentPolicy());
       case "email": return JSON.stringify([smtpFromName, smtpFrom, smtpReplyTo, smtpFooterText, smtpFooterHtml]);
       case "preferences": return adminTableDensity;
@@ -68,7 +67,6 @@
     }
   }
   const generalDirty = $derived(savedForms.general !== formState("general"));
-  const appearanceDirty = $derived(savedForms.appearance !== formState("appearance"));
   const commentsDirty = $derived(savedForms.comments !== formState("comments"));
   const emailDirty = $derived(savedForms.email !== formState("email"));
   const preferencesDirty = $derived(savedForms.preferences !== formState("preferences"));
@@ -109,44 +107,9 @@
     { value: "YYYY-MM-DD", label: "2025-01-23 (ISO)" },
     { value: "D MMMM YYYY", label: "23 January 2025" },
   ];
-  // Appearance
-  let themeKey = $state("default");
-  let accentColor = $state("#6366f1");
-  let themeShowSidebar = $state(false);
-  let themeFooterText = $state("");
-  let themeCommentsLayout = $state<"split" | "stacked">("split");
-  let themeCommentsShowCount = $state(true);
-  let themeCommentsEyebrow = $state("Discussion");
-  let themeCommentsTitle = $state("Comments");
-  let themeCommentsEmptyTitle = $state("No approved comments yet");
-  let themeCommentsEmptyBody = $state("Be the first reader to join the conversation.");
-  let themeCommentsFormEyebrow = $state("Join in");
-  let themeCommentsFormTitle = $state("Leave a comment");
-  let themeCommentsSubmitLabel = $state("Submit comment");
-  let themeCommentsReplyLabel = $state("Reply");
-  let themeCommentsCancelReplyLabel = $state("Cancel reply");
-  let themeCommentsClosedTitle = $state("Comments are closed");
-  let themeCommentsSuccessPending = $state("Comment submitted. It will appear once approved.");
-  let themeCommentsSuccessApproved = $state(
-    "Comment posted. Refresh the page if it does not appear immediately.",
-  );
-  let navItems = $state<NavigationItem[]>([]);
-  let savingAppearance = $state(false);
   let adminTableDensity = $state<"compact" | "default" | "comfortable">("default");
   let savingAdminPreferences = $state(false);
   let preferencesError = $state("");
-  const ACCENT_PRESETS = [
-    { color: "#6366f1", label: "Indigo" },
-    { color: "#3b82f6", label: "Blue" },
-    { color: "#10b981", label: "Emerald" },
-    { color: "#f59e0b", label: "Amber" },
-    { color: "#ef4444", label: "Red" },
-    { color: "#ec4899", label: "Pink" },
-    { color: "#8b5cf6", label: "Violet" },
-    { color: "#06b6d4", label: "Cyan" },
-    { color: "#f97316", label: "Orange" },
-    { color: "#64748b", label: "Slate" },
-  ];
   // Domains
   let domains = $state<Domain[]>([]);
   let domainsLoading = $state(false);
@@ -242,39 +205,6 @@
       seoTitleSuffix = settings.seo?.title_suffix ?? "";
       seoDescription = settings.seo?.description ?? "";
       postsPerPage = settings.posts_per_page ?? 10;
-      navItems = settings.navigation ?? [];
-      themeKey = settings.theme?.key ?? "default";
-      accentColor = (settings.theme?.settings?.accent_color as string) ?? "#6366f1";
-      themeShowSidebar = !!settings.theme?.settings?.show_sidebar;
-      themeFooterText = (settings.theme?.settings?.footer_text as string) ?? "";
-      themeCommentsLayout =
-        (settings.theme?.settings?.comments_layout as "split" | "stacked") ?? "split";
-      themeCommentsShowCount = settings.theme?.settings?.comments_show_count !== false;
-      themeCommentsEyebrow = (settings.theme?.settings?.comments_eyebrow as string) ?? "Discussion";
-      themeCommentsTitle = (settings.theme?.settings?.comments_title as string) ?? "Comments";
-      themeCommentsEmptyTitle =
-        (settings.theme?.settings?.comments_empty_title as string) ?? "No approved comments yet";
-      themeCommentsEmptyBody =
-        (settings.theme?.settings?.comments_empty_body as string) ??
-        "Be the first reader to join the conversation.";
-      themeCommentsFormEyebrow =
-        (settings.theme?.settings?.comments_form_eyebrow as string) ?? "Join in";
-      themeCommentsFormTitle =
-        (settings.theme?.settings?.comments_form_title as string) ?? "Leave a comment";
-      themeCommentsSubmitLabel =
-        (settings.theme?.settings?.comments_submit_label as string) ?? "Submit comment";
-      themeCommentsReplyLabel =
-        (settings.theme?.settings?.comments_reply_label as string) ?? "Reply";
-      themeCommentsCancelReplyLabel =
-        (settings.theme?.settings?.comments_cancel_reply_label as string) ?? "Cancel reply";
-      themeCommentsClosedTitle =
-        (settings.theme?.settings?.comments_closed_title as string) ?? "Comments are closed";
-      themeCommentsSuccessPending =
-        (settings.theme?.settings?.comments_success_pending as string) ??
-        "Comment submitted. It will appear once approved.";
-      themeCommentsSuccessApproved =
-        (settings.theme?.settings?.comments_success_approved as string) ??
-        "Comment posted. Refresh the page if it does not appear immediately.";
       adminTableDensity =
         auth.user?.preferences?.admin?.table_density === "compact" ||
         auth.user?.preferences?.admin?.table_density === "comfortable"
@@ -372,72 +302,6 @@
       actionError = err instanceof Error ? err.message : "Failed to save settings";
     } finally {
       savingGeneral = false;
-    }
-  }
-  function validNavUrl(value: string) {
-    return /^(\/(?!\/)|#|https?:\/\/|mailto:|tel:)/i.test(value.trim()) && !/[\s\x00-\x1f]/.test(value.trim());
-  }
-  function moveNavItem(index: number, direction: number) {
-    const next = [...navItems];
-    [next[index], next[index + direction]] = [next[index + direction], next[index]];
-    navItems = next;
-  }
-  // Navigation helpers
-  function addNavItem() {
-    navItems = [...navItems, { label: "", url: "" }];
-  }
-  function removeNavItem(index: number) {
-    navItems = navItems.filter((_, i) => i !== index);
-  }
-  function updateNavItem(index: number, field: "label" | "url", value: string) {
-    navItems = navItems.map((item, i) => (i === index ? { ...item, [field]: value } : item));
-  }
-  async function saveAppearance() {
-    if (!app.currentSpace || !canManageSite) return;
-    actionError = "";
-    if (navItems.some(item => !item.label.trim() || !validNavUrl(item.url))) {
-      actionError = "Each navigation link needs a label and a URL starting with /, #, https://, http://, mailto:, or tel:.";
-      return;
-    }
-    if (!/^#[0-9a-f]{6}$/i.test(accentColor)) {
-      actionError = "Enter a six-digit hex color, such as #6366f1.";
-      return;
-    }
-    savingAppearance = true;
-    try {
-      const { space } = await spacesApi.updateSite(app.currentSpace.slug, {
-        theme: {
-          key: themeKey,
-          settings: {
-            ...app.currentSpace.site?.theme?.settings,
-            accent_color: accentColor,
-            show_sidebar: themeShowSidebar,
-            footer_text: themeFooterText,
-            comments_layout: themeCommentsLayout,
-            comments_show_count: themeCommentsShowCount,
-            comments_eyebrow: themeCommentsEyebrow,
-            comments_title: themeCommentsTitle,
-            comments_empty_title: themeCommentsEmptyTitle,
-            comments_empty_body: themeCommentsEmptyBody,
-            comments_form_eyebrow: themeCommentsFormEyebrow,
-            comments_form_title: themeCommentsFormTitle,
-            comments_submit_label: themeCommentsSubmitLabel,
-            comments_reply_label: themeCommentsReplyLabel,
-            comments_cancel_reply_label: themeCommentsCancelReplyLabel,
-            comments_closed_title: themeCommentsClosedTitle,
-            comments_success_pending: themeCommentsSuccessPending,
-            comments_success_approved: themeCommentsSuccessApproved,
-          },
-        },
-        navigation: navItems.map(item => ({ label: item.label.trim(), url: item.url.trim() })),
-      });
-      app.updateSpaceSite(space);
-      savedForms.appearance = formState("appearance");
-      toast.success("Appearance saved");
-    } catch (err) {
-      actionError = err instanceof Error ? err.message : "Failed to save appearance";
-    } finally {
-      savingAppearance = false;
     }
   }
   async function saveAdminPreferences() {
@@ -991,240 +855,7 @@
 
       <!-- Appearance tab -->
       <Tabs.Content value="appearance">
-        <form class="mt-4 space-y-0" onsubmit={(e) => { e.preventDefault(); void saveAppearance(); }}>
-          <fieldset disabled={savingAppearance} class="min-w-0">
-          <section class="settings-section">
-            <div class="section-heading"><h2 class="text-sm font-semibold">Public theme</h2></div>
-            <div class="section-content space-y-4">
-              <p class="text-sm">Default <Badge variant="outline">Active theme</Badge></p>
-              <label class="flex items-center justify-between gap-4 text-sm">
-                Show home page sidebar
-                <Switch aria-label="Show home page sidebar" bind:checked={themeShowSidebar} />
-              </label>
-              <label class="block space-y-2"><span class="text-sm font-medium">Footer text</span><Input bind:value={themeFooterText} placeholder="Published with Dhi." /></label>
-            </div>
-          </section>
-
-          <!-- Accent color -->
-          <section class="settings-section">
-            <div class="section-heading">
-              <h2 class="text-sm font-semibold">Accent color</h2>
-              <p class="mt-1 text-sm text-muted-foreground">
-                Primary color used for buttons, links, and highlights
-              </p>
-            </div>
-            <div class="section-content space-y-4">
-              <div class="flex flex-wrap gap-2">
-                {#each ACCENT_PRESETS as preset}
-                  <Tooltip.Root>
-                    <Tooltip.Trigger>
-                      {#snippet child({ props })}
-                        <button
-                          type="button"
-                          {...props}
-                          aria-label={preset.label} aria-pressed={accentColor === preset.color}
-                          class="group relative flex size-10 items-center justify-center rounded-full border-2 transition-transform hover:scale-110 {accentColor ===
-                          preset.color
-                            ? 'border-foreground'
-                            : 'border-transparent'}"
-                          style="background-color: {preset.color}"
-                          onclick={() => (accentColor = preset.color)}
-                        >
-                          {#if accentColor === preset.color}
-                            <Check class="size-4 text-white" />
-                          {/if}
-                        </button>
-                      {/snippet}
-                    </Tooltip.Trigger>
-                    <Tooltip.Content>{preset.label}</Tooltip.Content>
-                  </Tooltip.Root>
-                {/each}
-              </div>
-              <div class="flex items-center gap-3">
-                <label for="custom-color" class="text-sm font-medium">Custom</label>
-                <div class="flex items-center gap-2">
-                  <input
-                    id="custom-color"
-                    type="color"
-                    bind:value={accentColor}
-                    class="size-8 cursor-pointer rounded border-0 bg-transparent p-0"
-                  />
-                  <Input
-                    value={accentColor}
-                    oninput={(e) => (accentColor = (e.target as HTMLInputElement).value)}
-                    aria-label="Accent hex color" class="w-28 font-mono text-sm" pattern={"#[0-9a-fA-F]{6}"} required
-                    placeholder="#6366f1"
-                  />
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <section class="settings-section">
-            <div class="section-heading">
-              <h2 class="text-sm font-semibold">Comment appearance</h2>
-              <p class="mt-1 text-sm text-muted-foreground">
-                Labels and messages shown on the public site.
-              </p>
-            </div>
-            <div class="section-content space-y-4">
-              <div class="grid gap-4 md:grid-cols-2">
-                <div class="space-y-2">
-                  <p class="text-sm font-medium">Comment layout</p>
-                  <Select.Root
-                    type="single"
-                    value={themeCommentsLayout}
-                    onValueChange={(value) => {
-                      if (value) {
-                        themeCommentsLayout = value as "split" | "stacked";
-                      }
-                    }}
-                  >
-                    <Select.Trigger aria-label="Comment layout" class="w-full">
-                      {themeCommentsLayout === "stacked" ? "Stacked" : "Split"}
-                    </Select.Trigger>
-                    <Select.Content>
-                      <Select.Item value="split">Split</Select.Item>
-                      <Select.Item value="stacked">Stacked</Select.Item>
-                    </Select.Content>
-                  </Select.Root>
-                  <p class="text-xs text-muted-foreground">
-                    Split keeps discussion and form side by side. Stacked uses one column.
-                  </p>
-                </div>
-              </div>
-
-              <div class="py-2">
-                <div class="flex items-start justify-between gap-4">
-                  <div>
-                    <p class="text-sm font-medium">Show comment count</p>
-                    <p class="text-xs text-muted-foreground">
-                      Display the total approved comment count in the discussion header.
-                    </p>
-                  </div>
-                  <Switch aria-label="Show comment count" checked={themeCommentsShowCount}
-                    onCheckedChange={(checked) => (themeCommentsShowCount = checked)}
-                  />
-                </div>
-              </div>
-
-              <details class="group">
-                <summary class="cursor-pointer py-2 text-sm font-medium">Customize comment labels and messages</summary>
-              <div class="mt-3 grid gap-4 md:grid-cols-2">
-                <label class="space-y-2">
-                  <span class="text-sm font-medium">Discussion overline</span>
-                  <Input bind:value={themeCommentsEyebrow} />
-                </label>
-                <label class="space-y-2">
-                  <span class="text-sm font-medium">Discussion title</span>
-                  <Input bind:value={themeCommentsTitle} />
-                </label>
-                <label class="space-y-2">
-                  <span class="text-sm font-medium">Empty-state title</span>
-                  <Input bind:value={themeCommentsEmptyTitle} />
-                </label>
-                <label class="space-y-2">
-                  <span class="text-sm font-medium">Empty-state body</span>
-                  <Input bind:value={themeCommentsEmptyBody} />
-                </label>
-                <label class="space-y-2">
-                  <span class="text-sm font-medium">Form overline</span>
-                  <Input bind:value={themeCommentsFormEyebrow} />
-                </label>
-                <label class="space-y-2">
-                  <span class="text-sm font-medium">Form title</span>
-                  <Input bind:value={themeCommentsFormTitle} />
-                </label>
-                <label class="space-y-2">
-                  <span class="text-sm font-medium">Submit label</span>
-                  <Input bind:value={themeCommentsSubmitLabel} />
-                </label>
-                <label class="space-y-2">
-                  <span class="text-sm font-medium">Reply label</span>
-                  <Input bind:value={themeCommentsReplyLabel} />
-                </label>
-                <label class="space-y-2">
-                  <span class="text-sm font-medium">Cancel reply label</span>
-                  <Input bind:value={themeCommentsCancelReplyLabel} />
-                </label>
-                <label class="space-y-2">
-                  <span class="text-sm font-medium">Closed title</span>
-                  <Input bind:value={themeCommentsClosedTitle} />
-                </label>
-                <label class="space-y-2">
-                  <span class="text-sm font-medium">Pending success message</span>
-                  <Input bind:value={themeCommentsSuccessPending} />
-                </label>
-                <label class="space-y-2">
-                  <span class="text-sm font-medium">Approved success message</span>
-                  <Input bind:value={themeCommentsSuccessApproved} />
-                </label>
-
-              </div>
-              </details>
-
-            </div>
-          </section>
-
-          <!-- Navigation menu -->
-          <section class="settings-section">
-            <div class="section-heading">
-              <h2 class="text-sm font-semibold">Navigation</h2>
-
-            </div>
-            <div class="section-content space-y-3">
-              {#if navItems.length === 0}
-                <p class="py-4 text-center text-sm text-muted-foreground">
-                  No navigation links.
-                </p>
-              {:else}
-                {#each navItems as item, i}
-                  <div class="grid grid-cols-[1fr_auto] gap-2 sm:grid-cols-[1fr_1fr_auto]">
-                    <div class="col-start-2 row-start-1 row-span-2 flex items-start gap-1 sm:col-start-3 sm:row-span-1">
-                      <Button variant="ghost" size="icon-sm" aria-label={`Move link ${i + 1} up`} disabled={i === 0} onclick={() => moveNavItem(i, -1)}><ArrowUp class="size-4" /></Button>
-                      <Button variant="ghost" size="icon-sm" aria-label={`Move link ${i + 1} down`} disabled={i === navItems.length - 1} onclick={() => moveNavItem(i, 1)}><ArrowDown class="size-4" /></Button>
-                      <Button variant="ghost" size="icon-sm" aria-label={`Remove link ${i + 1}`} onclick={() => removeNavItem(i)}><X class="size-4" /></Button>
-                    </div>
-                    <Input
-                      aria-label={`Link ${i + 1} label`}
-                      placeholder="Label" required
-                      value={item.label}
-                      oninput={(e) =>
-                        updateNavItem(i, "label", (e.target as HTMLInputElement).value)}
-                      class="col-start-1 row-start-1"
-                    />
-                    <Input
-                      aria-label={`Link ${i + 1} URL`}
-                      placeholder="/about or https://example.com" required
-                      value={item.url}
-                      oninput={(e) => updateNavItem(i, "url", (e.target as HTMLInputElement).value)}
-                      class="col-start-1 row-start-2 sm:col-start-2 sm:row-start-1"
-                    />
-
-                  </div>
-                {/each}
-              {/if}
-              <Button variant="outline" size="sm" onclick={addNavItem} class="mt-2">
-                <Plus class="mr-2 size-4" />
-                Add item
-              </Button>
-            </div>
-          </section>
-
-          <div class="flex flex-wrap items-center justify-end gap-3 py-4">
-            {#if actionError}<p role="alert" class="mr-auto text-sm text-destructive">{actionError}</p>{/if}
-            {#if appearanceDirty}<span class="text-xs text-muted-foreground">Unsaved changes</span>{/if}
-            <Button type="submit" disabled={savingAppearance || !appearanceDirty}>
-              {#if savingAppearance}
-                <Loader2 class="mr-2 size-4 animate-spin" />
-              {:else}
-                <Save class="mr-2 size-4" />
-              {/if}
-              Save appearance
-            </Button>
-          </div>
-        </fieldset>
-        </form>
+        {#if app.currentSpace}<AppearanceEditor key={app.currentSpace.slug} />{/if}
           <section class="settings-section">
             <div class="section-heading">
               <h2 class="text-sm font-semibold">Admin preferences</h2>

@@ -11,6 +11,7 @@ import (
 	"dhi/internal/assets"
 	"dhi/internal/auth"
 	"dhi/internal/automation"
+	"dhi/internal/blogsamples"
 	"dhi/internal/communications"
 	"dhi/internal/config"
 	"dhi/internal/content"
@@ -123,6 +124,10 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.HandleFunc("POST /api/v1/spaces/{space}/transfer", schemaHandler.TransferSpace)
 	mux.HandleFunc("GET /api/v1/spaces/{space}", schemaHandler.GetSpace)
 	mux.HandleFunc("PATCH /api/v1/spaces/{space}/site", schemaHandler.UpdateSite)
+	mux.HandleFunc("POST /api/v1/spaces/{space}/blog/upgrade", schemaHandler.UpgradeBlog)
+	mux.HandleFunc("POST /api/v1/spaces/{space}/blog/samples", schemaHandler.AddBlogSamples(blogsamples.NewService(db, schemaService, contentService, assetService)))
+	mux.HandleFunc("GET /api/v1/spaces/{space}/appearance", schemaHandler.AppearanceManifest)
+	mux.HandleFunc("POST /api/v1/spaces/{space}/appearance/preview", schemaHandler.AppearancePreview(publicHandler.PreviewAppearance))
 	mux.HandleFunc("GET /api/v1/spaces/{space}/domains", schemaHandler.ListDomains)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/domains", schemaHandler.CreateDomain)
 	mux.HandleFunc("PUT /api/v1/spaces/{space}/domains/{domain}", schemaHandler.UpdateDomain)

@@ -1,5 +1,7 @@
 package schema
 
+import "dhi/internal/document"
+
 type TemplateDefinition struct {
 	Key           string
 	Label         string
@@ -32,6 +34,18 @@ func BuiltinTemplates() []TemplateDefinition {
 			Description: "A publishing template for posts, pages, and newsletter-ready writing.",
 			SiteName:    "My Blog",
 			Collections: []TemplateCollection{
+				{Name: "authors", Label: "Authors", Schema: CollectionSchema{Fields: []FieldDefinition{
+					{Name: "name", Label: "Name", Type: "text", Required: true},
+					{Name: "slug", Label: "Slug", Type: "text"},
+					{Name: "bio", Label: "Biography", Type: "textarea"},
+					{Name: "avatar", Label: "Portrait", Type: "asset"},
+					{Name: "website", Label: "Website", Type: "url"},
+				}}},
+				{Name: "topics", Label: "Topics", Schema: CollectionSchema{Fields: []FieldDefinition{
+					{Name: "name", Label: "Name", Type: "text", Required: true},
+					{Name: "slug", Label: "Slug", Type: "text"},
+					{Name: "description", Label: "Description", Type: "textarea"},
+				}}},
 				{
 					Name:  "posts",
 					Label: "Posts",
@@ -39,7 +53,15 @@ func BuiltinTemplates() []TemplateDefinition {
 						{Name: "title", Label: "Title", Type: "text", Required: true},
 						{Name: "slug", Label: "Slug", Type: "text"},
 						{Name: "excerpt", Label: "Excerpt", Type: "text"},
-						{Name: "body", Label: "Body", Type: "document", Required: true, AllowedNodes: []string{"heading", "paragraph", "quote", "code", "image"}},
+						{Name: "featured_image", Label: "Featured image", Type: "asset"},
+						{Name: "image_alt", Label: "Image description", Type: "text"},
+						{Name: "image_caption", Label: "Image caption", Type: "text"},
+						{Name: "featured", Label: "Featured post", Type: "boolean"},
+						{Name: "authors", Label: "Authors", Type: "relation", Target: "authors", Cardinality: "many_to_many"},
+						{Name: "topics", Label: "Topics", Type: "relation", Target: "topics", Cardinality: "many_to_many"},
+						{Name: "seo_title", Label: "SEO title", Type: "text"},
+						{Name: "seo_description", Label: "SEO description", Type: "textarea"},
+						{Name: "body", Label: "Body", Type: "document", Required: true, AllowedNodes: document.BuiltinNodeTypes()},
 					}},
 				},
 				{
@@ -55,8 +77,8 @@ func BuiltinTemplates() []TemplateDefinition {
 			Entries: []TemplateEntry{
 				{Collection: "pages", Slug: "about", Data: map[string]any{"title": "About", "slug": "about", "body": map[string]any{"type": "doc", "version": 1, "children": []any{map[string]any{"type": "paragraph", "children": []any{map[string]any{"type": "text", "text": "Tell your readers what this site is about."}}}}}}},
 			},
-			Navigation:    []NavigationItem{{Label: "Blog", URL: "/blog"}, {Label: "About", URL: "/about"}},
-			ThemeSettings: map[string]any{"accent_color": "#0f766e"},
+			Navigation:    []NavigationItem{{Label: "Blog", URL: "/blog"}, {Label: "About", URL: "/about"}, {Label: "Search", URL: "/search"}},
+			ThemeSettings: map[string]any{"accent_color": "#315b4c"},
 			SampleRoutes:  []string{"/", "/blog", "/about"},
 		},
 		{

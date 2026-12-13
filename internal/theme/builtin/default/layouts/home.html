@@ -1,47 +1,17 @@
 {{ define "home.html" }}
-<!doctype html>
-<html lang="{{ .CurrentLocale.Code }}" dir="{{ .Direction }}">
-<head>{{ template "partials/seo-head.html" . }}</head>
-<body>
+<!doctype html><html lang="{{ .CurrentLocale.Code }}" dir="{{ .Direction }}">
+<head>{{ template "partials/seo-head.html" . }}</head><body>
 {{ template "partials/header.html" . }}
-<main class="wrap page-shell">
-  <section class="hero">
-    <p class="eyebrow">Public Site</p>
-    <h1>{{ .Site.SiteName }}</h1>
-    {{ if has_value .MetaDescription }}<p class="lede">{{ .MetaDescription }}</p>{{ end }}
-  </section>
-  <section class="content-grid {{ if theme_bool .Site.Theme.Settings "show_sidebar" }}with-sidebar{{ end }}">
-    <div class="content-main">
-      <div class="section-head">
-        <h2>Latest posts</h2>
-        <a href="{{ .BlogURL }}">View archive</a>
-      </div>
-      {{ if .Posts }}
-      <div class="card-list">
-        {{ range .Posts }}
-        <article class="post-card">
-          <p class="post-meta">{{ regional_date .PublishedAt $.Site.Regional }}</p>
-          <h3><a href="{{ .URL }}">{{ .Title }}</a></h3>
-          {{ if has_value .Excerpt }}<p>{{ .Excerpt }}</p>{{ end }}
-        </article>
-        {{ end }}
-      </div>
-      {{ else }}
-      <div class="empty-state">
-        <h3>No published posts yet</h3>
-        <p>Create a <code>{{ .Site.Collections.Posts }}</code> collection entry and publish it to see it here.</p>
-      </div>
-      {{ end }}
-    </div>
-    {{ if theme_bool .Site.Theme.Settings "show_sidebar" }}
-    <aside class="content-side panel">
-      <h3>About this site</h3>
-      <p>{{ if has_value .Site.Tagline }}{{ .Site.Tagline }}{{ else }}A public site powered by Dhi’s Phase 6 theme engine.{{ end }}</p>
-    </aside>
-    {{ end }}
-  </section>
-</main>
-{{ template "partials/footer.html" . }}
-</body>
-</html>
-{{ end }}
+<main id="main-content" class="wrap page-shell layout-{{ theme_string .Options "layout" "editorial" }}">
+ {{ if theme_bool .Options "show_introduction" }}
+ <section class="publication-intro {{ if theme_string .Options "intro_image" "" }}intro-with-image{{ end }}">
+  <div>{{ if theme_string .Options "intro_title" "" }}<h1>{{ theme_string .Options "intro_title" .Site.SiteName }}</h1>{{ else }}<h1 class="sr-only">{{ .Site.SiteName }}</h1>{{ end }}
+  {{ if theme_string .Options "intro_text" .Site.Tagline }}<p class="lede">{{ theme_string .Options "intro_text" .Site.Tagline }}</p>{{ end }}</div>
+  {{ if theme_string .Options "intro_image" "" }}<img src="{{ theme_string .Options "intro_image" "" }}" alt="" width="1000" height="600">{{ end }}
+ </section>
+ {{ else }}<h1 class="sr-only">{{ .Site.SiteName }}</h1>{{ end }}
+ {{ if and .Newsletter.Enabled (eq (theme_string .Options "newsletter_placement" "footer") "homepage") }}<div class="newsletter-inline">{{ template "partials/newsletter.html" . }}</div>{{ end }}
+ <div class="section-head"><h2>Latest writing</h2><a href="{{ .BlogURL }}">All posts <span aria-hidden="true">↗</span></a></div>
+ <div class="publication-body {{ if theme_bool .Options "show_sidebar" }}with-sidebar{{ end }}"><div>{{ template "partials/post-feed.html" . }}</div>
+ {{ if theme_bool .Options "show_sidebar" }}<aside class="publication-sidebar"><h2>{{ .Site.SiteName }}</h2>{{ if .Site.Tagline }}<p>{{ .Site.Tagline }}</p>{{ end }}{{ if not .StaticExport }}<a href="{{ .FeedURL }}">Follow via RSS</a>{{ end }}</aside>{{ end }}</div>
+</main>{{ template "partials/footer.html" . }}</body></html>{{ end }}

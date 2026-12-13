@@ -1,19 +1,17 @@
 {{ define "post.html" }}
-<!doctype html>
-<html lang="{{ .CurrentLocale.Code }}" dir="{{ .Direction }}">
-<head>{{ template "partials/seo-head.html" . }}</head>
-<body>
-{{ template "partials/header.html" . }}
-<main class="wrap article-shell">
-  <article class="article panel">
-    <p class="post-meta">{{ regional_date .Entry.PublishedAt .Site.Regional }}</p>
-    <h1>{{ string_field .Entry.Data "title" }}</h1>
-    {{ if has_value (string_field .Entry.Data "excerpt") }}<p class="lede">{{ string_field .Entry.Data "excerpt" }}</p>{{ end }}
-    <div class="rich-content">{{ rendered_field .Entry.Rendered "body" }}</div>
-  </article>
-  {{ template "partials/comments-widget.html" . }}
-</main>
-{{ template "partials/footer.html" . }}
-</body>
-</html>
-{{ end }}
+<!doctype html><html lang="{{ .CurrentLocale.Code }}" dir="{{ .Direction }}">
+<head>{{ template "partials/seo-head.html" . }}</head><body>{{ template "partials/header.html" . }}
+<main id="main-content" class="wrap article-shell">
+<article class="article">
+ <header class="article-header">
+ {{ if .Article.Topics }}<div class="post-topics">{{ range .Article.Topics }}<a href="{{ .URL }}">{{ .Name }}</a>{{ end }}</div>{{ end }}
+ <h1>{{ string_field .Entry.Data "title" }}</h1>
+ {{ if has_value (string_field .Entry.Data "excerpt") }}<p class="lede">{{ string_field .Entry.Data "excerpt" }}</p>{{ end }}
+ <div class="post-meta">{{ if theme_bool .Options "show_author" }}{{ range .Article.Authors }}<a href="{{ .URL }}">{{ .Name }}</a>{{ end }}{{ end }}{{ if theme_bool .Options "show_date" }}<span>{{ regional_date .Entry.PublishedAt .Site.Regional }}</span>{{ end }}{{ if theme_bool .Options "show_reading_time" }}<span>{{ .Article.ReadingMinutes }} min read</span>{{ end }}</div>
+ </header>
+ {{ if .Article.Image }}<figure class="article-cover"><img src="{{ .Article.Image }}" alt="{{ .Article.ImageAlt }}" width="1440" height="960">{{ if .Article.Caption }}<figcaption>{{ .Article.Caption }}</figcaption>{{ end }}</figure>{{ end }}
+ <div class="rich-content">{{ rendered_field .Entry.Rendered "body" }}</div>
+</article>
+{{ template "partials/comments-widget.html" . }}
+<p class="back-link"><a href="{{ .BlogURL }}">← All posts</a></p>
+</main>{{ template "partials/footer.html" . }}</body></html>{{ end }}

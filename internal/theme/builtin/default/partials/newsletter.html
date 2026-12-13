@@ -1,0 +1,11 @@
+{{ define "partials/newsletter.html" }}
+    <section class="newsletter-strip">
+      <div><h2>{{ .Newsletter.Headline }}</h2>{{ if .Newsletter.Description }}<p>{{ .Newsletter.Description }}</p>{{ end }}</div>
+      <form class="newsletter-form {{ if theme_bool .Options "newsletter_collect_name" }}newsletter-form--with-name{{ end }}" data-newsletter-form data-action="{{ .Newsletter.ActionURL }}" data-success="{{ .Newsletter.SuccessHint }}">
+        {{ if theme_bool .Options "newsletter_collect_name" }}<label><span class="sr-only">Name (optional)</span><input type="text" name="name" placeholder="Your name (optional)" autocomplete="name"></label>{{ end }}
+        <label><span class="sr-only">Email address</span><input type="email" name="email" placeholder="Your email address" autocomplete="email" required></label>
+        <button type="submit" {{ if .Preview }}disabled{{ end }}>Subscribe</button><p class="form-status" aria-live="polite"></p>
+      </form>
+    </section>
+
+{{ end }}

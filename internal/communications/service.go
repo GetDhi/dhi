@@ -467,6 +467,14 @@ func (s *Service) Subscribe(ctx context.Context, spaceSlug string, input CreateS
 	if err != nil {
 		return Subscriber{}, err
 	}
+	space, err := s.contentSpace(ctx, spaceSlug)
+	if err != nil {
+		return Subscriber{}, err
+	}
+	if space.Site.Publication["newsletter_enabled"] == false {
+		return Subscriber{}, fmt.Errorf("%w: newsletter signup is disabled", ErrForbidden)
+	}
+
 	return s.upsertSubscriber(ctx, subscriberUpsertInput{
 		SpaceID:     spaceID,
 		SpaceSlug:   spaceSlug,
