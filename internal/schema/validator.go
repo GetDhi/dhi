@@ -325,9 +325,6 @@ func ValidateSiteSettings(input SiteSettings, fallback SiteSettings) (SiteSettin
 		TitleSuffix: strings.TrimSpace(input.SEO.TitleSuffix),
 		Description: strings.TrimSpace(input.SEO.Description),
 	}
-	if next.SEO.TitleSuffix == "" {
-		next.SEO.TitleSuffix = next.SiteName
-	}
 
 	theme, err := validateTheme(input.Theme, fallback.Theme)
 	if err != nil {
@@ -336,11 +333,11 @@ func ValidateSiteSettings(input SiteSettings, fallback SiteSettings) (SiteSettin
 	next.Theme = theme
 
 	next.Email = SiteEmail{
-		FromName:     strings.TrimSpace(firstNonEmpty(input.Email.FromName, fallback.Email.FromName)),
-		FromEmail:    strings.TrimSpace(firstNonEmpty(input.Email.FromEmail, fallback.Email.FromEmail)),
-		ReplyToEmail: strings.TrimSpace(firstNonEmpty(input.Email.ReplyToEmail, fallback.Email.ReplyToEmail)),
-		FooterText:   strings.TrimSpace(firstNonEmpty(input.Email.FooterText, fallback.Email.FooterText)),
-		FooterHTML:   strings.TrimSpace(firstNonEmpty(input.Email.FooterHTML, fallback.Email.FooterHTML)),
+		FromName:     strings.TrimSpace(input.Email.FromName),
+		FromEmail:    strings.TrimSpace(input.Email.FromEmail),
+		ReplyToEmail: strings.TrimSpace(input.Email.ReplyToEmail),
+		FooterText:   strings.TrimSpace(input.Email.FooterText),
+		FooterHTML:   strings.TrimSpace(input.Email.FooterHTML),
 	}
 	if next.Email.FromName == "" {
 		next.Email.FromName = next.SiteName
@@ -1371,11 +1368,14 @@ func normalizeLocaleCode(value string) string {
 }
 
 func normalizeThemeSettings(input map[string]any) map[string]any {
-	settings := map[string]any{
-		"accent_color": defaultStringSetting(input["accent_color"], "#0f766e"),
-		"show_sidebar": defaultBoolSetting(input["show_sidebar"], false),
-		"footer_text":  defaultStringSetting(input["footer_text"], ""),
+	// Keep presentation settings and extension-defined theme options across site saves.
+	settings := make(map[string]any, len(input)+3)
+	for key, value := range input {
+		settings[key] = value
 	}
+	settings["accent_color"] = defaultStringSetting(input["accent_color"], "#0f766e")
+	settings["show_sidebar"] = defaultBoolSetting(input["show_sidebar"], false)
+	settings["footer_text"] = defaultStringSetting(input["footer_text"], "")
 	return settings
 }
 

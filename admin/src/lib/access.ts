@@ -98,7 +98,10 @@ export function canAccessPath(capabilities: Capabilities | undefined, path: stri
   }
   if (path === "/settings") {
     return (
-      capabilities.manage_site || capabilities.manage_domains || capabilities.manage_collections
+      capabilities.manage_site ||
+      capabilities.manage_domains ||
+      capabilities.manage_collections ||
+      capabilities.export_data
     );
   }
   if (path === "/settings/localization") {

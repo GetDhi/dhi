@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { defaults } from "$lib/regional/index.svelte";
   import TimezonePicker from "$lib/regional/TimezonePicker.svelte";
   import { preferredTimezone } from "$lib/regional/timezones";
@@ -21,8 +22,7 @@
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
   import { Switch } from "$lib/components/ui/switch";
-  import { Separator } from "$lib/components/ui/separator";
-  import * as Card from "$lib/components/ui/card";
+
   import * as Tabs from "$lib/components/ui/tabs";
   import * as Dialog from "$lib/components/ui/dialog";
   import * as AlertDialog from "$lib/components/ui/alert-dialog";
@@ -32,7 +32,8 @@
     Save,
     Plus,
     Trash2,
-    GripVertical,
+    ArrowUp,
+    ArrowDown,
     Globe,
     Download,
     Copy,
@@ -40,9 +41,7 @@
     Mail,
     CheckCircle,
     Clock,
-    ExternalLink,
     X,
-    Paintbrush,
     Check,
     Pencil,
     RefreshCw,
@@ -50,7 +49,46 @@
   } from "@lucide/svelte";
   import { assetsApi } from "$lib/api/assets";
   import * as Select from "$lib/components/ui/select";
-  let activeTab = $state("general");
+  const tabNames = ["general", "appearance", "domains", "import-export", "comments", "email"];
+  let activeTab = $state(new URLSearchParams(window.location.search).get("tab") || "general");
+  const canManageSite = $derived(!!app.currentSpace?.capabilities?.manage_site);
+  const canManageDomains = $derived(!!app.currentSpace?.capabilities?.manage_domains);
+  const canExport = $derived(!!app.currentSpace?.capabilities?.export_data);
+  const canTransfer = $derived(app.currentSpace?.role === "owner");
+  const availableTabs = $derived(tabNames.filter(tab => tab === "domains" ? canManageDomains : tab === "import-export" || canManageSite));
+  let savedForms = $state<Record<string, string>>({});
+  function formState(tab: string): string {
+    switch (tab) {
+      case "general": return JSON.stringify([siteName, tagline, logoUrl, postsPerPage, timezone, dateFormat, timeFormat, seoTitleSuffix, seoDescription]);
+      case "appearance": return JSON.stringify([themeKey, accentColor, themeShowSidebar, themeFooterText, themeCommentsLayout, themeCommentsShowCount, themeCommentsEyebrow, themeCommentsTitle, themeCommentsEmptyTitle, themeCommentsEmptyBody, themeCommentsFormEyebrow, themeCommentsFormTitle, themeCommentsSubmitLabel, themeCommentsReplyLabel, themeCommentsCancelReplyLabel, themeCommentsClosedTitle, themeCommentsSuccessPending, themeCommentsSuccessApproved, navItems]);
+      case "comments": return JSON.stringify(currentCommentPolicy());
+      case "email": return JSON.stringify([smtpFromName, smtpFrom, smtpReplyTo, smtpFooterText, smtpFooterHtml]);
+      case "preferences": return adminTableDensity;
+      default: return "";
+    }
+  }
+  const generalDirty = $derived(savedForms.general !== formState("general"));
+  const appearanceDirty = $derived(savedForms.appearance !== formState("appearance"));
+  const commentsDirty = $derived(savedForms.comments !== formState("comments"));
+  const emailDirty = $derived(savedForms.email !== formState("email"));
+  const preferencesDirty = $derived(savedForms.preferences !== formState("preferences"));
+  let loadError = $state("");
+  let actionError = $state("");
+  let actionScope = $state("");
+  let domainError = $state("");
+  let domainsLoadedFor = $state("");
+  let organizationsError = $state("");
+  let settingsRequest = 0;
+  let settingsSlug = "";
+  let domainRequest = 0;
+  $effect(() => {
+    if (!app.currentSpace?.capabilities) return;
+    if (!availableTabs.includes(activeTab)) activeTab = availableTabs[0] ?? "import-export";
+    const params = new URLSearchParams(window.location.search);
+    params.set("tab", activeTab);
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}?${params}`);
+    untrack(() => { actionError = ""; });
+  });
   let loading = $state(true);
   // General settings
   let siteName = $state("");
@@ -96,35 +134,7 @@
   let savingAppearance = $state(false);
   let adminTableDensity = $state<"compact" | "default" | "comfortable">("default");
   let savingAdminPreferences = $state(false);
-  const LIVE_THEME_OPTIONS = [
-    {
-      key: "default",
-      label: "Default",
-      description: "Clean, minimal publishing theme for blogs, pages, and links",
-    },
-  ];
-  const PLANNED_THEME_OPTIONS = [
-    {
-      key: "editorial",
-      label: "Editorial",
-      description: "Magazine-style layout planned for a later theme pass",
-    },
-    {
-      key: "docs",
-      label: "Documentation",
-      description: "Technical docs theme planned for a later theme pass",
-    },
-    {
-      key: "portfolio",
-      label: "Portfolio",
-      description: "Visual showcase theme planned for a later theme pass",
-    },
-    {
-      key: "storefront",
-      label: "Storefront",
-      description: "Product-focused theme planned for a later theme pass",
-    },
-  ];
+  let preferencesError = $state("");
   const ACCENT_PRESETS = [
     { color: "#6366f1", label: "Indigo" },
     { color: "#3b82f6", label: "Blue" },
@@ -158,10 +168,14 @@
   let duplicateSlug = $state("");
   let importFile = $state<File | null>(null);
   let importing = $state(false);
+  let importInput = $state<HTMLInputElement>();
   let showImportConfirm = $state(false);
   let importPreview = $state<SpaceExport | null>(null);
+  let importName = $state("");
+  let importSlug = $state("");
   let importValidation = $state<ImportValidationResult | null>(null);
   let organizations = $state<Organization[]>([]);
+  const targetOrganizations = $derived(organizations.filter(org => org.id !== auth.user?.organization?.id));
   let organizationsLoaded = $state(false);
   let organizationsLoading = $state(false);
   let transferTargetOrgSlug = $state("");
@@ -170,7 +184,6 @@
   let loadingTransferPreview = $state(false);
   let showTransferConfirm = $state(false);
   // Email
-  let smtpHost = $state("");
   let smtpFrom = $state("");
   let smtpFromName = $state("");
   let smtpReplyTo = $state("");
@@ -193,19 +206,36 @@
   let commentEmitAutomationEvents = $state(true);
   let commentNotificationEmailEnabled = $state(false);
   $effect(() => {
-    if (app.currentSpace) {
-      loadSettings();
+    const slug = app.currentSpace?.slug;
+    if (slug && slug !== settingsSlug) {
+      settingsSlug = slug;
+      untrack(() => { void loadSettings(slug); });
     }
   });
   $effect(() => {
-    if (!organizationsLoaded && !organizationsLoading) {
-      void loadOrganizations();
+    if (activeTab === "import-export" && canTransfer && !organizationsLoaded) {
+      untrack(() => { void loadOrganizations(); });
     }
   });
-  async function loadSettings() {
+  async function loadSettings(slug = app.currentSpace?.slug) {
+    if (!slug) return;
+    const request = ++settingsRequest;
     loading = true;
+    loadError = "";
+    actionError = "";
+    domainsLoadedFor = "";
+    domains = [];
+    domainRequest++;
+    showAddDomain = showDeleteDomain = showImportConfirm = showTransferConfirm = false;
+    transferPreview = null;
+    transferTargetOrgSlug = "";
+    importFile = null;
+    importPreview = null;
+    importValidation = null;
     try {
-      const { space } = await spacesApi.get(app.currentSpace!.slug);
+      const { space } = await spacesApi.get(slug);
+      if (request !== settingsRequest || app.currentSpace?.slug !== slug) return;
+      preferencesError = "";
       const settings = (space.site ?? {}) as Partial<SiteSettings>;
       siteName = settings.site_name ?? space.name;
       tagline = settings.tagline ?? "";
@@ -276,19 +306,21 @@
       timeFormat = settings.regional?.time_format ?? defaults.time_format;
       duplicateName = `${space.name} Copy`;
       duplicateSlug = duplicateSlugify(`${space.slug}-copy`);
-    } catch {
-      toast.error("Failed to load settings");
+      savedForms = Object.fromEntries(["general", "appearance", "comments", "email", "preferences"].map(tab => [tab, formState(tab)]));
+    } catch (err) {
+      if (request === settingsRequest) loadError = err instanceof Error ? err.message : "Failed to load settings";
     } finally {
-      loading = false;
+      if (request === settingsRequest) loading = false;
     }
   }
   async function loadOrganizations() {
     organizationsLoading = true;
+    organizationsError = "";
     try {
       const { organizations: next } = await authApi.organizations();
       organizations = next ?? [];
-    } catch {
-      organizations = [];
+    } catch (err) {
+      organizationsError = err instanceof Error ? err.message : "Failed to load organizations";
     } finally {
       organizationsLoading = false;
       organizationsLoaded = true;
@@ -297,25 +329,34 @@
   async function handleLogoUpload(e: Event) {
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
-    if (!file || !app.currentSpace) return;
+    if (!file || !app.currentSpace || !canManageSite) return;
+    const slug = app.currentSpace.slug;
+    actionError = "";
     uploadingLogo = true;
     try {
-      const res = await assetsApi.upload(app.currentSpace.slug, file);
+      const res = await assetsApi.upload(slug, file);
+      if (app.currentSpace?.slug !== slug) return;
       logoUrl = res.asset?.url ?? "";
-      toast.success("Logo uploaded");
+      toast.success("Logo uploaded. Save changes to apply it.");
     } catch {
       toast.error("Failed to upload logo");
     } finally {
       uploadingLogo = false;
+      input.value = "";
     }
   }
   async function saveGeneral() {
-    if (!app.currentSpace) return;
+    if (!app.currentSpace || !canManageSite) return;
+    actionError = "";
+    if (!siteName.trim()) {
+      actionError = "Enter a site name.";
+      return;
+    }
     savingGeneral = true;
     try {
       const { space } = await spacesApi.updateSite(app.currentSpace.slug, {
         regional: { timezone, date_format: dateFormat, time_format: timeFormat },
-        site_name: siteName,
+        site_name: siteName.trim(),
         tagline,
         logo_url: logoUrl,
         posts_per_page: postsPerPage,
@@ -325,12 +366,21 @@
         },
       });
       app.updateSpaceSite(space);
+      savedForms.general = formState("general");
       toast.success("Settings saved");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save settings");
+      actionError = err instanceof Error ? err.message : "Failed to save settings";
     } finally {
       savingGeneral = false;
     }
+  }
+  function validNavUrl(value: string) {
+    return /^(\/(?!\/)|#|https?:\/\/|mailto:|tel:)/i.test(value.trim()) && !/[\s\x00-\x1f]/.test(value.trim());
+  }
+  function moveNavItem(index: number, direction: number) {
+    const next = [...navItems];
+    [next[index], next[index + direction]] = [next[index + direction], next[index]];
+    navItems = next;
   }
   // Navigation helpers
   function addNavItem() {
@@ -343,13 +393,23 @@
     navItems = navItems.map((item, i) => (i === index ? { ...item, [field]: value } : item));
   }
   async function saveAppearance() {
-    if (!app.currentSpace) return;
+    if (!app.currentSpace || !canManageSite) return;
+    actionError = "";
+    if (navItems.some(item => !item.label.trim() || !validNavUrl(item.url))) {
+      actionError = "Each navigation link needs a label and a URL starting with /, #, https://, http://, mailto:, or tel:.";
+      return;
+    }
+    if (!/^#[0-9a-f]{6}$/i.test(accentColor)) {
+      actionError = "Enter a six-digit hex color, such as #6366f1.";
+      return;
+    }
     savingAppearance = true;
     try {
-      await spacesApi.updateSite(app.currentSpace.slug, {
+      const { space } = await spacesApi.updateSite(app.currentSpace.slug, {
         theme: {
           key: themeKey,
           settings: {
+            ...app.currentSpace.site?.theme?.settings,
             accent_color: accentColor,
             show_sidebar: themeShowSidebar,
             footer_text: themeFooterText,
@@ -369,16 +429,19 @@
             comments_success_approved: themeCommentsSuccessApproved,
           },
         },
-        navigation: navItems.filter((n) => n.label && n.url),
+        navigation: navItems.map(item => ({ label: item.label.trim(), url: item.url.trim() })),
       });
+      app.updateSpaceSite(space);
+      savedForms.appearance = formState("appearance");
       toast.success("Appearance saved");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save appearance");
+      actionError = err instanceof Error ? err.message : "Failed to save appearance";
     } finally {
       savingAppearance = false;
     }
   }
   async function saveAdminPreferences() {
+    preferencesError = "";
     savingAdminPreferences = true;
     try {
       const { user } = await authApi.updateProfile({
@@ -389,9 +452,10 @@
         },
       });
       auth.setUser(user);
+      savedForms.preferences = formState("preferences");
       toast.success("Admin preferences saved");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save admin preferences");
+      preferencesError = err instanceof Error ? err.message : "Failed to save admin preferences";
     } finally {
       savingAdminPreferences = false;
     }
@@ -433,56 +497,66 @@
     };
   }
   async function saveComments() {
-    if (!app.currentSpace) return;
+    if (!app.currentSpace || !canManageSite) return;
+    actionError = "";
     savingComments = true;
     try {
-      await spacesApi.updateSite(app.currentSpace.slug, {
+      const { space } = await spacesApi.updateSite(app.currentSpace.slug, {
         comments: currentCommentPolicy(),
       });
+      app.updateSpaceSite(space);
+      savedForms.comments = formState("comments");
       toast.success("Comment defaults saved");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save comment defaults");
+      actionError = err instanceof Error ? err.message : "Failed to save comment defaults";
     } finally {
       savingComments = false;
     }
   }
   // Domains
   async function loadDomains() {
-    if (!app.currentSpace) return;
+    const slug = app.currentSpace?.slug;
+    if (!slug || !canManageDomains) return;
+    const request = ++domainRequest;
+    domainsLoadedFor = slug;
     domainsLoading = true;
+    domainError = "";
     try {
-      const res = await spacesApi.listDomains(app.currentSpace.slug);
-      domains = res.domains ?? [];
-    } catch {
-      toast.error("Failed to load domains");
+      const res = await spacesApi.listDomains(slug);
+      if (request === domainRequest && slug === app.currentSpace?.slug) domains = res.domains ?? [];
+    } catch (err) {
+      if (request === domainRequest) domainError = err instanceof Error ? err.message : "Failed to load domains";
     } finally {
-      domainsLoading = false;
+      if (request === domainRequest) domainsLoading = false;
     }
   }
   async function handleAddDomain() {
-    if (!app.currentSpace || !newDomain) return;
+    if (!app.currentSpace || !canManageDomains || !newDomain.trim()) return;
+    actionError = "";
+    actionScope = "domains";
     addingDomain = true;
     try {
       if (editingDomain) {
         await spacesApi.updateDomain(app.currentSpace.slug, editingDomain.id, {
-          domain: newDomain,
+          domain: newDomain.trim().toLowerCase(),
           is_primary: newDomainPrimary,
         });
         toast.success("Domain updated");
       } else {
         await spacesApi.createDomain(app.currentSpace.slug, {
-          domain: newDomain,
+          domain: newDomain.trim().toLowerCase(),
           is_primary: newDomainPrimary,
         });
         toast.success("Domain added");
       }
+      actionError = "";
       showAddDomain = false;
       editingDomain = null;
       newDomain = "";
       newDomainPrimary = false;
       await loadDomains();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to add domain");
+      actionError = err instanceof Error ? err.message : "Failed to add domain";
     } finally {
       addingDomain = false;
     }
@@ -494,7 +568,9 @@
     showAddDomain = true;
   }
   async function verifyDomain(domain: Domain) {
-    if (!app.currentSpace) return;
+    if (!app.currentSpace || !canManageDomains) return;
+    actionError = "";
+    actionScope = "domains";
     verifyingDomain = domain.id;
     try {
       const res = await spacesApi.verifyDomain(app.currentSpace.slug, domain.id);
@@ -502,13 +578,15 @@
       domains = domains.map((item) => (item.id === next.id ? next : item));
       toast.success(next.verified_at ? "Domain verified" : "Verification check completed");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to verify domain");
+      actionError = err instanceof Error ? err.message : "Failed to verify domain";
     } finally {
       verifyingDomain = null;
     }
   }
   async function refreshDomainHealth(domain: Domain) {
-    if (!app.currentSpace) return;
+    if (!app.currentSpace || !canManageDomains) return;
+    actionError = "";
+    actionScope = "domains";
     refreshingDomain = domain.id;
     try {
       const res = await spacesApi.refreshDomainHealth(app.currentSpace.slug, domain.id);
@@ -516,13 +594,15 @@
       domains = domains.map((item) => (item.id === next.id ? next : item));
       toast.success("Domain health refreshed");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to refresh domain health");
+      actionError = err instanceof Error ? err.message : "Failed to refresh domain health";
     } finally {
       refreshingDomain = null;
     }
   }
   async function deleteDomain() {
-    if (!app.currentSpace || !deletingDomain) return;
+    if (!app.currentSpace || !canManageDomains || !deletingDomain) return;
+    actionError = "";
+    actionScope = "domains";
     deleteDomainPending = true;
     try {
       await spacesApi.deleteDomain(app.currentSpace.slug, deletingDomain.id);
@@ -531,14 +611,16 @@
       showDeleteDomain = false;
       await loadDomains();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to remove domain");
+      actionError = err instanceof Error ? err.message : "Failed to remove domain";
     } finally {
       deleteDomainPending = false;
     }
   }
   // Export
   async function handleExport() {
-    if (!app.currentSpace) return;
+    if (!app.currentSpace || !canExport) return;
+    actionError = "";
+    actionScope = "export";
     exporting = true;
     try {
       const res = await spacesApi.exportSpace(app.currentSpace.slug);
@@ -553,7 +635,7 @@
       URL.revokeObjectURL(url);
       toast.success("Space exported");
     } catch {
-      toast.error("Failed to export space");
+      actionError = "Failed to export space. Try again.";
     } finally {
       exporting = false;
     }
@@ -566,7 +648,9 @@
       .replace(/^-|-$/g, "");
   }
   async function duplicateCurrentSpace() {
-    if (!app.currentSpace) return;
+    if (!app.currentSpace || !canExport) return;
+    actionError = "";
+    actionScope = "duplicate";
     duplicating = true;
     try {
       const { space } = await spacesApi.duplicate(app.currentSpace.slug, {
@@ -578,13 +662,15 @@
       toast.success("Space duplicated");
       navigate("/settings");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to duplicate space");
+      actionError = err instanceof Error ? err.message : "Failed to duplicate space";
     } finally {
       duplicating = false;
     }
   }
   async function prepareTransfer() {
-    if (!app.currentSpace || !transferTargetOrgSlug) return;
+    if (!app.currentSpace || !canTransfer || !transferTargetOrgSlug) return;
+    actionError = "";
+    actionScope = "transfer";
     loadingTransferPreview = true;
     try {
       const { transfer } = await spacesApi.transferPreflight(app.currentSpace.slug, {
@@ -593,42 +679,49 @@
       transferPreview = transfer;
       showTransferConfirm = true;
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to prepare transfer");
+      actionError = err instanceof Error ? err.message : "Failed to prepare transfer";
     } finally {
       loadingTransferPreview = false;
     }
   }
   async function confirmTransfer() {
-    if (!app.currentSpace || !transferTargetOrgSlug) return;
+    if (!app.currentSpace || !canTransfer || !transferPreview || transferPreview.unresolved_count > 0) return;
+    const targetSlug = transferPreview.target_organization_slug;
+    actionError = "";
+    actionScope = "transfer";
     transfering = true;
     try {
       await spacesApi.transfer(app.currentSpace.slug, {
-        target_organization_slug: transferTargetOrgSlug,
+        target_organization_slug: targetSlug,
       });
+      showTransferConfirm = false;
       toast.success("Space transferred");
       app.reset();
       await auth.logout();
-      navigate(`/login?org=${encodeURIComponent(transferTargetOrgSlug)}`);
+      navigate(`/login?org=${encodeURIComponent(targetSlug)}`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to transfer space");
+      actionError = err instanceof Error ? err.message : "Failed to transfer space";
     } finally {
       transfering = false;
-      showTransferConfirm = false;
     }
   }
   // Import
   function handleFileSelect(e: Event) {
     const input = e.target as HTMLInputElement;
+    actionError = "";
     importFile = input.files?.[0] ?? null;
     importPreview = null;
     importValidation = null;
     showImportConfirm = false;
   }
   async function handleImport() {
-    if (!importPreview || !importValidation?.valid) return;
+    if (!importPreview || !importValidation?.valid || !importName.trim() || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(importSlug)) return;
+    actionError = "";
+    actionScope = "import";
     importing = true;
     try {
-      await spacesApi.importSpace(importPreview);
+      await spacesApi.importSpace({ ...importPreview, space: { ...importPreview.space, name: importName.trim(), slug: importSlug } });
+      if (importInput) importInput.value = "";
       toast.success("Space imported successfully");
       showImportConfirm = false;
       importFile = null;
@@ -636,23 +729,29 @@
       importValidation = null;
       await app.loadSpaces();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to import space");
+      actionError = err instanceof Error ? err.message : "Failed to import space";
     } finally {
       importing = false;
     }
   }
   async function analyzeImport() {
     if (!importFile) return;
+    actionError = "";
+    actionScope = "import";
     importing = true;
     try {
       const text = await importFile.text();
       const data = JSON.parse(text) as SpaceExport;
       const res = await spacesApi.validateImportSpace(data);
+      importName = data.space?.name ?? "";
+      importSlug = data.space?.slug ?? "";
       importPreview = data;
       importValidation = res.validation;
       showImportConfirm = true;
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to analyze import file");
+      actionError = err instanceof SyntaxError
+        ? "This file is not valid JSON. Choose a Dhi space export."
+        : err instanceof Error ? err.message : "Failed to analyze import file";
     } finally {
       importing = false;
     }
@@ -673,10 +772,11 @@
     logoUrl = "";
   }
   async function saveEmail() {
-    if (!app.currentSpace) return;
+    if (!app.currentSpace || !canManageSite) return;
+    actionError = "";
     savingEmail = true;
     try {
-      await spacesApi.updateSite(app.currentSpace.slug, {
+      const { space } = await spacesApi.updateSite(app.currentSpace.slug, {
         email: {
           from_name: smtpFromName,
           from_email: smtpFrom,
@@ -685,43 +785,44 @@
           footer_html: smtpFooterHtml,
         },
       });
+      app.updateSpaceSite(space);
+      savedForms.email = formState("email");
       toast.success("Email settings saved");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save email settings");
+      actionError = err instanceof Error ? err.message : "Failed to save email settings";
     } finally {
       savingEmail = false;
     }
   }
   // Load domains when switching to domains tab
   $effect(() => {
-    if (activeTab === "domains" && app.currentSpace && domains.length === 0) {
-      loadDomains();
+    if (activeTab === "domains" && canManageDomains && !loading && app.currentSpace && domainsLoadedFor !== app.currentSpace.slug) {
+      untrack(() => { void loadDomains(); });
     }
   });
 </script>
 
-<div class="space-y-6">
+<div class="min-w-0 space-y-4">
   <div>
     <h1 class="text-2xl font-semibold tracking-tight">Settings</h1>
     <p class="text-sm text-muted-foreground">
-      Configure {app.currentSpace?.name ?? "your space"}
+      {app.currentSpace?.name ?? "Space settings"}
     </p>
   </div>
 
-  {#if loading}
-    <div class="flex items-center justify-center py-16">
-      <Loader2 class="size-6 animate-spin text-muted-foreground" />
-    </div>
-  {:else}
-    <Tabs.Root value={activeTab} onValueChange={(v) => (activeTab = v)}>
-      <Tabs.List class="admin-sticky-bar">
-        <Tabs.Trigger value="general">General</Tabs.Trigger>
-        <Tabs.Trigger value="appearance">Appearance</Tabs.Trigger>
-        <Tabs.Trigger value="domains">Domains</Tabs.Trigger>
-        <Tabs.Trigger value="import-export">Import / Export</Tabs.Trigger>
-        <Tabs.Trigger value="comments">Comments</Tabs.Trigger>
-        <Tabs.Trigger value="email">Email</Tabs.Trigger>
-      </Tabs.List>
+  <Tabs.Root value={activeTab} onValueChange={(v) => (activeTab = v)}>
+    <Tabs.List class="admin-sticky-bar max-w-full overflow-x-auto justify-start">
+      {#each availableTabs as tab}
+        <Tabs.Trigger value={tab}>{({ general: "General", appearance: "Appearance", domains: "Domains", "import-export": "Import / Export", comments: "Comments", email: "Email" })[tab]}</Tabs.Trigger>
+      {/each}
+    </Tabs.List>
+    {#if !app.currentSpace && !app.spacesLoading}
+      <p class="py-6 text-sm text-muted-foreground">Choose a space to view its settings.</p>
+    {:else if loading}
+      <div role="status" class="flex min-h-64 items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 class="size-4 animate-spin" />Loading settings…</div>
+    {:else if loadError}
+      <div role="alert" class="py-6 space-y-3"><p class="text-sm text-destructive">{loadError}</p><Button variant="outline" onclick={() => loadSettings()}>Try again</Button></div>
+    {:else}
 
       <!-- General tab -->
       <Tabs.Content value="general">
@@ -730,18 +831,19 @@
             e.preventDefault();
             saveGeneral();
           }}
-          class="mt-6 space-y-6"
+          class="mt-4 space-y-0"
         >
-          <Card.Root>
-            <Card.Header>
-              <Card.Title>Site Identity</Card.Title>
-              <Card.Description>Basic information about your site</Card.Description>
-            </Card.Header>
-            <Card.Content class="space-y-4">
+          <fieldset disabled={savingGeneral} class="min-w-0">
+          <section class="settings-section">
+            <div class="section-heading">
+              <h2 class="text-sm font-semibold">Site identity</h2>
+
+            </div>
+            <div class="section-content space-y-4">
               <div class="grid gap-4 sm:grid-cols-2">
                 <div class="space-y-2">
-                  <label for="site-name" class="text-sm font-medium">Site Name</label>
-                  <Input id="site-name" placeholder="My Site" bind:value={siteName} />
+                  <label for="site-name" class="text-sm font-medium">Site name</label>
+                  <Input id="site-name" placeholder="My site" required bind:value={siteName} />
                 </div>
                 <div class="space-y-2">
                   <label for="tagline" class="text-sm font-medium">Tagline</label>
@@ -753,34 +855,35 @@
                 <Input
                   id="posts-per-page"
                   type="number"
-                  min="1"
+                  required step="1" min="1"
                   max="100"
                   bind:value={postsPerPage}
                   class="w-24"
                 />
               </div>
-            </Card.Content>
-          </Card.Root>
+            </div>
+          </section>
 
           <!-- Logo -->
-          <Card.Root>
-            <Card.Header>
-              <Card.Title>Logo</Card.Title>
-              <Card.Description>Upload a logo used in the public site header</Card.Description>
-            </Card.Header>
-            <Card.Content class="space-y-3">
+          <section class="settings-section">
+            <div class="section-heading">
+              <h2 class="text-sm font-semibold">Logo</h2>
+              <p class="mt-1 text-sm text-muted-foreground">Upload a logo used in the public site header</p>
+            </div>
+            <div class="section-content space-y-3">
               {#if logoUrl}
                 <div class="flex items-center gap-4">
                   <img
-                    src={logoUrl.startsWith("/") ? logoUrl : `/${logoUrl}`}
+                    src={logoUrl}
                     alt="Site logo"
-                    class="h-12 rounded border object-contain"
+                    class="h-12 max-w-48 rounded border object-contain"
                   />
-                  <Button variant="outline" size="sm" onclick={clearLogo}>Remove</Button>
+                  <Button variant="outline" size="sm" disabled={uploadingLogo} onclick={clearLogo}>Remove</Button>
                 </div>
               {/if}
               <div>
                 <input
+                  aria-label="Upload site logo"
                   type="file"
                   accept="image/*"
                   onchange={handleLogoUpload}
@@ -794,20 +897,19 @@
                   </p>
                 {/if}
                 <p class="mt-2 text-xs text-muted-foreground">
-                  Save the general settings after upload to publish this logo to the live site
-                  header.
+                  Save changes to apply the logo.
                 </p>
               </div>
-            </Card.Content>
-          </Card.Root>
+            </div>
+          </section>
 
           <!-- Regional -->
-          <Card.Root>
-            <Card.Header>
-              <Card.Title>Regional Settings</Card.Title>
-            </Card.Header>
-            <Card.Content class="space-y-4">
-              <div class="grid gap-4 sm:grid-cols-2">
+          <section class="settings-section">
+            <div class="section-heading">
+              <h2 class="text-sm font-semibold">Regional settings</h2>
+            </div>
+            <div class="section-content space-y-4">
+              <div class="grid gap-4 lg:grid-cols-3">
                 <div class="space-y-2">
                   <label for="timezone" class="text-sm font-medium">Timezone</label>
                   <TimezonePicker id="timezone" bind:value={timezone} />
@@ -831,7 +933,6 @@
                     </Select.Content>
                   </Select.Root>
                 </div>
-              </div>
               <div class="space-y-2">
                 <label for="time-format" class="text-sm font-medium">Time format</label>
                 <select
@@ -844,20 +945,21 @@
                   </option>
                 </select>
               </div>
-            </Card.Content>
-          </Card.Root>
+              </div>
+            </div>
+          </section>
 
-          <Card.Root>
-            <Card.Header>
-              <Card.Title>SEO</Card.Title>
-              <Card.Description>Search engine optimization defaults</Card.Description>
-            </Card.Header>
-            <Card.Content class="space-y-4">
+          <section class="settings-section">
+            <div class="section-heading">
+              <h2 class="text-sm font-semibold">SEO</h2>
+
+            </div>
+            <div class="section-content space-y-4">
               <div class="space-y-2">
                 <label for="seo-suffix" class="text-sm font-medium">Title suffix</label>
-                <Input id="seo-suffix" placeholder="| My Site" bind:value={seoTitleSuffix} />
+                <Input id="seo-suffix" placeholder="My site" bind:value={seoTitleSuffix} />
                 <p class="text-xs text-muted-foreground">
-                  Appended to page titles, e.g. "My Post | My Site"
+                  Page titles use “Title | Suffix”. Leave blank to omit the suffix.
                 </p>
               </div>
               <div class="space-y-2">
@@ -868,11 +970,13 @@
                   bind:value={seoDescription}
                 />
               </div>
-            </Card.Content>
-          </Card.Root>
+            </div>
+          </section>
 
-          <div class="flex justify-end">
-            <Button type="submit" disabled={savingGeneral}>
+          <div class="flex flex-wrap items-center justify-end gap-3 py-4">
+            {#if actionError}<p role="alert" class="mr-auto text-sm text-destructive">{actionError}</p>{/if}
+            {#if generalDirty}<span class="text-xs text-muted-foreground">Unsaved changes</span>{/if}
+            <Button type="submit" disabled={savingGeneral || uploadingLogo || !generalDirty}>
               {#if savingGeneral}
                 <Loader2 class="mr-2 size-4 animate-spin" />
               {:else}
@@ -881,82 +985,35 @@
               Save changes
             </Button>
           </div>
+        </fieldset>
         </form>
       </Tabs.Content>
 
       <!-- Appearance tab -->
       <Tabs.Content value="appearance">
-        <div class="mt-6 space-y-6">
-          <!-- Theme selection -->
-          <Card.Root>
-            <Card.Header>
-              <Card.Title>
-                <div class="flex items-center gap-2">
-                  <Paintbrush class="size-5" />
-                  Theme
-                </div>
-              </Card.Title>
-              <Card.Description>Choose a theme for your public-facing site</Card.Description>
-            </Card.Header>
-            <Card.Content>
-              <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {#each LIVE_THEME_OPTIONS as theme}
-                  <button
-                    type="button"
-                    class="relative rounded-lg border-2 p-4 text-left transition-colors hover:bg-muted/50 {themeKey ===
-                    theme.key
-                      ? 'border-primary bg-primary/5'
-                      : 'border-transparent bg-muted/30'}"
-                    onclick={() => (themeKey = theme.key)}
-                  >
-                    {#if themeKey === theme.key}
-                      <div class="absolute right-2 top-2">
-                        <Check class="size-4 text-primary" />
-                      </div>
-                    {/if}
-                    <p class="font-medium">{theme.label}</p>
-                    <p class="mt-1 text-xs text-muted-foreground">
-                      {theme.description}
-                    </p>
-                  </button>
-                {/each}
-              </div>
-              <div class="mt-5 space-y-3 rounded-lg border border-dashed p-4">
-                <div>
-                  <p class="text-sm font-medium">Planned theme directions</p>
-                  <p class="text-xs text-muted-foreground">
-                    These designs remain visible in the admin as future-facing roadmap work, but
-                    they are not selectable until real theme packages ship.
-                  </p>
-                </div>
-                <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {#each PLANNED_THEME_OPTIONS as theme}
-                    <div class="rounded-lg border bg-muted/20 p-4 opacity-75">
-                      <div
-                        class="mb-2 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground"
-                      >
-                        Planned
-                      </div>
-                      <p class="font-medium">{theme.label}</p>
-                      <p class="mt-1 text-xs text-muted-foreground">
-                        {theme.description}
-                      </p>
-                    </div>
-                  {/each}
-                </div>
-              </div>
-            </Card.Content>
-          </Card.Root>
+        <form class="mt-4 space-y-0" onsubmit={(e) => { e.preventDefault(); void saveAppearance(); }}>
+          <fieldset disabled={savingAppearance} class="min-w-0">
+          <section class="settings-section">
+            <div class="section-heading"><h2 class="text-sm font-semibold">Public theme</h2></div>
+            <div class="section-content space-y-4">
+              <p class="text-sm">Default <Badge variant="outline">Active theme</Badge></p>
+              <label class="flex items-center justify-between gap-4 text-sm">
+                Show home page sidebar
+                <Switch aria-label="Show home page sidebar" bind:checked={themeShowSidebar} />
+              </label>
+              <label class="block space-y-2"><span class="text-sm font-medium">Footer text</span><Input bind:value={themeFooterText} placeholder="Published with Dhi." /></label>
+            </div>
+          </section>
 
           <!-- Accent color -->
-          <Card.Root>
-            <Card.Header>
-              <Card.Title>Accent Color</Card.Title>
-              <Card.Description>
+          <section class="settings-section">
+            <div class="section-heading">
+              <h2 class="text-sm font-semibold">Accent color</h2>
+              <p class="mt-1 text-sm text-muted-foreground">
                 Primary color used for buttons, links, and highlights
-              </Card.Description>
-            </Card.Header>
-            <Card.Content class="space-y-4">
+              </p>
+            </div>
+            <div class="section-content space-y-4">
               <div class="flex flex-wrap gap-2">
                 {#each ACCENT_PRESETS as preset}
                   <Tooltip.Root>
@@ -965,7 +1022,7 @@
                         <button
                           type="button"
                           {...props}
-                          aria-label={preset.label}
+                          aria-label={preset.label} aria-pressed={accentColor === preset.color}
                           class="group relative flex size-10 items-center justify-center rounded-full border-2 transition-transform hover:scale-110 {accentColor ===
                           preset.color
                             ? 'border-foreground'
@@ -995,89 +1052,24 @@
                   <Input
                     value={accentColor}
                     oninput={(e) => (accentColor = (e.target as HTMLInputElement).value)}
-                    class="w-28 font-mono text-sm"
+                    aria-label="Accent hex color" class="w-28 font-mono text-sm" pattern={"#[0-9a-fA-F]{6}"} required
                     placeholder="#6366f1"
                   />
                 </div>
               </div>
-            </Card.Content>
-          </Card.Root>
-
-          <Card.Root>
-            <Card.Header>
-              <Card.Title>Admin Preferences</Card.Title>
-              <Card.Description>
-                Personal operator preferences for how entry tables feel inside the admin.
-              </Card.Description>
-            </Card.Header>
-            <Card.Content class="space-y-4">
-              <div class="space-y-2">
-                <span class="text-sm font-medium">Entry table density</span>
-                <p class="text-xs text-muted-foreground">
-                  Sets your default scan density for entry tables across the admin. Individual
-                  collections can still override it for you if needed.
-                </p>
-                <Select.Root
-                  type="single"
-                  value={adminTableDensity}
-                  onValueChange={(value) => {
-                    if (value === "compact" || value === "default" || value === "comfortable") {
-                      adminTableDensity = value;
-                    }
-                  }}
-                >
-                  <Select.Trigger>
-                    {adminTableDensity === "compact"
-                      ? "Compact"
-                      : adminTableDensity === "comfortable"
-                        ? "Comfortable"
-                        : "Default"}
-                  </Select.Trigger>
-                  <Select.Content>
-                    <Select.Item value="compact">Compact</Select.Item>
-                    <Select.Item value="default">Default</Select.Item>
-                    <Select.Item value="comfortable">Comfortable</Select.Item>
-                  </Select.Content>
-                </Select.Root>
-              </div>
-            </Card.Content>
-            <div class="flex justify-end px-6 pb-6">
-              <Button onclick={saveAdminPreferences} disabled={savingAdminPreferences}>
-                {#if savingAdminPreferences}
-                  <Loader2 class="mr-2 size-4 animate-spin" />
-                {:else}
-                  <Save class="mr-2 size-4" />
-                {/if}
-                Save admin preferences
-              </Button>
             </div>
-          </Card.Root>
+          </section>
 
-          <Card.Root>
-            <Card.Header>
-              <Card.Title>Comment Component</Card.Title>
-              <Card.Description>
-                Configure the built-in comment partial for themes that want a production-ready
-                drop-in without custom frontend work.
-              </Card.Description>
-            </Card.Header>
-            <Card.Content class="space-y-4">
+          <section class="settings-section">
+            <div class="section-heading">
+              <h2 class="text-sm font-semibold">Comment appearance</h2>
+              <p class="mt-1 text-sm text-muted-foreground">
+                Labels and messages shown on the public site.
+              </p>
+            </div>
+            <div class="section-content space-y-4">
               <div class="grid gap-4 md:grid-cols-2">
-                <div class="rounded-lg border p-4">
-                  <div class="flex items-start justify-between gap-4">
-                    <div>
-                      <p class="text-sm font-medium">Show sidebar</p>
-                      <p class="text-xs text-muted-foreground">
-                        Keep the default home page sidebar visible in this theme.
-                      </p>
-                    </div>
-                    <Switch
-                      checked={themeShowSidebar}
-                      onCheckedChange={(checked) => (themeShowSidebar = checked)}
-                    />
-                  </div>
-                </div>
-                <div class="space-y-2 rounded-lg border p-4">
+                <div class="space-y-2">
                   <p class="text-sm font-medium">Comment layout</p>
                   <Select.Root
                     type="single"
@@ -1088,7 +1080,7 @@
                       }
                     }}
                   >
-                    <Select.Trigger class="w-full">
+                    <Select.Trigger aria-label="Comment layout" class="w-full">
                       {themeCommentsLayout === "stacked" ? "Stacked" : "Split"}
                     </Select.Trigger>
                     <Select.Content>
@@ -1102,7 +1094,7 @@
                 </div>
               </div>
 
-              <div class="rounded-lg border p-4">
+              <div class="py-2">
                 <div class="flex items-start justify-between gap-4">
                   <div>
                     <p class="text-sm font-medium">Show comment count</p>
@@ -1110,16 +1102,17 @@
                       Display the total approved comment count in the discussion header.
                     </p>
                   </div>
-                  <Switch
-                    checked={themeCommentsShowCount}
+                  <Switch aria-label="Show comment count" checked={themeCommentsShowCount}
                     onCheckedChange={(checked) => (themeCommentsShowCount = checked)}
                   />
                 </div>
               </div>
 
-              <div class="grid gap-4 md:grid-cols-2">
+              <details class="group">
+                <summary class="cursor-pointer py-2 text-sm font-medium">Customize comment labels and messages</summary>
+              <div class="mt-3 grid gap-4 md:grid-cols-2">
                 <label class="space-y-2">
-                  <span class="text-sm font-medium">Discussion eyebrow</span>
+                  <span class="text-sm font-medium">Discussion overline</span>
                   <Input bind:value={themeCommentsEyebrow} />
                 </label>
                 <label class="space-y-2">
@@ -1135,7 +1128,7 @@
                   <Input bind:value={themeCommentsEmptyBody} />
                 </label>
                 <label class="space-y-2">
-                  <span class="text-sm font-medium">Form eyebrow</span>
+                  <span class="text-sm font-medium">Form overline</span>
                   <Input bind:value={themeCommentsFormEyebrow} />
                 </label>
                 <label class="space-y-2">
@@ -1158,68 +1151,56 @@
                   <span class="text-sm font-medium">Closed title</span>
                   <Input bind:value={themeCommentsClosedTitle} />
                 </label>
-                <label class="space-y-2 md:col-span-2">
+                <label class="space-y-2">
                   <span class="text-sm font-medium">Pending success message</span>
                   <Input bind:value={themeCommentsSuccessPending} />
                 </label>
-                <label class="space-y-2 md:col-span-2">
+                <label class="space-y-2">
                   <span class="text-sm font-medium">Approved success message</span>
                   <Input bind:value={themeCommentsSuccessApproved} />
                 </label>
-                <label class="space-y-2 md:col-span-2">
-                  <span class="text-sm font-medium">Theme footer text</span>
-                  <Input bind:value={themeFooterText} placeholder="Published with Dhi." />
-                </label>
-              </div>
 
-              <div class="rounded-lg border border-dashed p-4">
-                <p class="text-sm font-medium">Variable contract</p>
-                <p class="mt-1 text-xs text-muted-foreground">
-                  The comment partial first looks for `--comment-*` variables, then common theme
-                  variables like `--primary`, `--secondary`, `--accent`, and `--border`, and finally
-                  falls back to its built-in light and dark defaults. Theme developers can map their
-                  own design tokens into the comment namespace without rewriting the component.
-                </p>
               </div>
-            </Card.Content>
-          </Card.Root>
+              </details>
+
+            </div>
+          </section>
 
           <!-- Navigation menu -->
-          <Card.Root>
-            <Card.Header>
-              <Card.Title>Navigation Menu</Card.Title>
-              <Card.Description>Define the links shown in your site's navigation</Card.Description>
-            </Card.Header>
-            <Card.Content class="space-y-3">
+          <section class="settings-section">
+            <div class="section-heading">
+              <h2 class="text-sm font-semibold">Navigation</h2>
+
+            </div>
+            <div class="section-content space-y-3">
               {#if navItems.length === 0}
                 <p class="py-4 text-center text-sm text-muted-foreground">
-                  No navigation items. Add one to get started.
+                  No navigation links.
                 </p>
               {:else}
                 {#each navItems as item, i}
-                  <div class="flex items-center gap-2">
-                    <GripVertical class="size-4 shrink-0 cursor-grab text-muted-foreground" />
+                  <div class="grid grid-cols-[1fr_auto] gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                    <div class="col-start-2 row-start-1 row-span-2 flex items-start gap-1 sm:col-start-3 sm:row-span-1">
+                      <Button variant="ghost" size="icon-sm" aria-label={`Move link ${i + 1} up`} disabled={i === 0} onclick={() => moveNavItem(i, -1)}><ArrowUp class="size-4" /></Button>
+                      <Button variant="ghost" size="icon-sm" aria-label={`Move link ${i + 1} down`} disabled={i === navItems.length - 1} onclick={() => moveNavItem(i, 1)}><ArrowDown class="size-4" /></Button>
+                      <Button variant="ghost" size="icon-sm" aria-label={`Remove link ${i + 1}`} onclick={() => removeNavItem(i)}><X class="size-4" /></Button>
+                    </div>
                     <Input
-                      placeholder="Label"
+                      aria-label={`Link ${i + 1} label`}
+                      placeholder="Label" required
                       value={item.label}
                       oninput={(e) =>
                         updateNavItem(i, "label", (e.target as HTMLInputElement).value)}
-                      class="flex-1"
+                      class="col-start-1 row-start-1"
                     />
                     <Input
-                      placeholder="/path or https://..."
+                      aria-label={`Link ${i + 1} URL`}
+                      placeholder="/about or https://example.com" required
                       value={item.url}
                       oninput={(e) => updateNavItem(i, "url", (e.target as HTMLInputElement).value)}
-                      class="flex-1"
+                      class="col-start-1 row-start-2 sm:col-start-2 sm:row-start-1"
                     />
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      class="size-8 shrink-0 p-0 text-destructive hover:text-destructive"
-                      onclick={() => removeNavItem(i)}
-                    >
-                      <X class="size-4" />
-                    </Button>
+
                   </div>
                 {/each}
               {/if}
@@ -1227,11 +1208,13 @@
                 <Plus class="mr-2 size-4" />
                 Add item
               </Button>
-            </Card.Content>
-          </Card.Root>
+            </div>
+          </section>
 
-          <div class="flex justify-end">
-            <Button onclick={saveAppearance} disabled={savingAppearance}>
+          <div class="flex flex-wrap items-center justify-end gap-3 py-4">
+            {#if actionError}<p role="alert" class="mr-auto text-sm text-destructive">{actionError}</p>{/if}
+            {#if appearanceDirty}<span class="text-xs text-muted-foreground">Unsaved changes</span>{/if}
+            <Button type="submit" disabled={savingAppearance || !appearanceDirty}>
               {#if savingAppearance}
                 <Loader2 class="mr-2 size-4 animate-spin" />
               {:else}
@@ -1240,22 +1223,75 @@
               Save appearance
             </Button>
           </div>
-        </div>
+        </fieldset>
+        </form>
+          <section class="settings-section">
+            <div class="section-heading">
+              <h2 class="text-sm font-semibold">Admin preferences</h2>
+
+            </div>
+            <div class="section-content space-y-4">
+              <div class="space-y-2">
+                <span class="text-sm font-medium">Entry table density</span>
+                <p class="text-xs text-muted-foreground">
+                  Applies to your account. Collection preferences can override this default.
+                </p>
+                <Select.Root
+                  type="single"
+                  value={adminTableDensity}
+                  onValueChange={(value) => {
+                    if (value === "compact" || value === "default" || value === "comfortable") {
+                      adminTableDensity = value;
+                    }
+                  }}
+                >
+                  <Select.Trigger aria-label="Entry table density" class="w-full">
+                    {adminTableDensity === "compact"
+                      ? "Compact"
+                      : adminTableDensity === "comfortable"
+                        ? "Comfortable"
+                        : "Default"}
+                  </Select.Trigger>
+                  <Select.Content>
+                    <Select.Item value="compact">Compact</Select.Item>
+                    <Select.Item value="default">Default</Select.Item>
+                    <Select.Item value="comfortable">Comfortable</Select.Item>
+                  </Select.Content>
+                </Select.Root>
+              </div>
+            <div class="flex flex-wrap items-center justify-end gap-3">
+              {#if preferencesError}<p role="alert" class="mr-auto text-sm text-destructive">{preferencesError}</p>{/if}
+              <Button onclick={saveAdminPreferences} disabled={savingAdminPreferences || !preferencesDirty}>
+                {#if savingAdminPreferences}
+                  <Loader2 class="mr-2 size-4 animate-spin" />
+                {:else}
+                  <Save class="mr-2 size-4" />
+                {/if}
+                Save admin preferences
+              </Button>
+            </div>
+            </div>
+          </section>
       </Tabs.Content>
 
       <!-- Domains tab -->
       <Tabs.Content value="domains">
-        <div class="mt-6 space-y-6">
-          <Card.Root>
-            <Card.Header>
+        <div class="mt-4 space-y-0">
+          <section class="settings-section">
+            <div class="section-heading">
               <div class="flex items-center justify-between">
                 <div>
-                  <Card.Title>Custom Domains</Card.Title>
-                  <Card.Description>Connect your own domain to this space</Card.Description>
+                  <h2 class="text-sm font-semibold">Custom domains</h2>
+                  <p class="mt-1 text-sm text-muted-foreground">Connect your own domain to this space</p>
                 </div>
+
+              </div>
+            </div>
+            <div class="section-content space-y-3">
                 <Button
                   size="sm"
                   onclick={() => {
+                    actionError = "";
                     editingDomain = null;
                     newDomain = "";
                     newDomainPrimary = false;
@@ -1265,11 +1301,10 @@
                   <Plus class="mr-2 size-4" />
                   Add domain
                 </Button>
-              </div>
-            </Card.Header>
-            <Card.Content>
-              {#if domainsLoading}
-                <div class="flex items-center justify-center py-8">
+              {#if domainError}
+                <div role="alert" class="space-y-3 py-4"><p class="text-sm text-destructive">{domainError}</p><Button variant="outline" onclick={loadDomains}>Try again</Button></div>
+              {:else if domainsLoading}
+                <div role="status" aria-label="Loading domains" class="flex items-center justify-center py-8">
                   <Loader2 class="size-5 animate-spin text-muted-foreground" />
                 </div>
               {:else if domains.length === 0}
@@ -1280,17 +1315,17 @@
               {:else}
                 <div class="space-y-3">
                   {#each domains as domain}
-                    <div class="flex items-start justify-between rounded-lg border p-4">
-                      <div class="flex items-center gap-3">
-                        <Globe class="size-5 text-muted-foreground" />
+                    <div class="flex min-w-0 flex-col gap-3 border-b py-4 xl:flex-row xl:justify-between">
+                      <div class="flex min-w-0 items-start gap-3">
+                        <Globe class="size-5 shrink-0 text-muted-foreground" />
                         <div>
-                          <div class="flex items-center gap-2">
-                            <p class="font-medium">{domain.domain}</p>
+                          <div class="flex flex-wrap items-center gap-2">
+                            <p class="break-all font-medium">{domain.domain}</p>
                             {#if domain.is_primary}
                               <Badge variant="default" class="text-[10px]">Primary</Badge>
                             {/if}
                           </div>
-                          <div class="flex items-center gap-2 text-xs text-muted-foreground">
+                          <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                             {#if domain.verified_at}
                               <span class="flex items-center gap-1 text-green-600">
                                 <CheckCircle class="size-3" />
@@ -1316,7 +1351,7 @@
                           {/if}
                           <div class="mt-3 rounded-lg bg-muted/40 p-3 text-xs">
                             <p class="font-medium text-foreground">Verification TXT record</p>
-                            <p class="mt-1 font-mono">{domain.verification_host}</p>
+                            <p class="mt-1 break-all font-mono">{domain.verification_host}</p>
                             <p class="mt-1 break-all font-mono">{domain.verification_value}</p>
                           </div>
                         </div>
@@ -1327,7 +1362,7 @@
                           size="sm"
                           class="h-7 text-xs"
                           onclick={() => verifyDomain(domain)}
-                          disabled={verifyingDomain === domain.id}
+                          disabled={!!verifyingDomain || !!refreshingDomain}
                         >
                           {#if verifyingDomain === domain.id}
                             <Loader2 class="mr-1 size-3 animate-spin" />
@@ -1342,7 +1377,7 @@
                           size="sm"
                           class="h-7 text-xs"
                           onclick={() => refreshDomainHealth(domain)}
-                          disabled={refreshingDomain === domain.id}
+                          disabled={!!verifyingDomain || !!refreshingDomain}
                         >
                           {#if refreshingDomain === domain.id}
                             <Loader2 class="mr-1 size-3 animate-spin" />
@@ -1356,15 +1391,17 @@
                           variant="ghost"
                           size="sm"
                           class="size-8 p-0"
-                          onclick={() => openEditDomain(domain)}
+                          aria-label={`Edit ${domain.domain}`}
+                          onclick={() => { actionError = ""; openEditDomain(domain); }}
                         >
                           <Pencil class="size-4" />
                         </Button>
                         <Button
                           variant="ghost"
                           size="sm"
-                          class="size-8 p-0 text-destructive"
+                          aria-label={`Remove ${domain.domain}`} class="size-8 p-0 text-destructive"
                           onclick={() => {
+                            actionError = "";
                             deletingDomain = domain;
                             showDeleteDomain = true;
                           }}
@@ -1376,114 +1413,32 @@
                   {/each}
                 </div>
               {/if}
-            </Card.Content>
-          </Card.Root>
+              {#if actionError && actionScope === "domains" && !showImportConfirm && !showTransferConfirm && !showAddDomain && !showDeleteDomain}<p role="alert" class="text-sm text-destructive">{actionError}</p>{/if}
+            </div>
+          </section>
 
-          <Card.Root>
-            <Card.Header>
-              <Card.Title>
-                <div class="flex items-center gap-2">
-                  <RefreshCw class="size-5" />
-                  Transfer Space
-                </div>
-              </Card.Title>
-              <Card.Description>
-                Move this space to another organization after reviewing every remapped member and
-                historical user reference.
-              </Card.Description>
-            </Card.Header>
-            <Card.Content class="space-y-3">
-              <div class="space-y-2">
-                <label for="transfer-org" class="text-sm font-medium">Target organization</label>
-                <Select.Root
-                  type="single"
-                  value={transferTargetOrgSlug}
-                  onValueChange={(value) => {
-                    if (value) transferTargetOrgSlug = value;
-                  }}
-                >
-                  <Select.Trigger id="transfer-org" class="w-full">
-                    {organizations.find(
-                      (organization) => organization.slug === transferTargetOrgSlug,
-                    )?.name ?? "Select organization"}
-                  </Select.Trigger>
-                  <Select.Content>
-                    {#each organizations.filter((organization) => organization.id !== auth.user?.organization?.id) as organization}
-                      <Select.Item value={organization.slug}>{organization.name}</Select.Item>
-                    {/each}
-                  </Select.Content>
-                </Select.Root>
-              </div>
-              <div class="rounded-md border bg-muted/30 px-3 py-3 text-sm text-muted-foreground">
-                Transfer is a high-impact operation. The move only succeeds if every carried user
-                reference can be matched by email in the target organization.
-              </div>
-              <Button
-                onclick={prepareTransfer}
-                disabled={loadingTransferPreview || transferTargetOrgSlug.length === 0}
-                variant="outline"
-                class="w-full"
-              >
-                {#if loadingTransferPreview}
-                  <Loader2 class="mr-2 size-4 animate-spin" />
-                  Preparing transfer...
-                {:else}
-                  <RefreshCw class="mr-2 size-4" />
-                  Review transfer plan
-                {/if}
-              </Button>
-            </Card.Content>
-          </Card.Root>
-
-          <Card.Root>
-            <Card.Header>
-              <Card.Title>DNS Configuration</Card.Title>
-            </Card.Header>
-            <Card.Content>
-              <div class="rounded-lg bg-muted/50 p-4">
-                <p class="mb-2 text-sm font-medium">Point your domain to Dhi</p>
-                <div class="space-y-2 text-sm text-muted-foreground">
-                  <p>
-                    Add a <code class="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
-                      CNAME
-                    </code> record pointing to your Dhi instance:
-                  </p>
-                  <div
-                    class="flex items-center gap-4 rounded border bg-background px-3 py-2 font-mono text-xs"
-                  >
-                    <span class="text-muted-foreground">CNAME</span>
-                    <span>→</span>
-                    <span class="font-medium">{window.location.hostname}</span>
-                  </div>
-                  <p>
-                    Or use an <code class="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
-                      A
-                    </code> record if your DNS provider doesn't support CNAME at the apex.
-                  </p>
-                </div>
-              </div>
-            </Card.Content>
-          </Card.Root>
+          <p class="py-4 text-sm text-muted-foreground">Add the TXT record shown for each domain to verify ownership. Point its CNAME to your public Dhi hostname, or its A / AAAA record to your server address.</p>
         </div>
       </Tabs.Content>
 
       <!-- Import/Export tab -->
       <Tabs.Content value="import-export">
-        <div class="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          <Card.Root>
-            <Card.Header>
-              <Card.Title>
+        <div class="mt-4 space-y-0">
+          {#if canExport}
+          <section class="settings-section">
+            <div class="section-heading">
+              <h2 class="text-sm font-semibold">
                 <div class="flex items-center gap-2">
                   <Download class="size-5" />
-                  Export Space
+                  Export space
                 </div>
-              </Card.Title>
-              <Card.Description>
-                Download this space as a JSON file including collections, entries, and settings.
-              </Card.Description>
-            </Card.Header>
-            <Card.Content>
-              <Button onclick={handleExport} disabled={exporting} class="w-full">
+              </h2>
+              <p class="mt-1 text-sm text-muted-foreground">
+                Download collections, entries, and settings as JSON. Uploaded files are not included.
+              </p>
+            </div>
+            <div class="section-content ">
+              <Button onclick={handleExport} disabled={exporting} class="w-full sm:w-auto">
                 {#if exporting}
                   <Loader2 class="mr-2 size-4 animate-spin" />
                   Exporting...
@@ -1492,22 +1447,23 @@
                   Export as JSON
                 {/if}
               </Button>
-            </Card.Content>
-          </Card.Root>
+              {#if actionError && actionScope === "export" && !showImportConfirm && !showTransferConfirm && !showAddDomain && !showDeleteDomain}<p role="alert" class="text-sm text-destructive">{actionError}</p>{/if}
+            </div>
+          </section>
 
-          <Card.Root>
-            <Card.Header>
-              <Card.Title>
+          <section class="settings-section">
+            <div class="section-heading">
+              <h2 class="text-sm font-semibold">
                 <div class="flex items-center gap-2">
                   <Copy class="size-5" />
-                  Duplicate Space
+                  Duplicate space
                 </div>
-              </Card.Title>
-              <Card.Description>
-                Clone this space into another space in the current organization.
-              </Card.Description>
-            </Card.Header>
-            <Card.Content class="space-y-3">
+              </h2>
+              <p class="mt-1 text-sm text-muted-foreground">
+                Copy content and settings in this organization. Media links keep using the original files.
+              </p>
+            </div>
+            <div class="section-content space-y-3">
               <div class="space-y-2">
                 <label for="duplicate-name" class="text-sm font-medium">New space name</label>
                 <Input id="duplicate-name" bind:value={duplicateName} />
@@ -1525,7 +1481,7 @@
                 disabled={duplicating ||
                   duplicateName.trim().length === 0 ||
                   duplicateSlug.trim().length === 0}
-                class="w-full"
+                class="w-full sm:w-auto"
               >
                 {#if duplicating}
                   <Loader2 class="mr-2 size-4 animate-spin" />
@@ -1535,24 +1491,26 @@
                   Duplicate space
                 {/if}
               </Button>
-            </Card.Content>
-          </Card.Root>
+              {#if actionError && actionScope === "duplicate" && !showImportConfirm && !showTransferConfirm && !showAddDomain && !showDeleteDomain}<p role="alert" class="text-sm text-destructive">{actionError}</p>{/if}
+            </div>
+          </section>
 
-          <Card.Root>
-            <Card.Header>
-              <Card.Title>
+          {/if}
+          <section class="settings-section">
+            <div class="section-heading">
+              <h2 class="text-sm font-semibold">
                 <div class="flex items-center gap-2">
                   <Upload class="size-5" />
-                  Import Space
+                  Import space
                 </div>
-              </Card.Title>
-              <Card.Description>
-                Review the file first, then import it into a new space with clear validation
-                feedback.
-              </Card.Description>
-            </Card.Header>
-            <Card.Content class="space-y-3">
+              </h2>
+              <p class="mt-1 text-sm text-muted-foreground">
+                Create a new space from a Dhi JSON export. Existing spaces are kept.
+              </p>
+            </div>
+            <div class="section-content space-y-3">
               <input
+                bind:this={importInput} aria-label="Import JSON file" disabled={importing}
                 type="file"
                 accept=".json,application/json"
                 onchange={handleFileSelect}
@@ -1560,9 +1518,9 @@
               />
               {#if importFile}
                 <div
-                  class="flex items-center justify-between rounded-lg border bg-muted/50 px-3 py-2"
+                  class="flex items-center justify-between gap-3 rounded-lg border bg-muted/50 px-3 py-2"
                 >
-                  <span class="text-sm">{importFile.name}</span>
+                  <span class="min-w-0 break-all text-sm">{importFile.name}</span>
                   <span class="text-xs text-muted-foreground">
                     {(importFile.size / 1024).toFixed(1)} KB
                   </span>
@@ -1582,263 +1540,233 @@
                   {/if}
                 </Button>
               {/if}
-            </Card.Content>
-          </Card.Root>
+              {#if actionError && actionScope === "import" && !showImportConfirm && !showTransferConfirm && !showAddDomain && !showDeleteDomain}<p role="alert" class="text-sm text-destructive">{actionError}</p>{/if}
+            </div>
+          </section>
+          {#if canTransfer}
+          <section class="settings-section">
+            <div class="section-heading">
+              <h2 class="text-sm font-semibold">
+                <div class="flex items-center gap-2">
+                  <RefreshCw class="size-5" />
+                  Transfer space
+                </div>
+              </h2>
+              <p class="mt-1 text-sm text-muted-foreground">
+                Move this space to an organization you own. You will need to sign in again.
+              </p>
+            </div>
+            <div class="section-content space-y-3">
+              {#if organizationsLoading}
+                <p role="status" class="text-sm text-muted-foreground">Loading organizations…</p>
+              {:else if organizationsError}
+                <p role="alert" class="text-sm text-destructive">{organizationsError}</p>
+                <Button variant="outline" onclick={loadOrganizations}>Try again</Button>
+              {:else if targetOrganizations.length === 0}
+                <p class="text-sm text-muted-foreground">No other organizations available.</p>
+              {:else}
+              <div class="space-y-2">
+                <label for="transfer-org" class="text-sm font-medium">Target organization</label>
+                <Select.Root
+                  type="single"
+                  disabled={loadingTransferPreview || transfering}
+                  value={transferTargetOrgSlug}
+                  onValueChange={(value) => {
+                    if (value) transferTargetOrgSlug = value;
+                  }}
+                >
+                  <Select.Trigger id="transfer-org" class="w-full">
+                    {organizations.find(
+                      (organization) => organization.slug === transferTargetOrgSlug,
+                    )?.name ?? "Select organization"}
+                  </Select.Trigger>
+                  <Select.Content>
+                    {#each targetOrganizations as organization}
+                      <Select.Item value={organization.slug}>{organization.name}</Select.Item>
+                    {/each}
+                  </Select.Content>
+                </Select.Root>
+              </div>
+              <div class="rounded-md border bg-muted/30 px-3 py-3 text-sm text-muted-foreground">
+                Every member and historical user must have a matching email in the target organization.
+              </div>
+              <Button
+                onclick={prepareTransfer}
+                disabled={loadingTransferPreview || transferTargetOrgSlug.length === 0}
+                variant="outline"
+                class="w-full sm:w-auto"
+              >
+                {#if loadingTransferPreview}
+                  <Loader2 class="mr-2 size-4 animate-spin" />
+                  Preparing transfer...
+                {:else}
+                  <RefreshCw class="mr-2 size-4" />
+                  Review transfer plan
+                {/if}
+              </Button>
+              {/if}
+              {#if actionError && actionScope === "transfer" && !showImportConfirm && !showTransferConfirm && !showAddDomain && !showDeleteDomain}<p role="alert" class="text-sm text-destructive">{actionError}</p>{/if}
+            </div>
+          </section>
+          {/if}
         </div>
       </Tabs.Content>
 
       <Tabs.Content value="comments">
-        <div class="mt-6 space-y-6">
-          <Card.Root>
-            <Card.Header>
-              <Card.Title>Comment Defaults</Card.Title>
-              <Card.Description>
-                Set the default public comment behavior for this space. Collections can inherit this
-                policy or override it.
-              </Card.Description>
-            </Card.Header>
-            <Card.Content class="space-y-4">
-              <div class="grid gap-4 md:grid-cols-2">
-                <div class="rounded-lg border p-4">
-                  <div class="flex items-start justify-between gap-4">
-                    <div>
-                      <p class="text-sm font-medium">Enable comments</p>
-                      <p class="text-xs text-muted-foreground">
-                        Turn comments on or off by default for collections in this space.
-                      </p>
-                    </div>
-                    <Switch
-                      checked={commentsEnabled}
-                      onCheckedChange={(checked) => (commentsEnabled = checked)}
-                    />
+        <form class="mt-4" onsubmit={(e) => { e.preventDefault(); void saveComments(); }}>
+          <fieldset disabled={savingComments} class="min-w-0">
+            <section class="settings-section">
+              <div class="section-heading">
+                <h2 class="text-sm font-semibold">Comment defaults</h2>
+                <p class="mt-1 text-sm text-muted-foreground">Collections can inherit these defaults or set their own policy.</p>
+              </div>
+              <div class="section-content grid gap-5 sm:grid-cols-2">
+                <div class="flex items-start justify-between gap-4 py-1">
+                  <div>
+                    <p class="text-sm font-medium">Enable comments</p>
                   </div>
+                  <Switch aria-label="Enable comments" checked={commentsEnabled}  onCheckedChange={(value) => (commentsEnabled = value)} />
                 </div>
-                <div class="rounded-lg border p-4">
-                  <div class="flex items-start justify-between gap-4">
-                    <div>
-                      <p class="text-sm font-medium">Replies</p>
-                      <p class="text-xs text-muted-foreground">
-                        Allow threaded replies unless a collection overrides this.
-                      </p>
-                    </div>
-                    <Switch
-                      checked={commentRepliesEnabled}
-                      onCheckedChange={(checked) => (commentRepliesEnabled = checked)}
-                    />
+                <label class="block space-y-2">
+                  <span class="text-sm font-medium">Moderation</span>
+                  <select class="h-9 w-full rounded-md border bg-background px-3 text-sm" bind:value={commentModerationMode}>
+                    <option value="premoderated">Review before publishing</option>
+                    <option value="auto_approve">Approve automatically</option>
+                  </select>
+                </label>
+                <div class="flex items-start justify-between gap-4 py-1">
+                  <div>
+                    <p class="text-sm font-medium">Replies</p>
                   </div>
+                  <Switch aria-label="Replies" checked={commentRepliesEnabled}  onCheckedChange={(value) => (commentRepliesEnabled = value)} />
                 </div>
-                <div class="space-y-2 rounded-lg border p-4">
-                  <p class="text-sm font-medium">Moderation mode</p>
-                  <Select.Root
-                    type="single"
-                    value={commentModerationMode}
-                    onValueChange={(value) => {
-                      if (value) {
-                        commentModerationMode = value as "premoderated" | "auto_approve";
-                      }
-                    }}
-                  >
-                    <Select.Trigger class="w-full">
-                      {commentModerationMode === "auto_approve" ? "Auto approve" : "Pre-moderated"}
-                    </Select.Trigger>
-                    <Select.Content>
-                      <Select.Item value="premoderated">Pre-moderated</Select.Item>
-                      <Select.Item value="auto_approve">Auto approve</Select.Item>
-                    </Select.Content>
-                  </Select.Root>
+                <label class="block space-y-2">
+                  <span class="text-sm font-medium">Maximum nesting depth</span>
+                  <Input type="number" required step="1" min="1" max="8" bind:value={commentMaxNestingDepth} disabled={!commentRepliesEnabled}/>
+                </label>
+                <div class="space-y-2">
+                  <label for="comments-close-days" class="text-sm font-medium">Close after days</label>
+                  <Input id="comments-close-days" aria-describedby="comments-close-help" type="number" required step="1" min="0" bind:value={commentCloseAfterDays} />
+                  <p id="comments-close-help" class="text-xs text-muted-foreground">0 keeps comments open.</p>
                 </div>
-                <div class="space-y-2 rounded-lg border p-4">
-                  <p class="text-sm font-medium">Rate limit strictness</p>
-                  <Select.Root
-                    type="single"
-                    value={commentRateLimit}
-                    onValueChange={(value) => {
-                      if (value) {
-                        commentRateLimit = value as "relaxed" | "standard" | "strict";
-                      }
-                    }}
-                  >
-                    <Select.Trigger class="w-full">
-                      {commentRateLimit[0].toUpperCase() + commentRateLimit.slice(1)}
-                    </Select.Trigger>
-                    <Select.Content>
-                      <Select.Item value="relaxed">Relaxed</Select.Item>
-                      <Select.Item value="standard">Standard</Select.Item>
-                      <Select.Item value="strict">Strict</Select.Item>
-                    </Select.Content>
-                  </Select.Root>
+                <div class="flex items-start justify-between gap-4 py-1">
+                  <div>
+                    <p class="text-sm font-medium">Published entries only</p>
+                  </div>
+                  <Switch aria-label="Published entries only" checked={commentPublishedOnly}  onCheckedChange={(value) => (commentPublishedOnly = value)} />
                 </div>
               </div>
-
-              <div class="grid gap-4 md:grid-cols-3">
-                <label class="space-y-2 rounded-lg border p-4">
-                  <span class="text-sm font-medium">Max nesting depth</span>
-                  <Input
-                    type="number"
-                    min="1"
-                    max="8"
-                    bind:value={commentMaxNestingDepth}
-                    disabled={!commentRepliesEnabled}
-                  />
+            </section>
+            <section class="settings-section">
+              <div class="section-heading">
+                <h2 class="text-sm font-semibold">Participation</h2>
+              </div>
+              <div class="section-content grid gap-5 sm:grid-cols-2">
+                <div class="flex items-start justify-between gap-4 py-1">
+                  <div>
+                    <p class="text-sm font-medium">Require login</p>
+                    <p class="mt-1 text-xs text-muted-foreground">Only authenticated CMS users can comment.</p>
+                  </div>
+                  <Switch aria-label="Require login" checked={commentRequireLogin}  onCheckedChange={(value) => (commentRequireLogin = value)} />
+                </div>
+                <div class="flex items-start justify-between gap-4 py-1">
+                  <div>
+                    <p class="text-sm font-medium">Allow anonymous comments</p>
+                  </div>
+                  <Switch aria-label="Allow anonymous comments" checked={!commentRequireLogin && commentAnonymousAllowed} disabled={commentRequireLogin} onCheckedChange={(value) => (commentAnonymousAllowed = value)} />
+                </div>
+                <div class="flex items-start justify-between gap-4 py-1">
+                  <div>
+                    <p class="text-sm font-medium">Require email</p>
+                  </div>
+                  <Switch aria-label="Require email" checked={commentRequireLogin || commentEmailRequired} disabled={commentRequireLogin} onCheckedChange={(value) => (commentEmailRequired = value)} />
+                </div>
+              </div>
+            </section>
+            <section class="settings-section">
+              <div class="section-heading">
+                <h2 class="text-sm font-semibold">Spam protection</h2>
+              </div>
+              <div class="section-content grid gap-5 sm:grid-cols-2">
+                <div class="flex items-start justify-between gap-4 py-1">
+                  <div>
+                    <p class="text-sm font-medium">Check for spam</p>
+                    <p class="mt-1 text-xs text-muted-foreground">Detect duplicate and repeated submissions.</p>
+                  </div>
+                  <Switch aria-label="Check for spam" checked={commentSpamCheckEnabled}  onCheckedChange={(value) => (commentSpamCheckEnabled = value)} />
+                </div>
+                <label class="block space-y-2">
+                  <span class="text-sm font-medium">Rate limit</span>
+                  <select class="h-9 w-full rounded-md border bg-background px-3 text-sm" bind:value={commentRateLimit}>
+                    <option value="relaxed">Relaxed</option>
+                    <option value="standard">Standard</option>
+                    <option value="strict">Strict</option>
+                  </select>
                 </label>
-                <label class="space-y-2 rounded-lg border p-4">
-                  <span class="text-sm font-medium">Max links per comment</span>
-                  <Input type="number" min="0" max="20" bind:value={commentMaxLinks} />
-                </label>
-                <label class="space-y-2 rounded-lg border p-4">
-                  <span class="text-sm font-medium">Close after days</span>
-                  <Input type="number" min="0" bind:value={commentCloseAfterDays} />
-                  <p class="text-xs text-muted-foreground">Use 0 to leave comments open.</p>
+                <label class="block space-y-2">
+                  <span class="text-sm font-medium">Maximum links per comment</span>
+                  <Input type="number" required step="1" min="0" max="20" bind:value={commentMaxLinks} />
                 </label>
               </div>
-
-              <div class="grid gap-4 md:grid-cols-2">
-                <div class="rounded-lg border p-4">
-                  <div class="flex items-start justify-between gap-4">
-                    <div>
-                      <p class="text-sm font-medium">Allow anonymous comments</p>
-                      <p class="text-xs text-muted-foreground">
-                        Visitors can comment without a CMS session.
-                      </p>
-                    </div>
-                    <Switch
-                      checked={commentAnonymousAllowed}
-                      disabled={commentRequireLogin}
-                      onCheckedChange={(checked) => (commentAnonymousAllowed = checked)}
-                    />
+            </section>
+            <section class="settings-section">
+              <div class="section-heading">
+                <h2 class="text-sm font-semibold">Notifications and automation</h2>
+              </div>
+              <div class="section-content grid gap-5 sm:grid-cols-2">
+                <div class="flex items-start justify-between gap-4 py-1">
+                  <div>
+                    <p class="text-sm font-medium">Automation events</p>
+                    <p class="mt-1 text-xs text-muted-foreground">Send comment events to flows and webhooks.</p>
                   </div>
+                  <Switch aria-label="Automation events" checked={commentEmitAutomationEvents}  onCheckedChange={(value) => (commentEmitAutomationEvents = value)} />
                 </div>
-                <div class="rounded-lg border p-4">
-                  <div class="flex items-start justify-between gap-4">
-                    <div>
-                      <p class="text-sm font-medium">Require email</p>
-                      <p class="text-xs text-muted-foreground">
-                        Collect email addresses for public commenters.
-                      </p>
-                    </div>
-                    <Switch
-                      checked={commentEmailRequired}
-                      onCheckedChange={(checked) => (commentEmailRequired = checked)}
-                    />
+                <div class="flex items-start justify-between gap-4 py-1">
+                  <div>
+                    <p class="text-sm font-medium">Notification email</p>
+                    <p class="mt-1 text-xs text-muted-foreground">Send new comments to the space reply-to or sender address.</p>
                   </div>
-                </div>
-                <div class="rounded-lg border p-4">
-                  <div class="flex items-start justify-between gap-4">
-                    <div>
-                      <p class="text-sm font-medium">Spam heuristics</p>
-                      <p class="text-xs text-muted-foreground">
-                        Block duplicate bodies and suspicious repeated submissions.
-                      </p>
-                    </div>
-                    <Switch
-                      checked={commentSpamCheckEnabled}
-                      onCheckedChange={(checked) => (commentSpamCheckEnabled = checked)}
-                    />
-                  </div>
-                </div>
-                <div class="rounded-lg border p-4">
-                  <div class="flex items-start justify-between gap-4">
-                    <div>
-                      <p class="text-sm font-medium">Require login</p>
-                      <p class="text-xs text-muted-foreground">
-                        Only authenticated CMS users can comment.
-                      </p>
-                    </div>
-                    <Switch
-                      checked={commentRequireLogin}
-                      onCheckedChange={(checked) => (commentRequireLogin = checked)}
-                    />
-                  </div>
-                </div>
-                <div class="rounded-lg border p-4">
-                  <div class="flex items-start justify-between gap-4">
-                    <div>
-                      <p class="text-sm font-medium">Published entries only</p>
-                      <p class="text-xs text-muted-foreground">
-                        Restrict public comments to published content.
-                      </p>
-                    </div>
-                    <Switch
-                      checked={commentPublishedOnly}
-                      onCheckedChange={(checked) => (commentPublishedOnly = checked)}
-                    />
-                  </div>
-                </div>
-                <div class="rounded-lg border p-4">
-                  <div class="flex items-start justify-between gap-4">
-                    <div>
-                      <p class="text-sm font-medium">Automation events</p>
-                      <p class="text-xs text-muted-foreground">
-                        Emit comment events for flows and webhooks.
-                      </p>
-                    </div>
-                    <Switch
-                      checked={commentEmitAutomationEvents}
-                      onCheckedChange={(checked) => (commentEmitAutomationEvents = checked)}
-                    />
-                  </div>
-                </div>
-                <div class="rounded-lg border p-4">
-                  <div class="flex items-start justify-between gap-4">
-                    <div>
-                      <p class="text-sm font-medium">Notification email</p>
-                      <p class="text-xs text-muted-foreground">
-                        Send a new-comment email to the space reply-to or sender address.
-                      </p>
-                    </div>
-                    <Switch
-                      checked={commentNotificationEmailEnabled}
-                      onCheckedChange={(checked) => (commentNotificationEmailEnabled = checked)}
-                    />
-                  </div>
+                  <Switch aria-label="Notification email" checked={commentNotificationEmailEnabled}  onCheckedChange={(value) => (commentNotificationEmailEnabled = value)} />
                 </div>
               </div>
-
-              <div class="flex justify-end">
-                <Button onclick={saveComments} disabled={savingComments}>
-                  {savingComments ? "Saving..." : "Save comment defaults"}
-                </Button>
-              </div>
-            </Card.Content>
-          </Card.Root>
-        </div>
+            </section>
+            <div class="flex flex-wrap items-center justify-end gap-3 py-4">{#if actionError}<p role="alert" class="mr-auto text-sm text-destructive">{actionError}</p>{/if}{#if commentsDirty}<span class="text-xs text-muted-foreground">Unsaved changes</span>{/if}
+              <Button type="submit" disabled={savingComments || !commentsDirty}>{#if savingComments}<Loader2 class="size-4 animate-spin" />{/if}{savingComments ? "Saving…" : "Save comment defaults"}</Button>
+            </div>
+          </fieldset>
+        </form>
       </Tabs.Content>
 
       <!-- Email tab -->
       <Tabs.Content value="email">
         <form
-          class="mt-6 space-y-6"
+          class="mt-4 space-y-0"
           onsubmit={(e) => {
             e.preventDefault();
             saveEmail();
           }}
         >
-          <Card.Root>
-            <Card.Header>
-              <Card.Title>
+          <fieldset disabled={savingEmail} class="min-w-0">
+          <section class="settings-section">
+            <div class="section-heading">
+              <h2 class="text-sm font-semibold">
                 <div class="flex items-center gap-2">
                   <Mail class="size-5" />
-                  Outgoing Email
+                  Outgoing email
                 </div>
-              </Card.Title>
-              <Card.Description>
-                Configure the sender identity and footer used for newsletters and other space-level
-                email flows
-              </Card.Description>
-            </Card.Header>
-            <Card.Content class="space-y-4">
-              <div class="rounded-lg border border-dashed p-3">
-                <p class="text-xs text-muted-foreground">
-                  SMTP transport still comes from server configuration. These settings are persisted
-                  per space and control how outgoing email identifies itself.
-                </p>
-              </div>
+              </h2>
+              <p class="mt-1 text-sm text-muted-foreground">
+                Sender and footers for this space. Email delivery is configured on the server.
+              </p>
+            </div>
+            <div class="section-content space-y-4">
+
               <div class="grid gap-4 sm:grid-cols-2">
                 <div class="space-y-2">
                   <label for="smtp-from-name" class="text-sm font-medium">From name</label>
                   <Input
                     id="smtp-from-name"
-                    placeholder="Lineage Academy"
+                    placeholder="Site name"
                     bind:value={smtpFromName}
                   />
                 </div>
@@ -1862,15 +1790,7 @@
                     bind:value={smtpReplyTo}
                   />
                 </div>
-                <div class="space-y-2">
-                  <label for="smtp-host" class="text-sm font-medium">SMTP transport</label>
-                  <Input
-                    id="smtp-host"
-                    placeholder="Server-managed transport"
-                    bind:value={smtpHost}
-                    disabled
-                  />
-                </div>
+
               </div>
               <div class="space-y-2">
                 <label for="smtp-footer-text" class="text-sm font-medium">Footer text</label>
@@ -1893,19 +1813,16 @@
                   placeholder="<p>You are receiving this because you subscribed to updates from this space.</p>"
                 ></textarea>
                 <p class="text-xs text-muted-foreground">
-                  Appended to HTML email bodies. Keep this short and sender-focused.
+                  Appended to HTML emails.
                 </p>
               </div>
-            </Card.Content>
-          </Card.Root>
+            </div>
+          </section>
 
-          <p class="text-xs text-muted-foreground">
-            SMTP credentials remain server-managed, but sender identity, reply-to, and footer
-            content now persist per space and are used by newsletters and subscription emails.
-          </p>
-
-          <div class="flex justify-end">
-            <Button type="submit" disabled={savingEmail}>
+          <div class="flex flex-wrap items-center justify-end gap-3 py-4">
+            {#if actionError}<p role="alert" class="mr-auto text-sm text-destructive">{actionError}</p>{/if}
+            {#if emailDirty}<span class="text-xs text-muted-foreground">Unsaved changes</span>{/if}
+            <Button type="submit" disabled={savingEmail || !emailDirty}>
               {#if savingEmail}
                 <Loader2 class="mr-2 size-4 animate-spin" />
                 Saving
@@ -1915,15 +1832,16 @@
               {/if}
             </Button>
           </div>
+        </fieldset>
         </form>
       </Tabs.Content>
-    </Tabs.Root>
-  {/if}
+    {/if}
+  </Tabs.Root>
 </div>
 
 <!-- Add domain dialog -->
 <Dialog.Root bind:open={showAddDomain}>
-  <Dialog.Content class="sm:max-w-md">
+  <Dialog.Content showCloseButton={!addingDomain} class="sm:max-w-md" onEscapeKeydown={(e) => { if (addingDomain) e.preventDefault(); }} onInteractOutside={(e) => { if (addingDomain) e.preventDefault(); }}>
     <Dialog.Header>
       <Dialog.Title>{editingDomain ? "Edit custom domain" : "Add custom domain"}</Dialog.Title>
       <Dialog.Description>
@@ -1939,15 +1857,17 @@
     >
       <div class="space-y-2">
         <label for="domain-name" class="text-sm font-medium">Domain</label>
-        <Input id="domain-name" placeholder="blog.example.com" bind:value={newDomain} required />
+        <Input id="domain-name" placeholder="blog.example.com" bind:value={newDomain} disabled={addingDomain} required />
       </div>
       <label class="flex items-center gap-2">
-        <input type="checkbox" bind:checked={newDomainPrimary} class="size-4 rounded border" />
+        <input type="checkbox" disabled={addingDomain} bind:checked={newDomainPrimary} class="size-4 rounded border" />
         <span class="text-sm">Set as primary domain</span>
       </label>
+      {#if actionError}<p role="alert" class="text-sm text-destructive">{actionError}</p>{/if}
       <Dialog.Footer>
         <Button
           variant="outline"
+          disabled={addingDomain}
           type="button"
           onclick={() => {
             showAddDomain = false;
@@ -1958,7 +1878,7 @@
         >
           Cancel
         </Button>
-        <Button type="submit" disabled={addingDomain || !newDomain}>
+        <Button type="submit" disabled={addingDomain || !newDomain.trim()}>
           {addingDomain
             ? editingDomain
               ? "Saving..."
@@ -1974,7 +1894,7 @@
 
 <!-- Import confirmation -->
 <AlertDialog.Root bind:open={showImportConfirm}>
-  <AlertDialog.Content>
+  <AlertDialog.Content class="max-h-[85dvh] overflow-y-auto" onEscapeKeydown={(e) => { if (importing || transfering || deleteDomainPending) e.preventDefault(); }}>
     <AlertDialog.Header>
       <AlertDialog.Title>Import space</AlertDialog.Title>
       <AlertDialog.Description>
@@ -1984,7 +1904,15 @@
     </AlertDialog.Header>
     {#if importValidation}
       <div class="space-y-4 text-sm">
-        <div class="grid gap-3 sm:grid-cols-3">
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="space-y-2"><span class="text-sm font-medium">Imported space name</span><Input bind:value={importName} disabled={importing} /></label>
+          <div class="space-y-2">
+            <label for="import-space-slug" class="text-sm font-medium">Imported space slug</label>
+            <Input id="import-space-slug" aria-describedby="import-slug-help" bind:value={importSlug} disabled={importing} placeholder="my-imported-space" />
+            <p id="import-slug-help" class="text-xs text-muted-foreground">Choose an unused slug. Lowercase letters, numbers, and hyphens.</p>
+          </div>
+        </div>
+        <div class="grid gap-3 sm:grid-cols-2">
           <div class="rounded-lg border p-3">
             <p class="text-[11px] uppercase tracking-wide text-muted-foreground">Collections</p>
             <p class="mt-1 text-lg font-semibold">{importValidation.collections}</p>
@@ -1993,10 +1921,7 @@
             <p class="text-[11px] uppercase tracking-wide text-muted-foreground">Entries</p>
             <p class="mt-1 text-lg font-semibold">{importValidation.entries}</p>
           </div>
-          <div class="rounded-lg border p-3">
-            <p class="text-[11px] uppercase tracking-wide text-muted-foreground">Target slug</p>
-            <p class="mt-1 text-sm font-semibold">{importValidation.suggested.slug || "—"}</p>
-          </div>
+
         </div>
         {#if importValidation.warnings?.length}
           <div class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
@@ -2020,17 +1945,18 @@
         {/if}
       </div>
     {/if}
+    {#if actionError}<p role="alert" class="text-sm text-destructive">{actionError}</p>{/if}
     <AlertDialog.Footer>
-      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action onclick={handleImport} disabled={importing || !importValidation?.valid}>
+      <AlertDialog.Cancel disabled={importing || transfering || deleteDomainPending}>Cancel</AlertDialog.Cancel>
+      <Button onclick={handleImport} disabled={importing || !importValidation?.valid || !importName.trim() || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(importSlug)}>
         {importing ? "Importing..." : "Import"}
-      </AlertDialog.Action>
+      </Button>
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>
 
 <AlertDialog.Root bind:open={showTransferConfirm}>
-  <AlertDialog.Content>
+  <AlertDialog.Content class="max-h-[85dvh] overflow-y-auto" onEscapeKeydown={(e) => { if (importing || transfering || deleteDomainPending) e.preventDefault(); }}>
     <AlertDialog.Header>
       <AlertDialog.Title>Transfer this space?</AlertDialog.Title>
       <AlertDialog.Description>
@@ -2075,20 +2001,21 @@
       </div>
     {/if}
 
+    {#if actionError}<p role="alert" class="text-sm text-destructive">{actionError}</p>{/if}
     <AlertDialog.Footer>
-      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action
+      <AlertDialog.Cancel disabled={importing || transfering || deleteDomainPending}>Cancel</AlertDialog.Cancel>
+      <Button
         onclick={confirmTransfer}
         disabled={transfering || (transferPreview?.unresolved_count ?? 1) > 0}
       >
         {transfering ? "Transferring..." : "Transfer space"}
-      </AlertDialog.Action>
+      </Button>
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>
 
 <AlertDialog.Root bind:open={showDeleteDomain}>
-  <AlertDialog.Content>
+  <AlertDialog.Content class="max-h-[85dvh] overflow-y-auto" onEscapeKeydown={(e) => { if (importing || transfering || deleteDomainPending) e.preventDefault(); }}>
     <AlertDialog.Header>
       <AlertDialog.Title>Remove domain</AlertDialog.Title>
       <AlertDialog.Description>
@@ -2097,8 +2024,9 @@
         {/if}
       </AlertDialog.Description>
     </AlertDialog.Header>
+    {#if actionError}<p role="alert" class="text-sm text-destructive">{actionError}</p>{/if}
     <AlertDialog.Footer>
-      <AlertDialog.Cancel
+      <AlertDialog.Cancel disabled={deleteDomainPending}
         onclick={() => {
           deletingDomain = null;
           showDeleteDomain = false;
@@ -2106,9 +2034,26 @@
       >
         Cancel
       </AlertDialog.Cancel>
-      <AlertDialog.Action onclick={deleteDomain} disabled={deleteDomainPending}>
+      <Button onclick={deleteDomain} disabled={deleteDomainPending}>
         {deleteDomainPending ? "Removing..." : "Remove"}
-      </AlertDialog.Action>
+      </Button>
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>
+
+<style>
+  .settings-section {
+    display: grid;
+    gap: 1rem;
+    padding: 1.25rem 0;
+    border-bottom: 1px solid var(--border);
+    align-items: start;
+  }
+  .section-heading, .section-content { min-width: 0; }
+  .section-content { width: 100%; }
+
+  @media (min-width: 1024px) {
+    .settings-section { grid-template-columns: minmax(10rem, 1fr) minmax(0, 3fr); gap: 2rem; }
+    .section-content { max-width: 64rem; }
+  }
+</style>

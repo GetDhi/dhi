@@ -103,6 +103,16 @@ func (h *SchemaHandler) DuplicateSpace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	access, err := h.permissions.ResolveUserAccess(r.Context(), user.ID, r.PathValue("space"))
+	if err != nil {
+		respond.Error(w, statusForSchemaError(err), "failed to resolve space access")
+		return
+	}
+	if !access.Capabilities.ExportData {
+		respond.Error(w, http.StatusForbidden, "export access denied")
+		return
+	}
+
 	var input schema.DuplicateSpaceInput
 	if err := decodeJSON(r, &input); err != nil {
 		respond.Error(w, http.StatusBadRequest, err.Error())
