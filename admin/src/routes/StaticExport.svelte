@@ -1,905 +1,416 @@
 <script lang="ts">
-  import { formatDateTime as regionalFormatDateTime } from "$lib/regional/index.svelte";
+  import { untrack } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
+  import { formatDateTime } from "$lib/regional/index.svelte";
+  import { staticExportApi, type StaticBuild, type ExportRoute, type DeployTarget, type Deployment } from "$lib/api/static-export";
   import { extensionsApi, type ExtensionNodeType } from "$lib/api/extensions";
-  import {
-    BUILTIN_DOCUMENT_NODE_DEFINITIONS,
-    builtinDocumentNodeSurfaceSummary,
-  } from "$lib/editor/document-node-support";
-  import {
-    extensionNodeSupportLabel,
-    extensionNodeSupportLevel,
-    extensionNodeSupportMode,
-    extensionNodeSupportModeLabel,
-  } from "$lib/editor/extension-nodes";
-  import {
-    auditExtensionNodes,
-    extensionLevelSummary,
-    extensionSupportLevelBadgeVariant,
-    extensionSurfaceAuditSummary,
-    extensionSurfaceModeCount,
-    extensionSurfaceSummary,
-  } from "$lib/editor/extension-support-audit";
+  import { extensionNodeSupportMode, extensionNodeSupportModeLabel } from "$lib/editor/extension-nodes";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
-  import { Separator } from "$lib/components/ui/separator";
-  import * as Card from "$lib/components/ui/card";
   import * as Tabs from "$lib/components/ui/tabs";
-  import * as Select from "$lib/components/ui/select";
-  import * as Switch from "$lib/components/ui/switch";
   import * as Dialog from "$lib/components/ui/dialog";
-  import {
-    Download,
-    Play,
-    Settings,
-    Globe,
-    FolderArchive,
-    Loader2,
-    CheckCircle,
-    XCircle,
-    Clock,
-    FileText,
-    Code,
-    Rocket,
-    ExternalLink,
-    Link2,
-    Plus,
-    Trash2,
-    Copy,
-    RotateCcw,
-    Package,
-  } from "@lucide/svelte";
+  import { Download, Play, Plus, Pencil, Trash2, Loader2, ExternalLink, CheckCircle, XCircle } from "@lucide/svelte";
 
+  let slug = $derived(app.currentSpace?.slug ?? "");
+  let canExport = $derived(!!app.currentSpace?.capabilities?.export_data);
+  let canDeploy = $derived(canExport && !!app.currentSpace?.capabilities?.manage_site);
   let activeTab = $state("export");
-  let extensionNodes = $state<ExtensionNodeType[]>([]);
-  let extensionSummaryLoading = $state(false);
-
-  // --- Export Configuration ---
-  let outputFormat = $state("html");
-  let includeAssets = $state(true);
-  let minifyOutput = $state(true);
-  let generateSitemap = $state(true);
-  let customBasePath = $state("/");
-
-  // Route selection
-  interface ExportRoute {
-    path: string;
-    collection: string;
-    type: "collection" | "single" | "custom";
-    enabled: boolean;
-  }
-
-  let exportRoutes = $state<ExportRoute[]>([
-    { path: "/", collection: "", type: "single", enabled: true },
-    ...app.collections.map((c) => ({
-      path: `/${c.name}`,
-      collection: c.name,
-      type: "collection" as const,
-      enabled: true,
-    })),
-  ]);
-
-  let customRoutePath = $state("");
-
-  function addCustomRoute() {
-    if (!customRoutePath.trim()) return;
-    exportRoutes = [
-      ...exportRoutes,
-      { path: customRoutePath.trim(), collection: "", type: "custom", enabled: true },
-    ];
-    customRoutePath = "";
-  }
-
-  function removeRoute(path: string) {
-    exportRoutes = exportRoutes.filter((r) => r.path !== path);
-  }
-
-  // --- Build Status ---
-  type BuildStatus = "idle" | "building" | "success" | "error";
-  let buildStatus = $state<BuildStatus>("idle");
-  let buildProgress = $state(0);
-  let buildLog = $state<string[]>([]);
-  let buildResult = $state<{
-    pages: number;
-    assets: number;
-    size: string;
-    duration: string;
-  } | null>(null);
-
-  async function startBuild() {
-    buildStatus = "building";
-    buildProgress = 0;
-    buildLog = [];
-    buildResult = null;
-
-    const steps = [
-      "Initializing build...",
-      "Resolving routes...",
-      `Found ${exportRoutes.filter((r) => r.enabled).length} routes to export`,
-      "Fetching collection data...",
-      "Rendering pages...",
-      "Processing assets...",
-      includeAssets ? "Copying media files..." : "Skipping assets (disabled)",
-      minifyOutput ? "Minifying HTML/CSS/JS..." : "Skipping minification",
-      generateSitemap ? "Generating sitemap.xml..." : "Skipping sitemap",
-      "Creating ZIP archive...",
-      "Build complete!",
-    ];
-
-    for (let i = 0; i < steps.length; i++) {
-      await new Promise((r) => setTimeout(r, 300 + Math.random() * 400));
-      buildLog = [...buildLog, steps[i]];
-      buildProgress = Math.round(((i + 1) / steps.length) * 100);
-    }
-
-    buildStatus = "success";
-    buildResult = {
-      pages: exportRoutes.filter((r) => r.enabled).length * 3,
-      assets: includeAssets ? 24 : 0,
-      size: "2.4 MB",
-      duration: "3.2s",
-    };
-  }
-
-  function downloadBuild() {
-    toast.info("Download not available in prototype mode");
-  }
-
-  // --- Build History ---
-  interface BuildHistoryItem {
-    id: string;
-    status: "success" | "error";
-    pages: number;
-    size: string;
-    duration: string;
-    triggeredBy: string;
-    timestamp: string;
-  }
-
-  let buildHistory = $state<BuildHistoryItem[]>([
-    {
-      id: "b1",
-      status: "success",
-      pages: 42,
-      size: "2.1 MB",
-      duration: "2.8s",
-      triggeredBy: "Manual",
-      timestamp: new Date(Date.now() - 86400000).toISOString(),
-    },
-    {
-      id: "b2",
-      status: "success",
-      pages: 38,
-      size: "1.9 MB",
-      duration: "2.5s",
-      triggeredBy: "Auto (webhook)",
-      timestamp: new Date(Date.now() - 172800000).toISOString(),
-    },
-    {
-      id: "b3",
-      status: "error",
-      pages: 0,
-      size: "—",
-      duration: "0.4s",
-      triggeredBy: "Manual",
-      timestamp: new Date(Date.now() - 604800000).toISOString(),
-    },
-  ]);
-
-  // --- Deploy Integrations ---
-  interface DeployTarget {
-    id: string;
-    name: string;
-    provider: "netlify" | "vercel" | "s3" | "custom";
-    configured: boolean;
-    webhookUrl: string;
-    lastDeployed?: string;
-  }
-
-  let deployTargets = $state<DeployTarget[]>([
-    {
-      id: "d1",
-      name: "Production",
-      provider: "vercel",
-      configured: true,
-      webhookUrl: "https://api.vercel.com/v1/integrations/deploy/prj_xxx",
-      lastDeployed: new Date(Date.now() - 86400000).toISOString(),
-    },
-    {
-      id: "d2",
-      name: "Staging",
-      provider: "netlify",
-      configured: true,
-      webhookUrl: "https://api.netlify.com/build_hooks/abc123",
-      lastDeployed: new Date(Date.now() - 172800000).toISOString(),
-    },
-  ]);
-
-  let showAddDeploy = $state(false);
-  let newDeployName = $state("");
-  let newDeployProvider = $state("vercel");
-  let newDeployWebhook = $state("");
-  let deploying = $state<string | null>(null);
-
-  function addDeployTarget() {
-    if (!newDeployName || !newDeployWebhook) return;
-    deployTargets = [
-      ...deployTargets,
-      {
-        id: `d${Date.now()}`,
-        name: newDeployName,
-        provider: newDeployProvider as DeployTarget["provider"],
-        configured: true,
-        webhookUrl: newDeployWebhook,
-      },
-    ];
-    showAddDeploy = false;
-    newDeployName = "";
-    newDeployProvider = "vercel";
-    newDeployWebhook = "";
-    toast.success("Deploy target added");
-  }
-
-  async function triggerDeploy(target: DeployTarget) {
-    deploying = target.id;
-    await new Promise((r) => setTimeout(r, 1000));
-    const idx = deployTargets.findIndex((t) => t.id === target.id);
-    if (idx >= 0) deployTargets[idx].lastDeployed = new Date().toISOString();
-    deploying = null;
-    toast.success(`Deploy triggered for ${target.name}`);
-  }
-
-  function removeDeployTarget(id: string) {
-    deployTargets = deployTargets.filter((t) => t.id !== id);
-    toast.success("Deploy target removed");
-  }
-
-  function providerIcon(provider: string) {
-    switch (provider) {
-      case "vercel":
-        return "V";
-      case "netlify":
-        return "N";
-      case "s3":
-        return "S3";
-      default:
-        return "W";
-    }
-  }
-
-  function formatDate(iso: string) {
-    return regionalFormatDateTime(iso);
-  }
-
-  let extensionAudit = $derived(auditExtensionNodes(extensionNodes));
-  let exportAuditSummary = $derived(
-    extensionSurfaceSummary(extensionAudit, "export", "Export render"),
-  );
-  let restoreAuditSummary = $derived(extensionSurfaceSummary(extensionAudit, "restore"));
-  let exportFallbackCount = $derived(
-    extensionSurfaceModeCount(extensionAudit, "export", "fallback"),
-  );
-  let restoreFallbackCount = $derived(
-    extensionSurfaceModeCount(extensionAudit, "restore", "fallback"),
-  );
-  let exportMissingCount = $derived(extensionSurfaceModeCount(extensionAudit, "export", "none"));
-  let restoreMissingCount = $derived(extensionSurfaceModeCount(extensionAudit, "restore", "none"));
-  let nonNativeExportNodes = $derived(
-    extensionNodes.filter(
-      (node) =>
-        extensionNodeSupportMode(node, "export") !== "native" ||
-        extensionNodeSupportMode(node, "restore") !== "native",
-    ),
-  );
+  let routes = $state<ExportRoute[]>([]);
+  let selected = $state<string[]>([]);
+  let routeSearch = $state("");
+  let routesLoading = $state(true);
+  let routeError = $state("");
+  let builds = $state<StaticBuild[]>([]);
+  let buildTotal = $state(0);
+  let targets = $state<DeployTarget[]>([]);
+  let deployments = $state<Deployment[]>([]);
+  let deploymentTotal = $state(0);
+  let dataLoading = $state(true);
+  let dataError = $state("");
+  let siteURL = $state("");
+  let sitemap = $state(true);
+  let starting = $state(false);
+  let buildError = $state("");
+  let downloadID = $state("");
+  let downloadError = $state("");
+  let historyKind = $state("builds");
+  let historyPage = $state(1);
+  let historyBuilds = $state<StaticBuild[]>([]);
+  let historyDeployments = $state<Deployment[]>([]);
+  let historyTotal = $state(0);
+  let historyLoading = $state(false);
+  let historyError = $state("");
+  let historyRequest = 0;
+  let nodes = $state<ExtensionNodeType[]>([]);
+  let compatibilityLoading = $state(false);
+  let compatibilityError = $state("");
+  let showTarget = $state(false);
+  const blankTarget = (): DeployTarget => ({ id: "", name: "", provider: "cloudflare", project: "", account: "", site_url: "", token: "" });
+  let editing = $state<DeployTarget>(blankTarget());
+  let saving = $state(false);
+  let targetError = $state("");
+  let confirmation = $state<{ kind: "deploy" | "target" | "build"; target?: DeployTarget; build?: StaticBuild } | null>(null);
+  let confirming = $state(false);
+  let confirmError = $state("");
+  let selectedBuild = $state("");
+  let historicalBuild = $state<StaticBuild | null>(null);
+  let generation = 0;
+  let historyRefresh = $state(0);
+  let visibleRoutes = $derived(routes.filter((r) => `${r.path} ${r.kind}`.toLowerCase().includes(routeSearch.toLowerCase())));
+  let latest = $derived(builds[0]);
+  let running = $derived(builds.some((b) => b.status === "building"));
+  let successful = $derived([...builds.filter((b) => b.status === "success"), ...(historicalBuild && !builds.some((b) => b.id === historicalBuild?.id) ? [historicalBuild] : [])]);
+  let chosenBuild = $derived(successful.find((b) => b.id === selectedBuild));
+  let pending = $derived(running || deployments.some((d) => d.status === "deploying"));
+  let compatibilityIssues = $derived(nodes.filter((n) => extensionNodeSupportMode(n, "export") !== "native"));
+  const providerName = (p: string) => ({ cloudflare: "Cloudflare Workers", netlify: "Netlify", vercel: "Vercel" })[p] ?? p;
+  const message = (e: unknown) => e instanceof Error ? e.message : "Something went wrong. Try again.";
+  const size = (v: number) => v < 1024 ? `${v} B` : v < 1048576 ? `${(v / 1024).toFixed(1)} KB` : `${(v / 1048576).toFixed(1)} MB`;
+  const statusLabel = (s: string) => ({ building: "Building", deploying: "Deploying", success: "Complete", error: "Failed" })[s] ?? s;
+  const sameURL = (a: string, b: string) => a.replace(/\/+$/, "") === b.replace(/\/+$/, "");
 
   $effect(() => {
-    if (app.currentSpace?.slug) {
-      void loadExtensionSummary();
-    }
+    const space = slug;
+    const allowed = canExport;
+    const manage = canDeploy;
+    generation++;
+    const current = generation;
+    untrack(() => {
+      routes = []; selected = []; builds = []; targets = []; deployments = [];
+      historyBuilds = []; historyDeployments = []; historyTotal = 0; historyPage = 1;
+      selectedBuild = ""; historicalBuild = null; siteURL = ""; sitemap = true; routeSearch = ""; starting = false; saving = false; confirming = false; downloadID = "";
+      showTarget = false; confirmation = null; buildError = ""; downloadError = "";
+      dataError = ""; routeError = ""; compatibilityError = ""; nodes = [];
+      activeTab = "export";
+      if (space && allowed) {
+        siteURL = "";
+        void loadRoutes(space, current);
+        void loadData(space, current, manage, true);
+        void loadCompatibility(space, current);
+      }
+    });
+    return () => { generation++; };
   });
 
-  async function loadExtensionSummary() {
-    extensionSummaryLoading = true;
+  async function loadRoutes(space = slug, current = generation) {
+    routesLoading = true; routeError = "";
     try {
-      const res = await extensionsApi.list(app.currentSpace!.slug);
-      extensionNodes = (res.extensions ?? [])
-        .filter((extension) => extension.installed && extension.enabled)
-        .flatMap((extension) => extension.node_types ?? []);
-    } catch {
-      extensionNodes = [];
-    } finally {
-      extensionSummaryLoading = false;
+      const res = await staticExportApi.routes(space);
+      if (current !== generation) return;
+      const wasLoaded = routes.length > 0;
+      const previous = new Set(selected);
+      routes = res.routes;
+      selected = routes.filter((r) => !wasLoaded || previous.has(r.path)).map((r) => r.path);
+    } catch (e) { if (current === generation) routeError = message(e); }
+    finally { if (current === generation) routesLoading = false; }
+  }
+  async function loadData(space = slug, current = generation, manage = canDeploy, initial = false) {
+    if (initial) dataLoading = true;
+    const results = await Promise.allSettled([staticExportApi.builds(space), staticExportApi.deployments(space), manage ? staticExportApi.targets(space) : Promise.resolve({ targets: [] as DeployTarget[] })]);
+    if (current !== generation) return;
+    const errors: string[] = [];
+    const [b, d, t] = results;
+    if (b.status === "fulfilled") { builds = b.value.builds; buildTotal = b.value.total; } else errors.push(message(b.reason));
+    if (d.status === "fulfilled") { deployments = d.value.deployments; deploymentTotal = d.value.total; } else errors.push(message(d.reason));
+    if (t.status === "fulfilled") targets = t.value.targets; else errors.push(message(t.reason));
+    dataError = [...new Set(errors)].join(" "); dataLoading = false;
+    if (!selectedBuild || !successful.some((item) => item.id === selectedBuild)) selectedBuild = successful[0]?.id ?? "";
+  }
+  async function loadCompatibility(space = slug, current = generation) {
+    compatibilityLoading = true; compatibilityError = "";
+    try { const res = await extensionsApi.list(space); if (current === generation) nodes = res.extensions.filter((e) => e.installed && e.enabled).flatMap((e) => e.node_types ?? []); }
+    catch (e) { if (current === generation) compatibilityError = message(e); }
+    finally { if (current === generation) compatibilityLoading = false; }
+  }
+  $effect(() => {
+    if (!pending || dataError) return;
+    const space = slug, current = generation, manage = canDeploy;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      await loadData(space, current, manage);
+      if (!stopped && current === generation) { historyRefresh++; timer = setTimeout(poll, 2000); }
     }
+    timer = setTimeout(poll, 2000);
+    return () => { stopped = true; clearTimeout(timer); };
+  });
+  $effect(() => {
+    if (activeTab !== "history" || !slug || !canExport) return;
+    const space = slug, page = historyPage, kind = historyKind, current = generation;
+    historyRefresh;
+    untrack(() => { void loadHistory(space, current, page, kind); });
+  });
+  async function loadHistory(space = slug, current = generation, page = historyPage, kind = historyKind) {
+    const request = ++historyRequest;
+    historyLoading = true; historyError = "";
+    try {
+      if (kind === "builds") { const res = await staticExportApi.builds(space, page); if (request !== historyRequest || current !== generation) return; historyBuilds = res.builds; historyTotal = res.total; }
+      else { const res = await staticExportApi.deployments(space, page); if (request !== historyRequest || current !== generation) return; historyDeployments = res.deployments; historyTotal = res.total; }
+      if (page > 1 && (page - 1) * 20 >= historyTotal) historyPage = Math.max(1, Math.ceil(historyTotal / 20));
+    } catch (e) { if (request === historyRequest && current === generation) historyError = message(e); }
+    finally { if (request === historyRequest && current === generation) historyLoading = false; }
+  }
+  async function startBuild() {
+    const space = slug, current = generation;
+    starting = true; buildError = "";
+    try {
+      const res = await staticExportApi.build(space, { site_url: siteURL, include_assets: true, sitemap, routes: selected });
+      if (current !== generation) return;
+      builds = [res.build, ...builds].slice(0, 20); buildTotal++; historyRefresh++;
+    } catch (e) { if (current === generation) buildError = message(e); }
+    finally { if (current === generation) starting = false; }
+  }
+  async function download(b: StaticBuild) {
+    const current = generation; downloadID = b.id; downloadError = "";
+    try { await staticExportApi.download(slug, b.id); }
+    catch (e) { if (current === generation) downloadError = message(e); }
+    finally { if (current === generation) downloadID = ""; }
+  }
+  function openTarget(target?: DeployTarget) { editing = target ? { ...target, token: "" } : { ...blankTarget(), site_url: siteURL }; targetError = ""; showTarget = true; }
+  async function saveTarget() {
+    const space = slug, current = generation;
+    saving = true; targetError = "";
+    try {
+      await staticExportApi.saveTarget(space, editing);
+      if (current !== generation) return;
+      showTarget = false; editing = blankTarget(); toast.success("Deployment target saved"); await loadData(space, current);
+    } catch (e) { if (current === generation) targetError = message(e); }
+    finally { if (current === generation) saving = false; }
+  }
+  function confirm(kind: "deploy" | "target" | "build", target?: DeployTarget, build?: StaticBuild) { confirmation = { kind, target, build }; confirmError = ""; }
+  async function perform() {
+    if (!confirmation) return;
+    const action = confirmation, space = slug, current = generation;
+    confirming = true; confirmError = "";
+    try {
+      if (action.kind === "deploy" && action.target && action.build) await staticExportApi.deploy(space, action.target.id, action.build.id);
+      if (action.kind === "target" && action.target) await staticExportApi.deleteTarget(space, action.target.id);
+      if (action.kind === "build" && action.build) await staticExportApi.deleteBuild(space, action.build.id);
+      if (current !== generation) return;
+      confirmation = null; await loadData(space, current); historyRefresh++;
+    } catch (e) { if (current === generation) confirmError = message(e); }
+    finally { if (current === generation) confirming = false; }
   }
 </script>
 
-<div class="space-y-6">
-  <div>
-    <h1 class="text-2xl font-semibold tracking-tight">Static Export</h1>
-    <p class="text-sm text-muted-foreground">
-      Generate static sites from your content and deploy anywhere
-    </p>
-  </div>
+<div class="min-w-0 space-y-4">
+  <h1 class="text-2xl font-semibold tracking-tight">Static Export</h1>
+  {#if !canExport}
+    <p class="py-8 text-sm text-muted-foreground">You don’t have permission to export this site.</p>
+  {:else}
+    <Tabs.Root bind:value={activeTab}>
+      <Tabs.List class="admin-sticky-bar" aria-label="Static export sections">
+        <Tabs.Trigger value="export">Export</Tabs.Trigger>
+        {#if canDeploy}<Tabs.Trigger value="deploy">Deploy</Tabs.Trigger>{/if}
+        <Tabs.Trigger value="history">History</Tabs.Trigger>
+      </Tabs.List>
+      {#if dataError}
+        <div role="alert" class="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-destructive/30 p-3 text-sm">
+          <span class="min-w-0 flex-1 text-destructive">{dataError}</span>
+          <Button size="sm" variant="outline" onclick={() => loadData()}>Retry</Button>
+        </div>
+      {/if}
+      {#if downloadError}<p role="alert" class="mt-3 text-sm text-destructive">{downloadError} <button class="underline" onclick={() => downloadError = ""}>Dismiss</button></p>{/if}
 
-  <Tabs.Root bind:value={activeTab}>
-    <Tabs.List class="admin-sticky-bar">
-      <Tabs.Trigger value="export">
-        <Package class="mr-1.5 size-4" />
-        Export
-      </Tabs.Trigger>
-      <Tabs.Trigger value="deploy">
-        <Rocket class="mr-1.5 size-4" />
-        Deploy
-      </Tabs.Trigger>
-      <Tabs.Trigger value="history">
-        <Clock class="mr-1.5 size-4" />
-        History
-      </Tabs.Trigger>
-    </Tabs.List>
-
-    <!-- Export tab -->
-    <Tabs.Content value="export" class="space-y-6 pt-4">
-      <div class="grid gap-6 lg:grid-cols-3">
-        <!-- Configuration -->
-        <div class="space-y-4 lg:col-span-2">
-          <!-- Output format -->
-          <Card.Root>
-            <Card.Header>
-              <Card.Title class="text-sm">Output Configuration</Card.Title>
-            </Card.Header>
-            <Card.Content class="space-y-4">
-              <div class="grid gap-4 sm:grid-cols-2">
-                <div class="space-y-2">
-                  <span class="text-sm font-medium">Output Format</span>
-                  <Select.Root
-                    type="single"
-                    value={outputFormat}
-                    onValueChange={(v) => {
-                      if (v) outputFormat = v;
-                    }}
-                  >
-                    <Select.Trigger>
-                      {outputFormat === "html"
-                        ? "Static HTML"
-                        : outputFormat === "next"
-                          ? "Next.js"
-                          : "Hugo"}
-                    </Select.Trigger>
-                    <Select.Content>
-                      <Select.Item value="html">Static HTML</Select.Item>
-                      <Select.Item value="next">Next.js (Static Export)</Select.Item>
-                      <Select.Item value="hugo">Hugo</Select.Item>
-                    </Select.Content>
-                  </Select.Root>
+      <Tabs.Content value="export" class="min-w-0 pt-3">
+            <form class="mb-5 max-w-4xl space-y-3" onsubmit={(e) => { e.preventDefault(); void startBuild(); }}>
+              <div class="flex flex-wrap items-end gap-3">
+                <div class="min-w-0 flex-1 basis-64 space-y-1.5">
+                  <label for="export-url" class="text-sm font-medium">Destination site URL</label>
+                  <Input id="export-url" type="url" bind:value={siteURL} placeholder="https://example.com/" required disabled={starting || running} aria-describedby="url-hint" />
                 </div>
-                <div class="space-y-2">
-                  <label for="base-path" class="text-sm font-medium">Base Path</label>
-                  <Input
-                    id="base-path"
-                    bind:value={customBasePath}
-                    placeholder="/"
-                    class="font-mono"
-                  />
-                </div>
+                <Button type="submit" disabled={starting || running || routesLoading || !!routeError || !!dataError || dataLoading || !selected.length}>
+                  {#if starting || running}<Loader2 class="mr-2 size-4 animate-spin" />{:else}<Play class="mr-2 size-4" />{/if}
+                  {starting ? "Starting…" : running ? "Building…" : "Build HTML ZIP"}
+                </Button>
               </div>
-
-              <Separator />
-
-              <div class="space-y-3">
-                <div class="flex items-center justify-between">
-                  <div>
-                    <span class="text-sm font-medium">Include assets</span>
-                    <p class="text-[10px] text-muted-foreground">Bundle images and media files</p>
-                  </div>
-                  <Switch.Root bind:checked={includeAssets} />
-                </div>
-                <div class="flex items-center justify-between">
-                  <div>
-                    <span class="text-sm font-medium">Minify output</span>
-                    <p class="text-[10px] text-muted-foreground">Compress HTML, CSS, and JS</p>
-                  </div>
-                  <Switch.Root bind:checked={minifyOutput} />
-                </div>
-                <div class="flex items-center justify-between">
-                  <div>
-                    <span class="text-sm font-medium">Generate sitemap</span>
-                    <p class="text-[10px] text-muted-foreground">Create sitemap.xml for SEO</p>
-                  </div>
-                  <Switch.Root bind:checked={generateSitemap} />
-                </div>
+              <p id="url-hint" class="text-xs text-muted-foreground">Used for links and the sitemap. Include a path if the site will live in a subdirectory.</p>
+              <label class="flex w-fit items-center gap-2 text-sm"><input type="checkbox" bind:checked={sitemap} disabled={starting || running} /> Generate sitemap</label>
+              {#if buildError}<p role="alert" class="text-sm text-destructive">{buildError}</p>{/if}
+            </form>
+        <div class="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_19rem]">
+          <div class="min-w-0 space-y-5">
+            <section aria-labelledby="routes-title" class="min-w-0 space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 id="routes-title" class="text-sm font-medium">Published routes</h2>
+                <Input aria-label="Search routes" placeholder="Search routes…" bind:value={routeSearch} class="h-8 w-full sm:w-56" />
               </div>
-            </Card.Content>
-          </Card.Root>
-
-          <!-- Routes -->
-          <Card.Root>
-            <Card.Header>
-              <div class="flex items-center justify-between">
-                <Card.Title class="text-sm">Routes to Export</Card.Title>
-                <Badge variant="secondary" class="text-[10px]">
-                  {exportRoutes.filter((r) => r.enabled).length} enabled
-                </Badge>
-              </div>
-            </Card.Header>
-            <Card.Content class="space-y-3">
-              {#each exportRoutes as route}
-                <div class="flex items-center gap-3">
-                  <Switch.Root bind:checked={route.enabled} />
-                  <code class="flex-1 text-sm">{route.path}</code>
-                  <Badge variant="outline" class="text-[10px]">
-                    {route.type}
-                  </Badge>
-                  {#if route.type === "custom"}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      class="size-6 p-0"
-                      onclick={() => removeRoute(route.path)}
-                    >
-                      <Trash2 class="size-3 text-destructive" />
-                    </Button>
+              <div class="overflow-hidden rounded-lg border" aria-busy={routesLoading}>
+                <div class="flex items-center justify-between gap-3 border-b px-3 py-2 text-xs">
+                  <label class="flex items-center gap-2"><input type="checkbox" aria-label="Select all matching routes" checked={visibleRoutes.length > 0 && visibleRoutes.every((r) => selected.includes(r.path))} indeterminate={visibleRoutes.some((r) => selected.includes(r.path)) && !visibleRoutes.every((r) => selected.includes(r.path))} disabled={routesLoading || starting || running || !visibleRoutes.length} onchange={(e) => { const visible = new Set(visibleRoutes.map((r) => r.path)); selected = e.currentTarget.checked ? [...new Set([...selected, ...visible])] : selected.filter((p) => !visible.has(p)); }} /> All matching routes</label>
+                  <span class="shrink-0 text-muted-foreground">{selected.length} / {routes.length} selected</span>
+                </div>
+                <div class="max-h-[26rem] overflow-y-auto">
+                  {#if routesLoading}<p role="status" class="flex items-center gap-2 p-6 text-sm text-muted-foreground"><Loader2 class="size-4 animate-spin" /> Loading published routes…</p>
+                  {:else if routeError}<div role="alert" class="space-y-2 p-4 text-sm"><p class="text-destructive">{routeError}</p><Button size="sm" variant="outline" onclick={() => loadRoutes()}>Retry routes</Button></div>
+                  {:else if !routes.length}<p class="p-6 text-sm text-muted-foreground">No public routes are available for this site.</p>
+                  {:else if !visibleRoutes.length}<div class="p-6 text-sm text-muted-foreground">No matching routes. <button class="underline" onclick={() => routeSearch = ""}>Clear search</button></div>
+                  {:else}
+                    {#each visibleRoutes as route (route.path)}
+                      <label class="flex min-w-0 cursor-pointer items-center gap-3 border-b px-3 py-2.5 last:border-0 hover:bg-muted/40">
+                        <input type="checkbox" value={route.path} bind:group={selected} aria-label={`Export ${route.path}`} disabled={starting || running} />
+                        <code class="min-w-0 flex-1 break-all text-xs">{route.path}</code>
+                        <span class="shrink-0 text-xs text-muted-foreground">{route.kind}</span>
+                      </label>
+                    {/each}
                   {/if}
+                </div>
+              </div>
+              {#if selected.length < routes.length}<p class="text-xs text-muted-foreground">Links to excluded pages remain in the exported content.</p>{/if}
+            </section>
+
+            <details class="border-t pt-3">
+              <summary class="cursor-pointer text-sm font-medium">Content compatibility{compatibilityIssues.length ? ` · ${compatibilityIssues.length} to review` : ""}</summary>
+              <div class="mt-3 space-y-2 text-sm text-muted-foreground">
+                <p>Includes the public theme, published content, approved comments, and referenced local media. Search, forms, subscriptions, and comment submission require a running Dhi server and are omitted.</p>
+                <p>External media and embeds keep their original URLs.</p>
+                {#if compatibilityLoading}<p role="status">Checking extensions…</p>
+                {:else if compatibilityError}<div role="alert"><p class="text-destructive">Could not check extensions: {compatibilityError}</p><Button variant="outline" size="sm" class="mt-2" onclick={() => loadCompatibility()}>Retry compatibility check</Button></div>
+                {:else if !nodes.length}<p>No enabled extension node types.</p>
+                {:else if !compatibilityIssues.length}<p>Enabled extension nodes declare native export support.</p>
+                {:else}
+                  <ul class="space-y-1">{#each compatibilityIssues as node}<li><span class="text-foreground">{node.editor_label || node.name}</span> · {extensionNodeSupportModeLabel(extensionNodeSupportMode(node, "export"))}</li>{/each}</ul>
+                  <p>Review the exported pages for extension placeholders.</p>
+                {/if}
+              </div>
+            </details>
+          </div>
+          <section aria-labelledby="latest-title" class={`order-first min-w-0 self-start rounded-lg border p-4 xl:order-last ${!latest && !dataLoading ? "hidden xl:block" : ""}`}>
+            <div class="mb-3 flex items-center justify-between gap-2"><h2 id="latest-title" class="text-sm font-medium">Latest build</h2>{#if latest}{@render status(latest.status)}{/if}</div>
+            {#if dataLoading}<p role="status" class="py-4 text-sm text-muted-foreground">Loading builds…</p>
+            {:else if !latest}<p class="py-4 text-sm text-muted-foreground">No builds yet. Choose a destination URL and build your site.</p>
+            {:else}
+              <p class="break-all text-xs text-muted-foreground">{formatDateTime(latest.created_at)}</p>
+              <p class="mt-2 break-all text-sm">{latest.options.site_url}</p>
+              {#if latest.status === "building"}<p role="status" class="mt-3 flex items-center gap-2 text-sm"><Loader2 class="size-4 animate-spin" /> Rendering pages and bundling assets…</p>
+              {:else if latest.status === "error"}<p role="alert" class="mt-3 break-words text-sm text-destructive">{latest.error}</p>
+              {:else}
+                <p class="mt-3 text-sm text-muted-foreground">{latest.pages} pages · {latest.assets} assets<br />{size(latest.size)} · {(latest.duration_ms / 1000).toFixed(1)}s</p>
+                <Button class="mt-4 w-full" disabled={!!downloadID} onclick={() => download(latest)}>{#if downloadID === latest.id}<Loader2 class="mr-2 size-4 animate-spin" />{:else}<Download class="mr-2 size-4" />{/if}Download ZIP</Button>
+                {#if canDeploy}<Button variant="outline" class="mt-2 w-full" onclick={() => { selectedBuild = latest.id; activeTab = "deploy"; }}>Deploy this build</Button>{/if}
+              {/if}
+              <Button variant="link" class="mt-2 h-auto px-0" onclick={() => { historyKind = "builds"; historyPage = 1; activeTab = "history"; }}>Build history</Button>
+            {/if}
+          </section>
+        </div>
+      </Tabs.Content>
+
+      {#if canDeploy}
+        <Tabs.Content value="deploy" class="min-w-0 space-y-4 pt-3">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div class="min-w-0 space-y-1.5">
+              <label for="deploy-build" class="text-sm font-medium">Build to deploy</label>
+              <select id="deploy-build" class="h-9 w-full max-w-full rounded-md border bg-background px-3 text-sm sm:w-96" bind:value={selectedBuild} disabled={!successful.length || dataLoading}>
+                {#if !successful.length}<option value="">No successful builds</option>{/if}
+                {#each successful as b}<option value={b.id}>{formatDateTime(b.created_at)} · {b.pages} pages</option>{/each}
+              </select>
+            </div>
+            <Button onclick={() => openTarget()} disabled={dataLoading || !!dataError}><Plus class="mr-2 size-4" />Add target</Button>
+          </div>
+          {#if chosenBuild}<p class="break-all text-xs text-muted-foreground">{chosenBuild.options.site_url} · {size(chosenBuild.size)}</p>
+          {:else if !dataLoading}<p class="text-sm text-muted-foreground">Build an HTML ZIP in Export before deploying.</p>{/if}
+          {#if dataLoading}<p role="status" class="py-8 text-sm text-muted-foreground">Loading deployment targets…</p>
+          {:else if !targets.length}<div class="rounded-lg border border-dashed px-4 py-8 text-center"><p class="text-sm font-medium">No deployment targets</p><p class="mt-1 text-sm text-muted-foreground">Connect an existing Cloudflare Worker, Netlify site, or Vercel project.</p></div>
+          {:else}
+            <div class="divide-y rounded-lg border">
+              {#each targets as target (target.id)}
+                {@const recent = deployments.find((d) => d.target_id === target.id)}
+                {@const busy = recent?.status === "deploying"}
+                {@const mismatch = chosenBuild && !sameURL(chosenBuild.options.site_url, target.site_url)}
+                <div class="flex min-w-0 flex-wrap items-center gap-3 p-4">
+                  <div class="min-w-0 flex-1 basis-56 space-y-1">
+                    <div class="flex flex-wrap items-center gap-2"><h2 class="break-words text-sm font-medium">{target.name}</h2><span class="text-xs text-muted-foreground">{providerName(target.provider)}</span>{#if recent}{@render status(recent.status)}{/if}</div>
+                    <p class="break-all text-xs text-muted-foreground">{target.project}{target.account ? ` · ${target.account}` : ""}</p>
+                    <a href={target.site_url} target="_blank" rel="noreferrer" class="inline-flex max-w-full items-center gap-1 break-all text-sm underline underline-offset-2">{target.site_url}<ExternalLink class="size-3 shrink-0" /></a>
+                    {#if recent}<p class="text-xs text-muted-foreground">{formatDateTime(recent.created_at)}</p>{/if}
+                    {#if recent?.error}<p class="break-words text-sm text-destructive">{recent.error}</p>{/if}
+                    {#if mismatch}<p class="text-xs text-muted-foreground">Build for this target’s URL first. <button class="underline" onclick={() => { siteURL = target.site_url; activeTab = "export"; }}>Use this URL</button></p>{/if}
+                  </div>
+                  <div class="flex shrink-0 items-center gap-1">
+                    <Button size="sm" disabled={!chosenBuild || busy || mismatch || !!dataError} onclick={() => chosenBuild && confirm("deploy", target, chosenBuild)}>{#if busy}<Loader2 class="mr-1.5 size-4 animate-spin" />Deploying…{:else}Deploy{/if}</Button>
+                    <Button size="icon" variant="ghost" aria-label={`Edit ${target.name}`} disabled={busy} onclick={() => openTarget(target)}><Pencil class="size-4" /></Button>
+                    <Button size="icon" variant="ghost" aria-label={`Remove ${target.name}`} disabled={busy} onclick={() => confirm("target", target)}><Trash2 class="size-4" /></Button>
+                  </div>
                 </div>
               {/each}
-
-              <div class="flex gap-2 pt-2">
-                <Input
-                  placeholder="/custom-route"
-                  bind:value={customRoutePath}
-                  class="font-mono text-xs"
-                  onkeydown={(e) => {
-                    if (e.key === "Enter") addCustomRoute();
-                  }}
-                />
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onclick={addCustomRoute}
-                  disabled={!customRoutePath.trim()}
-                >
-                  <Plus class="mr-1 size-3" />
-                  Add
-                </Button>
-              </div>
-            </Card.Content>
-          </Card.Root>
-
-          <Card.Root>
-            <Card.Header>
-              <Card.Title class="text-sm">Content Compatibility</Card.Title>
-            </Card.Header>
-            <Card.Content class="space-y-3">
-              <div class="rounded-lg border bg-muted/20 px-3 py-3 text-xs text-muted-foreground">
-                <div class="flex flex-wrap items-center gap-2">
-                  <p class="font-medium text-foreground">Built-in document nodes</p>
-                  <Badge variant="default">{BUILTIN_DOCUMENT_NODE_DEFINITIONS.length} native</Badge>
-                </div>
-                <p class="mt-2 leading-5">
-                  {builtinDocumentNodeSurfaceSummary()}.
-                </p>
-                <div class="mt-2 flex flex-wrap gap-2">
-                  {#each BUILTIN_DOCUMENT_NODE_DEFINITIONS as node}
-                    <Badge variant="outline" class="text-[10px]">{node.label}</Badge>
-                  {/each}
-                </div>
-              </div>
-              {#if extensionSummaryLoading}
-                <div class="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Loader2 class="size-4 animate-spin" />
-                  Checking enabled extension nodes…
-                </div>
-              {:else if extensionNodes.length === 0}
-                <div
-                  class="rounded-lg border border-dashed px-3 py-3 text-sm text-muted-foreground"
-                >
-                  No enabled extension nodes detected for this space. Static export will rely only
-                  on the built-in document node contract above.
-                </div>
-              {:else}
-                <div class="flex flex-wrap gap-2">
-                  <Badge variant="default">{extensionAudit.complete} complete</Badge>
-                  <Badge variant="secondary">{extensionAudit.partial} partial</Badge>
-                  <Badge variant="outline">{extensionAudit.unsupported} unsupported</Badge>
-                </div>
-                {#if extensionLevelSummary(extensionAudit)}
-                  <p class="text-xs text-muted-foreground">
-                    {extensionLevelSummary(extensionAudit)}
-                  </p>
-                {/if}
-                {#if extensionSurfaceAuditSummary(extensionAudit)}
-                  <p class="text-xs text-muted-foreground">
-                    {extensionSurfaceAuditSummary(extensionAudit)}
-                  </p>
-                {/if}
-                <div class="flex flex-wrap gap-2 text-[10px]">
-                  {#if exportAuditSummary}
-                    <Badge variant="outline">{exportAuditSummary}</Badge>
-                  {/if}
-                  {#if restoreAuditSummary}
-                    <Badge variant="outline">{restoreAuditSummary}</Badge>
-                  {/if}
-                </div>
-                <p class="text-xs leading-5 text-muted-foreground">
-                  Export preserves partial and unsupported extension nodes as explicit placeholders
-                  instead of dropping them, so generated output stays honest about unsupported
-                  content contracts.
-                </p>
-                {#if extensionAudit.partial > 0 || extensionAudit.unsupported > 0}
-                  <div
-                    class="rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-3 text-xs text-amber-950"
-                  >
-                    <p class="font-medium">Review before shipping</p>
-                    <p class="mt-1 leading-5 text-amber-900/85">
-                      {extensionAudit.partial > 0
-                        ? `${extensionAudit.partial} partial node type${extensionAudit.partial === 1 ? "" : "s"}`
-                        : ""}
-                      {extensionAudit.partial > 0 && extensionAudit.unsupported > 0 ? " and " : ""}
-                      {extensionAudit.unsupported > 0
-                        ? `${extensionAudit.unsupported} unsupported node type${extensionAudit.unsupported === 1 ? "" : "s"}`
-                        : ""}
-                      {" "}will export in preserved placeholder form, with
-                      {" "}{exportFallbackCount} export placeholder surface{exportFallbackCount ===
-                      1
-                        ? ""
-                        : "s"}
-                      {#if exportMissingCount > 0}
-                        {" "}and {exportMissingCount} missing export surface{exportMissingCount ===
-                        1
-                          ? ""
-                          : "s"}
-                      {/if}
-                      .
-                    </p>
-                    {#if restoreFallbackCount > 0 || restoreMissingCount > 0}
-                      <p class="mt-1 leading-5 text-amber-900/85">
-                        Restore parity still depends on {restoreFallbackCount} placeholder restore surface{restoreFallbackCount ===
-                        1
-                          ? ""
-                          : "s"}
-                        {#if restoreMissingCount > 0}
-                          {" "}and {restoreMissingCount} missing restore surface{restoreMissingCount ===
-                          1
-                            ? ""
-                            : "s"}
-                        {/if}
-                        .
-                      </p>
-                    {/if}
-                    <div class="mt-2 flex flex-wrap gap-2">
-                      {#each nonNativeExportNodes as node}
-                        <Badge
-                          variant={extensionSupportLevelBadgeVariant(
-                            extensionNodeSupportLevel(node),
-                          )}
-                          class="text-[10px]"
-                        >
-                          {node.editor_label || node.name}: {extensionNodeSupportLabel(
-                            extensionNodeSupportLevel(node),
-                          )}
-                          {" "}· export {extensionNodeSupportModeLabel(
-                            extensionNodeSupportMode(node, "export"),
-                          ).toLowerCase()}
-                          {" "}· restore {extensionNodeSupportModeLabel(
-                            extensionNodeSupportMode(node, "restore"),
-                          ).toLowerCase()}
-                        </Badge>
-                      {/each}
-                    </div>
-                  </div>
-                {/if}
-              {/if}
-            </Card.Content>
-          </Card.Root>
-        </div>
-
-        <!-- Build panel -->
-        <div class="space-y-4">
-          <Card.Root>
-            <Card.Header>
-              <Card.Title class="text-sm">Build</Card.Title>
-            </Card.Header>
-            <Card.Content class="space-y-4">
-              {#if buildStatus === "idle"}
-                <div class="flex flex-col items-center py-4">
-                  <FolderArchive class="mb-3 size-10 text-muted-foreground/30" />
-                  <p class="text-sm text-muted-foreground">Ready to build</p>
-                </div>
-                <Button class="w-full" onclick={startBuild}>
-                  <Play class="mr-2 size-4" />
-                  Start Build
-                </Button>
-              {:else if buildStatus === "building"}
-                <div class="space-y-3">
-                  <div class="flex items-center gap-2">
-                    <Loader2 class="size-4 animate-spin text-primary" />
-                    <span class="text-sm font-medium">Building...</span>
-                    <span class="ml-auto text-sm font-mono text-muted-foreground">
-                      {buildProgress}%
-                    </span>
-                  </div>
-                  <div class="h-2 w-full rounded-full bg-muted">
-                    <div
-                      class="h-2 rounded-full bg-primary transition-all"
-                      style="width: {buildProgress}%;"
-                    ></div>
-                  </div>
-                  <div
-                    class="max-h-40 overflow-y-auto rounded-md bg-muted/30 p-2 font-mono text-xs"
-                  >
-                    {#each buildLog as line}
-                      <p class="text-muted-foreground">{line}</p>
-                    {/each}
-                  </div>
-                </div>
-              {:else if buildStatus === "success" && buildResult}
-                <div class="flex flex-col items-center py-2">
-                  <div
-                    class="mb-3 flex size-12 items-center justify-center rounded-full bg-green-500/10"
-                  >
-                    <CheckCircle class="size-6 text-green-600" />
-                  </div>
-                  <p class="font-medium text-green-700 dark:text-green-400">Build successful</p>
-                </div>
-
-                <div class="grid grid-cols-2 gap-2">
-                  <div class="rounded-md bg-muted px-3 py-2 text-center">
-                    <p class="text-lg font-bold">{buildResult.pages}</p>
-                    <p class="text-[10px] text-muted-foreground">Pages</p>
-                  </div>
-                  <div class="rounded-md bg-muted px-3 py-2 text-center">
-                    <p class="text-lg font-bold">{buildResult.assets}</p>
-                    <p class="text-[10px] text-muted-foreground">Assets</p>
-                  </div>
-                  <div class="rounded-md bg-muted px-3 py-2 text-center">
-                    <p class="text-lg font-bold">{buildResult.size}</p>
-                    <p class="text-[10px] text-muted-foreground">Total size</p>
-                  </div>
-                  <div class="rounded-md bg-muted px-3 py-2 text-center">
-                    <p class="text-lg font-bold">{buildResult.duration}</p>
-                    <p class="text-[10px] text-muted-foreground">Duration</p>
-                  </div>
-                </div>
-
-                <div class="flex gap-2">
-                  <Button class="flex-1" onclick={downloadBuild}>
-                    <Download class="mr-2 size-4" />
-                    Download ZIP
-                  </Button>
-                  <Button
-                    variant="outline"
-                    onclick={() => {
-                      buildStatus = "idle";
-                      buildResult = null;
-                      buildLog = [];
-                    }}
-                  >
-                    <RotateCcw class="size-4" />
-                  </Button>
-                </div>
-              {:else if buildStatus === "error"}
-                <div class="flex flex-col items-center py-4">
-                  <div
-                    class="mb-3 flex size-12 items-center justify-center rounded-full bg-red-500/10"
-                  >
-                    <XCircle class="size-6 text-red-500" />
-                  </div>
-                  <p class="font-medium text-red-500">Build failed</p>
-                  <p class="mt-1 text-xs text-muted-foreground">Check the build log for details</p>
-                </div>
-                <Button variant="outline" class="w-full" onclick={() => (buildStatus = "idle")}>
-                  Try again
-                </Button>
-              {/if}
-            </Card.Content>
-          </Card.Root>
-        </div>
-      </div>
-    </Tabs.Content>
-
-    <!-- Deploy tab -->
-    <Tabs.Content value="deploy" class="space-y-4 pt-4">
-      <div class="flex items-center justify-between">
-        <p class="text-sm text-muted-foreground">
-          Configure deploy targets to automatically publish your static site.
-        </p>
-        <Button onclick={() => (showAddDeploy = true)}>
-          <Plus class="mr-2 size-4" />
-          Add target
-        </Button>
-      </div>
-
-      {#if deployTargets.length === 0}
-        <Card.Root>
-          <Card.Content class="flex flex-col items-center justify-center py-16">
-            <Rocket class="mb-4 size-12 text-muted-foreground/50" />
-            <h2 class="mb-1 text-lg font-semibold">No deploy targets</h2>
-            <p class="mb-4 text-sm text-muted-foreground">
-              Add a deploy target to publish your static site.
-            </p>
-            <Button onclick={() => (showAddDeploy = true)}>
-              <Plus class="mr-2 size-4" />
-              Add deploy target
-            </Button>
-          </Card.Content>
-        </Card.Root>
-      {:else}
-        <div class="space-y-3">
-          {#each deployTargets as target}
-            <Card.Root>
-              <Card.Content class="flex items-center justify-between py-4">
-                <div class="flex items-center gap-4">
-                  <div
-                    class="flex size-10 items-center justify-center rounded-lg bg-muted font-bold text-sm"
-                  >
-                    {providerIcon(target.provider)}
-                  </div>
-                  <div>
-                    <div class="flex items-center gap-2">
-                      <p class="font-medium">{target.name}</p>
-                      <Badge variant="outline" class="text-[10px] capitalize">
-                        {target.provider}
-                      </Badge>
-                    </div>
-                    <p class="text-xs text-muted-foreground">
-                      {#if target.lastDeployed}
-                        Last deployed {formatDate(target.lastDeployed)}
-                      {:else}
-                        Never deployed
-                      {/if}
-                    </p>
-                  </div>
-                </div>
-                <div class="flex items-center gap-2">
-                  <Button
-                    size="sm"
-                    disabled={deploying === target.id}
-                    onclick={() => triggerDeploy(target)}
-                  >
-                    {#if deploying === target.id}
-                      <Loader2 class="mr-1 size-3 animate-spin" />
-                      Deploying...
-                    {:else}
-                      <Rocket class="mr-1 size-3" />
-                      Deploy
-                    {/if}
-                  </Button>
-                  <Button variant="ghost" size="sm" onclick={() => removeDeployTarget(target.id)}>
-                    <Trash2 class="size-4 text-destructive" />
-                  </Button>
-                </div>
-              </Card.Content>
-            </Card.Root>
-          {/each}
-        </div>
+            </div>
+          {/if}
+        </Tabs.Content>
       {/if}
-    </Tabs.Content>
 
-    <!-- History tab -->
-    <Tabs.Content value="history" class="space-y-4 pt-4">
-      {#if buildHistory.length === 0}
-        <Card.Root>
-          <Card.Content class="flex flex-col items-center justify-center py-12">
-            <Clock class="mb-3 size-10 text-muted-foreground/50" />
-            <p class="text-sm text-muted-foreground">No builds yet</p>
-          </Card.Content>
-        </Card.Root>
-      {:else}
-        <div class="space-y-2">
-          {#each buildHistory as build}
-            <Card.Root>
-              <Card.Content class="flex items-center justify-between py-3">
-                <div class="flex items-center gap-3">
-                  {#if build.status === "success"}
-                    <CheckCircle class="size-5 text-green-600" />
-                  {:else}
-                    <XCircle class="size-5 text-red-500" />
-                  {/if}
-                  <div>
-                    <div class="flex items-center gap-2">
-                      <p class="text-sm font-medium">
-                        {build.status === "success" ? `${build.pages} pages` : "Build failed"}
-                      </p>
-                      <Badge
-                        variant={build.status === "success" ? "default" : "destructive"}
-                        class="text-[10px]"
-                      >
-                        {build.status}
-                      </Badge>
-                    </div>
-                    <p class="text-xs text-muted-foreground">
-                      {formatDate(build.timestamp)} &middot; {build.triggeredBy} &middot; {build.duration}
-                    </p>
+      <Tabs.Content value="history" class="min-w-0 space-y-3 pt-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2"><label for="history-kind" class="text-sm">Show</label><select id="history-kind" class="h-9 rounded-md border bg-background px-3 text-sm" bind:value={historyKind} onchange={() => historyPage = 1}><option value="builds">Builds</option><option value="deployments">Deployments</option></select></div>
+          {#if historyLoading}<span role="status" class="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 class="size-3.5 animate-spin" />Loading history…</span>{/if}
+        </div>
+        {#if historyError}<div role="alert" class="space-y-2 rounded-md border border-destructive/30 p-3"><p class="text-sm text-destructive">{historyError}</p><Button size="sm" variant="outline" onclick={() => loadHistory()}>Retry history</Button></div>
+        {:else}
+          <div class="divide-y rounded-lg border" aria-busy={historyLoading}>
+            {#if historyKind === "builds"}
+              {#each historyBuilds as b (b.id)}
+                <div class="flex min-w-0 flex-wrap items-center gap-3 p-3 sm:p-4">
+                  <div class="min-w-0 flex-1 basis-56 space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">{@render status(b.status)}<span class="text-sm">{b.status === "success" ? `${b.pages} pages · ${size(b.size)}` : `${b.options.routes.length} routes`}</span></div>
+                    <p class="text-xs text-muted-foreground">{formatDateTime(b.created_at)} · {(b.duration_ms / 1000).toFixed(1)}s</p><p class="break-all text-xs text-muted-foreground">{b.options.site_url}</p>
+                    {#if b.error}<p class="break-words text-sm text-destructive">{b.error}</p>{/if}
+                    <details><summary class="w-fit cursor-pointer text-xs text-muted-foreground">Build settings</summary><div class="mt-2 space-y-1 text-xs"><p class="break-all font-mono">{b.id}</p><p>Media included · Sitemap {b.options.sitemap ? "on" : "off"}</p><ul class="max-h-40 overflow-auto font-mono">{#each b.options.routes as route}<li class="break-all">{route}</li>{/each}</ul></div></details>
+                  </div>
+                  <div class="flex shrink-0 items-center gap-1">
+                    {#if b.status === "success"}<Button variant="outline" size="sm" disabled={!!downloadID} onclick={() => download(b)}>{#if downloadID === b.id}<Loader2 class="mr-1.5 size-4 animate-spin" />{:else}<Download class="mr-1.5 size-4" />{/if}ZIP</Button>{/if}
+                    {#if b.status === "success" && canDeploy}<Button variant="outline" size="sm" onclick={() => { historicalBuild = b; selectedBuild = b.id; activeTab = "deploy"; }}>Deploy</Button>{/if}
+                    {#if b.status === "error"}<Button variant="outline" size="sm" onclick={() => { siteURL = b.options.site_url; sitemap = b.options.sitemap; selected = b.options.routes.filter((p) => routes.some((r) => r.path === p)); activeTab = "export"; }}>Use settings</Button>{/if}
+                    <Button variant="ghost" size="icon" aria-label={`Delete build ${formatDateTime(b.created_at)}`} disabled={b.status === "building" || deployments.some((d) => d.build_id === b.id && d.status === "deploying")} onclick={() => confirm("build", undefined, b)}><Trash2 class="size-4" /></Button>
                   </div>
                 </div>
-                <div class="flex items-center gap-2 text-xs text-muted-foreground">
-                  <span>{build.size}</span>
-                  {#if build.status === "success"}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onclick={() =>
-                        toast.info("Download not available for past builds in prototype")}
-                    >
-                      <Download class="size-3" />
-                    </Button>
-                  {/if}
-                </div>
-              </Card.Content>
-            </Card.Root>
-          {/each}
-        </div>
-      {/if}
-    </Tabs.Content>
-  </Tabs.Root>
+              {:else}<p class="px-4 py-10 text-center text-sm text-muted-foreground">{historyLoading ? "Loading builds…" : "No builds yet."}</p>{/each}
+            {:else}
+              {#each historyDeployments as d (d.id)}
+                <div class="flex min-w-0 flex-wrap items-center gap-3 p-3 sm:p-4"><div class="min-w-0 flex-1 space-y-1"><div class="flex flex-wrap items-center gap-2"><span class="break-words text-sm font-medium">{d.target_name}</span>{@render status(d.status)}</div><p class="text-xs text-muted-foreground">{providerName(d.provider)} · {formatDateTime(d.created_at)}</p><p class="break-all font-mono text-xs text-muted-foreground">{d.build_id}</p>{#if d.error}<p class="break-words text-sm text-destructive">{d.error}</p>{/if}</div>{#if d.status === "success"}<a class="inline-flex items-center gap-1 text-sm underline" href={d.url} target="_blank" rel="noreferrer">Open site<ExternalLink class="size-3.5" /></a>{/if}</div>
+              {:else}<p class="px-4 py-10 text-center text-sm text-muted-foreground">{historyLoading ? "Loading deployments…" : "No deployments yet."}</p>{/each}
+            {/if}
+          </div>
+        {/if}
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>{historyTotal} {historyKind} · Page {historyPage} of {Math.max(1, Math.ceil(historyTotal / 20))}</span><div class="flex gap-2"><Button size="sm" variant="outline" disabled={historyPage === 1 || historyLoading} onclick={() => historyPage--}>Previous</Button><Button size="sm" variant="outline" disabled={historyPage * 20 >= historyTotal || historyLoading} onclick={() => historyPage++}>Next</Button></div></div>
+      </Tabs.Content>
+    </Tabs.Root>
+  {/if}
 </div>
 
-<!-- Add Deploy Target Dialog -->
-<Dialog.Root bind:open={showAddDeploy}>
-  <Dialog.Content class="sm:max-w-md">
-    <Dialog.Header>
-      <Dialog.Title>Add Deploy Target</Dialog.Title>
-      <Dialog.Description>
-        Configure a webhook URL that triggers a deploy on your hosting platform.
-      </Dialog.Description>
-    </Dialog.Header>
-    <form
-      onsubmit={(e) => {
-        e.preventDefault();
-        addDeployTarget();
-      }}
-      class="space-y-4"
-    >
-      <div class="space-y-2">
-        <label for="deploy-name" class="text-sm font-medium">Name</label>
-        <Input id="deploy-name" placeholder="e.g. Production" bind:value={newDeployName} required />
-      </div>
-      <div class="space-y-2">
-        <span class="text-sm font-medium">Provider</span>
-        <Select.Root
-          type="single"
-          value={newDeployProvider}
-          onValueChange={(v) => {
-            if (v) newDeployProvider = v;
-          }}
-        >
-          <Select.Trigger>
-            {newDeployProvider === "vercel"
-              ? "Vercel"
-              : newDeployProvider === "netlify"
-                ? "Netlify"
-                : newDeployProvider === "s3"
-                  ? "AWS S3"
-                  : "Custom Webhook"}
-          </Select.Trigger>
-          <Select.Content>
-            <Select.Item value="vercel">Vercel</Select.Item>
-            <Select.Item value="netlify">Netlify</Select.Item>
-            <Select.Item value="s3">AWS S3</Select.Item>
-            <Select.Item value="custom">Custom Webhook</Select.Item>
-          </Select.Content>
-        </Select.Root>
-      </div>
-      <div class="space-y-2">
-        <label for="deploy-webhook" class="text-sm font-medium">Webhook URL</label>
-        <Input
-          id="deploy-webhook"
-          placeholder="https://api.vercel.com/v1/integrations/deploy/..."
-          bind:value={newDeployWebhook}
-          class="font-mono text-xs"
-          required
-        />
-        <p class="text-xs text-muted-foreground">
-          A POST request will be sent to this URL to trigger the deploy.
-        </p>
-      </div>
-      <Dialog.Footer>
-        <Button variant="outline" type="button" onclick={() => (showAddDeploy = false)}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={!newDeployName || !newDeployWebhook}>Add target</Button>
-      </Dialog.Footer>
+{#snippet status(value: string)}
+  <Badge variant={value === "error" ? "destructive" : "secondary"} class="gap-1 text-xs">
+    {#if value === "building" || value === "deploying"}<Loader2 class="size-3 animate-spin" />{:else if value === "success"}<CheckCircle class="size-3" />{:else}<XCircle class="size-3" />{/if}{statusLabel(value)}
+  </Badge>
+{/snippet}
+
+<Dialog.Root bind:open={showTarget} onOpenChange={(open) => { if (!open) editing = blankTarget(); }}>
+  <Dialog.Content showCloseButton={!saving} class="max-h-[90dvh] overflow-y-auto sm:max-w-lg" onInteractOutside={(e) => { if (saving) e.preventDefault(); }} onEscapeKeydown={(e) => { if (saving) e.preventDefault(); }}>
+    <Dialog.Header><Dialog.Title>{editing.id ? "Edit deployment target" : "Add deployment target"}</Dialog.Title><Dialog.Description>Connect an existing hosting project. API tokens are stored encrypted and never returned.</Dialog.Description></Dialog.Header>
+    <form class="min-w-0 space-y-4" onsubmit={(e) => { e.preventDefault(); void saveTarget(); }}>
+      <fieldset disabled={saving} class="min-w-0 space-y-3">
+        <div class="space-y-1.5"><label for="target-name" class="text-sm font-medium">Name</label><Input id="target-name" bind:value={editing.name} placeholder="Production" maxlength={100} required /></div>
+        <div class="space-y-1.5"><label for="target-provider" class="text-sm font-medium">Provider</label><select id="target-provider" class="h-9 w-full rounded-md border bg-background px-3 text-sm" bind:value={editing.provider} onchange={() => { editing.project = ""; editing.account = ""; editing.token = ""; }}><option value="cloudflare">Cloudflare Workers</option><option value="netlify">Netlify</option><option value="vercel">Vercel</option></select></div>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div class="min-w-0 space-y-1.5"><label for="target-project" class="text-sm font-medium">{editing.provider === "cloudflare" ? "Worker name" : "Project ID"}</label><Input id="target-project" bind:value={editing.project} placeholder={editing.provider === "cloudflare" ? "my-static-site" : editing.provider === "vercel" ? "prj_…" : "Project ID"} required /></div>
+          {#if editing.provider !== "netlify"}<div class="min-w-0 space-y-1.5"><label for="target-account" class="text-sm font-medium">{editing.provider === "cloudflare" ? "Account ID" : "Team ID (optional)"}</label><Input id="target-account" bind:value={editing.account} required={editing.provider === "cloudflare"} /></div>{/if}
+        </div>
+        <div class="space-y-1.5"><label for="target-url" class="text-sm font-medium">Site URL</label><Input id="target-url" type="url" bind:value={editing.site_url} placeholder="https://example.com/" required /><p class="text-xs text-muted-foreground">Must match the URL used to build the export.</p></div>
+        <div class="space-y-1.5"><label for="target-token" class="text-sm font-medium">API token{editing.id ? " (leave blank to keep)" : ""}</label><Input id="target-token" type="password" bind:value={editing.token} autocomplete="new-password" required={!editing.id} maxlength={4096} /><p class="text-xs text-muted-foreground">{editing.provider === "cloudflare" ? "Requires Workers Scripts: Edit for this account. Use a dedicated static-site Worker; deployment replaces its code and assets." : editing.provider === "netlify" ? "Use a personal access token with permission to deploy to this project." : "Use a token with deployment access to the project and team."}</p></div>
+      </fieldset>
+      {#if targetError}<p role="alert" class="text-sm text-destructive">{targetError}</p>{/if}
+      <Dialog.Footer><Button type="button" variant="outline" disabled={saving} onclick={() => showTarget = false}>Cancel</Button><Button type="submit" disabled={saving}>{#if saving}<Loader2 class="mr-2 size-4 animate-spin" />Saving…{:else}Save target{/if}</Button></Dialog.Footer>
     </form>
+  </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root open={!!confirmation} onOpenChange={(open) => { if (!open && !confirming) confirmation = null; }}>
+  <Dialog.Content showCloseButton={!confirming} onInteractOutside={(e) => { if (confirming) e.preventDefault(); }} onEscapeKeydown={(e) => { if (confirming) e.preventDefault(); }}>
+    <Dialog.Header>
+      <Dialog.Title>{confirmation?.kind === "deploy" ? `Deploy to ${confirmation.target?.name}?` : confirmation?.kind === "target" ? "Remove deployment target?" : "Delete build?"}</Dialog.Title>
+      <Dialog.Description>{confirmation?.kind === "deploy" ? `This publishes ${confirmation.build?.pages} pages to ${confirmation.target?.site_url} and replaces the current site${confirmation.target?.provider === "cloudflare" ? " and Worker code" : ""}.` : confirmation?.kind === "target" ? "Removes the saved connection and token. The hosted site and past deployment records remain." : "Permanently deletes this archive and its deployment history. The hosted site remains."}</Dialog.Description>
+    </Dialog.Header>
+    {#if confirmError}<p role="alert" class="text-sm text-destructive">{confirmError}</p>{/if}
+    <Dialog.Footer><Button variant="outline" disabled={confirming} onclick={() => confirmation = null}>Cancel</Button><Button variant={confirmation?.kind === "deploy" ? "default" : "destructive"} disabled={confirming} onclick={perform}>{#if confirming}<Loader2 class="mr-2 size-4 animate-spin" />Working…{:else}{confirmation?.kind === "deploy" ? "Deploy build" : confirmation?.kind === "target" ? "Remove target" : "Delete build"}{/if}</Button></Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

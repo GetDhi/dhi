@@ -9,7 +9,7 @@
 <meta property="og:type" content="website">
 <meta property="og:url" content="{{ .CanonicalURL }}">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="alternate" type="application/rss+xml" title="{{ .Site.SiteName }} RSS" href="{{ .FeedURL }}">
+{{ if not .StaticExport }}<link rel="alternate" type="application/rss+xml" title="{{ .Site.SiteName }} RSS" href="{{ .FeedURL }}">{{ end }}
 {{ range .AlternateLocales }}<link rel="alternate" hreflang="{{ .Code }}" href="{{ .URL }}">{{ end }}
 <link rel="stylesheet" href="{{ .BasePath }}/_themes/{{ .Site.Theme.Key }}/style.css">
 <script src="{{ .BasePath }}/_themes/{{ .Site.Theme.Key }}/regional.js"></script>

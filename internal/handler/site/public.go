@@ -423,6 +423,16 @@ func (h *PublicHandler) attachPublicComments(r *http.Request, view *theme.ViewDa
 		MaxNestingDepth:    presentation.Policy.MaxNestingDepth,
 	}
 	view.CommentsActionURL = fmt.Sprintf("/api/v1/public/spaces/%s/comments/%s/%s", space.Slug, collectionName, entry.Slug)
+	if view.StaticExport {
+		var disableReplies func([]theme.CommentView)
+		disableReplies = func(items []theme.CommentView) {
+			for i := range items {
+				items[i].CanReply = false
+				disableReplies(items[i].Replies)
+			}
+		}
+		disableReplies(view.Comments)
+	}
 }
 
 func (h *PublicHandler) Search(w http.ResponseWriter, r *http.Request) {
@@ -711,6 +721,7 @@ func (h *PublicHandler) baseView(r *http.Request, space schema.Space) theme.View
 	localeBasePath := localizedBasePathForSpace(r, space, locale)
 	currentPath := r.URL.Path
 	return theme.ViewData{
+		StaticExport:   r.Context().Value(staticExportKey) == true,
 		Space:          space,
 		Site:           space.Site,
 		BasePath:       basePath,
@@ -878,7 +889,7 @@ func alternateLocaleLinks(view theme.ViewData, entry content.Entry, kind string)
 				}
 				switch kind {
 				case "blog":
-					url = strings.TrimRight(url, "/") + "/blog/" + translation.Slug
+					url = strings.TrimRight(url, "/") + "/" + translation.Slug
 				case "page":
 					url = strings.TrimRight(url, "/") + "/" + translation.Slug
 				}
@@ -1139,10 +1150,14 @@ func entryExcerpt(entry content.Entry) string {
 }
 
 func truncate(value string, limit int) string {
-	if len(value) <= limit {
+	chars := []rune(value)
+	if limit < 0 {
+		limit = 0
+	}
+	if len(chars) <= limit {
 		return value
 	}
-	return strings.TrimSpace(value[:limit]) + "..."
+	return strings.TrimSpace(string(chars[:limit])) + "..."
 }
 
 func stringValue(value any) string {

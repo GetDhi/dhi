@@ -118,7 +118,7 @@ export function canAccessPath(capabilities: Capabilities | undefined, path: stri
   if (path === "/settings/collections" || path.startsWith("/settings/collections/")) {
     return capabilities.manage_collections;
   }
-  if (path === "/export") {
+  if (path === "/static-export") {
     return capabilities.export_data;
   }
   return true;

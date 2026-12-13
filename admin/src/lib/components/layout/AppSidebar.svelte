@@ -81,7 +81,7 @@
   const developerNavItems = [
     { path: "/extensions", label: "Extensions", icon: Puzzle },
     { path: "/dev-tools", label: "Dev Tools", icon: Code },
-    { path: "/export", label: "Static Export", icon: Download },
+    { path: "/static-export", label: "Static Export", icon: Download },
   ];
 </script>
 

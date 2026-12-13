@@ -266,8 +266,8 @@
         label: "Static Export",
         description: "Generate and deploy static sites",
         icon: Download,
-        path: "/export",
-        action: () => go("/export"),
+        path: "/static-export",
+        action: () => go("/static-export"),
         category: "Navigation",
       },
       {

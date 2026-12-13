@@ -1,6 +1,7 @@
 {{ define "partials/footer.html" }}
 <footer class="site-footer">
   <div class="wrap footer-stack">
+    {{ if .Newsletter.Enabled }}
     <section class="newsletter-strip panel">
       <div>
         <p class="eyebrow">Newsletter</p>
@@ -20,14 +21,16 @@
         <p class="form-status" aria-live="polite"></p>
       </form>
     </section>
+    {{ end }}
     <div class="footer-shell">
       <p>{{ if has_value (theme_string .Site.Theme.Settings "footer_text" "") }}{{ theme_string .Site.Theme.Settings "footer_text" "" }}{{ else }}Published with Dhi.{{ end }}</p>
-      <p><a href="{{ .FeedURL }}">RSS</a></p>
+      {{ if not .StaticExport }}<p><a href="{{ .FeedURL }}">RSS</a></p>{{ end }}
     </div>
   </div>
 </footer>
 <script>
 (() => {
+  {{ if not .StaticExport }}
   async function submitJSON(form, payload, successMessage) {
     const status = form.querySelector(".form-status");
     const button = form.querySelector('button[type="submit"]');
@@ -216,6 +219,7 @@
     });
   });
 
+  {{ end }}
   async function renderMermaidBlocks() {
     const blocks = Array.from(document.querySelectorAll("[data-block-type='mermaid'][data-mermaid-code]"));
     if (!blocks.length) return;

@@ -27,6 +27,7 @@
     {{ end }}
   </section>
 
+  {{ if not .StaticExport }}
   <section class="panel comment-form-panel">
     <div class="section-head inline">
       <div>
@@ -91,6 +92,7 @@
     </div>
     {{ end }}
   </section>
+  {{ end }}
 </section>
 {{ end }}
 {{ end }}

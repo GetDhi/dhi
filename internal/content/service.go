@@ -1481,6 +1481,9 @@ func (s *Service) GetPublishedEntryBySlug(ctx context.Context, spaceSlug, collec
 	if err != nil {
 		return Entry{}, err
 	}
+	if !cc.Collection.Schema.Localized {
+		locale = ""
+	}
 	resolvedLocale, err := resolveLocale(cc, locale)
 	if err != nil {
 		return Entry{}, err
@@ -1510,6 +1513,9 @@ func (s *Service) ListPublishedEntries(ctx context.Context, spaceSlug, collectio
 	cc, err := s.loadPublicCollectionContext(ctx, spaceSlug, collectionName)
 	if err != nil {
 		return ListResult{}, err
+	}
+	if !cc.Collection.Schema.Localized {
+		locale = ""
 	}
 	resolvedLocale, err := resolveLocale(cc, locale)
 	if err != nil {

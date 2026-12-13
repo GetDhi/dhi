@@ -552,6 +552,10 @@
     if (path.endsWith("/duplicate") && !path.includes("/auth/"))
       return caps.export_data;
     if (path.endsWith("/export")) return caps.export_data;
+    if (path.includes("/static-export/")) {
+      const deploy = /\/targets(?:\/|$)/.test(path);
+      return caps.export_data && (!deploy || caps.manage_site);
+    }
     if (!write && path.endsWith("/roles")) return true;
     if (!write && path.includes("/newsletter/"))
       return caps.manage_subscribers || caps.send_newsletters;

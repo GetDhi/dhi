@@ -116,6 +116,7 @@ type SearchResult struct {
 }
 
 type ViewData struct {
+	StaticExport        bool
 	Theme               Definition
 	Space               schema.Space
 	Site                schema.SiteSettings
@@ -244,6 +245,16 @@ func (s *Service) Render(w io.Writer, name string, data ViewData) error {
 	}
 	if len(data.Navigation) == 0 {
 		data.Navigation = defaultNavigation(data)
+	}
+	if data.StaticExport {
+		data.Newsletter.Enabled = false
+		filtered := data.Navigation[:0]
+		for _, item := range data.Navigation {
+			if item.URL != data.SearchURL {
+				filtered = append(filtered, item)
+			}
+		}
+		data.Navigation = filtered
 	}
 	return s.templates.ExecuteTemplate(w, name, data)
 }

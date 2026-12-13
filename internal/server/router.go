@@ -23,6 +23,7 @@ import (
 	"dhi/internal/permissions"
 	"dhi/internal/schema"
 	"dhi/internal/server/middleware"
+	"dhi/internal/staticexport"
 	"dhi/internal/theme"
 )
 
@@ -59,6 +60,11 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 		return nil, err
 	}
 	publicHandler := site.NewPublicHandler(schemaService, contentService, communicationsService, formsService, themeService, analyticsService)
+	staticService, err := staticexport.NewService(db, &site.StaticExporter{Public: publicHandler, Assets: assetService}, cfg.App.SecretKey)
+	if err != nil {
+		return nil, err
+	}
+	staticHandler := api.NewStaticExportHandler(authService, permissionsService, staticService)
 	homeHandler := site.Home(cfg)
 	authRateLimited := func(handler http.HandlerFunc) http.Handler {
 		return middleware.RateLimit(cfg.Auth.RateLimitRequests, cfg.Auth.RateLimitWindow)(handler)
@@ -124,6 +130,17 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.HandleFunc("POST /api/v1/spaces/{space}/domains/{domain}/verify", schemaHandler.VerifyDomain)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/domains/{domain}/health", schemaHandler.RefreshDomainHealth)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/export", schemaHandler.ExportSpace)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/static-export/routes", staticHandler.Routes)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/static-export/builds", staticHandler.Builds)
+	mux.HandleFunc("POST /api/v1/spaces/{space}/static-export/builds", staticHandler.CreateBuild)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/static-export/builds/{build}/download", staticHandler.Download)
+	mux.HandleFunc("DELETE /api/v1/spaces/{space}/static-export/builds/{build}", staticHandler.DeleteBuild)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/static-export/targets", staticHandler.Targets)
+	mux.HandleFunc("POST /api/v1/spaces/{space}/static-export/targets", staticHandler.SaveTarget)
+	mux.HandleFunc("PUT /api/v1/spaces/{space}/static-export/targets/{target}", staticHandler.SaveTarget)
+	mux.HandleFunc("DELETE /api/v1/spaces/{space}/static-export/targets/{target}", staticHandler.DeleteTarget)
+	mux.HandleFunc("POST /api/v1/spaces/{space}/static-export/targets/{target}/deploy", staticHandler.Deploy)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/static-export/deployments", staticHandler.Deployments)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/collections", schemaHandler.ListCollections)
 	mux.HandleFunc("POST /api/v1/spaces/{space}/collections", schemaHandler.CreateCollection)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/collections/{collection}", schemaHandler.GetCollection)

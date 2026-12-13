@@ -243,7 +243,7 @@
     if (currentPath === "/dev-tools") {
       return { key: currentPath, loader: () => import("./routes/DevTools.svelte"), props: {} };
     }
-    if (currentPath === "/export") {
+    if (currentPath === "/static-export") {
       return { key: currentPath, loader: () => import("./routes/StaticExport.svelte"), props: {} };
     }
     return null;

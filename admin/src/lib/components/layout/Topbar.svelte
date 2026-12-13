@@ -137,7 +137,7 @@
       forms: "Forms",
       extensions: "Extensions",
       "dev-tools": "Developer Tools",
-      export: "Static Export",
+      "static-export": "Static Export",
       search: "Search",
     };
     crumbs.push({ label: labelMap[segments[0]] ?? segments[0] });
