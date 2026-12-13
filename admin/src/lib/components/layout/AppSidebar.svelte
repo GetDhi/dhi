@@ -1,4 +1,5 @@
 <script lang="ts">
+  import OrganizationSwitcher from "./OrganizationSwitcher.svelte";
   import { app } from "$lib/stores/app.svelte";
   import { auth } from "$lib/stores/auth.svelte";
   import { theme } from "$lib/stores/theme.svelte";
@@ -115,6 +116,8 @@
               <DropdownMenu.Label>{auth.user.organization.name}</DropdownMenu.Label>
               <DropdownMenu.Separator />
             {/if}
+            <OrganizationSwitcher />
+            <DropdownMenu.Separator />
             <DropdownMenu.Label>Spaces</DropdownMenu.Label>
             <DropdownMenu.Separator />
             {#each app.spaces as space}

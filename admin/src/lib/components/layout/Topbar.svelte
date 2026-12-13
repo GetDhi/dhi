@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app } from "$lib/stores/app.svelte";
   import { auth } from "$lib/stores/auth.svelte";
-  import { authApi, type Organization } from "$lib/api/auth";
+  import OrganizationSwitcher from "./OrganizationSwitcher.svelte";
   import { theme } from "$lib/stores/theme.svelte";
   import { navigate, getPath } from "$lib/router";
   import * as Sidebar from "$lib/components/ui/sidebar";
@@ -9,7 +9,7 @@
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import * as Avatar from "$lib/components/ui/avatar";
   import { Separator } from "$lib/components/ui/separator";
-  import { Search, ChevronRight, Moon, Sun, LogOut, User, ArrowRightLeft } from "@lucide/svelte";
+  import { Search, ChevronRight, Moon, Sun, LogOut, User } from "@lucide/svelte";
   let {
     onOpenSearch,
   }: {
@@ -17,13 +17,6 @@
   } = $props();
   let currentPath = $state(getPath());
   let currentSearch = $state(window.location.search);
-  let organizations = $state<Organization[]>([]);
-  let organizationsLoaded = $state(false);
-  let organizationsLoading = $state(false);
-  $effect(() => {
-    if (!auth.isAuthenticated || organizationsLoaded || organizationsLoading) return;
-    void loadOrganizations();
-  });
   $effect(() => {
     function onNav() {
       currentPath = getPath();
@@ -148,24 +141,6 @@
     app.reset();
     navigate("/login");
   }
-  async function loadOrganizations() {
-    organizationsLoading = true;
-    try {
-      const response = await authApi.organizations();
-      organizations = response.organizations ?? [];
-    } catch {
-      organizations = [];
-    } finally {
-      organizationsLoading = false;
-      organizationsLoaded = true;
-    }
-  }
-  async function switchOrganization(slug: string) {
-    if (slug === auth.user?.organization?.slug) return;
-    await auth.logout();
-    app.reset();
-    navigate(`/login?org=${encodeURIComponent(slug)}`);
-  }
 </script>
 
 <header class="admin-topbar flex shrink-0 items-center gap-2 px-4">
@@ -236,27 +211,7 @@
         <User class="size-4" />
         <span>Profile</span>
       </DropdownMenu.Item>
-      {#if organizations.length > 1}
-        <DropdownMenu.Sub>
-          <DropdownMenu.SubTrigger>
-            <ArrowRightLeft class="size-4" />
-            <span>Switch organization</span>
-          </DropdownMenu.SubTrigger>
-          <DropdownMenu.SubContent class="w-56">
-            {#each organizations as organization}
-              <DropdownMenu.Item
-                onclick={() => switchOrganization(organization.slug)}
-                disabled={organization.slug === auth.user?.organization?.slug}
-              >
-                <div class="flex min-w-0 flex-col">
-                  <span class="truncate">{organization.name}</span>
-                  <span class="text-xs text-muted-foreground">{organization.slug}</span>
-                </div>
-              </DropdownMenu.Item>
-            {/each}
-          </DropdownMenu.SubContent>
-        </DropdownMenu.Sub>
-      {/if}
+      <OrganizationSwitcher />
       <DropdownMenu.Item onclick={() => theme.toggle()}>
         {#if theme.isDark}
           <Sun class="size-4" />
