@@ -338,14 +338,14 @@ WHERE d.domain = $1 AND d.verified_at IS NOT NULL;
 	return space, nil
 }
 
-func (s *Service) ExportSpace(ctx context.Context, userID, spaceSlug string) (SpaceExport, error) {
+func (s *Service) ExportSpace(ctx context.Context, userID, spaceSlug string, includeExtensionSecrets bool) (SpaceExport, error) {
 	space, err := s.GetSpace(ctx, userID, spaceSlug)
 	if err != nil {
 		return SpaceExport{}, err
 	}
 	extensions := []SpaceExtensionInstall{}
 	if s.extensions != nil {
-		extensions, err = s.extensions.ListInstalledExtensions(ctx, spaceSlug)
+		extensions, err = s.extensions.ListInstalledExtensions(ctx, spaceSlug, includeExtensionSecrets)
 		if err != nil {
 			return SpaceExport{}, fmt.Errorf("export extensions: %w", err)
 		}
@@ -557,8 +557,8 @@ VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8, NULLIF($9, ''), NULL, CASE WHEN $7 = 
 	return s.GetSpace(ctx, userID, space.Slug)
 }
 
-func (s *Service) DuplicateSpace(ctx context.Context, userID, spaceSlug string, input DuplicateSpaceInput) (Space, error) {
-	exported, err := s.ExportSpace(ctx, userID, spaceSlug)
+func (s *Service) DuplicateSpace(ctx context.Context, userID, spaceSlug string, input DuplicateSpaceInput, includeExtensionSecrets bool) (Space, error) {
+	exported, err := s.ExportSpace(ctx, userID, spaceSlug, includeExtensionSecrets)
 	if err != nil {
 		return Space{}, err
 	}

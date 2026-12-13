@@ -3,10 +3,12 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"dhi/internal/auth"
 	"dhi/internal/automation"
 	"dhi/internal/extensions"
+	"dhi/internal/extensionspec"
 	"dhi/internal/permissions"
 	"dhi/internal/respond"
 )
@@ -52,10 +54,15 @@ func redactExtensionSecrets(items []extensions.Installed) []extensions.Installed
 	for _, item := range items {
 		next := item
 		next.Settings = cloneExtensionSettings(item.Settings)
-		for _, field := range item.SettingsFields {
-			if !field.Secret || next.Settings == nil {
+		if item.Unavailable {
+			next.Settings = nil
+		}
+		next.SettingsFields = append([]extensionspec.SettingField(nil), item.SettingsFields...)
+		for i, field := range next.SettingsFields {
+			if !field.Secret {
 				continue
 			}
+			next.SettingsFields[i].Default = nil
 			if _, exists := next.Settings[field.Key]; exists {
 				next.Settings[field.Key] = ""
 			}
@@ -81,9 +88,18 @@ func (h *ExtensionsHandler) Install(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	item, err := h.extensions.Install(r.Context(), r.PathValue("space"), r.PathValue("extension"))
+	var input struct {
+		Settings map[string]any `json:"settings"`
+	}
+	if r.ContentLength != 0 {
+		if err := decodeJSON(r, &input); err != nil {
+			respond.Error(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	item, err := h.extensions.Install(r.Context(), r.PathValue("space"), r.PathValue("extension"), input.Settings)
 	if err != nil {
-		respond.Error(w, statusForExtensionError(err), err.Error())
+		respond.Error(w, statusForExtensionError(err), extensionErrorMessage(err))
 		return
 	}
 	_ = h.automation.LogAudit(r.Context(), access.SpaceID, access.UserID, "extension.installed", "extension", item.Key, map[string]any{"name": item.Name, "version": item.Version})
@@ -102,7 +118,7 @@ func (h *ExtensionsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	item, err := h.extensions.Update(r.Context(), r.PathValue("space"), r.PathValue("extension"), input)
 	if err != nil {
-		respond.Error(w, statusForExtensionError(err), err.Error())
+		respond.Error(w, statusForExtensionError(err), extensionErrorMessage(err))
 		return
 	}
 	_ = h.automation.LogAudit(r.Context(), access.SpaceID, access.UserID, "extension.updated", "extension", item.Key, map[string]any{"name": item.Name, "enabled": item.Enabled})
@@ -115,7 +131,7 @@ func (h *ExtensionsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.extensions.Uninstall(r.Context(), r.PathValue("space"), r.PathValue("extension")); err != nil {
-		respond.Error(w, statusForExtensionError(err), err.Error())
+		respond.Error(w, statusForExtensionError(err), extensionErrorMessage(err))
 		return
 	}
 	_ = h.automation.LogAudit(r.Context(), access.SpaceID, access.UserID, "extension.uninstalled", "extension", r.PathValue("extension"), map[string]any{})
@@ -151,4 +167,13 @@ func statusForExtensionError(err error) int {
 	default:
 		return http.StatusInternalServerError
 	}
+}
+
+func extensionErrorMessage(err error) string {
+	for _, kind := range []error{extensions.ErrInUse, extensions.ErrInvalid} {
+		if errors.Is(err, kind) {
+			return strings.TrimPrefix(err.Error(), kind.Error()+": ")
+		}
+	}
+	return err.Error()
 }

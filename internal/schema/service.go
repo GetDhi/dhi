@@ -29,7 +29,7 @@ var defaultExtensionProvider ExtensionProvider
 type ExtensionProvider interface {
 	EnabledFieldTypes(ctx context.Context, spaceSlug string) ([]extensionspec.FieldType, error)
 	EnabledNodeTypes(ctx context.Context, spaceSlug string) ([]extensionspec.BlockType, error)
-	ListInstalledExtensions(ctx context.Context, spaceSlug string) ([]SpaceExtensionInstall, error)
+	ListInstalledExtensions(ctx context.Context, spaceSlug string, includeSecrets bool) ([]SpaceExtensionInstall, error)
 	ApplyInstalledExtensions(ctx context.Context, spaceSlug string, items []SpaceExtensionInstall) error
 }
 

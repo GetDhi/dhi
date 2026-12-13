@@ -2,6 +2,7 @@ package extensionspec
 
 import (
 	"fmt"
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
@@ -163,7 +164,7 @@ func normalizeFieldValue(field SettingField, value any) (any, error) {
 		return text, nil
 	case "number":
 		number, ok := normalizeNumber(value)
-		if !ok {
+		if !ok || math.IsNaN(number) || math.IsInf(number, 0) {
 			return nil, fmt.Errorf("%s must be a number", label)
 		}
 		return number, nil

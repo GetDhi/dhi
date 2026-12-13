@@ -908,12 +908,7 @@ func (s *Service) runFlow(ctx context.Context, flow Flow, triggerData map[string
 			}
 		default:
 			if definition, ok := extensionActionTypes[step.Type]; ok {
-				var err error
-				if definition.Handler == "log" {
-					err = s.LogAudit(ctx, flow.SpaceID, "", "flow.log", "flow", flow.ID, map[string]any{"message": interpolate(configText(step.Config, "message"), triggerData), "action": definition.Key})
-				} else {
-					err = s.runExtensionFlowStep(ctx, definition, step, triggerData)
-				}
+				err := s.runExtensionFlowStep(ctx, flow.SpaceID, flow.ID, definition, step, triggerData)
 				if err != nil {
 					stepStatus = "failed"
 					stepError = err.Error()
@@ -966,6 +961,11 @@ func (s *Service) runFlowHTTPRequest(ctx context.Context, step FlowStep, data ma
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if headers, ok := step.Config["headers"].(map[string]any); ok {
+		for key, value := range headers {
+			req.Header.Set(key, interpolate(fmt.Sprint(value), data))
+		}
+	}
 	resp, err := s.client.Do(req)
 	if err != nil {
 		return err
@@ -1079,10 +1079,15 @@ func validateFlowStep(step FlowStep, enabledActions map[string]extensionspec.Act
 	return nil
 }
 
-func (s *Service) runExtensionFlowStep(ctx context.Context, definition extensionspec.ActionType, step FlowStep, data map[string]any) error {
-	config, err := extensionspec.ValidateFields(step.Config, definition.ConfigFields, definition.Defaults)
+func (s *Service) runExtensionFlowStep(ctx context.Context, spaceID, flowID string, definition extensionspec.ActionType, step FlowStep, data map[string]any) error {
+	values, err := extensionspec.ValidateFields(step.Config, definition.ConfigFields, definition.Defaults)
 	if err != nil {
 		return err
+	}
+	// Handler defaults (method, headers, etc.) need not be editable setting fields.
+	config := cloneMap(definition.Defaults)
+	for key, value := range values {
+		config[key] = value
 	}
 	switch definition.Handler {
 	case "http_request":
@@ -1090,7 +1095,9 @@ func (s *Service) runExtensionFlowStep(ctx context.Context, definition extension
 		next.Config = config
 		return s.runFlowHTTPRequest(ctx, next, data)
 	case "log":
-		return nil
+		return s.LogAudit(ctx, spaceID, "", "flow.log", "flow", flowID, map[string]any{
+			"message": interpolate(configText(config, "message"), data), "action": definition.Key,
+		})
 	default:
 		return fmt.Errorf("unsupported extension action handler %s", definition.Handler)
 	}

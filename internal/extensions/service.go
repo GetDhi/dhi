@@ -57,6 +57,7 @@ type Installed struct {
 	NodeTypes        []extensionspec.BlockType    `json:"node_types,omitempty"`
 	ActionTypes      []extensionspec.ActionType   `json:"action_types,omitempty"`
 	Installed        bool                         `json:"installed"`
+	Unavailable      bool                         `json:"unavailable,omitempty"`
 	Enabled          bool                         `json:"enabled"`
 	InstalledVersion string                       `json:"installed_version,omitempty"`
 	InstalledAt      *time.Time                   `json:"installed_at,omitempty"`
@@ -128,7 +129,7 @@ func (s *Service) List(ctx context.Context, spaceSlug string) ([]Installed, erro
 			Tags:           append([]string(nil), manifest.Tags...),
 			LifecycleHooks: append([]string(nil), manifest.LifecycleHooks...),
 			SettingsFields: cloneSettingsFields(manifest.SettingsFields),
-			Settings:       cloneMap(manifest.DefaultSettings),
+			Settings:       manifestDefaults(manifest),
 			FieldTypes:     append([]extensionspec.FieldType(nil), manifest.FieldTypes...),
 			NodeTypes:      cloneNodeTypes(manifest.NodeTypes),
 			ActionTypes:    append([]extensionspec.ActionType(nil), manifest.ActionTypes...),
@@ -143,6 +144,19 @@ func (s *Service) List(ctx context.Context, spaceSlug string) ([]Installed, erro
 		}
 		items = append(items, item)
 	}
+	// Keep deployment mistakes visible instead of silently hiding installations.
+	for key, state := range installed {
+		if _, exists := s.manifests[key]; exists {
+			continue
+		}
+		items = append(items, Installed{
+			Key: key, Name: key, Version: state.InstalledVersion,
+			Description: "Package unavailable in this deployment. Restore its manifest to manage this installation.",
+			Installed:   true, Unavailable: true, Enabled: state.Enabled,
+			Settings:         cloneMap(state.Settings),
+			InstalledVersion: state.InstalledVersion, InstalledAt: state.InstalledAt, UpdatedAt: state.UpdatedAt,
+		})
+	}
 	sort.Slice(items, func(i, j int) bool {
 		if items[i].Installed != items[j].Installed {
 			return items[i].Installed && !items[j].Installed
@@ -152,7 +166,7 @@ func (s *Service) List(ctx context.Context, spaceSlug string) ([]Installed, erro
 	return items, nil
 }
 
-func (s *Service) Install(ctx context.Context, spaceSlug, extensionKey string) (Installed, error) {
+func (s *Service) Install(ctx context.Context, spaceSlug, extensionKey string, initialSettings ...map[string]any) (Installed, error) {
 	spaceID, err := s.lookupSpaceID(ctx, spaceSlug)
 	if err != nil {
 		return Installed{}, err
@@ -161,9 +175,13 @@ func (s *Service) Install(ctx context.Context, spaceSlug, extensionKey string) (
 	if !ok {
 		return Installed{}, ErrNotFound
 	}
-	settings, err := extensionspec.ValidateFields(nil, manifest.SettingsFields, manifest.DefaultSettings)
+	var values map[string]any
+	if len(initialSettings) > 0 {
+		values = initialSettings[0]
+	}
+	settings, err := extensionspec.ValidateFields(values, manifest.SettingsFields, manifest.DefaultSettings)
 	if err != nil {
-		return Installed{}, err
+		return Installed{}, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 	payload, _ := json.Marshal(settings)
 	now := time.Now().UTC()
@@ -196,14 +214,25 @@ func (s *Service) Update(ctx context.Context, spaceSlug, extensionKey string, in
 	if !ok {
 		return Installed{}, ErrNotFound
 	}
-	if !input.Enabled {
+	current, err := s.Get(ctx, spaceSlug, extensionKey)
+	if err != nil {
+		return Installed{}, err
+	}
+	if !current.Installed {
+		return Installed{}, ErrNotFound
+	}
+	if current.Enabled && !input.Enabled {
 		if err := s.ensureNotInUse(ctx, spaceID, manifest); err != nil {
 			return Installed{}, err
 		}
 	}
+	// Status changes must not reset settings, including secrets, to defaults.
+	if input.Settings == nil {
+		input.Settings = current.Settings
+	}
 	settings, err := extensionspec.ValidateFields(input.Settings, manifest.SettingsFields, manifest.DefaultSettings)
 	if err != nil {
-		return Installed{}, err
+		return Installed{}, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 	payload, _ := json.Marshal(settings)
 	now := time.Now().UTC()
@@ -211,10 +240,9 @@ func (s *Service) Update(ctx context.Context, spaceSlug, extensionKey string, in
 UPDATE space_extensions
 SET enabled = $3,
     settings = $4,
-    installed_version = $5,
-    updated_at = $6
+    updated_at = $5
 WHERE space_id = $1 AND extension_key = $2;
-`, spaceID, manifest.Key, input.Enabled, payload, manifest.Version, now)
+`, spaceID, manifest.Key, input.Enabled, payload, now)
 	if err != nil {
 		return Installed{}, fmt.Errorf("update extension: %w", err)
 	}
@@ -301,7 +329,7 @@ func (s *Service) EnabledActionTypes(ctx context.Context, spaceSlug string) ([]e
 	return contributions.ActionTypes, nil
 }
 
-func (s *Service) ListInstalledExtensions(ctx context.Context, spaceSlug string) ([]schema.SpaceExtensionInstall, error) {
+func (s *Service) ListInstalledExtensions(ctx context.Context, spaceSlug string, includeSecrets bool) ([]schema.SpaceExtensionInstall, error) {
 	items, err := s.List(ctx, spaceSlug)
 	if err != nil {
 		return nil, err
@@ -311,11 +339,22 @@ func (s *Service) ListInstalledExtensions(ctx context.Context, spaceSlug string)
 		if !item.Installed {
 			continue
 		}
+		settings := cloneMap(item.Settings)
+		if !includeSecrets {
+			if item.Unavailable {
+				settings = nil // Unknown definitions cannot identify individual secrets.
+			}
+			for _, field := range item.SettingsFields {
+				if field.Secret {
+					delete(settings, field.Key)
+				}
+			}
+		}
 		out = append(out, schema.SpaceExtensionInstall{
 			Key:              item.Key,
 			Enabled:          item.Enabled,
 			InstalledVersion: item.InstalledVersion,
-			Settings:         cloneMap(item.Settings),
+			Settings:         settings,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -341,7 +380,7 @@ func (s *Service) ApplyInstalledExtensions(ctx context.Context, spaceSlug string
 		if err != nil {
 			return fmt.Errorf("%w: extension %s %v", ErrInvalid, key, err)
 		}
-		if _, err := s.Install(ctx, spaceSlug, key); err != nil && !errors.Is(err, ErrInstalled) {
+		if _, err := s.Install(ctx, spaceSlug, key, settings); err != nil && !errors.Is(err, ErrInstalled) {
 			return err
 		}
 		if _, err := s.Update(ctx, spaceSlug, key, UpdateInput{
@@ -372,6 +411,9 @@ func (s *Service) reload() error {
 				return err
 			}
 		}
+	}
+	if err := validateCatalog(manifests); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	s.manifests = manifests
@@ -411,7 +453,9 @@ func loadManifestFS(fsys fs.FS, root string, manifests map[string]extensionspec.
 		if err != nil {
 			return err
 		}
-		manifests[manifest.Key] = manifest
+		if err := addManifest(manifests, manifest); err != nil {
+			return fmt.Errorf("extension manifest %s: %w", entry.Name(), err)
+		}
 	}
 	return nil
 }
@@ -436,7 +480,9 @@ func loadManifestDir(root string, manifests map[string]extensionspec.Manifest) e
 			if err != nil {
 				return err
 			}
-			manifests[manifest.Key] = manifest
+			if err := addManifest(manifests, manifest); err != nil {
+				return fmt.Errorf("extension manifest %s: %w", path, err)
+			}
 		case strings.HasSuffix(entry.Name(), ".json"):
 			path := filepath.Join(root, entry.Name())
 			data, err := os.ReadFile(path)
@@ -447,7 +493,9 @@ func loadManifestDir(root string, manifests map[string]extensionspec.Manifest) e
 			if err != nil {
 				return err
 			}
-			manifests[manifest.Key] = manifest
+			if err := addManifest(manifests, manifest); err != nil {
+				return fmt.Errorf("extension manifest %s: %w", path, err)
+			}
 		}
 	}
 	return nil
@@ -461,14 +509,8 @@ func parseManifest(data []byte) (extensionspec.Manifest, error) {
 	manifest.Key = strings.TrimSpace(manifest.Key)
 	manifest.Name = strings.TrimSpace(manifest.Name)
 	manifest.Version = strings.TrimSpace(manifest.Version)
-	if manifest.Key == "" || manifest.Name == "" || manifest.Version == "" {
-		return extensionspec.Manifest{}, fmt.Errorf("%w: extension key, name, and version are required", ErrInvalid)
-	}
-	if len(manifest.FieldTypes)+len(manifest.NodeTypes)+len(manifest.ActionTypes) == 0 {
-		return extensionspec.Manifest{}, fmt.Errorf("%w: extension %s has no contributions", ErrInvalid, manifest.Key)
-	}
-	if _, err := extensionspec.ValidateFields(nil, manifest.SettingsFields, manifest.DefaultSettings); err != nil {
-		return extensionspec.Manifest{}, fmt.Errorf("%w: %v", ErrInvalid, err)
+	if err := validateManifest(manifest); err != nil {
+		return extensionspec.Manifest{}, err
 	}
 	return manifest, nil
 }
@@ -517,7 +559,7 @@ WHERE space_id = $1;
 
 func (s *Service) ensureNotInUse(ctx context.Context, spaceID string, manifest extensionspec.Manifest) error {
 	rows, err := s.db.QueryContext(ctx, `
-SELECT id, schema
+SELECT id, label, schema
 FROM collections
 WHERE space_id = $1;
 `, spaceID)
@@ -529,8 +571,9 @@ WHERE space_id = $1;
 	nodeKeys := keysForNodeTypes(manifest.NodeTypes)
 	for rows.Next() {
 		var collectionID string
+		var collectionLabel string
 		var schemaJSON []byte
-		if err := rows.Scan(&collectionID, &schemaJSON); err != nil {
+		if err := rows.Scan(&collectionID, &collectionLabel, &schemaJSON); err != nil {
 			return fmt.Errorf("scan collection schema: %w", err)
 		}
 		var collectionSchema schema.CollectionSchema
@@ -538,21 +581,28 @@ WHERE space_id = $1;
 			return fmt.Errorf("decode collection schema: %w", err)
 		}
 		for _, field := range collectionSchema.Fields {
+			label := field.Label
+			if label == "" {
+				label = field.Name
+			}
 			if _, ok := fieldKeys[field.Type]; ok {
-				return fmt.Errorf("%w: field type %s is still used in collection schemas", ErrInUse, field.Type)
+				return fmt.Errorf("%w: Remove field %q from collection %q before disabling or uninstalling this extension.", ErrInUse, label, collectionLabel)
 			}
 			for _, nodeType := range field.AllowedNodes {
 				if _, ok := nodeKeys[nodeType]; ok {
-					return fmt.Errorf("%w: node type %s is still allowed by a collection schema", ErrInUse, nodeType)
+					return fmt.Errorf("%w: Remove %q from the allowed blocks for field %q in collection %q first.", ErrInUse, nodeType, label, collectionLabel)
 				}
 			}
 		}
-		if err := s.ensureNodesNotUsedByEntries(ctx, collectionID, collectionSchema, nodeKeys); err != nil {
+		if err := s.ensureNodesNotUsedByEntries(ctx, collectionID, collectionLabel, collectionSchema, nodeKeys); err != nil {
 			return err
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("inspect collection extension usage: %w", err)
+	}
 	flowRows, err := s.db.QueryContext(ctx, `
-SELECT steps
+SELECT name, steps
 FROM flows
 WHERE space_id = $1;
 `, spaceID)
@@ -562,8 +612,9 @@ WHERE space_id = $1;
 	defer flowRows.Close()
 	actionKeys := keysForActionTypes(manifest.ActionTypes)
 	for flowRows.Next() {
+		var flowName string
 		var stepsJSON []byte
-		if err := flowRows.Scan(&stepsJSON); err != nil {
+		if err := flowRows.Scan(&flowName, &stepsJSON); err != nil {
 			return fmt.Errorf("scan flow steps: %w", err)
 		}
 		var steps []automation.FlowStep
@@ -572,11 +623,11 @@ WHERE space_id = $1;
 		}
 		for _, step := range steps {
 			if _, ok := actionKeys[step.Type]; ok {
-				return fmt.Errorf("%w: action type %s is still used by a flow", ErrInUse, step.Type)
+				return fmt.Errorf("%w: Remove action %q from flow %q first.", ErrInUse, step.Type, flowName)
 			}
 		}
 	}
-	return nil
+	return flowRows.Err()
 }
 
 func (s *Service) enabledForSpace(ctx context.Context, spaceSlug string) (enabledContributions, error) {
@@ -606,7 +657,7 @@ func (s *Service) enabledForSpace(ctx context.Context, spaceSlug string) (enable
 	return out, nil
 }
 
-func (s *Service) ensureNodesNotUsedByEntries(ctx context.Context, collectionID string, collectionSchema schema.CollectionSchema, nodeKeys map[string]struct{}) error {
+func (s *Service) ensureNodesNotUsedByEntries(ctx context.Context, collectionID, collectionLabel string, collectionSchema schema.CollectionSchema, nodeKeys map[string]struct{}) error {
 	if len(nodeKeys) == 0 {
 		return nil
 	}
@@ -622,6 +673,10 @@ func (s *Service) ensureNodesNotUsedByEntries(ctx context.Context, collectionID 
 	rows, err := s.db.QueryContext(ctx, `
 SELECT data
 FROM entries
+WHERE collection_id = $1
+UNION ALL
+SELECT data
+FROM published_entries
 WHERE collection_id = $1;
 `, collectionID)
 	if err != nil {
@@ -639,7 +694,7 @@ WHERE collection_id = $1;
 		}
 		for _, fieldName := range documentFields {
 			if value, ok := data[fieldName]; ok && containsExtensionNodes(value, nodeKeys) {
-				return fmt.Errorf("%w: node type is still used by stored entry content", ErrInUse)
+				return fmt.Errorf("%w: Remove extension blocks from field %q in collection %q, including published content, first.", ErrInUse, fieldName, collectionLabel)
 			}
 		}
 	}

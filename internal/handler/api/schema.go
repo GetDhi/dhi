@@ -119,7 +119,7 @@ func (h *SchemaHandler) DuplicateSpace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	space, err := h.schema.DuplicateSpace(r.Context(), user.ID, r.PathValue("space"), input)
+	space, err := h.schema.DuplicateSpace(r.Context(), user.ID, r.PathValue("space"), input, access.Capabilities.ManageSite)
 	if err != nil {
 		respond.Error(w, statusForSchemaError(err), err.Error())
 		return
@@ -684,7 +684,7 @@ func (h *SchemaHandler) ExportSpace(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusForbidden, "export access denied")
 		return
 	}
-	exported, err := h.schema.ExportSpace(r.Context(), access.UserID, r.PathValue("space"))
+	exported, err := h.schema.ExportSpace(r.Context(), access.UserID, r.PathValue("space"), access.Capabilities.ManageSite)
 	if err != nil {
 		respond.Error(w, statusForSchemaError(err), "failed to export space")
 		return

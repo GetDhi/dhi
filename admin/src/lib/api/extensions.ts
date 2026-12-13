@@ -77,6 +77,7 @@ export interface Extension {
   node_types?: ExtensionNodeType[];
   action_types?: ExtensionActionType[];
   installed: boolean;
+  unavailable?: boolean;
   enabled: boolean;
   installed_version?: string;
   installed_at?: string;
@@ -84,16 +85,15 @@ export interface Extension {
 }
 
 export const extensionsApi = {
-  list: (space: string) =>
-    api.get<{ extensions: Extension[] }>(`/spaces/${space}/extensions`),
+  list: (space: string) => api.get<{ extensions: Extension[] }>(`/spaces/${space}/extensions`),
 
-  install: (space: string, key: string) =>
-    api.post<{ extension: Extension }>(`/spaces/${space}/extensions/${key}/install`),
+  install: (space: string, key: string, settings?: Record<string, unknown>) =>
+    api.post<{ extension: Extension }>(`/spaces/${space}/extensions/${key}/install`, { settings }),
 
   update: (
     space: string,
     key: string,
-    data: { enabled: boolean; settings: Record<string, unknown> },
+    data: { enabled: boolean; settings?: Record<string, unknown> },
   ) => api.put<{ extension: Extension }>(`/spaces/${space}/extensions/${key}`, data),
 
   uninstall: (space: string, key: string) =>

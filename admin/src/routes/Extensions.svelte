@@ -1,29 +1,23 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { toast } from "$lib/stores/toast.svelte";
-  import {
-    extensionsApi,
-    type Extension,
-    type ExtensionSettingField,
-  } from "$lib/api/extensions";
+  import { extensionsApi, type Extension } from "$lib/api/extensions";
+  import { formatDateTime } from "$lib/regional/index.svelte";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Badge } from "$lib/components/ui/badge";
-  import * as Card from "$lib/components/ui/card";
   import * as Tabs from "$lib/components/ui/tabs";
   import * as Dialog from "$lib/components/ui/dialog";
-  import * as AlertDialog from "$lib/components/ui/alert-dialog";
   import * as Switch from "$lib/components/ui/switch";
   import {
     Puzzle,
     Search,
     Download,
-    Settings,
     Trash2,
     Loader2,
     Package,
     Globe,
-    Zap,
     BarChart3,
     Image,
     Mail,
@@ -34,9 +28,7 @@
     BellRing,
     MessageSquare,
     MousePointerClick,
-    ShieldCheck,
-    TriangleAlert,
-    CircleOff,
+    X,
   } from "@lucide/svelte";
   import {
     extensionNodeSupportLabel,
@@ -45,29 +37,28 @@
     extensionNodeSupportModeLabel,
   } from "$lib/editor/extension-nodes";
   import {
-    auditExtension,
-    auditExtensionNodes,
-    extensionLevelSummary,
     extensionSupportLevelBadgeVariant,
     extensionSupportModeBadgeVariant,
-    extensionSurfaceAuditSummary,
     groupedSupportSurfaces,
   } from "$lib/editor/extension-support-audit";
 
-  let activeTab = $state("marketplace");
+  let activeTab = $state("available");
   let searchQuery = $state("");
   let filterCategory = $state("");
   let loading = $state(true);
+  let loadError = $state("");
   let extensions = $state<Extension[]>([]);
-  let installing = $state<string | null>(null);
-  let savingKey = $state<string | null>(null);
-  let uninstallingKey = $state<string | null>(null);
-  let showSettingsDialog = $state(false);
-  let settingsTarget = $state<Extension | null>(null);
+  let busy = $state<Record<string, boolean>>({});
+  let rowErrors = $state<Record<string, string>>({});
+  let showDetails = $state(false);
+  let detailsTarget = $state<Extension | null>(null);
   let settingsDraft = $state<Record<string, unknown>>({});
-  let showUninstallDialog = $state(false);
+  let settingsError = $state("");
+  let showUninstall = $state(false);
   let uninstallTarget = $state<Extension | null>(null);
-
+  let uninstallError = $state("");
+  let loadToken = 0;
+  const supportSurfaceGroups = groupedSupportSurfaces();
   const iconMap = {
     palette: Palette,
     blocks: Blocks,
@@ -84,146 +75,168 @@
     package: Package,
   } as const;
 
-  let categories = $derived(
+  const canManage = $derived(Boolean(app.currentSpace?.capabilities?.manage_site));
+  const installedExtensions = $derived(extensions.filter((item) => item.installed));
+  const categories = $derived(
     [...new Set(extensions.map((item) => item.category).filter(Boolean) as string[])].sort(),
   );
-
-  let filteredExtensions = $derived.by(() => {
-    let items = extensions;
-    if (searchQuery.trim()) {
-      const query = searchQuery.toLowerCase();
-      items = items.filter((item) =>
-        item.name.toLowerCase().includes(query) ||
-        item.description.toLowerCase().includes(query) ||
-        (item.author ?? "").toLowerCase().includes(query) ||
-        (item.category ?? "").toLowerCase().includes(query),
-      );
-    }
-    if (filterCategory) {
-      items = items.filter((item) => item.category === filterCategory);
-    }
-    return items;
+  const filteredExtensions = $derived.by(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return extensions.filter(
+      (item) =>
+        (activeTab !== "installed" || item.installed) &&
+        (!filterCategory || item.category === filterCategory) &&
+        (!query ||
+          [item.name, item.description, item.author, item.category, ...(item.tags ?? [])].some(
+            (value) => value?.toLowerCase().includes(query),
+          )),
+    );
   });
-
-  let installedExtensions = $derived(extensions.filter((item) => item.installed));
-  let canManage = $derived(Boolean(app.currentSpace?.capabilities?.manage_site));
-  let allNodeAudit = $derived(auditExtensionNodes(extensions.flatMap((item) => item.node_types ?? [])));
-  let extensionAuditByKey = $derived.by(() =>
-    new Map(extensions.map((item) => [item.key, auditExtension(item)])),
+  const settingsDirty = $derived(
+    detailsTarget !== null &&
+      JSON.stringify(settingsDraft) !== JSON.stringify(detailsTarget.settings ?? {}),
   );
-  let supportSurfaceGroups = groupedSupportSurfaces();
 
   $effect(() => {
-    if (app.currentSpace?.slug) {
-      loadExtensions();
-    }
+    const slug = app.currentSpace?.slug;
+    untrack(() => {
+      extensions = [];
+      busy = {};
+      rowErrors = {};
+      showDetails = false;
+      showUninstall = false;
+      detailsTarget = null;
+      uninstallTarget = null;
+      filterCategory = "";
+      if (slug) void loadExtensions(slug);
+      else {
+        loadToken++;
+        loading = false;
+        loadError = "";
+      }
+    });
   });
 
-  async function loadExtensions() {
-    if (!app.currentSpace) return;
+  function message(error: unknown, fallback: string) {
+    return error instanceof Error ? error.message : fallback;
+  }
+
+  async function loadExtensions(slug = app.currentSpace?.slug) {
+    if (!slug) return;
+    const token = ++loadToken;
     loading = true;
+    loadError = "";
     try {
-      const res = await extensionsApi.list(app.currentSpace.slug);
-      extensions = res.extensions ?? [];
-    } catch (err) {
-      toast.error("Failed to load extensions");
+      const res = await extensionsApi.list(slug);
+      if (token === loadToken && app.currentSpace?.slug === slug) extensions = res.extensions ?? [];
+    } catch (error) {
+      if (token === loadToken) loadError = message(error, "Extensions could not be loaded.");
     } finally {
-      loading = false;
+      if (token === loadToken) loading = false;
     }
   }
 
   function iconFor(extension: Extension) {
-    const key = extension.icon?.toLowerCase() as keyof typeof iconMap | undefined;
-    return (key && iconMap[key]) || Package;
+    return iconMap[extension.icon?.toLowerCase() as keyof typeof iconMap] || Package;
   }
 
-  function contributionSummary(extension: Extension): string[] {
-    const parts: string[] = [];
-    if (extension.field_types?.length) {
-      parts.push(`${extension.field_types.length} field${extension.field_types.length === 1 ? "" : "s"}`);
-    }
-    if (extension.node_types?.length) {
-      parts.push(`${extension.node_types.length} node${extension.node_types.length === 1 ? "" : "s"}`);
-    }
-    if (extension.action_types?.length) {
-      parts.push(`${extension.action_types.length} action${extension.action_types.length === 1 ? "" : "s"}`);
-    }
-    return parts;
+  function contributionSummary(extension: Extension) {
+    return [
+      [extension.field_types?.length ?? 0, "field"],
+      [extension.node_types?.length ?? 0, "block"],
+      [extension.action_types?.length ?? 0, "action"],
+    ]
+      .filter(([count]) => Number(count) > 0)
+      .map(([count, label]) => `${count} ${label}${count === 1 ? "" : "s"}`)
+      .join(" · ");
   }
 
-  function nodeAudit(extension: Extension) {
-    return extensionAuditByKey.get(extension.key) ?? auditExtension(extension);
+  function openDetails(extension: Extension) {
+    detailsTarget = extension;
+    settingsDraft = structuredClone($state.snapshot(extension.settings ?? {}));
+    settingsError = "";
+    showDetails = true;
   }
 
-  function editorCompatibilitySummary(extension: Extension): string | null {
-    return extensionLevelSummary(nodeAudit(extension));
+  function applyUpdate(updated: Extension) {
+    extensions = extensions.map((item) => (item.key === updated.key ? updated : item));
+    if (detailsTarget?.key === updated.key) detailsTarget = updated;
   }
 
-  function extensionBlockAuditSummary(extension: Extension): string | null {
-    return extensionSurfaceAuditSummary(nodeAudit(extension));
-  }
-
-  function openExtensionSettings(extension: Extension) {
-    settingsTarget = extension;
-    settingsDraft = { ...(extension.settings ?? {}) };
-    showSettingsDialog = true;
-  }
-
-  async function installExtension(extension: Extension) {
-    if (!app.currentSpace || !canManage) return;
-    installing = extension.key;
+  async function installExtension(extension: Extension, settings?: Record<string, unknown>) {
+    const slug = app.currentSpace?.slug;
+    const token = loadToken;
+    if (!slug || !canManage || busy[extension.key]) return;
+    busy[extension.key] = true;
+    rowErrors[extension.key] = "";
+    settingsError = "";
     try {
-      const res = await extensionsApi.install(app.currentSpace.slug, extension.key);
-      applyExtensionUpdate(res.extension);
+      const res = await extensionsApi.install(slug, extension.key, settings);
+      if (token !== loadToken || app.currentSpace?.slug !== slug) return;
+      applyUpdate(res.extension);
+      if (settings !== undefined) showDetails = false;
       toast.success(`${extension.name} installed`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to install extension");
+    } catch (error) {
+      if (token === loadToken && app.currentSpace?.slug === slug) {
+        const text = message(error, "Installation failed.");
+        if (settings !== undefined) settingsError = text;
+        else rowErrors[extension.key] = text;
+      }
     } finally {
-      installing = null;
+      if (token === loadToken && app.currentSpace?.slug === slug) busy[extension.key] = false;
     }
   }
 
-  async function setEnabled(extension: Extension, enabled: boolean) {
-    if (!app.currentSpace || !canManage) return;
-    savingKey = extension.key;
+  async function updateExtension(
+    extension: Extension,
+    enabled: boolean,
+    settings?: Record<string, unknown>,
+  ) {
+    const slug = app.currentSpace?.slug;
+    const token = loadToken;
+    if (!slug || !canManage || busy[extension.key]) return;
+    const previousEnabled = extension.enabled;
+    if (settings === undefined) extension.enabled = enabled;
+    busy[extension.key] = true;
+    rowErrors[extension.key] = "";
+    settingsError = "";
     try {
-      const res = await extensionsApi.update(app.currentSpace.slug, extension.key, {
+      const res = await extensionsApi.update(slug, extension.key, {
         enabled,
-        settings: extension.settings ?? {},
+        ...(settings === undefined ? {} : { settings }),
       });
-      applyExtensionUpdate(res.extension);
-      toast.success(`${extension.name} ${enabled ? "enabled" : "disabled"}`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update extension");
+      if (token !== loadToken || app.currentSpace?.slug !== slug) return;
+      applyUpdate(res.extension);
+      if (settings !== undefined) {
+        settingsDraft = structuredClone(res.extension.settings ?? {});
+        showDetails = false;
+      }
+      toast.success(
+        settings !== undefined
+          ? `${extension.name} settings saved`
+          : `${extension.name} ${enabled ? "enabled" : "disabled"}`,
+      );
+    } catch (error) {
+      if (token !== loadToken || app.currentSpace?.slug !== slug) return;
+      if (settings === undefined) extension.enabled = previousEnabled;
+      const text = message(error, "Extension could not be updated.");
+      if (settings !== undefined) settingsError = text;
+      else rowErrors[extension.key] = text;
     } finally {
-      savingKey = null;
-    }
-  }
-
-  async function saveExtSettings() {
-    if (!app.currentSpace || !settingsTarget) return;
-    savingKey = settingsTarget.key;
-    try {
-      const res = await extensionsApi.update(app.currentSpace.slug, settingsTarget.key, {
-        enabled: settingsTarget.enabled,
-        settings: settingsDraft,
-      });
-      applyExtensionUpdate(res.extension);
-      toast.success(`${settingsTarget.name} settings saved`);
-      showSettingsDialog = false;
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save settings");
-    } finally {
-      savingKey = null;
+      if (token === loadToken && app.currentSpace?.slug === slug) busy[extension.key] = false;
     }
   }
 
   async function uninstallExtension() {
-    if (!app.currentSpace || !uninstallTarget || !canManage) return;
+    const slug = app.currentSpace?.slug;
+    const token = loadToken;
     const target = uninstallTarget;
-    uninstallingKey = target.key;
+    if (!slug || !target || !canManage || busy[target.key]) return;
+    busy[target.key] = true;
+    uninstallError = "";
     try {
-      await extensionsApi.uninstall(app.currentSpace.slug, target.key);
+      await extensionsApi.uninstall(slug, target.key);
+      if (token !== loadToken || app.currentSpace?.slug !== slug) return;
       extensions = extensions.map((item) =>
         item.key === target.key
           ? {
@@ -237,496 +250,466 @@
             }
           : item,
       );
-      showUninstallDialog = false;
+      rowErrors[target.key] = "";
+      showUninstall = false;
       toast.success(`${target.name} uninstalled`);
-      uninstallTarget = null;
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to uninstall extension");
+      // Restore the deployment's defaults for a later installation.
+      busy[target.key] = false;
+      await loadExtensions(slug);
+    } catch (error) {
+      if (token === loadToken && app.currentSpace?.slug === slug)
+        uninstallError = message(error, "Extension could not be uninstalled.");
     } finally {
-      uninstallingKey = null;
+      if (token === loadToken && app.currentSpace?.slug === slug) busy[target.key] = false;
     }
-  }
-
-  function applyExtensionUpdate(updated: Extension) {
-    extensions = extensions.map((item) => (item.key === updated.key ? updated : item));
-    settingsTarget = updated;
-  }
-
-  function updateSettingValue(key: string, value: unknown) {
-    settingsDraft = { ...settingsDraft, [key]: value };
-  }
-
-  function stringValue(value: unknown): string {
-    return typeof value === "string" ? value : value == null ? "" : String(value);
-  }
-
-  function booleanValue(value: unknown): boolean {
-    return value === true;
-  }
-
-  function numberValue(value: unknown): number | "" {
-    return typeof value === "number" ? value : value == null || value === "" ? "" : Number(value);
-  }
-
-  function hasConfigurableSettings(extension: Extension): boolean {
-    return Boolean(extension.settings_fields?.length);
   }
 </script>
 
-<div class="space-y-6">
-  <div>
-    <h1 class="text-2xl font-semibold tracking-tight">Extensions</h1>
-    <p class="text-sm text-muted-foreground">
-      Browse and manage installed extension packages for this space.
-    </p>
-  </div>
-
-  <div class="grid gap-4 sm:grid-cols-3">
-    <Card.Root>
-      <Card.Content class="flex items-center gap-3 pt-6">
-        <div class="flex size-10 items-center justify-center rounded-lg bg-primary/10">
-          <ShieldCheck class="size-5 text-primary" />
-        </div>
-        <div>
-          <p class="text-sm font-medium">Fully supported nodes</p>
-          <p class="text-xs text-muted-foreground">
-            {allNodeAudit.complete} node{allNodeAudit.complete === 1 ? "" : "s"} fully supported across editor surfaces
-          </p>
-        </div>
-      </Card.Content>
-    </Card.Root>
-    <Card.Root>
-      <Card.Content class="flex items-center gap-3 pt-6">
-        <div class="flex size-10 items-center justify-center rounded-lg bg-amber-500/10">
-          <TriangleAlert class="size-5 text-amber-600" />
-        </div>
-        <div>
-          <p class="text-sm font-medium">Partial support</p>
-          <p class="text-xs text-muted-foreground">
-            {allNodeAudit.partial} node{allNodeAudit.partial === 1 ? "" : "s"} need stronger editor support
-          </p>
-        </div>
-      </Card.Content>
-    </Card.Root>
-    <Card.Root>
-      <Card.Content class="flex items-center gap-3 pt-6">
-        <div class="flex size-10 items-center justify-center rounded-lg bg-destructive/10">
-          <CircleOff class="size-5 text-destructive" />
-        </div>
-        <div>
-          <p class="text-sm font-medium">Unsupported</p>
-          <p class="text-xs text-muted-foreground">
-            {allNodeAudit.unsupported} node{allNodeAudit.unsupported === 1 ? "" : "s"} are visible in manifests but not editor-safe yet
-          </p>
-        </div>
-      </Card.Content>
-    </Card.Root>
-  </div>
-
-  <Tabs.Root bind:value={activeTab}>
-    <Tabs.List class="admin-sticky-bar">
-      <Tabs.Trigger value="marketplace">
-        <Package class="mr-1.5 size-4" />
-        Marketplace
-      </Tabs.Trigger>
-      <Tabs.Trigger value="installed">
-        <Puzzle class="mr-1.5 size-4" />
-        Installed
-        {#if installedExtensions.length > 0}
-          <Badge variant="secondary" class="ml-1.5 text-[10px]">{installedExtensions.length}</Badge>
+{#snippet results()}
+  <div class="pt-4" aria-busy={loading}>
+    {#if loading}
+      <div
+        class="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground"
+        role="status"
+      >
+        <Loader2 class="size-4 animate-spin" />Loading extensions…
+      </div>
+    {:else if loadError}
+      <div
+        class="flex min-h-40 flex-col items-center justify-center gap-3 rounded-lg border p-4 text-center"
+      >
+        <p role="alert" class="text-sm text-destructive">{loadError}</p>
+        <Button variant="outline" size="sm" onclick={() => loadExtensions()}>Retry</Button>
+      </div>
+    {:else if !filteredExtensions.length}
+      <div
+        class="flex min-h-48 flex-col items-center justify-center gap-3 rounded-lg border p-6 text-center"
+      >
+        <Puzzle class="size-8 text-muted-foreground" />
+        <h2 class="text-sm font-medium">
+          {searchQuery.trim() || filterCategory
+            ? "No matching extensions"
+            : activeTab === "installed"
+              ? "No extensions installed"
+              : "No extensions available"}
+        </h2>
+        {#if searchQuery.trim() || filterCategory}
+          <Button
+            variant="outline"
+            size="sm"
+            onclick={() => {
+              searchQuery = "";
+              filterCategory = "";
+            }}
+          >
+            Clear filters
+          </Button>
+        {:else if activeTab === "installed"}
+          <Button variant="outline" size="sm" onclick={() => (activeTab = "available")}>
+            Browse available extensions
+          </Button>
         {/if}
-      </Tabs.Trigger>
-    </Tabs.List>
+      </div>
+    {:else}
+      <div class="divide-y rounded-lg border">
+        {#each filteredExtensions as extension (extension.key)}
+          {@const Icon = iconFor(extension)}
+          <article class="space-y-3 p-4" aria-label={extension.name}>
+            <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+              <div class="flex min-w-0 gap-3">
+                <div class="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted">
+                  <Icon class="size-4 text-muted-foreground" />
+                </div>
+                <div class="min-w-0 space-y-1">
+                  <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <h2 class="break-words text-sm font-medium">{extension.name}</h2>
+                    <span class="text-xs text-muted-foreground">v{extension.version}</span>
+                    {#if extension.unavailable}<Badge variant="destructive" class="text-xs">
+                        Unavailable
+                      </Badge>
+                    {:else if extension.installed}<Badge variant="secondary" class="text-xs">
+                        {extension.enabled ? "Enabled" : "Disabled"}
+                      </Badge>{/if}
+                  </div>
+                  <p class="break-words text-sm text-muted-foreground">{extension.description}</p>
+                  <p class="text-xs text-muted-foreground">
+                    {[extension.category, contributionSummary(extension), extension.author]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                  {#if extension.node_types?.some((node) => extensionNodeSupportLevel(node) !== "complete")}
+                    <p class="text-xs text-amber-700 dark:text-amber-400">
+                      Some blocks have limited editor support. Review details before use.
+                    </p>
+                  {/if}
+                </div>
+              </div>
+              <div class="flex shrink-0 flex-wrap items-center gap-2 lg:justify-end">
+                {#if extension.installed && canManage && !extension.unavailable}
+                  <Switch.Root
+                    aria-label={`Enable ${extension.name}`}
+                    checked={extension.enabled}
+                    disabled={busy[extension.key]}
+                    onCheckedChange={(enabled) => updateExtension(extension, enabled)}
+                  />
+                {/if}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy[extension.key]}
+                  onclick={() => openDetails(extension)}
+                >
+                  {extension.installed && canManage && extension.settings_fields?.length
+                    ? "Settings"
+                    : "Details"}
+                </Button>
+                {#if canManage && !extension.unavailable}
+                  {#if extension.installed}
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Uninstall ${extension.name}`}
+                      title={`Uninstall ${extension.name}`}
+                      disabled={busy[extension.key]}
+                      onclick={() => {
+                        uninstallTarget = extension;
+                        uninstallError = "";
+                        showUninstall = true;
+                      }}
+                    >
+                      <Trash2 class="size-4 text-destructive" />
+                    </Button>
+                  {:else}
+                    <Button
+                      size="sm"
+                      disabled={busy[extension.key]}
+                      onclick={() =>
+                        extension.settings_fields?.length
+                          ? openDetails(extension)
+                          : installExtension(extension)}
+                    >
+                      {#if busy[extension.key]}<Loader2
+                          class="size-4 animate-spin"
+                        />{:else}<Download class="size-4" />{/if}
+                      {busy[extension.key] ? "Installing…" : "Install"}
+                    </Button>
+                  {/if}
+                {/if}
+                {#if busy[extension.key] && extension.installed}<span
+                    role="status"
+                    class="text-xs text-muted-foreground"
+                  >
+                    Saving…
+                  </span>{/if}
+              </div>
+            </div>
+            {#if rowErrors[extension.key]}<p role="alert" class="text-sm text-destructive">
+                {rowErrors[extension.key]}
+              </p>{/if}
+          </article>
+        {/each}
+      </div>
+      <p class="mt-3 text-xs text-muted-foreground" role="status">
+        {filteredExtensions.length} extension{filteredExtensions.length === 1 ? "" : "s"}
+      </p>
+    {/if}
+  </div>
+{/snippet}
 
-    <Tabs.Content value="marketplace" class="space-y-4 pt-4">
-      <div class="flex gap-3">
-        <div class="relative flex-1">
-          <Search class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+<div class="space-y-4">
+  <h1 class="text-2xl font-semibold tracking-tight">Extensions</h1>
+  <Tabs.Root bind:value={activeTab}>
+    <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+      <Tabs.List aria-label="Extensions" class="h-auto max-w-full flex-wrap justify-start">
+        <Tabs.Trigger value="available">Available</Tabs.Trigger>
+        <Tabs.Trigger value="installed">
+          Installed
+          {#if installedExtensions.length}
+            <Badge variant="secondary" class="ml-1.5 text-xs">{installedExtensions.length}</Badge>
+          {/if}
+        </Tabs.Trigger>
+      </Tabs.List>
+      <div
+        class="flex min-w-0 flex-col gap-2 min-[480px]:flex-row min-[480px]:items-center sm:ml-auto"
+      >
+        <div class="relative w-full min-w-0 min-[480px]:flex-1 sm:w-60 sm:flex-none">
+          <Search
+            class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+          />
           <Input
-            placeholder="Search extensions..."
-            class="pl-10"
+            aria-label="Search extensions"
+            placeholder="Search extensions…"
+            class="pl-9 pr-9"
             bind:value={searchQuery}
           />
-        </div>
-        <div class="flex items-center gap-1">
-          <button
-            class="rounded-full px-3 py-1.5 text-xs transition-colors {!filterCategory ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}"
-            onclick={() => (filterCategory = "")}
-          >
-            All
-          </button>
-          {#each categories as category}
+          {#if searchQuery}
             <button
-              class="rounded-full px-3 py-1.5 text-xs transition-colors {filterCategory === category ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}"
-              onclick={() => (filterCategory = category)}
+              class="absolute right-1 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-md hover:bg-muted"
+              aria-label="Clear search"
+              onclick={() => (searchQuery = "")}
             >
-              {category}
+              <X class="size-4" />
             </button>
-          {/each}
+          {/if}
         </div>
+        <select
+          aria-label="Extension category"
+          bind:value={filterCategory}
+          class="h-9 max-w-full rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <option value="">All categories</option>
+          {#each categories as category}<option value={category}>{category}</option>{/each}
+        </select>
       </div>
+    </div>
 
-      {#if loading}
-        <Card.Root>
-          <Card.Content class="flex items-center justify-center py-12">
-            <Loader2 class="size-5 animate-spin text-muted-foreground" />
-          </Card.Content>
-        </Card.Root>
-      {:else if filteredExtensions.length === 0}
-        <Card.Root>
-          <Card.Content class="flex flex-col items-center justify-center py-12">
-            <Search class="mb-3 size-10 text-muted-foreground/50" />
-            <p class="text-sm text-muted-foreground">No extensions found</p>
-          </Card.Content>
-        </Card.Root>
-      {:else}
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {#each filteredExtensions as extension (extension.key)}
-            {@const Icon = iconFor(extension)}
-            <Card.Root class="flex flex-col">
-              <Card.Content class="flex-1 pt-6">
-                <div class="flex items-start gap-3">
-                  <div class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
-                    <Icon class="size-5 text-primary" />
-                  </div>
-                  <div class="min-w-0 flex-1">
-                    <div class="flex items-center gap-2">
-                      <p class="font-semibold">{extension.name}</p>
-                      {#if extension.installed}
-                        <Badge variant="default" class="text-[10px]">Installed</Badge>
-                      {/if}
-                    </div>
-                    <p class="text-xs text-muted-foreground">by {extension.author}</p>
-                  </div>
-                </div>
-                <p class="mt-3 text-sm text-muted-foreground line-clamp-2">
-                  {extension.description}
-                </p>
-                <div class="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  {#if extension.category}
-                    <Badge variant="outline" class="text-[10px]">{extension.category}</Badge>
-                  {/if}
-                  {#each contributionSummary(extension) as item}
-                    <span>{item}</span>
-                  {/each}
-                  <span class="ml-auto font-mono">v{extension.version}</span>
-                </div>
-                {#if editorCompatibilitySummary(extension)}
-                  <p class="mt-3 text-xs text-muted-foreground">
-                    {editorCompatibilitySummary(extension)}
-                  </p>
-                {/if}
-                {#if extensionBlockAuditSummary(extension)}
-                  <p class="mt-1 text-xs text-muted-foreground">
-                    {extensionBlockAuditSummary(extension)}
-                  </p>
-                {/if}
-                {#if extension.node_types?.length}
-                  <div class="mt-3 flex flex-wrap gap-2">
-                    {#each extension.node_types as block (block.key)}
-                      <Badge variant={extensionSupportLevelBadgeVariant(extensionNodeSupportLevel(block))} class="text-[10px]">
-                        {block.editor_label || block.name}: {extensionNodeSupportLabel(extensionNodeSupportLevel(block))}
-                      </Badge>
-                    {/each}
-                  </div>
-                {/if}
-              </Card.Content>
-              <div class="border-t px-6 py-3">
-                {#if extension.installed}
-                  <Button variant="outline" size="sm" class="w-full" onclick={() => openExtensionSettings(extension)}>
-                    <Settings class="mr-2 size-3" />
-                    Configure
-                  </Button>
-                {:else}
-                  <Button
-                    size="sm"
-                    class="w-full"
-                    disabled={!canManage || installing === extension.key}
-                    onclick={() => installExtension(extension)}
-                  >
-                    {#if installing === extension.key}
-                      <Loader2 class="mr-2 size-3 animate-spin" />
-                      Installing...
-                    {:else}
-                      <Download class="mr-2 size-3" />
-                      Install
-                    {/if}
-                  </Button>
-                {/if}
-              </div>
-            </Card.Root>
-          {/each}
-        </div>
-      {/if}
-    </Tabs.Content>
-
-    <Tabs.Content value="installed" class="space-y-4 pt-4">
-      {#if loading}
-        <Card.Root>
-          <Card.Content class="flex items-center justify-center py-12">
-            <Loader2 class="size-5 animate-spin text-muted-foreground" />
-          </Card.Content>
-        </Card.Root>
-      {:else if installedExtensions.length === 0}
-        <Card.Root>
-          <Card.Content class="flex flex-col items-center justify-center py-16">
-            <Puzzle class="mb-4 size-12 text-muted-foreground/50" />
-            <h2 class="mb-1 text-lg font-semibold">No extensions installed</h2>
-            <p class="mb-4 text-sm text-muted-foreground">
-              Browse the marketplace to add field kits, editor nodes, and automation integrations.
-            </p>
-            <Button onclick={() => (activeTab = "marketplace")}>
-              Browse marketplace
-            </Button>
-          </Card.Content>
-        </Card.Root>
-      {:else}
-        <div class="space-y-3">
-          {#each installedExtensions as extension (extension.key)}
-            {@const Icon = iconFor(extension)}
-            <Card.Root>
-              <Card.Content class="flex items-center justify-between py-4">
-                <div class="flex items-center gap-4">
-                  <div class="flex size-10 items-center justify-center rounded-lg bg-primary/10">
-                    <Icon class="size-5 text-primary" />
-                  </div>
-                  <div>
-                    <div class="flex items-center gap-2">
-                      <p class="font-medium">{extension.name}</p>
-                      <span class="font-mono text-xs text-muted-foreground">v{extension.installed_version ?? extension.version}</span>
-                    </div>
-                    <p class="text-xs text-muted-foreground">
-                      {contributionSummary(extension).join(" • ")}
-                    </p>
-                    {#if editorCompatibilitySummary(extension)}
-                      <p class="mt-1 text-xs text-muted-foreground">
-                        {editorCompatibilitySummary(extension)}
-                      </p>
-                    {/if}
-                    {#if extensionBlockAuditSummary(extension)}
-                      <p class="mt-1 text-xs text-muted-foreground">
-                        {extensionBlockAuditSummary(extension)}
-                      </p>
-                    {/if}
-                    {#if extension.node_types?.length}
-                      <div class="mt-2 flex flex-wrap gap-2">
-                        {#each extension.node_types as block (block.key)}
-                          <Badge variant={extensionSupportLevelBadgeVariant(extensionNodeSupportLevel(block))} class="text-[10px]">
-                            {block.editor_label || block.name}: {extensionNodeSupportLabel(extensionNodeSupportLevel(block))}
-                          </Badge>
-                        {/each}
-                      </div>
-                    {/if}
-                  </div>
-                </div>
-                <div class="flex items-center gap-3">
-                  <div class="flex items-center gap-2">
-                    <span class="text-xs text-muted-foreground">
-                      {extension.enabled ? "Enabled" : "Disabled"}
-                    </span>
-                    <Switch.Root
-                      checked={extension.enabled}
-                      disabled={!canManage || savingKey === extension.key}
-                      onCheckedChange={(checked) => setEnabled(extension, checked)}
-                    />
-                  </div>
-                  <Button variant="outline" size="sm" onclick={() => openExtensionSettings(extension)}>
-                    <Settings class="size-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={!canManage}
-                    onclick={() => {
-                      uninstallTarget = extension;
-                      showUninstallDialog = true;
-                    }}
-                  >
-                    <Trash2 class="size-4 text-destructive" />
-                  </Button>
-                </div>
-              </Card.Content>
-            </Card.Root>
-          {/each}
-        </div>
-      {/if}
-    </Tabs.Content>
+    <Tabs.Content value="available">{@render results()}</Tabs.Content>
+    <Tabs.Content value="installed">{@render results()}</Tabs.Content>
   </Tabs.Root>
 </div>
 
-<Dialog.Root bind:open={showSettingsDialog} onOpenChange={(open) => { if (!open) settingsTarget = null; }}>
-  <Dialog.Content class="sm:max-w-lg">
-    {#if settingsTarget}
-      {@const Icon = iconFor(settingsTarget)}
+<Dialog.Root
+  bind:open={showDetails}
+  onOpenChange={(open) => {
+    if (!open) settingsError = "";
+  }}
+>
+  <Dialog.Content
+    class="sm:max-w-xl"
+    showCloseButton={!detailsTarget || !busy[detailsTarget.key]}
+    onInteractOutside={(event) => {
+      if (detailsTarget && busy[detailsTarget.key]) event.preventDefault();
+    }}
+    onEscapeKeydown={(event) => {
+      if (detailsTarget && busy[detailsTarget.key]) event.preventDefault();
+    }}
+  >
+    {#if detailsTarget}
       <Dialog.Header>
-        <Dialog.Title>
-          <div class="flex items-center gap-2">
-            <Icon class="size-5 text-primary" />
-            {settingsTarget.name} Settings
-          </div>
-        </Dialog.Title>
-        <Dialog.Description>
-          Manage how this extension behaves inside the current space.
-        </Dialog.Description>
+        <Dialog.Title>{detailsTarget.name}</Dialog.Title>
+        <Dialog.Description>{detailsTarget.description}</Dialog.Description>
       </Dialog.Header>
       <form
-        onsubmit={(e) => {
-          e.preventDefault();
-          saveExtSettings();
+        class="min-w-0 space-y-5"
+        onsubmit={(event) => {
+          event.preventDefault();
+          if (!detailsTarget) return;
+          if (!detailsTarget.installed) void installExtension(detailsTarget, settingsDraft);
+          else if (settingsDirty)
+            void updateExtension(detailsTarget, detailsTarget.enabled, settingsDraft);
         }}
-        class="space-y-4"
       >
-        {#if hasConfigurableSettings(settingsTarget)}
-          {#each settingsTarget.settings_fields ?? [] as setting (setting.key)}
-            <div class="space-y-2">
-              {#if setting.type === "boolean"}
-                <div class="flex items-center justify-between">
-                  <div>
-                    <span class="text-sm font-medium">{setting.label}</span>
-                    {#if setting.description}
-                      <p class="text-xs text-muted-foreground">{setting.description}</p>
-                    {/if}
-                  </div>
-                  <Switch.Root
-                    checked={booleanValue(settingsDraft[setting.key])}
-                    onCheckedChange={(value) => updateSettingValue(setting.key, value)}
-                  />
-                </div>
-              {:else if setting.type === "select"}
-                <span class="text-sm font-medium">{setting.label}</span>
-                <select
-                  class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  value={stringValue(settingsDraft[setting.key])}
-                  onchange={(e) => updateSettingValue(setting.key, e.currentTarget.value)}
-                >
-                  {#each setting.options ?? [] as option}
-                    <option value={option}>{option}</option>
-                  {/each}
-                </select>
-                {#if setting.description}
-                  <p class="text-xs text-muted-foreground">{setting.description}</p>
-                {/if}
-              {:else if setting.type === "textarea"}
-                <span class="text-sm font-medium">{setting.label}</span>
-                <textarea
-                  rows="4"
-                  class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  placeholder={setting.placeholder ?? ""}
-                  value={stringValue(settingsDraft[setting.key])}
-                  oninput={(e) => updateSettingValue(setting.key, e.currentTarget.value)}
-                ></textarea>
-                {#if setting.description}
-                  <p class="text-xs text-muted-foreground">{setting.description}</p>
-                {/if}
-              {:else}
-                <span class="text-sm font-medium">{setting.label}</span>
-                <Input
-                  type={setting.type === "number" ? "number" : setting.secret ? "password" : "text"}
-                  placeholder={setting.placeholder ?? ""}
-                  value={setting.type === "number" ? numberValue(settingsDraft[setting.key]) : stringValue(settingsDraft[setting.key])}
-                  oninput={(e) => updateSettingValue(setting.key, setting.type === "number" ? Number(e.currentTarget.value) : e.currentTarget.value)}
-                />
-                {#if setting.description}
-                  <p class="text-xs text-muted-foreground">{setting.description}</p>
-                {/if}
-              {/if}
+        <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+          <dt class="text-muted-foreground">Version</dt>
+          <dd class="break-words">{detailsTarget.version}</dd>
+          <dt class="text-muted-foreground">Author</dt>
+          <dd class="break-words">{detailsTarget.author || "—"}</dd>
+          {#if detailsTarget.installed}
+            <dt class="text-muted-foreground">Status</dt>
+            <dd>{detailsTarget.enabled ? "Enabled" : "Disabled"}</dd>
+            <dt class="text-muted-foreground">Installed</dt>
+            <dd>{formatDateTime(detailsTarget.installed_at)}</dd>
+            {#if detailsTarget.installed_version !== detailsTarget.version}
+              <dt class="text-muted-foreground">Version at install</dt>
+              <dd>{detailsTarget.installed_version}</dd>
+            {/if}
+          {/if}
+        </dl>
+        <section class="space-y-3 border-t pt-4" aria-label="Contributions">
+          {#each detailsTarget.field_types ?? [] as field (field.key)}
+            <div>
+              <h3 class="text-sm font-medium">
+                {field.name} <span class="font-normal text-muted-foreground">· Field</span>
+              </h3>
+              <p class="text-sm text-muted-foreground">{field.description}</p>
             </div>
           {/each}
-        {:else}
-          <p class="py-4 text-center text-sm text-muted-foreground">
-            No configurable settings for this extension.
-          </p>
-        {/if}
-
-        <Card.Root>
-          <Card.Content class="pt-4">
-            <p class="text-sm font-medium">This package provides</p>
-            <div class="mt-2 flex flex-wrap gap-2 text-xs text-muted-foreground">
-              {#each contributionSummary(settingsTarget) as item}
-                <Badge variant="outline" class="text-[10px]">{item}</Badge>
-              {/each}
-              {#if contributionSummary(settingsTarget).length === 0}
-                <span>Metadata and install-time settings</span>
-              {/if}
+          {#each detailsTarget.node_types ?? [] as node (node.key)}
+            <div class="space-y-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <h3 class="text-sm font-medium">
+                  {node.editor_label || node.name}
+                  <span class="font-normal text-muted-foreground">· Block</span>
+                </h3>
+                <Badge
+                  variant={extensionSupportLevelBadgeVariant(extensionNodeSupportLevel(node))}
+                  class="text-xs"
+                >
+                  {extensionNodeSupportLabel(extensionNodeSupportLevel(node))}
+                </Badge>
+              </div>
+              <p class="text-sm text-muted-foreground">{node.description}</p>
+              <details class="text-xs">
+                <summary class="cursor-pointer text-muted-foreground">Support details</summary>
+                <div class="mt-3 space-y-3">
+                  {#each supportSurfaceGroups as group}
+                    <div class="space-y-1.5">
+                      <p class="font-medium">{group.label}</p>
+                      <div class="flex flex-wrap gap-1.5">
+                        {#each group.surfaces as surface}
+                          <Badge
+                            variant={extensionSupportModeBadgeVariant(
+                              extensionNodeSupportMode(node, surface.key),
+                            )}
+                            class="text-xs"
+                          >
+                            {surface.label}: {extensionNodeSupportModeLabel(
+                              extensionNodeSupportMode(node, surface.key),
+                            )}
+                          </Badge>
+                        {/each}
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+              </details>
             </div>
-          </Card.Content>
-        </Card.Root>
-
-        {#if settingsTarget.node_types?.length}
-          <Card.Root>
-            <Card.Content class="space-y-4 pt-4">
-              <div>
-                <p class="text-sm font-medium">Extension node support</p>
-                <p class="mt-1 text-xs text-muted-foreground">
-                  {extensionBlockAuditSummary(settingsTarget)}
-                </p>
+          {/each}
+          {#each detailsTarget.action_types ?? [] as action (action.key)}
+            <div>
+              <h3 class="text-sm font-medium">
+                {action.name}
+                <span class="font-normal text-muted-foreground">· Automation action</span>
+              </h3>
+              <p class="text-sm text-muted-foreground">{action.description}</p>
+            </div>
+          {/each}
+        </section>
+        {#if detailsTarget.settings_fields?.length && (detailsTarget.installed || canManage)}
+          <fieldset
+            disabled={!canManage || busy[detailsTarget.key]}
+            class="min-w-0 space-y-4 border-t pt-4"
+          >
+            <legend class="sr-only">Extension settings</legend>
+            {#each detailsTarget.settings_fields as setting (setting.key)}
+              {@const id = `extension-setting-${setting.key}`}
+              <div class="space-y-1.5">
+                <label for={id} class="text-sm font-medium">
+                  {setting.label}{setting.required ? " *" : ""}
+                </label>
+                {#if setting.type === "boolean"}
+                  <Switch.Root
+                    {id}
+                    checked={settingsDraft[setting.key] === true}
+                    disabled={!canManage || busy[detailsTarget.key]}
+                    aria-describedby={setting.description ? `${id}-help` : undefined}
+                    onCheckedChange={(value) => (settingsDraft[setting.key] = value)}
+                  />
+                {:else if setting.type === "select"}
+                  <select
+                    {id}
+                    class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                    required={setting.required}
+                    aria-describedby={setting.description ? `${id}-help` : undefined}
+                    value={String(settingsDraft[setting.key] ?? "")}
+                    onchange={(event) => (settingsDraft[setting.key] = event.currentTarget.value)}
+                  >
+                    <option value="">Choose…</option>
+                    {#each setting.options ?? [] as option}<option value={option}>
+                        {option}
+                      </option>{/each}
+                  </select>
+                {:else if setting.type === "textarea"}
+                  <textarea
+                    {id}
+                    class="min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    rows="4"
+                    placeholder={setting.placeholder ?? ""}
+                    required={setting.required}
+                    aria-describedby={setting.description ? `${id}-help` : undefined}
+                    value={String(settingsDraft[setting.key] ?? "")}
+                    oninput={(event) => (settingsDraft[setting.key] = event.currentTarget.value)}
+                  ></textarea>
+                {:else}
+                  <Input
+                    {id}
+                    type={setting.secret
+                      ? "password"
+                      : setting.type === "number"
+                        ? "number"
+                        : "text"}
+                    step={setting.type === "number" ? "any" : undefined}
+                    placeholder={setting.placeholder ?? ""}
+                    required={setting.required}
+                    autocomplete={setting.secret ? "new-password" : "off"}
+                    aria-describedby={setting.description ? `${id}-help` : undefined}
+                    value={String(settingsDraft[setting.key] ?? "")}
+                    oninput={(event) =>
+                      (settingsDraft[setting.key] =
+                        setting.type === "number"
+                          ? event.currentTarget.value === ""
+                            ? null
+                            : Number(event.currentTarget.value)
+                          : event.currentTarget.value)}
+                  />
+                {/if}
+                {#if setting.description}<p id={`${id}-help`} class="text-xs text-muted-foreground">
+                    {setting.description}
+                  </p>{/if}
               </div>
-              <div class="space-y-3">
-                {#each settingsTarget.node_types as block (block.key)}
-                  <div class="rounded-lg border p-3">
-                    <div class="flex flex-wrap items-center gap-2">
-                      <p class="text-sm font-medium">{block.editor_label || block.name}</p>
-                      <Badge variant={extensionSupportLevelBadgeVariant(extensionNodeSupportLevel(block))} class="text-[10px]">
-                        {extensionNodeSupportLabel(extensionNodeSupportLevel(block))}
-                      </Badge>
-                    </div>
-                    <div class="mt-3 space-y-3">
-                      {#each supportSurfaceGroups as group}
-                        <div class="space-y-2">
-                          <p class="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
-                            {group.label}
-                          </p>
-                          <div class="flex flex-wrap gap-2">
-                            {#each group.surfaces as surface}
-                              <Badge variant={extensionSupportModeBadgeVariant(extensionNodeSupportMode(block, surface.key))} class="text-[10px]">
-                                {surface.label}: {extensionNodeSupportModeLabel(extensionNodeSupportMode(block, surface.key))}
-                              </Badge>
-                            {/each}
-                          </div>
-                        </div>
-                      {/each}
-                    </div>
-                  </div>
-                {/each}
-              </div>
-            </Card.Content>
-          </Card.Root>
+            {/each}
+          </fieldset>
         {/if}
-
+        {#if settingsError}<p role="alert" class="text-sm text-destructive">{settingsError}</p>{/if}
         <Dialog.Footer>
-          <Button variant="outline" type="button" onclick={() => (showSettingsDialog = false)}>Cancel</Button>
-          <Button type="submit" disabled={savingKey === settingsTarget.key}>
-            {#if savingKey === settingsTarget.key}
-              <Loader2 class="mr-2 size-4 animate-spin" />
-            {/if}
-            Save
+          <Button
+            variant="outline"
+            type="button"
+            disabled={busy[detailsTarget.key]}
+            onclick={() => (showDetails = false)}
+          >
+            Close
           </Button>
+          {#if detailsTarget.installed && canManage && detailsTarget.settings_fields?.length}
+            <Button type="submit" disabled={!settingsDirty || busy[detailsTarget.key]}>
+              {#if busy[detailsTarget.key]}<Loader2 class="size-4 animate-spin" />{/if}Save changes
+            </Button>
+          {:else if !detailsTarget.installed && canManage && !detailsTarget.unavailable}
+            <Button type="submit" disabled={busy[detailsTarget.key]}>
+              {#if busy[detailsTarget.key]}<Loader2 class="size-4 animate-spin" />{/if}Install
+            </Button>
+          {/if}
         </Dialog.Footer>
       </form>
     {/if}
   </Dialog.Content>
 </Dialog.Root>
 
-<AlertDialog.Root bind:open={showUninstallDialog}>
-  <AlertDialog.Content>
-    <AlertDialog.Header>
-      <AlertDialog.Title>Uninstall {uninstallTarget?.name}?</AlertDialog.Title>
-      <AlertDialog.Description>
-        This removes the extension package from the current space. If any field types, blocks, or flow actions from it are still in use, the uninstall will be blocked.
-      </AlertDialog.Description>
-    </AlertDialog.Header>
-    <AlertDialog.Footer>
-      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action
+<Dialog.Root bind:open={showUninstall}>
+  <Dialog.Content
+    showCloseButton={!uninstallTarget || !busy[uninstallTarget.key]}
+    onInteractOutside={(event) => {
+      if (uninstallTarget && busy[uninstallTarget.key]) event.preventDefault();
+    }}
+    onEscapeKeydown={(event) => {
+      if (uninstallTarget && busy[uninstallTarget.key]) event.preventDefault();
+    }}
+  >
+    <Dialog.Header>
+      <Dialog.Title>Uninstall {uninstallTarget?.name}?</Dialog.Title>
+      <Dialog.Description>
+        Removes this extension and its settings from this space. Fields, blocks, and automation
+        actions must be removed from use first.
+      </Dialog.Description>
+    </Dialog.Header>
+    {#if uninstallError}<p role="alert" class="text-sm text-destructive">{uninstallError}</p>{/if}
+    <Dialog.Footer>
+      <Button
+        variant="outline"
+        disabled={Boolean(uninstallTarget && busy[uninstallTarget.key])}
+        onclick={() => (showUninstall = false)}
+      >
+        Cancel
+      </Button>
+      <Button
         variant="destructive"
-        disabled={uninstallingKey === uninstallTarget?.key}
+        disabled={!canManage || Boolean(uninstallTarget && busy[uninstallTarget.key])}
         onclick={uninstallExtension}
       >
-        {#if uninstallingKey === uninstallTarget?.key}
-          <Loader2 class="mr-2 size-4 animate-spin" />
-        {/if}
-        Uninstall
-      </AlertDialog.Action>
-    </AlertDialog.Footer>
-  </AlertDialog.Content>
-</AlertDialog.Root>
+        {#if uninstallTarget && busy[uninstallTarget.key]}<Loader2
+            class="size-4 animate-spin"
+          />{/if}Uninstall
+      </Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>

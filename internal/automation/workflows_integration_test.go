@@ -14,6 +14,7 @@ import (
 
 	"dhi/internal/config"
 	"dhi/internal/database"
+	"dhi/internal/extensionspec"
 )
 
 func TestAutomationWorkflowsIntegration(t *testing.T) {
@@ -143,6 +144,18 @@ func TestAutomationWorkflowsIntegration(t *testing.T) {
 	if err != nil || len(flows) != 0 {
 		t.Fatal("delete failed", err)
 	}
+	definition := extensionspec.ActionType{
+		Key: "review_log", Handler: "log",
+		Defaults:     map[string]any{"message": "Saved {{entry.slug}}"},
+		ConfigFields: []extensionspec.SettingField{{Key: "message", Label: "Message", Type: "text"}},
+	}
+	if err = service.runExtensionFlowStep(ctx, "one", "review", definition, FlowStep{}, map[string]any{"entry": map[string]any{"slug": "example"}}); err != nil {
+		t.Fatal(err)
+	}
+	var extensionLogMessage string
+	if err = db.QueryRowContext(ctx, `SELECT details->>'message' FROM audit_logs WHERE resource_id='review'`).Scan(&extensionLogMessage); err != nil || extensionLogMessage != "Saved example" {
+		t.Fatalf("extension log lost defaults: %q, %v", extensionLogMessage, err)
+	}
 }
 
 func TestAutomationRequiredFields(t *testing.T) {
@@ -249,5 +262,27 @@ func checkHistoryPagination(t *testing.T, ctx context.Context, service *Service,
 	runs, err = service.ListFlowRuns(ctx, "one", flow.ID, HistoryQuery{Page: 6, Limit: 25})
 	if err != nil || runs.Page != 1 || runs.Total != 0 || len(runs.Runs) != 0 {
 		t.Fatal("empty run page not clamped", err)
+	}
+}
+
+// Extension handler defaults must survive normalization of editable fields.
+func TestExtensionHTTPActionPreservesDefaults(t *testing.T) {
+	var method, header, body string
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method = r.Method
+		header = r.Header.Get("X-Extension")
+		payload, _ := io.ReadAll(r.Body)
+		body = string(payload)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer target.Close()
+	definition := extensionspec.ActionType{Key: "custom_request", Handler: "http_request", Defaults: map[string]any{"method": "PUT", "headers": map[string]any{"X-Extension": "{{entry.slug}}"}}, ConfigFields: []extensionspec.SettingField{{Key: "url", Label: "URL", Type: "url", Required: true}, {Key: "body", Label: "Body", Type: "textarea"}}}
+	service := NewService(nil, nil)
+	err := service.runExtensionFlowStep(context.Background(), "", "", definition, FlowStep{Type: definition.Key, Config: map[string]any{"url": target.URL, "body": "{{entry.slug}}"}}, map[string]any{"entry": map[string]any{"slug": "example"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if method != "PUT" || header != "example" || body != "example" {
+		t.Fatalf("lost defaults/interpolation: %s %q %q", method, header, body)
 	}
 }

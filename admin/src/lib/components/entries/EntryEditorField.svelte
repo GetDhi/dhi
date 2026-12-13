@@ -366,7 +366,7 @@
         </div>
       {/if}
     </div>
-  {:else if field.type === "number"}
+  {:else if field.type === "number" || customFieldInputKind?.(field) === "number"}
     <Input
       id={`field-${field.name}`}
       type="number"
@@ -382,9 +382,10 @@
       dir={fieldInputDirection?.(field) ?? "ltr"}
       class={(fieldInputDirection?.(field) ?? "ltr") === "rtl" ? "text-right" : ""}
     />
-  {:else if field.type === "boolean"}
+  {:else if field.type === "boolean" || customFieldInputKind?.(field) === "boolean"}
     <div class="flex min-h-9 items-center gap-3">
       <Switch
+        id={`field-${field.name}`}
         checked={Boolean(formData[field.name])}
         onCheckedChange={(value) => setField?.(field.name, value)}
         disabled={readOnly}
@@ -610,6 +611,7 @@
         disabled={readOnly}
       />
       <Input
+        aria-label={`${label} hex value`}
         value={String(formData[field.name] ?? "")}
         oninput={(event) => setField?.(field.name, event.currentTarget.value)}
         placeholder={customFieldPlaceholder?.(field) ?? label}
@@ -623,7 +625,7 @@
       value={String(formData[field.name] ?? "")}
       onValueChange={(value) => setField?.(field.name, value ? Number(value) : "")}
     >
-      <Select.Trigger class="w-full" disabled={readOnly}>
+      <Select.Trigger id={`field-${field.name}`} class="w-full" disabled={readOnly}>
         {formData[field.name]
           ? `${formData[field.name]} / ${customFieldNumberLimit?.(field) ?? 5}`
           : `Select ${label}`}
