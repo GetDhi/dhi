@@ -18,8 +18,11 @@ import (
 	"testing"
 	"time"
 
+	"dhi/internal/assets"
 	"dhi/internal/config"
+	"dhi/internal/content"
 	"dhi/internal/database"
+	"dhi/internal/permissions"
 	"dhi/internal/seed"
 )
 
@@ -70,6 +73,24 @@ func TestPublicDemoIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Run("localized listing releases a single pooled connection", func(t *testing.T) {
+		var ownerID string
+		if err := db.QueryRow(`SELECT id FROM users WHERE email='john@example.com'`).Scan(&ownerID); err != nil {
+			t.Fatal(err)
+		}
+		db.SetMaxOpenConns(1)
+		defer db.SetMaxOpenConns(8)
+		limited, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		service := content.NewService(db, assets.NewService(db, cfg.Assets), permissions.NewService(db))
+		result, err := service.ListEntries(limited, ownerID, "johns-kitchen", "posts", url.Values{}, "owner")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Entries) == 0 {
+			t.Fatal("no localized sample entries")
+		}
+	})
 	var cookie *http.Cookie
 	request := func(method, path string, payload any) *httptest.ResponseRecorder {
 		t.Helper()

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -106,5 +107,38 @@ func TestDemoResetUsesUTC(t *testing.T) {
 	got := nextDemoReset(now)
 	if got.Format(time.RFC3339) != "2026-12-15T00:00:00Z" {
 		t.Fatalf("reset: %s", got)
+	}
+}
+
+func TestDemoLimitsConcurrentPasswordChecks(t *testing.T) {
+	policy := newDemoPolicy(nil)
+	entered := make(chan struct{}, 4)
+	release := make(chan struct{})
+	handler := policy.wrap("POST /api/v1/auth/demo", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		entered <- struct{}{}
+		<-release
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	var running sync.WaitGroup
+	for range 2 {
+		running.Add(1)
+		go func() {
+			defer running.Done()
+			handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/api/v1/auth/demo", nil))
+		}()
+	}
+	<-entered
+	<-entered
+	rejected := httptest.NewRecorder()
+	handler.ServeHTTP(rejected, httptest.NewRequest("POST", "/api/v1/auth/demo", nil))
+	if rejected.Code != http.StatusTooManyRequests || rejected.Header().Get("Retry-After") == "" {
+		t.Fatalf("burst login: %d %s", rejected.Code, rejected.Body.String())
+	}
+	close(release)
+	running.Wait()
+	next := httptest.NewRecorder()
+	handler.ServeHTTP(next, httptest.NewRequest("POST", "/api/v1/auth/demo", nil))
+	if next.Code != http.StatusNoContent {
+		t.Fatalf("login slot was not released: %d", next.Code)
 	}
 }

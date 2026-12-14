@@ -49,6 +49,7 @@ var demoMutations = map[string]bool{
 }
 
 type demoPolicy struct {
+	logins  chan struct{}
 	auth    *auth.Service
 	db      *sql.DB
 	mu      sync.Mutex
@@ -56,7 +57,9 @@ type demoPolicy struct {
 	resetAt time.Time
 }
 
-func newDemoPolicy(db *sql.DB) *demoPolicy { return &demoPolicy{db: db} }
+func newDemoPolicy(db *sql.DB) *demoPolicy {
+	return &demoPolicy{db: db, logins: make(chan struct{}, 2)}
+}
 
 func nextDemoReset(now time.Time) time.Time {
 	now = now.UTC()
@@ -119,6 +122,18 @@ func (d *demoPolicy) wrap(pattern string, next http.Handler) http.Handler {
 		if method == "GET" || method == "HEAD" || pattern == "POST /api/v1/graphql" {
 			next.ServeHTTP(w, r)
 			return
+		}
+		// Argon2 uses 64 MiB per password check. Keep bursts of public demo
+		// logins within the memory budget of small demo servers, including GraphQL.
+		if pattern == "POST /api/v1/auth/demo" || pattern == "POST /api/v1/auth/login" {
+			select {
+			case d.logins <- struct{}{}:
+				defer func() { <-d.logins }()
+			default:
+				w.Header().Set("Retry-After", "2")
+				respond.Error(w, http.StatusTooManyRequests, "The demo is busy. Try signing in again shortly.")
+				return
+			}
 		}
 		upload := pattern == "POST /api/v1/spaces/{space}/assets"
 		bodyLimit := int64(1 << 20)

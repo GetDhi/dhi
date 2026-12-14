@@ -3,5 +3,10 @@ bin/
 admin/node_modules/
 data/uploads/
 dist/
-# Public demo deployment secrets and maintenance state
-/deploy/demo/.env
+# Local configuration and secrets; keep shareable templates in Git.
+.env
+.env.*
+!.env.example
+/config.yaml
+/.aws/
+/.ssh/

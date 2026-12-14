@@ -783,15 +783,24 @@ LIMIT $%d OFFSET $%d;
 		if err != nil {
 			return ListResult{}, err
 		}
-		entry, err = s.decorateEntryLocalization(ctx, cc, entry)
-		if err != nil {
-			return ListResult{}, err
-		}
 		entries = append(entries, entry)
 	}
 	if err := rows.Err(); err != nil {
 		return ListResult{}, fmt.Errorf("iterate entries: %w", err)
 	}
+	// Localization performs additional queries. Release the list connection first
+	// so concurrent readers cannot exhaust a small pool while holding open rows.
+	if err := rows.Close(); err != nil {
+		return ListResult{}, err
+	}
+	for i := range entries {
+		entry, err := s.decorateEntryLocalization(ctx, cc, entries[i])
+		if err != nil {
+			return ListResult{}, err
+		}
+		entries[i] = entry
+	}
+
 	if err := s.attachEntryRelationDisplay(ctx, cc.Space.ID, cc.Collection, entries); err != nil {
 		return ListResult{}, err
 	}
