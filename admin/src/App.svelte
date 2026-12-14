@@ -6,6 +6,7 @@
   import { app } from "$lib/stores/app.svelte";
   import { navigate, getPath } from "$lib/router";
   import * as Sidebar from "$lib/components/ui/sidebar";
+  import { SIDEBAR_COOKIE_NAME } from "$lib/components/ui/sidebar/constants";
   import AppSidebar from "$lib/components/layout/AppSidebar.svelte";
   import OnboardingTour from "$lib/components/layout/OnboardingTour.svelte";
   import DemoNotice from "$lib/components/layout/DemoNotice.svelte";
@@ -100,15 +101,10 @@
   );
   let collectionName = $derived(contentSegments[0] ?? "");
   let entryId = $derived(contentSegments[1] ?? "");
-  let adminSidebarOpen = $state(true);
-  let editorSidebarCollapsedFor = $state("");
+  let adminSidebarOpen = $state(
+    !document.cookie.split("; ").includes(`${SIDEBAR_COOKIE_NAME}=false`),
+  );
   let editorRouteKey = $derived(collectionName && entryId ? `${collectionName}:${entryId}` : "");
-  $effect(() => {
-    if (!editorRouteKey) return;
-    if (editorSidebarCollapsedFor === editorRouteKey) return;
-    editorSidebarCollapsedFor = editorRouteKey;
-    adminSidebarOpen = false;
-  });
   let schemaCollectionName = $derived(
     currentPath.startsWith("/settings/collections/") ? (currentPath.split("/")[3] ?? "") : "",
   );

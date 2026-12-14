@@ -52,27 +52,7 @@ func row(values ...string) document.Node {
 
 // Definitions returns fresh documents so callers may replace asset/relation IDs.
 func Definitions() []Example {
-	gallery := doc(
-		paragraph("Good typography makes room for the words. This article brings together the elements a publication uses every day, from a short note to a longer essay."),
-		heading(2, "Words with emphasis"),
-		document.Node{Type: "paragraph", Children: []document.Node{text("A paragraph can contain "), {Type: "text", Text: "bold ideas", Attrs: map[string]any{"bold": true}}, text(", "), {Type: "text", Text: "a quieter emphasis", Attrs: map[string]any{"italic": true}}, text(", and an inline "), {Type: "text", Text: "code example", Attrs: map[string]any{"code": true}}, text(" without interrupting the reading rhythm.")}},
-		document.Node{Type: "paragraph", Children: []document.Node{{Type: "text", Text: "Jump to the checklist", Attrs: map[string]any{"href": "#sample-checklist"}}, text(" to try an in-page link, or follow the article links to explore the publication.")}},
-		heading(2, "A thought worth keeping"),
-		document.Node{Type: "quote", Attrs: map[string]any{"citation": "The sample editorial team"}, Children: []document.Node{text("The best starting point is a clear idea, given enough space to be understood.")}},
-		heading(2, "Lists and steps"), list("unordered", "Notice the details around you.", "Keep one useful thought from the day.", "Return to it with fresh eyes."),
-		list("ordered", "Choose a question.", "Gather a few perspectives.", "Share what you discover."),
-		document.Node{Type: "heading", ID: "sample-checklist", Attrs: map[string]any{"level": 3}, Children: []document.Node{text("A small checklist")}},
-		list("checklist", "Write a first draft.", "Read it aloud.", "Leave time for another pass."),
-		heading(2, "Code that stays readable"),
-		document.Node{Type: "code", Attrs: map[string]any{"language": "javascript"}, Children: []document.Node{text("const publication = {\n  title: \"A place for ideas\",\n  open: true\n};\n\nconsole.log(publication.title);")}},
-		heading(2, "A simple comparison"),
-		document.Node{Type: "table", Attrs: map[string]any{"has_header": true}, Children: []document.Node{row("Format", "Purpose", "Length"), row("Note", "Capture an observation", "A few paragraphs"), row("Essay", "Develop an idea", "A longer read"), row("Interview", "Explore a perspective", "A conversation")}},
-		heading(2, "Images and captions"),
-		document.Node{Type: "image", Attrs: map[string]any{"asset_id": "sample-horizon.svg", "alt": "Layered blue hills beneath a pale morning sky.", "caption": "A quiet horizon. Sample illustration included with the blog examples."}},
-		heading(2, "Side by side"),
-		document.Node{Type: "grid", Children: []document.Node{{Type: "gridColumn", Children: []document.Node{heading(3, "A closer look"), paragraph("Related ideas can sit alongside one another on a wide screen.")}}, {Type: "gridColumn", Children: []document.Node{heading(3, "Room to read"), paragraph("On a phone, the columns become a single reading flow.")}}}},
-		document.Node{Type: "divider"}, heading(4, "A smaller heading"), paragraph("Short sections need the same care as long ones."), heading(5, "A useful detail"), paragraph("Keep the hierarchy clear, even when several heading levels appear."), heading(6, "One final note"), paragraph("These examples are yours to edit, publish, or remove."),
-	)
+	gallery := FormattingGuide(DefaultFormattingContent())
 	return []Example{
 		{"authors", "sample-alex-morgan", map[string]any{"name": "Alex Morgan", "slug": "sample-alex-morgan", "bio": "An observer of everyday life, interesting questions, and new possibilities."}},
 		{"authors", "sample-jamie-lee", map[string]any{"name": "Jamie Lee", "slug": "sample-jamie-lee", "bio": "Writing about the ideas and experiences that connect us."}},

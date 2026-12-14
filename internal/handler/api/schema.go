@@ -208,6 +208,12 @@ func (h *SchemaHandler) GetSpace(w http.ResponseWriter, r *http.Request) {
 	}
 	space.CurrentRoleScopes = roleDef.CollectionScopes
 
+	space.PublicURL, err = h.schema.PublicWebsiteURL(r.Context(), space)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to load website address")
+		return
+	}
+
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"space": space,
 	})
@@ -236,6 +242,12 @@ func (h *SchemaHandler) UpdateSite(w http.ResponseWriter, r *http.Request) {
 	space, err := h.schema.UpdateSite(r.Context(), access.UserID, r.PathValue("space"), input)
 	if err != nil {
 		respond.Error(w, statusForSchemaError(err), err.Error())
+		return
+	}
+
+	space.PublicURL, err = h.schema.PublicWebsiteURL(r.Context(), space)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "failed to load website address")
 		return
 	}
 

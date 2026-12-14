@@ -9,6 +9,7 @@ export interface Space {
   role?: string;
   logo_url?: string;
   site?: SiteSettings;
+  public_url?: string;
   capabilities?: Capabilities;
   current_role_scopes?: CollectionScope[];
   created_at: string;

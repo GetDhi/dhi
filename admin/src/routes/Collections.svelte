@@ -32,6 +32,7 @@
       await spacesApi.deleteCollection(app.currentSpace.slug, deleteTarget);
       toast.success(`Collection "${deleteTarget}" deleted`);
       await app.loadCollections();
+      await app.refreshWebsiteURL();
       showDeleteDialog = false;
       deleteTarget = null;
     } catch (err) {
@@ -55,6 +56,7 @@
       await spacesApi.createCollection(app.currentSpace.slug, input);
       toast.success(`Collection "${label}" duplicated`);
       await app.loadCollections();
+      await app.refreshWebsiteURL();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to duplicate");
     } finally {
@@ -112,6 +114,7 @@
       await spacesApi.createCollection(app.currentSpace.slug, input);
       toast.success(`Collection "${newLabel}" created`);
       await app.loadCollections();
+      await app.refreshWebsiteURL();
       showCreate = false;
       resetForm();
       navigate(`/settings/collections/${name}`);

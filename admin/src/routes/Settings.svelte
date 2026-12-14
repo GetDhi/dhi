@@ -419,6 +419,7 @@
       newDomain = "";
       newDomainPrimary = false;
       await loadDomains();
+      await app.refreshWebsiteURL();
     } catch (err) {
       actionError = err instanceof Error ? err.message : "Failed to add domain";
     } finally {
@@ -441,6 +442,7 @@
       const next = res.domain;
       domains = domains.map((item) => (item.id === next.id ? next : item));
       toast.success(next.verified_at ? "Domain verified" : "Verification check completed");
+      await app.refreshWebsiteURL();
     } catch (err) {
       actionError = err instanceof Error ? err.message : "Failed to verify domain";
     } finally {
@@ -474,6 +476,7 @@
       deletingDomain = null;
       showDeleteDomain = false;
       await loadDomains();
+      await app.refreshWebsiteURL();
     } catch (err) {
       actionError = err instanceof Error ? err.message : "Failed to remove domain";
     } finally {

@@ -123,14 +123,27 @@ export const app = {
       };
   },
 
+  async refreshWebsiteURL() {
+    const slug = state.currentSpace?.slug;
+    if (!slug) return;
+    const { space } = await spacesApi.get(slug);
+    if (state.currentSpace?.slug === slug) state.currentSpace.public_url = space.public_url;
+    state.spaces = state.spaces.map((item) =>
+      item.slug === slug ? { ...item, public_url: space.public_url } : item,
+    );
+  },
+
   updateSpaceSite(space: Space) {
     state.spaces = state.spaces.map((item) =>
-      item.id === space.id ? { ...item, site: space.site, updated_at: space.updated_at } : item,
+      item.id === space.id
+        ? { ...item, site: space.site, public_url: space.public_url, updated_at: space.updated_at }
+        : item,
     );
     if (state.currentSpace?.id === space.id)
       state.currentSpace = {
         ...state.currentSpace,
         site: space.site,
+        public_url: space.public_url,
         updated_at: space.updated_at,
       };
   },

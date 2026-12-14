@@ -23,6 +23,7 @@ import (
 	"dhi/internal/content"
 	"dhi/internal/database"
 	"dhi/internal/permissions"
+	"dhi/internal/schema"
 	"dhi/internal/seed"
 )
 
@@ -121,6 +122,57 @@ func TestPublicDemoIntegration(t *testing.T) {
 		t.Fatalf("unsafe cookie: %+v", cookie)
 	}
 	requireStatus(request("GET", "/api/v1/auth/me", nil), 200)
+	t.Run("website navigation uses public settings and verified domains", func(t *testing.T) {
+		assertAddress := func(path, expected string) {
+			t.Helper()
+			response := request("GET", path, nil)
+			if response.Code != 200 {
+				t.Fatalf("space response: %d %s", response.Code, response.Body.String())
+			}
+			var payload struct {
+				Space schema.Space `json:"space"`
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+				t.Fatal(err)
+			}
+			if payload.Space.PublicURL != expected {
+				t.Fatalf("website address: got %q want %q", payload.Space.PublicURL, expected)
+			}
+		}
+		assertAddress("/api/v1/spaces/johns-kitchen", "/johns-kitchen/en/")
+		var ownerID string
+		if err := db.QueryRow(`SELECT id FROM users WHERE email='john@example.com'`).Scan(&ownerID); err != nil {
+			t.Fatal(err)
+		}
+		service := schema.NewService(db)
+		domain, err := service.CreateDomain(ctx, ownerID, "johns-kitchen", schema.CreateDomainInput{Domain: "kitchen.example", IsPrimary: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Exec(`DELETE FROM domains WHERE id=$1`, domain.ID)
+		assertAddress("/api/v1/spaces/johns-kitchen", "/johns-kitchen/en/")
+		if _, err := db.Exec(`UPDATE domains SET verified_at=NOW() WHERE id=$1`, domain.ID); err != nil {
+			t.Fatal(err)
+		}
+		assertAddress("/api/v1/spaces/johns-kitchen", "https://kitchen.example/en/")
+		headless, err := service.CreateSpace(ctx, ownerID, schema.CreateSpaceInput{Name: "Headless", Slug: "demo-headless"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertAddress("/api/v1/spaces/"+headless.Slug, "")
+	})
+	t.Run("published kitchen notebook includes the formatting samples", func(t *testing.T) {
+		page := request("GET", "/johns-kitchen/en/blog/kitchen-notebook", nil)
+		if page.Code != 200 {
+			t.Fatalf("notebook response: %d %s", page.Code, page.Body.String())
+		}
+		for _, element := range []string{"<table", "<figcaption", "type=\"checkbox\"", "data-grid-columns=\"2\"", "Cook tonight"} {
+			if !strings.Contains(page.Body.String(), element) {
+				t.Errorf("published notebook missing %s", element)
+			}
+		}
+	})
+
 	var seededAsset string
 	if err := db.QueryRow(`SELECT id FROM assets LIMIT 1`).Scan(&seededAsset); err != nil {
 		t.Fatal(err)

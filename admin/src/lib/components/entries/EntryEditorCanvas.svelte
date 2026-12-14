@@ -185,7 +185,7 @@
       </div>
     {/if}
 
-    <div class="grid gap-x-5 gap-y-5 lg:grid-cols-2">
+    <div class="grid min-w-0 grid-cols-1 gap-x-5 gap-y-5 lg:grid-cols-2">
       {#each section.fields as item}
         <EntryEditorField
           field={item.field}

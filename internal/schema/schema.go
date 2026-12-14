@@ -9,6 +9,7 @@ import (
 )
 
 type Space struct {
+	PublicURL         string                        `json:"public_url,omitempty"`
 	ID                string                        `json:"id"`
 	OrganizationID    string                        `json:"organization_id"`
 	Name              string                        `json:"name"`

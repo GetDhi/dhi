@@ -306,14 +306,14 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	weeknightFinalDoc, err := seedDocument(
 		seedHeading("A pantry-first dinner", 2),
 		seedCallout("info", "Migrated recipe note", "This article came in from an older platform and kept its evergreen comments open."),
-		seedImage(heroPastaAssetID, "Illustrated bowl of lemon pasta", "Seeded SVG asset linked from a document image node."),
+		seedImage(heroPastaAssetID, "Illustrated bowl of lemon pasta", "Lemon, garlic, and parmesan turn a handful of pantry staples into dinner."),
 		seedParagraph("This pasta comes together with olive oil, garlic, lemon zest, and a little parmesan. It is the kind of dinner you can make half distracted and still feel proud of."),
 		seedList("checklist", []string{"Boil pasta until just shy of tender", "Reserve a mug of pasta water", "Finish with lemon zest and parmesan"}, []bool{true, true, false}),
 		seedTable(true, [][]string{{"Component", "Amount"}, {"Pasta", "300g"}, {"Garlic cloves", "3"}, {"Parmesan", "1/2 cup"}}),
 		seedGrid(
 			[]map[string]any{
-				seedHeading("Left rail notes", 3),
-				seedParagraph("Use this column to test nested layout selection, keyboard movement, and layout rendering."),
+				seedHeading("Make it your own", 3),
+				seedParagraph("Add a handful of peas, swap parmesan for toasted breadcrumbs, or finish with the herbs you have on hand."),
 			},
 			[]map[string]any{
 				seedQuote("If the sauce feels too tight, add one more splash of pasta water.", "John's kitchen notebook"),
@@ -329,12 +329,12 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	weeknightFinalDocES, err := seedDocument(
 		seedHeading("Una cena con ingredientes de despensa", 2),
 		seedCallout("info", "Nota migrada", "Este artículo migró desde una plataforma anterior y conservó su conversación editorial."),
-		seedImage(heroPastaAssetID, "Ilustración de un bol de pasta al limón", "Asset SVG de prueba enlazado desde un nodo de imagen del documento."),
+		seedImage(heroPastaAssetID, "Ilustración de un bol de pasta al limón", "Limón, ajo y parmesano convierten unos pocos ingredientes de despensa en una cena."),
 		seedParagraph("Esta pasta se arma con aceite de oliva, ajo, ralladura de limón y un poco de parmesano. Es una cena sencilla que aun así se siente especial."),
 		seedList("checklist", []string{"Hervir la pasta", "Reservar agua de cocción", "Terminar con ralladura y parmesano"}, []bool{true, true, false}),
 		seedGrid(
 			[]map[string]any{
-				seedParagraph("Este bloque sirve para probar la navegación de layouts localizados."),
+				seedParagraph("Añade unos guisantes, cambia el parmesano por pan rallado tostado o termina con las hierbas que tengas a mano."),
 			},
 			[]map[string]any{
 				seedButton("Ver enlaces de despensa", "/links", "secondary"),
@@ -347,12 +347,12 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	weeknightFinalDocAR, err := seedDocument(
 		seedHeading("عشاء من أساسيات المخزن", 2),
 		seedCallout("info", "ملاحظة منقولة", "نُقل هذا المقال من منصة أقدم مع الحفاظ على تدفق التعليقات."),
-		seedImage(heroPastaAssetID, "رسم توضيحي لوعاء باستا بالليمون", "ملف SVG تجريبي مرتبط من عقدة صورة في المستند."),
+		seedImage(heroPastaAssetID, "رسم توضيحي لوعاء باستا بالليمون", "يحوّل الليمون والثوم والبارميزان مكونات بسيطة من المخزن إلى عشاء شهي."),
 		seedParagraph("تجتمع هذه الباستا بزيت الزيتون والثوم وبرش الليمون وقليل من البارميزان، وتبقى وصفة سهلة ومطمئنة."),
 		seedList("checklist", []string{"سلق الباستا", "الاحتفاظ بماء السلق", "إضافة البرش والبارميزان"}, []bool{true, true, false}),
 		seedGrid(
 			[]map[string]any{
-				seedParagraph("هذا التخطيط يختبر العرض من اليمين إلى اليسار في المستندات المحلية."),
+				seedParagraph("أضف بعض البازلاء، أو استبدل البارميزان بفتات الخبز المحمص، أو زيّن الطبق بالأعشاب المتوفرة لديك."),
 			},
 			[]map[string]any{
 				seedButton("تصفح روابط المخزن", "/links", "secondary"),
@@ -370,10 +370,10 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		return fmt.Errorf("seed flatbread draft document: %w", err)
 	}
 	flatbreadFinalDoc, err := seedDocument(
-		seedHeading("Flatbread publishing notes", 2),
+		seedHeading("Warm flatbread from a simple dough", 2),
 		seedParagraph("A bowl, flour, yogurt, and a little baking powder are enough to get dough on the table quickly."),
 		seedCode("2 cups flour\n1 cup yogurt\n1 tsp baking powder\n1 tsp salt", "text"),
-		seedImage(flatbreadAssetID, "Illustrated stack of flatbread", "Seeded flatbread artwork asset."),
+		seedImage(flatbreadAssetID, "Illustrated stack of flatbread", "Soft flatbread, ready for a brush of butter and a pinch of flaky salt."),
 		seedCallout("warning", "Archive note", "This migrated article keeps its public thread visible, but new comments are closed."),
 		seedParagraph("Roll each piece thin, cook it in a dry cast-iron skillet, and brush with melted butter while still warm."),
 		seedDivider(),
@@ -384,19 +384,19 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	}
 	supperClubDoc, err := seedDocument(
 		seedHeading("Coming this Friday", 2),
-		seedParagraph("This post is intentionally scheduled so the seed space shows Dhi's publishing process in action."),
+		seedParagraph("Join us for a spring supper built around seasonal vegetables, warm bread, and good conversation. The full menu and booking details arrive on Friday."),
 		seedButton("Join the mailing list", "/contact", "primary"),
 	)
 	if err != nil {
 		return fmt.Errorf("seed supper club document: %w", err)
 	}
 	aboutDocEN, err := seedDocument(
-		seedHeading("Built for editorial testing", 2),
-		seedParagraph("John's Kitchen is a production food publication built around practical home meals, pantry experiments, and recipes worth repeating."),
-		seedCallout("success", "Migrated to Dhi", "This seeded space is shaped like a publication that moved from an older CMS into Dhi and now uses localization, comments, forms, automation, extensions, and scheduling."),
+		seedHeading("Good food, made at home", 2),
+		seedParagraph("John's Kitchen is a food publication built around practical home meals, pantry experiments, and recipes worth repeating."),
+		seedCallout("success", "Welcome to the kitchen", "Come for the weeknight recipes, stay for the small discoveries: a new way with beans, a loaf worth waiting for, or a dinner shared with friends."),
 		seedGrid(
 			[]map[string]any{
-				seedParagraph("Use this page to verify structured page editing, localized navigation, and read-only rendering."),
+				seedParagraph("We share recipes, seasonal notes, and the stories behind the food. Cook along, leave a question, or tell us what worked in your kitchen."),
 			},
 			[]map[string]any{
 				seedButton("Open contact page", "/contact", "ghost"),
@@ -407,17 +407,17 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 		return fmt.Errorf("seed about en document: %w", err)
 	}
 	aboutDocES, err := seedDocument(
-		seedHeading("Hecho para pruebas editoriales", 2),
-		seedParagraph("John's Kitchen es una publicación gastronómica en producción centrada en comidas caseras prácticas, experimentos de despensa y recetas que vale la pena repetir."),
-		seedCallout("success", "Migrado a Dhi", "Este espacio de seed simula una publicación que migró desde otro CMS y ahora usa localización, comentarios, formularios, automatizaciones, extensiones y programación."),
+		seedHeading("Buena comida, hecha en casa", 2),
+		seedParagraph("John's Kitchen es una publicación gastronómica dedicada a comidas caseras prácticas, ideas de despensa y recetas que vale la pena repetir."),
+		seedCallout("success", "Bienvenido a la cocina", "Ven por las recetas de cada día y quédate por los pequeños descubrimientos: una nueva forma de cocinar legumbres, un pan que merece la espera o una cena compartida con amigos."),
 	)
 	if err != nil {
 		return fmt.Errorf("seed about es document: %w", err)
 	}
 	aboutDocAR, err := seedDocument(
-		seedHeading("مبني لاختبارات التحرير", 2),
-		seedParagraph("John's Kitchen منشور طعام حقيقي يركز على الوجبات المنزلية العملية وتجارب المخزن والوصفات الجديرة بالتكرار."),
-		seedCallout("success", "تمت الهجرة إلى Dhi", "تحاكي بيانات seed هذه منشوراً انتقل من CMS أقدم إلى Dhi ويستخدم الآن الترجمة والتعليقات والنماذج والأتمتة والإضافات والجدولة."),
+		seedHeading("طعام طيب، يُحضّر في البيت", 2),
+		seedParagraph("John's Kitchen مجلة طعام تهتم بالوجبات المنزلية البسيطة وأفكار من مكونات المخزن ووصفات تستحق التكرار."),
+		seedCallout("success", "أهلاً بك في المطبخ", "تعال من أجل وصفات الأيام العادية، وابقَ من أجل الاكتشافات الصغيرة: طريقة جديدة لطهي الفاصولياء، أو رغيف يستحق الانتظار، أو عشاء يجمع الأصدقاء."),
 	)
 	if err != nil {
 		return fmt.Errorf("seed about ar document: %w", err)
@@ -556,6 +556,28 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 
 	pantryLinkEntryID := seedEntryID(linkCollectionID, "seasonal-pantry-list")
 	knifeSkillsLinkEntryID := seedEntryID(linkCollectionID, "knife-skills-playlist")
+
+	kitchenNotebookDoc, err := kitchenNotebookDocument(heroPastaAssetID)
+	if err != nil {
+		return fmt.Errorf("seed kitchen notebook document: %w", err)
+	}
+	if err := s.upsertVersionedEntry(ctx, userID, spaceID, postCollectionID, now, "kitchen-notebook", []seedEntryVersion{{
+		CreatedAt: now.Add(-30 * time.Minute),
+		Data: map[string]any{
+			"title":          "The kitchen notebook: a guide to the details",
+			"slug":           "kitchen-notebook",
+			"excerpt":        "Recipes, checklists, photographs, and the little details worth keeping, in one richly formatted kitchen notebook.",
+			"hero_image":     heroPastaAssetID,
+			"author":         johnAuthorEntryID,
+			"reference_link": pantryLinkEntryID,
+			"body":           kitchenNotebookDoc,
+		},
+	}}); err != nil {
+		return err
+	}
+	if err := s.replaceEntryRelations(ctx, spaceID, postCollectionID, "kitchen-notebook", map[string]string{"author": johnAuthorEntryID, "reference_link": pantryLinkEntryID}); err != nil {
+		return err
+	}
 
 	if err := s.upsertVersionedEntry(ctx, userID, spaceID, postCollectionID, now, "weeknight-pasta", []seedEntryVersion{
 		{
@@ -1175,7 +1197,7 @@ RETURNING id;
 func (s *Service) upsertSiteSettings(ctx context.Context, spaceID string, now time.Time) error {
 	settings, err := schema.ValidateSiteSettings(schema.SiteSettings{
 		SiteName:     "John's Kitchen",
-		Tagline:      "A migrated food publication for weeknight dinners, pantry essays, and seasonal notes.",
+		Tagline:      "Weeknight dinners, pantry discoveries, and seasonal stories.",
 		PostsPerPage: 6,
 		Collections: schema.SiteCollections{
 			Posts: "posts",
@@ -1191,20 +1213,20 @@ func (s *Service) upsertSiteSettings(ctx context.Context, spaceID string, now ti
 		},
 		SEO: schema.SiteSEO{
 			TitleSuffix: "John's Kitchen",
-			Description: "John's Kitchen runs on Dhi with localized recipes, comments, forms, automation, and publishing workflows.",
+			Description: "Practical recipes, thoughtful kitchen notes, and seasonal inspiration for everyday cooking.",
 		},
 		Theme: schema.SiteTheme{
 			Key: "default",
 			Settings: map[string]any{
 				"accent_color":                "#8c4b2f",
 				"show_sidebar":                true,
-				"footer_text":                 "Migrated to Dhi. Seeded for local development.",
+				"footer_text":                 "Recipes, seasonal notes, and good food shared.",
 				"comments_layout":             "split",
 				"comments_show_count":         true,
 				"comments_eyebrow":            "Community notes",
 				"comments_title":              "Reader comments",
 				"comments_empty_title":        "No approved comments yet",
-				"comments_empty_body":         "This migrated article is ready for the first thoughtful reply.",
+				"comments_empty_body":         "Pull up a chair and join the conversation.",
 				"comments_form_eyebrow":       "Join the conversation",
 				"comments_form_title":         "Leave a comment",
 				"comments_submit_label":       "Post comment",
@@ -1903,7 +1925,7 @@ func demoSVG(title, accent, background string) string {
   <circle cx="260" cy="620" r="180" fill="%s" opacity="0.14"/>
   <rect x="120" y="160" width="960" height="480" rx="40" fill="#ffffff" opacity="0.82"/>
   <text x="180" y="390" fill="#171717" font-family="Inter, Arial, sans-serif" font-size="64" font-weight="700">%s</text>
-  <text x="180" y="470" fill="#525252" font-family="Inter, Arial, sans-serif" font-size="28">Seeded demo media asset</text>
+  <text x="180" y="470" fill="#525252" font-family="Inter, Arial, sans-serif" font-size="28">From John's Kitchen</text>
 </svg>`, title, background, accent, accent, title)
 }
 

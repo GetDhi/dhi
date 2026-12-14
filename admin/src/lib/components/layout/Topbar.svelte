@@ -9,7 +9,7 @@
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import * as Avatar from "$lib/components/ui/avatar";
   import { Separator } from "$lib/components/ui/separator";
-  import { Search, ChevronRight, Moon, Sun, LogOut, User } from "@lucide/svelte";
+  import { Search, ChevronRight, Moon, Sun, LogOut, User, ExternalLink } from "@lucide/svelte";
   let {
     onOpenSearch,
   }: {
@@ -184,6 +184,22 @@
   <Button variant="ghost" size="sm" class="size-8 p-0 sm:hidden" onclick={onOpenSearch}>
     <Search class="size-4" />
   </Button>
+
+  {#if app.currentSpace?.public_url}
+    <Button
+      href={app.currentSpace.public_url}
+      target="_blank"
+      rel="noopener noreferrer"
+      variant="ghost"
+      size="sm"
+      class="h-8 gap-1.5 px-2"
+      aria-label="View website (opens in a new tab)"
+      title="View website (opens in a new tab)"
+    >
+      <ExternalLink class="size-4" />
+      <span class="hidden sm:inline">View website</span>
+    </Button>
+  {/if}
 
   <!-- User menu -->
   <DropdownMenu.Root>
