@@ -25,7 +25,8 @@
     if (event.key === "Enter" && !event.isComposing && isSearch(form)) {
       event.preventDefault(); event.stopImmediatePropagation(); search(form);
     } else if (event.key === "Escape" &&
-      document.querySelector("[data-menu-toggle]")?.getAttribute("aria-expanded") !== "true") {
+      document.querySelector("[data-menu-toggle]")?.getAttribute("aria-expanded") !== "true" &&
+      !document.querySelector("[data-language-switcher][open]")) {
       event.preventDefault(); event.stopImmediatePropagation();
       window.parent.postMessage({ type: "dhi:preview:escape" }, "*");
     }

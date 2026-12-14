@@ -11,6 +11,9 @@
 <script>
 (() => {
 
+ const language=document.querySelector('[data-language-switcher]');
+ document.addEventListener('click',e=>{if(language?.open && !language.contains(e.target)) language.open=false});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape' && language?.open){e.preventDefault();e.stopImmediatePropagation();language.open=false;language.querySelector('summary')?.focus()}});
  const toggle=document.querySelector('[data-menu-toggle]');
  toggle?.addEventListener('click',()=>{const open=toggle.getAttribute('aria-expanded')!=='true';toggle.setAttribute('aria-expanded',String(open));document.getElementById('primary-navigation')?.classList.toggle('is-open',open)});
  document.addEventListener('keydown',e=>{if(e.key==='Escape' && toggle?.getAttribute('aria-expanded')==='true'){toggle.click();toggle.focus()}});

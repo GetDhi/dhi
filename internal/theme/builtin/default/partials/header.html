@@ -2,7 +2,7 @@
 <a class="skip-link" href="#main-content">Skip to content</a>
 <header class="site-header">
   <div class="wrap nav-shell">
-    <div>
+    <div class="header-brand">
       <a class="brand" href="{{ .HomeURL }}">
         {{ if has_value .Site.LogoURL }}
         <img class="brand-mark" src="{{ .Site.LogoURL }}" alt="{{ .Site.SiteName }}">
@@ -11,7 +11,19 @@
       </a>
 
     </div>
-    <button class="menu-toggle" type="button" aria-controls="primary-navigation" aria-expanded="false" data-menu-toggle>Menu</button>
+    <div class="header-controls">
+      {{ if gt (len .AlternateLocales) 1 }}
+      <details class="language-switcher" data-language-switcher>
+        <summary aria-label="Language: {{ .CurrentLocale.Label }}"><bdi>{{ .CurrentLocale.Label }}</bdi></summary>
+        <nav aria-label="Language">
+          {{ range .AlternateLocales }}
+          <a href="{{ .URL }}" hreflang="{{ .Code }}" lang="{{ .Code }}" dir="{{ .Direction }}" {{ if eq .Code $.CurrentLocale.Code }}aria-current="page"{{ end }}>{{ .Label }}</a>
+          {{ end }}
+        </nav>
+      </details>
+      {{ end }}
+      <button class="menu-toggle" type="button" aria-controls="primary-navigation" aria-expanded="false" data-menu-toggle>Menu</button>
+    </div>
  <nav class="site-nav" id="primary-navigation" aria-label="Primary">
       {{ range .Navigation }}
       <a href="{{ .URL }}" {{ if eq .URL $.CurrentPath }}aria-current="page"{{ end }}>{{ .Label }}</a>

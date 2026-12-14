@@ -1208,7 +1208,7 @@ button:disabled {
   border-top: 1px solid var(--border);
 }
 /* The brand occupies the remaining header width, including its logo. */
-.nav-shell>div {
+.nav-shell>.header-brand {
   min-width: 0;
   flex: 1;
 }
@@ -1278,3 +1278,14 @@ button:disabled {
 .archive-shell:has(.empty-state) .archive-heading:not(:has(.lede)) h1 {
   margin-bottom: 0;
 }
+
+/* Language navigation stays available when the primary menu is collapsed. */
+.header-controls { display:flex; flex:none; align-items:center; gap:.5rem; order:3; }
+.site-nav { order:2; }
+.language-switcher { position:relative; flex:none; font-size:.9rem; }
+.language-switcher summary { cursor:pointer; padding:.6rem .75rem; border:1px solid var(--border); border-radius:.5rem; }
+.language-switcher nav { position:absolute; z-index:20; inset-inline-end:0; top:calc(100% + .5rem); display:grid; max-height:min(24rem,50dvh); overflow-y:auto; min-width:10rem; max-width:calc(100vw - 36px); padding:.35rem; background:var(--bg); color:var(--ink); border:1px solid var(--border); border-radius:.5rem; box-shadow:0 .5rem 1.5rem #0002; }
+.language-switcher a { padding:.65rem .75rem; text-decoration:none; overflow-wrap:anywhere; }
+.language-switcher a:hover,.language-switcher a:focus-visible { background:color-mix(in srgb,var(--ink) 7%,var(--bg)); }
+.language-switcher a[aria-current] { font-weight:700; text-decoration:underline; text-underline-offset:.2em; }
+@media(max-width:600px) { .header-controls { order:0; } }

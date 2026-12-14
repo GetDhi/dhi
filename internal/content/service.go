@@ -1409,6 +1409,10 @@ WHERE id = $1;
 }
 
 func (s *Service) decorateEntryLocalization(ctx context.Context, cc CollectionContext, entry Entry) (Entry, error) {
+	return s.decorateEntryLocalizationFrom(ctx, cc, entry, "entries")
+}
+
+func (s *Service) decorateEntryLocalizationFrom(ctx context.Context, cc CollectionContext, entry Entry, table string) (Entry, error) {
 	config := localizationConfig(cc.Space)
 	entry.DefaultLocale = config.DefaultLocale
 	entry.SourceLocale = config.DefaultLocale
@@ -1423,12 +1427,12 @@ func (s *Service) decorateEntryLocalization(ctx context.Context, cc CollectionCo
 	}
 	entry.SourceLocale = sourceLocale
 
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
 SELECT id, locale, status, COALESCE(slug, '')
-FROM entries
+FROM %s
 WHERE space_id = $1 AND collection_id = $2 AND translation_key = $3
 ORDER BY locale ASC;
-`, cc.Space.ID, cc.Collection.ID, entry.TranslationKey)
+`, table), cc.Space.ID, cc.Collection.ID, entry.TranslationKey)
 	if err != nil {
 		return Entry{}, fmt.Errorf("list translations: %w", err)
 	}
@@ -1521,7 +1525,9 @@ WHERE space_id = $1 AND collection_id = $2 AND slug = $3 AND status = 'published
 	if err != nil {
 		return Entry{}, err
 	}
-	return s.decorateEntryLocalization(ctx, cc, entry)
+	// Public navigation uses live translation slugs, including published
+	// snapshots that have newer edits in draft.
+	return s.decorateEntryLocalizationFrom(ctx, cc, entry, "published_entries")
 }
 
 func (s *Service) ListPublishedEntries(ctx context.Context, spaceSlug, collectionName, locale string, page, limit int) (ListResult, error) {

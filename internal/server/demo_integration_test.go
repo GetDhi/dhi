@@ -239,6 +239,48 @@ UNION ALL SELECT v.locale, v.data FROM entry_versions v JOIN spaces s ON s.id=v.
 		}
 	})
 
+	t.Run("publication language navigation", func(t *testing.T) {
+		for _, page := range []struct{ path, target string }{
+			{"/johns-kitchen/en/", "/johns-kitchen/es/"},
+			{"/johns-kitchen/en/blog/weeknight-pasta", "/johns-kitchen/es/blog/weeknight-pasta"},
+			{"/johns-kitchen/en/about", "/johns-kitchen/es/about"},
+			{"/johns-kitchen/en/contact", "/johns-kitchen/es/"},
+			{"/johns-kitchen/ar/forms/contact_requests", "/johns-kitchen/es/forms/contact_requests"},
+		} {
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, page.path, nil))
+			if response.Code != 200 || !strings.Contains(response.Body.String(), `data-language-switcher`) || !strings.Contains(response.Body.String(), `href="`+page.target+`" hreflang="es"`) {
+				t.Errorf("%s is missing its language navigation to %s", page.path, page.target)
+			}
+			target := httptest.NewRecorder()
+			router.ServeHTTP(target, httptest.NewRequest(http.MethodGet, page.target, nil))
+			if target.Code != 200 {
+				t.Errorf("language destination %s returned %d", page.target, target.Code)
+			}
+		}
+	})
+
+	t.Run("language navigation keeps published translation slugs during draft edits", func(t *testing.T) {
+		var id, slug, status string
+		if err := db.QueryRow(`SELECT id, slug, status FROM entries WHERE locale='es' AND slug='weeknight-pasta'`).Scan(&id, &slug, &status); err != nil {
+			t.Fatal(err)
+		}
+		defer db.Exec(`UPDATE entries SET slug=$2, status=$3 WHERE id=$1`, id, slug, status)
+		if _, err := db.Exec(`UPDATE entries SET slug='private-draft-slug', status='draft' WHERE id=$1`, id); err != nil {
+			t.Fatal(err)
+		}
+		page := httptest.NewRecorder()
+		router.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/johns-kitchen/en/blog/weeknight-pasta", nil))
+		if page.Code != 200 || !strings.Contains(page.Body.String(), `href="/johns-kitchen/es/blog/weeknight-pasta" hreflang="es"`) || strings.Contains(page.Body.String(), "private-draft-slug") {
+			t.Fatal("language navigation uses a draft slug instead of the published translation")
+		}
+		target := httptest.NewRecorder()
+		router.ServeHTTP(target, httptest.NewRequest(http.MethodGet, "/johns-kitchen/es/blog/weeknight-pasta", nil))
+		if target.Code != 200 {
+			t.Fatalf("published translation returned %d", target.Code)
+		}
+	})
+
 	var seededAsset string
 	if err := db.QueryRow(`SELECT id FROM assets LIMIT 1`).Scan(&seededAsset); err != nil {
 		t.Fatal(err)

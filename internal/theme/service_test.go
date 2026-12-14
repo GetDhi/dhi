@@ -61,3 +61,32 @@ func TestRenderHomeTemplate(t *testing.T) {
 		t.Fatalf("expected branded header in output: %s", rendered)
 	}
 }
+
+func TestLanguageSwitcherAcrossLayouts(t *testing.T) {
+	service, err := NewService()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, layout := range []string{"editorial", "journal", "magazine"} {
+		site := schema.DefaultSiteSettings("Kitchen")
+		site.Theme.Settings["layout"] = layout
+		view := ViewData{Site: site, CurrentLocale: schema.LocaleInfo{Code: "es", Label: "Español"}, AlternateLocales: []AlternateLocale{{Code: "en", Label: "English", URL: "/kitchen/en/", Direction: "ltr"}, {Code: "es", Label: "Español", URL: "/kitchen/es/", Direction: "ltr"}, {Code: "ar", Label: "العربية", URL: "/kitchen/ar/", Direction: "rtl"}}}
+		var out strings.Builder
+		if err := service.Render(&out, "home.html", view); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{`aria-label="Language: Español"`, `aria-label="Language"`, `href="/kitchen/ar/" hreflang="ar" lang="ar" dir="rtl"`, `aria-current="page">Español`} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("%s is missing %s", layout, want)
+			}
+		}
+		view.AlternateLocales = nil
+		out.Reset()
+		if err := service.Render(&out, "home.html", view); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out.String(), `<details class="language-switcher"`) {
+			t.Fatal("single-language publication has a language switcher")
+		}
+	}
+}

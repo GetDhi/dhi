@@ -166,8 +166,10 @@ type ViewData struct {
 }
 
 type AlternateLocale struct {
-	Code string
-	URL  string
+	Code      string
+	URL       string
+	Label     string
+	Direction string
 }
 
 func NewService() (*Service, error) {

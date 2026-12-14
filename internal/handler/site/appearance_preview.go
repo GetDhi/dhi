@@ -317,6 +317,14 @@ func (h *PublicHandler) PreviewAppearance(w http.ResponseWriter, r *http.Request
 		name = "404.html"
 		view.PageTitle = "Page not found"
 	}
+	localeKind := strings.Join(segments, "/")
+	if name == "post.html" {
+		localeKind = "blog"
+	}
+	if name == "page.html" {
+		localeKind = "page"
+	}
+	view.AlternateLocales = alternateLocaleLinks(view, view.Entry, localeKind)
 	var out bytes.Buffer
 	if err := h.theme.Render(&out, name, view); err != nil {
 		http.Error(w, "Unable to render preview", 500)

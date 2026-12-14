@@ -770,6 +770,7 @@ func (h *PublicHandler) baseView(r *http.Request, space schema.Space) theme.View
 			break
 		}
 	}
+	currentLocale.Label = firstNonEmpty(currentLocale.Label, strings.ToUpper(locale))
 	localeBasePath := localizedBasePathForSpace(r, space, locale)
 	currentPath := r.URL.Path
 	footer := space
@@ -784,21 +785,22 @@ func (h *PublicHandler) baseView(r *http.Request, space schema.Space) theme.View
 	}
 	space.Site.Theme.Settings = theme.EffectiveOptions(space.Site)
 	return theme.ViewData{
-		StaticExport:   r.Context().Value(staticExportKey) == true,
-		Space:          space,
-		Site:           space.Site,
-		BasePath:       basePath,
-		LocaleBasePath: localeBasePath,
-		SiteURL:        absoluteURL(r, localeBasePath+"/"),
-		CurrentPath:    currentPath,
-		CurrentLocale:  currentLocale,
-		Direction:      currentLocale.Direction,
-		FeedURL:        absoluteURL(r, localeBasePath+"/rss.xml"),
-		HomeURL:        localeBasePath + "/",
-		BlogURL:        localeBasePath + "/blog",
-		LinksURL:       localeBasePath + "/links",
-		SearchURL:      localeBasePath + "/search",
-		Navigation:     navigationForSpace(space, localeBasePath),
+		StaticExport:     r.Context().Value(staticExportKey) == true,
+		Space:            space,
+		Site:             space.Site,
+		BasePath:         basePath,
+		LocaleBasePath:   localeBasePath,
+		SiteURL:          absoluteURL(r, localeBasePath+"/"),
+		CurrentPath:      currentPath,
+		CurrentLocale:    currentLocale,
+		AlternateLocales: alternateLocaleLinks(theme.ViewData{Site: space.Site, BasePath: basePath}, content.Entry{}, ""),
+		Direction:        currentLocale.Direction,
+		FeedURL:          absoluteURL(r, localeBasePath+"/rss.xml"),
+		HomeURL:          localeBasePath + "/",
+		BlogURL:          localeBasePath + "/blog",
+		LinksURL:         localeBasePath + "/links",
+		SearchURL:        localeBasePath + "/search",
+		Navigation:       navigationForSpace(space, localeBasePath),
 		Newsletter: theme.NewsletterSignup{
 			ActionURL:   fmt.Sprintf("/api/v1/public/spaces/%s/newsletter/subscribe", space.Slug),
 			Enabled:     space.Site.Publication["newsletter_enabled"] != false,
@@ -946,20 +948,29 @@ func alternateLocaleLinks(view theme.ViewData, entry content.Entry, kind string)
 			}
 		}
 		if entry.ID != "" {
+			// A missing or unpublished translation leads to that locale's home.
+			url = view.BasePath + "/" + locale.Code + "/"
 			for _, translation := range entry.Translations {
-				if translation.Locale != locale.Code {
+				if translation.Locale != locale.Code || translation.Status != "published" {
 					continue
 				}
 				switch kind {
 				case "blog":
-					url = strings.TrimRight(url, "/") + "/" + translation.Slug
+					url = strings.TrimRight(url, "/") + "/blog/" + translation.Slug
 				case "page":
 					url = strings.TrimRight(url, "/") + "/" + translation.Slug
 				}
 				break
 			}
 		}
-		links = append(links, theme.AlternateLocale{Code: locale.Code, URL: url})
+		if entry.ID != "" && locale.Code == entry.Locale {
+			if kind == "blog" {
+				url = view.BasePath + "/" + locale.Code + "/blog/" + entry.Slug
+			} else if kind == "page" {
+				url = view.BasePath + "/" + locale.Code + "/" + entry.Slug
+			}
+		}
+		links = append(links, theme.AlternateLocale{Code: locale.Code, URL: url, Label: firstNonEmpty(locale.Label, strings.ToUpper(locale.Code)), Direction: firstNonEmpty(locale.Direction, "ltr")})
 	}
 	return links
 }
