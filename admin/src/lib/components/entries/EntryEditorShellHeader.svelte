@@ -70,6 +70,7 @@
     showSaveAction = true,
     showLocalizationCompare = false,
     localizationCompareLoading = false,
+    localizationCompareLabel = "Compare source",
     oncomparelocalization,
     showLocalizationAdd = false,
     onaddlocalization,
@@ -118,6 +119,7 @@
     showSaveAction?: boolean;
     showLocalizationCompare?: boolean;
     localizationCompareLoading?: boolean;
+    localizationCompareLabel?: string;
     oncomparelocalization?: () => void;
     showLocalizationAdd?: boolean;
     onaddlocalization?: () => void;
@@ -240,7 +242,7 @@
             {:else}
               <FileDiff class="size-4" />
             {/if}
-            Compare source
+            {localizationCompareLabel}
           </Button>
         {/if}
         {#if showLocalizationSurfaceActions && showLocalizationAdd}
@@ -319,10 +321,12 @@
         {#if showHeaderLocaleControls}
           <DropdownMenu.Root>
             <DropdownMenu.Trigger>
-              <Button variant="outline" size="sm" class="h-8 gap-1.5">
+              {#snippet child({ props })}
+              <Button {...props} variant="outline" size="sm" class="h-8 gap-1.5" aria-label="Entry language">
                 <Globe2 class="size-4" />
                 <span class="max-w-24 truncate">{currentLocale || defaultLocale}</span>
               </Button>
+              {/snippet}
             </DropdownMenu.Trigger>
             <DropdownMenu.Content align="end" class="w-56">
               <DropdownMenu.Label>Locale</DropdownMenu.Label>
@@ -363,9 +367,11 @@
 
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
-            <Button variant="outline" size="icon-sm" aria-label="Entry actions">
+            {#snippet child({ props })}
+            <Button {...props} variant="outline" size="icon-sm" aria-label="Entry actions">
               <MoreHorizontal class="size-4" />
             </Button>
+            {/snippet}
           </DropdownMenu.Trigger>
           <DropdownMenu.Content align="end" class="w-52">
             {#if showEntryActions}

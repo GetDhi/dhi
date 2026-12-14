@@ -10,3 +10,6 @@ dist/
 /config.yaml
 /.aws/
 /.ssh/
+# Browser-test output (the isolated editor runner normally uses /tmp).
+/admin/playwright-report/
+/admin/test-results/

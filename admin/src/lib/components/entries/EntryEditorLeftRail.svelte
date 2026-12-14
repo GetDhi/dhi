@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
   import { AlignLeft, CheckCircle2, Circle, FileText, Hash, Languages } from "@lucide/svelte";
@@ -46,6 +47,7 @@
     activeTab: controlledActiveTab,
     onactivetabchange,
     onrequestexpand,
+    onrequestnavigate,
     onselectlocale,
   }: {
     editorSummary?: string;
@@ -66,6 +68,7 @@
     activeTab?: LeftRailTab;
     onactivetabchange?: (tab: LeftRailTab) => void;
     onrequestexpand?: () => void;
+    onrequestnavigate?: () => void;
     onselectlocale?: (locale: string) => void;
   } = $props();
 
@@ -153,13 +156,17 @@
     return fieldSection?.querySelector(selector) ?? document.getElementById(heading.id) ?? fieldSection;
   }
 
-  function scrollToHeading(heading: OutlineHeading) {
+  async function scrollToHeading(heading: OutlineHeading) {
+    onrequestnavigate?.();
+    await tick();
     const target = findHeadingElement(heading);
     target?.scrollIntoView({ block: "start", behavior: "smooth" });
     activeAnchor = headingKey(heading);
   }
 
-  function scrollToNavItem(item: NavigationItem) {
+  async function scrollToNavItem(item: NavigationItem) {
+    onrequestnavigate?.();
+    await tick();
     const target = document.getElementById(item.id);
     target?.scrollIntoView({ block: "start", behavior: "smooth" });
     activeAnchor = navKey(item);
@@ -216,7 +223,7 @@
   });
 </script>
 
-<div class={`flex overflow-hidden bg-background ${sheetMode ? "min-h-0" : "min-h-[calc(100vh-11rem)] border-r"}`}>
+<div class={`flex min-w-0 w-full overflow-hidden bg-background ${sheetMode ? "min-h-0" : "min-h-[calc(100vh-11rem)] border-r"}`}>
   {#if showInternalToolbar}
     <div class="flex w-11 shrink-0 flex-col items-center gap-1.5 border-r bg-muted/20 px-1.5 py-3">
       {#each visibleTabs as tab}

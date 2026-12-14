@@ -44,9 +44,11 @@
     <span>{readingTime}</span>
     <Popover.Root>
       <Popover.Trigger>
-        <Button variant="ghost" size="icon-sm" aria-label="Editor options">
+        {#snippet child({ props })}
+        <Button {...props} variant="ghost" size="icon-sm" aria-label="Editor options">
           <Settings2 class="size-3.5" />
         </Button>
+        {/snippet}
       </Popover.Trigger>
       <Popover.Content align="end" class="w-52 p-2">
         <button

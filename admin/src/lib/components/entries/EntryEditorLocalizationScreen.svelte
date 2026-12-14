@@ -9,7 +9,7 @@
   import EntryEditorField from "$lib/components/entries/EntryEditorField.svelte";
   import { documentToHtml, normalizeDocumentValue } from "$lib/editor/document-schema";
   import { enhanceMermaidHtml } from "$lib/editor/mermaid-preview";
-  import { Columns2, Globe2, Loader2, Plus, Sparkles } from "@lucide/svelte";
+  import { ArrowLeft, Columns2, Globe2, Loader2, Plus, Sparkles } from "@lucide/svelte";
 
   type LocaleOption = {
     code: string;
@@ -26,6 +26,7 @@
     currentLocale = "",
     defaultLocale = "",
     sourceLocale = "",
+    compareLocale = "",
     availableLocales = [],
     translations = [],
     missingLocales = [],
@@ -37,6 +38,7 @@
     loadingSideBySide = false,
     railFieldProps = {},
     customNodes = [],
+    onback,
     onselectlocale,
     onpromptcreatetranslation,
     onopendrafttranslation,
@@ -50,6 +52,7 @@
     currentLocale?: string;
     defaultLocale?: string;
     sourceLocale?: string;
+    compareLocale?: string;
     availableLocales?: LocaleOption[];
     translations?: TranslationInfo[];
     missingLocales?: LocaleOption[];
@@ -61,6 +64,7 @@
     loadingSideBySide?: boolean;
     railFieldProps?: Record<string, unknown>;
     customNodes?: ExtensionNodeType[];
+    onback?: () => void;
     onselectlocale?: (locale: string) => void;
     onpromptcreatetranslation?: (locale: string) => void;
     onopendrafttranslation?: (entryId: string) => void;
@@ -70,18 +74,19 @@
   let sourceEntry = $state<Entry | null>(null);
   let sourceLoading = $state(false);
   let sourceKey = $state("");
+  let sourceRequest = 0;
 
+  let effectiveSourceLocale = $derived(sourceLocale || defaultLocale);
+  let referenceLocale = $derived(
+    compareLocale && compareLocale !== currentLocale ? compareLocale : effectiveSourceLocale,
+  );
   let sourceEntryId = $derived(
-    currentLocale !== (sourceLocale || defaultLocale) && baseLocaleTranslation?.entry_id
-      ? baseLocaleTranslation.entry_id
-      : entryId,
+    translations.find((item) => item.locale === referenceLocale)?.entry_id ??
+      (referenceLocale !== currentLocale ? baseLocaleTranslation?.entry_id : entryId),
   );
   let sourceData = $derived(sourceEntry?.data ?? entry?.data ?? formData);
   let currentLocaleLabel = $derived(getLocaleLabel?.(currentLocale) ?? currentLocale);
-  let effectiveSourceLocale = $derived(sourceLocale || defaultLocale);
-  let sourceLocaleLabel = $derived(
-    getLocaleLabel?.(effectiveSourceLocale) ?? effectiveSourceLocale,
-  );
+  let sourceLocaleLabel = $derived(getLocaleLabel?.(referenceLocale) ?? referenceLocale);
   let selectedLocaleIsSource = $derived(currentLocale === effectiveSourceLocale);
   let targetFieldProps = $derived.by(() => {
     if (!selectedLocaleIsSource) return railFieldProps;
@@ -102,17 +107,19 @@
     const nextKey = `${space}:${collectionName}:${sourceEntryId}`;
     if (!space || !collectionName || !sourceEntryId || sourceKey === nextKey) return;
     sourceKey = nextKey;
+    const request = ++sourceRequest;
+    sourceEntry = null;
     sourceLoading = true;
     contentApi
       .get(space, collectionName, sourceEntryId)
       .then((response) => {
-        sourceEntry = response.entry;
+        if (request === sourceRequest) sourceEntry = response.entry;
       })
       .catch(() => {
-        sourceEntry = null;
+        if (request === sourceRequest) sourceEntry = null;
       })
       .finally(() => {
-        sourceLoading = false;
+        if (request === sourceRequest) sourceLoading = false;
       });
   });
 
@@ -138,6 +145,10 @@
 <div class="min-h-[calc(100vh-13rem)] overflow-hidden rounded-md border bg-background">
   <div class="border-b">
     <div class="flex flex-wrap items-center gap-2 px-5 py-3">
+      <Button id="entry-editor-back-to-entry" variant="ghost" size="sm" onclick={() => onback?.()}>
+        <ArrowLeft class="size-4" />
+        Back to entry
+      </Button>
       <span class="text-xs text-muted-foreground">Locale</span>
       {#each availableLocales as locale}
         {@const status = localeStatus(locale)}
@@ -170,13 +181,13 @@
     </div>
   </div>
 
-  <div class="grid min-h-[calc(100vh-23rem)] lg:grid-cols-2">
-    <section class="border-r bg-muted/10">
+  <div class="grid min-w-0 min-h-[calc(100dvh-23rem)] grid-cols-1 lg:grid-cols-2">
+    <section class="min-w-0 border-r bg-muted/10">
       <div
         class="flex items-center gap-2 border-b bg-muted/30 px-5 py-3 text-xs text-muted-foreground"
       >
         <Globe2 class="size-4" />
-        <strong class="text-foreground">{effectiveSourceLocale}</strong>
+        <strong class="text-foreground">{referenceLocale}</strong>
         <span>· {sourceLocaleLabel} · read-only</span>
         {#if sourceLoading}<Loader2 class="ml-auto size-4 animate-spin" />{/if}
       </div>
@@ -205,7 +216,7 @@
       </div>
     </section>
 
-    <section>
+    <section class="min-w-0">
       <div class="flex items-center gap-2 border-b px-5 py-3 text-xs text-muted-foreground">
         <Globe2 class="size-4" />
         <strong class="text-foreground">{currentLocale}</strong>
@@ -239,7 +250,7 @@
         {#if loadingSideBySide}<Loader2 class="size-4 animate-spin" />{:else}<Columns2
             class="size-4"
           />{/if}
-        Compare with source
+        {selectedLocaleIsSource ? "Compare another locale" : "Compare with source"}
       </Button>
       {#if missingLocales.length > 0}
         <Button

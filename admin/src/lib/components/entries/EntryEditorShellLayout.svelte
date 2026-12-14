@@ -87,6 +87,8 @@
   const RULER_MARKS = Array.from({ length: 8 }, (_, index) => index + 1);
   const RULER_SUBDIVISIONS_PER_MARK = 4;
   let props = $props();
+  let shellWidth = $state(0);
+  $effect(() => props.onwidthchange?.(shellWidth));
   let activeLeftPanel = $state<LeftPanelId>("outline");
   let leftRailIntent = $state<"auto" | "manual">("auto");
   let headerChrome: HTMLElement | null = $state(null);
@@ -101,6 +103,9 @@
     return "entry";
   });
   let fullWorkspacePanel = $derived(workspaceSurface === "localization");
+  $effect(() => {
+    if (fullWorkspacePanel) void tick().then(() => window.scrollTo(0, 0));
+  });
   let visibleRightPanels = $derived.by(() =>
     RIGHT_PANELS.filter((panel) => {
       if (panel.id === "versions") return !props.isNew && Boolean(props.entry?.id ?? props.entryId);
@@ -442,7 +447,7 @@
         : "flex flex-col items-center gap-1 px-1 py-2"}
     >
       {#each visibleLeftPanels as item}
-        <Tooltip.Root>
+        <Tooltip.Root disabled={compact}>
           <Tooltip.Trigger>
             {#snippet child({ props: triggerProps })}
               <Button
@@ -475,7 +480,7 @@
   <aside
     id="entry-editor-left-rail"
     aria-label="Entry navigation rail"
-    class={compact ? "" : "sticky overflow-y-auto"}
+    class={compact ? "min-w-0 w-full" : "sticky min-w-0 overflow-y-auto"}
     style={compact
       ? undefined
       : "top: var(--entry-editor-rail-top); max-height: var(--entry-editor-rail-max);"}
@@ -500,6 +505,7 @@
         activeTab="locales"
         onactivetabchange={(tab) => (activeLeftPanel = tab === "locales" ? "locales" : "outline")}
         onrequestexpand={props.onshowleftrail}
+        onrequestnavigate={compact ? () => props.onsetleftrailopen?.(false) : undefined}
         onselectlocale={props.onselectleftlocale}
       />
     {:else}
@@ -522,6 +528,7 @@
         activeTab="outline"
         onactivetabchange={(tab) => (activeLeftPanel = tab === "locales" ? "locales" : "outline")}
         onrequestexpand={props.onshowleftrail}
+        onrequestnavigate={compact ? () => props.onsetleftrailopen?.(false) : undefined}
         onselectlocale={props.onselectleftlocale}
       />
     {/if}
@@ -542,7 +549,7 @@
         : "flex flex-col items-center gap-1 px-1 py-2"}
     >
       {#each visibleRightPanels as item}
-        <Tooltip.Root>
+        <Tooltip.Root disabled={compact}>
           <Tooltip.Trigger>
             {#snippet child({ props: triggerProps })}
               <Button
@@ -842,6 +849,7 @@
       currentLocale={props.currentLocale}
       defaultLocale={props.defaultLocale}
       sourceLocale={props.sourceLocale}
+      compareLocale={props.comparisonLocale}
       availableLocales={props.availableLocales}
       translations={props.translations}
       missingLocales={props.localizationRailProps?.missingLocales ?? []}
@@ -853,6 +861,10 @@
       loadingSideBySide={props.localizationRailProps?.loadingSideBySide ?? false}
       {railFieldProps}
       customNodes={props.extensionNodeTypes ?? []}
+      onback={() => {
+        props.onsetworkspacesurface?.("entry");
+        if (props.compactMode) props.onsetrightrailopen?.(false);
+      }}
       onselectlocale={props.onselectlocalizationlocale ?? props.onselectlocale}
       onpromptcreatetranslation={props.localizationRailProps?.onpromptcreatetranslation}
       onopendrafttranslation={props.localizationRailProps?.onopendrafttranslation}
@@ -912,7 +924,8 @@
 {/snippet}
 
 <div
-  class={`mx-auto flex w-full flex-col gap-3 px-0 pb-10 pt-0 ${props.shellContainerClass}`}
+  bind:clientWidth={shellWidth}
+  class={`mx-auto flex min-w-0 w-full flex-col gap-3 px-0 pb-10 pt-0 ${props.shellContainerClass}`}
   style={`--admin-sticky-offset: var(--admin-shell-offset, 0px); --entry-editor-header-height: ${headerHeight}px; --entry-editor-after-header-gap: 0.75rem; --entry-editor-rail-top: calc(var(--admin-sticky-offset, 0.75rem) + var(--entry-editor-header-height) + var(--entry-editor-after-header-gap)); --entry-editor-rail-max: calc(100vh - var(--entry-editor-rail-top) - 0.75rem);`}
 >
   {#if props.staleConflict}
@@ -966,6 +979,7 @@
       showSaveAction={props.showSaveAction}
       showLocalizationCompare={props.localizationActive && !props.isNew}
       localizationCompareLoading={props.localizationRailProps?.loadingSideBySide}
+      localizationCompareLabel={props.currentLocale === props.sourceLocale ? "Compare locale" : "Compare source"}
       oncomparelocalization={() => props.localizationRailProps?.onopentranslationcompare?.()}
       showLocalizationAdd={!props.isNew &&
         (props.localizationRailProps?.missingLocales?.length ?? 0) > 0}
@@ -1054,12 +1068,12 @@
         open={props.leftRailOpen}
         onOpenChange={(open) => props.onsetleftrailopen?.(open)}
       >
-        <Sheet.Content side="left" class="w-full overflow-y-auto p-0 sm:max-w-md">
-          <Sheet.Header class="border-b px-5 py-4 text-left">
+        <Sheet.Content side="left" class="gap-0 overflow-hidden p-0 sm:max-w-md">
+          <Sheet.Header class="shrink-0 border-b px-5 py-4 pr-14 text-left">
             <Sheet.Title>Navigation</Sheet.Title>
             <Sheet.Description>Outline, locales, and entry context.</Sheet.Description>
           </Sheet.Header>
-          <div class="min-h-0">
+          <div class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
             {@render LeftRailContent(true)}
           </div>
         </Sheet.Content>
@@ -1071,15 +1085,15 @@
         open={props.rightRailOpen}
         onOpenChange={(open) => props.onsetrightrailopen?.(open)}
       >
-        <Sheet.Content side="right" class="w-full overflow-y-auto p-0 sm:max-w-lg">
-          <Sheet.Header class="border-b px-5 py-4 text-left">
+        <Sheet.Content side="right" class="gap-0 overflow-hidden p-0 sm:max-w-lg">
+          <Sheet.Header class="shrink-0 border-b px-5 py-4 pr-14 text-left">
             <Sheet.Title>{rightPanelTitle}</Sheet.Title>
             <Sheet.Description class="sr-only">{rightPanelDescription}</Sheet.Description>
           </Sheet.Header>
-          <div class="sticky top-0 z-10 border-b bg-background">
+          <div class="shrink-0 border-b bg-background">
             {@render RightDock(true)}
           </div>
-          <div class="px-5 py-4">
+          <div class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
             {@render RightPanelBody()}
           </div>
         </Sheet.Content>

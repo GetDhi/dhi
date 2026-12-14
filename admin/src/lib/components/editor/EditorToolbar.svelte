@@ -47,6 +47,7 @@
     PlusCircle,
   } from "@lucide/svelte";
 
+  let insertPopoverOpen = $state(false);
   let {
     state: toolbarState,
     onaction,
@@ -373,7 +374,8 @@
     {#if showTypographyControl}
       <Popover.Root bind:open={typographyPopoverOpen}>
         <Popover.Trigger>
-          <Button
+          {#snippet child({ props })}
+          <Button {...props}
             variant="ghost"
             size="sm"
             class={`relative size-8 p-0 ${(currentFontFamily || currentFontSize || currentLineHeight) ? "bg-muted" : ""}`}
@@ -385,6 +387,7 @@
               <span class="absolute -bottom-0.5 left-1/2 h-1.5 w-4 -translate-x-1/2 rounded-full bg-primary/30"></span>
             {/if}
           </Button>
+          {/snippet}
         </Popover.Trigger>
         <Popover.Content class="w-80 space-y-4 p-3" align="start">
           {#if visibleTextMenuActions.length > 0}
@@ -505,7 +508,8 @@
     {#if showColorControl}
       <Popover.Root bind:open={colorPopoverOpen}>
         <Popover.Trigger>
-          <Button
+          {#snippet child({ props })}
+          <Button {...props}
             variant="ghost"
             size="sm"
             class={`relative size-8 p-0 ${(currentTextColor || currentBackgroundColor) ? "bg-muted" : ""}`}
@@ -519,6 +523,7 @@
               ></span>
             {/if}
           </Button>
+          {/snippet}
         </Popover.Trigger>
         <Popover.Content class="w-64 space-y-4 p-3" align="start">
           <div class="space-y-2">
@@ -593,7 +598,8 @@
     {#if showEmojiControl}
       <Popover.Root bind:open={emojiPopoverOpen}>
         <Popover.Trigger>
-          <Button
+          {#snippet child({ props })}
+          <Button {...props}
             variant="ghost"
             size="sm"
             class="size-8 p-0"
@@ -602,6 +608,7 @@
           >
             <span class="text-base leading-none">😊</span>
           </Button>
+          {/snippet}
         </Popover.Trigger>
         <Popover.Content class="w-56 p-3" align="start">
           <div class="space-y-3">
@@ -649,9 +656,10 @@
 
   {#if visibleInsertMenuActions.length > 0}
     <Separator orientation="vertical" class="mx-1 h-6" />
-    <Popover.Root>
+    <Popover.Root bind:open={insertPopoverOpen}>
       <Popover.Trigger>
-        <Button
+        {#snippet child({ props })}
+        <Button {...props}
           variant="ghost"
           size="sm"
           class="h-8 gap-1.5 px-2 text-xs"
@@ -661,6 +669,7 @@
           <PlusCircle class="size-4" />
           Insert
         </Button>
+        {/snippet}
       </Popover.Trigger>
       <Popover.Content class="w-56 p-2" align="start">
         <div class="grid gap-1">
@@ -669,7 +678,7 @@
               type="button"
               class="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted"
               onmousedown={keepEditorSelection}
-              onclick={() => onaction?.(action)}
+              onclick={() => { insertPopoverOpen = false; onaction?.(action); }}
             >
               {#if action === "insertAudio"}
                 <span class="flex size-4 items-center justify-center text-sm leading-none">♪</span>

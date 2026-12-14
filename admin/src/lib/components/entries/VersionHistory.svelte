@@ -817,14 +817,14 @@
         <Loader2 class="size-5 animate-spin text-muted-foreground" />
       </div>
     {:else if diff}
-      <div bind:this={diffScrollBody} class="max-h-96 space-y-3 overflow-y-auto">
+      <div bind:this={diffScrollBody} class="min-w-0 max-h-96 space-y-3 overflow-y-auto">
         <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <Badge variant="outline">{diffLeftLabel}</Badge>
           <span>to</span>
           <Badge variant="outline">{diffRightLabel}</Badge>
         </div>
         {#if diff.status}
-          <div class="rounded-md border p-3">
+          <div class="min-w-0 rounded-md border p-3">
             <p class="mb-1 text-xs font-medium text-muted-foreground">Status</p>
             <div class="flex items-center gap-2 text-sm">
               <span
@@ -842,7 +842,7 @@
           </div>
         {/if}
         {#if diff.slug}
-          <div class="rounded-md border p-3">
+          <div class="min-w-0 rounded-md border p-3">
             <p class="mb-1 text-xs font-medium text-muted-foreground">Slug</p>
             <div class="flex items-center gap-2 text-sm">
               <span
@@ -860,7 +860,7 @@
           </div>
         {/if}
         {#if diff.locale}
-          <div class="rounded-md border p-3">
+          <div class="min-w-0 rounded-md border p-3">
             <p class="mb-1 text-xs font-medium text-muted-foreground">Locale</p>
             <div class="flex items-center gap-2 text-sm">
               <span
@@ -878,7 +878,7 @@
           </div>
         {/if}
         {#if diff.comment_mode}
-          <div class="rounded-md border p-3">
+          <div class="min-w-0 rounded-md border p-3">
             <p class="mb-1 text-xs font-medium text-muted-foreground">Public comments</p>
             <div class="flex items-center gap-2 text-sm">
               <span
@@ -896,7 +896,7 @@
           </div>
         {/if}
         {#if diff.scheduled_at}
-          <div class="rounded-md border p-3">
+          <div class="min-w-0 rounded-md border p-3">
             <p class="mb-1 text-xs font-medium text-muted-foreground">Scheduled time</p>
             <div class="flex items-center gap-2 text-sm">
               <span
@@ -914,7 +914,7 @@
           </div>
         {/if}
         {#if diff.published_at}
-          <div class="rounded-md border p-3">
+          <div class="min-w-0 rounded-md border p-3">
             <p class="mb-1 text-xs font-medium text-muted-foreground">Published time</p>
             <div class="flex items-center gap-2 text-sm">
               <span
@@ -932,7 +932,7 @@
           </div>
         {/if}
         {#each orderedDiffEntries(diff.modified) as [key, [before, after]]}
-          <div class="rounded-md border p-3">
+          <div class="min-w-0 rounded-md border p-3">
             <div class="mb-2 flex flex-wrap items-center gap-2">
               <p class="text-xs font-medium text-muted-foreground">
                 {fieldLabel(key)}
@@ -942,8 +942,8 @@
               {/if}
             </div>
             {#if fieldIsRich(key)}
-              <div class="grid gap-3 lg:grid-cols-2">
-                <div class="rounded border border-red-500/20 bg-red-500/5 p-3">
+              <div class="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">
+                <div class="min-w-0 rounded border border-red-500/20 bg-red-500/5 p-3">
                   <p
                     class="mb-2 text-[11px] font-medium uppercase tracking-[0.12em] text-red-600 dark:text-red-400"
                   >
@@ -963,7 +963,7 @@
                     {@html renderRichValue(before)}
                   </div>
                 </div>
-                <div class="rounded border border-green-500/20 bg-green-500/5 p-3">
+                <div class="min-w-0 rounded border border-green-500/20 bg-green-500/5 p-3">
                   <p
                     class="mb-2 text-[11px] font-medium uppercase tracking-[0.12em] text-green-600 dark:text-green-400"
                   >

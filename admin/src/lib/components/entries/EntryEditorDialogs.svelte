@@ -227,7 +227,7 @@
 </Dialog.Root>
 
 <Dialog.Root open={showSideBySide} onOpenChange={(open) => onshowsidebysidechange?.(open)}>
-  <Dialog.Content class="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-2xl">
+  <Dialog.Content class="sm:max-w-2xl">
     <Dialog.Header>
       <Dialog.Title>Compare translations</Dialog.Title>
       <Dialog.Description>
@@ -263,7 +263,7 @@
               }
             }}
           >
-            <Select.Trigger class="w-full">
+            <Select.Trigger aria-label="Compare locale" class="w-full">
               {sideBySideLocale
                 ? (getLocaleLabel?.(sideBySideLocale) ?? sideBySideLocale)
                 : "Select locale"}

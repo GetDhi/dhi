@@ -143,7 +143,7 @@
   }
 </script>
 
-<header class="admin-topbar flex shrink-0 items-center gap-2 px-4">
+<header class="admin-topbar @container/topbar flex shrink-0 items-center gap-2 px-4">
   <Sidebar.SidebarTrigger />
   <Separator orientation="vertical" class="mr-2 h-5" />
 
@@ -170,7 +170,7 @@
   <Button
     variant="outline"
     size="sm"
-    class="hidden h-8 w-56 justify-start gap-2 text-muted-foreground sm:flex"
+    class="hidden h-8 w-56 justify-start gap-2 text-muted-foreground @min-[40rem]/topbar:flex"
     onclick={onOpenSearch}
   >
     <Search class="size-3.5" />
@@ -181,7 +181,7 @@
       Ctrl+K
     </kbd>
   </Button>
-  <Button variant="ghost" size="sm" class="size-8 p-0 sm:hidden" onclick={onOpenSearch}>
+  <Button variant="ghost" size="sm" class="size-8 p-0 @min-[40rem]/topbar:hidden" onclick={onOpenSearch}>
     <Search class="size-4" />
   </Button>
 
@@ -197,21 +197,23 @@
       title="View website (opens in a new tab)"
     >
       <ExternalLink class="size-4" />
-      <span class="hidden sm:inline">View website</span>
+      <span class="hidden @min-[30rem]/topbar:inline">View website</span>
     </Button>
   {/if}
 
   <!-- User menu -->
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
-      <Button variant="ghost" size="sm" class="h-8 gap-2 px-2">
+      {#snippet child({ props })}
+      <Button {...props} variant="ghost" size="sm" class="h-8 gap-2 px-2">
         <Avatar.Root class="size-6">
           <Avatar.Fallback class="text-xs">
             {(auth.user?.name ?? "U").charAt(0).toUpperCase()}
           </Avatar.Fallback>
         </Avatar.Root>
-        <span class="hidden text-sm sm:inline">{auth.user?.name ?? "User"}</span>
+        <span class="hidden text-sm @min-[40rem]/topbar:inline">{auth.user?.name ?? "User"}</span>
       </Button>
+      {/snippet}
     </DropdownMenu.Trigger>
     <DropdownMenu.Content align="end" class="w-48">
       <DropdownMenu.Label>

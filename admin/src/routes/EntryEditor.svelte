@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { SaveConflictError } from "$lib/api/content";
 
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { auth } from "$lib/stores/auth.svelte";
   import { navigate } from "$lib/router";
@@ -160,6 +160,7 @@
   let creatingTranslation = $state(false);
   let staleConflict = $state<SaveConflictError | null>(null);
   let showSideBySide = $state(false);
+  let comparisonLocale = $state("");
   let sideBySideLocale = $state("");
   let loadingSideBySide = $state(false);
   let documentEditingMode = $state<"visual" | "source">("visual");
@@ -186,7 +187,10 @@
   let activeRightPanel = $state<EntryEditorRightPanel>("workflow");
   let workspaceSurface = $state<EntryEditorWorkspaceSurface>("entry");
   const compactShellViewport = new IsMobile(1100);
-  let compactMode = $derived(compactShellViewport.current);
+  let editorShellWidth = $state(0);
+  let compactMode = $derived(
+    compactShellViewport.current || (editorShellWidth > 0 && editorShellWidth < 1100),
+  );
   let compactModePrimed = $state(false);
   let workspacePrefsLoaded = $state(false);
   let fields = $derived<CollectionField[]>(collection?.schema?.fields ?? []);
@@ -409,12 +413,40 @@
       setRightRailOpen(true);
     }
   }
+  function showLocaleComparison(locale: string) {
+    if (!locale || locale === currentLocale) {
+      openTranslationComparePicker();
+      return;
+    }
+    if (!translations.some((item) => item.locale === locale && item.entry_id)) {
+      toast.error("That translation is not available to compare.");
+      return;
+    }
+    comparisonLocale = locale;
+    showSideBySide = false;
+    workspaceSurface = "localization";
+    activeRightPanel = "localization";
+    if (compactMode) {
+      leftRailOpen = false;
+      rightRailOpen = false;
+    }
+    syncWorkspacePresetFromRails();
+    void tick().then(() => {
+      window.scrollTo(0, 0);
+      document.getElementById("entry-editor-back-to-entry")?.focus({ preventScroll: true });
+    });
+  }
+  $effect(() => {
+    entryId;
+    currentLocale;
+    comparisonLocale = "";
+  });
   function showLocalizationWorkspaceChrome() {
     workspaceSurface = "localization";
     activeRightPanel = "localization";
     if (compactMode) {
       leftRailOpen = false;
-      rightRailOpen = true;
+      rightRailOpen = false;
     } else {
       leftRailOpen = true;
       leftRailCollapsed = false;
@@ -1168,6 +1200,7 @@
     switchLocale(locale, { preserveLocalizationWorkspace: true });
   }
   function handleLeftRailLocaleSelection(locale: string) {
+    if (compactMode) setLeftRailOpen(false);
     if (workspaceSurface === "localization") {
       handleLocalizationLocaleSelection(locale);
       return;
@@ -1341,6 +1374,7 @@
       currentLocale,
       defaultLocale,
       sourceLocale,
+      comparisonLocale,
       collectionLocalized,
       localizationActive,
       availableLocales,
@@ -1388,6 +1422,7 @@
       previewLocale: currentLocale || entry?.locale || defaultLocale,
       editorSummary,
       compactMode,
+      onwidthchange: (width: number) => { editorShellWidth = width; },
       editorOutline,
       workspacePreset,
       leftRailOpen,
@@ -1474,7 +1509,7 @@
         baseLocaleTranslation,
         translationStatusLabel,
         loadingSideBySide,
-        onopentranslationcompare: () => void openTranslationCompare(sourceLocale),
+        onopentranslationcompare: () => showLocaleComparison(sourceLocale),
         onopenbaselocale: () =>
           navigate(
             withCollectionReturn(`/content/${collectionName}/${baseLocaleTranslation!.entry_id}`),
@@ -1498,7 +1533,7 @@
         onrestored: () => void reloadFromServer(),
       },
       onopendrafttolivecompare: () => void openDraftToLiveCompare(),
-      onopentranslationcompare: () => void openTranslationCompare(sourceLocale),
+      onopentranslationcompare: () => showLocaleComparison(sideBySideLocale),
       onopenbaselocale: () =>
         navigate(
           withCollectionReturn(`/content/${collectionName}/${baseLocaleTranslation!.entry_id}`),
