@@ -22,6 +22,7 @@ import (
 	"dhi/internal/config"
 	"dhi/internal/content"
 	"dhi/internal/database"
+	"dhi/internal/document"
 	"dhi/internal/permissions"
 	"dhi/internal/schema"
 	"dhi/internal/seed"
@@ -170,6 +171,71 @@ func TestPublicDemoIntegration(t *testing.T) {
 			if !strings.Contains(page.Body.String(), element) {
 				t.Errorf("published notebook missing %s", element)
 			}
+		}
+	})
+
+	t.Run("seeded content buttons stay in their publication and locale", func(t *testing.T) {
+		get := func(path string) *httptest.ResponseRecorder {
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+			return response
+		}
+		// Include historical versions and drafts: restoring or publishing them
+		// must not bring back a broken link.
+		rows, err := db.Query(`SELECT e.locale, e.data FROM entries e JOIN spaces s ON s.id=e.space_id WHERE s.slug='johns-kitchen'
+UNION ALL SELECT v.locale, v.data FROM entry_versions v JOIN spaces s ON s.id=v.space_id WHERE s.slug='johns-kitchen'`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		destinations := map[string]bool{}
+		for rows.Next() {
+			var locale string
+			var data []byte
+			if err := rows.Scan(&locale, &data); err != nil {
+				t.Fatal(err)
+			}
+			var entry struct {
+				Body document.Document `json:"body"`
+			}
+			if err := json.Unmarshal(data, &entry); err != nil {
+				t.Fatal(err)
+			}
+			var visit func([]document.Node)
+			visit = func(nodes []document.Node) {
+				for _, node := range nodes {
+					if node.Type == "button" {
+						target, _ := node.Attrs["url"].(string)
+						if !strings.HasPrefix(target, "/johns-kitchen/"+locale+"/") {
+							t.Errorf("%s button %q leaves its publication or locale: %q", locale, node.Attrs["label"], target)
+						}
+						destinations[target] = true
+					}
+					visit(node.Children)
+				}
+			}
+			visit(entry.Body.Children)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		rows.Close()
+		if len(destinations) == 0 {
+			t.Fatal("no seeded content buttons checked")
+		}
+		for target := range destinations {
+			response := get(target)
+			if response.Code != http.StatusOK {
+				t.Errorf("button destination %q returned %d", target, response.Code)
+			}
+		}
+		contact := get("/johns-kitchen/en/contact")
+		if contact.Code != http.StatusOK || !strings.Contains(contact.Body.String(), `href="/johns-kitchen/en/forms/contact_requests"`) {
+			t.Fatal("published contact page does not link to its public form")
+		}
+		form := get("/johns-kitchen/en/forms/contact_requests")
+		if form.Code != http.StatusOK || !strings.Contains(form.Body.String(), `name="message"`) || !strings.Contains(form.Body.String(), `/api/v1/public/spaces/johns-kitchen/forms/contact_requests/submit`) {
+			t.Fatal("contact button does not lead to a working public contact form")
 		}
 	})
 

@@ -317,7 +317,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 			},
 			[]map[string]any{
 				seedQuote("If the sauce feels too tight, add one more splash of pasta water.", "John's kitchen notebook"),
-				seedButton("Browse pantry links", "/links", "secondary"),
+				seedButton("Browse pantry links", "/johns-kitchen/en/links", "secondary"),
 			},
 		),
 		seedDivider(),
@@ -337,7 +337,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 				seedParagraph("Añade unos guisantes, cambia el parmesano por pan rallado tostado o termina con las hierbas que tengas a mano."),
 			},
 			[]map[string]any{
-				seedButton("Ver enlaces de despensa", "/links", "secondary"),
+				seedButton("Ver enlaces de despensa", "/johns-kitchen/es/links", "secondary"),
 			},
 		),
 	)
@@ -355,7 +355,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 				seedParagraph("أضف بعض البازلاء، أو استبدل البارميزان بفتات الخبز المحمص، أو زيّن الطبق بالأعشاب المتوفرة لديك."),
 			},
 			[]map[string]any{
-				seedButton("تصفح روابط المخزن", "/links", "secondary"),
+				seedButton("تصفح روابط المخزن", "/johns-kitchen/ar/links", "secondary"),
 			},
 		),
 	)
@@ -385,7 +385,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	supperClubDoc, err := seedDocument(
 		seedHeading("Coming this Friday", 2),
 		seedParagraph("Join us for a spring supper built around seasonal vegetables, warm bread, and good conversation. The full menu and booking details arrive on Friday."),
-		seedButton("Join the mailing list", "/contact", "primary"),
+		seedButton("Join the mailing list", "/johns-kitchen/en/contact", "primary"),
 	)
 	if err != nil {
 		return fmt.Errorf("seed supper club document: %w", err)
@@ -399,7 +399,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 				seedParagraph("We share recipes, seasonal notes, and the stories behind the food. Cook along, leave a question, or tell us what worked in your kitchen."),
 			},
 			[]map[string]any{
-				seedButton("Open contact page", "/contact", "ghost"),
+				seedButton("Open contact page", "/johns-kitchen/en/contact", "ghost"),
 			},
 		),
 	)
@@ -424,7 +424,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 	}
 	contactDoc, err := seedDocument(
 		seedParagraph("Use the contact form to ask about sponsorships, recipe licensing, editorial consulting, or press requests."),
-		seedButton("Open the contact form", "/forms/contact_requests", "primary"),
+		seedButton("Open the contact form", "/johns-kitchen/en/forms/contact_requests", "primary"),
 	)
 	if err != nil {
 		return fmt.Errorf("seed contact document: %w", err)
@@ -443,7 +443,7 @@ func (s *Service) SeedDemo(ctx context.Context) error {
 			},
 		),
 		seedCallout("warning", "Manual QA target", "Use this entry to edit content, inspect version history, and check source-mode round trips."),
-		seedButton("Open contact form", "/contact", "secondary"),
+		seedButton("Open contact form", "/johns-kitchen/en/forms/contact_requests", "secondary"),
 	)
 	if err != nil {
 		return fmt.Errorf("seed editor playground document: %w", err)
