@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"dhi/internal/auth"
+	"dhi/internal/config"
 	"dhi/internal/handler/api"
+	"dhi/internal/regional"
 	"dhi/internal/respond"
 )
 
@@ -49,29 +51,49 @@ var demoMutations = map[string]bool{
 }
 
 type demoPolicy struct {
-	logins  chan struct{}
-	auth    *auth.Service
-	db      *sql.DB
-	mu      sync.Mutex
-	writes  int
-	resetAt time.Time
+	logins   chan struct{}
+	auth     *auth.Service
+	db       *sql.DB
+	mu       sync.Mutex
+	writes   int
+	resetAt  time.Time
+	schedule demoResetSchedule
 }
 
-func newDemoPolicy(db *sql.DB) *demoPolicy {
-	return &demoPolicy{db: db, logins: make(chan struct{}, 2)}
+type demoResetSchedule struct {
+	clock    time.Time
+	location *time.Location
 }
 
-func nextDemoReset(now time.Time) time.Time {
-	now = now.UTC()
-	return time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, time.UTC)
+func newDemoResetSchedule(cfg config.DemoConfig) (demoResetSchedule, error) {
+	if err := cfg.ValidateResetSchedule(); err != nil {
+		return demoResetSchedule{}, err
+	}
+	clock, _ := time.Parse("15:04", cfg.ResetTime)
+	settings, _ := regional.Validate(regional.Settings{Timezone: cfg.ResetTimezone}, regional.Default())
+	return demoResetSchedule{clock: clock, location: settings.Location()}, nil
 }
 
-func demoStatus(enabled bool) http.HandlerFunc {
+func newDemoPolicy(db *sql.DB, schedule demoResetSchedule) *demoPolicy {
+	return &demoPolicy{db: db, logins: make(chan struct{}, 2), schedule: schedule}
+}
+
+func (s demoResetSchedule) nextReset(now time.Time) time.Time {
+	local := now.In(s.location)
+	next := time.Date(local.Year(), local.Month(), local.Day(), s.clock.Hour(), s.clock.Minute(), 0, 0, s.location)
+	if !next.After(now) {
+		day := regional.NextDay(regional.DayStart(local.Year(), local.Month(), local.Day(), s.location), s.location)
+		next = time.Date(day.Year(), day.Month(), day.Day(), s.clock.Hour(), s.clock.Minute(), 0, 0, s.location)
+	}
+	return next.UTC()
+}
+
+func demoStatus(enabled bool, schedule demoResetSchedule) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		payload := map[string]any{"enabled": enabled}
 		if enabled {
-			payload["next_reset_at"] = nextDemoReset(time.Now())
+			payload["next_reset_at"] = schedule.nextReset(time.Now())
 			payload["max_upload_bytes"] = 2 << 20
 		}
 		respond.JSON(w, http.StatusOK, payload)
@@ -155,7 +177,7 @@ func (d *demoPolicy) wrap(pattern string, next http.Handler) http.Handler {
 			now := time.Now()
 			if !now.Before(d.resetAt) {
 				d.writes = 0
-				d.resetAt = nextDemoReset(now)
+				d.resetAt = d.schedule.nextReset(now)
 			}
 			if d.writes >= 2000 {
 				respond.Error(w, http.StatusTooManyRequests, "The demo activity limit has been reached. Try again after the daily reset.")

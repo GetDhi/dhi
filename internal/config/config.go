@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"dhi/internal/regional"
+
 	"gopkg.in/yaml.v3"
 )
 
@@ -27,7 +29,9 @@ type Config struct {
 
 // DemoConfig enables restrictions for an isolated public demonstration installation.
 type DemoConfig struct {
-	Enabled bool `yaml:"enabled"`
+	Enabled       bool   `yaml:"enabled"`
+	ResetTime     string `yaml:"reset_time"`
+	ResetTimezone string `yaml:"reset_timezone"`
 }
 
 type AppConfig struct {
@@ -91,6 +95,7 @@ type LogConfig struct {
 
 func Default() Config {
 	return Config{
+		Demo: DemoConfig{ResetTime: "00:00", ResetTimezone: "UTC"},
 		App: AppConfig{
 			Name:        "dhi",
 			Environment: "development",
@@ -164,11 +169,22 @@ func Load(args []string, environ []string) (Config, error) {
 	if cfg.Demo.Enabled && (cfg.App.SecretKey == "change-me-in-production" || len(cfg.App.SecretKey) < 32) {
 		return Config{}, errors.New("public demos require an app secret key of at least 32 characters")
 	}
+	if cfg.Demo.Enabled {
+		if err := cfg.Demo.ValidateResetSchedule(); err != nil {
+			return Config{}, err
+		}
+	}
 	return cfg, nil
 }
 
 // ForRuntime applies demo restrictions even when callers construct Config directly.
 func ForRuntime(cfg Config) Config {
+	if cfg.Demo.ResetTime == "" {
+		cfg.Demo.ResetTime = "00:00"
+	}
+	if cfg.Demo.ResetTimezone == "" {
+		cfg.Demo.ResetTimezone = "UTC"
+	}
 	if cfg.Demo.Enabled {
 		cfg.App.Environment = "production"
 		cfg.Auth.SecureCookies = true
@@ -237,6 +253,8 @@ func applyEnv(cfg *Config, environ []string) {
 	}
 
 	setBool(&cfg.Demo.Enabled, env["DHI_DEMO_ENABLED"])
+	setString(&cfg.Demo.ResetTime, env["DHI_DEMO_RESET_TIME"])
+	setString(&cfg.Demo.ResetTimezone, env["DHI_DEMO_RESET_TIMEZONE"])
 	setString(&cfg.App.Name, env["DHI_APP_NAME"])
 	setString(&cfg.App.Environment, env["DHI_APP_ENV"])
 	setString(&cfg.App.SecretKey, env["DHI_APP_SECRET_KEY"])
@@ -380,4 +398,16 @@ func parseLevel(value string) slog.Level {
 	default:
 		return slog.LevelInfo
 	}
+}
+
+// ValidateResetSchedule rejects ambiguous server-local timezone configuration.
+func (c DemoConfig) ValidateResetSchedule() error {
+	clock, err := time.Parse("15:04", c.ResetTime)
+	if err != nil || clock.Format("15:04") != c.ResetTime {
+		return errors.New("demo reset_time must use HH:MM")
+	}
+	if _, err := regional.Validate(regional.Settings{Timezone: c.ResetTimezone}, regional.Default()); err != nil {
+		return fmt.Errorf("demo reset_timezone: %w", err)
+	}
+	return nil
 }

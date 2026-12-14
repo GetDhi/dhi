@@ -7,12 +7,15 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"dhi/internal/config"
+
+	"gopkg.in/yaml.v3"
 )
 
 func demoTestRouter(t *testing.T, enabled bool) http.Handler {
@@ -104,14 +107,18 @@ func TestDemoMetadataAndDisabledLogin(t *testing.T) {
 
 func TestDemoResetUsesUTC(t *testing.T) {
 	now := time.Date(2026, 12, 15, 2, 30, 0, 0, time.FixedZone("UTC+0530", 19800))
-	got := nextDemoReset(now)
+	schedule, err := newDemoResetSchedule(config.Default().Demo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := schedule.nextReset(now)
 	if got.Format(time.RFC3339) != "2026-12-15T00:00:00Z" {
 		t.Fatalf("reset: %s", got)
 	}
 }
 
 func TestDemoLimitsConcurrentPasswordChecks(t *testing.T) {
-	policy := newDemoPolicy(nil)
+	policy := newDemoPolicy(nil, demoResetSchedule{location: time.UTC})
 	entered := make(chan struct{}, 4)
 	release := make(chan struct{})
 	handler := policy.wrap("POST /api/v1/auth/demo", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -140,5 +147,86 @@ func TestDemoLimitsConcurrentPasswordChecks(t *testing.T) {
 	handler.ServeHTTP(next, httptest.NewRequest("POST", "/api/v1/auth/demo", nil))
 	if next.Code != http.StatusNoContent {
 		t.Fatalf("login slot was not released: %d", next.Code)
+	}
+}
+
+func TestPacificDemoResetSchedule(t *testing.T) {
+	schedule, err := newDemoResetSchedule(config.DemoConfig{ResetTime: "03:00", ResetTimezone: "America/Los_Angeles"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct{ now, want string }{
+		{"2026-12-14T06:00:00Z", "2026-12-14T11:00:00Z"},
+		{"2026-12-14T10:59:59Z", "2026-12-14T11:00:00Z"},
+		{"2026-12-14T11:00:00Z", "2026-12-15T11:00:00Z"},
+		{"2026-07-14T08:00:00Z", "2026-07-14T10:00:00Z"},
+		{"2026-03-07T11:00:00Z", "2026-03-08T10:00:00Z"},
+		{"2026-03-08T09:59:59Z", "2026-03-08T10:00:00Z"},
+		{"2026-03-08T10:00:00Z", "2026-03-09T10:00:00Z"},
+		{"2026-10-31T10:00:00Z", "2026-11-01T11:00:00Z"},
+		{"2026-11-01T09:30:00Z", "2026-11-01T11:00:00Z"},
+		{"2026-11-01T11:00:00Z", "2026-11-02T11:00:00Z"},
+		{"2026-12-31T12:00:00Z", "2027-01-01T11:00:00Z"},
+	} {
+		t.Run(test.now, func(t *testing.T) {
+			now, err := time.Parse(time.RFC3339, test.now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now = now.In(time.FixedZone("UTC+0530", 19800))
+			got := schedule.nextReset(now)
+			if got.Format(time.RFC3339) != test.want || got.Location() != time.UTC {
+				t.Fatalf("reset: %s want %s", got, test.want)
+			}
+		})
+	}
+}
+
+func TestProductionResetNoticeMatchesTimer(t *testing.T) {
+	raw, err := os.ReadFile("../../deploy/production/compose.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var compose struct {
+		Services map[string]struct{ Environment map[string]string }
+	}
+	if err := yaml.Unmarshal(raw, &compose); err != nil {
+		t.Fatal(err)
+	}
+	env := compose.Services["app"].Environment
+	cfg := config.Default()
+	cfg.Demo.Enabled = true
+	cfg.Demo.ResetTime = env["DHI_DEMO_RESET_TIME"]
+	cfg.Demo.ResetTimezone = env["DHI_DEMO_RESET_TIMEZONE"]
+	cfg.Extensions.LocalDir = t.TempDir()
+	if cfg.Demo.ResetTime != "03:00" || cfg.Demo.ResetTimezone != "America/Los_Angeles" {
+		t.Fatalf("wrong production schedule: %+v", cfg.Demo)
+	}
+	timer, err := os.ReadFile("../../deploy/production/dhi-demo-reset.timer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(timer), "OnCalendar=*-*-* "+cfg.Demo.ResetTime+":00 "+cfg.Demo.ResetTimezone+"\n") {
+		t.Fatal("production app reset schedule and systemd timer differ")
+	}
+	router, err := NewRouter(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := time.Now()
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/demo", nil))
+	var payload struct {
+		Next time.Time `json:"next_reset_at"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	schedule, err := newDemoResetSchedule(cfg.Demo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != 200 || !payload.Next.Equal(schedule.nextReset(before)) {
+		t.Fatalf("incorrect reset metadata: %s", rec.Body.String())
 	}
 }

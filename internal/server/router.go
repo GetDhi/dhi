@@ -31,8 +31,14 @@ import (
 func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler, error) {
 	cfg = config.ForRuntime(cfg)
 	mux := newDeveloperMux()
+	var resetSchedule demoResetSchedule
 	if cfg.Demo.Enabled {
-		mux.demo = newDemoPolicy(db)
+		var err error
+		resetSchedule, err = newDemoResetSchedule(cfg.Demo)
+		if err != nil {
+			return nil, err
+		}
+		mux.demo = newDemoPolicy(db, resetSchedule)
 	}
 	authService := auth.NewService(db, cfg.Auth, cfg.App.Environment, cfg.App.SecretKey)
 	if mux.demo != nil {
@@ -84,7 +90,7 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 		return middleware.RateLimit(limit, window)(handler)
 	}
 
-	mux.HandleFunc("GET /api/v1/demo", demoStatus(cfg.Demo.Enabled))
+	mux.HandleFunc("GET /api/v1/demo", demoStatus(cfg.Demo.Enabled, resetSchedule))
 	if cfg.Demo.Enabled {
 		mux.Handle("POST /api/v1/auth/demo", authRateLimited(demoLogin(authHandler)))
 	}

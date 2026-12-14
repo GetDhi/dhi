@@ -78,3 +78,22 @@ func TestDemoConfiguration(t *testing.T) {
 		t.Fatal("normal installation affected")
 	}
 }
+
+func TestDemoResetScheduleConfiguration(t *testing.T) {
+	env := []string{"DHI_DEMO_ENABLED=true", "DHI_APP_SECRET_KEY=demo-schedule-test-secret-at-least-32-characters", "DHI_DEMO_RESET_TIME=03:00", "DHI_DEMO_RESET_TIMEZONE=America/Los_Angeles"}
+	cfg, err := Load(nil, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Demo.ResetTime != "03:00" || cfg.Demo.ResetTimezone != "America/Los_Angeles" {
+		t.Fatalf("incorrect schedule: %+v", cfg.Demo)
+	}
+	for _, invalid := range []string{"DHI_DEMO_RESET_TIME=24:00", "DHI_DEMO_RESET_TIME=03:75", "DHI_DEMO_RESET_TIME=03:00:00", "DHI_DEMO_RESET_TIME=3:00", "DHI_DEMO_RESET_TIMEZONE=Local", "DHI_DEMO_RESET_TIMEZONE=Invalid/Zone"} {
+		if _, err := Load(nil, append(append([]string{}, env...), invalid)); err == nil {
+			t.Errorf("accepted invalid schedule: %s", invalid)
+		}
+	}
+	if got := Default().Demo; got.ResetTime != "00:00" || got.ResetTimezone != "UTC" {
+		t.Fatalf("standalone schedule changed: %+v", got)
+	}
+}

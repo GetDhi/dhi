@@ -36,3 +36,5 @@ log:
 # Isolated public demos only.
 demo:
   enabled: false
+  reset_time: "00:00"
+  reset_timezone: UTC
