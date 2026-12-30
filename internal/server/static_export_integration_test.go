@@ -28,6 +28,7 @@ import (
 
 func TestStaticExportRoutesRequireAuthentication(t *testing.T) {
 	cfg := config.Default()
+	cfg.Auth.SharedAdminURL = "https://example.com/admin/"
 	cfg.Extensions.LocalDir = t.TempDir()
 	handler, err := NewRouter(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 	if err != nil {
@@ -78,6 +79,7 @@ func TestStaticExportLifecycleIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Default()
+	cfg.Auth.SharedAdminURL = "https://example.com/admin/"
 	cfg.App.SecretKey = "static-export-integration-test-secret"
 	cfg.Extensions.LocalDir = t.TempDir()
 	cfg.Assets.LocalDir = t.TempDir()

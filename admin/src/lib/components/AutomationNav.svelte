@@ -1,4 +1,5 @@
 <script lang="ts">
+ import { adminPath } from "$lib/router";
   import { app } from "$lib/stores/app.svelte";
   import { navigate } from "$lib/router";
   let { current }: { current: string } = $props();
@@ -14,7 +15,7 @@
   {#each links as link}
     {#if !link.capability || app.currentSpace?.capabilities?.[link.capability as "manage_automation" | "view_audit_logs"]}
       <a
-        href="/admin{link.path}"
+        href={adminPath(link.path)}
         aria-current={current === link.path ? "page" : undefined}
         class="border-b-2 px-1 pb-2 text-sm font-medium transition-colors {current === link.path
           ? 'border-primary text-foreground'

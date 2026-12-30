@@ -39,6 +39,7 @@ type SpaceAccess struct {
 }
 
 type Member struct {
+	InvitationPending    bool      `json:"invitation_pending"`
 	UserID               string    `json:"user_id"`
 	Email                string    `json:"email"`
 	Name                 string    `json:"name"`
@@ -193,7 +194,7 @@ func (s *Service) ListMembers(ctx context.Context, spaceID, currentUserID string
 	}
 
 	rows, err := s.db.QueryContext(ctx, `
-SELECT u.id, u.email, u.name, sm.role, sm.joined_at, u.mfa_enabled, COALESCE(ovr.mfa_override, 'inherit')
+SELECT u.id, u.email, u.name, sm.role, sm.joined_at, u.mfa_enabled, COALESCE(ovr.mfa_override, 'inherit'), u.invitation_pending
 FROM space_members sm
 JOIN users u ON u.id = sm.user_id
 LEFT JOIN space_member_auth_overrides ovr
@@ -218,6 +219,7 @@ ORDER BY sm.joined_at ASC, LOWER(u.name) ASC, u.id ASC;
 			&member.JoinedAt,
 			&member.MFAEnabled,
 			&member.MFAOverride,
+			&member.InvitationPending,
 		); err != nil {
 			return nil, fmt.Errorf("scan member: %w", err)
 		}

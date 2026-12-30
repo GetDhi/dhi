@@ -54,6 +54,7 @@ func TestAppearancePublishingIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Default()
+	cfg.Auth.SharedAdminURL = "https://example.com/admin/"
 	cfg.App.SecretKey = "appearance-test-secret"
 	cfg.Assets.LocalDir = t.TempDir()
 	cfg.Extensions.LocalDir = t.TempDir()

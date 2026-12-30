@@ -1,3 +1,4 @@
+import { adminPath } from "$lib/router";
 import { api } from "$lib/api/client";
 import { toast } from "./toast.svelte";
 
@@ -34,12 +35,12 @@ export const demo = {
       if (authenticated) {
         const me = await fetch("/api/v1/auth/me", { cache: "no-store", credentials: "same-origin" });
         if (me.status === 401) {
-          window.location.assign("/admin/login");
+          window.location.assign(adminPath("/login"));
           return;
         }
       }
       if (state.refreshing) {
-        window.location.assign("/admin/login");
+        window.location.assign(adminPath("/login"));
         return;
       }
       state.nextResetAt = status.next_reset_at ?? "";

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"time"
 )
 
 type UpdateOrganizationInput struct {
@@ -15,6 +14,7 @@ type UpdateOrganizationInput struct {
 }
 
 type CreateOrganizationInput struct {
+	Password    string `json:"password"`
 	Name        string `json:"name"`
 	Slug        string `json:"slug"`
 	Description string `json:"description"`
@@ -50,6 +50,9 @@ WHERE id = $1;
 }
 
 func (s *Service) CreateOrganizationFromCurrentUser(ctx context.Context, token string, input CreateOrganizationInput, r *http.Request) (User, string, error) {
+	if !AddressFromContext(ctx).Shared {
+		return User{}, "", errors.New("use the shared CMS address to create organizations")
+	}
 	currentUser, err := s.CurrentUser(ctx, token)
 	if err != nil {
 		return User{}, "", err
@@ -71,98 +74,43 @@ func (s *Service) CreateOrganizationFromCurrentUser(ctx context.Context, token s
 	}
 	description := strings.TrimSpace(input.Description)
 
-	var passwordHash string
-	var passwordAlgo string
-	var emailVerified bool
-	var mfaEnabled bool
-	err = s.db.QueryRowContext(ctx, `
-SELECT password_hash, password_algo, email_verified, mfa_enabled
-FROM users
-WHERE id = $1;
-`, currentUser.ID).Scan(&passwordHash, &passwordAlgo, &emailVerified, &mfaEnabled)
-	if err != nil {
-		return User{}, "", fmt.Errorf("load current user credentials: %w", err)
-	}
-
-	currentPolicy, err := s.GetSecurityPolicyForOrganization(ctx, currentUser.Organization.ID)
+	policy, err := s.GetSecurityPolicyForOrganization(ctx, currentUser.Organization.ID)
 	if err != nil {
 		return User{}, "", err
 	}
-
-	now := time.Now().UTC()
-	orgID, err := randomID("org")
+	seed, err := s.newOwnerSeed(currentUser, input.Password, policy)
 	if err != nil {
 		return User{}, "", err
 	}
-	userID, err := randomID("usr")
-	if err != nil {
-		return User{}, "", err
-	}
-	sessionID, err := randomID("ses")
-	if err != nil {
-		return User{}, "", err
-	}
-	sessionToken, err := randomToken()
-	if err != nil {
-		return User{}, "", err
-	}
-	sessionTTL, err := s.sessionTTL(ctx, currentUser.Organization.ID)
-	if err != nil {
-		return User{}, "", err
-	}
-	expiresAt := now.Add(sessionTTL)
+	user, sessionToken, _, err := s.createOrganizationShell(ctx, createOrganizationShellInput{
+		Name: name, Slug: slug, Description: description, Seed: seed, Policy: policy, Request: r,
+	})
+	return user, sessionToken, err
+}
 
-	tx, err := s.db.BeginTx(ctx, nil)
+// PrepareOrganizationEnrollment applies copied MFA requirements before exposing
+// the new owner's session. The creator's existing account stays signed in.
+func (s *Service) PrepareOrganizationEnrollment(ctx context.Context, userID, sessionToken string) (string, error) {
+	principal, err := s.currentPrincipal(ctx, sessionToken)
 	if err != nil {
-		return User{}, "", fmt.Errorf("begin organization create transaction: %w", err)
+		return "", err
 	}
-	defer tx.Rollback()
-
-	_, err = tx.ExecContext(ctx, `
-INSERT INTO organizations (id, slug, name, description, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $5);
-`, orgID, slug, name, description, now)
+	if principal.UserID != userID {
+		return "", ErrUnauthorized
+	}
+	requirement, err := s.requiresMFAEnrollment(ctx, userID)
 	if err != nil {
-		return User{}, "", fmt.Errorf("insert organization: %w", err)
+		return "", err
 	}
-
-	_, err = tx.ExecContext(ctx, `
-INSERT INTO users (id, organization_id, email, password_hash, password_algo, name, is_owner, email_verified, mfa_enabled, created_at, updated_at, last_login_at)
-VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7, FALSE, $8, $8, $8);
-`, userID, orgID, currentUser.Email, passwordHash, passwordAlgo, currentUser.Name, emailVerified, now)
+	if !requirement.Required {
+		return "", nil
+	}
+	enrollment, err := s.createMFAEnrollmentToken(ctx, userID, AdminPath(ctx, ""))
 	if err != nil {
-		return User{}, "", fmt.Errorf("insert organization owner: %w", err)
+		return "", err
 	}
-
-	_, err = tx.ExecContext(ctx, `
-INSERT INTO auth_settings (id, organization_id, session_ttl_hours, password_min_length, require_uppercase, require_numbers, require_special, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
-`, orgID, orgID, currentPolicy.SessionTTLHours, currentPolicy.PasswordMinLength, currentPolicy.RequireUppercase, currentPolicy.RequireNumbers, currentPolicy.RequireSpecial, now)
-	if err != nil {
-		return User{}, "", fmt.Errorf("insert organization auth settings: %w", err)
+	if err = s.Logout(ctx, sessionToken); err != nil {
+		return "", err
 	}
-
-	_, err = tx.ExecContext(ctx, `
-INSERT INTO sessions (id, organization_id, user_id, token_hash, ip, user_agent, expires_at, created_at, last_used_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8);
-`, sessionID, orgID, userID, hashToken(sessionToken), clientIP(r), truncate(r.UserAgent(), 512), expiresAt, now)
-	if err != nil {
-		return User{}, "", fmt.Errorf("insert organization owner session: %w", err)
-	}
-
-	if err := tx.Commit(); err != nil {
-		return User{}, "", fmt.Errorf("commit organization create transaction: %w", err)
-	}
-
-	return User{
-		ID:            userID,
-		Email:         currentUser.Email,
-		Name:          currentUser.Name,
-		IsOwner:       true,
-		Organization:  OrganizationSummary{ID: orgID, Slug: slug, Name: name, Description: description, CreatedAt: now, UpdatedAt: now},
-		EmailVerified: emailVerified,
-		MFAEnabled:    false,
-		CreatedAt:     now,
-		LastLoginAt:   &now,
-	}, sessionToken, nil
+	return enrollment, nil
 }

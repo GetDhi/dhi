@@ -41,6 +41,10 @@ func requireActor(w http.ResponseWriter, r *http.Request, authService *auth.Serv
 			}
 			return Actor{}, false
 		}
+		if err := authService.CheckSpaceOrganization(r.Context(), key.SpaceID); err != nil {
+			respond.Error(w, http.StatusForbidden, "API key belongs to a different organization or this address is not configured")
+			return Actor{}, false
+		}
 		return Actor{APIKey: &key}, true
 	}
 

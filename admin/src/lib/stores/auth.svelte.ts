@@ -1,8 +1,10 @@
-import { authApi, type LoginResponse, type User } from "$lib/api/auth";
+import { app } from "./app.svelte";
+import { authApi, type LoginResponse, type User, type RememberedAccount } from "$lib/api/auth";
 
 import { demo } from "./demo.svelte";
 
 interface AuthState {
+ accounts: RememberedAccount[];
   user: User | null;
   loading: boolean;
   setupRequired: boolean;
@@ -10,13 +12,24 @@ interface AuthState {
 }
 
 const state: AuthState = $state({
+  accounts: [],
   user: null,
   loading: true,
   setupRequired: false,
   initialized: false,
 });
 
+let accountsRequest = 0;
+
 export const auth = {
+  get accounts() {return state.accounts},
+  async refreshAccounts() {const request = ++accountsRequest; const response=await authApi.accounts(); if (request === accountsRequest) state.accounts=response.accounts},
+  async switchAccount(id: string) {
+    const {user}=await authApi.switchAccount(id);
+    app.reset(); state.user=user;
+    state.accounts = state.accounts.map(account => ({...account, current: account.id === id}));
+    await auth.refreshAccounts().catch(() => {});
+  },
   get user() {
     return state.user;
   },
@@ -34,7 +47,9 @@ export const auth = {
   },
 
   setUser(user: User | null) {
+    if (state.user?.id !== user?.id) app.reset();
     state.user = user;
+    void auth.refreshAccounts().catch(() => {});
   },
 
   async initialize() {
@@ -45,6 +60,7 @@ export const auth = {
       if (!setup_required) {
         try {
           const { user } = await authApi.me();
+          if (state.user?.id !== user.id) app.reset();
           state.user = user;
         } catch {
           state.user = null;
@@ -56,6 +72,7 @@ export const auth = {
     } finally {
       state.loading = false;
       state.initialized = true;
+      void auth.refreshAccounts().catch(() => {});
     }
   },
 
@@ -70,7 +87,9 @@ export const auth = {
       organization_slug: organizationSlug,
     });
     if (response.user) {
+      if (state.user?.id !== response.user.id) app.reset();
       state.user = response.user;
+      void auth.refreshAccounts().catch(() => {});
       state.setupRequired = false;
     }
     return response;
@@ -81,7 +100,9 @@ export const auth = {
       challenge_token: challengeToken,
       code,
     });
+    app.reset();
     state.user = user;
+    void auth.refreshAccounts().catch(() => {});
     state.setupRequired = false;
     return user;
   },
@@ -100,15 +121,17 @@ export const auth = {
       organization_name: organizationName,
       organization_slug: organizationSlug,
     });
+    app.reset();
     state.user = user;
+    void auth.refreshAccounts().catch(() => {});
     state.setupRequired = false;
   },
 
-  async logout() {
-    try {
-      await authApi.logout();
-    } finally {
-      state.user = null;
-    }
+  async logout(all = false) {
+    if (all) await authApi.logoutAll(); else await authApi.logout();
+    const id = state.user?.id;
+    app.reset(); state.user = null;
+    state.accounts = all ? [] : state.accounts.filter(account => account.id !== id);
+    await auth.refreshAccounts().catch(() => {});
   },
 };

@@ -34,6 +34,7 @@ type CreateOrganizationTemplateInput struct {
 }
 
 type DuplicateOrganizationInput struct {
+	Password         string `json:"password"`
 	Name             string `json:"name"`
 	Slug             string `json:"slug"`
 	Description      string `json:"description"`
@@ -43,6 +44,7 @@ type DuplicateOrganizationInput struct {
 }
 
 type CreateOrganizationFromTemplateInput struct {
+	Password    string `json:"password"`
 	Name        string `json:"name"`
 	Slug        string `json:"slug"`
 	Description string `json:"description"`
@@ -208,6 +210,9 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
 }
 
 func (s *Service) CreateOrganizationFromTemplate(ctx context.Context, token, templateID string, input CreateOrganizationFromTemplateInput, r *http.Request) (User, string, error) {
+	if !AddressFromContext(ctx).Shared {
+		return User{}, "", errors.New("use the shared CMS address to create organizations")
+	}
 	currentUser, err := s.CurrentUser(ctx, token)
 	if err != nil {
 		return User{}, "", err
@@ -225,7 +230,7 @@ func (s *Service) CreateOrganizationFromTemplate(ctx context.Context, token, tem
 	if err != nil {
 		return User{}, "", err
 	}
-	seed, err := s.loadOwnerSeed(ctx, currentUser.ID)
+	seed, err := s.newOwnerSeed(currentUser, input.Password, payload.Policy)
 	if err != nil {
 		return User{}, "", err
 	}
@@ -250,6 +255,9 @@ func (s *Service) CreateOrganizationFromTemplate(ctx context.Context, token, tem
 }
 
 func (s *Service) DuplicateOrganization(ctx context.Context, token string, input DuplicateOrganizationInput, r *http.Request) (User, string, error) {
+	if !AddressFromContext(ctx).Shared {
+		return User{}, "", errors.New("use the shared CMS address to create organizations")
+	}
 	currentUser, err := s.CurrentUser(ctx, token)
 	if err != nil {
 		return User{}, "", err
@@ -271,7 +279,7 @@ func (s *Service) DuplicateOrganization(ctx context.Context, token string, input
 	if err != nil {
 		return User{}, "", err
 	}
-	seed, err := s.loadOwnerSeed(ctx, currentUser.ID)
+	seed, err := s.newOwnerSeed(currentUser, input.Password, snapshot.Template.Policy)
 	if err != nil {
 		return User{}, "", err
 	}
@@ -840,18 +848,10 @@ func (s *Service) cloneOrganizationUsers(ctx context.Context, targetOrganization
 		if err != nil {
 			return err
 		}
-		bootstrapPassword, err := randomToken()
-		if err != nil {
-			return err
-		}
-		passwordHash, passwordAlgo, err := s.hasher.Hash(bootstrapPassword)
-		if err != nil {
-			return fmt.Errorf("hash duplicate-organization bootstrap password: %w", err)
-		}
 		_, err = s.db.ExecContext(ctx, `
-INSERT INTO users (id, organization_id, email, password_hash, password_algo, name, is_owner, email_verified, mfa_enabled, created_at, updated_at, last_login_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE, $9, $9, NULL);
-`, userID, targetOrganizationID, user.Email, passwordHash, passwordAlgo, user.Name, user.IsOwner, user.EmailVerified, now)
+INSERT INTO users (id, organization_id, email, password_hash, password_algo, name, is_owner, email_verified, mfa_enabled, created_at, updated_at, last_login_at, invitation_pending)
+VALUES ($1, $2, $3, '', '', $4, $5, FALSE, FALSE, $6, $6, NULL, TRUE);
+`, userID, targetOrganizationID, user.Email, user.Name, user.IsOwner, now)
 		if err != nil {
 			return fmt.Errorf("clone organization user %s: %w", user.Email, err)
 		}
@@ -1017,17 +1017,15 @@ func (s *Service) organizationUserEmail(ctx context.Context, userID string) (str
 	return email, nil
 }
 
-func (s *Service) loadOwnerSeed(ctx context.Context, userID string) (organizationOwnerSeed, error) {
-	var seed organizationOwnerSeed
-	err := s.db.QueryRowContext(ctx, `
-SELECT email, name, password_hash, password_algo, email_verified
-FROM users
-WHERE id = $1;
-`, userID).Scan(&seed.Email, &seed.Name, &seed.PasswordHash, &seed.PasswordAlgo, &seed.EmailVerified)
-	if err != nil {
-		return organizationOwnerSeed{}, fmt.Errorf("load owner seed: %w", err)
+func (s *Service) newOwnerSeed(user User, password string, policy SecurityPolicy) (organizationOwnerSeed, error) {
+	if err := validatePasswordPolicy(policy, password); err != nil {
+		return organizationOwnerSeed{}, err
 	}
-	return seed, nil
+	hash, algo, err := s.hasher.Hash(password)
+	if err != nil {
+		return organizationOwnerSeed{}, err
+	}
+	return organizationOwnerSeed{Email: user.Email, Name: user.Name, PasswordHash: hash, PasswordAlgo: algo, EmailVerified: user.EmailVerified}, nil
 }
 
 func normalizeOrganizationDraft(name, slug, description string) (string, string, string, error) {

@@ -46,7 +46,7 @@ func TestMemberWorkflowsIntegration(t *testing.T) {
 	defer db.Close()
 	_, err = db.ExecContext(ctx, `
  CREATE TABLE spaces(id text PRIMARY KEY,organization_id text);
- CREATE TABLE users(id text PRIMARY KEY,email text,name text,organization_id text,mfa_enabled boolean DEFAULT false);
+ CREATE TABLE users(id text PRIMARY KEY,email text,name text,organization_id text,mfa_enabled boolean DEFAULT false,invitation_pending boolean DEFAULT false);
  CREATE TABLE space_members(user_id text,space_id text,role text,joined_at timestamptz DEFAULT now(),PRIMARY KEY(user_id,space_id));
  CREATE TABLE roles(space_id text,name text,label text,description text,capabilities jsonb,created_at timestamptz);
  CREATE TABLE role_scopes(space_id text,role_name text,collection_name text,permissions jsonb,field_access jsonb);

@@ -1,4 +1,5 @@
 <script lang="ts">
+ import { stripAdminPath, adminPath } from "$lib/router";
   import RegionalDateInput from "$lib/regional/DateInput.svelte";
   import {
     fromDateTimeInput,
@@ -2391,9 +2392,7 @@
     return params;
   }
   function listPathname(): string {
-    return window.location.pathname.startsWith("/admin")
-      ? window.location.pathname.slice("/admin".length) || "/"
-      : window.location.pathname;
+    return stripAdminPath(window.location.pathname);
   }
   function listStateReturnPath(): string {
     const query = listStateSearchParams().toString();
@@ -3720,7 +3719,7 @@
   onMount(() => {
     // Reselecting the current collection keeps its filters and fetches fresh data.
     const reloadOnNavigation = () => {
-      if (window.location.pathname === `/admin/content/${collectionName}` && listStateHydrated) {
+      if (window.location.pathname === adminPath(`/content/${collectionName}`) && listStateHydrated) {
         syncListStateToUrl();
         void loadEntries();
       }

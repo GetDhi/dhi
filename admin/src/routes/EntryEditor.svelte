@@ -1,4 +1,5 @@
 <script lang="ts">
+ import { stripAdminPath } from "$lib/router";
   import type { SaveConflictError } from "$lib/api/content";
 
   import { onDestroy, tick, untrack } from "svelte";
@@ -91,9 +92,7 @@
     if (!raw) return null;
     try {
       const parsed = new URL(raw, window.location.origin);
-      const pathname = parsed.pathname.startsWith("/admin")
-        ? parsed.pathname.slice("/admin".length) || "/"
-        : parsed.pathname;
+      const pathname = stripAdminPath(parsed.pathname);
       if (pathname !== fallback) return null;
       return `${pathname}${parsed.search}${parsed.hash}`;
     } catch {

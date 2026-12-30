@@ -1,6 +1,7 @@
 import { api } from "./client";
 // Members
 export interface Member {
+  invitation_pending?: boolean;
   user_id: string;
   email: string;
   name: string;

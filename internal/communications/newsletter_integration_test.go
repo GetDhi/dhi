@@ -51,12 +51,12 @@ func TestNewsletterDeliveryIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	_, err = db.ExecContext(ctx, `CREATE TABLE spaces(id text PRIMARY KEY,slug text,site_settings jsonb DEFAULT '{}');
+	_, err = db.ExecContext(ctx, `CREATE TABLE spaces(id text PRIMARY KEY,slug text,site_settings jsonb DEFAULT '{}',organization_id text DEFAULT 'org',name text DEFAULT 'Site',description text DEFAULT '',created_at timestamptz DEFAULT NOW(),updated_at timestamptz DEFAULT NOW());
  CREATE TABLE entries(id text PRIMARY KEY,space_id text);
  CREATE TABLE subscribers(id text PRIMARY KEY,space_id text,email text,name text,status text,unsubscribe_token text UNIQUE,metadata jsonb,subscribed_at timestamptz,unsubscribed_at timestamptz,created_at timestamptz,updated_at timestamptz,UNIQUE(space_id,email));
  CREATE TABLE newsletter_issues(id text PRIMARY KEY,space_id text,subject text,body_html text,body_text text,source_entry_id text,created_by text,recipient_count integer,scheduled_at timestamptz,sent_at timestamptz,created_at timestamptz,updated_at timestamptz);
  CREATE TABLE newsletter_deliveries(id text PRIMARY KEY,issue_id text,subscriber_id text,email text,status text,error text,sent_at timestamptz);
- INSERT INTO spaces VALUES('one','one','{}'),('two','two','{}');
+ INSERT INTO spaces(id,slug,site_settings) VALUES('one','one','{}'),('two','two','{}');
  INSERT INTO entries VALUES('own-entry','one'),('foreign-entry','two');`)
 	if err != nil {
 		t.Fatal(err)

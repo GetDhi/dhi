@@ -116,3 +116,6 @@ func RenderText(name, source string, data any) (string, error) {
 	}
 	return out.String(), nil
 }
+
+// Enabled reports whether delivery is configured, so account flows do not claim an email was sent when it was only logged.
+func (s *Service) Enabled() bool { return s.cfg.Enabled }

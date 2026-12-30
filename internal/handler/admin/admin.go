@@ -1,6 +1,8 @@
 package adminhandler
 
 import (
+	"dhi/internal/auth"
+	"html"
 	"io/fs"
 	"net/http"
 	"path"
@@ -18,7 +20,8 @@ func New() (http.Handler, error) {
 	fileServer := http.FileServerFS(root)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cleanPath := path.Clean(strings.TrimPrefix(r.URL.Path, "/admin"))
+		base := auth.AddressFromContext(r.Context()).BasePath
+		cleanPath := path.Clean("/" + strings.TrimPrefix(r.URL.Path, base+"/"))
 
 		// Serve static assets and files directly
 		if strings.HasPrefix(cleanPath, "/assets/") {
@@ -30,7 +33,19 @@ func New() (http.Handler, error) {
 		// For any request to /admin (routes or SPA), serve index.html
 		// The client-side router (svelte-spa-router) handles all routing
 		// Auth checks are done by the client against the API
-		http.ServeFileFS(w, r, root, "index.html")
+		data, err := fs.ReadFile(root, "index.html")
+		if err != nil {
+			http.Error(w, "Admin assets unavailable", 500)
+			return
+		}
+		markup := strings.Replace(string(data), "<head>", "<head><base href=\""+html.EscapeString(base+"/")+"\">"+auth.AdminBootstrap(r.Context()), 1)
+		// Also accommodate assets from older builds while deployments roll forward.
+		markup = strings.ReplaceAll(markup, "\"/admin/", "\""+base+"/")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		w.Header().Set("Referrer-Policy", "same-origin")
+		_, _ = w.Write([]byte(markup))
 	}), nil
 }
 

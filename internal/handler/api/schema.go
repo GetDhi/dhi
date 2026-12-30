@@ -584,6 +584,10 @@ func (h *SchemaHandler) CreateDomain(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if err := h.auth.ValidateWebsiteHostname(input.Domain); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	domain, err := h.schema.CreateDomain(r.Context(), access.UserID, r.PathValue("space"), input)
 	if err != nil {
 		respond.Error(w, statusForSchemaError(err), err.Error())

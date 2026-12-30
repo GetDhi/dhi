@@ -5,6 +5,7 @@ interface AppState {
   currentSpace: Space | null;
   collections: Collection[];
   spacesLoading: boolean;
+  spacesError: string;
   collectionsLoading: boolean;
   collectionsError: string;
 }
@@ -14,11 +15,14 @@ const state: AppState = $state({
   currentSpace: null,
   collections: [],
   spacesLoading: false,
+  spacesError: "",
   collectionsLoading: false,
   collectionsError: "",
 });
 
 let collectionsLoadToken = 0;
+let spacesLoadToken = 0;
+let spaceSwitchToken = 0;
 let pendingCollections: { slug: string; promise: Promise<Collection[]> } | null = null;
 
 const SPACE_KEY = "dhi:currentSpace";
@@ -33,6 +37,7 @@ export const app = {
   get collections() {
     return state.collections;
   },
+  get spacesError() {return state.spacesError;},
   get spacesLoading() {
     return state.spacesLoading;
   },
@@ -45,9 +50,12 @@ export const app = {
   },
 
   async loadSpaces() {
+    const request = ++spacesLoadToken;
     state.spacesLoading = true;
+    state.spacesError = "";
     try {
       const { spaces } = await spacesApi.list();
+      if (request !== spacesLoadToken) return;
       state.spaces = spaces ?? [];
 
       if (state.spaces.length > 0 && !state.currentSpace) {
@@ -55,16 +63,22 @@ export const app = {
         const match = saved ? state.spaces.find((s) => s.slug === saved) : null;
         await this.switchSpace(match ?? state.spaces[0]);
       }
+    } catch (error) {
+      if (request === spacesLoadToken) state.spacesError = "Spaces could not be loaded.";
+      throw error;
     } finally {
-      state.spacesLoading = false;
+      if (request === spacesLoadToken) state.spacesLoading = false;
     }
   },
 
   async switchSpace(space: Space) {
+    const epoch = spacesLoadToken;
+    const request = ++spaceSwitchToken;
     const target =
       state.currentSpace?.slug === space.slug && state.currentSpace.capabilities
         ? state.currentSpace
         : (await spacesApi.get(space.slug)).space;
+    if (epoch !== spacesLoadToken || request !== spaceSwitchToken) return;
     if (state.currentSpace?.slug !== target.slug) {
       state.collections = [];
       state.collectionsError = "";
@@ -149,6 +163,10 @@ export const app = {
   },
 
   reset() {
+    spacesLoadToken++;
+    spaceSwitchToken++;
+    state.spacesLoading = false;
+    state.spacesError = "";
     collectionsLoadToken++;
     pendingCollections = null;
     state.collectionsLoading = false;

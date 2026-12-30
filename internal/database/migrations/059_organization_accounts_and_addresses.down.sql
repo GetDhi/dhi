@@ -1,0 +1,13 @@
+DROP TRIGGER website_root_cms_hostname ON domains;
+DROP TRIGGER root_cms_hostname ON organizations;
+DROP FUNCTION check_root_cms_hostname();
+DROP TRIGGER space_hostname_transfer ON spaces;
+DROP FUNCTION check_space_hostname_transfer();
+DROP TRIGGER website_organization_hostname ON domains;
+DROP TRIGGER organization_admin_hostname ON organizations;
+DROP FUNCTION check_organization_hostname();
+ALTER TABLE oauth_states DROP COLUMN callback_origin;
+DROP TABLE organization_invitations;
+ALTER TABLE users DROP COLUMN invitation_pending;
+DROP INDEX organizations_admin_host_idx;
+ALTER TABLE organizations DROP COLUMN admin_url, DROP COLUMN admin_host, DROP COLUMN pending_admin_url, DROP COLUMN admin_verification_token;

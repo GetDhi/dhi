@@ -2,6 +2,7 @@ package server
 
 import (
 	"database/sql"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -30,6 +31,21 @@ import (
 
 func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler, error) {
 	cfg = config.ForRuntime(cfg)
+	if cfg.Auth.SharedAdminURL != "" {
+		if _, err := auth.ParseAdminURL(cfg.Auth.SharedAdminURL); err != nil {
+			return nil, err
+		}
+	}
+	if cfg.Auth.SharedAdminURL != "" && db != nil {
+		shared, _ := auth.ParseAdminURL(cfg.Auth.SharedAdminURL)
+		var conflict bool
+		if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM organizations WHERE admin_host=$1) OR EXISTS(SELECT 1 FROM domains WHERE lower(domain)=$2)`, shared.Host, shared.Hostname()).Scan(&conflict); err != nil {
+			return nil, err
+		}
+		if conflict {
+			return nil, errors.New("shared CMS hostname is already assigned to an organization CMS or website")
+		}
+	}
 	mux := newDeveloperMux()
 	var resetSchedule demoResetSchedule
 	if cfg.Demo.Enabled {
@@ -110,6 +126,20 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.Handle("POST /api/v1/auth/login", authRateLimited(authHandler.Login))
 	mux.Handle("POST /api/v1/auth/logout", authRateLimited(authHandler.Logout))
 	mux.HandleFunc("GET /api/v1/auth/me", authHandler.Me)
+	mux.Handle("GET /api/v1/auth/reset-password/details", authRateLimited(authHandler.PasswordResetDetails))
+	mux.HandleFunc("GET /api/v1/auth/accounts", authHandler.Accounts)
+	mux.Handle("POST /api/v1/auth/accounts/switch", authRateLimited(authHandler.SwitchAccount))
+	mux.Handle("POST /api/v1/auth/logout-all", authRateLimited(authHandler.LogoutAll))
+	mux.HandleFunc("GET /api/v1/auth/admin-address", authHandler.AdminAddress)
+	mux.HandleFunc("PUT /api/v1/auth/admin-address", authHandler.AdminAddress)
+	mux.Handle("POST /api/v1/auth/admin-address/verify", authRateLimited(authHandler.AdminAddress))
+	mux.HandleFunc("DELETE /api/v1/auth/admin-address", authHandler.AdminAddress)
+	mux.HandleFunc("GET /api/v1/auth/invitations", authHandler.Invitations)
+	mux.Handle("POST /api/v1/auth/invitations/{user}/send", authRateLimited(authHandler.SendInvitation))
+	mux.HandleFunc("DELETE /api/v1/auth/invitations/{user}", authHandler.RevokeInvitation)
+	mux.Handle("GET /api/v1/auth/invitation", authRateLimited(authHandler.InvitationDetails))
+	mux.Handle("POST /api/v1/auth/invitation/accept", authRateLimited(authHandler.AcceptInvitation))
+
 	mux.HandleFunc("GET /api/v1/auth/mfa", authHandler.MFAStatus)
 	mux.Handle("POST /api/v1/auth/mfa/setup", authRateLimited(authHandler.BeginMFASetup))
 	mux.HandleFunc("GET /api/v1/auth/mfa/setup/qr", authHandler.MFASetupQRCode)
@@ -266,10 +296,24 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	if err != nil {
 		return nil, err
 	}
-	mux.Handle("GET /admin/", http.StripPrefix("/admin", admin))
-	mux.Handle("GET /admin", http.RedirectHandler("/admin/", http.StatusPermanentRedirect))
 
 	root := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		address := auth.AddressFromContext(r.Context())
+		cmsPath := address.BasePath
+		isCMS := !address.Disabled && (cmsPath == "" || r.URL.Path == cmsPath || strings.HasPrefix(r.URL.Path, cmsPath+"/"))
+		if isCMS && !strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, "/uploads/") && r.URL.Path != "/health" {
+			if r.Method != "GET" && r.Method != "HEAD" {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			if r.URL.Path == cmsPath {
+				http.Redirect(w, r, cmsPath+"/", http.StatusPermanentRedirect)
+				return
+			}
+			admin.ServeHTTP(w, r)
+			return
+		}
+
 		if r.URL.Path == "/" {
 			homeHandler(w, r)
 			return
@@ -284,9 +328,9 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 		http.NotFound(w, r)
 	})
 
-	var guarded http.Handler = root
+	var guarded http.Handler = authService.AddressMiddleware(root)
 	if cfg.Demo.Enabled {
-		guarded = demoPublicWrites(root)
+		guarded = authService.AddressMiddleware(demoPublicWrites(root))
 	}
 	return middleware.Chain(
 		guarded,

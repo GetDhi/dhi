@@ -31,6 +31,12 @@ export interface Organization {
   updated_at: string;
 }
 
+export interface OrganizationCreationResponse {user: User; mfa_enrollment_required?: boolean; enrollment_token?: string}
+export interface RememberedAccount {
+ id: string; email: string; name: string; organization: Organization; current: boolean;
+}
+export interface AdminAddressSettings {url: string; pending_url: string; verification_host: string; verification_value: string}
+export interface PendingInvitation {user_id: string; email: string; name: string; is_owner: boolean; spaces: string[]; expires_at?: string}
 export interface OrganizationTemplate {
   id: string;
   name: string;
@@ -119,10 +125,11 @@ export const authApi = {
     api.patch<{ organization: Organization }>("/auth/organization", data),
 
   createOrganization: (data: {
+    password: string;
     name: string;
     slug?: string;
     description?: string;
-  }) => api.post<{ user: User }>("/auth/organizations", data),
+  }) => api.post<OrganizationCreationResponse>("/auth/organizations", data),
 
   organizationTemplates: () =>
     api.get<{ templates: OrganizationTemplate[] }>("/auth/organization-templates"),
@@ -138,18 +145,19 @@ export const authApi = {
 
   createOrganizationFromTemplate: (
     templateId: string,
-    data: { name: string; slug?: string; description?: string },
+    data: { name: string; slug?: string; description?: string; password: string },
   ) =>
-    api.post<{ user: User }>(`/auth/organization-templates/${templateId}/organizations`, data),
+    api.post<OrganizationCreationResponse>(`/auth/organization-templates/${templateId}/organizations`, data),
 
   duplicateOrganization: (data: {
+    password: string;
     name: string;
     slug?: string;
     description?: string;
     include_spaces: boolean;
     include_members: boolean;
     include_providers: boolean;
-  }) => api.post<{ user: User }>("/auth/organization/duplicate", data),
+  }) => api.post<OrganizationCreationResponse>("/auth/organization/duplicate", data),
 
   tryDemo: () => api.post<{ user: User }>("/auth/demo"),
 
@@ -171,6 +179,19 @@ export const authApi = {
     api.post<{ user: User }>("/auth/mfa/verify", data),
 
   logout: () => api.post<void>("/auth/logout"),
+  logoutAll: () => api.post<void>("/auth/logout-all"),
+  accounts: () => api.get<{accounts: RememberedAccount[]}>("/auth/accounts"),
+  switchAccount: (account_id: string) => api.post<{user: User}>("/auth/accounts/switch", {account_id}),
+  adminAddress: () => api.get<AdminAddressSettings>("/auth/admin-address"),
+  saveAdminAddress: (url: string) => api.put<AdminAddressSettings>("/auth/admin-address", {url}),
+  verifyAdminAddress: () => api.post<AdminAddressSettings>("/auth/admin-address/verify"),
+  cancelPendingAdminAddress: () => api.delete<AdminAddressSettings>("/auth/admin-address?pending=1"),
+  clearAdminAddress: () => api.delete<AdminAddressSettings>("/auth/admin-address"),
+  invitations: () => api.get<{invitations: PendingInvitation[]}>("/auth/invitations"),
+  sendInvitation: (id: string) => api.post<{link: string; sent: boolean; error?: string}>(`/auth/invitations/${id}/send`),
+  revokeInvitation: (id: string) => api.delete<void>(`/auth/invitations/${id}`),
+  invitation: (token: string) => api.get<{organization: Organization; email: string; name: string; policy: SecurityPolicy}>(`/auth/invitation?token=${encodeURIComponent(token)}`),
+  acceptInvitation: (token: string, password: string) => api.post<void>("/auth/invitation/accept", {token, password}),
 
   me: () => api.get<{ user: User }>("/auth/me"),
 
@@ -233,8 +254,9 @@ export const authApi = {
     api.patch<{ user: User }>("/auth/profile", data),
 
   forgotPassword: (email: string, organizationSlug: string) =>
-    api.post<void>("/auth/forgot-password", { email, organization_slug: organizationSlug }),
+    api.post<{debug_url?: string}>("/auth/forgot-password", { email, organization_slug: organizationSlug }),
 
+  passwordResetDetails: (token: string) => api.get<{organization: Organization; email: string; policy: SecurityPolicy}>(`/auth/reset-password/details?token=${encodeURIComponent(token)}`),
   resetPassword: (data: { token: string; password: string }) =>
-    api.post<void>("/auth/reset-password", data),
+    api.post<void>("/auth/reset-password", {token: data.token, new_password: data.password}),
 };

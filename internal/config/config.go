@@ -44,6 +44,7 @@ type AppConfig struct {
 }
 
 type AuthConfig struct {
+	SharedAdminURL    string        `yaml:"shared_admin_url"`
 	SessionCookieName string        `yaml:"session_cookie_name"`
 	SessionTTL        time.Duration `yaml:"session_ttl"`
 	PasswordMinLength int           `yaml:"password_min_length"`
@@ -259,6 +260,7 @@ func applyEnv(cfg *Config, environ []string) {
 	setString(&cfg.App.Environment, env["DHI_APP_ENV"])
 	setString(&cfg.App.SecretKey, env["DHI_APP_SECRET_KEY"])
 
+	setString(&cfg.Auth.SharedAdminURL, env["DHI_AUTH_SHARED_ADMIN_URL"])
 	setString(&cfg.Auth.SessionCookieName, env["DHI_AUTH_SESSION_COOKIE_NAME"])
 	setDuration(&cfg.Auth.SessionTTL, env["DHI_AUTH_SESSION_TTL"])
 	setInt(&cfg.Auth.PasswordMinLength, env["DHI_AUTH_PASSWORD_MIN_LENGTH"])

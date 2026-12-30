@@ -3,7 +3,7 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 import path from "path";
 
 export default defineConfig({
-  base: "/admin/",
+  base: "./",
   resolve: {
     alias: {
       $lib: path.resolve("./src/lib"),

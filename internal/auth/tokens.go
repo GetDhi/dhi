@@ -40,8 +40,11 @@ func (s *Service) CreatePasswordResetToken(ctx context.Context, input ForgotPass
 		return "", err
 	}
 
+	if err := CheckOrganization(ctx, org.ID); err != nil {
+		return "", err
+	}
 	var userID string
-	err = s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE organization_id = $1 AND email = $2;`, org.ID, email).Scan(&userID)
+	err = s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE organization_id = $1 AND email = $2 AND NOT invitation_pending;`, org.ID, email).Scan(&userID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", nil
@@ -100,6 +103,9 @@ WHERE prt.token_hash = $1
 		}
 		return fmt.Errorf("lookup password reset token: %w", err)
 	}
+	if err := CheckOrganization(ctx, organizationID); err != nil {
+		return err
+	}
 	if err := s.validatePasswordWithPolicy(ctx, organizationID, input.NewPassword); err != nil {
 		return err
 	}
@@ -115,6 +121,14 @@ WHERE prt.token_hash = $1
 	}
 	defer tx.Rollback()
 
+	var locked string
+	if err = tx.QueryRowContext(ctx, `UPDATE password_reset_tokens SET consumed_at=NOW() WHERE id=$1 AND consumed_at IS NULL AND expires_at>NOW() RETURNING id`, resetID).Scan(&locked); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrUnauthorized
+		}
+		return err
+	}
+
 	_, err = tx.ExecContext(ctx, `
 UPDATE users
 SET password_hash = $2, password_algo = $3, updated_at = NOW()
@@ -122,15 +136,6 @@ WHERE id = $1;
 `, userID, passwordHash, passwordAlgo)
 	if err != nil {
 		return fmt.Errorf("update password hash: %w", err)
-	}
-
-	_, err = tx.ExecContext(ctx, `
-UPDATE password_reset_tokens
-SET consumed_at = NOW()
-WHERE id = $1;
-`, resetID)
-	if err != nil {
-		return fmt.Errorf("consume password reset token: %w", err)
 	}
 
 	_, err = tx.ExecContext(ctx, `
@@ -204,6 +209,13 @@ WHERE token_hash = $1
 		return fmt.Errorf("lookup email verification token: %w", err)
 	}
 
+	var orgID string
+	if err := s.db.QueryRowContext(ctx, `SELECT organization_id FROM users WHERE id=$1`, userID).Scan(&orgID); err != nil {
+		return err
+	}
+	if err := CheckOrganization(ctx, orgID); err != nil {
+		return err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin email verification transaction: %w", err)
@@ -246,8 +258,11 @@ func (s *Service) CreateMagicLinkToken(ctx context.Context, input MagicLinkInput
 		return "", err
 	}
 
+	if err := CheckOrganization(ctx, org.ID); err != nil {
+		return "", err
+	}
 	var userID string
-	err = s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE organization_id = $1 AND email = $2;`, org.ID, email).Scan(&userID)
+	err = s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE organization_id = $1 AND email = $2 AND NOT invitation_pending;`, org.ID, email).Scan(&userID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", nil
@@ -308,6 +323,9 @@ WHERE mlt.token_hash = $1
 		return User{}, "", fmt.Errorf("lookup magic-link token: %w", err)
 	}
 
+	if err := CheckOrganization(ctx, organizationID); err != nil {
+		return User{}, "", err
+	}
 	userRow := s.db.QueryRowContext(ctx, `
 SELECT u.id, u.email, u.name, u.is_owner, o.id, o.name, o.slug, o.description, o.created_at, o.updated_at, u.email_verified, u.mfa_enabled, u.created_at, u.last_login_at
 FROM users u
@@ -373,4 +391,26 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8);
 
 	user.LastLoginAt = &now
 	return user, sessionToken, nil
+}
+
+// PasswordResetDetails identifies the account from the token, never from a URL hint.
+func (s *Service) PasswordResetDetails(ctx context.Context, token string) (InvitationDetails, error) {
+	var v InvitationDetails
+	var orgID string
+	err := s.db.QueryRowContext(ctx, `SELECT u.organization_id,u.email,u.name FROM password_reset_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=$1 AND t.consumed_at IS NULL AND t.expires_at>NOW() AND NOT u.invitation_pending`, hashToken(token)).Scan(&orgID, &v.Email, &v.Name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return v, ErrUnauthorized
+	}
+	if err != nil {
+		return v, err
+	}
+	if err = CheckOrganization(ctx, orgID); err != nil {
+		return v, err
+	}
+	v.Organization, err = s.organizationByID(ctx, orgID)
+	if err != nil {
+		return v, err
+	}
+	v.Policy, err = s.GetSecurityPolicyForOrganization(ctx, orgID)
+	return v, err
 }

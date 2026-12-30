@@ -75,9 +75,9 @@ func TestOrganizationCopiesWithSpaces(t *testing.T) {
 			var user User
 			var err error
 			if mode == "duplicate" {
-				user, _, err = service.DuplicateOrganization(ctx, token, DuplicateOrganizationInput{Name: mode, Slug: mode, IncludeSpaces: true, IncludeMembers: true, IncludeProviders: true}, request)
+				user, _, err = service.DuplicateOrganization(ctx, token, DuplicateOrganizationInput{Password: "copy-password123", Name: mode, Slug: mode, IncludeSpaces: true, IncludeMembers: true, IncludeProviders: true}, request)
 			} else {
-				user, _, err = service.CreateOrganizationFromTemplate(ctx, token, template.ID, CreateOrganizationFromTemplateInput{Name: mode, Slug: mode}, request)
+				user, _, err = service.CreateOrganizationFromTemplate(ctx, token, template.ID, CreateOrganizationFromTemplateInput{Password: "copy-password123", Name: mode, Slug: mode}, request)
 			}
 			if err != nil {
 				t.Fatal(err)

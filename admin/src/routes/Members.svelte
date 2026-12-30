@@ -401,7 +401,7 @@
                   </Table.Cell>
                   <Table.Cell class="whitespace-normal">{@render mfaState(member)}</Table.Cell>
                   <Table.Cell class="whitespace-normal text-muted-foreground">
-                    {formatDate(member.joined_at)}
+                    {member.invitation_pending ? "Pending" : formatDate(member.joined_at)}
                   </Table.Cell>
                   <Table.Cell class="px-1">{@render actions(member)}</Table.Cell>
                 </Table.Row>
@@ -426,7 +426,7 @@
                   {roleLabel(member.role)}
                 </Badge>{@render mfaState(member)}
               </div>
-              <p class="text-xs text-muted-foreground">Joined {formatDate(member.joined_at)}</p>
+              <p class="text-xs text-muted-foreground">{member.invitation_pending ? "Invitation pending" : `Joined ${formatDate(member.joined_at)}`}</p>
             </div>
           {/each}
         </div>
@@ -463,6 +463,7 @@
         You
       </Badge>{/if}
   </div>
+  {#if member.invitation_pending}<Badge variant="outline">Pending invitation</Badge>{/if}
   {#if member.name}<div class="mt-0.5 text-muted-foreground">{member.email}</div>{/if}
 {/snippet}
 

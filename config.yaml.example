@@ -4,6 +4,8 @@ app:
   secret_key: change-me-in-production
 
 auth:
+  # Optional shared CMS URL. Required for non-local shared access and account emails.
+  shared_admin_url: http://localhost:8080/admin/
   session_cookie_name: dhi_session
   session_ttl: 720h
   password_min_length: 10

@@ -64,6 +64,7 @@ func TestPublicDemoIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Default()
+	cfg.Auth.SharedAdminURL = "https://example.com/admin/"
 	cfg.Demo.Enabled = true
 	cfg.App.SecretKey = "public-demo-integration-test-secret"
 	cfg.Assets.LocalDir = t.TempDir()
@@ -114,7 +115,7 @@ func TestPublicDemoIntegration(t *testing.T) {
 	}
 	login := request("POST", "/api/v1/auth/demo", map[string]string{"email": "attacker@example.com"})
 	requireStatus(login, 200)
-	if cookies := login.Result().Cookies(); len(cookies) != 1 {
+	if cookies := login.Result().Cookies(); len(cookies) != 2 {
 		t.Fatal("missing session cookie")
 	} else {
 		cookie = cookies[0]

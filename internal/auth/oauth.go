@@ -304,6 +304,9 @@ WHERE user_id = $1 AND provider = $2;
 }
 
 func (s *Service) StartOAuthFlow(ctx context.Context, organizationID, provider, flow, token, baseURL string) (string, error) {
+	if err := CheckOrganization(ctx, organizationID); err != nil {
+		return "", err
+	}
 	runtime, err := s.loadOAuthProviderRuntime(ctx, organizationID, provider, baseURL)
 	if err != nil {
 		return "", err
@@ -317,14 +320,17 @@ func (s *Service) StartOAuthFlow(ctx context.Context, organizationID, provider, 
 	}
 
 	var userID string
-	redirectPath := "/admin/"
+	redirectPath := AdminPath(ctx, "")
 	if flow == "link" {
 		user, err := s.CurrentUser(ctx, token)
 		if err != nil {
 			return "", err
 		}
+		if user.Organization.ID != organizationID {
+			return "", ErrUnauthorized
+		}
 		userID = user.ID
-		redirectPath = "/admin/settings/security?tab=oauth"
+		redirectPath = AdminPath(ctx, "settings/security?tab=oauth")
 	}
 
 	stateToken, err := randomToken()
@@ -342,9 +348,9 @@ func (s *Service) StartOAuthFlow(ctx context.Context, organizationID, provider, 
 	codeChallenge := pkceChallenge(codeVerifier)
 
 	_, err = s.db.ExecContext(ctx, `
-INSERT INTO oauth_states (id, organization_id, provider, token_hash, flow, user_id, code_verifier, redirect_path, expires_at)
-VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), $7, $8, $9);
-`, stateID, organizationID, provider, hashToken(stateToken), flow, userID, codeVerifier, redirectPath, time.Now().UTC().Add(10*time.Minute))
+INSERT INTO oauth_states (id, organization_id, provider, token_hash, flow, user_id, code_verifier, redirect_path, expires_at, callback_origin)
+VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), $7, $8, $9, $10);
+`, stateID, organizationID, provider, hashToken(stateToken), flow, userID, codeVerifier, redirectPath, time.Now().UTC().Add(10*time.Minute), baseURL)
 	if err != nil {
 		return "", fmt.Errorf("insert oauth state: %w", err)
 	}
@@ -369,7 +375,7 @@ func pkceChallenge(verifier string) string {
 }
 
 func (s *Service) CompleteOAuthFlow(ctx context.Context, provider, stateToken, code, baseURL string, r *http.Request) (OAuthCallbackResult, error) {
-	record, err := s.consumeOAuthState(ctx, provider, stateToken)
+	record, err := s.consumeOAuthState(ctx, provider, stateToken, baseURL)
 	if err != nil {
 		return OAuthCallbackResult{}, err
 	}
@@ -401,19 +407,22 @@ func (s *Service) CompleteOAuthFlow(ctx context.Context, provider, stateToken, c
 		if err != nil {
 			return OAuthCallbackResult{}, err
 		}
+		if err := CheckOrganization(ctx, user.Organization.ID); err != nil {
+			return OAuthCallbackResult{}, err
+		}
 		requirement, err := s.requiresMFAEnrollment(ctx, user.ID)
 		if err != nil {
 			return OAuthCallbackResult{}, err
 		}
 		user.MFAEnforced = requirement.Required
 		if requirement.Required && !user.MFAEnabled {
-			enrollmentToken, err := s.createMFAEnrollmentToken(ctx, user.ID, "/admin/")
+			enrollmentToken, err := s.createMFAEnrollmentToken(ctx, user.ID, AdminPath(ctx, ""))
 			if err != nil {
 				return OAuthCallbackResult{}, err
 			}
 			return OAuthCallbackResult{
 				User:         &user,
-				RedirectPath: enrollmentRedirectPath(enrollmentToken, user.Organization.Slug),
+				RedirectPath: enrollmentRedirectPath(ctx, enrollmentToken, user.Organization.Slug),
 			}, nil
 		}
 		if user.MFAEnabled {
@@ -423,7 +432,7 @@ func (s *Service) CompleteOAuthFlow(ctx context.Context, provider, stateToken, c
 			}
 			return OAuthCallbackResult{
 				User:         &user,
-				RedirectPath: "/admin/login?challenge_token=" + url.QueryEscape(challengeToken) + "&org=" + url.QueryEscape(user.Organization.Slug),
+				RedirectPath: AdminPath(ctx, "login?challenge_token=") + url.QueryEscape(challengeToken) + "&org=" + url.QueryEscape(user.Organization.Slug),
 			}, nil
 		}
 		sessionToken, err := s.createSessionForUser(ctx, user.ID, r)
@@ -438,7 +447,7 @@ WHERE user_id = $1 AND provider = $2;
 		return OAuthCallbackResult{
 			User:         &user,
 			SessionToken: sessionToken,
-			RedirectPath: "/admin/?org=" + url.QueryEscape(user.Organization.Slug),
+			RedirectPath: AdminPath(ctx, "?org=") + url.QueryEscape(user.Organization.Slug),
 		}, nil
 	default:
 		return OAuthCallbackResult{}, errors.New("unsupported oauth flow")
@@ -463,7 +472,7 @@ WHERE organization_id = $1 AND provider = $2 AND provider_user_id = $3;
 		err = s.db.QueryRowContext(ctx, `
 SELECT id
 FROM users
-WHERE organization_id = $1 AND email = $2;
+WHERE organization_id = $1 AND email = $2 AND NOT invitation_pending;
 `, organizationID, normalizeEmail(identity.Email)).Scan(&userID)
 		if err == nil {
 			if err := s.linkOAuthIdentity(ctx, userID, provider, identity); err != nil {
@@ -512,7 +521,7 @@ SET user_id = EXCLUDED.user_id,
 	return nil
 }
 
-func (s *Service) consumeOAuthState(ctx context.Context, provider, stateToken string) (oauthStateRecord, error) {
+func (s *Service) consumeOAuthState(ctx context.Context, provider, stateToken, origin string) (oauthStateRecord, error) {
 	var record oauthStateRecord
 	err := s.db.QueryRowContext(ctx, `
 UPDATE oauth_states
@@ -521,8 +530,10 @@ WHERE provider = $1
   AND token_hash = $2
   AND consumed_at IS NULL
   AND expires_at > NOW()
+  AND callback_origin=$3
+  AND ($4='' OR organization_id=$4)
 RETURNING id, organization_id, provider, flow, COALESCE(user_id, ''), code_verifier, redirect_path;
-`, provider, hashToken(stateToken)).Scan(&record.ID, &record.OrganizationID, &record.Provider, &record.Flow, &record.UserID, &record.CodeVerifier, &record.RedirectPath)
+`, provider, hashToken(stateToken), origin, boundOrganizationID(ctx)).Scan(&record.ID, &record.OrganizationID, &record.Provider, &record.Flow, &record.UserID, &record.CodeVerifier, &record.RedirectPath)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return oauthStateRecord{}, ErrUnauthorized
@@ -851,7 +862,7 @@ func (s *Service) loadUserByID(ctx context.Context, userID string) (User, error)
 SELECT u.id, u.email, u.name, u.is_owner, o.id, o.name, o.slug, o.description, o.created_at, o.updated_at, u.email_verified, u.mfa_enabled, u.created_at, u.last_login_at
 FROM users u
 JOIN organizations o ON o.id = u.organization_id
-WHERE u.id = $1;
+WHERE u.id = $1 AND NOT u.invitation_pending;
 `, userID).Scan(
 		&user.ID,
 		&user.Email,
@@ -870,6 +881,9 @@ WHERE u.id = $1;
 	)
 	if err != nil {
 		return User{}, fmt.Errorf("load user by id: %w", err)
+	}
+	if err := CheckOrganization(ctx, user.Organization.ID); err != nil {
+		return User{}, err
 	}
 	requirement, err := s.requiresMFAEnrollment(ctx, user.ID)
 	if err != nil {

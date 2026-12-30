@@ -5,9 +5,9 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/json"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -25,11 +25,12 @@ var (
 )
 
 type Service struct {
-	db     *sql.DB
-	config config.AuthConfig
-	hasher PasswordHasher
-	appEnv string
-	appKey string
+	db        *sql.DB
+	config    config.AuthConfig
+	hasher    PasswordHasher
+	appEnv    string
+	appKey    string
+	lookupTXT func(context.Context, string) ([]string, error)
 }
 
 type User struct {
@@ -69,9 +70,9 @@ type LoginInput struct {
 }
 
 type UpdateProfileInput struct {
-	Name            string `json:"name"`
-	CurrentPassword string `json:"current_password"`
-	NewPassword     string `json:"new_password"`
+	Name            string           `json:"name"`
+	CurrentPassword string           `json:"current_password"`
+	NewPassword     string           `json:"new_password"`
 	Preferences     *UserPreferences `json:"preferences,omitempty"`
 }
 
@@ -90,11 +91,12 @@ type SessionInfo struct {
 
 func NewService(db *sql.DB, cfg config.AuthConfig, appEnv, appKey string) *Service {
 	return &Service{
-		db:     db,
-		config: cfg,
-		hasher: NewPasswordHasher(),
-		appEnv: appEnv,
-		appKey: appKey,
+		db:        db,
+		config:    cfg,
+		hasher:    NewPasswordHasher(),
+		appEnv:    appEnv,
+		appKey:    appKey,
+		lookupTXT: net.DefaultResolver.LookupTXT,
 	}
 }
 
@@ -240,7 +242,7 @@ func (s *Service) Login(ctx context.Context, input LoginInput, r *http.Request) 
 	row := s.db.QueryRowContext(ctx, `
 SELECT id, email, password_hash, password_algo, name, is_owner, COALESCE(preferences, '{}'::jsonb), email_verified, mfa_enabled, created_at, last_login_at
 FROM users
-WHERE organization_id = $1 AND email = $2;
+WHERE organization_id = $1 AND email = $2 AND NOT invitation_pending;
 `, org.ID, email)
 
 	var user User
@@ -290,7 +292,7 @@ WHERE organization_id = $1 AND email = $2;
 	}
 	user.MFAEnforced = requirement.Required
 	if requirement.Required && !user.MFAEnabled {
-		enrollmentToken, err := s.createMFAEnrollmentToken(ctx, user.ID, "/admin/")
+		enrollmentToken, err := s.createMFAEnrollmentToken(ctx, user.ID, AdminPath(ctx, ""))
 		if err != nil {
 			return User{}, "", err
 		}
@@ -394,7 +396,7 @@ JOIN users u ON u.id = s.user_id
 JOIN organizations o ON o.id = s.organization_id
 WHERE s.token_hash = $1
   AND s.revoked_at IS NULL
-  AND s.expires_at > NOW();
+  AND s.expires_at > NOW() AND NOT u.invitation_pending;
 `, hashToken(token))
 
 	var user User
@@ -420,6 +422,9 @@ WHERE s.token_hash = $1
 			return User{}, ErrUnauthorized
 		}
 		return User{}, fmt.Errorf("query current user: %w", err)
+	}
+	if err := CheckOrganization(ctx, user.Organization.ID); err != nil {
+		return User{}, err
 	}
 	if len(rawPreferences) > 0 {
 		if err := json.Unmarshal(rawPreferences, &user.Preferences); err != nil {
@@ -790,6 +795,9 @@ WHERE token_hash = $1
 		return sessionPrincipal{}, fmt.Errorf("load current session principal: %w", err)
 	}
 
+	if err := CheckOrganization(ctx, principal.OrganizationID); err != nil {
+		return sessionPrincipal{}, err
+	}
 	return principal, nil
 }
 

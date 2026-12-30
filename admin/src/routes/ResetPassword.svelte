@@ -1,12 +1,20 @@
 <script lang="ts">
+  import { auth } from "$lib/stores/auth.svelte";
   import { authApi } from "$lib/api/auth";
-  import { navigate } from "$lib/router";
+  import { adminAddress, navigate } from "$lib/router";
   import { toast } from "$lib/stores/toast.svelte";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
 
   let { token = "" }: { token: string } = $props();
 
+  let details = $state<Awaited<ReturnType<typeof authApi.passwordResetDetails>> | null>(null);
+  let detailsLoading = $state(true);
+  $effect(() => {
+    const current = token; let cancelled = false; detailsLoading = true;
+    authApi.passwordResetDetails(current).then(value => {if (!cancelled) details = value;}).catch(err => {if (!cancelled) error = err.message;}).finally(() => {if (!cancelled) detailsLoading = false;});
+    return () => {cancelled = true;};
+  });
   let password = $state("");
   let confirmPassword = $state("");
   let loading = $state(false);
@@ -20,16 +28,17 @@
       error = "Passwords do not match";
       return;
     }
-    if (password.length < 8) {
-      error = "Password must be at least 8 characters";
+    if (password.length < (details?.policy.password_min_length ?? 10)) {
+      error = `Password must be at least ${details?.policy.password_min_length ?? 10} characters`;
       return;
     }
 
     loading = true;
     try {
       await authApi.resetPassword({ token, password });
+      await auth.initialize();
       toast.success("Password reset successfully");
-      navigate("/login");
+      navigate(`/login?add=1&org=${encodeURIComponent(details?.organization.slug ?? adminAddress.organization?.slug ?? new URLSearchParams(window.location.search).get("org") ?? "")}`);
     } catch (err) {
       error = err instanceof Error ? err.message : "Reset failed";
     } finally {
@@ -41,9 +50,9 @@
 <div class="flex min-h-screen items-center justify-center px-4">
   <div class="w-full max-w-sm space-y-6">
     <div class="space-y-2 text-center">
-      <h1 class="text-2xl font-semibold tracking-tight">Set new password</h1>
+      <h1 class="text-2xl font-semibold tracking-tight">Set new password{details ? ` for ${details.organization.name}` : ""}</h1>
       <p class="text-sm text-muted-foreground">
-        Choose a new password for your account.
+        {details?.email ?? "Choose a new password for your account."}
       </p>
     </div>
 
@@ -61,10 +70,10 @@
         <Input
           id="password"
           type="password"
-          placeholder="At least 8 characters"
+          placeholder={`At least ${details?.policy.password_min_length ?? 10} characters`}
           bind:value={password}
           required
-          minlength={8}
+          minlength={details?.policy.password_min_length ?? 10}
           autocomplete="new-password"
         />
       </div>
@@ -79,12 +88,12 @@
           placeholder="Confirm your password"
           bind:value={confirmPassword}
           required
-          minlength={8}
+          minlength={details?.policy.password_min_length ?? 10}
           autocomplete="new-password"
         />
       </div>
 
-      <Button type="submit" class="w-full" disabled={loading}>
+      <Button type="submit" class="w-full" disabled={loading || detailsLoading || !details}>
         {loading ? "Resetting..." : "Reset password"}
       </Button>
     </form>

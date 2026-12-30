@@ -4,7 +4,7 @@
   import { auth } from "$lib/stores/auth.svelte";
   import { canAccessCollectionPath, canAccessPath } from "$lib/access";
   import { app } from "$lib/stores/app.svelte";
-  import { navigate, getPath } from "$lib/router";
+  import { adminAddress, navigate, getPath } from "$lib/router";
   import * as Sidebar from "$lib/components/ui/sidebar";
   import { SIDEBAR_COOKIE_NAME } from "$lib/components/ui/sidebar/constants";
   import AppSidebar from "$lib/components/layout/AppSidebar.svelte";
@@ -14,6 +14,7 @@
   import CommandPalette from "$lib/components/layout/CommandPalette.svelte";
   import ToastContainer from "$lib/components/layout/ToastContainer.svelte";
   // Route components
+  import AcceptInvitation from "./routes/AcceptInvitation.svelte";
   import Login from "./routes/Login.svelte";
   import Setup from "./routes/Setup.svelte";
   import ForgotPassword from "./routes/ForgotPassword.svelte";
@@ -28,10 +29,17 @@
   let routeLoadError = $state("");
   let activeRouteToken = 0;
   let currentPath = $state(getPath());
+ let currentSearch = $state(window.location.search);
+ let addingAccount = $derived.by(() => {
+    const params = new URLSearchParams(currentSearch);
+    const target = params.get("org");
+    return params.get("add") === "1" || Boolean(adminAddress.shared && target && target !== auth.user?.organization.slug);
+  });
   // Listen for route changes
   $effect(() => {
     function onNav() {
       currentPath = getPath();
+      currentSearch = window.location.search;
     }
     window.addEventListener("popstate", onNav);
     return () => window.removeEventListener("popstate", onNav);
@@ -61,11 +69,7 @@
     if (spacesLoadStartedForUser === userKey) return;
     spacesLoadStartedForUser = userKey;
     untrack(() => {
-      void app.loadSpaces().finally(() => {
-        if (app.spaces.length === 0) {
-          spacesLoadStartedForUser = "";
-        }
-      });
+      void app.loadSpaces().catch(() => {});
     });
   });
   $effect(() => {
@@ -76,13 +80,13 @@
   // Derived route info
   let isPublicRoute = $derived(
     ["/login", "/setup", "/forgot-password"].includes(currentPath) ||
-      currentPath.startsWith("/reset-password"),
+      currentPath.startsWith("/reset-password") || currentPath.startsWith("/accept-invitation/"),
   );
   let needsRedirect = $derived.by(() => {
     if (!auth.initialized) return null;
     if (auth.setupRequired && currentPath !== "/setup") return "/setup";
     if (!auth.isAuthenticated && !auth.setupRequired && !isPublicRoute) return "/login";
-    if (auth.isAuthenticated && (currentPath === "/login" || currentPath === "/setup")) return "/";
+    if (auth.isAuthenticated && ((currentPath === "/login" && !addingAccount) || currentPath === "/setup")) return "/";
     return null;
   });
   // Perform redirects
@@ -318,12 +322,15 @@
   </div>
 {:else if currentPath === "/setup"}
   <Setup />
+{:else if currentPath.startsWith("/accept-invitation/")}
+ <AcceptInvitation token={currentPath.split("/")[2] ?? ""} />
 {:else if currentPath === "/forgot-password"}
   <ForgotPassword />
 {:else if currentPath.startsWith("/reset-password/")}
   <ResetPassword token={resetToken} />
 {:else}
-  <!-- Authenticated shell -->
+  <!-- Recreate local screen state when switching accounts. -->
+  {#key auth.user?.id}
   <Sidebar.SidebarProvider bind:open={adminSidebarOpen}>
     <AppSidebar />
     <Sidebar.SidebarInset
@@ -336,6 +343,7 @@
           ? "min-w-0 flex-1 px-0 py-0"
           : "min-w-0 flex-1 px-4 py-4 sm:px-6 sm:py-6"}
       >
+        {#if app.spacesError}<div role="alert" class="mb-4 flex flex-wrap items-center gap-3 rounded-md border p-3 text-sm"><span>{app.spacesError}</span><button class="underline" onclick={() => void app.loadSpaces().catch(() => {})}>Try again</button></div>{/if}
         {#if !routeAllowed}
           {#key currentPath}
             <div class="mx-auto max-w-xl rounded-xl border bg-card p-8 text-center shadow-sm">
@@ -378,7 +386,8 @@
     </Sidebar.SidebarInset>
     <OnboardingTour />
   </Sidebar.SidebarProvider>
+  {/key}
 {/if}
 
-<CommandPalette bind:open={commandPaletteOpen} />
+{#key auth.user?.id}<CommandPalette bind:open={commandPaletteOpen} />{/key}
 <ToastContainer />

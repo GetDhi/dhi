@@ -124,6 +124,10 @@ func (s *Service) validatePasswordWithPolicy(ctx context.Context, organizationID
 	if err != nil {
 		return err
 	}
+	return validatePasswordPolicy(policy, password)
+}
+
+func validatePasswordPolicy(policy SecurityPolicy, password string) error {
 	value := strings.TrimSpace(password)
 	if len(value) < policy.PasswordMinLength {
 		return fmt.Errorf("password must be at least %d characters", policy.PasswordMinLength)

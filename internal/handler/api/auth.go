@@ -92,15 +92,7 @@ func (h *AuthHandler) CreateOrganization(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	cookie, err := h.service.SessionCookieForContext(r.Context(), sessionToken)
-	if err != nil {
-		respond.Error(w, http.StatusInternalServerError, "failed to create session cookie")
-		return
-	}
-	http.SetCookie(w, cookie)
-	respond.JSON(w, http.StatusCreated, map[string]any{
-		"user": user,
-	})
+	h.finishOrganizationCreation(w, r, user, sessionToken)
 }
 
 func (h *AuthHandler) ListOrganizationTemplates(w http.ResponseWriter, r *http.Request) {
@@ -167,15 +159,7 @@ func (h *AuthHandler) CreateOrganizationFromTemplate(w http.ResponseWriter, r *h
 		return
 	}
 
-	cookie, err := h.service.SessionCookieForContext(r.Context(), sessionToken)
-	if err != nil {
-		respond.Error(w, http.StatusInternalServerError, "failed to create session cookie")
-		return
-	}
-	http.SetCookie(w, cookie)
-	respond.JSON(w, http.StatusCreated, map[string]any{
-		"user": user,
-	})
+	h.finishOrganizationCreation(w, r, user, sessionToken)
 }
 
 func (h *AuthHandler) DuplicateOrganization(w http.ResponseWriter, r *http.Request) {
@@ -196,15 +180,7 @@ func (h *AuthHandler) DuplicateOrganization(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	cookie, err := h.service.SessionCookieForContext(r.Context(), sessionToken)
-	if err != nil {
-		respond.Error(w, http.StatusInternalServerError, "failed to create session cookie")
-		return
-	}
-	http.SetCookie(w, cookie)
-	respond.JSON(w, http.StatusCreated, map[string]any{
-		"user": user,
-	})
+	h.finishOrganizationCreation(w, r, user, sessionToken)
 }
 
 func (h *AuthHandler) SetupStatus(w http.ResponseWriter, r *http.Request) {
@@ -242,7 +218,10 @@ func (h *AuthHandler) Setup(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusInternalServerError, "failed to create session cookie")
 		return
 	}
-	http.SetCookie(w, cookie)
+	if err := h.service.SetSessionCookies(w, r, cookie); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	respond.JSON(w, http.StatusCreated, map[string]any{
 		"user": user,
 	})
@@ -289,19 +268,21 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusInternalServerError, "failed to create session cookie")
 		return
 	}
-	http.SetCookie(w, cookie)
+	if err := h.service.SetSessionCookies(w, r, cookie); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"user": user,
 	})
 }
 
 func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
-	if err := h.service.Logout(r.Context(), h.service.TokenFromRequest(r)); err != nil {
-		respond.Error(w, http.StatusInternalServerError, "failed to revoke session")
+	if err := h.service.LogoutAccounts(w, r, false); err != nil {
+		respond.Error(w, 500, "could not sign out")
 		return
 	}
 
-	http.SetCookie(w, h.service.ClearSessionCookie())
 	respond.JSON(w, http.StatusOK, map[string]string{
 		"status": "ok",
 	})
@@ -408,7 +389,10 @@ func (h *AuthHandler) EnableMFA(w http.ResponseWriter, r *http.Request) {
 			respond.Error(w, http.StatusInternalServerError, "failed to create session cookie")
 			return
 		}
-		http.SetCookie(w, cookie)
+		if err := h.service.SetSessionCookies(w, r, cookie); err != nil {
+			respond.Error(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 
 	respond.JSON(w, http.StatusOK, map[string]any{
@@ -465,7 +449,10 @@ func (h *AuthHandler) VerifyMFA(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusInternalServerError, "failed to create session cookie")
 		return
 	}
-	http.SetCookie(w, cookie)
+	if err := h.service.SetSessionCookies(w, r, cookie); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"user": user,
 	})
@@ -487,7 +474,7 @@ func (h *AuthHandler) ListOAuthProviders(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	providers, err := h.service.ListOAuthProviders(r.Context(), user.Organization.ID, requestBaseURL(r))
+	providers, err := h.service.ListOAuthProviders(r.Context(), user.Organization.ID, auth.AddressFromContext(r.Context()).Origin)
 	if err != nil {
 		respond.Error(w, http.StatusInternalServerError, "failed to load oauth providers")
 		return
@@ -505,7 +492,7 @@ func (h *AuthHandler) ListEnabledOAuthProviders(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	providers, err := h.service.ListEnabledOAuthProviders(r.Context(), org.ID, requestBaseURL(r))
+	providers, err := h.service.ListEnabledOAuthProviders(r.Context(), org.ID, auth.AddressFromContext(r.Context()).Origin)
 	if err != nil {
 		respond.Error(w, http.StatusInternalServerError, "failed to load login providers")
 		return
@@ -537,7 +524,7 @@ func (h *AuthHandler) UpdateOAuthProvider(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	provider, err := h.service.UpdateOAuthProvider(r.Context(), user.Organization.ID, r.PathValue("provider"), input, requestBaseURL(r))
+	provider, err := h.service.UpdateOAuthProvider(r.Context(), user.Organization.ID, r.PathValue("provider"), input, auth.AddressFromContext(r.Context()).Origin)
 	if err != nil {
 		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
@@ -556,7 +543,7 @@ func (h *AuthHandler) StartOAuth(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusBadRequest, "organization context is required")
 		return
 	}
-	authorizeURL, err := h.service.StartOAuthFlow(r.Context(), org.ID, provider, flow, h.service.TokenFromRequest(r), requestBaseURL(r))
+	authorizeURL, err := h.service.StartOAuthFlow(r.Context(), org.ID, provider, flow, h.service.TokenFromRequest(r), auth.AddressFromContext(r.Context()).Origin)
 	if err != nil {
 		switch {
 		case errors.Is(err, auth.ErrUnauthorized):
@@ -572,7 +559,7 @@ func (h *AuthHandler) StartOAuth(w http.ResponseWriter, r *http.Request) {
 func (h *AuthHandler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 	provider := r.PathValue("provider")
 	if errValue := strings.TrimSpace(r.URL.Query().Get("error")); errValue != "" {
-		http.Redirect(w, r, oauthAdminRedirect("/admin/login?error="+url.QueryEscape(errValue)), http.StatusFound)
+		http.Redirect(w, r, auth.AdminPath(r.Context(), "login?error="+url.QueryEscape(errValue)), http.StatusFound)
 		return
 	}
 
@@ -581,11 +568,11 @@ func (h *AuthHandler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 		provider,
 		r.URL.Query().Get("state"),
 		r.URL.Query().Get("code"),
-		requestBaseURL(r),
+		auth.AddressFromContext(r.Context()).Origin,
 		r,
 	)
 	if err != nil {
-		http.Redirect(w, r, oauthAdminRedirect("/admin/login?error="+url.QueryEscape(err.Error())), http.StatusFound)
+		http.Redirect(w, r, auth.AdminPath(r.Context(), "login?error="+url.QueryEscape(err.Error())), http.StatusFound)
 		return
 	}
 	if result.SessionToken != "" {
@@ -594,11 +581,14 @@ func (h *AuthHandler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 			respond.Error(w, http.StatusInternalServerError, "failed to create session cookie")
 			return
 		}
-		http.SetCookie(w, cookie)
+		if err := h.service.SetSessionCookies(w, r, cookie); err != nil {
+			respond.Error(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	redirectPath := result.RedirectPath
 	if strings.TrimSpace(redirectPath) == "" {
-		redirectPath = "/admin/"
+		redirectPath = auth.AdminPath(r.Context(), "")
 	}
 	http.Redirect(w, r, oauthAdminRedirect(redirectPath), http.StatusFound)
 }
@@ -775,6 +765,21 @@ func (h *AuthHandler) ForgotPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	org, err := h.service.ResolveOrganizationForRequest(r.Context(), r, input.OrganizationSlug)
+	if err != nil {
+		respond.Error(w, 400, "Select the organization for this account.")
+		return
+	}
+	input.OrganizationSlug = org.Slug
+	resetURL, err := h.service.AccountURL(r.Context(), org.ID, "reset-password")
+	if err != nil {
+		respond.Error(w, 400, err.Error())
+		return
+	}
+	if !h.service.IsDevelopment() && (h.mail == nil || !h.mail.Enabled()) {
+		respond.Error(w, 503, "Password recovery email is not configured. Contact your organization owner.")
+		return
+	}
 	token, err := h.service.CreatePasswordResetToken(r.Context(), input)
 	if err != nil {
 		respond.Error(w, http.StatusBadRequest, err.Error())
@@ -784,15 +789,20 @@ func (h *AuthHandler) ForgotPassword(w http.ResponseWriter, r *http.Request) {
 	payload := map[string]any{
 		"status": "ok",
 	}
-	if token != "" && h.mail != nil {
-		_ = h.mail.Send(r.Context(), mail.Message{
+	if token != "" && h.mail != nil && h.mail.Enabled() {
+		err = h.mail.Send(r.Context(), mail.Message{
 			ToEmail:  input.Email,
-			Subject:  "Reset your password",
-			TextBody: "Use this password reset token: " + token,
+			Subject:  "Reset your password for " + org.Name,
+			TextBody: "Reset your password for " + org.Name + ": " + strings.Replace(resetURL, "/reset-password?", "/reset-password/"+url.PathEscape(token)+"?", 1),
 		})
+		if err != nil {
+			respond.Error(w, 503, "Could not send the reset link. Try again.")
+			return
+		}
 	}
 	if h.service.IsDevelopment() && token != "" {
 		payload["debug_token"] = token
+		payload["debug_url"] = strings.Replace(resetURL, "/reset-password?", "/reset-password/"+url.PathEscape(token)+"?", 1)
 	}
 
 	respond.JSON(w, http.StatusOK, payload)
@@ -815,7 +825,6 @@ func (h *AuthHandler) ResetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.SetCookie(w, h.service.ClearSessionCookie())
 	respond.JSON(w, http.StatusOK, map[string]string{
 		"status": "ok",
 	})
@@ -896,6 +905,12 @@ func (h *AuthHandler) RequestMagicLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	org, err := h.service.ResolveOrganizationForRequest(r.Context(), r, input.OrganizationSlug)
+	if err != nil {
+		respond.Error(w, 400, "Select the organization for this account.")
+		return
+	}
+	input.OrganizationSlug = org.Slug
 	token, err := h.service.CreateMagicLinkToken(r.Context(), input)
 	if err != nil {
 		respond.Error(w, http.StatusBadRequest, err.Error())
@@ -933,7 +948,10 @@ func (h *AuthHandler) VerifyMagicLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.SetCookie(w, h.service.SessionCookie(sessionToken))
+	if err := h.service.SetSessionCookies(w, r, h.service.SessionCookie(sessionToken)); err != nil {
+		respond.Error(w, 400, err.Error())
+		return
+	}
 	respond.JSON(w, http.StatusOK, map[string]any{
 		"user": user,
 	})
@@ -974,7 +992,7 @@ func oauthAdminRedirect(path string) string {
 	if strings.HasPrefix(path, "/admin") {
 		return path
 	}
-	if strings.HasPrefix(path, "/") {
+	if strings.HasPrefix(path, "/") && !strings.HasPrefix(path, "//") {
 		return path
 	}
 	return "/admin/"

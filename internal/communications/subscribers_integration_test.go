@@ -43,9 +43,9 @@ func TestSubscriberImportIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	_, err = db.ExecContext(ctx, `CREATE TABLE spaces(id text PRIMARY KEY,slug text);
+	_, err = db.ExecContext(ctx, `CREATE TABLE spaces(id text PRIMARY KEY,slug text,site_settings jsonb DEFAULT '{}',organization_id text DEFAULT 'org',name text DEFAULT 'Site',description text DEFAULT '',created_at timestamptz DEFAULT NOW(),updated_at timestamptz DEFAULT NOW());
  CREATE TABLE subscribers(id text PRIMARY KEY,space_id text,email text,name text,status text,unsubscribe_token text UNIQUE,metadata jsonb,subscribed_at timestamptz,unsubscribed_at timestamptz,created_at timestamptz,updated_at timestamptz, UNIQUE(space_id,email));
- INSERT INTO spaces VALUES('one','newsletter-subscriber-import'),('two','two');`)
+ INSERT INTO spaces(id,slug) VALUES('one','newsletter-subscriber-import'),('two','two');`)
 	if err != nil {
 		t.Fatal(err)
 	}

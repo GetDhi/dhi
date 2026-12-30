@@ -1,4 +1,6 @@
 <script lang="ts">
+ import { toast } from "$lib/stores/toast.svelte";
+ import { stripAdminPath } from "$lib/router";
   import { app } from "$lib/stores/app.svelte";
   import { auth } from "$lib/stores/auth.svelte";
   import OrganizationSwitcher from "./OrganizationSwitcher.svelte";
@@ -49,9 +51,7 @@
     if (!raw) return null;
     try {
       const parsed = new URL(raw, window.location.origin);
-      const pathname = parsed.pathname.startsWith("/admin")
-        ? parsed.pathname.slice("/admin".length) || "/"
-        : parsed.pathname;
+      const pathname = stripAdminPath(parsed.pathname);
       if (pathname !== `/content/${collectionName}`) return null;
       return `${pathname}${parsed.search}${parsed.hash}`;
     } catch {
@@ -136,10 +136,9 @@
     crumbs.push({ label: labelMap[segments[0]] ?? segments[0] });
     return crumbs;
   });
-  async function handleLogout() {
-    await auth.logout();
-    app.reset();
-    navigate("/login");
+  async function handleLogout(all = false) {
+    try {await auth.logout(all); app.reset(); navigate("/login");}
+    catch (err) {toast.error(err instanceof Error ? err.message : "Could not sign out. Try again.");}
   }
 </script>
 
@@ -205,7 +204,7 @@
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
       {#snippet child({ props })}
-      <Button {...props} variant="ghost" size="sm" class="h-8 gap-2 px-2">
+      <Button {...props} variant="ghost" size="sm" class="h-8 gap-2 px-2" aria-label={`Account: ${auth.user?.organization.name} · ${auth.user?.email}`}>
         <Avatar.Root class="size-6">
           <Avatar.Fallback class="text-xs">
             {(auth.user?.name ?? "U").charAt(0).toUpperCase()}
@@ -215,11 +214,11 @@
       </Button>
       {/snippet}
     </DropdownMenu.Trigger>
-    <DropdownMenu.Content align="end" class="w-48">
+    <DropdownMenu.Content align="end" class="w-64 max-w-[calc(100vw-1rem)]">
       <DropdownMenu.Label>
         <div class="flex flex-col">
-          <span>{auth.user?.name}</span>
-          <span class="text-xs font-normal text-muted-foreground">
+          <span class="break-words">{auth.user?.organization.name}</span>
+          <span class="truncate text-xs font-normal text-muted-foreground">
             {auth.user?.email}
           </span>
         </div>
@@ -240,10 +239,11 @@
         {/if}
       </DropdownMenu.Item>
       <DropdownMenu.Separator />
-      <DropdownMenu.Item onclick={handleLogout}>
+      <DropdownMenu.Item onclick={() => void handleLogout()}>
         <LogOut class="size-4" />
-        <span>Sign out</span>
+        <span>Sign out of this account</span>
       </DropdownMenu.Item>
+ {#if auth.accounts.length > 1}<DropdownMenu.Item onclick={() => void handleLogout(true)}>Sign out of all accounts</DropdownMenu.Item>{/if}
     </DropdownMenu.Content>
   </DropdownMenu.Root>
 </header>

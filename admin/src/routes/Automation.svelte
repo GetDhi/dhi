@@ -1,4 +1,5 @@
 <script lang="ts">
+ import { adminPath } from "$lib/router";
   import { app } from "$lib/stores/app.svelte";
   import { navigate } from "$lib/router";
   import AutomationNav from "$lib/components/AutomationNav.svelte";
@@ -37,7 +38,7 @@
   <div class="divide-y rounded-lg border">
     {#each visibleSections as section}
       <a
-        href="/admin{section.path}"
+        href={adminPath(section.path)}
         class="flex items-center gap-3 p-4 transition-colors hover:bg-muted/50"
         onclick={(event) => {
           if (!event.ctrlKey && !event.metaKey && !event.shiftKey && event.button === 0) {

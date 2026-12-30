@@ -31,89 +31,28 @@ func (s *Service) SetupRequired(ctx context.Context) (bool, error) {
 }
 
 func (s *Service) ListOrganizations(ctx context.Context, token string) ([]OrganizationSummary, error) {
-	if strings.TrimSpace(token) == "" {
-		rows, err := s.db.QueryContext(ctx, `
-SELECT id, name, slug, description, created_at, updated_at
-FROM organizations
-ORDER BY CASE WHEN slug = 'default' THEN 1 ELSE 0 END, created_at ASC;
-`)
-		if err != nil {
-			return nil, fmt.Errorf("list organizations: %w", err)
-		}
-		defer rows.Close()
-
-		organizations := []OrganizationSummary{}
-		for rows.Next() {
-			var org OrganizationSummary
-			if err := rows.Scan(
-				&org.ID,
-				&org.Name,
-				&org.Slug,
-				&org.Description,
-				&org.CreatedAt,
-				&org.UpdatedAt,
-			); err != nil {
-				return nil, fmt.Errorf("scan organization: %w", err)
-			}
-			organizations = append(organizations, org)
-		}
-		if err := rows.Err(); err != nil {
-			return nil, fmt.Errorf("iterate organizations: %w", err)
-		}
-		if len(organizations) > 1 {
-			filtered := make([]OrganizationSummary, 0, len(organizations))
-			for _, org := range organizations {
-				if org.Slug == "default" {
-					continue
-				}
-				filtered = append(filtered, org)
-			}
-			if len(filtered) > 0 {
-				return filtered, nil
-			}
-		}
-		return organizations, nil
+	address := AddressFromContext(ctx)
+	if address.Disabled {
+		return nil, ErrUnauthorized
 	}
-
-	user, err := s.CurrentUser(ctx, token)
+	if address.Organization != nil {
+		return []OrganizationSummary{*address.Organization}, nil
+	}
+	// Shared sign-in allows discovery; email equality never grants account access.
+	rows, err := s.db.QueryContext(ctx, `SELECT id,name,slug,description,created_at,updated_at FROM organizations ORDER BY created_at`)
 	if err != nil {
 		return nil, err
 	}
-
-	rows, err := s.db.QueryContext(ctx, `
-SELECT id, name, slug, description, created_at, updated_at
-FROM organizations
-WHERE id IN (
-    SELECT organization_id
-    FROM users
-    WHERE email = $1
-)
-ORDER BY created_at ASC;
-`, user.Email)
-	if err != nil {
-		return nil, fmt.Errorf("list organizations: %w", err)
-	}
 	defer rows.Close()
-
-	var organizations []OrganizationSummary
+	out := []OrganizationSummary{}
 	for rows.Next() {
-		var org OrganizationSummary
-		if err := rows.Scan(
-			&org.ID,
-			&org.Name,
-			&org.Slug,
-			&org.Description,
-			&org.CreatedAt,
-			&org.UpdatedAt,
-		); err != nil {
-			return nil, fmt.Errorf("scan organization: %w", err)
+		var o OrganizationSummary
+		if err = rows.Scan(&o.ID, &o.Name, &o.Slug, &o.Description, &o.CreatedAt, &o.UpdatedAt); err != nil {
+			return nil, err
 		}
-		organizations = append(organizations, org)
+		out = append(out, o)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate organizations: %w", err)
-	}
-	return organizations, nil
+	return out, rows.Err()
 }
 
 func (s *Service) organizationBySlug(ctx context.Context, slug string) (OrganizationSummary, error) {
@@ -201,8 +140,19 @@ LIMIT 1;
 }
 
 func (s *Service) resolveOrganizationForRequest(ctx context.Context, r *http.Request, explicitSlug string) (OrganizationSummary, error) {
-	if org, err := s.organizationByHost(ctx, r.Host); err == nil {
-		return org, nil
+	address := AddressFromContext(ctx)
+	if address.Disabled {
+		return OrganizationSummary{}, ErrUnauthorized
+	}
+	if address.Organization != nil {
+		hint := explicitSlug
+		if hint == "" {
+			hint = r.URL.Query().Get("org")
+		}
+		if hint != "" && normalizeOrganizationSlug(hint) != address.Organization.Slug {
+			return OrganizationSummary{}, ErrUnauthorized
+		}
+		return *address.Organization, nil
 	}
 	if strings.TrimSpace(explicitSlug) != "" {
 		return s.organizationBySlug(ctx, explicitSlug)

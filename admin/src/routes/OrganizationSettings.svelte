@@ -1,9 +1,10 @@
 <script lang="ts">
+  import OrganizationAccess from "$lib/components/OrganizationAccess.svelte";
   import { untrack } from "svelte";
   import { authApi, type OrganizationTemplate, type User } from "$lib/api/auth";
   import { auth } from "$lib/stores/auth.svelte";
   import { app } from "$lib/stores/app.svelte";
-  import { navigate } from "$lib/router";
+  import { adminAddress, navigate } from "$lib/router";
   import { toast } from "$lib/stores/toast.svelte";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -28,6 +29,8 @@
   let action = $state<Action | null>(null);
   let selectedTemplate = $state<OrganizationTemplate | null>(null);
   let draftName = $state("");
+  let draftPassword = $state("");
+  let confirmPassword = $state("");
   let draftSlug = $state("");
   let draftDescription = $state("");
   let slugEdited = $state(false);
@@ -138,6 +141,7 @@
     includeMembers = true;
     includeProviders = true;
     actionError = "";
+    draftPassword = ""; confirmPassword = "";
     action = next;
   }
 
@@ -162,12 +166,14 @@
   async function submitAction(event: Event) {
     event.preventDefault();
     if (!owner || busy || !action || !draftName.trim() || !draftSlug) return;
+    if (action !== "template" && draftPassword !== confirmPassword) {actionError = "Passwords do not match."; return;}
     busy = true;
     actionError = "";
     const data = {
       name: draftName.trim(),
       slug: draftSlug,
       description: draftDescription.trim(),
+      password: draftPassword,
     };
     try {
       if (action === "template") {
@@ -181,7 +187,7 @@
         toast.success("Template saved");
         void loadTemplates();
       } else {
-        const { user } =
+        const created =
           action === "duplicate"
             ? await authApi.duplicateOrganization({
                 ...data,
@@ -195,7 +201,14 @@
                   data,
                 )
               : await authApi.createOrganization(data);
-        await activateOrganization(user);
+        draftPassword = ""; confirmPassword = "";
+        if (created.mfa_enrollment_required && created.enrollment_token) {
+          action = null;
+          toast.success("Organization created. Set up two-factor authentication to continue.");
+          navigate(`/login?add=1&org=${encodeURIComponent(created.user.organization.slug)}&enroll_token=${encodeURIComponent(created.enrollment_token)}`);
+          return;
+        }
+        await activateOrganization(created.user);
       }
     } catch (error) {
       actionError =
@@ -211,7 +224,7 @@
 <div class="min-w-0 space-y-6">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <h1 class="text-2xl font-semibold tracking-tight">Organization</h1>
-    {#if owner}
+    {#if owner && adminAddress.shared}
       <div class="flex flex-wrap gap-2">
         <Button
           variant="outline"
@@ -345,7 +358,7 @@
                 <Button
                   variant="outline"
                   class="shrink-0 self-start sm:self-auto"
-                  disabled={saving || busy}
+                  disabled={saving || busy || !adminAddress.shared}
                   aria-label={`Use template ${template.name}`}
                   onclick={() => openAction("use", template)}
                 >
@@ -358,6 +371,7 @@
       </div>
     </section>
   {/if}
+ {#if owner}<OrganizationAccess />{/if}
 </div>
 
 <Dialog.Root
@@ -382,8 +396,7 @@
         {:else if action === "duplicate"}Copy the current organization’s
           security policy and selected data. You’ll switch to the copy as its
           owner.
-        {:else}You’ll switch to the new organization as its owner, using your
-          current sign-in credentials and security policy.{/if}
+        {:else}You’ll switch to the new organization as its owner, with a separate account and an explicit password.{/if}
       </Dialog.Description>
     </Dialog.Header>
     <form class="space-y-4" onsubmit={submitAction}>
@@ -438,6 +451,11 @@
             rows="2"
             class={textareaClass}></textarea>
         </div>
+        {#if action !== "template"}
+          <div class="space-y-2"><label for="owner-email" class="text-sm font-medium">Owner email</label><Input id="owner-email" type="email" value={auth.user?.email ?? ""} readonly autocomplete="username" /></div>
+          <div class="space-y-2"><label for="owner-password" class="text-sm font-medium">Password for the new organization</label><Input id="owner-password" type="password" bind:value={draftPassword} required autocomplete="new-password" /><p class="text-xs text-muted-foreground">This is a separate account. Its password is independent of your current account.</p></div>
+          <div class="space-y-2"><label for="owner-password-confirm" class="text-sm font-medium">Confirm password</label><Input id="owner-password-confirm" type="password" bind:value={confirmPassword} required autocomplete="new-password" /></div>
+        {/if}
         {#if action === "duplicate" || action === "template"}
           <div class="divide-y rounded-md border px-3">
             <div class="flex items-center justify-between gap-4 py-3">
@@ -463,8 +481,7 @@
                     Include members
                   </label>
                   <p id="members-help" class="text-xs text-muted-foreground">
-                    Separate accounts; members must reset their passwords before
-                    signing in.
+                    Pending invitations. Members must accept and set a password before signing in.
                   </p>
                 </div>
                 <Switch

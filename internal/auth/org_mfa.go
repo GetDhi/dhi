@@ -178,7 +178,7 @@ func (s *Service) createMFAEnrollmentToken(ctx context.Context, userID, redirect
 		return "", err
 	}
 	if strings.TrimSpace(redirectPath) == "" {
-		redirectPath = "/admin/"
+		redirectPath = AdminPath(ctx, "")
 	}
 	_, err = s.db.ExecContext(ctx, `
 INSERT INTO mfa_enrollment_tokens (id, user_id, token_hash, redirect_path, expires_at)
@@ -224,6 +224,11 @@ WHERE t.token_hash = $1
 		return enrollmentUserRecord{}, fmt.Errorf("load mfa enrollment token: %w", err)
 	}
 
+	user, err = s.loadUserByID(ctx, user.ID)
+	if err != nil {
+		return enrollmentUserRecord{}, err
+	}
+
 	return enrollmentUserRecord{
 		User:         user,
 		RedirectPath: redirectPath,
@@ -253,16 +258,16 @@ RETURNING redirect_path;
 	}
 
 	if strings.TrimSpace(redirectPath) == "" {
-		redirectPath = "/admin/"
+		redirectPath = AdminPath(ctx, "")
 	}
 	return redirectPath, nil
 }
 
-func enrollmentRedirectPath(token, organizationSlug string) string {
+func enrollmentRedirectPath(ctx context.Context, token, organizationSlug string) string {
 	params := url.Values{}
 	params.Set("enroll_token", token)
 	if strings.TrimSpace(organizationSlug) != "" {
 		params.Set("org", organizationSlug)
 	}
-	return "/admin/login?" + params.Encode()
+	return AdminPath(ctx, "login?") + params.Encode()
 }

@@ -1,7 +1,8 @@
 <script lang="ts">
+  import AccountList from "$lib/components/AccountList.svelte";
   import { authApi, type OAuthProviderConfig, type Organization } from "$lib/api/auth";
   import { auth } from "$lib/stores/auth.svelte";
-  import { navigate } from "$lib/router";
+  import { adminAddress, stripAdminPath, navigate } from "$lib/router";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -26,7 +27,8 @@
   let email = $state("");
   let password = $state("");
   let organizations = $state<Organization[]>([]);
-  let organizationSlug = $state("");
+  let organizationSlug = $state(adminAddress.organization?.slug ?? "");
+  let selectedOrganizationName = $derived(adminAddress.organization?.name ?? organizations.find(item => item.slug === organizationSlug)?.name ?? organizationSlug);
   let loading = $state(false);
   let error = $state("");
   let challengeToken = $state("");
@@ -39,6 +41,7 @@
   let recentOrganizations = $state<string[]>([]);
   let recentOrganizationsLoaded = $state(false);
   let enrollmentToken = $state("");
+  let enrollmentRedirect = $state("/");
   let loadingEnrollmentSetup = $state(false);
   let enrollmentSetup = $state<null | {
     setup_token: string;
@@ -93,7 +96,7 @@
       void loadEnrollmentSetup(nextEnrollmentToken);
     }
     const nextOrganizationSlug = params.get("org");
-    if (nextOrganizationSlug && nextOrganizationSlug !== organizationSlug) {
+    if (adminAddress.shared && nextOrganizationSlug && nextOrganizationSlug !== organizationSlug) {
       organizationSlug = nextOrganizationSlug;
     }
   });
@@ -108,7 +111,7 @@
     if (recentOrganizationsLoaded || typeof window === "undefined") return;
     recentOrganizationsLoaded = true;
     recentOrganizations = loadRecentOrganizations();
-    if (!organizationSlug && recentOrganizations.length > 0) {
+    if (adminAddress.shared && !organizationSlug && recentOrganizations.length > 0) {
       organizationSlug = recentOrganizations[0];
     }
   });
@@ -272,11 +275,10 @@
         code: enrollmentVerificationCode,
         enrollment_token: enrollmentToken,
       });
+      enrollmentRedirect = stripAdminPath(response.redirect_path ?? "/") || "/";
+      navigate(`/login?add=1&org=${encodeURIComponent(response.user.organization.slug)}`);
       auth.setUser(response.user);
       enrollmentStage = "backup";
-      if (response.redirect_path) {
-        navigate(response.redirect_path.replace(/^\/admin/, "") || "/");
-      }
     } catch (err) {
       error = err instanceof Error ? err.message : "Failed to enable MFA";
     } finally {
@@ -288,24 +290,26 @@
     return `/api/v1/auth/mfa/setup/qr?setup_token=${encodeURIComponent(setupToken)}&enrollment_token=${encodeURIComponent(enrollmentToken)}`;
   }
 
-  function copyText(value: string, message: string) {
-    navigator.clipboard.writeText(value);
-    toast.success(message);
+  async function copyText(value: string, message: string) {
+    try {await navigator.clipboard.writeText(value); toast.success(message);}
+    catch {toast.error("Could not copy. Select the text and copy it manually.");}
   }
 </script>
 
 <div class={`flex items-center justify-center px-4 py-8 ${demo.enabled ? "flex-1" : "min-h-screen"}`}>
   <div class="w-full max-w-sm space-y-6">
     <div class="space-y-2 text-center">
-      <h1 class="text-2xl font-semibold tracking-tight">{demo.enabled ? "Dhi demo" : "Sign in"}</h1>
+      <h1 class="text-2xl font-semibold tracking-tight">{demo.enabled ? "Dhi demo" : selectedOrganizationName ? `Sign in to ${selectedOrganizationName}` : "Sign in"}</h1>
       {#if !demo.enabled || awaitingEnrollment || awaitingMFA}
       <p class="text-sm text-muted-foreground">
-        {#if awaitingEnrollment}
+        <AccountList />
+    {#if auth.isAuthenticated && adminAddress.shared && enrollmentStage !== "backup"}<Button variant="ghost" class="w-full" onclick={() => navigate("/")}>Back to {auth.user?.organization.name}</Button>{/if}
+    {#if awaitingEnrollment}
           Two-factor authentication is required before you can continue.
         {:else if awaitingMFA}
           Complete two-factor verification to continue.
         {:else}
-          Choose your organization, then continue with your email and password.
+          {adminAddress.shared ? "Choose an organization to sign in." : "Use your account for this organization."}
         {/if}
       </p>
       {/if}
@@ -348,7 +352,7 @@
               <Copy class="mr-2 size-4" />
               Copy codes
             </Button>
-            <Button type="button" class="flex-1" onclick={() => navigate("/")}>
+            <Button type="button" class="flex-1" onclick={() => navigate(enrollmentRedirect)}>
               Continue
             </Button>
           </div>
@@ -477,6 +481,7 @@
           </div>
         {/if}
 
+        {#if adminAddress.shared}
         <div class="space-y-3">
           <label for="organization" class="text-sm font-medium">Organization</label>
           {#if suggestedOrganizations.length > 0}
@@ -543,6 +548,8 @@
           </div>
         </div>
 
+        {/if}
+
           <div class="space-y-2">
             <label for="email" class="text-sm font-medium">Email</label>
           <Input
@@ -551,7 +558,7 @@
             placeholder="you@example.com"
             bind:value={email}
             required
-            autocomplete="email"
+            autocomplete="username" name="username"
           />
         </div>
 
@@ -561,7 +568,7 @@
             <button
               type="button"
               class="text-xs text-muted-foreground hover:text-foreground"
-              onclick={() => navigate("/forgot-password")}
+              onclick={() => navigate(`/forgot-password?org=${encodeURIComponent(organizationSlug)}`)}
             >
               Forgot password?
             </button>
@@ -569,7 +576,7 @@
           <Input
             id="password"
             type="password"
-            placeholder="Enter your password"
+            placeholder={adminAddress.organization ? `Password for ${adminAddress.organization.name}` : "Password for this organization"}
             bind:value={password}
             required
             autocomplete="current-password"

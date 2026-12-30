@@ -141,7 +141,7 @@ VALUES ($1, $2, $3, $4, $5::jsonb, $6);
 		SetupToken:    setupToken,
 		Secret:        secret,
 		SecretDisplay: formatSecret(secret),
-		OTPAuthURL:    buildOTPAuthURL(user.Email, secret),
+		OTPAuthURL:    buildOTPAuthURL(user.Organization.Name+" ("+user.Email+")", secret),
 		BackupCodes:   backupCodes,
 		ExpiresAt:     expiresAt,
 	}, nil
@@ -263,7 +263,7 @@ WHERE user_id = $1
 		return nil, err
 	}
 
-	png, err := qrcode.Encode(buildOTPAuthURL(user.Email, secret), qrcode.Medium, 256)
+	png, err := qrcode.Encode(buildOTPAuthURL(user.Organization.Name+" ("+user.Email+")", secret), qrcode.Medium, 256)
 	if err != nil {
 		return nil, fmt.Errorf("encode mfa setup qr code: %w", err)
 	}
@@ -518,7 +518,7 @@ SELECT u.id, u.email, u.name, u.is_owner, o.id, o.name, o.slug, o.description, o
        COALESCE(mfa_secret_ciphertext, ''), COALESCE(mfa_backup_code_hashes::text, '[]')
 FROM users u
 JOIN organizations o ON o.id = u.organization_id
-WHERE u.id = $1;
+WHERE u.id = $1 AND NOT u.invitation_pending;
 `, userID).Scan(
 		&user.ID,
 		&user.Email,
@@ -539,6 +539,9 @@ WHERE u.id = $1;
 	)
 	if err != nil {
 		return User{}, "", nil, fmt.Errorf("load mfa user: %w", err)
+	}
+	if err := CheckOrganization(ctx, user.Organization.ID); err != nil {
+		return User{}, "", nil, err
 	}
 	hashes, err := unmarshalStringSlice(backupJSON)
 	if err != nil {
