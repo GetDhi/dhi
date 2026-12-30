@@ -56,8 +56,8 @@
   function can(path: string) {
     return canAccessPath(caps, path);
   }
-  async function handleLogout(all = false) {
-    try {await auth.logout(all); app.reset(); navigate("/login");}
+  async function handleLogout() {
+    try {await auth.logout(); app.reset(); navigate("/login");}
     catch (err) {toast.error(err instanceof Error ? err.message : "Could not sign out. Try again.");}
   }
   const fixedNavItems = [
@@ -323,9 +323,9 @@
             <DropdownMenu.Separator />
             <DropdownMenu.Item onclick={() => void handleLogout()}>
               <LogOut class="size-4" />
-              <span>Sign out of this account</span>
+              <span>Sign out</span>
             </DropdownMenu.Item>
- {#if auth.accounts.length > 1}<DropdownMenu.Item onclick={() => void handleLogout(true)}>Sign out of all accounts</DropdownMenu.Item>{/if}
+
           </DropdownMenu.Content>
         </DropdownMenu.Root>
       </Sidebar.SidebarMenuItem>

@@ -23,10 +23,14 @@ let accountsRequest = 0;
 
 export const auth = {
   get accounts() {return state.accounts},
+  setAccounts(accounts: RememberedAccount[]) {accountsRequest++; state.accounts = accounts;},
   async refreshAccounts() {const request = ++accountsRequest; const response=await authApi.accounts(); if (request === accountsRequest) state.accounts=response.accounts},
   async switchAccount(id: string) {
     const {user}=await authApi.switchAccount(id);
-    app.reset(); state.user=user;
+    const sameUser = state.user?.id === user.id;
+    if (!sameUser) app.reset();
+    state.user=user;
+    if (sameUser && !app.spaces.length && !app.spacesLoading) await app.loadSpaces().catch(() => {});
     state.accounts = state.accounts.map(account => ({...account, current: account.id === id}));
     await auth.refreshAccounts().catch(() => {});
   },

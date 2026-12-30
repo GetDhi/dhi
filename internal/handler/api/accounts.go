@@ -25,7 +25,7 @@ func (h *AuthHandler) SwitchAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	user, err := h.service.SwitchAccount(w, r, input.AccountID)
 	if err != nil {
-		respond.Error(w, 401, "Account session expired. Sign in again.")
+		respond.Error(w, 401, "Your session for this organization expired. Sign in again.")
 		return
 	}
 	respond.JSON(w, 200, map[string]any{"user": user})

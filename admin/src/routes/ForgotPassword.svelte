@@ -1,147 +1,85 @@
 <script lang="ts">
-  import { authApi } from "$lib/api/auth";
+  import { untrack } from "svelte";
+  import { authApi, type Organization } from "$lib/api/auth";
   import { adminAddress, navigate } from "$lib/router";
+  import OrganizationChooser from "$lib/components/OrganizationChooser.svelte";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
+  import { ArrowLeft } from "@lucide/svelte";
 
+  let organization = $state<Organization | null>(adminAddress.organization ?? null);
   let email = $state("");
-  let organizations = $state<{ id: string; name: string; slug: string }[]>([]);
-  let organizationSlug = $state(adminAddress.organization?.slug ?? new URLSearchParams(window.location.search).get("org") ?? "");
+  let locationSearch = $state(window.location.search);
+  let resolving = $state(false);
   let loading = $state(false);
   let sent = $state(false);
   let debugURL = $state("");
   let error = $state("");
-  let organizationsLoaded = $state(false);
-  let organizationsLoading = $state(false);
+  let chooserSearch = $state("");
+  let chooserPage = $state(1);
 
   $effect(() => {
-    if (!organizationsLoaded && !organizationsLoading) {
-      void loadOrganizations();
-    }
+    const onNavigation = () => { locationSearch = window.location.search; };
+    window.addEventListener("popstate", onNavigation);
+    return () => window.removeEventListener("popstate", onNavigation);
+  });
+  $effect(() => {
+    if (!adminAddress.shared) return;
+    const slug = new URLSearchParams(locationSearch).get("org");
+    if (!slug) {organization = null; resolving = false; return;}
+    if (slug === untrack(() => organization?.slug)) return;
+    let cancelled = false;
+    organization = null;
+    resolving = true;
+    authApi.loginOrganization(slug).then(response => {
+      if (!cancelled) organization = response.organization;
+    }).catch(() => {if (!cancelled) error = "Could not find this organization. Choose one below.";})
+      .finally(() => {if (!cancelled) resolving = false;});
+    return () => {cancelled = true;};
   });
 
-  async function loadOrganizations() {
-    organizationsLoading = true;
-    try {
-      const response = await authApi.organizations();
-      organizations = response.organizations;
-      if (!organizationSlug && organizations.length === 1) {
-        organizationSlug = organizations[0].slug;
-      }
-    } catch {
-      organizations = [];
-    } finally {
-      organizationsLoading = false;
-      organizationsLoaded = true;
-    }
+  function choose(selected: Organization) {
+    organization = selected; error = ""; email = "";
+    navigate(`/forgot-password?org=${encodeURIComponent(selected.slug)}`);
   }
-
-  async function handleSubmit(e: Event) {
-    e.preventDefault();
-    error = "";
-    loading = true;
+  function showOrganizations() {
+    organization = null; error = ""; email = "";
+    navigate("/forgot-password");
+  }
+  async function handleSubmit(event: Event) {
+    event.preventDefault();
+    if (!organization || loading) return;
+    loading = true; error = "";
     try {
-      const response = await authApi.forgotPassword(email, organizationSlug);
+      const response = await authApi.forgotPassword(email, organization.slug);
       debugURL = response.debug_url ?? "";
       sent = true;
-    } catch (err) {
-      error = err instanceof Error ? err.message : "Request failed";
-    } finally {
-      loading = false;
-    }
+    } catch (err) {error = err instanceof Error ? err.message : "Could not send reset link.";}
+    finally {loading = false;}
   }
 </script>
 
-<div class="flex min-h-screen items-center justify-center px-4">
-  <div class="w-full max-w-sm space-y-6">
-    <div class="space-y-2 text-center">
-      <h1 class="text-2xl font-semibold tracking-tight">Reset password{adminAddress.organization ? ` for ${adminAddress.organization.name}` : ""}</h1>
-      <p class="text-sm text-muted-foreground">
-        {#if sent}
-          Check your email for a reset link.
-        {:else}
-          Enter your email and we'll send you a reset link.
-        {/if}
-      </p>
-    </div>
-
-    {#if !sent}
+<div class="flex min-h-screen items-center justify-center px-4 py-8">
+  <div class="w-full max-w-md space-y-6">
+    {#if organization && adminAddress.shared && !sent}
+      <button type="button" class="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground" disabled={loading} onclick={showOrganizations}><ArrowLeft class="size-4" aria-hidden="true" />Choose another organization</button>
+    {/if}
+    <h1 class="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">Reset password{organization ? ` for ${organization.name}` : ""}</h1>
+    {#if resolving}<p role="status" class="text-sm text-muted-foreground">Loading organization…</p>
+    {:else if sent}
+      <p role="status" class="text-sm text-muted-foreground">If an account exists for this email in {organization?.name}, you’ll receive a reset link.</p>
+      {#if debugURL}<a class="block break-all text-sm underline" href={debugURL}>Open reset link (development)</a>{/if}
+    {:else if !organization && adminAddress.shared}
+      {#if error}<p role="alert" class="text-sm text-destructive">{error}</p>{/if}
+      <h2 class="text-sm font-medium">Choose an organization</h2>
+      <OrganizationChooser onselect={choose} bind:search={chooserSearch} bind:page={chooserPage} />
+    {:else}
       <form onsubmit={handleSubmit} class="space-y-4">
-        {#if error}
-          <div
-            class="rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive"
-          >
-            {error}
-          </div>
-        {/if}
-
-        {#if adminAddress.shared}<div class="space-y-2">
-          <label for="organization" class="text-sm font-medium">Organization</label>
-          {#if organizations.length > 0}
-            <Input
-              id="organization"
-              bind:value={organizationSlug}
-              list="organization-slugs"
-              placeholder="organization-slug"
-              required
-              autocomplete="organization"
-              autocapitalize="none"
-              spellcheck={false}
-            />
-            <datalist id="organization-slugs">
-              {#each organizations as organization}
-                <option value={organization.slug}>{organization.name}</option>
-              {/each}
-            </datalist>
-            {#if organizations.find((organization) => organization.slug === organizationSlug)?.name}
-              <p class="text-xs text-muted-foreground">
-                {organizations.find((organization) => organization.slug === organizationSlug)?.name}
-              </p>
-            {/if}
-          {:else}
-            <Input
-              id="organization"
-              bind:value={organizationSlug}
-              placeholder="organization-slug"
-              required
-              autocomplete="organization"
-              autocapitalize="none"
-              spellcheck={false}
-            />
-            <p class="text-xs text-muted-foreground">
-              Enter the organization slug from your admin URL.
-            </p>
-          {/if}
-        </div>
-
-        {/if}
-        <div class="space-y-2">
-          <label for="email" class="text-sm font-medium">Email</label>
-          <Input
-            id="email"
-            type="email"
-            placeholder="you@example.com"
-            bind:value={email}
-            required
-            autocomplete="email"
-          />
-        </div>
-
-        <Button type="submit" class="w-full" disabled={loading || organizationSlug.length === 0}>
-          {loading ? "Sending..." : "Send reset link"}
-        </Button>
+        {#if error}<p role="alert" class="text-sm text-destructive">{error}</p>{/if}
+        <div class="space-y-2"><label for="reset-email" class="text-sm font-medium">Email</label><Input id="reset-email" type="email" bind:value={email} required autocomplete="email" /></div>
+        <Button type="submit" class="w-full" disabled={loading || !organization}>{loading ? "Sending…" : "Send reset link"}</Button>
       </form>
     {/if}
-
-    {#if debugURL}<a class="block break-all text-sm underline" href={debugURL}>Open reset link (development)</a>{/if}
-    <div class="text-center">
-      <button
-        type="button"
-        class="text-sm text-muted-foreground hover:text-foreground"
-        onclick={() => navigate(`/login?add=1&org=${encodeURIComponent(organizationSlug)}`)}
-      >
-        Back to sign in
-      </button>
-    </div>
+    <button type="button" class="text-sm text-muted-foreground hover:text-foreground" onclick={() => navigate(organization ? `/login?add=1&org=${encodeURIComponent(organization.slug)}` : "/login?add=1")}>Back to sign in</button>
   </div>
 </div>

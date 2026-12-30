@@ -117,7 +117,17 @@ export interface SecurityPolicy {
   updated_at: string;
 }
 
+export interface OrganizationDirectory {
+ organizations: Organization[];
+ accounts: RememberedAccount[];
+ page: number;
+ page_size: number;
+ total: number;
+}
+
 export const authApi = {
+  searchOrganizations: (query: string, page = 1) => api.get<OrganizationDirectory>(`/auth/organizations/search?q=${encodeURIComponent(query)}&page=${page}`),
+  loginOrganization: (slug: string) => api.get<{organization: Organization}>(`/auth/organizations/resolve?org=${encodeURIComponent(slug)}`),
   organizations: () =>
     api.get<{ organizations: Organization[] }>("/auth/organizations"),
 

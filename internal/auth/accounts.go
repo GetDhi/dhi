@@ -97,6 +97,11 @@ func (s *Service) SwitchAccount(w http.ResponseWriter, r *http.Request, id strin
 	if !AddressFromContext(r.Context()).Shared {
 		return User{}, ErrUnauthorized
 	}
+	// Returning to the active organization does not replace its session, including
+	// legacy browsers that only have the active-session cookie.
+	if current, err := s.CurrentUser(r.Context(), s.TokenFromRequest(r)); err == nil && current.ID == id {
+		return current, nil
+	}
 	for _, c := range r.Cookies() {
 		if c.Name != s.config.SessionCookieName+"_account_"+id {
 			continue

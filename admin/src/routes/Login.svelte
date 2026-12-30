@@ -1,13 +1,14 @@
 <script lang="ts">
-  import AccountList from "$lib/components/AccountList.svelte";
+  import { untrack } from "svelte";
+  import OrganizationChooser from "$lib/components/OrganizationChooser.svelte";
+  import { ApiError } from "$lib/api/client";
   import { authApi, type OAuthProviderConfig, type Organization } from "$lib/api/auth";
   import { auth } from "$lib/stores/auth.svelte";
   import { adminAddress, stripAdminPath, navigate } from "$lib/router";
-  import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Separator } from "$lib/components/ui/separator";
-  import { Building2, Clock3, Copy, ShieldCheck } from "@lucide/svelte";
+  import { ArrowLeft, Copy, ShieldCheck } from "@lucide/svelte";
   import { toast } from "$lib/stores/toast.svelte";
 
   import { demo } from "$lib/stores/demo.svelte";
@@ -26,9 +27,14 @@
 
   let email = $state("");
   let password = $state("");
-  let organizations = $state<Organization[]>([]);
-  let organizationSlug = $state(adminAddress.organization?.slug ?? "");
-  let selectedOrganizationName = $derived(adminAddress.organization?.name ?? organizations.find(item => item.slug === organizationSlug)?.name ?? organizationSlug);
+  let organization = $state<Organization | null>(adminAddress.organization ?? null);
+  let organizationSlug = $derived(organization?.slug ?? "");
+  let selectedOrganizationName = $derived(organization?.name ?? "");
+  let locationSearch = $state(window.location.search);
+  let resolvingOrganization = $state(false);
+  let openingOrganization = $state(false);
+  let chooserSearch = $state("");
+  let chooserPage = $state(1);
   let loading = $state(false);
   let error = $state("");
   let challengeToken = $state("");
@@ -36,10 +42,8 @@
   let verifyingMFA = $state(false);
   let providers = $state<OAuthProviderConfig[]>([]);
   let loadingProviders = $state(false);
-  let organizationsLoaded = $state(false);
-  let loadedProvidersForOrg = $state<string | null>(null);
-  let recentOrganizations = $state<string[]>([]);
-  let recentOrganizationsLoaded = $state(false);
+  let providerError = $state("");
+  let providerRetry = $state(0);
   let enrollmentToken = $state("");
   let enrollmentRedirect = $state("/");
   let loadingEnrollmentSetup = $state(false);
@@ -58,76 +62,91 @@
 
   let awaitingMFA = $derived(challengeToken.length > 0);
   let awaitingEnrollment = $derived(enrollmentToken.length > 0);
-  let organizationError = $derived(error.toLowerCase().includes("organization"));
-  let exampleOrganizationSlug = $derived(
-    organizations[0]?.slug ?? recentOrganizations[0] ?? "your-organization",
-  );
-  let suggestedOrganizations = $derived.by(() => {
-    const items: Array<{ slug: string; label: string; source: "discovered" | "recent" }> = [];
-    const seen = new Set<string>();
-    for (const organization of organizations) {
-      if (!organization.slug || seen.has(organization.slug)) continue;
-      seen.add(organization.slug);
-      items.push({ slug: organization.slug, label: organization.name, source: "discovered" });
-    }
-    for (const slug of recentOrganizations) {
-      if (!slug || seen.has(slug)) continue;
-      seen.add(slug);
-      items.push({ slug, label: slug, source: "recent" });
-    }
-    return items;
+  let choosingOrganization = $derived(adminAddress.shared && !demo.enabled && !organization && !resolvingOrganization && !openingOrganization && !awaitingMFA && !awaitingEnrollment);
+
+  $effect(() => {
+    const onNavigation = () => { locationSearch = window.location.search; };
+    window.addEventListener("popstate", onNavigation);
+    return () => window.removeEventListener("popstate", onNavigation);
   });
 
   $effect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const nextError = params.get("error");
-    if (nextError) {
-      error = nextError;
+    const params = new URLSearchParams(locationSearch);
+    const queryError = params.get("error");
+    if (queryError) error = queryError;
+    const challenge = params.get("challenge_token");
+    if (challenge) challengeToken = challenge;
+    const enrollment = params.get("enroll_token");
+    if (enrollment && enrollment !== untrack(() => enrollmentToken)) {
+      enrollmentToken = enrollment;
+      void loadEnrollmentSetup(enrollment);
     }
-    const nextChallengeToken = params.get("challenge_token");
-    if (nextChallengeToken && nextChallengeToken !== challengeToken) {
-      challengeToken = nextChallengeToken;
-      verificationCode = "";
-    }
-    const nextEnrollmentToken = params.get("enroll_token");
-    if (nextEnrollmentToken && nextEnrollmentToken !== enrollmentToken) {
-      enrollmentToken = nextEnrollmentToken;
-      error = "";
-      void loadEnrollmentSetup(nextEnrollmentToken);
-    }
-    const nextOrganizationSlug = params.get("org");
-    if (adminAddress.shared && nextOrganizationSlug && nextOrganizationSlug !== organizationSlug) {
-      organizationSlug = nextOrganizationSlug;
-    }
+    if (!adminAddress.shared || demo.enabled) return;
+    const slug = params.get("org");
+    if (!slug) { organization = null; resolvingOrganization = false; return; }
+    if (slug === untrack(() => organization?.slug)) return;
+    let cancelled = false;
+    organization = null;
+    resolvingOrganization = true;
+    Promise.all([authApi.loginOrganization(slug), auth.refreshAccounts()]).then(([response]) => {
+      if (cancelled) return;
+      organization = response.organization;
+      const session = auth.accounts.find(account => account.organization.id === response.organization.id && account.current)
+        ?? auth.accounts.find(account => account.organization.id === response.organization.id);
+      if (session && !challenge && !enrollment && !queryError) void enterOrganization(response.organization, session.id);
+    }).catch(() => {
+      if (!cancelled) error = "Could not find this organization. Choose one below or try again.";
+    }).finally(() => { if (!cancelled) resolvingOrganization = false; });
+    return () => { cancelled = true; };
   });
 
   $effect(() => {
-    if (!organizationsLoaded) {
-      void loadOrganizations();
-    }
+    const slug = organizationSlug;
+    const verifying = awaitingMFA || awaitingEnrollment;
+    void providerRetry;
+    providers = [];
+    providerError = "";
+    if (!slug || verifying || demo.enabled) { loadingProviders = false; return; }
+    let cancelled = false;
+    loadingProviders = true;
+    authApi.enabledProviders(`?org=${encodeURIComponent(slug)}`).then(response => {
+      if (!cancelled) providers = response.providers;
+    }).catch(() => {
+      if (!cancelled) providerError = "Could not load sign-in options.";
+    }).finally(() => { if (!cancelled) loadingProviders = false; });
+    return () => { cancelled = true; };
   });
 
-  $effect(() => {
-    if (recentOrganizationsLoaded || typeof window === "undefined") return;
-    recentOrganizationsLoaded = true;
-    recentOrganizations = loadRecentOrganizations();
-    if (adminAddress.shared && !organizationSlug && recentOrganizations.length > 0) {
-      organizationSlug = recentOrganizations[0];
-    }
-  });
+  async function enterOrganization(selected: Organization, accountID: string) {
+    openingOrganization = true;
+    organization = selected;
+    error = "";
+    try { await auth.switchAccount(accountID); navigate("/"); }
+    catch (err) {
+      error = err instanceof ApiError && err.status === 401
+        ? "Your session expired. Sign in to continue."
+        : "Could not open this organization. Try again.";
+      if (!(err instanceof ApiError && err.status === 401)) organization = null;
+      void auth.refreshAccounts().catch(() => {});
+    } finally { openingOrganization = false; }
+  }
 
-  $effect(() => {
-    if (loadingProviders) return;
-    if (awaitingMFA || awaitingEnrollment) return;
-    if (!organizationsLoaded) return;
-    if (!organizationSlug) {
-      providers = [];
-      loadedProvidersForOrg = null;
-      return;
-    }
-    if (loadedProvidersForOrg === organizationSlug) return;
-    void loadProviders(organizationSlug);
-  });
+  function chooseOrganization(selected: Organization) {
+    if (openingOrganization) return;
+    error = ""; email = ""; password = "";
+    const session = auth.accounts.find(account => account.organization.id === selected.id && account.current)
+      ?? auth.accounts.find(account => account.organization.id === selected.id);
+    if (session) { void enterOrganization(selected, session.id); return; }
+    organization = selected;
+    navigate(`/login?add=1&org=${encodeURIComponent(selected.slug)}`);
+  }
+
+  function showOrganizations() {
+    organization = null; error = ""; password = ""; email = "";
+    challengeToken = ""; verificationCode = "";
+    enrollmentToken = ""; enrollmentSetup = null;
+    navigate("/login?add=1");
+  }
 
   async function handleSubmit(e: Event) {
     e.preventDefault();
@@ -136,7 +155,6 @@
 
     try {
       const response = await auth.login(email, password, organizationSlug);
-      rememberOrganization(organizationSlug);
       if (response.mfa_required && response.challenge_token) {
         challengeToken = response.challenge_token;
         verificationCode = "";
@@ -182,39 +200,7 @@
     enrollmentVerificationCode = "";
     enrollmentStage = "verify";
     enrollmentQRFailed = false;
-    const url = new URL(window.location.href);
-    url.searchParams.delete("enroll_token");
-    window.history.replaceState({}, "", url.pathname + url.search);
-  }
-
-  async function loadProviders(slug: string) {
-    loadingProviders = true;
-    try {
-      const response = await authApi.enabledProviders(`?org=${encodeURIComponent(slug)}`);
-      providers = response.providers;
-      loadedProvidersForOrg = slug;
-    } catch {
-      providers = [];
-      loadedProvidersForOrg = null;
-    } finally {
-      loadingProviders = false;
-    }
-  }
-
-  async function loadOrganizations() {
-    try {
-      const response = await authApi.organizations();
-      organizations = response.organizations;
-      if (!organizationSlug && organizations.length === 1) {
-        organizationSlug = organizations[0].slug;
-      } else if (!organizationSlug && organizations.length > 1) {
-        organizationSlug = organizations[0].slug;
-      }
-    } catch {
-      organizations = [];
-    } finally {
-      organizationsLoaded = true;
-    }
+    navigate(`/login?add=1&org=${encodeURIComponent(organizationSlug)}`);
   }
 
   function startOAuth(provider: string) {
@@ -222,30 +208,6 @@
       ? `?flow=login&org=${encodeURIComponent(organizationSlug)}`
       : "?flow=login";
     window.location.href = `/api/v1/auth/oauth/${provider}/start${query}`;
-  }
-
-  function loadRecentOrganizations(): string[] {
-    if (typeof window === "undefined") return [];
-    try {
-      const raw = window.localStorage.getItem("dhi_recent_organizations");
-      if (!raw) return [];
-      const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return [];
-      return parsed
-        .map((value) => (typeof value === "string" ? value.trim() : ""))
-        .filter((value) => value.length > 0)
-        .slice(0, 5);
-    } catch {
-      return [];
-    }
-  }
-
-  function rememberOrganization(slug: string) {
-    const trimmed = slug.trim();
-    if (!trimmed || typeof window === "undefined") return;
-    const next = [trimmed, ...recentOrganizations.filter((value) => value !== trimmed)].slice(0, 5);
-    recentOrganizations = next;
-    window.localStorage.setItem("dhi_recent_organizations", JSON.stringify(next));
   }
 
   async function loadEnrollmentSetup(token = enrollmentToken) {
@@ -296,28 +258,27 @@
   }
 </script>
 
-<div class={`flex items-center justify-center px-4 py-8 ${demo.enabled ? "flex-1" : "min-h-screen"}`}>
-  <div class="w-full max-w-sm space-y-6">
-    <div class="space-y-2 text-center">
-      <h1 class="text-2xl font-semibold tracking-tight">{demo.enabled ? "Dhi demo" : selectedOrganizationName ? `Sign in to ${selectedOrganizationName}` : "Sign in"}</h1>
-      {#if !demo.enabled || awaitingEnrollment || awaitingMFA}
-      <p class="text-sm text-muted-foreground">
-        <AccountList />
-    {#if auth.isAuthenticated && adminAddress.shared && enrollmentStage !== "backup"}<Button variant="ghost" class="w-full" onclick={() => navigate("/")}>Back to {auth.user?.organization.name}</Button>{/if}
-    {#if awaitingEnrollment}
-          Two-factor authentication is required before you can continue.
-        {:else if awaitingMFA}
-          Complete two-factor verification to continue.
-        {:else}
-          {adminAddress.shared ? "Choose an organization to sign in." : "Use your account for this organization."}
-        {/if}
-      </p>
-      {/if}
-    </div>
+<svelte:head>
+  <title>{choosingOrganization ? "Choose an organization" : selectedOrganizationName ? `Sign in to ${selectedOrganizationName}` : "Sign in"} · Dhi</title>
+</svelte:head>
 
-    {#if awaitingEnrollment}
+<div class={`flex items-center justify-center px-4 py-8 ${demo.enabled ? "flex-1" : "min-h-screen"}`}>
+  <div class="w-full max-w-md space-y-6">
+    {#if adminAddress.shared && organization && !openingOrganization && enrollmentStage !== "backup" && !demo.enabled}
+      <button type="button" class="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground" disabled={loading || verifyingMFA || enablingEnrollment} onclick={showOrganizations}>
+        <ArrowLeft class="size-4" aria-hidden="true" />Choose another organization
+      </button>
+    {/if}
+    <h1 class="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{demo.enabled ? "Dhi demo" : choosingOrganization ? "Choose an organization" : selectedOrganizationName ? `Sign in to ${selectedOrganizationName}` : "Sign in"}</h1>
+
+    {#if openingOrganization || resolvingOrganization}
+      <p role="status" class="text-sm text-muted-foreground">{openingOrganization ? "Opening organization…" : "Loading organization…"}</p>
+    {:else if choosingOrganization}
+      {#if error}<p role="alert" class="text-sm text-destructive">{error}</p>{/if}
+      <OrganizationChooser onselect={chooseOrganization} bind:search={chooserSearch} bind:page={chooserPage} />
+    {:else if awaitingEnrollment}
       {#if error}
-        <div class="rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <div role="alert" class="rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {error}
         </div>
       {/if}
@@ -426,7 +387,7 @@
     {:else if awaitingMFA}
       <form onsubmit={handleMFAVerify} class="space-y-4">
         {#if error}
-          <div class="rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <div role="alert" class="rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive">
             {error}
           </div>
         {/if}
@@ -476,78 +437,9 @@
     {:else}
         <form onsubmit={handleSubmit} class="space-y-4">
           {#if error}
-          <div class="rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <div role="alert" class="rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive">
             {error}
           </div>
-        {/if}
-
-        {#if adminAddress.shared}
-        <div class="space-y-3">
-          <label for="organization" class="text-sm font-medium">Organization</label>
-          {#if suggestedOrganizations.length > 0}
-            <div class="grid gap-2">
-              {#each suggestedOrganizations.slice(0, 4) as organization}
-                <button
-                  type="button"
-                  class={`flex items-start justify-between gap-3 rounded-xl border px-3 py-3 text-left transition-colors hover:bg-muted/40 ${organizationSlug === organization.slug ? "border-primary/40 bg-primary/5 shadow-sm" : "bg-background"}`}
-                  onclick={() => {
-                    organizationSlug = organization.slug;
-                    error = "";
-                  }}
-                >
-                  <div class="min-w-0">
-                    <div class="flex items-center gap-2">
-                      <Building2 class="size-4 text-muted-foreground" />
-                      <p class="truncate text-sm font-medium text-foreground">{organization.label}</p>
-                    </div>
-                    <p class="mt-1 text-xs text-muted-foreground">{organization.slug}</p>
-                  </div>
-                  <Badge variant={organization.source === "discovered" ? "secondary" : "outline"}>
-                    {organization.source === "discovered" ? "Discovered" : "Recent"}
-                  </Badge>
-                </button>
-              {/each}
-            </div>
-          {/if}
-
-          <div class="space-y-2">
-            <Input
-              id="organization"
-              bind:value={organizationSlug}
-              placeholder="organization-slug"
-              required
-              autocomplete="organization"
-              autocapitalize="none"
-              spellcheck={false}
-              class={organizationError ? "border-destructive focus-visible:ring-destructive" : ""}
-            />
-            <p class="text-xs leading-5 text-muted-foreground">
-              {#if suggestedOrganizations.length > 0}
-                Pick one above or enter another organization slug manually.
-              {:else}
-                We could not auto-discover organizations on this host. Enter the slug from your admin URL, for example <code class="rounded bg-muted px-1 py-0.5 text-[11px]">{exampleOrganizationSlug}</code>.
-              {/if}
-            </p>
-            {#if recentOrganizations.length > 0 && suggestedOrganizations.length === 0}
-              <div class="flex flex-wrap gap-2">
-                {#each recentOrganizations as slug}
-                  <button
-                    type="button"
-                    class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/40"
-                    onclick={() => {
-                      organizationSlug = slug;
-                      error = "";
-                    }}
-                  >
-                    <Clock3 class="size-3" />
-                    {slug}
-                  </button>
-                {/each}
-              </div>
-            {/if}
-          </div>
-        </div>
-
         {/if}
 
           <div class="space-y-2">
@@ -589,7 +481,7 @@
       </form>
     {/if}
 
-    {#if !awaitingMFA && providers.length > 0}
+    {#if organization && !awaitingMFA && !awaitingEnrollment && !openingOrganization && !resolvingOrganization && providers.length > 0}
       <div class="space-y-3">
         <div class="flex items-center gap-3">
           <Separator class="flex-1" />
@@ -609,6 +501,11 @@
           {/each}
         </div>
       </div>
+    {/if}
+
+    {#if organization && !awaitingMFA && !awaitingEnrollment && !openingOrganization && !resolvingOrganization}
+      {#if loadingProviders}<p role="status" class="text-xs text-muted-foreground">Loading sign-in options…</p>{/if}
+      {#if providerError}<div class="flex items-center justify-between gap-3 text-sm"><p role="alert" class="text-destructive">{providerError}</p><Button variant="outline" size="sm" onclick={() => providerRetry++}>Try again</Button></div>{/if}
     {/if}
 
     {#if awaitingMFA}

@@ -116,6 +116,8 @@ func NewRouter(cfg config.Config, logger *slog.Logger, db *sql.DB) (http.Handler
 	mux.HandleFunc("GET /uploads/{asset}", site.AssetReference(authService, assetService))
 	mux.HandleFunc("GET /api/v1/auth/setup-status", authHandler.SetupStatus)
 	mux.HandleFunc("GET /api/v1/auth/organizations", authHandler.ListOrganizations)
+	mux.HandleFunc("GET /api/v1/auth/organizations/search", authHandler.SearchOrganizations)
+	mux.HandleFunc("GET /api/v1/auth/organizations/resolve", authHandler.LoginOrganization)
 	mux.HandleFunc("PATCH /api/v1/auth/organization", authHandler.UpdateOrganization)
 	mux.HandleFunc("POST /api/v1/auth/organization/duplicate", authHandler.DuplicateOrganization)
 	mux.HandleFunc("POST /api/v1/auth/organizations", authHandler.CreateOrganization)
