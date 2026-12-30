@@ -37,6 +37,7 @@ export default defineConfig({
       { name: "laptop-1280", use: { viewport: { width: 1280, height: 800 } } },
       { name: "desktop-1440", use: { viewport: { width: 1440, height: 900 } } },
     ].map(project => ({ ...project, use: { ...project.use, launchOptions: { executablePath } } })),
+    { name: "firefox-desktop-short", use: { browserName: "firefox" as const, viewport: { width: 1280, height: 500 } } },
     { name: "firefox-phone-390", use: { browserName: "firefox" as const, viewport: { width: 390, height: 844 }, hasTouch: true } },
     { name: "firefox-landscape", use: { browserName: "firefox" as const, viewport: { width: 844, height: 390 }, hasTouch: true } },
   ],

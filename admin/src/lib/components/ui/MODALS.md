@@ -6,8 +6,8 @@ The local changes below are layout only; retain them when updating shadcn.
 
 `Content` is a content-sized flex column bounded by the dynamic viewport.
 `Header` and `Footer` do not shrink. `Body` is the scrolling flex item, with
-`min-height: 0`, scroll containment, and a keyboard focus stop. Its inner stack
-keeps fields at their natural height instead of compressing them to fit.
+`min-height: 0`, vertical-only scrolling, scroll containment, and a keyboard focus
+stop. Its inner stack keeps fields at their natural height instead of compressing them to fit.
 The close button stays anchored to `Content`, outside the scrolling body.
 
 ```svelte
@@ -39,7 +39,10 @@ long warning cannot push the actions out of view. Put sheet actions in
 
 Widths remain caller-owned. Remove old height caps and vertical scroll wrappers
 from lists inside a body. Horizontal tables, editable textareas, and code samples
-may still need their own scrolling in their own direction.
+may still need their own scrolling in their own direction. Keep that horizontal
+overflow on a local wrapper. Expanded switch/checkbox hit targets can overflow
+their layout boxes; the body contains that control overflow instead of
+turning the entire form into a horizontal scroller.
 
 There is no separate workspace variant. Existing tabbed role editing and the
 appearance preview use the same shell: tabs retain their intentional scrolling

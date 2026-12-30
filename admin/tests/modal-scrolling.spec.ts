@@ -231,3 +231,70 @@ test("appearance preview iframe scrolls within the shared dialog shell", async (
   await popup.getByRole("button", { name: "Close", exact: true }).click();
   await expect(popup).toHaveCount(0);
 });
+
+async function diagonalInput(page: Page, scroll: Locator) {
+  const r = (await scroll.boundingBox())!;
+  await page.mouse.move(r.x + r.width / 2, r.y + Math.min(r.height / 2, 100));
+  // Small pixel deltas model diagonal touchpad input. They are browser input,
+  // not synthetic DOM WheelEvents or assignments to scrollTop/scrollLeft.
+  for (let i = 0; i < 10; i++) {
+    await page.mouse.wheel(3, 8);
+    await page.waitForTimeout(16);
+  }
+  await expect.poll(() => scroll.evaluate(el => el.scrollLeft)).toBe(0);
+  if (await scroll.evaluate(el => el.scrollHeight > el.clientHeight)) {
+    await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  }
+}
+
+test("provider switch hit target does not make the form pan horizontally", async ({ page }) => {
+  await page.goto("/admin/settings/security");
+  await page.getByRole("tab", { name: "Sign-in providers", exact: true }).click();
+  await page.getByRole("button", { name: "Configure Google", exact: true }).click();
+  const popup = dialog(page), scroll = body(popup);
+  await fits(popup);
+  const toggle = popup.getByRole("switch", { name: "Enable provider", exact: true });
+  const wasChecked = await toggle.isChecked();
+  const r = (await toggle.boundingBox())!;
+  // Preserve the expanded hit target inside the body, beyond the visible pill.
+  await page.mouse.click(r.x - 4, r.y + r.height / 2);
+  await expect(toggle).toBeChecked({ checked: !wasChecked });
+  await toggle.focus();
+  await page.keyboard.press("Space");
+  await expect(toggle).toBeChecked({ checked: wasChecked });
+  await diagonalInput(page, scroll);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await reachable(popup.getByRole("button", { name: "Cancel", exact: true }));
+  await popup.getByRole("button", { name: "Cancel", exact: true }).click();
+});
+
+test("styled checkboxes remain usable without horizontal form panning", async ({ page }) => {
+  await page.goto("/admin/automation/webhooks");
+  await page.getByRole("button", { name: "New webhook", exact: true }).click();
+  const popup = dialog(page), scroll = body(popup);
+  await fits(popup);
+  const checkbox = popup.getByRole("checkbox").first();
+  const wasChecked = await checkbox.isChecked();
+  await checkbox.click();
+  await expect(checkbox).toBeChecked({ checked: !wasChecked });
+  await checkbox.focus();
+  await page.keyboard.press("Space");
+  await expect(checkbox).toBeChecked({ checked: wasChecked });
+  await diagonalInput(page, scroll);
+  await reachable(popup.getByRole("button", { name: "Cancel", exact: true }));
+  await popup.getByRole("button", { name: "Cancel", exact: true }).click();
+});
+
+test("native checkboxes remain usable without horizontal form panning", async ({ page }) => {
+  await page.goto("/admin/members/api-keys");
+  await page.getByRole("button", { name: "New key", exact: true }).click();
+  const popup = dialog(page), scroll = body(popup);
+  await fits(popup);
+  const checkbox = popup.getByRole("checkbox", { name: "Read only", exact: true });
+  const wasChecked = await checkbox.isChecked();
+  await checkbox.click();
+  await expect(checkbox).toBeChecked({ checked: !wasChecked });
+  await diagonalInput(page, scroll);
+  await reachable(popup.getByRole("button", { name: "Cancel", exact: true }));
+  await popup.getByRole("button", { name: "Cancel", exact: true }).click();
+});

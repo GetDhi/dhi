@@ -55,3 +55,9 @@ uses 1280 × 500 to cover the original clipping failure.
 
 Touch checks use Chromium's touch input emulation. They do not replace a physical
 phone check, particularly for a software keyboard or a browser's collapsing bars.
+
+The modal suite also covers diagonal pixel input in provider, webhook, and API
+key forms, including expanded switch hit targets, styled checkboxes, and native
+checkboxes. Run `--project=firefox-desktop-short` for a short Firefox desktop.
+These checks catch unwanted horizontal panning; they do not measure the subjective
+feel of a physical touchpad or its OS momentum settings.
